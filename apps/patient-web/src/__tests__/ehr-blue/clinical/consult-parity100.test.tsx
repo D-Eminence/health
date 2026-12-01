@@ -7,8 +7,9 @@ import { NOTES_ARE_DRAFTS, NO_COMPLAINT, NO_WRITE as CONSULT_NO_WRITE } from '..
 import { KINDS } from '../../../ehr-blue/clinical/consult/orders/orders'
 import { NO_CHANGES } from '../../../ehr-blue/clinical/consult/orders/words'
 import { NO_VITALS } from '../../../ehr-blue/clinical/consult/Vitals'
+import { EmergencyWorkspace } from '../../../ehr-blue/clinical/emergency/EmergencyWorkspace'
 import {
-  ACCESS_ENDED, EMERGENCY_NO_CONSULTATION, EMERGENCY_NO_NOTES, EMERGENCY_NO_VITALS, OPEN_EMERGENCY_SUMMARY,
+  ACCESS_ENDED, EMERGENCY_NO_CONSULTATION, EMERGENCY_NO_NOTES, EMERGENCY_NO_VITALS, EMERGENCY_REDIRECTED, OPEN_EMERGENCY_SUMMARY,
 } from '../../../ehr-blue/clinical/parts/chart'
 import { TriageWorkspace } from '../../../ehr-blue/clinical/triage/TriageWorkspace'
 import { NO_WRITE as TRIAGE_NO_WRITE } from '../../../ehr-blue/clinical/triage/records'
@@ -26,7 +27,7 @@ import { ENCOUNTER_ID, FACILITY_ID, PATIENT_HID, PATIENT_ID, activePatient, allo
 const api = vi.hoisted(() => ({
   lookupPatient: vi.fn(), consentStatus: vi.fn(), encounters: vi.fn(), encounter: vi.fn(), records: vi.fn(), noteRevisions: vi.fn(),
   documents: vi.fn(), vitalCorrections: vi.fn(), reportedHealthProfile: vi.fn(), createRecord: vi.fn(), correctVital: vi.fn(),
-  createEncounter: vi.fn(), allergies: vi.fn(),
+  createEncounter: vi.fn(), allergies: vi.fn(), emergencyRecords: vi.fn(),
 }))
 const staff = vi.hoisted(() => ({ permissions: [] as string[], activePatient: null as unknown, setActivePatient: vi.fn((_value: unknown) => true), facilityId: undefined as string | undefined }))
 
@@ -88,14 +89,15 @@ function Address() {
   return <p data-testid="address">{location.pathname}</p>
 }
 
-function renderApp(entry: InitialEntry) {
+/** `summary`: the real Emergency workspace at /provider/emergency, instead of a stand-in. */
+function renderApp(entry: InitialEntry, { summary = false } = {}) {
   return render(
     <MemoryRouter initialEntries={[entry]}>
       <Address />
       <Routes>
         <Route path="/provider/clinical/*" element={<ConsultWorkspace />} />
         <Route path="/provider/triage/*" element={<TriageWorkspace />} />
-        <Route path="/provider/emergency/*" element={<p>Emergency summary page</p>} />
+        <Route path="/provider/emergency/*" element={summary ? <EmergencyWorkspace /> : <p>Emergency summary page</p>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -375,6 +377,36 @@ describe('rows 3.3-8 and 3.3-29: emergency access opens the read-only emergency 
     expect(await screen.findByText('Emergency summary page')).toBeTruthy()
     expect(screen.getByTestId('address').textContent).toBe('/provider/emergency/summary')
     expect(api.encounters).not.toHaveBeenCalled()
+  })
+
+  it('says there, in one line, that emergency access is read-only, and it is still the summary (QA 1 Dec item 7)', async () => {
+    expect(EMERGENCY_REDIRECTED).toBe('Emergency access is read-only: you can’t record here.')
+    staff.permissions = ['ehr.encounter.read', 'identity.break-glass.write']
+    staff.activePatient = activePatient('emergency')
+    api.emergencyRecords.mockResolvedValue({ encounters: [], notes: [], diagnoses: [], prescriptions: [], labRequests: [], documents: [], limit: 100 })
+    renderApp('/provider/clinical', { summary: true })
+    expect(await screen.findByText(EMERGENCY_REDIRECTED)).toBeTruthy()
+    expect(screen.getAllByText(EMERGENCY_REDIRECTED)).toHaveLength(1)
+    expect(screen.getByTestId('address').textContent).toBe('/provider/emergency/summary')
+    expect(screen.getByRole('heading', { level: 1, name: 'Emergency summary' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Finished visits' })).toBeTruthy()
+    expect(api.emergencyRecords).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID)
+    expect(api.encounters).not.toHaveBeenCalled()
+    // Above the summary's own content: before its first section.
+    const line = screen.getByText(EMERGENCY_REDIRECTED)
+    const visits = screen.getByRole('heading', { level: 2, name: 'Finished visits' })
+    expect(line.compareDocumentPosition(visits) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('keeps today’s notice on the Consultation list for a role that may not open the summary, without that line', async () => {
+    staff.permissions = ['ehr.encounter.read']
+    staff.activePatient = activePatient('emergency')
+    renderApp('/provider/clinical', { summary: true })
+    expect(await screen.findByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(screen.getByRole('link', { name: OPEN_EMERGENCY_SUMMARY }).getAttribute('href')).toBe('/provider/emergency/summary')
+    expect(screen.getByTestId('address').textContent).toBe('/provider/clinical')
+    expect(screen.queryByText(EMERGENCY_REDIRECTED)).toBeNull()
+    expect(api.emergencyRecords).not.toHaveBeenCalled()
   })
 
   it('links to it in classic’s words for a role that may not open it here', async () => {

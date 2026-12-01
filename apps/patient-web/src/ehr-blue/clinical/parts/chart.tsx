@@ -32,6 +32,17 @@ export const EMERGENCY_NO_OBSERVATIONS = 'Emergency access is read-only: you can
 export const EMERGENCY_NO_CONSULTATION = 'Emergency access is read-only: you can’t start a consultation.'
 export const EMERGENCY_NO_NOTES = 'Emergency access is read-only: you can’t add notes, diagnoses, orders or documents.'
 export const EMERGENCY_NO_ORDERS = 'Emergency access is read-only: you can’t place or change orders.'
+/**
+ * What the emergency summary says, once, when the Consultation list took the person there under emergency access
+ * (EncounterList; the coordinator's decision on hid-system#258, 7326959781): not when the summary is opened directly.
+ */
+export const EMERGENCY_REDIRECTED = 'Emergency access is read-only: you can’t record here.'
+/** The marker the Consultation list puts in its Navigate's state: no id or patient data, nothing in the address. */
+export const EMERGENCY_REDIRECT_STATE = { emergencyRedirect: true } as const
+/** Whether a location's state is that marker, so the summary was reached from the Consultation list. */
+export function isEmergencyRedirect(state: unknown): boolean {
+  return !!state && typeof state === 'object' && (state as { emergencyRedirect?: unknown }).emergencyRedirect === true
+}
 /** Today's page with no patient open, word for word (staff/routes/Clinical.tsx:1375). */
 export const CHOOSE_FIRST = 'Choose a patient first.'
 // The detail sentence and the how-to are shown again, as today's page shows them, in the redesign's words with today's

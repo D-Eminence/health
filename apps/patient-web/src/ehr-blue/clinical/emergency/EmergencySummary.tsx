@@ -1,6 +1,7 @@
 import { formatDate, formatTime } from '@hid/ui/display'
 import { AlertTriangle, RotateCcw, Siren, UserSearch } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useLocation } from 'react-router-dom'
 import { FormPage, LoadingRows, PatientBanner, Value } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, type Tone } from '../../../kasuwa/ui'
 import { usesNovuBackend } from '../../../backendContract'
@@ -11,7 +12,7 @@ import { priorityLabel } from '../../../staff/orderRoutes'
 import { selfServiceReview } from '../../../staff/staffAccess'
 import { NOTHING_REPORTED, RecordedAllergyFacts, RecordedHeading, ReportedHeading, profileUpdated } from '../patients/AllergiesCard'
 import { oldVitalsLine } from '../nursing/observations'
-import { ChartGate, readEndsAccess, type Chart } from '../parts/chart'
+import { ChartGate, EMERGENCY_REDIRECTED, isEmergencyRedirect, readEndsAccess, type Chart } from '../parts/chart'
 import { formatWhen } from '../parts/format'
 import { codeText, MoreDetails } from '../parts/MoreDetails'
 import { useClinical, useWorkspaceHref } from '../parts/Workspace'
@@ -311,6 +312,8 @@ function Summary({ chart, onClosed }: { chart: Chart; onClosed: () => void }) {
   const { facility, permissions, setActivePatient } = useClinical()
   const href = useWorkspaceHref()
   const id = useId()
+  // Taken here from the Consultation list (EncounterList's marker), not opened directly: said in one line.
+  const redirected = isEmergencyRedirect(useLocation().state)
   const { facilityId, patientId } = chart
   const [summary, setSummary] = useState<EmergencyRecords | null>(null)
   const [loading, setLoading] = useState(false)
@@ -373,6 +376,7 @@ function Summary({ chart, onClosed }: { chart: Chart; onClosed: () => void }) {
     <>
       <PatientBanner name={chart.facts.name} hid={chart.facts.hid} dateOfBirth={chart.facts.dateOfBirth} sex={chart.facts.sex} sticky
         status={{ label: 'Emergency access', tone: 'danger' }} />
+      {redirected ? <Alert intent="info" size="sm" live={false}>{EMERGENCY_REDIRECTED}</Alert> : null}
       <Card>
         <div className="flex flex-col gap-3 p-5">
           <p className="m-0 text-sm text-ink-2">{SUMMARY_LEDE}{expires ? ` Access ends at ${expires}.` : ''}</p>

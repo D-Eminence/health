@@ -398,7 +398,8 @@ describe('Consultation list', () => {
     staff.permissions = [...ALL, 'identity.break-glass.write']
     staff.activePatient = activePatient('emergency')
     openFromHome(undefined)
-    await waitFor(() => expect(address()).toBe('REPLACE /provider/emergency/summary null'))
+    // Only the marker that lets the summary say why the person is there (EMERGENCY_REDIRECTED): no id, no patient data.
+    await waitFor(() => expect(address()).toBe('REPLACE /provider/emergency/summary {"emergencyRedirect":true}'))
     expect(address()).not.toContain(PATIENT_ID)
     expect(address()).not.toContain(PATIENT_HID)
     expect(screen.queryByText('Emergency access shows the emergency summary only')).toBeNull()
