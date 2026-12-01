@@ -13,6 +13,18 @@ import {
 const TONES: Readonly<Record<string, Tone>> = { booked: 'brand', checked_in: 'success', no_show: 'warn', cancelled: 'neutral' }
 
 /**
+ * Until the page knows appointments are served here, a failure that is not the appointments routes' own answer (a 5xx of
+ * any code, a timeout or a lost connection) shows nothing either: it cannot say appointments are served, and a patient's
+ * page must not show a broken card for a service that may be switched off. It learns nothing (learnFrom), so the next
+ * patient asks again. Once the page knows they are served, a failure is said in plain words as any other.
+ */
+function quietUntilServed(caught: unknown): boolean {
+  if (appointmentsServed() === true) return false
+  if (!isHidApiError(caught)) return true
+  return caught.status >= 500 || caught.status === 0 || caught.code === 'NETWORK_ERROR' || caught.code === 'REQUEST_TIMEOUT'
+}
+
+/**
  * "Appointments" on a patient's page (hid-system APPT-1 route 4): this facility's appointments for the patient, upcoming
  * and the last 90 days, each opening its appointment, with "Book an appointment" for those who book. Shown to members who
  * see appointments here, wherever Health ID serves them: a 404 or 503 (not served or switched off) shows nothing, as the
@@ -40,7 +52,8 @@ export function PatientAppointmentsCard({ patientId, fullName }: { readonly pati
     }, caught => {
       if (isHidApiError(caught) && caught.code === 'REQUEST_CANCELLED') return
       learnFrom(caught)
-      if (alive) setState({ key, items: null, error: refusalWords(caught, 'The appointments could not be loaded.'), hidden: notServed(caught) })
+      if (alive) setState({ key, items: null, error: refusalWords(caught, 'The appointments could not be loaded.'),
+        hidden: notServed(caught) || quietUntilServed(caught) })
     })
     return () => { alive = false }
   }, [reads, facilityId, patientId, key])
