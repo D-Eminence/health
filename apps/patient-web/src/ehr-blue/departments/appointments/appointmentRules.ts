@@ -369,13 +369,25 @@ function servedRefusal(caught: unknown): boolean {
 
 /**
  * Records what an answer or a refusal says about whether appointments are served: an answer (no `caught`) or an
- * appointments refusal says served; 404 or 503 APPOINTMENTS_NOT_AVAILABLE says not served; anything else says nothing,
+ * appointments refusal says served; 404, 503 APPOINTMENTS_NOT_AVAILABLE or the gateway's 503 UPSTREAM_UNAVAILABLE (its
+ * name for the same answer, gatewayRenamed) says not served; anything else says nothing,
  * so a server error while the flag is still off never lists the page for the rest of the page's life.
  */
 export function learnFrom(caught?: unknown): void {
   if (caught === undefined) learnAppointmentsServed(true)
-  else if (notServed(caught)) learnAppointmentsServed(false)
+  else if (notServed(caught) || gatewayRenamed(caught)) learnAppointmentsServed(false)
   else if (servedRefusal(caught)) learnAppointmentsServed(true)
+}
+
+/**
+ * The production gateway answers every upstream 503 with its own 503 UPSTREAM_UNAVAILABLE (gateway/proxy-headers.conf
+ * `proxy_intercept_errors on`), so the flag's 503 APPOINTMENTS_NOT_AVAILABLE reaches the browser renamed (seen on
+ * production, 1 Dec 2026). Taken as "not served" for the page's life, like the flag's own answer: otherwise every patient
+ * page asks again, and each 503 counts towards the gateway's server-error alarm. Only "not served": an answer still says
+ * served once and for all. If ehr-api is in fact restarting, Appointments come back on the next page load.
+ */
+function gatewayRenamed(caught: unknown): boolean {
+  return isHidApiError(caught) && caught.status === 503 && caught.code === 'UPSTREAM_UNAVAILABLE'
 }
 
 // ---- Handing a patient to New appointment -----------------------------------------
