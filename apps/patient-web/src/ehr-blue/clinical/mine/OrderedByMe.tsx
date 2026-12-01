@@ -16,7 +16,7 @@ import { readOrderRoute } from '../consult/orders/words'
 import { statusWords } from '../parts/format'
 import {
   DESCRIPTION, EYEBROW, KIND_TABS, LOAD_FAILED, MORE_FAILED, PAGE_SIZE, RESTARTED, TITLE, UNAVAILABLE_MESSAGE, canUseOrderedByMe, coverageText,
-  earliestSince, emptyText, firstKind, hiddenText, isSinceRefusal, kindWord, orderName, orderWord, orderedWhen, patientName, priorityWords,
+  earliestSince, emptyText, firstKind, hiddenText, isSinceRefusal, kindWord, orderName, orderWord, orderedWhen, patientInSentence, patientName, priorityWords,
   progressWords, refusalWords, showsLab, showsPrescriptions, sinceProblem, sinceRefusalWords,
 } from './myOrders'
 import './mine.css'
@@ -273,7 +273,7 @@ function OrderCard({ order, index }: { readonly order: MyOrder; readonly index: 
           // The whole step is the link, underlined in the sentence (QA, hid-system#258 item 8: "Patients" alone did not
           // read as a link). It opens Find a patient: the row has only the Health ID's last 4, which finds no one, so
           // nothing is handed over.
-          : <p className="hid-ehr-mine-muted">To see it, <Link to="/provider/patients" className="hid-ehr-blue-link">open {name}’s
+          : <p className="hid-ehr-mine-muted">To see it, <Link to="/provider/patients" className="hid-ehr-blue-link">open {patientInSentence(order)}’s
             record from Patients</Link>, then select Open the {what} here.</p>}
       </div>
     </li>

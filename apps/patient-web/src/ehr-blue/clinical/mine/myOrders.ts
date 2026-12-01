@@ -182,6 +182,11 @@ export function patientName(order: MyOrder): string {
   return order.patient.fullName.trim() || 'The patient'
 }
 
+/** The same name inside a sentence ("open the patient’s record"), where a blank name reads in lower case. */
+export function patientInSentence(order: MyOrder): string {
+  return order.patient.fullName.trim() || 'the patient'
+}
+
 /** The empty list's words. */
 export function emptyText(openOnly: boolean): { readonly title: string; readonly message: string } {
   return openOnly

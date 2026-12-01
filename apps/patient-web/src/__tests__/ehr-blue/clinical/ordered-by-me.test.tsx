@@ -444,6 +444,17 @@ describe('Ordered by me', () => {
     }
   })
 
+  it('says "the patient" in lower case in the step to Patients when the order has no name', async () => {
+    orders.list.mockResolvedValue(page([prescription({ patient: { patientId: OTHER_PATIENT, fullName: '  ', sex: null,
+      dateOfBirth: null, healthIdLast4: null } })]))
+    staff.activePatient = null
+    open()
+    const rx = await screen.findByRole('listitem', { name: 'Amoxicillin 500 mg capsule' })
+    expect(rx.textContent).toContain('To see it, open the patient’s record from Patients, then select Open the prescription here.')
+    expect(within(rx).getByRole('link', { name: 'open the patient’s record from Patients' }).getAttribute('href')).toBe('/provider/patients')
+    expect(rx.textContent).not.toContain('The patient’s')
+  })
+
   it('does not open an order under emergency access', async () => {
     staff.activePatient = activePatient('emergency')
     open()
