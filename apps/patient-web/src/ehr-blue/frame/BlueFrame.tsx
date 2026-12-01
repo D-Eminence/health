@@ -24,6 +24,7 @@ import { facilityRefusal } from './ChooseWorkspace'
 import { ConnectionStatus } from './ConnectionStatus'
 import { DeniedPage, LivePage, PageUnavailable } from './LivePages'
 import { useListedChanges } from './listedChanges'
+import { isAppointmentsPage, useAppointmentsProbe } from '../departments/appointments/appointmentsProbe'
 import { NotFoundPage } from './NotFoundPage'
 import { PageGuideButton } from './PageGuide'
 import { PrintHeader } from './PrintHeader'
@@ -273,6 +274,9 @@ function BlueFrameBody({ drawer, closed }: { drawer: RouteDrawerState | null; cl
     && (page.path === '' ? product === 'ehr' || !ownPageOpen : pageListedInProduct(product, page, servedHere))
     && (!session || (page.listed?.(session) ?? true))), [allowed, session, product, ownPageOpen, listedNow])
   const match = matchBluePage(BLUE_PAGES, location.pathname)
+  // Appointments are listed only once Health ID says it serves them (switched off until the owner's go-live): asked
+  // where this member may open them, except on Appointments itself, whose own reads say it.
+  useAppointmentsProbe(facility?.id, !(match && isAppointmentsPage(match.page)) && allowed.some(isAppointmentsPage))
   // A pharmacy or lab on its own lists a product's pages in the sidebar, so it draws no tabs above them as well.
   // A tab the menu would not list for this session (a lab's own till where Finance lists the facility's) is not drawn
   // either, unless it is the page open now.
