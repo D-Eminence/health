@@ -104,8 +104,20 @@ export function retractionNotPermitted(status: string): string {
 export const NOTE_EIE_LABEL = 'Mark note entered in error'
 export const SIGN_LABEL = 'Sign note'
 export const AMEND_LABEL = 'Amend signed note'
-export const EDIT_DRAFT_LABEL = 'Edit draft'
 export const WRITE_NOTE_LABEL = 'Add notes'
+
+/**
+ * The note type of a consultation's own note (History, Examination, Plan), as New consultation saves it. EHR takes any
+ * note type of 1 to 80 characters (clinical.dto.ts): it keeps no list, so the website keeps the one "Add notes" offers.
+ */
+export const CONSULTATION_NOTE_TYPE = 'Consultation'
+/** The notes added to a consultation after its own: "Add notes" offers these, after "Consultation" while it has none. */
+export const ADDED_NOTE_TYPES = ['Progress note', 'Procedure note', 'Referral note', 'Discharge note'] as const
+export const CHOOSE_NOTE_TYPE = 'Choose a note type'
+export const CHOOSE_NOTE_TYPE_ERROR = 'Choose a note type.'
+export const ADDED_NOTES_LABEL = 'Added notes'
+/** Under the Note panel's added notes when there are more than it lists. */
+export const MORE_ADDED_NOTES = 'Older added notes are listed under Notes below.'
 
 /** The Notes card (today's Notes tab): every clinical note of the encounter, nursing observations included. */
 export const NOTES_TITLE = 'Notes'
@@ -117,7 +129,7 @@ export const NO_NOTES_ON_PAGE = 'No notes on this page.'
  * be untrue.
  */
 export const NOTE_STATUS_ON_LATER_PAGE = 'See Notes below'
-export const NOTE_ON_LATER_PAGE = 'The newest notes are all nursing notes. A consultation note, if there is one, is on a later page of Notes below.'
+export const NOTE_ON_LATER_PAGE = 'The consultation note is not among the newest notes. If there is one, it is on a later page of Notes below.'
 export const REVIEW_NOTE = 'Review note content'
 export const HIDE_NOTE = 'Hide note content'
 export const ADD_REVISION_LABEL = 'Add a note revision'
@@ -240,15 +252,44 @@ export function field(record: ClinicalRecord, key: string): string {
   return value == null ? '' : String(value)
 }
 
+function isNoteType(note: ClinicalRecord, type: string): boolean {
+  return typeof note.noteType === 'string' && note.noteType.trim().toLowerCase() === type.toLowerCase()
+}
+
+/** A note added to the consultation after its own: a nursing observation, or one of the types "Add notes" offers. */
+function isAddedNote(note: ClinicalRecord): boolean {
+  return note.noteType === NURSING_NOTE_TYPE || ADDED_NOTE_TYPES.some(type => isNoteType(note, type))
+}
+
 /**
- * The consultation note an encounter shows: the newest note not entered in error, else the newest. EHR lists notes
- * newest first.
+ * The consultation note an encounter shows: its newest note of the consultation type not entered in error, else the
+ * newest of that type. A visit with none (a note written before the types were a list, under any words) keeps the
+ * earlier rule: its newest note that is not an added one. EHR lists notes newest first.
  */
 export function consultationNote(notes: readonly ClinicalRecord[] | null): ClinicalRecord | null {
-  // A nursing observation is a clinical note too (nursing/observations.ts): it is never the consultation's note.
-  const consultation = (notes ?? []).filter(note => note.noteType !== NURSING_NOTE_TYPE)
+  const all = notes ?? []
+  const own = all.filter(note => isNoteType(note, CONSULTATION_NOTE_TYPE))
+  const consultation = own.length > 0 ? own : all.filter(note => !isAddedNote(note))
   if (consultation.length === 0) return null
   return consultation.find(note => note.status !== 'entered_in_error') ?? consultation[0] ?? null
+}
+
+/** The notes added to the consultation besides its own note (nursing observations have their own page and History). */
+export function addedNotes(notes: readonly ClinicalRecord[] | null, own: ClinicalRecord | null): ClinicalRecord[] {
+  return (notes ?? []).filter(note => note.id !== own?.id && note.noteType !== NURSING_NOTE_TYPE)
+}
+
+/** A note's type in words: "consultation note", "progress note"; one typed before the list keeps its words. */
+export function noteTypeWords(note: ClinicalRecord): string {
+  const listed = [CONSULTATION_NOTE_TYPE, ...ADDED_NOTE_TYPES].find(type => isNoteType(note, type))
+  const words = listed ? listed.toLowerCase() : typeof note.noteType === 'string' ? note.noteType.trim() : ''
+  if (!words) return 'note'
+  return /\bnote$/i.test(words) ? words : `${words} note`
+}
+
+/** "Edit draft", naming the note it edits: "Edit consultation note draft". */
+export function editDraftLabel(note: ClinicalRecord): string {
+  return `Edit ${noteTypeWords(note)} draft`
 }
 
 /**

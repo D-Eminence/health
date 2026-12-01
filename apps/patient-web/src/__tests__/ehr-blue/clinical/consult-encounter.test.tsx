@@ -223,7 +223,7 @@ describe('Consultation record', () => {
     expect(menuLabels()).toEqual(MENU)
     // The orders are a card of their own now, after the diagnoses.
     expect(within(card('Orders')).getByText(`Connected orders for ${ENCOUNTER_ID}`)).toBeTruthy()
-    expect(saved.getByRole('button', { name: 'Edit draft' })).toBeTruthy()
+    expect(saved.getByRole('button', { name: 'Edit consultation note draft' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Back to list' })).toBeTruthy()
     // Reads: the access re-check first; records with today's four arguments.
     expect(api.lookupPatient.mock.invocationCallOrder[0]!).toBeLessThan(api.encounter.mock.invocationCallOrder[0]!)
@@ -534,25 +534,26 @@ describe('Consultation record', () => {
     expect(actions().getByRole('button', { name: 'Sign note' })).toBeTruthy()
     fireEvent.click(actions().getByRole('button', { name: 'Add notes' }))
     expect(actions().getByText('Notes are saved as drafts. Signing needs its own reviewed action.')).toBeTruthy()
-    const type = actions().getByLabelText(labelled('Note type')) as HTMLInputElement
+    const type = actions().getByLabelText(labelled('Note type')) as HTMLSelectElement
     const title = actions().getByLabelText(labelled('Title')) as HTMLInputElement
     const content = actions().getByLabelText(labelled('Clinical note')) as HTMLTextAreaElement
-    expect([type.maxLength, type.placeholder, title.maxLength, content.maxLength]).toEqual([80, 'Consultation', 240, 100_000])
+    expect([title.maxLength, content.maxLength]).toEqual([240, 100_000])
     fireEvent.click(actions().getByRole('button', { name: 'Save draft' }))
-    // Classic leaves the required check to the browser (Clinical.tsx RecordForm :558): each empty field says the
-    // browser's own message, never the redesign's "Complete this field.".
-    expect(type.validationMessage).not.toBe('')
-    expect(actions().getAllByText(type.validationMessage)).toHaveLength(3)
+    // Classic leaves the required check to the browser (Clinical.tsx RecordForm :558): each empty text field says the
+    // browser's own message, never the redesign's "Complete this field."; the note type says to choose one.
+    expect(title.validationMessage).not.toBe('')
+    expect(actions().getAllByText(title.validationMessage)).toHaveLength(2)
+    expect(actions().getByText('Choose a note type.')).toBeTruthy()
     expect(actions().queryByText('Complete this field.')).toBeNull()
     expect(api.createRecord).not.toHaveBeenCalled()
-    fireEvent.change(type, { target: { value: ' Progress ' } })
+    fireEvent.change(type, { target: { value: 'Progress note' } })
     fireEvent.change(title, { target: { value: 'Evening review' } })
     fireEvent.change(content, { target: { value: 'Fever settling.' } })
     const checks = api.lookupPatient.mock.calls.length
     fireEvent.click(actions().getByRole('button', { name: 'Save draft' }))
     expect(await screen.findByText('Clinical record saved.')).toBeTruthy()
     expect(api.createRecord).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'clinical-notes', {
-      noteType: 'Progress', title: 'Evening review', status: 'draft', content: 'Fever settling.',
+      noteType: 'Progress note', title: 'Evening review', status: 'draft', content: 'Fever settling.',
     }, expect.any(String))
     expect(api.lookupPatient.mock.calls.length).toBe(checks + 1)
     // Today's create reads the notes' first page again, fresh.
@@ -652,7 +653,7 @@ describe('Consultation record', () => {
     renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}`)
     expect(await screen.findByText('Loading note revisions…')).toBeTruthy()
     expect(actions().queryByRole('button', { name: 'Sign note' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Edit draft' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Edit consultation note draft' })).toBeNull()
   })
 
   it('words: says it is loading one consultation while the visit is read', async () => {
@@ -683,7 +684,7 @@ describe('Consultation record', () => {
 
   it('item 7: edits the unsigned draft as a new revision under the clinician’s typed reason, prefilled with its content', async () => {
     await openEncounter()
-    fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit consultation note draft' }))
     const saved = within(card('Note'))
     const content = saved.getByLabelText(labelled('Clinical note')) as HTMLTextAreaElement
     expect(content.value).toBe('History\nCough for three days.')
@@ -697,7 +698,7 @@ describe('Consultation record', () => {
     expect(await screen.findByText('A new note revision was recorded.')).toBeTruthy()
     expect(api.addNoteRevision).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'note-1',
       { expectedRowVersion: 2, changeReason: 'Duration corrected', content: 'History\nCough for four days.' }, expect.any(String))
-    expect(screen.getByRole('button', { name: 'Edit draft' }).getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByRole('button', { name: 'Edit consultation note draft' }).getAttribute('aria-expanded')).toBe('false')
   })
 
   it('amends a signed note with today’s checks, reusing the key on retry', async () => {
@@ -995,7 +996,7 @@ describe('Consultation record', () => {
     await openEncounter()
     expect(await screen.findByText(READ_ONLY)).toBeTruthy()
     expect(actions().getByText('Nothing more to do here.')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Edit draft' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Edit consultation note draft' })).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Add diagnoses' })).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Upload a document' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Change this diagnosis' })).toBeNull()
@@ -1444,7 +1445,7 @@ describe('Consultation record: More actions, diagnoses with a note change, and v
 
   it('"Edit draft" takes New consultation’s diagnosis fields; the diagnosis is saved after the revision, a retry sending only it, under the same key', async () => {
     await openEncounter()
-    fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit consultation note draft' }))
     const saved = within(card('Note'))
     expect(saved.getByText('Optional. Start typing and pick from the list to fill its ICD-10 code, so it’s saved as this consultation’s diagnosis.')).toBeTruthy()
     expect((saved.getByLabelText(labelled('Code system')) as HTMLInputElement).placeholder).toBe('ICD-10')
@@ -1484,7 +1485,7 @@ describe('Consultation record: More actions, diagnoses with a note change, and v
 
   it('a draft form left after its revision was saved and its diagnosis refused reads the note again', async () => {
     await openEncounter()
-    fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit consultation note draft' }))
     const saved = within(card('Note'))
     fireEvent.change(saved.getByLabelText(labelled('Diagnosis')), { target: { value: 'Malaria (fictional)' } })
     fireEvent.change(saved.getByLabelText(labelled('Code system')), { target: { value: 'ICD-10' } })
@@ -1530,7 +1531,7 @@ describe('Consultation record: More actions, diagnoses with a note change, and v
   it('offers no diagnosis fields with a draft edit to a role that may write diagnoses but not read them, and adds none', async () => {
     staff.permissions = ALL.filter(permission => permission !== 'ehr.diagnosis.read')
     await openEncounter()
-    fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit consultation note draft' }))
     const saved = within(card('Note'))
     for (const label of ['Diagnosis', 'Code system', 'Code', 'Clinical status', 'Verification']) expect(saved.queryByLabelText(labelled(label))).toBeNull()
     fireEvent.change(saved.getByLabelText(labelled('Reason for revision')), { target: { value: 'Assessment added' } })
@@ -1557,7 +1558,7 @@ describe('Consultation record: More actions, diagnoses with a note change, and v
   it('offers no diagnosis fields with a note change without ehr.diagnosis.write', async () => {
     staff.permissions = ALL.filter(permission => permission !== 'ehr.diagnosis.write')
     await openEncounter()
-    fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit consultation note draft' }))
     expect(within(card('Note')).queryByLabelText(labelled('Code system'))).toBeNull()
     expect(within(card('Note')).getByLabelText(labelled('Clinical note'))).toBeTruthy()
   })
@@ -1758,7 +1759,7 @@ describe('Consultation record: "Try again" after a change made in a card whose l
     fireEvent.click(within(sentence()!).getByRole('button', { name: 'Try again' }))
     // Meanwhile a note is added: the page says that change's own outcome.
     fireEvent.click(actions().getByRole('button', { name: 'Add notes' }))
-    fireEvent.change(actions().getByLabelText(labelled('Note type')), { target: { value: 'Progress' } })
+    fireEvent.change(actions().getByLabelText(labelled('Note type')), { target: { value: 'Progress note' } })
     fireEvent.change(actions().getByLabelText(labelled('Title')), { target: { value: 'Evening review' } })
     fireEvent.change(actions().getByLabelText(labelled('Clinical note')), { target: { value: 'Fever settling.' } })
     fireEvent.click(actions().getByRole('button', { name: 'Save draft' }))
@@ -1962,5 +1963,89 @@ describe('QA 1 Dec: a document being checked for viruses', () => {
     await waitFor(() => expect(within(card('Documents')).getByRole('alert').textContent).toBe(SAID_UNAVAILABLE))
     await wait(300_000)
     expect(reads()).toBe(start + made + 1)
+  })
+})
+
+describe('Consultation record: QA on production, 1 Dec (F2 and the note type)', () => {
+  /** A progress note added after the consultation note: EHR lists notes newest first. */
+  const PROGRESS = {
+    id: 'note-2', patientId: PATIENT_ID, encounterId: ENCOUNTER_ID, createdAt: '2026-10-30T09:00:00.000Z',
+    noteType: 'Progress note', title: 'Evening review', status: 'draft', rowVersion: 1,
+  }
+  const CONSULTATION_REVISION = {
+    ...REVISION, content: 'History\nCough for three days.\n\nExamination\nChest clear.\n\nPlan\nFluids and review (fictional).',
+  }
+
+  function savedValues() {
+    const saved = within(card('Note'))
+    return Object.fromEntries(saved.getAllByRole('term').map(term => [term.textContent, term.nextElementSibling?.textContent]))
+  }
+
+  it('F2: keeps the consultation note, with its History, Examination and Plan, in the Note panel once a progress note is added', async () => {
+    staff.signedIn = SIGNED_IN
+    records['clinical-notes'] = [{ ...PROGRESS, createdBy: SIGNED_IN.accountId }, NOTE]
+    api.noteRevisions.mockImplementation(async (_f: string, _p: string, _e: string, noteId: string) =>
+      noteId === 'note-1' ? [CONSULTATION_REVISION] : [{ ...REVISION, id: 'rev-p', content: 'Fever settling.' }])
+    await openEncounter()
+    await waitFor(() => expect(savedValues().Note).toBe(CONSULTATION_REVISION.content))
+    expect(savedValues()['Note status']).toBe('draft')
+    // The consultation note's revisions are read, never the progress note's, for the panel.
+    expect(api.noteRevisions).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'note-1')
+    expect(api.noteRevisions).not.toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'note-2')
+    // The added note is listed below it: its type, its title, when and by whom.
+    const added = within(card('Note')).getByRole('list', { name: 'Added notes' })
+    const rows = within(added).getAllByRole('listitem')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.textContent).toContain('Progress note')
+    expect(rows[0]!.textContent).toContain('Evening review')
+    expect(rows[0]!.textContent).toContain(`Recorded ${formatWhen(PROGRESS.createdAt)}`)
+    expect(rows[0]!.textContent).toContain('by Demo Clinician')
+    // "Edit draft" says which note it edits, and edits the consultation note.
+    expect(within(card('Note')).queryByRole('button', { name: 'Edit draft' })).toBeNull()
+    fireEvent.click(within(card('Note')).getByRole('button', { name: 'Edit consultation note draft' }))
+    expect((within(card('Note')).getByLabelText(labelled('Clinical note')) as HTMLTextAreaElement).value).toBe(CONSULTATION_REVISION.content)
+  })
+
+  it('F2: says no one by name for an added note someone else wrote', async () => {
+    staff.signedIn = SIGNED_IN
+    records['clinical-notes'] = [{ ...PROGRESS, createdBy: COLLEAGUE.accountId }, NOTE]
+    await openEncounter()
+    const added = within(card('Note')).getByRole('list', { name: 'Added notes' })
+    expect(added.textContent).toContain('Progress note')
+    expect(added.textContent).not.toContain(' by ')
+  })
+
+  it('F2: lists no added notes while the consultation note is the only one', async () => {
+    await openEncounter()
+    expect(within(card('Note')).queryByRole('list', { name: 'Added notes' })).toBeNull()
+    expect(within(card('Note')).getByRole('button', { name: 'Edit consultation note draft' })).toBeTruthy()
+  })
+
+  it('item 6: the note type is an empty select whose first option is "Choose a note type", and says so when saved without one', async () => {
+    await openEncounter()
+    fireEvent.click(actions().getByRole('button', { name: 'Add notes' }))
+    const type = actions().getByLabelText(labelled('Note type')) as HTMLSelectElement
+    expect(type.tagName).toBe('SELECT')
+    expect(type.value).toBe('')
+    expect(type.options[0]!.textContent).toBe('Choose a note type')
+    expect(type.options[0]!.value).toBe('')
+    // The consultation already has its note: the types offered are the notes added to it.
+    expect(Array.from(type.options).slice(1).map(option => option.textContent)).toEqual(['Progress note', 'Procedure note', 'Referral note', 'Discharge note'])
+    fireEvent.change(actions().getByLabelText(labelled('Title')), { target: { value: 'Evening review' } })
+    fireEvent.change(actions().getByLabelText(labelled('Clinical note')), { target: { value: 'Fever settling.' } })
+    fireEvent.click(actions().getByRole('button', { name: 'Save draft' }))
+    expect(actions().getByText('Choose a note type.')).toBeTruthy()
+    expect(type.getAttribute('aria-invalid')).toBe('true')
+    expect(api.createRecord).not.toHaveBeenCalled()
+  })
+
+  it('item 6: offers "Consultation" first while the consultation has no note of its own yet', async () => {
+    records['clinical-notes'] = []
+    renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}`)
+    expect(await screen.findByRole('heading', { level: 1, name: consultationLabel(ENCOUNTER) })).toBeTruthy()
+    fireEvent.click(await actions().findByRole('button', { name: 'Add notes' }))
+    const type = actions().getByLabelText(labelled('Note type')) as HTMLSelectElement
+    expect(Array.from(type.options).map(option => option.textContent)).toEqual(['Choose a note type', 'Consultation', 'Progress note', 'Procedure note', 'Referral note', 'Discharge note'])
+    expect(type.value).toBe('')
   })
 })

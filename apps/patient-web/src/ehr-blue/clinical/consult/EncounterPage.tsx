@@ -26,11 +26,12 @@ import { vitalStatus } from '../triage/vitals'
 import { DiagnosesCard } from './Diagnoses'
 import { DocumentsCard } from './Documents'
 import {
-  AMEND_LABEL, CLOSING_STATUSES, COMPLETED_ERROR_WARNING, EDIT_DRAFT_LABEL, ENCOUNTER_CHANGED, ENCOUNTER_CREATED, ENCOUNTER_NOT_FOUND, ENCOUNTER_STATUS_UPDATED,
+  AMEND_LABEL, CLOSING_STATUSES, COMPLETED_ERROR_WARNING, ENCOUNTER_CHANGED, ENCOUNTER_CREATED, ENCOUNTER_NOT_FOUND, ENCOUNTER_STATUS_UPDATED,
   ENCOUNTERS_FAILED, GO_TO_NOTES, GO_TO_ORDERS, IMPORTED_VISIT, NO_CONSENT, OPEN_ORDERS, OPEN_PATIENT_AGAIN, REASON_SHORT, SIGNED_NOTES, encounterTransitions,
   NEW_DIAGNOSIS_FIELDS, NEW_DIAGNOSIS_INITIAL, NEW_DIAGNOSIS_REFUSED, NOTES_ARE_DRAFTS, NOTE_EIE_LABEL, NOTE_ON_LATER_PAGE, NOTE_STATUS_ON_LATER_PAGE, NOTE_STATUS_UPDATED, NO_COMPLAINT, NO_WRITE, REASON_FIELD, RECORD_NOT_SAVED, RECORD_SAVED, RELOAD_FAILED, RELOAD_NOTE,
   RELOAD_RECORD, REVISION_FAILED, REVISION_REASON_FIELD, REVISION_RECORDED, SAVE_DRAFT, SIGN_LABEL, STATUS_FAILED, TITLE, UPDATING,
-  WRITE_NOTE_LABEL, consultationNote, contentCheck, encounterClosesRecords, encounterTitle, encounterTypeLabel, field,
+  WRITE_NOTE_LABEL, ADDED_NOTE_TYPES, ADDED_NOTES_LABEL, CHOOSE_NOTE_TYPE, CHOOSE_NOTE_TYPE_ERROR, CONSULTATION_NOTE_TYPE, MORE_ADDED_NOTES,
+  addedNotes, consultationNote, contentCheck, editDraftLabel, noteTypeWords, encounterClosesRecords, encounterTitle, encounterTypeLabel, field,
   isoNow, newDiagnosisBody, newDiagnosisCheck, reasonCheck, recordStatus, refusedFieldErrors, retractionNotPermitted, rowVersion, text, useLatest,
 } from './encounters'
 import { NotesCard } from './Notes'
@@ -155,17 +156,26 @@ const AMEND_CONTENT: FieldDef = { key: 'content', label: 'Amendment', type: 'tex
 const AMEND_REASON: FieldDef = { key: 'reason', label: 'Reason', type: 'textarea', required: true, maxLength: 500 }
 /** The draft's content, then today's revision reason: an edit is a revision, recorded under the clinician's reason. */
 const EDIT_CONTENT: FieldDef = { key: 'content', label: 'Clinical note', type: 'textarea', required: true, maxLength: 100_000 }
-/** Today's "Add notes" fields and limits (Clinical.tsx RecordForm, clinical-notes). */
-const WRITE_FIELDS: readonly FieldDef[] = [
-  { key: 'noteType', label: 'Note type', required: true, placeholder: 'Consultation', maxLength: 80 },
-  { key: 'title', label: 'Title', required: true, maxLength: 240 },
-  { key: 'content', label: 'Clinical note', type: 'textarea', required: true, maxLength: 100_000 },
-]
+/**
+ * Today's "Add notes" fields and limits (Clinical.tsx RecordForm, clinical-notes). The note type is chosen from a list,
+ * starting empty: "Consultation" while the consultation has no note of its own yet, then the notes added to it.
+ */
+function writeFields(offersConsultation: boolean): readonly FieldDef[] {
+  return [
+    { key: 'noteType', label: 'Note type', required: true, blankLabel: CHOOSE_NOTE_TYPE,
+      options: offersConsultation ? [CONSULTATION_NOTE_TYPE, ...ADDED_NOTE_TYPES] : ADDED_NOTE_TYPES },
+    { key: 'title', label: 'Title', required: true, maxLength: 240 },
+    { key: 'content', label: 'Clinical note', type: 'textarea', required: true, maxLength: 100_000 },
+  ]
+}
 const writeCheck = (values: FormValues): FieldErrors => {
   const errors: Record<string, string> = {}
-  for (const key of ['noteType', 'title', 'content']) if (!text(values[key])) errors[key] = COMPLETE_FIELD
+  for (const key of ['title', 'content']) if (!text(values[key])) errors[key] = COMPLETE_FIELD
+  if (!text(values.noteType)) errors.noteType = CHOOSE_NOTE_TYPE_ERROR
   return errors
 }
+/** How many added notes the Note panel lists under the consultation note; the Notes card lists them all. */
+const ADDED_NOTES_SHOWN = 5
 
 type Asking = { readonly label: string; readonly word?: string; readonly description?: string; readonly answer: (yes: boolean) => void }
 /** One step of a save: it keeps its idempotency key while its input is unchanged, and is never sent again once done. */
@@ -546,7 +556,8 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
     }
   }
   if (writes.notes && reads.notes) {
-    actions.push({ id: 'write-note', label: WRITE_NOTE_LABEL, fields: WRITE_FIELDS, hint: NOTES_ARE_DRAFTS, submit: SAVE_DRAFT, nativeRequired: true, validate: writeCheck, run: writeNote })
+    const fields = writeFields(!note || recordStatus(note, 'unknown') === 'entered_in_error')
+    actions.push({ id: 'write-note', label: WRITE_NOTE_LABEL, fields, hint: NOTES_ARE_DRAFTS, submit: SAVE_DRAFT, nativeRequired: true, validate: writeCheck, run: writeNote })
   }
   if (writes.encounter) {
     // A completed visit's only change is EHR-C8a's entered in error, which changes none of its records itself: it says
@@ -598,6 +609,31 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
     const onLaterPage = !note && (notes.first?.length ?? 0) > 0 && (notes.cursors.length >= 2 || notes.next !== null)
     saved.push({ label: 'Note status', value: note ? statusLabel(recordStatus(note, 'unknown')) : onLaterPage ? NOTE_STATUS_ON_LATER_PAGE : '' })
     saved.push({ label: 'Note', value: onLaterPage ? NOTE_ON_LATER_PAGE : noteValue(notes, note, revisions, latest) })
+    // The notes added to the consultation since (a progress note), listed under its own note, never in its place.
+    const added = addedNotes(notes.first, note)
+    if (added.length > 0) {
+      saved.push({ label: ADDED_NOTES_LABEL, value: (
+        <>
+          <ul className="hid-ehr-clinical-history-list" aria-label={ADDED_NOTES_LABEL}>
+            {added.slice(0, ADDED_NOTES_SHOWN).map(item => {
+              const type = noteTypeWords(item)
+              const title = field(item, 'title')
+              const by = clinicianName(item, actor, chart.facilityId)
+              return (
+                <li key={item.id}>
+                  <strong>{type.charAt(0).toUpperCase() + type.slice(1)}</strong>
+                  {title && title.toLowerCase() !== type.toLowerCase() ? `: ${title}` : null}
+                  <span className="hid-ehr-clinical-cell-sub">
+                    {[statusLabel(recordStatus(item, 'unknown')), item.createdAt ? `Recorded ${formatWhen(item.createdAt)}` : '', by ? `by ${by}` : ''].filter(Boolean).join(' · ')}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+          {added.length > ADDED_NOTES_SHOWN ? <p>{MORE_ADDED_NOTES} <JumpLink to={NOTES_ANCHOR}>{GO_TO_NOTES}</JumpLink></p> : null}
+        </>
+      ) })
+    }
   }
 
   // Paper from what this page has read: the visit's active prescriptions (first page), and a discharge summary of the
@@ -711,7 +747,7 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
             {writes.notes && note?.status === 'draft' && seen ? (
               <div className="hid-ehr-clinical-consult-edit">
                 <EhrButton variant="secondary" aria-expanded={editing} onClick={() => { settle(); setEditing(open => !open) }}>
-                  {editing ? 'Cancel editing' : EDIT_DRAFT_LABEL}
+                  {editing ? 'Cancel editing' : editDraftLabel(note)}
                 </EhrButton>
                 {editing ? (
                   <RecordForm
