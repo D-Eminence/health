@@ -89,6 +89,30 @@ describe('the patient page’s Appointments card', () => {
     await waitFor(() => expect(screen.queryByText('Appointments')).toBeNull())
   })
 
+  it('shows nothing on a server error or lost connection while the page does not yet know appointments are served', async () => {
+    session.permissions = ['ehr.appointment.read', 'ehr.appointment.write']
+    for (const caught of [refused(503, 'DEPENDENCY_UNAVAILABLE'), refused(502, 'UPSTREAM_UNAVAILABLE'), refused(500, 'INTERNAL_ERROR'),
+      refused(0, 'NETWORK_ERROR'), refused(408, 'REQUEST_TIMEOUT')]) {
+      api.forPatient.mockReset()
+      api.forPatient.mockRejectedValue(caught)
+      const view = renderCard()
+      await waitFor(() => expect(api.forPatient).toHaveBeenCalledTimes(1))
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(screen.queryByText('Appointments')).toBeNull()
+      expect(screen.queryByText('The appointments could not be loaded.')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Book an appointment' })).toBeNull()
+      view.unmount()
+    }
+  })
+
+  it('says a server error in plain words once the page knows appointments are served', async () => {
+    session.permissions = ['ehr.appointment.read']
+    learnAppointmentsServed(true)
+    api.forPatient.mockRejectedValue(refused(503, 'DEPENDENCY_UNAVAILABLE'))
+    renderCard()
+    expect(await screen.findByText('The appointments could not be loaded.')).toBeDefined()
+  })
+
   it('says a refused read in plain words', async () => {
     session.permissions = ['ehr.appointment.read']
     api.forPatient.mockRejectedValue(refused(403, 'APPOINTMENT_NOT_ALLOWED'))
