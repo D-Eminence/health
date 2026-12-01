@@ -190,9 +190,13 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       // An unknown patient's record, made from the emergency board's New arrival (hid-system ID-7, 0145).
       'identity.unknownPatients',
       'identity.registrationCapabilities', 'identity.resolveNin', 'identity.registrationCase',
+      // SX-10: the registration list (mine, or the facility's for approvers).
+      'identity.registrationCases',
       'identity.registrationApprove', 'identity.registrationEnroll', 'identity.registrationLink',
       // hid-system 0130: registration at the desk without a NIN.
       'identity.registrationWithoutNin',
+      // hid-system 0138 (ID-6): Verify NIN later, for this facility's own patient registered without one.
+      'identity.linkPatientNin',
       'identity.organizationVerifyCac',
       // The in-person check of facility-assisted registration (hid-system #85, ADR-063).
       'identity.assistedVerifications',
@@ -241,7 +245,9 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       // The emergency department board: the board, an arrival, one record and its triage, move, visit link, disposition,
       // leave and cancel (hid-system ED-1, 0168; 404 before it, 503 while ED_BOARD_ENABLED is off).
       'ehr.edBoard', 'ehr.edAttendances', 'ehr.edAttendance', 'ehr.edAttendanceTriage', 'ehr.edAttendanceMove',
-      'ehr.edAttendanceVisit', 'ehr.edAttendanceDisposition', 'ehr.edAttendanceLeave', 'ehr.edAttendanceCancel'],
+      'ehr.edAttendanceVisit', 'ehr.edAttendanceDisposition', 'ehr.edAttendanceLeave', 'ehr.edAttendanceCancel',
+      // "Ordered by me": the member's own lab requests and prescriptions here, with their progress (hid-system 0143, MY-1).
+      'ehr.myOrders'],
     // Facility billing (docs/BILLING_SPEC.md; proposed routes) and the price catalogue it shows. Not demo requests.
     commercial: ['commercial.pricing', 'commercial.subscription', 'commercial.subscriptionTrial',
       'commercial.subscriptionCheckout', 'commercial.invoices',
