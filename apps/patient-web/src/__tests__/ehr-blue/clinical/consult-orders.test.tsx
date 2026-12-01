@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RELOAD_FAILED } from '../../../ehr-blue/clinical/consult/encounters'
 import { CONNECTED_ORDERS_NOTE, EncounterOrderPages, EncounterOrders, orderPath } from '../../../ehr-blue/clinical/consult/orders'
 import { OVERRIDES_NOT_SHOWN } from '../../../ehr-blue/clinical/consult/orders/AllergyOverrides'
-import { learnFrom } from '../../../ehr-blue/clinical/consult/orders/orders'
+import { learnFrom, ownDepartment } from '../../../ehr-blue/clinical/consult/orders/orders'
 import {
   ACK_REFUSED_ERROR, ALLERGY_CHANGED_ERROR, ALLERGY_TICK_AGAIN_ERROR, ALLERGY_TICK_AND_REASON_ERROR, MEDICINE_CHANGED_ERROR,
 } from '../../../ehr-blue/clinical/consult/orders/prescribingAllergies'
@@ -4317,7 +4317,7 @@ describe('Visit rehearsal (11 Nov): after a send, the order shows it was sent an
       labWorkItem: { id: 'lw-1', sourceEhrOrderId: LAB, sourceEhrOrderVersion: 2, status: 'accepted', acceptedAt: ACCEPTED_AT } })
     await openOrder('laboratory', LAB)
     setLists([], [labRequest({ status: 'active', rowVersion: 2 })])
-    await changeStatus('Activate and send to Lab', 'Results needed today', 'Lab request activated and accepted by Lab.')
+    await changeStatus('Activate and send to Lab', 'Results needed today', `Lab request activated and sent to ${FACILITY_NAME} laboratory.`)
     expect(await screen.findByText(SENT_TO_LAB)).toBeTruthy()
     expect(sendButtons('Send to Lab')).toHaveLength(0)
   })
@@ -4497,6 +4497,14 @@ describe('QA 1 Dec, item 5: a new lab order says it was ordered, and where it we
     expect(row.textContent).not.toContain(LAB)
     // A prescription's own status is unchanged.
     expect(within(within(list).getByRole('link', { name: 'Pharmacy · Amoxicillin' }).closest('li')!).getByText('Active')).toBeTruthy()
+  })
+
+  it('names the department by its facility, once: never "Demo Laboratory laboratory"', () => {
+    expect(ownDepartment('laboratory', 'Demo Hospital')).toBe('Demo Hospital laboratory')
+    expect(ownDepartment('pharmacy', ' Demo Hospital ')).toBe('Demo Hospital pharmacy')
+    expect(ownDepartment('laboratory', 'Demo Laboratory')).toBe('Demo Laboratory')
+    expect(ownDepartment('pharmacy', 'Demo Community Pharmacy')).toBe('Demo Community Pharmacy')
+    expect(ownDepartment('laboratory', '')).toBe('this hospital’s laboratory')
   })
 
   it('reads "Ordered" on its own page, with where it went as its progress', async () => {

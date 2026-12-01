@@ -111,8 +111,11 @@ export function ownProgressWords(kind: OrderKind, record: { readonly ownProgress
   }
 }
 
-/** The progress as a history row's line under its label (Detail.tsx HistoryItem `detail`), or none. */
-export function progressDetail(kind: OrderKind, record: ClinicalRecord): readonly string[] | undefined {
-  const progress = ownProgressText(kind, record)
+/**
+ * The progress as a history row's line under its label (Detail.tsx HistoryItem `detail`), or none. Given `laboratory`
+ * (orders.ts ownDepartment), a received lab request names it, as the visit's order rows do.
+ */
+export function progressDetail(kind: OrderKind, record: ClinicalRecord, laboratory?: string): readonly string[] | undefined {
+  const progress = ownProgressText(kind, record, undefined, laboratory)
   return progress ? [progress] : undefined
 }

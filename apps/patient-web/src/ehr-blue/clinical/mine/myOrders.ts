@@ -3,8 +3,9 @@ import { formatDate, formatDateTime } from '@hid/ui/display'
 import type { MyOrder, MyOrdersKindFilter } from '../../../staff/api'
 import { errorText } from '../../departments/parts/errors'
 import { lagosToday } from '../../departments/waiting/waitingRules'
-import { KINDS, priorityText } from '../consult/orders/orders'
+import { KINDS, orderStatusLabel, priorityText } from '../consult/orders/orders'
 import { ownProgressWords } from '../consult/orders/progress'
+import { statusWords } from '../parts/format'
 
 /*
  * "Ordered by me" (hid-system 0143, MY-1) in plain words: the member's own lab requests and prescriptions at this
@@ -172,9 +173,18 @@ export function priorityWords(order: MyOrder): string {
   return priorityText(order.priority)
 }
 
-/** ORD-3's progress words for the row ("Results ready 11:05", "Progress not available right now"), or null. */
-export function progressWords(order: MyOrder, now: Date = new Date()): string | null {
-  return ownProgressWords(order.kind === 'lab_request' ? 'laboratory' : 'pharmacy', order, now)
+/**
+ * ORD-3's progress words for the row ("Results ready 11:05", "Progress not available right now"), or null. Given
+ * `laboratory` (orders.ts ownDepartment), a lab request it received names it, as the consultation's Orders card does.
+ */
+export function progressWords(order: MyOrder, now: Date = new Date(), laboratory?: string): string | null {
+  return ownProgressWords(order.kind === 'lab_request' ? 'laboratory' : 'pharmacy', order, now, laboratory)
+}
+
+/** The row's status badge in the consultation's Orders card words: an active lab request is "Ordered" (QA of 1 Dec, item 5). */
+export function statusText(order: MyOrder): string {
+  if (!order.status) return 'Status not known'
+  return orderStatusLabel(order.kind === 'lab_request' ? 'laboratory' : 'pharmacy', order.status) ?? statusWords(order.status)
 }
 
 /** The patient's name as the row says it, never their Health ID. */

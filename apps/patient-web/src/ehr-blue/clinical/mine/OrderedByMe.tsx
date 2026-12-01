@@ -12,12 +12,12 @@ import { DeptPage, DeptSection, DeptUnavailable } from '../../departments/parts/
 import { birthDateText } from '../../departments/parts/format'
 import { bornText, healthIdEnding, lagosToday, sexText } from '../../departments/waiting/waitingRules'
 import { routeStatus } from '../consult/orders/Routing'
+import { ownDepartment } from '../consult/orders/orders'
 import { readOrderRoute } from '../consult/orders/words'
-import { statusWords } from '../parts/format'
 import {
   DESCRIPTION, EYEBROW, KIND_TABS, LOAD_FAILED, MORE_FAILED, PAGE_SIZE, RESTARTED, TITLE, UNAVAILABLE_MESSAGE, canUseOrderedByMe, coverageText,
   earliestSince, emptyText, firstKind, hiddenText, isSinceRefusal, kindWord, orderName, orderWord, orderedWhen, patientInSentence, patientName, priorityWords,
-  progressWords, refusalWords, showsLab, showsPrescriptions, sinceProblem, sinceRefusalWords,
+  progressWords, refusalWords, showsLab, showsPrescriptions, sinceProblem, sinceRefusalWords, statusText,
 } from './myOrders'
 import './mine.css'
 
@@ -44,7 +44,7 @@ export function OrderedByMe() {
   const lab = showsLab(permissions)
   const prescriptions = showsPrescriptions(permissions)
   // Keyed by what it shows too, so a change of role at the same facility starts again with the kinds it now shows.
-  return <MyOrdersDesk key={`${facility.id}|${lab}|${prescriptions}`} facilityId={facility.id} lab={lab} prescriptions={prescriptions} />
+  return <MyOrdersDesk key={`${facility.id}|${lab}|${prescriptions}`} facilityId={facility.id} facilityName={facility.name} lab={lab} prescriptions={prescriptions} />
 }
 
 export function OrderedByMeUnavailable() {
@@ -63,7 +63,11 @@ type Problem = { readonly text: string; readonly retry: boolean }
 const cancelled = (caught: unknown) => isHidApiError(caught) && caught.code === 'REQUEST_CANCELLED'
 const isCursorRefusal = (caught: unknown) => isHidApiError(caught) && caught.code === 'INVALID_CURSOR'
 
-function MyOrdersDesk({ facilityId, lab, prescriptions }: { readonly facilityId: string; readonly lab: boolean; readonly prescriptions: boolean }) {
+function MyOrdersDesk({ facilityId, facilityName, lab, prescriptions }: {
+  readonly facilityId: string; readonly facilityName: string; readonly lab: boolean; readonly prescriptions: boolean
+}) {
+  // This facility's own laboratory by name, as the consultation's Orders card names it (QA of 1 Dec, item 5).
+  const laboratory = ownDepartment('laboratory', facilityName)
   const [filters, setFilters] = useState<Filters>(() => ({ kind: firstKind(lab, prescriptions), openOnly: false, since: null }))
   const [list, setList] = useState<MyOrdersPage | null>(null)
   const [loading, setLoading] = useState<'first' | 'more' | null>('first')
@@ -211,7 +215,7 @@ function MyOrdersDesk({ facilityId, lab, prescriptions }: { readonly facilityId:
 
         {items.length > 0 ? (
           <ul className="hid-ehr-mine-list" aria-label={what}>
-            {items.map((order, index) => <OrderCard key={`${order.kind}:${order.orderId}`} order={order} index={index} />)}
+            {items.map((order, index) => <OrderCard key={`${order.kind}:${order.orderId}`} order={order} index={index} laboratory={laboratory} />)}
           </ul>
         ) : null}
 
@@ -231,14 +235,14 @@ const STATUS_TONES: Readonly<Record<string, EhrBadgeTone>> = {
 }
 
 /** One order: what it is, its status and progress, and whose it is; it opens only for the patient open now. */
-function OrderCard({ order, index }: { readonly order: MyOrder; readonly index: number }) {
+function OrderCard({ order, index, laboratory }: { readonly order: MyOrder; readonly index: number; readonly laboratory: string }) {
   const { activePatient } = useStaff()
   const openPatient = activePatient?.purpose === 'direct-care' ? activePatient.lookup.patient.patientId : null
   // By its place in the list: the order's and patient's ids stay out of the page's markup.
   const headingId = `my-order-${index}`
   const name = patientName(order)
   const what = orderWord(order.kind)
-  const progress = progressWords(order)
+  const progress = progressWords(order, undefined, laboratory)
   const priority = priorityWords(order)
   const ordered = orderedWhen(order.createdAt)
   const route = readOrderRoute(order.orderRoute)
@@ -251,7 +255,7 @@ function OrderCard({ order, index }: { readonly order: MyOrder; readonly index: 
         <p className="hid-ehr-mine-kind">{kindWord(order.kind)}</p>
         <h3 id={headingId} className="hid-ehr-mine-name">{orderName(order)}</h3>
         <div className="hid-ehr-mine-badges">
-          <EhrBadge tone={STATUS_TONES[order.status] ?? 'neutral'}>{order.status ? statusWords(order.status) : 'Status not known'}</EhrBadge>
+          <EhrBadge tone={STATUS_TONES[order.status] ?? 'neutral'}>{statusText(order)}</EhrBadge>
           {priority ? <EhrBadge tone={order.priority === 'routine' ? 'neutral' : 'caution'}>{priority}</EhrBadge> : null}
         </div>
         <dl className="hid-ehr-mine-facts">

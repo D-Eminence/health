@@ -10,7 +10,7 @@ import { MY_ORDERS_REFUSALS, dayWords, earliestSince, hiddenText, sinceProblem }
 import { lagosToday } from '../../../ehr-blue/departments/waiting/waitingRules'
 import { readMyOrdersPage } from '../../../staff/api'
 import { parse } from '../../cssRules'
-import { PATIENT_HID, PATIENT_ID, PATIENT_NAME, activePatient } from './harness'
+import { FACILITY_NAME, PATIENT_HID, PATIENT_ID, PATIENT_NAME, activePatient } from './harness'
 
 const mineCss = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../../ehr-blue/clinical/mine/mine.css'), 'utf8')
 
@@ -88,15 +88,20 @@ describe('Ordered by me', () => {
     expect(screen.getByText('Loading your orders…')).toBeDefined()
     const lab = await screen.findByRole('listitem', { name: 'Full blood count' })
     expect(within(lab).getByText('Lab request')).toBeDefined()
-    expect(within(lab).getByText('Active')).toBeDefined()
+    // An active lab request says "Ordered" and where it went, as the consultation's Orders card does (QA of 1 Dec, item 5).
+    expect(within(lab).getByText('Ordered', { selector: '.hid-ehr-mine-badges *' })).toBeDefined()
     expect(within(lab).getByText('Urgent')).toBeDefined()
-    expect(within(lab).getByText(/^Received/)).toBeDefined()
+    expect(within(lab).getByText(new RegExp(`^Sent to ${FACILITY_NAME} laboratory at `))).toBeDefined()
+    expect(within(lab).queryByText('Active')).toBeNull()
+    expect(within(lab).queryByText(/^Received/)).toBeNull()
     expect(within(lab).getByText(PATIENT_NAME)).toBeDefined()
     expect(within(lab).getByText('Female · Born 12 Apr 1990')).toBeDefined()
     expect(within(lab).getByLabelText('Health ID ending AAA2').textContent).toBe('•••• AAA2')
     const rx = screen.getByRole('listitem', { name: 'Amoxicillin 500 mg capsule' })
     expect(within(rx).getByText('Prescription')).toBeDefined()
     expect(within(rx).getByText(/^Dispensed/)).toBeDefined()
+    // A prescription's "Active" is its course of treatment, and stays.
+    expect(within(rx).getByText('Active')).toBeDefined()
     expect(screen.getByText('Showing the last 90 days and everything still open.')).toBeDefined()
     expect(orders.list).toHaveBeenCalledTimes(1)
     expect(orders.list.mock.calls[0]![0]).toBe('facility-demo-hospital')

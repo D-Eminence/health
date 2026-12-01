@@ -83,6 +83,12 @@ describe('a lab request’s own laboratory progress (ORD-3)', () => {
     expect(ownProgressText('pharmacy', order({ status: 'active', ownProgress: pharmacy('received', { receivedAt: AT_1040 }) }), NOW, 'Demo Hospital laboratory'))
       .toBe('Received 10:40')
   })
+
+  it('names the laboratory as a history row’s line too, so History and the Orders card agree', () => {
+    const record = order({ status: 'active', ownProgress: laboratory('received') })
+    expect(progressDetail('laboratory', record, 'Demo Hospital laboratory')).toEqual(['Sent to Demo Hospital laboratory'])
+    expect(progressDetail('laboratory', record)).toEqual(['Received'])
+  })
 })
 
 describe('what a backend without ORD-3, or a malformed value, leaves on the screen', () => {

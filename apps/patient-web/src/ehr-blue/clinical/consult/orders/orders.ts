@@ -45,13 +45,16 @@ export function text(value: unknown): string {
 }
 
 /**
- * This hospital's own laboratory or pharmacy, named by its facility, never by an id: "Demo Hospital laboratory". The
- * EHR's reads name no department, so the facility's name is the one there is.
+ * This hospital's own laboratory or pharmacy, named by its facility, never by an id: "Demo Hospital laboratory", or
+ * "Demo Laboratory" as it is for a facility named so. The EHR's reads name no department, so the facility's name is the
+ * one there is.
  */
 export function ownDepartment(kind: OrderKind, facilityName: string): string {
   const name = facilityName.trim()
   const department = kind === 'laboratory' ? 'laboratory' : 'pharmacy'
-  return name ? `${name} ${department}` : `this hospital’s ${department}`
+  if (!name) return `this hospital’s ${department}`
+  // A facility already named for it ("Demo Laboratory") is not said twice ("Demo Laboratory laboratory").
+  return name.toLowerCase().endsWith(department) ? name : `${name} ${department}`
 }
 
 /**

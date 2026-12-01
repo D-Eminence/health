@@ -61,6 +61,8 @@ export interface HistoryItem {
   readonly label: string
   readonly href?: string
   readonly status?: string
+  /** The status in the record kind's own words (StatusBadge `label`): an active lab request's "Ordered". */
+  readonly statusLabel?: string
   /**
    * A row that opens by an action rather than an address (a document's file): its label is a button drawn as the
    * row's link, disabled while it cannot be opened, busy (aria-busy) and ignoring presses (aria-disabled) while it is
@@ -105,7 +107,7 @@ export function HistoryCard({ items, empty = 'Nothing else for this patient yet.
                 {item.label}
               </button>
             ) : item.href ? <Link className="hid-ehr-clinical-link" to={item.href}>{item.label}</Link> : <span>{item.label}</span>
-            const status = item.status ? <StatusBadge status={item.status} /> : null
+            const status = item.status ? <StatusBadge status={item.status} label={item.statusLabel} /> : null
             return (
               <li key={item.key} className="hid-ehr-clinical-history-row">
                 {detailIds.length > 0 ? (

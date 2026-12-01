@@ -957,7 +957,8 @@ describe('Nursing observation record', () => {
       ['Pharmacy · Paracetamol 500 mg', `/provider/clinical/${ENCOUNTER_ID}/orders/pharmacy/${PRESCRIPTION_ID}`],
     ])
     const rows = within(history()).getAllByRole('listitem')
-    expect(rows.map(row => row.lastElementChild?.textContent)).toEqual(['In progress', 'Final', 'Active', 'Draft'])
+    // An active lab request reads "Ordered", as the consultation's Orders card says it (QA of 1 Dec, item 5).
+    expect(rows.map(row => row.lastElementChild?.textContent)).toEqual(['In progress', 'Final', 'Ordered', 'Draft'])
     expect(within(history()).queryByText(/c3333333/)).toBeNull()
     // Each kind is read once, as the encounter page reads it: the record's own read is the only notes read.
     expect(api.records).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'vitals')

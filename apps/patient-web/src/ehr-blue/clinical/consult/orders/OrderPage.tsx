@@ -367,7 +367,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     await chart.verify()
     const saved = await staffApi.updateRecord(chart.facilityId, chart.patientId, encounterId, info.record, record.id,
       withAllergyAcknowledgement({ expectedRowVersion, changeReason: why, status: next }, lab ? null : allergyAcknowledgement))
-    const outcome = toLab ? labHandoffOutcome(saved?.labHandoff ?? null, record.status === 'on_hold' ? 'resumed' : 'activated', rights.canSendToLab) : null
+    const outcome = toLab ? labHandoffOutcome(saved?.labHandoff ?? null, record.status === 'on_hold' ? 'resumed' : 'activated', rights.canSendToLab,
+      ownDepartment('laboratory', chart.facilityName)) : null
     if (toLab && saved?.labHandoff?.state === 'accepted') setSent(sentFrom('lab', saved.labWorkItem, rowVersion(saved.rowVersion)))
     // Activate or Resume of a prescription says what became of its send to this hospital's pharmacy (0133), when it says.
     const pharmacy = lab ? null : readPharmacyHandoff(saved?.pharmacyHandoff)
