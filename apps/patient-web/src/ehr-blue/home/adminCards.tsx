@@ -7,6 +7,7 @@ import { LoadingRows } from '../../kasuwa/parts'
 import { billingTotals, naira, useStaffCount, useStaffHref } from './dashboardCards'
 import { commerce, type BillSummary } from '../departments/commerce/api'
 import { naira as nairaKobo } from '../departments/commerce/money'
+import { quietUntilBillingServed } from '../departments/commerce/served'
 import { useCommerceRead } from '../departments/commerce/useCommerceRead'
 
 /**
@@ -57,12 +58,13 @@ export function HomeBillingCard() {
 /**
  * Patient billing today, read live (hid-system BILL-1 GET bills/summary: numbers only, no patient): what was billed,
  * collected, waived, owed by HMOs and still outstanding, for anyone who reads bills where billing answers. HMO cover is
- * owed, not collected (BILL-8). A 404 (not switched on here) shows nothing.
+ * owed, not collected (BILL-8). A 404 (not switched on here) shows nothing, and so does a server error, timeout or lost
+ * connection until billing has answered at the facility (quietUntilBillingServed: the gateway's 503 UPSTREAM_UNAVAILABLE).
  */
 export function HomeBillingTodayCard({ facilityId }: { readonly facilityId: string }) {
   const day = lagosDay()
   const read = useCommerceRead<BillSummary>(`bill-summary:${facilityId}:${day}`, signal => commerce.billSummary(facilityId, day, signal))
-  if (read.status === 'off') return null
+  if (read.status === 'off' || (read.status === 'error' && !read.data && quietUntilBillingServed(facilityId, read.failure))) return null
   const data = read.data
   return <Card aria-label="Patient billing today">
     <CardHeader as="h2" title="Patient billing" description={data ? `Today · ${data.billCount} ${data.billCount === 1 ? 'bill' : 'bills'}` : 'Today'} icon={ReceiptText} />

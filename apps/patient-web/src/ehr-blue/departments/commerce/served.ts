@@ -65,6 +65,21 @@ export function pointOfCareOpen(facilityId: string | null | undefined): boolean 
   return isDemoFacility(facilityId) || billingServed(facilityId) === true
 }
 
+/**
+ * Whether a failed billing read shows nothing: until a billing answer at this facility has been seen, a server error of
+ * any code, a timeout or a lost connection (as the patient page's Appointments card, #350 and #351). The production
+ * gateway answers every 502, 503 and 504 as its own 503 UPSTREAM_UNAVAILABLE, so billing's 503 BILLING_UNAVAILABLE (a
+ * database without 0162-0167, whose switched-on check is a function of 0162) arrives renamed, and the demo facilities,
+ * which show billing without asking, would otherwise show a broken card on Home. It learns nothing. Once billing has
+ * answered here, a failure is said in plain words, with Try again.
+ */
+export function quietUntilBillingServed(facilityId: string | null | undefined,
+  failure: { readonly status?: number; readonly code?: string } | undefined): boolean {
+  if (billingServed(facilityId) === true) return false
+  if (failure?.status === undefined) return true
+  return failure.status >= 500 || failure.status === 0 || failure.code === 'NETWORK_ERROR' || failure.code === 'REQUEST_TIMEOUT'
+}
+
 /** The same, re-rendering the caller when it is learned. */
 export function usePointOfCareOpen(facilityId: string | null | undefined): boolean {
   useSyncExternalStore(subscribeBillingServed, billingServedVersion, billingServedVersion)

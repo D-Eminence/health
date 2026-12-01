@@ -232,6 +232,31 @@ describe('whether billing answers at a facility', () => {
     expect(billingServed(FACILITY)).toBe(true)
   })
 
+  it('learns nothing from the gateway’s 503 UPSTREAM_UNAVAILABLE, and keeps such a failure quiet until billing has answered', async () => {
+    // The production gateway answers every 502, 503 and 504 as its own 503 UPSTREAM_UNAVAILABLE: billing's 503
+    // BILLING_UNAVAILABLE (a database without 0162-0167) arrives renamed. A read is tried three times.
+    const gateway = () => problem('UPSTREAM_UNAVAILABLE', 503, 'A required platform service is temporarily unavailable.')
+    const { commerce, billingServed, pointOfCareOpen, quietUntilBillingServed, learnBillingServed } = await client(gateway(), gateway(), gateway())
+    const renamed = await commerce.billSummary(FACILITY)
+    expect(renamed).toMatchObject({ ok: false, status: 503, code: 'UPSTREAM_UNAVAILABLE' })
+    expect(billingServed(FACILITY)).toBe(null)
+    expect(pointOfCareOpen(FACILITY)).toBe(false)
+    const failure = (status: number, code: string) => ({ status, code })
+    for (const quiet of [renamed as { status?: number; code?: string }, failure(500, 'INTERNAL_ERROR'), failure(502, 'BAD_GATEWAY'),
+      failure(504, 'GATEWAY_TIMEOUT'), failure(0, 'NETWORK_ERROR'), failure(408, 'REQUEST_TIMEOUT'), {}]) {
+      expect(quietUntilBillingServed(FACILITY, quiet)).toBe(true)
+    }
+    // A refusal in words is an answer of its own: said as it is.
+    expect(quietUntilBillingServed(FACILITY, failure(409, 'OVERPAYMENT'))).toBe(false)
+    expect(quietUntilBillingServed(FACILITY, failure(403, 'BILLING_NOT_ALLOWED'))).toBe(false)
+    // Once billing has answered at the facility, a failure is said, in plain words with Try again.
+    learnBillingServed(FACILITY, true)
+    expect(quietUntilBillingServed(FACILITY, renamed as { status?: number; code?: string })).toBe(false)
+    expect(quietUntilBillingServed(FACILITY, failure(0, 'NETWORK_ERROR'))).toBe(false)
+    // Another facility has not answered: quiet there still.
+    expect(quietUntilBillingServed('98d00002-0000-4000-8000-000000000001', renamed as { status?: number; code?: string })).toBe(true)
+  })
+
   it('always opens at the four demo facilities, and keeps the lab’s walk-ins and queued prescriptions there only', async () => {
     const { pointOfCareOpen, labCounterOpen, walkInQueueOpen, learnBillingServed } = await client()
     expect(pointOfCareOpen('98d00002-0000-4000-8000-000000000001')).toBe(true)
