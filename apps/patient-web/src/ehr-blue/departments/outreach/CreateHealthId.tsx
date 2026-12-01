@@ -412,10 +412,11 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
       onCreated({ healthId: answer.healthId, claimCode: answer.claimCode, claimExpiresAt: typeof until === 'string' ? until : undefined })
     } catch (caught) {
       // The answer was lost (no signal, or a timeout): it may have been made, and its claim code with it. outreach-api
-      // answers 503 OUTREACH_HEALTH_ID_UNAVAILABLE (or the gateway 502) when Identity did not answer in time, which may
-      // also come after it was made.
-      if (!isHidApiError(caught) || caught.status === 0 || caught.status === 408 || caught.status === 502 || caught.status === 504
-        || caught.code === 'OUTREACH_HEALTH_ID_UNAVAILABLE') {
+      // answers 503 OUTREACH_HEALTH_ID_UNAVAILABLE when Identity did not answer in time, which may also come after it was
+      // made; the production gateway answers that, and any 502 or 504 behind it, as its own 503 UPSTREAM_UNAVAILABLE
+      // (proxy_intercept_errors), so any 503 counts as unanswered here.
+      if (!isHidApiError(caught) || caught.status === 0 || caught.status === 408 || caught.status === 502 || caught.status === 503
+        || caught.status === 504 || caught.code === 'OUTREACH_HEALTH_ID_UNAVAILABLE') {
         unanswered.current = true
         setError(CREATE_UNANSWERED)
         return
