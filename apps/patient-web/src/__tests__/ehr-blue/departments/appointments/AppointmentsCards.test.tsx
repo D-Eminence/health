@@ -176,6 +176,18 @@ describe('Facility profile’s Appointment clinics', () => {
   const clinic = { clinicId: CLINIC, name: 'Medical outpatients', departmentCode: 'general_outpatient', defaultLengthMinutes: null, active: true, rowVersion: 3 }
   const FACILITY = '98d00002-0000-4000-8000-000000000002'
 
+  it('shows nothing to an administrator when the production gateway answers the switched-off clinics read with 503 UPSTREAM_UNAVAILABLE', async () => {
+    session.permissions = ['organization.manage']
+    api.clinics.mockRejectedValue(refused(503, 'UPSTREAM_UNAVAILABLE'))
+    api.settings.mockRejectedValue(refused(503, 'UPSTREAM_UNAVAILABLE'))
+    renderDept(<AppointmentClinics facilityId={FACILITY} permissions={session.permissions} />)
+    await waitFor(() => expect(api.clinics).toHaveBeenCalled())
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(screen.queryByText('The appointment clinics could not be loaded. Try again.')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(screen.queryByText('Appointment clinics')).toBeNull()
+  })
+
   it('lists the clinics and adds one with a fresh Idempotency-Key', async () => {
     session.permissions = ['organization.manage']
     api.clinics.mockResolvedValue({ items: [clinic] })
