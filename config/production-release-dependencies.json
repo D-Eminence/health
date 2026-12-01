@@ -3,16 +3,16 @@
   "declared": true,
   "backend_contract": "novu-v1",
   "reviewed_by": "D-Eminence",
-  "review_reference": "Each service pinned to its live source_commit. All services: production release backend-46651252472-1-0a0ed95711e0188e (backend #353, deployed 2026-12-01 about 13:13 UTC), built from 8579b318 (gateway libxml2 -r5 and OpenSSL -r2, OpenSSL findings renewed to 12 Dec, minimatch exception removed; carries 0154 from backend release G; all 13 components rebuilt). Re-pin under standing approval Q94 4/5.",
+  "review_reference": "Each service pinned to its live source_commit. identity-api, ehr-api, ocr-api, outreach-api and notification-api: production release backend-46661973800-1-cac60b52ebcd5f52 (backend release H, hid-system#354, Appointments 0155-0156, deployed 2026-12-01 about 14:12 UTC), built from 3d1a6fe4. gateway, lab-api, pharmacy-api and support-api: unchanged in release H, still release backend-46651252472-1-0a0ed95711e0188e (backend #353), built from 8579b318. Re-pin under standing approval Q94 4/5.",
   "backend_commits": {
     "gateway": "8579b3182f43a26f69e43f77c447946267b16f21",
-    "identity-api": "8579b3182f43a26f69e43f77c447946267b16f21",
-    "ehr-api": "8579b3182f43a26f69e43f77c447946267b16f21",
+    "identity-api": "3d1a6fe4ca46c9ee277cdc817dbdb4dd6a4f6122",
+    "ehr-api": "3d1a6fe4ca46c9ee277cdc817dbdb4dd6a4f6122",
     "lab-api": "8579b3182f43a26f69e43f77c447946267b16f21",
     "pharmacy-api": "8579b3182f43a26f69e43f77c447946267b16f21",
-    "ocr-api": "8579b3182f43a26f69e43f77c447946267b16f21",
-    "outreach-api": "8579b3182f43a26f69e43f77c447946267b16f21",
+    "ocr-api": "3d1a6fe4ca46c9ee277cdc817dbdb4dd6a4f6122",
+    "outreach-api": "3d1a6fe4ca46c9ee277cdc817dbdb4dd6a4f6122",
     "support-api": "8579b3182f43a26f69e43f77c447946267b16f21",
-    "notification-api": "8579b3182f43a26f69e43f77c447946267b16f21"
+    "notification-api": "3d1a6fe4ca46c9ee277cdc817dbdb4dd6a4f6122"
   }
 }

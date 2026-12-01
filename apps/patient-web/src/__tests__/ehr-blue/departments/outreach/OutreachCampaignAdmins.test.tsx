@@ -179,8 +179,11 @@ describe('creating a campaign', () => {
     expect(api.outreachCampaigns.mock.calls.length).toBeGreaterThan(reads)
   })
 
-  it('says a create whose answer was lost may be saved, reads the list again, and sends nothing by itself', async () => {
-    api.createOutreachCampaign.mockRejectedValue(new HidApiError(0, 'Network down', { code: 'NETWORK_ERROR' }))
+  it.each([
+    ['no signal', () => new HidApiError(0, 'Network down', { code: 'NETWORK_ERROR' })],
+    ['the gateway’s 503 UPSTREAM_UNAVAILABLE', () => new HidApiError(503, 'Unavailable', { code: 'UPSTREAM_UNAVAILABLE' })],
+  ])('says a create whose answer was lost (%s) may be saved, reads the list again, and sends nothing by itself', async (_, lost) => {
+    api.createOutreachCampaign.mockRejectedValue(lost())
     renderDept(<Outreach />)
     const form = await openForm()
     fireEvent.change(within(form).getByLabelText(/^Campaign name/), { target: { value: 'Demo market outreach' } })
