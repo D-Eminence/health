@@ -50,6 +50,8 @@ export interface HidApiErrorOptions {
   readonly retryInSeconds?: number | null
   /** The problem's `withdrawnReason` member: why a pharmacy item can no longer be worked (hid-system ORD-2, ORD-4). */
   readonly withdrawnReason?: string | null
+  /** The problem's `field` member: the one request field a refusal names (hid-system BILL-1 VALIDATION_FAILED). */
+  readonly field?: string | null
   readonly cause?: unknown
 }
 
@@ -104,6 +106,12 @@ export class HidApiError extends Error {
    * never on the text. A code only; null when the problem has none.
    */
   readonly withdrawnReason: string | null
+  /**
+   * The problem's `field` member: the one request field a refusal names, by its DTO name (hid-system BILL-1, 400
+   * VALIDATION_FAILED with `field: billLineId`), so a page marks that field and never reads the text. A name only, never
+   * a submitted value; null when the problem has none.
+   */
+  readonly field: string | null
 
   constructor(status: number, message: string, options: HidApiErrorOptions = {}) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause })
@@ -120,6 +128,7 @@ export class HidApiError extends Error {
     this.required = options.required ?? null
     this.retryInSeconds = options.retryInSeconds ?? null
     this.withdrawnReason = options.withdrawnReason ?? null
+    this.field = options.field ?? null
   }
 
   /** True when the caller should send the user back through authentication. */

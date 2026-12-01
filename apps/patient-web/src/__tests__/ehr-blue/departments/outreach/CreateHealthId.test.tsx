@@ -441,6 +441,18 @@ describe('Create Health ID with no email: a lost answer', () => {
     expect(await within(region()).findByText(CLAIM_CODE_LOST)).toBeTruthy()
   })
 
+  it('the gateway’s 503 UPSTREAM_UNAVAILABLE (its name for that 503 in production) also counts as unanswered', async () => {
+    api.createUnverifiedOutreachHealthId.mockRejectedValueOnce(new HidApiError(503, 'x', { code: 'UPSTREAM_UNAVAILABLE' }))
+      .mockRejectedValueOnce(new HidApiError(409, 'x', { code: 'OUTREACH_HEALTH_ID_ALREADY_CREATED', details: { healthId: 'HID-UNVER1' } }))
+    renderSection()
+    await want()
+    await press(within(region()).getByRole('radio', { name: /^No email/ }))
+    await press(within(region()).getByRole('button', { name: 'Create Health ID' }))
+    expect(await within(region()).findByText(CREATE_UNANSWERED)).toBeTruthy()
+    await press(within(region()).getByRole('button', { name: 'Create Health ID' }))
+    expect(await within(region()).findByText(CLAIM_CODE_LOST)).toBeTruthy()
+  })
+
   it('“already created” at Send code leaves how it was made to the registration read again (by email: the Forgot password line)', async () => {
     api.startOutreachHealthId.mockRejectedValueOnce(new HidApiError(409, 'x', { code: 'OUTREACH_HEALTH_ID_ALREADY_CREATED', details: { healthId: 'HID-ZDEMAA' } }))
     renderSection()
