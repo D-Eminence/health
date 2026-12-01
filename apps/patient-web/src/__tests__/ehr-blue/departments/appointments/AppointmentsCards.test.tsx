@@ -113,6 +113,19 @@ describe('the patient page’s Appointments card', () => {
     expect(await screen.findByText('The appointments could not be loaded.')).toBeDefined()
   })
 
+  it('asks nothing on the next patient after the gateway’s 503 UPSTREAM_UNAVAILABLE', async () => {
+    session.permissions = ['ehr.appointment.read', 'ehr.appointment.write']
+    api.forPatient.mockRejectedValue(refused(503, 'UPSTREAM_UNAVAILABLE'))
+    const first = renderCard()
+    await waitFor(() => expect(api.forPatient).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByText('Appointments')).toBeNull())
+    first.unmount()
+    renderCard()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(screen.queryByText('Appointments')).toBeNull()
+    expect(api.forPatient).toHaveBeenCalledTimes(1)
+  })
+
   it('says a refused read in plain words', async () => {
     session.permissions = ['ehr.appointment.read']
     api.forPatient.mockRejectedValue(refused(403, 'APPOINTMENT_NOT_ALLOWED'))

@@ -144,7 +144,7 @@ describe('what the page learns and hands on, in memory only', () => {
   it('never learns "served" from a server error, the gateway, or a check made before the flag', () => {
     // ehr-api restarting or down while the flag is still off: none of these says the routes are switched on.
     for (const caught of [
-      refused(503, 'UPSTREAM_UNAVAILABLE'), refused(500, 'INTERNAL_ERROR'), refused(504, 'GATEWAY_TIMEOUT'),
+      refused(500, 'INTERNAL_ERROR'), refused(504, 'GATEWAY_TIMEOUT'),
       refused(502, 'BAD_GATEWAY'), refused(401, 'UNAUTHENTICATED'), refused(429, 'RATE_LIMITED'),
       refused(400, 'VALIDATION_FAILED'), refused(403, 'PERMISSION_DENIED'), refused(0, 'NETWORK_ERROR'),
       refused(0, 'REQUEST_TIMEOUT'), refused(0, 'REQUEST_CANCELLED'), new TypeError('Failed to fetch'),
@@ -153,11 +153,19 @@ describe('what the page learns and hands on, in memory only', () => {
       expect(appointmentsServed()).toBeNull()
     }
     // So the flag's own answer that follows is still heard, and the page stays unlisted.
-    learnFrom(refused(503, 'UPSTREAM_UNAVAILABLE'))
     learnFrom(refused(503, 'APPOINTMENTS_NOT_AVAILABLE'))
     expect(appointmentsServed()).toBe(false)
     learnFrom(refused(500, 'INTERNAL_ERROR'))
     expect(appointmentsServed()).toBe(false)
+  })
+
+  it('learns "not served" from the gateway’s 503 UPSTREAM_UNAVAILABLE, its name for the flag’s answer, until an answer says served', () => {
+    learnFrom(refused(503, 'UPSTREAM_UNAVAILABLE'))
+    expect(appointmentsServed()).toBe(false)
+    learnFrom()
+    expect(appointmentsServed()).toBe(true)
+    learnFrom(refused(503, 'UPSTREAM_UNAVAILABLE'))
+    expect(appointmentsServed()).toBe(true)
   })
 
   it('learns "served" from the appointments routes’ own refusals, which come only with the flag on', () => {
