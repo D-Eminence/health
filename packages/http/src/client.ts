@@ -438,7 +438,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         }
         rawBody = await untilAborted(response.text(), attemptSignal.signal)
       } catch (error) {
-        throw failure(error)
+        // An error answer's status has already arrived, so it decides: a problem body that fails, or stalls until the
+        // deadline, is read as absent (a 401 still refreshes the session; a 4xx is not turned into a retryable network
+        // error). Only the caller's own abort overrides it.
+        if (response.ok || spec.signal?.aborted) throw failure(error)
+        rawBody = ''
       }
     } finally {
       attemptSignal.dispose()

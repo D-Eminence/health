@@ -189,6 +189,61 @@ describe('the deadline covers the body read', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('reports the caller\'s abort as REQUEST_CANCELLED even when the body is not tied to the signal', async () => {
+    const fetchStub = stalledFetch([{}])
+    const client = makeClient(fetchStub.impl)
+    const caller = new AbortController()
+    const outcome = watch(client.post('/records-create', {}, { auth: 'none', signal: caller.signal }))
+
+    await headersArrive()
+    await vi.advanceTimersByTimeAsync(TIMEOUT_MS / 2)
+    caller.abort()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(outcome.settled).toBe(true)
+    expect(outcome.error).toMatchObject({ status: 0, code: 'REQUEST_CANCELLED', retryable: false })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('stops the body read of a shared read once every caller has left it', async () => {
+    const fetchStub = stalledFetch([{}])
+    const client = makeClient(fetchStub.impl)
+    const callers = [new AbortController(), new AbortController()]
+    const outcomes = callers.map(caller => watch(client.get('/patients-records', { auth: 'none', signal: caller.signal })))
+
+    await headersArrive()
+    callers[0]!.abort()
+    await vi.advanceTimersByTimeAsync(0)
+    // One caller still waits: the shared read and its deadline go on.
+    expect(fetchStub.signals[0]?.aborted).toBe(false)
+    expect(vi.getTimerCount()).toBe(1)
+
+    callers[1]!.abort()
+    await vi.advanceTimersByTimeAsync(0)
+
+    for (const outcome of outcomes) {
+      expect(outcome.error).toMatchObject({ status: 0, code: 'REQUEST_CANCELLED', retryable: false })
+    }
+    expect(fetchStub.signals[0]?.aborted).toBe(true)
+    expect(fetchStub.calls).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('keeps a download whose blob fails before the deadline a retryable network error', async () => {
+    const fetchStub = stalledFetch([{ contentType: 'text/csv' }])
+    const client = makeClient(fetchStub.impl)
+    const outcome = watch(client.get('/exports/users', { auth: 'none', responseType: 'download', retry: NO_RETRY }))
+
+    await headersArrive()
+    await vi.advanceTimersByTimeAsync(TIMEOUT_MS / 2)
+    fetchStub.bodies[0]!.fail(new TypeError('Failed to fetch'))
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(outcome.settled).toBe(true)
+    expect(outcome.error).toMatchObject({ status: 0, code: 'NETWORK_ERROR', retryable: true })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('ends a download whose blob stalls at the deadline as the 408', async () => {
     const fetchStub = stalledFetch([{ contentType: 'text/csv' }])
     const client = makeClient(fetchStub.impl)
@@ -201,16 +256,67 @@ describe('the deadline covers the body read', () => {
     expect(outcome.error).toMatchObject({ status: 408, code: 'REQUEST_TIMEOUT', retryable: true })
   })
 
-  it('covers an error answer\'s body too: a stalled problem body is the 408, not the status it never finished', async () => {
+  it('ends an error answer\'s stalled problem body at the deadline with its own status, which decides', async () => {
     const fetchStub = stalledFetch([{ status: 500 }])
     const client = makeClient(fetchStub.impl)
     const outcome = watch(client.post('/records-create', {}, { auth: 'none' }))
 
     await headersArrive()
+    await vi.advanceTimersByTimeAsync(TIMEOUT_MS - 1)
+    expect(outcome.settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(outcome.settled).toBe(true)
+    expect(outcome.error).toBeInstanceOf(HidApiError)
+    expect(outcome.error).toMatchObject({ status: 500, retryable: true })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('keeps a 4xx whose problem body fails before the deadline the 4xx, not a retryable network error', async () => {
+    const fetchStub = stalledFetch([{ status: 403 }])
+    const client = makeClient(fetchStub.impl)
+    const outcome = watch(client.get('/patients-records', { auth: 'none' }))
+
+    await headersArrive()
+    fetchStub.bodies[0]!.fail(new TypeError('Failed to fetch'))
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(outcome.settled).toBe(true)
+    expect(outcome.error).toMatchObject({ status: 403, retryable: false })
+    expect(fetchStub.calls).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('still refreshes the session for a 401 whose problem body stalled until the deadline', async () => {
+    const fetchStub = stalledFetch([{ status: 401, failOnAbort: true }, '{"ok":true}'])
+    const refreshSession = vi.fn(async () => {})
+    const onUnauthorized = vi.fn()
+    const client = makeClient(fetchStub.impl, { sessionMode: 'cookie', refreshSession, onUnauthorized })
+    const outcome = watch(client.post('/records-create', {}))
+
+    await headersArrive()
     await vi.advanceTimersByTimeAsync(TIMEOUT_MS)
 
     expect(outcome.settled).toBe(true)
-    expect(outcome.error).toMatchObject({ status: 408, code: 'REQUEST_TIMEOUT', retryable: true })
+    expect(outcome.error).toBeUndefined()
+    expect(outcome.value).toEqual({ ok: true })
+    expect(refreshSession).toHaveBeenCalledTimes(1)
+    expect(onUnauthorized).not.toHaveBeenCalled()
+    expect(fetchStub.calls).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the caller\'s abort during an error answer\'s body read REQUEST_CANCELLED', async () => {
+    const fetchStub = stalledFetch([{ status: 500 }])
+    const client = makeClient(fetchStub.impl)
+    const caller = new AbortController()
+    const outcome = watch(client.post('/records-create', {}, { auth: 'none', signal: caller.signal }))
+
+    await headersArrive()
+    caller.abort()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(outcome.error).toMatchObject({ status: 0, code: 'REQUEST_CANCELLED', retryable: false })
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('retries a read whose body stalled, exactly as it retries a fetch that timed out', async () => {
