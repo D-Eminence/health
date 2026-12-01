@@ -290,7 +290,7 @@ describe('Consultation documents with types: once served', () => {
     learnDocumentTypesServed(true)
     staff.activePatient = activePatient('emergency')
     renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}`)
-    expect(screen.getByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(screen.getByText('Emergency access is read-only: you can’t add notes, diagnoses, orders or documents.')).toBeTruthy()
     expect(screen.queryByLabelText('Document type')).toBeNull()
     expect(api.documents).not.toHaveBeenCalled()
     expect(api.uploadDocument).not.toHaveBeenCalled()

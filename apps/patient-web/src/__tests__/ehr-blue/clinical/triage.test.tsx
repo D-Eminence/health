@@ -272,7 +272,7 @@ describe('Triage & Vitals list', () => {
   it('gives an emergency patient the read-only gate: nothing is read or offered here', () => {
     staff.activePatient = activePatient('emergency')
     open()
-    expect(screen.getByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(screen.getByText('Emergency access is read-only: you can’t record vitals.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Create record' })).toBeNull()
     expect(api.encounters).not.toHaveBeenCalled()
     expect(api.records).not.toHaveBeenCalled()
@@ -619,7 +619,7 @@ describe('New triage & vitals', () => {
     view.unmount()
     staff.activePatient = activePatient('emergency')
     open('/new')
-    expect(screen.getByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(screen.getByText('Emergency access is read-only: you can’t record vitals.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Save record' })).toBeNull()
   })
 

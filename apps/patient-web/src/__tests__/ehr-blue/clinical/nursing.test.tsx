@@ -207,7 +207,7 @@ describe('Nursing observations list', () => {
   it('gives an emergency patient the read-only gate, and asks for a patient when none is open', () => {
     staff.activePatient = activePatient('emergency')
     const view = open()
-    expect(screen.getByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(screen.getByText('Emergency access is read-only: you can’t record observations.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Create record' })).toBeNull()
     expect(api.records).not.toHaveBeenCalled()
     view.unmount()
@@ -807,7 +807,7 @@ describe('Nursing observation record', () => {
   it('gives an emergency patient the read-only gate', () => {
     staff.activePatient = activePatient('emergency')
     open(RECORD)
-    expect(screen.getByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(screen.getByText('Emergency access is read-only: you can’t record observations.')).toBeTruthy()
     expect(api.encounter).not.toHaveBeenCalled()
     expect(api.records).not.toHaveBeenCalled()
   })

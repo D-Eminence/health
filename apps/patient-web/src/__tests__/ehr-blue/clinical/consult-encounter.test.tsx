@@ -1002,7 +1002,7 @@ describe('Consultation record', () => {
   it('shows the read-only emergency notice and reads nothing for an emergency patient', () => {
     staff.activePatient = activePatient('emergency')
     renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}`)
-    expect(screen.getByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(screen.getByText('Emergency access is read-only: you can’t add notes, diagnoses, orders or documents.')).toBeTruthy()
     expect(api.encounter).not.toHaveBeenCalled()
     expect(api.records).not.toHaveBeenCalled()
   })

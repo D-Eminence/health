@@ -736,7 +736,7 @@ describe('New consultation', () => {
     staff.activePatient = activePatient('emergency')
     open('/new')
     expect(screen.getByRole('heading', { level: 1, name: 'New consultation' })).toBeTruthy()
-    expect(screen.getByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(screen.getByText('Emergency access is read-only: you can’t start a consultation.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Start consultation' })).toBeNull()
   })
 

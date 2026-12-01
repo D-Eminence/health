@@ -6,7 +6,7 @@ import { staffApi, type ClinicalRecord, type DocumentRecord, type Encounter, typ
 import { refusalText } from '../../../staff/fieldProblem'
 import type { PrintJob } from '../../../print/printPaper'
 import { isDemoFacility } from '../../blueFacilities'
-import { ChartGate, useChart, type Chart } from '../parts/chart'
+import { ChartGate, EMERGENCY_NO_NOTES, useChart, type Chart } from '../parts/chart'
 import {
   ActionList, ConfirmAction, DetailGrid, DetailMeta, HistoryCard, SavedRecord, VersionsCard, type HistoryItem, type VersionItem,
 } from '../parts/Detail'
@@ -48,7 +48,7 @@ export function EncounterPage() {
   return (
     <>
       <RecordHeading title={TITLE} backHref={href()} />
-      <ChartGate>{open => <EncounterLoader chart={open} />}</ChartGate>
+      <ChartGate emergencyNotice={EMERGENCY_NO_NOTES}>{open => <EncounterLoader chart={open} />}</ChartGate>
     </>
   )
 }

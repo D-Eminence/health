@@ -3,7 +3,7 @@ import { useId, useMemo, useState } from 'react'
 import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import type { ClinicalRecord, Encounter } from '../../../../staff/api'
 import { usesNovuBackend } from '../../../../backendContract'
-import { ChartGate, type Chart } from '../../parts/chart'
+import { ChartGate, EMERGENCY_NO_ORDERS, type Chart } from '../../parts/chart'
 import { ErrorBox, Loading, RecordNotFound } from '../../parts/Notices'
 import { StatusBadge } from '../../parts/StatusBadge'
 import { useWorkspaceHref } from '../../parts/Workspace'
@@ -32,11 +32,11 @@ export function orderPath(encounterId: string, kind: OrderKind, orderId: string)
  * Orders raised from an encounter: prescriptions and lab requests, sending them to Pharmacy, Lab or a pharmacy or
  * laboratory at another facility, and what the receiving facility reported. Mounted by the consultation workspace at
  * `:recordId/orders/*`, inside its <ChartProvider>: "new/pharmacy", "new/laboratory", "pharmacy/:orderId" and
- * "laboratory/:orderId". Emergency access never reaches them (ChartGate draws its read-only notice).
+ * "laboratory/:orderId". Under emergency access they say they can't be used (EMERGENCY_NO_ORDERS).
  */
 export function EncounterOrderPages() {
   const { recordId = '' } = useParams()
-  return <ChartGate>{chart => <OrderPages chart={chart} encounterId={recordId} />}</ChartGate>
+  return <ChartGate emergencyNotice={EMERGENCY_NO_ORDERS}>{chart => <OrderPages chart={chart} encounterId={recordId} />}</ChartGate>
 }
 
 function OrderPages({ chart, encounterId }: { chart: Chart; encounterId: string }) {

@@ -305,9 +305,12 @@ describe('Connected orders', () => {
   })
 
   it('shows nothing of orders for an emergency patient, and the order pages show the read-only notice', async () => {
+    // QA 1 Dec item 7: said on the page, even to a role that may open the emergency summary, not sent there silently.
+    staff.permissions = [...staff.permissions, 'identity.break-glass.write']
     staff.activePatient = activePatient('emergency')
     open(`${ENCOUNTER_ID}/orders/new/pharmacy`)
-    expect(await screen.findByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(await screen.findByText('Emergency access is read-only: you can’t place or change orders.')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Open read-only emergency summary →' }).getAttribute('href')).toBe('/provider/emergency/summary')
     expect(screen.queryByRole('form')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull()
     expect(api.records).not.toHaveBeenCalled()
@@ -2246,7 +2249,7 @@ describe('Hand-off 06: the open patient and this consultation carry in on New la
     api.reportedHealthProfile.mockClear()
     staff.activePatient = activePatient('emergency')
     open(`${ENCOUNTER_ID}/orders/new/pharmacy`)
-    expect(await screen.findByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(await screen.findByText('Emergency access is read-only: you can’t place or change orders.')).toBeTruthy()
     expect(screen.queryByLabelText(labelled('Medication'))).toBeNull()
     expect(api.reportedHealthProfile).not.toHaveBeenCalled()
   })

@@ -7,7 +7,9 @@ import { NOTES_ARE_DRAFTS, NO_COMPLAINT, NO_WRITE as CONSULT_NO_WRITE } from '..
 import { KINDS } from '../../../ehr-blue/clinical/consult/orders/orders'
 import { NO_CHANGES } from '../../../ehr-blue/clinical/consult/orders/words'
 import { NO_VITALS } from '../../../ehr-blue/clinical/consult/Vitals'
-import { ACCESS_ENDED, OPEN_EMERGENCY_SUMMARY } from '../../../ehr-blue/clinical/parts/chart'
+import {
+  ACCESS_ENDED, EMERGENCY_NO_CONSULTATION, EMERGENCY_NO_NOTES, EMERGENCY_NO_VITALS, OPEN_EMERGENCY_SUMMARY,
+} from '../../../ehr-blue/clinical/parts/chart'
 import { TriageWorkspace } from '../../../ehr-blue/clinical/triage/TriageWorkspace'
 import { NO_WRITE as TRIAGE_NO_WRITE } from '../../../ehr-blue/clinical/triage/records'
 import { consultationLabel } from '../../../plainLabels'
@@ -369,10 +371,10 @@ describe('rows 3.3-8 and 3.3-29: emergency access opens the read-only emergency 
   it('takes a role that may open the summary straight there from the chart, with no extra click', async () => {
     staff.permissions = ['ehr.encounter.read', 'identity.break-glass.write']
     staff.activePatient = activePatient('emergency')
-    renderApp(`/provider/clinical/${ENCOUNTER_ID}`)
+    renderApp('/provider/clinical')
     expect(await screen.findByText('Emergency summary page')).toBeTruthy()
     expect(screen.getByTestId('address').textContent).toBe('/provider/emergency/summary')
-    expect(api.encounter).not.toHaveBeenCalled()
+    expect(api.encounters).not.toHaveBeenCalled()
   })
 
   it('links to it in classic’s words for a role that may not open it here', async () => {
@@ -382,6 +384,73 @@ describe('rows 3.3-8 and 3.3-29: emergency access opens the read-only emergency 
     expect(OPEN_EMERGENCY_SUMMARY).toBe('Open read-only emergency summary →')
     expect(await screen.findByRole('link', { name: 'Open read-only emergency summary →' })).toBeTruthy()
     expect(screen.queryByText('Open the emergency summary')).toBeNull()
+  })
+})
+
+describe('QA 1 Dec item 7: a page that adds to the record says emergency access is read-only, where its form would be', () => {
+  const BREAK_GLASS = ['ehr.encounter.read', 'ehr.encounter.write', 'ehr.vital.read', 'ehr.vital.write', 'ehr.note.read', 'ehr.note.write',
+    'ehr.prescription.read', 'ehr.prescription.write', 'identity.break-glass.write']
+  const SUMMARY_LINK = { name: 'Open read-only emergency summary →' }
+
+  async function saysReadOnly(sentence: string) {
+    const notice = (await screen.findByText(sentence)).closest('[role]') as HTMLElement
+    expect(within(notice).getByRole('link', SUMMARY_LINK).getAttribute('href')).toBe('/provider/emergency/summary')
+  }
+
+  it('Triage & Vitals says it, with no Create record, and stays on the page', async () => {
+    expect(EMERGENCY_NO_VITALS).toBe('Emergency access is read-only: you can’t record vitals.')
+    staff.permissions = [...BREAK_GLASS]
+    staff.activePatient = activePatient('emergency')
+    renderApp('/provider/triage')
+    await saysReadOnly(EMERGENCY_NO_VITALS)
+    expect(screen.getByRole('heading', { level: 1, name: 'Triage & Vitals' })).toBeTruthy()
+    expect(screen.getByTestId('address').textContent).toBe('/provider/triage')
+    expect(screen.queryByText('Emergency summary page')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Create record' })).toBeNull()
+    expect(api.encounters).not.toHaveBeenCalled()
+    expect(api.records).not.toHaveBeenCalled()
+  })
+
+  it('New triage & vitals says it where the form would be, with no form', async () => {
+    staff.permissions = [...BREAK_GLASS]
+    staff.activePatient = activePatient('emergency')
+    renderApp('/provider/triage/new')
+    await saysReadOnly(EMERGENCY_NO_VITALS)
+    expect(screen.getByRole('heading', { level: 1, name: 'New triage & vitals' })).toBeTruthy()
+    expect(screen.getByTestId('address').textContent).toBe('/provider/triage/new')
+    expect(screen.queryByRole('button', { name: 'Save record' })).toBeNull()
+    expect(document.querySelector('form')).toBeNull()
+  })
+
+  it('a vitals record says it, with no correction offered', async () => {
+    staff.permissions = [...BREAK_GLASS]
+    staff.activePatient = activePatient('emergency')
+    renderApp(`/provider/triage/${ENCOUNTER_ID}~f0000000-0000-4000-8000-000000000001`)
+    await saysReadOnly(EMERGENCY_NO_VITALS)
+    expect(screen.queryByRole('button', { name: 'Correct these vitals' })).toBeNull()
+    expect(api.records).not.toHaveBeenCalled()
+  })
+
+  it('a consultation says notes, diagnoses, orders and documents can’t be added, and reads nothing', async () => {
+    expect(EMERGENCY_NO_NOTES).toBe('Emergency access is read-only: you can’t add notes, diagnoses, orders or documents.')
+    staff.permissions = [...BREAK_GLASS]
+    staff.activePatient = activePatient('emergency')
+    renderApp(`/provider/clinical/${ENCOUNTER_ID}`)
+    await saysReadOnly(EMERGENCY_NO_NOTES)
+    expect(screen.getByTestId('address').textContent).toBe(`/provider/clinical/${ENCOUNTER_ID}`)
+    expect(api.encounter).not.toHaveBeenCalled()
+    expect(api.records).not.toHaveBeenCalled()
+  })
+
+  // The order pages say EMERGENCY_NO_ORDERS (consult-orders.test.tsx: this file draws them as a stand-in).
+  it('New consultation says it too, with no form', async () => {
+    expect(EMERGENCY_NO_CONSULTATION).toBe('Emergency access is read-only: you can’t start a consultation.')
+    staff.permissions = [...BREAK_GLASS]
+    staff.activePatient = activePatient('emergency')
+    renderApp('/provider/clinical/new')
+    await saysReadOnly(EMERGENCY_NO_CONSULTATION)
+    expect(screen.getByTestId('address').textContent).toBe('/provider/clinical/new')
+    expect(screen.queryByRole('button', { name: 'Start consultation' })).toBeNull()
   })
 })
 

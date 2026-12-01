@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { staffApi, type Encounter, type VitalMeasurements } from '../../../staff/api'
 import { refusalText } from '../../../staff/fieldProblem'
 import { isDemoFacility } from '../../blueFacilities'
-import { ChartGate, useChart, type Chart } from '../parts/chart'
+import { ChartGate, EMERGENCY_NO_VITALS, useChart, type Chart } from '../parts/chart'
 import { formatWhen, statusWords } from '../parts/format'
 import { KeyValueList } from '../parts/KeyValueList'
 import { ErrorBox, Loading, RecordHeading } from '../parts/Notices'
@@ -28,7 +28,7 @@ export function NewTriage() {
   return (
     <>
       <RecordHeading title={NEW_TITLE} backHref={href()} />
-      <ChartGate>{open => <NewTriageForm chart={open} />}</ChartGate>
+      <ChartGate emergencyNotice={EMERGENCY_NO_VITALS}>{open => <NewTriageForm chart={open} />}</ChartGate>
     </>
   )
 }

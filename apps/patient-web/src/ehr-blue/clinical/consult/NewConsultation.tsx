@@ -5,7 +5,7 @@ import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { staffApi, type ConsultationInput, type ConsultationSaved, type Encounter } from '../../../staff/api'
 import { FIELDS_REFUSED, refusalText, refusedFields } from '../../../staff/fieldProblem'
-import { ChartGate, useChart, type Chart } from '../parts/chart'
+import { ChartGate, EMERGENCY_NO_CONSULTATION, useChart, type Chart } from '../parts/chart'
 import { RecordHeading } from '../parts/Notices'
 import { RecordForm, type FieldDef, type FieldErrors, type FormValues, type SubmitOutcome } from '../parts/RecordForm'
 import { useWorkspaceHref } from '../parts/Workspace'
@@ -23,7 +23,7 @@ export function NewConsultation() {
   return (
     <>
       <RecordHeading title={NEW_TITLE} backHref={href()} />
-      <ChartGate>{open => <NewConsultationForm chart={open} />}</ChartGate>
+      <ChartGate emergencyNotice={EMERGENCY_NO_CONSULTATION}>{open => <NewConsultationForm chart={open} />}</ChartGate>
     </>
   )
 }
