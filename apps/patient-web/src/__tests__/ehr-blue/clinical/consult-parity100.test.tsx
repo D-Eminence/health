@@ -122,10 +122,10 @@ describe('row 1b: the refusal of a change without write access is classic’s (C
 })
 
 describe('rows 3 and 3b: the Vitals card on the consultation page', () => {
-  it('says classic’s empty sentence, and the order lists say "encounter" too (row 5a)', async () => {
+  it('says classic’s empty sentence; the order lists say "consultation" (row 5a, QA 1 Dec)', async () => {
     expect(NO_VITALS).toBe('No vitals for this encounter.')
-    expect(KINDS.pharmacy.empty).toBe('No prescriptions for this encounter.')
-    expect(KINDS.laboratory.empty).toBe('No lab requests for this encounter.')
+    expect(KINDS.pharmacy.empty).toBe('No prescriptions for this consultation.')
+    expect(KINDS.laboratory.empty).toBe('No lab requests for this consultation.')
     vitals = []
     await openVisit()
     expect(await card('Vitals').findByText('No vitals for this encounter.')).toBeTruthy()
@@ -508,7 +508,7 @@ describe('rows 3.3-40 and 3.3-41: the documents', () => {
     cleanup()
     api.documents.mockResolvedValue({ items: [], nextCursor: null })
     await openVisit()
-    expect(await card('Documents').findByText('No documents for this encounter.')).toBeTruthy()
+    expect(await card('Documents').findByText('No documents for this consultation.')).toBeTruthy()
   })
 
   it('says classic’s note and refusal on the upload', async () => {

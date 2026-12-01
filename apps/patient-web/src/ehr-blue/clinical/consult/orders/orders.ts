@@ -19,18 +19,18 @@ export interface KindInfo {
   readonly title: string
   /** Today's word for one order. */
   readonly what: string
-  /** Classic's empty list sentence (staff/routes/Clinical.tsx:1853: "No {tab label} for this encounter."), word for word. */
+  /** Classic's empty list sentence (staff/routes/Clinical.tsx:1853: "No {tab label} for this encounter."), with "consultation" for "encounter" (the word on blue screens). */
   readonly empty: string
 }
 
 export const KINDS: Readonly<Record<OrderKind, KindInfo>> = {
   pharmacy: {
     record: 'prescriptions', route: 'prescription', read: 'ehr.prescription.read', write: 'ehr.prescription.write',
-    title: 'Pharmacy', what: 'prescription', empty: 'No prescriptions for this encounter.',
+    title: 'Pharmacy', what: 'prescription', empty: 'No prescriptions for this consultation.',
   },
   laboratory: {
     record: 'lab-requests', route: 'lab_request', read: 'ehr.lab-request.read', write: 'ehr.lab-request.write',
-    title: 'Laboratory', what: 'lab request', empty: 'No lab requests for this encounter.',
+    title: 'Laboratory', what: 'lab request', empty: 'No lab requests for this consultation.',
   },
 }
 

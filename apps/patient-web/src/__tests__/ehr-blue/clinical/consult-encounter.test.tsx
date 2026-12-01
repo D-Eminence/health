@@ -1304,7 +1304,7 @@ describe('Consultation record: documents', () => {
   it('shows the empty and failed states', async () => {
     api.documents.mockResolvedValue({ items: [], nextCursor: null })
     await openEncounter()
-    expect(within(card('Documents')).getByText('No documents for this encounter.')).toBeTruthy()
+    expect(within(card('Documents')).getByText('No documents for this consultation.')).toBeTruthy()
   })
 
   it('item 3: links a clean document to today’s OCR page with the ids in router state only, as today', async () => {
@@ -1803,5 +1803,79 @@ describe('Visit rehearsal (11 Nov): the note’s signing row in Earlier versions
     const summaries = versionSummaries()
     expect(summaries.at(-1)).toBe(`${formatWhen('2026-11-11T02:15:18.929Z')} · Version 2 · Signed`)
     expect(summaries.join('\n')).not.toMatch(/Sign note|Draft · Sign/)
+  })
+})
+
+/**
+ * QA on production (1 Dec): an uploaded document stayed "Being checked for viruses" until the page was reloaded. While a
+ * listed document is being checked, the card reads the list again by itself (the same documents read), after 5 seconds
+ * and then twice as long each time up to 30 seconds, for 2 minutes at most, then offers Refresh. It reads nothing when
+ * no document is being checked, and stops once none is, or once the card is gone.
+ */
+describe('QA 1 Dec: a document being checked for viruses', () => {
+  const CHECKING = { ...DOCUMENT, id: 'doc-2', fileName: 'wound.jpg', mediaType: 'image/jpeg', sizeBytes: 57344, scanStatus: 'pending' }
+  const reads = () => api.documents.mock.calls.length
+  const row = (fileName: string) => (within(card('Documents')).getByText(fileName).closest('li') as HTMLElement).textContent
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+  beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  async function openWith(items: unknown[]) {
+    api.documents.mockResolvedValue({ items, nextCursor: null })
+    await openEncounter()
+    await within(card('Documents')).findByText((items[items.length - 1] as { fileName: string }).fileName)
+    return reads()
+  }
+
+  it('shows the scan’s answer by itself, with no reload, and then reads nothing more', async () => {
+    const start = await openWith([DOCUMENT, CHECKING])
+    expect(row('wound.jpg')).toContain('JPEG image · 56 KB · Being checked for viruses')
+    api.documents.mockResolvedValue({ items: [DOCUMENT, { ...CHECKING, scanStatus: 'clean' }], nextCursor: null })
+    await wait(4_000)
+    expect(reads()).toBe(start)
+    await wait(1_000)
+    await waitFor(() => expect(row('wound.jpg')).toContain('JPEG image · 56 KB · Checked'))
+    expect(reads()).toBe(start + 1)
+    expect(api.documents).toHaveBeenLastCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID)
+    expect((within(card('Documents')).getByRole('button', { name: 'Open file wound.jpg' }) as HTMLButtonElement).disabled).toBe(false)
+    await wait(300_000)
+    expect(reads()).toBe(start + 1)
+  })
+
+  it('waits longer each time, stops after 2 minutes and offers Refresh, which reads it again', async () => {
+    const start = await openWith([CHECKING])
+    // 5, 10, 20, 30 and 30 seconds, then the 25 left of the 2 minutes: six reads in all.
+    let made = 0
+    for (const gap of [5_000, 10_000, 20_000, 30_000, 30_000, 25_000]) {
+      await wait(gap - 1_000)
+      expect(reads()).toBe(start + made)
+      await wait(1_000)
+      made += 1
+      await waitFor(() => expect(reads()).toBe(start + made))
+    }
+    expect(await within(card('Documents')).findByText(/^A document is still being checked for viruses\. Refresh to see if the check has finished\./)).toBeTruthy()
+    await wait(600_000)
+    expect(reads()).toBe(start + 6)
+    expect(row('wound.jpg')).toContain('Being checked for viruses')
+    api.documents.mockResolvedValue({ items: [{ ...CHECKING, scanStatus: 'clean' }], nextCursor: null })
+    fireEvent.click(within(card('Documents')).getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(row('wound.jpg')).toContain('Checked'))
+    expect(reads()).toBe(start + 7)
+    expect(within(card('Documents')).queryByText(/still being checked/)).toBeNull()
+    expect(within(card('Documents')).queryByRole('button', { name: 'Refresh' })).toBeNull()
+  })
+
+  it('reads nothing again while no document is being checked (an unfinished upload is not being checked)', async () => {
+    const start = await openWith([DOCUMENT, { ...CHECKING, status: 'initiated' }])
+    await wait(300_000)
+    expect(reads()).toBe(start)
+  })
+
+  it('stops once the card is gone', async () => {
+    const start = await openWith([CHECKING])
+    cleanup()
+    await wait(300_000)
+    expect(reads()).toBe(start)
   })
 })

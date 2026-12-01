@@ -1,5 +1,5 @@
 import { formatDateTime } from '@hid/ui/display'
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
 import { Route, Routes, useParams } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,7 +13,7 @@ import {
 import { PHARMACY_NOT_TOLD } from '../../../ehr-blue/clinical/consult/orders/words'
 import { parseAllergyList } from '../../../staff/allergies'
 import { ALLERGIES_NOT_SHOWN, ALLERGIES_UNREAD, NOTHING_REPORTED } from '../../../ehr-blue/clinical/patients/AllergiesCard'
-import { useRecordList } from '../../../ehr-blue/clinical/consult/records'
+import { forgetListsChanged, useRecordList } from '../../../ehr-blue/clinical/consult/records'
 import {
   ACK_NOT_ACCEPTED, ACK_REASON_HINT, ACK_REASON_LONG, ACK_REASON_NO_WORD, ACK_REASON_SHORT, ALLERGY_GO_AHEAD_ERROR, ALLERGY_WARNING_CHANGED,
   ALLERGY_WARNING_UNREAD, NO_WARNING_NOT_SAFE, tickError, tickLabel,
@@ -98,6 +98,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   forgetWrongPatientServed()
   forgetLateCorrectionServed()
+  forgetListsChanged()
   staff.permissions = [...READ_WRITE]
   staff.activePatient = activePatient()
   staff.setActivePatient.mockImplementation(value => { staff.activePatient = value; return true })
@@ -296,8 +297,8 @@ describe('Connected orders', () => {
   it('says today’s empty sentences, and a refused read', async () => {
     setLists([], [])
     open(ENCOUNTER_ID)
-    expect(await screen.findByText('No prescriptions for this encounter.')).toBeTruthy()
-    expect(screen.getByText('No lab requests for this encounter.')).toBeTruthy()
+    expect(await screen.findByText('No prescriptions for this consultation.')).toBeTruthy()
+    expect(screen.getByText('No lab requests for this consultation.')).toBeTruthy()
   })
 
   it('shows a refused read in the design’s error box', async () => {
@@ -4553,5 +4554,88 @@ describe('QA 1 Dec, item 5: a new lab order says it was ordered, and where it we
     expect(statusSubmit(action)).toBeTruthy()
     expect(screen.queryByText(/New status/)).toBeNull()
     expect(screen.queryByRole('button', { name: 'Update status' })).toBeNull()
+  })
+})
+
+/**
+ * QA on production (1 Dec): the consultation's Orders list said "No prescriptions" right after a prescription was saved.
+ * A list read that is not fresh may join one started before the save (the HTTP client merges identical reads in flight),
+ * which answers the list as it was. Here such a read answers what EHR held before the save; only a fresh one sees it.
+ */
+describe('QA 1 Dec: the consultation’s Orders list after a save', () => {
+  function staleUntilFresh(after: Record<string, unknown[]>) {
+    api.records.mockImplementation(async (_f: string, _p: string, _e: string, kind: string, page?: { fresh?: boolean }) => ({
+      items: page?.fresh ? after[kind] ?? [] : [], nextCursor: null,
+    }))
+  }
+  const freshReads = (kind: string) => api.records.mock.calls.filter(call => call[3] === kind && (call[4] as { fresh?: boolean } | undefined)?.fresh === true).length
+
+  async function backToConsultation() {
+    fireEvent.click(screen.getByRole('button', { name: 'Back to consultation' }))
+    return within(await screen.findByRole('list', { name: 'Orders from this consultation' }))
+  }
+
+  it('shows a saved prescription in the Orders list as soon as the consultation opens again', async () => {
+    setLists([], [])
+    open(ENCOUNTER_ID)
+    expect(await screen.findByText('No prescriptions for this consultation.')).toBeTruthy()
+    staleUntilFresh({ prescriptions: [prescription()] })
+    fireEvent.click(screen.getByRole('button', { name: 'New prescription' }))
+    const save = await screen.findByRole('button', { name: 'Save draft' })
+    change('Medication', 'Amoxicillin')
+    change('Dose quantity', '500')
+    change('Dose unit', 'mg')
+    change('Frequency', 'Twice daily')
+    change('Instructions', 'After meals')
+    fireEvent.click(save)
+    await confirmPatient(SAVE_RX(), 'Save prescription')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Amoxicillin' })).toBeTruthy()
+    const before = freshReads('prescriptions')
+    const list = await backToConsultation()
+    expect(list.getByRole('link', { name: 'Pharmacy · Amoxicillin' })).toBeTruthy()
+    expect(screen.queryByText('No prescriptions for this consultation.')).toBeNull()
+    // The prescriptions are read afresh once; the lab requests, which the save did not change, as today.
+    expect(freshReads('prescriptions')).toBe(before + 1)
+    expect(api.records).toHaveBeenLastCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'lab-requests')
+    // Opened again later, with nothing saved since, the list is read as today again.
+    cleanup()
+    api.records.mockClear()
+    open(ENCOUNTER_ID)
+    await screen.findByRole('region', { name: 'Available actions' })
+    await waitFor(() => expect(api.records).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'prescriptions'))
+    expect(freshReads('prescriptions')).toBe(0)
+  })
+
+  it('shows a saved lab request in the Orders list as soon as the consultation opens again', async () => {
+    setLists([], [])
+    open(ENCOUNTER_ID)
+    expect(await screen.findByText('No lab requests for this consultation.')).toBeTruthy()
+    staleUntilFresh({ 'lab-requests': [labRequest()] })
+    api.createRecord.mockResolvedValue(labRequest())
+    fireEvent.click(screen.getByRole('button', { name: 'New lab request' }))
+    await screen.findByRole('button', { name: 'Create lab request' })
+    change('Test code system', 'LOINC')
+    change('Test code', '718-7')
+    change('Test display', 'Haemoglobin')
+    fireEvent.click(screen.getByRole('button', { name: 'Create lab request' }))
+    await confirmPatient(SAVE_LAB(), 'Save draft')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Haemoglobin' })).toBeTruthy()
+    const list = await backToConsultation()
+    expect(list.getByRole('link', { name: 'Laboratory · Haemoglobin' })).toBeTruthy()
+    expect(screen.queryByText('No lab requests for this consultation.')).toBeNull()
+  })
+
+  it('shows a change made on the order’s page (Activate) in the Orders list when the consultation opens again', async () => {
+    await openOrder('pharmacy', RX)
+    staleUntilFresh({ prescriptions: [prescription({ status: 'active', rowVersion: 2 })] })
+    api.updateRecord.mockResolvedValue(prescription({ status: 'active', rowVersion: 2 }))
+    // As the order page's other tests change a status: its form, a reason, and its submit.
+    fireEvent.click(screen.getByRole('button', { name: /^Activate/ }))
+    const reason = screen.queryByLabelText(labelled('Reason for change'))
+    if (reason) fireEvent.change(reason, { target: { value: 'Ready to give' } })
+    fireEvent.submit((reason ?? screen.getAllByRole('button', { name: /^Activate/ }).at(-1)!).closest('form')!)
+    await waitFor(() => expect(api.updateRecord).toHaveBeenCalledTimes(1))
+    const list = await backToConsultation()
+    expect(within(list.getByRole('link', { name: 'Pharmacy · Amoxicillin' }).closest('li') as HTMLElement).getByText('Active')).toBeTruthy()
   })
 })

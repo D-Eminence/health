@@ -175,18 +175,47 @@ export function pagerProps(list: RecordList<unknown>) {
 }
 
 /**
- * The encounter's records of one kind (`records(facility, patient, encounter, kind)` first, then today's pages).
+ * The visit lists a save on another page changed (an order created, or changed on its own page), by list: the next
+ * first read of each (the visit page's Orders card, or Connected history's) is fresh, so it never joins a read started
+ * before the save (the HTTP client merges identical reads in flight) and shows what was saved. Held in memory only.
+ */
+const changedElsewhere = new Set<string>()
+
+function listScope(chart: Pick<Chart, 'facilityId' | 'patientId'>, encounterId: string, kind: RecordKind): string {
+  return JSON.stringify([chart.facilityId, chart.patientId, encounterId, kind])
+}
+
+/** A save on another page changed this visit's list of `kind`: it is read afresh when it is next shown. */
+export function markListChanged(chart: Pick<Chart, 'facilityId' | 'patientId'>, encounterId: string, kind: RecordKind) {
+  changedElsewhere.add(listScope(chart, encounterId, kind))
+}
+
+/** Forgets every list marked changed (tests). */
+export function forgetListsChanged() {
+  changedElsewhere.clear()
+}
+
+/**
+ * The encounter's records of one kind (`records(facility, patient, encounter, kind)` first, then today's pages; the
+ * first read is fresh once a save on another page changed the list, markListChanged).
  * `learn` is given every answer, as today's page learns from an orders answer what the order pages need.
  */
 export function useRecordList(chart: Chart, encounterId: string, kind: RecordKind, enabled: boolean, learn?: (answer: Page<ClinicalRecord>) => void): RecordList<ClinicalRecord> {
   const { facilityId, patientId } = chart
+  const scope = listScope(chart, encounterId, kind)
   const told = <P extends Page<ClinicalRecord>>(answer: P) => { learn?.(answer); return answer }
   // Novu's vitals are read with those entered in error (listRead), so each shows with "Entered in error", as EHR answers it.
   const reader: Reader<ClinicalRecord> = {
-    first: async () => told(await readRecords({ facilityId, patientId }, encounterId, kind)),
+    first: async () => {
+      if (!changedElsewhere.has(scope)) return told(await readRecords({ facilityId, patientId }, encounterId, kind))
+      const answer = told(await readRecords({ facilityId, patientId }, encounterId, kind, { cursor: undefined, fresh: true }))
+      // Only once read: a read that failed leaves the mark for the next.
+      changedElsewhere.delete(scope)
+      return answer
+    },
     page: async (cursor, fresh) => told(await readRecords({ facilityId, patientId }, encounterId, kind, { cursor, fresh })),
   }
-  return usePagedList(JSON.stringify([facilityId, patientId, encounterId, kind]), enabled, reader, 'Records could not be loaded.')
+  return usePagedList(scope, enabled, reader, 'Records could not be loaded.')
 }
 
 /**

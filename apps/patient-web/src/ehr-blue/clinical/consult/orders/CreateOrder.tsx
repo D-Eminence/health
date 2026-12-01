@@ -19,6 +19,7 @@ import { useConfirm } from '../../parts/confirm'
 import { ErrorBox, Loading, RecordHeading } from '../../parts/Notices'
 import { RecordForm, type FieldDef, type FieldErrors, type FormValue, type FormValues, type SubmitOutcome } from '../../parts/RecordForm'
 import { useWorkspaceHref } from '../../parts/Workspace'
+import { markListChanged } from '../records'
 import {
   checkDetails, detailsBody, detailsRefusal, fillsDetails, ROUTED_DETAILS_NOT_SENT, takesDispensingDetails, withDetailFields,
 } from '../../../prescriptionDetails'
@@ -280,6 +281,8 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
       }
       const saved = await staffApi.createRecord(chart.facilityId, chart.patientId, encounterId, 'prescriptions',
         withAllergyAcknowledgement(body, acknowledgement), key)
+      // The consultation's Orders list shows it as soon as the consultation opens again.
+      markListChanged(chart, encounterId, 'prescriptions')
       attempt.clear()
       ack.clear()
       if (typeof saved?.id === 'string') {
@@ -437,6 +440,8 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
     } catch (caught) {
       const handoff = isHidApiError(caught) && (caught.code === 'LAB_HANDOFF_REFUSED' || caught.code === 'LAB_HANDOFF_UNCONFIRMED')
       if (!activeLab || (!handoff && refusedFields(caught).length > 0)) throw caught
+      // The request may have been saved even so: the consultation's Orders list is read afresh when it opens again.
+      markListChanged(chart, encounterId, 'lab-requests')
       if (!handoff) {
         const items = await reload()
         const said = refusalText(caught, 'The lab request could not be created.')
@@ -455,6 +460,7 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
         && item.testCodeSystem === body.testCodeSystem && item.testCode === body.testCode)?.id : undefined
       return open(requestId, { warning }, items)
     }
+    markListChanged(chart, encounterId, 'lab-requests')
     attempt.clear()
     if (activeLab && !saved) {
       await reload()
@@ -472,6 +478,7 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
 
   const createAndSend = async (body: Record<string, unknown>, key: string, destination: NonNullable<DestinationChoice['destination']>, attestationTextVersion: string) => {
     const saved = await staffApi.createRecord(chart.facilityId, chart.patientId, encounterId, 'lab-requests', body, key)
+    markListChanged(chart, encounterId, 'lab-requests')
     attempt.clear()
     const savedId = typeof saved?.id === 'string' ? saved.id : undefined
     const savedVersion = rowVersion(saved?.rowVersion)

@@ -29,6 +29,7 @@ import { ErrorBox, Loading, NoActions, RecordNotFound } from '../../parts/Notice
 import { RecordForm, type FieldErrors, type FormValues, type SubmitOutcome } from '../../parts/RecordForm'
 import { useClinical, useWorkspaceHref } from '../../parts/Workspace'
 import { RELOAD_FAILED } from '../encounters'
+import { markListChanged } from '../records'
 import {
   KINDS, mayBeSent, orderRights, orderStatusLabel, orderTitle, ownDepartment, patientWord, priorityText, readOrder, routeOf, sentFrom, text, useFlash,
   type OrderKind, type Sent,
@@ -234,6 +235,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     // today's), and the lock stays until the latest read lands.
     const seq = ++readSeq.current
     setReloading(true)
+    // A change (or an attempt at one) here changes the consultation's Orders list too: read afresh when it opens again.
+    markListChanged(chartRef.current, encounterId, KINDS[kind].record)
     try {
       const read = await readOrder(chartRef.current, encounterId, kind, orderId, true)
       if (seq !== readSeq.current) return null
