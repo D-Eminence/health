@@ -20,8 +20,9 @@ export function isAppointmentsPage(page: { readonly path: string; readonly statu
  * "Appointments are not available yet".
  *
  * It reads the facility's clinic list (route 9: names and lengths, no patient), sent once (NO_RETRY in staff/api.ts).
- * Any answer, or a refusal other than 404 or 503, says served; a 404 or 503 says not served; a failed read (no
- * connection) says nothing, and the next page load asks again. What is learned lasts for the page's life, in memory
+ * An answer, or a refusal from the appointments routes themselves (an APPOINTMENT_ code), says served; a 404 or 503
+ * APPOINTMENTS_NOT_AVAILABLE says not served; anything else (a server error, the gateway's 503 UPSTREAM_UNAVAILABLE while
+ * ehr-api restarts, no connection) says nothing, and the next page load asks again. What is learned lasts for the page's life, in memory
  * only, and every appointment read a page makes teaches the same (appointmentRules.ts learnFrom).
  */
 export function useAppointmentsProbe(facilityId: string | undefined, opens: boolean): void {

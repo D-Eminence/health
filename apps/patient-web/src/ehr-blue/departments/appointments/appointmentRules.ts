@@ -329,7 +329,8 @@ export function newKey(): string {
 // ---- Whether Health ID serves appointments here ----------------------------------
 // Learned from the backend's own answers, in memory for the page's life (as readingLearningServed.ts): a read answering
 // 404 (an ehr-api before 0155) or 503 APPOINTMENTS_NOT_AVAILABLE (the flag is off) says not served, only while nothing has
-// said otherwise; any answer says served, once and for all. Until then null, and the page is listed.
+// said otherwise; an answer from the appointments routes themselves says served, once and for all (learnFrom). Until then
+// null, and the page is not listed (page.tsx).
 
 type Served = boolean | null
 let served: Served = null
@@ -355,13 +356,26 @@ export function forgetAppointmentsServed(): void {
   changed()
 }
 
-/** Records what an answer or a refusal says about whether appointments are served. */
+/**
+ * Whether a refusal could only have come from the appointments routes themselves, with the flag on: a 4xx carrying one of
+ * their own APPOINTMENT_ codes. ehr-api checks the flag before anything else of theirs (appointments.controller.ts
+ * staffContext), so such a refusal says they are served. Nothing else does: not a 5xx (ehr-api restarting or down, and
+ * the gateway's 503 UPSTREAM_UNAVAILABLE for it), not a refusal the sign-in, the gateway or ehr-api's request checks give
+ * before the flag is asked (401, 429, 400 VALIDATION_FAILED, 403 PERMISSION_DENIED), and not a lost connection.
+ */
+function servedRefusal(caught: unknown): boolean {
+  return isHidApiError(caught) && caught.status >= 400 && caught.status < 500 && caught.code.startsWith('APPOINTMENT_')
+}
+
+/**
+ * Records what an answer or a refusal says about whether appointments are served: an answer (no `caught`) or an
+ * appointments refusal says served; 404 or 503 APPOINTMENTS_NOT_AVAILABLE says not served; anything else says nothing,
+ * so a server error while the flag is still off never lists the page for the rest of the page's life.
+ */
 export function learnFrom(caught?: unknown): void {
-  if (caught === undefined) { learnAppointmentsServed(true); return }
-  if (notServed(caught)) learnAppointmentsServed(false)
-  else if (isHidApiError(caught) && caught.status !== 0 && !['NETWORK_ERROR', 'REQUEST_TIMEOUT', 'REQUEST_CANCELLED'].includes(caught.code)) {
-    learnAppointmentsServed(true)
-  }
+  if (caught === undefined) learnAppointmentsServed(true)
+  else if (notServed(caught)) learnAppointmentsServed(false)
+  else if (servedRefusal(caught)) learnAppointmentsServed(true)
 }
 
 // ---- Handing a patient to New appointment -----------------------------------------

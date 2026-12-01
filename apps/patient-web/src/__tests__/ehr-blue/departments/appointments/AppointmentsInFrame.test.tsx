@@ -230,6 +230,21 @@ describe('Appointments in the frame', () => {
     expect(urlsOf(CLINICS)).toHaveLength(1)
   })
 
+  it.each([
+    ['the gateway says ehr-api is unavailable (503)', () => problem(503, 'UPSTREAM_UNAVAILABLE', 'A required platform service is temporarily unavailable.')],
+    ['ehr-api fails (500)', () => problem(500, 'INTERNAL_ERROR', 'Something went wrong.')],
+  ])('is not listed when %s: an error never says appointments are switched on', async (_, down) => {
+    // ehr-api restarting while the flag is still off. The error says nothing either way (appointmentRules.test.ts shows
+    // a later 503 APPOINTMENTS_NOT_AVAILABLE is then still heard), so the sidebar does not list the page.
+    const desk = deskAt()
+    serve({ [SESSION]: [sessionAt(desk, [desk])], [CLINICS]: [down] })
+    await openStaffApp('/provider')
+    await waitFor(() => expect(urlsOf(CLINICS)).toHaveLength(1))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)) })
+    expect(within(nav()).queryByRole('link', { name: 'Appointments' })).toBeNull()
+    expect(urlsOf(CLINICS)).toHaveLength(1)
+  })
+
   it('is not listed when its read cannot reach Health ID, and that failed read is not sent again', async () => {
     const desk = deskAt()
     serve({ [SESSION]: [sessionAt(desk, [desk])], [CLINICS]: [() => Promise.reject(new TypeError('Failed to fetch'))] })
