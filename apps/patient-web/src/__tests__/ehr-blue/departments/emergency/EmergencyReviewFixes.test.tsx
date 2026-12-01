@@ -341,6 +341,8 @@ describe('Emergency department board review fixes, round 2', () => {
     const second = 'b0000000-0000-4000-8000-0000000000f2'
     const sent = serve({
       [SESSION]: [sessionAt(nurse, [nurse])],
+      // The board is read, and answers, before each record is made.
+      [BOARD]: [boardOf(), boardOf(), boardOf()],
       [UNKNOWN]: [() => problem(500, 'INTERNAL_ERROR', 'Something went wrong'), unknownMade('U-0007', PATIENT, 'HID-ZZZZ77'),
         unknownMade('U-0008', second, 'HID-ZZZZ88')],
       [ARRIVE]: [() => json({ outcome: 'arrived', attendance: unknownCard('U-0007', PATIENT, ATTENDANCE), replayed: false }, 201),
@@ -460,5 +462,85 @@ describe('Emergency department board review fixes, round 2', () => {
     const tips = PAGE_GUIDES['emergency-department']!.tips!.join(' ')
     expect(tips).not.toContain('a change on one shows on the other')
     expect(tips).toContain('A board patient also shows on the waiting list, but their stage, triage level and who sees them are changed on the board only.')
+  })
+})
+
+/*
+ * Round 3 (health#330): an unknown patient's record is a real patient with a Health ID, so it is made only once the board
+ * has answered, just now, that it is served: not on a page opened by its address before anything is known, nor on a page
+ * that learned the board was on before it was switched off.
+ */
+describe('Emergency department board review fixes, round 3', () => {
+  it('reads the board before making a record on a page opened by its address, and makes none while it is switched off', async () => {
+    const nurse = facility(REAL_FACILITY, 'Fictional Hospital', NURSE, ['nurse'])
+    const sent = serve({ [SESSION]: [sessionAt(nurse, [nurse])], [BOARD]: switchedOff() })
+    await openStaffApp('/provider/emergency-department/new')
+    await addUnknownCasualty()
+    expect(await screen.findByText(NOT_AVAILABLE, {}, RETRIED)).toBeDefined()
+    await waitFor(() => expect(document.activeElement?.id).toBe('ed-arrival-error'))
+    expect(sentTo(sent, BOARD).length).toBeGreaterThan(0)
+    expect(sentTo(sent, UNKNOWN)).toEqual([])
+    expect(sentTo(sent, ARRIVE)).toEqual([])
+    expect(screen.queryByRole('region', { name: 'Wristband' })).toBeNull()
+    // Asked again, the page does not read the board again: it has been told it is off.
+    const reads = sentTo(sent, BOARD).length
+    fireEvent.click(screen.getByRole('button', { name: 'Add to the board' }))
+    await waitFor(() => expect(document.activeElement?.id).toBe('ed-arrival-error'))
+    expect(sentTo(sent, BOARD)).toHaveLength(reads)
+    expect(sentTo(sent, UNKNOWN)).toEqual([])
+  })
+
+  it('makes no record when the board cannot be checked, and makes it once the board answers', async () => {
+    const nurse = facility(REAL_FACILITY, 'Fictional Hospital', NURSE, ['nurse'])
+    const sent = serve({
+      [SESSION]: [sessionAt(nurse, [nurse])],
+      [BOARD]: [() => problem(403, 'ED_BOARD_NOT_ALLOWED', 'Not allowed'), boardOf()],
+      [UNKNOWN]: [unknownMade('U-0007', PATIENT, 'HID-ZZZZ77')],
+      [ARRIVE]: [() => json({ outcome: 'arrived', attendance: unknownCard('U-0007', PATIENT, ATTENDANCE), replayed: false }, 201)],
+    })
+    await openStaffApp('/provider/emergency-department/new')
+    await addUnknownCasualty()
+    expect(await screen.findByText(BOARD_REFUSED)).toBeDefined()
+    expect(sentTo(sent, UNKNOWN)).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Add to the board' }))
+    expect(await screen.findByText('Unknown patient U-0007 is on the board.')).toBeDefined()
+    // The board read first, then the record, then the arrival.
+    expect(sent.map(call => call.route).filter(route => [BOARD, UNKNOWN, ARRIVE].includes(route))).toEqual([BOARD, BOARD, UNKNOWN, ARRIVE])
+  })
+
+  it('makes no record on a page that saw the board on before it was switched off', async () => {
+    const nurse = facility(REAL_FACILITY, 'Fictional Hospital', NURSE, ['nurse'])
+    const sent = serve({ [SESSION]: [sessionAt(nurse, [nurse])], [BOARD]: [boardOf(card()), ...switchedOff()] })
+    await openStaffApp('/provider/emergency-department')
+    expect(await screen.findByRole('listitem', { name: 'Tunde Boardone' })).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'New arrival' }))
+    // The board is switched off now; the page learned it was on, and does not take that on trust.
+    await addUnknownCasualty()
+    expect(await screen.findByText(NOT_AVAILABLE, {}, RETRIED)).toBeDefined()
+    expect(sentTo(sent, UNKNOWN)).toEqual([])
+    expect(sentTo(sent, ARRIVE)).toEqual([])
+    expect(screen.queryByRole('region', { name: 'Wristband' })).toBeNull()
+  })
+
+  it('makes no record after an arrival on this page was refused as switched off, though the board was on before', async () => {
+    const nurse = facility(REAL_FACILITY, 'Fictional Hospital', NURSE, ['nurse'])
+    const sent = serve({
+      [SESSION]: [sessionAt(nurse, [nurse])],
+      [BOARD]: [boardOf(card())],
+      [SEARCH]: [searchAnswer],
+      [ARRIVE]: [() => problem(503, 'ED_BOARD_NOT_AVAILABLE', 'Service unavailable')],
+    })
+    await openStaffApp('/provider/emergency-department')
+    expect(await screen.findByRole('listitem', { name: 'Tunde Boardone' })).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'New arrival' }))
+    await chooseFromSearch()
+    fireEvent.click(screen.getByRole('button', { name: 'Add to the board' }))
+    expect(await screen.findByText(NOT_AVAILABLE)).toBeDefined()
+    await addUnknownCasualty()
+    await waitFor(() => expect(document.activeElement?.id).toBe('ed-arrival-error'))
+    expect(document.activeElement?.textContent).toBe(NOT_AVAILABLE)
+    expect(sentTo(sent, BOARD)).toHaveLength(1)
+    expect(sentTo(sent, UNKNOWN)).toEqual([])
+    expect(screen.queryByRole('region', { name: 'Wristband' })).toBeNull()
   })
 })

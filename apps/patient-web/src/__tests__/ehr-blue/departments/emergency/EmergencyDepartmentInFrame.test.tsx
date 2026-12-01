@@ -249,6 +249,9 @@ describe('Emergency department board in the frame', () => {
       presentingComplaint: null, complaintHidden: true, arrivalBasis: 'own-facility', arrivalMode: 'brought_by_public' })
     const sent = serve({
       [SESSION]: [sessionAt(desk, [desk])],
+      // The board is read first and answers that it is on: only then is the record made. It is switched off after that,
+      // before the arrival (the first arrival answers 503), and on again for the retry.
+      [BOARD]: [boardOf()],
       [UNKNOWN]: [() => json({ patientId: PATIENT, recordKind: 'unknown', label: 'U-0007', displayName: 'Unknown patient U-0007',
         sex: 'male', dateOfBirth: '1991-07-01', dateOfBirthEstimated: true, ninStatus: 'not_verified', status: 'open',
         createdAt: '2026-12-03T08:10:00.000Z', openDays: 0, overdue: false, version: 1, hid: 'HID-ZZZZ77', replayed: false }, 201)],
@@ -263,7 +266,8 @@ describe('Emergency department board in the frame', () => {
     fireEvent.change(screen.getByRole('textbox', { name: /Estimated age/ }), { target: { value: '35' } })
     fireEvent.change(screen.getByRole('combobox', { name: 'Why they cannot say who they are' }), { target: { value: 'unconscious' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add to the board' }))
-    // The record is made once; the arrival refused (the board is off) is sent again with the same patient and key.
+    // The record is made once, after the board answered; the arrival refused (the board is off) is sent again with the same
+    // patient and key.
     expect(await screen.findByText('The emergency board is not available yet.')).toBeDefined()
     // The record exists although the arrival failed: its Health ID is on screen now, not only once the arrival is saved
     // (ID-7 answers it once; the unknown-patient list shows its last 4 characters).
@@ -273,6 +277,7 @@ describe('Emergency department board in the frame', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add to the board' }))
     expect(await screen.findByText('Unknown patient U-0007 is on the board.')).toBeDefined()
     expect(sentTo(sent, UNKNOWN)).toHaveLength(1)
+    expect(sent.map(call => call.route).filter(route => [BOARD, UNKNOWN, ARRIVE].includes(route))).toEqual([BOARD, UNKNOWN, ARRIVE, ARRIVE])
     const made = sentTo(sent, UNKNOWN)[0]!
     expect(made.body).toEqual({ gender: 'male', unknownReason: 'unconscious', estimatedAgeYears: 35, purpose: 'healthcare-operations' })
     checkHeaders(made, 'healthcare-operations')

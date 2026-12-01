@@ -17,8 +17,8 @@ import { NO_TRIAGE_LEVEL, TRIAGE_HINT, TRIAGE_LEVELS, triageText } from '../part
 import { EMPTY_SEARCH, SEARCH_EMPTY, SEARCH_HINT, healthIdEnding, searchKeys, sexText, type SearchValues } from '../waiting/waitingRules'
 import {
   ARRIVAL_MODES, ARRIVAL_MODE_WORDS, BASE, COMPLAINT_MAX, EYEBROW, NOT_AVAILABLE, UNKNOWN_HINT, UNKNOWN_REASONS, UNKNOWN_REASON_WORDS,
-  UNKNOWN_SEXES, arrivalMoment, canArrive, canSearch, canTriage, cardName, complaintProblem, edBoardServed, learnFrom, refusalWords,
-  unknownRefusal,
+  UNKNOWN_SEXES, arrivalMoment, canArrive, canSearch, canTriage, cardName, complaintProblem, edBoardServed, learnFrom, notServed,
+  refusalWords, unknownRefusal,
 } from './edRules'
 import { useIdempotencyKeys } from './hooks'
 import { PrintHeader } from '../../frame/PrintHeader'
@@ -33,6 +33,7 @@ interface Unknown { readonly gender: UnknownPatientInput['gender'] | ''; readonl
 const EMPTY_UNKNOWN: Unknown = { gender: '', age: '', reason: '', note: '' }
 
 const ARRIVAL_INVALID = 'Check how the patient came, the arrival time, the triage level and the complaint.'
+const BOARD_UNCHECKED = 'The record was not made: the emergency board could not be checked. Try again.'
 /** An unknown patient's wristband slip: its PDF's title names the facility and "Wristband", never the patient. */
 const WRISTBAND_PAPER: PaperPrint = { size: 'slip', kind: 'Wristband' }
 
@@ -45,6 +46,13 @@ const WRISTBAND_PAPER: PaperPrint = { size: 'slip', kind: 'Wristband' }
  * this page only, for the wristband, from the moment the record is made (ID-7 answers it once): an arrival that then
  * fails does not lose it. Each arrival is a request of its own: "Add another arrival" starts with new Idempotency-Keys,
  * so a second unknown patient with the same answers as the first gets a record and a Health ID of their own.
+ *
+ * An unknown patient's record (a real patient with a Health ID) is made only for an arrival that can be added: the board
+ * is read just before, every time, and the record is made only once that read answers. A page opened by its address
+ * has not learned whether the board is on, and one that learned it was on (learnFrom keeps "served" once known) may have
+ * been switched off since; neither is taken on trust. Any answer on this page that the board is not served (503
+ * ED_BOARD_NOT_AVAILABLE, or an ehr-api before 0168) turns the page off, as Add to the emergency board does: no record
+ * is made, or the board read, again on this page.
  */
 export function NewArrival({ facilityId }: { readonly facilityId: string }) {
   const navigate = useNavigate()
@@ -59,6 +67,8 @@ export function NewArrival({ facilityId }: { readonly facilityId: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState<Done | null>(null)
+  // This page has been told that the board is not served: the "served" learned before is not trusted over it.
+  const [off, setOff] = useState(false)
   const triages = canTriage(permissions)
   const searches = canSearch(permissions)
 
@@ -123,9 +133,20 @@ export function NewArrival({ facilityId }: { readonly facilityId: string }) {
           if (unknown.gender === '' || unknown.reason === '') { setError('Choose the sex and why the patient cannot say who they are.'); return }
           // The board has answered that it is not served (switched off, or an ehr-api before 0168): no record is made
           // for an arrival that cannot be added.
-          if (edBoardServed() === false) { setError(NOT_AVAILABLE); return }
+          if (off || edBoardServed() === false) { setError(NOT_AVAILABLE); return }
           const age = unknown.age.trim()
           if (age && !(/^\d{1,3}$/.test(age) && Number(age) <= 120)) { setError('Enter the estimated age in years, from 0 to 120.'); return }
+          // Nor while it is not known to be served now: the board is read first, and the record made only once it answers.
+          try {
+            await edBoardApi.board(facilityId)
+            learnFrom()
+          } catch (caught) {
+            if (isHidApiError(caught) && caught.code === 'REQUEST_CANCELLED') { focusOn = null; return }
+            learnFrom(caught)
+            if (notServed(caught)) setOff(true)
+            setError(refusalWords(caught, BOARD_UNCHECKED))
+            return
+          }
           const body: UnknownPatientInput = {
             gender: unknown.gender, unknownReason: unknown.reason,
             ...(age ? { estimatedAgeYears: Number(age) } : {}),
@@ -150,6 +171,7 @@ export function NewArrival({ facilityId }: { readonly facilityId: string }) {
     } catch (caught) {
       if (isHidApiError(caught) && caught.code === 'REQUEST_CANCELLED') { focusOn = null; return }
       learnFrom(caught)
+      if (notServed(caught)) setOff(true)
       // A search card no longer usable: back to the search, as the waiting list does.
       if (isHidApiError(caught) && caught.code === 'ED_ARRIVAL_NEEDS_SEARCH') setChosen(null)
       setError(refusalWords(caught, 'The patient could not be added to the board. Try again.', ARRIVAL_INVALID))
