@@ -68,8 +68,10 @@ export function OutreachCampaignNew({ facilityId, onBack, onCreated, onUnsure }:
       })
       onCreated(created)
     } catch (caught) {
-      // Refused by Outreach: nothing was saved. No answer, or the gateway's lost one (502, 504): it may have been.
+      // Refused by Outreach: nothing was saved. No answer, or the gateway's lost one: it may have been. The production
+      // gateway answers an upstream 502, 503 or 504 as its own 503 UPSTREAM_UNAVAILABLE (proxy_intercept_errors).
       const unsure = !isHidApiError(caught) || caught.status === 0 || caught.status === 502 || caught.status === 504
+        || (caught.status === 503 && caught.code === 'UPSTREAM_UNAVAILABLE')
       setError({ text: campaignErrorText(caught, CAMPAIGN_CREATE_FAILED), unsure })
       if (unsure) onUnsure()
     } finally {
