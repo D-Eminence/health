@@ -52,7 +52,7 @@ const AT_FIELD: Readonly<Record<string, keyof FieldProblems>> = {
  * search card older than 10 minutes, or a patient who is not this facility's own, asks for a new search. Nothing typed
  * goes to storage, the address or router state; the Idempotency-Key is the form's own, sent again with the same details.
  *
- * Where Health ID does not serve appointments (a 404 before 0160, or 503 while switched off), as the page has learned it
+ * Where Health ID does not serve appointments (a 404 before 0155, or 503 while switched off), as the page has learned it
  * or as the clinics or bookable-staff read answers, the page says so as the day list does, and shows no form and no
  * patient search: nobody searches for a patient, or fills in a booking, that can only be refused. Until the page has
  * learned either, the form waits for those two reads.

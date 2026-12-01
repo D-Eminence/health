@@ -11,7 +11,7 @@ vi.mock('../chatFeatures', () => ({ patientChatEnabled: () => false, patientChat
 vi.mock('../env', () => ({ getEnvironment: () => ({ name: 'production' }) }))
 
 /*
- * "Appointments" in the portal's menu (hid-system APPT-1 route 12, 0161) is listed only once an answer says the
+ * "Appointments" in the portal's menu (hid-system APPT-1 route 12, 0156) is listed only once an answer says the
  * backend serves it and it is switched on, as "Add a record" is: today's backend has no such route (404), and one with
  * APPOINTMENTS_ENABLED off answers 503 until the owner's go-live. Nobody is offered a page that can only say "not
  * available yet". Every patient and answer here is fictional.

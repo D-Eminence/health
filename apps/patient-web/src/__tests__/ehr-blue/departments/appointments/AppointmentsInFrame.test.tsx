@@ -8,7 +8,7 @@ import {
 } from '../../../../ehr-blue/departments/appointments/appointmentRules'
 
 /*
- * Appointments (hid-system APPT-1, 0160 and 0161) inside the blue EHR's real frame, joined as departments/pages.ts joins
+ * Appointments (hid-system APPT-1, 0155 and 0156) inside the blue EHR's real frame, joined as departments/pages.ts joins
  * it: listed under Front desk for the roles the backend lets see appointments, reading and changing them with the
  * contract's bodies and headers, every day and time in Lagos while the device is set to New York, and never a Health ID
  * in an address or the word "permission" on screen. Every account, facility, patient and reference is fictional.
@@ -198,6 +198,46 @@ describe('Appointments in the frame', () => {
     await waitFor(() => expect(within(nav()).queryByRole('link', { name: 'Appointments' })).toBeNull())
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 700)) })
     expect([urlsOf(LIST).length, urlsOf(CLINICS).length, urlsOf(STAFF).length]).toEqual([1, 1, 1])
+  })
+
+  it('stays out of the sidebar until Health ID says appointments are served, asking once from another page', async () => {
+    const desk = deskAt()
+    const clinicsRead = later()
+    serve({ [SESSION]: [sessionAt(desk, [desk])], [CLINICS]: [clinicsRead.answer] })
+    await openStaffApp('/provider')
+    await waitFor(() => expect(urlsOf(CLINICS)).toHaveLength(1))
+    // The probe reads the clinic list only: no patient, no day list, direct care at this facility.
+    expect(urlsOf(CLINICS)[0]!.search).toBe('')
+    expect(urlsOf(LIST)).toEqual([])
+    expect(within(nav()).queryByRole('link', { name: 'Appointments' })).toBeNull()
+    await clinicsRead.release(clinics())
+    expect(await within(nav()).findByRole('link', { name: 'Appointments' })).toBeDefined()
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)) })
+    expect(urlsOf(CLINICS)).toHaveLength(1)
+    noIdentityInAddresses()
+  })
+
+  it.each([
+    ['switched off (503)', () => problem(503, 'APPOINTMENTS_NOT_AVAILABLE', 'Appointments are not available yet.')],
+    ['not served (404)', () => problem(404, 'NOT_FOUND', 'Not found')],
+  ])('is never listed while appointments are %s, and asks only once', async (_, off) => {
+    const desk = deskAt()
+    serve({ [SESSION]: [sessionAt(desk, [desk])], [CLINICS]: [off, off] })
+    await openStaffApp('/provider')
+    await waitFor(() => expect(urlsOf(CLINICS)).toHaveLength(1))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)) })
+    expect(within(nav()).queryByRole('link', { name: 'Appointments' })).toBeNull()
+    expect(urlsOf(CLINICS)).toHaveLength(1)
+  })
+
+  it('is not listed when its read cannot reach Health ID, and that failed read is not sent again', async () => {
+    const desk = deskAt()
+    serve({ [SESSION]: [sessionAt(desk, [desk])], [CLINICS]: [() => Promise.reject(new TypeError('Failed to fetch'))] })
+    await openStaffApp('/provider')
+    await waitFor(() => expect(urlsOf(CLINICS)).toHaveLength(1))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)) })
+    expect(within(nav()).queryByRole('link', { name: 'Appointments' })).toBeNull()
+    expect(urlsOf(CLINICS)).toHaveLength(1)
   })
 
   it('opens New appointment by its address while switched off to say so: no form, and no patient search', async () => {

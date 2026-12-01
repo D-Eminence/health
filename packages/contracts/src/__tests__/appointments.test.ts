@@ -4,7 +4,7 @@ import { BrowserRouteError, assertRegisteredBrowserRequest } from '../browser-ro
 import { findEndpoint } from '../registry'
 
 /**
- * Appointments (hid-system APPT-1, 0160 and 0161 on claude/sprint-appointments-backend, Release D, not live), as the blue
+ * Appointments (hid-system APPT-1, 0155 and 0156 on claude/release-h-appointments, backend release H, not live), as the blue
  * EHR's Appointments and the portal's "My appointments" call them. Proposed until the backend is live. No Health ID or
  * NIN in any address. Every id here is fictional.
  */

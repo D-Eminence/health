@@ -155,7 +155,7 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       'ehr.myOrderRoutes', 'ehr.myOrderRouteWithdraw',
       // The health information the patient enters (hid-system 0094, Novu only; a backend before it answers 404).
       'ehr.myHealthProfile',
-      // "My appointments", read only (hid-system APPT-1, 0161; 404 before it, 503 while it is off).
+      // "My appointments", read only (hid-system APPT-1, 0156; 404 before it, 503 while it is off).
       'ehr.myAppointments'],
   },
   'staff-web': {
@@ -219,7 +219,7 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       // (open sign-up on outreach.; proposed, 404 until served).
       'identity.outreachGroupAvailability', 'identity.outreachGroupStart', 'identity.outreachInvitations',
       'identity.outreachInvitationSignedInAccept',
-      // Appointments' printable call list, with the phone this facility recorded (hid-system APPT-1, 0161).
+      // Appointments' printable call list, with the phone this facility recorded (hid-system APPT-1, 0156).
       'identity.appointmentCallList'],
     access: ['access.staffRequests', 'access.breakGlass', 'access.verifyPin', 'access.closeOwnGrant'],
     ehr: ['ehr.importedHistory', 'ehr.staffPatientChatAvailability', 'ehr.staffPatientChat', 'ehr.staffPatientChatHistory', 'ehr.staffPatientChatSource',
@@ -247,7 +247,7 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       // "Ordered by me": the member's own lab requests and prescriptions here, with their progress (hid-system 0143, MY-1).
       'ehr.myOrders',
       // Appointments: the day list, booking, one appointment and its four actions, a patient's appointments here, who can
-      // be booked, and the facility's clinics and default length (hid-system APPT-1, 0160; 404 before it, 503 while off).
+      // be booked, and the facility's clinics and default length (hid-system APPT-1, 0155; 404 before it, 503 while off).
       'ehr.appointments', 'ehr.appointmentBookableStaff', 'ehr.appointment', 'ehr.appointmentReschedule',
       'ehr.appointmentCancel', 'ehr.appointmentNoShow', 'ehr.appointmentCheckIn', 'ehr.patientAppointments',
       'ehr.appointmentClinics', 'ehr.appointmentClinic', 'ehr.appointmentSettings'],

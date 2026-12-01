@@ -1,6 +1,7 @@
 import type { EhrBluePage } from '../types'
 import { Appointments, AppointmentsUnavailable } from './Appointments'
 import { APPOINTMENT_READ, TITLE, appointmentsServed, subscribeAppointmentsServed } from './appointmentRules'
+import { APPOINTMENTS_PATH } from './appointmentsProbe'
 
 /** A calendar with a tick, drawn in the sidebar's stroke style. Hidden: the page's label names it. */
 function CalendarIcon() {
@@ -15,18 +16,19 @@ function CalendarIcon() {
 }
 
 /**
- * Appointments (hid-system APPT-1, 0160 and 0161), in place of Akos's sample (clinical/sample definitions.ts
+ * Appointments (hid-system APPT-1, 0155 and 0156), in place of Akos's sample (clinical/sample definitions.ts
  * "appointments"), under Front desk (frame/BlueFrame.tsx). The backend lets members holding ehr.appointment.read see them
  * (front desk, nurses, clinicians, doctors) and ehr.appointment.write book and change them (not nurses). A member without
  * the read code is told who can use it (`refusal`), which reads nothing.
  *
- * Partial, not live: its routes are proposed (built on claude/sprint-appointments-backend), and production keeps them
- * switched off until the clinical lead's checklist and the owner's go-live. Once a read answers 404 (an ehr-api before
- * 0160) or 503 APPOINTMENTS_NOT_AVAILABLE, the sidebar stops listing it for the page's life (listedChanges); its address
- * still opens and says so. The sample's records stay in the frame's sample store for the demo's Home and Patient visits.
+ * Partial, not live: its routes are proposed (built on claude/release-h-appointments), and production keeps them
+ * switched off until the clinical lead's checklist and the owner's go-live. So the sidebar, search and Home list it only
+ * once an answer says appointments are served (the frame asks once, appointmentsProbe.ts; listedChanges): while they
+ * answer 404 (an ehr-api before 0155) or 503 APPOINTMENTS_NOT_AVAILABLE it is not listed, and its address still opens
+ * and says "Appointments are not available yet". The sample's records stay in the frame's sample store for the demo's Home and Patient visits.
  */
 export const appointmentsPage: EhrBluePage = {
-  path: 'appointments/*',
+  path: APPOINTMENTS_PATH,
   group: 'Clinical',
   label: TITLE,
   permission: APPOINTMENT_READ,
@@ -36,6 +38,7 @@ export const appointmentsPage: EhrBluePage = {
   icon: <CalendarIcon />,
   element: <Appointments />,
   refusal: <AppointmentsUnavailable />,
-  listed: () => appointmentsServed() !== false,
+  // Out of the sidebar, search and Home until an answer says appointments are served (appointmentsProbe.ts).
+  listed: () => appointmentsServed() === true,
   listedChanges: subscribeAppointmentsServed,
 }

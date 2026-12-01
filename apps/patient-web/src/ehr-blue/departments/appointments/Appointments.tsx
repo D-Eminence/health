@@ -62,7 +62,7 @@ function AppointmentsDesk({ facilityId }: { readonly facilityId: string }) {
 /**
  * The clinics and who can be booked, read once for the filters and forms; a failed read leaves the choices out. What
  * each answer says about whether appointments are served is learned (learnFrom): `unavailable` once either read says
- * they are not (a 404 before 0160, or 503 while switched off), and `settled` once both reads have answered.
+ * they are not (a 404 before 0155, or 503 while switched off), and `settled` once both reads have answered.
  */
 export function useBookingChoices(facilityId: string) {
   const [clinics, setClinics] = useState<readonly AppointmentClinic[]>([])
@@ -221,7 +221,7 @@ function DayList({ facilityId, filters, onFilters }: {
 }
 
 /**
- * Where Health ID does not serve appointments yet (a 404 before 0160, or 503 while switched off): the day list says so,
+ * Where Health ID does not serve appointments yet (a 404 before 0155, or 503 while switched off): the day list says so,
  * and so does New appointment (`title`, with its way back) instead of its form.
  */
 export function AppointmentsNotAvailable({ title, onBack }: { readonly title?: string; readonly onBack?: () => void } = {}) {

@@ -38,7 +38,7 @@ export const NOTIFICATION_SUBJECTS: Readonly<Record<string, string>> = {
   'share-invitation': 'Invitation to share',
   // hid-1.0 parity B5 (hid-system 0096): the patient's own account deletion.
   'account-deletion': 'Account',
-  // hid-system APPT-1 (0161): an appointment booked, moved, cancelled, or the reminder.
+  // hid-system APPT-1 (0156): an appointment booked, moved, cancelled, or the reminder.
   appointment: 'Appointment',
 }
 
@@ -61,7 +61,7 @@ const ORDER_ROUTE_TITLES: Readonly<Record<string, (thing: string, facility: stri
   ORDER_ROUTE_NOT_COMPLETED: (thing, facility) => `${facility} couldn’t complete your ${thing}. See it in Access & sharing`,
 }
 
-/** The inbox codes of appointments (hid-system APPT-1, 0161): booked, moved, cancelled, and the reminder a day before. */
+/** The inbox codes of appointments (hid-system APPT-1, 0156): booked, moved, cancelled, and the reminder a day before. */
 const APPOINTMENT_TITLES: Readonly<Record<string, (facility: string, when: string | null) => string>> = {
   APPOINTMENT_BOOKED: (facility, when) => `${facility} booked an appointment for you${when ? ` on ${when}` : ''}`,
   APPOINTMENT_RESCHEDULED: (facility, when) => `${facility} moved your appointment${when ? ` to ${when}` : ''}`,
@@ -96,7 +96,7 @@ export function notificationTitle(item: PatientNotification): string {
   }
   // hid-1.0 parity B4 (hid-system 0095): a facility's staff opened the record (once per facility a day; the email names no
   // one), and a provider accepted the patient's invitation. Each names the facility only, never the clinician or a record.
-  // Appointments (hid-system APPT-1, 0161): metadata holds the facility's name and the start only, never the clinic or
+  // Appointments (hid-system APPT-1, 0156): metadata holds the facility's name and the start only, never the clinic or
   // reason. The time is said in Lagos, whatever the device's zone.
   const appointment = APPOINTMENT_TITLES[item.notificationCode]
   if (appointment) {

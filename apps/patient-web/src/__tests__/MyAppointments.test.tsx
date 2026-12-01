@@ -7,7 +7,7 @@ import type { PatientNotification } from '../api'
 import { json, press, problem, renderPortal } from './portalHarness'
 
 /*
- * "My appointments" in the portal (hid-system APPT-1 route 12, 0161): read only, Upcoming and Past, every time in Lagos
+ * "My appointments" in the portal (hid-system APPT-1 route 12, 0156): read only, Upcoming and Past, every time in Lagos
  * while the device is set to Los Angeles; and the inbox titles of the four appointment notices. Every facility, clinic
  * and clinician is fictional.
  */

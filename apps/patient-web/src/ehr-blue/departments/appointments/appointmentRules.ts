@@ -9,7 +9,7 @@ import { DEPARTMENTS } from '../../collected/facilityProfile'
 import { lagosToday } from '../waiting/waitingRules'
 
 /*
- * Appointments (hid-system APPT-1, migrations 0160 and 0161; INTERFACE_CONTRACT.md "APPT-1") in plain words: who may do
+ * Appointments (hid-system APPT-1, migrations 0155 and 0156; INTERFACE_CONTRACT.md "APPT-1") in plain words: who may do
  * what, what each status and visit type is called, the Lagos day and time of every appointment whatever the device's
  * zone, and what each refusal says. The backend decides every request; these only choose what the pages offer.
  *
@@ -23,7 +23,7 @@ export const EYEBROW = 'Front desk'
 export const DESCRIPTION = 'Book patients into a clinic or with a clinician, see each day’s appointments, and check patients in when they arrive.'
 export const BASE = '/provider/appointments'
 
-/** The two codes of 0160, and 0135's pair that check-in also needs. */
+/** The two codes of 0155, and 0135's pair that check-in also needs. */
 export const APPOINTMENT_READ = 'ehr.appointment.read'
 export const APPOINTMENT_WRITE = 'ehr.appointment.write'
 export const ENCOUNTER_READ = 'ehr.encounter.read'
@@ -199,7 +199,7 @@ export const CHECK_IN_CONFIRM = 'Confirm the patient’s name and date of birth 
 export const CHECK_IN_CONFIRM_LABEL = 'I have confirmed the patient’s name and date of birth with them'
 
 /**
- * Who hears of a booking, a move or a cancel (0161): a patient with a Health ID account gets a notice (in their inbox,
+ * Who hears of a booking, a move or a cancel (0156): a patient with a Health ID account gets a notice (in their inbox,
  * and by email to a verified address); one with no account gets nothing, and the staff card cannot tell them apart.
  */
 export const NOTICE_WORDS = 'A patient with a Health ID account gets a notice. Call the patient if they may not have one.'
@@ -249,7 +249,7 @@ export const APPOINTMENT_REFUSALS: Readonly<Record<string, string>> = {
 /** After these the card on screen is out of date: the appointment is read again. */
 export const RELOAD_AFTER: ReadonlySet<string> = new Set(['APPOINTMENT_NOT_BOOKED', 'APPOINTMENT_VERSION_CONFLICT'])
 
-/** Whether a refusal says the appointments routes are not served here (an ehr-api before 0160, or the flag off). */
+/** Whether a refusal says the appointments routes are not served here (an ehr-api before 0155, or the flag off). */
 export function notServed(caught: unknown): boolean {
   if (!isHidApiError(caught)) return false
   if (caught.status === 503 && caught.code === 'APPOINTMENTS_NOT_AVAILABLE') return true
@@ -328,7 +328,7 @@ export function newKey(): string {
 
 // ---- Whether Health ID serves appointments here ----------------------------------
 // Learned from the backend's own answers, in memory for the page's life (as readingLearningServed.ts): a read answering
-// 404 (an ehr-api before 0160) or 503 APPOINTMENTS_NOT_AVAILABLE (the flag is off) says not served, only while nothing has
+// 404 (an ehr-api before 0155) or 503 APPOINTMENTS_NOT_AVAILABLE (the flag is off) says not served, only while nothing has
 // said otherwise; any answer says served, once and for all. Until then null, and the page is listed.
 
 type Served = boolean | null

@@ -3612,13 +3612,13 @@ export const myOrdersApi = {
 
 
 /**
- * Appointments (hid-system APPT-1, migrations 0160 and 0161, Release D; INTERFACE_CONTRACT.md "APPT-1"): this facility's
+ * Appointments (hid-system APPT-1, migrations 0155 and 0156, backend release H; INTERFACE_CONTRACT.md "APPT-1"): this facility's
  * bookings, with check-in to the waiting list. Front desk, clinicians and doctors book and change them; nurses see them.
  * Direct care only, at the X-Facility-ID facility. Every write carries an Idempotency-Key, made once per form and reused
  * when the same form is sent again. No Health ID or NIN in any address, query, body or answer: a patient is booked by a
  * search card's `matchRef` or by the id of a patient already this facility's own, both in the body.
  *
- * An ehr-api before 0160 answers 404, and while the service flag APPOINTMENTS_ENABLED is off every route answers 503
+ * An ehr-api before 0155 answers 404, and while the service flag APPOINTMENTS_ENABLED is off every route answers 503
  * APPOINTMENTS_NOT_AVAILABLE: the pages then say appointments are not available yet. So every read here is sent once
  * (NO_RETRY): the client's read retry counts a 503 as worth trying again, which with the flag off would send each read
  * three times and log each one as an error in ehr-api. A read that fails for another reason offers Refresh or Try again.
@@ -3777,9 +3777,10 @@ export const appointmentsApi = {
   bookableStaff: (facilityId: string) =>
     client.get<{ items: Array<{ membershipId: string }> }>('/api/v1/ehr/appointments/bookable-staff',
       { headers: facilityHeaders(facilityId, 'direct-care'), dedupe: false, retry: NO_RETRY }),
-  clinics: (facilityId: string, includeInactive = false) =>
+  clinics: (facilityId: string, includeInactive = false, signal?: AbortSignal) =>
     client.get<{ items: AppointmentClinic[] }>('/api/v1/ehr/appointment-clinics',
-      { headers: facilityHeaders(facilityId, 'direct-care'), dedupe: false, retry: NO_RETRY, ...(includeInactive ? { query: { includeInactive: true } } : {}) }),
+      { headers: facilityHeaders(facilityId, 'direct-care'), dedupe: false, retry: NO_RETRY, ...(signal ? { signal } : {}),
+        ...(includeInactive ? { query: { includeInactive: true } } : {}) }),
   createClinic: (facilityId: string, clinic: { name: string; departmentCode: string; defaultLengthMinutes?: number }, idempotencyKey: string) =>
     client.post<{ clinic: AppointmentClinic; replayed: boolean }>('/api/v1/ehr/appointment-clinics', clinic,
       { headers: directCareWrite(facilityId, idempotencyKey) }),

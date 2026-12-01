@@ -118,12 +118,12 @@ const RELEASE_A = 'Served by hid-system staging-novu-ci-20261005 from Release A 
   + 'main, which answers 404. '
 const ACCOUNT_DELETION_NOTE = 'Novu: hid-system 0096; 404 before'
 /**
- * Appointments (hid-system APPT-1, migrations 0160 and 0161, provisional; Release D). Built on
- * claude/sprint-appointments-backend and not live: an ehr-api before it answers 404, and while the service flag
+ * Appointments (hid-system APPT-1, migrations 0155 and 0156; backend release H, hid-system#354). Built on
+ * claude/release-h-appointments and not live: an ehr-api before it answers 404, and while the service flag
  * APPOINTMENTS_ENABLED is off every route answers 503 APPOINTMENTS_NOT_AVAILABLE. Staff routes are direct care at the
  * X-Facility-ID facility. No Health ID or NIN in any path, query or answer.
  */
-const APPT_1 = 'hid-system APPT-1 (0160-0161, Release D; claude/sprint-appointments-backend, not live): 404 before it, 503 '
+const APPT_1 = 'hid-system APPT-1 (0155-0156, backend release H: hid-system#354, not live): 404 before it, 503 '
   + 'APPOINTMENTS_NOT_AVAILABLE while APPOINTMENTS_ENABLED is off. X-Facility-ID, direct-care.'
 /** The day list and the call list take ids and a day only: a Health ID or NIN is refused before it reaches an address. */
 const APPT_NO_ID_QUERY: Partial<Record<EndpointMethod, readonly string[]>> = { GET: ['healthId', 'nin', 'phone'] }
@@ -701,7 +701,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'FACILITY_PROFILE_UNAVAILABLE.')),
   // SX-9 (hid-system staging-novu-ci-20261005): the working facility's members' names by membership, for "Accepted by
   // <name>" on Pharmacy (ORD-4). Any member active at the facility; no permission beyond membership.
-  // Appointments' printable call list (APPT-1 route 11, 0161): Identity holds the contact key, so it reads the phone.
+  // Appointments' printable call list (APPT-1 route 11, 0156): Identity holds the contact key, so it reads the phone.
   { ...proposed(r('identity.appointmentCallList','identity','/api/v1/identity/appointment-call-list',G,false,
     one('GET','ehr.appointment.write'),
     `${APPT_1} ?day=YYYY-MM-DD[&clinicId][&clinicianMembershipId]: this facility's booked appointments that day, at most 500, `
@@ -895,7 +895,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   r('ehr.myRecords','ehr','/api/v1/ehr/me/records',G),
   // hid-1.0 patient parity B3 (hid-system 0094 on staging-novu-ci-20261005): the health information the patient enters,
   // kept apart from clinicians' records, and the clinician's read of it.
-  // "My appointments" in the portal (APPT-1 route 12, 0161; read only, Q-APPT-4 A). Patient sessions only.
+  // "My appointments" in the portal (APPT-1 route 12, 0156; read only, Q-APPT-4 A). Patient sessions only.
   proposed(r('ehr.myAppointments','ehr','/api/v1/ehr/me/appointments',G,false,undefined,
     `${APPT_1.replace(' X-Facility-ID, direct-care.', '')} Patient sessions only (403 PATIENT_SESSION_REQUIRED). `
     + '?when=upcoming|past[&limit=1..50][&cursor] answers { items: [{ appointmentId, facilityName, clinicName, '
@@ -1036,8 +1036,8 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     one('PATCH','ehr.encounter.read','ehr.encounter.write'),
     `${RELEASE_A} X-Facility-ID, direct-care. Body { expectedRowVersion, stage?, triageLevel? (null clears), `
     + 'assignedMembershipId? (null clears) }. 200 the card; 409 VISIT_QUEUE_ENTRY_CHANGED or VISIT_QUEUE_ENTRY_CLOSED.')),
-  // Appointments, with check-in to the waiting list (hid-system APPT-1, migrations 0160 and 0161, Release D; on the
-  // branch claude/sprint-appointments-backend, not live). Every route answers 503 APPOINTMENTS_NOT_AVAILABLE while the
+  // Appointments, with check-in to the waiting list (hid-system APPT-1, migrations 0155 and 0156, backend release H; on the
+  // branch claude/release-h-appointments, not live). Every route answers 503 APPOINTMENTS_NOT_AVAILABLE while the
   // service flag APPOINTMENTS_ENABLED is off, and an ehr-api before it answers 404: the pages then say "not available yet".
   { ...proposed(r('ehr.appointments','ehr','/api/v1/ehr/appointments',GP,false,
     { GET: ['ehr.appointment.read'], POST: ['ehr.appointment.write'] },
@@ -1754,7 +1754,7 @@ export const NON_FRONTEND_ENDPOINTS: readonly string[] = [
   '/api/v1/notifications/emergency-contact-alert', '/api/v1/notifications/staff-invitation',
   // The empty, VAPID-signed push Identity's dispatcher asks notification-api to send (B6); the gateway does not route it.
   '/api/v1/notifications/web-push',
-  // Identity's appointment email (APPT-1, 0161), sent by notification-api for identity-api; the gateway does not route it.
+  // Identity's appointment email (APPT-1, 0156), sent by notification-api for identity-api; the gateway does not route it.
   '/api/v1/notifications/appointment-notice',
   // This admin route exists but always returns INTEGRATION_CREDENTIAL_ROTATION_EXTERNAL.
   '/api/v1/admin/integrations/:provider/credential-reference',

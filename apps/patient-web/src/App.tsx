@@ -87,7 +87,7 @@ function PatientRoutes() {
         {/* Share my records (hid-system 0095): opens Access and consent where the backend does not serve sharing (404). */}
         <Route path="access/share" element={<ShareRecords />} />
         <Route path="notifications" element={<NotificationsPage />} />
-        {/* "My appointments", read only (hid-system APPT-1, 0161; Novu only: hid-system main has no such route). */}
+        {/* "My appointments", read only (hid-system APPT-1, 0156; Novu only: hid-system main has no such route). */}
         {usesNovuBackend() && <Route path="appointments" element={<MyAppointments />} />}
         {/* Settings is gone: its parts are on the profile, and an old link opens it at the same #. */}
         <Route path="settings" element={<SettingsRedirect />} />

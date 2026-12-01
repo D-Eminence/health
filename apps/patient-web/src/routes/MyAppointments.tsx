@@ -10,7 +10,7 @@ import { learnMyAppointmentsServed, useMyAppointmentsServed } from '../appointme
 import { LoadProblem } from './profileParts'
 
 /**
- * "My appointments" (hid-system APPT-1 route 12, 0161): the patient's own appointments at every facility, read only
+ * "My appointments" (hid-system APPT-1 route 12, 0156): the patient's own appointments at every facility, read only
  * (Q-APPT-4 A, not yet answered by the owner: staff book, patients see). Upcoming soonest first, past newest first, each
  * with its facility, clinic, clinician, day and time in Lagos whatever the device's zone, and its status. To change one,
  * the patient contacts the facility. An ehr-api before it answers 404, and while appointments are switched off 503: the
@@ -43,7 +43,7 @@ const VISIT: Readonly<Record<string, string>> = {
   new_visit: 'New visit', follow_up: 'Follow-up', results_review: 'Results review', antenatal: 'Antenatal', procedure: 'Procedure', other: 'Visit',
 }
 
-/** Whether an answer says appointments are not served here: an ehr-api before 0161, or switched off. */
+/** Whether an answer says appointments are not served here: an ehr-api before 0156, or switched off. */
 function notServed(caught: unknown): boolean {
   return isHidApiError(caught) && ((caught.status === 503 && caught.code === 'APPOINTMENTS_NOT_AVAILABLE')
     || (caught.status === 404 && !caught.code.startsWith('APPOINTMENT_')))

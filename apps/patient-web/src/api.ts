@@ -547,7 +547,7 @@ export interface AccessRequest {
 }
 
 /**
- * One of the patient's own appointments (hid-system APPT-1 route 12, 0161), at any facility: no staff id and no booking
+ * One of the patient's own appointments (hid-system APPT-1 route 12, 0156), at any facility: no staff id and no booking
  * basis. Times are ISO UTC; the page shows them in Lagos time.
  */
 export interface MyAppointment {
@@ -1012,7 +1012,7 @@ export function createPatientApi(sender: ApiClient) {
     // Stop, before the receiving facility accepts it: the patient's only action on an order sent elsewhere.
     stopOrderRoute: (route: Pick<PatientOrderRoute, 'id' | 'version'>) => call<{ route: PatientOrderRoute }>('POST',
       `ehr/me/order-routes/${encodeURIComponent(route.id)}/withdraw`, { expectedVersion: route.version }),
-    // "My appointments" (hid-system APPT-1, 0161; read only): the patient's own appointments at every facility. Before it
+    // "My appointments" (hid-system APPT-1, 0156; read only): the patient's own appointments at every facility. Before it
     // ehr-api answers 404, and while it is switched off 503 APPOINTMENTS_NOT_AVAILABLE: the page then says so. The menu
     // asks for one (`limit` 1) to learn whether it is served (useMyAppointmentsProbe). Sent once (NO_RETRY): the client's
     // read retry counts a 503 as worth trying again, so with appointments switched off every portal load would send it
