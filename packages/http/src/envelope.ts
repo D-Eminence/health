@@ -66,6 +66,8 @@ export interface ParsedErrorEnvelope {
   readonly retryInSeconds: number | null
   /** The problem's `withdrawnReason` member, as a code (ORD-2, ORD-4); else null. */
   readonly withdrawnReason: string | null
+  /** The problem's `field` member: the one request field a refusal names, as its DTO name (BILL-1); else null. */
+  readonly field: string | null
 }
 
 /**
@@ -142,6 +144,15 @@ function readWithdrawnReason(value: unknown): string | null {
 }
 
 /**
+ * The problem's `field` member (hid-system BILL-1: 400 VALIDATION_FAILED names the one field it refused, such as
+ * `billLineId`): a request field's name, a letter then up to 39 letters and digits. Anything else is not one, so no
+ * submitted value can reach a page through it.
+ */
+function readField(value: unknown): string | null {
+  return typeof value === 'string' && /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(value) ? value : null
+}
+
+/**
  * Reads the backend's error envelope out of a failed response.
  *
  * Only fields the backend actually documents are trusted. Anything absent
@@ -182,6 +193,7 @@ export function parseErrorEnvelope(
     required: readRequired(record?.required),
     retryInSeconds: readRetryAfterSeconds(record?.retryAfterSeconds),
     withdrawnReason: readWithdrawnReason(record?.withdrawnReason),
+    field: readField(record?.field),
   }
 }
 

@@ -192,3 +192,26 @@ describe('problem withdrawnReason', () => {
     expect(new HidApiError(409, 'x').withdrawnReason).toBeNull()
   })
 })
+
+/**
+ * hid-system BILL-1 (hid-system#336): 400 VALIDATION_FAILED from the billing functions names the one field it refused as
+ * the problem's `field` member (`billLineId` for a waiver or HMO cover without its bill line), so a page marks that field.
+ */
+describe('problem field', () => {
+  const REFUSED = { status: 400, code: 'VALIDATION_FAILED', field: 'billLineId', detail: 'Check the highlighted fields.' }
+
+  it('keeps the field on the error the client throws', async () => {
+    const problem = new Response(JSON.stringify(REFUSED), { status: 400, headers: { 'Content-Type': 'application/problem+json' } })
+    const error = await client(problem).post('/api/v1/commercial/bills/x/payments', {}).catch((e: unknown) => e)
+    expect(error).toMatchObject({ status: 400, code: 'VALIDATION_FAILED', field: 'billLineId' })
+  })
+
+  it('is null when absent, or anything but a field’s name', () => {
+    expect(parseErrorEnvelope({ code: 'VALIDATION_FAILED' }, { status: 400 }).field).toBeNull()
+    for (const value of ['bill line', 'billLineId; drop', '9lines', 'a'.repeat(41), 1, null, ['billLineId'], { name: 'billLineId' }]) {
+      expect(parseErrorEnvelope({ field: value }, { status: 400 }).field).toBeNull()
+    }
+    expect(parseErrorEnvelope({ field: 'billLineId' }, { status: 400 }).field).toBe('billLineId')
+    expect(new HidApiError(400, 'x').field).toBeNull()
+  })
+})
