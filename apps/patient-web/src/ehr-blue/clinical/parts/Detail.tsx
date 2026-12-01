@@ -6,8 +6,10 @@ import { KeyValueList, type KeyValue } from './KeyValueList'
 import { StatusBadge } from './StatusBadge'
 
 /** The line under a record's heading: status badge, a short note, "Name · Health ID", "Saved {time}". */
-export function DetailMeta({ status, note, patient, saved, children }: {
+export function DetailMeta({ status, statusLabel, note, patient, saved, children }: {
   status?: string
+  /** The status in the record kind's own words (StatusBadge `label`). */
+  statusLabel?: string
   note?: string
   patient?: string
   saved?: string
@@ -15,7 +17,7 @@ export function DetailMeta({ status, note, patient, saved, children }: {
 }) {
   return (
     <div className="hid-ehr-clinical-meta">
-      {status ? <StatusBadge status={status} /> : null}
+      {status ? <StatusBadge status={status} label={statusLabel} /> : null}
       {note ? <span className="hid-ehr-clinical-sync-note">{note}</span> : null}
       {patient ? <span>{patient}</span> : null}
       {saved ? <span className="hid-ehr-clinical-meta-saved">Saved {formatWhen(saved)}</span> : null}

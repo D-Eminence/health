@@ -44,6 +44,25 @@ export function text(value: unknown): string {
   return typeof value === 'string' ? value : typeof value === 'number' ? String(value) : ''
 }
 
+/**
+ * This hospital's own laboratory or pharmacy, named by its facility, never by an id: "Demo Hospital laboratory". The
+ * EHR's reads name no department, so the facility's name is the one there is.
+ */
+export function ownDepartment(kind: OrderKind, facilityName: string): string {
+  const name = facilityName.trim()
+  const department = kind === 'laboratory' ? 'laboratory' : 'pharmacy'
+  return name ? `${name} ${department}` : `this hospital’s ${department}`
+}
+
+/**
+ * An order's status as its badge says it, or undefined for the status's own words: an active lab request has been
+ * ordered, so it says "Ordered" (QA of 1 Dec, item 5), never "Active". A prescription's "Active" is its course of
+ * treatment, and stays.
+ */
+export function orderStatusLabel(kind: OrderKind, status: string): string | undefined {
+  return kind === 'laboratory' && status === 'active' ? 'Ordered' : undefined
+}
+
 /** "Routine", "As soon as possible": today's priority words. */
 export function priorityText(value: unknown): string {
   return priorityLabel(text(value)) ?? ''

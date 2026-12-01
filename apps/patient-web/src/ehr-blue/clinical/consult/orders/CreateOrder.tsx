@@ -22,7 +22,7 @@ import { useWorkspaceHref } from '../../parts/Workspace'
 import {
   checkDetails, detailsBody, detailsRefusal, fillsDetails, ROUTED_DETAILS_NOT_SENT, takesDispensingDetails, withDetailFields,
 } from '../../../prescriptionDetails'
-import { KINDS, learnFrom, orderRights, patientWord, sentFrom, useFlash, type CreateWarning, type OrderKind, type Sent } from './orders'
+import { KINDS, learnFrom, orderRights, ownDepartment, patientWord, sentFrom, useFlash, type CreateWarning, type OrderKind, type Sent } from './orders'
 import { ACK_REFUSED_ERROR, checkAllergies, MEDICINE_CHANGED_ERROR, warnAfterRefusal } from './prescribingAllergies'
 import { DestinationFields, type RouteErrors } from './Routing'
 import {
@@ -376,6 +376,8 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
   const routable = rights.canRoute('laboratory')
   const sendingElsewhere = routable && handling === 'route'
   const context: RouteContext = { facilityId: chart.facilityId, orderingFacility: chart.facilityName, patient: patientWord(chart) }
+  // Where an active request goes, by name (QA of 1 Dec, item 5): this hospital's own laboratory.
+  const laboratory = ownDepartment('laboratory', chart.facilityName)
   const { confirm, sheet } = usePatientCheck(chart)
 
   /** What saving does, said before it is done: send to this Lab, send to another laboratory, or keep as a draft. */
@@ -385,7 +387,7 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
     // save stops at the missing choice, said at its field. Never "Save … as a draft?" for a send that can't go yet.
     if (handling === 'route' && routable && choiceProblem(choice, 'lab_request')) return Promise.resolve(true)
     if (handling === 'route' && routable && choice.destination) return confirm(`Send this lab request (${test}) for ${chart.facts.name} to ${choice.destination.facilityName}?`, 'Send lab request')
-    if (handling === 'active' && canSendToLab) return confirm(`Send this lab request (${test}) for ${chart.facts.name}?`, 'Send lab request')
+    if (handling === 'active' && canSendToLab) return confirm(`Send this lab request (${test}) for ${chart.facts.name} to ${laboratory}?`, 'Send lab request')
     return confirm(`Save this lab request (${test}) for ${chart.facts.name} as a draft?`, 'Save draft')
   }
 
@@ -459,7 +461,7 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
       return open(undefined, { success: 'Active lab request created; check it in the list.' })
     }
     const outcome: LabOutcome | null = !activeLab ? null : saved.labHandoff === undefined || saved.labHandoff?.state === 'accepted'
-      ? { accepted: true, text: 'Active lab request created and accepted by Lab.' }
+      ? { accepted: true, text: `Lab request created and sent to ${laboratory}.` }
       : labHandoffOutcome(saved.labHandoff ?? null, 'created', canSendToLab)
     const savedId = typeof saved?.id === 'string' ? saved.id : undefined
     // Lab took the request: its page shows it sent, and offers no Send to Lab for this version.
