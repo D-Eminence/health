@@ -262,34 +262,58 @@ function isAddedNote(note: ClinicalRecord): boolean {
 }
 
 /**
- * The consultation note an encounter shows: its newest note of the consultation type not entered in error, else the
- * newest of that type. A visit with none (a note written before the types were a list, under any words) keeps the
- * earlier rule: its newest note that is not an added one. EHR lists notes newest first.
+ * The notes a visit's consultation note is chosen from: its notes of the consultation type, any capitals. A visit with
+ * none (a note written before the types were a list, under any words) keeps the earlier rule: its notes that are not
+ * added ones.
+ */
+function consultationNotes(notes: readonly ClinicalRecord[]): readonly ClinicalRecord[] {
+  const own = notes.filter(note => isNoteType(note, CONSULTATION_NOTE_TYPE))
+  return own.length > 0 ? own : notes.filter(note => !isAddedNote(note))
+}
+
+/**
+ * The consultation note an encounter shows: the newest of its consultation notes (consultationNotes) not entered in
+ * error, else the newest. EHR lists notes newest first.
  */
 export function consultationNote(notes: readonly ClinicalRecord[] | null): ClinicalRecord | null {
-  const all = notes ?? []
-  const own = all.filter(note => isNoteType(note, CONSULTATION_NOTE_TYPE))
-  const consultation = own.length > 0 ? own : all.filter(note => !isAddedNote(note))
+  const consultation = consultationNotes(notes ?? [])
   if (consultation.length === 0) return null
   return consultation.find(note => note.status !== 'entered_in_error') ?? consultation[0] ?? null
 }
 
-/** The notes added to the consultation besides its own note (nursing observations have their own page and History). */
-export function addedNotes(notes: readonly ClinicalRecord[] | null, own: ClinicalRecord | null): ClinicalRecord[] {
-  return (notes ?? []).filter(note => note.id !== own?.id && note.noteType !== NURSING_NOTE_TYPE)
+/**
+ * The notes added to the consultation besides its own: never a consultation note, whether the one shown, an earlier
+ * one or one entered in error (nursing observations have their own page and History).
+ */
+export function addedNotes(notes: readonly ClinicalRecord[] | null): ClinicalRecord[] {
+  const all = notes ?? []
+  const consultation = new Set(consultationNotes(all))
+  return all.filter(note => !consultation.has(note) && note.noteType !== NURSING_NOTE_TYPE)
 }
 
-/** A note's type in words: "consultation note", "progress note"; one typed before the list keeps its words. */
-export function noteTypeWords(note: ClinicalRecord): string {
-  const listed = [CONSULTATION_NOTE_TYPE, ...ADDED_NOTE_TYPES].find(type => isNoteType(note, type))
-  const words = listed ? listed.toLowerCase() : typeof note.noteType === 'string' ? note.noteType.trim() : ''
-  if (!words) return 'note'
-  return /\bnote$/i.test(words) ? words : `${words} note`
+/** The listed type a note has, in any capitals, or null for one typed before the list (any words). */
+function listedNoteType(note: ClinicalRecord): string | null {
+  return [CONSULTATION_NOTE_TYPE, ...ADDED_NOTE_TYPES].find(type => isNoteType(note, type)) ?? null
 }
 
-/** "Edit draft", naming the note it edits: "Edit consultation note draft". */
+/** A listed type in words: "Consultation note", "Progress note". */
+function listedWords(type: string): string {
+  return type === CONSULTATION_NOTE_TYPE ? 'Consultation note' : type
+}
+
+/** A note's type for its row in Added notes: a listed type in words, any other as EHR holds it (as Notes lists it). */
+export function noteTypeLabel(note: ClinicalRecord): string {
+  const listed = listedNoteType(note)
+  return listed ? listedWords(listed) : field(note, 'noteType').trim() || 'Note'
+}
+
+/**
+ * "Edit draft", naming the note it edits when its type is a listed one ("Edit consultation note draft"); any other is
+ * "Edit note draft", so no typed words sit mid-sentence.
+ */
 export function editDraftLabel(note: ClinicalRecord): string {
-  return `Edit ${noteTypeWords(note)} draft`
+  const listed = listedNoteType(note)
+  return listed ? `Edit ${listedWords(listed).toLowerCase()} draft` : 'Edit note draft'
 }
 
 /**

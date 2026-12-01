@@ -2048,4 +2048,110 @@ describe('Consultation record: QA on production, 1 Dec (F2 and the note type)', 
     expect(Array.from(type.options).map(option => option.textContent)).toEqual(['Choose a note type', 'Consultation', 'Progress note', 'Procedure note', 'Referral note', 'Discharge note'])
     expect(type.value).toBe('')
   })
+
+  /** The types "Add notes" offers, once its form is open. */
+  async function offeredTypes() {
+    fireEvent.click(await actions().findByRole('button', { name: 'Add notes' }))
+    const type = actions().getByLabelText(labelled('Note type')) as HTMLSelectElement
+    return Array.from(type.options).slice(1).map(option => option.textContent)
+  }
+  const ADDED_ONLY = ['Progress note', 'Procedure note', 'Referral note', 'Discharge note']
+
+  async function openWithoutNote() {
+    renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}`)
+    expect(await screen.findByRole('heading', { level: 1, name: consultationLabel(ENCOUNTER) })).toBeTruthy()
+  }
+
+  it('F2: offers no "Consultation" while the notes are still being read', async () => {
+    const notesRead = new Promise<never>(() => {})
+    api.records.mockImplementation(async (_f: string, _p: string, _e: string, kind: string) =>
+      kind === 'clinical-notes' ? notesRead : { items: records[kind] ?? [], nextCursor: null })
+    await openWithoutNote()
+    expect(await offeredTypes()).toEqual(ADDED_ONLY)
+  })
+
+  it('F2: offers no "Consultation" when the notes could not be read', async () => {
+    api.records.mockImplementation(async (_f: string, _p: string, _e: string, kind: string) => {
+      if (kind === 'clinical-notes') throw UNAVAILABLE()
+      return { items: records[kind] ?? [], nextCursor: null }
+    })
+    await openWithoutNote()
+    await waitFor(() => expect(api.records).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'clinical-notes'))
+    await act(async () => {})
+    expect(await offeredTypes()).toEqual(ADDED_ONLY)
+  })
+
+  it('F2: offers no "Consultation" when the consultation note may be on a later page of notes', async () => {
+    api.records.mockImplementation(async (_f: string, _p: string, _e: string, kind: string, options?: { cursor?: string }) =>
+      kind === 'clinical-notes' ? { items: options?.cursor ? [NOTE] : [PROGRESS], nextCursor: options?.cursor ? null : 'page-2' } : { items: records[kind] ?? [], nextCursor: null })
+    await openWithoutNote()
+    await waitFor(() => expect(savedValues().Note).toBe('The consultation note is not among the newest notes. If there is one, it is on a later page of Notes below.'))
+    expect(await offeredTypes()).toEqual(ADDED_ONLY)
+  })
+
+  it('F2: matches the consultation type in any capitals', async () => {
+    records['clinical-notes'] = [PROGRESS, { ...NOTE, noteType: ' CONSULTATION ' }]
+    await openEncounter()
+    expect(api.noteRevisions).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'note-1')
+    expect(api.noteRevisions).not.toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'note-2')
+    expect(within(card('Note')).getByRole('button', { name: 'Edit consultation note draft' })).toBeTruthy()
+    const added = within(card('Note')).getByRole('list', { name: 'Added notes' })
+    expect(within(added).getAllByRole('listitem').map(row => row.querySelector('strong')?.textContent)).toEqual(['Progress note'])
+    expect(await offeredTypes()).toEqual(ADDED_ONLY)
+  })
+
+  it('F2: lists no earlier or entered in error consultation note under Added notes', async () => {
+    records['clinical-notes'] = [
+      { ...NOTE, id: 'note-4', createdAt: '2026-10-30T10:00:00.000Z', status: 'entered_in_error' },
+      PROGRESS,
+      NOTE,
+      { ...NOTE, id: 'note-0', createdAt: '2026-10-30T08:00:00.000Z', noteType: 'consultation', status: 'signed' },
+    ]
+    await openEncounter()
+    expect(api.noteRevisions).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'note-1')
+    const added = within(card('Note')).getByRole('list', { name: 'Added notes' })
+    const rows = within(added).getAllByRole('listitem')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.textContent).toContain('Progress note')
+    expect(added.textContent).not.toContain('Consultation')
+  })
+
+  it('F2: a visit with no Consultation note keeps the earlier rule, leaving out the types Add notes offers', async () => {
+    records['clinical-notes'] = [PROGRESS, { ...NOTE, noteType: 'Clinic visit', title: 'Clinic visit' }]
+    await openEncounter()
+    expect(api.noteRevisions).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'note-1')
+    expect(api.noteRevisions).not.toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'note-2')
+    const added = within(card('Note')).getByRole('list', { name: 'Added notes' })
+    expect(within(added).getAllByRole('listitem').map(row => row.querySelector('strong')?.textContent)).toEqual(['Progress note'])
+    // It has a consultation note of its own, under other words: "Consultation" is not offered again.
+    expect(await offeredTypes()).toEqual(ADDED_ONLY)
+  })
+
+  it.each(['Paper record', 'PAPER_RECORD'])('item 6: "Edit draft" puts no typed note type mid-sentence (%s)', async noteType => {
+    records['clinical-notes'] = [{ ...NOTE, noteType }]
+    await openEncounter()
+    expect(within(card('Note')).getByRole('button', { name: 'Edit note draft' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: new RegExp(noteType, 'i') })).toBeNull()
+  })
+
+  it('F2: lists the newest five added notes, then says where the older ones are, with a link to Notes', async () => {
+    const progress = Array.from({ length: 7 }, (_, index) => ({
+      ...PROGRESS, id: `note-p${index}`, title: `Review ${7 - index}`, createdAt: `2026-10-30T1${7 - index}:00:00.000Z`,
+    }))
+    records['clinical-notes'] = [...progress, NOTE]
+    await openEncounter()
+    const saved = within(card('Note'))
+    const added = saved.getByRole('list', { name: 'Added notes' })
+    expect(within(added).getAllByRole('listitem').map(row => row.textContent?.match(/Review \d/)?.[0])).toEqual(['Review 7', 'Review 6', 'Review 5', 'Review 4', 'Review 3'])
+    expect(saved.getByText('Older added notes are listed under Notes below.', { exact: false })).toBeTruthy()
+    const link = saved.getByRole('link', { name: 'Go to Notes' })
+    expect(link.getAttribute('href')).toBe('#consult-notes')
+  })
+
+  it('F2: says nothing of older added notes when there are five', async () => {
+    records['clinical-notes'] = [...Array.from({ length: 5 }, (_, index) => ({ ...PROGRESS, id: `note-p${index}` })), NOTE]
+    await openEncounter()
+    expect(within(within(card('Note')).getByRole('list', { name: 'Added notes' })).getAllByRole('listitem')).toHaveLength(5)
+    expect(within(card('Note')).queryByRole('link', { name: 'Go to Notes' })).toBeNull()
+  })
 })

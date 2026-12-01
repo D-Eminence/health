@@ -31,7 +31,7 @@ import {
   NEW_DIAGNOSIS_FIELDS, NEW_DIAGNOSIS_INITIAL, NEW_DIAGNOSIS_REFUSED, NOTES_ARE_DRAFTS, NOTE_EIE_LABEL, NOTE_ON_LATER_PAGE, NOTE_STATUS_ON_LATER_PAGE, NOTE_STATUS_UPDATED, NO_COMPLAINT, NO_WRITE, REASON_FIELD, RECORD_NOT_SAVED, RECORD_SAVED, RELOAD_FAILED, RELOAD_NOTE,
   RELOAD_RECORD, REVISION_FAILED, REVISION_REASON_FIELD, REVISION_RECORDED, SAVE_DRAFT, SIGN_LABEL, STATUS_FAILED, TITLE, UPDATING,
   WRITE_NOTE_LABEL, ADDED_NOTE_TYPES, ADDED_NOTES_LABEL, CHOOSE_NOTE_TYPE, CHOOSE_NOTE_TYPE_ERROR, CONSULTATION_NOTE_TYPE, MORE_ADDED_NOTES,
-  addedNotes, consultationNote, contentCheck, editDraftLabel, noteTypeWords, encounterClosesRecords, encounterTitle, encounterTypeLabel, field,
+  addedNotes, consultationNote, contentCheck, editDraftLabel, noteTypeLabel, encounterClosesRecords, encounterTitle, encounterTypeLabel, field,
   isoNow, newDiagnosisBody, newDiagnosisCheck, reasonCheck, recordStatus, refusedFieldErrors, retractionNotPermitted, rowVersion, text, useLatest,
 } from './encounters'
 import { NotesCard } from './Notes'
@@ -314,6 +314,8 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
   // The Saved record summarises the encounter: its consultation note is read from the first page, whichever page the
   // Notes card shows.
   const note = consultationNote(notes.first)
+  // The notes' first page has a later one (whichever page the Notes card shows).
+  const notesHaveLaterPage = notes.cursors.length >= 2 || notes.next !== null
   const revisions = useRevisions(chart, encounterId, summarySeen || printPressed ? note?.id ?? null : null, note?.rowVersion)
   const latest = revisions.items?.at(-1) ?? null
   // Nothing is signed or amended unseen: its content must have been read (today's rule).
@@ -556,7 +558,9 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
     }
   }
   if (writes.notes && reads.notes) {
-    const fields = writeFields(!note || recordStatus(note, 'unknown') === 'entered_in_error')
+    // "Consultation" only once the notes' first page is read, holds no live consultation note and is the only page: a
+    // failed or unfinished read, or one whose consultation note may be on a later page, offers the added notes only.
+    const fields = writeFields(notes.first !== null && !notes.error && !notesHaveLaterPage && (!note || recordStatus(note, 'unknown') === 'entered_in_error'))
     actions.push({ id: 'write-note', label: WRITE_NOTE_LABEL, fields, hint: NOTES_ARE_DRAFTS, submit: SAVE_DRAFT, nativeRequired: true, validate: writeCheck, run: writeNote })
   }
   if (writes.encounter) {
@@ -606,22 +610,22 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
   if (reads.notes) {
     // Nursing notes share the visit's notes, as in today's one Notes tab: when they fill the first page and there are
     // more pages, the consultation note may be on a later one, so the Saved record says so instead of "Not recorded".
-    const onLaterPage = !note && (notes.first?.length ?? 0) > 0 && (notes.cursors.length >= 2 || notes.next !== null)
+    const onLaterPage = !note && (notes.first?.length ?? 0) > 0 && notesHaveLaterPage
     saved.push({ label: 'Note status', value: note ? statusLabel(recordStatus(note, 'unknown')) : onLaterPage ? NOTE_STATUS_ON_LATER_PAGE : '' })
     saved.push({ label: 'Note', value: onLaterPage ? NOTE_ON_LATER_PAGE : noteValue(notes, note, revisions, latest) })
     // The notes added to the consultation since (a progress note), listed under its own note, never in its place.
-    const added = addedNotes(notes.first, note)
+    const added = addedNotes(notes.first)
     if (added.length > 0) {
       saved.push({ label: ADDED_NOTES_LABEL, value: (
         <>
           <ul className="hid-ehr-clinical-history-list" aria-label={ADDED_NOTES_LABEL}>
             {added.slice(0, ADDED_NOTES_SHOWN).map(item => {
-              const type = noteTypeWords(item)
+              const type = noteTypeLabel(item)
               const title = field(item, 'title')
               const by = clinicianName(item, actor, chart.facilityId)
               return (
                 <li key={item.id}>
-                  <strong>{type.charAt(0).toUpperCase() + type.slice(1)}</strong>
+                  <strong>{type}</strong>
                   {title && title.toLowerCase() !== type.toLowerCase() ? `: ${title}` : null}
                   <span className="hid-ehr-clinical-cell-sub">
                     {[statusLabel(recordStatus(item, 'unknown')), item.createdAt ? `Recorded ${formatWhen(item.createdAt)}` : '', by ? `by ${by}` : ''].filter(Boolean).join(' · ')}
@@ -652,7 +656,7 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
     return shown(value(), list.more)
   }
   const noteLive = !!note && recordStatus(note, 'unknown') !== 'entered_in_error'
-  const noteOnLaterPage = !note && (notes.first?.length ?? 0) > 0 && (notes.cursors.length >= 2 || notes.next !== null)
+  const noteOnLaterPage = !note && (notes.first?.length ?? 0) > 0 && notesHaveLaterPage
   const noteSection = ((): DischargeSummary['note'] => {
     const listed = section(reads.notes, { ...notes, more: false }, () => null)
     if (listed.state !== 'shown') return listed
