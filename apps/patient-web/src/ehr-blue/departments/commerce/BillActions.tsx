@@ -8,7 +8,7 @@ import { useToast } from '../../../kasuwa/toast'
 import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
 import {
-  commerce, dayTills, KIND_LABEL, METHOD_LABEL, billName, voidTakesTill,
+  BILL_LINE_WORDS, commerce, dayTills, KIND_LABEL, METHOD_LABEL, billName, lineHoldsCover, voidTakesTill,
   type Bill, type BillLine, type CatalogueItem, type CommerceResult, type HmoCover, type ListPage, type Payment, type PaymentSettings, type Till,
 } from './api'
 import { naira } from './money'
@@ -118,7 +118,9 @@ export function BillActions({ bill, settings = null, onChanged, onPrint, onStale
     {open && can('billing.bill.adjust') && lines.length > 0 ? <ul aria-label="Lines" className="m-0 flex list-none flex-col divide-y divide-line rounded-lg p-0 ring-1 ring-line">
       {lines.map(line => <li key={line.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
         <span className="min-w-0 text-sm text-ink">{line.quantity > 1 ? `${line.quantity} × ` : ''}{line.name} · <span className="tabular">{naira(line.totalKobo)}</span>
-          {line.dispensingReversed ? <span className="text-warn-ink"> · dispensing reversed</span> : null}</span>
+          {line.dispensingReversed ? <span className="text-warn-ink"> · dispensing reversed</span> : null}
+          {(line.hmoCoveredKobo ?? 0) > 0 ? <span className="text-ink-2"> · HMO to pay <span className="tabular">{naira(line.hmoCoveredKobo!)}</span></span> : null}
+          {(line.waivedKobo ?? 0) > 0 ? <span className="text-ink-2"> · Waived <span className="tabular">{naira(line.waivedKobo!)}</span></span> : null}</span>
         <Button size="sm" variant="ghost" icon={X} aria-label={`Cancel line: ${line.name}`} onClick={() => setSheet({ kind: 'cancel-line', line })}>Cancel line</Button>
       </li>)}
     </ul> : null}
@@ -197,7 +199,11 @@ function ActionSheet({ bill, sheet, tills, onStale, onClose, onDone }: {
       setKey(crypto.randomUUID()); setProblem(BILL_CHANGED); onStale?.()
       return
     }
-    setProblem(result.notAvailable ? NOT_SET_UP_UNSAVED : result.error)
+    // A line holding HMO cover or a waiver cannot be cancelled by hand (item 8): the same code as a line paid for beyond
+    // what the bill would total, so the words follow the line as read.
+    setProblem(result.notAvailable ? NOT_SET_UP_UNSAVED
+      : result.code === 'LINE_CANCEL_BELOW_PAID' && sheet.kind === 'cancel-line' && lineHoldsCover(sheet.line) ? BILL_LINE_WORDS.LINE_CANCEL_BELOW_PAID
+        : result.error)
   }
 
   const words = sheet.kind === 'void-payment' && !moneyVoid ? WAIVER_WORDS : SHEET_WORDS[sheet.kind]

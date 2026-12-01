@@ -6,7 +6,7 @@ import { LoadingRows } from '../../../kasuwa/parts'
 import { useToast } from '../../../kasuwa/toast'
 import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
-import { commerce, dayTills, METHOD_LABEL, SOURCE_LABEL, billName, type Bill, type CatalogueItem, type PaymentInput, type PaymentMethod, type PaymentSettings, type ReceiptData, type WorkItemBill } from './api'
+import { commerce, dayTills, lineLeftKobo, METHOD_LABEL, SOURCE_LABEL, billName, type Bill, type BillLine, type CatalogueItem, type PaymentInput, type PaymentMethod, type PaymentSettings, type ReceiptData, type WorkItemBill } from './api'
 import { naira, parseNaira } from './money'
 import { NotSwitchedOn } from './NotSwitchedOn'
 import { Receipt } from './Receipt'
@@ -21,10 +21,11 @@ const METHOD_HINT: Readonly<Record<PaymentMethod, string>> = {
 }
 
 /**
- * What the chosen HMO's prices for the bill's items add up to, from the price list: a guide for the cashier (BILL-15:
- * release 1 bills every line at the cash price). Null until read, or when an item has no price for that HMO.
+ * What the chosen HMO's price for the chosen line's item comes to, from the price list: a guide for the cashier (BILL-15:
+ * release 1 bills every line at the cash price). Null until read, with no line chosen, or when the item has no price for
+ * that HMO.
  */
-function useHmoGuide(facilityId: string | null | undefined, bill: Bill | null, hmoId: string | null): number | null {
+function useHmoGuide(facilityId: string | null | undefined, bill: Bill | null, hmoId: string | null, line: BillLine | null): number | null {
   const ids = (bill?.lines ?? []).filter(line => !line.cancelled && line.catalogueItemId).map(line => line.catalogueItemId!)
   const read = useCommerceRead<CatalogueItem[]>(facilityId && hmoId && ids.length ? `hmo-guide:${facilityId}:${bill!.id}` : null, async signal => {
     const items: CatalogueItem[] = []
@@ -36,14 +37,16 @@ function useHmoGuide(facilityId: string | null | undefined, bill: Bill | null, h
     }
     return { ok: true, data: items }
   })
-  if (!bill || !hmoId || !read.data) return null
-  let sum = 0
-  for (const line of bill.lines.filter(entry => !entry.cancelled)) {
-    const price = read.data.find(item => item.id === line.catalogueItemId)?.prices.hmo?.find(entry => entry.hmoId === hmoId)
-    if (!price) return null
-    sum += price.amountKobo * line.quantity
-  }
-  return sum
+  if (!bill || !hmoId || !line || !read.data) return null
+  const price = read.data.find(item => item.id === line.catalogueItemId)?.prices.hmo?.find(entry => entry.hmoId === hmoId)
+  return price ? price.amountKobo * line.quantity : null
+}
+
+/** A line as the line picker names it: how many, the item, and what is left on it for a cover or waiver. */
+function lineOption(line: BillLine): string {
+  const left = lineLeftKobo(line)
+  const item = `${line.quantity} × ${line.name}`
+  return left > 0 ? `${item}: ${naira(left)} left` : `${item}: nothing left, already covered or waived`
 }
 
 /** A full bill, or the summary a pharmacy or lab work item carries (then the bill is read). */
@@ -55,8 +58,10 @@ const PAYMENT_ORDER: readonly PaymentMethod[] = ['cash', 'pos', 'transfer', 'hmo
 /**
  * Take payment (docs/POINT_OF_CARE_SPEC.md §3): a drawer that records cash (with the change to give), POS (the reference
  * on the slip), transfer (shows the facility's account, asks for the reference; "Waiting for check" until confirmed),
- * HMO (which HMO and the approval code) or a waiver (a reason, and billing.payment.waive) — only the methods this
- * facility's payment setup allows. After saving, the receipt with Print and Done. A 404 says payments aren't switched on,
+ * HMO (which HMO, the approval code and the line it covers) or a waiver (a reason, the line it waives, and
+ * billing.payment.waive), only the methods this facility's payment setup allows. An HMO cover or a waiver is for one
+ * live line of the bill (owner, 26 November 2026, item 8): at most what is left on that line (its total less its cover
+ * and waivers), and never more than the bill's due. After saving, the receipt with Print and Done. A 404 says payments aren't switched on,
  * and nothing pretends to save. Health ID records the payment; it never moves money.
  *
  * `onPaid` hears the bill as saved (the queue can show "Paid" at once); `onClose` closes the drawer (Done, Cancel, Esc).
@@ -106,11 +111,24 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   const [reason, setReason] = useState('')
   const [paperNumber, setPaperNumber] = useState('')
   const [tillPicked, setTillPicked] = useState('')
-  const amount = amountText.trim() === '' ? due : parseNaira(amountText)
+  const [linePicked, setLinePicked] = useState('')
+  /** A refusal from the server about the chosen line, shown at the line picker (or at the HMO amount). */
+  const [lineRefusal, setLineRefusal] = useState<{ at: 'line' | 'amount'; words: string } | null>(null)
+  // An HMO cover or a waiver is for one live line with something left on it; one such line is chosen for the cashier.
+  const needsLine = method === 'hmo' || method === 'waiver'
+  const liveLines = (bill?.lines ?? []).filter(line => !line.cancelled)
+  const openLines = liveLines.filter(line => lineLeftKobo(line) > 0)
+  const chosenLine = needsLine ? openLines.find(line => line.id === linePicked) ?? (openLines.length === 1 ? openLines[0]! : null) : null
+  const lineLeft = chosenLine ? lineLeftKobo(chosenLine) : 0
+  /** What an HMO cover or a waiver of the chosen line comes to at most: what is left on it, capped by the bill's due. */
+  const lineCap = chosenLine ? Math.min(lineLeft, due) : due
+  const typed = amountText.trim() === '' ? (method === 'hmo' ? lineCap : due) : parseNaira(amountText)
+  // A waiver waives what is left on its line (up to the due); it has no amount field.
+  const amount = method === 'waiver' ? (chosenLine ? lineCap : 0) : typed
   const cashGiven = givenText.trim() === '' ? null : parseNaira(givenText)
   const hmos = (settings.data?.hmos ?? []).filter(entry => entry.active !== false)
   const chosenHmo = hmos.find(entry => entry.id === hmoId) ?? (hmos.length === 1 ? hmos[0]! : null)
-  const guide = useHmoGuide(facilityId, bill, method === 'hmo' ? chosenHmo?.id ?? null : null)
+  const guide = useHmoGuide(facilityId, bill, method === 'hmo' ? chosenHmo?.id ?? null : null, chosenLine)
   // With a day per till, a payment is taken in the open day of the till it is taken at (a waiver and HMO cover need none).
   const tills = dayTills(settings.data)
   const till = tills.find(entry => entry.id === tillPicked) ?? (tills.length === 1 ? tills[0]! : null)
@@ -118,9 +136,12 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
 
   const ids = useId()
   const errors = {
-    amount: amount === null ? 'Type an amount like 12,500 or 12500.00.'
-      : amount <= 0 ? 'The amount must be more than ₦0.00.'
-        : amount > due ? `That is more than the ${naira(due)} due.` : null,
+    line: needsLine && !chosenLine ? openLines.length === 0 ? 'Nothing is left to cover or waive on any line of this bill.' : 'Choose the line this is for.' : null,
+    amount: method === 'waiver' ? null
+      : amount === null ? 'Type an amount like 12,500 or 12500.00.'
+        : amount <= 0 ? 'The amount must be more than ₦0.00.'
+          : amount > due ? `That is more than the ${naira(due)} due.`
+            : method === 'hmo' && chosenLine && amount > lineLeft ? `That is more than is left on this line. Left on this line: ${naira(lineLeft)}.` : null,
     given: method === 'cash' && cashGiven !== null && amount !== null && cashGiven < amount ? `That is ${naira(amount - cashGiven)} short.`
       : method === 'cash' && givenText.trim() !== '' && cashGiven === null ? 'Type an amount like 5,000.' : null,
     reference: method === 'pos' && !/^[A-Za-z0-9]{6,20}$/.test(reference.trim()) ? 'Type the reference (RRN) printed on the POS slip: 6 to 20 letters and digits.'
@@ -132,10 +153,13 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
     till: needsTill && !till ? 'Choose the till this is taken at.' : null,
   }
   const blocked = Object.values(errors).some(Boolean)
+  // What the line picker and the amount say: the server's refusal about the line first, else the check (after a try).
+  const lineError = lineRefusal?.at === 'line' ? lineRefusal.words : tried ? errors.line : null
+  const amountError = lineRefusal?.at === 'amount' ? lineRefusal.words : tried || amountText ? errors.amount : null
   const focus = useFocusById()
   /** The fields in the order the form shows them: a payment held back takes the user to the first one to fix. */
   const fieldOrder: readonly [keyof typeof errors, string][] = [
-    ['amount', `${ids}-amount`], ['given', `${ids}-given`], ['hmo', `${ids}-hmo`], ['reference', `${ids}-ref`], ['reason', `${ids}-reason`],
+    ['line', `${ids}-line`], ['amount', `${ids}-amount`], ['given', `${ids}-given`], ['hmo', `${ids}-hmo`], ['reference', `${ids}-ref`], ['reason', `${ids}-reason`],
     ['till', `${ids}-till`], ['paper', `${ids}-paper`],
   ]
 
@@ -151,9 +175,12 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
       return
     }
     if (!facilityId || !bill || !method || amount === null) return
-    setSaving(true); setProblem(null)
+    setSaving(true); setProblem(null); setLineRefusal(null)
+    const line = needsLine ? chosenLine : null
     const payment: PaymentInput = {
-      method, amountKobo: method === 'waiver' ? due : amount,
+      method, amountKobo: amount,
+      // Only an HMO cover or a waiver names its line: the server refuses a line with any other way to pay.
+      ...(line ? { billLineId: line.id } : {}),
       ...(method === 'pos' || method === 'transfer' || method === 'hmo' ? { reference: reference.trim() } : {}),
       ...(method === 'hmo' && chosenHmo ? { hmoId: chosenHmo.id } : {}),
       ...(method === 'waiver' ? { reason: reason.trim() } : {}),
@@ -166,6 +193,18 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
     if (!result.ok) {
       setSaving(false)
       if (result.notAvailable) { setStage({ kind: 'off' }); return }
+      // A refusal about the line is said at the line picker (an HMO amount too much for it, at the amount). A line that is
+      // gone (cancelled meanwhile) or has less left than read has the bill read again, so the choice is made afresh.
+      const lineRefused = result.code === 'VALIDATION_FAILED' && result.field === 'billLineId'
+        || Boolean(line) && (result.code === 'BILL_NOT_FOUND' || result.code === 'OVERPAYMENT')
+      if (needsLine && lineRefused) {
+        const at = result.code === 'OVERPAYMENT' && method === 'hmo' ? 'amount' : 'line'
+        if (result.code === 'BILL_NOT_FOUND') setLinePicked('')
+        if (result.code !== 'VALIDATION_FAILED') read.reload()
+        setLineRefusal({ at, words: result.error })
+        focus(at === 'amount' ? `${ids}-amount` : `${ids}-line`)
+        return
+      }
       setProblem(result.error)
       setProblemCode(result.code ?? null)
       return
@@ -197,7 +236,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   else footer = <>
     <Button onClick={onClose} disabled={saving}>Cancel</Button>
     <Button variant="primary" loading={saving} onClick={() => { void save() }}>
-      {method === 'waiver' ? 'Record waiver' : method === 'hmo' ? 'Record HMO cover'
+      {method === 'waiver' ? chosenLine ? <>Record waiver <span className="tabular">{naira(lineCap)}</span></> : 'Record waiver' : method === 'hmo' ? 'Record HMO cover'
         : amount !== null && amount > 0 ? <>Take payment <span className="tabular">{naira(amount)}</span></> : 'Take payment'}
     </Button>
   </>
@@ -238,7 +277,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                               const on = option === method
                               return (
                                 <button key={option} type="button" role="radio" aria-checked={on} data-autofocus={on ? '' : undefined}
-                                  onClick={() => { setPicked(option); setTried(false); setProblem(null) }}
+                                  onClick={() => { setPicked(option); setTried(false); setProblem(null); setLineRefusal(null) }}
                                   className={cx('flex min-h-[64px] cursor-pointer flex-col items-start justify-center gap-0.5 rounded-lg border-0 px-3 py-2.5 text-left ring-1 ring-inset transition-shadow',
                                     on ? 'bg-surface text-ink ring-2 ring-brand shadow-[var(--shadow-xs)]' : 'bg-surface text-ink-2 ring-line hover:ring-line-strong')}>
                                   <span className="flex items-center gap-2 text-sm font-semibold"><I className={cx('size-[18px]', on ? 'text-brand' : 'text-ink-3')} aria-hidden />{METHOD_LABEL[option]}</span>
@@ -249,13 +288,30 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                           </div>
                         </fieldset>
 
+                        {needsLine ? (
+                          <Field label={method === 'hmo' ? 'Which line does the HMO cover?' : 'Which line is waived?'} htmlFor={`${ids}-line`}
+                            error={lineError} errorId={`${ids}-line-error`} hintId={`${ids}-line-hint`}
+                            hint={method === 'hmo' ? 'An HMO cover is recorded against one line of the bill.' : 'A waiver is recorded against one line of the bill.'}>
+                            <Select id={`${ids}-line`} value={chosenLine?.id ?? ''} aria-invalid={Boolean(lineError)}
+                              aria-describedby={lineError ? `${ids}-line-error` : `${ids}-line-hint`}
+                              onChange={event => { setLinePicked(event.target.value); setLineRefusal(null) }}>
+                              {openLines.length === 1 ? null : <option value="">Choose the line</option>}
+                              {/* A line with nothing left stays in the list, turned off, saying why. */}
+                              {liveLines.map(line => <option key={line.id} value={line.id} disabled={lineLeftKobo(line) <= 0}>{lineOption(line)}</option>)}
+                            </Select>
+                          </Field>
+                        ) : null}
+
                         {method && method !== 'waiver' ? (
                           <Field label={method === 'hmo' ? 'Amount the HMO is to pay' : 'Amount to pay'} htmlFor={`${ids}-amount`} errorId={`${ids}-amount-error`}
-                            error={tried || amountText ? errors.amount : null} hintId={`${ids}-amount-hint`}
-                            hint={method === 'hmo' ? `Due: ${naira(due)}. Less leaves the rest for the patient to pay.` : `Due: ${naira(due)}. Less is a part payment.`}>
+                            error={amountError} hintId={`${ids}-amount-hint`}
+                            hint={method !== 'hmo' ? `Due: ${naira(due)}. Less is a part payment.`
+                              : chosenLine ? `Left on this line: ${naira(lineLeft)}. Due on the bill: ${naira(due)}. Less leaves the rest for the patient to pay.`
+                                : `Due: ${naira(due)}. Less leaves the rest for the patient to pay.`}>
                             <Input id={`${ids}-amount`} prefix="₦" inputMode="decimal" autoComplete="off" className="tabular"
-                              placeholder={(due / 100).toFixed(2)} value={amountText} onChange={event => setAmountText(event.target.value)}
-                              aria-invalid={Boolean((tried || amountText) && errors.amount)} aria-describedby={errors.amount ? `${ids}-amount-error` : `${ids}-amount-hint`} />
+                              placeholder={((method === 'hmo' ? lineCap : due) / 100).toFixed(2)} value={amountText}
+                              onChange={event => { setAmountText(event.target.value); setLineRefusal(null) }}
+                              aria-invalid={Boolean(amountError)} aria-describedby={amountError ? `${ids}-amount-error` : `${ids}-amount-hint`} />
                           </Field>
                         ) : null}
 
@@ -309,11 +365,13 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                             <Input id={`${ids}-ref`} autoComplete="off" value={reference} onChange={event => setReference(event.target.value)}
                               aria-invalid={Boolean(tried && errors.reference)} aria-describedby={tried && errors.reference ? `${ids}-ref-error` : undefined} />
                           </Field>
-                          {guide !== null && chosenHmo ? <p className="m-0 text-[13px] text-ink-2">Guide: {chosenHmo.name}’s prices for these items come to <span className="font-semibold text-ink tabular">{naira(guide)}</span>. The bill is at the cash price.</p> : null}
+                          {guide !== null && chosenHmo ? <p className="m-0 text-[13px] text-ink-2">Guide: {chosenHmo.name}’s price for this line comes to <span className="font-semibold text-ink tabular">{naira(guide)}</span>. The bill is at the cash price.</p> : null}
                         </> : null}
 
                         {method === 'waiver' ? <>
-                          <p className="m-0 text-sm text-ink">Waives <span className="font-semibold tabular">{naira(due)}</span>. It is recorded with your name.</p>
+                          <p className="m-0 text-sm text-ink">{chosenLine
+                            ? <>Waives <span className="font-semibold tabular">{naira(lineCap)}</span>: what is left on this line, never more than the <span className="tabular">{naira(due)}</span> due on the bill. It is recorded with your name.</>
+                            : <>Waives what is left on the line you choose, never more than the <span className="tabular">{naira(due)}</span> due on the bill. It is recorded with your name.</>}</p>
                           <Field label="Why is this waived?" htmlFor={`${ids}-reason`} error={tried ? errors.reason : null} errorId={`${ids}-reason-error`}>
                             <Textarea id={`${ids}-reason`} rows={3} value={reason} onChange={event => setReason(event.target.value)}
                               aria-invalid={Boolean(tried && errors.reason)} aria-describedby={tried && errors.reason ? `${ids}-reason-error` : undefined} />
@@ -357,9 +415,17 @@ export function BillSummary({ bill }: { readonly bill: Bill }) {
       </div>
       <ul className="m-0 flex list-none flex-col gap-1 p-0">
         {bill.lines.filter(line => !line.cancelled).map(line => (
-          <li key={line.id} className="flex items-baseline justify-between gap-3 text-[13px]">
-            <span className="min-w-0 truncate text-ink">{line.quantity > 1 ? `${line.quantity} × ` : ''}{line.name}{line.checkQuantity ? <span className="text-warn-ink"> · check quantity</span> : null}{line.dispensingReversed ? <span className="text-warn-ink"> · dispensing reversed</span> : null}</span>
-            <span className="shrink-0 text-ink-2 tabular">{naira(line.totalKobo)}</span>
+          <li key={line.id} className="flex flex-col text-[13px]">
+            <span className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 truncate text-ink">{line.quantity > 1 ? `${line.quantity} × ` : ''}{line.name}{line.checkQuantity ? <span className="text-warn-ink"> · check quantity</span> : null}{line.dispensingReversed ? <span className="text-warn-ink"> · dispensing reversed</span> : null}</span>
+              <span className="shrink-0 text-ink-2 tabular">{naira(line.totalKobo)}</span>
+            </span>
+            {/* Each HMO cover and waiver is for one line (item 8): what is on this one. */}
+            {(line.hmoCoveredKobo ?? 0) > 0 || (line.waivedKobo ?? 0) > 0 ? <span className="text-caption text-ink-3">
+              {(line.hmoCoveredKobo ?? 0) > 0 ? <>HMO to pay <span className="tabular">{naira(line.hmoCoveredKobo!)}</span></> : null}
+              {(line.hmoCoveredKobo ?? 0) > 0 && (line.waivedKobo ?? 0) > 0 ? ' · ' : null}
+              {(line.waivedKobo ?? 0) > 0 ? <>Waived <span className="tabular">{naira(line.waivedKobo!)}</span></> : null}
+            </span> : null}
           </li>
         ))}
       </ul>

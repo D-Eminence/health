@@ -5,9 +5,9 @@ import { TakePayment } from '../../../../ehr-blue/departments/commerce/TakePayme
 import { Receipt } from '../../../../ehr-blue/departments/commerce/Receipt'
 import { BillBadge } from '../../../../ehr-blue/departments/commerce/BillBadge'
 import { naira } from '../../../../ehr-blue/departments/commerce/money'
-import type { Bill } from '../../../../ehr-blue/departments/commerce/api'
+import { BILL_LINE_WORDS, type Bill } from '../../../../ehr-blue/departments/commerce/api'
 import { DEMO_HOSPITAL_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
-import { HMO_ID, TILL_ID, billOf, off, ok, refused, settingsOf, unpaidBill } from './billingFixtures'
+import { HMO_ID, LINE_1, LINE_2, TILL_ID, billOf, off, ok, refused, settingsOf, unpaidBill } from './billingFixtures'
 
 /**
  * Payments, Take payment and the receipt against hid-system BILL-1's shapes: names with the last four of the Health ID
@@ -295,6 +295,36 @@ describe('a bill’s actions', () => {
     expect(within(drawer).getByRole('button', { name: 'Cancel line: Consultation' })).toBeTruthy()
   })
 
+  it('shows each line’s HMO cover and waiver, and says to cancel them first when the line can’t be cancelled', async () => {
+    as(OFFICER)
+    const lines = billOf().lines.map(line => line.id === LINE_2 ? { ...line, waivedKobo: 50000 } : line)
+    const cancelLine = vi.fn(async (..._args: unknown[]) => refused('LINE_CANCEL_BELOW_PAID', 'More has been paid than the bill would total. Cancel a payment first.'))
+    commerceApi.cancelLine = cancelLine
+    const drawer = await openBill(billOf({ lines }))
+    const list = within(drawer).getByRole('list', { name: 'Lines' })
+    expect(within(list).getByText((_, element) => element?.tagName === 'LI' && element.textContent?.includes('Consultation') === true).textContent)
+      .toContain(`HMO to pay ${naira(200000)}`)
+    expect(within(list).getByText((_, element) => element?.tagName === 'LI' && element.textContent?.includes('Paracetamol') === true).textContent)
+      .toContain(`Waived ${naira(50000)}`)
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Cancel line: Consultation' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Cancel this line?' })
+    fireEvent.change(within(sheet).getByLabelText('Why?'), { target: { value: 'Added by mistake' } })
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel line' }))
+    expect(await within(sheet).findByText('This line has HMO cover or a waiver on it. Cancel that first.')).toBeTruthy()
+    expect(cancelLine.mock.calls[0]).toEqual(expect.arrayContaining([LINE_1]))
+  })
+
+  it('keeps the words for a line paid for beyond the bill when the line holds no cover or waiver', async () => {
+    as(OFFICER)
+    commerceApi.cancelLine = async () => refused('LINE_CANCEL_BELOW_PAID', 'More has been paid than the bill would total. Cancel a payment first.')
+    const drawer = await openBill()
+    fireEvent.click(within(drawer).getByRole('button', { name: /^Cancel line: Paracetamol/ }))
+    const sheet = await screen.findByRole('dialog', { name: 'Cancel this line?' })
+    fireEvent.change(within(sheet).getByLabelText('Why?'), { target: { value: 'Added by mistake' } })
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel line' }))
+    expect(await within(sheet).findByText('More has been paid than the bill would total. Cancel a payment first.')).toBeTruthy()
+  })
+
   it('reads the bill again as it opens: the list’s copy may be older', async () => {
     as(OFFICER)
     const transfer = { id: 'pay-2', method: 'transfer' as const, amountKobo: 100000, reference: 'TRF-0091', receivedBy: 'Bola Cashier',
@@ -450,8 +480,9 @@ describe('Take payment', () => {
   it('records HMO cover as owed by the HMO, never paid, with no receipt', async () => {
     const bill = unpaidBill()
     commerceApi.bill = async () => ok(bill)
-    const recordPayment = vi.fn(async (..._args: unknown[]) => ok(unpaidBill({ hmoCoveredKobo: 650000, dueKobo: 0, status: 'paid', version: 6,
-      hmoCovers: [{ id: 'cover-9', hmoId: HMO_ID, hmoName: 'Demo HMO', amountKobo: 650000, approvalCode: 'AX-221', status: 'pending_claim', recordedBy: 'Demo Scientist', recordedAt: '2026-11-26T10:00:00Z' }] })))
+    const covered = bill.lines.map(line => line.id === LINE_1 ? { ...line, hmoCoveredKobo: 500000 } : line)
+    const recordPayment = vi.fn(async (..._args: unknown[]) => ok(unpaidBill({ lines: covered, hmoCoveredKobo: 500000, dueKobo: 150000, status: 'part_paid', version: 6,
+      hmoCovers: [{ id: 'cover-9', billLineId: LINE_1, hmoId: HMO_ID, hmoName: 'Demo HMO', amountKobo: 500000, approvalCode: 'AX-221', status: 'pending_claim', recordedBy: 'Demo Scientist', recordedAt: '2026-11-26T10:00:00Z' }] })))
     commerceApi.recordPayment = recordPayment
     const receipt = vi.fn()
     commerceApi.receipt = receipt
@@ -461,18 +492,208 @@ describe('Take payment', () => {
     expect(screen.getByText('Recorded as owed by the HMO, not paid. The HMO pays it after its claim is accepted.')).toBeTruthy()
     expect(screen.getByText('Due: ₦6,500.00. Less leaves the rest for the patient to pay.')).toBeTruthy()
     expect(screen.queryByText(/part payment/)).toBeNull()
+    fireEvent.change(screen.getByLabelText('Which line does the HMO cover?'), { target: { value: LINE_1 } })
+    expect(screen.getByText(`Left on this line: ${naira(500000)}. Due on the bill: ${naira(650000)}. Less leaves the rest for the patient to pay.`)).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Approval code'), { target: { value: 'AX-221' } })
     fireEvent.click(screen.getByRole('button', { name: 'Record HMO cover' }))
     await waitFor(() => expect(recordPayment).toHaveBeenCalled())
-    expect(recordPayment.mock.calls[0]![2]).toEqual({ method: 'hmo', amountKobo: 650000, reference: 'AX-221', hmoId: HMO_ID, expectedVersion: 5 })
+    expect(recordPayment.mock.calls[0]![2]).toEqual({ method: 'hmo', amountKobo: 500000, reference: 'AX-221', hmoId: HMO_ID, billLineId: LINE_1, expectedVersion: 5 })
     expect(await screen.findByText('Recorded as owed by the HMO, not paid')).toBeTruthy()
     expect(receipt).not.toHaveBeenCalled()
-    // Never "Paid": no "Paid in full", no receipt and nothing to print.
+    // Never "Paid": no "Paid in full", no receipt and nothing to print. The bill read back shows the cover on its line.
     expect(screen.getByRole('dialog', { name: /HMO cover recorded/ })).toBeTruthy()
-    expect(screen.getByText('Nothing more to pay')).toBeTruthy()
+    expect(screen.getByText((_, element) => element?.tagName === 'LI' && element.textContent?.includes('Consultation') === true).textContent)
+      .toContain(`HMO to pay ${naira(500000)}`)
+    expect(screen.getByRole('heading', { name: /still to pay/ })).toBeTruthy()
     expect(screen.queryByText('Paid in full')).toBeNull()
     expect(screen.queryByText(/^Receipt/)).toBeNull()
     expect(screen.queryByRole('button', { name: 'Print' })).toBeNull()
+  })
+
+  describe('an HMO cover or a waiver is for one line', () => {
+    const lineBox = () => screen.getByRole('combobox', { name: /^Which line/ }) as HTMLSelectElement
+    const describedBy = (control: HTMLElement) => document.getElementById(control.getAttribute('aria-describedby')!)?.textContent
+
+    it('asks which line for HMO cover and a waiver only', async () => {
+      as(OFFICER)
+      commerceApi.bill = async () => ok(unpaidBill())
+      commerceApi.catalogueItems = async () => ok({ items: [], nextPage: null })
+      renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />)
+      for (const method of [/Cash/, /POS/, /Transfer/]) {
+        fireEvent.click(await screen.findByRole('radio', { name: method }))
+        expect(screen.queryByRole('combobox', { name: /^Which line/ })).toBeNull()
+      }
+      fireEvent.click(screen.getByRole('radio', { name: /HMO/ }))
+      expect(screen.getByRole('combobox', { name: 'Which line does the HMO cover?' })).toBeTruthy()
+      fireEvent.click(screen.getByRole('radio', { name: /Waiver/ }))
+      expect(screen.getByRole('combobox', { name: 'Which line is waived?' })).toBeTruthy()
+      // Each line by how many, the item and what is left on it, in naira.
+      expect([...lineBox().options].map(option => option.textContent)).toEqual(['Choose the line',
+        `1 × Consultation: ${naira(500000)} left`, `10 × Paracetamol 500 mg tablet: ${naira(150000)} left`])
+    })
+
+    it('needs a line, and takes no more for the HMO than is left on it', async () => {
+      commerceApi.bill = async () => ok(billOf())
+      const recordPayment = vi.fn(async (..._args: unknown[]) => ok(billOf()))
+      commerceApi.recordPayment = recordPayment
+      commerceApi.catalogueItems = async () => ok({ items: [], nextPage: null })
+      renderDept(<TakePayment open bill={billOf()} onClose={() => undefined} />)
+      fireEvent.click(await screen.findByRole('radio', { name: /HMO/ }))
+      fireEvent.change(screen.getByLabelText('Approval code'), { target: { value: 'AX-300' } })
+      // Two lines have something left: neither is chosen for the cashier.
+      expect(lineBox().value).toBe('')
+      fireEvent.click(screen.getByRole('button', { name: 'Record HMO cover' }))
+      await waitFor(() => expect(document.activeElement).toBe(lineBox()))
+      expect(lineBox().getAttribute('aria-invalid')).toBe('true')
+      expect(describedBy(lineBox())).toBe('Choose the line this is for.')
+      expect(recordPayment).not.toHaveBeenCalled()
+      // The consultation's ₦5,000.00 has ₦2,000.00 of HMO cover on it: ₦3,000.00 is left, more than the bill's ₦1,500.00 due.
+      expect([...lineBox().options].find(option => option.value === LINE_1)?.textContent).toBe(`1 × Consultation: ${naira(300000)} left`)
+      fireEvent.change(lineBox(), { target: { value: LINE_2 } })
+      const amount = screen.getByLabelText('Amount the HMO is to pay')
+      expect(describedBy(amount)).toBe(`Left on this line: ${naira(150000)}. Due on the bill: ${naira(150000)}. Less leaves the rest for the patient to pay.`)
+      fireEvent.change(lineBox(), { target: { value: LINE_1 } })
+      fireEvent.change(amount, { target: { value: '1,000' } })
+      expect(describedBy(amount)).toBe(`Left on this line: ${naira(300000)}. Due on the bill: ${naira(150000)}. Less leaves the rest for the patient to pay.`)
+      fireEvent.click(screen.getByRole('button', { name: 'Record HMO cover' }))
+      await waitFor(() => expect(recordPayment).toHaveBeenCalledTimes(1))
+      expect(recordPayment.mock.calls[0]![2]).toEqual({ method: 'hmo', amountKobo: 100000, reference: 'AX-300', hmoId: HMO_ID, billLineId: LINE_1, expectedVersion: 5 })
+    })
+
+    it('refuses more than is left on the line before sending', async () => {
+      const lines = unpaidBill().lines.map(line => line.id === LINE_1 ? { ...line, hmoCoveredKobo: 400000 } : line)
+      const bill = unpaidBill({ lines, hmoCoveredKobo: 400000, dueKobo: 250000 })
+      commerceApi.bill = async () => ok(bill)
+      const recordPayment = vi.fn()
+      commerceApi.recordPayment = recordPayment
+      commerceApi.catalogueItems = async () => ok({ items: [], nextPage: null })
+      renderDept(<TakePayment open bill={bill} onClose={() => undefined} />)
+      fireEvent.click(await screen.findByRole('radio', { name: /HMO/ }))
+      fireEvent.change(lineBox(), { target: { value: LINE_1 } })
+      fireEvent.change(screen.getByLabelText('Approval code'), { target: { value: 'AX-300' } })
+      const amount = screen.getByLabelText('Amount the HMO is to pay')
+      fireEvent.change(amount, { target: { value: '2000' } })
+      expect(describedBy(amount)).toBe(`That is more than is left on this line. Left on this line: ${naira(100000)}.`)
+      fireEvent.click(screen.getByRole('button', { name: 'Record HMO cover' }))
+      await waitFor(() => expect(document.activeElement).toBe(amount))
+      expect(recordPayment).not.toHaveBeenCalled()
+    })
+
+    it('chooses the only line with something left, and turns off a line with nothing left, saying why', async () => {
+      as(OFFICER)
+      const lines = unpaidBill().lines.map(line => line.id === LINE_1 ? { ...line, hmoCoveredKobo: 300000, waivedKobo: 200000 } : line)
+      const bill = unpaidBill({ lines, hmoCoveredKobo: 300000, waivedKobo: 200000, dueKobo: 150000, status: 'part_paid' })
+      commerceApi.bill = async () => ok(bill)
+      const waived = unpaidBill({ lines: lines.map(line => line.id === LINE_2 ? { ...line, waivedKobo: 150000 } : line), hmoCoveredKobo: 300000,
+        waivedKobo: 350000, dueKobo: 0, status: 'paid', version: 6 })
+      const recordPayment = vi.fn(async (..._args: unknown[]) => ok(waived))
+      commerceApi.recordPayment = recordPayment
+      commerceApi.receipt = async () => off()
+      renderDept(<TakePayment open bill={bill} onClose={() => undefined} />)
+      fireEvent.click(await screen.findByRole('radio', { name: /Waiver/ }))
+      expect(lineBox().value).toBe(LINE_2)
+      const full = [...lineBox().options].find(option => option.value === LINE_1)!
+      expect(full.disabled).toBe(true)
+      expect(full.textContent).toBe('1 × Consultation: nothing left, already covered or waived')
+      expect(screen.queryByRole('option', { name: 'Choose the line' })).toBeNull()
+      expect(screen.getByText((_, element) => element?.tagName === 'P' && element.textContent === `Waives ${naira(150000)}: what is left on this line, never more than the ${naira(150000)} due on the bill. It is recorded with your name.`)).toBeTruthy()
+      fireEvent.change(screen.getByLabelText('Why is this waived?'), { target: { value: 'Staff family member' } })
+      fireEvent.click(screen.getByRole('button', { name: /^Record waiver/ }))
+      await waitFor(() => expect(recordPayment).toHaveBeenCalled())
+      expect(recordPayment.mock.calls[0]![2]).toEqual({ method: 'waiver', amountKobo: 150000, reason: 'Staff family member', billLineId: LINE_2, expectedVersion: 5 })
+      expect(await screen.findByText('Nothing more to pay')).toBeTruthy()
+    })
+
+    it('waives what is left on the line, but never more than the bill’s due', async () => {
+      as(OFFICER)
+      const bill = unpaidBill({ paidKobo: 350000, dueKobo: 300000, status: 'part_paid' })
+      commerceApi.bill = async () => ok(bill)
+      const recordPayment = vi.fn(async (..._args: unknown[]) => ok(bill))
+      commerceApi.recordPayment = recordPayment
+      commerceApi.receipt = async () => off()
+      renderDept(<TakePayment open bill={bill} onClose={() => undefined} />)
+      fireEvent.click(await screen.findByRole('radio', { name: /Waiver/ }))
+      expect(screen.getByText((_, element) => element?.tagName === 'P' && element.textContent === `Waives what is left on the line you choose, never more than the ${naira(300000)} due on the bill. It is recorded with your name.`)).toBeTruthy()
+      fireEvent.change(lineBox(), { target: { value: LINE_1 } })
+      expect(screen.getByRole('button', { name: `Record waiver ${naira(300000)}` })).toBeTruthy()
+      fireEvent.change(screen.getByLabelText('Why is this waived?'), { target: { value: 'Hardship, agreed by the matron' } })
+      fireEvent.click(screen.getByRole('button', { name: /^Record waiver/ }))
+      await waitFor(() => expect(recordPayment).toHaveBeenCalled())
+      expect(recordPayment.mock.calls[0]![2]).toMatchObject({ method: 'waiver', amountKobo: 300000, billLineId: LINE_1 })
+    })
+
+    it('never sends a line with cash, POS or a transfer, even after one was chosen', async () => {
+      as(OFFICER)
+      for (const [method, fill] of [[/Cash/, null], [/POS/, ['Reference on the POS slip (RRN)', '123456789012']], [/Transfer/, ['Transfer reference', 'TRF-0091']]] as const) {
+        const bill = unpaidBill()
+        commerceApi.bill = async () => ok(bill)
+        const recordPayment = vi.fn(async (..._args: unknown[]) => refused('TILL_DAY_NOT_OPEN', 'Open your day first.'))
+        commerceApi.recordPayment = recordPayment
+        commerceApi.catalogueItems = async () => ok({ items: [], nextPage: null })
+        renderDept(<TakePayment open bill={bill} onClose={() => undefined} />)
+        fireEvent.click(await screen.findByRole('radio', { name: /Waiver/ }))
+        fireEvent.change(lineBox(), { target: { value: LINE_2 } })
+        fireEvent.click(screen.getByRole('radio', { name: /HMO/ }))
+        expect(lineBox().value).toBe(LINE_2)
+        fireEvent.click(screen.getByRole('radio', { name: method }))
+        if (fill) fireEvent.change(screen.getByLabelText(fill[0]), { target: { value: fill[1] } })
+        fireEvent.click(screen.getByRole('button', { name: /^Take payment/ }))
+        await waitFor(() => expect(recordPayment).toHaveBeenCalled())
+        expect(recordPayment.mock.calls[0]![2]).not.toHaveProperty('billLineId')
+        expect(recordPayment.mock.calls[0]![2]).toMatchObject({ amountKobo: 650000 })
+        cleanup()
+      }
+    })
+
+    it('says the server’s refusal of the line at the line picker, and nowhere else', async () => {
+      commerceApi.bill = async () => ok(unpaidBill())
+      commerceApi.recordPayment = async () => refused('VALIDATION_FAILED', BILL_LINE_WORDS.VALIDATION_FAILED, 400, 'billLineId')
+      commerceApi.catalogueItems = async () => ok({ items: [], nextPage: null })
+      renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />)
+      fireEvent.click(await screen.findByRole('radio', { name: /HMO/ }))
+      fireEvent.change(lineBox(), { target: { value: LINE_2 } })
+      fireEvent.change(screen.getByLabelText('Approval code'), { target: { value: 'AX-300' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Record HMO cover' }))
+      await waitFor(() => expect(describedBy(lineBox())).toBe('Choose the line this is for.'))
+      expect(lineBox().getAttribute('aria-invalid')).toBe('true')
+      expect(document.activeElement).toBe(lineBox())
+      expect(screen.queryByText('Not saved')).toBeNull()
+    })
+
+    it('reads the bill again when the line is gone, and asks for the line again', async () => {
+      as(OFFICER)
+      let reads = 0
+      const gone = unpaidBill({ lines: unpaidBill().lines.map(line => line.id === LINE_2 ? { ...line, cancelled: true } : line), totalKobo: 500000, dueKobo: 500000, version: 6 })
+      commerceApi.bill = async () => { reads += 1; return ok(reads === 1 ? unpaidBill() : gone) }
+      const recordPayment = vi.fn(async (..._args: unknown[]) => refused('BILL_NOT_FOUND', BILL_LINE_WORDS.BILL_NOT_FOUND, 404))
+      commerceApi.recordPayment = recordPayment
+      renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />)
+      fireEvent.click(await screen.findByRole('radio', { name: /Waiver/ }))
+      fireEvent.change(lineBox(), { target: { value: LINE_2 } })
+      fireEvent.change(screen.getByLabelText('Why is this waived?'), { target: { value: 'Staff family member' } })
+      fireEvent.click(screen.getByRole('button', { name: /^Record waiver/ }))
+      await waitFor(() => expect(reads).toBe(2))
+      await waitFor(() => expect(describedBy(lineBox())).toBe('That line is no longer on this bill. The bill has been read again: choose the line again.'))
+      // The bill as read again has one line, chosen afresh; the cancelled one is not offered.
+      expect([...lineBox().options].map(option => option.value)).toEqual([LINE_1])
+      expect(screen.queryByText('Not saved')).toBeNull()
+    })
+
+    it('says at the HMO amount when it is more than is left on the line, and reads the bill again', async () => {
+      let reads = 0
+      commerceApi.bill = async () => { reads += 1; return ok(unpaidBill()) }
+      commerceApi.recordPayment = async () => refused('OVERPAYMENT', BILL_LINE_WORDS.OVERPAYMENT)
+      commerceApi.catalogueItems = async () => ok({ items: [], nextPage: null })
+      renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />)
+      fireEvent.click(await screen.findByRole('radio', { name: /HMO/ }))
+      fireEvent.change(lineBox(), { target: { value: LINE_2 } })
+      fireEvent.change(screen.getByLabelText('Approval code'), { target: { value: 'AX-300' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Record HMO cover' }))
+      const amount = screen.getByLabelText('Amount the HMO is to pay')
+      await waitFor(() => expect(describedBy(amount)).toBe('That is more than is left on this line. The bill has been read again: check what is left on it.'))
+      expect(reads).toBe(2)
+      expect(screen.queryByText('Not saved')).toBeNull()
+    })
   })
 
   it('sends the paper receipt number and the till, and prints that payment’s receipt', async () => {

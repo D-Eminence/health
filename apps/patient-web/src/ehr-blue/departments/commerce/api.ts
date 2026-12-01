@@ -109,6 +109,11 @@ export interface BillLine {
    * reversed"), paid or not, so its unpaid balance is never asked for; what was paid for it is the bill's refundDueKobo.
    */
   dispensingReversed?: boolean
+  /**
+   * The line's live HMO cover and waivers (owner, 26 November 2026, item 8: each is recorded against one line). Read as
+   * 0 from a backend that does not send them yet (readBill).
+   */
+  hmoCoveredKobo?: number; waivedKobo?: number
 }
 export interface Payment {
   id: string; method: RecordedMethod; amountKobo: number
@@ -123,10 +128,14 @@ export interface Payment {
   voidedBy?: string | null; voidedAt?: string | null; voidReason?: string | null
   /** The number from the paper receipt book, when it was taken while the system was down (BILL-6). */
   paperReceiptNumber?: string | null
+  /** A waiver's bill line; null for any other payment, and from a backend that does not send it yet. */
+  billLineId?: string | null
 }
 /** What an HMO is to pay on a bill (BILL-8): owed by the HMO until a claim is accepted. Never money received. */
 export interface HmoCover {
   id: string; hmoId: string; hmoName: string; amountKobo: number; approvalCode: string
+  /** The bill line it covers; null from a backend that does not send it yet. */
+  billLineId?: string | null
   status: 'pending_claim' | 'cancelled' | 'claimed' | 'accepted' | 'rejected'
   recordedBy: string; recordedAt: string
 }
@@ -175,6 +184,11 @@ export interface PaymentInput {
   /** POS RRN, transfer reference, or the HMO's approval code. */
   reference?: string | null; hmoId?: string | null; reason?: string | null
   tillId?: string | null; paperReceiptNumber?: string | null; expectedVersion?: number
+  /**
+   * The live line of this bill a waiver or an HMO cover is for (owner, 26 November 2026, item 8), and at most what is
+   * left on it (lineLeftKobo). Only for `hmo` and `waiver`: the server refuses it with any other method.
+   */
+  billLineId?: string
 }
 export interface BillInput {
   source: BillSource
@@ -313,7 +327,9 @@ export interface ListPage<T> { items: T[]; nextPage?: number | null; total?: num
 export type CommerceResult<T> =
   | { ok: true; data: T }
   | { ok: false; notAvailable: true }
-  | { ok: false; notAvailable?: false; error: string; code?: string; status?: number }
+  | { ok: false; notAvailable?: false; error: string; code?: string; status?: number
+    /** The one request field a refusal names (400 VALIDATION_FAILED's `field`), when it names one. */
+    field?: string }
 
 // ----------------------------------------------------------------- client --
 /** Made on first use, so importing this module reads no configuration. */
@@ -372,7 +388,7 @@ async function call<T>(method: HttpMethod, path: string, facilityId: string,
     }
     return {
       ok: false, error: messageOf(caught),
-      ...(isHidApiError(caught) ? { code: caught.code, status: caught.status } : {}),
+      ...(isHidApiError(caught) ? { code: caught.code, status: caught.status, ...(caught.field ? { field: caught.field } : {}) } : {}),
     }
   }
 }
@@ -393,7 +409,7 @@ const NOT_FOUND_HERE = 'This was not found at this facility.'
 const CHANGED = 'Someone else changed this. Reload it and try again.'
 /** The words staff see for each refusal (BILL-1's error table). None says "permission". */
 export const BILLING_WORDS: Readonly<Record<string, string>> = {
-  // No billing screen marks a field from a server refusal, so these words promise no highlight.
+  // These words promise no highlight: only Take payment's line picker marks a field from a refusal (BILL_LINE_WORDS).
   VALIDATION_FAILED: 'Some details weren’t accepted. Check them and try again.',
   BILLING_SEARCH_TEXT_NOT_ALLOWED: 'Search by bill number, receipt number or name. Do not type a Health ID or NIN here.',
   BILLING_NOT_ALLOWED: 'Your role here does not include this. Ask a billing officer or administrator.',
@@ -505,6 +521,75 @@ function paged<T>(result: CommerceResult<Paged<T>>): CommerceResult<ListPage<T>>
 }
 const map = <A, B>(result: CommerceResult<A>, change: (data: A) => B): CommerceResult<B> => result.ok ? { ok: true, data: change(result.data) } : result
 
+/** A bill answered in a shape this page can't read (readBill): nothing is worked out from it. */
+export const BILL_UNREADABLE = 'This bill came back in a form this page can’t read. Open the bill again to see where it stands.'
+const isKobo = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
+/** A line's cover or waivers: kobo, or absent (null or undefined) from a backend that does not send them yet. */
+const koboOrAbsent = (value: unknown) => value === undefined || value === null || isKobo(value)
+/** A payment's or HMO cover's bill line: an id, null, or absent. */
+const lineIdOrAbsent = (value: unknown) => value === undefined || value === null || typeof value === 'string'
+
+/**
+ * A bill as the pages read it (owner, 26 November 2026, item 8): each line's `hmoCoveredKobo` and `waivedKobo` in kobo,
+ * 0 when a backend does not send them yet, and each payment's and HMO cover's `billLineId`, null when absent. A value of
+ * the wrong type is never guessed at: the bill is refused (null), so no amount left on a line is worked out from it.
+ * Every other field is as sent.
+ */
+export function readBill<T extends Bill>(bill: T): T | null {
+  if (!isRecord(bill)) return null
+  const lines: unknown[] | null = Array.isArray(bill.lines) ? bill.lines : null
+  const payments: unknown[] | null = Array.isArray(bill.payments) ? bill.payments : null
+  const covers: unknown[] | null = Array.isArray(bill.hmoCovers) ? bill.hmoCovers : null
+  if (!(lines ?? []).every(line => isRecord(line) && koboOrAbsent(line.hmoCoveredKobo) && koboOrAbsent(line.waivedKobo))) return null
+  if (![...payments ?? [], ...covers ?? []].every(entry => isRecord(entry) && lineIdOrAbsent(entry.billLineId))) return null
+  return {
+    ...bill,
+    ...(lines ? { lines: bill.lines.map(line => ({ ...line, hmoCoveredKobo: line.hmoCoveredKobo ?? 0, waivedKobo: line.waivedKobo ?? 0 })) } : {}),
+    ...(payments ? { payments: bill.payments.map(payment => ({ ...payment, billLineId: payment.billLineId ?? null })) } : {}),
+    ...(covers ? { hmoCovers: bill.hmoCovers!.map(cover => ({ ...cover, billLineId: cover.billLineId ?? null })) } : {}),
+  }
+}
+const unreadable = <T,>(): CommerceResult<T> => ({ ok: false, error: BILL_UNREADABLE, code: 'INVALID_RESPONSE', status: 502 })
+/** A call's answer with its bill read by readBill. */
+function billAnswer<T extends Bill>(result: CommerceResult<T>): CommerceResult<T> {
+  if (!result.ok) return result
+  const bill = readBill(result.data)
+  return bill ? { ok: true, data: bill } : unreadable()
+}
+/** A page of bills, each read by readBill: one that can't be read refuses the page. */
+function billsAnswer(result: CommerceResult<ListPage<Bill>>): CommerceResult<ListPage<Bill>> {
+  if (!result.ok) return result
+  const items = result.data.items.map(bill => readBill(bill))
+  return items.every(bill => bill !== null) ? { ok: true, data: { ...result.data, items: items as Bill[] } } : unreadable()
+}
+
+/** What is left on a bill line for a waiver or HMO cover: its total less its live cover and waivers, never below 0. */
+export function lineLeftKobo(line: Pick<BillLine, 'totalKobo' | 'hmoCoveredKobo' | 'waivedKobo'>): number {
+  return Math.max(0, line.totalKobo - (line.hmoCoveredKobo ?? 0) - (line.waivedKobo ?? 0))
+}
+/** Whether a line holds HMO cover or a waiver: then it cannot be cancelled by hand (LINE_CANCEL_BELOW_PAID). */
+export const lineHoldsCover = (line: Pick<BillLine, 'hmoCoveredKobo' | 'waivedKobo'>) => (line.hmoCoveredKobo ?? 0) > 0 || (line.waivedKobo ?? 0) > 0
+
+/**
+ * The words for the refusals that name a waiver's or HMO cover's bill line (owner, 26 November 2026, item 8), in place
+ * of BILLING_WORDS' general ones. VALIDATION_FAILED is shown at the line picker; BILL_NOT_FOUND means the line is gone
+ * (another bill's, or cancelled meanwhile), so the bill is read again; LINE_CANCEL_BELOW_PAID where a line is cancelled.
+ */
+export const BILL_LINE_WORDS = {
+  VALIDATION_FAILED: 'Choose the line this is for.',
+  BILL_NOT_FOUND: 'That line is no longer on this bill. The bill has been read again: choose the line again.',
+  OVERPAYMENT: 'That is more than is left on this line. The bill has been read again: check what is left on it.',
+  LINE_CANCEL_BELOW_PAID: 'This line has HMO cover or a waiver on it. Cancel that first.',
+} as const
+/** A payment's refusal in BILL_LINE_WORDS when it is about the line a waiver or HMO cover names. */
+function linePaymentWords(result: CommerceResult<Bill>, payment: PaymentInput): CommerceResult<Bill> {
+  if (result.ok || result.notAvailable) return result
+  if (result.code === 'VALIDATION_FAILED' && result.field === 'billLineId') return { ...result, error: BILL_LINE_WORDS.VALIDATION_FAILED }
+  if (payment.billLineId && (result.code === 'BILL_NOT_FOUND' || result.code === 'OVERPAYMENT')) return { ...result, error: BILL_LINE_WORDS[result.code] }
+  return result
+}
+
 const C = '/api/v1/commercial'
 const id = (value: string) => encodeURIComponent(value)
 
@@ -533,50 +618,50 @@ export const commerce = {
   /** `date` (YYYY-MM-DD, the Lagos day): the bills made that day, newest first. `q` never a Health ID or NIN. */
   bills: async (facilityId: string, filter: { status?: BillStatus | 'open'; source?: BillSource; q?: string; date?: string; page?: number } = {}, signal?: AbortSignal) =>
     searchTextRefused(filter.q) ? searchRefused<ListPage<Bill>>()
-      : paged(await call<Paged<Bill>>('GET', `${C}/bills`, facilityId,
-        { query: { status: filter.status, source: filter.source, q: filter.q && filter.q.trim().length >= 2 ? filter.q.trim() : undefined, date: filter.date, page: filter.page }, signal })),
+      : billsAnswer(paged(await call<Paged<Bill>>('GET', `${C}/bills`, facilityId,
+        { query: { status: filter.status, source: filter.source, q: filter.q && filter.q.trim().length >= 2 ? filter.q.trim() : undefined, date: filter.date, page: filter.page }, signal }))),
   /** Home's billing card: a Lagos day's totals, numbers only. */
   billSummary: (facilityId: string, date?: string, signal?: AbortSignal) =>
     call<BillSummary>('GET', `${C}/bills/summary`, facilityId, { query: { date }, signal }),
-  createBill: (facilityId: string, bill: BillInput, idempotencyKey?: string) =>
-    call<Bill & { merged?: boolean }>('POST', `${C}/bills`, facilityId, { body: bill, idempotencyKey }),
-  bill: (facilityId: string, billId: string, signal?: AbortSignal) =>
-    call<Bill>('GET', `${C}/bills/${id(billId)}`, facilityId, { signal }),
-  addLine: (facilityId: string, billId: string, line: { catalogueItemId: string; quantity: number; note?: string | null; expectedVersion: number }, idempotencyKey?: string) =>
-    call<Bill>('POST', `${C}/bills/${id(billId)}/lines`, facilityId, { body: line, idempotencyKey }),
-  cancelLine: (facilityId: string, billId: string, lineId: string, reason: string, expectedVersion: number, idempotencyKey?: string) =>
-    call<Bill>('POST', `${C}/bills/${id(billId)}/lines/${id(lineId)}/cancel`, facilityId, { body: { reason, expectedVersion }, idempotencyKey }),
+  createBill: async (facilityId: string, bill: BillInput, idempotencyKey?: string) =>
+    billAnswer(await call<Bill & { merged?: boolean }>('POST', `${C}/bills`, facilityId, { body: bill, idempotencyKey })),
+  bill: async (facilityId: string, billId: string, signal?: AbortSignal) =>
+    billAnswer(await call<Bill>('GET', `${C}/bills/${id(billId)}`, facilityId, { signal })),
+  addLine: async (facilityId: string, billId: string, line: { catalogueItemId: string; quantity: number; note?: string | null; expectedVersion: number }, idempotencyKey?: string) =>
+    billAnswer(await call<Bill>('POST', `${C}/bills/${id(billId)}/lines`, facilityId, { body: line, idempotencyKey })),
+  cancelLine: async (facilityId: string, billId: string, lineId: string, reason: string, expectedVersion: number, idempotencyKey?: string) =>
+    billAnswer(await call<Bill>('POST', `${C}/bills/${id(billId)}/lines/${id(lineId)}/cancel`, facilityId, { body: { reason, expectedVersion }, idempotencyKey })),
   /** A payment, or HMO cover (method `hmo`: recorded as owed by the HMO, never as a payment). */
-  recordPayment: (facilityId: string, billId: string, payment: PaymentInput, idempotencyKey?: string) =>
-    call<Bill>('POST', `${C}/bills/${id(billId)}/payments`, facilityId, { body: payment, idempotencyKey }),
+  recordPayment: async (facilityId: string, billId: string, payment: PaymentInput, idempotencyKey?: string) =>
+    linePaymentWords(billAnswer(await call<Bill>('POST', `${C}/bills/${id(billId)}/payments`, facilityId, { body: payment, idempotencyKey })), payment),
   /**
    * Cancels a payment (a refund is one, with "Refund: …"): by someone other than the person who took it. It is recorded
    * in the open day of the one cancelling it; with a day per till, `tillId` names the till (refused without one for cash,
    * and a POS or transfer cancelled without one is in no till's day). Never sent otherwise: refused outside till mode.
    */
-  voidPayment: (facilityId: string, billId: string, paymentId: string, reason: string, expectedVersion?: number, idempotencyKey?: string,
+  voidPayment: async (facilityId: string, billId: string, paymentId: string, reason: string, expectedVersion?: number, idempotencyKey?: string,
     tillId?: string | null) =>
-    call<Bill>('POST', `${C}/bills/${id(billId)}/payments/${id(paymentId)}/void`, facilityId,
-      { body: { reason, ...(expectedVersion !== undefined ? { expectedVersion } : {}), ...(tillId ? { tillId } : {}) }, idempotencyKey }),
-  confirmPayment: (facilityId: string, billId: string, paymentId: string, expectedVersion?: number, idempotencyKey?: string) =>
-    call<Bill>('POST', `${C}/bills/${id(billId)}/payments/${id(paymentId)}/confirm`, facilityId,
-      { body: expectedVersion !== undefined ? { expectedVersion } : {}, idempotencyKey }),
-  cancelHmoCover: (facilityId: string, billId: string, coverId: string, reason: string, expectedVersion: number, idempotencyKey?: string) =>
-    call<Bill>('POST', `${C}/bills/${id(billId)}/hmo-covers/${id(coverId)}/cancel`, facilityId, { body: { reason, expectedVersion }, idempotencyKey }),
-  voidBill: (facilityId: string, billId: string, reason: string, expectedVersion: number, idempotencyKey?: string) =>
-    call<Bill>('POST', `${C}/bills/${id(billId)}/void`, facilityId, { body: { reason, expectedVersion }, idempotencyKey }),
+    billAnswer(await call<Bill>('POST', `${C}/bills/${id(billId)}/payments/${id(paymentId)}/void`, facilityId,
+      { body: { reason, ...(expectedVersion !== undefined ? { expectedVersion } : {}), ...(tillId ? { tillId } : {}) }, idempotencyKey })),
+  confirmPayment: async (facilityId: string, billId: string, paymentId: string, expectedVersion?: number, idempotencyKey?: string) =>
+    billAnswer(await call<Bill>('POST', `${C}/bills/${id(billId)}/payments/${id(paymentId)}/confirm`, facilityId,
+      { body: expectedVersion !== undefined ? { expectedVersion } : {}, idempotencyKey })),
+  cancelHmoCover: async (facilityId: string, billId: string, coverId: string, reason: string, expectedVersion: number, idempotencyKey?: string) =>
+    billAnswer(await call<Bill>('POST', `${C}/bills/${id(billId)}/hmo-covers/${id(coverId)}/cancel`, facilityId, { body: { reason, expectedVersion }, idempotencyKey })),
+  voidBill: async (facilityId: string, billId: string, reason: string, expectedVersion: number, idempotencyKey?: string) =>
+    billAnswer(await call<Bill>('POST', `${C}/bills/${id(billId)}/void`, facilityId, { body: { reason, expectedVersion }, idempotencyKey })),
   /** One payment's receipt, or without `paymentId` the latest. */
   receipt: (facilityId: string, billId: string, signal?: AbortSignal, paymentId?: string) =>
     call<ReceiptData>('GET', `${C}/bills/${id(billId)}/receipt`, facilityId, { query: { paymentId }, signal }),
   /** Inpatient is refused until the Inpatient department ships (DEFERRAL_REASON_NOT_AVAILABLE). */
-  deferBill: (facilityId: string, billId: string, reason: 'emergency' | 'inpatient', idempotencyKey?: string, note?: string) =>
-    call<Bill>('POST', `${C}/bills/${id(billId)}/defer`, facilityId, { body: { reason, ...(note ? { note } : {}) }, idempotencyKey }),
+  deferBill: async (facilityId: string, billId: string, reason: 'emergency' | 'inpatient', idempotencyKey?: string, note?: string) =>
+    billAnswer(await call<Bill>('POST', `${C}/bills/${id(billId)}/defer`, facilityId, { body: { reason, ...(note ? { note } : {}) }, idempotencyKey })),
   /**
    * A counter sale made without a Health ID, put on one afterwards (the customer was given a Health ID after paying):
    * only the bill moves; no clinical record is written. The Health ID is in the body, a patient lookup, audited.
    */
-  attachPatient: (facilityId: string, billId: string, healthId: string, idempotencyKey?: string) =>
-    call<Bill>('POST', `${C}/bills/${id(billId)}/patient`, facilityId, { body: { healthId }, idempotencyKey }),
+  attachPatient: async (facilityId: string, billId: string, healthId: string, idempotencyKey?: string) =>
+    billAnswer(await call<Bill>('POST', `${C}/bills/${id(billId)}/patient`, facilityId, { body: { healthId }, idempotencyKey })),
   /** Paying online through the facility's own Paystack (BILL-14): built, switched off; answers notAvailable until then. */
   onlinePaymentLink: (facilityId: string, billId: string, amountKobo: number, idempotencyKey?: string) =>
     call<{ authorizationUrl: string; reference: string; expiresAt: string }>('POST', `${C}/bills/${id(billId)}/online-payment-links`, facilityId,

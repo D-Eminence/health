@@ -121,6 +121,92 @@ describe('a billing request', () => {
   })
 })
 
+describe('a waiver or HMO cover for one bill line (item 8)', () => {
+  const LINE = 'a7777777-7777-4777-8777-777777777771'
+  const line = (patch: object = {}) => ({ id: LINE, catalogueItemId: null, name: 'Consultation', quantity: 1, unitKobo: 500000, totalKobo: 500000, ...patch })
+  const billWith = (patch: object = {}) => ({ id: BILL, number: 'B-000412', source: 'visit', status: 'part_paid', patient: null, totalKobo: 500000,
+    paidKobo: 0, dueKobo: 300000, createdAt: '2026-11-26T08:10:00.000Z', version: 6, lines: [line({ hmoCoveredKobo: 200000, waivedKobo: 0 })],
+    payments: [{ id: 'pay-1', method: 'waiver', amountKobo: 0, receivedBy: 'Patient One', receivedAt: '2026-11-26T08:20:00.000Z', voided: false, billLineId: LINE }],
+    hmoCovers: [{ id: 'cover-1', billLineId: LINE, hmoId: 'h-1', hmoName: 'Demo HMO', amountKobo: 200000, approvalCode: 'AX-221', status: 'pending_claim',
+      recordedBy: 'Patient One', recordedAt: '2026-11-26T08:25:00.000Z' }], ...patch })
+
+  it('sends the line with the waiver or HMO cover', async () => {
+    const { fetch, commerce } = await client(answer(billWith()))
+    await commerce.recordPayment(FACILITY, BILL, { method: 'hmo', amountKobo: 100000, reference: 'AX-221', hmoId: 'h-1', billLineId: LINE, expectedVersion: 5 })
+    expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toEqual({ method: 'hmo', amountKobo: 100000, reference: 'AX-221', hmoId: 'h-1', billLineId: LINE, expectedVersion: 5 })
+  })
+
+  it('reads each line’s cover and waivers, and each payment’s and cover’s line', async () => {
+    const { commerce } = await client(answer(billWith()))
+    const read = await commerce.bill(FACILITY, BILL)
+    if (!read.ok) throw new Error('not read')
+    expect(read.data.lines[0]).toMatchObject({ hmoCoveredKobo: 200000, waivedKobo: 0 })
+    expect(read.data.payments[0]!.billLineId).toBe(LINE)
+    expect(read.data.hmoCovers![0]!.billLineId).toBe(LINE)
+  })
+
+  it('takes a bill from a backend without them as nothing covered or waived, and no line', async () => {
+    const { commerce } = await client(answer(billWith({ lines: [line()], payments: [{ id: 'pay-1', method: 'cash', amountKobo: 100, receivedBy: 'Patient One',
+      receivedAt: '2026-11-26T08:20:00.000Z', voided: false }], hmoCovers: [{ id: 'cover-1', hmoId: 'h-1', hmoName: 'Demo HMO', amountKobo: 1, approvalCode: 'AX',
+      status: 'pending_claim', recordedBy: 'Patient One', recordedAt: '2026-11-26T08:25:00.000Z' }] })),
+    answer({ items: [billWith({ lines: [line({ hmoCoveredKobo: null, waivedKobo: null })] })], nextPage: null }))
+    const read = await commerce.bill(FACILITY, BILL)
+    if (!read.ok) throw new Error('not read')
+    expect(read.data.lines[0]).toMatchObject({ hmoCoveredKobo: 0, waivedKobo: 0 })
+    expect(read.data.payments[0]!.billLineId).toBeNull()
+    expect(read.data.hmoCovers![0]!.billLineId).toBeNull()
+    const list = await commerce.bills(FACILITY)
+    if (!list.ok) throw new Error('not read')
+    expect(list.data.items[0]!.lines[0]).toMatchObject({ hmoCoveredKobo: 0, waivedKobo: 0 })
+  })
+
+  it('refuses a bill whose cover, waivers or line come in the wrong shape, rather than guess what is left', async () => {
+    const wrong = [
+      billWith({ lines: [line({ hmoCoveredKobo: '200000' })] }),
+      billWith({ lines: [line({ waivedKobo: -1 })] }),
+      billWith({ lines: [line({ waivedKobo: 1.5 })] }),
+      billWith({ payments: [{ id: 'pay-1', method: 'waiver', amountKobo: 1, receivedBy: 'Patient One', receivedAt: '2026-11-26T08:20:00.000Z', voided: false, billLineId: 7 }] }),
+      billWith({ hmoCovers: [{ id: 'cover-1', billLineId: { id: LINE }, hmoId: 'h-1', hmoName: 'Demo HMO', amountKobo: 1, approvalCode: 'AX', status: 'pending_claim',
+        recordedBy: 'Patient One', recordedAt: '2026-11-26T08:25:00.000Z' }] }),
+    ]
+    const { commerce, BILL_UNREADABLE } = await client(...wrong.map(bill => answer(bill)), answer({ items: [wrong[0]], nextPage: null }), answer(wrong[1]))
+    for (let index = 0; index < wrong.length; index += 1) {
+      expect(await commerce.bill(FACILITY, BILL)).toEqual({ ok: false, error: BILL_UNREADABLE, code: 'INVALID_RESPONSE', status: 502 })
+    }
+    expect(await commerce.bills(FACILITY)).toMatchObject({ ok: false, error: BILL_UNREADABLE })
+    // A payment the server recorded and answered in a shape the page can't read is never shown as a bill.
+    expect(await commerce.recordPayment(FACILITY, BILL, { method: 'cash', amountKobo: 100 })).toMatchObject({ ok: false, error: BILL_UNREADABLE })
+  })
+
+  it('works out what is left on a line: its total less its cover and waivers, never below nothing', async () => {
+    const { lineLeftKobo, lineHoldsCover } = await client()
+    expect(lineLeftKobo({ totalKobo: 500000, hmoCoveredKobo: 200000, waivedKobo: 50000 })).toBe(250000)
+    expect(lineLeftKobo({ totalKobo: 500000 })).toBe(500000)
+    expect(lineLeftKobo({ totalKobo: 500000, hmoCoveredKobo: 600000, waivedKobo: 0 })).toBe(0)
+    expect(lineHoldsCover({ hmoCoveredKobo: 0, waivedKobo: 1 })).toBe(true)
+    expect(lineHoldsCover({})).toBe(false)
+  })
+
+  it('says each refusal about the line in its own words', async () => {
+    const { commerce } = await client(
+      answer({ type: 'about:blank', title: 'VALIDATION_FAILED', status: 400, code: 'VALIDATION_FAILED', field: 'billLineId', detail: 'Check the highlighted fields.' }, 400),
+      problem('BILL_NOT_FOUND', 404), problem('OVERPAYMENT', 409),
+      answer({ type: 'about:blank', title: 'VALIDATION_FAILED', status: 400, code: 'VALIDATION_FAILED', field: 'hmoId', detail: 'Check the highlighted fields.' }, 400),
+      problem('BILL_NOT_FOUND', 404), problem('OVERPAYMENT', 409))
+    const hmo = { method: 'hmo' as const, amountKobo: 100000, reference: 'AX-221', hmoId: 'h-1', billLineId: LINE }
+    expect(await commerce.recordPayment(FACILITY, BILL, hmo)).toMatchObject({ ok: false, error: 'Choose the line this is for.', code: 'VALIDATION_FAILED', field: 'billLineId' })
+    expect(await commerce.recordPayment(FACILITY, BILL, hmo)).toMatchObject({ ok: false, code: 'BILL_NOT_FOUND',
+      error: 'That line is no longer on this bill. The bill has been read again: choose the line again.' })
+    expect(await commerce.recordPayment(FACILITY, BILL, hmo)).toMatchObject({ ok: false, code: 'OVERPAYMENT',
+      error: 'That is more than is left on this line. The bill has been read again: check what is left on it.' })
+    // Another field, and a payment without a line: the general words.
+    expect(await commerce.recordPayment(FACILITY, BILL, hmo)).toMatchObject({ ok: false, error: 'Some details weren’t accepted. Check them and try again.', field: 'hmoId' })
+    expect(await commerce.recordPayment(FACILITY, BILL, { method: 'cash', amountKobo: 100 })).toMatchObject({ ok: false, error: 'This was not found at this facility.' })
+    expect(await commerce.recordPayment(FACILITY, BILL, { method: 'cash', amountKobo: 100 })).toMatchObject({ ok: false,
+      error: 'That is more than is due. Enter the amount due or less.' })
+  })
+})
+
 describe('whether billing answers at a facility', () => {
   it('opens the billing pages after an answer, and keeps them shut after a 404 or a gateway’s own refusal', async () => {
     const { commerce, pointOfCareOpen, billingServed } = await client(problem('BILLING_NOT_AVAILABLE', 404), problem('UNEXPECTED', 418),
