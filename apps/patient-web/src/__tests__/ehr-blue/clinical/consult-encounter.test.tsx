@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,6 +12,8 @@ import { consultationLabel } from '../../../plainLabels'
 import { refusalText } from '../../../staff/fieldProblem'
 import { SAID_CHANGED, SAID_FIELDS_REFUSED, SAID_REFUSED, SAID_UNAVAILABLE } from '../../said'
 import { OWN_DOCUMENTS_ONLY, STARTS_WITH_OTHERS } from '../../../scanAccess'
+import { useRecordList } from '../../../ehr-blue/clinical/consult/records'
+import type { Chart } from '../../../ehr-blue/clinical/parts/chart'
 
 /**
  * Consultation, one encounter: the design's record page (Saved record, Available actions with the typed SIGN
@@ -24,7 +26,7 @@ const api = vi.hoisted(() => ({
   records: vi.fn(), createRecord: vi.fn(), updateRecord: vi.fn(), updateDiagnosis: vi.fn(), noteRevisions: vi.fn(), addNoteRevision: vi.fn(),
   documents: vi.fn(), documentDownload: vi.fn(), uploadDocument: vi.fn(), reportedHealthProfile: vi.fn(),
 }))
-const staff = vi.hoisted(() => ({ permissions: [] as string[], activePatient: null as unknown, setActivePatient: vi.fn((_value: unknown) => true), facilityId: undefined as string | undefined, signedIn: undefined as SignedIn | undefined }))
+const staff = vi.hoisted(() => ({ permissions: [] as string[], activePatient: null as unknown, setActivePatient: vi.fn((_value: unknown) => true), facilityId: undefined as string | undefined, signedIn: undefined as SignedIn | undefined, lock: null as 'away' | null }))
 
 vi.mock('../../../staff/api', async () => ({ staffApi: api, isAllowedPatientLookup: (await import('./harness')).isAllowedPatientLookup }))
 vi.mock('../../../staff/App', async () => {
@@ -1819,7 +1821,7 @@ describe('QA 1 Dec: a document being checked for viruses', () => {
   const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
   beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }) })
-  afterEach(() => { vi.useRealTimers() })
+  afterEach(() => { vi.useRealTimers(); staff.lock = null })
 
   async function openWith(items: unknown[]) {
     api.documents.mockResolvedValue({ items, nextCursor: null })
@@ -1877,5 +1879,88 @@ describe('QA 1 Dec: a document being checked for viruses', () => {
     cleanup()
     await wait(300_000)
     expect(reads()).toBe(start)
+  })
+
+  it('says it when the list stops reading itself, where a screen reader hears it', async () => {
+    await openWith([CHECKING])
+    await wait(130_000)
+    const line = await within(card('Documents')).findByText(/^A document is still being checked for viruses\./)
+    expect(line.closest('[role="status"]')).not.toBeNull()
+  })
+
+  it('stops at once when reading the list again fails, says why, and never says the check goes on', async () => {
+    const start = await openWith([CHECKING])
+    const refused = new HidApiError(403, 'Forbidden', { code: 'FORBIDDEN' })
+    api.documents.mockRejectedValue(refused)
+    await wait(5_000)
+    await waitFor(() => expect(reads()).toBe(start + 1))
+    const line = await within(card('Documents')).findByText(/^The list could not be read again to see if the virus check has finished\./)
+    expect(line.textContent).toBe(`The list could not be read again to see if the virus check has finished. ${refusalText(refused, '')} Refresh`)
+    expect(line.closest('[role="status"]')).not.toBeNull()
+    expect(within(card('Documents')).queryByText(/still being checked/)).toBeNull()
+    await wait(300_000)
+    expect(reads()).toBe(start + 1)
+    // Refresh reads it again, and a list read that answers starts the checks again.
+    api.documents.mockResolvedValue({ items: [{ ...CHECKING, scanStatus: 'clean' }], nextCursor: null })
+    fireEvent.click(within(card('Documents')).getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(row('wound.jpg')).toContain('Checked'))
+    expect(within(card('Documents')).queryByText(/could not be read again/)).toBeNull()
+  })
+
+  it('reads nothing again while an upload runs, and again once it is done', async () => {
+    const start = await openWith([CHECKING])
+    let finish: (id: string) => void = () => undefined
+    api.uploadDocument.mockImplementation(() => new Promise<string>(resolve => { finish = resolve }))
+    const input = within(card('Documents')).getByLabelText(labelled('Clinical document')) as HTMLInputElement
+    fireEvent.change(input, { target: { files: [new File(['%PDF-1.4'], 'scan.pdf', { type: 'application/pdf' })] } })
+    fireEvent.click(within(card('Documents')).getByRole('button', { name: 'Upload document' }))
+    await waitFor(() => expect(api.uploadDocument).toHaveBeenCalledTimes(1))
+    await wait(300_000)
+    expect(reads()).toBe(start)
+    await act(async () => { finish('doc-3') })
+    // The upload's own read of the list, then the checks again 5 seconds later.
+    await waitFor(() => expect(reads()).toBe(start + 1))
+    await wait(5_000)
+    await waitFor(() => expect(reads()).toBe(start + 2))
+  })
+
+  it('reads nothing again by itself while the workspace is locked', async () => {
+    staff.lock = 'away'
+    const start = await openWith([CHECKING])
+    await wait(300_000)
+    expect(reads()).toBe(start)
+    expect(row('wound.jpg')).toContain('Being checked for viruses')
+  })
+
+  it('keeps a notice beside the list when it reads itself again (a failed page move still says so)', async () => {
+    api.records.mockReset()
+    api.records
+      .mockResolvedValueOnce({ items: [NOTE], nextCursor: 'page-2' })
+      .mockRejectedValueOnce(new HidApiError(503, 'Unavailable', { code: 'UNAVAILABLE' }))
+      .mockResolvedValue({ items: [NOTE], nextCursor: 'page-2' })
+    const chart = { facilityId: FACILITY_ID, patientId: PATIENT_ID } as Chart
+    const { result } = renderHook(() => useRecordList(chart, ENCOUNTER_ID, 'clinical-notes', true))
+    await waitFor(() => expect(result.current.items).toEqual([NOTE]))
+    act(() => result.current.show([undefined, 'page-2']))
+    await waitFor(() => expect(result.current.notice?.alert).toBe(true))
+    const notice = result.current.notice
+    expect(await act(() => result.current.poll())).toBeNull()
+    expect(api.records).toHaveBeenCalledTimes(3)
+    expect(result.current.notice).toEqual(notice)
+    // A change the user made reads it again as before, and the notice goes.
+    expect(await act(() => result.current.reload())).toBeNull()
+    expect(result.current.notice).toBeNull()
+  })
+
+  it('reads nothing again by itself once Refresh failed, and the list says why', async () => {
+    const start = await openWith([CHECKING])
+    await wait(130_000)
+    await within(card('Documents')).findByText(/^A document is still being checked for viruses\./)
+    const made = reads() - start
+    api.documents.mockRejectedValue(new HidApiError(503, 'Unavailable', { code: 'UNAVAILABLE' }))
+    fireEvent.click(within(card('Documents')).getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(within(card('Documents')).getByRole('alert').textContent).toBe(SAID_UNAVAILABLE))
+    await wait(300_000)
+    expect(reads()).toBe(start + made + 1)
   })
 })

@@ -29,7 +29,7 @@ import { ErrorBox, Loading, NoActions, RecordNotFound } from '../../parts/Notice
 import { RecordForm, type FieldErrors, type FormValues, type SubmitOutcome } from '../../parts/RecordForm'
 import { useClinical, useWorkspaceHref } from '../../parts/Workspace'
 import { RELOAD_FAILED } from '../encounters'
-import { markListChanged } from '../records'
+import { heldRecordRead, markListChanged } from '../records'
 import {
   KINDS, mayBeSent, orderRights, orderStatusLabel, orderTitle, ownDepartment, patientWord, priorityText, readOrder, routeOf, sentFrom, text, useFlash,
   type OrderKind, type Sent,
@@ -240,6 +240,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     try {
       const read = await readOrder(chartRef.current, encounterId, kind, orderId, true)
       if (seq !== readSeq.current) return null
+      // A saved order the consultation's list still holds (no read of it has listed it yet) is shown there as read here.
+      if (read.record) heldRecordRead(chartRef.current, encounterId, KINDS[kind].record, read.record)
       setLoaded(read.record ? { status: 'ready', record: read.record, crossFacilityOrders: read.crossFacilityOrders } : { status: 'missing' })
       return read.record ? [read.record] : []
     } catch (caught) {

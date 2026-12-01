@@ -15,7 +15,7 @@ import { SubHeading } from '../parts/Detail'
 import { ErrorBox, Loading } from '../parts/Notices'
 import { useClinical } from '../parts/Workspace'
 import { fileTypeLabel, scanStatusLabel } from '../../../plainLabels'
-import { beingChecked, SCAN_POLL_MS } from '../../departments/migrate/DocumentCapture'
+import { beingChecked, SCAN_POLL_MS } from '../../../documentScan'
 import { fileSize, useLatest } from './encounters'
 import { ListPaging } from './Notes'
 import type { RecordList } from './records'
@@ -67,23 +67,27 @@ export const SCAN_POLL_MAX_MS = 30_000
 export const SCAN_POLL_LIMIT_MS = 120_000
 /** Said, with Refresh, once the list has stopped reading itself again while a document is still being checked. */
 export const STILL_CHECKING = 'A document is still being checked for viruses. Refresh to see if the check has finished.'
+/** Said, with why and Refresh, when reading the list again by itself failed: it stops, and never says the check goes on. */
+export const SCAN_POLL_FAILED = 'The list could not be read again to see if the virus check has finished.'
 
 /**
  * While a listed document is being checked for viruses (as Migrate's Patient documents tells it, beingChecked), the list
  * is read again by itself, one read at a time, so its row says Checked without a reload: after SCAN_POLL_MS, then twice
  * as long each time up to SCAN_POLL_MAX_MS, for SCAN_POLL_LIMIT_MS at most, after which `stopped` is true and the card
- * offers Refresh (`again` reads it at once and starts over). Nothing is read while no document is being checked, while
- * `paused` (an upload runs, the workspace is locked), or once the card is gone.
+ * offers Refresh (`again` reads it at once and starts over). A read that fails stops it at once, `failed` saying why
+ * ('' when there is nothing to add); `checking` is true while it reads or has stopped reading. Nothing is read while no document is being checked, while `paused` (an upload
+ * runs, the workspace is locked), or once the card is gone.
  */
 function useScanPoll(list: RecordList<DocumentRecord>, paused: boolean) {
   const checking = !paused && !list.error && (list.items?.some(beingChecked) ?? false)
-  const reload = useLatest(() => list.reload())
-  const [run, setRun] = useState({ reads: 0, stopped: false })
+  // Read by itself: a notice beside the list (a failed page move) stays until the user acts.
+  const reload = useLatest(() => list.poll())
+  const [run, setRun] = useState<{ reads: number; stopped: boolean; failed: string | null }>({ reads: 0, stopped: false, failed: null })
   const started = useRef<number | null>(null)
   useEffect(() => {
     if (!checking) {
       started.current = null
-      setRun(current => current.reads === 0 && !current.stopped ? current : { reads: 0, stopped: false })
+      setRun(current => current.reads === 0 && !current.stopped ? current : { reads: 0, stopped: false, failed: null })
       return
     }
     if (run.stopped) return
@@ -93,16 +97,20 @@ function useScanPoll(list: RecordList<DocumentRecord>, paused: boolean) {
     if (left <= 0) { setRun(current => ({ ...current, stopped: true })); return }
     let active = true
     const timer = setTimeout(() => {
-      void reload.current().finally(() => { if (active) setRun(current => ({ ...current, reads: current.reads + 1 })) })
+      // The read again is the list's own (a failure leaves the list as it was), so a failure is said here, and stops it.
+      void reload.current().then(failed => {
+        if (active) setRun(current => failed === null ? { ...current, reads: current.reads + 1 } : { ...current, stopped: true, failed })
+      })
     }, Math.min(SCAN_POLL_MS * 2 ** run.reads, SCAN_POLL_MAX_MS, left))
     return () => { active = false; clearTimeout(timer) }
   }, [checking, run, reload])
   const again = () => {
     started.current = null
-    setRun({ reads: 0, stopped: false })
+    setRun({ reads: 0, stopped: false, failed: null })
     void list.refresh()
   }
-  return { stopped: checking && run.stopped, again }
+  const stopped = checking && run.stopped
+  return { checking, stopped, failed: stopped ? run.failed : null, again }
 }
 
 /**
@@ -237,11 +245,17 @@ export function DocumentsCard({ chart, encounterId, list, canWrite }: {
           })}
         </ul>
       )}
-      {scan.stopped ? (
-        <p className="hid-ehr-clinical-note">
-          {STILL_CHECKING}{' '}
-          <EhrButton variant="secondary" size="sm" busy={list.loading} onClick={scan.again}>Refresh</EhrButton>
-        </p>
+      {/* There while a document is being checked, before anything is said in it, so a screen reader hears when the list
+          stops reading itself again. */}
+      {scan.checking ? (
+        <div role="status">
+          {scan.stopped ? (
+            <p className="hid-ehr-clinical-note">
+              {scan.failed === null ? STILL_CHECKING : scan.failed ? `${SCAN_POLL_FAILED} ${scan.failed}` : SCAN_POLL_FAILED}{' '}
+              <EhrButton variant="secondary" size="sm" busy={list.loading} onClick={scan.again}>Refresh</EhrButton>
+            </p>
+          ) : null}
+        </div>
       ) : null}
       {ocrLabel === OCR_FIND_LABEL && list.items?.some(item => item.scanStatus === 'clean' && !sourceDeleted(item))
         ? <p className="hid-ehr-clinical-note">{STARTS_WITH_OTHERS}</p> : null}

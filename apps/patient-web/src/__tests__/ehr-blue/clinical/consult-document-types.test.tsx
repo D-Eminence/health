@@ -172,7 +172,8 @@ describe('Consultation documents with types: once served', () => {
       await within(await screen.findByRole('heading', { level: 2, name: 'Documents' }).then(heading => heading.closest('section') as HTMLElement)).findByText('referral-letter.pdf')
       expect(screen.queryByRole('heading', { name: 'Upload a document' })).toBeNull()
       expect(typeField()).toBeNull()
-      expect(within(card()).getByRole('status').textContent).toBe(NO_UPLOAD_HERE)
+      // Said in a status of its own (a document being checked has one too, for when the list stops reading itself).
+      expect(within(card()).getAllByRole('status').map(status => status.textContent)).toContain(NO_UPLOAD_HERE)
       // The list still names each type, and opening stays as it is.
       expect(line('full-blood-count.jpg')).toBe('Lab result · JPEG image · 20 KB · Checked')
       expect(within(card()).getByRole('button', { name: 'Open file referral-letter.pdf' })).toBeTruthy()

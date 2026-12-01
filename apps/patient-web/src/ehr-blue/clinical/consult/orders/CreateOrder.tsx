@@ -164,6 +164,15 @@ function medicineOf(values: FormValues): WarnedMedicine {
   return { display: value(values, 'medicationDisplay') }
 }
 
+/**
+ * A create that failed with no clear answer (no answer, a timeout or a server failure) may have been saved even so; a
+ * refusal (any other 4xx) saved nothing.
+ */
+function mayHaveSaved(caught: unknown): boolean {
+  if (!isHidApiError(caught)) return true
+  return caught.status === 0 || caught.status === 408 || caught.status >= 500
+}
+
 /** One Idempotency-Key per attempt: the same values sent again are the same create. */
 function useAttempt() {
   const attempt = useRef<{ signature: string; key: string } | null>(null)
@@ -262,6 +271,8 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
     }
     // The create's digest covers the acknowledgement: another reason or token is another create.
     const key = attempt.key(JSON.stringify(['prescriptions', values, acknowledgement, ...details ? [true] : []]))
+    // The save was sent: one that fails with no clear answer may have been saved even so (a timeout after EHR saved it).
+    let sent = false
     try {
       if (!chart.canWrite) throw new PlainError(NO_CHANGES)
       await chart.verify()
@@ -279,10 +290,11 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
           return { formError: ALLERGY_GO_AHEAD_ERROR }
         }
       }
+      sent = true
       const saved = await staffApi.createRecord(chart.facilityId, chart.patientId, encounterId, 'prescriptions',
         withAllergyAcknowledgement(body, acknowledgement), key)
       // The consultation's Orders list shows it as soon as the consultation opens again.
-      markListChanged(chart, encounterId, 'prescriptions')
+      markListChanged(chart, encounterId, 'prescriptions', saved)
       attempt.clear()
       ack.clear()
       if (typeof saved?.id === 'string') {
@@ -295,6 +307,9 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
       setEntered({})
       setForm(count => count + 1)
     } catch (caught) {
+      // A save sent with no clear answer may have been saved even so: the consultation's Orders list is read afresh when
+      // it opens again.
+      if (sent && mayHaveSaved(caught)) markListChanged(chart, encounterId, 'prescriptions')
       // The EHR's own check refused the save (a draft is checked too): the warning it gives, "changed" when this save
       // carried a reason for an older one.
       const refusal = readAllergyRefusal(caught, acknowledgement !== null)
@@ -460,7 +475,7 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
         && item.testCodeSystem === body.testCodeSystem && item.testCode === body.testCode)?.id : undefined
       return open(requestId, { warning }, items)
     }
-    markListChanged(chart, encounterId, 'lab-requests')
+    markListChanged(chart, encounterId, 'lab-requests', saved)
     attempt.clear()
     if (activeLab && !saved) {
       await reload()
@@ -478,7 +493,7 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
 
   const createAndSend = async (body: Record<string, unknown>, key: string, destination: NonNullable<DestinationChoice['destination']>, attestationTextVersion: string) => {
     const saved = await staffApi.createRecord(chart.facilityId, chart.patientId, encounterId, 'lab-requests', body, key)
-    markListChanged(chart, encounterId, 'lab-requests')
+    markListChanged(chart, encounterId, 'lab-requests', saved)
     attempt.clear()
     const savedId = typeof saved?.id === 'string' ? saved.id : undefined
     const savedVersion = rowVersion(saved?.rowVersion)

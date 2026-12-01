@@ -20,6 +20,7 @@ import { dateText } from '../parts/format'
 import { FormRefusal } from './ocrSteps'
 import { PaperRecords } from './PaperRecords'
 import { OWN_DOCUMENTS_ONLY, STARTS_WITH_OTHERS, scanAccess } from '../../../scanAccess'
+import { beingChecked, SCAN_POLL_MS } from '../../../documentScan'
 
 /*
  * Document capture: a file uploaded into a patient's documents, on the encounter it belongs to, as today's clinical
@@ -70,14 +71,6 @@ export async function readDocuments(facilityId: string, patientId: string, encou
   learnDocumentTypesFrom(page)
   return page.items
 }
-
-/** A document whose upload was completed and whose virus check has not answered yet. */
-export function beingChecked(item: DocumentRecord): boolean {
-  return item.status !== 'initiated' && !sourceDeleted(item) && scanStatusLabel(item.scanStatus) === 'Being checked for viruses'
-}
-
-/** How often a list with a document still being checked for viruses is read again by itself. */
-export const SCAN_POLL_MS = 5_000
 
 const ACCESS_ENDED = 'Access to this patient has ended. Open the patient again through approved access.'
 
