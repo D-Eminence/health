@@ -223,6 +223,51 @@ describe('Nursing observations list', () => {
   })
 })
 
+describe('Nursing observations under emergency access (QA 1 Dec, item 7): read-only, said where the page would be', () => {
+  const SENTENCE = 'Emergency access is read-only: you can’t record observations.'
+  /** A role that may open the emergency summary: before item 7 it was taken there without a word. */
+  const MAY_OPEN_SUMMARY = [...ALL, 'identity.break-glass.write']
+
+  function saysReadOnly() {
+    const notice = screen.getByText(SENTENCE).closest('[role]') as HTMLElement
+    expect(within(notice).getByRole('link', { name: 'Open read-only emergency summary →' }).getAttribute('href')).toBe('/provider/emergency/summary')
+    // The page stays where it was opened: nobody is moved to the summary without a word.
+    expect(screen.queryByTestId('elsewhere')).toBeNull()
+    expect(within(patientBanner()).getByText('Emergency access · Read only')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/permission/i)
+  }
+
+  it.each([
+    ['the list', '', 'Nursing observations'],
+    ['New observation', '/new', 'New nursing observations'],
+    ['an observation', RECORD, null],
+  ])('%s says it for a role that may open the summary, offering and reading nothing', (_page, rest, heading) => {
+    staff.permissions = [...MAY_OPEN_SUMMARY]
+    staff.activePatient = activePatient('emergency')
+    open(rest)
+    saysReadOnly()
+    if (heading) expect(screen.getByRole('heading', { level: 1, name: heading })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Create record' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save record' })).toBeNull()
+    expect(document.querySelector('form')).toBeNull()
+    expect(api.encounters).not.toHaveBeenCalled()
+    expect(api.encounter).not.toHaveBeenCalled()
+    expect(api.records).not.toHaveBeenCalled()
+    expect(api.noteRevisions).not.toHaveBeenCalled()
+  })
+
+  it('New observation says it for a role that may not open the summary too, with no form and nothing saved', () => {
+    staff.activePatient = activePatient('emergency')
+    open('/new')
+    saysReadOnly()
+    expect(screen.getByRole('heading', { level: 1, name: 'New nursing observations' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Save record' })).toBeNull()
+    expect(document.querySelector('form')).toBeNull()
+    expect(api.encounters).not.toHaveBeenCalled()
+    expect(api.createRecord).not.toHaveBeenCalled()
+  })
+})
+
 describe('New nursing observations', () => {
   async function openNew() {
     open('/new')

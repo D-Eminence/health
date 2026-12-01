@@ -283,8 +283,9 @@ function accessStatus(chart: Chart): { label: string; tone: Tone } {
 
 /**
  * The states a chart page shows instead of its content: access ended, no patient open, and emergency access, which is
- * read-only and shows only the emergency summary. Otherwise the patient banner (sticky, once per page: wrong-patient
- * prevention), why changes are off when they are (said once, here), then `children(chart)`. `banner` is off for pages
+ * read-only: a page that adds to the record says so where its form would be (`emergencyNotice`, below); any other
+ * chart page points to the emergency summary, as classic's Clinical page does. Otherwise the patient banner (sticky,
+ * once per page: wrong-patient prevention), why changes are off when they are (said once, here), then `children(chart)`. `banner` is off for pages
  * that draw the patient themselves (the patient page and the emergency summary). `emergencyNotice` is the sentence a
  * page that adds to the record says under emergency access (EMERGENCY_NO_VITALS and the rest): it is shown in place of
  * the page, with the link to the emergency summary, and nothing is read or offered.

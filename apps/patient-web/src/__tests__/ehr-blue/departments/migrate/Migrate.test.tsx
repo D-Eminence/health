@@ -766,6 +766,24 @@ describe('Migrate: creating a job (New document job), picked, never typed', () =
     expect(api.createOcrJob).not.toHaveBeenCalled()
   })
 
+  it('under emergency access, says the open patient’s documents are read-only, offers none and reads none', async () => {
+    withPatientDocuments()
+    session.permissions = [...session.permissions, 'identity.patient.read']
+    session.activePatient = { ...PATIENT_ONE, purpose: 'emergency' as const }
+    renderMigrate()
+    await press(button('Create record'))
+    const notice = within(form()).getByText('Emergency access is read-only, so this patient’s documents cannot be sent for reading.')
+    expect(notice.closest('fieldset')).toBe(within(form()).getByRole('group', { name: /Whose document is it/ }))
+    expect(within(form()).queryByText('Patient One')).toBeNull()
+    expect(within(form()).queryByRole('radio', { name: 'Read this patient’s document' })).toBeNull()
+    expect(within(form()).getByText('To read another patient’s document, find them by their Health ID.')).toBeTruthy()
+    expect(within(form()).queryByText(/No patient is open/)).toBeNull()
+    expect(screen.getByLabelText('Health ID')).toBeTruthy()
+    expect(api.encounters).not.toHaveBeenCalled()
+    expect(api.documents).not.toHaveBeenCalled()
+    expect(document.body.textContent).not.toMatch(/permission/i)
+  })
+
   it('finds a patient by Health ID, shows them to pick, then their documents', async () => {
     session.permissions = [...ALL, 'ehr.document.read', 'identity.patient.read']
     api.lookupPatient.mockResolvedValue(PATIENT_ONE.lookup)
