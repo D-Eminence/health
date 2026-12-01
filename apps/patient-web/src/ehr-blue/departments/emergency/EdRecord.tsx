@@ -16,7 +16,7 @@ import {
   ADMIT_DEPARTMENTS, ARRIVAL_BASIS_WORDS, BASE, COMPLAINT_MAX, EYEBROW, FACILITY_NAME_MAX, FACILITY_NAME_MIN, KEEPS_ON_BOARD,
   MOVE_STAGES, OUTCOMES, OUTCOME_HINTS, OUTCOME_WORDS, REASON_MAX, RELOAD_AFTER, arrivalModeText, canArrive, canDecide,
   canTriage, cardName, closedWords, complaintProblem, complaintText, departmentText, historyText, lagosDateTime, lagosWhen, leaveLabel,
-  learnFrom, memberInSentence, memberText, minutesText, NOT_AVAILABLE, notServed, reasonProblem, refusalWords, stageText, startEmergencyVisit,
+  learnFrom, memberInSentence, memberText, minutesText, NOT_AVAILABLE, notServed, reasonProblem, reasonText, refusalWords, stageText, startEmergencyVisit,
   statusWords, visitRefusal,
 } from './edRules'
 import { useIdempotencyKeys, useStaffNames } from './hooks'
@@ -454,7 +454,7 @@ function DispositionForm({ card, membershipId, busy, onSave, onCancel }: {
     if (changing) {
       const wrong = reasonProblem(reason)
       if (wrong) { setProblem(wrong); return }
-      body.reason = reason.trim()
+      body.reason = reasonText(reason)
     }
     setProblem('')
     onSave(body)
@@ -526,7 +526,7 @@ function CancelForm({ busy, onSave, onCancel }: {
     const wrong = reasonProblem(reason)
     if (wrong) { setProblem(wrong); return }
     setProblem('')
-    onSave(reason.trim())
+    onSave(reasonText(reason))
   }
   return (
     <form className="hid-ehr-dept-form" noValidate onSubmit={save} aria-label="Cancel arrival">

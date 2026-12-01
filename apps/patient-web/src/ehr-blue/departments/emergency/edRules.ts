@@ -199,8 +199,18 @@ export function complaintProblem(value: string): string {
   return ''
 }
 
+/**
+ * A reason as it is sent (route 7's changed decision, route 9's cancel): ehr-api refuses a reason with a control
+ * character, a line break included, as ED_REASON_REQUIRED ("Say why in at least 8 characters."), which would wrongly
+ * tell someone who pressed Enter in the box to write more. Line breaks and tabs become one space each run.
+ */
+export function reasonText(value: string): string {
+  // eslint-disable-next-line no-control-regex
+  return value.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim()
+}
+
 export function reasonProblem(value: string): string {
-  const length = value.trim().length
+  const length = reasonText(value).length
   if (length < REASON_MIN) return 'Say why in at least 8 characters.'
   if (length > REASON_MAX) return `Keep the reason to ${REASON_MAX} characters.`
   return ''
@@ -433,8 +443,16 @@ export function visitRefusal(caught: unknown): string {
 }
 
 /** The ID-7 make-one refusals, in plain words. */
+export const UNKNOWN_REFUSALS: Readonly<Record<string, string>> = {
+  // A sealed demo facility (ID-7): no record can be made there, whoever asks.
+  UNKNOWN_PATIENT_NOT_AVAILABLE: 'Unknown patient records cannot be made at this facility.',
+  // An identity-api on a database without 0145.
+  UNKNOWN_PATIENT_UNAVAILABLE: 'Unknown patient records are not available right now. Try again later.',
+}
+
 export function unknownRefusal(caught: unknown): string {
   if (!isHidApiError(caught)) return 'The record could not be made. Try again.'
+  if (Object.hasOwn(UNKNOWN_REFUSALS, caught.code)) return UNKNOWN_REFUSALS[caught.code]!
   if (caught.status === 403) return 'Your role here can’t make an unknown patient’s record. Ask the front desk.'
   if (caught.status === 404) return 'Unknown patient records are not available yet. Try again later.'
   if (caught.code === 'VALIDATION_FAILED') return 'Check the sex, the age (0 to 120) and the reason.'

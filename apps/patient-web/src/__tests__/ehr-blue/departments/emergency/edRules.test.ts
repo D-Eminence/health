@@ -3,7 +3,7 @@ import { HidApiError } from '@hid/http'
 import {
   ADMIT_DEPARTMENTS, BOARD_REFUSED, COLUMN_WORDS, ED_REFUSALS, NOT_AVAILABLE, VISIT_CHART_CLOSED, VISIT_FAILED, VISIT_NOT_FOUND,
   arrivalMoment, awaitsBoardCodes, canArrive, canDecide, canRead, canTriage, cardName, closedWords, complaintProblem, complaintText,
-  historyText, lagosTime, lagosWhen, leaveLabel, memberInSentence, memberText, minutesText, notServed, reasonProblem, refusalWords, statusWords,
+  historyText, lagosTime, lagosWhen, leaveLabel, memberInSentence, memberText, minutesText, notServed, reasonProblem, reasonText, refusalWords, statusWords,
   unknownRefusal,
   startEmergencyVisit, visitAttempt, visitRefusal, type VisitKeyBody,
 } from '../../../../ehr-blue/departments/emergency/edRules'
@@ -141,6 +141,9 @@ describe('emergency board rules', () => {
     expect(reasonProblem('  short  ')).toBe('Say why in at least 8 characters.')
     expect(reasonProblem('Added in error')).toBe('')
     expect(reasonProblem('x'.repeat(501))).toBe('Keep the reason to 500 characters.')
+    // The server refuses a control character in a reason, a line break included, as ED_REASON_REQUIRED: sent as one line.
+    expect(reasonText('  Added the\r\nwrong\tpatient\n')).toBe('Added the wrong patient')
+    expect(reasonProblem('short\n\n\n\n')).toBe('Say why in at least 8 characters.')
   })
 
   it('says every refusal in plain words, never the word the guard uses, and knows when the board is not served', () => {
@@ -155,6 +158,9 @@ describe('emergency board rules', () => {
     for (const words of Object.values(ED_REFUSALS)) expect(words).not.toMatch(/permission/i)
     expect(unknownRefusal(refused(403, 'FORBIDDEN'))).toBe('Your role here can’t make an unknown patient’s record. Ask the front desk.')
     expect(unknownRefusal(refused(404, 'NOT_FOUND'))).toBe('Unknown patient records are not available yet. Try again later.')
+    // ID-7's own refusals: a sealed demo facility (403, not about the member's role) and a database without 0145.
+    expect(unknownRefusal(refused(403, 'UNKNOWN_PATIENT_NOT_AVAILABLE'))).toBe('Unknown patient records cannot be made at this facility.')
+    expect(unknownRefusal(refused(503, 'UNKNOWN_PATIENT_UNAVAILABLE'))).toBe('Unknown patient records are not available right now. Try again later.')
   })
 
   it('keeps one start time and key body per attempt to link the visit, so a retry is the same request (review fix)', () => {

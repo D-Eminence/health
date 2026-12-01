@@ -437,7 +437,8 @@ describe('Emergency department board in the frame', () => {
     fireEvent.change(within(form).getByRole('textbox', { name: /Why it is cancelled/ }), { target: { value: 'short' } })
     fireEvent.click(within(form).getByRole('button', { name: 'Cancel arrival' }))
     expect(within(form).getByText('Say why in at least 8 characters.')).toBeDefined()
-    fireEvent.change(within(form).getByRole('textbox', { name: /Why it is cancelled/ }), { target: { value: 'Added the wrong patient' } })
+    // A reason typed over two lines goes as one line: ehr-api refuses a line break in it as ED_REASON_REQUIRED.
+    fireEvent.change(within(form).getByRole('textbox', { name: /Why it is cancelled/ }), { target: { value: 'Added the wrong\npatient ' } })
     fireEvent.click(within(form).getByRole('button', { name: 'Cancel arrival' }))
     expect(await screen.findByText('This arrival already has a visit or a decision, so it cannot be cancelled. Record where the patient goes next instead.')).toBeDefined()
     expect(sentTo(sent, action('cancel'))[0]!.body).toEqual({ expectedRowVersion: 3, reason: 'Added the wrong patient' })

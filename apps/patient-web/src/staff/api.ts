@@ -3604,7 +3604,7 @@ function attendancePath(attendanceId: string, action?: string) {
 }
 
 export const edBoardApi = {
-  /** Route 2: this facility's open and decided records (with the flag, also those closed that arrived today). */
+  /** Route 2: this facility's open and decided records (with the flag, also those that left the department today, Lagos day). */
   board: (facilityId: string, includeClosedToday = false) =>
     client.get<EdBoard>('/api/v1/ehr/ed-board', { headers: facilityHeaders(facilityId, 'direct-care'), dedupe: false,
       ...(includeClosedToday ? { query: { includeClosedToday: true } } : {}) }),

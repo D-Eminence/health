@@ -1038,7 +1038,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   // 503 ED_BOARD_NOT_AVAILABLE while ED_BOARD_ENABLED is off, and an ehr-api before it answers 404: the page then says
   // "The emergency board is not available yet."
   proposed(r('ehr.edBoard','ehr','/api/v1/ehr/ed-board',G,false,ed('GET','ehr.ed.read'),
-    `${ED_1} Query includeClosedToday=true also lists the records closed that arrived today (its only query). 200 { items: `
+    `${ED_1} Query includeClosedToday=true also lists the records that left the department today, Lagos day, whenever they arrived (its only query). 200 { items: `
     + 'card[], counts: { waiting, beingSeen, disposition }, hasMore, limit: 200 }, by column, then triage level, then '
     + 'arrival. A card has healthIdLast4 only; presentingComplaint is null with complaintHidden for the front desk.')),
   proposed(r('ehr.edAttendances','ehr','/api/v1/ehr/ed-attendances',P,false,ed('POST','ehr.ed.arrive'),
