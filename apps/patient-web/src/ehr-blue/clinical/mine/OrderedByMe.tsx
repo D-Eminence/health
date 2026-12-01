@@ -30,7 +30,8 @@ import './mine.css'
  *
  * A row opens its order only while its patient is the record open now for direct care, as Home's wrong-person card
  * does (home/liveCards.tsx): a chart opens only by a Health ID lookup, and a row has no Health ID. Any other row says
- * to open the patient from Patients first. Nothing read here goes to storage or the address; the cursor stays in state.
+ * to open the patient from Patients first, and that step is a link to Patients. Nothing read here goes to storage or
+ * the address; the cursor stays in state.
  *
  * Only the kinds the member orders are shown (the overseer, hid-system#258, 26 Nov 2026, following Ola's clinical view):
  * lab requests with lab-request write and read, prescriptions with prescription write and read, and the tabs (All, Lab,
@@ -269,8 +270,11 @@ function OrderCard({ order, index }: { readonly order: MyOrder; readonly index: 
         </p>
         {openPatient === order.patient.patientId
           ? <Link to="/provider/clinical" state={{ order: link }} className="hid-ehr-blue-link">Open the {what} →</Link>
-          : <p className="hid-ehr-mine-muted">To see it, open {name}’s record from <Link to="/provider/patients"
-            className="hid-ehr-blue-link">Patients</Link>, then select Open the {what} here.</p>}
+          // The whole step is the link, underlined in the sentence (QA, hid-system#258 item 8: "Patients" alone did not
+          // read as a link). It opens Find a patient: the row has only the Health ID's last 4, which finds no one, so
+          // nothing is handed over.
+          : <p className="hid-ehr-mine-muted">To see it, <Link to="/provider/patients" className="hid-ehr-blue-link">open {name}’s
+            record from Patients</Link>, then select Open the {what} here.</p>}
       </div>
     </li>
   )

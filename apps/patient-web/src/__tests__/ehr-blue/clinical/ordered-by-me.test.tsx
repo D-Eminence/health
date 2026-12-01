@@ -2,11 +2,17 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { HidApiError } from '@hid/http'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { OrderedByMe } from '../../../ehr-blue/clinical/mine/OrderedByMe'
 import { MY_ORDERS_REFUSALS, dayWords, earliestSince, hiddenText, sinceProblem } from '../../../ehr-blue/clinical/mine/myOrders'
 import { lagosToday } from '../../../ehr-blue/departments/waiting/waitingRules'
 import { readMyOrdersPage } from '../../../staff/api'
+import { parse } from '../../cssRules'
 import { PATIENT_HID, PATIENT_ID, PATIENT_NAME, activePatient } from './harness'
+
+const mineCss = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../../ehr-blue/clinical/mine/mine.css'), 'utf8')
 
 /**
  * "Ordered by me" (hid-system 0143, MY-1): the member's own lab requests and prescriptions, with ORD-3's progress words,
@@ -412,10 +418,30 @@ describe('Ordered by me', () => {
     const rx = screen.getByRole('listitem', { name: 'Amoxicillin 500 mg capsule' })
     expect(within(rx).queryByRole('link', { name: /Open the/ })).toBeNull()
     expect(rx.textContent).toContain('To see it, open Patient Two’s record from Patients, then select Open the prescription here.')
-    expect(within(rx).getByRole('link', { name: 'Patients' }).getAttribute('href')).toBe('/provider/patients')
+    expect(within(rx).getByRole('link', { name: 'open Patient Two’s record from Patients' }).getAttribute('href')).toBe('/provider/patients')
     fireEvent.click(link)
     expect(screen.getByTestId('where').textContent).toBe('/provider/clinical')
     plainWords()
+  })
+
+  it('makes the step to Patients a link that reads as one, and goes to Patients', async () => {
+    // QA on production (hid-system#258, item 8): "open QA Patient One's record from Patients" did not read as a link.
+    orders.list.mockResolvedValue(page([prescription({ patient: { patientId: OTHER_PATIENT, fullName: 'Patient Two', sex: null,
+      dateOfBirth: null, healthIdLast4: 'AAA3' } })]))
+    staff.activePatient = null
+    document.body.classList.add('hid-ehr')
+    try {
+      open()
+      const rx = await screen.findByRole('listitem', { name: 'Amoxicillin 500 mg capsule' })
+      const step = within(rx).getByRole('link', { name: 'open Patient Two’s record from Patients' })
+      const underlined = parse(mineCss).filter(rule => /text-decoration\s*:\s*underline\b/.test(rule.body))
+        .flatMap(rule => rule.selectors).filter(selector => step.matches(selector))
+      expect(underlined.length).toBeGreaterThan(0)
+      fireEvent.click(step)
+      expect(screen.getByTestId('where').textContent).toBe('/provider/patients')
+    } finally {
+      document.body.classList.remove('hid-ehr')
+    }
   })
 
   it('does not open an order under emergency access', async () => {
