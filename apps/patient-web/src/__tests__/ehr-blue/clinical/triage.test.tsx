@@ -190,6 +190,19 @@ describe('Triage & Vitals list', () => {
     expect(screen.getByRole('link', { name: vitalName(VITAL) })).toBeTruthy()
   })
 
+  it('QA 1 Dec 2026: searches the readings as the vitals screens write them, without padded decimals, and by BMI', async () => {
+    vitals = [{ ...VITAL, oxygenSaturationPercent: '94.00', weightKg: '70.000', heightCm: '165.00' }]
+    open()
+    await screen.findByRole('table', { name: 'Triage & Vitals' })
+    const search = screen.getByLabelText('Search Triage & Vitals')
+    for (const words of ['SpO₂ 94%', '70 kg · 165 cm', 'BMI 25.7']) {
+      fireEvent.change(search, { target: { value: words } })
+      expect(screen.getByRole('link', { name: vitalName(VITAL) })).toBeTruthy()
+    }
+    fireEvent.change(search, { target: { value: '94.00' } })
+    expect(screen.getByText('Change your search.')).toBeTruthy()
+  })
+
   it('has today’s empty states: no encounters, and encounters with no vitals', async () => {
     api.encounters.mockResolvedValue({ items: [], nextCursor: null })
     const view = open()

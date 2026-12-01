@@ -1,7 +1,7 @@
 import { ClipboardList, RotateCcw, Stethoscope } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { LoadingRows } from '../../../kasuwa/parts'
+import { Flag, LoadingRows, type FlagLevel } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader, IconChip, ListRow } from '../../../kasuwa/ui'
 import { consultationLabel, priorityLabel, routeLabel, visitClassLabel } from '../../../plainLabels'
 import { staffApi } from '../../../staff/api'
@@ -12,7 +12,8 @@ import type { Chart } from '../parts/chart'
 import { decimalText, formatDate, formatWhen, statusWords } from '../parts/format'
 import { useWorkspaceHref } from '../parts/Workspace'
 import { recordKey } from '../triage/records'
-import { VITAL_FIELDS } from '../triage/vitals'
+import { vitalFlag, worstFlag } from '../triage/ranges'
+import { VITAL_FIELDS, bodyMassIndex, vitalNumber } from '../triage/vitals'
 import {
   PROGRESS_UNKNOWN, parseChartSummary, type ChartList, type ChartSummary as Summary, type LabProgress, type LatestVital,
   type PharmacyProgress, type Shown, type Visit,
@@ -138,11 +139,15 @@ function SummarySections({ summary, canStart, consultOpen, vitalsOpen }: {
     {/* Shown by the Allergies card above; only a section left out is said here, where it would be. */}
     {summary.allergies.shown ? null : <Section title="Allergies" section={summary.allergies} empty="">{() => null}</Section>}
     <Section title="Latest vitals" section={summary.latestVitals} empty="No vitals recorded here yet.">
-      {rows => rows.map(row => <li key={row.measure}>
+      {rows => [...rows.map(row => <li key={row.measure}>
         <ListRow to={vitalsOpen ? href.to('triage', recordKey(row.encounterId, row.vitalId)) : undefined} state={vitalsOpen ? back : undefined}
-          title={`${vitalLabel(row)}: ${vitalValue(row)}`}
+          title={<VitalTitle text={`${vitalLabel(row)}: ${vitalValue(row)}`} flag={latestFlag(row)} />}
           subtitle={[formatWhen(row.recordedAt), row.corrected ? 'Corrected' : ''].filter(Boolean).join(' · ') || undefined} />
-      </li>)}
+      </li>), ...latestBmi(rows).map(bmi => <li key="bmi">
+        <ListRow to={vitalsOpen ? href.to('triage', recordKey(bmi.reading.encounterId, bmi.reading.vitalId)) : undefined} state={vitalsOpen ? back : undefined}
+          title={`BMI: ${bmi.value} kg/m²`}
+          subtitle={[formatWhen(bmi.reading.recordedAt), bmi.corrected ? 'Corrected' : '', 'Worked out from weight and height'].filter(Boolean).join(' · ')} />
+      </li>)]}
     </Section>
     <Section title="Open lab requests" section={summary.openLabRequests} note={summary.progressNotes.openLabRequests} empty="No open lab requests here."
       more={list => newest(list, limits.openLabRequests, consultOpen ? 'Open a visit to see all its lab requests.' : null)}>
@@ -261,10 +266,38 @@ function vitalLabel(row: LatestVital): string {
   return VITAL_FIELDS.find(field => field.name === row.measure)?.label ?? 'Vital'
 }
 
+/** "94%", "70 kg", "37.5 °C": through the vitals screens' one formatter (vitalNumber), never padded. */
 function vitalValue(row: LatestVital): string {
-  if (typeof row.value !== 'number') return `${row.value.systolicMmhg}/${row.value.diastolicMmhg} mmHg`
+  if (typeof row.value !== 'number') return `${vitalNumber(row.value.systolicMmhg)}/${vitalNumber(row.value.diastolicMmhg)} mmHg`
   const unit = VITAL_FIELDS.find(field => field.name === row.measure)?.unit
-  return unit ? `${row.value} ${unit}` : String(row.value)
+  const value = vitalNumber(row.value)
+  // A percentage is written against its number ("94%"), as the consultation's vitals line writes it.
+  return !unit ? value : unit === '%' ? `${value}%` : `${value} ${unit}`
+}
+
+/** A latest value's flag outside the adult range, as the vitals entry flags it (ranges.ts); blood pressure by its worse number. */
+function latestFlag(row: LatestVital): FlagLevel | null {
+  if (typeof row.value !== 'number') {
+    return worstFlag(vitalFlag('systolicMmhg', row.value.systolicMmhg), vitalFlag('diastolicMmhg', row.value.diastolicMmhg))
+  }
+  return row.measure === 'bloodPressure' ? null : vitalFlag(row.measure, row.value)
+}
+
+function VitalTitle({ text, flag }: { text: string; flag: FlagLevel | null }) {
+  return <>{text}{flag ? <>{' '}<Flag level={flag} /></> : null}</>
+}
+
+/**
+ * The BMI, as the vitals form works it out, from a latest weight and height taken in the same reading: one from two
+ * readings (a child's height months ago) is not worked out. Corrected when either value is, as their rows say. None,
+ * or one.
+ */
+function latestBmi(rows: readonly LatestVital[]): { value: string; reading: LatestVital; corrected: boolean }[] {
+  const weight = rows.find(row => row.measure === 'weightKg')
+  const height = rows.find(row => row.measure === 'heightCm')
+  if (!weight || !height || weight.vitalId !== height.vitalId) return []
+  const value = bodyMassIndex(weight.value, height.value)
+  return value ? [{ value, reading: weight, corrected: weight.corrected || height.corrected }] : []
 }
 
 /** A row's second line: the kind of visit and, when one was written, the complaint, as the visits list shows them. */

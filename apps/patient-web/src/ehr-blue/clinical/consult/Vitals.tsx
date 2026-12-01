@@ -1,7 +1,8 @@
 import { isHidApiError } from '@hid/http'
 import { EhrButton, EhrCard } from '@hid/ui/ehr'
-import { useRef, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Flag } from '../../../kasuwa/parts'
 import { Badge } from '../../../kasuwa/ui'
 import { staffApi, type ClinicalRecord } from '../../../staff/api'
 import { refusalText } from '../../../staff/fieldProblem'
@@ -15,7 +16,7 @@ import {
   CHANGED_SINCE, CLOSE_CORRECTION, CORRECTION_FAILED, CORRECTION_HINT, CORRECTION_SAVED, CORRECTION_UNREAD,
   CORRECT_LABEL, EIE_ALREADY, EIE_CHANGED, EIE_CLOSE, EIE_DONE, EIE_LABEL, LOADING_CORRECTION, RELOAD_FIRST,
   RETRACTED_SINCE, RETRACTED_TEXT, SAVE_CORRECTION, VITAL_FIELDS, WITHDRAWN_CODES, correctionNumber, currentValues,
-  isRetracted, reloadSentence, useCorrections, vitalSummary, type Corrections,
+  isRetracted, reloadSentence, useCorrections, vitalParts, type Corrections, type VitalValues,
 } from '../triage/vitals'
 import { EnteredInErrorForm, canWithdraw, type Withdrawal } from '../triage/EnteredInError'
 import { ActionList } from '../parts/Detail'
@@ -36,16 +37,16 @@ export const VITALS_RECORDED = 'Vitals recorded'
 /**
  * The encounter's vitals (today's Vitals tab, Clinical.tsx:1849-1858), newest first, on today's record pages, 50 to a
  * page: each titled as classic titles it ("Vitals recorded"), with classic's one-line summary of its values
- * ("BP 120/80 mmHg · 36.6 °C · 80 bpm", vitalSummary, Clinical.tsx:403-413) and the time it was recorded. Only a vital
- * entered in error has a badge, as in classic (Clinical.tsx:779); the others have none. A corrected vital shows its current
- * correction (read as today's VitalPanel reads it, Clinical.tsx:770-780), its reason and time, and what was first
- * recorded; one whose correction can't be read says so and shows what was first recorded. Each opens its own page in
- * Triage & Vitals. Each row also has classic's inline "Correct these vitals" / "Close correction" (VitalPanel,
- * Clinical.tsx:760-796), for a role that may write vitals under a grant that allows changes, on a vital whose current
- * values are known and that was not entered in error, and, on Novu, EHR-C8b's "Mark as entered in error" for the whole
- * reading. Nothing is read here but a vital's corrections: the list is the encounter page's own (with the readings
- * entered in error, each with classic's "Entered in error" badge and RETRACTED_TEXT, never struck through), read again
- * after either change.
+ * ("BP 120/80 mmHg · 36.6 °C · 80 bpm", Clinical.tsx:403-413, here with flags and BMI: SummaryLine) and the time it
+ * was recorded. Only a vital entered in error has a badge, as in classic (Clinical.tsx:779); the others have none. A
+ * corrected vital shows its current correction (read as today's VitalPanel reads it, Clinical.tsx:770-780), its reason
+ * and time, and what was first recorded; one whose correction can't be read says so and shows what was first recorded.
+ * Each opens its own page in Triage & Vitals. Each row also has classic's inline "Correct these vitals" / "Close
+ * correction" (VitalPanel, Clinical.tsx:760-796), for a role that may write vitals under a grant that allows changes,
+ * on a vital whose current values are known and that was not entered in error, and, on Novu, EHR-C8b's "Mark as
+ * entered in error" for the whole reading. Nothing is read here but a vital's corrections: the list is the encounter
+ * page's own (with the readings entered in error, each with classic's "Entered in error" badge and RETRACTED_TEXT,
+ * never struck through), read again after either change.
  */
 export function VitalsCard({ chart, encounterId, list, canRecord }: {
   chart: Chart
@@ -84,17 +85,17 @@ export function VitalsCard({ chart, encounterId, list, canRecord }: {
                   <span>
                     <strong><Link className="hid-ehr-clinical-link" to={href.to('triage', recordKey(encounterId, vital.id))}>{VITALS_RECORDED}</Link></strong>
                     {retracted ? <span className="hid-ehr-clinical-cell-sub">{RETRACTED_TEXT}</span> : null}
-                    {correctionNumber(vital) === 0 ? <span className="hid-ehr-clinical-cell-sub">{vitalSummary(vital)}</span> : null}
+                    {correctionNumber(vital) === 0 ? <SummaryLine values={vital} /> : null}
                     {read.state === 'loading' ? <span className="hid-ehr-clinical-cell-sub" role="status">{LOADING_CORRECTION}</span> : null}
                     {latest ? (
                       <>
-                        <span className="hid-ehr-clinical-cell-sub">Corrected (correction {latest.correctionNo}): {vitalSummary(latest.replacementValues)}</span>
+                        <SummaryLine lead={`Corrected (correction ${latest.correctionNo}): `} values={latest.replacementValues} />
                         <span className="hid-ehr-clinical-cell-sub">Reason: {latest.reason}</span>
                         {formatWhen(latest.createdAt) ? <span className="hid-ehr-clinical-cell-sub">Corrected at: {formatWhen(latest.createdAt)}</span> : null}
                       </>
                     ) : null}
                     {read.state === 'failed' ? <span className="hid-ehr-clinical-cell-sub" role="alert">{`${CORRECTION_UNREAD} ${read.message}`}</span> : null}
-                    {correctionNumber(vital) > 0 ? <span className="hid-ehr-clinical-cell-sub">Originally recorded: {vitalSummary(vital)}</span> : null}
+                    {correctionNumber(vital) > 0 ? <SummaryLine lead="Originally recorded: " values={vital} /> : null}
                     {recorded ? <span className="hid-ehr-clinical-cell-sub">Recorded: {recorded}</span> : null}
                   </span>
                   {/* Today's warning badge for vitals entered in error, the only badge classic's row has (Clinical.tsx:779). */}
@@ -116,6 +117,24 @@ export function VitalsCard({ chart, encounterId, list, canRecord }: {
   )
 }
 
+
+/**
+ * A reading's one-line summary ("BP 150/95 mmHg High · 36.6 °C · SpO₂ 97% · 70 kg · 165 cm · BMI 25.7 kg/m²"): values
+ * without padded decimals, each flagged as the vitals entry flags it (High, Low, Critical), and the BMI from its weight
+ * and height (vitalParts, QA 1 Dec 2026).
+ */
+function SummaryLine({ lead, values }: { lead?: string; values: VitalValues }) {
+  return (
+    <span className="hid-ehr-clinical-cell-sub">
+      {lead}
+      {vitalParts(values).map((part, index) => (
+        <Fragment key={part.key}>
+          {index > 0 ? ' · ' : ''}{part.text}{part.flag ? <>{' '}<Flag level={part.flag} /></> : null}
+        </Fragment>
+      ))}
+    </span>
+  )
+}
 
 /**
  * The actions under one vital, one form open at a time. Classic's inline correction (VitalPanel and correctVital,

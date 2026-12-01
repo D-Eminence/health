@@ -6,7 +6,7 @@ import { ErrorBox } from '../parts/Notices'
 import type { FieldErrors, SubmitOutcome } from '../parts/RecordForm'
 import { COMPLETE_FIELD, REASON_SHORT, visitLabel } from './records'
 import { vitalFlag } from './ranges'
-import { BOTH_BP, CHANGE_ONE, ENTER_ONE, VITAL_FIELDS, fieldLabel, measured, type VitalField, type VitalValues } from './vitals'
+import { BOTH_BP, CHANGE_ONE, ENTER_ONE, VITAL_FIELDS, bodyMassIndex, fieldLabel, measured, type VitalField, type VitalValues } from './vitals'
 
 /** The group of measurements, as a problem's key: a rule about the values together is told at the group. */
 export const VALUES = 'values'
@@ -215,12 +215,4 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
       </div>
     </form>
   )
-}
-
-/** Body mass index to one decimal place, from kilograms and centimetres within the form's own limits; null otherwise. */
-export function bodyMassIndex(weightKg: string | undefined, heightCm: string | undefined): string | null {
-  const weight = Number(weightKg?.trim() || NaN)
-  const height = Number(heightCm?.trim() || NaN) / 100
-  if (!Number.isFinite(weight) || !Number.isFinite(height) || weight < 0.2 || weight > 700 || height < 0.2 || height > 3) return null
-  return (weight / (height * height)).toFixed(1)
 }
