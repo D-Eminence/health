@@ -277,6 +277,25 @@ function createAttemptSignal(
   }
 }
 
+/**
+ * A body read that ends when `signal` aborts, with its reason. A browser's fetch already errors the body when its
+ * signal aborts (Chromium as "TypeError: Failed to fetch"); this also ends a read whose body is not tied to the signal.
+ */
+function untilAborted<T>(read: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    read.catch(() => undefined)
+    return Promise.reject(signal.reason)
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason)
+    signal.addEventListener('abort', onAbort, { once: true })
+    read.then(
+      value => { signal.removeEventListener('abort', onAbort); resolve(value) },
+      (error: unknown) => { signal.removeEventListener('abort', onAbort); reject(error) },
+    )
+  })
+}
+
 export interface ApiClient {
   request<T>(spec: RequestSpec): Promise<T>
   get<T>(path: string, spec?: Omit<RequestSpec, 'method' | 'path' | 'body'>): Promise<T>
@@ -361,22 +380,12 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     const timeoutMs = spec.timeoutMs ?? defaultTimeoutMs
     const attemptSignal = createAttemptSignal(timeoutMs, spec.signal)
 
-    let response: Response
-    try {
-      response = await fetchImpl(url.toString(), {
-        method: spec.method,
-        headers,
-        body: spec.body === undefined ? undefined : isFormData(spec.body) ? spec.body : JSON.stringify(spec.body),
-        signal: attemptSignal.signal,
-        // Clinical data is never served from the HTTP cache.
-        cache: 'no-store',
-        credentials: cookieMode ? 'include' : 'omit',
-        mode: 'cors',
-        redirect: 'error',
-      })
-    } catch (error) {
+    // The per-attempt deadline and the caller's abort stay armed until the body is read, not only until the headers
+    // arrive: a body that stalls after its headers ends at the deadline as the same retryable 408 as a fetch that
+    // timed out, and a failed body read is told apart exactly as a failed fetch is.
+    const failure = (error: unknown): HidApiError => {
       if (spec.signal?.aborted) {
-        throw new HidApiError(0, PLAIN.stopped, {
+        return new HidApiError(0, PLAIN.stopped, {
           code: 'REQUEST_CANCELLED',
           requestId,
           retryable: false,
@@ -384,31 +393,63 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         })
       }
       if (attemptSignal.timedOut()) {
-        throw new HidApiError(408, fallbackMessageForStatus(408), {
+        return new HidApiError(408, fallbackMessageForStatus(408), {
           code: 'REQUEST_TIMEOUT',
           requestId,
           retryable: true,
           cause: error,
         })
       }
-      throw new HidApiError(0, PLAIN.network, {
+      return new HidApiError(0, PLAIN.network, {
         code: 'NETWORK_ERROR',
         requestId,
         retryable: true,
         cause: error,
       })
+    }
+
+    let response: Response
+    let rawBody: string
+    try {
+      try {
+        response = await fetchImpl(url.toString(), {
+          method: spec.method,
+          headers,
+          body: spec.body === undefined ? undefined : isFormData(spec.body) ? spec.body : JSON.stringify(spec.body),
+          signal: attemptSignal.signal,
+          // Clinical data is never served from the HTTP cache.
+          cache: 'no-store',
+          credentials: cookieMode ? 'include' : 'omit',
+          mode: 'cors',
+          redirect: 'error',
+        })
+      } catch (error) {
+        throw failure(error)
+      }
+
+      if (cookieMode) responseCsrfToken = response.headers.get('X-CSRF-Token') ?? responseCsrfToken
+      try {
+        if (response.ok && spec.responseType === 'download') {
+          const download: DownloadResult = {
+            blob: await untilAborted(response.blob(), attemptSignal.signal),
+            headers: response.headers,
+          }
+          return download as T
+        }
+        rawBody = await untilAborted(response.text(), attemptSignal.signal)
+      } catch (error) {
+        // An error answer's status has already arrived, so it decides: a problem body that fails, or stalls until the
+        // deadline, is read as absent (a 401 still refreshes the session; a 4xx is not turned into a retryable network
+        // error). Only the caller's own abort overrides it.
+        if (response.ok || spec.signal?.aborted) throw failure(error)
+        rawBody = ''
+      }
     } finally {
       attemptSignal.dispose()
     }
 
     const headerRequestId = response.headers.get('X-Correlation-ID')
       ?? response.headers.get('X-Request-ID')
-    if (cookieMode) responseCsrfToken = response.headers.get('X-CSRF-Token') ?? responseCsrfToken
-    if (response.ok && spec.responseType === 'download') {
-      const download: DownloadResult = { blob: await response.blob(), headers: response.headers }
-      return download as T
-    }
-    const rawBody = await response.text()
     const payload = parseJsonBody(rawBody)
 
     if (!response.ok) {

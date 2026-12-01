@@ -549,6 +549,9 @@ function gateway() {
   return client
 }
 
+/** How long an audited principal export may take, from the request to the last byte of the file. */
+export const PRINCIPAL_EXPORT_TIMEOUT_MS = 60_000
+
 /** Platform sign-in steps whose 401 is an answer to the submitted credential. */
 const SIGN_IN_PATHS = ['/api/v1/auth/admin/login', '/api/v1/auth/admin/mfa/', '/api/v1/auth/admin/refresh',
   '/api/v1/auth/login', '/api/v1/auth/refresh']
@@ -570,6 +573,7 @@ async function request<T>(path: string, options: Partial<RequestSpec> = {}): Pro
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.retry ? { retry: options.retry } : {}),
       ...(options.responseType ? { responseType: options.responseType } : {}),
+      ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
       ...(options.refreshOnUnauthorized ? { refreshOnUnauthorized: options.refreshOnUnauthorized } : {}),
       auth: options.auth ?? 'required',
     })
@@ -849,9 +853,10 @@ export const adminApi = {
   },
   async exportPrincipals(input: { reason: string; query?: string; status?: string }, signal?: AbortSignal): Promise<PrincipalExport> {
     // Every export is audited, so a failed export is never repeated automatically. Its terms and the
-    // audited reason go in the body, out of URLs and access logs (hid-system A24).
+    // audited reason go in the body, out of URLs and access logs (hid-system A24). The deadline covers the whole file,
+    // not only its headers, so an export has longer than an ordinary call to arrive.
     const result = await request<DownloadResult>('/api/v1/admin/principals/export', { method: 'POST', responseType: 'download',
-      retry: NO_RETRY, signal, body: { reason: input.reason,
+      retry: NO_RETRY, timeoutMs: PRINCIPAL_EXPORT_TIMEOUT_MS, signal, body: { reason: input.reason,
         ...(input.query !== undefined ? { query: input.query } : {}), ...(input.status !== undefined ? { status: input.status } : {}) } })
     const header = (name: string) => result.headers.get(name)
     const count = header('X-HID-Export-Row-Count')
