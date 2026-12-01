@@ -665,7 +665,8 @@ describe('Take payment', () => {
       let reads = 0
       const gone = unpaidBill({ lines: unpaidBill().lines.map(line => line.id === LINE_2 ? { ...line, cancelled: true } : line), totalKobo: 500000, dueKobo: 500000, version: 6 })
       commerceApi.bill = async () => { reads += 1; return ok(reads === 1 ? unpaidBill() : gone) }
-      const recordPayment = vi.fn(async (..._args: unknown[]) => refused('BILL_NOT_FOUND', BILL_LINE_WORDS.BILL_NOT_FOUND, 404))
+      // The first save names the gone line and is refused; the second names the line chosen again and is saved.
+      const recordPayment = vi.fn(async (..._args: unknown[]) => recordPayment.mock.calls.length === 1 ? refused('BILL_NOT_FOUND', BILL_LINE_WORDS.BILL_NOT_FOUND, 404) : ok(gone))
       commerceApi.recordPayment = recordPayment
       renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />)
       fireEvent.click(await screen.findByRole('radio', { name: /Waiver/ }))
@@ -673,10 +674,44 @@ describe('Take payment', () => {
       fireEvent.change(screen.getByLabelText('Why is this waived?'), { target: { value: 'Staff family member' } })
       fireEvent.click(screen.getByRole('button', { name: /^Record waiver/ }))
       await waitFor(() => expect(reads).toBe(2))
-      await waitFor(() => expect(describedBy(lineBox())).toBe('That line is no longer on this bill. The bill has been read again: choose the line again.'))
-      // The bill as read again has one line, chosen afresh; the cancelled one is not offered.
-      expect([...lineBox().options].map(option => option.value)).toEqual([LINE_1])
+      await waitFor(() => expect([...lineBox().options].map(option => option.value)).toEqual(['', LINE_1]))
+      // The bill as read again has one line left, which the cashier chooses again: nothing is chosen for them, so the
+      // words still fit what the picker shows.
+      expect(lineBox().value).toBe('')
+      expect(describedBy(lineBox())).toBe('That line is no longer on this bill. The bill has been read again: choose the line again.')
+      expect(lineBox().getAttribute('aria-invalid')).toBe('true')
       expect(screen.queryByText('Not saved')).toBeNull()
+      fireEvent.change(lineBox(), { target: { value: LINE_1 } })
+      expect(lineBox().getAttribute('aria-invalid')).toBe('false')
+      fireEvent.click(screen.getByRole('button', { name: /^Record waiver/ }))
+      await waitFor(() => expect(recordPayment).toHaveBeenCalledTimes(2))
+      expect(recordPayment.mock.calls[1]![2]).toMatchObject({ method: 'waiver', billLineId: LINE_1 })
+    })
+
+    it('never chooses a gone line again while the bill is being read again', async () => {
+      as(OFFICER)
+      // Only the second line has something left, so it is chosen for the cashier until the server says it is gone.
+      const bill = unpaidBill({ lines: unpaidBill().lines.map(line => line.id === LINE_1 ? { ...line, hmoCoveredKobo: line.totalKobo } : line) })
+      let reads = 0
+      commerceApi.bill = async () => { reads += 1; return reads === 1 ? ok(bill) : new Promise(() => undefined) }
+      const recordPayment = vi.fn(async (..._args: unknown[]) => refused('BILL_NOT_FOUND', BILL_LINE_WORDS.BILL_NOT_FOUND, 404))
+      commerceApi.recordPayment = recordPayment
+      renderDept(<TakePayment open bill={bill} onClose={() => undefined} />)
+      fireEvent.click(await screen.findByRole('radio', { name: /Waiver/ }))
+      expect(lineBox().value).toBe(LINE_2)
+      fireEvent.change(screen.getByLabelText('Why is this waived?'), { target: { value: 'Staff family member' } })
+      fireEvent.click(screen.getByRole('button', { name: /^Record waiver/ }))
+      await waitFor(() => expect(describedBy(lineBox())).toBe('That line is no longer on this bill. The bill has been read again: choose the line again.'))
+      expect(reads).toBe(2)
+      // The old bill is still shown: the gone line is turned off and says why, and nothing is chosen.
+      expect(lineBox().value).toBe('')
+      const goneOption = [...lineBox().options].find(option => option.value === LINE_2)!
+      expect(goneOption.disabled).toBe(true)
+      expect(goneOption.textContent).toBe('10 × Paracetamol 500 mg tablet: no longer on this bill')
+      // A second save straight away is held back at the picker, never sent with the gone line.
+      fireEvent.click(screen.getByRole('button', { name: /^Record waiver/ }))
+      await waitFor(() => expect(document.activeElement).toBe(lineBox()))
+      expect(recordPayment).toHaveBeenCalledTimes(1)
     })
 
     it('says at the HMO amount when it is more than is left on the line, and reads the bill again', async () => {
@@ -690,7 +725,7 @@ describe('Take payment', () => {
       fireEvent.change(screen.getByLabelText('Approval code'), { target: { value: 'AX-300' } })
       fireEvent.click(screen.getByRole('button', { name: 'Record HMO cover' }))
       const amount = screen.getByLabelText('Amount the HMO is to pay')
-      await waitFor(() => expect(describedBy(amount)).toBe('That is more than is left on this line. The bill has been read again: check what is left on it.'))
+      await waitFor(() => expect(describedBy(amount)).toBe('That is more than is left on this line or due on the bill. The bill has been read again: check what is left.'))
       expect(reads).toBe(2)
       expect(screen.queryByText('Not saved')).toBeNull()
     })

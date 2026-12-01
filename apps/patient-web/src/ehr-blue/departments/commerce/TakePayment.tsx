@@ -43,10 +43,10 @@ function useHmoGuide(facilityId: string | null | undefined, bill: Bill | null, h
 }
 
 /** A line as the line picker names it: how many, the item, and what is left on it for a cover or waiver. */
-function lineOption(line: BillLine): string {
+function lineOption(line: BillLine, gone: boolean): string {
   const left = lineLeftKobo(line)
   const item = `${line.quantity} × ${line.name}`
-  return left > 0 ? `${item}: ${naira(left)} left` : `${item}: nothing left, already covered or waived`
+  return gone ? `${item}: no longer on this bill` : left > 0 ? `${item}: ${naira(left)} left` : `${item}: nothing left, already covered or waived`
 }
 
 /** A full bill, or the summary a pharmacy or lab work item carries (then the bill is read). */
@@ -112,13 +112,17 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   const [paperNumber, setPaperNumber] = useState('')
   const [tillPicked, setTillPicked] = useState('')
   const [linePicked, setLinePicked] = useState('')
+  /** The lines the server said are gone: never chosen again, and once one is gone no line is chosen for the cashier. */
+  const [goneLines, setGoneLines] = useState<readonly string[]>([])
   /** A refusal from the server about the chosen line, shown at the line picker (or at the HMO amount). */
   const [lineRefusal, setLineRefusal] = useState<{ at: 'line' | 'amount'; words: string } | null>(null)
   // An HMO cover or a waiver is for one live line with something left on it; one such line is chosen for the cashier.
   const needsLine = method === 'hmo' || method === 'waiver'
   const liveLines = (bill?.lines ?? []).filter(line => !line.cancelled)
-  const openLines = liveLines.filter(line => lineLeftKobo(line) > 0)
-  const chosenLine = needsLine ? openLines.find(line => line.id === linePicked) ?? (openLines.length === 1 ? openLines[0]! : null) : null
+  const openLines = liveLines.filter(line => lineLeftKobo(line) > 0 && !goneLines.includes(line.id))
+  // After a line was refused as gone the cashier chooses again, so the bill as read again never picks one unasked.
+  const lineAuto = goneLines.length === 0 && openLines.length === 1
+  const chosenLine = needsLine ? openLines.find(line => line.id === linePicked) ?? (lineAuto ? openLines[0]! : null) : null
   const lineLeft = chosenLine ? lineLeftKobo(chosenLine) : 0
   /** What an HMO cover or a waiver of the chosen line comes to at most: what is left on it, capped by the bill's due. */
   const lineCap = chosenLine ? Math.min(lineLeft, due) : due
@@ -199,7 +203,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
         || Boolean(line) && (result.code === 'BILL_NOT_FOUND' || result.code === 'OVERPAYMENT')
       if (needsLine && lineRefused) {
         const at = result.code === 'OVERPAYMENT' && method === 'hmo' ? 'amount' : 'line'
-        if (result.code === 'BILL_NOT_FOUND') setLinePicked('')
+        if (result.code === 'BILL_NOT_FOUND' && line) { setLinePicked(''); setGoneLines(gone => [...gone, line.id]) }
         if (result.code !== 'VALIDATION_FAILED') read.reload()
         setLineRefusal({ at, words: result.error })
         focus(at === 'amount' ? `${ids}-amount` : `${ids}-line`)
@@ -295,9 +299,12 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                             <Select id={`${ids}-line`} value={chosenLine?.id ?? ''} aria-invalid={Boolean(lineError)}
                               aria-describedby={lineError ? `${ids}-line-error` : `${ids}-line-hint`}
                               onChange={event => { setLinePicked(event.target.value); setLineRefusal(null) }}>
-                              {openLines.length === 1 ? null : <option value="">Choose the line</option>}
-                              {/* A line with nothing left stays in the list, turned off, saying why. */}
-                              {liveLines.map(line => <option key={line.id} value={line.id} disabled={lineLeftKobo(line) <= 0}>{lineOption(line)}</option>)}
+                              {lineAuto ? null : <option value="">Choose the line</option>}
+                              {/* A line with nothing left (or gone, until the bill is read again) stays in the list, turned off, saying why. */}
+                              {liveLines.map(line => {
+                                const gone = goneLines.includes(line.id)
+                                return <option key={line.id} value={line.id} disabled={gone || lineLeftKobo(line) <= 0}>{lineOption(line, gone)}</option>
+                              })}
                             </Select>
                           </Field>
                         ) : null}

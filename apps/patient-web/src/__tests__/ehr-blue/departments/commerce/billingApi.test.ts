@@ -198,7 +198,8 @@ describe('a waiver or HMO cover for one bill line (item 8)', () => {
     expect(await commerce.recordPayment(FACILITY, BILL, hmo)).toMatchObject({ ok: false, code: 'BILL_NOT_FOUND',
       error: 'That line is no longer on this bill. The bill has been read again: choose the line again.' })
     expect(await commerce.recordPayment(FACILITY, BILL, hmo)).toMatchObject({ ok: false, code: 'OVERPAYMENT',
-      error: 'That is more than is left on this line. The bill has been read again: check what is left on it.' })
+      // The server says OVERPAYMENT for the bill's due as well as for the line, so the words name both.
+      error: 'That is more than is left on this line or due on the bill. The bill has been read again: check what is left.' })
     // Another field, and a payment without a line: the general words.
     expect(await commerce.recordPayment(FACILITY, BILL, hmo)).toMatchObject({ ok: false, error: 'Some details weren’t accepted. Check them and try again.', field: 'hmoId' })
     expect(await commerce.recordPayment(FACILITY, BILL, { method: 'cash', amountKobo: 100 })).toMatchObject({ ok: false, error: 'This was not found at this facility.' })

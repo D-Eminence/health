@@ -579,7 +579,8 @@ export const lineHoldsCover = (line: Pick<BillLine, 'hmoCoveredKobo' | 'waivedKo
 export const BILL_LINE_WORDS = {
   VALIDATION_FAILED: 'Choose the line this is for.',
   BILL_NOT_FOUND: 'That line is no longer on this bill. The bill has been read again: choose the line again.',
-  OVERPAYMENT: 'That is more than is left on this line. The bill has been read again: check what is left on it.',
+  // The server checks the bill's due before the line and says OVERPAYMENT for either, so the words name both.
+  OVERPAYMENT: 'That is more than is left on this line or due on the bill. The bill has been read again: check what is left.',
   LINE_CANCEL_BELOW_PAID: 'This line has HMO cover or a waiver on it. Cancel that first.',
 } as const
 /** A payment's refusal in BILL_LINE_WORDS when it is about the line a waiver or HMO cover names. */
