@@ -258,6 +258,32 @@ describe('platform admin API', () => {
     for (const request of requests) expect(request.url.search).toBe('')
   })
 
+  it('gives the principal export its own deadline over the whole file, and still never repeats it', async () => {
+    vi.useFakeTimers()
+    const bodies: ReadableStreamDefaultController<Uint8Array>[] = []
+    const slowCsv = () => new Response(new ReadableStream<Uint8Array>({ start(controller) {
+      bodies.push(controller)
+      controller.enqueue(new TextEncoder().encode('account_id,email\r\n'))
+    } }), { headers: { 'Content-Type': 'text/csv' } })
+    const requests = recordFetch([slowCsv(), slowCsv()])
+    const { adminApi, PRINCIPAL_EXPORT_TIMEOUT_MS } = await import('../api')
+    const settle = <T>(promise: Promise<T>) => promise.then(value => ({ value }), (error: unknown) => ({ error }))
+
+    // A file that takes longer than an ordinary call's 15 s to arrive is still delivered.
+    const slow = settle(adminApi.exportPrincipals({ reason: 'Quarterly access review' }))
+    await vi.advanceTimersByTimeAsync(20_000)
+    bodies[0]!.enqueue(new TextEncoder().encode('a-1,a@example.test\r\n'))
+    bodies[0]!.close()
+    const delivered = await slow
+    expect('value' in delivered && await delivered.value.blob.text()).toBe('account_id,email\r\na-1,a@example.test\r\n')
+
+    // One that stalls ends at the export's deadline as the timeout, once.
+    const stalled = settle(adminApi.exportPrincipals({ reason: 'Quarterly access review' }))
+    await vi.advanceTimersByTimeAsync(PRINCIPAL_EXPORT_TIMEOUT_MS)
+    expect(await stalled).toMatchObject({ error: { status: 408, code: 'REQUEST_TIMEOUT' } })
+    expect(requests).toHaveLength(2)
+  })
+
   // hid-system ADR-066 (branch claude/clinician-self-signup at fa58e2b): the verification queue A1-A5.
   it('lists and opens clinician applications with the state, cursor and limit the backend takes', async () => {
     const item = { applicationId: '0f2b6d0e-6a55-4b4c-9a7e-2f4b8c1d3e5a', version: 3 }

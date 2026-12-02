@@ -342,7 +342,7 @@ describe('step 5, Check and send', () => {
     await toReview({ product: 'migrate' })
     expect(within(progress()).getByText('Step 5 of 5 · Check and send')).toBeTruthy()
     const facts = [...document.querySelectorAll('.hid-ehr-signup-facts > div')].map(row => row.textContent)
-    expect(facts).toEqual([`Full name${NAME}`, 'Your phone+2348031234567', `Email${EMAIL}`, 'Role at the facilityOwner',
+    expect(facts).toEqual([`Full name${NAME}`, 'Your phone0803 123 4567', `Email${EMAIL}`, 'Role at the facilityOwner',
       'Facility name (the name people use)Demo Hospital', 'Facility typeHospital', 'OwnershipPrivate', 'Level of careSecondary',
       'Address1 Example Road', 'City or townIkeja', 'StateLagos', 'Local government areaIkeja', 'GPS latitude6.601234',
       'GPS longitude3.351234', 'Facility phone+23412345678', 'Facility emaildesk@demo-hospital.example.test', 'Bed count40',
@@ -616,7 +616,7 @@ describe('a changed facility type that Identity sent no code for', () => {
     await toReview()
     await submitRegistration()
     fireEvent.click(await screen.findByRole('button', { name: 'Continue to verification' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Change unverified email' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Change email' }))
     await step('Your account')
     next()
     await step('Facility details')
@@ -660,7 +660,7 @@ describe('another email for a sign-up that is open', () => {
     await toReview()
     await submitRegistration()
     fireEvent.click(await screen.findByRole('button', { name: 'Continue to verification' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Change unverified email' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Change email' }))
     await expectFocusOnStep('Your account')
     expect(textbox('Email').value.trim().toLowerCase()).toBe(EMAIL)
     fireEvent.change(textbox('Email'), { target: { value: 'other@demo-hospital.example.test' } })
@@ -689,7 +689,7 @@ describe('changed facility details that Identity sent no code for (hid-system 01
     await toReview()
     await submitRegistration()
     fireEvent.click(await screen.findByRole('button', { name: 'Continue to verification' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Change unverified email' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Change email' }))
     await step('Your account')
     next()
     await step('Facility details')
@@ -705,7 +705,7 @@ describe('changed facility details that Identity sent no code for (hid-system 01
     expect(screen.getByText(/^Changed details take effect/)).toBeTruthy()
     fireEvent.click(button('Use the details I gave before'))
     await screen.findByRole('heading', { level: 1, name: 'Enter your verification code' })
-    fireEvent.click(button('Change unverified email'))
+    fireEvent.click(button('Change email'))
     await step('Your account')
     next()
     await step('Facility details')

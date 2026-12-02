@@ -12,6 +12,8 @@ import { errorText } from '../parts/errors'
 import { dateText } from '../parts/format'
 import { readDocuments } from './DocumentCapture'
 import { NOT_OPENED_HERE, UUID_V4, choiceFacts, healthIdFrom, patientChoice, type PatientChoice } from './ocrSteps'
+import { OWN_DOCUMENTS_ONLY, scanAccess } from '../../../scanAccess'
+import { DeptNotice } from '../parts/DeptNotice'
 
 /*
  * New document job, picked, never typed (the owner's no-typing rule for Migrate, as Confirm the patient): the patient,
@@ -55,11 +57,17 @@ export function NewJobPick({ facilityId, permissions, preselect, busy, onPick, c
 }) {
   const { activePatient } = useStaff()
   const served = useDocumentTypesServed() === true
-  // Emergency access is read-only: no document of that patient can be sent for reading.
-  const openPatient = activePatient && activePatient.purpose !== 'emergency'
+  // Emergency access is read-only: no document of that patient can be sent for reading, and the form says so (as
+  // Patient documents does) rather than leaving them out without a word.
+  const emergencyOpen = activePatient?.purpose === 'emergency'
+  const openPatient = activePatient && !emergencyOpen
     ? patientChoice(activePatient.lookup.patient, activePatient.hid, 'reading') : null
   const canFind = permissions.includes('identity.patient.read')
-  const canReadDocuments = permissions.includes('ehr.document.read')
+  // Every document of the visit, or only those this login uploaded (the front desk, hid-system 0136): then an empty list
+  // says only that this login uploaded none, and the picker says whose documents it lists.
+  const access = scanAccess(permissions)
+  const canReadDocuments = access.readsDocuments
+  const ownDocumentsOnly = access.ownDocumentsOnly
   const [found, setFound] = useState<PatientChoice | null>(null)
   const choices = [openPatient, found && found.patientId !== openPatient?.patientId ? found : null].filter((choice): choice is PatientChoice => !!choice)
   // The patient open here is whose documents are shown first; another is picked by finding them.
@@ -163,6 +171,7 @@ export function NewJobPick({ facilityId, permissions, preselect, busy, onPick, c
     <p className="hid-ehr-dept-muted">Choose the patient, then the document to read. Only a document that has passed its virus check can be read. If it was read before, that reading opens instead.</p>
     <fieldset className="hid-ehr-dept-migrate-group" aria-describedby={patientError ? 'ocr-new-patient-error' : undefined}>
       <legend className="hid-ehr-label">Whose document is it?<span aria-hidden="true"> *</span></legend>
+      {emergencyOpen && <DeptNotice tone="caution" id="ocr-new-emergency">{EMERGENCY_NO_READING}</DeptNotice>}
       {choices.length > 0
         ? <ul className="hid-ehr-dept-migrate-people">{choices.map(choice => <li key={choice.patientId}
           className={choice.patientId === picked ? 'hid-ehr-dept-migrate-person hid-ehr-dept-migrate-person-picked' : 'hid-ehr-dept-migrate-person'}>
@@ -179,7 +188,8 @@ export function NewJobPick({ facilityId, permissions, preselect, busy, onPick, c
             <span>Read this patient’s document</span>
           </label>
         </li>)}</ul>
-        : <p className="hid-ehr-dept-muted" id="ocr-new-patient" tabIndex={-1}>{canFind ? 'No patient is open on this page. Find them by their Health ID.' : NO_PATIENT_HERE}</p>}
+        : <p className="hid-ehr-dept-muted" id="ocr-new-patient" tabIndex={-1}>{!canFind ? NO_PATIENT_HERE
+          : emergencyOpen ? 'To read another patient’s document, find them by their Health ID.' : 'No patient is open on this page. Find them by their Health ID.'}</p>}
       {patientError && <p id="ocr-new-patient-error" className="hid-ehr-error">{patientError}</p>}
     </fieldset>
     {canFind && <div className="hid-ehr-dept-migrate-find-patient">
@@ -207,9 +217,12 @@ export function NewJobPick({ facilityId, permissions, preselect, busy, onPick, c
                     {visits.items!.map(item => <option key={item.id} value={item.id}>{`${visitClassLabel(item.encounterType)} · started ${dateText(item.startedAt)} · ${visitStatusLabel(item.status)}`}</option>)}
                   </EhrSelect>
                 </EhrField>}
+                {ownDocumentsOnly && documents !== null && !documents.error
+                  && <p className="hid-ehr-dept-muted" id="ocr-new-own-documents">{OWN_DOCUMENTS_ONLY}</p>}
                 {documents === null ? <p className="hid-ehr-dept-muted" role="status">Loading the documents…</p>
                   : documents.error ? <p className="hid-ehr-error" role="alert">{documents.error}</p>
-                    : listed.length === 0 ? <p className="hid-ehr-dept-muted" id="ocr-new-documents" tabIndex={-1}>No documents on this visit yet. Upload one in Patient documents first.</p>
+                    : listed.length === 0 ? <p className="hid-ehr-dept-muted" id="ocr-new-documents" tabIndex={-1}>
+                      {ownDocumentsOnly ? 'You haven’t uploaded a document on this visit.' : 'No documents on this visit yet.'} Upload one in Patient documents first.</p>
                       : <ul className="hid-ehr-dept-migrate-people" id="ocr-new-documents" tabIndex={-1}>{listed.map(item => {
                         const why = notChoosable(item)
                         const id = `ocr-new-document-${item.id}`
@@ -236,3 +249,5 @@ export function NewJobPick({ facilityId, permissions, preselect, busy, onPick, c
 }
 
 const NO_PATIENT_HERE = 'Open the patient through approved access first, then come back to choose their document.'
+/** Said in place of the open patient under emergency access, in Patient documents' words. */
+const EMERGENCY_NO_READING = 'Emergency access is read-only, so this patient’s documents cannot be sent for reading.'

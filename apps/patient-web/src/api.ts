@@ -21,6 +21,7 @@ import {
   type EmailChangeStarted, type HealthFields, type HealthProfile, type PhoneChanged, type ProfileDetails,
 } from './profileParity'
 import { photoBody } from './photoImage'
+import { NIN_CHECK_TIMEOUT_MS } from './ninCheck'
 import {
   parseShareInvitations, parseShareProviders,
   type ShareCreated, type ShareInput, type ShareInvitationConfirmed, type ShareInvitationCreated, type ShareInvitationInput,
@@ -536,7 +537,35 @@ export interface AccessRequest {
   deniedReason: string | null
   /** The purpose of use (hid-system 0104 D5), when Identity sends it: 'healthcare-operations' is records processing. */
   purpose?: string
+  /**
+   * Who asked (hid-system 0128, identity-api at 4c843270): the requesting staff member's name and their role at the
+   * request's facility (a role code such as `doctor` or `nurse`). Each null when Identity could not read it; both left
+   * out by an Identity before 0128.
+   */
+  requesterName?: string | null
+  requesterRole?: string | null
 }
+
+/**
+ * One of the patient's own appointments (hid-system APPT-1 route 12, 0156), at any facility: no staff id and no booking
+ * basis. Times are ISO UTC; the page shows them in Lagos time.
+ */
+export interface MyAppointment {
+  appointmentId: string
+  facilityName: string
+  clinicName: string | null
+  departmentCode: string
+  clinicianName: string | null
+  startsAt: string
+  endsAt: string
+  lengthMinutes: number
+  visitType: string
+  reason: string | null
+  status: 'booked' | 'checked_in' | 'cancelled' | 'no_show' | string
+}
+export interface MyAppointmentList { items: MyAppointment[]; nextCursor: string | null }
+/** How many appointments "My appointments" reads at a time. */
+export const MY_APPOINTMENTS_PAGE = 20
 
 export interface PatientNotification {
   id: string
@@ -893,9 +922,10 @@ export function createPatientApi(sender: ApiClient) {
     // decision 25, and the open read with the link's secret in its address (identity.sharedCard) is no longer called.
     // ADR-063: public, by name and place only. Empty while the facility route is off.
     participatingFacilities: () => call<ParticipatingFacilities>('GET', 'identity/patient-enrollments/participating-facilities'),
+    // The NIN start checks the NIN with QoreID, which can take longer than the client's usual 15 s (ninCheck.ts).
     enrollmentStart: (nin: string, turnstileToken: string, idempotencyKey: string) =>
       call<EnrollmentProgress>('POST', 'identity/patient-enrollments', { nin, turnstileAction: 'patient-enrollment', turnstileToken },
-        { headers: { 'Idempotency-Key': idempotencyKey } }),
+        { headers: { 'Idempotency-Key': idempotencyKey }, timeoutMs: NIN_CHECK_TIMEOUT_MS }),
     // The sign-up without a NIN: the details and the security check; the answer is verify_contact, with a code
     // sent to the email. A fresh Idempotency-Key per attempt. Its code is sent again with enrollmentContact.
     enrollmentSignup: (details: EnrollmentSignupDetails, turnstileToken: string, idempotencyKey: string) =>
@@ -933,8 +963,11 @@ export function createPatientApi(sender: ApiClient) {
       call<{ completed: true }>('POST', 'auth/otp/complete', { challengeId, verificationToken, newPassword, purpose: 'PASSWORD_RESET' }),
     profile: (signal?: AbortSignal) => call<PatientProfile>('GET', 'identity/me', undefined, { signal }),
     // The date of birth is checked against the NIN record; an account made without a NIN has none on its profile.
-    verifyNin: (nin: string, dateOfBirth: string) =>
-      call<PatientNinVerification>('POST', 'identity/me/verification/nin', { nin, dateOfBirth }),
+    // A QoreID check, as the NIN start's (ninCheck.ts). The key is the same for a retry of the same details; Identity
+    // asks QoreID once per NIN whatever it is (hid-system 0137), and reads it once the route takes one.
+    verifyNin: (nin: string, dateOfBirth: string, idempotencyKey: string) =>
+      call<PatientNinVerification>('POST', 'identity/me/verification/nin', { nin, dateOfBirth },
+        { headers: { 'Idempotency-Key': idempotencyKey }, timeoutMs: NIN_CHECK_TIMEOUT_MS }),
     records: async (signal?: AbortSignal) => {
       const value = await call<PatientRecords>('GET', 'ehr/me/records', undefined, { signal })
       // Only the staging branches' answer carries importedRecords; main's does not (it keeps exactly its keys).
@@ -979,6 +1012,14 @@ export function createPatientApi(sender: ApiClient) {
     // Stop, before the receiving facility accepts it: the patient's only action on an order sent elsewhere.
     stopOrderRoute: (route: Pick<PatientOrderRoute, 'id' | 'version'>) => call<{ route: PatientOrderRoute }>('POST',
       `ehr/me/order-routes/${encodeURIComponent(route.id)}/withdraw`, { expectedVersion: route.version }),
+    // "My appointments" (hid-system APPT-1, 0156; read only): the patient's own appointments at every facility. Before it
+    // ehr-api answers 404, and while it is switched off 503 APPOINTMENTS_NOT_AVAILABLE: the page then says so. The menu
+    // asks for one (`limit` 1) to learn whether it is served (useMyAppointmentsProbe). Sent once (NO_RETRY): the client's
+    // read retry counts a 503 as worth trying again, so with appointments switched off every portal load would send it
+    // three times, each logged as an error in ehr-api. A read that fails for another reason offers Try again.
+    myAppointments: (when: 'upcoming' | 'past', cursor?: string | null, signal?: AbortSignal, limit = MY_APPOINTMENTS_PAGE) =>
+      call<MyAppointmentList>('GET', 'ehr/me/appointments', undefined,
+        { signal, retry: NO_RETRY, query: { when, limit: String(limit), ...(cursor ? { cursor } : {}) } }),
     markNotificationRead: (id: string) => call<{ id: string; readAt: string }>('POST', `identity/me/notifications/${encodeURIComponent(id)}/read`),
     /**
      * The bell's count (hid-system 0093; an Identity before it answers 404): unread inbox items and unread imported

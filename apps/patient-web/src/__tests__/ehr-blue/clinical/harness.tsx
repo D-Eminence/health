@@ -58,6 +58,8 @@ export interface StaffMock {
    * Unset: id 'staff-1', no account id, membership 'member-1'.
    */
   signedIn?: SignedIn
+  /** Why the workspace is locked ('away', 'checking'…); unlocked (null) unless a test locks it. */
+  lock?: 'away' | 'checking' | 'unconfirmed' | null
 }
 
 /**
@@ -108,7 +110,7 @@ export function staffValue(staff: StaffMock) {
         },
       },
     },
-    lock: null,
+    lock: staff.lock ?? null,
     activePatient: staff.activePatient,
     setActivePatient: staff.setActivePatient,
   }

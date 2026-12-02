@@ -1,5 +1,7 @@
+import { formatDate, formatTime } from '@hid/ui/display'
 import { AlertTriangle, RotateCcw, Siren, UserSearch } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useLocation } from 'react-router-dom'
 import { FormPage, LoadingRows, PatientBanner, Value } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, type Tone } from '../../../kasuwa/ui'
 import { usesNovuBackend } from '../../../backendContract'
@@ -10,11 +12,12 @@ import { priorityLabel } from '../../../staff/orderRoutes'
 import { selfServiceReview } from '../../../staff/staffAccess'
 import { NOTHING_REPORTED, RecordedAllergyFacts, RecordedHeading, ReportedHeading, profileUpdated } from '../patients/AllergiesCard'
 import { oldVitalsLine } from '../nursing/observations'
-import { ChartGate, type Chart } from '../parts/chart'
+import { ChartGate, EMERGENCY_REDIRECTED, isEmergencyRedirect, readEndsAccess, type Chart } from '../parts/chart'
 import { formatWhen } from '../parts/format'
 import { codeText, MoreDetails } from '../parts/MoreDetails'
 import { useClinical, useWorkspaceHref } from '../parts/Workspace'
-import { ACCESS_CLOSED, CLOSE_FAILED, CLOSE_GRANT, CLOSE_REASON, CLOSE_REFUSALS, actionUnavailable } from './access'
+import { EmergencyBoardArrival } from '../../departments/emergency/EmergencyBoardArrival'
+import { ACCESS_CLOSED, CLOSE_FAILED, CLOSE_GRANT, CLOSE_REASON, actionUnavailable } from './access'
 import { emergencyAllergies, type EmergencyAllergies } from './emergencyAllergies'
 import { ReleasedResults } from './ReleasedResults'
 import { plainErrorText } from '@hid/http'
@@ -82,13 +85,12 @@ function currentFirst<T>(items: readonly T[], rank: (item: T) => number): T[] {
 }
 
 const DAY_MS = 86_400_000
-const CALENDAR_DAY = new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeZone: 'UTC' })
 
 /** A prescription's start or end day: the day whose UTC midnight is nearest (Clinical.tsx calendarDay). */
 function calendarDay(value: string) {
   const plain = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
   const instant = plain ? Date.UTC(Number(plain[1]), Number(plain[2]) - 1, Number(plain[3])) : Date.parse(value)
-  return Number.isNaN(instant) ? value : CALENDAR_DAY.format(new Date(Math.round(instant / DAY_MS) * DAY_MS))
+  return Number.isNaN(instant) ? value : formatDate(new Date(Math.round(instant / DAY_MS) * DAY_MS).toISOString().slice(0, 10), value)
 }
 
 /** A file size in KB or MB. */
@@ -311,6 +313,8 @@ function Summary({ chart, onClosed }: { chart: Chart; onClosed: () => void }) {
   const { facility, permissions, setActivePatient } = useClinical()
   const href = useWorkspaceHref()
   const id = useId()
+  // Taken here from the Consultation list (EncounterList's marker), not opened directly: said in one line.
+  const redirected = isEmergencyRedirect(useLocation().state)
   const { facilityId, patientId } = chart
   const [summary, setSummary] = useState<EmergencyRecords | null>(null)
   const [loading, setLoading] = useState(false)
@@ -323,6 +327,9 @@ function Summary({ chart, onClosed }: { chart: Chart; onClosed: () => void }) {
   // The latest re-check, so a new function identity does not read the summary again.
   const verify = useRef(chart.verify)
   useLayoutEffect(() => { verify.current = chart.verify })
+  // The latest chart: opened from an emergency search card (no Health ID to look up again), a refused read ends access.
+  const latest = useRef(chart)
+  useLayoutEffect(() => { latest.current = chart })
 
   useEffect(() => {
     let active = true
@@ -332,7 +339,11 @@ function Summary({ chart, onClosed }: { chart: Chart; onClosed: () => void }) {
     verify.current()
       .then(() => staffApi.emergencyRecords(facilityId, patientId))
       .then(result => { if (active) setSummary(result) })
-      .catch((caught: unknown) => { if (active) setError(refusalText(caught, SUMMARY_FAILED)) })
+      .catch((caught: unknown) => {
+        if (!active) return
+        if (readEndsAccess(latest.current.patient, caught)) latest.current.endAccess()
+        else setError(refusalText(caught, SUMMARY_FAILED))
+      })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [facilityId, patientId, revision])
@@ -342,7 +353,7 @@ function Summary({ chart, onClosed }: { chart: Chart; onClosed: () => void }) {
   const closeUnavailable = actionUnavailable(CLOSE_GRANT, permissions, administrator)
   const closeUnavailableId = `${id}-close-unavailable`
   const expiresAt = chart.patient.lookup.authorization.expiresAt
-  const expires = expiresAt && !Number.isNaN(new Date(expiresAt).getTime()) ? new Date(expiresAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : ''
+  const expires = formatTime(expiresAt)
 
   async function closeGrant() {
     if (!grantId || closeUnavailable || closing.current) return
@@ -352,7 +363,7 @@ function Summary({ chart, onClosed }: { chart: Chart; onClosed: () => void }) {
     try {
       await staffApi.closeGrant(facilityId, grantId, CLOSE_REASON)
     } catch (caught) {
-      setCloseError(plainErrorText(caught, CLOSE_FAILED, { codes: CLOSE_REFUSALS, audience: 'facility' }))
+      setCloseError(plainErrorText(caught, CLOSE_FAILED, { audience: 'facility' }))
       return
     } finally {
       closing.current = false
@@ -366,6 +377,7 @@ function Summary({ chart, onClosed }: { chart: Chart; onClosed: () => void }) {
     <>
       <PatientBanner name={chart.facts.name} hid={chart.facts.hid} dateOfBirth={chart.facts.dateOfBirth} sex={chart.facts.sex} sticky
         status={{ label: 'Emergency access', tone: 'danger' }} />
+      {redirected ? <Alert intent="info" size="sm" live={false}>{EMERGENCY_REDIRECTED}</Alert> : null}
       <Card>
         <div className="flex flex-col gap-3 p-5">
           <p className="m-0 text-sm text-ink-2">{SUMMARY_LEDE}{expires ? ` Access ends at ${expires}.` : ''}</p>
@@ -381,7 +393,8 @@ function Summary({ chart, onClosed }: { chart: Chart; onClosed: () => void }) {
               ? <Button variant="ghost" icon={UserSearch} to={href.to('patients')}>Find another patient</Button> : null}
           </div>
           {grantId && closeUnavailable ? <p id={closeUnavailableId} className="m-0 text-[13px] text-ink-3">{closeUnavailable}</p> : null}
-          {closeError ? <Alert intent="error" title="Couldn’t end access">{closeError}</Alert> : null}
+          {/* Today's failure has no title of its own (Patients.tsx:246, 271). */}
+          {closeError ? <Alert intent="error">{closeError}</Alert> : null}
         </div>
       </Card>
       {loading && !summary ? <Card><LoadingRows rows={3} label={LOADING_SUMMARY} /></Card> : null}
@@ -402,6 +415,7 @@ function NoEmergencyPatient() {
 /** emergency/summary: the read-only emergency summary of the patient open under emergency access. */
 export function EmergencySummaryPage() {
   const href = useWorkspaceHref()
+  const { permissions } = useClinical()
   const [closed, setClosed] = useState(0)
   const said = useRef<HTMLParagraphElement>(null)
 
@@ -419,7 +433,12 @@ export function EmergencySummaryPage() {
       </div>
       <ChartGate allowEmergency>
         {chart => chart.purpose === 'emergency'
-          ? <Summary key={chart.patientId} chart={chart} onClosed={() => setClosed(value => value + 1)} />
+          ? (
+            <>
+              <Summary key={chart.patientId} chart={chart} onClosed={() => setClosed(value => value + 1)} />
+              <EmergencyBoardArrival facilityId={chart.facilityId} patientId={chart.patientId} permissions={permissions} />
+            </>
+          )
           : <NoEmergencyPatient />}
       </ChartGate>
     </FormPage>

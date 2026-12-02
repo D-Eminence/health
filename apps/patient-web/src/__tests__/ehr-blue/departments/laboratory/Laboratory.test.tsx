@@ -48,7 +48,7 @@ vi.mock('../../../../staff/api', () => {
 })
 
 const PATIENT = 'a0000000-0000-4000-8000-0000004f9c2e'
-const MASKED = 'Patient ••••4f9c2e'
+const MASKED = 'Patient (name not shown)'
 const WORK = ['lab.work-item.read']
 const ACCESSION = [...WORK, 'lab.accession.create', 'lab.accession.read']
 const CUSTODY = [...ACCESSION, 'lab.specimen.collect', 'lab.specimen.receive', 'lab.specimen.reject']
@@ -288,7 +288,7 @@ describe('the page entries', () => {
   })
 
   it('lists the lab’s pages in order, each with the permission it needs', () => {
-    expect(labPages.filter(page => page.listed === undefined).map(page => [page.path, page.label, page.permission])).toEqual([
+    expect(labPages.filter(page => page.listed === undefined || page.tabOf === 'laboratory').map(page => [page.path, page.label, page.permission])).toEqual([
       ['laboratory/new', 'New request', 'lab.walk-in.create'],
       ['laboratory/work/*', 'Work list', 'lab.work-item.read'],
       ['laboratory/results/*', 'Results', 'lab.work-item.read'],
@@ -397,7 +397,7 @@ describe('the work list', () => {
     expect(within(card).getByText(MASKED)).toBeTruthy()
     expect(within(card).getByText('Haemoglobin')).toBeTruthy()
     expect(within(card).getByText(/^Waiting /)).toBeTruthy()
-    expect(cardButton('Serum ferritin').textContent).toBe('Collect sample: Patient ••••71d3a8, Serum ferritin')
+    expect(cardButton('Serum ferritin').textContent).toBe('Collect sample: Patient (name not shown), Serum ferritin')
     expect(cardButton('Lab test')).toBeTruthy()
     expect(document.body.innerHTML).not.toContain(PATIENT)
     expect(document.body.innerHTML).not.toContain(other)
@@ -467,7 +467,10 @@ describe('the request', () => {
     await waitFor(() => expect(document.activeElement?.id).toBe('lab-record-title'))
     // Only the work item's id is in the address, never anything about the patient.
     expect(where()).toBe(`${WORK_LIST}/work-item-1`)
-    expect(screen.getByRole('region', { name: `Patient: ${MASKED}` }).textContent).toContain('Health ID not sent')
+    // This laboratory's own work, sent without its patient: nothing was left unsent by another facility.
+    const banner = screen.getByRole('region', { name: `Patient: ${MASKED}` })
+    expect(banner.textContent).toContain('Health ID not shown')
+    expect(banner.textContent).not.toContain('Health ID not sent')
     const progress = screen.getByRole('list', { name: 'Progress' })
     expect(within(progress).getAllByRole('listitem').find(step => step.getAttribute('aria-current') === 'step')?.textContent).toBe('Waiting for sample, now')
     fireEvent.click(screen.getByRole('link', { name: 'Back to the work list' }))
@@ -511,21 +514,20 @@ describe('registering the sample (the accession), with lab.accession.create alon
     await openRecord()
     return stageCard()
   }
-  const sampleBox = () => screen.getByRole('textbox', { name: 'Sample' })
-  const reasonBox = () => screen.getByRole('textbox', { name: 'Why the test' })
+  const sampleBox = () => screen.getByRole('textbox', { name: 'Specimen type' })
+  const reasonBox = () => screen.getByRole('textbox', { name: 'Reason' })
 
   it('asks for the sample and why the test is done before anything is sent', async () => {
     const card = await openRegister()
-    fireEvent.click(within(card).getByRole('button', { name: 'Register sample' }))
-    expect(await refusalOf(sampleBox())).toBe('Choose or type the sample, like Blood.')
+    fireEvent.click(within(card).getByRole('button', { name: 'Create accession' }))
+    expect(await refusalOf(sampleBox())).toBe('Enter a specimen type and clinical reason.')
     expect(document.activeElement).toBe(sampleBox())
-    // A common sample is one press away.
-    const blood = within(screen.getByRole('group', { name: 'Common samples' })).getByRole('button', { name: 'Blood' })
-    fireEvent.click(blood)
-    expect(blood.getAttribute('aria-pressed')).toBe('true')
-    expect((sampleBox() as HTMLInputElement).value).toBe('Blood')
-    fireEvent.click(within(card).getByRole('button', { name: 'Register sample' }))
-    expect(await refusalOf(reasonBox())).toBe('Say why the test is done, as on the request.')
+    // Classic's one field, with its placeholder and no quick picks (parity 12).
+    expect(screen.queryByRole('group', { name: 'Common samples' })).toBeNull()
+    expect(sampleBox().getAttribute('placeholder')).toBe('Blood, urine, swab…')
+    fireEvent.change(sampleBox(), { target: { value: 'Blood' } })
+    fireEvent.click(within(card).getByRole('button', { name: 'Create accession' }))
+    expect(await refusalOf(reasonBox())).toBe('Enter a specimen type and clinical reason.')
     expect(document.activeElement).toBe(reasonBox())
     expect(api.createLabAccession).not.toHaveBeenCalled()
     expect(api.transitionSpecimen).not.toHaveBeenCalled()
@@ -539,21 +541,21 @@ describe('registering the sample (the accession), with lab.accession.create alon
     const card = await openRegister()
     api.labWorkItems.mockResolvedValue({ items: [workItem({ accessionId: 'accession-7', accessionNumber: 'ACC-2026-000777', specimenStatuses: ['required'] })] })
     // Nothing is collected by this press, so it asks for no collection note.
-    expect(within(card).queryByRole('textbox', { name: /^Collection notes/ })).toBeNull()
+    expect(within(card).queryByRole('textbox', { name: /^Notes or condition/ })).toBeNull()
     fireEvent.change(sampleBox(), { target: { value: ' Venous blood ' } })
     fireEvent.change(reasonBox(), { target: { value: ' Suspected anaemia ' } })
-    press(within(card).getByRole('button', { name: 'Register sample' }))
+    press(within(card).getByRole('button', { name: 'Create accession' }))
     await waitFor(() => expect(api.labAccession).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'accession-7'))
     expect(api.createLabAccession).toHaveBeenCalledTimes(1)
     expect(api.createLabAccession).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'work-item-1', 'Venous blood', 'Suspected anaemia')
     expect(api.transitionSpecimen).not.toHaveBeenCalled()
-    expect(await screen.findByText('Sample registered. Print the label, then collect the sample.')).toBeTruthy()
+    expect(await screen.findByText('Accession ACC-2026-000777 created.')).toBeTruthy()
     const label = await screen.findByRole('button', { name: 'Print label' })
     await waitFor(() => expect(document.activeElement).toBe(label))
     expect(document.getElementById('lab-stage-title')?.textContent).toBe('Waiting for sample')
     expect(requestFacts()['Sample number']).toBe('ACC-2026-000777')
     // Registered once: the step now holds the sample itself, which this role may not collect, and offers no second registration.
-    expect(within(stageCard()).queryByRole('button', { name: 'Register sample' })).toBeNull()
+    expect(within(stageCard()).queryByRole('button', { name: 'Create accession' })).toBeNull()
     expect(within(stageCard()).getByText('Your role can’t collect samples. Ask a colleague who can.')).toBeTruthy()
     await waitFor(() => expect(api.labWorkItems).toHaveBeenCalledTimes(2))
     expect(document.body.innerHTML).not.toContain(PATIENT)
@@ -564,13 +566,13 @@ describe('registering the sample (the accession), with lab.accession.create alon
     const card = await openRegister()
     fireEvent.change(sampleBox(), { target: { value: 'Venous blood' } })
     fireEvent.change(reasonBox(), { target: { value: 'Suspected anaemia' } })
-    fireEvent.click(within(card).getByRole('button', { name: 'Register sample' }))
-    await waitFor(() => expect(alertsIn(card)).toEqual(['Error: The sample could not be registered. Refresh the list and try again.']))
+    fireEvent.click(within(card).getByRole('button', { name: 'Create accession' }))
+    await waitFor(() => expect(alertsIn(card)).toEqual(['Error: Accession could not be created.']))
     expect(card.textContent).not.toMatch(/accessionable|LAB_/)
     expect(document.body.textContent).not.toContain('Lab work item is not accessionable at this facility')
     // A conflict fails the same way when tried again, so the list is read again at once.
     await waitFor(() => expect(api.labWorkItems).toHaveBeenCalledTimes(2))
-    expect(alertsIn(stageCard())).toEqual(['Error: The sample could not be registered. Refresh the list and try again.'])
+    expect(alertsIn(stageCard())).toEqual(['Error: Accession could not be created.'])
     expect(api.labAccession).not.toHaveBeenCalled()
     expect(api.transitionSpecimen).not.toHaveBeenCalled()
   })
@@ -582,9 +584,9 @@ describe('registering the sample (the accession), with lab.accession.create alon
     api.labWorkItems.mockResolvedValue({ items: [accessioned] })
     fireEvent.change(sampleBox(), { target: { value: 'Venous blood' } })
     fireEvent.change(reasonBox(), { target: { value: 'Suspected anaemia' } })
-    fireEvent.click(within(card).getByRole('button', { name: 'Register sample' }))
+    fireEvent.click(within(card).getByRole('button', { name: 'Create accession' }))
     expect(await within(stageCard()).findByRole('group', { name: 'Venous blood, SPC-000123' })).toBeTruthy()
-    expect(within(stageCard()).queryByRole('button', { name: 'Register sample' })).toBeNull()
+    expect(within(stageCard()).queryByRole('button', { name: 'Create accession' })).toBeNull()
     expect(api.labAccession).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'accession-1')
     expect(api.createLabAccession).toHaveBeenCalledTimes(1)
     expect(api.transitionSpecimen).not.toHaveBeenCalled()
@@ -596,9 +598,11 @@ describe('registering the sample (the accession), with lab.accession.create alon
     const card = await openRegister()
     fireEvent.change(sampleBox(), { target: { value: 'Venous blood' } })
     fireEvent.change(reasonBox(), { target: { value: 'Suspected anaemia' } })
-    const register = within(card).getByRole('button', { name: 'Register sample' })
+    const register = within(card).getByRole('button', { name: 'Create accession' })
     press(register)
     await waitFor(() => expect(register.getAttribute('aria-busy')).toBe('true'))
+    // Classic's busy words (Operations.tsx AccessionForm, parity 12).
+    expect(register.textContent).toBe('Creating…')
     expect(register.getAttribute('aria-disabled')).toBe('true')
     expect((register as HTMLButtonElement).disabled).toBe(false)
     expect(document.activeElement).toBe(register)
@@ -610,6 +614,7 @@ describe('registering the sample (the accession), with lab.accession.create alon
     await waitFor(() => expect(alertsIn(card)).toEqual([`Error: ${SAID_UNAVAILABLE}`]))
     expect(card.textContent).not.toMatch(/Upstream|SERVICE_/)
     expect(register.getAttribute('aria-disabled')).toBeNull()
+    expect(register.textContent).toBe('Create accession')
     expect(document.activeElement).toBe(register)
     // Not a conflict: the list is not read again for it.
     expect(api.labWorkItems).toHaveBeenCalledTimes(1)
@@ -624,14 +629,14 @@ describe('registering the sample (the accession), with lab.accession.create alon
     api.labWorkItems.mockResolvedValue({ items: [workItem({ accessionId: 'accession-7', accessionNumber: 'ACC-2026-000777', specimenStatuses: ['required'] })] })
     fireEvent.change(sampleBox(), { target: { value: 'Venous blood' } })
     fireEvent.change(reasonBox(), { target: { value: 'Suspected anaemia' } })
-    press(within(card).getByRole('button', { name: 'Register sample' }))
+    press(within(card).getByRole('button', { name: 'Create accession' }))
     const sample = await within(stageCard()).findByRole('group', { name: 'Venous blood, SPC-000777' })
     // No patient check by registering, and nothing collected: that is the sample's own step, confirmed when it is taken.
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(api.createLabAccession).toHaveBeenCalledTimes(1)
     expect(api.transitionSpecimen).not.toHaveBeenCalled()
-    expect(within(sample).getAllByRole('button').map(button => button.textContent)).toEqual(['Reject sample', 'Collect sample'])
-    fireEvent.click(within(sample).getByRole('button', { name: 'Collect sample' }))
+    expect(within(sample).getAllByRole('button').map(button => button.textContent)).toEqual(['Reject specimen', 'Mark collected'])
+    fireEvent.click(within(sample).getByRole('button', { name: 'Mark collected' }))
     const sheet = await screen.findByRole('dialog', { name: 'Collect the sample' })
     expect(sheet.textContent).toContain(`Collect the Haemoglobin sample (Venous blood) from ${MASKED}?`)
     await answerSheet('Collect the sample', 'Cancel')
@@ -670,9 +675,9 @@ describe('the accession', () => {
     const alert = (await screen.findByText('Couldn’t load this request')).closest('[role="alert"]') as HTMLElement
     expect(within(alert).getByText(SAID_REFUSED)).toBeTruthy()
     expect(document.body.textContent).not.toContain('Lab operation is not authorized')
-    expect(screen.queryByRole('button', { name: 'Collect sample' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Mark collected' })).toBeNull()
     fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByRole('button', { name: 'Collect sample' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Mark collected' })).toBeTruthy()
     expect(alertsIn(stageCard())).toEqual([])
   })
 
@@ -691,26 +696,26 @@ describe('sample custody', () => {
   it('collects a sample waiting on its accession, confirmed, reads the record again and says so', async () => {
     const required = specimen('required')
     await openAccession(CUSTODY, accession([required]))
-    expect(within(stageCard()).getAllByRole('button').map(button => button.textContent)).toEqual(['Print label', 'Reject sample', 'Collect sample'])
+    expect(within(stageCard()).getAllByRole('button').map(button => button.textContent)).toEqual(['Print label', 'Reject specimen', 'Mark collected'])
     api.transitionSpecimen.mockResolvedValue(specimen('collected', { version: 3 }))
     api.labAccession.mockResolvedValue(accession([specimen('collected', { version: 3 })]))
-    fireEvent.change(within(sampleGroup('Venous blood, SPC-000123')).getByRole('textbox', { name: /^Collection notes/ }), { target: { value: 'Left arm' } })
-    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Collect sample' }))
+    fireEvent.change(within(sampleGroup('Venous blood, SPC-000123')).getByRole('textbox', { name: /^Notes or condition/ }), { target: { value: 'Left arm' } })
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
     const sheet = await screen.findByRole('dialog', { name: 'Collect the sample' })
     expect(within(sheet).getByRole('region', { name: `Patient: ${MASKED}` })).toBeTruthy()
     expect(within(sheet).getByText('Check the name with the person before you take it.')).toBeTruthy()
-    await answerSheet('Collect the sample', 'Collect sample')
+    await answerSheet('Collect the sample', 'Mark collected')
     await waitFor(() => expect(api.labAccession).toHaveBeenCalledTimes(2))
     expect(api.createLabAccession).not.toHaveBeenCalled()
     expect(api.transitionSpecimen).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'accession-1', required, 'collect', 'Left arm')
-    expect(await screen.findByText('Sample collected. Print the label.')).toBeTruthy()
-    expect(await screen.findByRole('button', { name: 'Receive sample' })).toBeTruthy()
+    expect(await screen.findByText('Specimen marked collected.')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Mark received' })).toBeTruthy()
     await waitFor(() => expect(api.labWorkItems).toHaveBeenCalledTimes(2))
   })
 
   it('sends nothing when the patient check is cancelled', async () => {
     await openAccession(CUSTODY, accession([specimen('required')]))
-    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Collect sample' }))
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
     await answerSheet('Collect the sample', 'Cancel')
     expect(api.transitionSpecimen).not.toHaveBeenCalled()
   })
@@ -719,17 +724,17 @@ describe('sample custody', () => {
     const blood = specimen('required')
     const urine = specimen('required', { id: 'specimen-2', specimenIdentifier: 'SPC-000124', specimenType: 'Urine' })
     await openAccession(CUSTODY, accession([blood, urine]))
-    const bloodNotes = within(sampleGroup('Venous blood, SPC-000123')).getByRole('textbox', { name: /^Collection notes/ })
-    const urineNotes = within(sampleGroup('Urine, SPC-000124')).getByRole('textbox', { name: /^Collection notes/ })
+    const bloodNotes = within(sampleGroup('Venous blood, SPC-000123')).getByRole('textbox', { name: /^Notes or condition/ })
+    const urineNotes = within(sampleGroup('Urine, SPC-000124')).getByRole('textbox', { name: /^Notes or condition/ })
     expect(bloodNotes.id).not.toBe(urineNotes.id)
     api.transitionSpecimen.mockResolvedValue({ ...urine, status: 'collected', version: 3 })
     fireEvent.change(bloodNotes, { target: { value: 'Left arm' } })
     fireEvent.change(urineNotes, { target: { value: ' Midstream ' } })
-    fireEvent.click(within(sampleGroup('Urine, SPC-000124')).getByRole('button', { name: 'Collect sample' }))
-    await answerSheet('Collect the sample', 'Collect sample')
+    fireEvent.click(within(sampleGroup('Urine, SPC-000124')).getByRole('button', { name: 'Mark collected' }))
+    await answerSheet('Collect the sample', 'Mark collected')
     await waitFor(() => expect(api.transitionSpecimen).toHaveBeenCalledTimes(1))
     expect(api.transitionSpecimen).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'accession-1', urine, 'collect', 'Midstream')
-    expect(await screen.findByText('Sample collected. Print the label.')).toBeTruthy()
+    expect(await screen.findByText('Specimen marked collected.')).toBeTruthy()
   })
 
   it('keeps a sample still waiting beside one already collected, with its own collect and reject, naming it in the check', async () => {
@@ -737,15 +742,15 @@ describe('sample custody', () => {
     await openAccession(CUSTODY, accession([specimen('collected'), urine]),
       workItem({ accessionId: 'accession-1', accessionNumber: 'ACC-2026-000123', specimenStatuses: ['collected', 'required'] }))
     expect(document.getElementById('lab-stage-title')?.textContent).toBe('Testing')
-    expect(within(sampleGroup('Venous blood, SPC-000123')).getAllByRole('button').map(button => button.textContent)).toEqual(['Reject sample', 'Receive sample'])
+    expect(within(sampleGroup('Venous blood, SPC-000123')).getAllByRole('button').map(button => button.textContent)).toEqual(['Reject specimen', 'Mark received'])
     const waiting = sampleGroup('Urine, SPC-000124')
-    expect(within(waiting).getAllByRole('button').map(button => button.textContent)).toEqual(['Reject sample', 'Collect sample'])
+    expect(within(waiting).getAllByRole('button').map(button => button.textContent)).toEqual(['Reject specimen', 'Mark collected'])
     api.transitionSpecimen.mockResolvedValue({ ...urine, status: 'collected', version: 3 })
-    fireEvent.change(within(waiting).getByRole('textbox', { name: /^Collection notes/ }), { target: { value: 'Midstream' } })
-    fireEvent.click(within(waiting).getByRole('button', { name: 'Collect sample' }))
+    fireEvent.change(within(waiting).getByRole('textbox', { name: /^Notes or condition/ }), { target: { value: 'Midstream' } })
+    fireEvent.click(within(waiting).getByRole('button', { name: 'Mark collected' }))
     const sheet = await screen.findByRole('dialog', { name: 'Collect the sample' })
     expect(sheet.textContent).toContain(`Collect the Haemoglobin sample (Urine) from ${MASKED}?`)
-    await answerSheet('Collect the sample', 'Collect sample')
+    await answerSheet('Collect the sample', 'Mark collected')
     await waitFor(() => expect(api.transitionSpecimen).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'accession-1', urine, 'collect', 'Midstream'))
     expect(api.transitionSpecimen).toHaveBeenCalledTimes(1)
   })
@@ -753,17 +758,17 @@ describe('sample custody', () => {
   it('is a form: Enter in its note or reason does what its main button does, and focus follows Reject sample and Cancel', async () => {
     await openAccession(CUSTODY, accession([specimen('required')]))
     const group = sampleGroup('Venous blood, SPC-000123')
-    fireEvent.submit(within(group).getByRole('textbox', { name: /^Collection notes/ }).closest('form')!)
+    fireEvent.submit(within(group).getByRole('textbox', { name: /^Notes or condition/ }).closest('form')!)
     await answerSheet('Collect the sample', 'Cancel')
-    press(within(group).getByRole('button', { name: 'Reject sample' }))
-    const reason = within(group).getByRole('textbox', { name: 'Why reject it' })
+    press(within(group).getByRole('button', { name: 'Reject specimen' }))
+    const reason = within(group).getByRole('textbox', { name: 'Rejection reason' })
     await waitFor(() => expect(document.activeElement).toBe(reason))
     press(within(group).getByRole('button', { name: 'Cancel' }))
-    const open = within(group).getByRole('button', { name: 'Reject sample' })
+    const open = within(group).getByRole('button', { name: 'Reject specimen' })
     await waitFor(() => expect(document.activeElement).toBe(open))
     press(open)
     api.transitionSpecimen.mockResolvedValue(specimen('rejected', { version: 3 }))
-    const again = within(group).getByRole('textbox', { name: 'Why reject it' })
+    const again = within(group).getByRole('textbox', { name: 'Rejection reason' })
     fireEvent.change(again, { target: { value: ' Not labelled ' } })
     fireEvent.submit(again.closest('form')!)
     await waitFor(() => expect(api.transitionSpecimen).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'accession-1', specimen('required'), 'reject', 'Not labelled'))
@@ -775,27 +780,27 @@ describe('sample custody', () => {
     await openAccession(CUSTODY, accession([required]))
     api.transitionSpecimen.mockResolvedValue(specimen('rejected', { version: 3 }))
     api.labAccession.mockResolvedValue(accession([specimen('rejected', { version: 3 })]))
-    fireEvent.change(screen.getByRole('textbox', { name: /^Collection notes/ }), { target: { value: 'Left arm' } })
-    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Reject sample' }))
+    fireEvent.change(screen.getByRole('textbox', { name: /^Notes or condition/ }), { target: { value: 'Left arm' } })
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Reject specimen' }))
     // Rejecting asks for its own reason: the collection note is not sent as one.
-    expect(within(stageCard()).queryByRole('textbox', { name: /^Collection notes/ })).toBeNull()
-    const reason = screen.getByRole('textbox', { name: 'Why reject it' })
+    expect(within(stageCard()).queryByRole('textbox', { name: /^Notes or condition/ })).toBeNull()
+    const reason = screen.getByRole('textbox', { name: 'Rejection reason' })
     expect(reason.id).toBe('lab-reject-specimen-1')
-    fireEvent.click(within(stageCard()).getAllByRole('button', { name: 'Reject sample' }).at(-1)!)
-    expect(await refusalOf(reason)).toBe('Say why, like “Haemolysed” or “Not labelled”.')
+    fireEvent.click(within(stageCard()).getAllByRole('button', { name: 'Reject specimen' }).at(-1)!)
+    expect(await refusalOf(reason)).toBe('Enter a rejection reason.')
     expect(document.activeElement).toBe(reason)
     expect(api.transitionSpecimen).not.toHaveBeenCalled()
     fireEvent.change(reason, { target: { value: ' Not labelled ' } })
-    fireEvent.click(within(stageCard()).getAllByRole('button', { name: 'Reject sample' }).at(-1)!)
+    fireEvent.click(within(stageCard()).getAllByRole('button', { name: 'Reject specimen' }).at(-1)!)
     await waitFor(() => expect(api.transitionSpecimen).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'accession-1', required, 'reject', 'Not labelled'))
     expect(api.transitionSpecimen).toHaveBeenCalledTimes(1)
-    expect(await screen.findByText('Sample rejected.')).toBeTruthy()
+    expect(await screen.findByText('Specimen rejected.')).toBeTruthy()
     expect(await within(stageCard()).findByText('The sample was rejected. Make a new request to take another.')).toBeTruthy()
   })
 
   it.each([
-    { granted: ['lab.specimen.collect'], buttons: ['Print label', 'Collect sample'], refused: false },
-    { granted: ['lab.specimen.reject'], buttons: ['Print label', 'Reject sample'], refused: true },
+    { granted: ['lab.specimen.collect'], buttons: ['Print label', 'Mark collected'], refused: false },
+    { granted: ['lab.specimen.reject'], buttons: ['Print label', 'Reject specimen'], refused: true },
     { granted: [], buttons: ['Print label'], refused: true },
   ])('offers collecting and rejecting a waiting sample each by its own permission, refusing in plain words ($granted)', async ({ granted, buttons, refused }) => {
     await openAccession([...ACCESSION, ...granted], accession([specimen('required')]))
@@ -807,8 +812,8 @@ describe('sample custody', () => {
   it('says a refused step in plain words, never the service’s, and does not read again for a version conflict', async () => {
     await openAccession(CUSTODY, accession([specimen('required')]))
     api.transitionSpecimen.mockRejectedValue(problem(412, 'VERSION_CONFLICT', 'Specimen changed since it was loaded'))
-    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Collect sample' }))
-    await answerSheet('Collect the sample', 'Collect sample')
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
+    await answerSheet('Collect the sample', 'Mark collected')
     await waitFor(() => expect(alertsIn(stageCard())).toEqual([`Error: ${SAID_CHANGED}`]))
     expect(stageCard().textContent).not.toMatch(/Specimen changed|VERSION_CONFLICT/)
     expect(document.body.textContent).not.toContain('Specimen changed since it was loaded')
@@ -818,21 +823,23 @@ describe('sample custody', () => {
   it('receives a collected sample with its condition, and offers rejecting it, as granted', async () => {
     const collected = specimen('collected')
     await openAccession(CUSTODY, accession([collected]))
-    expect(within(stageCard()).getAllByRole('button').map(button => button.textContent)).toEqual(['Print label', 'Reject sample', 'Receive sample'])
+    expect(within(stageCard()).getAllByRole('button').map(button => button.textContent)).toEqual(['Print label', 'Reject specimen', 'Mark received'])
     api.transitionSpecimen.mockResolvedValue(specimen('received', { version: 3 }))
-    fireEvent.change(screen.getByRole('textbox', { name: /^Condition on arrival/ }), { target: { value: ' Good ' } })
-    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Receive sample' }))
+    fireEvent.change(screen.getByRole('textbox', { name: /^Notes or condition/ }), { target: { value: ' Good ' } })
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark received' }))
     await waitFor(() => expect(api.transitionSpecimen).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'accession-1', collected, 'receive', 'Good'))
-    expect(await screen.findByText('Sample received. Start the test.')).toBeTruthy()
+    expect(await screen.findByText('Specimen marked received.')).toBeTruthy()
   })
 
   it('keeps Receive sample focusable while it runs, and sends it once', async () => {
     const pending = deferred<LabSpecimen>()
     api.transitionSpecimen.mockReturnValue(pending.promise)
     await openAccession(CUSTODY, accession([specimen('collected')]))
-    const receive = within(stageCard()).getByRole('button', { name: 'Receive sample' })
+    const receive = within(stageCard()).getByRole('button', { name: 'Mark received' })
     press(receive)
     await waitFor(() => expect(receive.getAttribute('aria-disabled')).toBe('true'))
+    // Classic's busy words on its Record step (Operations.tsx, parity 12).
+    expect(receive.textContent).toBe('Saving…')
     expect((receive as HTMLButtonElement).disabled).toBe(false)
     expect(document.activeElement).toBe(receive)
     press(receive)
@@ -840,13 +847,14 @@ describe('sample custody', () => {
     await act(async () => { pending.reject(problem(503, 'SERVICE_UNAVAILABLE', 'Upstream lab-service timed out')) })
     await waitFor(() => expect(alertsIn(stageCard())).toEqual([`Error: ${SAID_UNAVAILABLE}`]))
     expect(stageCard().textContent).not.toMatch(/Upstream|SERVICE_/)
+    expect(receive.textContent).toBe('Mark received')
     expect(document.activeElement).toBe(receive)
   })
 
   it('offers receipt only with lab.specimen.receive', async () => {
     await openAccession([...ACCESSION, 'lab.specimen.collect', 'lab.specimen.reject'], accession([specimen('collected')]))
-    expect(within(stageCard()).queryByRole('button', { name: 'Receive sample' })).toBeNull()
-    expect(within(stageCard()).getByRole('button', { name: 'Reject sample' })).toBeTruthy()
+    expect(within(stageCard()).queryByRole('button', { name: 'Mark received' })).toBeNull()
+    expect(within(stageCard()).getByRole('button', { name: 'Reject specimen' })).toBeTruthy()
   })
 
   it('offers no step without lab.specimen permissions', async () => {
@@ -859,18 +867,18 @@ describe('sample custody', () => {
     const collected = specimen('collected')
     await openAccession(CUSTODY, accession([collected]))
     api.transitionSpecimen.mockResolvedValue(specimen('rejected', { version: 3 }))
-    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Reject sample' }))
-    const reason = screen.getByRole('textbox', { name: 'Why reject it' })
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Reject specimen' }))
+    const reason = screen.getByRole('textbox', { name: 'Rejection reason' })
     expect(reason.id).toBe('lab-reject-specimen-1')
     fireEvent.change(reason, { target: { value: '   ' } })
-    fireEvent.click(within(stageCard()).getAllByRole('button', { name: 'Reject sample' }).at(-1)!)
-    expect(await refusalOf(reason)).toBe('Say why, like “Haemolysed” or “Not labelled”.')
+    fireEvent.click(within(stageCard()).getAllByRole('button', { name: 'Reject specimen' }).at(-1)!)
+    expect(await refusalOf(reason)).toBe('Enter a rejection reason.')
     expect(document.activeElement).toBe(reason)
     expect(api.transitionSpecimen).not.toHaveBeenCalled()
     fireEvent.change(reason, { target: { value: ' Haemolysed ' } })
-    fireEvent.click(within(stageCard()).getAllByRole('button', { name: 'Reject sample' }).at(-1)!)
+    fireEvent.click(within(stageCard()).getAllByRole('button', { name: 'Reject specimen' }).at(-1)!)
     await waitFor(() => expect(api.transitionSpecimen).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'accession-1', collected, 'reject', 'Haemolysed'))
-    expect(await screen.findByText('Sample rejected.')).toBeTruthy()
+    expect(await screen.findByText('Specimen rejected.')).toBeTruthy()
   })
 })
 
@@ -881,24 +889,31 @@ describe('testing and results', () => {
     return stageCard()
   }
 
-  it('starts the test on a received sample, asking what is being done first', async () => {
+  // Classic's words (staff/routes/Operations.tsx, AnalyticalExecution: start form; parity row 3.3-67).
+  it('starts the test on a received sample, asking for a reason first, in classic’s words', async () => {
     const received = specimen('received')
     const started = execution({ status: 'in_progress', completedAt: null, version: 1 })
     api.labExecutions.mockResolvedValueOnce({ items: [] }).mockResolvedValue({ items: [started] })
     api.startLabExecution.mockResolvedValue(started)
     const card = await openReceived()
-    fireEvent.click(within(card).getByRole('button', { name: 'Start test' }))
-    const details = screen.getByRole('textbox', { name: 'What is being done' })
-    expect(await refusalOf(details)).toBe('Say what is being done, like “Run on the analyser”.')
+    expect(within(card).getByText('Begin analysis for this received specimen. Health ID checks the exact specimen version and patient authorization.')).toBeTruthy()
+    expect(within(card).queryByPlaceholderText('Analyser, microscopy…')).toBeNull()
+    fireEvent.click(within(card).getByRole('button', { name: 'Start execution' }))
+    const details = screen.getByRole('textbox', { name: 'Reason' })
+    expect(await refusalOf(details)).toBe('Enter a reason to begin execution.')
     expect(document.activeElement).toBe(details)
     expect([screen.getByRole('textbox', { name: /^Method/ }).id, details.id]).toEqual(['lab-method-specimen-1', 'lab-start-specimen-1'])
     expect(api.startLabExecution).not.toHaveBeenCalled()
     fireEvent.change(screen.getByRole('textbox', { name: /^Method/ }), { target: { value: 'Analyser' } })
     fireEvent.change(details, { target: { value: ' Routine count ' } })
-    fireEvent.click(within(card).getByRole('button', { name: 'Start test' }))
-    expect(await screen.findByText('Test started.')).toBeTruthy()
+    const starting = deferred<LabExecution>()
+    api.startLabExecution.mockReturnValueOnce(starting.promise)
+    fireEvent.click(within(card).getByRole('button', { name: 'Start execution' }))
+    expect(await within(card).findByRole('button', { name: 'Starting…' })).toBeTruthy()
+    await act(async () => { starting.resolve(started) })
+    expect(await screen.findByText('Analytical execution started.')).toBeTruthy()
     expect(api.startLabExecution).toHaveBeenCalledWith(DEMO_LABORATORY_ID, received, 'Routine count', 'Analyser')
-    expect(await screen.findByRole('button', { name: 'Finish test' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Complete execution' })).toBeTruthy()
   })
 
   it('tells a member who may only read that they can’t start tests', async () => {
@@ -906,16 +921,20 @@ describe('testing and results', () => {
     expect(await within(stageCard()).findByText('Your role can’t start tests.')).toBeTruthy()
   })
 
-  it('finishes the test running', async () => {
+  it('completes the test running, in classic’s words', async () => {
     const running = execution({ status: 'in_progress', completedAt: null, version: 1 })
     api.labExecutions.mockResolvedValueOnce({ items: [running] }).mockResolvedValue({ items: [execution()] })
     api.completeLabExecution.mockResolvedValue(execution())
     const card = await openReceived()
-    const notes = screen.getByRole('textbox', { name: /^Notes/ })
+    const notes = screen.getByRole('textbox', { name: /^Completion notes/ })
     expect(notes.id).toBe('lab-finish-execution-1')
     fireEvent.change(notes, { target: { value: 'Run passed QC' } })
-    fireEvent.click(within(card).getByRole('button', { name: 'Finish test' }))
-    expect(await screen.findByText('Test finished. Enter the result.')).toBeTruthy()
+    const completing = deferred<LabExecution>()
+    api.completeLabExecution.mockReturnValueOnce(completing.promise)
+    fireEvent.click(within(card).getByRole('button', { name: 'Complete execution' }))
+    expect(await within(card).findByRole('button', { name: 'Completing…' })).toBeTruthy()
+    await act(async () => { completing.resolve(execution()) })
+    expect(await screen.findByText('Analytical execution was completed.')).toBeTruthy()
     expect(api.completeLabExecution).toHaveBeenCalledWith(DEMO_LABORATORY_ID, running, 'Run passed QC')
   })
 
@@ -926,28 +945,28 @@ describe('testing and results', () => {
     await openReceived()
     expect(document.getElementById('lab-stage-title')?.textContent).toBe('Enter results')
     const form = screen.getByRole('form', { name: 'Enter result: Hemoglobin' })
-    const value = within(form).getByRole('spinbutton', { name: 'Result' })
-    expect([value, within(form).getByRole('textbox', { name: 'Unit' }), within(form).getByRole('textbox', { name: /^Normal range/ }),
-      within(form).getByRole('combobox', { name: 'Flag' })].map(control => control.id))
+    const value = within(form).getByRole('spinbutton', { name: 'Numeric value' })
+    expect([value, within(form).getByRole('textbox', { name: 'Unit' }), within(form).getByRole('textbox', { name: /^Reference range/ }),
+      within(form).getByRole('combobox', { name: 'Abnormal flag' })].map(control => control.id))
       .toEqual(['lab-value-execution-1', 'lab-unit-execution-1', 'lab-range-execution-1', 'lab-flag-execution-1'])
-    fireEvent.click(within(form).getByRole('button', { name: 'Save result' }))
-    expect(await refusalOf(value)).toBe('Enter a number.')
+    fireEvent.click(within(form).getByRole('button', { name: 'Record result, not yet verified' }))
+    expect(await refusalOf(value)).toBe('Enter a valid numeric result.')
     expect(document.activeElement).toBe(value)
     fireEvent.change(value, { target: { value: '7.1' } })
-    fireEvent.click(within(form).getByRole('button', { name: 'Save result' }))
+    fireEvent.click(within(form).getByRole('button', { name: 'Record result, not yet verified' }))
     // A number without its unit can't be read safely: nothing is sent.
     expect(await refusalOf(within(form).getByRole('textbox', { name: 'Unit' }))).toBe('Enter the unit, like g/dL or mmol/L.')
     expect(screen.queryByRole('dialog')).toBeNull()
     fireEvent.change(within(form).getByRole('textbox', { name: 'Unit' }), { target: { value: 'g/dL' } })
-    fireEvent.change(within(form).getByRole('textbox', { name: /^Normal range/ }), { target: { value: '12.0-15.5' } })
-    expect((within(form).getByRole('combobox', { name: 'Flag' }) as HTMLSelectElement).value).toBe('low')
-    expect(within(form).getByText('Set from the normal range. You can change it.')).toBeTruthy()
-    fireEvent.click(within(form).getByRole('button', { name: 'Save result' }))
-    const sheet = await screen.findByRole('dialog', { name: 'Save the result' })
+    fireEvent.change(within(form).getByRole('textbox', { name: /^Reference range/ }), { target: { value: '12.0-15.5' } })
+    expect((within(form).getByRole('combobox', { name: 'Abnormal flag' }) as HTMLSelectElement).value).toBe('low')
+    expect(within(form).getByText('Set from the reference range. You can change it.')).toBeTruthy()
+    fireEvent.click(within(form).getByRole('button', { name: 'Record result, not yet verified' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Record result, not yet verified' })
     expect(within(sheet).getByRole('region', { name: `Patient: ${MASKED}` })).toBeTruthy()
     expect(api.enterLabResult).not.toHaveBeenCalled()
-    await answerSheet('Save the result', 'Save result')
-    expect(await screen.findByText('Result saved. Next: check and release.')).toBeTruthy()
+    await answerSheet('Record result, not yet verified', 'Record result, not yet verified')
+    expect(await screen.findByText('A result was recorded, not yet verified.')).toBeTruthy()
     expect(api.enterLabResult).toHaveBeenCalledWith(DEMO_LABORATORY_ID, completed,
       { resultType: 'numeric', numericValue: 7.1, unit: 'g/dL', referenceRange: '12.0-15.5', abnormalFlag: 'low' })
   })
@@ -956,13 +975,42 @@ describe('testing and results', () => {
     api.labExecutions.mockResolvedValue({ items: [execution()] })
     await openReceived()
     const form = screen.getByRole('form', { name: 'Enter result: Hemoglobin' })
-    fireEvent.click(within(within(form).getByRole('radiogroup', { name: 'Kind of result' })).getByRole('radio', { name: 'Text' }))
-    const value = within(form).getByRole('textbox', { name: 'Result' })
+    fireEvent.click(within(within(form).getByRole('radiogroup', { name: 'Result type' })).getByRole('radio', { name: 'Text' }))
+    const value = within(form).getByRole('textbox', { name: 'Text value' })
     expect(value.id).toBe('lab-value-execution-1')
-    fireEvent.click(within(form).getByRole('button', { name: 'Save result' }))
-    expect(await refusalOf(value)).toBe('Type the result.')
+    fireEvent.click(within(form).getByRole('button', { name: 'Record result, not yet verified' }))
+    expect(await refusalOf(value)).toBe('Enter the text result.')
     expect(document.activeElement).toBe(value)
     expect(api.enterLabResult).not.toHaveBeenCalled()
+  })
+
+  // Parity 3.3-68: classic's labels (Operations.tsx ResultEntry), with the confirm and the required unit kept (Q142 B).
+  it('parity 3.3-68: the save step says what classic says, and keeps the confirm and the required unit', async () => {
+    api.labExecutions.mockResolvedValue({ items: [execution()] })
+    api.enterLabResult.mockResolvedValue(draftResult())
+    await openReceived()
+    const form = screen.getByRole('form', { name: 'Enter result: Hemoglobin' })
+    const kinds = within(form).getByRole('radiogroup', { name: 'Result type' })
+    expect(within(kinds).getAllByRole('radio').map(radio => radio.textContent)).toEqual(['Numeric', 'Text'])
+    for (const name of ['Numeric value', 'Unit', 'Abnormal flag']) expect(within(form).getByLabelText(name)).toBeTruthy()
+    expect(within(form).getByRole('textbox', { name: /^Reference range/ })).toBeTruthy()
+    for (const old of [/^Result$/, /^Normal range/, /^Flag$/, 'Save result', 'Kind of result']) expect(within(form).queryByText(old)).toBeNull()
+    expect(form.textContent).not.toMatch(/unverified/i)
+    fireEvent.click(within(kinds).getByRole('radio', { name: 'Text' }))
+    expect(within(form).getByRole('textbox', { name: 'Text value' })).toBeTruthy()
+    fireEvent.click(within(kinds).getByRole('radio', { name: 'Numeric' }))
+    fireEvent.change(within(form).getByRole('spinbutton', { name: 'Numeric value' }), { target: { value: '7.1' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Record result, not yet verified' }))
+    // Q142 B: a number still needs its unit, and the save is still confirmed against the patient.
+    expect(await refusalOf(within(form).getByRole('textbox', { name: 'Unit' }))).toBe('Enter the unit, like g/dL or mmol/L.')
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Unit' }), { target: { value: 'g/dL' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Record result, not yet verified' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Record result, not yet verified' })
+    expect(within(sheet).getByRole('region', { name: `Patient: ${MASKED}` })).toBeTruthy()
+    expect(api.enterLabResult).not.toHaveBeenCalled()
+    await answerSheet('Record result, not yet verified', 'Record result, not yet verified')
+    expect(api.enterLabResult).toHaveBeenCalledWith(DEMO_LABORATORY_ID, expect.anything(),
+      { resultType: 'numeric', numericValue: 7.1, unit: 'g/dL', abnormalFlag: 'unknown' })
   })
 
   it('waits for someone who can enter results', async () => {
@@ -978,17 +1026,21 @@ describe('testing and results', () => {
     api.labExecutions.mockResolvedValue({ items: [execution({ result })] })
     api.verifyLabResult.mockResolvedValue(verifiedResult())
     const card = await openReceived()
-    expect(within(card).getByText('To check')).toBeTruthy()
+    // Classic's status words (result.status with '_' as a space), saying "not verified", never "unverified" (parity row 10).
+    expect(within(card).getByText('Entered, not verified')).toBeTruthy()
     expect(within(card).getByText('7.1')).toBeTruthy()
-    expect(within(card).getByText('Normal range 12.0-15.5')).toBeTruthy()
+    // The saved value uses the form's word, classic's 'Reference range', so the screen names the field one way.
+    expect(within(card).getByText('Reference range 12.0-15.5')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/Normal range/)
     // Even to a member who may also release, a draft offers only Verify.
     expect(within(card).queryByRole('button', { name: /release/i })).toBeNull()
     fireEvent.click(within(card).getByRole('button', { name: 'Verify result version' }))
     const sheet = await screen.findByRole('dialog', { name: 'Verify result version' })
     expect(within(sheet).getByRole('region', { name: `Patient: ${MASKED}` })).toBeTruthy()
-    expect(within(sheet).getByText(/^Verify version 1 /).textContent).toBe(`Verify version 1 of the Hemoglobin result for ${MASKED} after independent review?`)
-    expect(within(sheet).getByText(/^The person who entered it cannot verify it\./).textContent)
-      .toBe('The person who entered it cannot verify it. It is released in a separate step; until then only the lab sees it.')
+    // Classic's sentences (Operations.tsx ResultGovernance), with nothing added (parity row 10).
+    expect(within(sheet).getByText(/^Verify version 1 /).textContent).toBe('Verify version 1 after independent review.')
+    expect(within(sheet).getByText(/^The person who entered it cannot verify it\./).textContent).toBe('The person who entered it cannot verify it.')
+    expect(within(sheet).queryByText(/separate step/)).toBeNull()
     fireEvent.click(within(sheet).getByRole('button', { name: 'Verify result version' }))
     const reason = within(sheet).getByRole('textbox', { name: 'Verification reason' })
     expect(await refusalOf(reason)).toBe('Enter a reason for this decision.')
@@ -1002,18 +1054,19 @@ describe('testing and results', () => {
     expect(api.releaseLabResult).not.toHaveBeenCalled()
   })
 
-  it('releases a verified result on its own, with its own typed reason, confirmed, and says the patient and the ordering clinic can now see it', async () => {
+  it('releases a verified result on its own, with its own typed reason, confirmed, and says it was released, in classic’s words', async () => {
     const result = verifiedResult()
     api.labExecutions.mockResolvedValue({ items: [execution({ result })] })
     api.releaseLabResult.mockResolvedValue(publishedResult())
     const card = await openReceived()
-    expect(within(card).getByText('Checked, not released')).toBeTruthy()
+    expect(within(card).getByText('Verified, not released')).toBeTruthy()
     expect(within(card).queryByRole('button', { name: /verify/i })).toBeNull()
     fireEvent.click(within(card).getByRole('button', { name: 'Release result version' }))
     const sheet = await screen.findByRole('dialog', { name: 'Release result version' })
     expect(within(sheet).getByRole('region', { name: `Patient: ${MASKED}` })).toBeTruthy()
-    expect(within(sheet).getByText(/^Release verified version 1 /).textContent)
-      .toBe(`Release verified version 1 of the Hemoglobin result for ${MASKED} to the patient and the ordering clinic?`)
+    // Classic's sentence (Operations.tsx ResultGovernance), and no line of its own under it (parity row 10).
+    expect(within(sheet).getByText(/^Release verified version 1 /).textContent).toBe('Release verified version 1 to authorized readers.')
+    expect(within(sheet).queryByText('A wrong result can be corrected; every version is kept.')).toBeNull()
     fireEvent.click(within(sheet).getByRole('button', { name: 'Release result version' }))
     const reason = within(sheet).getByRole('textbox', { name: 'Release reason' })
     expect(await refusalOf(reason)).toBe('Enter a reason for this decision.')
@@ -1022,7 +1075,7 @@ describe('testing and results', () => {
     expect(api.releaseLabResult).not.toHaveBeenCalled()
     fireEvent.change(reason, { target: { value: ' Reviewed for release ' } })
     await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Release result version' })) })
-    expect(await screen.findByText('This exact verified result version was released. The patient and the ordering clinic can now see it.')).toBeTruthy()
+    expect(await screen.findByText('This exact verified result version was released.')).toBeTruthy()
     expect(api.verifyLabResult).not.toHaveBeenCalled()
     expect(api.releaseLabResult).toHaveBeenCalledWith(DEMO_LABORATORY_ID, result, 'Reviewed for release')
   })
@@ -1046,7 +1099,7 @@ describe('testing and results', () => {
     expect(reason.value).toBe('')
     fireEvent.change(reason, { target: { value: 'Ready for the clinic' } })
     await act(async () => { fireEvent.click(within(releasing).getByRole('button', { name: 'Release result version' })) })
-    expect(await screen.findByText('This exact verified result version was released. The patient and the ordering clinic can now see it.')).toBeTruthy()
+    expect(await screen.findByText('This exact verified result version was released.')).toBeTruthy()
     expect(api.verifyLabResult.mock.calls).toEqual([[DEMO_LABORATORY_ID, draftResult(), 'Independent review']])
     expect(api.releaseLabResult.mock.calls).toEqual([[DEMO_LABORATORY_ID, verifiedResult(), 'Ready for the clinic']])
   })
@@ -1088,19 +1141,20 @@ describe('testing and results', () => {
   })
 
   it.each([
+    // Classic's words (Operations.tsx ResultGovernance, errorText): the words every page shares for the status, else its sentence.
     ['a version conflict', problem(409, 'LAB_RESULT_VERSION_CONFLICT', 'Lab result version 1 is stale for result-1'),
-      'Error: Decision could not be recorded. Refresh before retrying.'],
+      'Error: This was changed somewhere else. Refresh the page and try again.'],
     ['a closed order from another facility', problem(409, 'ORDER_ROUTE_CLOSED', 'Order route 9C1B2D3E is closed'),
       'Error: This order from another facility is closed: it was cancelled, or its time for work has ended, so nothing more can be '
       + 'recorded on it. Refresh the list.'],
     // Only on an order from another facility does a 404 for writing mean the order closed (see 'work from another facility').
     ['a missing result on this laboratory’s own work', problem(404, 'LAB_RESULT_NOT_FOUND', 'Lab result result-1 was not found'),
-      'Error: Decision could not be recorded. Refresh before retrying.'],
-    // No answer came: refreshing offline can fail to load the page, so it says to check the connection.
+      'Error: We couldn’t find what you were looking for. It may have been moved or removed.'],
+    // No answer came: classic's offline and timeout words.
     ['a lost connection', new HidApiError(0, 'We could not reach the service. Check your connection and try again.', { code: 'NETWORK_ERROR' }),
-      'Error: Couldn’t reach Health ID. Check the connection and try again.'],
+      'Error: We couldn’t reach Health ID. Check your connection and try again.'],
     ['a timeout', new HidApiError(408, 'The request timed out.', { code: 'REQUEST_TIMEOUT' }),
-      'Error: Couldn’t reach Health ID. Check the connection and try again.'],
+      'Error: This is taking too long. Check your connection and try again.'],
   ])('says a refused release (%s) in the page’s own words, never the service’s', async (_, refusal, said) => {
     api.labExecutions.mockResolvedValue({ items: [execution({ result: verifiedResult() })] })
     api.releaseLabResult.mockRejectedValue(refusal)
@@ -1130,18 +1184,18 @@ describe('testing and results', () => {
     const card = await openReceived([...PROCESSING, 'lab.result.revise-released'])
     fireEvent.click(within(card).getByRole('button', { name: 'Correct: Hemoglobin' }))
     const form = screen.getByRole('form', { name: 'Correct result: Hemoglobin' })
-    expect((within(form).getByRole('spinbutton', { name: 'Result' }) as HTMLInputElement).value).toBe('7.1')
-    fireEvent.click(within(form).getByRole('button', { name: 'Save correction' }))
-    const reason = within(form).getByRole('textbox', { name: 'Why it is changed' })
-    expect(await refusalOf(reason)).toBe('Say why it is changed.')
+    expect((within(form).getByRole('spinbutton', { name: 'Numeric value' }) as HTMLInputElement).value).toBe('7.1')
+    fireEvent.click(within(form).getByRole('button', { name: 'Record new revision' }))
+    const reason = within(form).getByRole('textbox', { name: 'Reason' })
+    expect(await refusalOf(reason)).toBe('Explain the correction or amendment.')
     expect(document.activeElement).toBe(reason)
     expect(reason.id).toBe('lab-reason-execution-1')
-    fireEvent.change(within(form).getByRole('spinbutton', { name: 'Result' }), { target: { value: '7.4' } })
-    fireEvent.click(within(within(form).getByRole('radiogroup', { name: 'Type of change' })).getByRole('radio', { name: 'Amendment' }))
+    fireEvent.change(within(form).getByRole('spinbutton', { name: 'Numeric value' }), { target: { value: '7.4' } })
+    fireEvent.click(within(within(form).getByRole('radiogroup', { name: 'Revision type' })).getByRole('radio', { name: 'Amendment' }))
     fireEvent.change(reason, { target: { value: ' Transcription error ' } })
-    fireEvent.click(within(form).getByRole('button', { name: 'Save correction' }))
-    await answerSheet('Save the correction', 'Save correction')
-    expect(await screen.findByText('Correction saved. Check and release it.')).toBeTruthy()
+    fireEvent.click(within(form).getByRole('button', { name: 'Record new revision' }))
+    await answerSheet('Record new revision', 'Record new revision')
+    expect(await screen.findByText('A new result revision was recorded, not yet verified.')).toBeTruthy()
     expect(api.correctLabResult).toHaveBeenCalledWith(DEMO_LABORATORY_ID, done, result,
       { resultType: 'numeric', numericValue: 7.4, unit: 'g/dL', referenceRange: '12.0-15.5', abnormalFlag: 'low' }, 'Transcription error', 'amendment')
   })
@@ -1150,7 +1204,8 @@ describe('testing and results', () => {
     const result = publishedResult()
     api.labExecutions.mockResolvedValue({ items: [execution({ result })] })
     api.labResultHistory.mockResolvedValue({ ...result, revisions: [...result.revisions,
-      revision({ version: 2, numericValue: 7.4, correctionReason: 'Transcription error' })] })
+      revision({ version: 2, numericValue: 7.4, correctionReason: 'Transcription error' }),
+      revision({ version: 3, numericValue: 7.5, verificationStatus: 'verified', releaseStatus: 'verified_not_released', correctionReason: 'Recalibrated analyser' })] })
     await openReceived()
     const history = cardOf(/^Preserved versions & amendments/)
     expect(within(history).getByText('Every version of this result is kept. View the history to read them.')).toBeTruthy()
@@ -1162,6 +1217,15 @@ describe('testing and results', () => {
     expect(toggle.textContent).toBe('Hide result history')
     expect(await within(history).findByText('Version 1 · released')).toBeTruthy()
     expect(within(history).getByText('Version 2 · not released · Transcription error')).toBeTruthy()
+    // Classic's RevisionList words ('verified not released', 'verified', 'unverified'), the same words as the check
+    // badge above ('Verified, not released'), with 'Not verified' kept in place of 'unverified'.
+    expect(within(history).getByText('Version 3 · verified, not released · Recalibrated analyser')).toBeTruthy()
+    expect(within(history).getAllByText('Verification')).toHaveLength(3)
+    expect(history.textContent).not.toMatch(/Normal range/)
+    expect(within(history).getAllByText('Verified')).toHaveLength(2)
+    expect(within(history).getByText('Not verified')).toBeTruthy()
+    expect(within(history).queryByText(/checked/i)).toBeNull()
+    expect(within(history).queryByText(/unverified/i)).toBeNull()
     expect(api.labResultHistory).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'result-1')
     fireEvent.click(within(history).getByRole('button', { name: 'Refresh history' }))
     await waitFor(() => expect(api.labResultHistory).toHaveBeenCalledTimes(2))
@@ -1206,7 +1270,7 @@ describe('testing and results', () => {
     api.labExecutions.mockRejectedValue(problem(403, 'LAB_EXECUTION_ACCESS_DENIED', 'Lab execution/result access is not authorized'))
     await openReceived()
     expect(await screen.findByText(DENIED)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Start test' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Start execution' })).toBeNull()
     expect(within(stageCard()).getByRole('button', { name: 'Refresh' })).toBeTruthy()
   })
 
@@ -1220,9 +1284,9 @@ describe('testing and results', () => {
     await openRecord()
     await waitFor(() => expect(api.labExecutions).toHaveBeenCalled())
     expect(within(stageCard()).getByRole('status').textContent).toBe('Loading…')
-    expect(within(stageCard()).queryByRole('button', { name: 'Start test' })).toBeNull()
+    expect(within(stageCard()).queryByRole('button', { name: 'Start execution' })).toBeNull()
     await act(async () => { pending.resolve({ items: [] }) })
-    expect(await within(stageCard()).findByRole('button', { name: 'Start test' })).toBeTruthy()
+    expect(await within(stageCard()).findByRole('button', { name: 'Start execution' })).toBeTruthy()
   })
 
   it('hides the values when a refused verify is followed by a refused re-read', async () => {
@@ -1241,8 +1305,8 @@ describe('testing and results', () => {
     expect(api.releaseLabResult).not.toHaveBeenCalled()
   })
 
-  // The verify by the person who entered the result, as the backend handoff asks Lab to answer it (A12): refreshing
-  // never lets them verify, so the page says who must, not "Refresh before retrying".
+  // The verify by the person who entered the result, as the backend handoff asks Lab to answer it (A12): classic says its
+  // own sentence for it (parity row 10).
   it('does not read again for a refusal answered on its merits (409), and says it in the page’s words, not the service’s', async () => {
     api.labExecutions.mockResolvedValue({ items: [execution({ result: draftResult() })] })
     api.verifyLabResult.mockRejectedValue(problem(409, 'LAB_RESULT_VERIFIER_NOT_INDEPENDENT', 'Result verifier must be independent'))
@@ -1251,7 +1315,7 @@ describe('testing and results', () => {
     const sheet = await screen.findByRole('dialog', { name: 'Verify result version' })
     fireEvent.change(within(sheet).getByRole('textbox', { name: 'Verification reason' }), { target: { value: 'Review' } })
     await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Verify result version' })) })
-    await waitFor(() => expect(alertsIn(card)).toEqual(['Error: You entered this result, so someone else must verify it.']))
+    await waitFor(() => expect(alertsIn(card)).toEqual(['Error: Decision could not be recorded. Refresh before retrying.']))
     expect(document.body.textContent).not.toContain('Result verifier must be independent')
     expect(document.body.textContent).not.toContain('LAB_RESULT_VERIFIER_NOT_INDEPENDENT')
     expect(api.labExecutions).toHaveBeenCalledTimes(1)
@@ -1262,11 +1326,10 @@ describe('testing and results', () => {
   it.each([
     ['one that covers both the person who entered it and a result no longer waiting (409)',
       problem(409, 'LAB_RESULT_NOT_VERIFIABLE', 'Result verifier must be independent and result must be eligible'),
-      'Error: You can’t verify this result now. If you entered it, someone else must verify it. If not, it may have changed: '
-      + 'refresh to see it as it is.'],
-    // Lab's answer today for the person who entered it (docs/BACKEND_OWNER_HANDOFF.md A12): nothing says why, so today's sentence.
-    ['a server error (500)', problem(500, 'INTERNAL_SERVER_ERROR', 'Result verifier must be independent and result must be eligible'),
       'Error: Decision could not be recorded. Refresh before retrying.'],
+    // Lab's answer today for the person who entered it (docs/BACKEND_OWNER_HANDOFF.md A12): classic's words for a 500.
+    ['a server error (500)', problem(500, 'INTERNAL_SERVER_ERROR', 'Result verifier must be independent and result must be eligible'),
+      'Error: Health ID isn’t available right now. Please try again in a few minutes.'],
   ])('says a refused verify (%s) in the page’s own words, never the service’s', async (_, refusal, said) => {
     api.labExecutions.mockResolvedValue({ items: [execution({ result: draftResult() })] })
     api.verifyLabResult.mockRejectedValue(refusal)
@@ -1303,6 +1366,9 @@ describe('testing and results', () => {
       expect(within(card).getByText(SELF_HINT)).toBeTruthy()
       expect(within(card).queryByRole('button', { name: 'Verify result version' })).toBeNull()
       expect(within(sheet).getByText(/^Check version 1 /).textContent).toBe(`Check version 1 of the Hemoglobin result for ${MASKED} yourself?`)
+      // Classic's verify says nothing of the release step; neither does a self-check (parity row 10).
+      expect(within(sheet).getByText(/^Your reason is kept with the check/).textContent)
+        .toBe('Your reason is kept with the check, and the result’s history shows it was checked by the same scientist who entered it.')
       expect(reason.id).toBe('lab-self-check-reason-execution-1')
       expect(document.getElementById(reason.getAttribute('aria-describedby') ?? '')?.textContent)
         .toBe(`${SELF_HINT} 0 of 500 characters; at least 10.`)
@@ -1467,13 +1533,26 @@ describe('work from another facility', () => {
     expect(requestFacts()['Ordered by']).toBe('Dr Demo Clinician')
   })
 
+  it.each([
+    { sent: 'the patient without a Health ID', patient: { ...PERSON, healthIdLast4: null }, region: 'Patient: Patient One' },
+    { sent: 'no patient', patient: undefined, region: `Patient: ${MASKED}` },
+  ])('says the Health ID was not sent when the ordering facility sent $sent', async ({ patient, region }) => {
+    as(ACCESSION)
+    api.labWorkItems.mockResolvedValue(answer([routed({ patient })]))
+    renderPage()
+    await openRecord()
+    const banner = screen.getByRole('region', { name: region })
+    expect(banner.textContent).toContain('Health ID not sent')
+    expect(banner.textContent).not.toContain('Health ID not shown')
+  })
+
   it('asks to check the person before a sample is registered, above Register sample', async () => {
     as([...ACCESSION, 'lab.specimen.collect'])
     api.labWorkItems.mockResolvedValue(answer([routed()]))
     renderPage()
     await openRecord()
     const check = within(stageCard()).getByText('Check that the person is Patient One before you take a sample.')
-    const register = within(stageCard()).getByRole('button', { name: 'Register sample' })
+    const register = within(stageCard()).getByRole('button', { name: 'Create accession' })
     expect(check.compareDocumentPosition(register) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
@@ -1483,7 +1562,7 @@ describe('work from another facility', () => {
     api.labAccession.mockResolvedValue(accession([specimen('required')]))
     renderPage()
     await openRecord()
-    const collect = await within(stageCard()).findByRole('button', { name: 'Collect sample' })
+    const collect = await within(stageCard()).findByRole('button', { name: 'Mark collected' })
     const check = within(stageCard()).getByText('Check that the person is Patient One before you take a sample.')
     expect(check.compareDocumentPosition(collect) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
@@ -1525,9 +1604,9 @@ describe('work from another facility', () => {
     api.createLabAccession.mockRejectedValue(problem(409, 'ORDER_ROUTE_CLOSED', 'Closed'))
     renderPage()
     await openRecord()
-    fireEvent.change(screen.getByRole('textbox', { name: 'Sample' }), { target: { value: 'Venous blood' } })
-    fireEvent.change(screen.getByRole('textbox', { name: 'Why the test' }), { target: { value: 'At the counter' } })
-    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Register sample' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Specimen type' }), { target: { value: 'Venous blood' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Reason' }), { target: { value: 'At the counter' } })
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Create accession' }))
     await waitFor(() => expect(alertsIn(stageCard())).toContain('Error: This order from another facility is closed: it was '
       + 'cancelled, or its time for work has ended, so nothing more can be recorded on it. Refresh the list.'))
   })
@@ -1539,8 +1618,8 @@ describe('work from another facility', () => {
     api.transitionSpecimen.mockRejectedValue(problem(404, 'LAB_SPECIMEN_NOT_FOUND', 'Lab specimen was not found'))
     renderPage()
     await openRecord()
-    fireEvent.click(await within(stageCard()).findByRole('button', { name: 'Collect sample' }))
-    await answerSheet('Collect the sample', 'Collect sample')
+    fireEvent.click(await within(stageCard()).findByRole('button', { name: 'Mark collected' }))
+    await answerSheet('Collect the sample', 'Mark collected')
     await waitFor(() => expect(alertsIn(stageCard())).toContain('Error: This order from another facility no longer lets you '
       + 'record on it: it has ended, or its time for work is over. You can still read what was recorded. Refresh the list.'))
   })
@@ -1928,7 +2007,7 @@ describe('the patient and the priority on this facility\'s own work', () => {
     expect(within(card).getByText('Patient One')).toBeTruthy()
     expect(card.textContent).not.toContain(MASKED)
     // Work without the card is masked as today.
-    expect(cardButton('Malaria parasite').textContent).toMatch(/Patient ••••aa11bb/)
+    expect(cardButton('Malaria parasite').textContent).toMatch(/Patient \(name not shown\)/)
     await openRecord()
     expect(screen.getByRole('region', { name: 'Patient: Patient One' }).textContent).toContain('Health ID ending AAA2')
     expect(within(stageCard()).getByText('Check that the person is Patient One before you take a sample.')).toBeTruthy()
@@ -2001,26 +2080,30 @@ describe('Visit rehearsal (11 Nov): the doctor’s clinical information reaches 
     return stageCard()
   }
 
-  it('shows it under the request, and registers the sample with it, without asking the scientist to type it again', async () => {
+  it('shows it under the request, and leaves the accession’s reason empty for the scientist to type, as classic (parity row 12)', async () => {
     const created = { ...accession([specimen('required')]) }
     api.createLabAccession.mockResolvedValue(created)
     api.labAccession.mockResolvedValue(created)
     const card = await openWith(withIndication(`  ${WHY} `))
     expect(requestFacts()['Clinical information']).toBe(WHY)
-    // Shown in the step as the request's, with no box to type it in.
-    expect(within(card).queryByRole('textbox', { name: 'Why the test' })).toBeNull()
-    expect(within(card).getByText(WHY)).toBeTruthy()
-    expect(within(card).getByText('From the request, as it was written.')).toBeTruthy()
-    fireEvent.change(screen.getByRole('textbox', { name: 'Sample' }), { target: { value: 'Venous blood (EDTA)' } })
-    press(within(card).getByRole('button', { name: 'Register sample' }))
-    await waitFor(() => expect(api.createLabAccession).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'work-item-1', 'Venous blood (EDTA)', WHY))
+    // Nothing is filled in: the reason box is there, empty, and an empty one is refused in classic's words.
+    const reason = within(card).getByRole('textbox', { name: 'Reason' }) as HTMLTextAreaElement
+    expect(reason.value).toBe('')
+    expect(within(card).queryByText('From the request, as it was written.')).toBeNull()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Specimen type' }), { target: { value: 'Venous blood (EDTA)' } })
+    press(within(card).getByRole('button', { name: 'Create accession' }))
+    expect(await refusalOf(reason)).toBe('Enter a specimen type and clinical reason.')
+    expect(api.createLabAccession).not.toHaveBeenCalled()
+    fireEvent.change(reason, { target: { value: ' Suspected malaria ' } })
+    press(within(card).getByRole('button', { name: 'Create accession' }))
+    await waitFor(() => expect(api.createLabAccession).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'work-item-1', 'Venous blood (EDTA)', 'Suspected malaria'))
   })
 
   it.each([['sends none (today’s Lab)', undefined], ['sends null', null], ['sends it blank', '   ']])(
     'asks as before when Lab %s', async (_case, clinicalIndication) => {
       const card = await openWith(clinicalIndication === undefined ? workItem() : withIndication(clinicalIndication))
       expect(Object.keys(requestFacts())).not.toContain('Clinical information')
-      expect(within(card).getByRole('textbox', { name: 'Why the test' })).toBeTruthy()
+      expect(within(card).getByRole('textbox', { name: 'Reason' })).toBeTruthy()
     })
 
   it('still asks for a short reason when the clinical information is longer than Lab takes for a sample (500 characters)', async () => {
@@ -2028,7 +2111,7 @@ describe('Visit rehearsal (11 Nov): the doctor’s clinical information reaches 
     expect(long.length).toBeGreaterThan(500)
     const card = await openWith(withIndication(long))
     expect(requestFacts()['Clinical information']).toBe(long)
-    expect(within(card).getByRole('textbox', { name: 'Why the test' })).toBeTruthy()
+    expect(within(card).getByRole('textbox', { name: 'Reason' })).toBeTruthy()
   })
 })
 

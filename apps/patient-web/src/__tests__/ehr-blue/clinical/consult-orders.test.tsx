@@ -1,18 +1,19 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { formatDateTime } from '@hid/ui/display'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
 import { Route, Routes, useParams } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RELOAD_FAILED } from '../../../ehr-blue/clinical/consult/encounters'
 import { CONNECTED_ORDERS_NOTE, EncounterOrderPages, EncounterOrders, orderPath } from '../../../ehr-blue/clinical/consult/orders'
 import { OVERRIDES_NOT_SHOWN } from '../../../ehr-blue/clinical/consult/orders/AllergyOverrides'
-import { learnFrom } from '../../../ehr-blue/clinical/consult/orders/orders'
+import { learnFrom, ownDepartment } from '../../../ehr-blue/clinical/consult/orders/orders'
 import {
   ACK_REFUSED_ERROR, ALLERGY_CHANGED_ERROR, ALLERGY_TICK_AGAIN_ERROR, ALLERGY_TICK_AND_REASON_ERROR, MEDICINE_CHANGED_ERROR,
 } from '../../../ehr-blue/clinical/consult/orders/prescribingAllergies'
 import { PHARMACY_NOT_TOLD } from '../../../ehr-blue/clinical/consult/orders/words'
 import { parseAllergyList } from '../../../staff/allergies'
 import { ALLERGIES_NOT_SHOWN, ALLERGIES_UNREAD, NOTHING_REPORTED } from '../../../ehr-blue/clinical/patients/AllergiesCard'
-import { useRecordList } from '../../../ehr-blue/clinical/consult/records'
+import { forgetListsChanged, useRecordList } from '../../../ehr-blue/clinical/consult/records'
 import {
   ACK_NOT_ACCEPTED, ACK_REASON_HINT, ACK_REASON_LONG, ACK_REASON_NO_WORD, ACK_REASON_SHORT, ALLERGY_GO_AHEAD_ERROR, ALLERGY_WARNING_CHANGED,
   ALLERGY_WARNING_UNREAD, NO_WARNING_NOT_SAFE, tickError, tickLabel,
@@ -97,6 +98,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   forgetWrongPatientServed()
   forgetLateCorrectionServed()
+  forgetListsChanged()
   staff.permissions = [...READ_WRITE]
   staff.activePatient = activePatient()
   staff.setActivePatient.mockImplementation(value => { staff.activePatient = value; return true })
@@ -171,6 +173,11 @@ function field(label: string) {
   return screen.getByLabelText(labelled(label)) as HTMLInputElement
 }
 
+/** The open status form's button, which says the change in its plain verb ("Activate", "Cancel order"). */
+function statusSubmit(name: string) {
+  return within(field('Reason for change').closest('form')!).getByRole('button', { name })
+}
+
 function change(label: string, value: string) {
   fireEvent.change(field(label), { target: { value } })
 }
@@ -189,7 +196,7 @@ async function confirmPatient(effect: string, confirmLabel: string) {
 
 const SAVE_RX = (medicine = 'Amoxicillin') => `Save this prescription of ${medicine} for ${PATIENT_NAME}?`
 const SAVE_LAB = (test = 'Haemoglobin') => `Save this lab request (${test}) for ${PATIENT_NAME} as a draft?`
-const SEND_LAB = (test = 'Haemoglobin') => `Send this lab request (${test}) for ${PATIENT_NAME}?`
+const SEND_LAB = (test = 'Haemoglobin') => `Send this lab request (${test}) for ${PATIENT_NAME} to ${FACILITY_NAME} laboratory?`
 
 /** A saved record's value by its label, and the closed "More details" under it (owner decision 33.4), if any. */
 function savedValue(label: string) {
@@ -254,7 +261,7 @@ describe('Connected orders', () => {
     open(ENCOUNTER_ID)
     fireEvent.click(await screen.findByRole('button', { name: 'New prescription' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Add prescriptions' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Back to list' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Back to consultation' }))
     fireEvent.click(await screen.findByRole('button', { name: 'New lab request' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Add lab requests' })).toBeTruthy()
   })
@@ -304,9 +311,12 @@ describe('Connected orders', () => {
   })
 
   it('shows nothing of orders for an emergency patient, and the order pages show the read-only notice', async () => {
+    // QA 1 Dec item 7: said on the page, even to a role that may open the emergency summary, not sent there silently.
+    staff.permissions = [...staff.permissions, 'identity.break-glass.write']
     staff.activePatient = activePatient('emergency')
     open(`${ENCOUNTER_ID}/orders/new/pharmacy`)
-    expect(await screen.findByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(await screen.findByText('Emergency access is read-only: you can’t place or change orders.')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Open read-only emergency summary →' }).getAttribute('href')).toBe('/provider/emergency/summary')
     expect(screen.queryByRole('form')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull()
     expect(api.records).not.toHaveBeenCalled()
@@ -644,7 +654,7 @@ describe('New pharmacy (prescription)', () => {
 
   it('goes back to the encounter', async () => {
     await form()
-    fireEvent.click(screen.getByRole('button', { name: 'Back to list' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Back to consultation' }))
     const actions = await screen.findByRole('region', { name: 'Available actions' })
     expect(within(actions).getByRole('button', { name: 'New prescription' })).toBeTruthy()
   })
@@ -797,14 +807,14 @@ describe('New laboratory (lab request)', () => {
     api.createRecord.mockResolvedValue({ ...labRequest({ status: 'active' }), labHandoff: { state: 'accepted' } })
     await form()
     expect(handling()).toEqual(['draft', 'active'])
-    expect(options('Request handling')).toEqual(['Save as a draft', 'Create active request and send to Lab'])
+    expect(options('Request handling')).toEqual(['Save EHR draft', 'Create active request and send to Lab'])
     expect(screen.getByText('Active creation saves the request, then asks Lab to accept it. If Lab does not, the request stays saved and active, even when an error is shown: '
       + 'check the list before creating it again, then open the request and use Send to Lab.')).toBeTruthy()
     fill()
     fireEvent.change(field('Request handling'), { target: { value: 'active' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create lab request' }))
     await confirmPatient(SEND_LAB(), 'Send lab request')
-    expect(await screen.findByText('Active lab request created and accepted by Lab.')).toBeTruthy()
+    expect(await screen.findByText(`Lab request created and sent to ${FACILITY_NAME} laboratory.`)).toBeTruthy()
     expect(api.createRecord.mock.calls[0]![4]).toMatchObject({ status: 'active' })
   })
 
@@ -859,7 +869,7 @@ describe('New laboratory (lab request)', () => {
     routes.send.mockResolvedValue({})
     const save = await form()
     await waitFor(() => expect(handling()).toEqual(['draft', 'route']))
-    expect(options('Request handling')).toEqual(['Save as a draft', 'Create and send to another laboratory'])
+    expect(options('Request handling')).toEqual(['Save EHR draft', 'Create and send to another laboratory'])
     fill()
     fireEvent.change(field('Priority'), { target: { value: 'stat' } })
     fireEvent.change(field('Request handling'), { target: { value: 'route' } })
@@ -953,9 +963,10 @@ describe('A prescription’s page', () => {
     fireEvent.click(activate)
     expect(activate.getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByText('Prescription status')).toBeTruthy()
-    // The form names the new status it sets, with today's "New status" and choice label (Clinical.tsx:613).
-    expect(screen.getByText('New status: Activate')).toBeTruthy()
-    const submit = screen.getByRole('button', { name: 'Update status' })
+    // The form's button says the change in the action's plain verb, never "New status: Activate" (QA of 1 Dec, item 5).
+    expect(screen.queryByText(/New status/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Update status' })).toBeNull()
+    const submit = statusSubmit('Activate')
     change('Reason for change', 'ok')
     fireEvent.click(submit)
     expect(await screen.findByText('Give a reason of at least 3 characters.')).toBeTruthy()
@@ -974,7 +985,8 @@ describe('A prescription’s page', () => {
   it('asks a plain confirmation before cancelling; Escape keeps the order', async () => {
     await openOrder('pharmacy', RX)
     fireEvent.click(screen.getByRole('button', { name: 'Cancel order' }))
-    expect(screen.getByText('New status: Cancel')).toBeTruthy()
+    expect(screen.queryByText(/New status/)).toBeNull()
+    expect(statusSubmit('Cancel order')).toBeTruthy()
     change('Reason for change', 'Prescribed in error')
     fireEvent.submit(field('Reason for change').closest('form')!)
     const dialog = await screen.findByRole('alertdialog', { name: 'Cancel order?' })
@@ -993,7 +1005,7 @@ describe('A prescription’s page', () => {
     api.updateRecord.mockRejectedValue(new HidApiError(412, 'Prescription changed since it was loaded'))
     await openOrder('pharmacy', RX)
     fireEvent.click(screen.getByRole('button', { name: 'Put on hold' }))
-    expect(screen.getByText(/^Pharmacy is not told of this change/)).toBeTruthy()
+    expect(screen.getByText(/^This hospital’s pharmacy can no longer dispense the version it was sent/)).toBeTruthy()
     change('Reason for change', 'Waiting for results')
     fireEvent.submit(field('Reason for change').closest('form')!)
     expect((await screen.findByRole('alert')).textContent).toBe(SAID_CHANGED)
@@ -1140,7 +1152,8 @@ describe('A lab request’s page', () => {
     await openOrder('laboratory', LAB)
     fireEvent.click(screen.getByRole('button', { name: 'Activate and send to Lab' }))
     expect(screen.getByText('Lab request status')).toBeTruthy()
-    expect(screen.getByText('New status: Activate and send to Lab')).toBeTruthy()
+    expect(screen.queryByText(/New status/)).toBeNull()
+    expect(statusSubmit('Activate and send to Lab')).toBeTruthy()
     change('Reason for change', 'Results needed today')
     fireEvent.submit(field('Reason for change').closest('form')!)
     expect(await screen.findByText('Lab request activated in the EHR, but Lab holds an earlier version of it, so this change is not in Lab. Contact the laboratory.')).toBeTruthy()
@@ -1192,12 +1205,13 @@ describe('A lab request’s page', () => {
     const view = screen.getByRole('button', { name: 'View released results' })
     fireEvent.click(view)
     expect(view.getAttribute('aria-expanded')).toBe('true')
-    expect(await screen.findByText('9.8 g/dL')).toBeTruthy()
+    // Classic's line: the value, then Lab's flag in its words (staff/labRevisions.tsx:47).
+    expect(await screen.findByText('9.8 g/dL · low')).toBeTruthy()
     expect(screen.getByText('Reference range: 12.0-15.5')).toBeTruthy()
     expect(screen.getByText('Result 1')).toBeTruthy()
     // The test leads with its name; its code waits under a closed "More details" (owner decision 33.4).
     const named = screen.getByText(/^Haemoglobin · accepted by Lab /)
-    expect(named.textContent).toBe(`Haemoglobin · accepted by Lab ${formatWhen('2026-10-30T10:00:00.000Z')}`)
+    expect(named.textContent).toBe(`Haemoglobin · accepted by Lab ${formatDateTime('2026-10-30T10:00:00.000Z')}`)
     expect(named.textContent).not.toContain('718-7')
     const details = named.parentElement!.querySelector(':scope > details') as HTMLDetailsElement
     expect(details.open).toBe(false)
@@ -1220,8 +1234,8 @@ describe('A lab request’s page', () => {
     await openOrder('laboratory', LAB)
     fireEvent.click(screen.getByRole('button', { name: 'View released results' }))
     const named = await screen.findByText(/^LOINC 718-7 · accepted by Lab /)
-    // In the app's own date format (formatWhen), as every released-results date is.
-    expect(named.textContent).toBe(`LOINC 718-7 · accepted by Lab ${formatWhen('2026-10-30T10:00:00.000Z')}`)
+    // In classic's date format (toLocaleString), as every released-results date is (Clinical.tsx:931).
+    expect(named.textContent).toBe(`LOINC 718-7 · accepted by Lab ${formatDateTime('2026-10-30T10:00:00.000Z')}`)
     expect(named.parentElement!.querySelector(':scope > details')).toBeNull()
     // The printed result names the test the same way.
     let printed = ''
@@ -1450,7 +1464,8 @@ describe('Sending to another facility, and what it reported', () => {
     await openOrder('laboratory', LAB)
     expect(screen.queryByRole('button', { name: /isn’t the order’s patient/ })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Mark entered in error' }))
-    expect(screen.getByText('New status: Mark entered in error')).toBeTruthy()
+    expect(screen.queryByText(/New status/)).toBeNull()
+    expect(statusSubmit('Mark entered in error')).toBeTruthy()
     expect(screen.getByText('Changing it withdraws it from Demo Laboratory, or cancels it there if Demo Laboratory has accepted it; a cancelled '
       + 'order can’t be resumed there. If Demo Laboratory accepted it for someone who was not Patient One, ask Demo Laboratory to end it from '
       + 'its work list first: once you change this order, Demo Laboratory can no longer withdraw a result or dispensing it sent back.')).toBeTruthy()
@@ -1535,7 +1550,8 @@ describe('Sending to another facility, and what it reported', () => {
     open(ENCOUNTER_ID)
     const list = await screen.findByRole('list', { name: 'Orders from this consultation' })
     const row = within(list).getByRole('link', { name: 'Laboratory · Haemoglobin' }).closest('li')!
-    expect(within(row).getByText('Active')).toBeTruthy()
+    // Still active, which a lab request says as "Ordered" (QA of 1 Dec, item 5).
+    expect(within(row).getByText('Ordered')).toBeTruthy()
     expect(within(row).getByText(/^Accepted by Demo Laboratory on .+; ended on .+: Demo Laboratory couldn’t complete it\.$/)).toBeTruthy()
   })
 
@@ -1582,8 +1598,8 @@ describe('Where each order stands, under its row in the orders list', () => {
     expect(within(row).getByText('Sent to another laboratory')).toBeTruthy()
     const status = within(row).getByText(/^Sent to Demo Laboratory: waiting for it to accept, until .+\.$/)
     expect(status.className).toBe('hid-ehr-clinical-orders-route-status hid-ehr-clinical-orders-tone-info')
-    // The order's own status stays beside it, in words.
-    expect(within(row).getByText('Active')).toBeTruthy()
+    // The order's own status stays beside it, in words: an active lab request is "Ordered" (QA of 1 Dec, item 5).
+    expect(within(row).getByText('Ordered')).toBeTruthy()
     const described = document.getElementById(link.getAttribute('aria-describedby') ?? '')
     expect(described?.textContent).toBe(`Sent to another laboratory${status.textContent}`)
     // No code in the row: not the reference, not a stored state.
@@ -1619,6 +1635,32 @@ describe('Where each order stands, under its row in the orders list', () => {
     const { row } = await rowOf('Pharmacy · Amoxicillin')
     expect(within(row).getByText('Sent to a pharmacy')).toBeTruthy()
     expect(within(row).getByText(/^Dispensed by Demo Pharmacy on .+\.$/)).toBeTruthy()
+  })
+
+  it('parity row 5: shows classic’s detail line and when each order was recorded (Clinical.tsx recordDetail, :1818-1852)', async () => {
+    setLists([prescription()], [labRequest()])
+    const { row: rx } = await rowOf('Pharmacy · Amoxicillin')
+    expect(within(rx).getByText('Twice daily')).toBeTruthy()
+    expect(within(rx).getByText(`Recorded: ${formatWhen('2026-10-30T09:00:00.000Z')}`)).toBeTruthy()
+    const lab = screen.getByRole('link', { name: 'Laboratory · Haemoglobin' }).closest('li')!
+    // Classic's test code, then the priority (Clinical.tsx:428): a test's code is clinical, not a code the house rule
+    // keeps off facility screens.
+    expect(within(lab as HTMLElement).getByText('718-7 · Routine')).toBeTruthy()
+    expect(within(lab as HTMLElement).getByText(`Recorded: ${formatWhen('2026-10-30T09:05:00.000Z')}`)).toBeTruthy()
+  })
+
+  it('parity row 5: says under the row why the receiving facility couldn’t complete it, and its wrong-patient report (OrderRoutes.tsx:388-393)', async () => {
+    setLists([prescription({ status: 'active', rowVersion: 4, orderRoute: route({ kind: 'prescription', effectiveState: 'cancelled', acceptedAt: ACCEPTED_AT,
+      endedAt: ENDED_AT, endedKind: 'receiving_unable', receivingFacility: { id: PHARMACY_ID, name: 'Demo Pharmacy', available: true },
+      notCompleted: { reason: 'controlled_requirements', sampleTaken: null, resultRecorded: null } }) })],
+    [labRequest({ status: 'active', rowVersion: 3, orderRoute: route({ effectiveState: 'completed', acceptedAt: ACCEPTED_AT, completedAt: ENDED_AT,
+      endedAt: ENDED_AT, endedKind: 'wrong_patient' }) })], { crossFacilityOrders: true })
+    const { row } = await rowOf('Pharmacy · Amoxicillin')
+    expect(within(row).getByText('Demo Pharmacy says it needs a signed or paper prescription for this controlled medicine. Give Patient One a signed paper prescription, or write a new prescription and send it to another pharmacy.')).toBeTruthy()
+    const lab = screen.getByRole('link', { name: 'Laboratory · Haemoglobin' }).closest('li') as HTMLElement
+    expect(lab.querySelector('.hid-ehr-clinical-orders-danger')?.textContent).toBeTruthy()
+    // From the list's answer: no route is read for either.
+    expect(routes.routes).not.toHaveBeenCalled()
   })
 
   it('says nothing more for an order never sent elsewhere, one whose route the EHR did not send, or a malformed route', async () => {
@@ -1737,7 +1779,10 @@ describe('blockers: what a create said is shown even when the saved order’s pa
     expect(screen.getByText('Clinical record saved.')).toBeTruthy()
     expect(api.createRecord).toHaveBeenCalledTimes(1)
     expect(api.records).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'prescriptions', { cursor: undefined, fresh: true })
-    expect(api.records).not.toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'prescriptions')
+    // The only cached read is the prescribe form's own, before the save (it learns whether the EHR takes the dispensing
+    // details, hid-system 0125); the saved order's page reads afresh.
+    const cached = api.records.mock.calls.flatMap((call, index) => call.length === 4 && call[3] === 'prescriptions' ? [api.records.mock.invocationCallOrder[index]!] : [])
+    expect(cached.every(order => order < api.createRecord.mock.invocationCallOrder[0]!)).toBe(true)
   })
 
   it('blocker: a saved prescription says it was saved when its page does not find it', async () => {
@@ -2017,7 +2062,7 @@ describe('gap: no change starts from an order while it is read again after a cha
     fireEvent.click(screen.getByRole('button', { name: 'Withdraw' }))
     expect(await screen.findByText('Withdrawn from Demo Laboratory. Patient One is told in the Health ID app.')).toBeTruthy()
     await waitFor(() => expect(api.records).toHaveBeenLastCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'lab-requests', { cursor: undefined, fresh: true }))
-    const submit = screen.getByRole('button', { name: 'Update status' }) as HTMLButtonElement
+    const submit = statusSubmit('Put on hold') as HTMLButtonElement
     expect(submit.disabled).toBe(true)
     // The page checked access once when it opened (#98); the change sends no check of its own.
     const checks = api.lookupPatient.mock.calls.length
@@ -2204,6 +2249,8 @@ describe('Hand-off 06: the open patient and this consultation carry in on New la
     expect(screen.queryByLabelText(labelled('Test display'))).toBeNull()
     refused.unmount()
     staff.permissions = [...READ_WRITE, 'ehr.note.read']
+    // The write check is asked once per open patient (chart.tsx): a read-only grant is a patient opened again.
+    staff.activePatient = activePatient()
     api.consentStatus.mockResolvedValue({ writeAllowed: false })
     const readOnly = open(`${ENCOUNTER_ID}/orders/new/pharmacy`)
     expect(await screen.findByText(READ_ONLY)).toBeTruthy()
@@ -2213,7 +2260,7 @@ describe('Hand-off 06: the open patient and this consultation carry in on New la
     api.reportedHealthProfile.mockClear()
     staff.activePatient = activePatient('emergency')
     open(`${ENCOUNTER_ID}/orders/new/pharmacy`)
-    expect(await screen.findByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(await screen.findByText('Emergency access is read-only: you can’t place or change orders.')).toBeTruthy()
     expect(screen.queryByLabelText(labelled('Medication'))).toBeNull()
     expect(api.reportedHealthProfile).not.toHaveBeenCalled()
   })
@@ -2232,22 +2279,47 @@ describe('Keyboard and roles', () => {
     open(`${ENCOUNTER_ID}/orders/new/pharmacy`)
     const save = await screen.findByRole('button', { name: 'Save draft' })
     expect(save.getAttribute('type')).toBe('submit')
-    expect(screen.getByRole('button', { name: 'Back to list' }).getAttribute('type')).toBe('button')
+    expect(screen.getByRole('button', { name: 'Back to consultation' }).getAttribute('type')).toBe('button')
     await act(async () => { fireEvent.submit(save.closest('form')!) })
     expect(document.activeElement).toBe(field('Medication'))
   })
 })
 
-describe('parity: an order’s status form and its dialog say the warning', () => {
-  const PHARMACY_NOT_TOLD = /^Pharmacy is not told of this change, so if this prescription was sent to Pharmacy you must contact the pharmacy\./
+describe('the warning on a prescription’s status change, since hid-system 0133', () => {
+  it('says what this hospital’s pharmacy is told, what an outside pharmacy is not, and to write a new prescription', () => {
+    expect(PHARMACY_NOT_TOLD).toContain('the pharmacy is told of a hold, cancellation, entry in error or resumption')
+    expect(PHARMACY_NOT_TOLD).toContain('A pharmacy at another facility is not told of this change: if this prescription was sent to one, contact that pharmacy.')
+    expect(PHARMACY_NOT_TOLD).toContain('A dispensing already recorded is not undone.')
+    expect(PHARMACY_NOT_TOLD).toMatch(/create a new prescription and send it\.$/)
+    expect(PHARMACY_NOT_TOLD).not.toMatch(/^Pharmacy is not told/)
+  })
 
-  it.each(['Put on hold', 'Cancel order', 'Mark entered in error'])('ties "Update status" to Pharmacy’s warning when "%s" is chosen (Clinical.tsx:617-620)', async name => {
+  it('says a pharmacist’s hand-off is not told, and never names a button the pharmacist’s "Send to Pharmacy" sits beside', async () => {
+    // 0133 D8 withdraws only the automatic send and the prescriber's send; a pharmacist's hand-off has none to withdraw.
+    expect(PHARMACY_NOT_TOLD).toContain('If it went to that pharmacy by itself when it was activated, or when its prescriber sent it, the pharmacy is told')
+    expect(PHARMACY_NOT_TOLD).toContain('If a pharmacist handed it to the pharmacy instead, the pharmacy is not told: contact the pharmacy.')
+    expect(PHARMACY_NOT_TOLD).not.toMatch(/send to pharmacy/i)
+    // A member who may both prescribe and accept pharmacy items sees the hand-off and the warning together.
+    staff.permissions = [...READ_WRITE, 'pharmacy.work-item.accept']
+    setLists([prescription({ status: 'active', rowVersion: 3 })], [])
+    await openOrder('pharmacy', RX)
+    fireEvent.click(screen.getByRole('button', { name: 'Put on hold' }))
+    expect(screen.getByRole('button', { name: 'Send to Pharmacy' })).toBeTruthy()
+    expect(screen.getByText(/^This hospital’s pharmacy can no longer dispense/).textContent).not.toMatch(/send to pharmacy/i)
+  })
+})
+
+describe('parity: an order’s status form and its dialog say the warning', () => {
+  // Since hid-system 0133 this hospital's own pharmacy is told (its send is withdrawn); an outside pharmacy is not.
+  const PHARMACY_NOT_TOLD = /^This hospital’s pharmacy can no longer dispense the version it was sent once this prescription is put on hold, completed, cancelled or marked entered in error, even after it is resumed\. If it went to that pharmacy by itself when it was activated, or when its prescriber sent it, the pharmacy is told/
+
+  it.each(['Put on hold', 'Cancel order', 'Mark entered in error'])('ties the status form’s button to Pharmacy’s warning when "%s" is chosen (Clinical.tsx:617-620)', async name => {
     setLists([prescription({ status: 'active', rowVersion: 3 })], [])
     await openOrder('pharmacy', RX)
     fireEvent.click(screen.getByRole('button', { name }))
     const warning = screen.getByText(PHARMACY_NOT_TOLD)
     expect(warning.id).not.toBe('')
-    expect(screen.getByRole('button', { name: 'Update status' }).getAttribute('aria-describedby')).toBe(warning.id)
+    expect(statusSubmit(name).getAttribute('aria-describedby')).toBe(warning.id)
   })
 
   it('ties a routed order’s change to what it does at the other facility', async () => {
@@ -2255,7 +2327,7 @@ describe('parity: an order’s status form and its dialog say the warning', () =
     await openOrder('pharmacy', RX)
     fireEvent.click(screen.getByRole('button', { name: 'Cancel order' }))
     const warning = screen.getByText(/^Changing it withdraws it from Demo Pharmacy, or cancels it there if Demo Pharmacy has accepted it/)
-    expect(screen.getByRole('button', { name: 'Update status' }).getAttribute('aria-describedby')).toBe(warning.id)
+    expect(statusSubmit('Cancel order').getAttribute('aria-describedby')).toBe(warning.id)
     expect(screen.queryByText(PHARMACY_NOT_TOLD)).toBeNull()
   })
 
@@ -2276,7 +2348,7 @@ describe('parity: an order’s status form and its dialog say the warning', () =
     setLists([prescription({ status: 'draft', rowVersion: 1 })], [])
     await openOrder('pharmacy', RX)
     fireEvent.click(screen.getByRole('button', { name: 'Cancel order' }))
-    expect(screen.getByRole('button', { name: 'Update status' }).getAttribute('aria-describedby')).toBeNull()
+    expect(statusSubmit('Cancel order').getAttribute('aria-describedby')).toBeNull()
     change('Reason for change', 'Prescribed in error')
     fireEvent.submit(field('Reason for change').closest('form')!)
     const dialog = await screen.findByRole('alertdialog', { name: 'Cancel order?' })
@@ -4147,9 +4219,10 @@ describe('Visit rehearsal (11 Nov): a dose is shown as it was entered', () => {
 describe('Visit rehearsal (11 Nov): after a send, the order shows it was sent and offers no second send', () => {
   const ACCEPTED_AT = '2026-11-11T12:40:00.000Z'
   // In the app's own format, in the machine's time zone, as the page writes it.
-  const SENT_TO_PHARMACY = `Sent to Pharmacy. Accepted by the pharmacy on ${formatWhen(ACCEPTED_AT)}.`
-  const SENT_TO_LAB = `Sent to Lab. Accepted by the lab on ${formatWhen(ACCEPTED_AT)}.`
-  const HELD_BY_PHARMACY = `Sent to Pharmacy at version 3. Accepted by the pharmacy on ${formatWhen(ACCEPTED_AT)}. Later changes are not passed on.`
+  // Each names where it went, this hospital's own pharmacy or laboratory, by name (QA of 1 Dec, item 5).
+  const SENT_TO_PHARMACY = `Sent to ${FACILITY_NAME} pharmacy. Accepted by the pharmacy on ${formatWhen(ACCEPTED_AT)}.`
+  const SENT_TO_LAB = `Sent to ${FACILITY_NAME} laboratory. Accepted by the laboratory on ${formatWhen(ACCEPTED_AT)}.`
+  const HELD_BY_PHARMACY = `Sent to ${FACILITY_NAME} pharmacy at version 3. Accepted by the pharmacy on ${formatWhen(ACCEPTED_AT)}. Later changes are not passed on.`
 
   function sendButtons(name: string) {
     return screen.queryAllByRole('button', { name })
@@ -4198,7 +4271,7 @@ describe('Visit rehearsal (11 Nov): after a send, the order shows it was sent an
     change('Reason', 'Patient collecting today')
     fireEvent.submit(field('Reason').closest('form')!)
     expect((await screen.findByRole('alert')).textContent).toMatch(/^Pharmacy already holds work for this prescription/)
-    expect(screen.queryByText(/^Sent to Pharmacy/)).toBeNull()
+    expect(screen.queryByText(/^Sent to .*pharmacy/i)).toBeNull()
     expect(sendButtons('Send to Pharmacy').length).toBeGreaterThan(0)
   })
 
@@ -4210,7 +4283,7 @@ describe('Visit rehearsal (11 Nov): after a send, the order shows it was sent an
     api.sendLabRequestToLab.mockRejectedValueOnce(new HidApiError(502, 'Bad gateway', { code: 'LAB_HANDOFF_UNCONFIRMED' }))
     fireEvent.click(sendButtons('Send to Lab')[1]!)
     expect((await screen.findByRole('alert')).textContent).toBe('Lab did not confirm that it accepted this request, so the Laboratory may not have it: send again.')
-    expect(screen.queryByText(/^Sent to Lab/)).toBeNull()
+    expect(screen.queryByText(/^Sent to .*(lab|laboratory)\b/i)).toBeNull()
     expect(sendButtons('Send to Lab')).toHaveLength(2)
     // Lab's work item (lab-api project).
     api.sendLabRequestToLab.mockResolvedValueOnce({ id: 'lw-1', sourceEhrOrderId: LAB, sourceEhrOrderVersion: 3, status: 'accepted', acceptedAt: ACCEPTED_AT })
@@ -4233,7 +4306,7 @@ describe('Visit rehearsal (11 Nov): after a send, the order shows it was sent an
     fireEvent.change(field('Request handling'), { target: { value: 'active' } })
     fireEvent.click(create)
     await confirmPatient(SEND_LAB(), 'Send lab request')
-    expect(await screen.findByText('Active lab request created and accepted by Lab.')).toBeTruthy()
+    expect(await screen.findByText(`Lab request created and sent to ${FACILITY_NAME} laboratory.`)).toBeTruthy()
     expect(await screen.findByRole('heading', { level: 1, name: 'Haemoglobin' })).toBeTruthy()
     expect(screen.getByText(SENT_TO_LAB)).toBeTruthy()
     expect(sendButtons('Send to Lab')).toHaveLength(0)
@@ -4245,13 +4318,13 @@ describe('Visit rehearsal (11 Nov): after a send, the order shows it was sent an
       labWorkItem: { id: 'lw-1', sourceEhrOrderId: LAB, sourceEhrOrderVersion: 2, status: 'accepted', acceptedAt: ACCEPTED_AT } })
     await openOrder('laboratory', LAB)
     setLists([], [labRequest({ status: 'active', rowVersion: 2 })])
-    await changeStatus('Activate and send to Lab', 'Results needed today', 'Lab request activated and accepted by Lab.')
+    await changeStatus('Activate and send to Lab', 'Results needed today', `Lab request activated and sent to ${FACILITY_NAME} laboratory.`)
     expect(await screen.findByText(SENT_TO_LAB)).toBeTruthy()
     expect(sendButtons('Send to Lab')).toHaveLength(0)
   })
 })
 
-describe('Visit rehearsal (11 Nov): a released result in the app’s date format, its flag called out', () => {
+describe('Live, View released results: a released result as classic’s RevisionList says it (staff/labRevisions.tsx)', () => {
   const revision = (abnormalFlag: string, overrides: Record<string, unknown> = {}) => ({
     version: 1, resultType: 'text', numericValue: null, textValue: 'Plasmodium falciparum seen (++)', unit: null, referenceRange: null, abnormalFlag,
     entrySource: 'manual', verificationStatus: 'verified', releaseStatus: 'released', enteredAt: '2026-11-11T12:31:20.000Z',
@@ -4273,32 +4346,494 @@ describe('Visit rehearsal (11 Nov): a released result in the app’s date format
     return screen.findByRole('heading', { name: 'Released results' }).then(() => waitFor(() => expect(screen.getAllByText(/^Result \d$/).length).toBeGreaterThan(0)))
   }
 
-  it('says when it was entered, released and accepted in the app’s own format: day, month in words, 24-hour, no seconds', async () => {
+  it('says when it was entered, released and accepted in the one date format, in Lagos time (Q181 A, Q182 A)', async () => {
     await view(released(revision('abnormal')))
     const text = document.body.textContent ?? ''
-    // Built with the app's own formatter, so the test holds in any time zone (12:31Z is 18:01 in Kolkata, 12 Nov in Auckland).
-    expect(text).toContain(`Entered ${formatWhen('2026-11-11T12:31:20.000Z')}`)
-    expect(text).toContain(`Released ${formatWhen('2026-11-11T12:45:05.000Z')}`)
-    expect(text).toContain(`accepted by Lab ${formatWhen('2026-11-11T12:20:00.000Z')}`)
-    expect(formatWhen('2026-11-11T12:31:20.000Z')).toMatch(/^\d{1,2} [A-Z][a-z]{2} 2026, \d{2}:\d{2}$/)
-    expect(text).not.toMatch(/11\/11\/2026|\d:\d{2}:\d{2}|\b(AM|PM)\b/)
+    expect(text).toContain(`Entered ${formatDateTime('2026-11-11T12:31:20.000Z')} · verified`)
+    expect(text).toContain(`Released ${formatDateTime('2026-11-11T12:45:05.000Z')}`)
+    expect(text).toContain(`accepted by Lab ${formatDateTime('2026-11-11T12:20:00.000Z')}`)
+    expect(text).toContain('Entered 11 Nov 2026, 13:31 · verified')
   })
 
-  it.each([['abnormal', 'Abnormal'], ['high', 'High'], ['low', 'Low'], ['critical_candidate', 'Possibly critical']])(
-    'calls out the %s flag in a word with its icon, not in lower-case text', async (flag, word) => {
+  it.each([['abnormal', 'abnormal'], ['high', 'high'], ['low', 'low'], ['critical_candidate', 'critical candidate'], ['normal', 'normal'], ['unknown', 'unknown']])(
+    'writes the %s flag after the value in Lab’s words, as classic’s line (labRevisions.tsx:47)', async (flag, words) => {
       await view(released(revision(flag)))
-      const value = screen.getByText('Plasmodium falciparum seen (++)')
-      const called = within(value).getByText(word)
-      expect(called.querySelector('svg')).toBeTruthy()
-      // Lab's critical_candidate is unconfirmed: never the bare word "Critical", as the printed result says it.
-      expect(within(value).queryByText('Critical')).toBeNull()
-      expect(value.textContent).not.toMatch(/·\s*(abnormal|high|low|critical candidate)\b/)
+      const value = screen.getByText(`Plasmodium falciparum seen (++) · ${words}`)
+      expect(value.querySelector('svg')).toBeNull()
     })
 
-  it('says a normal result is normal in words, and says nothing of a flag the lab did not set', async () => {
-    await view(released(revision('normal', { textValue: 'No parasites seen' }), revision('unknown', { textValue: 'Film unreadable' })))
-    expect(screen.getByText('No parasites seen · Normal')).toBeTruthy()
-    expect(screen.getByText('Film unreadable').textContent).toBe('Film unreadable')
-    expect(document.body.textContent).not.toMatch(/\bunknown\b/)
+  it('says a revision was checked by the same scientist who entered it, with their reason where Lab sends one (owner decision 33.3)', async () => {
+    await view(released(
+      revision('normal', { textValue: 'No parasites seen', checkedBySamePerson: true, selfCheckReason: 'Only scientist on the night shift' }),
+      revision('normal', { textValue: 'Film clear', checkedBySamePerson: true }),
+      revision('normal', { textValue: 'Second film clear' }),
+    ))
+    expect(screen.getByText('Checked by the same scientist who entered it. Their reason: Only scientist on the night shift')).toBeTruthy()
+    const results = screen.getAllByText(/^Result \d$/).map(result => result.closest('.hid-ehr-clinical-orders-result') as HTMLElement)
+    expect(within(results[1]!).getByText('Checked by the same scientist who entered it')).toBeTruthy()
+    expect(within(results[2]!).queryByText(/Checked by the same scientist/)).toBeNull()
+  })
+})
+
+describe('ORD-3: where each order is in this facility’s own pharmacy or laboratory', () => {
+  /** 10:40, 11:05 and 09:30 in Lagos on 30 Oct 2026 (UTC+1): an earlier day, so each time carries its date. */
+  const AT_1040 = '2026-10-30T09:40:00.000Z'
+  const AT_1105 = '2026-10-30T10:05:00.000Z'
+  const AT_0930 = '2026-10-30T08:30:00.000Z'
+  const rxProgress = (status: string, times: Record<string, unknown> = {}) => ({ status, receivedAt: null, dispensedAt: null, reversedAt: null, ...times })
+  const labProgress = (status: string, times: Record<string, unknown> = {}) => ({ status, receivedAt: null, collectedAt: null, lastResultAt: null, ...times })
+
+  async function rows() {
+    open(ENCOUNTER_ID)
+    const list = await screen.findByRole('list', { name: 'Orders from this consultation' })
+    return (name: string) => {
+      const link = within(list).getByRole('link', { name })
+      return { link, row: link.closest('li')! }
+    }
+  }
+
+  it('says each order’s progress on its row, and the row’s link is described by it', async () => {
+    setLists([prescription({ status: 'active', ownProgress: rxProgress('dispensed', { receivedAt: AT_1040, dispensedAt: AT_1105 }) })],
+      [labRequest({ status: 'active', ownProgress: labProgress('sample_collected', { receivedAt: AT_0930, collectedAt: AT_0930 }) })])
+    const rowOf = await rows()
+    const rx = rowOf('Pharmacy · Amoxicillin')
+    const line = within(rx.row).getByText('Dispensed 30 Oct 2026, 11:05')
+    expect(rx.link.getAttribute('aria-describedby')).toBe(line.id)
+    expect(within(rowOf('Laboratory · Haemoglobin').row).getByText('Sample taken 30 Oct 2026, 09:30')).toBeTruthy()
+    // The order's own status stays beside it.
+    expect(within(rx.row).getByText('Active')).toBeTruthy()
+  })
+
+  it.each([
+    ['received', rxProgress('received', { receivedAt: AT_1040 }), 'Received 30 Oct 2026, 10:40'],
+    ['dispensing reversed', rxProgress('dispensing_reversed', { receivedAt: AT_1040, dispensedAt: AT_1040, reversedAt: AT_1105 }), 'Dispensing reversed 30 Oct 2026, 11:05'],
+    ['withdrawn', rxProgress('withdrawn', { receivedAt: AT_1040 }), 'Changed or stopped by the prescribing team'],
+    ['sent elsewhere', rxProgress('sent_elsewhere', { receivedAt: AT_1040 }), 'Sent to another pharmacy by the prescribing team'],
+    ['unknown', rxProgress('unknown'), 'Progress not available right now'],
+  ])('says a prescription %s on its row', async (_name, ownProgress, words) => {
+    setLists([prescription({ status: 'active', ownProgress })], [])
+    const rowOf = await rows()
+    expect(within(rowOf('Pharmacy · Amoxicillin').row).getByText(words)).toBeTruthy()
+  })
+
+  it.each([
+    ['received', labProgress('received', { receivedAt: AT_1040 }), `Sent to ${FACILITY_NAME} laboratory at 30 Oct 2026, 10:40`],
+    ['results ready', labProgress('results_ready', { collectedAt: AT_0930, lastResultAt: AT_1105 }), 'Results ready 30 Oct 2026, 11:05'],
+    ['some results ready', labProgress('some_results_ready', { collectedAt: AT_0930, lastResultAt: AT_1105 }), 'Some results ready 30 Oct 2026, 11:05'],
+    ['unknown', labProgress('unknown'), 'Progress not available right now'],
+  ])('says a lab request %s on its row', async (_name, ownProgress, words) => {
+    setLists([], [labRequest({ status: 'active', ownProgress })])
+    const rowOf = await rows()
+    expect(within(rowOf('Laboratory · Haemoglobin').row).getByText(words)).toBeTruthy()
+  })
+
+  it('says nothing for a draft not received, nor for a backend that sends no progress, and a malformed value never fails the list', async () => {
+    setLists([
+      prescription({ status: 'draft', ownProgress: rxProgress('not_received') }),
+      prescription({ id: 'b0000000-0000-4000-8000-000000000002', medicationDisplay: 'Paracetamol', status: 'active' }),
+      prescription({ id: 'b0000000-0000-4000-8000-000000000003', medicationDisplay: 'Ibuprofen', status: 'active', ownProgress: 'dispensed' }),
+    ], [labRequest({ status: 'draft', ownProgress: labProgress('not_received') })])
+    const rowOf = await rows()
+    for (const name of ['Pharmacy · Amoxicillin', 'Pharmacy · Paracetamol', 'Laboratory · Haemoglobin']) {
+      const { link, row } = rowOf(name)
+      expect(row.querySelector('.hid-ehr-clinical-orders-row-progress')).toBeNull()
+      expect(link.getAttribute('aria-describedby')).toBeNull()
+    }
+    expect(within(rowOf('Pharmacy · Ibuprofen').row).getByText('Progress not available right now')).toBeTruthy()
+  })
+
+  it('names the pharmacy a prescription went to instead, from the route its row already carries', async () => {
+    vi.stubEnv('VITE_HID_BACKEND_CONTRACT', 'novu-v1')
+    setLists([prescription({ status: 'active', ownProgress: rxProgress('sent_elsewhere', { receivedAt: AT_1040 }),
+      orderRoute: route({ kind: 'prescription', receivingFacility: { id: PHARMACY_ID, name: 'Demo Pharmacy', available: true } }) })], [], { crossFacilityOrders: true })
+    const rowOf = await rows()
+    const { row } = rowOf('Pharmacy · Amoxicillin')
+    expect(within(row).getByText('Sent to Demo Pharmacy by the prescribing team')).toBeTruthy()
+    expect(within(row).getByText('Sent to a pharmacy')).toBeTruthy()
+  })
+
+  it('says a prescription’s progress on its own page', async () => {
+    setLists([prescription({ status: 'active', ownProgress: rxProgress('dispensed', { receivedAt: AT_1040, dispensedAt: AT_1105 }) })], [])
+    await openOrder('pharmacy', RX)
+    expect(savedValue('Pharmacy progress').lead).toBe('Dispensed 30 Oct 2026, 11:05')
+  })
+
+  it('says a lab request’s progress on its own page, unknown in the contract’s words', async () => {
+    setLists([], [labRequest({ status: 'active', ownProgress: labProgress('unknown') })])
+    await openOrder('laboratory', LAB)
+    expect(savedValue('Laboratory progress').lead).toBe('Progress not available right now')
+  })
+
+  it('adds no progress line to an order’s page when the backend sends none', async () => {
+    setLists([prescription({ status: 'active' })], [])
+    await openOrder('pharmacy', RX)
+    expect(screen.queryByText('Pharmacy progress')).toBeNull()
+  })
+
+  it('adds no progress line to a draft’s page that was never sent', async () => {
+    setLists([], [labRequest({ ownProgress: labProgress('not_received') })])
+    await openOrder('laboratory', LAB)
+    expect(screen.queryByText('Laboratory progress')).toBeNull()
+  })
+})
+
+/**
+ * QA of 1 Dec 2026, item 5: a new lab order read "Active" with "Received 16:02" under it. It says "Ordered" and names
+ * the laboratory it went to, by name, never by an id; a prescription's "Active" (its course of treatment) stays.
+ */
+describe('QA 1 Dec, item 5: a new lab order says it was ordered, and where it went', () => {
+  const AT_1040 = '2026-10-30T09:40:00.000Z'
+  const SENT = `Sent to ${FACILITY_NAME} laboratory at 30 Oct 2026, 10:40`
+  const received = { status: 'received', receivedAt: AT_1040, collectedAt: null, lastResultAt: null }
+
+  it('reads "Ordered" in the consultation’s orders, naming this hospital’s laboratory, never "Active" or "Received"', async () => {
+    setLists([prescription({ status: 'active' })], [labRequest({ status: 'active', ownProgress: received })])
+    open(ENCOUNTER_ID)
+    const list = await screen.findByRole('list', { name: 'Orders from this consultation' })
+    const row = within(list).getByRole('link', { name: 'Laboratory · Haemoglobin' }).closest('li')!
+    expect(within(row).getByText('Ordered')).toBeTruthy()
+    expect(within(row).getByText(SENT)).toBeTruthy()
+    expect(within(row).queryByText('Active')).toBeNull()
+    expect(within(row).queryByText(/^Received/)).toBeNull()
+    expect(row.textContent).not.toContain(LAB)
+    // A prescription's own status is unchanged.
+    expect(within(within(list).getByRole('link', { name: 'Pharmacy · Amoxicillin' }).closest('li')!).getByText('Active')).toBeTruthy()
+  })
+
+  it('names the department by its facility, once: never "Demo Laboratory laboratory"', () => {
+    expect(ownDepartment('laboratory', 'Demo Hospital')).toBe('Demo Hospital laboratory')
+    expect(ownDepartment('pharmacy', ' Demo Hospital ')).toBe('Demo Hospital pharmacy')
+    expect(ownDepartment('laboratory', 'Demo Laboratory')).toBe('Demo Laboratory')
+    expect(ownDepartment('pharmacy', 'Demo Community Pharmacy')).toBe('Demo Community Pharmacy')
+    expect(ownDepartment('laboratory', '')).toBe('this hospital’s laboratory')
+  })
+
+  it('reads "Ordered" on its own page, with where it went as its progress', async () => {
+    setLists([], [labRequest({ status: 'active', ownProgress: received })])
+    await openOrder('laboratory', LAB)
+    expect(document.querySelector('.hid-ehr-clinical-meta')!.textContent).toMatch(/^Ordered/)
+    expect(savedValue('Laboratory progress').lead).toBe(SENT)
+  })
+
+  it('keeps a draft’s and a held request’s own words', async () => {
+    setLists([], [labRequest({ status: 'draft' }), labRequest({ id: 'c0000000-0000-4000-8000-000000000002', testDisplay: 'Glucose', status: 'on_hold' })])
+    open(ENCOUNTER_ID)
+    const list = await screen.findByRole('list', { name: 'Orders from this consultation' })
+    expect(within(within(list).getByRole('link', { name: 'Laboratory · Haemoglobin' }).closest('li')!).getByText('Draft')).toBeTruthy()
+    expect(within(within(list).getByRole('link', { name: 'Laboratory · Glucose' }).closest('li')!).getByText('On hold')).toBeTruthy()
+    expect(within(list).queryByText('Ordered')).toBeNull()
+  })
+
+  it('names the laboratory before sending, and in what the create says', async () => {
+    staff.permissions = [...READ_WRITE, 'lab.work-item.accept']
+    setLists([], [labRequest({ status: 'active', rowVersion: 1 })])
+    api.createRecord.mockResolvedValue({ ...labRequest({ status: 'active', rowVersion: 1 }), labHandoff: { state: 'accepted' } })
+    open(`${ENCOUNTER_ID}/orders/new/laboratory`)
+    const create = await screen.findByRole('button', { name: 'Create lab request' })
+    change('Test code system', 'LOINC')
+    change('Test code', '718-7')
+    change('Test display', 'Haemoglobin')
+    fireEvent.change(field('Request handling'), { target: { value: 'active' } })
+    fireEvent.click(create)
+    await confirmPatient(`Send this lab request (Haemoglobin) for ${PATIENT_NAME} to ${FACILITY_NAME} laboratory?`, 'Send lab request')
+    expect(await screen.findByText(`Lab request created and sent to ${FACILITY_NAME} laboratory.`)).toBeTruthy()
+    expect(screen.queryByText(/accepted by Lab/)).toBeNull()
+  })
+
+  it.each([
+    ['laboratory', 'Activate and send to Lab', LAB, 'draft'],
+    ['pharmacy', 'Activate', RX, 'draft'],
+    ['pharmacy', 'Put on hold', RX, 'active'],
+    ['pharmacy', 'Cancel order', RX, 'active'],
+    ['pharmacy', 'Mark entered in error', RX, 'active'],
+  ] as const)('a %s status form’s button says "%s" itself, never "New status" or "Update status"', async (kind, action, id, status) => {
+    staff.permissions = [...READ_WRITE, 'lab.work-item.accept']
+    setLists([prescription({ status })], [labRequest({ status })])
+    await openOrder(kind, id)
+    fireEvent.click(screen.getByRole('button', { name: action }))
+    expect(statusSubmit(action)).toBeTruthy()
+    expect(screen.queryByText(/New status/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Update status' })).toBeNull()
+  })
+})
+
+/**
+ * QA on production (1 Dec): the consultation's Orders list said "No prescriptions" right after a prescription was saved.
+ * A list read that is not fresh may join one started before the save (the HTTP client merges identical reads in flight),
+ * which answers the list as it was. Here such a read answers what EHR held before the save; only a fresh one sees it.
+ */
+describe('QA 1 Dec: the consultation’s Orders list after a save', () => {
+  function staleUntilFresh(after: Record<string, unknown[]>) {
+    api.records.mockImplementation(async (_f: string, _p: string, _e: string, kind: string, page?: { fresh?: boolean }) => ({
+      items: page?.fresh ? after[kind] ?? [] : [], nextCursor: null,
+    }))
+  }
+  const freshReads = (kind: string) => api.records.mock.calls.filter(call => call[3] === kind && (call[4] as { fresh?: boolean } | undefined)?.fresh === true).length
+
+  async function backToConsultation() {
+    fireEvent.click(screen.getByRole('button', { name: 'Back to consultation' }))
+    return within(await screen.findByRole('list', { name: 'Orders from this consultation' }))
+  }
+
+  it('shows a saved prescription in the Orders list as soon as the consultation opens again', async () => {
+    setLists([], [])
+    open(ENCOUNTER_ID)
+    expect(await screen.findByText('No prescriptions for this consultation.')).toBeTruthy()
+    staleUntilFresh({ prescriptions: [prescription()] })
+    fireEvent.click(screen.getByRole('button', { name: 'New prescription' }))
+    const save = await screen.findByRole('button', { name: 'Save draft' })
+    change('Medication', 'Amoxicillin')
+    change('Dose quantity', '500')
+    change('Dose unit', 'mg')
+    change('Frequency', 'Twice daily')
+    change('Instructions', 'After meals')
+    fireEvent.click(save)
+    await confirmPatient(SAVE_RX(), 'Save prescription')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Amoxicillin' })).toBeTruthy()
+    const before = freshReads('prescriptions')
+    const list = await backToConsultation()
+    expect(list.getByRole('link', { name: 'Pharmacy · Amoxicillin' })).toBeTruthy()
+    expect(screen.queryByText('No prescriptions for this consultation.')).toBeNull()
+    // The prescriptions are read afresh once; the lab requests, which the save did not change, as today.
+    expect(freshReads('prescriptions')).toBe(before + 1)
+    expect(api.records).toHaveBeenLastCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'lab-requests')
+    // Opened again later, with nothing saved since, the list is read as today again.
+    cleanup()
+    api.records.mockClear()
+    open(ENCOUNTER_ID)
+    await screen.findByRole('region', { name: 'Available actions' })
+    await waitFor(() => expect(api.records).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'prescriptions'))
+    expect(freshReads('prescriptions')).toBe(0)
+  })
+
+  it('shows a saved lab request in the Orders list as soon as the consultation opens again', async () => {
+    setLists([], [])
+    open(ENCOUNTER_ID)
+    expect(await screen.findByText('No lab requests for this consultation.')).toBeTruthy()
+    staleUntilFresh({ 'lab-requests': [labRequest()] })
+    api.createRecord.mockResolvedValue(labRequest())
+    fireEvent.click(screen.getByRole('button', { name: 'New lab request' }))
+    await screen.findByRole('button', { name: 'Create lab request' })
+    change('Test code system', 'LOINC')
+    change('Test code', '718-7')
+    change('Test display', 'Haemoglobin')
+    fireEvent.click(screen.getByRole('button', { name: 'Create lab request' }))
+    await confirmPatient(SAVE_LAB(), 'Save draft')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Haemoglobin' })).toBeTruthy()
+    const list = await backToConsultation()
+    expect(list.getByRole('link', { name: 'Laboratory · Haemoglobin' })).toBeTruthy()
+    expect(screen.queryByText('No lab requests for this consultation.')).toBeNull()
+  })
+
+  it('shows a change made on the order’s page (Activate) in the Orders list when the consultation opens again', async () => {
+    await openOrder('pharmacy', RX)
+    staleUntilFresh({ prescriptions: [prescription({ status: 'active', rowVersion: 2 })] })
+    api.updateRecord.mockResolvedValue(prescription({ status: 'active', rowVersion: 2 }))
+    // As the order page's other tests change a status: its form, a reason, and its submit.
+    fireEvent.click(screen.getByRole('button', { name: /^Activate/ }))
+    const reason = screen.queryByLabelText(labelled('Reason for change'))
+    if (reason) fireEvent.change(reason, { target: { value: 'Ready to give' } })
+    fireEvent.submit((reason ?? screen.getAllByRole('button', { name: /^Activate/ }).at(-1)!).closest('form')!)
+    await waitFor(() => expect(api.updateRecord).toHaveBeenCalledTimes(1))
+    const list = await backToConsultation()
+    expect(within(list.getByRole('link', { name: 'Pharmacy · Amoxicillin' }).closest('li') as HTMLElement).getByText('Active')).toBeTruthy()
+  })
+
+  /** Every read of `kind` answers nothing, fresh or not: EHR's list lags behind what it just saved (or answers as before). */
+  function lagging(kind: string) {
+    api.records.mockImplementation(async (_f: string, _p: string, _e: string, listed: string) => ({ items: listed === kind ? [] : lists[listed] ?? [], nextCursor: null, ...listExtra }))
+  }
+
+  async function savePrescription() {
+    fireEvent.click(screen.getByRole('button', { name: 'New prescription' }))
+    const save = await screen.findByRole('button', { name: 'Save draft' })
+    change('Medication', 'Amoxicillin')
+    change('Dose quantity', '500')
+    change('Dose unit', 'mg')
+    change('Frequency', 'Twice daily')
+    change('Instructions', 'After meals')
+    fireEvent.click(save)
+    await confirmPatient(SAVE_RX(), 'Save prescription')
+  }
+
+  async function labForm() {
+    fireEvent.click(screen.getByRole('button', { name: 'New lab request' }))
+    const save = await screen.findByRole('button', { name: 'Create lab request' })
+    change('Test code system', 'LOINC')
+    change('Test code', '718-7')
+    change('Test display', 'Haemoglobin')
+    return save
+  }
+
+  it('shows the saved prescription even when the list read after it does not list it yet, until a read does', async () => {
+    setLists([], [])
+    open(ENCOUNTER_ID)
+    expect(await screen.findByText('No prescriptions for this consultation.')).toBeTruthy()
+    setLists([prescription()], [])
+    await savePrescription()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Amoxicillin' })).toBeTruthy()
+    lagging('prescriptions')
+    const list = await backToConsultation()
+    expect(list.getByRole('link', { name: 'Pharmacy · Amoxicillin' }).getAttribute('href')).toContain(`${ENCOUNTER_ID}/orders/pharmacy/${RX}`)
+    expect(screen.queryByText('No prescriptions for this consultation.')).toBeNull()
+    expect(freshReads('prescriptions')).toBeGreaterThan(0)
+    // Still not listed: opened again, it is read afresh again and still shows what was saved.
+    cleanup()
+    api.records.mockClear()
+    open(ENCOUNTER_ID)
+    expect((await screen.findByRole('list', { name: 'Orders from this consultation' })).textContent).toContain('Amoxicillin')
+    expect(freshReads('prescriptions')).toBe(1)
+    // Once a read lists it, the list is read as today again, and says only what EHR answers.
+    cleanup()
+    api.records.mockClear()
+    setLists([prescription()], [])
+    api.records.mockImplementation(async (_f: string, _p: string, _e: string, kind: string) => ({ items: lists[kind] ?? [], nextCursor: null }))
+    open(ENCOUNTER_ID)
+    await screen.findByRole('list', { name: 'Orders from this consultation' })
+    expect(freshReads('prescriptions')).toBe(1)
+    cleanup()
+    api.records.mockClear()
+    setLists([], [])
+    open(ENCOUNTER_ID)
+    expect(await screen.findByText('No prescriptions for this consultation.')).toBeTruthy()
+    expect(freshReads('prescriptions')).toBe(0)
+  })
+
+  it('shows the saved prescription when a read of the list started before the save answers after it', async () => {
+    setLists([], [])
+    open(ENCOUNTER_ID)
+    expect(await screen.findByText('No prescriptions for this consultation.')).toBeTruthy()
+    // As the HTTP client merges identical reads in flight: a read of the prescriptions (not fresh) made while one is
+    // unanswered gets that one's answer. The prescribe form's own read starts before the save and answers late, with
+    // the list as it was then; a fresh read is a request of its own.
+    let inFlight: Promise<unknown> | null = null
+    let answerLate = () => {}
+    api.records.mockImplementation((_f: string, _p: string, _e: string, kind: string, page?: { fresh?: boolean }) => {
+      if (kind !== 'prescriptions') return Promise.resolve({ items: lists[kind] ?? [], nextCursor: null })
+      if (page?.fresh) return Promise.resolve({ items: [prescription()], nextCursor: null })
+      inFlight ??= new Promise(resolve => { answerLate = () => { inFlight = null; resolve({ items: [], nextCursor: null }) } })
+      return inFlight
+    })
+    await savePrescription()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Amoxicillin' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to consultation' }))
+    await screen.findByRole('region', { name: 'Available actions' })
+    await act(async () => { answerLate() })
+    const list = within(await screen.findByRole('list', { name: 'Orders from this consultation' }))
+    expect(list.getByRole('link', { name: 'Pharmacy · Amoxicillin' })).toBeTruthy()
+    expect(screen.queryByText('No prescriptions for this consultation.')).toBeNull()
+  })
+
+  it('does not read the list afresh after a prescription save that was refused (nothing was saved)', async () => {
+    setLists([], [])
+    open(ENCOUNTER_ID)
+    expect(await screen.findByText('No prescriptions for this consultation.')).toBeTruthy()
+    api.createRecord.mockRejectedValue(new HidApiError(403, 'Forbidden', { code: 'FORBIDDEN' }))
+    await savePrescription()
+    await waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(1))
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to consultation' }))
+    expect(await screen.findByText('No prescriptions for this consultation.')).toBeTruthy()
+    expect(freshReads('prescriptions')).toBe(0)
+  })
+
+  it('reads the list afresh after a prescription save whose answer was lost (it may have been saved)', async () => {
+    setLists([], [])
+    open(ENCOUNTER_ID)
+    expect(await screen.findByText('No prescriptions for this consultation.')).toBeTruthy()
+    api.createRecord.mockRejectedValue(new HidApiError(503, 'Unavailable'))
+    staleUntilFresh({ prescriptions: [prescription()] })
+    await savePrescription()
+    await waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(1))
+    expect((await screen.findByRole('alert')).textContent).toContain(SAID_UNAVAILABLE)
+    const list = await backToConsultation()
+    expect(list.getByRole('link', { name: 'Pharmacy · Amoxicillin' })).toBeTruthy()
+    expect(freshReads('prescriptions')).toBe(1)
+  })
+
+  it('reads the list afresh again when the fresh read after a save fails, until one is read', async () => {
+    setLists([], [])
+    open(ENCOUNTER_ID)
+    expect(await screen.findByText('No prescriptions for this consultation.')).toBeTruthy()
+    staleUntilFresh({ prescriptions: [prescription()] })
+    await savePrescription()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Amoxicillin' })).toBeTruthy()
+    // The consultation's own fresh read fails once (the order page's read above went through).
+    const stale = api.records.getMockImplementation()!
+    api.records.mockImplementation(async (...args: Parameters<typeof stale>) => {
+      if (args[3] === 'prescriptions' && (args[4] as { fresh?: boolean } | undefined)?.fresh) throw new HidApiError(503, 'Unavailable')
+      return stale(...args)
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Back to consultation' }))
+    expect(await screen.findByText(SAID_UNAVAILABLE)).toBeTruthy()
+    cleanup()
+    api.records.mockClear()
+    api.records.mockImplementation(stale)
+    open(ENCOUNTER_ID)
+    expect((await screen.findByRole('list', { name: 'Orders from this consultation' })).textContent).toContain('Amoxicillin')
+    expect(freshReads('prescriptions')).toBe(1)
+  })
+
+  it('reads the list afresh after Lab refused a saved active request (the create named no record)', async () => {
+    staff.permissions = [...READ_WRITE, 'lab.work-item.accept']
+    setLists([], [])
+    open(ENCOUNTER_ID)
+    expect(await screen.findByText('No lab requests for this consultation.')).toBeTruthy()
+    staleUntilFresh({ 'lab-requests': [labRequest({ status: 'active' })] })
+    api.createRecord.mockRejectedValue(new HidApiError(409, `Lab request ${LAB} is saved and active in the EHR, but Lab refused it (LAB_TEST_UNKNOWN)`, { code: 'LAB_HANDOFF_REFUSED' }))
+    await labForm()
+    fireEvent.change(field('Request handling'), { target: { value: 'active' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create lab request' }))
+    await confirmPatient(SEND_LAB(), 'Send lab request')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Haemoglobin' })).toBeTruthy()
+    const before = freshReads('lab-requests')
+    const list = await backToConsultation()
+    expect(list.getByRole('link', { name: 'Laboratory · Haemoglobin' })).toBeTruthy()
+    expect(freshReads('lab-requests')).toBe(before + 1)
+  })
+
+  it('shows a request created and sent to another laboratory even when the list read after it does not list it yet', async () => {
+    vi.stubEnv('VITE_HID_BACKEND_CONTRACT', 'novu-v1')
+    staff.permissions = [...READ_WRITE, 'ehr.order-route.send']
+    setLists([], [], { crossFacilityOrders: true })
+    open(ENCOUNTER_ID)
+    expect(await screen.findByText('No lab requests for this consultation.')).toBeTruthy()
+    setLists([], [labRequest()], { crossFacilityOrders: true })
+    api.createRecord.mockResolvedValue(labRequest())
+    routes.send.mockResolvedValue({})
+    await labForm()
+    await waitFor(() => expect(within(field('Request handling') as unknown as HTMLElement).getAllByRole('option').map(option => (option as HTMLOptionElement).value)).toContain('route'))
+    fireEvent.change(field('Request handling'), { target: { value: 'route' } })
+    change('Search for the laboratory', 'Demo Laboratory')
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    fireEvent.click(await screen.findByRole('radio', { name: /^Demo Laboratory · Registered office not on record/ }))
+    fireEvent.click(screen.getByRole('checkbox', { name: `I confirm that Patient One agreed that ${FACILITY_NAME} sends this test request to Demo Laboratory.` }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create and send to Demo Laboratory' }))
+    await confirmPatient(`Send this lab request (Haemoglobin) for ${PATIENT_NAME} to Demo Laboratory?`, 'Send lab request')
+    expect(await screen.findByText(/^Lab request created and sent to Demo Laboratory\./)).toBeTruthy()
+    lagging('lab-requests')
+    const list = await backToConsultation()
+    expect(list.getByRole('link', { name: 'Laboratory · Haemoglobin' })).toBeTruthy()
+    expect(screen.queryByText('No lab requests for this consultation.')).toBeNull()
+  })
+
+  it('shows a held prescription as its page last read it, after a change there', async () => {
+    setLists([], [])
+    open(ENCOUNTER_ID)
+    expect(await screen.findByText('No prescriptions for this consultation.')).toBeTruthy()
+    setLists([prescription()], [])
+    await savePrescription()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Amoxicillin' })).toBeTruthy()
+    setLists([prescription({ status: 'active', rowVersion: 2 })], [])
+    api.updateRecord.mockResolvedValue(prescription({ status: 'active', rowVersion: 2 }))
+    fireEvent.click(screen.getByRole('button', { name: /^Activate/ }))
+    const reason = screen.queryByLabelText(labelled('Reason for change'))
+    if (reason) fireEvent.change(reason, { target: { value: 'Ready to give' } })
+    fireEvent.submit((reason ?? screen.getAllByRole('button', { name: /^Activate/ }).at(-1)!).closest('form')!)
+    await waitFor(() => expect(api.updateRecord).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(freshReads('prescriptions')).toBeGreaterThanOrEqual(2))
+    lagging('prescriptions')
+    const list = await backToConsultation()
+    expect(within(list.getByRole('link', { name: 'Pharmacy · Amoxicillin' }).closest('li') as HTMLElement).getByText('Active')).toBeTruthy()
   })
 })

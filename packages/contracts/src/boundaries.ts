@@ -154,7 +154,9 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       // The patient's orders sent to other facilities, and Stop before acceptance (P4c; Novu only, main answers 404).
       'ehr.myOrderRoutes', 'ehr.myOrderRouteWithdraw',
       // The health information the patient enters (hid-system 0094, Novu only; a backend before it answers 404).
-      'ehr.myHealthProfile'],
+      'ehr.myHealthProfile',
+      // "My appointments", read only (hid-system APPT-1, 0156; 404 before it, 503 while it is off).
+      'ehr.myAppointments'],
   },
   'staff-web': {
     // The anonymous support assistant, from the blue EHR's Help (behind its own privacy guard). Nothing else of support.
@@ -185,8 +187,18 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       'enrollment.outreachOrganiserActivate', 'enrollment.outreachInvitationAccept'],
     identity: ['identity.patientLookup', 'identity.authorization', 'identity.consentStatus',
       'identity.facilityAudit',
+      // Staff patient search and emergency search, and opening this facility's own patient (Release A, 0131 and 0132).
+      'identity.patientSearch', 'identity.patientEmergencySearch', 'identity.ownFacilityAccess',
+      // An unknown patient's record, made from the emergency board's New arrival (hid-system ID-7, 0145).
+      'identity.unknownPatients',
       'identity.registrationCapabilities', 'identity.resolveNin', 'identity.registrationCase',
+      // SX-10: the registration list (mine, or the facility's for approvers).
+      'identity.registrationCases',
       'identity.registrationApprove', 'identity.registrationEnroll', 'identity.registrationLink',
+      // hid-system 0130: registration at the desk without a NIN.
+      'identity.registrationWithoutNin',
+      // hid-system 0138 (ID-6): Verify NIN later, for this facility's own patient registered without one.
+      'identity.linkPatientNin',
       'identity.organizationVerifyCac',
       // The in-person check of facility-assisted registration (hid-system #85, ADR-063).
       'identity.assistedVerifications',
@@ -198,6 +210,8 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       'identity.facilitySettings', 'identity.facilityOnePersonLab',
       // The facility's details, read and saved by Facility setup's administrator (hid-system 0114; Novu only).
       'identity.facilityProfile',
+      // Who accepted a prescription, by name, on Pharmacy (hid-system SX-9; ORD-4 "Accepted by <name>").
+      'identity.facilityStaffNames',
       // The directory of laboratories and pharmacies at other facilities an order can be sent to (P4c; Novu only).
       'identity.orderDestinations',
       // Patients who shared their record with the clinician, and invitations to share by email, with Accept (hid-system
@@ -206,12 +220,16 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       // "Start an outreach group" with the same login, an outreach group's team invitations, and accepting one signed in
       // (open sign-up on outreach.; proposed, 404 until served).
       'identity.outreachGroupAvailability', 'identity.outreachGroupStart', 'identity.outreachInvitations',
-      'identity.outreachInvitationSignedInAccept'],
+      'identity.outreachInvitationSignedInAccept',
+      // Appointments' printable call list, with the phone this facility recorded (hid-system APPT-1, 0156).
+      'identity.appointmentCallList'],
     access: ['access.staffRequests', 'access.breakGlass', 'access.verifyPin', 'access.closeOwnGrant'],
     ehr: ['ehr.importedHistory', 'ehr.staffPatientChatAvailability', 'ehr.staffPatientChat', 'ehr.staffPatientChatHistory', 'ehr.staffPatientChatSource',
       'ehr.importedRecords', 'ehr.importedAttachment', 'ehr.emergencyRecords', 'ehr.encounters', 'ehr.encounter', 'ehr.vitals', 'ehr.vital',
       'ehr.vitalCorrections', 'ehr.notes', 'ehr.note', 'ehr.noteRevisions', 'ehr.diagnoses',
       'ehr.diagnosis', 'ehr.prescriptions', 'ehr.prescription', 'ehr.prescriptionPharmacy',
+      // "Send to pharmacy" for the prescriber (hid-system 0133; Novu only).
+      'ehr.prescriptionOwnPharmacySend',
       'ehr.labRequests', 'ehr.labRequest', 'ehr.labRequestLabWorkItem',
       // Sending an order to another facility, its routes and their withdrawal, and the clinician's attestation (P4c; Novu only).
       'ehr.labRequestOrderRoutes', 'ehr.labRequestOrderRouteWithdraw', 'ehr.prescriptionOrderRoutes',
@@ -222,16 +240,35 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       'ehr.patientReportedHealthProfile',
       // Allergies on the chart and the allergy check at prescribing (hid-system 0117; 404 until served, which the chart
       // takes as not offered). Without these the staff client refuses the calls before they are sent.
-      'ehr.allergies', 'ehr.allergyEnteredInError', 'ehr.allergyCheck'],
+      'ehr.allergies', 'ehr.allergyEnteredInError', 'ehr.allergyCheck',
+      // New consultation's one-call save (EHR-C5; 404 before it, when the page saves with the separate routes).
+      'ehr.consultations',
+      // The waiting list: check-in by a search's matchRef, the list, and each row's stage, triage level and who will see
+      // the patient (hid-system 0135, EHR-C7, Release A; a backend before it answers 404).
+      'ehr.visitQueue', 'ehr.visitQueueCheckIn', 'ehr.visitQueueEntry',
+      // The emergency department board: the board, an arrival, one record and its triage, move, visit link, disposition,
+      // leave and cancel (hid-system ED-1, 0168; 404 before it, 503 while ED_BOARD_ENABLED is off).
+      'ehr.edBoard', 'ehr.edAttendances', 'ehr.edAttendance', 'ehr.edAttendanceTriage', 'ehr.edAttendanceMove',
+      'ehr.edAttendanceVisit', 'ehr.edAttendanceDisposition', 'ehr.edAttendanceLeave', 'ehr.edAttendanceCancel',
+      // "Ordered by me": the member's own lab requests and prescriptions here, with their progress (hid-system 0143, MY-1).
+      'ehr.myOrders',
+      // Appointments: the day list, booking, one appointment and its four actions, a patient's appointments here, who can
+      // be booked, and the facility's clinics and default length (hid-system APPT-1, 0155; 404 before it, 503 while off).
+      'ehr.appointments', 'ehr.appointmentBookableStaff', 'ehr.appointment', 'ehr.appointmentReschedule',
+      'ehr.appointmentCancel', 'ehr.appointmentNoShow', 'ehr.appointmentCheckIn', 'ehr.patientAppointments',
+      'ehr.appointmentClinics', 'ehr.appointmentClinic', 'ehr.appointmentSettings'],
     // Facility billing (docs/BILLING_SPEC.md; proposed routes) and the price catalogue it shows. Not demo requests.
     commercial: ['commercial.pricing', 'commercial.subscription', 'commercial.subscriptionTrial',
       'commercial.subscriptionCheckout', 'commercial.invoices',
-      // Point of care (docs/POINT_OF_CARE_SPEC.md; proposed, 404 until served): payment setup, the price list, bills
-      // and their payments, receipts, and end of day.
-      'commercial.paymentSettings', 'commercial.catalogueItems', 'commercial.catalogueItem', 'commercial.bills',
-      'commercial.bill', 'commercial.billPayments', 'commercial.billPaymentVoid', 'commercial.billPaymentConfirm',
-      'commercial.billReceipt', 'commercial.billDefer', 'commercial.billPatient', 'commercial.currentShift', 'commercial.shifts',
-      'commercial.shiftClose'],
+      // Patient billing release 1 (hid-system BILL-1, 0162-0165; not live, 404 until served and switched on): payment
+      // setup, the price list and its unpriced codes, bills with their lines, payments, HMO cover, receipts and the Home
+      // summary, outstanding balances and what HMOs owe, and end of day. Paying online (BILL-14) is built but switched off.
+      'commercial.paymentSettings', 'commercial.catalogueItems', 'commercial.catalogueItem', 'commercial.catalogueUnpricedCodes',
+      'commercial.bills', 'commercial.billSummary', 'commercial.bill', 'commercial.billLines', 'commercial.billLineCancel',
+      'commercial.billPayments', 'commercial.billPaymentVoid', 'commercial.billPaymentConfirm', 'commercial.billHmoCoverCancel',
+      'commercial.billReceipt', 'commercial.billDefer', 'commercial.billPatient', 'commercial.billVoid',
+      'commercial.billOnlinePaymentLinks', 'commercial.outstanding', 'commercial.hmoReceivables',
+      'commercial.currentShift', 'commercial.shifts', 'commercial.shiftClose'],
   },
   'admin-web': {
     // Platform administration uses its own MFA-verified session (Stage 2A);
@@ -283,6 +320,10 @@ export function assertEndpointAllowed(app: HidApp, endpointName: string): void {
   if ((endpointName === 'ehr.myHealthProfile' && app !== 'patient-web')
     || (endpointName === 'ehr.patientReportedHealthProfile' && !['staff-web', 'ehr-web'].includes(app))) {
     throw new BoundaryViolationError('Patient-reported health information is available only in its patient or provider context.')
+  }
+  // Appointments (APPT-1): the patient's own list is the portal's alone; staff book and change them in the provider portal.
+  if (endpointName === 'ehr.myAppointments' && app !== 'patient-web') {
+    throw new BoundaryViolationError('"My appointments" is available only to the patient application.')
   }
   const descriptor = findEndpoint(endpointName)
 

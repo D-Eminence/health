@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -9,7 +9,11 @@ import { formatWhen } from '../../../ehr-blue/clinical/parts/format'
 import { TONE_OUTLINE } from '../../../kasuwa/ui'
 import { COLLEAGUE, DEMO_HOSPITAL_ID, ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_HID, PATIENT_ID, SIGNED_IN, activePatient, allowedLookup, labelled, patientBanner, renderPage, type SignedIn } from './harness'
 import { consultationLabel } from '../../../plainLabels'
+import { refusalText } from '../../../staff/fieldProblem'
 import { SAID_CHANGED, SAID_FIELDS_REFUSED, SAID_REFUSED, SAID_UNAVAILABLE } from '../../said'
+import { OWN_DOCUMENTS_ONLY, STARTS_WITH_OTHERS } from '../../../scanAccess'
+import { useRecordList } from '../../../ehr-blue/clinical/consult/records'
+import type { Chart } from '../../../ehr-blue/clinical/parts/chart'
 
 /**
  * Consultation, one encounter: the design's record page (Saved record, Available actions with the typed SIGN
@@ -22,7 +26,7 @@ const api = vi.hoisted(() => ({
   records: vi.fn(), createRecord: vi.fn(), updateRecord: vi.fn(), updateDiagnosis: vi.fn(), noteRevisions: vi.fn(), addNoteRevision: vi.fn(),
   documents: vi.fn(), documentDownload: vi.fn(), uploadDocument: vi.fn(), reportedHealthProfile: vi.fn(),
 }))
-const staff = vi.hoisted(() => ({ permissions: [] as string[], activePatient: null as unknown, setActivePatient: vi.fn((_value: unknown) => true), facilityId: undefined as string | undefined, signedIn: undefined as SignedIn | undefined }))
+const staff = vi.hoisted(() => ({ permissions: [] as string[], activePatient: null as unknown, setActivePatient: vi.fn((_value: unknown) => true), facilityId: undefined as string | undefined, signedIn: undefined as SignedIn | undefined, lock: null as 'away' | null }))
 
 vi.mock('../../../staff/api', async () => ({ staffApi: api, isAllowedPatientLookup: (await import('./harness')).isAllowedPatientLookup }))
 vi.mock('../../../staff/App', async () => {
@@ -31,6 +35,8 @@ vi.mock('../../../staff/App', async () => {
 })
 vi.mock('../../../staff/session', () => ({ staffSessionGeneration: () => 1, untilStaffSessionReady: async () => {} }))
 vi.mock('../../../staff/env', () => ({ getEnvironment: () => ({ name: 'test' }) }))
+const paperPdf = vi.hoisted(() => vi.fn<(root: Element, options: { size: string; title: string }) => Promise<Blob>>())
+vi.mock('../../../print/paperPdf', () => ({ paperPdf: (root: Element, options: { size: string; title: string }) => paperPdf(root, options) }))
 vi.mock('../../../ehr-blue/clinical/consult/orders', () => ({
   EncounterOrders: ({ encounter }: { encounter: { id: string } }) => <p>Connected orders for {encounter.id}</p>,
   EncounterOrderPages: () => <p>Order pages part</p>,
@@ -212,12 +218,12 @@ describe('Consultation record', () => {
       Note: 'History\nCough for three days.',
     })
     // The note's actions; every other live action is behind one More actions menu at the card's end.
-    expect(actions().getAllByRole('button').map(button => button.textContent?.replace('▾', ''))).toEqual(['Sign note', 'Add notes', 'More actions'])
+    expect(actions().getAllByRole('button').map(button => button.textContent?.replace('▾', ''))).toEqual(['Sign note', 'Add notes', 'Print discharge summary', 'More actions'])
     expect(moreButton().getAttribute('aria-haspopup')).toBe('menu')
     expect(menuLabels()).toEqual(MENU)
     // The orders are a card of their own now, after the diagnoses.
     expect(within(card('Orders')).getByText(`Connected orders for ${ENCOUNTER_ID}`)).toBeTruthy()
-    expect(saved.getByRole('button', { name: 'Edit draft' })).toBeTruthy()
+    expect(saved.getByRole('button', { name: 'Edit consultation note draft' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Back to list' })).toBeTruthy()
     // Reads: the access re-check first; records with today's four arguments.
     expect(api.lookupPatient.mock.invocationCallOrder[0]!).toBeLessThan(api.encounter.mock.invocationCallOrder[0]!)
@@ -252,7 +258,7 @@ describe('Consultation record', () => {
       if (paper) papers[paper.getAttribute('data-clinical-print')!] = paper.textContent ?? ''
     })
     await openEncounter()
-    const printing = within(card('Print'))
+    const printing = within(card('Actions'))
     fireEvent.click(await printing.findByRole('button', { name: 'Print prescription' }))
     act(() => { window.dispatchEvent(new Event('afterprint')) })
     fireEvent.click(printing.getByRole('button', { name: 'Print discharge summary' }))
@@ -277,7 +283,7 @@ describe('Consultation record', () => {
     let printed = ''
     vi.spyOn(window, 'print').mockImplementation(() => { printed = document.querySelector('[data-clinical-print]')?.textContent ?? '' })
     await openEncounter()
-    fireEvent.click(within(card('Print')).getByRole('button', { name: 'Print discharge summary' }))
+    fireEvent.click(within(card('Actions')).getByRole('button', { name: 'Print discharge summary' }))
     expect(printed).toContain('Cough for three days.')
     expect(printed).not.toContain('Demo Clinician')
     expect(document.querySelector('[data-clinical-print] .hid-clinical-paper-sign .hid-clinical-paper-line')?.textContent).toBe('')
@@ -293,7 +299,7 @@ describe('Consultation record', () => {
     const papers: string[] = []
     vi.spyOn(window, 'print').mockImplementation(() => { papers.push(document.querySelector('[data-clinical-print="prescription"]')?.textContent ?? '') })
     await openEncounter()
-    fireEvent.click(await within(card('Print')).findByRole('button', { name: 'Print prescription' }))
+    fireEvent.click(await within(card('Actions')).findByRole('button', { name: 'Print prescription' }))
     act(() => { window.dispatchEvent(new Event('afterprint')) })
     expect(papers[0]).toContain('Demo Clinician')
     // A prescription written under a colleague's membership: the name is left for handwriting.
@@ -303,7 +309,7 @@ describe('Consultation record', () => {
     ]
     cleanup()
     await openEncounter()
-    fireEvent.click(await within(card('Print')).findByRole('button', { name: 'Print prescription' }))
+    fireEvent.click(await within(card('Actions')).findByRole('button', { name: 'Print prescription' }))
     expect(papers[1]).toContain('Ibuprofen')
     expect(papers[1]).not.toContain('Demo Clinician')
   })
@@ -313,7 +319,7 @@ describe('Consultation record', () => {
     let printed = ''
     vi.spyOn(window, 'print').mockImplementation(() => { printed = document.querySelector('[data-clinical-print]')?.textContent ?? '' })
     await openEncounter()
-    fireEvent.click(within(card('Print')).getByRole('button', { name: 'Print discharge summary' }))
+    fireEvent.click(within(card('Actions')).getByRole('button', { name: 'Print discharge summary' }))
     // ALL carries no prescription or lab request read.
     expect(printed).toMatch(/Medicines on discharge\s*Not available to you\. Check the patient’s record\./)
     expect(printed).not.toContain('None active at this visit')
@@ -328,10 +334,14 @@ describe('Consultation record', () => {
     })
     const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {})
     await openEncounter()
-    const button = within(card('Print')).getByRole('button', { name: 'Print discharge summary' })
-    await waitFor(() => expect(button.getAttribute('aria-disabled')).toBe('true'))
-    expect(within(card('Print')).getByText(/can be printed once the visit’s diagnoses, note, tests and medicines have loaded/)).toBeTruthy()
+    await act(async () => {})
+    const button = within(card('Actions')).getByRole('button', { name: 'Print discharge summary' })
+    // The wait line shows only once it is pressed.
+    expect(within(card('Actions')).queryByText(/can be printed once the visit’s diagnoses, note, tests and medicines have loaded/)).toBeNull()
     fireEvent.click(button)
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(within(card('Actions')).getByText(/can be printed once the visit’s diagnoses, note, tests and medicines have loaded/)).toBeTruthy()
+    await act(async () => {})
     expect(printSpy).not.toHaveBeenCalled()
   })
 
@@ -341,10 +351,66 @@ describe('Consultation record', () => {
       kind === 'prescriptions' ? new Promise(() => {}) : { items: records[kind] ?? [], nextCursor: null })
     const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {})
     await openEncounter()
-    const button = within(card('Print')).getByRole('button', { name: 'Print discharge summary' })
-    expect(button.getAttribute('aria-disabled')).toBe('true')
+    const button = within(card('Actions')).getByRole('button', { name: 'Print discharge summary' })
+    expect(button.getAttribute('aria-disabled')).toBeNull()
     fireEvent.click(button)
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(within(card('Actions')).getByText(/can be printed once the visit’s diagnoses, note, tests and medicines have loaded/)).toBeTruthy()
     expect(printSpy).not.toHaveBeenCalled()
+  })
+
+  describe('on Safari, whose PDF tab opens only in the click', () => {
+    const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15'
+    function safariTab() {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(SAFARI)
+      const tab = { document: document.implementation.createHTMLDocument(''), location: { replace: vi.fn() }, close: vi.fn(), closed: false, opener: {} as unknown }
+      tab.close.mockImplementation(() => { tab.closed = true })
+      const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
+      const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+      return { tab, open, print }
+    }
+    /** The lab requests, read only once Print is pressed: answered when the test says. */
+    function labsOnHold() {
+      let answer: (items: unknown[]) => void = () => {}
+      let fail: (error: unknown) => void = () => {}
+      api.records.mockImplementation(async (_f: string, _p: string, _e: string, kind: string) => kind === 'lab-requests'
+        ? new Promise((resolve, reject) => { answer = items => resolve({ items, nextCursor: null }); fail = reject })
+        : { items: records[kind] ?? [], nextCursor: null })
+      return { answer: (items: unknown[]) => answer(items), fail: (error: unknown) => fail(error) }
+    }
+    afterEach(() => { paperPdf.mockReset(); vi.unstubAllGlobals() })
+
+    it('opens the PDF tab in the press that waits for the summary, and prints the summary there once it is ready', async () => {
+      staff.permissions = [...ALL, 'ehr.lab-request.read']
+      const labs = labsOnHold()
+      const { tab, open, print } = safariTab()
+      paperPdf.mockResolvedValue(new Blob(['%PDF-1.3'], { type: 'application/pdf' }))
+      vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:https://ehr.example.test/5d4c3b2a'), revokeObjectURL: vi.fn() }))
+      await openEncounter()
+      fireEvent.click(within(card('Actions')).getByRole('button', { name: 'Print discharge summary' }))
+      // In the click, though the lab requests are only now being read.
+      expect(open).toHaveBeenCalledOnce()
+      expect(within(card('Actions')).getByText(/can be printed once the visit’s diagnoses, note, tests and medicines have loaded/)).toBeTruthy()
+      await act(async () => { labs.answer([{ id: 'lab-1', patientId: PATIENT_ID, encounterId: ENCOUNTER_ID, createdAt: '2026-10-30T08:45:00.000Z', status: 'active', testDisplay: 'Malaria smear' }]) })
+      await waitFor(() => expect(tab.location.replace).toHaveBeenCalledWith('blob:https://ehr.example.test/5d4c3b2a'))
+      expect(paperPdf.mock.calls[0]![0].textContent).toContain('Malaria smear')
+      expect(open).toHaveBeenCalledOnce()
+      // The page never prints itself, which would put Safari's header and footer, with the web address, on the paper.
+      expect(print).not.toHaveBeenCalled()
+    })
+
+    it('closes the tab a waiting press opened when a part could not be loaded, and prints nothing', async () => {
+      staff.permissions = [...ALL, 'ehr.lab-request.read']
+      const labs = labsOnHold()
+      const { tab, open, print } = safariTab()
+      await openEncounter()
+      fireEvent.click(within(card('Actions')).getByRole('button', { name: 'Print discharge summary' }))
+      expect(open).toHaveBeenCalledOnce()
+      await act(async () => { labs.fail(new HidApiError(503, 'Unavailable')) })
+      await waitFor(() => expect(tab.close).toHaveBeenCalled())
+      expect(paperPdf).not.toHaveBeenCalled()
+      expect(print).not.toHaveBeenCalled()
+    })
   })
 
   it('says on the paper when the visit has more prescriptions than the first page', async () => {
@@ -358,16 +424,16 @@ describe('Consultation record', () => {
       if (paper) papers[paper.getAttribute('data-clinical-print')!] = paper.textContent ?? ''
     })
     await openEncounter()
-    fireEvent.click(await within(card('Print')).findByRole('button', { name: 'Print prescription' }))
+    fireEvent.click(await within(card('Actions')).findByRole('button', { name: 'Print prescription' }))
     act(() => { window.dispatchEvent(new Event('afterprint')) })
-    fireEvent.click(within(card('Print')).getByRole('button', { name: 'Print discharge summary' }))
+    fireEvent.click(within(card('Actions')).getByRole('button', { name: 'Print discharge summary' }))
     expect(papers.prescription).toContain('This visit has more prescriptions on later pages of the record')
     expect(papers.discharge).toContain('More are on later pages of the record')
   })
 
   it('offers only the discharge summary when the visit has no prescription to print', async () => {
     await openEncounter()
-    const printing = within(card('Print'))
+    const printing = within(card('Actions'))
     expect(printing.getByRole('button', { name: 'Print discharge summary' })).toBeTruthy()
     expect(printing.queryByRole('button', { name: 'Print prescription' })).toBeNull()
   })
@@ -384,10 +450,10 @@ describe('Consultation record', () => {
     const row = (name: string) => history.getByText(name).closest('li') as HTMLElement
     const link = (name: string) => history.getByRole('link', { name }).getAttribute('href')
     expect(link(consultationLabel(OTHER))).toBe(`/provider/clinical/${OTHER.id}`)
+    // Notes, diagnoses and documents are read in their own sections above, so History does not list them again.
     for (const label of ['Notes · Consultation note', 'Diagnoses · Malaria (fictional)', 'Documents · referral-letter.pdf']) {
-      expect(history.getByText(label).tagName).toBe('SPAN')
+      expect(history.queryByText(label)).toBeNull()
     }
-    expect(within(row('Notes · Consultation note')).getByText('Draft')).toBeTruthy()
     // A nursing observation is not a clinical note row: it links to its own page, as the nursing pages name it.
     expect(history.queryByText('Notes · Vitals')).toBeNull()
     expect(link(`Nursing observations · ${formatWhen(observation.createdAt)}`)).toBe(`/provider/nursing/${ENCOUNTER_ID}~${observation.id}`)
@@ -399,6 +465,29 @@ describe('Consultation record', () => {
     for (const href of history.getAllByRole('link').map(item => item.getAttribute('href') ?? '')) {
       expect(href).not.toContain(PATIENT_HID)
       expect(href).not.toContain(PATIENT_ID)
+    }
+  })
+
+  it('says each order’s own pharmacy or laboratory progress (ORD-3) under its History row, and nothing for a draft or a backend without it', async () => {
+    staff.permissions = [...ALL, 'ehr.prescription.read', 'ehr.lab-request.read']
+    records.prescriptions = [
+      { id: 'rx-1', patientId: PATIENT_ID, encounterId: ENCOUNTER_ID, medicationDisplay: 'Amoxicillin (fictional)', status: 'active',
+        ownProgress: { status: 'dispensed', receivedAt: '2026-10-30T09:40:00.000Z', dispensedAt: '2026-10-30T10:05:00.000Z', reversedAt: null } },
+      // Today's backend: no ownProgress at all.
+      { id: 'rx-2', patientId: PATIENT_ID, encounterId: ENCOUNTER_ID, medicationDisplay: 'Paracetamol (fictional)', status: 'active' },
+    ]
+    records['lab-requests'] = [
+      { id: 'lab-1', patientId: PATIENT_ID, encounterId: ENCOUNTER_ID, testDisplay: 'Malaria smear (fictional)', status: 'active',
+        ownProgress: { status: 'unknown', receivedAt: null, collectedAt: null, lastResultAt: null } },
+      { id: 'lab-2', patientId: PATIENT_ID, encounterId: ENCOUNTER_ID, testDisplay: 'Haemoglobin (fictional)', status: 'draft',
+        ownProgress: { status: 'not_received', receivedAt: null, collectedAt: null, lastResultAt: null } },
+    ]
+    await openEncounter()
+    const row = (name: string) => within(history().getByRole('link', { name }).closest('li') as HTMLElement)
+    expect(row('Pharmacy · Amoxicillin (fictional)').getByText('Dispensed 30 Oct 2026, 11:05')).toBeTruthy()
+    expect(row('Laboratory · Malaria smear (fictional)').getByText('Progress not available right now')).toBeTruthy()
+    for (const name of ['Pharmacy · Paracetamol (fictional)', 'Laboratory · Haemoglobin (fictional)']) {
+      expect(row(name).queryByText(/Received|Dispensed|Sample taken|Results ready|Progress not available/)).toBeNull()
     }
   })
 
@@ -444,22 +533,27 @@ describe('Consultation record', () => {
     // The draft is there and still offered for signing; a second note can be written beside it.
     expect(actions().getByRole('button', { name: 'Sign note' })).toBeTruthy()
     fireEvent.click(actions().getByRole('button', { name: 'Add notes' }))
-    expect(actions().getByText('Notes are saved as drafts. Review a note, then sign it.')).toBeTruthy()
-    const type = actions().getByLabelText(labelled('Note type')) as HTMLInputElement
+    expect(actions().getByText('Notes are saved as drafts. Signing needs its own reviewed action.')).toBeTruthy()
+    const type = actions().getByLabelText(labelled('Note type')) as HTMLSelectElement
     const title = actions().getByLabelText(labelled('Title')) as HTMLInputElement
     const content = actions().getByLabelText(labelled('Clinical note')) as HTMLTextAreaElement
-    expect([type.maxLength, type.placeholder, title.maxLength, content.maxLength]).toEqual([80, 'Consultation', 240, 100_000])
+    expect([title.maxLength, content.maxLength]).toEqual([240, 100_000])
     fireEvent.click(actions().getByRole('button', { name: 'Save draft' }))
-    expect(actions().getAllByText('Complete this field.')).toHaveLength(3)
+    // Classic leaves the required check to the browser (Clinical.tsx RecordForm :558): each empty text field says the
+    // browser's own message, never the redesign's "Complete this field."; the note type says to choose one.
+    expect(title.validationMessage).not.toBe('')
+    expect(actions().getAllByText(title.validationMessage)).toHaveLength(2)
+    expect(actions().getByText('Choose a note type.')).toBeTruthy()
+    expect(actions().queryByText('Complete this field.')).toBeNull()
     expect(api.createRecord).not.toHaveBeenCalled()
-    fireEvent.change(type, { target: { value: ' Progress ' } })
+    fireEvent.change(type, { target: { value: 'Progress note' } })
     fireEvent.change(title, { target: { value: 'Evening review' } })
     fireEvent.change(content, { target: { value: 'Fever settling.' } })
     const checks = api.lookupPatient.mock.calls.length
     fireEvent.click(actions().getByRole('button', { name: 'Save draft' }))
     expect(await screen.findByText('Clinical record saved.')).toBeTruthy()
     expect(api.createRecord).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'clinical-notes', {
-      noteType: 'Progress', title: 'Evening review', status: 'draft', content: 'Fever settling.',
+      noteType: 'Progress note', title: 'Evening review', status: 'draft', content: 'Fever settling.',
     }, expect.any(String))
     expect(api.lookupPatient.mock.calls.length).toBe(checks + 1)
     // Today's create reads the notes' first page again, fresh.
@@ -484,9 +578,6 @@ describe('Consultation record', () => {
     const saved = within(card('Note'))
     const values = Object.fromEntries(saved.getAllByRole('term').map(term => [term.textContent, term.nextElementSibling?.textContent]))
     expect(values.Diagnosis).toBe('Fever (fictional)')
-    const history = within(card('History'))
-    expect(within(history.getByText('Diagnoses · Malaria (fictional)').closest('li') as HTMLElement).getByText('Refuted')).toBeTruthy()
-    expect(within(history.getByText('Diagnoses · Fever (fictional)').closest('li') as HTMLElement).getByText('Active')).toBeTruthy()
     expect(within(card('Diagnoses')).getByText('Active · Refuted')).toBeTruthy()
   })
 
@@ -502,8 +593,9 @@ describe('Consultation record', () => {
   it('does not say so when the role holds one record read', async () => {
     staff.permissions = ['ehr.encounter.read', 'ehr.vital.read']
     renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}`)
-    // In the Vitals card and in History.
-    expect(await screen.findAllByRole('link', { name: `Vitals · ${formatWhen(VITAL.createdAt)}` })).toHaveLength(2)
+    // In the Vitals card (classic's title, row 3) and in History.
+    expect(await screen.findByRole('link', { name: 'Vitals recorded' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: `Vitals · ${formatWhen(VITAL.createdAt)}` })).toBeTruthy()
     expect(screen.queryByText('Your role at this facility can’t open visit records. Ask your facility administrator.')).toBeNull()
   })
 
@@ -561,7 +653,7 @@ describe('Consultation record', () => {
     renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}`)
     expect(await screen.findByText('Loading note revisions…')).toBeTruthy()
     expect(actions().queryByRole('button', { name: 'Sign note' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Edit draft' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Edit consultation note draft' })).toBeNull()
   })
 
   it('words: says it is loading one consultation while the visit is read', async () => {
@@ -592,7 +684,7 @@ describe('Consultation record', () => {
 
   it('item 7: edits the unsigned draft as a new revision under the clinician’s typed reason, prefilled with its content', async () => {
     await openEncounter()
-    fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit consultation note draft' }))
     const saved = within(card('Note'))
     const content = saved.getByLabelText(labelled('Clinical note')) as HTMLTextAreaElement
     expect(content.value).toBe('History\nCough for three days.')
@@ -606,7 +698,7 @@ describe('Consultation record', () => {
     expect(await screen.findByText('A new note revision was recorded.')).toBeTruthy()
     expect(api.addNoteRevision).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'note-1',
       { expectedRowVersion: 2, changeReason: 'Duration corrected', content: 'History\nCough for four days.' }, expect.any(String))
-    expect(screen.getByRole('button', { name: 'Edit draft' }).getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByRole('button', { name: 'Edit consultation note draft' }).getAttribute('aria-expanded')).toBe('false')
   })
 
   it('amends a signed note with today’s checks, reusing the key on retry', async () => {
@@ -806,7 +898,8 @@ describe('Consultation record', () => {
     chooseMore(label)
     fireEvent.change(actions().getByLabelText(labelled('Reason for change')), { target: { value: 'Opened on the wrong patient' } })
     fireEvent.click(submitOf(label))
-    fireEvent.click(within(dialog()).getByRole('button', { name: label }))
+    // Only a cancel asks first (the design's CONFIRMED_ACTIONS); entered in error is sent in one press (row 18c).
+    if (status === 'cancelled') fireEvent.click(within(dialog()).getByRole('button', { name: label }))
     // Today's refusal, whole (staff/routes/Clinical.tsx:94-96), in the form, and never the service's own words.
     expect((await actions().findByRole('alert')).textContent).toBe(RETRACTION_REFUSED(change))
     expect(document.body.textContent).not.toContain('records you may not write')
@@ -823,8 +916,28 @@ describe('Consultation record', () => {
   })
 
   it.each([
+    ['Cancel consultation', 'CONSENT_REQUIRED', 403],
+    ['Complete consultation', 'PURPOSE_OF_USE_REQUIRED', 400],
+    ['Complete consultation', 'CLINICAL_RESOURCE_NOT_FOUND', 404],
+    ['Mark as entered in error', 'CHANGE_REASON_REQUIRED', 400],
+  ])('parity: a refused "%s" (%s) keeps release D’s own words, not those of a completed consultation’s entered in error', async (label, code, status) => {
+    vi.stubEnv('VITE_HID_BACKEND_CONTRACT', 'novu-v1')
+    const refusal = new HidApiError(status, 'Server words that must not be shown', { code })
+    api.updateEncounter.mockRejectedValue(refusal)
+    await openEncounter()
+    chooseMore(label)
+    fireEvent.change(actions().getByLabelText(labelled('Reason for change')), { target: { value: 'Opened on the wrong patient' } })
+    fireEvent.click(submitOf(label))
+    if (label === 'Cancel consultation') fireEvent.click(within(dialog()).getByRole('button', { name: label }))
+    // Release D's status form says every such refusal as the facility's plain refusal, in the form, the reason kept.
+    expect((await actions().findByRole('alert')).textContent).toBe(refusalText(refusal, 'Status could not be changed.'))
+    expect(actions().queryByText('Give a reason of at least 3 characters.')).toBeNull()
+    expect(document.body.textContent).not.toContain('Server words that must not be shown')
+    expect((actions().getByLabelText(labelled('Reason for change')) as HTMLInputElement).value).toBe('Opened on the wrong patient')
+  })
+
+  it.each([
     ['main', 'Cancel consultation', '', MAIN_WARNING],
-    ['main', 'Mark as entered in error', '', MAIN_WARNING],
     ['Novu', 'Cancel consultation', 'novu-v1', NOVU_WARNING],
   ])('parity (%s): the dialog that sends "%s" says today’s whole warning, not only that the record changes', async (_backend, label, contract, warning) => {
     if (contract) vi.stubEnv('VITE_HID_BACKEND_CONTRACT', contract)
@@ -846,13 +959,22 @@ describe('Consultation record', () => {
     expect(within(dialog()).getByText(CONFIRM_BODY)).toBeTruthy()
     expect(within(dialog()).queryByText(MAIN_WARNING)).toBeNull()
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }))
-    // The note's own entered in error changes only the note: the design's sentence too.
-    chooseMore('Mark note entered in error')
-    fireEvent.change(actions().getByLabelText(labelled('Reason for change')), { target: { value: 'Wrong patient' } })
-    fireEvent.click(submitOf('Mark note entered in error'))
-    expect(within(dialog()).getByText(CONFIRM_BODY)).toBeTruthy()
-    expect(within(dialog()).queryByText(MAIN_WARNING)).toBeNull()
   })
+
+  it.each([['main', '', MAIN_WARNING], ['Novu', 'novu-v1', NOVU_WARNING]])(
+    'row 18c (%s): "Mark as entered in error" is sent in one press, as classic’s status form, its submit described by today’s warning', async (_backend, contract, warning) => {
+      if (contract) vi.stubEnv('VITE_HID_BACKEND_CONTRACT', contract)
+      api.updateEncounter.mockResolvedValue({ ...ENCOUNTER, status: 'entered_in_error', rowVersion: 4 })
+      await openEncounter()
+      chooseMore('Mark as entered in error')
+      fireEvent.change(actions().getByLabelText(labelled('Reason for change')), { target: { value: 'Opened on the wrong patient' } })
+      const submit = submitOf('Mark as entered in error')
+      expect(document.getElementById(submit.getAttribute('aria-describedby')!)!.textContent).toBe(warning)
+      fireEvent.click(submit)
+      await waitFor(() => expect(api.updateEncounter).toHaveBeenCalledTimes(1))
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+      expect(api.updateEncounter).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, { expectedRowVersion: 3, changeReason: 'Opened on the wrong patient', status: 'entered_in_error' })
+    })
 
   it('re-reads an encounter that changed meanwhile and says so', async () => {
     api.updateEncounter.mockRejectedValueOnce(STALE)
@@ -874,7 +996,7 @@ describe('Consultation record', () => {
     await openEncounter()
     expect(await screen.findByText(READ_ONLY)).toBeTruthy()
     expect(actions().getByText('Nothing more to do here.')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Edit draft' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Edit consultation note draft' })).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Add diagnoses' })).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Upload a document' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Change this diagnosis' })).toBeNull()
@@ -883,7 +1005,7 @@ describe('Consultation record', () => {
   it('shows the read-only emergency notice and reads nothing for an emergency patient', () => {
     staff.activePatient = activePatient('emergency')
     renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}`)
-    expect(screen.getByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(screen.getByText('Emergency access is read-only: you can’t add notes, diagnoses, orders or documents.')).toBeTruthy()
     expect(api.encounter).not.toHaveBeenCalled()
     expect(api.records).not.toHaveBeenCalled()
   })
@@ -953,17 +1075,16 @@ describe('Consultation record: diagnoses', () => {
     // Today's "Add diagnoses" form, in its order and words (Clinical.tsx:561, 566).
     expect(diagnoses.getByRole('heading', { name: 'Add diagnoses' })).toBeTruthy()
     const form = diagnoses.getByRole('button', { name: 'Save record' }).closest('form') as HTMLFormElement
-    expect(Array.from(form.querySelectorAll('label'), label => label.textContent?.replace(/\s*\*$/, ''))).toEqual(['Code system', 'Code', 'Diagnosis', 'Clinical status', 'Verification', 'Notes'])
+    // Classic's label "Display" (row 3.3-39), first, with its suggestions (owner, 18 Nov 2026).
+    expect(Array.from(form.querySelectorAll('label'), label => label.textContent?.replace(/\s*\*$/, ''))).toEqual(['Display', 'Code system', 'Code', 'Clinical status', 'Verification', 'Notes'])
     fireEvent.change(diagnoses.getByLabelText(labelled('Code system')), { target: { value: 'ICD-10' } })
     fireEvent.change(diagnoses.getByLabelText(labelled('Code')), { target: { value: 'R50.9' } })
-    fireEvent.change(diagnoses.getByLabelText(labelled('Diagnosis')), { target: { value: 'Fever' } })
+    fireEvent.change(diagnoses.getByLabelText(labelled('Display')), { target: { value: 'Fever' } })
     fireEvent.click(diagnoses.getByRole('button', { name: 'Save record' }))
     expect((await diagnoses.findByRole('alert')).textContent).toBe(SAID_FIELDS_REFUSED)
     expect(document.body.textContent).not.toContain('request fields are invalid')
     expect(document.body.textContent).not.toContain('shorter than or equal to 500 characters')
-    // The field is named as the form names it, never by the record's field name.
-    expect(diagnoses.getByLabelText(labelled('Diagnosis')).getAttribute('aria-invalid')).toBe('true')
-    expect(card('Diagnoses').textContent).not.toContain('Display')
+    expect(diagnoses.getByLabelText(labelled('Display')).getAttribute('aria-invalid')).toBe('true')
 
     fireEvent.click(diagnoses.getByRole('button', { name: 'Save record' }))
     expect(await screen.findByText('Clinical record saved.')).toBeTruthy()
@@ -1053,7 +1174,7 @@ describe('Consultation record: diagnoses', () => {
       : Promise.resolve({ items: records[kind] ?? [], nextCursor: null }))
     fireEvent.change(diagnoses.getByLabelText(labelled('Code system')), { target: { value: 'ICD-10' } })
     fireEvent.change(diagnoses.getByLabelText(labelled('Code')), { target: { value: 'R50.9' } })
-    fireEvent.change(diagnoses.getByLabelText(labelled('Diagnosis')), { target: { value: 'Fever (fictional)' } })
+    fireEvent.change(diagnoses.getByLabelText(labelled('Display')), { target: { value: 'Fever (fictional)' } })
     fireEvent.click(diagnoses.getByRole('button', { name: 'Save record' }))
     await waitFor(() => expect(release).not.toBeNull())
     const update = change.getByRole('button', { name: 'Update diagnosis' }) as HTMLButtonElement
@@ -1118,7 +1239,7 @@ describe('Consultation record: documents', () => {
     Object.defineProperty(large, 'size', { value: 52_428_801 })
     fireEvent.change(input, { target: { files: [large] } })
     fireEvent.click(documents.getByRole('button', { name: 'Upload document' }))
-    expect(documents.getByText('Use a PDF, JPEG, PNG or TIFF file of up to 50 MB.')).toBeTruthy()
+    expect(documents.getByText('Use PDF, JPEG, PNG, or TIFF, up to 50 MiB.')).toBeTruthy()
     expect(document.activeElement).toBe(input)
     expect(api.uploadDocument).not.toHaveBeenCalled()
   })
@@ -1174,11 +1295,11 @@ describe('Consultation record: documents', () => {
     expect(document.activeElement).toBe(input)
     fireEvent.change(input, { target: { files: [new File(['x'], 'notes.txt', { type: 'text/plain' })] } })
     fireEvent.click(upload)
-    expect(documents.getByText('Use a PDF, JPEG, PNG or TIFF file of up to 50 MB.')).toBeTruthy()
+    expect(documents.getByText('Use PDF, JPEG, PNG, or TIFF, up to 50 MiB.')).toBeTruthy()
     const file = new File(['%PDF-1.4'], 'scan.pdf', { type: 'application/pdf' })
     fireEvent.change(input, { target: { files: [file] } })
     fireEvent.click(upload)
-    expect(await documents.findByText('Uploaded. It can be opened once the virus check is done.')).toBeTruthy()
+    expect(await documents.findByText('Document uploaded. It can be opened once its virus scan is clean.')).toBeTruthy()
     expect(api.uploadDocument).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, file)
     expect(api.documents).toHaveBeenCalledTimes(2)
   })
@@ -1190,7 +1311,7 @@ describe('Consultation record: documents', () => {
   })
 
   it('item 3: links a clean document to today’s OCR page with the ids in router state only, as today', async () => {
-    staff.permissions = [...ALL, 'ocr.job.read']
+    staff.permissions = [...ALL, 'ocr.job.read', 'ocr.job.write', 'ocr.job.start']
     renderWithOcr()
     expect(await screen.findByRole('heading', { level: 1, name: consultationLabel(ENCOUNTER) })).toBeTruthy()
     const link = await within(card('Documents')).findByRole('link', { name: 'Extract with OCR' })
@@ -1214,13 +1335,44 @@ describe('Consultation record: documents', () => {
   })
 
   it('item 3: links only the clean document when the role may read OCR jobs', async () => {
-    staff.permissions = [...ALL, 'ocr.job.read']
+    staff.permissions = [...ALL, 'ocr.job.read', 'ocr.job.write', 'ocr.job.start']
     api.documents.mockResolvedValue({ items: [DOCUMENT, { ...DOCUMENT, id: 'doc-2', fileName: 'lab-scan.pdf', scanStatus: 'pending' }], nextCursor: null })
     await openEncounter()
     const documents = within(card('Documents'))
     expect(documents.getAllByRole('link', { name: 'Extract with OCR' })).toHaveLength(1)
     expect(within(documents.getByText('lab-scan.pdf').closest('li') as HTMLElement).queryByRole('link', { name: 'Extract with OCR' })).toBeNull()
     expect(within(documents.getByText('referral-letter.pdf').closest('li') as HTMLElement).getByRole('link', { name: 'Extract with OCR' })).toBeTruthy()
+  })
+
+  // hid-system 0136 (Q112 A): starting a reading needs ocr.job.start. Doctors hold it again since 0150 (Q141 B), so this is
+  // a role that follows readings without it.
+  it('item 3: gives a role that may not start a reading Find its reading and a plain sentence, never Extract with OCR', async () => {
+    staff.permissions = [...ALL, 'ocr.job.read', 'ocr.job.write', 'ocr.validation.write']
+    renderWithOcr()
+    expect(await screen.findByRole('heading', { level: 1, name: consultationLabel(ENCOUNTER) })).toBeTruthy()
+    const documents = within(card('Documents'))
+    const link = await documents.findByRole('link', { name: 'Find its reading' })
+    expect(documents.queryByRole('link', { name: 'Extract with OCR' })).toBeNull()
+    expect(documents.getByText(STARTS_WITH_OTHERS)).toBeTruthy()
+    // The same hand-off as today's link: the ids in router state, none in the address.
+    expect(link.getAttribute('href')).toBe('/provider/ocr')
+    fireEvent.click(link)
+    expect(await screen.findByTestId('ocr-page')).toBeTruthy()
+    expect(JSON.parse(screen.getByTestId('ocr-state').textContent ?? 'null')).toEqual({
+      ocrDocumentId: 'doc-1', ocrPatientId: PATIENT_ID, actorId: 'staff-1', facilityId: FACILITY_ID,
+    })
+  })
+
+  it('item 3: shows the front desk its own uploads, the upload and Extract with OCR, and no sentence about who starts readings', async () => {
+    staff.permissions = ['ehr.encounter.read', 'ehr.document.write', 'ehr.document.read-own', 'ocr.job.write', 'ocr.job.start', 'ocr.job.read-own', 'ehr.vital.read']
+    renderWithOcr()
+    expect(await screen.findByRole('heading', { level: 1, name: consultationLabel(ENCOUNTER) })).toBeTruthy()
+    const documents = within(card('Documents'))
+    expect(await documents.findByRole('link', { name: 'Extract with OCR' })).toBeTruthy()
+    expect(documents.getByText(OWN_DOCUMENTS_ONLY)).toBeTruthy()
+    expect(documents.getByRole('button', { name: 'Upload document' })).toBeTruthy()
+    expect(documents.queryByText(STARTS_WITH_OTHERS)).toBeNull()
+    expect(card('Documents').textContent).not.toMatch(/permission|read-own|unverified/i)
   })
 
   it('shows a refused document list as an alert', async () => {
@@ -1237,11 +1389,11 @@ describe('Consultation record: More actions, diagnoses with a note change, and v
     records['clinical-notes'] = [{ ...NOTE, status: 'signed', signedAt: '2026-10-30T08:40:00.000Z' }]
     api.encounter.mockResolvedValue({ ...ENCOUNTER, status: 'on_hold' })
     await openEncounter()
-    expect(actions().getAllByRole('button').map(button => button.textContent?.replace('▾', ''))).toEqual(['Amend signed note', 'Add notes', 'More actions'])
+    expect(actions().getAllByRole('button').map(button => button.textContent?.replace('▾', ''))).toEqual(['Amend signed note', 'Add notes', 'Print discharge summary', 'More actions'])
     expect(menuLabels()).toEqual(['Resume consultation', 'Cancel consultation', 'Mark as entered in error', 'Mark note entered in error'])
   })
 
-  it('marks the consultation note entered in error from More actions, under a typed reason, with a plain confirm', async () => {
+  it('marks the consultation note entered in error from More actions, under a typed reason, in one press as classic (row 3.3-36)', async () => {
     await openEncounter()
     chooseMore('Mark note entered in error')
     expect(document.activeElement).toBe(moreButton())
@@ -1250,11 +1402,10 @@ describe('Consultation record: More actions, diagnoses with a note change, and v
     fireEvent.click(submitOf('Mark note entered in error'))
     expect(actions().getByText('Give a reason of at least 3 characters.')).toBeTruthy()
     fireEvent.change(actions().getByLabelText(labelled('Reason for change')), { target: { value: 'Wrong patient' } })
-    fireEvent.click(submitOf('Mark note entered in error'))
-    expect(within(dialog()).getByRole('heading', { name: 'Mark note entered in error?' })).toBeTruthy()
-    expect(within(dialog()).queryByLabelText(/Type .* to confirm/)).toBeNull()
     const checks = api.lookupPatient.mock.calls.length
-    fireEvent.click(within(dialog()).getByRole('button', { name: 'Mark note entered in error' }))
+    fireEvent.click(submitOf('Mark note entered in error'))
+    // No dialog: the design confirms no entered in error (CONFIRMED_ACTIONS), and classic sends it from its form.
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(await screen.findByText('Clinical note status updated.')).toBeTruthy()
     expect(api.updateRecord).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'clinical-notes', 'note-1',
       { expectedRowVersion: 2, changeReason: 'Wrong patient', status: 'entered_in_error' })
@@ -1294,9 +1445,9 @@ describe('Consultation record: More actions, diagnoses with a note change, and v
 
   it('"Edit draft" takes New consultation’s diagnosis fields; the diagnosis is saved after the revision, a retry sending only it, under the same key', async () => {
     await openEncounter()
-    fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit consultation note draft' }))
     const saved = within(card('Note'))
-    expect(saved.getByText('Optional. Add its code to save it as this consultation’s diagnosis.')).toBeTruthy()
+    expect(saved.getByText('Optional. Start typing and pick from the list to fill its ICD-10 code, so it’s saved as this consultation’s diagnosis.')).toBeTruthy()
     expect((saved.getByLabelText(labelled('Code system')) as HTMLInputElement).placeholder).toBe('ICD-10')
     expect((saved.getByLabelText(labelled('Clinical status')) as HTMLSelectElement).value).toBe('active')
     expect((saved.getByLabelText(labelled('Verification')) as HTMLSelectElement).value).toBe('unconfirmed')
@@ -1334,7 +1485,7 @@ describe('Consultation record: More actions, diagnoses with a note change, and v
 
   it('a draft form left after its revision was saved and its diagnosis refused reads the note again', async () => {
     await openEncounter()
-    fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit consultation note draft' }))
     const saved = within(card('Note'))
     fireEvent.change(saved.getByLabelText(labelled('Diagnosis')), { target: { value: 'Malaria (fictional)' } })
     fireEvent.change(saved.getByLabelText(labelled('Code system')), { target: { value: 'ICD-10' } })
@@ -1380,7 +1531,7 @@ describe('Consultation record: More actions, diagnoses with a note change, and v
   it('offers no diagnosis fields with a draft edit to a role that may write diagnoses but not read them, and adds none', async () => {
     staff.permissions = ALL.filter(permission => permission !== 'ehr.diagnosis.read')
     await openEncounter()
-    fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit consultation note draft' }))
     const saved = within(card('Note'))
     for (const label of ['Diagnosis', 'Code system', 'Code', 'Clinical status', 'Verification']) expect(saved.queryByLabelText(labelled(label))).toBeNull()
     fireEvent.change(saved.getByLabelText(labelled('Reason for revision')), { target: { value: 'Assessment added' } })
@@ -1407,7 +1558,7 @@ describe('Consultation record: More actions, diagnoses with a note change, and v
   it('offers no diagnosis fields with a note change without ehr.diagnosis.write', async () => {
     staff.permissions = ALL.filter(permission => permission !== 'ehr.diagnosis.write')
     await openEncounter()
-    fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit consultation note draft' }))
     expect(within(card('Note')).queryByLabelText(labelled('Code system'))).toBeNull()
     expect(within(card('Note')).getByLabelText(labelled('Clinical note'))).toBeTruthy()
   })
@@ -1535,8 +1686,8 @@ describe('Consultation record: "Try again" after a change made in a card whose l
     const read = api.records.getMockImplementation()!
     api.records.mockRejectedValue(UNAVAILABLE())
     api.updateRecord.mockResolvedValue({ ...NOTE, status: 'entered_in_error', rowVersion: 3 })
+    // Sent in one press, as classic's status form (row 3.3-36).
     fireEvent.click(row().getAllByRole('button', { name: 'Mark entered in error' }).find(button => button.getAttribute('type') === 'submit')!)
-    fireEvent.click(within(dialog()).getByRole('button', { name: 'Mark entered in error' }))
     expect(await screen.findByText('Clinical note status updated.')).toBeTruthy()
     await waitFor(() => expect(sentence()).not.toBeNull())
     expect(row().getByText('Draft')).toBeTruthy()
@@ -1560,8 +1711,8 @@ describe('Consultation record: "Try again" after a change made in a card whose l
     const read = api.records.getMockImplementation()!
     api.records.mockRejectedValue(UNAVAILABLE())
     api.updateRecord.mockResolvedValue({ ...NOTE, status: 'entered_in_error', rowVersion: 3 })
+    // Sent in one press, as classic's status form (row 3.3-36).
     fireEvent.click(row().getAllByRole('button', { name: 'Mark entered in error' }).find(button => button.getAttribute('type') === 'submit')!)
-    fireEvent.click(within(dialog()).getByRole('button', { name: 'Mark entered in error' }))
     expect(await screen.findByText('Clinical note status updated.')).toBeTruthy()
     await waitFor(() => expect(sentence()).not.toBeNull())
     records['clinical-notes'] = [{ ...NOTE, status: 'entered_in_error', rowVersion: 3 }]
@@ -1608,7 +1759,7 @@ describe('Consultation record: "Try again" after a change made in a card whose l
     fireEvent.click(within(sentence()!).getByRole('button', { name: 'Try again' }))
     // Meanwhile a note is added: the page says that change's own outcome.
     fireEvent.click(actions().getByRole('button', { name: 'Add notes' }))
-    fireEvent.change(actions().getByLabelText(labelled('Note type')), { target: { value: 'Progress' } })
+    fireEvent.change(actions().getByLabelText(labelled('Note type')), { target: { value: 'Progress note' } })
     fireEvent.change(actions().getByLabelText(labelled('Title')), { target: { value: 'Evening review' } })
     fireEvent.change(actions().getByLabelText(labelled('Clinical note')), { target: { value: 'Fever settling.' } })
     fireEvent.click(actions().getByRole('button', { name: 'Save draft' }))
@@ -1620,79 +1771,25 @@ describe('Consultation record: "Try again" after a change made in a card whose l
     expect(screen.getByText('Clinical record saved.')).toBeTruthy()
   })
 
-  it('in the Documents card, after an upload whose list could not be read again, reads the documents again and focus goes to the file field', async () => {
+  it('row 3.3-41: in the Documents card, after an upload whose list could not be read again, says classic’s load error, with no Try again', async () => {
     await openEncounter()
     const documents = () => within(card('Documents'))
     const input = documents().getByLabelText(labelled('Clinical document')) as HTMLInputElement
     fireEvent.change(input, { target: { files: [new File(['%PDF-1.4'], 'scan.pdf', { type: 'application/pdf' })] } })
     api.documents.mockRejectedValue(UNAVAILABLE())
     fireEvent.click(documents().getByRole('button', { name: 'Upload document' }))
-    expect(await documents().findByText('Uploaded. It can be opened once the virus check is done.')).toBeTruthy()
-    await waitFor(() => expect(sentence()?.textContent).toBe(`${RELOAD_FAILED} ${SAID_UNAVAILABLE}Try again`))
-    // The sentence and its Try again are the card's own, as before, and the only ones on the page.
-    expect(card('Documents').contains(sentence())).toBe(true)
-    expect(screen.getAllByRole('button', { name: 'Try again' })).toEqual([within(sentence()!).getByRole('button', { name: 'Try again' })])
-    expect(documents().queryByText('scan.pdf')).toBeNull()
-    api.documents.mockResolvedValue({ items: [DOCUMENT, { ...DOCUMENT, id: 'doc-2', fileName: 'scan.pdf', scanStatus: 'pending' }], nextCursor: null })
-    const reads = api.documents.mock.calls.length
-    const checks = api.lookupPatient.mock.calls.length
-    const button = within(sentence()!).getByRole('button', { name: 'Try again' })
-    button.focus()
-    fireEvent.click(button)
-    await waitFor(() => expect(sentence()).toBeNull())
-    expect(api.documents.mock.calls.length).toBe(reads + 1)
-    expect(api.lookupPatient.mock.calls.length).toBe(checks)
-    expect(documents().getByText('scan.pdf')).toBeTruthy()
+    expect(await documents().findByText('Document uploaded. It can be opened once its virus scan is clean.')).toBeTruthy()
+    // Classic's Documents load error (Clinical.tsx:975): why it could not be read, not that the change was saved.
+    await waitFor(() => expect(documents().getByRole('alert').textContent).toBe(SAID_UNAVAILABLE))
+    expect(sentence()).toBeNull()
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
-    expect(document.activeElement).toBe(documents().getByLabelText(labelled('Clinical document')))
-  })
-
-  it('in the Documents card, keeps the sentence when Try again fails, said anew, and offers no Try again beside another failure', async () => {
-    await openEncounter()
-    const documents = () => within(card('Documents'))
-    const input = documents().getByLabelText(labelled('Clinical document')) as HTMLInputElement
-    fireEvent.change(input, { target: { files: [new File(['%PDF-1.4'], 'scan.pdf', { type: 'application/pdf' })] } })
-    api.documents.mockRejectedValue(UNAVAILABLE())
-    fireEvent.click(documents().getByRole('button', { name: 'Upload document' }))
-    await waitFor(() => expect(sentence()).not.toBeNull())
-    const before = sentence()!.querySelector('p')!
-    const button = within(sentence()!).getByRole('button', { name: 'Try again' })
-    fireEvent.click(button)
-    await waitFor(() => expect(sentence()!.querySelector('p')).not.toBe(before))
-    expect(sentence()!.querySelector('p')!.textContent).toBe(`${RELOAD_FAILED} ${SAID_UNAVAILABLE}`)
-    expect(within(sentence()!).getByRole('button', { name: 'Try again' })).toBe(button)
-    // An upload refused outright says only why, with no Try again.
+    // An upload refused outright says only why, too.
     fireEvent.change(input, { target: { files: [new File(['%PDF-1.4'], 'scan.pdf', { type: 'application/pdf' })] } })
     api.uploadDocument.mockRejectedValue(new HidApiError(503, 'Uploads are paused.', { code: 'UNAVAILABLE' }))
     fireEvent.click(documents().getByRole('button', { name: 'Upload document' }))
     await waitFor(() => expect(documents().getByRole('alert').textContent).toBe(SAID_UNAVAILABLE))
     expect(document.body.textContent).not.toContain('Uploads are paused')
-    expect(sentence()).toBeNull()
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
-  })
-
-  it('in the Documents card, keeps the outcome of an upload made while Try again reads', async () => {
-    await openEncounter()
-    const documents = () => within(card('Documents'))
-    const input = documents().getByLabelText(labelled('Clinical document')) as HTMLInputElement
-    fireEvent.change(input, { target: { files: [new File(['%PDF-1.4'], 'scan.pdf', { type: 'application/pdf' })] } })
-    api.documents.mockRejectedValue(UNAVAILABLE())
-    fireEvent.click(documents().getByRole('button', { name: 'Upload document' }))
-    await waitFor(() => expect(sentence()).not.toBeNull())
-    let release!: () => void
-    const held = new Promise<void>(resolve => { release = resolve })
-    api.documents.mockImplementation(async () => { await held; throw UNAVAILABLE() })
-    fireEvent.click(within(sentence()!).getByRole('button', { name: 'Try again' }))
-    await waitFor(() => expect(api.documents).toHaveBeenCalledTimes(3))
-    fireEvent.change(input, { target: { files: [new File(['%PDF-1.4'], 'scan.pdf', { type: 'application/pdf' })] } })
-    api.uploadDocument.mockRejectedValue(new HidApiError(503, 'Uploads are paused.', { code: 'UNAVAILABLE' }))
-    fireEvent.click(documents().getByRole('button', { name: 'Upload document' }))
-    await waitFor(() => expect(documents().getByRole('alert').textContent).toBe(SAID_UNAVAILABLE))
-    await act(async () => release())
-    await act(async () => {})
-    expect(documents().getByRole('alert').textContent).toBe(SAID_UNAVAILABLE)
-    expect(document.body.textContent).not.toContain('Uploads are paused')
-    expect(sentence()).toBeNull()
   })
 })
 
@@ -1709,5 +1806,352 @@ describe('Visit rehearsal (11 Nov): the note’s signing row in Earlier versions
     const summaries = versionSummaries()
     expect(summaries.at(-1)).toBe(`${formatWhen('2026-11-11T02:15:18.929Z')} · Version 2 · Signed`)
     expect(summaries.join('\n')).not.toMatch(/Sign note|Draft · Sign/)
+  })
+})
+
+/**
+ * QA on production (1 Dec): an uploaded document stayed "Being checked for viruses" until the page was reloaded. While a
+ * listed document is being checked, the card reads the list again by itself (the same documents read), after 5 seconds
+ * and then twice as long each time up to 30 seconds, for 2 minutes at most, then offers Refresh. It reads nothing when
+ * no document is being checked, and stops once none is, or once the card is gone.
+ */
+describe('QA 1 Dec: a document being checked for viruses', () => {
+  const CHECKING = { ...DOCUMENT, id: 'doc-2', fileName: 'wound.jpg', mediaType: 'image/jpeg', sizeBytes: 57344, scanStatus: 'pending' }
+  const reads = () => api.documents.mock.calls.length
+  const row = (fileName: string) => (within(card('Documents')).getByText(fileName).closest('li') as HTMLElement).textContent
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+  beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }) })
+  afterEach(() => { vi.useRealTimers(); staff.lock = null })
+
+  async function openWith(items: unknown[]) {
+    api.documents.mockResolvedValue({ items, nextCursor: null })
+    await openEncounter()
+    await within(card('Documents')).findByText((items[items.length - 1] as { fileName: string }).fileName)
+    return reads()
+  }
+
+  it('shows the scan’s answer by itself, with no reload, and then reads nothing more', async () => {
+    const start = await openWith([DOCUMENT, CHECKING])
+    expect(row('wound.jpg')).toContain('JPEG image · 56 KB · Being checked for viruses')
+    api.documents.mockResolvedValue({ items: [DOCUMENT, { ...CHECKING, scanStatus: 'clean' }], nextCursor: null })
+    await wait(4_000)
+    expect(reads()).toBe(start)
+    await wait(1_000)
+    await waitFor(() => expect(row('wound.jpg')).toContain('JPEG image · 56 KB · Checked'))
+    expect(reads()).toBe(start + 1)
+    expect(api.documents).toHaveBeenLastCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID)
+    expect((within(card('Documents')).getByRole('button', { name: 'Open file wound.jpg' }) as HTMLButtonElement).disabled).toBe(false)
+    await wait(300_000)
+    expect(reads()).toBe(start + 1)
+  })
+
+  it('waits longer each time, stops after 2 minutes and offers Refresh, which reads it again', async () => {
+    const start = await openWith([CHECKING])
+    // 5, 10, 20, 30 and 30 seconds, then the 25 left of the 2 minutes: six reads in all.
+    let made = 0
+    for (const gap of [5_000, 10_000, 20_000, 30_000, 30_000, 25_000]) {
+      await wait(gap - 1_000)
+      expect(reads()).toBe(start + made)
+      await wait(1_000)
+      made += 1
+      await waitFor(() => expect(reads()).toBe(start + made))
+    }
+    expect(await within(card('Documents')).findByText(/^A document is still being checked for viruses\. Refresh to see if the check has finished\./)).toBeTruthy()
+    await wait(600_000)
+    expect(reads()).toBe(start + 6)
+    expect(row('wound.jpg')).toContain('Being checked for viruses')
+    api.documents.mockResolvedValue({ items: [{ ...CHECKING, scanStatus: 'clean' }], nextCursor: null })
+    fireEvent.click(within(card('Documents')).getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(row('wound.jpg')).toContain('Checked'))
+    expect(reads()).toBe(start + 7)
+    expect(within(card('Documents')).queryByText(/still being checked/)).toBeNull()
+    expect(within(card('Documents')).queryByRole('button', { name: 'Refresh' })).toBeNull()
+  })
+
+  it('reads nothing again while no document is being checked (an unfinished upload is not being checked)', async () => {
+    const start = await openWith([DOCUMENT, { ...CHECKING, status: 'initiated' }])
+    await wait(300_000)
+    expect(reads()).toBe(start)
+  })
+
+  it('stops once the card is gone', async () => {
+    const start = await openWith([CHECKING])
+    cleanup()
+    await wait(300_000)
+    expect(reads()).toBe(start)
+  })
+
+  it('says it when the list stops reading itself, where a screen reader hears it', async () => {
+    await openWith([CHECKING])
+    await wait(130_000)
+    const line = await within(card('Documents')).findByText(/^A document is still being checked for viruses\./)
+    expect(line.closest('[role="status"]')).not.toBeNull()
+  })
+
+  it('stops at once when reading the list again fails, says why, and never says the check goes on', async () => {
+    const start = await openWith([CHECKING])
+    const refused = new HidApiError(403, 'Forbidden', { code: 'FORBIDDEN' })
+    api.documents.mockRejectedValue(refused)
+    await wait(5_000)
+    await waitFor(() => expect(reads()).toBe(start + 1))
+    const line = await within(card('Documents')).findByText(/^The list could not be read again to see if the virus check has finished\./)
+    expect(line.textContent).toBe(`The list could not be read again to see if the virus check has finished. ${refusalText(refused, '')} Refresh`)
+    expect(line.closest('[role="status"]')).not.toBeNull()
+    expect(within(card('Documents')).queryByText(/still being checked/)).toBeNull()
+    await wait(300_000)
+    expect(reads()).toBe(start + 1)
+    // Refresh reads it again, and a list read that answers starts the checks again.
+    api.documents.mockResolvedValue({ items: [{ ...CHECKING, scanStatus: 'clean' }], nextCursor: null })
+    fireEvent.click(within(card('Documents')).getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(row('wound.jpg')).toContain('Checked'))
+    expect(within(card('Documents')).queryByText(/could not be read again/)).toBeNull()
+  })
+
+  it('reads nothing again while an upload runs, and again once it is done', async () => {
+    const start = await openWith([CHECKING])
+    let finish: (id: string) => void = () => undefined
+    api.uploadDocument.mockImplementation(() => new Promise<string>(resolve => { finish = resolve }))
+    const input = within(card('Documents')).getByLabelText(labelled('Clinical document')) as HTMLInputElement
+    fireEvent.change(input, { target: { files: [new File(['%PDF-1.4'], 'scan.pdf', { type: 'application/pdf' })] } })
+    fireEvent.click(within(card('Documents')).getByRole('button', { name: 'Upload document' }))
+    await waitFor(() => expect(api.uploadDocument).toHaveBeenCalledTimes(1))
+    await wait(300_000)
+    expect(reads()).toBe(start)
+    await act(async () => { finish('doc-3') })
+    // The upload's own read of the list, then the checks again 5 seconds later.
+    await waitFor(() => expect(reads()).toBe(start + 1))
+    await wait(5_000)
+    await waitFor(() => expect(reads()).toBe(start + 2))
+  })
+
+  it('reads nothing again by itself while the workspace is locked', async () => {
+    staff.lock = 'away'
+    const start = await openWith([CHECKING])
+    await wait(300_000)
+    expect(reads()).toBe(start)
+    expect(row('wound.jpg')).toContain('Being checked for viruses')
+  })
+
+  it('keeps a notice beside the list when it reads itself again (a failed page move still says so)', async () => {
+    api.records.mockReset()
+    api.records
+      .mockResolvedValueOnce({ items: [NOTE], nextCursor: 'page-2' })
+      .mockRejectedValueOnce(new HidApiError(503, 'Unavailable', { code: 'UNAVAILABLE' }))
+      .mockResolvedValue({ items: [NOTE], nextCursor: 'page-2' })
+    const chart = { facilityId: FACILITY_ID, patientId: PATIENT_ID } as Chart
+    const { result } = renderHook(() => useRecordList(chart, ENCOUNTER_ID, 'clinical-notes', true))
+    await waitFor(() => expect(result.current.items).toEqual([NOTE]))
+    act(() => result.current.show([undefined, 'page-2']))
+    await waitFor(() => expect(result.current.notice?.alert).toBe(true))
+    const notice = result.current.notice
+    expect(await act(() => result.current.poll())).toBeNull()
+    expect(api.records).toHaveBeenCalledTimes(3)
+    expect(result.current.notice).toEqual(notice)
+    // A change the user made reads it again as before, and the notice goes.
+    expect(await act(() => result.current.reload())).toBeNull()
+    expect(result.current.notice).toBeNull()
+  })
+
+  it('reads nothing again by itself once Refresh failed, and the list says why', async () => {
+    const start = await openWith([CHECKING])
+    await wait(130_000)
+    await within(card('Documents')).findByText(/^A document is still being checked for viruses\./)
+    const made = reads() - start
+    api.documents.mockRejectedValue(new HidApiError(503, 'Unavailable', { code: 'UNAVAILABLE' }))
+    fireEvent.click(within(card('Documents')).getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(within(card('Documents')).getByRole('alert').textContent).toBe(SAID_UNAVAILABLE))
+    await wait(300_000)
+    expect(reads()).toBe(start + made + 1)
+  })
+})
+
+describe('Consultation record: QA on production, 1 Dec (F2 and the note type)', () => {
+  /** A progress note added after the consultation note: EHR lists notes newest first. */
+  const PROGRESS = {
+    id: 'note-2', patientId: PATIENT_ID, encounterId: ENCOUNTER_ID, createdAt: '2026-10-30T09:00:00.000Z',
+    noteType: 'Progress note', title: 'Evening review', status: 'draft', rowVersion: 1,
+  }
+  const CONSULTATION_REVISION = {
+    ...REVISION, content: 'History\nCough for three days.\n\nExamination\nChest clear.\n\nPlan\nFluids and review (fictional).',
+  }
+
+  function savedValues() {
+    const saved = within(card('Note'))
+    return Object.fromEntries(saved.getAllByRole('term').map(term => [term.textContent, term.nextElementSibling?.textContent]))
+  }
+
+  it('F2: keeps the consultation note, with its History, Examination and Plan, in the Note panel once a progress note is added', async () => {
+    staff.signedIn = SIGNED_IN
+    records['clinical-notes'] = [{ ...PROGRESS, createdBy: SIGNED_IN.accountId }, NOTE]
+    api.noteRevisions.mockImplementation(async (_f: string, _p: string, _e: string, noteId: string) =>
+      noteId === 'note-1' ? [CONSULTATION_REVISION] : [{ ...REVISION, id: 'rev-p', content: 'Fever settling.' }])
+    await openEncounter()
+    await waitFor(() => expect(savedValues().Note).toBe(CONSULTATION_REVISION.content))
+    expect(savedValues()['Note status']).toBe('draft')
+    // The consultation note's revisions are read, never the progress note's, for the panel.
+    expect(api.noteRevisions).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'note-1')
+    expect(api.noteRevisions).not.toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'note-2')
+    // The added note is listed below it: its type, its title, when and by whom.
+    const added = within(card('Note')).getByRole('list', { name: 'Added notes' })
+    const rows = within(added).getAllByRole('listitem')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.textContent).toContain('Progress note')
+    expect(rows[0]!.textContent).toContain('Evening review')
+    expect(rows[0]!.textContent).toContain(`Recorded ${formatWhen(PROGRESS.createdAt)}`)
+    expect(rows[0]!.textContent).toContain('by Demo Clinician')
+    // "Edit draft" says which note it edits, and edits the consultation note.
+    expect(within(card('Note')).queryByRole('button', { name: 'Edit draft' })).toBeNull()
+    fireEvent.click(within(card('Note')).getByRole('button', { name: 'Edit consultation note draft' }))
+    expect((within(card('Note')).getByLabelText(labelled('Clinical note')) as HTMLTextAreaElement).value).toBe(CONSULTATION_REVISION.content)
+  })
+
+  it('F2: says no one by name for an added note someone else wrote', async () => {
+    staff.signedIn = SIGNED_IN
+    records['clinical-notes'] = [{ ...PROGRESS, createdBy: COLLEAGUE.accountId }, NOTE]
+    await openEncounter()
+    const added = within(card('Note')).getByRole('list', { name: 'Added notes' })
+    expect(added.textContent).toContain('Progress note')
+    expect(added.textContent).not.toContain(' by ')
+  })
+
+  it('F2: lists no added notes while the consultation note is the only one', async () => {
+    await openEncounter()
+    expect(within(card('Note')).queryByRole('list', { name: 'Added notes' })).toBeNull()
+    expect(within(card('Note')).getByRole('button', { name: 'Edit consultation note draft' })).toBeTruthy()
+  })
+
+  it('item 6: the note type is an empty select whose first option is "Choose a note type", and says so when saved without one', async () => {
+    await openEncounter()
+    fireEvent.click(actions().getByRole('button', { name: 'Add notes' }))
+    const type = actions().getByLabelText(labelled('Note type')) as HTMLSelectElement
+    expect(type.tagName).toBe('SELECT')
+    expect(type.value).toBe('')
+    expect(type.options[0]!.textContent).toBe('Choose a note type')
+    expect(type.options[0]!.value).toBe('')
+    // The consultation already has its note: the types offered are the notes added to it.
+    expect(Array.from(type.options).slice(1).map(option => option.textContent)).toEqual(['Progress note', 'Procedure note', 'Referral note', 'Discharge note'])
+    fireEvent.change(actions().getByLabelText(labelled('Title')), { target: { value: 'Evening review' } })
+    fireEvent.change(actions().getByLabelText(labelled('Clinical note')), { target: { value: 'Fever settling.' } })
+    fireEvent.click(actions().getByRole('button', { name: 'Save draft' }))
+    expect(actions().getByText('Choose a note type.')).toBeTruthy()
+    expect(type.getAttribute('aria-invalid')).toBe('true')
+    expect(api.createRecord).not.toHaveBeenCalled()
+  })
+
+  it('item 6: offers "Consultation" first while the consultation has no note of its own yet', async () => {
+    records['clinical-notes'] = []
+    renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}`)
+    expect(await screen.findByRole('heading', { level: 1, name: consultationLabel(ENCOUNTER) })).toBeTruthy()
+    fireEvent.click(await actions().findByRole('button', { name: 'Add notes' }))
+    const type = actions().getByLabelText(labelled('Note type')) as HTMLSelectElement
+    expect(Array.from(type.options).map(option => option.textContent)).toEqual(['Choose a note type', 'Consultation', 'Progress note', 'Procedure note', 'Referral note', 'Discharge note'])
+    expect(type.value).toBe('')
+  })
+
+  /** The types "Add notes" offers, once its form is open. */
+  async function offeredTypes() {
+    fireEvent.click(await actions().findByRole('button', { name: 'Add notes' }))
+    const type = actions().getByLabelText(labelled('Note type')) as HTMLSelectElement
+    return Array.from(type.options).slice(1).map(option => option.textContent)
+  }
+  const ADDED_ONLY = ['Progress note', 'Procedure note', 'Referral note', 'Discharge note']
+
+  async function openWithoutNote() {
+    renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}`)
+    expect(await screen.findByRole('heading', { level: 1, name: consultationLabel(ENCOUNTER) })).toBeTruthy()
+  }
+
+  it('F2: offers no "Consultation" while the notes are still being read', async () => {
+    const notesRead = new Promise<never>(() => {})
+    api.records.mockImplementation(async (_f: string, _p: string, _e: string, kind: string) =>
+      kind === 'clinical-notes' ? notesRead : { items: records[kind] ?? [], nextCursor: null })
+    await openWithoutNote()
+    expect(await offeredTypes()).toEqual(ADDED_ONLY)
+  })
+
+  it('F2: offers no "Consultation" when the notes could not be read', async () => {
+    api.records.mockImplementation(async (_f: string, _p: string, _e: string, kind: string) => {
+      if (kind === 'clinical-notes') throw UNAVAILABLE()
+      return { items: records[kind] ?? [], nextCursor: null }
+    })
+    await openWithoutNote()
+    await waitFor(() => expect(api.records).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'clinical-notes'))
+    await act(async () => {})
+    expect(await offeredTypes()).toEqual(ADDED_ONLY)
+  })
+
+  it('F2: offers no "Consultation" when the consultation note may be on a later page of notes', async () => {
+    api.records.mockImplementation(async (_f: string, _p: string, _e: string, kind: string, options?: { cursor?: string }) =>
+      kind === 'clinical-notes' ? { items: options?.cursor ? [NOTE] : [PROGRESS], nextCursor: options?.cursor ? null : 'page-2' } : { items: records[kind] ?? [], nextCursor: null })
+    await openWithoutNote()
+    await waitFor(() => expect(savedValues().Note).toBe('The consultation note is not among the newest notes. If there is one, it is on a later page of Notes below.'))
+    expect(await offeredTypes()).toEqual(ADDED_ONLY)
+  })
+
+  it('F2: matches the consultation type in any capitals', async () => {
+    records['clinical-notes'] = [PROGRESS, { ...NOTE, noteType: ' CONSULTATION ' }]
+    await openEncounter()
+    expect(api.noteRevisions).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'note-1')
+    expect(api.noteRevisions).not.toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'note-2')
+    expect(within(card('Note')).getByRole('button', { name: 'Edit consultation note draft' })).toBeTruthy()
+    const added = within(card('Note')).getByRole('list', { name: 'Added notes' })
+    expect(within(added).getAllByRole('listitem').map(row => row.querySelector('strong')?.textContent)).toEqual(['Progress note'])
+    expect(await offeredTypes()).toEqual(ADDED_ONLY)
+  })
+
+  it('F2: lists no earlier or entered in error consultation note under Added notes', async () => {
+    records['clinical-notes'] = [
+      { ...NOTE, id: 'note-4', createdAt: '2026-10-30T10:00:00.000Z', status: 'entered_in_error' },
+      PROGRESS,
+      NOTE,
+      { ...NOTE, id: 'note-0', createdAt: '2026-10-30T08:00:00.000Z', noteType: 'consultation', status: 'signed' },
+    ]
+    await openEncounter()
+    expect(api.noteRevisions).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'note-1')
+    const added = within(card('Note')).getByRole('list', { name: 'Added notes' })
+    const rows = within(added).getAllByRole('listitem')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.textContent).toContain('Progress note')
+    expect(added.textContent).not.toContain('Consultation')
+  })
+
+  it('F2: a visit with no Consultation note keeps the earlier rule, leaving out the types Add notes offers', async () => {
+    records['clinical-notes'] = [PROGRESS, { ...NOTE, noteType: 'Clinic visit', title: 'Clinic visit' }]
+    await openEncounter()
+    expect(api.noteRevisions).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'note-1')
+    expect(api.noteRevisions).not.toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'note-2')
+    const added = within(card('Note')).getByRole('list', { name: 'Added notes' })
+    expect(within(added).getAllByRole('listitem').map(row => row.querySelector('strong')?.textContent)).toEqual(['Progress note'])
+    // It has a consultation note of its own, under other words: "Consultation" is not offered again.
+    expect(await offeredTypes()).toEqual(ADDED_ONLY)
+  })
+
+  it.each(['Paper record', 'PAPER_RECORD'])('item 6: "Edit draft" puts no typed note type mid-sentence (%s)', async noteType => {
+    records['clinical-notes'] = [{ ...NOTE, noteType }]
+    await openEncounter()
+    expect(within(card('Note')).getByRole('button', { name: 'Edit note draft' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: new RegExp(noteType, 'i') })).toBeNull()
+  })
+
+  it('F2: lists the newest five added notes, then says where the older ones are, with a link to Notes', async () => {
+    const progress = Array.from({ length: 7 }, (_, index) => ({
+      ...PROGRESS, id: `note-p${index}`, title: `Review ${7 - index}`, createdAt: `2026-10-30T1${7 - index}:00:00.000Z`,
+    }))
+    records['clinical-notes'] = [...progress, NOTE]
+    await openEncounter()
+    const saved = within(card('Note'))
+    const added = saved.getByRole('list', { name: 'Added notes' })
+    expect(within(added).getAllByRole('listitem').map(row => row.textContent?.match(/Review \d/)?.[0])).toEqual(['Review 7', 'Review 6', 'Review 5', 'Review 4', 'Review 3'])
+    expect(saved.getByText('Older added notes are listed under Notes below.', { exact: false })).toBeTruthy()
+    const link = saved.getByRole('link', { name: 'Go to Notes' })
+    expect(link.getAttribute('href')).toBe('#consult-notes')
+  })
+
+  it('F2: says nothing of older added notes when there are five', async () => {
+    records['clinical-notes'] = [...Array.from({ length: 5 }, (_, index) => ({ ...PROGRESS, id: `note-p${index}` })), NOTE]
+    await openEncounter()
+    expect(within(within(card('Note')).getByRole('list', { name: 'Added notes' })).getAllByRole('listitem')).toHaveLength(5)
+    expect(within(card('Note')).queryByRole('link', { name: 'Go to Notes' })).toBeNull()
   })
 })

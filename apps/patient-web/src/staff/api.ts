@@ -7,7 +7,7 @@ import {
   parseShareInvitationAccepted, parseSharedWithMe, parseStaffShareInvitations,
   type ShareInvitationAccepted, type SharedPatient, type StaffShareInvitationList,
 } from '../shareRecords'
-import { createApiClient, HidApiError, isHidApiError, NO_RETRY, PLAIN, PlainError, uploadPresignedObject, type ApiClient, type RequestSpec } from '@hid/http'
+import { createApiClient, HidApiError, isConnectionFailure, isHidApiError, NO_RETRY, PLAIN, PlainError, uploadPresignedObject, type ApiClient, type RequestSpec } from '@hid/http'
 import { createRegisteredBrowserClient } from '@hid/api'
 import { getEnvironment } from './env'
 import {
@@ -17,11 +17,16 @@ import {
 } from './session'
 import { inRefreshTurn, refreshInTurn, signOutInTurn } from '../sessionRefreshTurn'
 import { heldByOtherPortal } from '../sessionChange'
-import { staffLoginAction } from '../productHostname'
+import { staffLoginAction, type StaffProductKey } from '../productHostname'
+import { NIN_CHECK_TIMEOUT_MS } from '../ninCheck'
 import {
   DOCUMENT_TYPES_NOT_SERVED, DOCUMENT_TYPES_NOT_SERVED_MESSAGE, documentTypesServed, isDocumentType, type DocumentType,
 } from '../documentTypes'
 import { SOURCE_DELETED, isSourceDeletedRefusal, type DocumentDownload, type DocumentLink } from '../documentSource'
+import {
+  emergencySearchBody, parsePatientSearchAnswer, patientSearchBody,
+  type EmergencySearchKeys, type OwnFacilityAccess, type PatientSearchAnswer, type PatientSearchKeys,
+} from './patientSearch'
 
 export interface Facility {
   id: string
@@ -49,6 +54,15 @@ export interface Actor {
   permissions: string[]
   facilities: Facility[]
   facility?: Facility
+  /**
+   * The staff product sites this login can open (hid-system INTERFACE_CONTRACT section 53, owner decision Q97: each
+   * staff site for its own job), in the fixed order ehr, lab, pharmacy, migrate, outreach. Worked out by Identity with
+   * the sign-in's own rule over all the account's active memberships, so the same on every site: ['outreach'] for a
+   * login with no facility yet (Q88), [] for a platform administrator with no membership. Staff actors only; an
+   * Identity before Q97 sends none, and then every site is offered as before (productSites.ts sitesThisLoginOpens).
+   * Copy only: Identity decides every sign-in and request.
+   */
+  products?: readonly StaffProductKey[]
 }
 
 /**
@@ -123,8 +137,19 @@ export interface StaffMfaActivation extends StaffSession {
   recoveryCodes: string[]
 }
 
+/**
+ * Why the desk registers a patient without a NIN (hid-system 0130, owner Q106; identity-api
+ * dto/register-without-nin.dto.ts NO_NIN_REASONS). Identity lists the ones it takes in `withoutNin.reasons`.
+ */
+export type NoNinReason = 'nin_service_unavailable' | 'no_nin' | 'not_carried' | 'child' | 'foreign_national'
+
 export interface RegistrationCapabilities {
-  nin: { enabled: boolean; state: string }
+  nin: { enabled: boolean; state: string; available?: boolean }
+  /**
+   * hid-system 0130 (ID-2, owner Q106): whether the desk may register a patient without a NIN, and why it may. A
+   * backend before 0130 sends no `withoutNin`, and deferred staging sends `{ enabled: false }` alone.
+   */
+  withoutNin?: { enabled: boolean; phoneRequiredUnlessChild?: boolean; reasons?: string[] }
   newPatientRegistrationRequiresNin: boolean
 }
 
@@ -136,6 +161,119 @@ export interface RegistrationCase {
   candidateCount: number
   candidates?: Array<{ patientId: string; fullName: string; dateOfBirth: string | null }>
   patient?: { patientId: string; hid: string }
+  /** hid-system ID-0: shown as "NIN Verified" or "NIN Not Verified". */
+  ninStatus?: 'verified' | 'not_verified'
+  /** hid-system 0130: 'none' when the desk registered the patient without a NIN. */
+  identityEvidence?: 'nin' | 'none'
+}
+
+/** Which registrations GET identity/registration-cases lists (SX-10): the caller's own, or every one at the facility. */
+export type RegistrationCaseView = 'mine' | 'facility'
+
+/**
+ * One registration in GET identity/registration-cases (SX-10): the case as GET :caseId reads it, without its possible
+ * matches, with the patient's name and date of birth as registered, whether the caller started it, and the name of the
+ * member who started it (hid-system #340).
+ */
+export interface RegistrationCaseListItem extends Omit<RegistrationCase, 'candidates'> {
+  fullName: string
+  /** YYYY-MM-DD. */
+  dateOfBirth: string | null
+  createdAt: string
+  updatedAt: string
+  createdByMe: boolean
+  /**
+   * The name of the member who started it (hid-system #340, SX-9's rule: their login's display name, else their staff
+   * record's full name). null when Identity has no name for them (the login was deleted, or neither name is set); absent
+   * from an Identity that does not send it yet. A name only: nothing else of theirs is sent.
+   */
+  createdByName?: string | null
+}
+
+/** A page of the list, newest first, with the opaque cursor of the next page; null on the last. */
+export interface RegistrationCaseList {
+  view: RegistrationCaseView
+  cases: RegistrationCaseListItem[]
+  nextCursor: string | null
+}
+
+/** The list's query: `view` always, each filter only when chosen. Never a Health ID, NIN or name. */
+export interface RegistrationCaseListQuery {
+  view: RegistrationCaseView
+  status?: RegistrationCase['status']
+  /** 'none': registered without a NIN; 'nin': registered with a NIN (hid-system 0130, ID-2). */
+  evidence?: 'none' | 'nin'
+  /** 1 to 100; Identity sends 50 when none is given. */
+  limit?: number
+  cursor?: string
+}
+
+/** A row as the page reads it: the fields every row shows, and the ones it is opened and kept by. */
+function isRegistrationCaseListItem(item: unknown): item is RegistrationCaseListItem {
+  if (!item || typeof item !== 'object') return false
+  const row = item as Partial<Record<keyof RegistrationCaseListItem, unknown>>
+  return typeof row.caseId === 'string' && typeof row.status === 'string' && typeof row.version === 'number'
+    && typeof row.fullName === 'string' && (row.dateOfBirth === null || typeof row.dateOfBirth === 'string')
+    && typeof row.createdAt === 'string' && typeof row.updatedAt === 'string' && typeof row.createdByMe === 'boolean'
+    // Who started it: a name or null, or left out by an Identity that does not send it yet; never anything else.
+    && (row.createdByName === undefined || row.createdByName === null || typeof row.createdByName === 'string')
+}
+
+/**
+ * The list as sent. An answer in another shape, or with any row in another shape, is an ordinary Error, which the page
+ * words with its own fallback, so a half-read list is never shown as the whole of it.
+ */
+export function parseRegistrationCaseList(value: unknown): RegistrationCaseList {
+  const answer = value as Partial<RegistrationCaseList> | null
+  if (!answer || typeof answer !== 'object' || !Array.isArray(answer.cases) || !answer.cases.every(isRegistrationCaseListItem)
+    || (answer.nextCursor !== null && answer.nextCursor !== undefined && typeof answer.nextCursor !== 'string')) {
+    throw new Error('The registration list answered in a shape this page does not read.')
+  }
+  return { view: answer.view === 'facility' ? 'facility' : 'mine', cases: answer.cases, nextCursor: answer.nextCursor ?? null }
+}
+
+/**
+ * POST identity/registration-cases/without-nin (hid-system 0130, docs/INTERFACE_CONTRACT.md ID-2). The phone and address
+ * go together, and are left out only for a child; the existing Health ID only when the patient says they have one.
+ */
+export interface RegisterWithoutNinInput {
+  firstName: string
+  lastName: string
+  dateOfBirth: string
+  gender?: 'female' | 'male' | 'intersex' | 'other' | 'unknown'
+  noNinReason: NoNinReason
+  phone?: string
+  addressLine?: string
+  city?: string
+  stateCode?: string
+  lga?: string
+  hasExistingHealthId: boolean
+  existingHealthId?: string | null
+}
+
+/** Its answer (201): the outcome only, never who might be the same person. */
+export interface RegisteredWithoutNin {
+  caseId: string
+  status: 'approved_new_identity' | 'review_required'
+  version: number
+  outcome: 'registered' | 'sent_for_review'
+  message?: string
+  identityEvidence: 'none'
+  ninStatus: 'verified' | 'not_verified'
+  replayed: boolean
+  patient?: { patientId: string; hid: string }
+}
+
+/**
+ * POST identity/patients/:patientId/nin (hid-system 0138, docs/INTERFACE_CONTRACT.md ID-6 "Verify NIN later"): the answer
+ * when the NIN is on the patient's record. It never carries the NIN or anything from the NIN record.
+ */
+export interface LinkedPatientNin {
+  patientId: string
+  outcome: 'nin_linked' | 'already_linked'
+  ninStatus: 'verified'
+  message?: string
+  replayed: boolean
 }
 
 export interface RegistrationEnrollment {
@@ -342,6 +480,11 @@ export interface Page<T> { items: T[]; nextCursor: string | null }
  * in flight, and one started before the change would answer with the old rows.
  */
 export interface PageRequest { readonly cursor?: string; readonly fresh?: boolean }
+/**
+ * A record list's page. `includeEnteredInError` (vitals on Novu since EHR-C8b, hid-system 0142) also lists the readings
+ * marked entered in error, which the list leaves out by default; a cursor is valid only for the choice it came with.
+ */
+export interface RecordsRequest extends PageRequest { readonly includeEnteredInError?: boolean }
 
 function pageQuery(page: PageRequest) {
   return { query: { limit: 50, ...(page.cursor ? { cursor: page.cursor } : {}) }, ...(page.fresh ? { dedupe: false } : {}) }
@@ -418,6 +561,33 @@ export interface Encounter {
   startedAt: string
   chiefComplaint: string | null
   rowVersion: number | string
+  /**
+   * Novu: true on the visit that holds the patient's imported paper records (EHR-C8a refuses to mark it entered in
+   * error, 409 IMPORTED_VISIT_NOT_ENTERED_IN_ERROR). Absent from an earlier backend.
+   */
+  importedPaperRecords?: boolean
+}
+
+/**
+ * EHR-C5, the one-call consultation (EHR_LIVE_CONTRACT.md "EHR-C5: one-call consultation", hid-system 4c843270
+ * CreateConsultationDto): each part is exactly the body of its own route. `vitals` is left out (New consultation takes
+ * none), and so is `reuseOpenVisit`: the call always saves on the open visit today (EHR-C1).
+ */
+export interface ConsultationInput {
+  visit: { encounterType: string; status: string; startedAt: string; chiefComplaint: string }
+  note?: { noteType: string; title: string; status: string; content: string }
+  diagnoses?: Array<{ codeSystem: string; code: string; display: string; clinicalStatus: string; verificationStatus: string }>
+}
+
+/**
+ * Its `201`: the visit with `reusedOpenVisit` (true when the open visit today was used, which keeps its own complaint),
+ * and each part as its own route answers it; `note` and `vitals` are null and `diagnoses` [] when not sent.
+ */
+export interface ConsultationSaved {
+  encounter: Encounter & { reusedOpenVisit: boolean }
+  note: ClinicalRecord | null
+  vitals: ClinicalRecord | null
+  diagnoses: ClinicalRecord[]
 }
 
 export type RecordKind = 'clinical-notes' | 'vitals' | 'diagnoses' | 'prescriptions' | 'lab-requests'
@@ -452,7 +622,19 @@ export type LabHandoff =
  * request also carries Lab's work item and `labHandoff`, both null unless the
  * request is active; an earlier EHR sends neither.
  */
-export type SavedRecord = ClinicalRecord & { labWorkItem?: unknown; labHandoff?: LabHandoff | null }
+export type SavedRecord = ClinicalRecord & { labWorkItem?: unknown; labHandoff?: LabHandoff | null; pharmacyHandoff?: unknown }
+
+/**
+ * What became of sending a prescription to this hospital's own pharmacy (hid-system 0133, INTERFACE_CONTRACT.md "EHR
+ * API: pharmacyHandoff"): on the answer to Activate, an edit or a resume, and to "Send to pharmacy" (own-pharmacy-send).
+ * `pending`, or `not_sent` with reason `unavailable`, may be sent again; every other answer may not until the
+ * prescription is read again. Read defensively (ehr-blue orders/ownPharmacySend.ts readPharmacyHandoff).
+ */
+export interface PharmacyHandoff {
+  readonly status: 'sent' | 'pending' | 'not_sent'
+  readonly reason?: 'no_pharmacy' | 'routed' | 'not_prescriber' | 'changed' | 'superseded' | 'not_allowed' | 'unavailable'
+  readonly message: string
+}
 
 export type VitalMeasurement = 'systolicMmhg' | 'diastolicMmhg' | 'pulseBpm' | 'temperatureC'
   | 'respiratoryRate' | 'oxygenSaturationPercent' | 'weightKg' | 'heightCm'
@@ -713,6 +895,30 @@ export interface WorkList<T> extends ReceivingAnswer {
    * such field.
    */
   cannotComplete?: boolean
+  /**
+   * Q123 A (hid-system #298): the Lagos calendar day ("YYYY-MM-DD") 90 days back. The lab and pharmacy lists hold open
+   * work of any age and done work received on or after it. Kept only when it is a real date (`keptSince`); an earlier
+   * backend sends no such field.
+   */
+  since?: string
+}
+
+/** A "YYYY-MM-DD" that names a real calendar day ("2026-02-30" does not). */
+function isCalendarDay(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const [year, month, day] = value.split('-').map(Number) as [number, number, number]
+  const date = new Date(Date.UTC(year, month - 1, day))
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+}
+
+/**
+ * A work list as answered, with `since` (Q123 A) dropped unless it is a real date: anything else is ignored rather than
+ * failing the list, as an earlier backend's answer without it is shown.
+ */
+function keptSince<T>(list: WorkList<T>): WorkList<T> {
+  if (list.since === undefined || isCalendarDay(list.since)) return list
+  const { since: _ignored, ...rest } = list
+  return rest
 }
 
 /**
@@ -875,6 +1081,12 @@ export interface PharmacyWorkItem {
   /** How much to hand over, as the prescriber wrote it (proposed 0107). The pharmacist still confirms it. */
   quantityToDispense?: number | null
   quantityUnit?: string | null
+  /**
+   * The prescription this facility's own EHR sent to Pharmacy: on own work only (pharmacy-api leaves it out of work
+   * another facility sent). An id the page never shows; with no `orderRoute` either, the item came from another facility
+   * whose card could not be read (pharmacyText.ts changedAfterOf).
+   */
+  sourceEhrPrescriptionId?: string | null
   /** Novu since P4c, only on work from a prescription another facility sent here. */
   orderRoute?: WorkItemOrderRoute
   /**
@@ -882,6 +1094,150 @@ export interface PharmacyWorkItem {
    * work (proposed, hid-system 0106), on own work too.
    */
   patient?: OrderRoutePatient
+  /**
+   * Where the item is at Pharmacy, and whether a pharmacist accepted it (hid-system ORD-4, Release B). Kept together, and
+   * only for a step and an `acceptedWith` this page knows (pharmacyStepsOf); absent from today's backend, and then every
+   * screen shows what it does today. `status: "accepted"` and `acceptedAt` keep their meaning: the pharmacy has it.
+   */
+  pharmacyStep?: PharmacyStep
+  pharmacistAcceptance?: PharmacistAcceptance | null
+  /**
+   * Present (always true) only on this facility's own item withdrawn by the prescribing team before it was dispensed
+   * (hid-system 0133 and ORD-2, pharmacy-api at 06f98040): it changed or was sent elsewhere after Pharmacy got it, so
+   * it can be neither accepted nor dispensed (Dispense answers 409 PHARMACY_PRESCRIPTION_NOT_DISPENSABLE). Read only
+   * through pharmacyText.ts withdrawnReasonOf.
+   */
+  withdrawn?: boolean
+  /**
+   * Why, kept only with `withdrawn: true`: `changed` (the prescribing team put it on hold, cancelled, corrected, edited
+   * or resumed it after it was sent) or `sent_elsewhere` (sent to another facility's pharmacy before it was dispensed).
+   * A code a page branches on, never shown as sent; pharmacy-api leaves it out (or null) for any other value.
+   */
+  withdrawnReason?: string | null
+  /**
+   * Present only on a dispensed item (reversed or not) whose prescription the prescribing team changed after its first
+   * dispensing (hid-system 0148, Q132 A): put on hold, cancelled, entered in error, edited or resumed. Read through
+   * changedAfterDispensingOf, and said only through pharmacyText.ts changedAfterOf. Absent means nothing to say.
+   */
+  changedAfterDispensing?: PharmacyChangedAfterDispensing
+}
+
+/** hid-system 0148 (Q132 A): the latest change the prescribing team made to a prescription after it was dispensed. */
+export type PharmacyChangeAfterDispensing = 'entered_in_error' | 'cancelled' | 'on_hold' | 'edited' | 'resumed'
+/**
+ * A dispensed item's `changedAfterDispensing` (hid-system 0148): `change` is the latest change, left out when it is one
+ * this page does not know; `changedAt` when it was made; `changeCount` how many changes there have been (1 or more).
+ */
+export interface PharmacyChangedAfterDispensing {
+  change?: PharmacyChangeAfterDispensing
+  changedAt: string
+  changeCount: number
+}
+
+/** hid-system ORD-4: a pharmacy work item's step. */
+export type PharmacyStep = 'received' | 'accepted' | 'dispensed' | 'dispensing_reversed'
+/** hid-system ORD-4: how the item came to be accepted (Accept, its first dispensing, an order route, a hand-off). */
+export type PharmacistAcceptedWith = 'accept' | 'dispensing' | 'order_route' | 'hand_off'
+export interface PharmacistAcceptance {
+  acceptedAt: string
+  acceptedByMembershipId: string
+  acceptedWith: PharmacistAcceptedWith
+}
+/** hid-system ORD-4: POST /pharmacy/work-items/:id/accept answers 201 (recorded) or 200 (`alreadyAccepted: true`). */
+export interface PharmacyAcceptance {
+  workItemId: string
+  pharmacyStep?: PharmacyStep
+  pharmacistAcceptance?: PharmacistAcceptance | null
+  alreadyAccepted: boolean
+}
+
+const PHARMACY_STEPS: ReadonlySet<string> = new Set<PharmacyStep>(['received', 'accepted', 'dispensed', 'dispensing_reversed'])
+const ACCEPTED_WITH: ReadonlySet<string> = new Set<PharmacistAcceptedWith>(['accept', 'dispensing', 'order_route', 'hand_off'])
+
+const stepsNotRead = () => new HidApiError(502, 'Prescriptions could not be read. Please try again.', { code: 'INVALID_RESPONSE', retryable: false })
+const filled = (value: unknown): value is string => typeof value === 'string' && value.length > 0
+
+/**
+ * An answer's `pharmacyStep` and `pharmacistAcceptance` by INTERFACE_CONTRACT ORD-4 "Screen change": both kept only for
+ * a step and an `acceptedWith` this page knows; both left out (the item reads as today) when the step is absent or
+ * either value is one it does not know (a newer pharmacy-api), so one such item never fails the whole list. Only a wrong
+ * type is refused, as an unreadable answer: a step that is not a string (null included); next to a known step, an
+ * acceptance missing or neither null nor an object; an `acceptedWith` that is not a string; with a known `acceptedWith`,
+ * an `acceptedAt` or `acceptedByMembershipId` that is not a non-empty string.
+ */
+export function pharmacyStepsOf<T extends object>(answer: T): T {
+  const { pharmacyStep: step, pharmacistAcceptance: acceptance, ...rest } = answer as T & { pharmacyStep?: unknown; pharmacistAcceptance?: unknown }
+  const bare = rest as T
+  if (step === undefined) return bare
+  if (typeof step !== 'string') throw stepsNotRead()
+  if (!PHARMACY_STEPS.has(step)) return bare
+  if (acceptance === null) return { ...bare, pharmacyStep: step as PharmacyStep, pharmacistAcceptance: null }
+  if (typeof acceptance !== 'object' || Array.isArray(acceptance)) throw stepsNotRead()
+  const { acceptedWith, acceptedAt, acceptedByMembershipId } = acceptance as Record<string, unknown>
+  if (typeof acceptedWith !== 'string') throw stepsNotRead()
+  if (!ACCEPTED_WITH.has(acceptedWith)) return bare
+  if (!filled(acceptedAt) || !filled(acceptedByMembershipId)) throw stepsNotRead()
+  return { ...bare, pharmacyStep: step as PharmacyStep,
+    pharmacistAcceptance: { acceptedAt, acceptedByMembershipId, acceptedWith: acceptedWith as PharmacistAcceptedWith } }
+}
+
+const CHANGES_AFTER_DISPENSING: ReadonlySet<string> = new Set<PharmacyChangeAfterDispensing>(['entered_in_error', 'cancelled', 'on_hold', 'edited', 'resumed'])
+
+/**
+ * An item's `changedAfterDispensing` by INTERFACE_CONTRACT 0148 (Q132 A), as @hid/api-client reads it. Absent, it is left
+ * out (nothing to say). It is a safety notice, so one that can't be read fails the whole list as an unreadable answer,
+ * never dropped in silence: a value that is not an object (null or an array included), a `changedAt` that is not a time,
+ * a `changeCount` that is not a whole number of 1 or more, or a `change` that is not a string. A `change` this page does
+ * not know (a newer pharmacy-api) is left out and the notice is kept, in its general words; other fields are left out.
+ */
+export function changedAfterDispensingOf<T extends object>(answer: T): T {
+  const { changedAfterDispensing: value, ...rest } = answer as T & { changedAfterDispensing?: unknown }
+  const bare = rest as T
+  if (value === undefined) return bare
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw stepsNotRead()
+  const { change, changedAt, changeCount } = value as Record<string, unknown>
+  if (!filled(changedAt) || Number.isNaN(Date.parse(changedAt))) throw stepsNotRead()
+  if (typeof changeCount !== 'number' || !Number.isSafeInteger(changeCount) || changeCount < 1) throw stepsNotRead()
+  if (change !== undefined && typeof change !== 'string') throw stepsNotRead()
+  const known = typeof change === 'string' && CHANGES_AFTER_DISPENSING.has(change)
+  return { ...bare, changedAfterDispensing: { ...(known ? { change: change as PharmacyChangeAfterDispensing } : {}), changedAt, changeCount } }
+}
+
+/**
+ * One member of the working facility, past or present, by membership (hid-system SX-9, GET
+ * /identity/facility-staff-names). `name` is null for a member whose login was deleted: the screen then says "Former
+ * staff member". Names only: no email, role, licence or account id is answered.
+ */
+export interface FacilityStaffName { membershipId: string; name: string | null; current: boolean }
+/** SX-9's answer: the facility's own members, current ones first; `complete` is false when more than 500 were left out. */
+export interface FacilityStaffNames { facilityId: string; staff: FacilityStaffName[]; complete: boolean }
+/** SX-9 refuses more than 100 ids in one read (400 VALIDATION_FAILED). */
+export const FACILITY_STAFF_NAMES_MAX_IDS = 100
+
+const namesNotRead = () => new HidApiError(502, 'Staff names could not be read. Please try again.', { code: 'INVALID_RESPONSE', retryable: false })
+
+/**
+ * SX-9's answer as INTERFACE_CONTRACT writes it, `{ facilityId, staff, complete }`. An answer that is not that shape is
+ * refused as unreadable; a row that is not `{ membershipId, name (a string or null), current }` is left out, so it is
+ * never shown as someone else's name.
+ */
+export function facilityStaffNamesOf(answer: unknown): FacilityStaffNames {
+  const record = answer && typeof answer === 'object' ? answer as Record<string, unknown> : null
+  if (!record || typeof record.facilityId !== 'string' || !Array.isArray(record.staff) || typeof record.complete !== 'boolean') throw namesNotRead()
+  const staff = record.staff.flatMap((row: unknown): FacilityStaffName[] => {
+    const { membershipId, name, current } = (row && typeof row === 'object' ? row : {}) as Record<string, unknown>
+    return filled(membershipId) && (name === null || filled(name)) && typeof current === 'boolean' ? [{ membershipId, name, current }] : []
+  })
+  return { facilityId: record.facilityId, staff, complete: record.complete }
+}
+
+/**
+ * A Pharmacy work list with each item's steps (pharmacyStepsOf) and changes after dispensing (changedAfterDispensingOf)
+ * read; a list in another shape is left as it came.
+ */
+function pharmacyListOf(list: WorkList<PharmacyWorkItem>): WorkList<PharmacyWorkItem> {
+  return Array.isArray(list?.items) ? { ...list, items: list.items.map(item => item && typeof item === 'object'
+    ? changedAfterDispensingOf(pharmacyStepsOf(item)) : item) } : list
 }
 
 /**
@@ -1404,6 +1760,22 @@ export interface OutreachCase {
    * the same campaign has the same phone number, or the same name and age. A hint only: the registration is saved.
    */
   possibleDuplicate?: boolean
+  /** Where the person lives ("Area, town or LGA"), null when none was given; absent from an Outreach before 0118. */
+  area?: string | null
+  /** Whether health checks are recorded for this registration (0118); absent from an earlier Outreach. */
+  hasScreening?: boolean
+  /**
+   * The Health ID made for this person at outreach (outreach-api 0119), null while none; absent from an earlier Outreach,
+   * which makes none. With `healthIdCreatedByOutreach`, whether outreach made it.
+   */
+  healthId?: string | null
+  healthIdCreatedByOutreach?: boolean
+}
+
+/** A page of registration cases (outreachCasesPage), with the cursor of the next page; null on the last. */
+export interface OutreachCasesPage {
+  readonly items: OutreachCase[]
+  readonly nextCursor: string | null
 }
 
 /** The languages the registration notice is given in; any but English means it was read aloud in that language. */
@@ -1431,7 +1803,74 @@ export interface OutreachCaseInput {
   ageYears: number
   phone?: string
   operationalNotes?: string
+  /** "Area, town or LGA", up to 100 characters (0118). */
+  area?: string
   consent?: OutreachConsent
+}
+
+/** A blood sugar reading's unit and when it was taken (outreach-api screening, 0118). */
+export type OutreachGlucoseUnit = 'mmol/L' | 'mg/dL'
+export type OutreachGlucoseTiming = 'fasting' | 'random'
+export type OutreachMalariaRdt = 'positive' | 'negative' | 'not_done'
+export type OutreachHearing = 'pass' | 'refer' | 'not_done'
+export interface OutreachMedicineGiven { name: string; dose?: string | null }
+
+/**
+ * A registration's health checks as outreach-api 0118 takes them: the whole screening each time, null for anything not
+ * recorded. Blood pressure takes both numbers or neither; a blood sugar value takes its unit and timing; referredTo only
+ * with referred true.
+ */
+export interface OutreachScreeningInput {
+  bpSystolic: number | null
+  bpDiastolic: number | null
+  pulseBpm: number | null
+  temperatureC: number | null
+  weightKg: number | null
+  heightCm: number | null
+  glucoseValue: number | null
+  glucoseUnit: OutreachGlucoseUnit | null
+  glucoseTiming: OutreachGlucoseTiming | null
+  malariaRdt: OutreachMalariaRdt | null
+  hearingLeft: OutreachHearing | null
+  hearingRight: OutreachHearing | null
+  mainComplaint: string | null
+  seenByClinician: boolean | null
+  clinicianName: string | null
+  outcome: string | null
+  medicinesGiven: OutreachMedicineGiven[] | null
+  referred: boolean | null
+  referredTo: string | null
+}
+
+/** A saved screening: what was sent, and who saved it when, at its version (the ETag the next save sends as If-Match). */
+export interface OutreachScreening extends OutreachScreeningInput {
+  caseId: string
+  version: number
+  recordedAt: string
+  recordedByMembershipId: string
+  updatedAt: string
+}
+
+/** How the code for an assisted Health ID is sent (0119): email, or a text message (not available yet). */
+export type OutreachHealthIdChannel = 'email' | 'sms'
+
+/** The code sent for an assisted Health ID (health-id/start): where it went, masked, and when another may be sent. */
+export interface OutreachHealthIdStart {
+  channel: OutreachHealthIdChannel
+  expiresAt: string
+  destinationHint: string
+  resendAfterSeconds: number
+}
+
+/** The Health ID made at outreach, and the registration, now linked to it (health-id/confirm). */
+export interface OutreachHealthIdCreated {
+  healthId: string
+  registration: OutreachCase
+}
+
+/** An unverified Health ID (health-id/create-unverified): with its claim code, answered this once only. */
+export interface OutreachUnverifiedHealthId extends OutreachHealthIdCreated {
+  claimCode: string
 }
 
 /**
@@ -1735,6 +2174,9 @@ async function stillThisAccount(actorId: string | null): Promise<boolean> {
  */
 export type StaffSessionCheck = 'ended' | 'alive' | 'unknown'
 
+/** A session check that may also say no answer came for want of a connection (checkStaffSessionReach). */
+export type StaffSessionReach = StaffSessionCheck | 'offline'
+
 /**
  * Whether the session `actorId` held in generation `sentIn` has really ended,
  * after a request found it refused. The server is asked directly, restoring the
@@ -1746,13 +2188,43 @@ export type StaffSessionCheck = 'ended' | 'alive' | 'unknown'
  * the next one.
  */
 async function checkStaffSession(actorId: string, sentIn: number): Promise<StaffSessionCheck> {
+  return await askStaffSession(actorId, sentIn, false) as StaffSessionCheck
+}
+
+/**
+ * The same question for an outreach workspace (staff/App.tsx), which also says when no answer came because there is no
+ * connection ('offline': no network, a timeout, or the browser knows it is offline), so the volunteer can keep
+ * working. A refusal (401, 403) or any other answer is never 'offline'. It waits at most 10 seconds and is not
+ * repeated: the workspace asks again by itself while there is no signal.
+ */
+async function checkStaffSessionReach(actorId: string, sentIn: number): Promise<StaffSessionReach> {
+  return askStaffSession(actorId, sentIn, true)
+}
+
+/** Whether a check got no answer because there is no connection: no network, a timeout, or the browser offline. */
+function noSignal(error: unknown): boolean {
+  if (isHidApiError(error)) {
+    if (error.code === 'REQUEST_CANCELLED') return false
+    if (error.code === 'NETWORK_ERROR' || error.code === 'REQUEST_TIMEOUT' || error.status === 0) return true
+  } else if (isConnectionFailure(error)) return true
+  return typeof navigator !== 'undefined' && navigator.onLine === false && !(isHidApiError(error) && error.status > 0)
+}
+
+const REACH_CHECK_TIMEOUT_MS = 10_000
+
+async function askStaffSession(actorId: string, sentIn: number, reach: boolean): Promise<StaffSessionReach> {
   let session: StaffSession
+  const offline = (error: unknown) => reach && noSignal(error)
   // A read of its own: one already in flight may have reached the server before the refusal.
-  try { session = await client.get<StaffSession>('/api/v1/auth/session', { auth: 'optional', dedupe: false }) }
+  try {
+    session = await client.get<StaffSession>('/api/v1/auth/session', reach
+      ? { auth: 'optional', dedupe: false, timeoutMs: REACH_CHECK_TIMEOUT_MS, retry: NO_RETRY }
+      : { auth: 'optional', dedupe: false })
+  }
   catch (error) {
-    if (!endsStaffSession(error) || staffSessionGeneration() !== sentIn) return 'unknown'
+    if (!endsStaffSession(error) || staffSessionGeneration() !== sentIn) return offline(error) && staffSessionGeneration() === sentIn ? 'offline' : 'unknown'
     try { session = await refreshStaffSession() }
-    catch (refused) { return endsStaffSession(refused) ? 'ended' : 'unknown' }
+    catch (refused) { return endsStaffSession(refused) ? 'ended' : offline(refused) ? 'offline' : 'unknown' }
   }
   if (typeof session?.actor?.id !== 'string') return 'unknown'
   if (!isSessionOf(session, actorId)) return 'ended'
@@ -1850,6 +2322,14 @@ export interface ProviderEnrollmentProfile {
  * answers 503 UPSTREAM_UNAVAILABLE, so this only bounds a hung connection.
  */
 export const PROVIDER_ENROLLMENT_START_TIMEOUT_MS = 35_000
+/**
+ * How long outreach waits (health #243 review): the gateway allows 60 s on the Health ID routes and outreach-api answers
+ * within about 35 s, so a code sent or confirmed (safe to send again with its key) waits 40 s, and an unverified Health
+ * ID, whose claim code is answered once only, 45 s. The health-checks read gives up after 10 s.
+ */
+const OUTREACH_HEALTH_ID_TIMEOUT_MS = 40_000
+const OUTREACH_UNVERIFIED_HEALTH_ID_TIMEOUT_MS = 45_000
+const OUTREACH_SCREENING_READ_TIMEOUT_MS = 10_000
 
 export const providerEnrollmentApi = {
   /**
@@ -2178,6 +2658,7 @@ export const staffApi = {
   refresh: () => refreshStaffSession(),
   logout: signOut,
   checkSession: checkStaffSession,
+  checkSessionReach: checkStaffSessionReach,
   // The second steps of staff sign-in need no Turnstile token, CSRF token or session: the challenge
   // cookie is their credential. Under /api/v1/auth/ with auth 'none', a 401 there (a wrong code, a
   // spent challenge) is never refreshed and never taken for the end of a session.
@@ -2213,6 +2694,15 @@ export const staffApi = {
   saveFacilityProfile: (facilityId: string, profile: FacilityProfileValues, version: number, idempotencyKey: string) =>
     client.post<FacilityProfileSaved>('/api/v1/identity/facility-profile', profile,
       { headers: { ...facilityHeaders(facilityId, 'healthcare-operations'), 'If-Match': `"${version}"`, ...keyHeaders(idempotencyKey) } }),
+  // The names of the working facility's members by membership (hid-system SX-9): any member active there, no permission
+  // beyond membership, read under healthcare operations whatever is sent. Only the ids asked for, 1 to 100 of them.
+  facilityStaffNames: (facilityId: string, membershipIds: readonly string[]) => {
+    if (membershipIds.length < 1 || membershipIds.length > FACILITY_STAFF_NAMES_MAX_IDS) {
+      return Promise.reject(new RangeError(`Ask for 1 to ${FACILITY_STAFF_NAMES_MAX_IDS} staff names at a time.`))
+    }
+    return client.get<unknown>('/api/v1/identity/facility-staff-names', { query: { membershipIds: membershipIds.join(',') },
+      headers: facilityHeaders(facilityId, 'healthcare-operations'), dedupe: false, retry: NO_RETRY }).then(facilityStaffNamesOf)
+  },
   setOnePersonLab: (facilityId: string, enabled: boolean, reason: string) =>
     client.post<OnePersonLabChange>('/api/v1/identity/facility-settings/one-person-lab', { enabled, reason },
       { headers: facilityHeaders(facilityId, 'healthcare-operations') }),
@@ -2228,10 +2718,36 @@ export const staffApi = {
   registrationCapabilities: (facilityId: string) =>
     client.get<RegistrationCapabilities>('/api/v1/identity/registration-capabilities',
       { headers: facilityHeaders(facilityId, 'healthcare-operations') }),
+  // A QoreID check where it is switched on (hid-system Q108), which can take longer than the usual 15 s (ninCheck.ts).
   resolveNin: (facilityId: string, input: ResolveNinInput, idempotencyKey: string) =>
     client.post<RegistrationCase>('/api/v1/identity/nin/resolve',
       { ...input, purpose: 'healthcare-operations' },
+      { headers: { ...facilityHeaders(facilityId, 'healthcare-operations'), ...keyHeaders(idempotencyKey) }, timeoutMs: NIN_CHECK_TIMEOUT_MS }),
+  // hid-system 0130: a patient registered at the desk without a NIN (healthcare operations, one key per request).
+  registerWithoutNin: (facilityId: string, input: RegisterWithoutNinInput, idempotencyKey: string) =>
+    client.post<RegisteredWithoutNin>('/api/v1/identity/registration-cases/without-nin',
+      { ...input, purpose: 'healthcare-operations' },
       { headers: { ...facilityHeaders(facilityId, 'healthcare-operations'), ...keyHeaders(idempotencyKey) } }),
+  // hid-system 0138 (ID-6): a NIN checked with QoreID and added to this facility's own patient registered without one. The
+  // NIN goes only in the body; a QoreID check can take longer than the usual 15 s (ninCheck.ts), and is never resent here.
+  linkPatientNin: (facilityId: string, patientId: string, nin: string, idempotencyKey: string) =>
+    client.post<LinkedPatientNin>(`/api/v1/identity/patients/${encodeURIComponent(patientId)}/nin`,
+      { nin, purpose: 'healthcare-operations' },
+      { headers: { ...facilityHeaders(facilityId, 'healthcare-operations'), ...keyHeaders(idempotencyKey) }, timeoutMs: NIN_CHECK_TIMEOUT_MS }),
+  // SX-10: the desk's own registrations (view mine), or every one at the facility for an approver (view facility), a
+  // page at a time, newest first. Only the keys Identity takes are sent (it refuses any other), never a Health ID, NIN
+  // or name. Each page read is audited, so it is read when asked for, never on a timer.
+  listRegistrationCases: async (facilityId: string, query: RegistrationCaseListQuery, signal?: AbortSignal): Promise<RegistrationCaseList> =>
+    parseRegistrationCaseList(await client.get<unknown>('/api/v1/identity/registration-cases', {
+      query: {
+        view: query.view,
+        ...(query.status ? { status: query.status } : {}),
+        ...(query.evidence ? { evidence: query.evidence } : {}),
+        ...(query.limit !== undefined ? { limit: query.limit } : {}),
+        ...(query.cursor ? { cursor: query.cursor } : {}),
+      },
+      headers: facilityHeaders(facilityId, 'healthcare-operations'), signal, dedupe: false,
+    })),
   registrationCase: (facilityId: string, caseId: string) =>
     client.get<RegistrationCase>(`/api/v1/identity/registration-cases/${encodeURIComponent(caseId)}`,
       { headers: facilityHeaders(facilityId, 'healthcare-operations') }),
@@ -2267,12 +2783,35 @@ export const staffApi = {
   requestAccess: (facilityId: string, hid: string, scope: 'read_records' | 'write_records', reason: string, durationMinutes: number) =>
     client.post<AccessRequest>('/api/v1/identity/access-requests', { hid: hid.trim().toUpperCase(), scope, reason, durationMinutes },
       { headers: facilityHeaders(facilityId) }),
+  // A patient's Access PIN opens their records for 24 hours, to see and add to (owner, 10 Nov 2026): hid-system's
+  // database (0122, live since 17 Nov 2026) gives 1440 minutes whatever is asked. The call asks for 60, which Identity
+  // accepts (5 to 1440). The website ships only with that backend (config/production-release-dependencies.json pins it),
+  // since before 0122 a PIN gave 60 minutes of reading only and the wording here would not be true.
   verifyPin: (facilityId: string, hid: string, pin: string) =>
     client.post<GrantResult>('/api/v1/identity/standard-access/pin', { hid: hid.trim().toUpperCase(), pin, durationMinutes: 60 },
       { headers: facilityHeaders(facilityId) }),
   breakGlass: (facilityId: string, hid: string, reason: string) =>
     client.post<GrantResult>('/api/v1/identity/break-glass', { hid: hid.trim().toUpperCase(), reason, durationMinutes: 30 },
       { headers: facilityHeaders(facilityId, 'emergency') }),
+  // Break-glass for a card of this member's own emergency search (ID-5, 0132): the card's matchRef stands for the patient,
+  // never with a Health ID. The rest of the request, and the answer, are today's.
+  breakGlassByMatchRef: (facilityId: string, matchRef: string, reason: string) =>
+    client.post<GrantResult>('/api/v1/identity/break-glass', { matchRef, reason, durationMinutes: 30 },
+      { headers: facilityHeaders(facilityId, 'emergency') }),
+  // Staff patient search (0132): the keys in the body, never in an address; cards carry a matchRef, never a Health ID.
+  searchPatients: async (facilityId: string, keys: PatientSearchKeys): Promise<PatientSearchAnswer> =>
+    parsePatientSearchAnswer(await client.post<unknown>('/api/v1/identity/patient-search', patientSearchBody(keys),
+      { headers: facilityHeaders(facilityId, 'direct-care') })),
+  // Emergency search (0132, ID-3b): exact name and date of birth, with the reason typed first; at most 5 cards.
+  emergencySearchPatients: async (facilityId: string, keys: EmergencySearchKeys): Promise<PatientSearchAnswer> =>
+    parsePatientSearchAnswer(await client.post<unknown>('/api/v1/identity/patient-search/emergency', emergencySearchBody(keys),
+      { headers: facilityHeaders(facilityId, 'emergency') })),
+  // Open this facility's own patient for 24 hours without a PIN (0131): doctors, nurses and clinicians. Exactly one of the
+  // Health ID (in the body) or the patient id.
+  openOwnFacilityPatient: (facilityId: string, patient: { hid: string } | { patientId: string }) =>
+    client.post<OwnFacilityAccess>('/api/v1/identity/own-facility-access',
+      'hid' in patient ? { hid: patient.hid.trim().toUpperCase() } : { patientId: patient.patientId },
+      { headers: facilityHeaders(facilityId, 'direct-care') }),
   closeGrant: (facilityId: string, grantId: string, reason: string) =>
     client.post<GrantResult>(`/api/v1/identity/consent-grants/${encodeURIComponent(grantId)}/close`, { reason },
       { headers: facilityHeaders(facilityId) }),
@@ -2295,6 +2834,12 @@ export const staffApi = {
   // One encounter, read afresh: the documented one may be on a page not shown.
   encounter: (facilityId: string, patientId: string, encounterId: string) =>
     client.get<Encounter>(encounterPath(patientId, encounterId), { headers: facilityHeaders(facilityId), dedupe: false }),
+  // The chart summary (EHR-C4, hid-system 4c843270): one call for what the chart opens with, direct care at the selected
+  // facility, never cached (the EHR answers no-store). Passed through unparsed: the patient page reads it
+  // (ehr-blue/clinical/patients/chartSummary.ts). An EHR before EHR-C4 answers 404, and the page reads today's lists.
+  chartSummary: (facilityId: string, patientId: string, signal?: AbortSignal) =>
+    client.get<unknown>(`/api/v1/ehr/patients/${encodeURIComponent(patientId)}/chart-summary`,
+      { headers: facilityHeaders(facilityId, 'direct-care'), signal, dedupe: false }),
   patientChat: async (facilityId:string,patientId:string,question:string,signal?:AbortSignal) =>
     parseStagingPatientChat(await client.post<unknown>(`/api/v1/ehr/patients/${encodeURIComponent(patientId)}/chat`,
       {question:stagingChatQuestion(question)},{headers:facilityHeaders(facilityId),signal,timeoutMs:65_000})),
@@ -2366,6 +2911,12 @@ export const staffApi = {
   createEncounter: (facilityId: string, patientId: string, input: { encounterType: string; status: string; startedAt: string; chiefComplaint: string }, idempotencyKey?: string) =>
     client.post<Encounter>(patientPath(patientId), input,
       { headers: { ...facilityHeaders(facilityId), ...keyHeaders(idempotencyKey) } }),
+  // EHR-C5: the visit, its note and its diagnoses in one call, all or nothing (403 CONSENT_REQUIRED, 409
+  // IDEMPOTENCY_KEY_REUSED and the parts' own refusals; nothing is saved on any of them). A backend before it answers 404.
+  // The caller keeps one key per consultation, so pressing again after no answer replays the same save.
+  createConsultation: (facilityId: string, patientId: string, input: ConsultationInput, idempotencyKey: string) =>
+    client.post<ConsultationSaved>(`/api/v1/ehr/patients/${encodeURIComponent(patientId)}/consultations`, input,
+      { headers: { ...facilityHeaders(facilityId), ...keyHeaders(idempotencyKey) } }),
   updateEncounter: (facilityId: string, patientId: string, encounterId: string,
     input: { expectedRowVersion: number; changeReason: string; status: string; endedAt?: string }) =>
     client.request<Encounter>({ method: 'PATCH', path: encounterPath(patientId, encounterId), body: input,
@@ -2373,12 +2924,16 @@ export const staffApi = {
   // Novu since P4c a lab request or prescription page also says whether orders between facilities are on; with the
   // wrong-patient report (item 3, hid-system 0088) it also answers wrongPatientReports: true, and with the late correction
   // (D17, hid-system 0090) lateCorrection: true (an earlier backend, nothing).
-  records: (facilityId: string, patientId: string, encounterId: string, kind: RecordKind, page: PageRequest = {}) =>
-    client.get<Page<ClinicalRecord> & { crossFacilityOrders?: boolean; wrongPatientReports?: boolean; lateCorrection?: boolean }>(`${encounterPath(patientId, encounterId)}/${kind}`, { ...pageQuery(page), headers: facilityHeaders(facilityId) }),
+  records: (facilityId: string, patientId: string, encounterId: string, kind: RecordKind, page: RecordsRequest = {}) => {
+    const request = pageQuery(page)
+    const query = page.includeEnteredInError ? { ...request.query, includeEnteredInError: 'true' } : request.query
+    return client.get<Page<ClinicalRecord> & { crossFacilityOrders?: boolean; wrongPatientReports?: boolean; lateCorrection?: boolean }>(`${encounterPath(patientId, encounterId)}/${kind}`, { ...request, query, headers: facilityHeaders(facilityId) })
+  },
   createRecord: (facilityId: string, patientId: string, encounterId: string, kind: RecordKind, input: object, idempotencyKey?: string) =>
     client.post<SavedRecord>(`${encounterPath(patientId, encounterId)}/${kind}`, input,
       { headers: { ...facilityHeaders(facilityId), ...keyHeaders(idempotencyKey) } }),
-  // A status PATCH: diagnoses have no status field and vitals are corrected, never patched. A prescription's Activate or
+  // A status PATCH: diagnoses have no status field, and vitals are corrected (correctVital) or marked entered in error
+  // (markVitalEnteredInError), never patched here. A prescription's Activate or
   // Resume after an allergy warning (0124) also carries allergyAcknowledgement; leave it out otherwise.
   updateRecord: (facilityId: string, patientId: string, encounterId: string, kind: StatusRecordKind,
     recordId: string, input: { expectedRowVersion: number; changeReason: string; status: string; allergyAcknowledgement?: AllergyAcknowledgement }) =>
@@ -2393,6 +2948,15 @@ export const staffApi = {
   vitalCorrections: (facilityId: string, patientId: string, encounterId: string, vitalId: string) =>
     client.get<VitalCorrection[]>(`${encounterPath(patientId, encounterId)}/vitals/${encodeURIComponent(vitalId)}/corrections`,
       { headers: facilityHeaders(facilityId) }),
+  // EHR-C8b (Novu, hid-system 0142): withdraws one whole reading for good, at the version read, with the reason the
+  // route requires (3 to 500 characters). Its body is exactly these three; no Idempotency-Key (the row version guards
+  // it). 409 VITAL_ALREADY_ENTERED_IN_ERROR, 412 VERSION_CONFLICT, 404 VITAL_NOT_FOUND, 503 VITALS_STATUS_UNAVAILABLE.
+  markVitalEnteredInError: (facilityId: string, patientId: string, encounterId: string, vitalId: string,
+    input: { expectedRowVersion: number; changeReason: string }) =>
+    client.request<ClinicalRecord>({ method: 'PATCH',
+      path: `${encounterPath(patientId, encounterId)}/vitals/${encodeURIComponent(vitalId)}`,
+      body: { expectedRowVersion: input.expectedRowVersion, status: 'entered_in_error', changeReason: input.changeReason },
+      headers: facilityHeaders(facilityId) }),
   correctVital: (facilityId: string, patientId: string, encounterId: string, vitalId: string,
     input: { expectedRowVersion: number; changeReason: string; replacementValues: VitalMeasurements }, idempotencyKey?: string) =>
     client.post<VitalCorrection>(`${encounterPath(patientId, encounterId)}/vitals/${encodeURIComponent(vitalId)}/corrections`, input,
@@ -2408,6 +2972,15 @@ export const staffApi = {
       { expectedRowVersion, reason, ...(allergyAcknowledgement
         ? { allergyAcknowledgement: { reason: allergyAcknowledgement.reason, warningToken: allergyAcknowledgement.warningToken } } : {}) },
       { headers: { ...facilityHeaders(facilityId), ...keyHeaders(idempotencyKey) } }),
+  // "Send to pharmacy" for the prescriber (hid-system 0133): sends their active prescription to this hospital's own
+  // pharmacy at the version read, or tries a pending send again. No Idempotency-Key: sending twice sends once. The
+  // allergy acknowledgement goes only after the EHR's allergy warning (0117). Answers `{ pharmacyHandoff }`.
+  ownPharmacySend: (facilityId: string, patientId: string, encounterId: string, prescriptionId: string,
+    expectedRowVersion: number, allergyAcknowledgement?: AllergyAcknowledgement | null) =>
+    client.post<{ pharmacyHandoff?: unknown }>(`${encounterPath(patientId, encounterId)}/prescriptions/${encodeURIComponent(prescriptionId)}/own-pharmacy-send`,
+      { expectedRowVersion, ...(allergyAcknowledgement
+        ? { allergyAcknowledgement: { reason: allergyAcknowledgement.reason, warningToken: allergyAcknowledgement.warningToken } } : {}) },
+      { headers: facilityHeaders(facilityId) }),
   // Sends (or sends again) a saved active lab request to Lab at the version read
   // (hid-system #56). The body is exactly SendLabRequestToLabDto; the caller keeps
   // one key per attempt, so pressing again after no answer is the same send.
@@ -2463,7 +3036,7 @@ export const staffApi = {
   },
 
   labWorkItems: (facilityId: string) =>
-    client.get<WorkList<LabWorkItem>>('/api/v1/lab/work-items', { headers: facilityHeaders(facilityId) }),
+    client.get<WorkList<LabWorkItem>>('/api/v1/lab/work-items', { headers: facilityHeaders(facilityId) }).then(keptSince),
   createLabAccession: (facilityId: string, workItemId: string, specimenType: string, reason: string) =>
     client.post<LabAccession>(`/api/v1/lab/work-items/${encodeURIComponent(workItemId)}/accession`,
       { requirements: [{ specimenType }], reason },
@@ -2524,7 +3097,13 @@ export const staffApi = {
     client.get<LabOrderReleasedResults>(`/api/v1/lab/ehr-orders/${encodeURIComponent(labRequestId)}/released-results`,
       { headers: facilityHeaders(facilityId, purpose), dedupe: false }),
   pharmacyWorkItems: (facilityId: string) =>
-    client.get<WorkList<PharmacyWorkItem>>('/api/v1/pharmacy/work-items', { headers: facilityHeaders(facilityId) }),
+    client.get<WorkList<PharmacyWorkItem>>('/api/v1/pharmacy/work-items', { headers: facilityHeaders(facilityId) }).then(keptSince).then(pharmacyListOf),
+  // A pharmacist takes the item on (hid-system ORD-4): the body is exactly the item's version, with no reason. The key is
+  // the caller's, so a retry of the same press sends the same one and records nothing twice.
+  acceptPharmacyWorkItem: (facilityId: string, item: Pick<PharmacyWorkItem, 'id' | 'version'>, idempotencyKey: string) =>
+    client.post<PharmacyAcceptance>(`/api/v1/pharmacy/work-items/${encodeURIComponent(item.id)}/accept`,
+      { expectedWorkItemVersion: item.version },
+      { headers: { ...facilityHeaders(facilityId), ...keyHeaders(idempotencyKey) } }).then(pharmacyStepsOf),
   dispense: (facilityId: string, item: PharmacyWorkItem, quantityDispensed: number, quantityUnit: string, reason: string) =>
     client.post<unknown>(`/api/v1/pharmacy/work-items/${encodeURIComponent(item.id)}/dispensings`,
       { expectedWorkItemVersion: item.version, quantityDispensed, quantityUnit, reason },
@@ -2618,6 +3197,30 @@ export const staffApi = {
       { headers: facilityHeaders(facilityId) }),
   outreachCases: (facilityId: string) =>
     client.get<OutreachCase[]>('/api/v1/outreach/registration-cases', { headers: facilityHeaders(facilityId) }),
+  /**
+   * One page of registration cases, for an export (hid-system#247): up to `limit` (1 to 500), older than the cursor
+   * `before`, of one campaign when `campaignId` is given. The answer is the list's own array; X-Next-Cursor, when sent,
+   * names the next page. An Outreach before paging ignores the query and sends its newest 100 with no cursor. Without
+   * `limit` (the Outreach list's first read) nothing but `campaignId` is asked: the request is the list's own, the newest
+   * 100, and a paging Outreach still says whether more are left.
+   */
+  outreachCasesPage: async (facilityId: string, query: { campaignId?: string; limit?: number; before?: string }): Promise<OutreachCasesPage> => {
+    let cursor: string | null = null
+    const items = await client.get<unknown>('/api/v1/outreach/registration-cases', {
+      headers: facilityHeaders(facilityId), query: { limit: query.limit, campaignId: query.campaignId, before: query.before }, dedupe: false,
+      onResponseHeaders: headers => { cursor = headers.get('X-Next-Cursor')?.trim() || null },
+    })
+    if (!Array.isArray(items) || items.some(item => !item || typeof item !== 'object' || typeof (item as OutreachCase).id !== 'string')) {
+      throw new Error('The registrations answered in a shape this page does not read.')
+    }
+    return { items: items as OutreachCase[], nextCursor: cursor }
+  },
+  /**
+   * Records that registrations were exported (an audit row; Outreach answers 204). Sent after the file is saved, and never
+   * waited on: an Outreach without the route answers 404 or 405.
+   */
+  recordOutreachExport: (facilityId: string, input: { format: 'csv' | 'xlsx' | 'docx' | 'pdf'; count: number; campaignId?: string }) =>
+    client.post<void>('/api/v1/outreach/registration-cases/exports', input, { headers: facilityHeaders(facilityId) }),
   linkExistingOutreachCase: (facilityId: string, registrationCase: OutreachCase, canonicalPatientId: string, reason: string) =>
     client.post<OutreachCase>(`/api/v1/outreach/registration-cases/${encodeURIComponent(registrationCase.id)}/link-existing`,
       { canonicalPatientId, expectedVersion: registrationCase.rowVersion, reason },
@@ -2628,6 +3231,43 @@ export const staffApi = {
     command: { localCommandId: string; temporaryPatientId: string }) =>
     client.post<OutreachCase>('/api/v1/outreach/registration-cases', { ...input, ...command },
       { headers: { ...facilityHeaders(facilityId), 'Idempotency-Key': command.localCommandId } }),
+
+  /**
+   * A registration's health checks (outreach-api 0118, proposed): `{ screening: null }` until any are saved. An Outreach
+   * without the route answers 404 NOT_FOUND or API_ROUTE_NOT_FOUND, and the page then shows no Health checks section.
+   */
+  outreachScreening: (facilityId: string, caseId: string, signal?: AbortSignal) =>
+    client.get<{ screening: OutreachScreening | null }>(`/api/v1/outreach/registration-cases/${encodeURIComponent(caseId)}/screening`,
+      // Tried once for 10 s: a case opened with no signal says so quickly, and Try again is on the page.
+      { headers: facilityHeaders(facilityId), signal, dedupe: false, retry: NO_RETRY, timeoutMs: OUTREACH_SCREENING_READ_TIMEOUT_MS }),
+  /**
+   * Saves the whole screening: 201 the first time (no If-Match), 200 after, against the version read (If-Match, 412
+   * VERSION_CONFLICT when it changed since). The caller holds the Idempotency-Key, one per save attempt and the same on a
+   * retry of that attempt.
+   */
+  saveOutreachScreening: (facilityId: string, caseId: string, input: OutreachScreeningInput,
+    write: { idempotencyKey: string; version?: number }) =>
+    client.request<{ screening: OutreachScreening }>({ method: 'PUT',
+      path: `/api/v1/outreach/registration-cases/${encodeURIComponent(caseId)}/screening`, body: input,
+      headers: { ...facilityHeaders(facilityId), 'Idempotency-Key': write.idempotencyKey,
+        ...(write.version !== undefined ? { 'If-Match': `"${write.version}"` } : {}) } }),
+
+  /**
+   * Assisted Health ID (outreach-api 0119, proposed; each way ships on its own): a code sent to the email the person gives
+   * (or by text message, not available yet), then confirmed; or, with no email or phone, an unverified Health ID with a
+   * claim code. Never sent again by itself: the caller holds the key, a new one for each code sent, each confirmation and
+   * each unverified Health ID, and the same on a retry of that attempt.
+   */
+  startOutreachHealthId: (facilityId: string, caseId: string, body: { channel: 'email'; email: string } | { channel: 'sms' }, idempotencyKey: string) =>
+    client.post<OutreachHealthIdStart>(`/api/v1/outreach/registration-cases/${encodeURIComponent(caseId)}/health-id/start`, body,
+      { headers: { ...facilityHeaders(facilityId), 'Idempotency-Key': idempotencyKey }, retry: NO_RETRY, timeoutMs: OUTREACH_HEALTH_ID_TIMEOUT_MS }),
+  confirmOutreachHealthId: (facilityId: string, caseId: string, code: string, idempotencyKey: string) =>
+    client.post<OutreachHealthIdCreated>(`/api/v1/outreach/registration-cases/${encodeURIComponent(caseId)}/health-id/confirm`, { code },
+      { headers: { ...facilityHeaders(facilityId), 'Idempotency-Key': idempotencyKey }, retry: NO_RETRY, timeoutMs: OUTREACH_HEALTH_ID_TIMEOUT_MS }),
+  createUnverifiedOutreachHealthId: (facilityId: string, caseId: string, idempotencyKey: string) =>
+    client.post<OutreachUnverifiedHealthId>(`/api/v1/outreach/registration-cases/${encodeURIComponent(caseId)}/health-id/create-unverified`, {},
+      // Its claim code is answered this once only, so the website waits longer than outreach-api does (about 35 s).
+      { headers: { ...facilityHeaders(facilityId), 'Idempotency-Key': idempotencyKey }, retry: NO_RETRY, timeoutMs: OUTREACH_UNVERIFIED_HEALTH_ID_TIMEOUT_MS }),
 
   /*
    * An outreach group's team (open sign-up, identity-api): the organiser invites helpers by email, each as an outreach
@@ -2790,4 +3430,573 @@ export const orderRoutesApi = {
   sentWrongPatient: (facilityId: string) =>
     client.get<SentWrongPatientOrderRoutes>('/api/v1/ehr/order-routes/wrong-patient',
       { headers: facilityHeaders(facilityId, 'direct-care'), dedupe: false }),
+}
+
+/**
+ * The waiting list (hid-system 0135, EHR-C7, INTERFACE_CONTRACT.md): this facility's patients checked in today and
+ * where each is. Front desk, nurses, clinicians and doctors (ehr.encounter.read and ehr.encounter.write); direct care
+ * only. No Health ID in any address, query, body or answer: a patient is checked in by a search card's `matchRef`, or by
+ * the id of a patient already this facility's own, in the body.
+ */
+export const VISIT_QUEUE_STAGES = ['waiting', 'triage', 'ready', 'with_clinician', 'finished', 'left', 'cancelled'] as const
+export type VisitQueueStage = (typeof VISIT_QUEUE_STAGES)[number]
+
+export interface VisitQueueCard {
+  entryId: string
+  patientId: string
+  fullName: string
+  sex: string | null
+  dateOfBirth: string | null
+  healthIdLast4: string
+  stage: VisitQueueStage
+  triageLevel: number | null
+  assignedMembershipId: string | null
+  checkInBasis: 'search' | 'own-facility' | 'appointment'
+  checkedInAt: string
+  checkInDay: string
+  stageChangedAt: string
+  closedAt: string | null
+  rowVersion: number
+  chartBlocked: boolean
+  /** hid-system 0145 (ID-7): an unknown patient's record ("Unknown patient U-0007" as fullName). Absent before 0145. */
+  recordKind?: 'standard' | 'unknown'
+  /** hid-system 0145 (ID-7): the date of birth is an estimate (an unknown patient's age). Absent before 0145. */
+  dateOfBirthEstimated?: boolean
+  /**
+   * hid-system ED-1 (0168): the open or decided emergency department record of the row, or null (also null on a database
+   * without 0168, and always null while ED_BOARD_ENABLED is off: the row is then an ordinary waiting-list row, and a
+   * change to it also closes its ED record). Absent before ED-1. The row then shows "Emergency department" and links to
+   * the board.
+   */
+  edAttendanceId?: string | null
+}
+
+export interface VisitQueueList { items: VisitQueueCard[]; hasMore: boolean; limit: number }
+export interface VisitQueueCheckIn { outcome: 'checked_in' | 'already_on_list'; entry: VisitQueueCard }
+export type VisitQueueCheckInBy = { matchRef: string } | { patientId: string }
+/** At least one change; null clears the triage level or the person who will see the patient. */
+export interface VisitQueueChange {
+  stage?: VisitQueueStage
+  triageLevel?: number | null
+  assignedMembershipId?: string | null
+}
+
+export const visitQueueApi = {
+  list: (facilityId: string, includeClosedToday = false) =>
+    client.get<VisitQueueList>('/api/v1/ehr/visit-queue',
+      { headers: facilityHeaders(facilityId, 'direct-care'), dedupe: false,
+        ...(includeClosedToday ? { query: { includeClosedToday: true } } : {}) }),
+  checkIn: (facilityId: string, patient: VisitQueueCheckInBy) =>
+    client.post<VisitQueueCheckIn>('/api/v1/ehr/visit-queue/check-in',
+      'matchRef' in patient ? { matchRef: patient.matchRef } : { patientId: patient.patientId },
+      { headers: facilityHeaders(facilityId, 'direct-care') }),
+  update: (facilityId: string, entry: Pick<VisitQueueCard, 'entryId' | 'rowVersion'>, change: VisitQueueChange) =>
+    client.request<VisitQueueCard>({ method: 'PATCH', path: `/api/v1/ehr/visit-queue/${encodeURIComponent(entry.entryId)}`,
+      body: { expectedRowVersion: entry.rowVersion, ...change }, headers: facilityHeaders(facilityId, 'direct-care') }),
+}
+
+/**
+ * The emergency department board (hid-system ED-1, migrations 0168 and 0169, Release D; INTERFACE_CONTRACT.md "ED-1"),
+ * built on claude/sprint-emergency-backend and not live: an ehr-api before it answers 404, and while the service flag
+ * ED_BOARD_ENABLED is off every route answers 503 ED_BOARD_NOT_AVAILABLE. An emergency department patient is a row of the
+ * waiting list plus an ED record, so the stage, triage level and who sees the patient are the waiting list's own fields
+ * (0135). Direct care at the X-Facility-ID facility; an arrival from an emergency search's matchRef sends emergency. No
+ * Health ID or NIN in any path, query, body or answer: patients by UUID, ED records by UUID, new arrivals by a search
+ * card's matchRef. Every write sends an Idempotency-Key the caller keeps per request body.
+ */
+export const ED_ARRIVAL_MODES = ['walk_in', 'ambulance', 'brought_by_public', 'police', 'referred', 'other'] as const
+export type EdArrivalMode = (typeof ED_ARRIVAL_MODES)[number]
+export const ED_OUTCOMES = ['discharged', 'admit_requested', 'referred_out', 'sent_to_outpatients', 'left_before_seen',
+  'left_against_advice', 'died'] as const
+export type EdOutcome = (typeof ED_OUTCOMES)[number]
+export type EdColumn = 'waiting' | 'being_seen' | 'disposition' | 'closed'
+export type EdStatus = 'open' | 'decided' | 'closed'
+export type EdOpenStage = 'waiting' | 'triage' | 'ready' | 'with_clinician'
+
+export interface EdDisposition {
+  outcome: EdOutcome
+  decidedAt: string
+  decidedByMembershipId: string | null
+  admitToDepartmentCode: string | null
+  admittingMembershipId: string | null
+  referredToFacilityName: string | null
+}
+
+/** One patient on the board (route 2's card, every answer's `attendance`). */
+export interface EdCard {
+  attendanceId: string
+  entryId: string
+  patientId: string
+  /** "Unknown patient U-0007" for an unknown record (0145); the real name once it is identified. */
+  fullName: string
+  recordKind: 'standard' | 'unknown'
+  unknownLabel: string | null
+  sex: string | null
+  dateOfBirth: string | null
+  dateOfBirthEstimated: boolean
+  healthIdLast4: string | null
+  chartBlocked: boolean
+  arrivalBasis: 'search' | 'own-facility' | 'emergency'
+  arrivalMode: EdArrivalMode
+  arrivedAt: string
+  minutesInDepartment: number
+  column: EdColumn
+  stage: VisitQueueStage
+  triageLevel: number | null
+  triagedAt: string | null
+  triagedByMembershipId: string | null
+  /** Null with complaintHidden for a member without ehr.ed.triage (the front desk). */
+  presentingComplaint: string | null
+  complaintHidden: boolean
+  assignedMembershipId: string | null
+  encounterId: string | null
+  status: EdStatus
+  disposition: EdDisposition | null
+  leftAt: string | null
+  rowVersion: number
+}
+
+export interface EdBoard {
+  items: EdCard[]
+  counts: { waiting: number; beingSeen: number; disposition: number }
+  hasMore: boolean
+  limit: number
+}
+
+export type EdHistoryKind = 'arrived' | 'moved_from_waiting_list' | 'triaged' | 'moved' | 'visit_linked' | 'disposition'
+  | 'disposition_changed' | 'left' | 'cancelled' | 'closed_on_waiting_list'
+
+export interface EdHistoryEvent {
+  kind: EdHistoryKind
+  at: string
+  byMembershipId: string | null
+  fromStage: VisitQueueStage | null
+  toStage: VisitQueueStage | null
+  triageLevel: number | null
+  outcome: EdOutcome | null
+  reason: string | null
+  complaintChanged: boolean
+}
+
+export interface EdRecord { attendance: EdCard; history: EdHistoryEvent[] }
+export interface EdWritten { attendance: EdCard; replayed: boolean }
+export interface EdArrived extends EdWritten { outcome: 'arrived' | 'moved_from_waiting_list' | 'already_on_board' }
+
+/** Route 1's body: exactly one patient (a search card's matchRef, or this facility's own patient's id). */
+export interface EdArrivalInput {
+  arrivalMode: EdArrivalMode
+  arrivedAt?: string
+  triageLevel?: number
+  presentingComplaint?: string
+}
+export type EdArrivalPatient = { matchRef: string; emergency?: boolean } | { patientId: string }
+
+export interface EdDispositionInput {
+  outcome: EdOutcome
+  admitToDepartmentCode?: string
+  admittingMembershipId?: string
+  referredToFacilityName?: string
+  reason?: string
+}
+
+function attendancePath(attendanceId: string, action?: string) {
+  return `/api/v1/ehr/ed-attendances/${encodeURIComponent(attendanceId)}${action ? `/${action}` : ''}`
+}
+
+export const edBoardApi = {
+  /** Route 2: this facility's open and decided records (with the flag, also those that left the department today, Lagos day). */
+  board: (facilityId: string, includeClosedToday = false) =>
+    client.get<EdBoard>('/api/v1/ehr/ed-board', { headers: facilityHeaders(facilityId, 'direct-care'), dedupe: false,
+      ...(includeClosedToday ? { query: { includeClosedToday: true } } : {}) }),
+  /** Route 3: one record and its history (never the complaint's text in the history). */
+  record: (facilityId: string, attendanceId: string) =>
+    client.get<EdRecord>(attendancePath(attendanceId), { headers: facilityHeaders(facilityId, 'direct-care'), dedupe: false }),
+  /**
+   * Route 1: put a patient on the board. An emergency search's matchRef (Q-ED-3 A) is sent as emergency, every other
+   * arrival as direct care. The triage fields are sent only when given.
+   */
+  arrive: (facilityId: string, patient: EdArrivalPatient, input: EdArrivalInput, idempotencyKey: string) =>
+    client.post<EdArrived>('/api/v1/ehr/ed-attendances',
+      { ...('matchRef' in patient ? { matchRef: patient.matchRef } : { patientId: patient.patientId }), ...input },
+      { headers: { ...facilityHeaders(facilityId, 'matchRef' in patient && patient.emergency ? 'emergency' : 'direct-care'),
+        ...keyHeaders(idempotencyKey) } }),
+  /** Route 4: the triage level, and the complaint (null clears it; left out keeps it). */
+  triage: (facilityId: string, card: Pick<EdCard, 'attendanceId' | 'rowVersion'>,
+    input: { triageLevel: number; presentingComplaint?: string | null }, idempotencyKey: string) =>
+    client.post<EdWritten>(attendancePath(card.attendanceId, 'triage'), { expectedRowVersion: card.rowVersion, ...input },
+      { headers: { ...facilityHeaders(facilityId, 'direct-care'), ...keyHeaders(idempotencyKey) } }),
+  /** Route 5: the stage and who sees the patient ("Start care" sends with_clinician and the member's own membership). */
+  move: (facilityId: string, card: Pick<EdCard, 'attendanceId' | 'rowVersion'>,
+    input: { stage?: EdOpenStage; assignedMembershipId?: string | null }, idempotencyKey: string) =>
+    client.post<EdWritten>(attendancePath(card.attendanceId, 'move'), { expectedRowVersion: card.rowVersion, ...input },
+      { headers: { ...facilityHeaders(facilityId, 'direct-care'), ...keyHeaders(idempotencyKey) } }),
+  /** Route 6: link the patient's emergency visit (EHR-C1) to the record. Reads no clinical content. */
+  linkVisit: (facilityId: string, card: Pick<EdCard, 'attendanceId' | 'rowVersion'>, encounterId: string, idempotencyKey: string) =>
+    client.post<EdWritten>(attendancePath(card.attendanceId, 'visit'), { expectedRowVersion: card.rowVersion, encounterId },
+      { headers: { ...facilityHeaders(facilityId, 'direct-care'), ...keyHeaders(idempotencyKey) } }),
+  /** Route 7: where the patient goes next; a change of decision carries a reason. */
+  disposition: (facilityId: string, card: Pick<EdCard, 'attendanceId' | 'rowVersion'>, input: EdDispositionInput, idempotencyKey: string) =>
+    client.post<EdWritten>(attendancePath(card.attendanceId, 'disposition'), { expectedRowVersion: card.rowVersion, ...input },
+      { headers: { ...facilityHeaders(facilityId, 'direct-care'), ...keyHeaders(idempotencyKey) } }),
+  /** Route 8: "Left the department" ("Handed over to the ward" for an admission request). */
+  leave: (facilityId: string, card: Pick<EdCard, 'attendanceId' | 'rowVersion'>, idempotencyKey: string) =>
+    client.post<EdWritten>(attendancePath(card.attendanceId, 'leave'), { expectedRowVersion: card.rowVersion },
+      { headers: { ...facilityHeaders(facilityId, 'direct-care'), ...keyHeaders(idempotencyKey) } }),
+  /** Route 9: an arrival made in error, with a reason. The record is kept. */
+  cancel: (facilityId: string, card: Pick<EdCard, 'attendanceId' | 'rowVersion'>, reason: string, idempotencyKey: string) =>
+    client.post<EdWritten>(attendancePath(card.attendanceId, 'cancel'), { expectedRowVersion: card.rowVersion, reason },
+      { headers: { ...facilityHeaders(facilityId, 'direct-care'), ...keyHeaders(idempotencyKey) } }),
+  /**
+   * EHR-C1's emergency visit for the patient open in the chart, reusing the open visit today (`reuseOpenVisit`), for
+   * route 6. Only after the chart opened under the usual access; the board itself gives none.
+   */
+  emergencyVisit: (facilityId: string, patientId: string, startedAt: string, idempotencyKey: string) =>
+    client.post<Encounter>(patientPath(patientId),
+      { encounterType: 'emergency', status: 'in_progress', startedAt, chiefComplaint: 'Emergency department attendance', reuseOpenVisit: true },
+      { headers: { ...facilityHeaders(facilityId, 'direct-care'), ...keyHeaders(idempotencyKey) } }),
+}
+
+/**
+ * An unknown patient's record (hid-system ID-7, 0145): made at the desk for a person who cannot say who they are, then
+ * put on the board by its patientId (this facility's own patient). `hid` is in this answer only, for the wristband.
+ */
+export const UNKNOWN_PATIENT_REASONS = ['unconscious', 'confused', 'unaccompanied_child', 'cannot_communicate', 'other'] as const
+export type UnknownPatientReason = (typeof UNKNOWN_PATIENT_REASONS)[number]
+export interface UnknownPatientInput {
+  gender: 'female' | 'male' | 'intersex' | 'other' | 'unknown'
+  estimatedAgeYears?: number
+  unknownReason: UnknownPatientReason
+  arrivalNote?: string
+}
+export interface UnknownPatientMade {
+  patientId: string
+  recordKind: 'unknown'
+  label: string
+  displayName: string
+  sex: string | null
+  dateOfBirth: string | null
+  dateOfBirthEstimated: boolean
+  hid: string
+  replayed: boolean
+}
+
+export const unknownPatientApi = {
+  create: (facilityId: string, input: UnknownPatientInput, idempotencyKey: string) =>
+    client.post<UnknownPatientMade>('/api/v1/identity/unknown-patients', { ...input, purpose: 'healthcare-operations' },
+      { headers: { ...facilityHeaders(facilityId, 'healthcare-operations'), ...keyHeaders(idempotencyKey) } }),
+}
+
+/**
+ * "Ordered by me" (hid-system 0143, MY-1, INTERFACE_CONTRACT.md): the lab requests and prescriptions the signed-in
+ * member created at the working facility, newest first, each with its own laboratory or pharmacy progress (ORD-3's
+ * `ownProgress`) and, when it was read, its order route summary. Direct care only. No patient goes in the address or
+ * the query, and no full Health ID comes back: a row's patient card has the last 4 characters only. An order whose
+ * patient the member can no longer open is not listed; it is counted in `hiddenCount` (a lower bound when
+ * `hiddenCountComplete` is false). A page can hold fewer rows than asked for, or none, while `nextCursor` is still set.
+ */
+export type MyOrderKind = 'lab_request' | 'prescription'
+export type MyOrdersKindFilter = 'all' | 'lab' | 'prescription'
+
+export interface MyOrderPatient {
+  patientId: string
+  fullName: string
+  sex: string | null
+  dateOfBirth: string | null
+  healthIdLast4: string | null
+}
+
+export interface MyOrder {
+  kind: MyOrderKind
+  orderId: string
+  encounterId: string
+  patient: MyOrderPatient
+  /** The stored test or medicine name. */
+  display: string
+  status: string
+  priority: string | null
+  createdAt: string
+  updatedAt: string
+  /** ORD-3's shape, read leniently by the page (ehr-blue/clinical/consult/orders/progress.ts). */
+  ownProgress?: unknown
+  /** The order route summary: null when there is none; left out when it could not be read. */
+  orderRoute?: unknown
+}
+
+export interface MyOrdersPage {
+  items: MyOrder[]
+  hiddenCount: number
+  hiddenCountComplete: boolean
+  /** The day the list actually starts from (YYYY-MM-DD, Lagos), or '' when the answer did not say. */
+  since: string
+  nextCursor: string | null
+}
+
+export interface MyOrdersQuery {
+  kind?: MyOrdersKindFilter
+  /** true sends state=open: draft, active and on hold orders only. */
+  openOnly?: boolean
+  /** YYYY-MM-DD, a Lagos day, today or earlier and at most 2 years back. */
+  since?: string
+  limit?: number
+  cursor?: string
+}
+
+function stringOrNull(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null
+}
+
+/** One row as the page may use it, or null for a row without its ids. */
+function readMyOrder(value: unknown): MyOrder | null {
+  if (!value || typeof value !== 'object') return null
+  const item = value as Record<string, unknown>
+  const patient = item.patient && typeof item.patient === 'object' ? item.patient as Record<string, unknown> : null
+  const orderId = stringOrNull(item.orderId)
+  const encounterId = stringOrNull(item.encounterId)
+  const patientId = stringOrNull(patient?.patientId)
+  if (!orderId || !encounterId || !patient || !patientId) return null
+  if (item.kind !== 'lab_request' && item.kind !== 'prescription') return null
+  const healthIdLast4 = stringOrNull(patient.healthIdLast4)
+  return {
+    kind: item.kind,
+    orderId,
+    encounterId,
+    patient: {
+      patientId,
+      fullName: typeof patient.fullName === 'string' ? patient.fullName : '',
+      sex: stringOrNull(patient.sex),
+      dateOfBirth: stringOrNull(patient.dateOfBirth),
+      // Never more than its last 4 characters, whatever came back.
+      healthIdLast4: healthIdLast4 ? healthIdLast4.slice(-4) : null,
+    },
+    display: typeof item.display === 'string' ? item.display : '',
+    status: typeof item.status === 'string' ? item.status : '',
+    priority: stringOrNull(item.priority),
+    createdAt: typeof item.createdAt === 'string' ? item.createdAt : '',
+    updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : '',
+    ...(Object.hasOwn(item, 'ownProgress') ? { ownProgress: item.ownProgress } : {}),
+    ...(Object.hasOwn(item, 'orderRoute') ? { orderRoute: item.orderRoute } : {}),
+  }
+}
+
+/** The answer read defensively: rows without their ids are dropped, and the hidden count is a whole number from 0. */
+export function readMyOrdersPage(value: unknown): MyOrdersPage {
+  const answer = value && typeof value === 'object' ? value as Record<string, unknown> : {}
+  const items = Array.isArray(answer.items) ? answer.items.map(readMyOrder).filter((item): item is MyOrder => item !== null) : []
+  const hidden = typeof answer.hiddenCount === 'number' && Number.isFinite(answer.hiddenCount) ? Math.max(0, Math.floor(answer.hiddenCount)) : 0
+  return {
+    items,
+    hiddenCount: hidden,
+    // Only an answer that says it is not complete is taken as a lower bound.
+    hiddenCountComplete: answer.hiddenCountComplete !== false,
+    since: typeof answer.since === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(answer.since) ? answer.since : '',
+    nextCursor: stringOrNull(answer.nextCursor),
+  }
+}
+
+export const myOrdersApi = {
+  /** Read on opening the page and on the member's own action only: each read is audited per patient shown. */
+  list: (facilityId: string, request: MyOrdersQuery = {}) => {
+    const query: Record<string, string | number> = {}
+    if (request.kind && request.kind !== 'all') query.kind = request.kind
+    if (request.openOnly) query.state = 'open'
+    if (request.since) query.since = request.since
+    if (request.limit !== undefined) query.limit = request.limit
+    if (request.cursor) query.cursor = request.cursor
+    return client.get<unknown>('/api/v1/ehr/my-orders', {
+      headers: facilityHeaders(facilityId, 'direct-care'), dedupe: false, ...(Object.keys(query).length > 0 ? { query } : {}),
+    }).then(readMyOrdersPage)
+  },
+}
+
+
+/**
+ * Appointments (hid-system APPT-1, migrations 0155 and 0156, backend release H; INTERFACE_CONTRACT.md "APPT-1"): this facility's
+ * bookings, with check-in to the waiting list. Front desk, clinicians and doctors book and change them; nurses see them.
+ * Direct care only, at the X-Facility-ID facility. Every write carries an Idempotency-Key, made once per form and reused
+ * when the same form is sent again. No Health ID or NIN in any address, query, body or answer: a patient is booked by a
+ * search card's `matchRef` or by the id of a patient already this facility's own, both in the body.
+ *
+ * An ehr-api before 0155 answers 404, and while the service flag APPOINTMENTS_ENABLED is off every route answers 503
+ * APPOINTMENTS_NOT_AVAILABLE: the pages then say appointments are not available yet. So every read here is sent once
+ * (NO_RETRY): the client's read retry counts a 503 as worth trying again, which with the flag off would send each read
+ * three times and log each one as an error in ehr-api. A read that fails for another reason offers Refresh or Try again.
+ */
+export const APPOINTMENT_STATUSES = ['booked', 'checked_in', 'cancelled', 'no_show'] as const
+export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number]
+export const APPOINTMENT_VISIT_TYPES = ['new_visit', 'follow_up', 'results_review', 'antenatal', 'procedure', 'other'] as const
+export type AppointmentVisitType = (typeof APPOINTMENT_VISIT_TYPES)[number]
+
+/** The staff card (every staff answer). Never a whole Health ID: its last 4 characters only. */
+export interface AppointmentCard {
+  appointmentId: string
+  patientId: string
+  fullName: string
+  sex: string | null
+  dateOfBirth: string | null
+  healthIdLast4: string
+  chartBlocked: boolean
+  departmentCode: string
+  clinicId: string | null
+  clinicName: string | null
+  clinicianMembershipId: string | null
+  startsAt: string
+  endsAt: string
+  lengthMinutes: number
+  /** The Lagos calendar day of startsAt (YYYY-MM-DD). */
+  appointmentDay: string
+  visitType: AppointmentVisitType
+  reason: string | null
+  status: AppointmentStatus
+  bookingBasis: 'search' | 'own-facility'
+  visitQueueEntryId: string | null
+  bookedAt: string
+  bookedByMembershipId: string
+  statusChangedAt: string
+  reminderSentAt: string | null
+  rowVersion: number
+}
+
+export type AppointmentHistoryKind = 'booked' | 'rescheduled' | 'cancelled' | 'no_show' | 'no_show_undone' | 'checked_in'
+export interface AppointmentHistoryEntry {
+  kind: AppointmentHistoryKind
+  at: string
+  byMembershipId: string | null
+  fromStartsAt: string | null
+  toStartsAt: string | null
+  fromClinicianMembershipId: string | null
+  toClinicianMembershipId: string | null
+  reason: string | null
+}
+
+export interface AppointmentClinic {
+  clinicId: string
+  name: string
+  departmentCode: string
+  defaultLengthMinutes: number | null
+  active: boolean
+  rowVersion: number
+}
+
+export interface AppointmentList { items: AppointmentCard[]; nextCursor: string | null }
+export interface AppointmentRead { appointment: AppointmentCard; history: AppointmentHistoryEntry[] }
+export interface AppointmentSaved { appointment: AppointmentCard; replayed: boolean }
+export interface AppointmentCheckIn { outcome: 'checked_in' | 'already_on_list'; appointment: AppointmentCard; entry: VisitQueueCard; replayed: boolean }
+export interface AppointmentSettings { defaultLengthMinutes: number; rowVersion: number }
+export interface AppointmentCallListItem {
+  appointmentId: string
+  startsAt: string
+  clinicName: string | null
+  clinicianMembershipId: string | null
+  fullName: string
+  healthIdLast4: string
+  /** E.164, the phone this facility recorded for the patient; null when it recorded none. */
+  phone: string | null
+  /** Only the phone this facility recorded (Q-APPT-7 A): 'facility_contact', or null with no phone. */
+  phoneSource: 'facility_contact' | null
+}
+
+export interface AppointmentListQuery {
+  day: string
+  clinicId?: string
+  clinicianMembershipId?: string
+  statuses?: readonly AppointmentStatus[]
+  cursor?: string
+  limit?: number
+  /** Cancels the read: a newer one (another day, clinic or status) takes its place. */
+  signal?: AbortSignal
+}
+
+/** A booking: exactly one of matchRef (a search card, 10 minutes) or patientId (this facility's own patient). */
+export type AppointmentPatient = { matchRef: string } | { patientId: string }
+export interface AppointmentBooking {
+  departmentCode: string
+  clinicId?: string
+  clinicianMembershipId?: string
+  /** ISO UTC, on a 5-minute step. */
+  startsAt: string
+  lengthMinutes?: number
+  visitType: AppointmentVisitType
+  reason?: string
+}
+export interface AppointmentReschedule {
+  startsAt: string
+  lengthMinutes?: number
+  /** null removes the clinician; left out keeps them. */
+  clinicianMembershipId?: string | null
+  reason: string
+}
+export interface AppointmentClinicChange { name?: string; defaultLengthMinutes?: number | null; active?: boolean }
+
+const appointmentPath = (appointmentId: string, action?: string) =>
+  `/api/v1/ehr/appointments/${encodeURIComponent(appointmentId)}${action ? `/${action}` : ''}`
+
+function directCareWrite(facilityId: string, idempotencyKey: string) {
+  return { ...facilityHeaders(facilityId, 'direct-care'), ...keyHeaders(idempotencyKey) }
+}
+
+export const appointmentsApi = {
+  list: (facilityId: string, query: AppointmentListQuery) =>
+    client.get<AppointmentList>('/api/v1/ehr/appointments', {
+      headers: facilityHeaders(facilityId, 'direct-care'), dedupe: false, retry: NO_RETRY, ...(query.signal ? { signal: query.signal } : {}),
+      query: {
+        day: query.day,
+        ...(query.clinicId ? { clinicId: query.clinicId } : {}),
+        ...(query.clinicianMembershipId ? { clinicianMembershipId: query.clinicianMembershipId } : {}),
+        ...(query.statuses && query.statuses.length > 0 ? { status: query.statuses.join(',') } : {}),
+        ...(query.cursor ? { cursor: query.cursor } : {}),
+        ...(query.limit ? { limit: query.limit } : {}),
+      },
+    }),
+  /** `signal` cancels the read: a newer one (Refresh, or the read after a change) takes its place. */
+  read: (facilityId: string, appointmentId: string, signal?: AbortSignal) =>
+    client.get<AppointmentRead>(appointmentPath(appointmentId), {
+      headers: facilityHeaders(facilityId, 'direct-care'), dedupe: false, retry: NO_RETRY, ...(signal ? { signal } : {}) }),
+  forPatient: (facilityId: string, patientId: string) =>
+    client.get<{ items: AppointmentCard[] }>(`/api/v1/ehr/patients/${encodeURIComponent(patientId)}/appointments`,
+      { headers: facilityHeaders(facilityId, 'direct-care'), dedupe: false, retry: NO_RETRY }),
+  book: (facilityId: string, patient: AppointmentPatient, booking: AppointmentBooking, idempotencyKey: string) =>
+    client.post<AppointmentSaved>('/api/v1/ehr/appointments',
+      { ...('matchRef' in patient ? { matchRef: patient.matchRef } : { patientId: patient.patientId }), ...booking },
+      { headers: directCareWrite(facilityId, idempotencyKey) }),
+  reschedule: (facilityId: string, card: Pick<AppointmentCard, 'appointmentId' | 'rowVersion'>, change: AppointmentReschedule, idempotencyKey: string) =>
+    client.post<AppointmentSaved>(appointmentPath(card.appointmentId, 'reschedule'), { expectedRowVersion: card.rowVersion, ...change },
+      { headers: directCareWrite(facilityId, idempotencyKey) }),
+  cancel: (facilityId: string, card: Pick<AppointmentCard, 'appointmentId' | 'rowVersion'>, reason: string, idempotencyKey: string) =>
+    client.post<AppointmentSaved>(appointmentPath(card.appointmentId, 'cancel'), { expectedRowVersion: card.rowVersion, reason },
+      { headers: directCareWrite(facilityId, idempotencyKey) }),
+  noShow: (facilityId: string, card: Pick<AppointmentCard, 'appointmentId' | 'rowVersion'>, idempotencyKey: string) =>
+    client.post<AppointmentSaved>(appointmentPath(card.appointmentId, 'no-show'), { expectedRowVersion: card.rowVersion },
+      { headers: directCareWrite(facilityId, idempotencyKey) }),
+  /** Q-APPT-6 A: the appointment is the basis on its own day; `matchRef` (a fresh search) when the server asks for one. */
+  checkIn: (facilityId: string, card: Pick<AppointmentCard, 'appointmentId' | 'rowVersion'>, idempotencyKey: string, matchRef?: string) =>
+    client.post<AppointmentCheckIn>(appointmentPath(card.appointmentId, 'check-in'),
+      { expectedRowVersion: card.rowVersion, identityConfirmed: true, ...(matchRef ? { matchRef } : {}) },
+      { headers: directCareWrite(facilityId, idempotencyKey) }),
+  bookableStaff: (facilityId: string) =>
+    client.get<{ items: Array<{ membershipId: string }> }>('/api/v1/ehr/appointments/bookable-staff',
+      { headers: facilityHeaders(facilityId, 'direct-care'), dedupe: false, retry: NO_RETRY }),
+  clinics: (facilityId: string, includeInactive = false, signal?: AbortSignal) =>
+    client.get<{ items: AppointmentClinic[] }>('/api/v1/ehr/appointment-clinics',
+      { headers: facilityHeaders(facilityId, 'direct-care'), dedupe: false, retry: NO_RETRY, ...(signal ? { signal } : {}),
+        ...(includeInactive ? { query: { includeInactive: true } } : {}) }),
+  createClinic: (facilityId: string, clinic: { name: string; departmentCode: string; defaultLengthMinutes?: number }, idempotencyKey: string) =>
+    client.post<{ clinic: AppointmentClinic; replayed: boolean }>('/api/v1/ehr/appointment-clinics', clinic,
+      { headers: directCareWrite(facilityId, idempotencyKey) }),
+  updateClinic: (facilityId: string, clinic: Pick<AppointmentClinic, 'clinicId' | 'rowVersion'>, change: AppointmentClinicChange, idempotencyKey: string) =>
+    client.request<{ clinic: AppointmentClinic; replayed: boolean }>({ method: 'PATCH',
+      path: `/api/v1/ehr/appointment-clinics/${encodeURIComponent(clinic.clinicId)}`,
+      body: { expectedRowVersion: clinic.rowVersion, ...change }, headers: directCareWrite(facilityId, idempotencyKey) }),
+  settings: (facilityId: string) =>
+    client.get<AppointmentSettings>('/api/v1/ehr/appointment-settings',
+      { headers: facilityHeaders(facilityId, 'direct-care'), dedupe: false, retry: NO_RETRY }),
+  saveSettings: (facilityId: string, current: Pick<AppointmentSettings, 'rowVersion'>, defaultLengthMinutes: number, idempotencyKey: string) =>
+    client.request<AppointmentSettings & { replayed?: boolean }>({ method: 'PATCH', path: '/api/v1/ehr/appointment-settings',
+      body: { expectedRowVersion: current.rowVersion, defaultLengthMinutes }, headers: directCareWrite(facilityId, idempotencyKey) }),
+  /** The printable call list (identity-api, which holds the contact key): booked appointments that day, with the phone. */
+  callList: (facilityId: string, query: { day: string; clinicId?: string; clinicianMembershipId?: string; signal?: AbortSignal }) =>
+    client.get<{ items: AppointmentCallListItem[] }>('/api/v1/identity/appointment-call-list', {
+      headers: facilityHeaders(facilityId, 'direct-care'), dedupe: false, retry: NO_RETRY, ...(query.signal ? { signal: query.signal } : {}),
+      query: { day: query.day, ...(query.clinicId ? { clinicId: query.clinicId } : {}),
+        ...(query.clinicianMembershipId ? { clinicianMembershipId: query.clinicianMembershipId } : {}) },
+    }),
 }

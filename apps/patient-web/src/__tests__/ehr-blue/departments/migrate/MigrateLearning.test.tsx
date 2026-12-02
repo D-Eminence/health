@@ -30,7 +30,7 @@ vi.mock('../../../../staff/App', async () => {
   }
 })
 
-const ALL = ['ocr.job.read', 'ocr.job.write', 'ocr.validation.write', 'ocr.patient.confirm', 'ocr.publication.write']
+const ALL = ['ocr.job.read', 'ocr.job.write', 'ocr.job.start', 'ocr.validation.write', 'ocr.patient.confirm', 'ocr.publication.write']
 const PATIENT = 'a0000000-0000-4000-8000-000000000001'
 const DOCUMENT = 'd0000000-0000-4000-8000-000000000001'
 const awaiting = { id: 'j0000000-0000-4000-8000-000000000001', documentId: DOCUMENT, patientId: PATIENT, provider: 'textract', version: 3,
@@ -187,7 +187,9 @@ describe('Migrate learning, served', () => {
     expect((screen.getByLabelText(/^How often/) as HTMLInputElement).value).toBe('twice a day')
     fireEvent.change(screen.getByLabelText(/Medicine name/), { target: { value: '' } })
     await save()
-    await waitFor(() => expect(focused()).toBe(screen.getByLabelText(/Medicine name/)))
+    await waitFor(() => expect(focused()).toBe(document.getElementById('ocr-review-not-saved')))
+    expect(document.getElementById('ocr-review-not-saved')!.textContent).toMatch(/^Error: Not saved yet\.“Metf.rmin 500 bd”: Enter the medicine’s name, or choose Keep or Remove\.$/)
+    expect(screen.getByLabelText(/Medicine name/).getAttribute('aria-invalid')).toBe('true')
     fireEvent.change(screen.getByLabelText(/Medicine name/), { target: { value: 'Metformin' } })
     fireEvent.change(screen.getByLabelText(/^Strength/), { target: { value: '850 mg' } })
     fireEvent.change(screen.getByLabelText('Save as'), { target: { value: 'PHARMACY' } })

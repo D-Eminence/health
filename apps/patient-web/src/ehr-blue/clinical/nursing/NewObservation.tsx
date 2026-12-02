@@ -3,7 +3,7 @@ import { useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { staffApi } from '../../../staff/api'
 import { refusalText } from '../../../staff/fieldProblem'
-import { ChartGate, useChart, type Chart } from '../parts/chart'
+import { ChartGate, EMERGENCY_NO_OBSERVATIONS, useChart, type Chart } from '../parts/chart'
 import { ErrorBox, Loading, RecordHeading } from '../parts/Notices'
 import { RecordForm, type FieldDef, type FormValues, type SubmitOutcome } from '../parts/RecordForm'
 import { useWorkspaceHref } from '../parts/Workspace'
@@ -21,7 +21,7 @@ export function NewObservation() {
   return (
     <>
       <RecordHeading title={NEW_TITLE} backHref={href()} />
-      <ChartGate>{open => <NewObservationForm chart={open} />}</ChartGate>
+      <ChartGate emergencyNotice={EMERGENCY_NO_OBSERVATIONS}>{open => <NewObservationForm chart={open} />}</ChartGate>
     </>
   )
 }

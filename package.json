@@ -24,6 +24,8 @@
     "build:patient-web": "npm run build --workspace @hid/patient-web",
     "audit:boundaries": "node scripts/check-boundaries.mjs",
     "audit:launch-build": "node scripts/check-launch-build.mjs",
+    "audit:dependencies": "node scripts/npm-audit-gate.mjs",
+    "test:audit-gate": "node --test scripts/npm-audit-gate.test.mjs",
     "check:live-release": "node scripts/check-live-release.mjs",
     "test:live-release": "node --test scripts/check-live-release.test.mjs",
     "build:staging": "python scripts/build-staging.py",
@@ -36,7 +38,8 @@
     "vitest": {
       "vite": "7.3.7"
     },
-    "undici@7.29.1": "7.30.1"
+    "undici@7.29.1": "7.30.1",
+    "ws": "8.23.1"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",

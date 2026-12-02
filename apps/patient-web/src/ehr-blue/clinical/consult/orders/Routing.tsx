@@ -19,6 +19,7 @@ import {
 } from '../../parts/allergyWarning'
 import { AllergyWarningPanel } from '../../parts/AllergyWarningPanel'
 import { ErrorBox } from '../../parts/Notices'
+import { ROUTED_DETAILS_NOT_SENT, ROUTED_DETAILS_REWRITE } from '../../../prescriptionDetails'
 import { ACK_REFUSED_ERROR } from './prescribingAllergies'
 import { attestationProblem, dispensingLines, resultLines, viewProblem, withdrawnResultLines, type WithdrawnLine } from './routeLines'
 
@@ -203,17 +204,25 @@ export function DestinationFields({ context, kind, priority, value, onChange, re
  * EHR's 409 the allergy warning appears here with the tick and "Why is it safe to go ahead?". Sent again with both, it
  * is the same send under the same key. Cancel leaves the order as it was, and drops the warning. A lab request is never
  * checked.
+ *
+ * A prescription that carries any dispensing details (hid-system 0125: strength, form, how long for, quantity to
+ * dispense, priority; `detailsNotSent`) goes without them: the form says so first, with what to do when its
+ * instructions don't say them (a saved prescription's can't be changed), and Send is described by it.
  */
-export function SendElsewhere({ kind, context, priority, onSend, onCancel, warnAboutAllergies }: {
+export function SendElsewhere({ kind, context, priority, detailsNotSent = false, onSend, onCancel, warnAboutAllergies }: {
   kind: OrderRouteKind
   context: RouteContext
   priority?: string
+  /** A prescription carrying dispensing details, which a pharmacy at another facility does not see. */
+  detailsNotSent?: boolean
   onSend: (destination: OrderDestination, attestationTextVersion: string, key: string, allergyAcknowledgement: AllergyAcknowledgement | null) => Promise<void>
   onCancel: () => void
   /** A prescription's send: after the EHR's allergy 409, shows its warning and answers what the form says. */
   warnAboutAllergies?: (ack: AllergyAcknowledgementState, refusal: AllergyRefusal) => Promise<string>
 }) {
   const titleId = useId()
+  const detailsId = useId()
+  const detailsNote = detailsNotSent && kind === 'prescription'
   const [choice, setChoice] = useState<DestinationChoice>(NO_DESTINATION)
   const [errors, setErrors] = useState<RouteErrors>({})
   const [error, setError] = useState('')
@@ -275,6 +284,8 @@ export function SendElsewhere({ kind, context, priority, onSend, onCancel, warnA
   return (
     <form className="hid-ehr-clinical-form hid-ehr-clinical-orders-action-form" noValidate aria-labelledby={titleId} onSubmit={event => void submit(event)}>
       <p className="hid-ehr-clinical-orders-lead"><strong id={titleId}>{sendLabel(kind)}</strong></p>
+      {detailsNote ? <p id={detailsId} className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution">
+        {`${ROUTED_DETAILS_NOT_SENT} ${ROUTED_DETAILS_REWRITE}`}</p> : null}
       <DestinationFields context={context} kind={kind} priority={priority} value={choice} onChange={setChoice}
         reloadAttestation={reload} errors={errors} queryRef={queryRef} attestedRef={attestedRef} />
       {warnAboutAllergies && ack.warning ? <AllergyWarningPanel idPrefix="rx-send" headingLevel={3} warning={ack.warning} ticked={ack.ticked}
@@ -282,7 +293,7 @@ export function SendElsewhere({ kind, context, priority, onSend, onCancel, warnA
       {error ? <ErrorBox>{error}</ErrorBox> : null}
       <div className="hid-ehr-clinical-form-footer">
         <EhrButton variant="secondary" onClick={onCancel}>Cancel</EhrButton>
-        <EhrButton type="submit" busy={busy}>{busy ? 'Sending…' : choice.destination ? `Send to ${choice.destination.facilityName}` : 'Send'}</EhrButton>
+        <EhrButton type="submit" busy={busy} aria-describedby={detailsNote ? detailsId : undefined}>{busy ? 'Sending…' : choice.destination ? `Send to ${choice.destination.facilityName}` : 'Send'}</EhrButton>
       </div>
     </form>
   )
@@ -344,6 +355,34 @@ export function routeStatusClass(tone: keyof typeof TONES): string {
 }
 
 /**
+ * What today's OrderRoutePanel says under its status line (staff/routes/OrderRoutes.tsx:388-393), word for word: what to
+ * do next, why the receiving facility couldn't complete it, its wrong-patient and late reports, and why this page can't
+ * act on it. Shown on the order's page (RouteCard) and under the order's row in the visit's list, from the route
+ * summary the list already carries: it reads nothing.
+ */
+export function RouteNotices({ route, patient }: { route: OrderRouteSummary; patient: string }) {
+  const unavailable = unavailableText(route)
+  const report = wrongPatientReportOf(route)
+  const lateServed = useLateCorrectionServed() === true
+  const lateNotice = lateReportNotice(route, patient)
+  const guidance = routeGuidance(route, patient, lateServed)
+  const notCompleted = notCompletedText(route, patient)
+  return (
+    <>
+      {guidance ? <p className="hid-ehr-clinical-orders-muted">{guidance}</p> : null}
+      {notCompleted ? <p className="hid-ehr-clinical-orders-notice">{notCompleted}</p> : null}
+      {route.endedKind === 'wrong_patient' || report ? (
+        <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-danger">
+          {wrongPatientNotice(route, patient).map((line, index) => <p key={index}>{line}</p>)}
+          {lateNotice ? <p>{lateNotice}</p> : null}
+        </div>
+      ) : null}
+      {unavailable ? <p className="hid-ehr-clinical-orders-notice">{unavailable}</p> : null}
+    </>
+  )
+}
+
+/**
  * Today's OrderRoutePanel as a card under the order: where its latest route went and what became of it (including
  * what the receiving facility reported: the wrong-patient report, a late report, that it couldn't complete it),
  * Withdraw while it waits, and, when asked (each read is audited), who confirmed and what came back.
@@ -358,12 +397,6 @@ export function RouteCard({ titleId, kind, route, context, canWithdraw, onWithdr
   loadViews: () => Promise<OrderRouteView[]>
 }) {
   const status = routeStatus(route, context.patient)
-  const unavailable = unavailableText(route)
-  const report = wrongPatientReportOf(route)
-  const lateServed = useLateCorrectionServed() === true
-  const lateNotice = lateReportNotice(route, context.patient)
-  const guidance = routeGuidance(route, context.patient, lateServed)
-  const notCompleted = notCompletedText(route, context.patient)
   const [open, setOpen] = useState(false)
   const [views, setViews] = useState<OrderRouteView[] | null>(null)
   const [loading, setLoading] = useState(false)
@@ -404,15 +437,7 @@ export function RouteCard({ titleId, kind, route, context, canWithdraw, onWithdr
     <EhrCard title={<span id={titleId} tabIndex={-1}>{lab ? 'Sent to another laboratory' : 'Sent to a pharmacy'}</span>}>
       {route.reference ? <p className="hid-ehr-clinical-orders-muted">Ref {route.reference}</p> : null}
       <p className={routeStatusClass(status.tone)}>{status.text}</p>
-      {guidance ? <p className="hid-ehr-clinical-orders-muted">{guidance}</p> : null}
-      {notCompleted ? <p className="hid-ehr-clinical-orders-notice">{notCompleted}</p> : null}
-      {route.endedKind === 'wrong_patient' || report ? (
-        <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-danger">
-          {wrongPatientNotice(route, context.patient).map((line, index) => <p key={index}>{line}</p>)}
-          {lateNotice ? <p>{lateNotice}</p> : null}
-        </div>
-      ) : null}
-      {unavailable ? <p className="hid-ehr-clinical-orders-notice">{unavailable}</p> : null}
+      <RouteNotices route={route} patient={context.patient} />
       <p>
         <EhrButton variant="secondary" aria-expanded={open} onClick={() => setOpen(value => !value)}>
           {open ? 'Hide details' : lab ? 'Show details and results' : 'Show details and dispensing'}

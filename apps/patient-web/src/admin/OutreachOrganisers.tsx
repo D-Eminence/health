@@ -1,3 +1,4 @@
+import { formatPhone } from '@hid/ui/display'
 import { useCallback, useState, type FormEvent } from 'react'
 import { FilterTabs } from '../kasuwa/ui'
 import { adminApi, type AdminActor, type OutreachOrganiser, type OutreachRegistrationFound } from './api'
@@ -6,7 +7,7 @@ import { Page, Refresh, ResourceView, Table, date, has, useGovernedSubmit, useRe
 /**
  * Support's "Outreach organisers" (open sign-up on outreach., owner decisions of 11 November 2026). Anyone can sign up to
  * run outreach, and Health ID does not check a group before its campaigns go live (decision Q38): a new group can open a
- * campaign at once, and the people it registers are told it is an "Unverified organiser". Support can pause a group,
+ * campaign at once; Health ID does not check it first, and a group not paused shows as "Active". Support can pause a group,
  * close a campaign whose only admin has gone, or make another member its admin, and delete one person's details sooner
  * when they ask (as the registration notice and the organiser terms promise). There are no limits to raise (decision 2)
  * and nothing to bill (decision 6).
@@ -34,8 +35,8 @@ const PROBLEMS: Readonly<Record<string, string>> = {
 }
 
 const KIND_WORDS: Readonly<Record<string, string>> = { individual: 'A volunteer on their own', group: 'A group, NGO or community organisation' }
-/** Health ID never verifies an outreach group, so a group that is not paused is an "Unverified organiser". */
-const STATUS_WORDS: Readonly<Record<string, string>> = { active: 'Unverified organiser', suspended: 'Paused' }
+/** A group that is not paused is "Active" (owner, 14 November 2026: the word "unverified" is not used). */
+const STATUS_WORDS: Readonly<Record<string, string>> = { active: 'Active', suspended: 'Paused' }
 /** "1 campaign", "3 campaigns"; a number Identity left out reads as 0. */
 const count = (value: number | undefined, word: string) => { const n = Number.isFinite(value) ? Number(value) : 0; return `${n} ${word}${n === 1 ? '' : 's'}` }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -55,8 +56,8 @@ export function OutreachOrganisersPage({ actor }: { actor: AdminActor }) {
     action={<Refresh onClick={resource.reload} disabled={resource.loading} />}>
     <section className="admin-panel" aria-labelledby="outreach-organisers-what-title">
       <div className="admin-panel-head"><div><h2 id="outreach-organisers-what-title">What to look out for</h2>
-        <p>A new group can open a campaign and register people straight away. The people it registers are told it is an
-          unverified organiser. Pause a group if something is wrong.</p></div></div>
+        <p>A new group can open a campaign and register people straight away. Health ID does not check the group first.
+          Pause a group if something is wrong.</p></div></div>
       <ul className="admin-notes">
         <li>If people report a group, call the organiser on the phone number they gave. Ask what events they run, where, and who helps them.</li>
         <li>A group whose name pretends to be a hospital, a ministry or another official body: pause it and write down why.</li>
@@ -90,7 +91,7 @@ function OrganiserRow({ organiser, canManage, onDone }: {
       <small>{KIND_WORDS[organiser.kind] ?? 'Kind not given'}</small>
       <small>{organiser.registrationNumber ? `CAC or IT number ${organiser.registrationNumber} (not checked)` : 'No CAC or IT number given'}</small></td>
     <td>{organiser.organiserName ?? 'Name not given'}<small>{organiser.organiserEmail ?? 'No email'}</small>
-      <small>{organiser.phone ?? 'Phone not available'}</small></td>
+      <small>{formatPhone(organiser.phone, 'Phone not available')}</small></td>
     <td>{date(organiser.createdAt)}<small>Terms {organiser.termsVersion ?? 'not recorded'}</small></td>
     <td>{count(organiser.campaigns, 'campaign')}<small>{organiser.activeCampaigns} open now</small>
       <small>{count(organiser.members, 'team member')}</small><small>{count(organiser.pendingInvitations, 'invitation')} waiting</small></td>
@@ -138,6 +139,8 @@ function SuspendAction({ organiser, name, onDone }: { organiser: OutreachOrganis
  * A campaign whose only admin has gone (field critique 5): close it, or make another active member of the group its
  * admin. Both need the campaign's reference, and closing needs its version too: the organiser or a member reads both from
  * the campaign's page ("For Health ID support"). Identity refuses a close whose version is not the campaign's current one.
+ * No screen shows a member's reference (no ids on screen), and Identity has no admin route that lists a group's campaigns
+ * or members yet, so for Make admin support takes it from Health ID's records (docs/LOG.md, IDs on screen).
  */
 function CampaignRescue({ onDone }: { onDone: (text: string) => void }) {
   const governed = useGovernedSubmit()
@@ -181,7 +184,9 @@ function CampaignRescue({ onDone }: { onDone: (text: string) => void }) {
         aria-describedby="outreach-rescue-version-hint" onChange={event => setVersion(event.target.value.replace(/\D/g, ''))} />
       <small id="outreach-rescue-version-hint" className="admin-note">The number shown with the reference on the campaign’s page, under “For Health ID support”.</small>
       <label htmlFor="outreach-rescue-member">Member reference (to make them admin)</label>
-      <input id="outreach-rescue-member" autoComplete="off" spellCheck={false} value={membershipId} onChange={event => setMembershipId(event.target.value)} />
+      <input id="outreach-rescue-member" autoComplete="off" spellCheck={false} value={membershipId}
+        aria-describedby="outreach-rescue-member-hint" onChange={event => setMembershipId(event.target.value)} />
+      <small id="outreach-rescue-member-hint" className="admin-note">No screen shows it. Take it from Health ID’s records.</small>
       <label htmlFor="outreach-rescue-reason">Why</label>
       <textarea id="outreach-rescue-reason" rows={3} maxLength={500} value={reason} onChange={event => setReason(event.target.value)} />
       <div className="admin-stack">

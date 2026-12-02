@@ -1,8 +1,9 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EmergencyWorkspace } from '../../../ehr-blue/clinical/emergency/EmergencyWorkspace'
 import { emergencyAllergies } from '../../../ehr-blue/clinical/emergency/emergencyAllergies'
+import { EMERGENCY_REDIRECTED } from '../../../ehr-blue/clinical/parts/chart'
 import { formatWhen } from '../../../ehr-blue/clinical/parts/format'
 import { SEVERITY_TONES } from '../../../ehr-blue/clinical/patients/AllergiesCard'
 import { OLD_VITALS_NOTE, OLD_VITALS_NOTE_LATE } from '../../../ehr-blue/clinical/nursing/observations'
@@ -296,6 +297,17 @@ describe('the emergency summary page', () => {
     for (const value of [PATIENT_NAME, PATIENT_HID, PATIENT_ID]) expect(document.title).not.toContain(value)
   })
 
+  it('opened directly, by its address or from Emergency access’s Open summary, does not say it was reached from the Consultation list', async () => {
+    await renderSummary()
+    expect(screen.queryByText(EMERGENCY_REDIRECTED)).toBeNull()
+    cleanup()
+    open('')
+    fireEvent.click(await screen.findByRole('link', { name: 'Open summary' }))
+    await screen.findByRole('heading', { level: 2, name: 'Finished visits' })
+    expect(screen.getByRole('heading', { level: 1, name: 'Emergency summary' })).toBeTruthy()
+    expect(screen.queryByText(EMERGENCY_REDIRECTED)).toBeNull()
+  })
+
   it('goes back to Emergency access from its back arrow', async () => {
     await renderSummary()
     fireEvent.click(screen.getByRole('link', { name: 'Back to emergency access' }))
@@ -512,19 +524,21 @@ describe('ending my emergency access', () => {
     await act(async () => { answer({ consentGrantId: 'grant-1', status: 'closed' }) })
     expect(api.closeGrant).toHaveBeenCalledTimes(1)
     expect(staff.setActivePatient).toHaveBeenCalledWith(null)
-    const said = await screen.findByText('Your access has ended.')
+    // Today's words once the grant is closed (Patients.tsx:243; parity 3.3-17).
+    const said = await screen.findByText('Access was closed.')
     expect(said.closest('[role="status"]')).toBeTruthy()
     expect(document.activeElement).toBe(said)
     expect(screen.getByText('Choose a patient first.')).toBeTruthy()
   })
 
-  it('shows a refused close and keeps the patient open', async () => {
+  it('shows a refused close in today’s words, with no title, and keeps the patient open (parity 3.3-17)', async () => {
     api.closeGrant.mockRejectedValue(new HidApiError(409, 'Consent command conflicts with grant state', { code: 'CONSENT_COMMAND_CONFLICT' }))
     await renderSummary()
     const button = await end()
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toContain('Couldn’t end access')
-    expect(alert.textContent).toContain('This access had already ended.')
+    // Today maps no code here: the conflict reads in the plain words every refusal of its kind has.
+    expect(alert.textContent).not.toContain('Couldn’t end access')
+    expect(alert.textContent).toContain('This was changed somewhere else. Refresh the page and try again.')
     expect(alert.textContent).not.toMatch(/Consent command|CONSENT_COMMAND_CONFLICT/)
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(button)
@@ -537,7 +551,7 @@ describe('ending my emergency access', () => {
     api.closeGrant.mockRejectedValue('offline')
     await renderSummary()
     await end()
-    expect((await screen.findByRole('alert')).textContent).toContain('Couldn’t end your access. Please try again.')
+    expect((await screen.findByRole('alert')).textContent).toContain('Grant could not be closed.')
   })
 
   it('is not offered without a grant to close', async () => {
@@ -552,7 +566,7 @@ describe('ending my emergency access', () => {
     const button = screen.getByRole('button', { name: 'End emergency access' }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
     expect(document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent)
-      .toBe('Your role at this facility can’t end your access. Ask your facility administrator.')
+      .toBe('Your role at this facility can’t close this grant. Ask your facility administrator.')
     expect(document.body.textContent).not.toContain('identity.consent.write')
     fireEvent.click(button)
     expect(api.closeGrant).not.toHaveBeenCalled()

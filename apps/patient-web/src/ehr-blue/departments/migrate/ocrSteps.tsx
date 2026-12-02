@@ -16,10 +16,11 @@ import { FLAG_WORDS } from '../laboratory/labText'
 import { ItemCheck, ItemLineText, UnreadableLines, isUnreadable, itemLine, parsePaperReading, type PaperItem } from './paperReading'
 import { READING_DELETED, readingDeleted } from './readingDeleted'
 import {
-  SAVE_AS_WORDS, buildRejection, buildValidation, initialDecisions, itemCardId, itemResultId, keptText, itemTestId, itemTextId, labResult, labTest,
+  SAVE_AS_WORDS, buildRejection, buildValidation, initialDecisions, notSavedLines, validationProblems, itemCardId, itemResultId, keptText, itemTestId, itemTextId, labResult, labTest,
   keptItemsGo, keptMedicines, MAX_MEDICINES, offeredDomains, readingLine, REPORT_DATE_FIELD, TOO_MANY_MEDICINES, reviewItems, visitsForNote,
-  type ItemChoice, type ItemDecision, type SaveAs,
+  type ItemChoice, type ItemDecision, type ReviewProblem, type SaveAs,
 } from './reviewPayload'
+import { Alert } from '../../../kasuwa/ui'
 import { MissedItems, RejectionReasonField, ItemReason, MedicineChange, useSeenItems } from './learning'
 import { useReviewLearningServed } from '../../../readingLearningServed'
 import type { RejectionReason } from '../../../readingLearningContract'
@@ -79,6 +80,13 @@ export function FormRefusal({ error }: { readonly error: string }) {
   </>
 }
 
+/*
+ * The classic Document OCR page's words for a failed step (staff/routes/Operations.tsx, parity report 3.3-71), as each
+ * step's fallback: errorText says the shared plain words first, and these only when none fits.
+ */
+export const PUBLISH_FAILED = 'Validated evidence could not be published.'
+export const HISTORY_FAILED = 'Publication history could not be loaded.'
+
 /** What a press of Publish says when the record could not be reached (a 5xx, or no answer). */
 export const PUBLISH_UNREACHED = 'The record couldn’t be reached. Nothing was added. Try again in a few minutes.'
 /** The same, when the history shows a publication OCR keeps: its own line says what it means for the record. */
@@ -121,6 +129,18 @@ const SAVE_AS_HINTS: Readonly<Record<SaveAs, string>> = {
   EHR: 'The items you keep are written into one clinical note on the visit you choose.',
   LAB: 'Only the lab results you keep are added to the patient’s past lab results. Everything else stays with the document.',
   PHARMACY: 'Only the medicines you keep are added to the patient’s past medicines. Everything else stays with the document.',
+}
+
+/** The summary over Save that takes focus when a check cannot be saved yet (NotSavedSummary). */
+export const NOT_SAVED_ID = 'ocr-review-not-saved'
+/** Over Save, when a check was not saved: "Not saved yet." and every thing still to fix. It takes focus. */
+function NotSavedSummary({ lines }: { readonly lines: readonly string[] }) {
+  return <div id={NOT_SAVED_ID} tabIndex={-1} className="hid-ehr-dept-migrate-not-saved">
+    <Alert intent="error" size="sm" title="Not saved yet.">
+      {lines.length === 1 ? <p className="m-0" data-not-saved-line>{lines[0]}</p>
+        : <ul className="m-0 list-disc pl-4">{lines.map((line, at) => <li key={at} data-not-saved-line>{line}</li>)}</ul>}
+    </Alert>
+  </div>
 }
 
 const CHOICE_WORDS: Readonly<Record<ItemChoice, string>> = { keep: 'Keep', change: 'Change', remove: 'Remove' }
@@ -264,6 +284,9 @@ export function ReviewForm({ facilityId, job, extractions, disposition, permissi
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [problem, setProblem] = useState<FieldProblem | null>(null)
+  // A blocked Save: every thing still to fix, shown over Save while the first is marked at its field. It stays until the
+  // next Save (or another reading is chosen), so fixing one thing does not hide the rest.
+  const [notSaved, setNotSaved] = useState<readonly string[]>([])
   const focus = useFocusById()
   const validating = disposition === 'validated'
   // Migrate learning, dormant until the backend says it takes it: with it off, the form is today's, and sends today's.
@@ -279,26 +302,30 @@ export function ReviewForm({ facilityId, job, extractions, disposition, permissi
     const next = extractions.find(item => item.id === id)
     setExtractionId(id)
     setDecisions(initialDecisions(reviewItems(readingOf(next))))
-    setProblem(null)
+    setProblem(null); setNotSaved([])
     seen.forget(); setMissed(''); setRejectionReason('')
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
-    setError(''); setProblem(null)
+    setError(''); setProblem(null); setNotSaved([])
     const reason = String(new FormData(event.currentTarget).get('reason') ?? '')
     if (!selected) { setProblem(refusal({ field: 'ocr-review-reason', message: 'There is no reading to check yet.' })); return }
-    const built = validating
-      ? buildValidation({ extractionId: selected.id, reading, decisions, saveAs, encounterId: saveAs === 'EHR' ? encounterId : '', reason,
-        ...(saveAs === 'LAB' ? { reportedAtAsWritten: reportDate } : {}),
-        ...(learning ? { learning: { itemsSeen: seen.ids(), missed } } : {}) })
-      : buildRejection(selected.id, reason, learning ? { rejectionReason } : undefined)
+    const checking = { extractionId: selected.id, reading, decisions, saveAs, encounterId: saveAs === 'EHR' ? encounterId : '', reason,
+      ...(saveAs === 'LAB' ? { reportedAtAsWritten: reportDate } : {}),
+      ...(learning ? { learning: { itemsSeen: seen.ids(), missed } } : {}) }
+    const built = validating ? buildValidation(checking) : buildRejection(selected.id, reason, learning ? { rejectionReason } : undefined)
     if ('problem' in built) {
       // With no visit to choose from, the choice to change is Save as.
-      const shown = built.problem.field === 'ocr-review-visit' && noteVisits.length === 0
-        ? { field: 'ocr-review-domain', message: 'A clinical note needs a visit, and this patient has none that can be chosen. Choose another way to save it.' } : built.problem
-      setProblem(refusal(shown)); focus(shown.field); return
+      const asShown = <T extends ReviewProblem>(found: T): T | ReviewProblem => found.field === 'ocr-review-visit' && noteVisits.length === 0
+        ? { field: 'ocr-review-domain', message: 'A clinical note needs a visit, and this patient has none that can be chosen. Choose another way to save it.' } : found
+      const shown = asShown(built.problem)
+      setProblem(refusal(shown))
+      // A check says over Save that nothing was saved, and everything still to fix, not just the first: it takes focus.
+      const lines = validating ? notSavedLines(validationProblems(checking).map(asShown), items) : []
+      if (lines.length > 0) { setNotSaved(lines); focus(NOT_SAVED_ID) } else focus(shown.field)
+      return
     }
     setBusy(true)
     try {
@@ -315,6 +342,7 @@ export function ReviewForm({ facilityId, job, extractions, disposition, permissi
     <EhrTextarea name="reason" minLength={8} maxLength={500} required />
   </EhrField>
   const actions = <>
+    {notSaved.length > 0 && <NotSavedSummary lines={notSaved} />}
     <FormRefusal error={error} />
     <div className="hid-ehr-dept-form-actions"><EhrButton id="ocr-review-submit" type="submit" busy={busy}>{busy ? 'Saving…' : validating ? 'Save' : 'Reject reading'}</EhrButton></div>
   </>
@@ -533,7 +561,7 @@ export function ConfirmForm({ facilityId, job, permissions, onChanged }: {
         return
       }
       setError(isHidApiError(caught) && caught.code === 'OCR_PATIENT_MISMATCH' ? 'The patient you chose doesn’t match the patient on the document. Check the patient and try again.'
-        : errorText(caught, 'The patient confirmation was not recorded.'))
+        : errorText(caught, 'Patient confirmation could not be recorded.'))
       focus('ocr-confirm-submit', true)
     }
     finally { setBusy(false) }
@@ -648,11 +676,11 @@ function publicationRefusal(caught: unknown, items: readonly OcrPublication[] | 
   if (isHidApiError(caught) && caught.status === 403 && caught.code === 'OCR_PUBLISH_NEEDS_DIRECT_CARE') return 'Ask a clinician with access to this patient to publish it.'
   // A server that could not answer, or no answer at all: said neutrally, never as one service being down.
   // A connection between services that will be back in seconds keeps its own words, which say to wait a few seconds.
-  if (isHidApiError(caught) && SERVICE_AUTH_UNAVAILABLE.has(caught.code)) return errorText(caught, 'The validated evidence was not published.')
+  if (isHidApiError(caught) && SERVICE_AUTH_UNAVAILABLE.has(caught.code)) return errorText(caught, PUBLISH_FAILED)
   if (!isHidApiError(caught) || caught.status === 0 || caught.status >= 500) {
     return items === null ? PUBLISH_UNREACHED_UNKNOWN : items.length > 0 ? PUBLISH_UNREACHED_RECORDED : PUBLISH_UNREACHED
   }
-  return errorText(caught, 'The validated evidence was not published.')
+  return errorText(caught, PUBLISH_FAILED)
 }
 
 const publishedAs: Partial<Record<OcrTargetDomain, string>> = {
@@ -748,7 +776,7 @@ function ImportedEvidence({ facilityId, domain, importId, label }: {
     const read = domain === 'lab' ? staffApi.labImport(facilityId, importId).then(lab => ({ lab }))
       : staffApi.pharmacyImport(facilityId, importId).then(medication => ({ medication }))
     void read.then(found => { if (active) setEvidence(found) })
-      .catch(caught => { if (active) setEvidence({ error: errorText(caught, 'The imported evidence could not be read.') }) })
+      .catch(caught => { if (active) setEvidence({ error: errorText(caught, 'Imported evidence could not be read.') }) })
     return () => { active = false }
   }, [facilityId, domain, importId, reads])
   function toggle() {
@@ -903,7 +931,7 @@ export function ReviewPublication({ actorId, facilityId, patientId, validation, 
   useEffect(() => {
     let active = true
     void staffApi.ocrPublications(facilityId, validation.id).then(result => { if (active) setPublications(result.items) })
-      .catch(caught => { if (active) setHistoryError(errorText(caught, 'The publication history could not be loaded.')) })
+      .catch(caught => { if (active) setHistoryError(errorText(caught, HISTORY_FAILED)) })
     return () => { active = false }
   }, [facilityId, validation.id])
 
@@ -933,7 +961,7 @@ export function ReviewPublication({ actorId, facilityId, patientId, validation, 
   // as the refusal it follows already says what happened (one failed publish, one message).
   async function reload(quiet = false): Promise<OcrPublication[] | null> {
     try { const { items } = await staffApi.ocrPublications(facilityId, validation.id); setPublications(items); setHistoryError(''); return items }
-    catch (caught) { if (!quiet) setHistoryError(errorText(caught, 'The publication history could not be loaded.')); return null }
+    catch (caught) { if (!quiet) setHistoryError(errorText(caught, HISTORY_FAILED)); return null }
   }
 
   /** A publication the history read again shows, whatever answer was lost on the way: said, and the job read again. */
