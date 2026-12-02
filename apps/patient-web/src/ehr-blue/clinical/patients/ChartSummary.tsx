@@ -7,6 +7,8 @@ import { consultationLabel, priorityLabel, routeLabel, visitClassLabel } from '.
 import { staffApi } from '../../../staff/api'
 import { refusalText } from '../../../staff/fieldProblem'
 import { orderPath } from '../consult/orders'
+import { orderStatusLabel, ownDepartment } from '../consult/orders/orders'
+import { ownProgressWords } from '../consult/orders/progress'
 import { fromPatient } from '../parts/cameFrom'
 import type { Chart } from '../parts/chart'
 import { decimalText, formatDate, formatWhen, statusWords } from '../parts/format'
@@ -15,7 +17,7 @@ import { recordKey } from '../triage/records'
 import { vitalFlag, worstFlag } from '../triage/ranges'
 import { VITAL_FIELDS, bodyMassIndex, vitalNumber } from '../triage/vitals'
 import {
-  PROGRESS_UNKNOWN, parseChartSummary, type ChartList, type ChartSummary as Summary, type LabProgress, type LatestVital,
+  PROGRESS_UNKNOWN, parseChartSummary, type ChartList, type ChartSummary as Summary, type LatestVital,
   type PharmacyProgress, type Shown, type Visit,
 } from './chartSummary'
 
@@ -98,15 +100,17 @@ export function ChartSummary({ chart, canStart, opens, fallback }: {
       actions={read.status === 'shown' ? <Button size="sm" icon={RotateCcw} aria-disabled={busy || undefined} aria-busy={busy || undefined}
         onClick={() => void refresh()}>{busy ? 'Refreshing…' : 'Refresh'}</Button> : undefined} />
     {read.status === 'loading' ? <LoadingRows rows={3} label="Loading the chart summary" />
-      : <SummarySections summary={read.summary} canStart={canStart}
+      : <SummarySections summary={read.summary} canStart={canStart} laboratory={ownDepartment('laboratory', chart.facilityName)}
         consultOpen={opens('consult') && chart.can('ehr.encounter.read')} vitalsOpen={opens('triage')} />}
     {problem ? <div className="border-t border-line px-5 py-3"><Alert intent="error" title={REFRESH_FAILED}>{problem}</Alert></div> : null}
   </Card>
 }
 
-function SummarySections({ summary, canStart, consultOpen, vitalsOpen }: {
+function SummarySections({ summary, canStart, laboratory, consultOpen, vitalsOpen }: {
   summary: Summary
   canStart: boolean
+  /** This hospital's own laboratory by name (ownDepartment), which a lab request it received names, as the Orders card does. */
+  laboratory: string
   /**
    * Whether Consultation opens here for this role (it needs ehr.encounter.read). The summary is shown to a role holding
    * any one of its reads (EHR-C4), so a lab or diagnosis-only role sees these rows without a link, as TriageRecord does.
@@ -154,7 +158,8 @@ function SummarySections({ summary, canStart, consultOpen, vitalsOpen }: {
       {list => list.items.map(item => <li key={item.id}>
         <ListRow {...consult(orderPath(item.encounterId, 'laboratory', item.id))} title={item.testDisplay}
           subtitle={item.priority && item.priority !== 'routine' ? priorityLabel(item.priority) ?? undefined : undefined}
-          trailing={<Trailing status={item.status} progress={labWords(item.ownProgress)} />} />
+          trailing={<Trailing status={item.status} label={orderStatusLabel('laboratory', item.status)}
+            progress={ownProgressWords('laboratory', { ownProgress: item.ownProgress }, undefined, laboratory)} />} />
       </li>)}
     </Section>
     <Section title="Recent lab results" section={summary.recentResults} empty="No released lab results yet."
@@ -217,11 +222,14 @@ function newest<Item>(list: ChartList<Item>, limit: number | undefined, rest: st
   return list.more ? <p className="m-0">{[`Showing the newest ${limit ?? list.items.length}.`, rest].filter(Boolean).join(' ')}</p> : null
 }
 
-/** An order's status, then where this facility's own pharmacy or laboratory is with it (ORD-3), when there is something to say. */
-function Trailing({ status, progress }: { status: string; progress: string | null }) {
+/**
+ * An order's status (in `label`'s words where it has its own, as an active lab request's "Ordered"), then where this
+ * facility's own pharmacy or laboratory is with it (ORD-3), when there is something to say.
+ */
+function Trailing({ status, label, progress }: { status: string; label?: string; progress: string | null }) {
   return <>
     {progress ? <span className="text-[12px] text-ink-3">{progress}</span> : null}
-    <Badge size="sm" tone={status === 'on_hold' ? 'warn' : 'neutral'}>{statusWords(status)}</Badge>
+    <Badge size="sm" tone={status === 'on_hold' ? 'warn' : 'neutral'}>{label ?? statusWords(status)}</Badge>
   </>
 }
 
@@ -238,19 +246,6 @@ export function pharmacyWords(progress: PharmacyProgress | null): string | null 
     // for them (health#308, under "Not dispensable"), as #298, so the prescriber and the pharmacy read the same words.
     case 'withdrawn': return 'Changed or stopped by the prescribing team'
     case 'sent_elsewhere': return 'Sent to another pharmacy by the prescribing team'
-    case 'unknown': return PROGRESS_UNKNOWN
-    default: return null
-  }
-}
-
-/** "Sample taken 19 Nov 2026, 09:30", "Results ready …" (ORD-3's screen words); nothing before the laboratory has it. */
-export function labWords(progress: LabProgress | null): string | null {
-  if (!progress) return null
-  switch (progress.status) {
-    case 'received': return withTime('Received', progress.receivedAt)
-    case 'sample_collected': return withTime('Sample taken', progress.collectedAt)
-    case 'some_results_ready': return withTime('Some results ready', progress.lastResultAt)
-    case 'results_ready': return withTime('Results ready', progress.lastResultAt)
     case 'unknown': return PROGRESS_UNKNOWN
     default: return null
   }

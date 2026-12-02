@@ -1126,7 +1126,7 @@ describe('Triage & Vitals record', () => {
     const all = { systolicMmhg: 120, diastolicMmhg: 80, pulseBpm: 72, temperatureC: '36.6', oxygenSaturationPercent: '98', respiratoryRate: 16, weightKg: '68.4', heightCm: '170' }
     vitals = [{ ...VITAL, ...all, currentCorrectionNo: 1, rowVersion: '2' }]
     api.vitalCorrections.mockResolvedValue([{ ...CORRECTIONS[0]!, replacementValues: { ...all, pulseBpm: 76 } }])
-    const proper = ['BP', 'Pulse', 'Temperature', 'SpO₂', 'Respiratory rate', 'Weight', 'Height']
+    const proper = ['BP', 'Pulse', 'Temperature', 'SpO₂', 'Respiratory rate', 'Weight', 'Height', 'BMI']
     const view = open(RECORD)
     await screen.findByRole('heading', { level: 1, name: vitalName(VITAL) })
     expect(await within(saved()).findByText('Cuff too small')).toBeTruthy()
@@ -1142,6 +1142,43 @@ describe('Triage & Vitals record', () => {
     await within(drawer).findByText('76')
     expect(labels(drawer)).toEqual(expect.arrayContaining(proper))
     for (const raw of ['Bp', 'Spo2', 'Respiratory Rate']) expect(within(drawer).queryByText(raw)).toBeNull()
+  })
+
+  describe('QA 1 Dec 2026: the BMI from the weight and height, as vitalSummary (the row’s search text) works it out', () => {
+    const MEASURED = { ...VITAL, weightKg: '70.000', heightCm: '165.00' }
+    /** The value beside a term of a list of measurements. */
+    const valueOf = (scope: HTMLElement, label: string) =>
+      Array.from(scope.querySelectorAll('dt')).find(term => term.textContent === label)?.nextElementSibling?.textContent
+
+    it('in the Readings cell', async () => {
+      vitals = [MEASURED]
+      open()
+      const table = await screen.findByRole('table', { name: 'Triage & Vitals' })
+      const row = within(table).getByRole('link', { name: vitalName(VITAL) }).closest('tr')!
+      // 70 / 1.65², after the weight and height it comes from.
+      expect(row.textContent).toMatch(/Weight\s*70\s*kg\s*Height\s*165\s*cm\s*BMI\s*25\.7\s*kg\/m²/)
+    })
+
+    it('in the quick view', async () => {
+      vitals = [MEASURED]
+      open()
+      fireEvent.click(await screen.findByRole('button', { name: `Quick view ${vitalName(VITAL)}` }))
+      const drawer = await screen.findByRole('dialog', { name: 'Record quick view' })
+      expect(valueOf(drawer, 'BMI')).toBe('25.7kg/m²')
+    })
+
+    it('on the record page', async () => {
+      vitals = [MEASURED]
+      await openRecord()
+      expect(labels(saved())).toEqual(['Visit', 'Complaint', 'BP', 'Pulse', 'Temperature', 'Weight', 'Height', 'BMI'])
+      expect(valueOf(saved(), 'BMI')).toBe('25.7kg/m²')
+    })
+  })
+
+  it('works out no BMI where the weight or the height was not recorded', async () => {
+    vitals = [{ ...VITAL, weightKg: '70.000' }]
+    await openRecord()
+    expect(labels(saved())).toEqual(['Visit', 'Complaint', 'BP', 'Pulse', 'Temperature', 'Weight'])
   })
 
   it('uses real buttons and links: Back to list, the action and its submit', async () => {

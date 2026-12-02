@@ -171,7 +171,8 @@ export function vitalSummary(values: VitalValues) {
 
 /**
  * The measurements as a saved record lists them: "BP 120/80 mmHg", "Pulse 80 bpm", "Temperature 37.2 °C", each with
- * its unit and, outside the adult range (ranges.ts), its flag; only those recorded.
+ * its unit and, outside the adult range (ranges.ts), its flag; only those recorded. Then the BMI, when the weight and
+ * height give one (bodyMassIndex), as the reading's one-line summary has it.
  */
 export function measurementItems(values: VitalValues): KeyValue[] {
   const items: KeyValue[] = []
@@ -186,6 +187,8 @@ export function measurementItems(values: VitalValues): KeyValue[] {
     const field = VITAL_FIELDS.find(item => item.name === name)!
     add(field.label, vitalNumber(values[name]), field.unit, vitalFlag(name, values[name]))
   }
+  // The BMI from this reading's weight and height, as vitalParts (the row's search text) and the form work it out.
+  add('BMI', bodyMassIndex(values.weightKg, values.heightCm) ?? '', 'kg/m²', null)
   return items
 }
 
