@@ -304,7 +304,8 @@ describe('a counter sale', () => {
     fireEvent.click((await screen.findAllByRole('button', { name: /Take payment/ }))[0]!)
     // The counter's own drawer opens at once; it is closed, and the payment step's Take payment is used instead.
     const first = await screen.findByRole('dialog', { name: /Take payment/ })
-    fireEvent.click(within(first).getByRole('button', { name: 'Cancel' }))
+    // The drawer opens before its buttons render on a slow runner (CI on health#355, 2 Dec): wait for Cancel.
+    fireEvent.click(await within(first).findByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     fireEvent.click(await screen.findByRole('button', { name: 'Take payment' }))
     const drawer = await screen.findByRole('dialog', { name: /Take payment/ })
