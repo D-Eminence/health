@@ -1,0 +1,48 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest'
+import { startErrorReporting } from '../errorReporting'
+
+/**
+ * A script, stylesheet or image that fails to load fires `error` on its element, which does not bubble: the reporter
+ * hears it on the window in the capture phase, and sends the element's kind and its origin only.
+ */
+
+const KEY = '0123456789abcdef0123456789abcdef'
+const DSN = `https://${KEY}@o12345.ingest.de.sentry.io/4504123456789`
+const EMAIL = 'ada@example.com'
+
+function sentTags(fetch: ReturnType<typeof vi.fn>, call = 0): Record<string, string> {
+  const init = fetch.mock.calls[call]?.[1] as RequestInit | undefined
+  return (JSON.parse(String(init?.body).split('\n')[2] ?? '{}') as { tags: Record<string, string> }).tags
+}
+
+describe('resource load failures', () => {
+  it('reports a script, stylesheet or image that failed to load by its kind and origin, and nothing else', () => {
+    const fetch = vi.fn(() => Promise.resolve(new Response(null, { status: 200 })))
+    const reporter = startErrorReporting({ dsn: DSN, build: 'abc123def456', environment: 'production', currentPath: () => '/records', fetch })
+    const script = document.createElement('script')
+    script.src = `https://app.example/assets/index-abc.js?email=${EMAIL}`
+    const image = document.createElement('img')
+    image.src = `https://files.example/photos/${EMAIL}.jpg`
+    const blob = document.createElement('img')
+    blob.src = 'blob:https://app.example/123e4567-e89b-12d3-a456-426614174000'
+    const div = document.createElement('div')
+    document.body.append(script, image, blob, div)
+    for (const element of [script, image, blob, div]) element.dispatchEvent(new Event('error'))
+    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(sentTags(fetch, 0)).toMatchObject({ code: 'SCRIPT_LOAD_FAILED', resource: 'script', origin: 'https://app.example' })
+    expect(sentTags(fetch, 1)).toMatchObject({ code: 'RESOURCE_LOAD_FAILED', resource: 'img', origin: 'https://files.example' })
+    expect(sentTags(fetch, 2)).toMatchObject({ code: 'RESOURCE_LOAD_FAILED', resource: 'img', origin: 'blob' })
+    for (const call of [0, 1, 2]) {
+      const body = String((fetch.mock.calls[call]?.[1] as RequestInit).body)
+      expect(body).not.toContain(EMAIL)
+      expect(body).not.toContain('/assets/')
+      expect(body).not.toContain('/photos/')
+    }
+    // A thrown error on the window is still the error listener's, reported once.
+    window.dispatchEvent(Object.assign(new Event('error'), { error: new TypeError('x'), message: 'x' }))
+    expect(fetch).toHaveBeenCalledTimes(4)
+    reporter?.stop()
+    document.body.replaceChildren()
+  })
+})

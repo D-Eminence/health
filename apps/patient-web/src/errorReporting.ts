@@ -1,11 +1,23 @@
 import type { RootOptions } from 'react-dom/client'
-import { startErrorReporting, type ErrorReporter } from '@hid/observability'
+import { startErrorReporting, type ErrorReporter, type ReportingSite } from '@hid/observability'
 import { getEnvironment } from './env'
+import { isPlatformAdminHostname, resolveStaffProductHostname } from './productHostname'
+import { PORTAL_ROUTE_WORDS } from './routeWords'
+
+/**
+ * The site a report names: the product site (ehr, lab, pharmacy, migrate, outreach) or the admin site the host is, and
+ * `app` for the portal and any other host (staging's portal, a local or preview build). One of fixed names only.
+ */
+export function reportingSite(hostname: string): ReportingSite {
+  if (isPlatformAdminHostname(hostname)) return 'admin'
+  return resolveStaffProductHostname(hostname)?.key ?? 'app'
+}
 
 /**
  * Error reporting for the portal (owner's approval, 2026-11-03). It starts only when the build carries
  * VITE_HID_SENTRY_DSN; without one there is no listener and no request. A report holds the error's type, its stack,
- * the route name and the build (VITE_HID_BUILD), nothing else: see @hid/observability's errorReporting.ts.
+ * the route name (only the portal's own route words are kept: routeWords.ts), the site and the build (VITE_HID_BUILD),
+ * nothing else: see @hid/observability's errorReporting.ts.
  */
 export function startPortalErrorReporting(): ErrorReporter | null {
   let environment
@@ -21,19 +33,21 @@ export function startPortalErrorReporting(): ErrorReporter | null {
     build: environment.build ?? 'unknown',
     environment: environment.name,
     currentPath: () => window.location.pathname,
+    site: reportingSite(window.location.hostname),
+    routeWords: PORTAL_ROUTE_WORDS,
   })
 }
 
 /**
  * The React root's error handlers. Without a reporter, none: React keeps its own. With one, each error React meets
- * (one an error boundary such as AppErrorBoundary caught, or one no boundary caught) is reported, and React's own
- * handling of it still follows.
+ * is reported, and React's own handling of it still follows: one an error boundary such as AppErrorBoundary caught and
+ * showed as handled (`react.boundary`), one no boundary caught as not handled (`react`).
  */
 export function rootErrorOptions(reporter: ErrorReporter | null): RootOptions {
   if (reporter === null) return {}
   return {
     onCaughtError: error => {
-      reporter.report(error, 'react')
+      reporter.report(error, 'react.boundary', true)
       // React's default for a caught error (react-dom's defaultOnCaughtError), which passing onCaughtError replaces.
       // eslint-disable-next-line no-restricted-syntax -- the same console line React writes without these handlers
       console.error(error)
