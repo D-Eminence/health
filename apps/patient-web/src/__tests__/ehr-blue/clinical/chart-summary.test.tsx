@@ -5,8 +5,9 @@ import { PatientsWorkspace } from '../../../ehr-blue/clinical/patients/PatientsW
 import {
   LAB_PROGRESS_UNAVAILABLE, LEFT_OUT_PERMISSION, LEFT_OUT_UNAVAILABLE, PHARMACY_PROGRESS_UNAVAILABLE, PROGRESS_UNKNOWN, parseChartSummary,
 } from '../../../ehr-blue/clinical/patients/chartSummary'
+import { progressTime } from '../../../ehr-blue/clinical/consult/orders/progress'
 import { consultationLabel } from '../../../plainLabels'
-import { ENCOUNTER_ID, FACILITY_ID, PATIENT_ID, activePatient, allowedLookup, renderPage } from './harness'
+import { ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_ID, activePatient, allowedLookup, renderPage } from './harness'
 
 /**
  * The patient page's chart summary (EHR-C4, GET chart-summary as hid-system 4c843270 serves it): one call for the
@@ -168,6 +169,21 @@ describe('The chart summary on the patient page', () => {
 
     // Allergies are the Allergies card's (its own read, which its changes need): not said twice in the summary.
     expect(within(summaryCard()).queryByRole('region', { name: 'Allergies' })).toBeNull()
+  })
+
+  it('QA 1 Dec 2026: says an open lab request is Ordered, and sent to this hospital’s laboratory, as the Orders card does', async () => {
+    const answer = fullAnswer()
+    const receivedAt = '2026-11-18T08:30:00.000Z'
+    answer.sections.openLabRequests.items[0]!.ownProgress = { status: 'received', receivedAt, collectedAt: null, lastResultAt: null }
+    api.chartSummary.mockResolvedValue(answer)
+    openPatient()
+    await summaryShown()
+    const lab = within(section('Open lab requests')).getByRole('link', { name: /^Malaria parasite smear/ })
+    // orderStatusLabel and ownProgressWords with the laboratory (ownDepartment), as the visit's Orders and History cards say it.
+    expect(within(lab).getByText('Ordered')).toBeTruthy()
+    expect(within(lab).getByText(`Sent to ${FACILITY_NAME} laboratory at ${progressTime(receivedAt)}`)).toBeTruthy()
+    expect(lab.textContent).not.toContain('Active')
+    expect(lab.textContent).not.toContain('Received')
   })
 
   it('QA 1 Dec 2026: shows the latest vitals without padded decimals, with their High/Low flags and the BMI from one reading', async () => {
