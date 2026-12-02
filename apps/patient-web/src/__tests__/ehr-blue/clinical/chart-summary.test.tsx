@@ -199,6 +199,27 @@ describe('The chart summary on the patient page', () => {
     expect(bmi.getAttribute('href')).toBe(`/provider/triage/${ENCOUNTER_ID}~${VITAL_ID}`)
   })
 
+  it('flags a latest SpO₂ below 90% Critical, and a temperature and a respiratory rate above the range High', async () => {
+    const answer = fullAnswer()
+    const reading = { recordedAt: '2026-11-18T08:05:00.000Z', vitalId: VITAL_ID, encounterId: ENCOUNTER_ID, corrected: false }
+    answer.sections.latestVitals.measures = {
+      ...answer.sections.latestVitals.measures,
+      temperatureC: { ...reading, value: 39.5 },
+      respiratoryRate: { ...reading, value: 30 },
+      oxygenSaturationPercent: { ...reading, value: 88 },
+    } as typeof answer.sections.latestVitals.measures
+    api.chartSummary.mockResolvedValue(answer)
+    openPatient()
+    await summaryShown()
+    const vitals = section('Latest vitals')
+    const titled = (text: string) => within(vitals).getByText(text)
+    // As the vitals entry flags them (ranges.ts): 39.5 °C is at or above 38, 30 breaths/min above 20, 88% below 90.
+    expect(titled('Temperature: 39.5 °C').textContent).toBe('Temperature: 39.5 °C High')
+    expect(titled('Respiratory rate: 30 breaths/min').textContent).toBe('Respiratory rate: 30 breaths/min High')
+    expect(titled('SpO₂: 88%').textContent).toBe('SpO₂: 88% Critical')
+    expect(within(titled('SpO₂: 88%')).getByText('Critical')).toBeTruthy()
+  })
+
   it('says Corrected on the BMI when the weight or height it comes from was corrected, as their rows say', async () => {
     const answer = fullAnswer()
     const reading = { recordedAt: '2026-11-18T08:05:00.000Z', vitalId: VITAL_ID, encounterId: ENCOUNTER_ID }

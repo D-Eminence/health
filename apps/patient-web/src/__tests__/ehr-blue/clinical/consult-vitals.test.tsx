@@ -141,6 +141,17 @@ describe('Consultation record: Vitals card', () => {
     expect(row.textContent).not.toMatch(/\d\.0+\b/)
   })
 
+  it('flags SpO₂ below 90% Critical, and a temperature and a respiratory rate above the range High', async () => {
+    vitals = [{ ...VITAL, temperatureC: '39.50', respiratoryRate: '30.00', oxygenSaturationPercent: '88.00' }]
+    const card = await openEncounter()
+    const row = (await card.findByRole('link', { name: 'Vitals recorded' })).closest('li') as HTMLElement
+    const line = within(row).getByText(/^BP 120\/80 mmHg/)
+    // As the vitals entry flags them (ranges.ts): 39.5 °C is at or above 38, 30 breaths/min above 20, 88% below 90.
+    expect(line.textContent).toBe('BP 120/80 mmHg · 39.5 °C High · 80 bpm · 30 breaths/min High · SpO₂ 88% Critical')
+    expect(within(line).getAllByText('High')).toHaveLength(2)
+    expect(within(line).getByText('Critical')).toBeTruthy()
+  })
+
   it('keeps a real decimal of a weight and works the BMI out from it', async () => {
     vitals = [{ ...VITAL, systolicMmhg: undefined, diastolicMmhg: undefined, temperatureC: undefined, pulseBpm: undefined,
       oxygenSaturationPercent: undefined, weightKg: '70.500', heightCm: '165.00' }]
