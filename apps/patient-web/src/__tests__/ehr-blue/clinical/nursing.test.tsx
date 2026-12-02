@@ -207,7 +207,7 @@ describe('Nursing observations list', () => {
   it('gives an emergency patient the read-only gate, and asks for a patient when none is open', () => {
     staff.activePatient = activePatient('emergency')
     const view = open()
-    expect(screen.getByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(screen.getByText('Emergency access is read-only: you can’t record observations.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Create record' })).toBeNull()
     expect(api.records).not.toHaveBeenCalled()
     view.unmount()
@@ -220,6 +220,51 @@ describe('Nursing observations list', () => {
     open()
     fireEvent.click(await screen.findByRole('button', { name: 'Create record' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'New nursing observations' })).toBeTruthy()
+  })
+})
+
+describe('Nursing observations under emergency access (QA 1 Dec, item 7): read-only, said where the page would be', () => {
+  const SENTENCE = 'Emergency access is read-only: you can’t record observations.'
+  /** A role that may open the emergency summary: before item 7 it was taken there without a word. */
+  const MAY_OPEN_SUMMARY = [...ALL, 'identity.break-glass.write']
+
+  function saysReadOnly() {
+    const notice = screen.getByText(SENTENCE).closest('[role]') as HTMLElement
+    expect(within(notice).getByRole('link', { name: 'Open read-only emergency summary →' }).getAttribute('href')).toBe('/provider/emergency/summary')
+    // The page stays where it was opened: nobody is moved to the summary without a word.
+    expect(screen.queryByTestId('elsewhere')).toBeNull()
+    expect(within(patientBanner()).getByText('Emergency access · Read only')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/permission/i)
+  }
+
+  it.each([
+    ['the list', '', 'Nursing observations'],
+    ['New observation', '/new', 'New nursing observations'],
+    ['an observation', RECORD, null],
+  ])('%s says it for a role that may open the summary, offering and reading nothing', (_page, rest, heading) => {
+    staff.permissions = [...MAY_OPEN_SUMMARY]
+    staff.activePatient = activePatient('emergency')
+    open(rest)
+    saysReadOnly()
+    if (heading) expect(screen.getByRole('heading', { level: 1, name: heading })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Create record' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save record' })).toBeNull()
+    expect(document.querySelector('form')).toBeNull()
+    expect(api.encounters).not.toHaveBeenCalled()
+    expect(api.encounter).not.toHaveBeenCalled()
+    expect(api.records).not.toHaveBeenCalled()
+    expect(api.noteRevisions).not.toHaveBeenCalled()
+  })
+
+  it('New observation says it for a role that may not open the summary too, with no form and nothing saved', () => {
+    staff.activePatient = activePatient('emergency')
+    open('/new')
+    saysReadOnly()
+    expect(screen.getByRole('heading', { level: 1, name: 'New nursing observations' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Save record' })).toBeNull()
+    expect(document.querySelector('form')).toBeNull()
+    expect(api.encounters).not.toHaveBeenCalled()
+    expect(api.createRecord).not.toHaveBeenCalled()
   })
 })
 
@@ -807,7 +852,7 @@ describe('Nursing observation record', () => {
   it('gives an emergency patient the read-only gate', () => {
     staff.activePatient = activePatient('emergency')
     open(RECORD)
-    expect(screen.getByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(screen.getByText('Emergency access is read-only: you can’t record observations.')).toBeTruthy()
     expect(api.encounter).not.toHaveBeenCalled()
     expect(api.records).not.toHaveBeenCalled()
   })
@@ -912,7 +957,8 @@ describe('Nursing observation record', () => {
       ['Pharmacy · Paracetamol 500 mg', `/provider/clinical/${ENCOUNTER_ID}/orders/pharmacy/${PRESCRIPTION_ID}`],
     ])
     const rows = within(history()).getAllByRole('listitem')
-    expect(rows.map(row => row.lastElementChild?.textContent)).toEqual(['In progress', 'Final', 'Active', 'Draft'])
+    // An active lab request reads "Ordered", as the consultation's Orders card says it (QA of 1 Dec, item 5).
+    expect(rows.map(row => row.lastElementChild?.textContent)).toEqual(['In progress', 'Final', 'Ordered', 'Draft'])
     expect(within(history()).queryByText(/c3333333/)).toBeNull()
     // Each kind is read once, as the encounter page reads it: the record's own read is the only notes read.
     expect(api.records).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'vitals')

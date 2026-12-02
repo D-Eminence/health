@@ -2,11 +2,17 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { HidApiError } from '@hid/http'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { OrderedByMe } from '../../../ehr-blue/clinical/mine/OrderedByMe'
 import { MY_ORDERS_REFUSALS, dayWords, earliestSince, hiddenText, sinceProblem } from '../../../ehr-blue/clinical/mine/myOrders'
 import { lagosToday } from '../../../ehr-blue/departments/waiting/waitingRules'
 import { readMyOrdersPage } from '../../../staff/api'
-import { PATIENT_HID, PATIENT_ID, PATIENT_NAME, activePatient } from './harness'
+import { parse } from '../../cssRules'
+import { FACILITY_NAME, PATIENT_HID, PATIENT_ID, PATIENT_NAME, activePatient } from './harness'
+
+const mineCss = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../../ehr-blue/clinical/mine/mine.css'), 'utf8')
 
 /**
  * "Ordered by me" (hid-system 0143, MY-1): the member's own lab requests and prescriptions, with ORD-3's progress words,
@@ -82,15 +88,20 @@ describe('Ordered by me', () => {
     expect(screen.getByText('Loading your orders…')).toBeDefined()
     const lab = await screen.findByRole('listitem', { name: 'Full blood count' })
     expect(within(lab).getByText('Lab request')).toBeDefined()
-    expect(within(lab).getByText('Active')).toBeDefined()
+    // An active lab request says "Ordered" and where it went, as the consultation's Orders card does (QA of 1 Dec, item 5).
+    expect(within(lab).getByText('Ordered', { selector: '.hid-ehr-mine-badges *' })).toBeDefined()
     expect(within(lab).getByText('Urgent')).toBeDefined()
-    expect(within(lab).getByText(/^Received/)).toBeDefined()
+    expect(within(lab).getByText(new RegExp(`^Sent to ${FACILITY_NAME} laboratory at `))).toBeDefined()
+    expect(within(lab).queryByText('Active')).toBeNull()
+    expect(within(lab).queryByText(/^Received/)).toBeNull()
     expect(within(lab).getByText(PATIENT_NAME)).toBeDefined()
     expect(within(lab).getByText('Female · Born 12 Apr 1990')).toBeDefined()
     expect(within(lab).getByLabelText('Health ID ending AAA2').textContent).toBe('•••• AAA2')
     const rx = screen.getByRole('listitem', { name: 'Amoxicillin 500 mg capsule' })
     expect(within(rx).getByText('Prescription')).toBeDefined()
     expect(within(rx).getByText(/^Dispensed/)).toBeDefined()
+    // A prescription's "Active" is its course of treatment, and stays.
+    expect(within(rx).getByText('Active')).toBeDefined()
     expect(screen.getByText('Showing the last 90 days and everything still open.')).toBeDefined()
     expect(orders.list).toHaveBeenCalledTimes(1)
     expect(orders.list.mock.calls[0]![0]).toBe('facility-demo-hospital')
@@ -412,10 +423,41 @@ describe('Ordered by me', () => {
     const rx = screen.getByRole('listitem', { name: 'Amoxicillin 500 mg capsule' })
     expect(within(rx).queryByRole('link', { name: /Open the/ })).toBeNull()
     expect(rx.textContent).toContain('To see it, open Patient Two’s record from Patients, then select Open the prescription here.')
-    expect(within(rx).getByRole('link', { name: 'Patients' }).getAttribute('href')).toBe('/provider/patients')
+    expect(within(rx).getByRole('link', { name: 'open Patient Two’s record from Patients' }).getAttribute('href')).toBe('/provider/patients')
     fireEvent.click(link)
     expect(screen.getByTestId('where').textContent).toBe('/provider/clinical')
     plainWords()
+  })
+
+  it('makes the step to Patients a link that reads as one, and goes to Patients', async () => {
+    // QA on production (hid-system#258, item 8): "open QA Patient One's record from Patients" did not read as a link.
+    orders.list.mockResolvedValue(page([prescription({ patient: { patientId: OTHER_PATIENT, fullName: 'Patient Two', sex: null,
+      dateOfBirth: null, healthIdLast4: 'AAA3' } })]))
+    staff.activePatient = null
+    document.body.classList.add('hid-ehr')
+    try {
+      open()
+      const rx = await screen.findByRole('listitem', { name: 'Amoxicillin 500 mg capsule' })
+      const step = within(rx).getByRole('link', { name: 'open Patient Two’s record from Patients' })
+      const underlined = parse(mineCss).filter(rule => /text-decoration\s*:\s*underline\b/.test(rule.body))
+        .flatMap(rule => rule.selectors).filter(selector => step.matches(selector))
+      expect(underlined.length).toBeGreaterThan(0)
+      fireEvent.click(step)
+      expect(screen.getByTestId('where').textContent).toBe('/provider/patients')
+    } finally {
+      document.body.classList.remove('hid-ehr')
+    }
+  })
+
+  it('says "the patient" in lower case in the step to Patients when the order has no name', async () => {
+    orders.list.mockResolvedValue(page([prescription({ patient: { patientId: OTHER_PATIENT, fullName: '  ', sex: null,
+      dateOfBirth: null, healthIdLast4: null } })]))
+    staff.activePatient = null
+    open()
+    const rx = await screen.findByRole('listitem', { name: 'Amoxicillin 500 mg capsule' })
+    expect(rx.textContent).toContain('To see it, open the patient’s record from Patients, then select Open the prescription here.')
+    expect(within(rx).getByRole('link', { name: 'open the patient’s record from Patients' }).getAttribute('href')).toBe('/provider/patients')
+    expect(rx.textContent).not.toContain('The patient’s')
   })
 
   it('does not open an order under emergency access', async () => {

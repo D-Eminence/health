@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { DEMO_HOSPITAL_ID, renderDept } from '../harness'
 import { PatientRegistration } from '../../../../ehr-blue/departments/registration/Registration'
+import { formatDate } from '@hid/ui/display'
 import { dateText } from '../../../../ehr-blue/departments/parts/format'
 
 /*
@@ -434,8 +435,9 @@ describe('opening a registration from the list', () => {
     expect(within(row).getByText('HID-ZDEMAAA2')).toBeTruthy()
     // Updated when the decision was made, not when the list was read.
     expect(within(row).queryByText(dateText(THREE.updatedAt))).toBeNull()
-    // Lagos's day, as the row shows it: between 23:00 and 24:00 UTC the runner's own day is the day before.
-    const today = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' })
+    // The page writes the Lagos day (P2-4), so "today" is the Lagos day too: between 23:00 and 24:00 UTC the device's
+    // own day is still the day before.
+    const today = formatDate(Date.now())
     expect(within(row).getByText(new RegExp(`^${today}, \\d{2}:\\d{2}$`))).toBeTruthy()
     expect(api.listRegistrationCases).toHaveBeenCalledTimes(1)
   })

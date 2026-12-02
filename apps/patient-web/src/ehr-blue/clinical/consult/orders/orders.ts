@@ -19,18 +19,18 @@ export interface KindInfo {
   readonly title: string
   /** Today's word for one order. */
   readonly what: string
-  /** Classic's empty list sentence (staff/routes/Clinical.tsx:1853: "No {tab label} for this encounter."), word for word. */
+  /** Classic's empty list sentence (staff/routes/Clinical.tsx:1853: "No {tab label} for this encounter."), with "consultation" for "encounter" (the word on blue screens). */
   readonly empty: string
 }
 
 export const KINDS: Readonly<Record<OrderKind, KindInfo>> = {
   pharmacy: {
     record: 'prescriptions', route: 'prescription', read: 'ehr.prescription.read', write: 'ehr.prescription.write',
-    title: 'Pharmacy', what: 'prescription', empty: 'No prescriptions for this encounter.',
+    title: 'Pharmacy', what: 'prescription', empty: 'No prescriptions for this consultation.',
   },
   laboratory: {
     record: 'lab-requests', route: 'lab_request', read: 'ehr.lab-request.read', write: 'ehr.lab-request.write',
-    title: 'Laboratory', what: 'lab request', empty: 'No lab requests for this encounter.',
+    title: 'Laboratory', what: 'lab request', empty: 'No lab requests for this consultation.',
   },
 }
 
@@ -42,6 +42,28 @@ export function orderTitle(kind: OrderKind, record: ClinicalRecord): string {
 
 export function text(value: unknown): string {
   return typeof value === 'string' ? value : typeof value === 'number' ? String(value) : ''
+}
+
+/**
+ * This hospital's own laboratory or pharmacy, named by its facility, never by an id: "Demo Hospital laboratory", or
+ * "Demo Laboratory" as it is for a facility named so. The EHR's reads name no department, so the facility's name is the
+ * one there is.
+ */
+export function ownDepartment(kind: OrderKind, facilityName: string): string {
+  const name = facilityName.trim()
+  const department = kind === 'laboratory' ? 'laboratory' : 'pharmacy'
+  if (!name) return `this hospital’s ${department}`
+  // A facility already named for it ("Demo Laboratory") is not said twice ("Demo Laboratory laboratory").
+  return name.toLowerCase().endsWith(department) ? name : `${name} ${department}`
+}
+
+/**
+ * An order's status as its badge says it, or undefined for the status's own words: an active lab request has been
+ * ordered, so it says "Ordered" (QA of 1 Dec, item 5), never "Active". A prescription's "Active" is its course of
+ * treatment, and stays.
+ */
+export function orderStatusLabel(kind: OrderKind, status: string): string | undefined {
+  return kind === 'laboratory' && status === 'active' ? 'Ordered' : undefined
 }
 
 /** "Routine", "As soon as possible": today's priority words. */

@@ -6,7 +6,7 @@ import { staffApi, type ClinicalRecord, type DocumentRecord, type Encounter, typ
 import { refusalText } from '../../../staff/fieldProblem'
 import type { PrintJob } from '../../../print/printPaper'
 import { isDemoFacility } from '../../blueFacilities'
-import { ChartGate, useChart, type Chart } from '../parts/chart'
+import { ChartGate, EMERGENCY_NO_NOTES, useChart, type Chart } from '../parts/chart'
 import {
   ActionList, ConfirmAction, DetailGrid, DetailMeta, HistoryCard, SavedRecord, VersionsCard, type HistoryItem, type VersionItem,
 } from '../parts/Detail'
@@ -26,16 +26,17 @@ import { vitalStatus } from '../triage/vitals'
 import { DiagnosesCard } from './Diagnoses'
 import { DocumentsCard } from './Documents'
 import {
-  AMEND_LABEL, CLOSING_STATUSES, COMPLETED_ERROR_WARNING, EDIT_DRAFT_LABEL, ENCOUNTER_CHANGED, ENCOUNTER_CREATED, ENCOUNTER_NOT_FOUND, ENCOUNTER_STATUS_UPDATED,
+  AMEND_LABEL, CLOSING_STATUSES, COMPLETED_ERROR_WARNING, ENCOUNTER_CHANGED, ENCOUNTER_CREATED, ENCOUNTER_NOT_FOUND, ENCOUNTER_STATUS_UPDATED,
   ENCOUNTERS_FAILED, GO_TO_NOTES, GO_TO_ORDERS, IMPORTED_VISIT, NO_CONSENT, OPEN_ORDERS, OPEN_PATIENT_AGAIN, REASON_SHORT, SIGNED_NOTES, encounterTransitions,
   NEW_DIAGNOSIS_FIELDS, NEW_DIAGNOSIS_INITIAL, NEW_DIAGNOSIS_REFUSED, NOTES_ARE_DRAFTS, NOTE_EIE_LABEL, NOTE_ON_LATER_PAGE, NOTE_STATUS_ON_LATER_PAGE, NOTE_STATUS_UPDATED, NO_COMPLAINT, NO_WRITE, REASON_FIELD, RECORD_NOT_SAVED, RECORD_SAVED, RELOAD_FAILED, RELOAD_NOTE,
   RELOAD_RECORD, REVISION_FAILED, REVISION_REASON_FIELD, REVISION_RECORDED, SAVE_DRAFT, SIGN_LABEL, STATUS_FAILED, TITLE, UPDATING,
-  WRITE_NOTE_LABEL, consultationNote, contentCheck, encounterClosesRecords, encounterTitle, encounterTypeLabel, field,
+  WRITE_NOTE_LABEL, ADDED_NOTE_TYPES, ADDED_NOTES_LABEL, CHOOSE_NOTE_TYPE, CHOOSE_NOTE_TYPE_ERROR, CONSULTATION_NOTE_TYPE, MORE_ADDED_NOTES,
+  addedNotes, consultationNote, contentCheck, editDraftLabel, noteTypeLabel, encounterClosesRecords, encounterTitle, encounterTypeLabel, field,
   isoNow, newDiagnosisBody, newDiagnosisCheck, reasonCheck, recordStatus, refusedFieldErrors, retractionNotPermitted, rowVersion, text, useLatest,
 } from './encounters'
 import { NotesCard } from './Notes'
 import { EncounterOrders, orderPath } from './orders'
-import { KINDS, learnFrom } from './orders/orders'
+import { KINDS, learnFrom, orderStatusLabel, ownDepartment } from './orders/orders'
 import { progressDetail } from './orders/progress'
 import { useDocumentList, useRecordList, useRevisions, type RecordList } from './records'
 import { VitalsCard } from './Vitals'
@@ -48,7 +49,7 @@ export function EncounterPage() {
   return (
     <>
       <RecordHeading title={TITLE} backHref={href()} />
-      <ChartGate>{open => <EncounterLoader chart={open} />}</ChartGate>
+      <ChartGate emergencyNotice={EMERGENCY_NO_NOTES}>{open => <EncounterLoader chart={open} />}</ChartGate>
     </>
   )
 }
@@ -155,17 +156,26 @@ const AMEND_CONTENT: FieldDef = { key: 'content', label: 'Amendment', type: 'tex
 const AMEND_REASON: FieldDef = { key: 'reason', label: 'Reason', type: 'textarea', required: true, maxLength: 500 }
 /** The draft's content, then today's revision reason: an edit is a revision, recorded under the clinician's reason. */
 const EDIT_CONTENT: FieldDef = { key: 'content', label: 'Clinical note', type: 'textarea', required: true, maxLength: 100_000 }
-/** Today's "Add notes" fields and limits (Clinical.tsx RecordForm, clinical-notes). */
-const WRITE_FIELDS: readonly FieldDef[] = [
-  { key: 'noteType', label: 'Note type', required: true, placeholder: 'Consultation', maxLength: 80 },
-  { key: 'title', label: 'Title', required: true, maxLength: 240 },
-  { key: 'content', label: 'Clinical note', type: 'textarea', required: true, maxLength: 100_000 },
-]
+/**
+ * Today's "Add notes" fields and limits (Clinical.tsx RecordForm, clinical-notes). The note type is chosen from a list,
+ * starting empty: "Consultation" while the consultation has no note of its own yet, then the notes added to it.
+ */
+function writeFields(offersConsultation: boolean): readonly FieldDef[] {
+  return [
+    { key: 'noteType', label: 'Note type', required: true, blankLabel: CHOOSE_NOTE_TYPE,
+      options: offersConsultation ? [CONSULTATION_NOTE_TYPE, ...ADDED_NOTE_TYPES] : ADDED_NOTE_TYPES },
+    { key: 'title', label: 'Title', required: true, maxLength: 240 },
+    { key: 'content', label: 'Clinical note', type: 'textarea', required: true, maxLength: 100_000 },
+  ]
+}
 const writeCheck = (values: FormValues): FieldErrors => {
   const errors: Record<string, string> = {}
-  for (const key of ['noteType', 'title', 'content']) if (!text(values[key])) errors[key] = COMPLETE_FIELD
+  for (const key of ['title', 'content']) if (!text(values[key])) errors[key] = COMPLETE_FIELD
+  if (!text(values.noteType)) errors.noteType = CHOOSE_NOTE_TYPE_ERROR
   return errors
 }
+/** How many added notes the Note panel lists under the consultation note; the Notes card lists them all. */
+const ADDED_NOTES_SHOWN = 5
 
 type Asking = { readonly label: string; readonly word?: string; readonly description?: string; readonly answer: (yes: boolean) => void }
 /** One step of a save: it keeps its idempotency key while its input is unchanged, and is never sent again once done. */
@@ -304,6 +314,8 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
   // The Saved record summarises the encounter: its consultation note is read from the first page, whichever page the
   // Notes card shows.
   const note = consultationNote(notes.first)
+  // The notes' first page has a later one (whichever page the Notes card shows).
+  const notesHaveLaterPage = notes.cursors.length >= 2 || notes.next !== null
   const revisions = useRevisions(chart, encounterId, summarySeen || printPressed ? note?.id ?? null : null, note?.rowVersion)
   const latest = revisions.items?.at(-1) ?? null
   // Nothing is signed or amended unseen: its content must have been read (today's rule).
@@ -546,7 +558,10 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
     }
   }
   if (writes.notes && reads.notes) {
-    actions.push({ id: 'write-note', label: WRITE_NOTE_LABEL, fields: WRITE_FIELDS, hint: NOTES_ARE_DRAFTS, submit: SAVE_DRAFT, nativeRequired: true, validate: writeCheck, run: writeNote })
+    // "Consultation" only once the notes' first page is read, holds no live consultation note and is the only page: a
+    // failed or unfinished read, or one whose consultation note may be on a later page, offers the added notes only.
+    const fields = writeFields(notes.first !== null && !notes.error && !notesHaveLaterPage && (!note || recordStatus(note, 'unknown') === 'entered_in_error'))
+    actions.push({ id: 'write-note', label: WRITE_NOTE_LABEL, fields, hint: NOTES_ARE_DRAFTS, submit: SAVE_DRAFT, nativeRequired: true, validate: writeCheck, run: writeNote })
   }
   if (writes.encounter) {
     // A completed visit's only change is EHR-C8a's entered in error, which changes none of its records itself: it says
@@ -595,9 +610,34 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
   if (reads.notes) {
     // Nursing notes share the visit's notes, as in today's one Notes tab: when they fill the first page and there are
     // more pages, the consultation note may be on a later one, so the Saved record says so instead of "Not recorded".
-    const onLaterPage = !note && (notes.first?.length ?? 0) > 0 && (notes.cursors.length >= 2 || notes.next !== null)
+    const onLaterPage = !note && (notes.first?.length ?? 0) > 0 && notesHaveLaterPage
     saved.push({ label: 'Note status', value: note ? statusLabel(recordStatus(note, 'unknown')) : onLaterPage ? NOTE_STATUS_ON_LATER_PAGE : '' })
     saved.push({ label: 'Note', value: onLaterPage ? NOTE_ON_LATER_PAGE : noteValue(notes, note, revisions, latest) })
+    // The notes added to the consultation since (a progress note), listed under its own note, never in its place.
+    const added = addedNotes(notes.first)
+    if (added.length > 0) {
+      saved.push({ label: ADDED_NOTES_LABEL, value: (
+        <>
+          <ul className="hid-ehr-clinical-history-list" aria-label={ADDED_NOTES_LABEL}>
+            {added.slice(0, ADDED_NOTES_SHOWN).map(item => {
+              const type = noteTypeLabel(item)
+              const title = field(item, 'title')
+              const by = clinicianName(item, actor, chart.facilityId)
+              return (
+                <li key={item.id}>
+                  <strong>{type}</strong>
+                  {title && title.toLowerCase() !== type.toLowerCase() ? `: ${title}` : null}
+                  <span className="hid-ehr-clinical-cell-sub">
+                    {[statusLabel(recordStatus(item, 'unknown')), item.createdAt ? `Recorded ${formatWhen(item.createdAt)}` : '', by ? `by ${by}` : ''].filter(Boolean).join(' · ')}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+          {added.length > ADDED_NOTES_SHOWN ? <p>{MORE_ADDED_NOTES} <JumpLink to={NOTES_ANCHOR}>{GO_TO_NOTES}</JumpLink></p> : null}
+        </>
+      ) })
+    }
   }
 
   // Paper from what this page has read: the visit's active prescriptions (first page), and a discharge summary of the
@@ -616,7 +656,7 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
     return shown(value(), list.more)
   }
   const noteLive = !!note && recordStatus(note, 'unknown') !== 'entered_in_error'
-  const noteOnLaterPage = !note && (notes.first?.length ?? 0) > 0 && (notes.cursors.length >= 2 || notes.next !== null)
+  const noteOnLaterPage = !note && (notes.first?.length ?? 0) > 0 && notesHaveLaterPage
   const noteSection = ((): DischargeSummary['note'] => {
     const listed = section(reads.notes, { ...notes, more: false }, () => null)
     if (listed.state !== 'shown') return listed
@@ -711,7 +751,7 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
             {writes.notes && note?.status === 'draft' && seen ? (
               <div className="hid-ehr-clinical-consult-edit">
                 <EhrButton variant="secondary" aria-expanded={editing} onClick={() => { settle(); setEditing(open => !open) }}>
-                  {editing ? 'Cancel editing' : EDIT_DRAFT_LABEL}
+                  {editing ? 'Cancel editing' : editDraftLabel(note)}
                 </EhrButton>
                 {editing ? (
                   <RecordForm
@@ -803,7 +843,7 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
           diagnoses and documents are read in full in their own sections above, so they are not listed again (owner,
           18 Nov 2026: nothing said twice). */}
       <div ref={historyRef}>
-        <HistoryCard items={historyItems(href, encounterId, others, { notes, diagnoses, vitals, prescriptions, labs })}>
+        <HistoryCard items={historyItems(href, encounterId, others, { notes, diagnoses, vitals, prescriptions, labs }, ownDepartment('laboratory', chart.facilityName))}>
           <HistoryErrors lists={[notes, diagnoses, vitals, prescriptions, labs, documents]} />
         </HistoryCard>
       </div>
@@ -870,20 +910,24 @@ type Lists = { readonly [K in 'notes' | 'diagnoses' | 'vitals' | 'prescriptions'
  * observations come from the notes page the Notes card shows, as the other notes do: today's Notes tab lists every
  * note of each "Record pages" page, whatever its type (Clinical.tsx), so paging the card reaches every observation.
  */
-function historyItems(href: ReturnType<typeof useWorkspaceHref>, encounterId: string, others: readonly Encounter[], lists: Lists): HistoryItem[] {
+function historyItems(href: ReturnType<typeof useWorkspaceHref>, encounterId: string, others: readonly Encounter[], lists: Lists, laboratory: string): HistoryItem[] {
   const rows = (records: readonly ClinicalRecord[], kind: string, title: (record: ClinicalRecord) => string, status: (record: ClinicalRecord) => string, link: (record: ClinicalRecord) => string,
-    detail?: (record: ClinicalRecord) => readonly string[] | undefined) =>
-    records.map(record => ({ key: `${kind}-${record.id}`, label: `${kind} · ${title(record)}`, status: status(record), href: link(record), detail: detail?.(record) }))
+    detail?: (record: ClinicalRecord) => readonly string[] | undefined, statusLabel?: (status: string) => string | undefined) =>
+    records.map(record => ({
+      key: `${kind}-${record.id}`, label: `${kind} · ${title(record)}`, status: status(record), statusLabel: statusLabel?.(status(record)), href: link(record),
+      detail: detail?.(record),
+    }))
   const notes = lists.notes.items ?? []
   return [
     ...others.map(item => ({ key: `encounter-${item.id}`, label: encounterTitle(item), href: href(item.id), status: item.status })),
     ...rows(notes.filter(isObservation), 'Nursing observations', record => formatWhen(record.createdAt) || 'Observation', observationStatus, record => href.to('nursing', recordKey(encounterId, record.id))),
     ...rows(lists.vitals.items ?? [], 'Vitals', record => formatWhen(record.createdAt) || 'Vitals', vitalStatus, record => href.to('triage', recordKey(encounterId, record.id))),
-    // Each order with its own pharmacy or laboratory progress (ORD-3) under it, as the order rows say it.
+    // Each order with its own pharmacy or laboratory progress (ORD-3) under it, in the Orders card's words: an active lab
+    // request is "Ordered", and one this hospital's laboratory received names it (QA of 1 Dec, item 5).
     ...rows(lists.prescriptions.items ?? [], 'Pharmacy', record => field(record, 'medicationDisplay') || 'Prescription', record => recordStatus(record), record => href(orderPath(encounterId, 'pharmacy', record.id)),
-      record => progressDetail('pharmacy', record)),
+      record => progressDetail('pharmacy', record), status => orderStatusLabel('pharmacy', status)),
     ...rows(lists.labs.items ?? [], 'Laboratory', record => field(record, 'testDisplay') || 'Lab request', record => recordStatus(record), record => href(orderPath(encounterId, 'laboratory', record.id)),
-      record => progressDetail('laboratory', record)),
+      record => progressDetail('laboratory', record, laboratory), status => orderStatusLabel('laboratory', status)),
   ]
 }
 

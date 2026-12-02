@@ -6,6 +6,7 @@ import type { Chart } from '../parts/chart'
 import { readRecords } from '../triage/records'
 import { FIRST_PAGE, RESTARTED, readPage, useLatest, type Cursors } from './encounters'
 import { plainErrorText } from '@hid/http'
+import { staffSessionGeneration } from '../../../staff/session'
 
 /** Today's notice beside a list: the restart after a cursor EHR no longer accepts (status), or a failed page move (alert). */
 export type ListNotice = { readonly text: string; readonly alert: boolean }
@@ -44,6 +45,11 @@ export interface RecordList<T> {
    */
   readonly reload: (first?: boolean) => Promise<string | null>
   /**
+   * Reads the page shown afresh by itself, as `reload` does, but leaves the notice beside the list as it is (a failed
+   * page move still says so); a restart still says it restarted. A failure leaves the list as it was, and is answered.
+   */
+  readonly poll: () => Promise<string | null>
+  /**
    * The page shown as last read, read when called: after `await reload()` it is what that read answered, though the
    * list's `items` are those of the render the caller was made in.
    */
@@ -61,7 +67,7 @@ interface Reader<T> {
   readonly page: (cursor: string | undefined, fresh: boolean) => Promise<Read<T>>
 }
 
-type Mode = 'initial' | 'page' | 'change' | 'refresh'
+type Mode = 'initial' | 'page' | 'change' | 'refresh' | 'poll'
 
 interface Shown<T> {
   readonly scope: string
@@ -120,7 +126,7 @@ function usePagedList<T>(scope: string, enabled: boolean, reader: Reader<T>, fal
         next: result.page.nextCursor ?? null,
         truncated: result.page.truncated === true,
         error: '',
-        notice: result.restarted ? { text: RESTARTED, alert: false } : null,
+        notice: result.restarted ? { text: RESTARTED, alert: false } : mode === 'poll' && current.scope === scope ? current.notice : null,
       }))
       return null
     } catch (caught) {
@@ -157,6 +163,7 @@ function usePagedList<T>(scope: string, enabled: boolean, reader: Reader<T>, fal
     notice: shown.notice,
     show: cursors => { void load('page', cursors) },
     reload: (first = false) => load('change', first ? FIRST_PAGE : asked()),
+    poll: () => load('poll', asked()),
     latest: () => enabled && lastRead.current?.scope === scope ? lastRead.current.items : null,
     refresh: () => load('refresh', asked()),
   }
@@ -175,18 +182,96 @@ export function pagerProps(list: RecordList<unknown>) {
 }
 
 /**
- * The encounter's records of one kind (`records(facility, patient, encounter, kind)` first, then today's pages).
+ * The visit lists a save on another page changed (an order created, or changed on its own page), by session and list,
+ * each with the records those saves answered that no read of the list has shown yet. The next first read of each (the
+ * visit page's Orders card, or Connected history's) is fresh, so it never joins a read started before the save (the
+ * HTTP client merges identical reads in flight), and a saved record that read does not list yet heads the first page
+ * all the same, so the list never says it holds none of what was just saved. Once a read lists every one of them, the
+ * list is read as today again. Held in memory only, for the session they were saved in.
+ */
+const changedElsewhere = new Map<string, readonly ClinicalRecord[]>()
+
+function listScope(chart: Pick<Chart, 'facilityId' | 'patientId'>, encounterId: string, kind: RecordKind): string {
+  return JSON.stringify([chart.facilityId, chart.patientId, encounterId, kind])
+}
+
+function changedKey(scope: string): string {
+  return JSON.stringify([staffSessionGeneration(), scope])
+}
+
+/** The record a save answered, as a list row of this visit, or null when it names none (or another visit's). */
+function savedRow(chart: Pick<Chart, 'patientId'>, encounterId: string, saved: unknown): ClinicalRecord | null {
+  if (!saved || typeof saved !== 'object') return null
+  const record = saved as Partial<ClinicalRecord>
+  if (typeof record.id !== 'string' || !record.id) return null
+  if ((record.patientId !== undefined && record.patientId !== chart.patientId) || (record.encounterId !== undefined && record.encounterId !== encounterId)) return null
+  return { ...record, id: record.id, patientId: chart.patientId, encounterId, createdAt: typeof record.createdAt === 'string' ? record.createdAt : '' }
+}
+
+/**
+ * A save on another page changed this visit's list of `kind`: it is read afresh when it is next shown, and `saved` (the
+ * record the save answered, when it names one) is shown in it until a read lists it.
+ */
+export function markListChanged(chart: Pick<Chart, 'facilityId' | 'patientId'>, encounterId: string, kind: RecordKind, saved?: unknown) {
+  const key = changedKey(listScope(chart, encounterId, kind))
+  const held = changedElsewhere.get(key) ?? []
+  const row = savedRow(chart, encounterId, saved)
+  changedElsewhere.set(key, row ? [row, ...held.filter(item => item.id !== row.id)] : held)
+}
+
+/** An order read on its own page after a change: a saved record still held for the visit's list is shown as read now. */
+export function heldRecordRead(chart: Pick<Chart, 'facilityId' | 'patientId'>, encounterId: string, kind: RecordKind, record: ClinicalRecord) {
+  const key = changedKey(listScope(chart, encounterId, kind))
+  const held = changedElsewhere.get(key)
+  if (held?.some(item => item.id === record.id)) changedElsewhere.set(key, held.map(item => item.id === record.id ? record : item))
+}
+
+/** Forgets every list marked changed (tests). */
+export function forgetListsChanged() {
+  changedElsewhere.clear()
+}
+
+/**
+ * A first page read after a change elsewhere: the saved records it does not list yet head it (newest first, as the list
+ * is), and those it lists are no longer held; once none is, the list is no longer marked.
+ */
+function withHeld<P extends Page<ClinicalRecord>>(key: string, answer: P): P {
+  const held = changedElsewhere.get(key)
+  if (!held) return answer
+  const items = Array.isArray(answer?.items) ? answer.items : []
+  const listed = new Set(items.map(item => item.id))
+  const missing = held.filter(item => !listed.has(item.id))
+  if (missing.length === 0) {
+    changedElsewhere.delete(key)
+    return answer
+  }
+  changedElsewhere.set(key, missing)
+  return { ...answer, items: [...missing, ...items] }
+}
+
+/**
+ * The encounter's records of one kind (`records(facility, patient, encounter, kind)` first, then today's pages; the
+ * first read is fresh once a save on another page changed the list, and shows what was saved, markListChanged).
  * `learn` is given every answer, as today's page learns from an orders answer what the order pages need.
  */
 export function useRecordList(chart: Chart, encounterId: string, kind: RecordKind, enabled: boolean, learn?: (answer: Page<ClinicalRecord>) => void): RecordList<ClinicalRecord> {
   const { facilityId, patientId } = chart
+  const scope = listScope(chart, encounterId, kind)
   const told = <P extends Page<ClinicalRecord>>(answer: P) => { learn?.(answer); return answer }
   // Novu's vitals are read with those entered in error (listRead), so each shows with "Entered in error", as EHR answers it.
   const reader: Reader<ClinicalRecord> = {
-    first: async () => told(await readRecords({ facilityId, patientId }, encounterId, kind)),
-    page: async (cursor, fresh) => told(await readRecords({ facilityId, patientId }, encounterId, kind, { cursor, fresh })),
+    first: async () => {
+      if (!changedElsewhere.has(changedKey(scope))) return told(await readRecords({ facilityId, patientId }, encounterId, kind))
+      // A read that fails keeps the mark (and what was saved) for the next.
+      const answer = told(await readRecords({ facilityId, patientId }, encounterId, kind, { cursor: undefined, fresh: true }))
+      return withHeld(changedKey(scope), answer)
+    },
+    page: async (cursor, fresh) => {
+      const answer = told(await readRecords({ facilityId, patientId }, encounterId, kind, { cursor, fresh }))
+      return cursor === undefined ? withHeld(changedKey(scope), answer) : answer
+    },
   }
-  return usePagedList(JSON.stringify([facilityId, patientId, encounterId, kind]), enabled, reader, 'Records could not be loaded.')
+  return usePagedList(scope, enabled, reader, 'Records could not be loaded.')
 }
 
 /**

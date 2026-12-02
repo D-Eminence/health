@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { staffApi, type Encounter, type OrderRouteKind } from '../../../staff/api'
 import { refusalText } from '../../../staff/fieldProblem'
-import { ChartGate, useChart, type Chart } from '../parts/chart'
+import { ChartGate, EMERGENCY_REDIRECT_STATE, useChart, type Chart } from '../parts/chart'
 import { formatWhen, statusLabel } from '../parts/format'
 import { ErrorBox, ListHeading, Loading } from '../parts/Notices'
 import { Pager, RecordTable, SearchField, type RecordRow } from '../parts/RecordTable'
@@ -18,14 +18,18 @@ import { orderPath, type OrderKind } from './orders'
  * The list page: the design's heading and table, or the chart's own state (no patient, access ended, emergency). An
  * order Home links to (today's `location.state.order`) opens that order's page instead. Under emergency access this
  * address is the read-only emergency summary, as today's /provider/clinical is (staff/routes/Clinical.tsx:1376-1378):
- * a role that may open it is taken there; one that may not keeps the chart's emergency notice.
+ * a role that may open it is taken there, and the summary says in one line that emergency access is read-only; one that
+ * may not keeps the chart's emergency notice.
  */
 export function EncounterList() {
   const chart = useChart()
   const href = useWorkspaceHref()
   const linked = useLinkedOrder(chart)
   if (linked) return <OpenLinkedOrder to={linked} />
-  if (chart && chart.purpose === 'emergency' && chart.can('identity.break-glass.write')) return <Navigate replace to={href.to('emergency', 'summary')} />
+  // The marker lets the summary say, in one line, why the person is there (EMERGENCY_REDIRECTED).
+  if (chart && chart.purpose === 'emergency' && chart.can('identity.break-glass.write')) {
+    return <Navigate replace to={href.to('emergency', 'summary')} state={EMERGENCY_REDIRECT_STATE} />
+  }
   if (chart && chart.purpose === 'direct-care') return <ChartGate>{open => <Encounters chart={open} />}</ChartGate>
   return (
     <>

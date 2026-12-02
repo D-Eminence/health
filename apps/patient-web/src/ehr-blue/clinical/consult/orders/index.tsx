@@ -3,7 +3,7 @@ import { useId, useMemo, useState } from 'react'
 import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import type { ClinicalRecord, Encounter } from '../../../../staff/api'
 import { usesNovuBackend } from '../../../../backendContract'
-import { ChartGate, type Chart } from '../../parts/chart'
+import { ChartGate, EMERGENCY_NO_ORDERS, type Chart } from '../../parts/chart'
 import { ErrorBox, Loading, RecordNotFound } from '../../parts/Notices'
 import { StatusBadge } from '../../parts/StatusBadge'
 import { useWorkspaceHref } from '../../parts/Workspace'
@@ -12,7 +12,9 @@ import { pagerProps, type RecordList } from '../records'
 import { CreateOrder } from './CreateOrder'
 import { OrderPage } from './OrderPage'
 import { formatWhen } from '../../parts/format'
-import { FlashContext, KINDS, orderDetail, orderTitle, patientWord, routeOf, text, type Flash, type OrderKind } from './orders'
+import {
+  FlashContext, KINDS, orderDetail, orderStatusLabel, orderTitle, ownDepartment, patientWord, routeOf, text, type Flash, type OrderKind,
+} from './orders'
 import { ownProgressText } from './progress'
 import { RouteNotices, routeStatus, routeStatusClass } from './Routing'
 import { isDemoFacility } from '../../../blueFacilities'
@@ -32,11 +34,11 @@ export function orderPath(encounterId: string, kind: OrderKind, orderId: string)
  * Orders raised from an encounter: prescriptions and lab requests, sending them to Pharmacy, Lab or a pharmacy or
  * laboratory at another facility, and what the receiving facility reported. Mounted by the consultation workspace at
  * `:recordId/orders/*`, inside its <ChartProvider>: "new/pharmacy", "new/laboratory", "pharmacy/:orderId" and
- * "laboratory/:orderId". Emergency access never reaches them (ChartGate draws its read-only notice).
+ * "laboratory/:orderId". Under emergency access they say they can't be used (EMERGENCY_NO_ORDERS).
  */
 export function EncounterOrderPages() {
   const { recordId = '' } = useParams()
-  return <ChartGate>{chart => <OrderPages chart={chart} encounterId={recordId} />}</ChartGate>
+  return <ChartGate emergencyNotice={EMERGENCY_NO_ORDERS}>{chart => <OrderPages chart={chart} encounterId={recordId} />}</ChartGate>
 }
 
 function OrderPages({ chart, encounterId }: { chart: Chart; encounterId: string }) {
@@ -88,7 +90,11 @@ function OrderListPages({ kind, list }: { kind: OrderKind; list: RecordList<Clin
  * under it, from the same list read. The details, Withdraw and the order's other changes are on the order's page; the
  * reference stays there too.
  */
-function OrderRow({ kind, record, to, patient }: { kind: OrderKind; record: ClinicalRecord; to: string; patient: string }) {
+function OrderRow({ kind, record, to, patient, laboratory }: {
+  kind: OrderKind; record: ClinicalRecord; to: string; patient: string
+  /** This hospital's own laboratory by name, which a lab request it received names (ownProgressWords). */
+  laboratory: string
+}) {
   const routeId = useId()
   const progressId = useId()
   // As today's list and the order page (rights.novu): only a novu backend's route, well formed (routeOf), is said.
@@ -97,7 +103,8 @@ function OrderRow({ kind, record, to, patient }: { kind: OrderKind; record: Clin
   const detail = orderDetail(kind, record)
   const recorded = formatWhen(text(record.createdAt))
   // Where it is in this facility's own pharmacy or laboratory (ORD-3), on a line of its own; nothing when not sent here.
-  const progress = ownProgressText(kind, record)
+  const progress = ownProgressText(kind, record, undefined, laboratory)
+  const own = text(record.status) || 'unknown'
   const describedBy = [status ? routeId : '', progress ? progressId : ''].filter(Boolean).join(' ')
   return (
     <li className="hid-ehr-clinical-history-row">
@@ -106,7 +113,7 @@ function OrderRow({ kind, record, to, patient }: { kind: OrderKind; record: Clin
         {detail ? <span className="hid-ehr-clinical-cell-sub">{detail}</span> : null}
         {recorded ? <span className="hid-ehr-clinical-cell-sub">Recorded: {recorded}</span> : null}
       </span>
-      <StatusBadge status={text(record.status) || 'unknown'} />
+      <StatusBadge status={own} label={orderStatusLabel(kind, own)} />
       {progress ? <p id={progressId} className="hid-ehr-clinical-orders-muted hid-ehr-clinical-orders-row-progress">{progress}</p> : null}
       {route && status ? (
         <div id={routeId} className="hid-ehr-clinical-orders-row-route">
@@ -147,6 +154,7 @@ export function EncounterOrders({ chart, encounter, lists: orders }: { chart: Ch
   const rows = lists.flatMap(({ kind, list }) => (list.items ?? []).map(record => ({ kind, record })))
   // The patient as the order page and today's list name them in a route's words (Clinical.tsx:1431-1432).
   const patient = patientWord(chart)
+  const laboratory = ownDepartment('laboratory', chart.facilityName)
 
   return (
     <div className="hid-ehr-clinical-orders-connected">
@@ -172,7 +180,8 @@ export function EncounterOrders({ chart, encounter, lists: orders }: { chart: Ch
       {rows.length > 0 ? (
         <ul className="hid-ehr-clinical-history-list" aria-label="Orders from this consultation">
           {rows.map(({ kind, record }) => (
-            <OrderRow key={`${kind}-${record.id}`} kind={kind} record={record} to={href(orderPath(encounter.id, kind, record.id))} patient={patient} />
+            <OrderRow key={`${kind}-${record.id}`} kind={kind} record={record} to={href(orderPath(encounter.id, kind, record.id))} patient={patient}
+              laboratory={laboratory} />
           ))}
         </ul>
       ) : null}
