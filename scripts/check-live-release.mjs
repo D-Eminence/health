@@ -113,8 +113,12 @@ export const EXPECTATIONS = Object.freeze([
     text: 'Figures cover finished weeks only.', expect: 'present', enabled: true },
 
   // #240: Migrate says who can check a reading (apps/patient-web/src/ehr-blue/departments/migrate/Migrate.tsx CHECK_NEEDS_CHECKER).
-  { id: '240-who-can-check', label: '#240 Migrate "who can check" note', sites: ['migrate'],
-    text: 'A doctor, clinician, nurse or lab scientist at this facility must check and save it.', expect: 'present', enabled: true },
+  // Website release C (#315, 24 Nov) took "lab scientist" out of it (the front desk scanning change, hid-system 0136 C1),
+  // so this checks #315's words, and that #240's first wording is gone.
+  { id: '240-who-can-check', label: '#240 Migrate "who can check" note (as #315 reworded it)', sites: ['migrate'],
+    text: 'A doctor, clinician or nurse at this facility must check and save it.', expect: 'present', enabled: true },
+  { id: '240-lab-scientist-gone', label: '#240 first wording with "lab scientist" gone (#315)', sites: ['migrate'],
+    text: 'A doctor, clinician, nurse or lab scientist at this facility must check and save it.', expect: 'absent', enabled: true },
 
   // #243 (with #245): the new outreach parts on a person's page and the Outreach screen. Sentences, not the bare
   // button words: "Create Health ID" and "Print slip" are also on the pharmacy desk, so those words alone prove nothing.
@@ -150,6 +154,62 @@ export const EXPECTATIONS = Object.freeze([
     text: 'Book a demo', expect: 'absent', enabled: true, where: 'front' },
   { id: '221-start-outreach', label: '#221 "Start running outreach" on the outreach front page', sites: ['outreach'],
     text: 'Start running outreach', expect: 'present', enabled: true, where: 'front' },
+
+  // The December website releases, all live (checked on production 2026-12-02). #346 (dependency audit fix) and #347
+  // (body read timeout) change no words, nor do #350, #351 and #355 (they only change when a card stays quiet).
+  //
+  // #357, the QA fixes of 1 Dec: read-only emergency access says so (apps/patient-web/src/ehr-blue/clinical/parts/chart.tsx),
+  // the consultation note keeps its panel (clinical/consult/encounters.ts), a virus check still running is said
+  // (clinical/consult/Documents.tsx). Not checked: "Edit consultation note draft" and the lab "Sent to" words, which are
+  // built around ${...} (encounters.ts editDraftLabel, orders/progress.ts, orders/OrderPage.tsx sentText).
+  { id: '357-emergency-no-vitals', label: '#357 emergency access "can’t record vitals"', sites: ['ehr'],
+    text: 'Emergency access is read-only: you can’t record vitals.', expect: 'present', enabled: true },
+  { id: '357-emergency-no-orders', label: '#357 emergency access "can’t place or change orders"', sites: ['ehr'],
+    text: 'Emergency access is read-only: you can’t place or change orders.', expect: 'present', enabled: true },
+  { id: '357-choose-note-type', label: '#357 consultation "Choose a note type"', sites: ['ehr'],
+    text: 'Choose a note type', expect: 'present', enabled: true },
+  { id: '357-note-later-page', label: '#357 consultation note on a later page of Notes', sites: ['ehr'],
+    text: 'The consultation note is not among the newest notes. If there is one, it is on a later page of Notes below.',
+    expect: 'present', enabled: true },
+  { id: '357-virus-check', label: '#357 document virus check still running', sites: ['ehr'],
+    text: 'A document is still being checked for viruses. Refresh to see if the check has finished.', expect: 'present', enabled: true },
+
+  // #328: Appointments for staff (apps/patient-web/src/ehr-blue/departments/appointments/appointmentRules.ts) and for
+  // patients on the portal (apps/patient-web/src/routes/MyAppointments.tsx). Each part hides itself while appointments
+  // are not served, so a pass proves the code shipped, not that it shows.
+  { id: '328-appointments-guide', label: '#328 Appointments page guide', sites: ['ehr'],
+    text: 'Book patients into a clinic or with a clinician, see each day’s appointments, and check patients in when they arrive.',
+    expect: 'present', enabled: true },
+  { id: '328-call-list', label: '#328 Appointments call list warning', sites: ['ehr'],
+    text: 'Contains patient phone numbers. Keep it at the desk and shred it after use.', expect: 'present', enabled: true },
+  { id: '328-my-appointments', label: '#328 patient portal "My appointments"', sites: ['app'],
+    text: 'Appointments hospitals and clinics booked for you. To change or cancel one, contact the facility.', expect: 'present', enabled: true },
+
+  // #329: Billing (apps/patient-web/src/ehr-blue/departments/commerce/): Take payment's line picker for an HMO cover or
+  // a waiver (TakePayment.tsx), and the Payments screen (Payments.tsx).
+  { id: '329-hmo-line', label: '#329 Take payment "Which line does the HMO cover?"', sites: ['ehr', 'pharmacy'],
+    text: 'Which line does the HMO cover?', expect: 'present', enabled: true },
+  { id: '329-waiver-line', label: '#329 Take payment waiver against one line', sites: ['ehr', 'pharmacy'],
+    text: 'A waiver is recorded against one line of the bill.', expect: 'present', enabled: true },
+  { id: '329-hmo-owed', label: '#329 Payments "HMO cover waiting for a claim"', sites: ['ehr', 'pharmacy'],
+    text: 'HMO cover waiting for a claim. Not money received.', expect: 'present', enabled: true },
+
+  // #330: the Emergency department board (apps/patient-web/src/ehr-blue/departments/emergency/edRules.ts, and its
+  // page guide in ehr-blue/frame/pageGuides.ts).
+  { id: '330-board-guide', label: '#330 Emergency board page guide', sites: ['ehr'],
+    text: 'Add patients as they arrive, set their triage level, start care and record where each one goes next.',
+    expect: 'present', enabled: true },
+  { id: '330-board-screen', label: '#330 Emergency board "not on a screen patients can see"', sites: ['ehr'],
+    text: 'Do not show this board on a screen patients or visitors can see.', expect: 'present', enabled: true },
+  { id: '330-unknown-wristband', label: '#330 Emergency board unknown patient wristband', sites: ['ehr'],
+    text: 'An unknown patient gets a Health ID for the wristband, shown once. Print it or write it down straight away.',
+    expect: 'present', enabled: true },
+
+  // #360: the BMI and lab request wording on the patient page reuse words that were already there ("BMI", the
+  // Orders card's "Sent to" words, built around ${...}), so there is no new fixed run of words to check. The BMI
+  // source line it shows was #357's (apps/patient-web/src/ehr-blue/clinical/patients/ChartSummary.tsx).
+  { id: '357-bmi-worked-out', label: '#357 patient page BMI "Worked out from weight and height"', sites: ['ehr'],
+    text: 'Worked out from weight and height', expect: 'present', enabled: true },
 ])
 
 /** At most this many JavaScript files are read from one site. */

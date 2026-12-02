@@ -145,6 +145,9 @@ literal are split around each `${...}`, so use a fixed run of words. Words that
 ship switched off prove only that the code shipped; #227's entry shows how the
 switch next to them is read. An expectation for a PR that is not live yet keeps
 `enabled: false` (or is run with `--enable <id>`); flip it when that PR is live.
+When a later release rewords or removes words an earlier expectation checks,
+update or retire that expectation and name the PR that changed them (#240's
+entry, reworded by #315, shows how).
 `--list` shows the list, and `--only <site>` checks one site. To try a change to
 the list, serve a local build and pass `--base-url-override <site>=<url>`.
 
