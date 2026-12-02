@@ -274,3 +274,78 @@ describe('at the demo facilities, as before', () => {
     expect(screen.getByRole('button', { name: 'Send to patient: Haemoglobin' })).toBeDefined()
   })
 })
+
+/*
+ * Behind the production gateway (hid-system gateway/proxy-headers.conf `proxy_intercept_errors on`, error_page 502 503
+ * 504), every 5xx from ehr-api or pharmacy-api reaches the browser as the gateway's own 503 UPSTREAM_UNAVAILABLE. Billing
+ * switched off is 404 BILLING_NOT_AVAILABLE, which the gateway passes on as it is; but billing on a database without
+ * 0162-0167 answers 503 BILLING_UNAVAILABLE (its switched-on check is a function of 0162), and that arrives renamed. Until
+ * the page has seen billing answer at the facility, such a failure shows nothing (as the patient page's Appointments
+ * card, #350 and #351); once it has, a failure is said in plain words with Try again.
+ */
+const gateway503 = () => json({ type: 'about:blank', title: 'Service unavailable', status: 503,
+  detail: 'A required platform service is temporarily unavailable.', code: 'UPSTREAM_UNAVAILABLE' }, 503)
+/** A read is tried three times (the client's read retry), each answered by the gateway's 503. */
+const gatewayDown = (): Answer[] => [gateway503, gateway503, gateway503]
+const COULD_NOT_REACH = 'Couldn’t reach Health ID. Check the connection and try again.'
+const SUMMARY_ROUTE = 'GET /api/v1/commercial/bills/summary'
+
+describe('behind the gateway, which answers billing’s 503 as its own 503 UPSTREAM_UNAVAILABLE', () => {
+  it('lists no billing page, and shows no billing card and no error on Home, at a real facility', async () => {
+    const here = riverside([...CLINICAL, ...BILLING])
+    const sent = serve({ [SESSION]: [sessionAt(here, [here])], [PROBE]: gatewayDown() })
+    await openStaffApp('/provider')
+    await screen.findByRole('navigation', { name: 'Main navigation' }, { timeout: 10000 })
+    await waitFor(() => expect(sent.filter(request => request.route === PROBE)).toHaveLength(3), { timeout: 5000 })
+    await act(async () => {})
+    const listed = linksIn(screen.getByRole('navigation', { name: 'Main navigation' }))
+    for (const name of FINANCE) expect(listed).not.toContain(name)
+    expect(screen.queryByRole('region', { name: 'Patient billing today' })).toBeNull()
+    expect(screen.queryByText(COULD_NOT_REACH)).toBeNull()
+    expect(unserved(sent)).toEqual([])
+  }, 20000)
+
+  it('opens a real pharmacy on Prescriptions, with no counter page and no error', async () => {
+    const pharmacy = riverside([...PHARMACY, ...BILLING], 'Riverside Pharmacy (fictional)')
+    const sent = serve({ [SESSION]: [sessionAt(pharmacy, [pharmacy])], [PHARMACY_WORK]: [() => json({ items: [] })], [PROBE]: gatewayDown() })
+    await openStaffApp('/provider/pharmacy')
+    await waitFor(() => expect(where()).toBe('/provider/pharmacy/prescriptions'))
+    await waitFor(() => expect(sent.filter(request => request.route === PROBE)).toHaveLength(3), { timeout: 5000 })
+    await act(async () => {})
+    const listed = linksIn(screen.getByRole('navigation', { name: 'Main navigation' }))
+    for (const name of PHARMACY_COUNTER) expect(listed).not.toContain(name)
+    expect(screen.queryByText(COULD_NOT_REACH)).toBeNull()
+    expect(unserved(sent)).toEqual([])
+  }, 20000)
+
+  it('shows no billing card and no error on Demo Hospital’s Home while billing has not answered there', async () => {
+    const demo = facility(DEMO_HOSPITAL, 'Demo Hospital', [...CLINICAL, ...BILLING], ['org_admin'])
+    const sent = serve({ [SESSION]: [sessionAt(demo, [demo])], [SUMMARY_ROUTE]: gatewayDown() })
+    await openStaffApp('/provider')
+    await screen.findByRole('navigation', { name: 'Main navigation' })
+    await waitFor(() => expect(sent.filter(request => request.route === SUMMARY_ROUTE)).toHaveLength(3), { timeout: 5000 })
+    await act(async () => {})
+    expect(screen.queryByText(COULD_NOT_REACH)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Patient billing today' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Open payments' })).toBeNull()
+  }, 20000)
+
+  it('says the failure with Try again on Home at a real facility where billing has answered', async () => {
+    const here = riverside([...CLINICAL, ...BILLING])
+    serve({ [SESSION]: [sessionAt(here, [here])], [SUMMARY_ROUTE]: [() => json(SUMMARY), ...gatewayDown()] })
+    await openStaffApp('/provider')
+    expect(await screen.findByText(COULD_NOT_REACH, undefined, { timeout: 5000 })).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeDefined()
+  }, 20000)
+
+  it('says the failure with Try again on Demo Hospital’s Home once billing has answered there', async () => {
+    const demo = facility(DEMO_HOSPITAL, 'Demo Hospital', [...CLINICAL, ...BILLING], ['org_admin'])
+    const { learnBillingServed } = await import('../../../../ehr-blue/departments/commerce/served')
+    learnBillingServed(DEMO_HOSPITAL, true)
+    serve({ [SESSION]: [sessionAt(demo, [demo])], [SUMMARY_ROUTE]: gatewayDown() })
+    await openStaffApp('/provider')
+    expect(await screen.findByText(COULD_NOT_REACH, undefined, { timeout: 5000 })).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeDefined()
+  }, 20000)
+})

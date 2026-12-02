@@ -6,7 +6,9 @@ export type CommerceRead<T> =
   | { status: 'loading'; data: T | null; error: null }
   | { status: 'ready'; data: T; error: null }
   | { status: 'off'; data: null; error: null }
-  | { status: 'error'; data: T | null; error: string }
+  | { status: 'error'; data: T | null; error: string
+    /** The refusal's HTTP status and code, when the server or the client gave them (served.ts quietUntilBillingServed). */
+    failure?: { readonly status?: number; readonly code?: string } }
 
 /**
  * One point-of-care read: again whenever `key` changes and on `reload`; an answer for an earlier request is dropped,
@@ -27,7 +29,8 @@ export function useCommerceRead<T>(key: string | null, loader: (signal: AbortSig
         key,
         read: result.ok ? { status: 'ready', data: result.data, error: null }
           : result.notAvailable ? { status: 'off', data: null, error: null }
-            : { status: 'error', data: previous.key === key ? previous.read.data : null, error: result.error },
+            : { status: 'error', data: previous.key === key ? previous.read.data : null, error: result.error,
+              failure: { status: result.status, code: result.code } },
       }))
     }, (caught: unknown) => {
       if (controller.signal.aborted) return
