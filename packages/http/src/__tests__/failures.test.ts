@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { API_ROUTE_WORDS } from '../apiRouteWords'
 import { createApiClient } from '../client'
 import { HidApiError } from '../errors'
+import { NO_RETRY } from '../retry'
 import { apiFailureCode, apiRouteTemplate, setApiFailureListener, type ApiFailure } from '../failures'
 
 /**
@@ -107,6 +108,24 @@ describe('the client\'s onFailure hook', () => {
     await client(async () => { controller.abort(); throw new DOMException('Aborted', 'AbortError') }, onFailure)
       .get('/api/v1/ehr/records', { signal: controller.signal }).catch(() => undefined)
     expect(onFailure).not.toHaveBeenCalled()
+  })
+
+  it('is never told of a failure the request takes as its answer, and still of every other failure', async () => {
+    const onFailure = vi.fn()
+    const switchedOff = (error: HidApiError) => error.status === 503
+    const api = client(async () => respond(503, { code: 'UPSTREAM_UNAVAILABLE' }), onFailure)
+    await expect(api.get('/api/v1/ehr/appointment-clinics', { retry: NO_RETRY, failureIsAnswer: switchedOff }))
+      .rejects.toMatchObject({ status: 503, code: 'UPSTREAM_UNAVAILABLE' })
+    expect(onFailure).not.toHaveBeenCalled()
+    await client(async () => respond(500), onFailure).get('/api/v1/ehr/appointment-clinics', { failureIsAnswer: switchedOff })
+      .catch(() => undefined)
+    await api.get('/api/v1/ehr/appointment-clinics').catch(() => undefined)
+    expect(onFailure.mock.calls.map(([failure]) => (failure as ApiFailure).code)).toEqual(['API_500', 'API_503'])
+    // A judge that throws leaves the failure reported, and the request failing as it was.
+    const broken = client(async () => respond(500), onFailure)
+    await expect(broken.post('/api/v1/ehr/records', {}, { failureIsAnswer: () => { throw new Error('judge broke') } }))
+      .rejects.toMatchObject({ status: 500 })
+    expect(onFailure).toHaveBeenCalledTimes(3)
   })
 
   it('leaves the failure as it was when the hook throws', async () => {

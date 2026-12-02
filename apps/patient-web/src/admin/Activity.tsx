@@ -264,6 +264,8 @@ export const SECURITY_SCAN_STATES: Readonly<Record<SecurityScanState, { text: st
   missed: { text: 'Missed', tone: 'danger', detail: 'The scan did not run when it should have.' },
   running: { text: 'Running', tone: 'info', detail: 'The scan is running now.' },
   timed_out: { text: 'Timed out', tone: 'danger', detail: 'The scan started but did not finish in time.' },
+  paused: { text: 'Not watched', tone: 'warn', detail: 'The scan’s monitor is switched off, so a missed or failed scan would not show here.' },
+  not_known: { text: 'No result yet', tone: 'neutral', detail: 'The scan’s monitor has no result to show yet.' },
 }
 
 /**

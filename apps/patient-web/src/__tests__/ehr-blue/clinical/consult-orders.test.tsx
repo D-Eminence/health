@@ -2929,11 +2929,38 @@ describe('Allergies on a new prescription (hid-system 0117)', () => {
     await waitFor(() => expect(reports.tags()).toHaveLength(2))
     expect(screen.getByRole('alert').textContent).toBe(ALLERGY_CHECK_FAILED_ERROR)
     expect(api.createRecord).not.toHaveBeenCalled()
-    // A 404 is an EHR before 0117: no check, saved as before, and nothing reported.
+    // A 404 with no code of its own is an EHR before 0117: no check, saved as before, and reported only as a check not
+    // offered, so a route lost in a deploy is heard of.
     fireEvent.click(save)
     await confirmPatient(SAVE_RX('Paracetamol 500 mg'), 'Save prescription')
     await waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(1))
-    expect(reports.tags()).toHaveLength(2)
+    expect(reports.tags()).toHaveLength(3)
+    expect(reports.tags()[2]).toEqual({ build: 'test', route: '/', code: 'ALLERGY_CHECK_NOT_OFFERED', status: '404' })
+    reports.stop()
+  })
+
+  it('takes a 404 that names a record as a check that could not run, and tells again after a save', async () => {
+    const reports = listenForReports()
+    api.allergyCheck.mockRejectedValue(new HidApiError(404, 'Not found', { code: 'PATIENT_NOT_FOUND' }))
+    api.createRecord.mockResolvedValue({})
+    const save = await form()
+    fill()
+    fireEvent.click(save)
+    await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
+    expect((await screen.findByRole('alert')).textContent).toBe(ALLERGY_CHECK_FAILED_ERROR)
+    expect(reports.tags()).toEqual([expect.objectContaining({ code: 'ALLERGY_CHECK_FAILED', status: '404' })])
+    expect(api.createRecord).not.toHaveBeenCalled()
+    fireEvent.click(save)
+    await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
+    await waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(1))
+    // A second prescription of the same medicine in the same form, whose check fails too, is stopped and told again.
+    await screen.findByText(/saved/i)
+    fill()
+    fireEvent.click(await screen.findByRole('button', { name: 'Save draft' }))
+    await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
+    await waitFor(() => expect(api.allergyCheck).toHaveBeenCalledTimes(3))
+    expect((await screen.findByRole('alert')).textContent).toBe(ALLERGY_CHECK_FAILED_ERROR)
+    expect(api.createRecord).toHaveBeenCalledTimes(1)
     reports.stop()
   })
 

@@ -541,6 +541,29 @@ describe('startErrorReporting', () => {
     reporter?.stop()
   })
 
+  it('counts handled failures apart, so an outage\'s API failures never crowd out a crash', () => {
+    const { start, fetch } = harness()
+    const reporter = start({ maxReports: 2, maxHandledReports: 3 })
+    for (let status = 500; status < 510; status += 1) reporter?.reportHandled(`API_${status}`, { status })
+    expect(fetch).toHaveBeenCalledTimes(3)
+    const error = (line: number) => errorWithStack('Error', 'x', `Error: x\n    at f (https://app.example/assets/a.js:${line}:1)`)
+    for (let line = 1; line <= 4; line += 1) reporter?.report(error(line), 'react')
+    expect(fetch).toHaveBeenCalledTimes(5)
+    reporter?.reportHandled('API_599', { status: 599 })
+    expect(fetch).toHaveBeenCalledTimes(5)
+    reporter?.stop()
+  })
+
+  it('sends at most twenty handled failures in ten minutes by default', () => {
+    const { start, fetch } = harness()
+    const reporter = start()
+    for (let status = 500; status < 540; status += 1) reporter?.reportHandled(`API_${status}`, { status })
+    expect(fetch).toHaveBeenCalledTimes(20)
+    reporter?.report(new Error('x'), 'react')
+    expect(fetch).toHaveBeenCalledTimes(21)
+    reporter?.stop()
+  })
+
   it('sends at most thirty reports in ten minutes by default, then reports again as the window rolls on', () => {
     let time = 1_000_000
     const { start, fetch } = harness()

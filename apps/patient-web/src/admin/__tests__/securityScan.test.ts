@@ -9,6 +9,12 @@ describe('parseSecurityScan', () => {
       .toEqual(['ok', 'failed', 'failed', 'missed', 'running', 'running', 'timed_out', 'timed_out'])
   })
 
+  it('reads a monitor environment\'s own statuses too: a missed check-in is missed, never a read that failed', () => {
+    const times = { lastCheckInAt: null, nextCheckInAt: null }
+    expect(['missed_checkin', 'disabled', 'active', 'unknown'].map(state => parseSecurityScan({ state, ...times }).state))
+      .toEqual(['missed', 'paused', 'not_known', 'not_known'])
+  })
+
   it('keeps nothing but the state and the two times', () => {
     const read = parseSecurityScan({ state: 'error', lastCheckInAt: '2026-12-02T01:05:00.000Z', nextCheckInAt: null,
       findings: [{ id: 'CVE-2026-0001', image: 'sha256:abc' }], digest: 'sha256:abc', log: 'trivy output' })
@@ -17,6 +23,6 @@ describe('parseSecurityScan', () => {
 
   it('reads a time that is not one as unknown, and refuses an answer with no known state', () => {
     expect(parseSecurityScan({ state: 'ok', lastCheckInAt: 'yesterday', nextCheckInAt: 5 })).toEqual({ state: 'ok', lastCheckInAt: null, nextCheckInAt: null })
-    for (const value of [null, 'ok', {}, { state: 'unknown' }, { state: 'OK' }, { state: '__proto__' }]) expect(() => parseSecurityScan(value)).toThrow()
+    for (const value of [null, 'ok', {}, { state: 'broken' }, { state: 'OK' }, { state: '__proto__' }]) expect(() => parseSecurityScan(value)).toThrow()
   })
 })

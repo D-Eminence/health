@@ -326,28 +326,43 @@ describe('the security scan (platform.operations.read)', () => {
   })
 
   it.each([
-    ['ok', 'OK', false], ['error', 'Failed', true], ['missed', 'Missed', true], ['in_progress', 'Running', false], ['timeout', 'Timed out', true],
-  ])('shows the monitor\'s %s as %s, with the last and next run, and a danger row only when it went wrong', async (state, text, attention) => {
-    mocks.securityScan.mockResolvedValue({ ...NOW_SCAN, state: { error: 'failed', in_progress: 'running', timeout: 'timed_out' }[state] ?? state })
+    ['ok', 'OK', false], ['failed', 'Failed', true], ['missed', 'Missed', true], ['running', 'Running', false], ['timed_out', 'Timed out', true],
+    ['paused', 'Not watched', true], ['not_known', 'No result yet', false],
+  ])('shows the scan\'s %s as %s, with the last and next run, and a row only when it needs attention', async (state, text, attention) => {
+    mocks.securityScan.mockResolvedValue({ ...NOW_SCAN, state })
     open(OPERATIONS)
     const section = await card()
     expect(await within(section).findByText(text)).toBeTruthy()
     expect(within(section).getByText('Last run').nextSibling?.textContent).toMatch(/2 Dec 2026/)
     expect(within(section).getByText('Next run').nextSibling?.textContent).toMatch(/3 Dec 2026/)
+    const waiting = screen.getByRole('region', { name: 'Waiting for attention' })
     if (attention) {
-      const danger = await findRow('Security scan')
-      expect(danger.textContent).toContain(text)
-      expect(danger.getAttribute('href')).toBe('/admin/operations')
+      // The row links nowhere: the card on this page is the only place the scan is shown.
+      await waitFor(() => expect(within(waiting).getByText('Security scan')).toBeTruthy())
+      expect(within(waiting).getByText(text)).toBeTruthy()
+      expect(within(waiting).queryByRole('link', { name: /^Security scan/ })).toBeNull()
     } else {
       await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Nothing is waiting'))
-      expect(screen.queryByRole('link', { name: /^Security scan/ })).toBeNull()
+      expect(within(waiting).queryByText('Security scan')).toBeNull()
     }
   })
 
-  it('says it could not check, in plain words, when the read fails', async () => {
+  it('says it could not check, in plain words, when the read fails, and never "All clear" beside it', async () => {
     mocks.securityScan.mockRejectedValue(new HidApiError(500, 'x', { code: 'INTERNAL', detail: 'sentry token rejected' }))
     open(OPERATIONS)
     expect(await within(await card()).findByText(/Couldn’t check the security scan just now/)).toBeTruthy()
+    const waiting = screen.getByRole('region', { name: 'Waiting for attention' })
+    expect(await within(waiting).findByText(/^Security scan: Couldn’t check the security scan just now/)).toBeTruthy()
+    expect(within(waiting).queryByText(/All clear/)).toBeNull()
     expect(document.body.textContent).not.toContain('sentry token')
+  })
+
+  it('leaves the card out when the area itself is refused (403), rather than saying "Not set up yet"', async () => {
+    mocks.securityScan.mockRejectedValue(new HidApiError(403, 'Forbidden', { code: 'FORBIDDEN' }))
+    open(OPERATIONS)
+    await screen.findByText('1,200')
+    await waitFor(() => expect(mocks.securityScan).toHaveBeenCalled())
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Nothing is waiting'))
+    expect(screen.queryByRole('region', { name: 'Security' })).toBeNull()
   })
 })

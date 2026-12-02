@@ -95,18 +95,27 @@ function optional<T>(resource: Resource<T | NotSetUp | NotServed | null>): Optio
 const plain = (what: string) => `Couldn’t check ${what} just now. Select Try again in a minute.`
 
 /**
- * The security scan under "Waiting for attention" when it failed, was missed or timed out: a danger row. Nothing while
- * it is OK or running, not set up, still loading or could not be read (its card says so).
+ * The security scan under "Waiting for attention", as `waiting` gives each area: a row when it failed, was missed, timed
+ * out (danger) or is not watched (warn); its failure when it could not be read (so the section never says "All clear"
+ * beside a card that could not check, nor keeps an older row after a reload failed); loading while it is read first.
+ * Nothing while it is OK, running, has no result yet, is not set up or is not this administrator's to read. The row
+ * links nowhere: the card above it, on this page, is the only place the scan is shown.
  */
-function securityScanRow(data: SecurityScan | NotSetUp | NotServed | null): Waiting[] {
-  if (data === null || data === NOT_SET_UP || isNotServed(data)) return []
-  const scan = data as SecurityScan
-  if (scan.state === 'ok' || scan.state === 'running') return []
-  return [{ key: 'security-scan', title: 'Security scan', to: '/admin/operations', icon: ShieldAlert, tone: 'danger', count: 1,
-    badge: SECURITY_SCAN_STATES[scan.state].text, detail: SECURITY_SCAN_STATES[scan.state].detail }]
+function securityScanWaiting(resource: Resource<SecurityScan | NotSetUp | NotServed | null>):
+  { row: Waiting | null; failed: string | null; loading: boolean } {
+  if (resource.error) return { row: null, failed: `Security scan: ${resource.error}`, loading: false }
+  const data = resource.data
+  if (data === null) return { row: null, failed: null, loading: resource.loading }
+  if (data === NOT_SET_UP || isNotServed(data)) return { row: null, failed: null, loading: false }
+  const { state } = data as SecurityScan
+  if (state === 'ok' || state === 'running' || state === 'not_known') return { row: null, failed: null, loading: false }
+  const shown = SECURITY_SCAN_STATES[state]
+  return { row: { key: 'security-scan', title: 'Security scan', icon: ShieldAlert, tone: shown.tone, count: 1, badge: shown.text, detail: shown.detail },
+    failed: null, loading: false }
 }
 
-interface Waiting { key: string; title: string; to: string; icon: Icon; tone: Tone; count: number; badge: string; detail: string }
+/** One row of waiting work. `to` is the page it links to; a row without one links nowhere. */
+interface Waiting { key: string; title: string; to?: string; icon: Icon; tone: Tone; count: number; badge: string; detail: string }
 
 /** One kind of waiting work: a row while there is some (or its read failed), else nothing. */
 function waiting<T>(resource: Resource<T | null | Unavailable>, row: Omit<Waiting, 'count' | 'badge' | 'detail'>, read: (value: T) => { count: number; badge: string; detail: string }):
@@ -181,10 +190,12 @@ export function OverviewPage({ actor }: { actor: AdminActor }) {
       return { count: failed, badge: `${number(failed)} failing`, detail: 'Their last test failed' }
     }),
   ]
-  const rows = [...securityScanRow(scan.data), ...reads.flatMap(read => read.row ? [read.row] : [])]
-  const failures = reads.flatMap(read => read.failed ? [read.failed] : [])
+  // Only for whoever may read it: otherwise it is never read, and says nothing here.
+  const scanWaiting = mayOperations ? securityScanWaiting(scan) : { row: null, failed: null, loading: false }
+  const rows = [...scanWaiting.row ? [scanWaiting.row] : [], ...reads.flatMap(read => read.row ? [read.row] : [])]
+  const failures = [...scanWaiting.failed ? [scanWaiting.failed] : [], ...reads.flatMap(read => read.failed ? [read.failed] : [])]
   const unavailable = reads.flatMap(read => read.unavailable ? [read.unavailable] : [])
-  const stillLoading = reads.some(read => read.loading)
+  const stillLoading = scanWaiting.loading || reads.some(read => read.loading)
   const anyArea = mayApprovals || mayWrongPatient || mayApplications || mayDemos || mayIntegrations || mayOperations
   const reloadAll = () => {
     totals.reload(); if (mayActivity) { activity.reload(); health.reload(); errors.reload() } if (mayOperations) scan.reload()
@@ -194,7 +205,7 @@ export function OverviewPage({ actor }: { actor: AdminActor }) {
   let attention: ReactNode
   if (rows.length > 0) attention = <ul className="m-0 list-none divide-y divide-line p-0">{rows.map(row => <li key={row.key}>
     <ListRow to={row.to} leading={<IconChip size="sm" icon={row.icon} tone={row.tone} />} title={row.title} subtitle={row.detail}
-      trailing={<span className="flex items-center gap-2"><Badge size="sm" solid tone={row.tone}>{row.badge}</Badge><ChevronRight className="size-4 text-ink-3" aria-hidden /></span>} />
+      trailing={<span className="flex items-center gap-2"><Badge size="sm" solid tone={row.tone}>{row.badge}</Badge>{row.to && <ChevronRight className="size-4 text-ink-3" aria-hidden />}</span>} />
   </li>)}</ul>
   else if (stillLoading) attention = <LoadingRows rows={2} label="Loading waiting work" />
   else if (failures.length === 0) attention = <p className="m-0 flex items-center gap-2 px-5 py-4 text-sm text-ink-2" role="status">
@@ -229,7 +240,8 @@ export function OverviewPage({ actor }: { actor: AdminActor }) {
       <RecentUploadsSection activity={shown} />
     </div>}
     {activityServed && !activity.error && !shown && activity.loading && <LoadingRows rows={3} label="Loading activity" />}
-    {mayOperations && <SecurityScanSection scan={optional(scan)} />}
+    {/* A refusal of the area itself (403) leaves the card out, as it does the activity figures: never "Not set up yet". */}
+    {mayOperations && !isNotServed(scan.data) && <SecurityScanSection scan={optional(scan)} />}
     {anyArea && <section aria-labelledby="admin-attention-title" className="flex flex-col gap-3">
       <SectionHeader id="admin-attention-title" title="Waiting for attention" count={rows.length || null} />
       {failures.map(message => <Alert key={message} intent="error" size="sm" action={<Button size="sm" onClick={reloadAll}>Try again</Button>}>{message}</Alert>)}

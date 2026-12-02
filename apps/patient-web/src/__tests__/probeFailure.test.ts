@@ -6,39 +6,46 @@ import { reportProbeFailure } from '../probeFailure'
 import { listenForReports } from './reports'
 
 /**
- * A served probe (learn*Served) reports an answer it cannot learn from by its fixed code and the status only: anything
- * but a 404 or a 503 that says the feature is switched off, a cancelled request, no answer (API_NETWORK's) or a 401.
+ * A served probe (learn*Served) reports an answer it cannot learn from by its fixed code and the status only: an answer
+ * that could not be read, or a 4xx that is not an ordinary refusal. Never an ordinary refusal (400, 401, 403, 404, 409,
+ * 429), a cancelled request, or no answer, a timeout or a server failure, which @hid/http's listener reports by route.
  */
 
 let reports: ReturnType<typeof listenForReports> | null = null
 afterEach(() => { reports?.stop(); reports = null })
 
 describe('reportProbeFailure', () => {
-  it('reports a 5xx, a 403, a 400 and an answer that is not the contract\'s, by its code and status only', () => {
+  it('reports an answer that is not the contract\'s and an unexpected 4xx, by its code and status only', () => {
     reports = listenForReports()
-    reportProbeFailure('BILLING_PROBE_FAILED', new HidApiError(500, 'x', { detail: 'ada@example.com' }))
-    reportProbeFailure('SHARE_PROBE_FAILED', new HidApiError(403, 'x', { code: 'PERMISSION_DENIED' }))
-    reportProbeFailure('WEB_PUSH_PROBE_FAILED', new HidApiError(400, 'x'))
+    reportProbeFailure('BILLING_PROBE_FAILED', new HidApiError(502, 'x', { code: 'INVALID_RESPONSE', detail: 'ada@example.com' }))
+    reportProbeFailure('SHARE_PROBE_FAILED', new HidApiError(405, 'x', { code: 'METHOD_NOT_ALLOWED' }))
+    reportProbeFailure('WEB_PUSH_PROBE_FAILED', new HidApiError(410, 'x'))
     reportProbeFailure('READING_QUALITY_PROBE_FAILED', new TypeError('Cannot read properties of undefined'))
-    reportProbeFailure('APPOINTMENTS_PROBE_FAILED', new HidApiError(503, 'x', { code: 'UPSTREAM_UNAVAILABLE' }))
     expect(reports.tags().map(({ code, status }) => [code, status])).toEqual([
-      ['BILLING_PROBE_FAILED', '500'], ['SHARE_PROBE_FAILED', '403'], ['WEB_PUSH_PROBE_FAILED', '400'],
-      ['READING_QUALITY_PROBE_FAILED', undefined], ['APPOINTMENTS_PROBE_FAILED', '503'],
+      ['BILLING_PROBE_FAILED', '502'], ['SHARE_PROBE_FAILED', '405'], ['WEB_PUSH_PROBE_FAILED', '410'],
+      ['READING_QUALITY_PROBE_FAILED', undefined],
     ])
     expect(reports.sent()).not.toContain('ada@example.com')
     expect(reports.sent()).not.toContain('Cannot read')
   })
 
-  it('reports no "not served" answer, no cancellation, no missing answer and no ended session', () => {
+  it('reports no "not served" answer, no ordinary refusal, no cancellation, and nothing the API listener reports', () => {
     reports = listenForReports()
     for (const caught of [
       new HidApiError(404, 'x'),
       new HidApiError(503, 'x', { code: 'FEATURE_NOT_AVAILABLE' }),
       new HidApiError(503, 'x', { code: 'APPOINTMENTS_NOT_AVAILABLE' }),
-      new HidApiError(503, 'x', { code: 'ED_BOARD_NOT_AVAILABLE' }),
+      // The production gateway's name for every upstream 503, switched-off features included.
+      new HidApiError(503, 'x', { code: 'UPSTREAM_UNAVAILABLE' }),
+      new HidApiError(500, 'x', { code: 'INTERNAL_ERROR' }),
+      new HidApiError(408, 'x', { code: 'REQUEST_TIMEOUT' }),
       new HidApiError(0, 'x', { code: 'REQUEST_CANCELLED' }),
       new HidApiError(0, 'x', { code: 'NETWORK_ERROR' }),
+      new HidApiError(400, 'x', { code: 'VALIDATION_FAILED' }),
       new HidApiError(401, 'x'),
+      new HidApiError(403, 'x', { code: 'PERMISSION_DENIED' }),
+      new HidApiError(409, 'x', { code: 'REQUEST_IN_PROGRESS' }),
+      new HidApiError(429, 'x'),
       new DOMException('Aborted', 'AbortError'),
     ]) reportProbeFailure('BILLING_PROBE_FAILED', caught)
     expect(reports.codes()).toEqual([])
@@ -51,6 +58,11 @@ describe('the probes', () => {
     learnAppointments()
     learnAppointments(new HidApiError(503, 'x', { code: 'APPOINTMENTS_NOT_AVAILABLE' }))
     learnAppointments(new HidApiError(500, 'x', { code: 'INTERNAL_ERROR' }))
+    // A write's ordinary refusals, which learnFrom hears too, are never a probe failure.
+    learnAppointments(new HidApiError(400, 'x', { code: 'VALIDATION_FAILED' }))
+    learnAppointments(new HidApiError(403, 'x', { code: 'PERMISSION_DENIED' }))
+    learnAppointments(new HidApiError(429, 'x'))
+    learnAppointments(new HidApiError(502, 'x', { code: 'INVALID_RESPONSE' }))
     expect(reports.codes()).toEqual(['APPOINTMENTS_PROBE_FAILED'])
   })
 

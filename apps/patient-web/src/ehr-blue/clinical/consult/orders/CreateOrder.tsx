@@ -293,6 +293,8 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
           toldAbout.current = medicine
           return { formError: ALLERGY_CHECK_FAILED_ERROR }
         }
+        // A check that ran says nothing is left untold: a later failed check of the same medicine stops the save again.
+        if (!failed) toldAbout.current = null
         // Only a match is a warning: every answer has a token, kept only when there is something to acknowledge.
         const warning = check ? warningFromCheck(check, medicine) : null
         if (warning) {
@@ -308,6 +310,8 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
       markListChanged(chart, encounterId, 'prescriptions', saved)
       attempt.clear()
       ack.clear()
+      // Saved: the next prescription in this form starts untold, so its failed check stops its save once too.
+      toldAbout.current = null
       if (typeof saved?.id === 'string') {
         setFlash({ orderId: saved.id, success: SAVED })
         navigate(href(encounterId, 'orders', 'pharmacy', saved.id))

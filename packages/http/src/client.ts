@@ -92,6 +92,13 @@ export interface RequestSpec {
    */
   readonly reportUnauthorized?: boolean
   /**
+   * Whether this call's final failure is an answer its caller expects rather than a failure, so it is not passed to
+   * `onFailure` (or the default failure listener). A probe read whose 503 means "switched off here" passes one: the
+   * production gateway renames every upstream 503 to its own 503 UPSTREAM_UNAVAILABLE, so the backend's code cannot say
+   * so on its own. Defaults to none. A read that passes one is not answered from a request without one (dedupe).
+   */
+  readonly failureIsAnswer?: (error: HidApiError) => boolean
+  /**
    * Awaited immediately before every attempt is sent, retries and the repeat
    * after a refresh included. A caller can hold the request (for example while
    * its session is being checked) or end it by rejecting; the rejection is not
@@ -147,7 +154,8 @@ export interface ApiClientOptions {
    * Told once per request that finally failed with a server failure (5xx), a timeout (408), an unreadable answer (502
    * INVALID_RESPONSE) or no answer (status 0), after any retries; never of a refusal (4xx) or a cancellation. It gets
    * a fixed code, the status, the method, the API route template and the correlation id, nothing else (./failures.ts).
-   * Without one, the listener set with setApiFailureListener is told. Must not throw; what it throws is ignored.
+   * Never of a failure the request's own `failureIsAnswer` takes as an answer. Without one, the listener set with
+   * setApiFailureListener is told. Must not throw; what it throws is ignored.
    */
   readonly onFailure?: ApiFailureListener
   /** Restore a cookie session once before rejecting a protected request with 401. */
@@ -540,7 +548,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         }
         if (!shouldRetry({ error, method: spec.method, attempt: attemptIndex, policy, idempotent })) {
           if (error instanceof HidApiError && error.status === 401 && spec.reportUnauthorized !== false) options.onUnauthorized?.(error)
-          notifyApiFailure(options.onFailure, spec.method, spec.path, error)
+          notifyApiFailure(options.onFailure, spec.method, spec.path, error, spec.failureIsAnswer)
           throw error
         }
 
@@ -566,7 +574,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 
   function dedupeKey(spec: RequestSpec): string {
     return JSON.stringify([spec.method, spec.path, spec.query ?? null, spec.auth ?? 'required',
-      spec.headers ?? null, spec.responseType ?? 'json', spec.reportUnauthorized ?? true])
+      spec.headers ?? null, spec.responseType ?? 'json', spec.reportUnauthorized ?? true, spec.failureIsAnswer !== undefined])
   }
 
   /**

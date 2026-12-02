@@ -55,6 +55,12 @@ const MECHANISM_NAME = /^[a-z][a-z0-9_.-]{0,31}$/
 
 /** Reports sent in any rolling window at most, and the window: an EHR tab open all day keeps reporting. */
 const DEFAULT_MAX_REPORTS = 30
+/**
+ * Handled failures (reportHandled: API_5xx, API_NETWORK, a probe's code) sent in any window at most, counted apart from
+ * the errors that are thrown: an outage sends one API failure per route and page, and must never use up the budget a
+ * real crash in the same tab needs.
+ */
+const DEFAULT_MAX_HANDLED_REPORTS = 20
 const DEFAULT_WINDOW_MS = 10 * 60 * 1000
 
 /** The sites a report can name. */
@@ -180,8 +186,10 @@ export interface ErrorReportingOptions {
   readonly target?: EventTarget
   /** Defaults to the browser's fetch. */
   readonly fetch?: ReportTransport
-  /** Reports sent in any rolling window at most (`windowMs`). Defaults to 30. */
+  /** Reports of thrown errors (and failed loads) sent in any rolling window at most (`windowMs`). Defaults to 30. */
   readonly maxReports?: number
+  /** Handled failures (reportHandled) sent in any rolling window at most, a budget of their own. Defaults to 20. */
+  readonly maxHandledReports?: number
   /** The rolling window, in milliseconds. Defaults to ten minutes. The same failure is reported once per window. */
   readonly windowMs?: number
   /** The site the page is: one of REPORTING_SITES; anything else sends no site tag. */
@@ -332,7 +340,8 @@ export function reportHandled(code: string, details?: HandledFailureDetails): vo
  * once per target however often it is started, for `error` and `unhandledrejection`; in the capture phase for a script,
  * stylesheet or image that failed to load; for Vite's `vite:preloadError` (a chunk that could not be loaded); and for
  * `securitypolicyviolation`. The same failure (its type, code, status, route, API route and the frame it was thrown
- * from) is reported once per window, and at most `maxReports` reports are sent in any window.
+ * from) is reported once per window, and at most `maxReports` reports are sent in any window, with handled failures
+ * (reportHandled) counted apart, up to `maxHandledReports`, so an outage's API failures never crowd out a crash.
  */
 export function startErrorReporting(options: ErrorReportingOptions): ErrorReporter | null {
   const dsn = parseDsn(options.dsn)
@@ -343,24 +352,26 @@ export function startErrorReporting(options: ErrorReportingOptions): ErrorReport
   if (existing) return existing
 
   const send: ReportTransport = options.fetch ?? ((url, init) => globalThis.fetch(url, init))
-  const maxReports = Number.isSafeInteger(options.maxReports) && (options.maxReports ?? 0) >= 0
-    ? (options.maxReports as number) : DEFAULT_MAX_REPORTS
+  const budget = (value: number | undefined, fallback: number) => Number.isSafeInteger(value) && (value ?? 0) >= 0 ? value as number : fallback
+  const maxReports = budget(options.maxReports, DEFAULT_MAX_REPORTS)
+  const maxHandledReports = budget(options.maxHandledReports, DEFAULT_MAX_HANDLED_REPORTS)
   const windowMs = Number.isSafeInteger(options.windowMs) && (options.windowMs ?? 0) > 0
     ? (options.windowMs as number) : DEFAULT_WINDOW_MS
   const now = options.now ?? Date.now
   const routeWords = options.routeWords === undefined ? undefined : new Set(options.routeWords)
   /** When each kind of failure was last sent. */
   const seen = new Map<string, number>()
-  /** When each report in the window was sent. */
-  let sentAt: number[] = []
+  /** When each report in the window was sent: thrown errors, and handled failures apart (`handled`). */
+  const sentAt = { thrown: [] as number[], handled: [] as number[] }
   let stopped = false
 
   const deliver = (input: Omit<ReportInput, 'route' | 'build' | 'environment' | 'site' | 'routeWords'>) => {
     if (stopped) return
     try {
       const time = now()
-      sentAt = sentAt.filter(at => time - at < windowMs)
-      if (sentAt.length >= maxReports) return
+      const kind = input.mechanism === 'handled' ? 'handled' : 'thrown'
+      sentAt[kind] = sentAt[kind].filter(at => time - at < windowMs)
+      if (sentAt[kind].length >= (kind === 'handled' ? maxHandledReports : maxReports)) return
       const route = read(() => options.currentPath())
       const event = buildEvent({
         ...input,
@@ -375,7 +386,7 @@ export function startErrorReporting(options: ErrorReportingOptions): ErrorReport
       if (last !== undefined && time - last < windowMs) return
       for (const [old, at] of seen) if (time - at >= windowMs) seen.delete(old)
       seen.set(key, time)
-      sentAt.push(time)
+      sentAt[kind].push(time)
       const pending = send(dsn.endpoint, {
         method: 'POST',
         body: envelope(event),

@@ -48,17 +48,25 @@ export interface AllergyCheckResult {
 }
 
 /**
- * The allergy check for a medicine. A 404 is an EHR before 0117, which offers no check: not a failure. Any other failure
- * (no answer, a server failure, a refusal, an answer that cannot be read) is said by the caller and reported as
- * ALLERGY_CHECK_FAILED, with its status only. Never throws: the save itself is checked by the EHR, which answers 409
- * with the warning.
+ * The allergy check for a medicine. A 404 without a code of its own (NOT_FOUND from an EHR before 0117, or the
+ * gateway's API_ROUTE_NOT_FOUND) says no check is offered: not a failure, and the save goes ahead, but it is reported as
+ * ALLERGY_CHECK_NOT_OFFERED, so a route lost in a deploy, which turns the check off in silence, is heard of. Any other
+ * failure (no answer, a server failure, a refusal, a 404 naming a record such as PATIENT_NOT_FOUND, an answer that
+ * cannot be read) is said by the caller and reported as ALLERGY_CHECK_FAILED, with its status only; a 401 is not
+ * reported (the session ended: the sign-in says so). Never throws: the save itself is checked by the EHR, which
+ * answers 409 with the warning.
  */
 export function checkAllergies(chart: Chart, medicine: WarnedMedicine): Promise<AllergyCheckResult> {
   return Promise.resolve()
     .then(() => staffApi.allergyCheck(chart.facilityId, chart.patientId, allergyCheckInput(medicine)))
     .then(check => ({ check, failed: false }), (caught: unknown) => {
-      if (isHidApiError(caught) && caught.status === 404) return { check: null, failed: false }
-      if (!isStoppedRequest(caught)) reportHandled('ALLERGY_CHECK_FAILED', isHidApiError(caught) ? { status: caught.status } : undefined)
+      if (isHidApiError(caught) && caught.status === 404 && (caught.code === 'NOT_FOUND' || caught.code === 'API_ROUTE_NOT_FOUND')) {
+        reportHandled('ALLERGY_CHECK_NOT_OFFERED', { status: 404 })
+        return { check: null, failed: false }
+      }
+      if (!isStoppedRequest(caught) && !(isHidApiError(caught) && caught.status === 401)) {
+        reportHandled('ALLERGY_CHECK_FAILED', isHidApiError(caught) ? { status: caught.status } : undefined)
+      }
       return { check: null, failed: true }
     })
 }

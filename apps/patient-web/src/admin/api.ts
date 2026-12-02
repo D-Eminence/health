@@ -426,12 +426,18 @@ export interface OperationsErrors {
  * parseSecurityScan keeps these three fields and nothing else. 503 `not_configured` until the backend has its read
  * token; 404 before the route is deployed.
  */
-export type SecurityScanState = 'ok' | 'failed' | 'missed' | 'running' | 'timed_out'
+export type SecurityScanState = 'ok' | 'failed' | 'missed' | 'running' | 'timed_out' | 'paused' | 'not_known'
 export interface SecurityScan { state: SecurityScanState; lastCheckInAt: string | null; nextCheckInAt: string | null }
-/** The monitor's own words (Sentry's check-in statuses) and ours, to one state. */
+/**
+ * The monitor's own words and ours, to one state. The backend may pass Sentry's words through unchanged, so both of
+ * Sentry's vocabularies are read: a check-in's status (ok, error, missed, in_progress, timeout, unknown) and a monitor
+ * environment's (ok, error, missed_checkin, timeout, active: no check-in yet, disabled). A missed scan is never read as
+ * a failed read. Anything else is not an answer, and the card says it could not check.
+ */
 const SECURITY_SCAN_STATES: Readonly<Record<string, SecurityScanState>> = {
-  ok: 'ok', error: 'failed', failed: 'failed', missed: 'missed', in_progress: 'running', running: 'running',
-  timeout: 'timed_out', timed_out: 'timed_out',
+  ok: 'ok', error: 'failed', failed: 'failed', missed: 'missed', missed_checkin: 'missed', in_progress: 'running',
+  running: 'running', timeout: 'timed_out', timed_out: 'timed_out', disabled: 'paused', paused: 'paused',
+  active: 'not_known', unknown: 'not_known', not_known: 'not_known',
 }
 /** The security scan's answer, or an error when it is not one (the card then says it could not check). */
 export function parseSecurityScan(value: unknown): SecurityScan {

@@ -257,6 +257,27 @@ describe('whether billing answers at a facility', () => {
     expect(quietUntilBillingServed('98d00002-0000-4000-8000-000000000001', renamed as { status?: number; code?: string })).toBe(true)
   })
 
+  it('reports no 503 or 501 as an API failure until billing has answered here, and a 503 once it has', async () => {
+    // The frame asks on every page load while billing is off (a database without 0162): its renamed 503 is the answer.
+    const gateway = () => problem('UPSTREAM_UNAVAILABLE', 503, 'A required platform service is temporarily unavailable.')
+    const summary = answer({ date: '2026-11-26', billedKobo: 0, collectedKobo: 0, waivedKobo: 0, hmoCoveredKobo: 0, outstandingKobo: 0, billCount: 0 })
+    const { commerce } = await client(gateway(), gateway(), gateway(), problem('NOT_IMPLEMENTED', 501), summary, gateway(), gateway(), gateway())
+    const { setApiFailureListener } = await import('@hid/http')
+    const heard = vi.fn()
+    setApiFailureListener(heard)
+    try {
+      await commerce.billSummary(FACILITY)
+      await commerce.billSummary(FACILITY)
+      expect(heard).not.toHaveBeenCalled()
+      await commerce.billSummary(FACILITY)
+      await commerce.billSummary(FACILITY)
+      expect(heard.mock.calls.map(([failure]) => [failure.code, failure.route]))
+        .toEqual([['API_503', '/api/v1/commercial/bills/summary']])
+    } finally {
+      setApiFailureListener(null)
+    }
+  })
+
   it('always opens at the four demo facilities, and keeps the lab’s walk-ins and queued prescriptions there only', async () => {
     const { pointOfCareOpen, labCounterOpen, walkInQueueOpen, learnBillingServed } = await client()
     expect(pointOfCareOpen('98d00002-0000-4000-8000-000000000001')).toBe(true)

@@ -22,6 +22,7 @@ import {
 } from './profileParity'
 import { photoBody } from './photoImage'
 import { NIN_CHECK_TIMEOUT_MS } from './ninCheck'
+import { SWITCHED_OFF_ANSWER } from './probeFailure'
 import {
   parseShareInvitations, parseShareProviders,
   type ShareCreated, type ShareInput, type ShareInvitationConfirmed, type ShareInvitationCreated, type ShareInvitationInput,
@@ -709,7 +710,8 @@ export function createPatientApi(sender: ApiClient) {
   }
   const call = <T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown,
     options?: { signal?: AbortSignal; headers?: Readonly<Record<string, string>>; query?: Readonly<Record<string, string>>; reportUnauthorized?: boolean; timeoutMs?: number
-      refreshOnUnauthorized?: (error: HidApiError) => boolean; retry?: RetryPolicy; responseType?: 'json' | 'download' }) =>
+      refreshOnUnauthorized?: (error: HidApiError) => boolean; retry?: RetryPolicy; responseType?: 'json' | 'download'
+      failureIsAnswer?: (error: HidApiError) => boolean }) =>
     client.request<T>({ method, path: `/api/v1/${path}`, auth: path.startsWith('auth/') || path.startsWith('identity/patient-enrollments') ? 'optional' : 'required',
       ...(body === undefined ? {} : { body }), ...options })
 
@@ -1017,9 +1019,12 @@ export function createPatientApi(sender: ApiClient) {
     // asks for one (`limit` 1) to learn whether it is served (useMyAppointmentsProbe). Sent once (NO_RETRY): the client's
     // read retry counts a 503 as worth trying again, so with appointments switched off every portal load would send it
     // three times, each logged as an error in ehr-api. A read that fails for another reason offers Try again.
-    myAppointments: (when: 'upcoming' | 'past', cursor?: string | null, signal?: AbortSignal, limit = MY_APPOINTMENTS_PAGE) =>
+    // The menu's probe (`probe`) takes any 503 as "switched off" (SWITCHED_OFF_ANSWER: production's gateway renames it
+    // UPSTREAM_UNAVAILABLE), so it is not reported as API_503 on every portal load.
+    myAppointments: (when: 'upcoming' | 'past', cursor?: string | null, signal?: AbortSignal, limit = MY_APPOINTMENTS_PAGE, probe = false) =>
       call<MyAppointmentList>('GET', 'ehr/me/appointments', undefined,
-        { signal, retry: NO_RETRY, query: { when, limit: String(limit), ...(cursor ? { cursor } : {}) } }),
+        { signal, retry: NO_RETRY, query: { when, limit: String(limit), ...(cursor ? { cursor } : {}) },
+          ...(probe ? { failureIsAnswer: SWITCHED_OFF_ANSWER } : {}) }),
     markNotificationRead: (id: string) => call<{ id: string; readAt: string }>('POST', `identity/me/notifications/${encodeURIComponent(id)}/read`),
     /**
      * The bell's count (hid-system 0093; an Identity before it answers 404): unread inbox items and unread imported

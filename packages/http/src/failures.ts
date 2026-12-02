@@ -61,6 +61,15 @@ export function apiFailureCode(error: unknown): ApiFailureCode | null {
   return null
 }
 
+/** Whether a request's own judge takes its failure as an answer; a judge that throws takes nothing. */
+function answers(isAnswer: ((error: HidApiError) => boolean) | undefined, error: HidApiError): boolean {
+  try {
+    return isAnswer?.(error) === true
+  } catch {
+    return false
+  }
+}
+
 let defaultListener: ApiFailureListener | null = null
 
 /**
@@ -71,13 +80,18 @@ export function setApiFailureListener(listener: ApiFailureListener | null): void
   defaultListener = listener
 }
 
-/** Tells `listener` (else the default one) of a failure worth reporting. Never throws. */
-export function notifyApiFailure(listener: ApiFailureListener | undefined, method: string, path: string, error: unknown): void {
+/**
+ * Tells `listener` (else the default one) of a failure worth reporting, unless the request's `isAnswer` takes it as an
+ * answer its caller expects (a probe's "switched off here"). Never throws.
+ */
+export function notifyApiFailure(listener: ApiFailureListener | undefined, method: string, path: string, error: unknown,
+  isAnswer?: (error: HidApiError) => boolean): void {
   const hear = listener ?? defaultListener
   if (!hear) return
   try {
     const code = apiFailureCode(error)
     if (code === null || !(error instanceof HidApiError)) return
+    if (answers(isAnswer, error)) return
     hear({ code, status: error.status, method, route: apiRouteTemplate(path), correlationId: error.requestId })
   } catch {
     // Reporting a failure must never change how the request fails.
