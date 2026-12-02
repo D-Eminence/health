@@ -420,6 +420,28 @@ export interface OperationsErrors {
   unresolvedIssues: number; errorFreeSessionsPct: number | null; crashFreeUsersPct: number | null
   top: Array<{ title: string; count: number; service: string; lastSeen: string }>
 }
+/**
+ * `GET /admin/operations/security-scan` (platform.operations.read): whether the daily image rescan ran and passed, as
+ * its Sentry cron monitor says, by its state and two times only. No finding, CVE, image digest or log is ever read:
+ * parseSecurityScan keeps these three fields and nothing else. 503 `not_configured` until the backend has its read
+ * token; 404 before the route is deployed.
+ */
+export type SecurityScanState = 'ok' | 'failed' | 'missed' | 'running' | 'timed_out'
+export interface SecurityScan { state: SecurityScanState; lastCheckInAt: string | null; nextCheckInAt: string | null }
+/** The monitor's own words (Sentry's check-in statuses) and ours, to one state. */
+const SECURITY_SCAN_STATES: Readonly<Record<string, SecurityScanState>> = {
+  ok: 'ok', error: 'failed', failed: 'failed', missed: 'missed', in_progress: 'running', running: 'running',
+  timeout: 'timed_out', timed_out: 'timed_out',
+}
+/** The security scan's answer, or an error when it is not one (the card then says it could not check). */
+export function parseSecurityScan(value: unknown): SecurityScan {
+  const record = value !== null && typeof value === 'object' ? value as Record<string, unknown> : null
+  const state = record && typeof record.state === 'string' && Object.hasOwn(SECURITY_SCAN_STATES, record.state)
+    ? SECURITY_SCAN_STATES[record.state] : undefined
+  if (!record || !state) throw new Error('The security scan could not be read.')
+  const time = (field: unknown) => typeof field === 'string' && !Number.isNaN(Date.parse(field)) ? field : null
+  return { state, lastCheckInAt: time(record.lastCheckInAt), nextCheckInAt: time(record.nextCheckInAt) }
+}
 export interface DeliveryFailure {
   eventId: string | null; eventType: string | null; producer: string | null; attemptCount: number | null
   errorCode: string | null; errorSummary: string | null; failedAt: string | null
@@ -871,6 +893,9 @@ export const adminApi = {
   },
   operationsHealth(signal?: AbortSignal) { return request<OperationsHealth>('/api/v1/admin/operations/health', { signal }) },
   operationsErrors(signal?: AbortSignal) { return request<OperationsErrors>('/api/v1/admin/operations/errors', { signal }) },
+  async securityScan(signal?: AbortSignal) {
+    return parseSecurityScan(await request<unknown>('/api/v1/admin/operations/security-scan', { signal }))
+  },
   controls(signal?: AbortSignal) { return request<PlatformControl[]>('/api/v1/admin/controls', { signal }) },
   facilities(filters: { page?: number; pageSize?: number; status?: string; query?: string } = {}, signal?: AbortSignal) {
     return request<Page<Facility>>('/api/v1/admin/facilities', { signal, query: { page: filters.page ?? 1,

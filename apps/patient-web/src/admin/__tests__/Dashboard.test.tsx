@@ -3,13 +3,14 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
 import type { AdminActor } from '../api'
+import type * as ApiModule from '../api'
 import { OverviewPage } from '../Dashboard'
 
 const mocks = vi.hoisted(() => ({
   overview: vi.fn(), approvals: vi.fn(), applications: vi.fn(), demos: vi.fn(), integrations: vi.fn(),
-  activity: vi.fn(), operationsHealth: vi.fn(), operationsErrors: vi.fn(),
+  activity: vi.fn(), operationsHealth: vi.fn(), operationsErrors: vi.fn(), securityScan: vi.fn(),
 }))
-vi.mock('../api', () => ({ adminApi: mocks }))
+vi.mock('../api', async () => ({ ...await vi.importActual<typeof ApiModule>('../api'), adminApi: mocks }))
 
 const actor = (permissions: string[]): AdminActor => ({ accountId: 'admin-1', subject: 'staff:1', displayName: 'Ada',
   email: 'ada@example.test', platformRoles: [], platformPermissions: ['platform.admin.access', ...permissions] })
@@ -40,6 +41,7 @@ beforeEach(() => {
   mocks.activity.mockImplementation(notDeployed)
   mocks.operationsHealth.mockImplementation(notDeployed)
   mocks.operationsErrors.mockImplementation(notDeployed)
+  mocks.securityScan.mockImplementation(notDeployed)
 })
 
 describe('platform overview', () => {
@@ -298,5 +300,54 @@ describe('platform activity (super admin)', () => {
     expect(await screen.findByText(/The activity figures couldn’t be loaded just now/)).toBeTruthy()
     expect(screen.getByText('1,200')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/INTERNAL_ERROR|relation|hid_web_q/)
+  })
+})
+
+describe('the security scan (platform.operations.read)', () => {
+  const OPERATIONS = ['platform.operations.read']
+  const card = () => screen.findByRole('region', { name: 'Security' })
+  const NOW_SCAN = { state: 'ok', lastCheckInAt: '2026-12-02T01:05:00.000Z', nextCheckInAt: '2026-12-03T01:00:00.000Z' }
+
+  it('is asked for only with platform.operations.read, and shows outside the activity figures, which are not served', async () => {
+    open(ALL)
+    await screen.findByText('1,200')
+    expect(mocks.securityScan).not.toHaveBeenCalled()
+    expect(screen.queryByRole('region', { name: 'Security' })).toBeNull()
+  })
+
+  it('says "Not set up yet" for a 503 not_configured and a 404, never an error', async () => {
+    for (const refusal of [new HidApiError(503, 'x', { code: 'not_configured' }), new HidApiError(404, 'Not Found', { code: 'NOT_FOUND' })]) {
+      mocks.securityScan.mockRejectedValueOnce(refusal)
+      const { unmount } = render(<MemoryRouter><OverviewPage actor={actor(OPERATIONS)} /></MemoryRouter>)
+      expect(await within(await card()).findByRole('heading', { name: 'Security scan: Not set up yet' })).toBeTruthy()
+      expect(screen.queryByRole('link', { name: /^Security scan/ })).toBeNull()
+      unmount()
+    }
+  })
+
+  it.each([
+    ['ok', 'OK', false], ['error', 'Failed', true], ['missed', 'Missed', true], ['in_progress', 'Running', false], ['timeout', 'Timed out', true],
+  ])('shows the monitor\'s %s as %s, with the last and next run, and a danger row only when it went wrong', async (state, text, attention) => {
+    mocks.securityScan.mockResolvedValue({ ...NOW_SCAN, state: { error: 'failed', in_progress: 'running', timeout: 'timed_out' }[state] ?? state })
+    open(OPERATIONS)
+    const section = await card()
+    expect(await within(section).findByText(text)).toBeTruthy()
+    expect(within(section).getByText('Last run').nextSibling?.textContent).toMatch(/2 Dec 2026/)
+    expect(within(section).getByText('Next run').nextSibling?.textContent).toMatch(/3 Dec 2026/)
+    if (attention) {
+      const danger = await findRow('Security scan')
+      expect(danger.textContent).toContain(text)
+      expect(danger.getAttribute('href')).toBe('/admin/operations')
+    } else {
+      await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Nothing is waiting'))
+      expect(screen.queryByRole('link', { name: /^Security scan/ })).toBeNull()
+    }
+  })
+
+  it('says it could not check, in plain words, when the read fails', async () => {
+    mocks.securityScan.mockRejectedValue(new HidApiError(500, 'x', { code: 'INTERNAL', detail: 'sentry token rejected' }))
+    open(OPERATIONS)
+    expect(await within(await card()).findByText(/Couldn’t check the security scan just now/)).toBeTruthy()
+    expect(document.body.textContent).not.toContain('sentry token')
   })
 })

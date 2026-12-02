@@ -1,7 +1,7 @@
-import { formatDate } from '@hid/ui/display'
+import { formatDate, formatDateTime } from '@hid/ui/display'
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { CircleCheck, Clock3 } from 'lucide-react'
-import type { ActivityDays, OperationsErrors, OperationsHealth, PlatformActivity, UploadKind } from './api'
+import type { ActivityDays, OperationsErrors, OperationsHealth, PlatformActivity, SecurityScan, SecurityScanState, UploadKind } from './api'
 import { label } from './ui'
 import { Avatar, Badge, Card, StatCard, StatGroup, TONE_DOT, cx, timeAgo, type Tone } from '../kasuwa/ui'
 
@@ -255,6 +255,44 @@ export function SystemHealthSection({ health, errors }: { health: Optional<Opera
   return <Section id="admin-health-title" title="System health" description="Live service checks and errors.">
     <div className="grid gap-3 lg:grid-cols-2"><HealthCard health={health} /><ErrorsCard errors={errors} /></div>
   </Section>
+}
+
+/** Each state of the daily security scan, in plain words. */
+export const SECURITY_SCAN_STATES: Readonly<Record<SecurityScanState, { text: string; tone: Tone; detail: string }>> = {
+  ok: { text: 'OK', tone: 'success', detail: 'The last scan of the running images passed.' },
+  failed: { text: 'Failed', tone: 'danger', detail: 'The last scan found a problem or could not finish. Check the scan’s run.' },
+  missed: { text: 'Missed', tone: 'danger', detail: 'The scan did not run when it should have.' },
+  running: { text: 'Running', tone: 'info', detail: 'The scan is running now.' },
+  timed_out: { text: 'Timed out', tone: 'danger', detail: 'The scan started but did not finish in time.' },
+}
+
+/**
+ * The daily security scan of the running images (W8): its state, when it last ran and when it runs next, and nothing
+ * else (no findings, CVEs or image digests). For administrators with platform.operations.read; "Not set up yet" until
+ * the backend can read the scan's monitor.
+ */
+export function SecurityScanSection({ scan }: { scan: Optional<SecurityScan> }) {
+  const id = 'admin-security-scan-title'
+  let card: ReactNode
+  if (scan.state === 'not-set-up') card = <NotSetUp id={id} title="Security scan">Whether the daily security scan ran and passed will show here once it is connected.</NotSetUp>
+  else if (scan.state === 'failed') card = <CouldNotCheck id={id} title="Security scan" what="the security scan" />
+  else if (scan.state === 'loading') card = <Card aria-labelledby={id} aria-busy="true" className="p-5"><h3 id={id} className="m-0 text-sm font-semibold text-ink">Security scan</h3><p className="m-0 mt-1 text-sm text-ink-3">Loading…</p></Card>
+  else {
+    const { state, lastCheckInAt, nextCheckInAt } = scan.value
+    const shown = SECURITY_SCAN_STATES[state]
+    card = <Card aria-labelledby={id} className="p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id={id} className="m-0 text-sm font-semibold text-ink">Security scan</h3>
+        <Badge size="sm" solid tone={shown.tone}>{shown.text}</Badge>
+      </div>
+      <p className="m-0 mt-1 text-sm text-ink-2">{shown.detail}</p>
+      <dl className="m-0 mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
+        <Mini term="Last run" value={formatDateTime(lastCheckInAt, 'Not yet')} />
+        <Mini term="Next run" value={formatDateTime(nextCheckInAt, 'Not known')} />
+      </dl>
+    </Card>
+  }
+  return <Section id="admin-security-title" title="Security" description="The daily scan of the running services for known weaknesses.">{card}</Section>
 }
 
 export function ProductAnalyticsSection() {

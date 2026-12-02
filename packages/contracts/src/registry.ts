@@ -1597,6 +1597,8 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     'Service availability and response times; 503 not_configured until monitoring is set up.')),
   proposed(r('admin.operationsErrors','admin','/api/v1/admin/operations/errors',G,false,one('GET','platform.dashboard.read'),
     'Open problems from error reporting; 503 not_configured until it is connected.')),
+  proposed(r('admin.operationsSecurityScan','admin','/api/v1/admin/operations/security-scan',G,false,one('GET','platform.operations.read'),
+    'The daily image rescan\'s monitor: {state, lastCheckInAt, nextCheckInAt} only, never a finding, CVE or digest; 503 not_configured until its read token is set.')),
   r('admin.controls','admin','/api/v1/admin/controls',GP,false,{GET:['platform.control.read'],POST:['platform.control.manage']},
     'On Novu since P4c controlKey also takes cross_facility_orders_enabled and cross_facility_route_access_enabled.'),
   r('admin.facilities','admin','/api/v1/admin/facilities',G,false,one('GET','platform.facility.read')),

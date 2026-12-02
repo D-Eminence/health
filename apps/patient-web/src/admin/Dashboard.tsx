@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { isHidApiError } from '@hid/http'
-import { adminApi, type ActivityDays, type AdminActor, type CursorPage, type PlatformActivity, type PlatformOverview } from './api'
+import { adminApi, type ActivityDays, type AdminActor, type CursorPage, type PlatformActivity, type PlatformOverview, type SecurityScan } from './api'
 import { CareSection, MigrateAskSection, PeopleSection, PeriodSwitch, ProductAnalyticsSection, RecentSignupsSection, RecentUploadsSection,
-  SystemHealthSection, type Optional } from './Activity'
+  SECURITY_SCAN_STATES, SecurityScanSection, SystemHealthSection, type Optional } from './Activity'
 import { canOpen, navigationItemFor } from './navigation'
 import { has, useResource, type Resource } from './ui'
-import { Blocks, Building2, ChevronRight, CircleCheck, ClipboardCheck, FileCheck2, Megaphone, RefreshCw, ScanFace, Stethoscope, TriangleAlert, Users } from 'lucide-react'
+import { Blocks, Building2, ChevronRight, CircleCheck, ClipboardCheck, FileCheck2, Megaphone, RefreshCw, ScanFace, ShieldAlert, Stethoscope, TriangleAlert, Users } from 'lucide-react'
 import { Alert, Badge, Button, Card, IconChip, ListRow, PageHeader, SectionHeader, StatCard, StatGroup, type Icon, type Tone } from '../kasuwa/ui'
 import { LoadingRows } from '../kasuwa/parts'
 import { unreviewedWrongPatientReports } from './WrongPatientReports'
@@ -71,7 +71,10 @@ function activityRead<T>(load: Promise<T>): Promise<T | NotServed> {
   return load.catch((error: unknown) => isHidApiError(error) && (error.status === 404 || (error.status === 403 && !ACTIONABLE.has(error.code)))
     ? NOT_SERVED : plainFailure(error))
 }
-/** Service checks and error reporting answer 503 `not_configured` until they are set up (404 before they are deployed). */
+/**
+ * Service checks, error reporting and the security scan answer 503 `not_configured` until they are set up (404 before
+ * they are deployed).
+ */
 const NOT_SET_UP = { notSetUp: true } as const
 type NotSetUp = typeof NOT_SET_UP
 function operationsRead<T>(load: Promise<T>): Promise<T | NotSetUp | NotServed> {
@@ -90,6 +93,18 @@ function optional<T>(resource: Resource<T | NotSetUp | NotServed | null>): Optio
 }
 
 const plain = (what: string) => `Couldn’t check ${what} just now. Select Try again in a minute.`
+
+/**
+ * The security scan under "Waiting for attention" when it failed, was missed or timed out: a danger row. Nothing while
+ * it is OK or running, not set up, still loading or could not be read (its card says so).
+ */
+function securityScanRow(data: SecurityScan | NotSetUp | NotServed | null): Waiting[] {
+  if (data === null || data === NOT_SET_UP || isNotServed(data)) return []
+  const scan = data as SecurityScan
+  if (scan.state === 'ok' || scan.state === 'running') return []
+  return [{ key: 'security-scan', title: 'Security scan', to: '/admin/operations', icon: ShieldAlert, tone: 'danger', count: 1,
+    badge: SECURITY_SCAN_STATES[scan.state].text, detail: SECURITY_SCAN_STATES[scan.state].detail }]
+}
 
 interface Waiting { key: string; title: string; to: string; icon: Icon; tone: Tone; count: number; badge: string; detail: string }
 
@@ -120,6 +135,8 @@ export function OverviewPage({ actor }: { actor: AdminActor }) {
   const mayIntegrations = has(actor, 'platform.integration.read')
   // Super admin only: the activity figures, service checks and errors.
   const mayActivity = has(actor, 'platform.dashboard.read')
+  // The daily security scan: for whoever may read operations, whether or not the activity figures are served.
+  const mayOperations = has(actor, 'platform.operations.read')
 
   const [days, setDays] = useState<ActivityDays>(30)
   const activity = useResource(useCallback((signal?: AbortSignal) => mayActivity ? activityRead(adminApi.activity(days, signal)) : nothing(), [mayActivity, days]),
@@ -128,6 +145,8 @@ export function OverviewPage({ actor }: { actor: AdminActor }) {
     plain('the services'))
   const errors = useResource(useCallback((signal?: AbortSignal) => mayActivity ? operationsRead(adminApi.operationsErrors(signal)) : nothing(), [mayActivity]),
     plain('for errors'))
+  const scan = useResource(useCallback((signal?: AbortSignal) => mayOperations ? operationsRead(adminApi.securityScan(signal)) : nothing(), [mayOperations]),
+    plain('the security scan'))
   // A new period keeps the last figures on screen (dimmed) until the new ones arrive, so the page does not jump.
   const [shown, setShown] = useState<PlatformActivity | null>(null)
   useEffect(() => { if (activity.data && !isNotServed(activity.data)) setShown(activity.data) }, [activity.data])
@@ -162,12 +181,15 @@ export function OverviewPage({ actor }: { actor: AdminActor }) {
       return { count: failed, badge: `${number(failed)} failing`, detail: 'Their last test failed' }
     }),
   ]
-  const rows = reads.flatMap(read => read.row ? [read.row] : [])
+  const rows = [...securityScanRow(scan.data), ...reads.flatMap(read => read.row ? [read.row] : [])]
   const failures = reads.flatMap(read => read.failed ? [read.failed] : [])
   const unavailable = reads.flatMap(read => read.unavailable ? [read.unavailable] : [])
   const stillLoading = reads.some(read => read.loading)
-  const anyArea = mayApprovals || mayWrongPatient || mayApplications || mayDemos || mayIntegrations
-  const reloadAll = () => { totals.reload(); if (mayActivity) { activity.reload(); health.reload(); errors.reload() } approvals.reload(); wrongPatient.reload(); applications.reload(); demos.reload(); integrations.reload() }
+  const anyArea = mayApprovals || mayWrongPatient || mayApplications || mayDemos || mayIntegrations || mayOperations
+  const reloadAll = () => {
+    totals.reload(); if (mayActivity) { activity.reload(); health.reload(); errors.reload() } if (mayOperations) scan.reload()
+    approvals.reload(); wrongPatient.reload(); applications.reload(); demos.reload(); integrations.reload()
+  }
 
   let attention: ReactNode
   if (rows.length > 0) attention = <ul className="m-0 list-none divide-y divide-line p-0">{rows.map(row => <li key={row.key}>
@@ -207,6 +229,7 @@ export function OverviewPage({ actor }: { actor: AdminActor }) {
       <RecentUploadsSection activity={shown} />
     </div>}
     {activityServed && !activity.error && !shown && activity.loading && <LoadingRows rows={3} label="Loading activity" />}
+    {mayOperations && <SecurityScanSection scan={optional(scan)} />}
     {anyArea && <section aria-labelledby="admin-attention-title" className="flex flex-col gap-3">
       <SectionHeader id="admin-attention-title" title="Waiting for attention" count={rows.length || null} />
       {failures.map(message => <Alert key={message} intent="error" size="sm" action={<Button size="sm" onClick={reloadAll}>Try again</Button>}>{message}</Alert>)}

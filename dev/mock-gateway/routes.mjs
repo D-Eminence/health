@@ -571,6 +571,7 @@ function adminRoute(method, path, request = {}) {
   ], messagesDelivered: 99.9, documentsScanned: 1140, source: 'cloudwatch' }]
   // Error reporting is not connected in the sample, as on a fresh install: the overview shows "Not set up yet".
   if (method === 'GET' && path === '/admin/operations/errors') return [503, { code: 'not_configured', status: 503, detail: 'Error reporting is not set up' }]
+  if (method === 'GET' && path === '/admin/operations/security-scan') return [200, { state: 'ok', lastCheckInAt: '2026-11-14T02:05:00.000Z', nextCheckInAt: '2026-11-15T02:00:00.000Z' }]
   if (method === 'POST' && path === '/auth/admin/refresh') return [200, adminGrant()]
   if (method === 'POST' && path === '/auth/admin/logout') return [204, null]
   if (method === 'POST' && path === '/admin/principals/search') return [200, { items: [], page: 1, pageSize: 25, total: 0 }]
