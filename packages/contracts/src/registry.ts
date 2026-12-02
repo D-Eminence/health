@@ -5,6 +5,7 @@
  */
 export type HidService = 'auth' | 'enrollment' | 'identity' | 'access' | 'ehr' | 'files'
   | 'notifications' | 'lab' | 'pharmacy' | 'ocr' | 'outreach' | 'admin' | 'commercial' | 'platform' | 'support'
+  | 'partners'
 export type EndpointMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 export type EndpointAuth = { readonly kind: 'public' | 'authenticated' }
 /**
@@ -37,7 +38,8 @@ export type EndpointAuth = { readonly kind: 'public' | 'authenticated' }
  * campaign staff reads (hid-system#222, migration 0111); and Migrate learning's
  * "Reading quality" counts, Session B's per-facility OCR quality summary, on a
  * hid-system branch and not on main yet: callers treat a 404 as "not available
- * yet" and show nothing.
+ * yet" and show nothing. The Partner Hub (hid-system EARN-1: partner-web's `partners.*` routes and the admin
+ * console's `admin.partner*` routes) is proposed until hid-system serves it.
  */
 export type ContractStatus = 'surface-verified' | 'proposed'
 export interface EndpointDescriptor {
@@ -136,6 +138,30 @@ const ed = (method: EndpointMethod, code: string) => one(method, code, 'ehr.enco
  */
 const APPT_1 = 'hid-system APPT-1 (0155-0156, backend release H: hid-system#354, not live): 404 before it, 503 '
   + 'APPOINTMENTS_NOT_AVAILABLE while APPOINTMENTS_ENABLED is off. X-Facility-ID, direct-care.'
+/**
+ * The Partner Hub (hid-system EARN-1, contract docs/PARTNER_HUB_CONTRACT.md, merged as hid-system#360). Not live and not
+ * served by hid-system main: identity-api answers 404 before EARN-1. While PARTNER_HUB_ENABLED is off the partner and
+ * invitation routes answer 503 PARTNER_UNAVAILABLE except for the sealed QA members, and the gateway turns every 503 on
+ * these paths (flag off, schema missing, database failure) into its own 503 UPSTREAM_UNAVAILABLE, so screens branch on
+ * the status, never on the code. Partner routes run without a facility; money is kobo, days are Lagos YYYY-MM-DD.
+ */
+const EARN_1 = 'hid-system EARN-1 (Partner Hub contract, hid-system#360; not live, not served by hid-system main): 404 before '
+  + 'it; every 503 (flag off for a non-QA caller, schema missing, database failure) reaches the browser as the gateway\'s 503 '
+  + 'UPSTREAM_UNAVAILABLE, so screens branch on the status.'
+/** Every partner route but /me, /agreement and /agreement/acceptances passes the agreement gate. */
+const EARN_GATED = `${EARN_1} Agreement gate: 428 PARTNER_AGREEMENT_REQUIRED with reason NO_ACTIVE_AGREEMENT or NOT_ACCEPTED.`
+/** Partner and admin writes: CSRF and an Idempotency-Key; PATCH, PUT and DELETE also If-Match with the rowVersion. */
+const EARN_WRITE = 'CSRF and Idempotency-Key (^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$); a replay answers its first status with '
+  + '"replayed": true.'
+const EARN_VERSIONED = `${EARN_WRITE} If-Match with the rowVersion (428 IF_MATCH_REQUIRED without it, 412 VERSION_CONFLICT).`
+/** Admin lists leave QA members and their rows out unless includeQa=true. */
+const EARN_ADMIN_LIST = `${EARN_1} Filters includeQa (default false: QA members and their rows are left out), memberId, status, `
+  + 'q, from, to, page, pageSize; answers { items, page, pageSize, total }.'
+const PARTNER_PATH = '/api/v1/commercial/partner'
+const ADMIN_PARTNERS = '/api/v1/admin/partners'
+const PARTNER_READ = (method: EndpointMethod) => one(method, 'platform.partner.read')
+const PARTNER_MANAGE = (method: EndpointMethod) => one(method, 'platform.partner.manage')
+const PARTNER_LEDGER = (method: EndpointMethod) => one(method, 'platform.partner.ledger')
 /** The day list and the call list take ids and a day only: a Health ID or NIN is refused before it reaches an address. */
 const APPT_NO_ID_QUERY: Partial<Record<EndpointMethod, readonly string[]>> = { GET: ['healthId', 'nin', 'phone'] }
 /**
@@ -1585,6 +1611,74 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     one('POST','billing.shift.own'), `${BILL_1} { countedCashKobo, note (required when the difference is not 0), expectedVersion }. `
     + 'Your own day or till; another cashier\'s needs billing.shift.manage. A closed day never changes.')),
 
+  // The Partner Hub, partner-web on earn. (hid-system EARN-1, contract sections 8 and 9; proposed until hid-system serves
+  // them). The three invitation routes are public: the secret is the link's or the code's, then a 30-minute cookie.
+  proposed(r('partners.invitationOpen','partners',`${PARTNER_PATH}/invitations/open`,P,true,undefined,
+    `${EARN_1} Body { invitationId, token } (the link's fragment) or { email, code (8 digits) }, with turnstileToken and `
+    + 'turnstileAction partner-invitation; 200 { invitationId, memberType, memberName, inviterName, email, expiresAt, '
+    + 'needsPassword, linkRequired } and a 30-minute acceptance cookie. 404 INVITATION_NOT_FOUND, 410 INVITATION_EXPIRED, '
+    + '409 INVITATION_USED, 429 INVITATION_LOCKED. No Idempotency-Key.')),
+  proposed(r('partners.invitationAccept','partners',`${PARTNER_PATH}/invitations/accept`,P,true,undefined,
+    `${EARN_1} New address only: { password } (at least 12) with the cookie; 200 { accepted: true }, no session. 409 `
+    + 'LINK_REQUIRED, INVITATION_USED (a retry after a success), 400 VALIDATION_FAILED (password).')),
+  proposed(r('partners.invitationAcceptSignedIn','partners',`${PARTNER_PATH}/invitations/accept-signed-in`,P,true,undefined,
+    `${EARN_1} An address an account already uses: { password (that account's), turnstileToken, turnstileAction `
+    + 'partner-invitation } with the cookie; 200 { accepted: true }, no session. 401 Invalid credentials, 403 '
+    + 'ACCOUNT_NOT_ELIGIBLE, 422 PARENT_NOT_ACTIVE_MASTER.')),
+  proposed(r('partners.me','partners',`${PARTNER_PATH}/me`,G,false,one('GET','partner.self.read'),
+    `${EARN_1} No agreement needed. { member, reportingMaster: { name } | null, permissions, agreement: { required, `
+    + 'currentVersion, acceptedVersion, reason } }.')),
+  proposed(r('partners.agreement','partners',`${PARTNER_PATH}/agreement`,G,false,one('GET','partner.agreement.accept'),
+    `${EARN_1} No agreement needed. { version, title, effectiveOn, bodyMarkdown, bodySha256 }; 404 NO_ACTIVE_AGREEMENT.`)),
+  proposed(r('partners.agreementAccept','partners',`${PARTNER_PATH}/agreement/acceptances`,P,false,
+    one('POST','partner.agreement.accept'), `${EARN_1} No agreement needed. ${EARN_WRITE} { version, bodySha256 }; 201 `
+    + '{ acceptanceId, version, acceptedAt, replayed }. 409 AGREEMENT_NOT_CURRENT, AGREEMENT_ALREADY_ACCEPTED; 422 '
+    + 'AGREEMENT_HASH_MISMATCH.')),
+  proposed(r('partners.overview','partners',`${PARTNER_PATH}/overview`,G,false,one('GET','partner.self.read'),
+    `${EARN_GATED} { counts, conversionBasisPoints, registrations (6 months), earnings, recentActivity (8) }.`)),
+  proposed(r('partners.members','partners',`${PARTNER_PATH}/members`,G,false,one('GET','partner.self.read'),
+    `${EARN_GATED} Self, plus a master's direct agents (partner.team.read). Query status, q, page, pageSize.`)),
+  proposed(r('partners.member','partners',`${PARTNER_PATH}/members/:memberId`,G,false,undefined,
+    `${EARN_GATED} partner.self.read (own) or partner.team.read (an agent). MemberRow with address and finance (own only).`)),
+  proposed(r('partners.memberInvite','partners',`${PARTNER_PATH}/members`,P,false,one('POST','partner.team.invite'),
+    `${EARN_GATED} ${EARN_WRITE} A master adds a field agent: { fullName, email, phone, state, city, address }; 201 { id, `
+    + 'invitationId, invitationSent, replayed }. 409 EMAIL_IN_USE, 422 QA_ADDRESS_REQUIRED, 429 INVITE_LIMIT.')),
+  proposed(r('partners.memberUpdate','partners',`${PARTNER_PATH}/members/:memberId`,['PATCH'],false,undefined,
+    `${EARN_GATED} partner.self.write (own) or partner.team.write (an agent). ${EARN_VERSIONED} { fullName?, phone?, `
+    + 'state?, city?, address? }.')),
+  proposed(r('partners.memberInvitationResend','partners',`${PARTNER_PATH}/members/:memberId/invitation`,P,false,
+    one('POST','partner.team.invite'), `${EARN_GATED} ${EARN_WRITE} {}; 202 { invitationId, invitationSent, replayed }. `
+    + '409 ALREADY_ACCEPTED, 412 VERSION_CONFLICT (the address changed), 429 INVITE_LIMIT.')),
+  proposed(r('partners.leads','partners',`${PARTNER_PATH}/leads`,G,false,one('GET','partner.lead.read'),
+    `${EARN_GATED} Facilities registered. Query onboardingStatus, categoryId, serviceId, memberId, from, to, q, page, pageSize.`)),
+  proposed(r('partners.lead','partners',`${PARTNER_PATH}/leads/:leadId`,G,false,one('GET','partner.lead.read'),
+    `${EARN_GATED} LeadRow with statusHistory, commissions (own) and activity.`)),
+  proposed(r('partners.leadCreate','partners',`${PARTNER_PATH}/leads`,P,false,one('POST','partner.lead.write'),
+    `${EARN_GATED} ${EARN_WRITE} 201 { id, replayed }. 409 POTENTIAL_DUPLICATE; 422 DATE_IN_FUTURE, CATEGORY_INACTIVE, `
+    + 'SERVICE_INACTIVE, MEMBER_INACTIVE.')),
+  proposed(r('partners.leadUpdate','partners',`${PARTNER_PATH}/leads/:leadId`,['PATCH'],false,one('PATCH','partner.lead.write'),
+    `${EARN_GATED} ${EARN_VERSIONED} The create fields, all optional, without memberId. 409 POTENTIAL_DUPLICATE.`)),
+  proposed(r('partners.services','partners',`${PARTNER_PATH}/services`,G,false,one('GET','partner.self.read'),
+    `${EARN_GATED} { items: [{ id, name, description, productCode }] } (active).`)),
+  proposed(r('partners.categories','partners',`${PARTNER_PATH}/categories`,G,false,one('GET','partner.self.read'),
+    `${EARN_GATED} { items: [{ id, name }] } (active).`)),
+  proposed(r('partners.earnings','partners',`${PARTNER_PATH}/earnings`,G,false,one('GET','partner.earnings.read'),
+    `${EARN_GATED} Own commissions. Query earningKind, paymentStatus, from, to, page, pageSize.`)),
+  proposed(r('partners.transactions','partners',`${PARTNER_PATH}/transactions`,G,false,one('GET','partner.lead.read'),
+    `${EARN_GATED} Transactions on the leads the caller sees. Query from, to, page, pageSize.`)),
+  proposed(r('partners.payments','partners',`${PARTNER_PATH}/payments`,G,false,one('GET','partner.earnings.read'),
+    `${EARN_GATED} Own payments with their allocations. Query from, to, page, pageSize.`)),
+  proposed(r('partners.payment','partners',`${PARTNER_PATH}/payments/:paymentId`,G,false,one('GET','partner.earnings.read'),
+    `${EARN_GATED} One own payment.`)),
+  proposed(r('partners.teamPerformance','partners',`${PARTNER_PATH}/team-performance`,G,false,one('GET','partner.self.read'),
+    `${EARN_GATED} { items: [{ memberId, fullName, memberType, facilities, onboarded, earnedKobo, totalPaidKobo }] }; team `
+    + 'rows need partner.team.read.')),
+  proposed(r('partners.activity','partners',`${PARTNER_PATH}/activity`,G,false,one('GET','partner.self.read'),
+    `${EARN_GATED} Page of events. Query page, pageSize.`)),
+  proposed(r('partners.report','partners',`${PARTNER_PATH}/reports/:kind`,G,false,one('GET','partner.report.read'),
+    `${EARN_GATED} The seven kinds of contract 9.1: { kind, rows }; 404 REPORT_NOT_FOUND, 422 REPORT_TOO_LARGE (over 10 000 `
+    + 'rows). The browser builds the CSV.')),
+
   r('admin.session','admin','/api/v1/admin/session',G,false,one('GET','platform.admin.access')),
   r('admin.overview','admin','/api/v1/admin/overview',G,false,one('GET','platform.admin.access')),
   // Admin dashboard sections (contract of 11 Nov 2026): proposed, built alongside hid-system. Super admin only; every
@@ -1870,6 +1964,86 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     one('POST','platform.workforce.manage'), 'Step 2, by a Super Admin other than step 1\'s: attaches and grants the role.'),
   r('admin.clinicianApplicationReject','admin','/api/v1/admin/clinician-applications/:applicationId/reject',P,false,
     one('POST','platform.workforce.manage'), 'A decision code the applicant sees and a reason they never see.'),
+
+  // The Partner Hub's administration in the admin console (hid-system EARN-1, contract section 10; proposed until
+  // hid-system serves them). Every route also needs platform.admin.access. With PARTNER_HUB_ENABLED off they stay served,
+  // except member create and invitation resend for a non-QA member and the import, which answer 503.
+  proposed(r('admin.partnerOverview','admin',`${ADMIN_PARTNERS}/overview`,G,false,PARTNER_READ('GET'),
+    `${EARN_1} Query includeQa. { counts, earnings, registrations (6 months), aggregatorPerformance }.`)),
+  proposed(r('admin.partnerMembers','admin',`${ADMIN_PARTNERS}/members`,G,false,PARTNER_READ('GET'),EARN_ADMIN_LIST)),
+  proposed(r('admin.partnerMember','admin',`${ADMIN_PARTNERS}/members/:memberId`,G,false,PARTNER_READ('GET'),
+    `${EARN_1} AdminMemberRow with parentHistory and acceptances.`)),
+  proposed(r('admin.partnerMemberCreate','admin',`${ADMIN_PARTNERS}/members`,P,false,PARTNER_MANAGE('POST'),
+    `${EARN_1} ${EARN_WRITE} 201 { id, invitationId, invitationSent, replayed }. 409 EMAIL_IN_USE, 422 `
+    + 'PARENT_NOT_ACTIVE_MASTER, QA_ADDRESS_REQUIRED, 429 INVITE_LIMIT.')),
+  proposed(r('admin.partnerMemberUpdate','admin',`${ADMIN_PARTNERS}/members/:memberId`,['PATCH'],false,PARTNER_MANAGE('PATCH'),
+    `${EARN_1} ${EARN_VERSIONED} email only while the member has no account (409 ALREADY_ACCEPTED); status and `
+    + 'agentDisposition (409 MASTER_HAS_AGENTS).')),
+  proposed(r('admin.partnerInvitationResend','admin',`${ADMIN_PARTNERS}/members/:memberId/invitation`,P,false,
+    PARTNER_MANAGE('POST'), `${EARN_1} ${EARN_WRITE} {}; 202 { invitationId, invitationSent, replayed }. 409 ALREADY_ACCEPTED.`)),
+  proposed(r('admin.partnerServices','admin',`${ADMIN_PARTNERS}/services`,G,false,PARTNER_READ('GET'),EARN_1)),
+  proposed(r('admin.partnerServiceCreate','admin',`${ADMIN_PARTNERS}/services`,P,false,PARTNER_MANAGE('POST'),
+    `${EARN_1} ${EARN_WRITE} 409 NAME_IN_USE.`)),
+  proposed(r('admin.partnerServiceUpdate','admin',`${ADMIN_PARTNERS}/services/:serviceId`,['PATCH'],false,
+    PARTNER_MANAGE('PATCH'), `${EARN_1} ${EARN_VERSIONED}`)),
+  proposed(r('admin.partnerCategories','admin',`${ADMIN_PARTNERS}/categories`,G,false,PARTNER_READ('GET'),EARN_1)),
+  proposed(r('admin.partnerCategoryCreate','admin',`${ADMIN_PARTNERS}/categories`,P,false,PARTNER_MANAGE('POST'),
+    `${EARN_1} ${EARN_WRITE} 409 NAME_IN_USE.`)),
+  proposed(r('admin.partnerCategoryUpdate','admin',`${ADMIN_PARTNERS}/categories/:categoryId`,['PATCH'],false,
+    PARTNER_MANAGE('PATCH'), `${EARN_1} ${EARN_VERSIONED}`)),
+  proposed(r('admin.partnerRules','admin',`${ADMIN_PARTNERS}/commission-rules`,G,false,PARTNER_READ('GET'),
+    `${EARN_1} Query memberId, serviceId, ruleScope, status.`)),
+  proposed(r('admin.partnerRuleCreate','admin',`${ADMIN_PARTNERS}/commission-rules`,P,false,PARTNER_MANAGE('POST'),
+    `${EARN_1} ${EARN_WRITE} 409 RULE_EXISTS; 422 OVERRIDE_REQUIRES_MASTER, RATE_TOTAL_EXCEEDS_100.`)),
+  proposed(r('admin.partnerRuleUpdate','admin',`${ADMIN_PARTNERS}/commission-rules/:ruleId`,['PATCH'],false,
+    PARTNER_MANAGE('PATCH'), `${EARN_1} ${EARN_VERSIONED} 422 RATE_TOTAL_EXCEEDS_100.`)),
+  proposed(r('admin.partnerRuleRevisions','admin',`${ADMIN_PARTNERS}/commission-rules/:ruleId/revisions`,G,false,
+    PARTNER_READ('GET'), EARN_1)),
+  proposed(r('admin.partnerLeads','admin',`${ADMIN_PARTNERS}/leads`,G,false,PARTNER_READ('GET'),EARN_ADMIN_LIST)),
+  proposed(r('admin.partnerLead','admin',`${ADMIN_PARTNERS}/leads/:leadId`,G,false,PARTNER_READ('GET'),
+    `${EARN_1} AdminLeadRow with statusHistory, duplicateReviews, commissions and activity.`)),
+  proposed(r('admin.partnerLeadCreate','admin',`${ADMIN_PARTNERS}/leads`,P,false,PARTNER_MANAGE('POST'),
+    `${EARN_1} ${EARN_WRITE} memberId required; duplicateReviewReason (at least 10) to go ahead over POTENTIAL_DUPLICATE.`)),
+  proposed(r('admin.partnerLeadUpdate','admin',`${ADMIN_PARTNERS}/leads/:leadId`,['PATCH'],false,PARTNER_MANAGE('PATCH'),
+    `${EARN_1} ${EARN_VERSIONED} memberId reassigns (422 QA_SIDE_MISMATCH across sides).`)),
+  proposed(r('admin.partnerLeadLink','admin',`${ADMIN_PARTNERS}/leads/:leadId/customer-link`,['PUT'],false,
+    PARTNER_MANAGE('PUT'), `${EARN_1} ${EARN_VERSIONED} { organizationId, facilityId?, applicationId? }.`)),
+  proposed(r('admin.partnerLeadUnlink','admin',`${ADMIN_PARTNERS}/leads/:leadId/customer-link`,['DELETE'],false,
+    PARTNER_MANAGE('DELETE'), `${EARN_1} ${EARN_VERSIONED}`)),
+  proposed(r('admin.partnerCommissionPreview','admin',`${ADMIN_PARTNERS}/commission-previews`,P,false,PARTNER_LEDGER('POST'),
+    `${EARN_1} Writes nothing, so no Idempotency-Key. { leadId, serviceId, amountKobo, transactionDate }; 200 { rows, `
+    + 'totalKobo, previewSha256 }.')),
+  proposed(r('admin.partnerTransactions','admin',`${ADMIN_PARTNERS}/transactions`,G,false,PARTNER_READ('GET'),EARN_ADMIN_LIST)),
+  proposed(r('admin.partnerTransactionRecord','admin',`${ADMIN_PARTNERS}/transactions`,P,false,PARTNER_LEDGER('POST'),
+    `${EARN_1} ${EARN_WRITE} expectedPreviewSha256 from the preview is required; 409 PREVIEW_STALE means preview again.`)),
+  proposed(r('admin.partnerCommissions','admin',`${ADMIN_PARTNERS}/commissions`,G,false,PARTNER_READ('GET'),EARN_ADMIN_LIST)),
+  proposed(r('admin.partnerAdjustmentRecord','admin',`${ADMIN_PARTNERS}/commissions/:commissionId/adjustments`,P,false,
+    PARTNER_LEDGER('POST'), `${EARN_1} ${EARN_WRITE} { amountKobo (signed), reason }: a reason under 5 characters is 422 `
+    + 'REASON_TOO_SHORT naming reason; 422 ADJUSTMENT_BELOW_ALLOCATED.')),
+  proposed(r('admin.partnerPayments','admin',`${ADMIN_PARTNERS}/payments`,G,false,PARTNER_READ('GET'),EARN_ADMIN_LIST)),
+  proposed(r('admin.partnerPayment','admin',`${ADMIN_PARTNERS}/payments/:paymentId`,G,false,PARTNER_READ('GET'),EARN_1)),
+  proposed(r('admin.partnerPaymentRecord','admin',`${ADMIN_PARTNERS}/payments`,P,false,PARTNER_LEDGER('POST'),
+    `${EARN_1} ${EARN_WRITE} FIFO allocation, or commissionIds; 422 PAYMENT_EXCEEDS_OUTSTANDING, COMMISSION_NOT_ELIGIBLE.`)),
+  proposed(r('admin.partnerPaymentReverse','admin',`${ADMIN_PARTNERS}/payments/:paymentId/reversal`,P,false,
+    PARTNER_LEDGER('POST'), `${EARN_1} ${EARN_WRITE} { reason }: under 10 characters is 422 REASON_TOO_SHORT; 409 `
+    + 'PAYMENT_ALREADY_REVERSED.')),
+  proposed(r('admin.partnerAgreements','admin',`${ADMIN_PARTNERS}/agreements`,G,false,PARTNER_READ('GET'),EARN_1)),
+  proposed(r('admin.partnerAgreementPublish','admin',`${ADMIN_PARTNERS}/agreements`,P,false,PARTNER_MANAGE('POST'),
+    `${EARN_1} ${EARN_WRITE} Published inactive. 409 AGREEMENT_VERSION_EXISTS.`)),
+  proposed(r('admin.partnerAgreementActivate','admin',`${ADMIN_PARTNERS}/agreements/:version/activate`,P,false,
+    PARTNER_MANAGE('POST'), `${EARN_1} ${EARN_WRITE} One way, in sequence order. 409 AGREEMENT_ALREADY_ACTIVE, AGREEMENT_SEQUENCE.`)),
+  proposed(r('admin.partnerAcceptances','admin',`${ADMIN_PARTNERS}/acceptances`,G,false,PARTNER_READ('GET'),
+    `${EARN_1} Query memberId, version.`)),
+  proposed(r('admin.partnerSettings','admin',`${ADMIN_PARTNERS}/settings`,G,false,PARTNER_READ('GET'),EARN_1)),
+  proposed(r('admin.partnerSettingsUpdate','admin',`${ADMIN_PARTNERS}/settings`,['PUT'],false,PARTNER_MANAGE('PUT'),
+    `${EARN_1} ${EARN_VERSIONED}`)),
+  proposed(r('admin.partnerActivity','admin',`${ADMIN_PARTNERS}/activity`,G,false,PARTNER_READ('GET'),
+    `${EARN_1} Query memberId, action, from, to.`)),
+  proposed(r('admin.partnerReport','admin',`${ADMIN_PARTNERS}/reports/:kind`,G,false,PARTNER_READ('GET'),
+    `${EARN_1} The kinds of contract 9.1 over every member; query includeQa.`)),
+  proposed(r('admin.partnerImport','admin',`${ADMIN_PARTNERS}/imports`,P,false,
+    { POST: ['platform.partner.ledger', 'platform.partner.manage'] },
+    `${EARN_1} ${EARN_WRITE} The one-time import { documentSha256, document } (at most 1 MiB); 503 while the flag is off.`)),
 
   r('platform.live','platform','/gateway-health/live',G,true),
   r('platform.ready','platform','/gateway-health/ready',G,true),
