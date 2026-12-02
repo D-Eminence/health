@@ -7,6 +7,7 @@ import type {
 } from '../../../staff/api'
 import { DEPARTMENTS } from '../../collected/facilityProfile'
 import { stageText } from '../waiting/waitingRules'
+import { reportProbeFailure } from '../../../probeFailure'
 
 /*
  * The emergency department board (hid-system ED-1, migrations 0168 and 0169; INTERFACE_CONTRACT.md "ED-1") in plain
@@ -494,7 +495,7 @@ export function learnFrom(caught?: unknown): void {
   if (notServed(caught)) learnEdBoardServed(false)
   else if (isHidApiError(caught) && caught.status !== 0 && !['NETWORK_ERROR', 'REQUEST_TIMEOUT', 'REQUEST_CANCELLED'].includes(caught.code)) {
     learnEdBoardServed(true)
-  }
+  } else reportProbeFailure('ED_BOARD_PROBE_FAILED', caught)
 }
 
 export const ATTENDANCE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

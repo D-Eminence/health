@@ -8,6 +8,7 @@ import type { MyAppointment } from '../api'
 import { useSession } from '../session'
 import { learnMyAppointmentsServed, useMyAppointmentsServed } from '../appointmentsServed'
 import { LoadProblem } from './profileParts'
+import { reportProbeFailure } from '../probeFailure'
 
 /**
  * "My appointments" (hid-system APPT-1 route 12, 0156): the patient's own appointments at every facility, read only
@@ -62,7 +63,9 @@ export function useMyAppointmentsProbe(asks: boolean): boolean | null {
     if (!asks || served !== null) return
     const controller = new AbortController()
     api.myAppointments('upcoming', null, controller.signal, 1).then(() => learnMyAppointmentsServed(true), (caught: unknown) => {
-      if (!controller.signal.aborted && notServed(caught)) learnMyAppointmentsServed(false)
+      if (controller.signal.aborted) return
+      if (notServed(caught)) learnMyAppointmentsServed(false)
+      else reportProbeFailure('MY_APPOINTMENTS_PROBE_FAILED', caught)
     })
     return () => controller.abort()
   }, [api, asks, served])

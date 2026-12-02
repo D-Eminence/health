@@ -1,4 +1,6 @@
 import { useId, useRef, useState } from 'react'
+import { isHidApiError, isStoppedRequest } from '@hid/http'
+import { reportHandled } from '@hid/observability'
 import { Download } from 'lucide-react'
 import { Modal } from '../../../kasuwa/interactive'
 import { Alert, Button } from '../../../kasuwa/ui'
@@ -177,13 +179,23 @@ export function OutreachExport({ cases, campaign, campaignOf }: {
 
 /**
  * Tells Outreach a file was saved, for its audit (POST outreach/registration-cases/exports). Never waited on, and never
- * said on screen: the file is already saved, and an Outreach before the route answers 404 or 405.
+ * said on screen: the file is already saved, and an Outreach before the route answers 404 or 405. Any other failure
+ * means the export of patients' details went unaudited, so it is reported as OUTREACH_EXPORT_AUDIT_FAILED, with its
+ * status only.
  */
 function recordExport(facilityId: string | undefined, input: Parameters<typeof staffApi.recordOutreachExport>[1]) {
   if (!facilityId) return
   try {
-    void staffApi.recordOutreachExport(facilityId, input).catch(() => undefined)
-  } catch {
-    // Nothing to say: the download has happened.
+    void staffApi.recordOutreachExport(facilityId, input).catch(exportAuditFailed)
+  } catch (caught) {
+    // Nothing to say on screen: the download has happened.
+    exportAuditFailed(caught)
   }
+}
+
+function exportAuditFailed(caught: unknown): void {
+  if (isStoppedRequest(caught)) return
+  const status = isHidApiError(caught) ? caught.status : (caught as { status?: unknown } | null)?.status
+  if (status === 404 || status === 405) return
+  reportHandled('OUTREACH_EXPORT_AUDIT_FAILED', typeof status === 'number' ? { status } : undefined)
 }

@@ -11,14 +11,18 @@ const KEY = '0123456789abcdef0123456789abcdef'
 const DSN = `https://${KEY}@o12345.ingest.de.sentry.io/4504123456789`
 const EMAIL = 'ada@example.com'
 
-function sentTags(fetch: ReturnType<typeof vi.fn>, call = 0): Record<string, string> {
-  const init = fetch.mock.calls[call]?.[1] as RequestInit | undefined
+function sentTags(fetch: ReturnType<typeof transport>, call = 0): Record<string, string> {
+  const init = fetch.mock.calls[call]?.[1]
   return (JSON.parse(String(init?.body).split('\n')[2] ?? '{}') as { tags: Record<string, string> }).tags
+}
+
+function transport() {
+  return vi.fn((_url: string, _init: RequestInit) => Promise.resolve(new Response(null, { status: 200 })))
 }
 
 describe('resource load failures', () => {
   it('reports a script, stylesheet or image that failed to load by its kind and origin, and nothing else', () => {
-    const fetch = vi.fn(() => Promise.resolve(new Response(null, { status: 200 })))
+    const fetch = transport()
     const reporter = startErrorReporting({ dsn: DSN, build: 'abc123def456', environment: 'production', currentPath: () => '/records', fetch })
     const script = document.createElement('script')
     script.src = `https://app.example/assets/index-abc.js?email=${EMAIL}`
@@ -34,7 +38,7 @@ describe('resource load failures', () => {
     expect(sentTags(fetch, 1)).toMatchObject({ code: 'RESOURCE_LOAD_FAILED', resource: 'img', origin: 'https://files.example' })
     expect(sentTags(fetch, 2)).toMatchObject({ code: 'RESOURCE_LOAD_FAILED', resource: 'img', origin: 'blob' })
     for (const call of [0, 1, 2]) {
-      const body = String((fetch.mock.calls[call]?.[1] as RequestInit).body)
+      const body = String(fetch.mock.calls[call]?.[1].body)
       expect(body).not.toContain(EMAIL)
       expect(body).not.toContain('/assets/')
       expect(body).not.toContain('/photos/')

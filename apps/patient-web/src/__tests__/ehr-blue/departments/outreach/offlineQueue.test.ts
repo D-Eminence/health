@@ -9,6 +9,7 @@ import {
   waitingOutreachEntriesFor, waitsForNetwork, waitsForSignIn, type OutreachQueueStore, type PendingRegistration, type QueueSyncResult,
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { STORAGE_LOCK_MS, tabId } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { listenForReports } from '../../../reports'
 
 /** The offline queue's rules (open sign-up on outreach., plan PR-5): what waits for the network, and where it is kept. */
 describe('the offline queue', () => {
@@ -57,6 +58,41 @@ describe('the offline queue', () => {
     } finally {
       setOutreachQueueStore(null)
     }
+  })
+
+  it('reports a queue it cannot read or clear by a fixed code, and nothing of an entry', async () => {
+    const reports = listenForReports()
+    const store = memoryQueueStore()
+    const entry: PendingRegistration = { localCommandId: 'old', temporaryPatientId: 'tmp_old', accountId: 'account-a', facilityId: 'f',
+      savedAt: new Date(Date.now() - QUEUE_MAX_AGE_MS - 1000).toISOString(), state: 'refused', input: { fullName: 'Kemi Balogun', sex: 'female', ageYears: 30 } }
+    await store.put(entry)
+    try {
+      setOutreachQueueStore({ ...store, remove: () => Promise.reject(new Error('IndexedDB request failed')) })
+      expect(await purgeExpiredOutreachQueue()).toBe(1)
+      expect(await removeRefusedOutreachEntriesFor('account-a')).toBe(1)
+      setOutreachQueueStore({ ...store, list: () => Promise.reject(new Error('IndexedDB request failed')) })
+      expect(await purgeExpiredOutreachQueue()).toBe(0)
+      expect(await removeOutreachQueueEntriesFor('account-a')).toBe(0)
+      expect(reports.codes()).toEqual(['OUTREACH_QUEUE_REMOVE_FAILED', 'OUTREACH_QUEUE_SWEEP_FAILED'])
+      for (const secret of ['Kemi', 'account-a', 'tmp_old']) expect(reports.sent()).not.toContain(secret)
+    } finally {
+      setOutreachQueueStore(null)
+      reports.stop()
+    }
+  })
+
+  it('reports an IndexedDB that cannot be opened for the page\'s queue, never a sweep that finds no queue', async () => {
+    const reports = listenForReports()
+    const failing = { open: () => {
+      const request = {} as IDBOpenDBRequest & { onerror: (() => void) | null }
+      setTimeout(() => request.onerror?.(), 0)
+      return request
+    } } as unknown as IDBFactory
+    expect(await indexedDbQueueStore(failing, { existingOnly: true })).toBeNull()
+    expect(reports.codes()).toEqual([])
+    expect(await indexedDbQueueStore(failing)).toBeNull()
+    expect(reports.codes()).toEqual(['OUTREACH_QUEUE_STORE_UNAVAILABLE'])
+    reports.stop()
   })
 
   it('sweeps nothing and throws nothing where the browser has no IndexedDB', async () => {

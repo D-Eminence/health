@@ -1,8 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isHidApiError, isStoppedRequest } from '@hid/http'
+import { reportHandled } from '@hid/observability'
 import { staffApi, type OutreachCase, type OutreachCaseInput } from '../../../staff/api'
 import { outreachProblemText } from '../../../outreachProblems'
 import { claimStorageLock } from './tabMemory'
+
+/**
+ * A failure of this device's queue, reported by a fixed code and nothing else (never an entry, a name or an id): the
+ * queue keeps going as before (a registration stays in memory, a sweep tries again later), but nobody hears of it
+ * otherwise. `OUTREACH_QUEUE_STORE_UNAVAILABLE` (IndexedDB could not be opened: registrations are kept in memory only, and
+ * a reload loses them), `OUTREACH_QUEUE_READ_FAILED`, `OUTREACH_QUEUE_REMOVE_FAILED` (an entry, maybe one past its 14
+ * days, stays on the device) and `OUTREACH_QUEUE_SWEEP_FAILED`.
+ */
+function queueFailed(code: 'OUTREACH_QUEUE_STORE_UNAVAILABLE' | 'OUTREACH_QUEUE_READ_FAILED' | 'OUTREACH_QUEUE_REMOVE_FAILED'
+  | 'OUTREACH_QUEUE_SWEEP_FAILED'): void {
+  reportHandled(code)
+}
+
+/** An entry's removal, reported when it fails; never throws. */
+function removeQuietly(store: OutreachQueueStore, id: string): Promise<void> {
+  return store.remove(id).catch(() => queueFailed('OUTREACH_QUEUE_REMOVE_FAILED'))
+}
+
+/** The queue's entries, or none (reported) when they cannot be read. */
+function listOrNone(store: OutreachQueueStore): Promise<PendingRegistration[]> {
+  return store.list().catch(() => {
+    queueFailed('OUTREACH_QUEUE_READ_FAILED')
+    return [] as PendingRegistration[]
+  })
+}
 
 /*
  * The offline queue for registrations at an outreach group (plan PR-5, the field critique): every new registration is
@@ -101,6 +127,8 @@ export async function indexedDbQueueStore(factory: IDBFactory | undefined = glob
       opening.onblocked = () => reject(new Error('IndexedDB is blocked'))
     })
   } catch {
+    // A sweep's open fails on purpose where no queue was ever kept; the page's own open failing leaves it in memory.
+    if (!existingOnly) queueFailed('OUTREACH_QUEUE_STORE_UNAVAILABLE')
     return null
   }
   const store = (mode: IDBTransactionMode) => database.transaction(STORE, mode).objectStore(STORE)
@@ -141,9 +169,10 @@ export async function purgeExpiredOutreachQueue(now = Date.now()): Promise<numbe
     const store = await sweepStore()
     if (!store) return 0
     const expired = (await store.list()).filter(entry => queueEntryExpired(entry, now))
-    await Promise.all(expired.map(entry => store.remove(entry.localCommandId).catch(() => undefined)))
+    await Promise.all(expired.map(entry => removeQuietly(store, entry.localCommandId)))
     return expired.length
   } catch {
+    queueFailed('OUTREACH_QUEUE_SWEEP_FAILED')
     return 0
   }
 }
@@ -167,9 +196,10 @@ async function removeEntriesFor(accountId: string, which: (entry: PendingRegistr
     const store = await sweepStore()
     if (!store) return 0
     const own = (await store.list()).filter(entry => entry.accountId === accountId && which(entry))
-    await Promise.all(own.map(entry => store.remove(entry.localCommandId).catch(() => undefined)))
+    await Promise.all(own.map(entry => removeQuietly(store, entry.localCommandId)))
     return own.length
   } catch {
+    queueFailed('OUTREACH_QUEUE_SWEEP_FAILED')
     return 0
   }
 }
@@ -346,7 +376,7 @@ async function sendQueued(store: OutreachQueueStore, mine: (entry: PendingRegist
   let refused = 0
   let unavailableInARow = 0
   const reasons = new Set<WaitReason | 'session'>()
-  const queued = (await store.list().catch(() => [] as PendingRegistration[])).filter(entry => mine(entry) && entry.state === 'waiting')
+  const queued = (await listOrNone(store)).filter(entry => mine(entry) && entry.state === 'waiting')
     .sort((a, b) => (tried.get(a.localCommandId) ?? 0) - (tried.get(b.localCommandId) ?? 0) || a.savedAt.localeCompare(b.savedAt))
   for (const [index, entry] of queued.entries()) {
     // Being sent already, from the form or another tab: left to that send.
@@ -440,10 +470,10 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
   const reload = useCallback(async () => {
     const store = await outreachQueueStore()
     setDurable(store.durable)
-    const all = await store.list().catch(() => [] as PendingRegistration[])
+    const all = await listOrNone(store)
     // Nothing waits longer than 14 days on a device, whoever saved it.
     const expired = all.filter(entry => queueEntryExpired(entry))
-    await Promise.all(expired.map(entry => store.remove(entry.localCommandId).catch(() => undefined)))
+    await Promise.all(expired.map(entry => removeQuietly(store, entry.localCommandId)))
     const listed = all.filter(entry => mine(entry) && !expired.includes(entry)).sort((a, b) => a.savedAt.localeCompare(b.savedAt))
     setEntries(listed)
     return listed

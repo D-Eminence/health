@@ -1,3 +1,5 @@
+import { isHidApiError, isStoppedRequest } from '@hid/http'
+import { reportHandled } from '@hid/observability'
 import { staffApi, type ClinicalRecord } from '../../../../staff/api'
 import type { AllergyCheck } from '../../../../staff/allergies'
 import {
@@ -31,13 +33,34 @@ export const ALLERGY_TICK_AND_REASON_ERROR = 'Your tick could not be matched to 
 export const MEDICINE_CHANGED_ERROR = 'The medicine was changed while it was being checked for allergies, so nothing was saved. Save again to check the new medicine.'
 
 /**
- * The allergy check for a medicine: the EHR's answer, or null when it fails, cannot be read, or is not offered (404
- * from a backend before 0117). Never throws: the save itself is checked by the EHR, which answers 409 with the warning.
+ * The form's error when the allergy check before a save could not run (any failure but the 404 of an EHR before 0117):
+ * nothing was saved, and the prescriber is told rather than shown no warning as if there were none. Saving the same
+ * medicine again goes ahead, and the EHR checks the save itself (409 with the warning on a match).
  */
-export function checkAllergies(chart: Chart, medicine: WarnedMedicine): Promise<AllergyCheck | null> {
+export const ALLERGY_CHECK_FAILED_ERROR = 'The allergy check could not run, so this medicine has not been checked against the patient’s '
+  + 'allergies and nothing was saved. Check the patient’s allergies, then save again: the EHR still checks the prescription when it is saved.'
+
+/** The allergy check's outcome: the EHR's answer, if any, and whether the check failed (rather than not being offered). */
+export interface AllergyCheckResult {
+  readonly check: AllergyCheck | null
+  /** True when the check could not run or its answer could not be read; false on an answer and on a 404 (no check). */
+  readonly failed: boolean
+}
+
+/**
+ * The allergy check for a medicine. A 404 is an EHR before 0117, which offers no check: not a failure. Any other failure
+ * (no answer, a server failure, a refusal, an answer that cannot be read) is said by the caller and reported as
+ * ALLERGY_CHECK_FAILED, with its status only. Never throws: the save itself is checked by the EHR, which answers 409
+ * with the warning.
+ */
+export function checkAllergies(chart: Chart, medicine: WarnedMedicine): Promise<AllergyCheckResult> {
   return Promise.resolve()
     .then(() => staffApi.allergyCheck(chart.facilityId, chart.patientId, allergyCheckInput(medicine)))
-    .catch(() => null)
+    .then(check => ({ check, failed: false }), (caught: unknown) => {
+      if (isHidApiError(caught) && caught.status === 404) return { check: null, failed: false }
+      if (!isStoppedRequest(caught)) reportHandled('ALLERGY_CHECK_FAILED', isHidApiError(caught) ? { status: caught.status } : undefined)
+      return { check: null, failed: true }
+    })
 }
 
 /**
@@ -85,7 +108,8 @@ export async function warnAfterRefusal({ ack, refusal, medicine, chart, current 
       return ACK_REFUSED_ERROR
     }
   }
-  const check = await checkAllergies(chart, medicine)
+  // A check that fails here leaves the 409's own sentences, which still say the warning (reported by checkAllergies).
+  const { check } = await checkAllergies(chart, medicine)
   if (!current()) return MEDICINE_CHANGED_ERROR
   const warning = warningFromRefusal(refusal, medicine, check)
   if (!warning) {

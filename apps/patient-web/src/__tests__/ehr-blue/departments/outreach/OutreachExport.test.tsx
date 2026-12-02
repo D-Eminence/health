@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HidApiError } from '@hid/http'
+import { listenForReports } from '../../../reports'
 import { EXPORT_PRIVACY, onScreenOnly, OutreachExport } from '../../../../ehr-blue/departments/outreach/OutreachExport'
 import { screeningsFailed } from '../../../../ehr-blue/departments/outreach/outreachExport'
 import type { OutreachCase } from '../../../../staff/api'
@@ -149,6 +151,27 @@ describe('Outreach export', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(document.activeElement).toBe(exportButton())
+  })
+
+  it.each([
+    ['an older Outreach (404)', () => Promise.reject(new HidApiError(404, 'Not found')), []],
+    ['an older Outreach (405)', () => Promise.reject(new HidApiError(405, 'Method not allowed')), []],
+    ['a cancelled request', () => Promise.reject(new HidApiError(0, 'Stopped', { code: 'REQUEST_CANCELLED' })), []],
+    ['a server failure', () => Promise.reject(new HidApiError(503, 'Unavailable')), [{ code: 'OUTREACH_EXPORT_AUDIT_FAILED', status: '503' }]],
+    ['a refusal', () => Promise.reject(new HidApiError(403, 'Forbidden')), [{ code: 'OUTREACH_EXPORT_AUDIT_FAILED', status: '403' }]],
+    ['a lost connection', () => Promise.reject(new TypeError('Failed to fetch')), [{ code: 'OUTREACH_EXPORT_AUDIT_FAILED' }]],
+    ['a call that throws at once', () => { throw new Error('boom') }, [{ code: 'OUTREACH_EXPORT_AUDIT_FAILED' }]],
+  ])('reports an export its audit could not record, by a fixed code and status only: %s', async (_, answer, expected) => {
+    const reports = listenForReports()
+    api.recordOutreachExport.mockImplementation(answer)
+    render(<OutreachExport cases={CASES} campaignOf={campaignOf} />)
+    await press(exportButton())
+    await press(within(dialog()).getByRole('button', { name: 'Export' }))
+    await act(async () => { await Promise.resolve() })
+    expect(reports.tags().map(({ code, status }) => ({ code, ...(status ? { status } : {}) }))).toEqual(expected)
+    expect(reports.sent()).not.toContain('Patient One')
+    expect(reports.sent()).not.toContain('facility-demo-1')
+    reports.stop()
   })
 
   it('says when the file could not be made, and keeps the dialog open', async () => {

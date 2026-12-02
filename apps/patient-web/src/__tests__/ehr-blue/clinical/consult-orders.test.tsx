@@ -8,7 +8,8 @@ import { CONNECTED_ORDERS_NOTE, EncounterOrderPages, EncounterOrders, orderPath 
 import { OVERRIDES_NOT_SHOWN } from '../../../ehr-blue/clinical/consult/orders/AllergyOverrides'
 import { learnFrom, ownDepartment } from '../../../ehr-blue/clinical/consult/orders/orders'
 import {
-  ACK_REFUSED_ERROR, ALLERGY_CHANGED_ERROR, ALLERGY_TICK_AGAIN_ERROR, ALLERGY_TICK_AND_REASON_ERROR, MEDICINE_CHANGED_ERROR,
+  ACK_REFUSED_ERROR, ALLERGY_CHANGED_ERROR, ALLERGY_CHECK_FAILED_ERROR, ALLERGY_TICK_AGAIN_ERROR, ALLERGY_TICK_AND_REASON_ERROR,
+  MEDICINE_CHANGED_ERROR,
 } from '../../../ehr-blue/clinical/consult/orders/prescribingAllergies'
 import { PHARMACY_NOT_TOLD } from '../../../ehr-blue/clinical/consult/orders/words'
 import { parseAllergyList } from '../../../staff/allergies'
@@ -25,6 +26,7 @@ import { Workspace } from '../../../ehr-blue/clinical/parts/Workspace'
 import { forgetLateCorrectionServed } from '../../../lateCorrectionServed'
 import { forgetWrongPatientServed } from '../../../wrongPatientServed'
 import { SAID_CHANGED, SAID_FIELDS_REFUSED, SAID_REFUSED, SAID_UNAVAILABLE } from '../../said'
+import { listenForReports } from '../../reports'
 import { COLLEAGUE, DEMO_HOSPITAL_ID, ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_HID, PATIENT_ID, PATIENT_NAME, SIGNED_IN, activePatient, allowedLookup, deniedLookup, labelled, patientBanner, renderPage, type SignedIn } from './harness'
 
 /**
@@ -2888,6 +2890,53 @@ describe('Allergies on a new prescription (hid-system 0117)', () => {
     expect(api.allergyCheck).toHaveBeenCalledTimes(2)
   })
 
+  it('says when the check could not run, saving nothing; the same medicine saved again goes ahead for the EHR to check', async () => {
+    const reports = listenForReports()
+    api.allergyCheck.mockRejectedValue(new HidApiError(503, 'Unavailable', { code: 'UPSTREAM_UNAVAILABLE' }))
+    api.createRecord.mockResolvedValueOnce({})
+    const save = await form()
+    fill()
+    fireEvent.click(save)
+    await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
+    expect((await screen.findByRole('alert')).textContent).toBe(ALLERGY_CHECK_FAILED_ERROR)
+    expect(api.createRecord).not.toHaveBeenCalled()
+    expect(screen.queryByRole('region', { name: /allergy warning/i })).toBeNull()
+    expect(reports.tags()).toEqual([expect.objectContaining({ code: 'ALLERGY_CHECK_FAILED', status: '503' })])
+    fireEvent.click(save)
+    await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
+    await waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(1))
+    expect('allergyAcknowledgement' in sentBody(0)).toBe(false)
+    expect(api.allergyCheck).toHaveBeenCalledTimes(2)
+    reports.stop()
+  })
+
+  it('stops again for another medicine whose check could not run, and never for the 404 of an EHR with no check', async () => {
+    const reports = listenForReports()
+    api.allergyCheck.mockRejectedValueOnce(new TypeError('The allergy check could not be read.'))
+    api.createRecord.mockResolvedValue({})
+    const save = await form()
+    fill()
+    fireEvent.click(save)
+    await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
+    expect((await screen.findByRole('alert')).textContent).toBe(ALLERGY_CHECK_FAILED_ERROR)
+    // An answer that could not be read has no status: the code alone, and nothing of the medicine or the patient.
+    expect(reports.tags()).toEqual([{ build: 'test', route: '/', code: 'ALLERGY_CHECK_FAILED' }])
+    // Another medicine whose check could not run stops again.
+    api.allergyCheck.mockRejectedValueOnce(new HidApiError(500, 'Server error'))
+    fill('Paracetamol 500 mg')
+    fireEvent.click(save)
+    await confirmPatient(SAVE_RX('Paracetamol 500 mg'), 'Save prescription')
+    await waitFor(() => expect(reports.tags()).toHaveLength(2))
+    expect(screen.getByRole('alert').textContent).toBe(ALLERGY_CHECK_FAILED_ERROR)
+    expect(api.createRecord).not.toHaveBeenCalled()
+    // A 404 is an EHR before 0117: no check, saved as before, and nothing reported.
+    fireEvent.click(save)
+    await confirmPatient(SAVE_RX('Paracetamol 500 mg'), 'Save prescription')
+    await waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(1))
+    expect(reports.tags()).toHaveLength(2)
+    reports.stop()
+  })
+
   it('on a 409 when the check could not be read: the EHR’s own sentences, the severe title from them, and their token', async () => {
     api.allergyCheck.mockRejectedValue(new HidApiError(503, 'Unavailable'))
     api.createRecord.mockRejectedValueOnce(allergyRefused([AUGMENTIN_TERM, SEVERE_PENICILLIN], TOKEN_B))
@@ -2895,7 +2944,11 @@ describe('Allergies on a new prescription (hid-system 0117)', () => {
     fill()
     fireEvent.click(save)
     await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
-    expect((await screen.findByRole('alert')).textContent).toBe(ALLERGY_GO_AHEAD_ERROR)
+    // The check that could not run is said first; the same medicine saved again goes to the EHR, which warns.
+    expect((await screen.findByRole('alert')).textContent).toBe(ALLERGY_CHECK_FAILED_ERROR)
+    fireEvent.click(save)
+    await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(ALLERGY_GO_AHEAD_ERROR))
     expect('allergyAcknowledgement' in sentBody(0)).toBe(false)
     const panel = warningPanel(`Severe allergy warning for ${MEDICINE}`)
     // In the EHR's order (a 409 alone gives nothing to order them by); not said to have changed (none was sent).
