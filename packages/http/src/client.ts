@@ -20,6 +20,7 @@ import {
 } from './errors'
 import { parseErrorEnvelope, parseJsonBody, unwrapData } from './envelope'
 import { PLAIN } from './plain'
+import { notifyApiFailure, type ApiFailureListener } from './failures'
 import {
   DEFAULT_READ_RETRY,
   NO_RETRY,
@@ -142,6 +143,13 @@ export interface ApiClientOptions {
    * the user to sign-in. The rejection still propagates to the caller.
    */
   readonly onUnauthorized?: (error: HidApiError) => void
+  /**
+   * Told once per request that finally failed with a server failure (5xx), a timeout (408), an unreadable answer (502
+   * INVALID_RESPONSE) or no answer (status 0), after any retries; never of a refusal (4xx) or a cancellation. It gets
+   * a fixed code, the status, the method, the API route template and the correlation id, nothing else (./failures.ts).
+   * Without one, the listener set with setApiFailureListener is told. Must not throw; what it throws is ignored.
+   */
+  readonly onFailure?: ApiFailureListener
   /** Restore a cookie session once before rejecting a protected request with 401. */
   readonly refreshSession?: () => Promise<void>
   /** Identifies the calling application in `X-HID-Client`, e.g. `patient-web`. */
@@ -532,6 +540,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         }
         if (!shouldRetry({ error, method: spec.method, attempt: attemptIndex, policy, idempotent })) {
           if (error instanceof HidApiError && error.status === 401 && spec.reportUnauthorized !== false) options.onUnauthorized?.(error)
+          notifyApiFailure(options.onFailure, spec.method, spec.path, error)
           throw error
         }
 

@@ -1,4 +1,5 @@
 import type { RootOptions } from 'react-dom/client'
+import { setApiFailureListener, type ApiFailureListener } from '@hid/http'
 import { startErrorReporting, type ErrorReporter, type ReportingSite } from '@hid/observability'
 import { getEnvironment } from './env'
 import { isPlatformAdminHostname, resolveStaffProductHostname } from './productHostname'
@@ -14,8 +15,8 @@ export function reportingSite(hostname: string): ReportingSite {
 }
 
 /**
- * Error reporting for the portal (owner's approval, 2026-11-03). It starts only when the build carries
- * VITE_HID_SENTRY_DSN; without one there is no listener and no request. A report holds the error's type, its stack,
+ * Error reporting for the portal (owner's approval, 2026-11-03), and the API failures of every client it makes. It
+ * starts only when the build carries VITE_HID_SENTRY_DSN; without one there is no listener and no request. A report holds the error's type, its stack,
  * the route name (only the portal's own route words are kept: routeWords.ts), the site and the build (VITE_HID_BUILD),
  * nothing else: see @hid/observability's errorReporting.ts.
  */
@@ -28,13 +29,27 @@ export function startPortalErrorReporting(): ErrorReporter | null {
     return null
   }
   if (environment.sentryDsn === null) return null
-  return startErrorReporting({
+  const reporter = startErrorReporting({
     dsn: environment.sentryDsn,
     build: environment.build ?? 'unknown',
     environment: environment.name,
     currentPath: () => window.location.pathname,
     site: reportingSite(window.location.hostname),
     routeWords: PORTAL_ROUTE_WORDS,
+  })
+  // Every API client of the portal (the portal's, the staff app's, each department's) reports its failures through it.
+  if (reporter !== null) setApiFailureListener(apiFailureReporter(reporter))
+  return reporter
+}
+
+/**
+ * Reports an API failure (@hid/http's onFailure: a 5xx, a timeout, an unreadable answer or no answer; never a 4xx) by
+ * its fixed code, with its status, the API route template and the X-Correlation-ID, which link the report to the
+ * backend's own report of the same request. Nothing else of the request is sent.
+ */
+export function apiFailureReporter(reporter: ErrorReporter): ApiFailureListener {
+  return failure => reporter.reportHandled(failure.code, {
+    status: failure.status, correlationId: failure.correlationId, apiRoute: failure.route,
   })
 }
 

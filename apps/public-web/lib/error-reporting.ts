@@ -1,3 +1,4 @@
+import { setApiFailureListener } from '@hid/http'
 import { startErrorReporting, type ErrorReporter } from '@hid/observability'
 import { getEnvironment } from './env'
 import { PUBLIC_ROUTE_WORDS } from './route-words'
@@ -31,9 +32,17 @@ export function startSiteErrorReporting(): () => void {
   })
   if (reporter === null) return () => {}
   active = reporter
+  // The site's API clients (support, facility sign-up, pricing) report a 5xx, a timeout or no answer by a fixed code,
+  // with the status, the API route template and the correlation id only; never a 4xx.
+  setApiFailureListener(failure => reporter.reportHandled(failure.code, {
+    status: failure.status, correlationId: failure.correlationId, apiRoute: failure.route,
+  }))
   return () => {
     reporter.stop()
-    if (active === reporter) active = null
+    if (active === reporter) {
+      active = null
+      setApiFailureListener(null)
+    }
   }
 }
 

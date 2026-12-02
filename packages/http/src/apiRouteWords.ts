@@ -1,0 +1,50 @@
+/**
+ * The words an API route template keeps (apiRouteTemplate): every lowercase segment of a Health ID API path as the
+ * frontends write them (`/api/v1/ehr/patients/...`). Any other segment (an id, a Health ID, a code, a token, a name) is
+ * written `:id`. A word missing here only makes a report less precise; __tests__/api-route.test.ts keeps the list in
+ * step with the API paths the apps and packages call.
+ */
+export const API_ROUTE_WORDS: ReadonlySet<string> = new Set([
+  'accept', 'accept-ehr-order', 'accept-ehr-prescription', 'access-history', 'access-log', 'access-pin',
+  'access-requests', 'accession', 'accessions', 'account-deletion', 'activate', 'activity', 'adjustments', 'admin',
+  'administrator-licence', 'administrator-role', 'admins', 'alert-phone', 'allergies', 'allergy-check', 'api',
+  'applications', 'appointment-call-list', 'appointment-clinics', 'appointment-notice', 'appointment-settings',
+  'appointments', 'approvals', 'approve', 'approve-new', 'assisted-registration', 'assisted-verifications', 'attest',
+  'audit', 'auth', 'authenticator', 'authorization', 'availability', 'bills', 'bookable-staff', 'break-glass', 'cac',
+  'campaigns', 'cancel', 'cannot-complete', 'capabilities', 'catalogue-items', 'challenge', 'chart-summary', 'chat',
+  'check', 'check-in', 'checkout', 'clinical-notes', 'clinician-applications', 'close', 'collect', 'commercial',
+  'complete', 'completion', 'configuration', 'confirm', 'consent-grants', 'consent-status', 'consultations',
+  'contact', 'contact-changes', 'controls', 'correctable', 'corrections', 'create-unverified', 'credential-reference',
+  'current', 'deactivate', 'decline', 'defer', 'demo-requests', 'deny', 'diagnoses', 'dispensings', 'disposition',
+  'documents', 'download', 'ed-attendances', 'ed-board', 'ehr', 'ehr-orders', 'email-code', 'emergency',
+  'emergency-contact-alert', 'emergency-contacts', 'emergency-records', 'enable', 'encounters', 'end',
+  'end-probation', 'enroll', 'entered-in-error', 'errors', 'events', 'exchange', 'executions', 'export', 'exports',
+  'extractions', 'facilities', 'facility', 'facility-code', 'facility-profile', 'facility-search',
+  'facility-settings', 'facility-staff', 'facility-staff-names', 'fallback', 'files', 'for-my-account', 'from-ocr',
+  'google', 'governance', 'hand-over', 'health', 'health-id', 'health-profile', 'history', 'hmo-covers',
+  'hmo-receivables', 'holder', 'identity', 'imported-attachments', 'imported-history', 'imported-history-sharing',
+  'imported-notifications', 'imported-records', 'imports', 'integrations', 'internal', 'invoices', 'jobs', 'lab',
+  'lab-requests', 'lab-work-item', 'leave', 'lines', 'link', 'link-existing', 'login', 'logout', 'me', 'members',
+  'mfa', 'mfa-reset-requests', 'move', 'movements', 'my-orders', 'nin', 'no-show', 'nonce', 'notifications', 'ocr',
+  'oidc', 'onboarding', 'one-person-lab', 'online-payment-links', 'open', 'operations', 'opt-out',
+  'order-destination', 'order-destinations', 'order-photos', 'order-route-attestation', 'order-route-summary',
+  'order-routes', 'organization-applications', 'organizations', 'otp', 'outreach', 'outreach-campaigns',
+  'outreach-invitations', 'outreach-organisers', 'outreach-registrations', 'outstanding', 'overview',
+  'own-facility-access', 'own-pharmacy-send', 'participating-facilities', 'patient', 'patient-confirmation',
+  'patient-enrollments', 'patient-entries', 'patient-lookup', 'patient-search', 'patients', 'pause',
+  'payment-settings', 'payments', 'paystack', 'pharmacy', 'pharmacy-work-item', 'photo', 'pin', 'platform-roles',
+  'prescriptions', 'preview', 'prices', 'pricing', 'principals', 'products', 'profile', 'profile-details',
+  'provider-enrollments', 'publications', 'quality', 'read', 'receipt', 'receipts', 'receive', 'records',
+  'recovery-codes', 'redact', 'refresh', 'regenerate', 'registration-capabilities', 'registration-cases', 'reject',
+  'release', 'released-results', 'remove', 'reported-health-profile', 'reschedule', 'resend', 'resolve',
+  'result-shares', 'results', 'retry', 'reversals', 'review', 'reviews', 'revisions', 'revoke', 'role', 'sales',
+  'screening', 'search', 'selection', 'self-service-applications', 'self-service-facilities', 'service',
+  'service-session', 'services', 'session', 'sessions', 'settings', 'share-invitations', 'share-providers',
+  'shared-cards', 'shared-with-me', 'shares', 'shifts', 'signed-in', 'signup', 'sources', 'specimens', 'sso', 'staff',
+  'staff-invitation', 'staff-invitations', 'standard-access', 'start', 'status', 'step-up', 'stock', 'subscription',
+  'summary', 'super-admin-requests', 'support', 'suspend', 'test', 'triage', 'trial', 'unknown-patients',
+  'unpriced-codes', 'unread-count', 'upload-intents', 'v1', 'validation', 'validations', 'verification', 'verify',
+  'verify-cac', 'verify-email', 'visit', 'visit-queue', 'vitals', 'void', 'waive-refusal', 'walk-in-orders',
+  'walk-in-requests', 'web-push', 'withdraw', 'without-nin', 'work-items', 'wrong-patient',
+  'wrong-patient-correction', 'wrong-patient-reports'
+])
