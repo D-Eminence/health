@@ -19,6 +19,8 @@ export interface FieldDef {
    * value (a status that always has one, as today's selects that open on the current value).
    */
   readonly blank?: boolean
+  /** The blank first option's words, in place of "Select…" ("Choose a note type"). */
+  readonly blankLabel?: string
   readonly suggestions?: readonly string[]
   /**
    * Other fields filled when this one's value is one of its suggestions with a known code (picking "Malaria,
@@ -296,7 +298,7 @@ function FieldControl({ id, field, value, error, disabled, register, onChange }:
         value={field.multiple ? [...(Array.isArray(value) ? value : [])] : typeof value === 'string' ? value : ''}
         onChange={event => onChange(field.multiple ? Array.from(event.target.selectedOptions, option => option.value) : event.target.value)}
       >
-        {field.multiple || field.blank === false ? null : <option value="">Select…</option>}
+        {field.multiple || field.blank === false ? null : <option value="">{field.blankLabel ?? 'Select…'}</option>}
         {choices.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
       </EhrSelect>
     )

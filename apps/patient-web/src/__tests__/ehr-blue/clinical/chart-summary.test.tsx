@@ -170,6 +170,66 @@ describe('The chart summary on the patient page', () => {
     expect(within(summaryCard()).queryByRole('region', { name: 'Allergies' })).toBeNull()
   })
 
+  it('QA 1 Dec 2026: shows the latest vitals without padded decimals, with their High/Low flags and the BMI from one reading', async () => {
+    const answer = fullAnswer()
+    const reading = { recordedAt: '2026-11-18T08:05:00.000Z', vitalId: VITAL_ID, encounterId: ENCOUNTER_ID, corrected: false }
+    answer.sections.latestVitals.measures = {
+      ...answer.sections.latestVitals.measures,
+      bloodPressure: { ...reading, value: { systolicMmhg: 150, diastolicMmhg: 84 } },
+      temperatureC: { ...reading, value: 37.5 },
+      pulseBpm: { ...reading, value: 45 },
+      oxygenSaturationPercent: { ...reading, value: 97 },
+      weightKg: { ...reading, value: 70.5 },
+      heightCm: { ...reading, value: 165 },
+    } as typeof answer.sections.latestVitals.measures
+    api.chartSummary.mockResolvedValue(answer)
+    openPatient()
+    await summaryShown()
+    const vitals = section('Latest vitals')
+    const titled = (text: string) => within(vitals).getByText(text)
+    expect(titled('Blood pressure: 150/84 mmHg').textContent).toBe('Blood pressure: 150/84 mmHg High')
+    expect(titled('Pulse: 45 bpm').textContent).toBe('Pulse: 45 bpm Low')
+    expect(titled('Temperature: 37.5 °C').textContent).toBe('Temperature: 37.5 °C')
+    expect(titled('SpO₂: 97%').textContent).toBe('SpO₂: 97%')
+    expect(vitals.textContent).toContain('Weight: 70.5 kg')
+    expect(vitals.textContent).toContain('Height: 165 cm')
+    // As the vitals form works it out (70.5 / 1.65²), linked to the reading it came from.
+    const bmi = within(vitals).getByRole('link', { name: /^BMI: 25\.9 kg\/m²/ })
+    expect(bmi.textContent).toContain('Worked out from weight and height')
+    expect(bmi.getAttribute('href')).toBe(`/provider/triage/${ENCOUNTER_ID}~${VITAL_ID}`)
+  })
+
+  it('says Corrected on the BMI when the weight or height it comes from was corrected, as their rows say', async () => {
+    const answer = fullAnswer()
+    const reading = { recordedAt: '2026-11-18T08:05:00.000Z', vitalId: VITAL_ID, encounterId: ENCOUNTER_ID }
+    answer.sections.latestVitals.measures = {
+      ...answer.sections.latestVitals.measures,
+      weightKg: { ...reading, value: 70, corrected: true },
+      heightCm: { ...reading, value: 165, corrected: false },
+    } as typeof answer.sections.latestVitals.measures
+    api.chartSummary.mockResolvedValue(answer)
+    openPatient()
+    await summaryShown()
+    const bmi = within(section('Latest vitals')).getByRole('link', { name: /^BMI: 25\.7 kg\/m²/ })
+    expect(bmi.textContent).toContain('Corrected · Worked out from weight and height')
+  })
+
+  it('works out no BMI from a weight and a height taken in different readings', async () => {
+    const answer = fullAnswer()
+    const reading = { recordedAt: '2026-11-18T08:05:00.000Z', encounterId: ENCOUNTER_ID, corrected: false }
+    answer.sections.latestVitals.measures = {
+      ...answer.sections.latestVitals.measures,
+      weightKg: { ...reading, vitalId: VITAL_ID, value: 70 },
+      heightCm: { ...reading, vitalId: 'c0000000-0000-4000-8000-000000000002', value: 165 },
+    } as typeof answer.sections.latestVitals.measures
+    api.chartSummary.mockResolvedValue(answer)
+    openPatient()
+    await summaryShown()
+    const vitals = section('Latest vitals')
+    expect(vitals.textContent).toContain('Weight: 70 kg')
+    expect(vitals.textContent).not.toContain('BMI')
+  })
+
   it('shows no ID, code or permission word anywhere on the page', async () => {
     openPatient()
     await summaryShown()

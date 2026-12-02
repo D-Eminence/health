@@ -73,6 +73,22 @@ describe('a lab request’s own laboratory progress (ORD-3)', () => {
   it('says nothing for not_received on a draft', () => {
     expect(lab(laboratory('not_received'), { status: 'draft' })).toBeNull()
   })
+
+  it('names this hospital’s laboratory for a request it received, when given its name (QA of 1 Dec, item 5)', () => {
+    const named = (progress: unknown) => ownProgressText('laboratory', order({ status: 'active', ownProgress: progress }), NOW, 'Demo Hospital laboratory')
+    expect(named(laboratory('received', { receivedAt: AT_1040 }))).toBe('Sent to Demo Hospital laboratory at 10:40')
+    expect(named(laboratory('received'))).toBe('Sent to Demo Hospital laboratory')
+    // Later steps, and a prescription, keep their own words.
+    expect(named(laboratory('sample_collected', { collectedAt: AT_0930 }))).toBe('Sample taken 09:30')
+    expect(ownProgressText('pharmacy', order({ status: 'active', ownProgress: pharmacy('received', { receivedAt: AT_1040 }) }), NOW, 'Demo Hospital laboratory'))
+      .toBe('Received 10:40')
+  })
+
+  it('names the laboratory as a history row’s line too, so History and the Orders card agree', () => {
+    const record = order({ status: 'active', ownProgress: laboratory('received') })
+    expect(progressDetail('laboratory', record, 'Demo Hospital laboratory')).toEqual(['Sent to Demo Hospital laboratory'])
+    expect(progressDetail('laboratory', record)).toEqual(['Received'])
+  })
 })
 
 describe('what a backend without ORD-3, or a malformed value, leaves on the screen', () => {

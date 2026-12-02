@@ -62,16 +62,20 @@ function at(words: string, value: unknown, now: Date): string {
  * The words for an order's `ownProgress`, or null when there is nothing to say: no `ownProgress` (a backend before
  * ORD-3), or `not_received` (a draft, never sent; or an order with no work here, whose progress is on its route).
  */
-export function ownProgressText(kind: OrderKind, record: ClinicalRecord, now: Date = new Date()): string | null {
-  return ownProgressWords(kind, { ownProgress: record.ownProgress, orderRoute: record.orderRoute }, now)
+export function ownProgressText(kind: OrderKind, record: ClinicalRecord, now: Date = new Date(), laboratory?: string): string | null {
+  return ownProgressWords(kind, { ownProgress: record.ownProgress, orderRoute: record.orderRoute }, now, laboratory)
 }
 
 /**
  * The same words from an order's `ownProgress` and `orderRoute` alone, as any read carries them: the visit's order
  * lists, and "Ordered by me" (MY-1), whose rows carry ORD-3's `ownProgress` in the same shape.
+ *
+ * Given `laboratory`, the name of this hospital's own laboratory (orders.ts ownDepartment), a lab request it received
+ * says where it went instead: "Sent to Demo Hospital laboratory at 10:40" (QA of 1 Dec, item 5). ORD-3 reads only this
+ * facility's own work, so that laboratory is the one that received it.
  */
 export function ownProgressWords(kind: OrderKind, record: { readonly ownProgress?: unknown; readonly orderRoute?: unknown },
-  now: Date = new Date()): string | null {
+  now: Date = new Date(), laboratory?: string): string | null {
   const progress = record.ownProgress
   if (progress === undefined || progress === null) return null
   if (typeof progress !== 'object' || Array.isArray(progress)) return PROGRESS_UNAVAILABLE
@@ -80,6 +84,10 @@ export function ownProgressWords(kind: OrderKind, record: { readonly ownProgress
   if (!(kind === 'pharmacy' ? PHARMACY_STATUSES : LAB_STATUSES).has(status)) return PROGRESS_UNAVAILABLE
   if (status === 'not_received') return null
   if (status === 'unknown') return PROGRESS_UNAVAILABLE
+  if (status === 'received' && kind === 'laboratory' && laboratory) {
+    const time = progressTime(value.receivedAt, now)
+    return time ? `Sent to ${laboratory} at ${time}` : `Sent to ${laboratory}`
+  }
   if (status === 'received') return at('Received', value.receivedAt, now)
   if (kind === 'pharmacy') {
     switch (status) {
@@ -103,8 +111,11 @@ export function ownProgressWords(kind: OrderKind, record: { readonly ownProgress
   }
 }
 
-/** The progress as a history row's line under its label (Detail.tsx HistoryItem `detail`), or none. */
-export function progressDetail(kind: OrderKind, record: ClinicalRecord): readonly string[] | undefined {
-  const progress = ownProgressText(kind, record)
+/**
+ * The progress as a history row's line under its label (Detail.tsx HistoryItem `detail`), or none. Given `laboratory`
+ * (orders.ts ownDepartment), a received lab request names it, as the visit's order rows do.
+ */
+export function progressDetail(kind: OrderKind, record: ClinicalRecord, laboratory?: string): readonly string[] | undefined {
+  const progress = ownProgressText(kind, record, undefined, laboratory)
   return progress ? [progress] : undefined
 }

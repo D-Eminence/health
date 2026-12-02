@@ -462,7 +462,7 @@ describe('Consultation record: record pages past 50 (item 6)', () => {
     await waitFor(() => expect(within(card('Notes')).getAllByRole('listitem')).toHaveLength(50))
     expect(savedValues()).toMatchObject({
       'Note status': 'See Notes below',
-      Note: 'The newest notes are all nursing notes. A consultation note, if there is one, is on a later page of Notes below.',
+      Note: 'The consultation note is not among the newest notes. If there is one, it is on a later page of Notes below.',
     })
     expect(within(card('Note')).queryByText('Not recorded')).toBeNull()
     // Nothing is offered to sign unseen from Actions: the note is signed from its own row, on its page.
@@ -518,7 +518,7 @@ describe('Consultation record: record pages past 50 (item 6)', () => {
     await openEncounter()
     expect(within(card('Actions')).getByRole('button', { name: 'Sign note' })).toBeTruthy()
     api.noteRevisions.mockRejectedValue(new HidApiError(503, 'Unavailable', { code: 'SERVICE_UNAVAILABLE' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Edit draft' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit consultation note draft' }))
     const saved = within(card('Note'))
     fireEvent.change(saved.getByLabelText(labelled('Clinical note')), { target: { value: 'History\nCough for four days.' } })
     fireEvent.change(saved.getByLabelText(labelled('Reason for revision')), { target: { value: 'Duration corrected' } })

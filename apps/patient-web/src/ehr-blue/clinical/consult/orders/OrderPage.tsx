@@ -29,8 +29,10 @@ import { ErrorBox, Loading, NoActions, RecordNotFound } from '../../parts/Notice
 import { RecordForm, type FieldErrors, type FormValues, type SubmitOutcome } from '../../parts/RecordForm'
 import { useClinical, useWorkspaceHref } from '../../parts/Workspace'
 import { RELOAD_FAILED } from '../encounters'
+import { heldRecordRead, markListChanged } from '../records'
 import {
-  KINDS, mayBeSent, orderRights, orderTitle, patientWord, priorityText, readOrder, routeOf, sentFrom, text, useFlash, type OrderKind, type Sent,
+  KINDS, mayBeSent, orderRights, orderStatusLabel, orderTitle, ownDepartment, patientWord, priorityText, readOrder, routeOf, sentFrom, text, useFlash,
+  type OrderKind, type Sent,
 } from './orders'
 import { AllergyOverrides, OVERRIDES_NOT_SHOWN, membershipAt } from './AllergyOverrides'
 import { ACK_REFUSED_ERROR, storedMedicine, warnAfterRefusal } from './prescribingAllergies'
@@ -233,9 +235,13 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     // today's), and the lock stays until the latest read lands.
     const seq = ++readSeq.current
     setReloading(true)
+    // A change (or an attempt at one) here changes the consultation's Orders list too: read afresh when it opens again.
+    markListChanged(chartRef.current, encounterId, KINDS[kind].record)
     try {
       const read = await readOrder(chartRef.current, encounterId, kind, orderId, true)
       if (seq !== readSeq.current) return null
+      // A saved order the consultation's list still holds (no read of it has listed it yet) is shown there as read here.
+      if (read.record) heldRecordRead(chartRef.current, encounterId, KINDS[kind].record, read.record)
       setLoaded(read.record ? { status: 'ready', record: read.record, crossFacilityOrders: read.crossFacilityOrders } : { status: 'missing' })
       return read.record ? [read.record] : []
     } catch (caught) {
@@ -366,7 +372,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     await chart.verify()
     const saved = await staffApi.updateRecord(chart.facilityId, chart.patientId, encounterId, info.record, record.id,
       withAllergyAcknowledgement({ expectedRowVersion, changeReason: why, status: next }, lab ? null : allergyAcknowledgement))
-    const outcome = toLab ? labHandoffOutcome(saved?.labHandoff ?? null, record.status === 'on_hold' ? 'resumed' : 'activated', rights.canSendToLab) : null
+    const outcome = toLab ? labHandoffOutcome(saved?.labHandoff ?? null, record.status === 'on_hold' ? 'resumed' : 'activated', rights.canSendToLab,
+      ownDepartment('laboratory', chart.facilityName)) : null
     if (toLab && saved?.labHandoff?.state === 'accepted') setSent(sentFrom('lab', saved.labWorkItem, rowVersion(saved.rowVersion)))
     // Activate or Resume of a prescription says what became of its send to this hospital's pharmacy (0133), when it says.
     const pharmacy = lab ? null : readPharmacyHandoff(saved?.pharmacyHandoff)
@@ -611,7 +618,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const dose = decimalText(record.doseQuantity)
   // Where it is in this facility's own pharmacy or laboratory (ORD-3), only when there is something to say: no line
   // for a draft never sent, or for a backend that sends no progress (today's page).
-  const progress = ownProgressText(kind, record)
+  const progress = ownProgressText(kind, record, undefined, ownDepartment('laboratory', chart.facilityName))
   const progressLine: KeyValue[] = progress ? [{ label: lab ? 'Laboratory progress' : 'Pharmacy progress', value: progress }] : []
   const items: KeyValue[] = lab ? [
     { label: 'Test', value: <TestValue name={text(record.testDisplay)} code={codeText(text(record.testCodeSystem), text(record.testCode))} /> },
@@ -639,7 +646,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
         title={<span id={TITLE_ID} tabIndex={-1}>{title}</span>}
         back={<EhrBackButton label="Back to consultation" onClick={() => navigate(back)} />}
       />
-      <DetailMeta status={status || 'unknown'} saved={text(record.updatedAt) || record.createdAt} />
+      <DetailMeta status={status || 'unknown'} statusLabel={orderStatusLabel(kind, status)} saved={text(record.updatedAt) || record.createdAt} />
       {said}
       <DetailGrid>
         <SavedRecord items={items} />
@@ -672,7 +679,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
               </ActionList>
             </div>
           ) : <NoActions />}
-          {taken ? <p className="hid-ehr-clinical-orders-route-status hid-ehr-clinical-orders-tone-positive">{sentText(taken, rowVersion(record.rowVersion))}</p> : null}
+          {taken ? <p className="hid-ehr-clinical-orders-route-status hid-ehr-clinical-orders-tone-positive">{sentText(taken, rowVersion(record.rowVersion), chart.facilityName)}</p> : null}
           {form}
           {labNotes.map(note => <p key={note} className="hid-ehr-clinical-orders-muted hid-ehr-clinical-orders-gap">{note}</p>)}
         </EhrCard>
@@ -706,9 +713,9 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
 }
 
 /**
- * One status change: today's status form (Clinical.tsx:1819, :1830, :612-618), its title, "New status" and button. The
- * new status is the action pressed above, so the form names it, with today's choice label, rather than asking for it
- * again.
+ * One status change: today's status form (Clinical.tsx:1819, :1830, :612-618), its title, reason and button. The
+ * change is the action pressed above, so the form's button says it in the same plain verb ("Activate", "Cancel
+ * order", "Put on hold"), never "New status: Activate" (QA of 1 Dec, item 5), rather than asking for it again.
  *
  * A prescription's Activate or Resume (`warnAboutAllergies`) is checked against the patient's allergies by the EHR
  * (0117), which knows the reasons already given for this prescription: it is sent first with no acknowledgement (never
@@ -751,11 +758,10 @@ function StatusChange({ option, lab, notice, disabled, confirmCancel, onChange, 
   return (
     <div className="hid-ehr-clinical-orders-action-form">
       <p className="hid-ehr-clinical-orders-lead"><strong>{lab ? 'Lab request status' : 'Prescription status'}</strong></p>
-      <p>New status: {option.label}</p>
       <RecordForm
         fields={[{ key: 'reason', label: 'Reason for change', required: true, maxLength: 500 }]}
         validate={values => minimum(values, 3)}
-        submitLabel="Update status"
+        submitLabel={statusLabel(option)}
         busyLabel="Updating…"
         disabled={disabled}
         // Today's status form ties its submit to the warning (staff/routes/Clinical.tsx:617-620).
@@ -866,11 +872,13 @@ function OwnPharmacySend({ disabled, onSend, warnAboutAllergies }: {
 }
 
 /**
- * The sent state, from what Lab or Pharmacy answered: "Sent to Pharmacy. Accepted by the pharmacy on 11 Nov 2026, 02:40."
- * Once the order has a later version, the version held is named, and that the change did not reach it.
+ * The sent state, from what Lab or Pharmacy answered, naming where it went (QA of 1 Dec, item 5): "Sent to Demo
+ * Hospital pharmacy. Accepted by the pharmacy on 11 Nov 2026, 02:40." Once the order has a later version, the version
+ * held is named, and that the change did not reach it.
  */
-function sentText(sent: Sent, current: number | null): string {
-  const [where, who] = sent.to === 'lab' ? ['Lab', 'the lab'] : ['Pharmacy', 'the pharmacy']
+function sentText(sent: Sent, current: number | null, facilityName: string): string {
+  const where = ownDepartment(sent.to === 'lab' ? 'laboratory' : 'pharmacy', facilityName)
+  const who = sent.to === 'lab' ? 'the laboratory' : 'the pharmacy'
   const when = formatWhen(sent.acceptedAt)
   const held = current !== null && sent.version !== current
   const accepted = when ? `Accepted by ${who} on ${when}.` : `Accepted by ${who}.`

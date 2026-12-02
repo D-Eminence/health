@@ -100,11 +100,14 @@ export function sendItFrom(canSend: boolean) {
 
 export interface LabOutcome { readonly text: string; readonly accepted: boolean; readonly sendable?: boolean; readonly listChanged?: boolean }
 
-/** Clinical.tsx `labHandoffOutcome`. */
-export function labHandoffOutcome(handoff: LabHandoff | null, done: string, canSend: boolean): LabOutcome {
+/**
+ * Clinical.tsx `labHandoffOutcome`. Given `laboratory` (orders.ts ownDepartment), an accepted send names where it went,
+ * as creating an active request does: "Lab request activated and sent to Demo Hospital laboratory." (QA of 1 Dec, item 5).
+ */
+export function labHandoffOutcome(handoff: LabHandoff | null, done: string, canSend: boolean, laboratory?: string): LabOutcome {
   switch (handoff?.state) {
     case 'accepted':
-      return { accepted: true, text: `Lab request ${done} and accepted by Lab.` }
+      return { accepted: true, text: laboratory ? `Lab request ${done} and sent to ${laboratory}.` : `Lab request ${done} and accepted by Lab.` }
     case 'already_accepted':
       return { accepted: false, sendable: false, text: `Lab request ${done} in the EHR, but Lab holds an earlier version of it, so this change is not in Lab. Contact the laboratory.` }
     case 'failed': {

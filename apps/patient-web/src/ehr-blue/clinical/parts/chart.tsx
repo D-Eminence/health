@@ -23,6 +23,26 @@ export const READ_ONLY = 'You can view this record but not change it.'
 export const WRITE_UNKNOWN = 'We couldn’t check whether you can make changes, so changes are off. Refresh the page to try again.'
 /** Classic's link to the summary of a patient open under emergency access (staff/routes/Patients.tsx:252), word for word. */
 export const OPEN_EMERGENCY_SUMMARY = 'Open read-only emergency summary →'
+/**
+ * What a page that adds to the record says under emergency access, where its form would be, instead of sending the
+ * person to the emergency summary without a word (QA on production, 1 Dec 2026, item 7). Each is one plain sentence.
+ */
+export const EMERGENCY_NO_VITALS = 'Emergency access is read-only: you can’t record vitals.'
+export const EMERGENCY_NO_OBSERVATIONS = 'Emergency access is read-only: you can’t record observations.'
+export const EMERGENCY_NO_CONSULTATION = 'Emergency access is read-only: you can’t start a consultation.'
+export const EMERGENCY_NO_NOTES = 'Emergency access is read-only: you can’t add notes, diagnoses, orders or documents.'
+export const EMERGENCY_NO_ORDERS = 'Emergency access is read-only: you can’t place or change orders.'
+/**
+ * What the emergency summary says, once, when the Consultation list took the person there under emergency access
+ * (EncounterList; the coordinator's decision on hid-system#258, 7326959781): not when the summary is opened directly.
+ */
+export const EMERGENCY_REDIRECTED = 'Emergency access is read-only: you can’t record here.'
+/** The marker the Consultation list puts in its Navigate's state: no id or patient data, nothing in the address. */
+export const EMERGENCY_REDIRECT_STATE = { emergencyRedirect: true } as const
+/** Whether a location's state is that marker, so the summary was reached from the Consultation list. */
+export function isEmergencyRedirect(state: unknown): boolean {
+  return !!state && typeof state === 'object' && (state as { emergencyRedirect?: unknown }).emergencyRedirect === true
+}
 /** Today's page with no patient open, word for word (staff/routes/Clinical.tsx:1375). */
 export const CHOOSE_FIRST = 'Choose a patient first.'
 // The detail sentence and the how-to are shown again, as today's page shows them, in the redesign's words with today's
@@ -274,12 +294,15 @@ function accessStatus(chart: Chart): { label: string; tone: Tone } {
 
 /**
  * The states a chart page shows instead of its content: access ended, no patient open, and emergency access, which is
- * read-only and shows only the emergency summary. Otherwise the patient banner (sticky, once per page: wrong-patient
- * prevention), why changes are off when they are (said once, here), then `children(chart)`. `banner` is off for pages
- * that draw the patient themselves (the patient page and the emergency summary).
+ * read-only: a page that adds to the record says so where its form would be (`emergencyNotice`, below); any other
+ * chart page points to the emergency summary, as classic's Clinical page does. Otherwise the patient banner (sticky,
+ * once per page: wrong-patient prevention), why changes are off when they are (said once, here), then `children(chart)`. `banner` is off for pages
+ * that draw the patient themselves (the patient page and the emergency summary). `emergencyNotice` is the sentence a
+ * page that adds to the record says under emergency access (EMERGENCY_NO_VITALS and the rest): it is shown in place of
+ * the page, with the link to the emergency summary, and nothing is read or offered.
  */
-export function ChartGate({ children, allowEmergency = false, banner = !allowEmergency }: {
-  children: (chart: Chart) => ReactNode; allowEmergency?: boolean; banner?: boolean
+export function ChartGate({ children, allowEmergency = false, banner = !allowEmergency, emergencyNotice }: {
+  children: (chart: Chart) => ReactNode; allowEmergency?: boolean; banner?: boolean; emergencyNotice?: string
 }) {
   const chart = useChart()
   const ended = useAccessEnded()
@@ -303,7 +326,17 @@ export function ChartGate({ children, allowEmergency = false, banner = !allowEme
         action={findPatient ? <Button variant="primary" to={findPatient.to}>{findPatient.label}</Button> : undefined} />
     )
   }
-  // Under emergency access the chart is the read-only emergency summary, as classic's Clinical page is
+  // A page that adds to the record says, in its own words, that emergency access can't, where its form would be.
+  if (chart.purpose === 'emergency' && !allowEmergency && emergencyNotice) {
+    return (
+      <>
+        {banner ? <ChartBanner chart={chart} sticky /> : null}
+        <Alert intent="warning" className="mb-4" title={emergencyNotice}
+          action={<Button size="sm" to={href.to('emergency', 'summary')}>{OPEN_EMERGENCY_SUMMARY}</Button>} />
+      </>
+    )
+  }
+  // Otherwise, under emergency access the chart is the read-only emergency summary, as classic's Clinical page is
   // (staff/routes/Clinical.tsx:1413-1415): a role that may open it is taken straight there, with no extra click; one
   // that may not keeps this notice, with classic's link to it.
   if (chart.purpose === 'emergency' && !allowEmergency && can('identity.break-glass.write')) return <Navigate replace to={href.to('emergency', 'summary')} />

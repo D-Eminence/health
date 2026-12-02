@@ -398,7 +398,8 @@ describe('Consultation list', () => {
     staff.permissions = [...ALL, 'identity.break-glass.write']
     staff.activePatient = activePatient('emergency')
     openFromHome(undefined)
-    await waitFor(() => expect(address()).toBe('REPLACE /provider/emergency/summary null'))
+    // Only the marker that lets the summary say why the person is there (EMERGENCY_REDIRECTED): no id, no patient data.
+    await waitFor(() => expect(address()).toBe('REPLACE /provider/emergency/summary {"emergencyRedirect":true}'))
     expect(address()).not.toContain(PATIENT_ID)
     expect(address()).not.toContain(PATIENT_HID)
     expect(screen.queryByText('Emergency access shows the emergency summary only')).toBeNull()
@@ -736,7 +737,7 @@ describe('New consultation', () => {
     staff.activePatient = activePatient('emergency')
     open('/new')
     expect(screen.getByRole('heading', { level: 1, name: 'New consultation' })).toBeTruthy()
-    expect(screen.getByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(screen.getByText('Emergency access is read-only: you can’t start a consultation.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Start consultation' })).toBeNull()
   })
 

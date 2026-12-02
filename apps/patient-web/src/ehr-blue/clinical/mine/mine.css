@@ -116,3 +116,9 @@
   gap: 8px;
   font-size: 13px;
 }
+
+/* The link inside a row's sentence ("open Patient One’s record from Patients") is underlined, so it reads as a link. */
+.hid-ehr .hid-ehr-mine-muted .hid-ehr-blue-link {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

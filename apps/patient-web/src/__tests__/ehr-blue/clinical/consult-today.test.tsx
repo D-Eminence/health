@@ -220,7 +220,7 @@ describe('Consultation record: today’s chart sections', () => {
   it('shows none of them for an emergency patient', async () => {
     staff.activePatient = activePatient('emergency')
     renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}`)
-    expect(await screen.findByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(await screen.findByText('Emergency access is read-only: you can’t add notes, diagnoses, orders or documents.')).toBeTruthy()
     expect(api.reportedHealthProfile).not.toHaveBeenCalled()
     expect(api.importedHistory).not.toHaveBeenCalled()
   })
@@ -283,7 +283,7 @@ describe('Consultation record: imported from paper', () => {
     staff.permissions = [...BASE, 'lab.import.read', 'pharmacy.import.read']
     staff.activePatient = activePatient('emergency')
     renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}`)
-    expect(await screen.findByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(await screen.findByText('Emergency access is read-only: you can’t add notes, diagnoses, orders or documents.')).toBeTruthy()
     expect(api.labImports).not.toHaveBeenCalled()
     expect(api.pharmacyImports).not.toHaveBeenCalled()
   })

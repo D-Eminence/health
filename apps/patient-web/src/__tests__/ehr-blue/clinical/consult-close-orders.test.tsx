@@ -5,7 +5,7 @@ import { ConsultWorkspace } from '../../../ehr-blue/clinical/consult/ConsultWork
 import { ENCOUNTER_STATUS_UPDATED, RELOAD_FAILED } from '../../../ehr-blue/clinical/consult/encounters'
 import { consultationLabel } from '../../../plainLabels'
 import { SAID_UNAVAILABLE } from '../../said'
-import { ENCOUNTER_ID, FACILITY_ID, PATIENT_ID, activePatient, allowedLookup, labelled, renderPage } from './harness'
+import { ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_ID, activePatient, allowedLookup, labelled, renderPage } from './harness'
 
 /**
  * The visit page's Orders card shows the page's own order lists: each is read once when the visit opens, and a
@@ -103,6 +103,29 @@ describe('the Orders card on the visit page', () => {
     expect(api.lookupPatient.mock.invocationCallOrder[0]!).toBeLessThan(api.encounter.mock.invocationCallOrder[0]!)
     const history = within(screen.getByRole('heading', { level: 2, name: 'History' }).closest('section') as HTMLElement)
     expect(history.getByText('Pharmacy · Amoxicillin (fictional)')).toBeTruthy()
+  })
+
+  it('QA 1 Dec, item 5: History says a lab request as the Orders card does, "Ordered" and the laboratory it went to, never "Active" or "Received"', async () => {
+    const received = { ...LAB, status: 'active', ownProgress: { status: 'received', receivedAt: '2026-10-30T09:40:00.000Z', collectedAt: null, lastResultAt: null } }
+    api.records.mockImplementation(async (_f: string, _p: string, _e: string, kind: string) =>
+      ({ items: kind === 'prescriptions' ? [RX] : kind === 'lab-requests' ? [received] : [], nextCursor: null }))
+    renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}`)
+    expect(await screen.findByRole('heading', { level: 1, name: consultationLabel(ENCOUNTER) })).toBeTruthy()
+    await waitFor(() => expect(orders().getByRole('list', { name: 'Orders from this consultation' })).toBeTruthy())
+    const history = within(screen.getByRole('heading', { level: 2, name: 'History' }).closest('section') as HTMLElement)
+    const lab = 'Laboratory · Haemoglobin (fictional)'
+    const words = (row: HTMLElement) => ({
+      status: within(row).getByText(/^(Ordered|Active)$/).textContent,
+      progress: within(row).getByText(/^(Sent to|Received)/).textContent,
+    })
+    const inOrders = words(orders().getByRole('link', { name: lab }).closest('li') as HTMLElement)
+    const inHistory = words(history.getByRole('link', { name: lab }).closest('li') as HTMLElement)
+    expect(inOrders).toEqual({ status: 'Ordered', progress: `Sent to ${FACILITY_NAME} laboratory at 30 Oct 2026, 10:40` })
+    expect(inHistory).toEqual(inOrders)
+    // A prescription's "Active" is its course of treatment, in both.
+    for (const where of [orders(), history]) {
+      expect(within(where.getByRole('link', { name: 'Pharmacy · Amoxicillin (fictional)' }).closest('li') as HTMLElement).getByText('Active')).toBeTruthy()
+    }
   })
 
   it.each([

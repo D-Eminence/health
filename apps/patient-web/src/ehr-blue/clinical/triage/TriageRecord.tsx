@@ -5,7 +5,7 @@ import { Link, useLocation, useParams } from 'react-router-dom'
 import { staffApi, type ClinicalRecord, type Encounter } from '../../../staff/api'
 import { refusalText } from '../../../staff/fieldProblem'
 import { encounterTitle } from '../consult/encounters'
-import { ChartGate, useChart, type Chart } from '../parts/chart'
+import { ChartGate, EMERGENCY_NO_VITALS, useChart, type Chart } from '../parts/chart'
 import { ActionList, DetailGrid, DetailMeta, SavedRecord, VersionsCard, type VersionItem } from '../parts/Detail'
 import { formatWhen, statusLabel } from '../parts/format'
 import type { KeyValue } from '../parts/KeyValueList'
@@ -32,7 +32,7 @@ export function TriageRecord() {
   return (
     <>
       <RecordHeading title={TITLE} backHref={href()} />
-      <ChartGate>{open => <TriageLoader chart={open} />}</ChartGate>
+      <ChartGate emergencyNotice={EMERGENCY_NO_VITALS}>{open => <TriageLoader chart={open} />}</ChartGate>
     </>
   )
 }

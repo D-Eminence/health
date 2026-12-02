@@ -1,8 +1,9 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EmergencyWorkspace } from '../../../ehr-blue/clinical/emergency/EmergencyWorkspace'
 import { emergencyAllergies } from '../../../ehr-blue/clinical/emergency/emergencyAllergies'
+import { EMERGENCY_REDIRECTED } from '../../../ehr-blue/clinical/parts/chart'
 import { formatWhen } from '../../../ehr-blue/clinical/parts/format'
 import { SEVERITY_TONES } from '../../../ehr-blue/clinical/patients/AllergiesCard'
 import { OLD_VITALS_NOTE, OLD_VITALS_NOTE_LATE } from '../../../ehr-blue/clinical/nursing/observations'
@@ -294,6 +295,17 @@ describe('the emergency summary page', () => {
     await renderSummary()
     expect(document.title).toBe('Emergency · Health ID EHR')
     for (const value of [PATIENT_NAME, PATIENT_HID, PATIENT_ID]) expect(document.title).not.toContain(value)
+  })
+
+  it('opened directly, by its address or from Emergency access’s Open summary, does not say it was reached from the Consultation list', async () => {
+    await renderSummary()
+    expect(screen.queryByText(EMERGENCY_REDIRECTED)).toBeNull()
+    cleanup()
+    open('')
+    fireEvent.click(await screen.findByRole('link', { name: 'Open summary' }))
+    await screen.findByRole('heading', { level: 2, name: 'Finished visits' })
+    expect(screen.getByRole('heading', { level: 1, name: 'Emergency summary' })).toBeTruthy()
+    expect(screen.queryByText(EMERGENCY_REDIRECTED)).toBeNull()
   })
 
   it('goes back to Emergency access from its back arrow', async () => {

@@ -4,7 +4,7 @@ import { useLocation, useParams } from 'react-router-dom'
 import { staffApi, type ClinicalRecord, type Encounter } from '../../../staff/api'
 import { refusalText } from '../../../staff/fieldProblem'
 import { REVISION_CONTENT_FIELD, REVISION_REASON_FIELD, encounterTitle } from '../consult/encounters'
-import { ChartGate, useChart, type Chart } from '../parts/chart'
+import { ChartGate, EMERGENCY_NO_OBSERVATIONS, useChart, type Chart } from '../parts/chart'
 import { ActionList, ConfirmAction, DetailGrid, DetailMeta, SavedRecord, VersionsCard, type VersionItem } from '../parts/Detail'
 import { formatWhen } from '../parts/format'
 import type { KeyValue } from '../parts/KeyValueList'
@@ -32,7 +32,7 @@ export function ObservationRecord() {
   return (
     <>
       <RecordHeading title={TITLE} backHref={href()} />
-      <ChartGate>{open => <ObservationLoader chart={open} />}</ChartGate>
+      <ChartGate emergencyNotice={EMERGENCY_NO_OBSERVATIONS}>{open => <ObservationLoader chart={open} />}</ChartGate>
     </>
   )
 }

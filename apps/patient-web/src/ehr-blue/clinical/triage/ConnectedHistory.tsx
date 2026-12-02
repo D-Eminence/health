@@ -2,7 +2,7 @@ import { useId } from 'react'
 import type { ClinicalRecord, Encounter } from '../../../staff/api'
 import { encounterTitle, recordStatus } from '../consult/encounters'
 import { orderPath } from '../consult/orders'
-import { KINDS, orderTitle, type OrderKind } from '../consult/orders/orders'
+import { KINDS, orderStatusLabel, orderTitle, ownDepartment, type OrderKind } from '../consult/orders/orders'
 import { progressDetail } from '../consult/orders/progress'
 import { ListPaging } from '../consult/Notes'
 import { pagerProps, useRecordList, type RecordList } from '../consult/records'
@@ -44,6 +44,8 @@ export function ConnectedHistory({ chart, encounter, owner }: { chart: Chart; en
   const orders: Readonly<Record<OrderKind, RecordList<ClinicalRecord>>> = { laboratory: labs, pharmacy: prescriptions }
 
   // Only this patient's records of this encounter (the page each list shows), as the record's own read keeps them.
+  // This hospital's own laboratory by name, as the consultation's Orders card names it (QA of 1 Dec, item 5).
+  const laboratory = ownDepartment('laboratory', chart.facilityName)
   const mine = (list: RecordList<ClinicalRecord>) => (list.items ?? []).filter(record => record.patientId === chart.patientId && record.encounterId === encounterId)
   const items: HistoryItem[] = [
     {
@@ -63,8 +65,9 @@ export function ConnectedHistory({ chart, encounter, owner }: { chart: Chart; en
       label: `${KINDS[kind].title} · ${orderTitle(kind, record)}`,
       href: opensConsultation ? href.to('consult', orderPath(encounterId, kind, record.id)) : undefined,
       status: recordStatus(record),
+      statusLabel: orderStatusLabel(kind, recordStatus(record)),
       // Its own pharmacy or laboratory progress (ORD-3), as the consultation's order rows say it.
-      detail: progressDetail(kind, record),
+      detail: progressDetail(kind, record, laboratory),
     }))),
     ...mine(notes).filter(isObservation).map(record => ({
       key: `observation-${record.id}`,

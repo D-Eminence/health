@@ -111,8 +111,8 @@ describe('Consultation record: Vitals card', () => {
     const link = await card.findByRole('link', { name: 'Vitals recorded' })
     expect(link.getAttribute('href')).toBe(`/provider/triage/${ENCOUNTER_ID}~vital-1`)
     const row = link.closest('li') as HTMLElement
-    // Classic's vitalSummary (staff/routes/Clinical.tsx:403-413), values as sent.
-    expect(within(row).getByText('BP 120/80 mmHg · 36.60 °C · 80 bpm · SpO₂ 97.50%')).toBeTruthy()
+    // Classic's vitalSummary (staff/routes/Clinical.tsx:403-413), values without padded decimals (QA, 1 Dec 2026).
+    expect(within(row).getByText('BP 120/80 mmHg · 36.6 °C · 80 bpm · SpO₂ 97.5%')).toBeTruthy()
     // Classic's row has a badge only for vitals entered in error (Clinical.tsx:779).
     expect(within(row).queryByText('Final')).toBeNull()
     expect(within(row).getByText(`Recorded: ${formatWhen(VITAL.createdAt)}`)).toBeTruthy()
@@ -124,6 +124,29 @@ describe('Consultation record: Vitals card', () => {
       expect(href).not.toContain(PATIENT_HID)
       expect(href).not.toContain(PATIENT_ID)
     }
+  })
+
+  it('QA 1 Dec 2026: shows each value without padded decimals, keeps real decimals, and carries the High/Low flags and the BMI', async () => {
+    vitals = [{
+      ...VITAL, systolicMmhg: '150.00', diastolicMmhg: '95.00', temperatureC: '37.50', pulseBpm: '45.00',
+      oxygenSaturationPercent: '97.00', weightKg: '70.000', heightCm: '165.00',
+    }]
+    const card = await openEncounter()
+    const row = (await card.findByRole('link', { name: 'Vitals recorded' })).closest('li') as HTMLElement
+    const line = within(row).getByText(/^BP 150\/95 mmHg/)
+    // As the vitals entry flags them (ranges.ts): blood pressure High, pulse Low; BMI 70 / 1.65² from the same reading.
+    expect(line.textContent).toBe('BP 150/95 mmHg High · 37.5 °C · 45 bpm Low · SpO₂ 97% · 70 kg · 165 cm · BMI 25.7 kg/m²')
+    expect(within(line).getByText('High')).toBeTruthy()
+    expect(within(line).getByText('Low')).toBeTruthy()
+    expect(row.textContent).not.toMatch(/\d\.0+\b/)
+  })
+
+  it('keeps a real decimal of a weight and works the BMI out from it', async () => {
+    vitals = [{ ...VITAL, systolicMmhg: undefined, diastolicMmhg: undefined, temperatureC: undefined, pulseBpm: undefined,
+      oxygenSaturationPercent: undefined, weightKg: '70.500', heightCm: '165.00' }]
+    const card = await openEncounter()
+    const row = (await card.findByRole('link', { name: 'Vitals recorded' })).closest('li') as HTMLElement
+    expect(within(row).getByText('70.5 kg · 165 cm · BMI 25.9 kg/m²')).toBeTruthy()
   })
 
   it('says, in the card, while the vitals are read and when they can’t be', async () => {
@@ -161,10 +184,24 @@ describe('Consultation record: Vitals card', () => {
     expect(await card.findByText('Corrected (correction 1): BP 118/76 mmHg · 92 bpm')).toBeTruthy()
     expect(card.getByText('Reason: Repeat reading')).toBeTruthy()
     expect(card.getByText(`Corrected at: ${formatWhen(CORRECTION.createdAt)}`)).toBeTruthy()
-    expect(card.getByText('Originally recorded: BP 120/80 mmHg · 36.60 °C · 80 bpm · SpO₂ 97.50%')).toBeTruthy()
+    expect(card.getByText('Originally recorded: BP 120/80 mmHg · 36.6 °C · 80 bpm · SpO₂ 97.5%')).toBeTruthy()
     expect(card.getAllByText(/BP 120\/80 mmHg/)).toHaveLength(1)
     // Today's read of the corrections, no access re-check of its own.
     expect(api.vitalCorrections).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'vital-1')
+  })
+
+  it('QA 1 Dec 2026: flags the corrected and the first values, without padded decimals, with the BMI of each', async () => {
+    vitals = [{ ...CORRECTED, pulseBpm: '45.00', weightKg: '70.000', heightCm: '165.00' }]
+    api.vitalCorrections.mockResolvedValue([{
+      ...CORRECTION, replacementValues: { systolicMmhg: '160.00', diastolicMmhg: '90.00', pulseBpm: '130.00', weightKg: '70.500', heightCm: '165.00' },
+    }])
+    const card = await openEncounter()
+    const corrected = await card.findByText(/^Corrected \(correction 1\):/)
+    expect(corrected.textContent).toBe('Corrected (correction 1): BP 160/90 mmHg High · 130 bpm High · 70.5 kg · 165 cm · BMI 25.9 kg/m²')
+    expect(within(corrected).getAllByText('High')).toHaveLength(2)
+    const original = card.getByText(/^Originally recorded:/)
+    expect(original.textContent).toBe('Originally recorded: BP 120/80 mmHg · 36.6 °C · 45 bpm Low · SpO₂ 97.5% · 70 kg · 165 cm · BMI 25.7 kg/m²')
+    expect(within(original).getByText('Low')).toBeTruthy()
   })
 
   it('says it is loading the correction, and never shows the first values as current meanwhile', async () => {

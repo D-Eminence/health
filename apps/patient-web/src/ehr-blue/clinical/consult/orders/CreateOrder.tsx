@@ -19,10 +19,11 @@ import { useConfirm } from '../../parts/confirm'
 import { ErrorBox, Loading, RecordHeading } from '../../parts/Notices'
 import { RecordForm, type FieldDef, type FieldErrors, type FormValue, type FormValues, type SubmitOutcome } from '../../parts/RecordForm'
 import { useWorkspaceHref } from '../../parts/Workspace'
+import { markListChanged } from '../records'
 import {
   checkDetails, detailsBody, detailsRefusal, fillsDetails, ROUTED_DETAILS_NOT_SENT, takesDispensingDetails, withDetailFields,
 } from '../../../prescriptionDetails'
-import { KINDS, learnFrom, orderRights, patientWord, sentFrom, useFlash, type CreateWarning, type OrderKind, type Sent } from './orders'
+import { KINDS, learnFrom, orderRights, ownDepartment, patientWord, sentFrom, useFlash, type CreateWarning, type OrderKind, type Sent } from './orders'
 import { ACK_REFUSED_ERROR, checkAllergies, MEDICINE_CHANGED_ERROR, warnAfterRefusal } from './prescribingAllergies'
 import { DestinationFields, type RouteErrors } from './Routing'
 import {
@@ -163,6 +164,15 @@ function medicineOf(values: FormValues): WarnedMedicine {
   return { display: value(values, 'medicationDisplay') }
 }
 
+/**
+ * A create that failed with no clear answer (no answer, a timeout or a server failure) may have been saved even so; a
+ * refusal (any other 4xx) saved nothing.
+ */
+function mayHaveSaved(caught: unknown): boolean {
+  if (!isHidApiError(caught)) return true
+  return caught.status === 0 || caught.status === 408 || caught.status >= 500
+}
+
 /** One Idempotency-Key per attempt: the same values sent again are the same create. */
 function useAttempt() {
   const attempt = useRef<{ signature: string; key: string } | null>(null)
@@ -261,6 +271,8 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
     }
     // The create's digest covers the acknowledgement: another reason or token is another create.
     const key = attempt.key(JSON.stringify(['prescriptions', values, acknowledgement, ...details ? [true] : []]))
+    // The save was sent: one that fails with no clear answer may have been saved even so (a timeout after EHR saved it).
+    let sent = false
     try {
       if (!chart.canWrite) throw new PlainError(NO_CHANGES)
       await chart.verify()
@@ -278,8 +290,11 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
           return { formError: ALLERGY_GO_AHEAD_ERROR }
         }
       }
+      sent = true
       const saved = await staffApi.createRecord(chart.facilityId, chart.patientId, encounterId, 'prescriptions',
         withAllergyAcknowledgement(body, acknowledgement), key)
+      // The consultation's Orders list shows it as soon as the consultation opens again.
+      markListChanged(chart, encounterId, 'prescriptions', saved)
       attempt.clear()
       ack.clear()
       if (typeof saved?.id === 'string') {
@@ -292,6 +307,9 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
       setEntered({})
       setForm(count => count + 1)
     } catch (caught) {
+      // A save sent with no clear answer may have been saved even so: the consultation's Orders list is read afresh when
+      // it opens again.
+      if (sent && mayHaveSaved(caught)) markListChanged(chart, encounterId, 'prescriptions')
       // The EHR's own check refused the save (a draft is checked too): the warning it gives, "changed" when this save
       // carried a reason for an older one.
       const refusal = readAllergyRefusal(caught, acknowledgement !== null)
@@ -376,6 +394,8 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
   const routable = rights.canRoute('laboratory')
   const sendingElsewhere = routable && handling === 'route'
   const context: RouteContext = { facilityId: chart.facilityId, orderingFacility: chart.facilityName, patient: patientWord(chart) }
+  // Where an active request goes, by name (QA of 1 Dec, item 5): this hospital's own laboratory.
+  const laboratory = ownDepartment('laboratory', chart.facilityName)
   const { confirm, sheet } = usePatientCheck(chart)
 
   /** What saving does, said before it is done: send to this Lab, send to another laboratory, or keep as a draft. */
@@ -385,7 +405,7 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
     // save stops at the missing choice, said at its field. Never "Save … as a draft?" for a send that can't go yet.
     if (handling === 'route' && routable && choiceProblem(choice, 'lab_request')) return Promise.resolve(true)
     if (handling === 'route' && routable && choice.destination) return confirm(`Send this lab request (${test}) for ${chart.facts.name} to ${choice.destination.facilityName}?`, 'Send lab request')
-    if (handling === 'active' && canSendToLab) return confirm(`Send this lab request (${test}) for ${chart.facts.name}?`, 'Send lab request')
+    if (handling === 'active' && canSendToLab) return confirm(`Send this lab request (${test}) for ${chart.facts.name} to ${laboratory}?`, 'Send lab request')
     return confirm(`Save this lab request (${test}) for ${chart.facts.name} as a draft?`, 'Save draft')
   }
 
@@ -435,6 +455,8 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
     } catch (caught) {
       const handoff = isHidApiError(caught) && (caught.code === 'LAB_HANDOFF_REFUSED' || caught.code === 'LAB_HANDOFF_UNCONFIRMED')
       if (!activeLab || (!handoff && refusedFields(caught).length > 0)) throw caught
+      // The request may have been saved even so: the consultation's Orders list is read afresh when it opens again.
+      markListChanged(chart, encounterId, 'lab-requests')
       if (!handoff) {
         const items = await reload()
         const said = refusalText(caught, 'The lab request could not be created.')
@@ -453,13 +475,14 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
         && item.testCodeSystem === body.testCodeSystem && item.testCode === body.testCode)?.id : undefined
       return open(requestId, { warning }, items)
     }
+    markListChanged(chart, encounterId, 'lab-requests', saved)
     attempt.clear()
     if (activeLab && !saved) {
       await reload()
       return open(undefined, { success: 'Active lab request created; check it in the list.' })
     }
     const outcome: LabOutcome | null = !activeLab ? null : saved.labHandoff === undefined || saved.labHandoff?.state === 'accepted'
-      ? { accepted: true, text: 'Active lab request created and accepted by Lab.' }
+      ? { accepted: true, text: `Lab request created and sent to ${laboratory}.` }
       : labHandoffOutcome(saved.labHandoff ?? null, 'created', canSendToLab)
     const savedId = typeof saved?.id === 'string' ? saved.id : undefined
     // Lab took the request: its page shows it sent, and offers no Send to Lab for this version.
@@ -470,6 +493,7 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
 
   const createAndSend = async (body: Record<string, unknown>, key: string, destination: NonNullable<DestinationChoice['destination']>, attestationTextVersion: string) => {
     const saved = await staffApi.createRecord(chart.facilityId, chart.patientId, encounterId, 'lab-requests', body, key)
+    markListChanged(chart, encounterId, 'lab-requests', saved)
     attempt.clear()
     const savedId = typeof saved?.id === 'string' ? saved.id : undefined
     const savedVersion = rowVersion(saved?.rowVersion)

@@ -3,7 +3,7 @@ import { HidApiError } from '@hid/http'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatWhen } from '../../../ehr-blue/clinical/parts/format'
 import { TriageWorkspace, triageStatus } from '../../../ehr-blue/clinical/triage/TriageWorkspace'
-import { DEMO_HOSPITAL_ID, ENCOUNTER_ID, FACILITY_ID, PATIENT_HID, PATIENT_ID, PATIENT_NAME, activePatient, allowedLookup, labelled, patientBanner, renderPage } from './harness'
+import { DEMO_HOSPITAL_ID, ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_HID, PATIENT_ID, PATIENT_NAME, activePatient, allowedLookup, labelled, patientBanner, renderPage } from './harness'
 import { consultationLabel } from '../../../plainLabels'
 import { vitalName } from '../../../ehr-blue/clinical/triage/vitals'
 import { ALLERGIES_NOT_SHOWN, ALLERGIES_UNREAD, NOTHING_REPORTED } from '../../../ehr-blue/clinical/patients/AllergiesCard'
@@ -191,6 +191,19 @@ describe('Triage & Vitals list', () => {
     expect(screen.getByRole('link', { name: vitalName(VITAL) })).toBeTruthy()
   })
 
+  it('QA 1 Dec 2026: searches the readings as the vitals screens write them, without padded decimals, and by BMI', async () => {
+    vitals = [{ ...VITAL, oxygenSaturationPercent: '94.00', weightKg: '70.000', heightCm: '165.00' }]
+    open()
+    await screen.findByRole('table', { name: 'Triage & Vitals' })
+    const search = screen.getByLabelText('Search Triage & Vitals')
+    for (const words of ['SpO₂ 94%', '70 kg · 165 cm', 'BMI 25.7']) {
+      fireEvent.change(search, { target: { value: words } })
+      expect(screen.getByRole('link', { name: vitalName(VITAL) })).toBeTruthy()
+    }
+    fireEvent.change(search, { target: { value: '94.00' } })
+    expect(screen.getByText('Change your search.')).toBeTruthy()
+  })
+
   it('has today’s empty states: no encounters, and encounters with no vitals', async () => {
     api.encounters.mockResolvedValue({ items: [], nextCursor: null })
     const view = open()
@@ -260,7 +273,7 @@ describe('Triage & Vitals list', () => {
   it('gives an emergency patient the read-only gate: nothing is read or offered here', () => {
     staff.activePatient = activePatient('emergency')
     open()
-    expect(screen.getByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(screen.getByText('Emergency access is read-only: you can’t record vitals.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Create record' })).toBeNull()
     expect(api.encounters).not.toHaveBeenCalled()
     expect(api.records).not.toHaveBeenCalled()
@@ -637,7 +650,7 @@ describe('New triage & vitals', () => {
     view.unmount()
     staff.activePatient = activePatient('emergency')
     open('/new')
-    expect(screen.getByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(screen.getByText('Emergency access is read-only: you can’t record vitals.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Save record' })).toBeNull()
   })
 
@@ -1010,6 +1023,23 @@ describe('Triage & Vitals record', () => {
     const row = (name: string) => within(history()).getByRole('link', { name }).closest('li') as HTMLElement
     expect(within(row('Laboratory · Full blood count')).getByText('Results ready 30 Oct 2026, 11:05')).toBeTruthy()
     expect(row('Pharmacy · Prescription').querySelector('.hid-ehr-clinical-cell-sub')).toBeNull()
+  })
+
+  it('QA 1 Dec, item 5: an active lab request reads "Ordered" in the history, naming the laboratory it went to, as the consultation does', async () => {
+    staff.permissions = [...ALL, 'ehr.lab-request.read', 'ehr.prescription.read']
+    others = {
+      'clinical-notes': [],
+      'lab-requests': [{ ...LAB, status: 'active', ownProgress: { status: 'received', receivedAt: '2026-10-30T09:40:00.000Z', collectedAt: null, lastResultAt: null } }],
+      prescriptions: [{ ...PRESCRIPTION, status: 'active' }],
+    }
+    await openRecord()
+    await waitFor(() => expect(within(history()).queryByText('Loading records…')).toBeNull())
+    const row = (name: string) => within(within(history()).getByRole('link', { name }).closest('li') as HTMLElement)
+    expect(row('Laboratory · Full blood count').getByText('Ordered')).toBeTruthy()
+    expect(row('Laboratory · Full blood count').getByText(`Sent to ${FACILITY_NAME} laboratory at 30 Oct 2026, 10:40`)).toBeTruthy()
+    expect(row('Laboratory · Full blood count').queryByText('Active')).toBeNull()
+    expect(row('Laboratory · Full blood count').queryByText(/^Received/)).toBeNull()
+    expect(row('Pharmacy · Prescription').getByText('Active')).toBeTruthy()
   })
 
   it('audit 15: each kind is read only by a role that may read it; a read in progress or refused says so in the history', async () => {

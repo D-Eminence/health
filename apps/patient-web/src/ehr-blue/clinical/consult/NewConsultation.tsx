@@ -5,13 +5,13 @@ import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { staffApi, type ConsultationInput, type ConsultationSaved, type Encounter } from '../../../staff/api'
 import { FIELDS_REFUSED, refusalText, refusedFields } from '../../../staff/fieldProblem'
-import { ChartGate, useChart, type Chart } from '../parts/chart'
+import { ChartGate, EMERGENCY_NO_CONSULTATION, useChart, type Chart } from '../parts/chart'
 import { RecordHeading } from '../parts/Notices'
 import { RecordForm, type FieldDef, type FieldErrors, type FormValues, type SubmitOutcome } from '../parts/RecordForm'
 import { useWorkspaceHref } from '../parts/Workspace'
 import { AllergyLines, useAllergies } from '../patients/AllergiesCard'
 import {
-  ENCOUNTER_CREATED, ENCOUNTER_NOT_CREATED, ENCOUNTER_TYPES, NEW_DIAGNOSIS_FIELDS, NEW_DIAGNOSIS_INITIAL, NEW_DIAGNOSIS_REFUSED, NEW_TITLE, NOTES_ARE_DRAFTS,
+  CONSULTATION_NOTE_TYPE, ENCOUNTER_CREATED, ENCOUNTER_NOT_CREATED, ENCOUNTER_TYPES, NEW_DIAGNOSIS_FIELDS, NEW_DIAGNOSIS_INITIAL, NEW_DIAGNOSIS_REFUSED, NEW_TITLE, NOTES_ARE_DRAFTS,
   composeNote, encounterTypeLabel, isoNow, newDiagnosisBody, newDiagnosisCheck, refusedFieldErrors, text,
 } from './encounters'
 
@@ -23,7 +23,7 @@ export function NewConsultation() {
   return (
     <>
       <RecordHeading title={NEW_TITLE} backHref={href()} />
-      <ChartGate>{open => <NewConsultationForm chart={open} />}</ChartGate>
+      <ChartGate emergencyNotice={EMERGENCY_NO_CONSULTATION}>{open => <NewConsultationForm chart={open} />}</ChartGate>
     </>
   )
 }
@@ -166,7 +166,7 @@ function NewConsultationForm({ chart }: { chart: Chart }) {
     const diagnosis = newDiagnosisBody(values)
     const input: ConsultationInput = {
       visit: { encounterType: text(values.encounterType), status: 'in_progress', startedAt: current.consultation.startedAt, chiefComplaint },
-      ...(writesNote && content ? { note: { noteType: 'Consultation', title: 'Consultation note', status: 'draft', content } } : {}),
+      ...(writesNote && content ? { note: { noteType: CONSULTATION_NOTE_TYPE, title: 'Consultation note', status: 'draft', content } } : {}),
       ...(writesDiagnosis && diagnosis ? { diagnoses: [diagnosis] } : {}),
     }
     let saved: ConsultationSaved
@@ -216,7 +216,7 @@ function NewConsultationForm({ chart }: { chart: Chart }) {
       const content = noteContent(values)
       if (writesNote && !current.note?.done && content) {
         map = { content: 'note' }
-        const body = { noteType: 'Consultation', title: 'Consultation note', status: 'draft', content }
+        const body = { noteType: CONSULTATION_NOTE_TYPE, title: 'Consultation note', status: 'draft', content }
         current.note = step(current.note, JSON.stringify(body))
         await chart.verify()
         await staffApi.createRecord(chart.facilityId, chart.patientId, encounterId, 'clinical-notes', body, current.note.key)

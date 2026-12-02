@@ -1,9 +1,9 @@
 import { createElement, useEffect, useState } from 'react'
-import { Value } from '../../../kasuwa/parts'
+import { Value, type FlagLevel } from '../../../kasuwa/parts'
 import { staffApi, type ClinicalRecord, type VitalCorrection, type VitalMeasurement, type VitalMeasurements } from '../../../staff/api'
 import { refusalText } from '../../../staff/fieldProblem'
 import type { Chart } from '../parts/chart'
-import { formatWhen } from '../parts/format'
+import { decimalText, formatWhen } from '../parts/format'
 import type { KeyValue } from '../parts/KeyValueList'
 import { vitalFlag, worstFlag } from './ranges'
 
@@ -105,24 +105,68 @@ export function reloadSentence(reload: { readonly failed: string } | { readonly 
 
 export type VitalValues = Readonly<Record<string, unknown>>
 
-/** Today's one-line summary ("BP 120/80 mmHg · 36.6 °C · 72 bpm"), values printed as sent. */
-export function vitalSummary(values: VitalValues) {
-  return [
-    values.systolicMmhg != null && values.diastolicMmhg != null ? `BP ${values.systolicMmhg}/${values.diastolicMmhg} mmHg` : '',
-    values.temperatureC != null ? `${values.temperatureC} °C` : '',
-    values.pulseBpm != null ? `${values.pulseBpm} bpm` : '',
-    values.respiratoryRate != null ? `${values.respiratoryRate} breaths/min` : '',
-    values.oxygenSaturationPercent != null ? `SpO₂ ${values.oxygenSaturationPercent}%` : '',
-    values.weightKg != null ? `${values.weightKg} kg` : '',
-    values.heightCm != null ? `${values.heightCm} cm` : '',
-  ].filter(Boolean).join(' · ')
+/**
+ * A vital's value as every vitals screen shows it (QA, 1 Dec 2026): the EHR answers its decimals padded ("94.00",
+ * "70.000", "165.00"), and the padding goes ("94", "70", "165") while a real decimal stays ("37.5", "70.5"). Worked on
+ * the text, never through a float (decimalText), so a value is never rounded. Display only; '' when not recorded.
+ */
+export function vitalNumber(value: unknown): string {
+  return decimalText(value)
 }
 
-/** As the design prints it: stored decimals ("98.00", "68.400") lose their trailing zeros ("98", "68.4"). Display only. */
-function shown(value: unknown): string {
-  if (value == null || value === '') return ''
-  const text = String(value)
-  return /^-?\d+\.\d*0$/.test(text) ? text.replace(/\.?0+$/, '') : text
+/**
+ * Body mass index to one decimal place, from kilograms and centimetres within the vitals form's own limits; null
+ * otherwise. Worked out for display only, never sent (QA P1-11).
+ */
+export function bodyMassIndex(weightKg: unknown, heightCm: unknown): string | null {
+  const number = (value: unknown) => typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value.trim()) : NaN
+  const weight = number(weightKg)
+  const height = number(heightCm) / 100
+  if (!Number.isFinite(weight) || !Number.isFinite(height) || weight < 0.2 || weight > 700 || height < 0.2 || height > 3) return null
+  return (weight / (height * height)).toFixed(1)
+}
+
+/** One part of a reading's one-line summary ("SpO₂ 92%"), with its flag outside the adult range (ranges.ts). */
+export interface VitalPart {
+  readonly key: string
+  readonly text: string
+  readonly flag: FlagLevel | null
+}
+
+/**
+ * A reading's parts, in today's order ("BP 120/80 mmHg", "36.6 °C", "72 bpm", …), each value through vitalNumber and
+ * flagged as the vitals entry flags it (measurementItems); then the BMI from its weight and height, as the form works it
+ * out. Only what was recorded.
+ */
+export function vitalParts(values: VitalValues): VitalPart[] {
+  const parts: VitalPart[] = []
+  const add = (key: string, value: string, text: string, flag: FlagLevel | null = null) => {
+    if (value) parts.push({ key, text, flag })
+  }
+  const systolic = vitalNumber(values.systolicMmhg)
+  const diastolic = vitalNumber(values.diastolicMmhg)
+  add('bp', systolic && diastolic, `BP ${systolic}/${diastolic} mmHg`,
+    worstFlag(vitalFlag('systolicMmhg', values.systolicMmhg), vitalFlag('diastolicMmhg', values.diastolicMmhg)))
+  const temperature = vitalNumber(values.temperatureC)
+  add('temperatureC', temperature, `${temperature} °C`, vitalFlag('temperatureC', values.temperatureC))
+  const pulse = vitalNumber(values.pulseBpm)
+  add('pulseBpm', pulse, `${pulse} bpm`, vitalFlag('pulseBpm', values.pulseBpm))
+  const respirations = vitalNumber(values.respiratoryRate)
+  add('respiratoryRate', respirations, `${respirations} breaths/min`, vitalFlag('respiratoryRate', values.respiratoryRate))
+  const saturation = vitalNumber(values.oxygenSaturationPercent)
+  add('oxygenSaturationPercent', saturation, `SpO₂ ${saturation}%`, vitalFlag('oxygenSaturationPercent', values.oxygenSaturationPercent))
+  const weight = vitalNumber(values.weightKg)
+  add('weightKg', weight, `${weight} kg`)
+  const height = vitalNumber(values.heightCm)
+  add('heightCm', height, `${height} cm`)
+  const bmi = bodyMassIndex(values.weightKg, values.heightCm)
+  add('bmi', bmi ?? '', `BMI ${bmi} kg/m²`)
+  return parts
+}
+
+/** Today's one-line summary ("BP 120/80 mmHg · 36.6 °C · 72 bpm"), as plain text: the parts of vitalParts. */
+export function vitalSummary(values: VitalValues) {
+  return vitalParts(values).map(part => part.text).join(' · ')
 }
 
 /**
@@ -134,13 +178,13 @@ export function measurementItems(values: VitalValues): KeyValue[] {
   const add = (label: string, value: string, unit: string, flag: ReturnType<typeof vitalFlag>) => {
     if (value) items.push({ label, value: createElement(Value, { value, unit, flag }) })
   }
-  const systolic = shown(values.systolicMmhg)
-  const diastolic = shown(values.diastolicMmhg)
+  const systolic = vitalNumber(values.systolicMmhg)
+  const diastolic = vitalNumber(values.diastolicMmhg)
   add('BP', systolic && diastolic ? `${systolic}/${diastolic}` : '', 'mmHg',
     worstFlag(vitalFlag('systolicMmhg', values.systolicMmhg), vitalFlag('diastolicMmhg', values.diastolicMmhg)))
   for (const name of ['pulseBpm', 'temperatureC', 'oxygenSaturationPercent', 'respiratoryRate', 'weightKg', 'heightCm'] as const) {
     const field = VITAL_FIELDS.find(item => item.name === name)!
-    add(field.label, shown(values[name]), field.unit, vitalFlag(name, values[name]))
+    add(field.label, vitalNumber(values[name]), field.unit, vitalFlag(name, values[name]))
   }
   return items
 }
