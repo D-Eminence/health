@@ -434,7 +434,8 @@ describe('opening a registration from the list', () => {
     expect(within(row).getByText('HID-ZDEMAAA2')).toBeTruthy()
     // Updated when the decision was made, not when the list was read.
     expect(within(row).queryByText(dateText(THREE.updatedAt))).toBeNull()
-    const today = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+    // Lagos's day, as the row shows it: between 23:00 and 24:00 UTC the runner's own day is the day before.
+    const today = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' })
     expect(within(row).getByText(new RegExp(`^${today}, \\d{2}:\\d{2}$`))).toBeTruthy()
     expect(api.listRegistrationCases).toHaveBeenCalledTimes(1)
   })
