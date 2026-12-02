@@ -53,6 +53,12 @@ export function subscribeBillingServed(listener: () => void): () => void {
 /** A number that changes whenever anything was learned: the frame works its pages out again when it does. */
 export function billingServedVersion(): number { return version }
 
+/** What a facility has answered (billingServed), re-rendering the caller when it is learned. */
+export function useBillingServed(facilityId: string | null | undefined): boolean | null {
+  useSyncExternalStore(subscribeBillingServed, billingServedVersion, billingServedVersion)
+  return billingServed(facilityId)
+}
+
 /** For tests: forget what was learned and which facilities were asked, as a new page would. */
 export function forgetBillingServed(): void {
   served.clear()

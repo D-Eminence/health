@@ -349,3 +349,62 @@ describe('behind the gateway, which answers billing’s 503 as its own 503 UPSTR
     expect(screen.getByRole('button', { name: 'Try again' })).toBeDefined()
   }, 20000)
 })
+
+/*
+ * Home's live billing card while its first read is on its way (the coordinator's review, item 4): until billing has
+ * answered at the facility it draws nothing, not even its loading rows, so at a demo facility the card does not appear
+ * and then go on the gateway's 503. It appears with its figures once the read answers. Once billing has answered there,
+ * a later read shows its loading rows as before, and so does a real facility, where the card shows only after that.
+ */
+const LOADING_BILLING = 'Loading today’s billing'
+
+/** An answer held until the test lets it go. */
+function held(): { answer: Answer; release: (response: Response) => void } {
+  let release: (response: Response) => void = () => {}
+  const waiting = new Promise<Response>(resolve => { release = resolve })
+  return { answer: () => waiting, release }
+}
+
+describe('Home’s billing card while its first read is on its way', () => {
+  it('draws nothing at Demo Hospital until billing answers, then shows today’s figures', async () => {
+    const demo = facility(DEMO_HOSPITAL, 'Demo Hospital', [...CLINICAL, ...BILLING], ['org_admin'])
+    const summary = held()
+    const sent = serve({ [SESSION]: [sessionAt(demo, [demo])], [SUMMARY_ROUTE]: [summary.answer] })
+    await openStaffApp('/provider')
+    await screen.findByRole('navigation', { name: 'Main navigation' })
+    await waitFor(() => expect(sent.filter(request => request.route === SUMMARY_ROUTE)).toHaveLength(1))
+    await act(async () => {})
+    expect(screen.queryByRole('region', { name: 'Patient billing today' })).toBeNull()
+    expect(screen.queryByRole('status', { name: LOADING_BILLING })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Open payments' })).toBeNull()
+    await act(async () => { summary.release(json(SUMMARY)) })
+    const card = await screen.findByRole('region', { name: 'Patient billing today' })
+    expect(within(card).getByText('Today · 3 bills')).toBeDefined()
+    expect(within(card).getByText('₦3,000.00')).toBeDefined()
+    expect(within(card).queryByRole('status', { name: LOADING_BILLING })).toBeNull()
+  })
+
+  it('shows its loading rows at Demo Hospital on a later read, once billing has answered there', async () => {
+    const demo = facility(DEMO_HOSPITAL, 'Demo Hospital', [...CLINICAL, ...BILLING], ['org_admin'])
+    const { learnBillingServed } = await import('../../../../ehr-blue/departments/commerce/served')
+    learnBillingServed(DEMO_HOSPITAL, true)
+    const summary = held()
+    serve({ [SESSION]: [sessionAt(demo, [demo])], [SUMMARY_ROUTE]: [summary.answer] })
+    await openStaffApp('/provider')
+    const card = await screen.findByRole('region', { name: 'Patient billing today' })
+    expect(within(card).getByRole('status', { name: LOADING_BILLING })).toBeDefined()
+    await act(async () => { summary.release(json(SUMMARY)) })
+    expect(await within(card).findByText('Today · 3 bills')).toBeDefined()
+  })
+
+  it('shows its loading rows at a real facility once billing has answered there, as before', async () => {
+    const here = riverside([...CLINICAL, ...BILLING])
+    const summary = held()
+    serve({ [SESSION]: [sessionAt(here, [here])], [SUMMARY_ROUTE]: [() => json(SUMMARY), summary.answer] })
+    await openStaffApp('/provider')
+    const card = await screen.findByRole('region', { name: 'Patient billing today' }, { timeout: 5000 })
+    expect(within(card).getByRole('status', { name: LOADING_BILLING })).toBeDefined()
+    await act(async () => { summary.release(json(SUMMARY)) })
+    expect(await within(card).findByText('Today · 3 bills')).toBeDefined()
+  })
+})

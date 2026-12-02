@@ -186,6 +186,35 @@ describe('The chart summary on the patient page', () => {
     expect(lab.textContent).not.toContain('Received')
   })
 
+  it('says an open lab request whose progress the laboratory could not give is Ordered, with its progress not available', async () => {
+    const answer = fullAnswer()
+    answer.sections.openLabRequests.items[0]!.ownProgress = { status: 'unknown', receivedAt: null, collectedAt: null, lastResultAt: null }
+    api.chartSummary.mockResolvedValue(answer)
+    openPatient()
+    await summaryShown()
+    const lab = within(section('Open lab requests')).getByRole('link', { name: /^Malaria parasite smear/ })
+    // ownProgressWords' `unknown`, under orderStatusLabel's Ordered, as today.
+    expect(within(lab).getByText('Ordered')).toBeTruthy()
+    expect(within(lab).getByText(PROGRESS_UNKNOWN)).toBeTruthy()
+    expect(lab.textContent).not.toContain('Sent to')
+  })
+
+  it('says an open lab request put on hold is On hold, never Ordered, with where it was sent', async () => {
+    const answer = fullAnswer()
+    const receivedAt = '2026-11-18T08:30:00.000Z'
+    const item = answer.sections.openLabRequests.items[0]!
+    item.status = 'on_hold'
+    item.ownProgress = { status: 'received', receivedAt, collectedAt: null, lastResultAt: null }
+    api.chartSummary.mockResolvedValue(answer)
+    openPatient()
+    await summaryShown()
+    const lab = within(section('Open lab requests')).getByRole('link', { name: /^Malaria parasite smear/ })
+    // orderStatusLabel says Ordered only for an active request: on hold keeps its own words.
+    expect(within(lab).getByText('On hold')).toBeTruthy()
+    expect(within(lab).getByText(`Sent to ${FACILITY_NAME} laboratory at ${progressTime(receivedAt)}`)).toBeTruthy()
+    expect(lab.textContent).not.toContain('Ordered')
+  })
+
   it('QA 1 Dec 2026: shows the latest vitals without padded decimals, with their High/Low flags and the BMI from one reading', async () => {
     const answer = fullAnswer()
     const reading = { recordedAt: '2026-11-18T08:05:00.000Z', vitalId: VITAL_ID, encounterId: ENCOUNTER_ID, corrected: false }

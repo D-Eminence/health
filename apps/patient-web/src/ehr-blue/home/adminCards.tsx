@@ -7,7 +7,7 @@ import { LoadingRows } from '../../kasuwa/parts'
 import { billingTotals, naira, useStaffCount, useStaffHref } from './dashboardCards'
 import { commerce, type BillSummary } from '../departments/commerce/api'
 import { naira as nairaKobo } from '../departments/commerce/money'
-import { quietUntilBillingServed } from '../departments/commerce/served'
+import { quietUntilBillingServed, useBillingServed } from '../departments/commerce/served'
 import { useCommerceRead } from '../departments/commerce/useCommerceRead'
 
 /**
@@ -60,11 +60,16 @@ export function HomeBillingCard() {
  * collected, waived, owed by HMOs and still outstanding, for anyone who reads bills where billing answers. HMO cover is
  * owed, not collected (BILL-8). A 404 (not switched on here) shows nothing, and so does a server error, timeout or lost
  * connection until billing has answered at the facility (quietUntilBillingServed: the gateway's 503 UPSTREAM_UNAVAILABLE).
+ * Until billing has answered there, the first read draws nothing while it loads either (as the patient page's
+ * Appointments card, #351), so a demo facility's card does not appear and then go on that 503; it appears when the
+ * read answers. Once billing has answered, a later read shows its loading rows.
  */
 export function HomeBillingTodayCard({ facilityId }: { readonly facilityId: string }) {
   const day = lagosDay()
   const read = useCommerceRead<BillSummary>(`bill-summary:${facilityId}:${day}`, signal => commerce.billSummary(facilityId, day, signal))
+  const served = useBillingServed(facilityId)
   if (read.status === 'off' || (read.status === 'error' && !read.data && quietUntilBillingServed(facilityId, read.failure))) return null
+  if (read.status === 'loading' && !read.data && served !== true) return null
   const data = read.data
   return <Card aria-label="Patient billing today">
     <CardHeader as="h2" title="Patient billing" description={data ? `Today · ${data.billCount} ${data.billCount === 1 ? 'bill' : 'bills'}` : 'Today'} icon={ReceiptText} />
