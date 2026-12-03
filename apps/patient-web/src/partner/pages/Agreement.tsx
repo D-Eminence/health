@@ -69,7 +69,11 @@ export function AgreementPage() {
     {accepted && <Alert intent="success" size="sm">You accepted version {me.agreement.acceptedVersion} of the agreement.</Alert>}
     {agreement.loading && !text ? <LoadingRows label="Loading the agreement" />
       : agreement.error && !text ? <Alert intent="error" title="Couldn’t load the agreement"
-        action={<Button size="sm" onClick={agreement.reload}>Try again</Button>}>{agreement.error}</Alert>
+        action={<div className="flex flex-wrap gap-2">
+          <Button size="sm" onClick={agreement.reload}>Try again</Button>
+          {/* While it is required this page is the whole hub, with no other way out: Sign out stays offered. */}
+          {required && <Button size="sm" onClick={() => void signOut()}>Sign out</Button>}
+        </div>}>{agreement.error}</Alert>
         : text ? <Card className="flex flex-col gap-4 p-5 sm:p-6">
           <div>
             <h2 className="m-0 text-title-2 text-ink">{text.title}</h2>

@@ -45,7 +45,7 @@ export function PartnerSignIn({ notice, onSignedIn }: { notice: string | null; o
     }
   }
 
-  return <AuthLayout brandTo="/sign-in" brandLabel={PARTNER_PRODUCT_NAME}
+  return <AuthLayout audience="partner" brandTo="/sign-in" brandLabel={PARTNER_PRODUCT_NAME}
     headerLink={{ to: '/invitation', label: 'Open an invitation' }}
     title="Partner Hub" titleId="partner-sign-in-title" titleAs="p"
     lede="Sign in to see your facilities, your team and your earnings.">

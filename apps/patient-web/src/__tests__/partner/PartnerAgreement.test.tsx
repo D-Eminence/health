@@ -93,4 +93,16 @@ describe('the agreement gate', () => {
     expect(sentTo(calls, 'POST', `${PARTNER}/agreement/acceptances`)).toHaveLength(0)
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy()
   })
+
+  it('offers Sign out with the error when the required agreement cannot be loaded', async () => {
+    const calls = serve({ [ME]: [REQUIRED], [AGREEMENT_ROUTE]: [problem(500, 'INTERNAL_ERROR', 'Something failed.')] })
+    await openHub('/agreement')
+    expect(await screen.findByText('Couldn’t load the agreement')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Accept the agreement' })).toBeNull()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign out' })) })
+    expect(sentTo(calls, 'POST', '/api/v1/auth/logout')).toHaveLength(1)
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy()
+    expectPlainWords()
+  })
 })

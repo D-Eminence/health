@@ -4,7 +4,7 @@ import { WorkEmailRecovery, type WorkEmailRecoveryLayoutProps } from '../../rout
 
 /** The shared auth look, its logo leading to the hub's sign-in. Module-level, so it never remounts. */
 function PartnerLayout({ title, titleId, steps, stepsLabel, children }: WorkEmailRecoveryLayoutProps) {
-  return <AuthLayout brandTo="/sign-in" brandLabel={PARTNER_PRODUCT_NAME} title={title} titleId={titleId} steps={steps}
+  return <AuthLayout audience="partner" brandTo="/sign-in" brandLabel={PARTNER_PRODUCT_NAME} title={title} titleId={titleId} steps={steps}
     stepsLabel={stepsLabel}>{children}</AuthLayout>
 }
 

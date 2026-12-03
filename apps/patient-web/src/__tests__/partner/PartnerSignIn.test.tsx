@@ -119,4 +119,17 @@ describe('partner sign-in', () => {
     await waitFor(() => expect(address()).toBe('/sign-in'))
     expect(screen.getByRole('heading', { name: 'Sign in' })).toBeTruthy()
   })
+
+  it('says nothing meant for patients around the partner sign-in, invitation or recovery', async () => {
+    for (const path of ['/sign-in', '/invitation', '/recover']) {
+      serve({ [SESSION]: [signedOut()], [REFRESH]: [signedOut()] })
+      const view = await openHub(path)
+      await screen.findByText('Partner Hub', { selector: '.auth-aside-headline' })
+      const text = document.body.textContent ?? ''
+      expect(text).not.toContain('You choose who can see your records')
+      expect(text).not.toContain('Your health, one ID.')
+      expect(text).not.toContain('Who has opened your record')
+      view.unmount(); vi.unstubAllGlobals(); vi.resetModules()
+    }
+  })
 })

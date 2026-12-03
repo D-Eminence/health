@@ -176,3 +176,29 @@ describe('the 30 minutes an opened invitation lasts', () => {
     expect(sentTo(calls, 'POST', `${PARTNER}/invitations/accept`)).toHaveLength(0)
   })
 })
+
+describe('the link kept while the invitation is open', () => {
+  const kept = () => (window.history.state as Record<string, unknown> | null)?.hidPartnerInvitation
+
+  it('keeps the link in this history entry only until the invitation is accepted', async () => {
+    withLink()
+    routes({ [OPEN]: [json(OPENED)], [ACCEPT]: [json({ accepted: true })] })
+    await openHub('/invitation')
+    expect(kept()).toEqual({ invitationId: INVITATION_ID, token: TOKEN })
+    await press('Continue')
+    fireEvent.change(await screen.findByLabelText('New password'), { target: { value: 'a long fictional password' } })
+    await press('Set password and join')
+    expect(await screen.findByRole('heading', { name: 'You’ve joined the Partner Hub' })).toBeTruthy()
+    expect(kept()).toBeUndefined()
+  })
+
+  it('drops it when the invitation was already accepted', async () => {
+    withLink()
+    routes({ [OPEN]: [problem(409, 'INVITATION_USED', 'Used')] })
+    await openHub('/invitation')
+    expect(kept()).toBeTruthy()
+    await press('Continue')
+    await screen.findByText(/already been accepted/)
+    expect(kept()).toBeUndefined()
+  })
+})

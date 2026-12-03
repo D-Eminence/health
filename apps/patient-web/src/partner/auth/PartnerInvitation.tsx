@@ -27,12 +27,15 @@ export const OPENED_FOR_MS = 30 * 60_000
 const HISTORY_KEY = 'hidPartnerInvitation'
 const CODE = /^\d{8}$/
 
-/** The link in the address, moved into this history entry (so a reload still has it); or the one kept there. */
+/**
+ * The link in the address, moved into this history entry's state (so a reload still has it); or the one kept there.
+ * The secret leaves the address (so it is never shown, bookmarked or sent as a referrer), but the browser keeps the
+ * entry's state, and may restore it with the session, until `forgetLink` clears it once the invitation is used.
+ */
 function takeLinkFromAddress(): InvitationLink | null {
   const fromHash = invitationLinkOf(window.location.hash)
   const state = (window.history.state ?? {}) as Record<string, unknown>
   if (window.location.hash) {
-    // The secret leaves the address whatever its shape: it is never shown, kept in history or sent anywhere else.
     try {
       window.history.replaceState({ ...state, ...(fromHash ? { [HISTORY_KEY]: fromHash } : {}) }, '',
         `${window.location.pathname}${window.location.search}`)
@@ -42,6 +45,14 @@ function takeLinkFromAddress(): InvitationLink | null {
   const kept = state[HISTORY_KEY] as Partial<InvitationLink> | undefined
   return kept && typeof kept.invitationId === 'string' && typeof kept.token === 'string'
     ? invitationLinkOf(`${kept.invitationId}.${kept.token}`) : null
+}
+
+/** Drops the kept link from this history entry: once the invitation is accepted (or already was), nothing needs it. */
+function forgetLink(): void {
+  const state = window.history.state as Record<string, unknown> | null
+  if (!state || !(HISTORY_KEY in state)) return
+  const { [HISTORY_KEY]: _dropped, ...rest } = state
+  try { window.history.replaceState(rest, '') } catch { /* nothing more to do */ }
 }
 
 const ALREADY_ACCEPTED = 'This invitation has already been accepted. Sign in with your email and password.'
@@ -96,6 +107,7 @@ export function PartnerInvitation({ now = Date.now }: { now?: () => number }) {
   const fail = (caught: unknown) => {
     setError(invitationProblem(caught))
     setUsed(usedAlready(caught))
+    if (usedAlready(caught)) forgetLink()
   }
   const freshCheck = () => { setToken(null); setResetKey(value => value + 1) }
 
@@ -128,6 +140,7 @@ export function PartnerInvitation({ now = Date.now }: { now?: () => number }) {
       if (step.linkRequired) await partnerApi.acceptInvitationSignedIn(password, token)
       else await partnerApi.acceptInvitation(password)
       setPassword('')
+      forgetLink()
       setStep({ kind: 'done', email: step.invitation.email })
     } catch (caught) {
       if (isHidApiError(caught) && caught.code === 'LINK_REQUIRED') {
@@ -146,7 +159,7 @@ export function PartnerInvitation({ now = Date.now }: { now?: () => number }) {
     {error}{used && <> <Link to="/sign-in">Sign in</Link></>}
   </Alert>
 
-  return <AuthLayout brandTo="/sign-in" brandLabel={PARTNER_PRODUCT_NAME} headerLink={{ to: '/sign-in', label: 'Sign in' }}
+  return <AuthLayout audience="partner" brandTo="/sign-in" brandLabel={PARTNER_PRODUCT_NAME} headerLink={{ to: '/sign-in', label: 'Sign in' }}
     title="Partner Hub" titleId="partner-invitation-title" titleAs="p" lede="Join Health ID’s partner network.">
     <div className="flex flex-col gap-5">
       {step.kind === 'open' && <>
