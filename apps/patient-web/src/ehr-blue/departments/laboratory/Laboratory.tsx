@@ -15,7 +15,7 @@ import { useLateCorrectionServed } from '../../../lateCorrectionServed'
 import { useCannotCompleteServed } from '../../../cannotCompleteServed'
 import type { PaymentSettings } from '../commerce/api'
 import { BillBadge } from '../commerce/BillBadge'
-import { pointOfCareOpen } from '../commerce/served'
+import { labCounterOpen, pointOfCareOpen } from '../commerce/served'
 import { useDeptAccess } from '../parts/access'
 import { DeptEmbedded } from '../parts/DeptEmbedded'
 import { DeptNotice } from '../parts/DeptNotice'
@@ -204,8 +204,9 @@ export function Laboratory() {
           {/* Busy while the list is read, but never disabled: a disabled button would lose the focus it has. */}
           <Button icon={RotateCcw} aria-busy={list.loading || undefined} aria-disabled={list.loading || undefined}
             onClick={() => { if (!list.loading) void list.refresh() }}>Refresh</Button>
-          {/* New request is point of care, which Health ID does not serve yet: offered only where it may answer (commerce/served.ts). */}
-          {permissions.includes('lab.walk-in.create') && pointOfCareOpen(facilityId) ? <Button variant="primary" icon={Plus} to="/provider/laboratory/new">New request</Button> : null}
+          {/* A walk-in request is the lab counter, which no Health ID release serves yet (not part of billing release 1): offered
+              only where its page is (labCounterOpen, commerce/served.ts), never at a facility only because billing answers there. */}
+          {permissions.includes('lab.walk-in.create') && labCounterOpen(facilityId) ? <Button variant="primary" icon={Plus} to="/provider/laboratory/new">New request</Button> : null}
         </>} />
       <StandaloneWorkNote facility={facility} kind="laboratory" ordersOn={read.value?.crossFacilityOrders === true} receives={receives} />
       {/* Lab lists a doctor's request at this facility only to someone holding their own access to that patient (hid-system

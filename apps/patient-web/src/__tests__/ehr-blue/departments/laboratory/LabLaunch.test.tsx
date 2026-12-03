@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import type { LabAccession, LabExecution, LabResult, LabResultRevision, LabSpecimen, LabWorkItem } from '../../../../staff/api'
 import { forgetReceiving } from '../../../../staff/orderRoutes'
+import { forgetBillingServed, learnBillingServed } from '../../../../ehr-blue/departments/commerce/served'
 import { forgetCannotCompleteServed } from '../../../../cannotCompleteServed'
 import { forgetLateCorrectionServed } from '../../../../lateCorrectionServed'
 import { forgetWrongPatientServed } from '../../../../wrongPatientServed'
@@ -172,7 +173,7 @@ beforeEach(() => {
   api.labWorkItems.mockResolvedValue({ items: [] })
   api.labExecutions.mockResolvedValue({ items: [] })
   routes.incoming.mockResolvedValue({ items: [], crossFacilityOrders: true, crossFacilityWork: true })
-  forgetReceiving(); forgetCannotCompleteServed(); forgetLateCorrectionServed(); forgetWrongPatientServed()
+  forgetReceiving(); forgetCannotCompleteServed(); forgetLateCorrectionServed(); forgetWrongPatientServed(); forgetBillingServed()
 })
 afterEach(() => {
   // Nothing outside the provided staff API members was reached for, and nothing kept in the browser.
@@ -180,7 +181,7 @@ afterEach(() => {
   expect(window.localStorage.length).toBe(0)
   expect(window.sessionStorage.length).toBe(0)
   vi.unstubAllEnvs()
-  forgetReceiving(); forgetCannotCompleteServed(); forgetLateCorrectionServed(); forgetWrongPatientServed()
+  forgetReceiving(); forgetCannotCompleteServed(); forgetLateCorrectionServed(); forgetWrongPatientServed(); forgetBillingServed()
 })
 
 describe('lab launch: finished work reaches Done, and Results only says what it knows', () => {
@@ -444,7 +445,7 @@ describe('lab launch: lists and pages in plain words (loading, empty, access, cl
     expect(stageTabs().map(([text]) => text)).toEqual(['Waiting for sample1', 'Testing0', 'Enter results0', 'Check & release0', 'Done0'])
   })
 
-  it('offers New request only where point of care is open', async () => {
+  it('offers New request only where the lab counter is open, as its page (labCounterOpen)', async () => {
     as([...WORK, 'lab.walk-in.create'], { id: REAL_LAB })
     api.labWorkItems.mockResolvedValue({ items: [workItem()] })
     const { unmount } = renderPage()
@@ -452,6 +453,14 @@ describe('lab launch: lists and pages in plain words (loading, empty, access, cl
     expect(screen.queryByRole('link', { name: 'New request' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'New request' })).toBeNull()
     unmount()
+    // Billing answering at a real facility (release 1) opens the billing pages there, not the lab counter: walk-ins are
+    // served by no release yet, so New request stays away, as its page does.
+    learnBillingServed(REAL_LAB, true)
+    const again = renderPage()
+    await findCard('Haemoglobin')
+    expect(screen.queryByRole('link', { name: 'New request' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'New request' })).toBeNull()
+    again.unmount()
     // At the demo laboratory, where it may answer, it stays.
     as([...WORK, 'lab.walk-in.create'])
     renderPage()

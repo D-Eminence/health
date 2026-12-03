@@ -133,7 +133,10 @@ export function accessionCreatedText(accessionNumber: string): string {
   return `Accession ${accessionNumber} created.`
 }
 
-/** A specimen's custody steps (classic SpecimenAction): collect or receive it, or reject it, before or after collection. */
+/**
+ * A specimen's custody steps (classic SpecimenAction): collect or receive it, or reject it. Lab rejects only a sample
+ * already taken (hid-system 0019:184-185), so the blue steps offer Reject only once it is collected (labSteps.tsx).
+ */
 export const SPECIMEN_WORDS = {
   collect: 'Mark collected',
   receive: 'Mark received',
