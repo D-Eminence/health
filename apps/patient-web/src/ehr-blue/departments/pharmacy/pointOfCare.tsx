@@ -15,7 +15,8 @@ import { summaryOf, type WorkItemStock } from './pocFields'
 /*
  * Point of care in the pharmacy and lab flows (docs/POINT_OF_CARE_SPEC.md): what a work item carries of its bill and
  * stock, the facility's payment setup, a drug's picture, and the payment step that stands where Dispense (or Collect
- * sample) would be until the bill is paid or set to follow. The routes are proposed; a 404 says so and nothing pretends.
+ * sample) would be until the bill is paid or set to follow. The routes are BILL-1's; where billing is not switched on
+ * they answer 404, which says so, and nothing pretends.
  */
 
 /** The facility's payment setup (§1), read once per facility. `off` (404): payments aren't on, and nothing is gated. */

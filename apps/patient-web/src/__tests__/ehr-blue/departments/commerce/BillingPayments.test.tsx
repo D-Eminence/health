@@ -784,13 +784,23 @@ describe('Take payment', () => {
     expect(screen.queryByText(/Paracetamol/)).toBeNull()
   })
 
-  it('says to open the day first, with the way to End of day', async () => {
+  it('says to open the day first, with “Open your till” going to End of day', async () => {
     commerceApi.bill = async () => ok(unpaidBill())
     commerceApi.recordPayment = async () => refused('TILL_DAY_NOT_OPEN', 'Open your day first.')
-    renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />)
+    renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />, { route: '/provider/payments' })
     fireEvent.click(await screen.findByRole('button', { name: /Take payment/ }))
     const alert = await screen.findByText('Open your day first.')
-    expect(within(alert.closest('[role]')!.parentElement!).getByRole('link', { name: 'End of day' })).toBeTruthy()
+    expect(within(alert.closest('[role]')!.parentElement!).getByRole('link', { name: 'Open your till' }).getAttribute('href')).toBe('/provider/end-of-day')
+  })
+
+  it('offers no till link to a role that can open no day', async () => {
+    as(CASHIER.filter(code => code !== 'billing.shift.own'))
+    commerceApi.bill = async () => ok(unpaidBill())
+    commerceApi.recordPayment = async () => refused('TILL_DAY_NOT_OPEN', 'Open your day first.')
+    renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />, { route: '/provider/payments' })
+    fireEvent.click(await screen.findByRole('button', { name: /Take payment/ }))
+    const alert = await screen.findByText('Open your day first.')
+    expect(within(alert.closest('[role]')!.parentElement!).queryByRole('link')).toBeNull()
   })
 
   it('refuses more than is due before sending, and says so when the server does', async () => {

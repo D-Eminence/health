@@ -28,6 +28,14 @@ const METHOD_HINT: Readonly<Record<PaymentMethod, string>> = {
   waiver: 'No charge, with a reason. Only staff allowed to waive can use it.',
 }
 
+/**
+ * Counter or cashier, in one plain line under the choice (2A): the setting is the whole facility's, so at a hospital it
+ * moves the pharmacy and the lab together, and with the cashier their own staff can't take payment (hid-system 0160,
+ * PAYMENT_AT_CASHIER_ONLY). Nothing is chosen for the facility: the form starts from what it answered.
+ */
+export const WHERE_EXPLAINED = 'This is one choice for the whole facility. At the counter or Either: pharmacy and lab staff take payment themselves. '
+  + 'At the cashier: only the cashier takes payment, and the pharmacy and the lab send patients there with the bill number.'
+
 /** What a facility with no setup answers (BILL-1 §1): pay at the cashier, cash, POS and transfer, nothing waits for payment. */
 const DEFAULTS: PaymentSettings = {
   wherePaid: 'cashier', methods: ['cash', 'pos', 'transfer'], payBefore: { pharmacy: false, lab: false }, allowDeferredFor: ['emergency'],
@@ -175,6 +183,7 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
               )
             })}
           </div>
+          <p className="m-0 text-[13px] text-ink-2">{WHERE_EXPLAINED}</p>
         </Step>
 
         <Step n={2} title="Ways to pay" hint="Only these show when someone takes payment.">

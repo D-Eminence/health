@@ -472,9 +472,10 @@ describe('payment first', () => {
   const owed = { ...accepted, bill: { billId: 'bill-1', status: 'unpaid', dueKobo: 250_000, receiptNumber: null } } as PharmacyWorkItem
   const paid = { id: 'bill-1', number: 'B-0001', status: 'paid', dueKobo: 0, receiptNumber: 'R-0001' }
 
-  // Payment setup's address is proposed, not served (parity report 3.1 #20): the list never asks for it, so opening it
-  // sends no request that fails, and nothing waits for payment, as today.
-  it('reads no payment settings, so nothing waits for payment even where it would come first', async () => {
+  // Payment setup is read only by a role that may read it (billing.bill.read, BILL-1): a role without it never asks, so
+  // opening the list sends no request that can only fail, and nothing waits for payment (CounterPayment.test.tsx has
+  // the read for a role that holds it).
+  it('reads no payment settings for a role that can’t read bills, so nothing waits for payment even where it would come first', async () => {
     working(ALL)
     api.pharmacyWorkItems.mockResolvedValue({ items: [owed] })
     const paymentSettings = vi.fn(async () => ({ ok: true, data: settings }))
@@ -491,7 +492,7 @@ describe('payment first', () => {
     expect(bill).not.toHaveBeenCalled()
   })
 
-  // The record keeps its payment step for when Health ID serves payment setup and the list passes the settings again.
+  // The record's payment step, once the list passes the payment setup and pay before is switched on.
   it('waits for payment on the record where it comes first: no Dispense until the bill is paid, then the picking view', async () => {
     working(ALL)
     const bill = vi.fn(async () => ({ ok: false, notAvailable: true }))

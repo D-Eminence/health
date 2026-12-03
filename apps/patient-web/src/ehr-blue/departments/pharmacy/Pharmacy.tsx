@@ -35,8 +35,9 @@ import {
 } from './pharmacyText'
 import { useStaffNameLookup } from './staffNames'
 import { BillBadge } from '../commerce/BillBadge'
-import { walkInQueueOpen } from '../commerce/served'
-import { StockLine } from './pointOfCare'
+import type { PaymentSettings } from '../commerce/api'
+import { usePointOfCareOpen, walkInQueueOpen } from '../commerce/served'
+import { StockLine, usePaymentSettings } from './pointOfCare'
 import { billOf, stockOf } from './pocFields'
 
 /** The design's list shows 50 records a page. */
@@ -116,9 +117,13 @@ function PrescriptionQueue() {
   const focus = useFocusById()
   // Who accepted a prescription, by name (SX-9), asked only by an open record that shows an acceptance, once per member.
   const staffName = useStaffNameLookup(facilityId ?? '')
-  // The facility's payment setup (POINT_OF_CARE_SPEC §1), whether a bill must be paid before dispensing, is not read:
-  // its address is proposed, not served (commerce/served.ts), so reading it on every open sent a request that always
-  // failed. Unread, nothing waits for payment, as today. Pass it to the record again once Health ID serves it.
+  // The facility's payment setup (POINT_OF_CARE_SPEC §1, BILL-1): where payment is taken (a record offers Take payment
+  // on an owing bill where the counter takes it, 2A) and whether a bill must be paid before dispensing. Read once per
+  // facility, only where billing answers here and only by a role that may read it (billing.bill.read), so no list open
+  // sends a request that can only fail. Unread, nothing is offered and nothing waits for payment.
+  const billingHere = usePointOfCareOpen(facilityId)
+  const paymentSettings = usePaymentSettings(canRead && billingHere && permissions.includes('billing.bill.read') ? facilityId : undefined)
+  const settings: PaymentSettings | null = paymentSettings.status === 'ready' ? paymentSettings.data : null
 
   // The rows shown: an order this pharmacy couldn't complete and later withdrew as the wrong person is no longer shown.
   const visible = items ? notCompleted.shown(items) : null
@@ -322,7 +327,7 @@ function PrescriptionQueue() {
           ids: new Set(current.facilityId === here ? current.ids : []).add(selected.id) }))}
         said={said.rowSaid(selected.orderRoute?.id)} holds={holds} crossFacilityWork={read.value?.crossFacilityWork}
         onChanged={read.refresh} onBusy={setRecording} onEnded={endedHere} onNotCompleted={notCompletedHere} onReread={said.reread}
-        next={nextItem ? nextItem.medication.display : null} onNext={openNext} onBack={back} staffName={staffName} />}
+        next={nextItem ? nextItem.medication.display : null} onNext={openNext} onBack={back} staffName={staffName} settings={settings} />}
     </DeptPage>
   )
 }
