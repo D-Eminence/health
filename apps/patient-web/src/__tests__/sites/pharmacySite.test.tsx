@@ -223,6 +223,18 @@ describe(`${SITE}, for a cashier`, () => {
     expect(opened).not.toHaveBeenCalled()
   })
 
+  // Old addresses of a prescription or of the counter go where the bare address does, never to those pages' refusal.
+  it.each(['/provider/pharmacy?rx=rx-fictional-1', '/provider/pharmacy/new-sale'])(
+    'holding bills and a day, settles on Sales & receipts from %s, never on a refusal', async path => {
+      await openStaffAt(path, facility(PHARMACY_DEMO, 'Corner Pharmacy (fictional)', ['billing.bill.read', 'billing.shift.own']))
+      await waitFor(() => expect(trail.at(-1)).toBe('/provider/pharmacy/sales'))
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+      expect(trail.at(-1)).toBe('/provider/pharmacy/sales')
+      expect(trail.some(address => address.startsWith('/provider/pharmacy/prescriptions') || address === '/provider/pharmacy/sell')).toBe(false)
+      expect(screen.queryByRole('heading', { level: 1, name: /unavailable$/ })).toBeNull()
+      expect(opened).not.toHaveBeenCalled()
+    })
+
   it('holding only the price list, stays on Home from /provider and /provider/pharmacy, without going round', async () => {
     await openStaffAt('/provider/pharmacy', facility(PHARMACY_DEMO, 'Corner Pharmacy (fictional)', ['billing.catalogue.read']))
     expect(await screen.findByRole('heading', { level: 1, name: /^Good to see you, / })).toBeTruthy()

@@ -13,7 +13,7 @@ import { EndOfDay } from '../commerce/EndOfDay'
 import { PaymentSetup } from '../commerce/PaymentSetup'
 import { PriceList } from '../commerce/PriceList'
 import { BillingHidden } from '../commerce/BillingHidden'
-import { pointOfCareShown } from '../commerce/served'
+import { billingOnly, pointOfCareShown } from '../commerce/served'
 import { pharmacyLanding } from './landing'
 import { Prescriptions } from './Pharmacy'
 import { pharmacyRefusalText } from './pharmacyText'
@@ -52,7 +52,8 @@ function PharmacyUnavailable() {
  * whichever the role may open), /pharmacy?rx=<id> the prescription, /pharmacy/new-sale the counter. A role that may
  * open neither goes to Prescriptions, which says why: never to Sell, which would send it back to /provider, and on the
  * pharmacy. site /provider comes back here. A cashier or billing officer goes to Sales & receipts or the Till once
- * billing answers here, and Home until then (landing.ts): the frame keeps them Home on the Pharmacy site meanwhile.
+ * billing answers here, and Home until then (landing.ts), from any of these addresses: the frame keeps them Home on the
+ * Pharmacy site meanwhile.
  */
 function PharmacyHome() {
   const { rest } = useBluePage()
@@ -61,7 +62,9 @@ function PharmacyHome() {
   const rx = new URLSearchParams(search).get('rx')
   const below = rest.replace(/\/+$/, '')
   const landing = pharmacyLanding(facilityId, permissions, productOf(window.location.hostname, permissions) === 'pharmacy')
-  const to = rx ? `prescriptions/${encodeURIComponent(rx)}` : below === 'new-sale' ? 'sell' : landing
+  // A cashier or billing officer may open neither a prescription nor Sell: an old ?rx= or new-sale address takes them
+  // where the bare address does, never on to those pages' refusal.
+  const to = billingOnly(permissions) ? landing : rx ? `prescriptions/${encodeURIComponent(rx)}` : below === 'new-sale' ? 'sell' : landing
   return <Navigate replace to={to === null ? '/provider' : `/provider/pharmacy/${to}`} />
 }
 
