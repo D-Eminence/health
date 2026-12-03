@@ -52,17 +52,21 @@ describe('Cloudflare Web Analytics on the public site', () => {
       'sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==')
     expect(script.getAttribute('crossorigin')).toBe('anonymous')
     expect(JSON.parse(script.getAttribute('data-cf-beacon') ?? '')).toEqual(
-      { version: '2024.11.0', token: 'c6f1249ec9a44f72aff3a79ec70374be', r: 1, spa: 2 })
+      { token: 'c6f1249ec9a44f72aff3a79ec70374be' })
   })
 
-  it('is the same script as config/production-html-insertions.json holds', async () => {
+  it('is the script Cloudflare injected (same address, integrity and token), configured as the manual snippet', async () => {
     configure('production')
     const { BEACON_CONFIG, BEACON_INTEGRITY, BEACON_SRC } = await import('@/lib/web-analytics')
     const here = dirname(fileURLToPath(import.meta.url))
     const insertions = JSON.parse(readFileSync(resolve(here, '../../../config/production-html-insertions.json'), 'utf8')) as
       { exact_insertions: string[] }
-    expect(insertions.exact_insertions[0]).toBe(`<script type="module" src="${BEACON_SRC}" integrity="${BEACON_INTEGRITY}" `
-      + `data-cf-beacon='${BEACON_CONFIG}' crossorigin="anonymous"></script>`)
+    const injected = insertions.exact_insertions[0]!
+    expect(injected).toContain(`src="${BEACON_SRC}" integrity="${BEACON_INTEGRITY}"`)
+    const injectedConfig = JSON.parse(/data-cf-beacon='([^']+)'/.exec(injected)![1]!) as { token: string, r?: number }
+    expect(JSON.parse(BEACON_CONFIG)).toEqual({ token: injectedConfig.token })
+    // "r":1 sent visits to the site's own /cdn-cgi/rum, which answers 404 once Cloudflare stops injecting the beacon.
+    expect(BEACON_CONFIG).not.toContain('"r"')
   })
 
   it.each(['/pricing', '/pricing/', '/blog/why-every-access-is-recorded', '/products/api', '/provider/complete'])(
