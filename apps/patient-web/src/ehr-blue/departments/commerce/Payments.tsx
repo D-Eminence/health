@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BadgeCheck, Hourglass, Receipt as ReceiptIcon, Search, ShieldCheck, UserRound, Wallet } from 'lucide-react'
 import { Alert, Badge, Button, Card, CardHeader, FilterTabs, Input, PageHeader, Select, timeAgo } from '../../../kasuwa/ui'
 import { LoadingRows, PageState } from '../../../kasuwa/parts'
@@ -62,24 +62,31 @@ function amountWord(bill: Bill): string {
  * (emergency, unknown patient) and paid bills sit behind their own tabs; a source filter (Visit, Pharmacy, Lab) and a
  * search by bill number, receipt number or name (never a Health ID or NIN) narrow it. A bill opens with what can be done
  * to it (BillActions). For billing officers, Outstanding balances: patients who owe and HMOs that owe.
+ *
+ * `takePayment`: the Take payment page, the same list opened on To pay with the search ready for the bill number,
+ * receipt number or name; Take payment on the bill then opens the same drawer.
  */
-export function Payments() {
+export function Payments({ takePayment = false }: { readonly takePayment?: boolean } = {}) {
   const { facilityId, permissions } = useDeptAccess()
   const [area, setArea] = useState<Area>('bills')
-  const canReport = permissions.includes('billing.report.read')
+  const canReport = permissions.includes('billing.report.read') && !takePayment
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Payments" description={area === 'bills' ? 'Bills waiting to be paid.' : 'Money still owed, oldest first.'} />
+      <PageHeader title={takePayment ? 'Take payment' : 'Payments'} description={takePayment ? 'Find the bill by its number, receipt number or the patient’s name, then select Take payment.'
+        : area === 'bills' ? 'Bills waiting to be paid.' : 'Money still owed, oldest first.'} />
       {canReport ? <Segmented<Area> ariaLabel="Show" value={area} onChange={setArea} className="self-start"
         options={[{ value: 'bills', label: 'Bills' }, { value: 'outstanding', label: 'Outstanding balances' }]} /> : null}
-      {facilityId ? area === 'outstanding' && canReport ? <Outstanding facilityId={facilityId} /> : <Bills facilityId={facilityId} /> : null}
+      {facilityId ? area === 'outstanding' && canReport ? <Outstanding facilityId={facilityId} /> : <Bills facilityId={facilityId} focusSearch={takePayment} /> : null}
     </div>
   )
 }
 
-function Bills({ facilityId }: { readonly facilityId: string }) {
+function Bills({ facilityId, focusSearch = false }: { readonly facilityId: string; readonly focusSearch?: boolean }) {
   const { facility, permissions } = useDeptAccess()
   const [view, setView] = useState<View>('to_pay')
+  // Take payment: the search is where the cashier starts, in the commit that shows the page.
+  const search = useRef<HTMLInputElement>(null)
+  useLayoutEffect(() => { if (focusSearch) search.current?.focus() }, [focusSearch])
   const [source, setSource] = useState<SourceFilter>('all')
   const [query, setQuery] = useState('')
   const [q, setQ] = useState('')
@@ -129,7 +136,7 @@ function Bills({ facilityId }: { readonly facilityId: string }) {
           <option value="pharmacy">{SOURCE_LABEL.pharmacy}</option>
           <option value="lab">{SOURCE_LABEL.lab}</option>
         </Select>
-        <Input icon={Search} type="search" aria-label="Search by bill number, receipt number or name" placeholder="Bill, receipt or name"
+        <Input ref={search} icon={Search} type="search" aria-label="Search by bill number, receipt number or name" placeholder="Bill, receipt or name"
           value={query} onChange={event => setQuery(event.target.value)} className="@3xl:w-72"
           aria-invalid={refused || undefined} aria-describedby={refused ? 'payments-search-refused' : undefined} />
       </div>

@@ -408,3 +408,119 @@ describe('Home’s billing card while its first read is on its way', () => {
     expect(await within(card).findByText('Today · 3 bills')).toBeDefined()
   })
 })
+
+/*
+ * The frame's question after a server error (gateway 503, any code, or no answer): it learns nothing, so it is asked
+ * again when the window comes back into focus or into view, or the address changes, at most once a minute and three
+ * more times in the page's life (each server error counts towards the gateway's alarm). Decided by the status alone,
+ * whatever the code. A refusal in billing's own words is an answer. A role that reads no bills is asked through a read
+ * it holds. Every account and facility here is fictional.
+ */
+describe('the frame’s question about billing, asked again after a server error', () => {
+  /** The clock this many milliseconds ahead from now on: the time between two questions, without waiting for it. */
+  function clockAhead(): (ms: number) => void {
+    const real = Date.now.bind(Date)
+    let ahead = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => real() + ahead)
+    return ms => { ahead += ms }
+  }
+  const asked = (sent: readonly Sent[], route = PROBE) => sent.filter(request => request.route === route).length
+  const financeListed = () => linksIn(screen.getByRole('navigation', { name: 'Main navigation' })).includes('Payments')
+  const billingUnavailable = () => json({ type: 'about:blank', title: 'Service unavailable', status: 503,
+    detail: 'Billing is not available just now.', code: 'BILLING_UNAVAILABLE' }, 503)
+  const settle = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) }) }
+
+  it.each([['UPSTREAM_UNAVAILABLE', gateway503], ['BILLING_UNAVAILABLE', billingUnavailable]])(
+    'hides billing after a 503 %s, then asks again when the window comes back a minute later, and lists Finance once it answers',
+    async (_code, unavailable) => {
+      const ahead = clockAhead()
+      const here = riverside([...CLINICAL, ...BILLING])
+      const sent = serve({ [SESSION]: [sessionAt(here, [here])], [PROBE]: [unavailable, unavailable, unavailable, () => json(SUMMARY), () => json(SUMMARY)] })
+      await openStaffApp('/provider')
+      await screen.findByRole('navigation', { name: 'Main navigation' })
+      await waitFor(() => expect(asked(sent)).toBe(3), { timeout: 5000 })
+      await settle()
+      expect(financeListed()).toBe(false)
+      // Back within the minute: not asked again.
+      await act(async () => { window.dispatchEvent(new Event('focus')) })
+      await settle()
+      expect(asked(sent)).toBe(3)
+      ahead(60_000)
+      await act(async () => { window.dispatchEvent(new Event('focus')) })
+      await waitFor(() => expect(asked(sent)).toBeGreaterThanOrEqual(4))
+      await waitFor(() => expect(financeListed()).toBe(true))
+    }, 20000)
+
+  it('asks again when the page comes back into view, and when the address changes', async () => {
+    const ahead = clockAhead()
+    const here = riverside([...CLINICAL, ...BILLING])
+    const sent = serve({ [SESSION]: [sessionAt(here, [here])], [PROBE]: [...gatewayDown(), ...gatewayDown(), () => json(SUMMARY), () => json(SUMMARY)],
+    })
+    await openStaffApp('/provider')
+    await screen.findByRole('navigation', { name: 'Main navigation' })
+    await waitFor(() => expect(asked(sent)).toBe(3), { timeout: 5000 })
+    await settle()
+    ahead(60_000)
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    await waitFor(() => expect(asked(sent)).toBe(6), { timeout: 5000 })
+    await settle()
+    expect(financeListed()).toBe(false)
+    ahead(60_000)
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Patients' }))
+    await waitFor(() => expect(where()).toBe('/provider/patients'))
+    await waitFor(() => expect(asked(sent)).toBe(7), { timeout: 5000 })
+    await waitFor(() => expect(financeListed()).toBe(true))
+  }, 30000)
+
+  it('asks at most three more times in the page’s life', async () => {
+    const ahead = clockAhead()
+    const here = riverside([...CLINICAL, ...BILLING])
+    const sent = serve({ [SESSION]: [sessionAt(here, [here])], [PROBE]: Array.from({ length: 30 }, () => gateway503) })
+    await openStaffApp('/provider')
+    await screen.findByRole('navigation', { name: 'Main navigation' })
+    await waitFor(() => expect(asked(sent)).toBe(3), { timeout: 5000 })
+    for (let again = 1; again <= 4; again += 1) {
+      await settle()
+      ahead(60_000)
+      await act(async () => { window.dispatchEvent(new Event('focus')) })
+      if (again <= 3) await waitFor(() => expect(asked(sent)).toBe(3 * (again + 1)), { timeout: 5000 })
+    }
+    await settle()
+    // The first question and three more, each tried three times by the client: never a fifth.
+    expect(asked(sent)).toBe(12)
+    expect(financeListed()).toBe(false)
+  }, 60000)
+
+  it('takes a refusal in billing’s own words (403 BILLING_NOT_ALLOWED) as billing answering, and asks no more', async () => {
+    const ahead = clockAhead()
+    const here = riverside([...CLINICAL, ...BILLING])
+    const sent = serve({ [SESSION]: [sessionAt(here, [here])],
+      [PROBE]: [() => json({ code: 'BILLING_NOT_ALLOWED', detail: 'Not for this role.' }, 403), () => json(SUMMARY)] })
+    await openStaffApp('/provider')
+    await waitFor(() => expect(financeListed()).toBe(true))
+    await settle()
+    // Home's billing card reads today's figures once billing has answered: that read, and no more questions.
+    const before = asked(sent)
+    ahead(60_000)
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    await settle()
+    expect(asked(sent)).toBe(before)
+  })
+
+  it('asks a role that reads no bills through the price list, and lists Price list once it answers', async () => {
+    const here = riverside([...CLINICAL, 'billing.catalogue.read'])
+    const sent = serve({ [SESSION]: [sessionAt(here, [here])], [CATALOGUE]: [() => json({ items: [], page: 1, pageSize: 50, more: false })] })
+    await openStaffApp('/provider')
+    await waitFor(() => expect(linksIn(screen.getByRole('navigation', { name: 'Main navigation' }))).toContain('Price list'))
+    expect(asked(sent, CATALOGUE)).toBe(1)
+    expect(asked(sent)).toBe(0)
+  })
+
+  it('asks a role that only oversees the days through every day’s list', async () => {
+    const here = riverside([...CLINICAL, 'billing.shift.manage'])
+    const sent = serve({ [SESSION]: [sessionAt(here, [here])], 'GET /api/v1/commercial/shifts': [() => json({ items: [], nextPage: null })] })
+    await openStaffApp('/provider')
+    await waitFor(() => expect(linksIn(screen.getByRole('navigation', { name: 'Main navigation' }))).toContain('End of day'))
+    expect(asked(sent, 'GET /api/v1/commercial/shifts')).toBe(1)
+  })
+})

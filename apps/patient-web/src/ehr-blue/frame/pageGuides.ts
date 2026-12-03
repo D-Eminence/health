@@ -180,13 +180,27 @@ export const PAGE_GUIDES: Readonly<Record<string, PageGuide>> = {
     purpose: 'Bills across the facility: what is still to pay, transfers to confirm, and what is paid.',
     steps: ['Choose a tab: To pay, Waiting for check, Bill follows or Paid.', 'Select View bill, or Take payment to record a payment.'],
   },
+  'take-payment': {
+    purpose: 'Take a patient’s payment: find their bill, then record what they pay.',
+    steps: [
+      'Type the bill number (as on the slip), the receipt number or the start of the patient’s name in the search box.',
+      'On the bill, select Take payment.',
+      'Choose how they pay, check the amount and select Take payment.',
+    ],
+    tips: ['A payment needs the day open first: open it in End of day.'],
+  },
   'price-list': {
     purpose: 'The facility’s prices for drugs, lab tests and other items.',
     steps: ['Filter by Drugs, Lab tests or Other.', 'Select Add item to add one.'],
   },
   'end-of-day': {
-    purpose: 'Open and close each till, and count what was taken.',
-    steps: ['Select a till to open it or close it at the end of the day.'],
+    purpose: 'Open the day before the first payment, and close it at the end: count the cash and see what was taken.',
+    steps: [
+      'Count the cash in the drawer, enter it and select Open day.',
+      'Where each till has its own day, choose the till under Which till? first, and open that till.',
+      'At the end of the day, count the cash again and select Close day.',
+    ],
+    tips: ['Payment setup decides whether the day is the whole facility’s, each cashier’s or each till’s. Those who oversee every day see them all here.'],
   },
   'payment-setup': {
     purpose: 'How patients pay at this facility.',

@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { StaffSession } from '../../../staff/api'
 import { isDemoFacility } from '../../blueFacilities'
 
@@ -62,7 +62,7 @@ export function useBillingServed(facilityId: string | null | undefined): boolean
 /** For tests: forget what was learned and which facilities were asked, as a new page would. */
 export function forgetBillingServed(): void {
   served.clear()
-  asked.clear()
+  probes.clear()
   changed()
 }
 
@@ -113,29 +113,102 @@ export function walkInQueueOpen(facilityId: string | null | undefined): boolean 
   return isDemoFacility(facilityId)
 }
 
-/** The codes that open a billing page: a session holding none of them has no billing page to show, so is not asked. */
-const BILLING_READS: readonly string[] = ['billing.bill.read', 'pharmacy.stock.read']
-const asked = new Set<string>()
+/**
+ * Whether this session's work at its facility is patient billing only: it holds a billing code (the facility's own
+ * subscription, billing.subscription.*, aside) and no clinical, lab, pharmacy, Migrate or outreach code. A cashier or a
+ * billing officer (hid-system 0157), never a pharmacist, lab scientist, doctor or administrator.
+ */
+export function billingOnly(permissions: readonly string[]): boolean {
+  return permissions.some(code => code.startsWith('billing.') && !code.startsWith('billing.subscription.'))
+    && !permissions.some(code => /^(ehr|lab|pharmacy|ocr|outreach)\./.test(code) || code === 'identity.patient.read')
+}
 
 /**
- * Asks once per facility per page life whether billing is served there, for a session that could open a billing page
- * at a facility that is not a demo facility and has not answered yet: GET commercial/bills/summary (or, for someone
- * who keeps stock but reads no bills, GET pharmacy/stock). Numbers only, no patient. The answer teaches
- * learnBillingServed through api.ts. Returns the version of what was learned, so the frame works its pages out again.
+ * The codes that open a billing page, in the order the frame asks by: a session holding none of them has no billing page
+ * to show, so is not asked. Each has a read of its own behind BILL-1's routes, so its answer teaches learnBillingServed.
  */
-export function useBillingProbe(session: StaffSession | null): number {
+const BILLING_READS: readonly string[] = ['billing.bill.read', 'billing.catalogue.read', 'billing.shift.own', 'billing.shift.manage', 'pharmacy.stock.read']
+
+/** At most one question a minute, and at most this many more after the first, per facility per page life. */
+export const BILLING_PROBE_GAP_MS = 60_000
+export const BILLING_PROBE_REASKS = 3
+
+/** Where the frame's question about a facility stands: on its way, or its last answer was a server error or no answer. */
+type Probe = { asks: number; lastAt: number; state: 'asking' | 'unavailable' | 'answered' }
+const probes = new Map<string, Probe>()
+
+/**
+ * What is known of billing at a facility, for the words a page says while it is not shown: 'served' or 'not-served'
+ * once a billing route has answered (learnBillingServed); 'asking' while the frame's question is on its way;
+ * 'unavailable' when it last met a server error or no answer, so it is asked again later; null when nothing was asked or
+ * learned (a session with no billing code, or an answer that says neither).
+ */
+export type BillingProbeState = 'asking' | 'unavailable' | 'served' | 'not-served'
+export function billingProbeState(facilityId: string | null | undefined): BillingProbeState | null {
+  if (!facilityId) return null
+  const learned = billingServed(facilityId)
+  if (learned !== null) return learned ? 'served' : 'not-served'
+  const probe = probes.get(keyOf(facilityId))
+  return probe?.state === 'asking' || probe?.state === 'unavailable' ? probe.state : null
+}
+
+/** The question itself, by the first code the session holds: numbers or one page only, no patient. */
+async function askOnce(facilityId: string, reads: readonly string[]): Promise<{ readonly ok: boolean; readonly notAvailable?: boolean; readonly status?: number }> {
+  const { commerce } = await import('./api')
+  if (reads.includes('billing.bill.read')) return commerce.billSummary(facilityId)
+  if (reads.includes('billing.catalogue.read')) return commerce.catalogueItems(facilityId, {})
+  if (reads.includes('billing.shift.own')) return commerce.currentShift(facilityId)
+  if (reads.includes('billing.shift.manage')) return commerce.shifts(facilityId, {})
+  return commerce.stock(facilityId, {})
+}
+
+/**
+ * Asks a facility whether billing is served there, unless it is being asked, has answered, or was asked under a minute
+ * ago or too often already. Billing's 503 is answered, not thrown, by api.ts, so the answer is read here: a server error
+ * or no answer (any 5xx, status 0, a lost connection) learns nothing and may be asked again; decided by its status alone,
+ * whatever its code (the production gateway renames every 5xx its own 503 UPSTREAM_UNAVAILABLE). A 404 or 501 that is
+ * no missing record, a success, or a refusal in BILL-1's own words is learned by api.ts. Any other refusal (a 403 of the
+ * gateway's) learns nothing and is not asked again.
+ */
+function askBilling(facilityId: string, reads: readonly string[]): void {
+  const key = keyOf(facilityId)
+  const before = probes.get(key)
+  if (before && (before.state !== 'unavailable' || before.asks > BILLING_PROBE_REASKS || Date.now() - before.lastAt < BILLING_PROBE_GAP_MS)) return
+  const probe: Probe = { asks: (before?.asks ?? 0) + 1, lastAt: Date.now(), state: 'asking' }
+  probes.set(key, probe)
+  changed()
+  const settle = (state: Probe['state']) => { if (probes.get(key) === probe) { probe.state = state; changed() } }
+  askOnce(facilityId, reads).then(answer => {
+    const quiet = !answer.ok && !answer.notAvailable && (answer.status === undefined || answer.status === 0 || answer.status >= 500)
+    settle(billingServed(facilityId) === null && quiet ? 'unavailable' : 'answered')
+  }, () => settle('unavailable'))
+}
+
+/**
+ * Asks whether billing is served at the session's facility, for a session that could open a billing page there, at a
+ * facility that is not a demo facility and has not answered yet: GET commercial/bills/summary (or, for a role that
+ * reads no bills, the price list, its own day, every day, or the pharmacy's stock: BILLING_READS). Numbers or one page
+ * only, no patient. The answer teaches learnBillingServed through api.ts. A server error or no answer is asked again
+ * when the window comes back into focus or into view, or the address changes (`at`): at most once a minute and
+ * BILLING_PROBE_REASKS more times in the page's life, as each server error counts towards the gateway's alarm. Returns
+ * the version of what was learned, so the frame works its pages out again.
+ */
+export function useBillingProbe(session: StaffSession | null, at?: string): number {
   const facilityId = session?.actor.facility?.id ?? null
-  const reads = (session?.actor.facility?.permissions ?? []).filter(code => BILLING_READS.includes(code)).join(',')
+  const reads = (session?.actor.facility?.permissions ?? []).filter(code => BILLING_READS.includes(code))
+  const held = reads.join(',')
   const learned = useSyncExternalStore(subscribeBillingServed, billingServedVersion, billingServedVersion)
+  const [returned, setReturned] = useState(0)
   useEffect(() => {
-    if (!facilityId || !reads || isDemoFacility(facilityId) || billingServed(facilityId) !== null) return
-    const key = keyOf(facilityId)
-    if (asked.has(key)) return
-    asked.add(key)
-    void import('./api').then(async ({ commerce }): Promise<unknown> => reads.includes('billing.bill.read')
-      ? commerce.billSummary(facilityId) : commerce.stock(facilityId, {}))
-      .catch(() => { asked.delete(key) })
-  }, [facilityId, reads])
+    const again = () => { if (document.visibilityState !== 'hidden') setReturned(count => count + 1) }
+    window.addEventListener('focus', again)
+    document.addEventListener('visibilitychange', again)
+    return () => { window.removeEventListener('focus', again); document.removeEventListener('visibilitychange', again) }
+  }, [])
+  useEffect(() => {
+    if (!facilityId || !held || isDemoFacility(facilityId) || billingServed(facilityId) !== null) return
+    askBilling(facilityId, held.split(','))
+  }, [facilityId, held, at, returned])
   return learned
 }
 

@@ -1,5 +1,4 @@
-import { financeListed } from '../commerce/page'
-import { productHere } from '../../frame/product'
+import { counterPageListed, counterPriceListListed } from '../commerce/page'
 import { Navigate, useLocation } from 'react-router-dom'
 import { CalendarCheck, PackageOpen, ReceiptText, ShoppingBag, SlidersHorizontal, Tags } from 'lucide-react'
 import { useStaff } from '../../../staff/App'
@@ -13,7 +12,8 @@ import { useDeptAccess } from '../parts/access'
 import { EndOfDay } from '../commerce/EndOfDay'
 import { PaymentSetup } from '../commerce/PaymentSetup'
 import { PriceList } from '../commerce/PriceList'
-import { pointOfCareOpen, pointOfCareShown } from '../commerce/served'
+import { pointOfCareShown } from '../commerce/served'
+import { pharmacyLanding } from './landing'
 import { Prescriptions } from './Pharmacy'
 import { pharmacyRefusalText } from './pharmacyText'
 import { Sales } from './Sales'
@@ -49,22 +49,18 @@ function PharmacyUnavailable() {
  * The old addresses, so nothing breaks: /pharmacy opens the counter in a pharmacy and Prescriptions in a hospital (or
  * whichever the role may open), /pharmacy?rx=<id> the prescription, /pharmacy/new-sale the counter. A role that may
  * open neither goes to Prescriptions, which says why: never to Sell, which would send it back to /provider, and on the
- * pharmacy. site /provider comes back here.
+ * pharmacy. site /provider comes back here. A cashier or billing officer goes to Sales & receipts or the Till once
+ * billing answers here, and Home until then (landing.ts): the frame keeps them Home on the Pharmacy site meanwhile.
  */
 function PharmacyHome() {
   const { rest } = useBluePage()
   const { search } = useLocation()
   const { facilityId, permissions } = useDeptAccess()
-  // Sell shows only where the point-of-care routes may answer: anywhere else the counter is Prescriptions.
-  const counter = pointOfCareOpen(facilityId)
-  const sells = counter && permissions.includes('pharmacy.walk-in.create')
-  const reads = permissions.includes('pharmacy.work-item.read')
   const rx = new URLSearchParams(search).get('rx')
   const below = rest.replace(/\/+$/, '')
-  // `sells` already holds `counter`: at a real facility neither branch picks Sell.
-  const sellFirst = productOf(window.location.hostname, permissions) === 'pharmacy' ? sells : sells && !reads
-  const to = rx ? `prescriptions/${encodeURIComponent(rx)}` : below === 'new-sale' ? 'sell' : sellFirst ? 'sell' : 'prescriptions'
-  return <Navigate replace to={`/provider/pharmacy/${to}`} />
+  const landing = pharmacyLanding(facilityId, permissions, productOf(window.location.hostname, permissions) === 'pharmacy')
+  const to = rx ? `prescriptions/${encodeURIComponent(rx)}` : below === 'new-sale' ? 'sell' : landing
+  return <Navigate replace to={to === null ? '/provider' : `/provider/pharmacy/${to}`} />
 }
 
 export const pharmacyPages: EhrBluePage[] = [
@@ -83,13 +79,13 @@ export const pharmacyPages: EhrBluePage[] = [
     visible: pointOfCareShown },
   { path: 'pharmacy/products', group: GROUP, label: 'Products & prices', permission: 'billing.catalogue.read', status: 'partial', icon: icon(Tags),
     element: <PriceList kinds={['drug', 'other']} title="Products & prices" description="What you sell and what it costs: cash and each HMO’s price." />,
-    visible: pointOfCareShown },
+    visible: pointOfCareShown, listed: counterPriceListListed },
   // The till and payment setup are the facility's, the same pages Finance lists: where Finance is in the menu, they are
   // listed there only, never twice under two names (flow review, 18 Nov 2026). Their addresses still open.
   { path: 'pharmacy/till', group: GROUP, label: 'Till / End of day', permission: 'billing.shift.own', status: 'partial', icon: icon(CalendarCheck), element: <EndOfDay />,
-    visible: pointOfCareShown, listed: session => !(productHere(session) === 'ehr' && financeListed(session)) },
+    visible: pointOfCareShown, listed: counterPageListed },
   { path: 'pharmacy/settings', group: GROUP, label: 'Payment setup', permission: 'billing.settings.manage', status: 'partial', icon: icon(SlidersHorizontal),
-    element: <PaymentSetup />, visible: pointOfCareShown, listed: session => !(productHere(session) === 'ehr' && financeListed(session)) },
+    element: <PaymentSetup />, visible: pointOfCareShown, listed: counterPageListed },
 ]
 
 /** Prescriptions, by the name earlier code knew Pharmacy's page by. */

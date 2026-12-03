@@ -26,7 +26,7 @@ import { RoleDashboard } from './RoleDashboard'
 import { scanAccess } from '../../scanAccess'
 import { fromHere } from '../clinical/parts/cameFrom'
 import { HomeBillingCard, HomeBillingTodayCard, HomePeopleCard } from './adminCards'
-import { usePointOfCareOpen } from '../departments/commerce/served'
+import { billingOnly, usePointOfCareOpen } from '../departments/commerce/served'
 
 const ACTIVITY = ['patients', 'appointments', 'journey', 'triage'] as const
 const MAX_SHORTCUTS = 6
@@ -248,7 +248,8 @@ export function BlueHome() {
         </Card> : null}
         {/* Classic's Workspaces grid and its notes, then its Health ID Migrate card (Dashboard.tsx; parity report 3.3-56,
             3.3-57). */}
-        <WorkspacesCard permissions={permissions} products={session.actor.products} opens={opens} />
+        <WorkspacesCard permissions={permissions} products={session.actor.products} opens={opens}
+          payments={billingOnly(permissions) && permissions.includes('billing.bill.read') && opens('payments') ? billingHere ? 'open' : 'waiting' : null} />
         {/* For everyone who follows readings, the front desk's own (ocr.job.read-own) included, as Scan paper records opens. */}
         {scanAccess(permissions).followsReadings && opens('ocr') ? <MigrateCard /> : null}
       </div>

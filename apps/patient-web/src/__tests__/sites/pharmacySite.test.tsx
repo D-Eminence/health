@@ -167,7 +167,6 @@ async function openStaffAt(path: string, at: ReturnType<typeof facility>) {
  */
 describe(`${SITE}, for a role without the pharmacy page’s permission`, () => {
   const NONE = 'Your role at this facility doesn’t include pharmacy work. Ask your facility administrator.'
-  const NO_PRESCRIPTIONS = 'Your role at this facility doesn’t include prescriptions. Ask your facility administrator.'
 
   // Parity report 15a: with no pharmacy page of use to the role, /provider (and a hospital EHR page sent there) stays on
   // Home, as classic's sign-in landed on its Overview, and settles there.
@@ -187,7 +186,6 @@ describe(`${SITE}, for a role without the pharmacy page’s permission`, () => {
 
   it.each([
     ['/provider/pharmacy', 'Demo Pharmacy', ['audit.read'], NONE],
-    ['/provider', 'Demo Pharmacy', ['billing.bill.read'], NO_PRESCRIPTIONS],
   ])('opened at %s at %s holding %j, settles on Pharmacy’s plain refusal here, without going round', async (path, at, permissions, message) => {
     clinic.switchedOn = at !== 'Demo Pharmacy'
     await openStaffAt(path, facility(at === 'Demo Pharmacy' ? PHARMACY_DEMO : REAL_CLINIC, 'Corner Pharmacy (fictional)', permissions))
@@ -201,6 +199,37 @@ describe(`${SITE}, for a role without the pharmacy page’s permission`, () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Pharmacy unavailable' })).toBe(heading)
     expect(trail.filter(address => address === '/provider').length).toBeLessThanOrEqual(1)
     expect(trail.filter(address => address === '/provider/pharmacy/prescriptions').length).toBe(1)
+    expect(opened).not.toHaveBeenCalled()
+  })
+})
+
+/*
+ * A cashier holds none of the pharmacy's own work (Ola's ask b): never sent on to Prescriptions' refusal. Where billing
+ * answers (a demo facility here) /provider goes on to Sales & receipts, else to the Till, each where the role holds it;
+ * a role holding neither stays on Home. Nothing goes round.
+ */
+describe(`${SITE}, for a cashier`, () => {
+  it.each([
+    [['billing.bill.read', 'billing.shift.own'], '/provider/pharmacy/sales', 'Sales & receipts'],
+    [['billing.shift.own', 'billing.catalogue.read'], '/provider/pharmacy/till', 'Till / End of day'],
+  ])('holding %j, settles on %s from /provider, never on Prescriptions', async (permissions, landed, title) => {
+    await openStaffAt('/provider', facility(PHARMACY_DEMO, 'Corner Pharmacy (fictional)', permissions))
+    await waitFor(() => expect(trail.at(-1)).toBe(landed))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+    expect(trail.at(-1)).toBe(landed)
+    expect(trail).not.toContain('/provider/pharmacy/prescriptions')
+    expect(screen.queryByRole('heading', { level: 1, name: 'Pharmacy unavailable' })).toBeNull()
+    expect(document.title).toBe(`${title} · Health ID Pharmacy`)
+    expect(opened).not.toHaveBeenCalled()
+  })
+
+  it('holding only the price list, stays on Home from /provider and /provider/pharmacy, without going round', async () => {
+    await openStaffAt('/provider/pharmacy', facility(PHARMACY_DEMO, 'Corner Pharmacy (fictional)', ['billing.catalogue.read']))
+    expect(await screen.findByRole('heading', { level: 1, name: /^Good to see you, / })).toBeTruthy()
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+    expect(trail.at(-1)).toBe('/provider')
+    expect(trail).not.toContain('/provider/pharmacy/prescriptions')
+    expect(trail.filter(address => address === '/provider').length).toBe(1)
     expect(opened).not.toHaveBeenCalled()
   })
 })
