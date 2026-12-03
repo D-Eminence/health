@@ -15,7 +15,13 @@ import {
  */
 vi.mock('../../../../staff/env', () => ({ getEnvironment: () => ({ apiBaseUrl: 'https://gateway.example.test', turnstileSiteKey: null }) }))
 beforeAll(() => { process.env.TZ = 'America/New_York' })
+// The fixtures book their appointments on 3 Dec 2026, a day still to come when these tests were written. The clock is
+// held on 2 Dec 2026 at 08:00 in Lagos, so "today", "not today" and "not started yet" mean the same on any run date.
+// Only Date is held: timers run as usual.
+const NOW = new Date('2026-12-02T07:00:00.000Z')
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
   vi.doMock('../../../../ehr-blue/routes', async importOriginal => {
     const actual = await importOriginal<typeof BlueRoutes>()
     const frame = await import('../../../../ehr-blue/frame/pages')
