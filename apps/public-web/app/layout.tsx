@@ -2,11 +2,13 @@ import type { Metadata, Viewport } from 'next'
 import type { ReactNode } from 'react'
 import localFont from 'next/font/local'
 import { getEnvironment } from '@/lib/env'
+import { MEASURED_PAGES } from '@/lib/web-analytics-pages'
 import { GlobalSearchProvider } from '@/components/layout/GlobalSearch'
 import { FeedbackProvider } from '@/components/shared/FeedbackProvider'
 import './globals.css'
 import { ErrorReporting } from './ErrorReporting'
 import { SupportWidget } from './SupportWidget'
+import { WebAnalytics } from './WebAnalytics'
 
 /**
  * Typefaces are self-hosted through next/font: the files are served from this
@@ -76,6 +78,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body className="bg-surface font-sans text-ink antialiased">
         {/* Error reports, only when the build carries a DSN (docs/STAGING_DEPLOYMENT.md). */}
         <ErrorReporting />
+        {/* Cloudflare Web Analytics: production, the website's own host and pages only (lib/web-analytics.ts). */}
+        <WebAnalytics pages={MEASURED_PAGES} />
         <SupportWidget />
         <a
           href="#main"
