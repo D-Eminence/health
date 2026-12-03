@@ -424,6 +424,8 @@ export type UploadKind = 'PDF' | 'Image' | 'Word' | 'Document'
  * parseOperationsHealth keeps only the fields named here. 503 `not_configured` or 404 until the backend serves it.
  */
 export type HealthSection<T> = { state: 'ok'; data: T } | { state: 'unavailable'; reason: string }
+/** The data a health section carries when it answered. */
+type SectionData<S> = S extends HealthSection<infer T> ? T : never
 export type AlarmGroup = 'services' | 'database' | 'messages' | 'events' | 'jobs' | 'ocr' | 'documents' | 'edge' | 'other'
 export interface HealthAlarms { firingCount: number; okCount: number; firing: Array<{ name: string; group: AlarmGroup; since: string | null }> }
 export interface HealthServices { items: Array<{ name: string; running: number; desired: number }> }
@@ -515,7 +517,7 @@ function release(value: unknown): ReleaseState | null {
 }
 
 /** Each section's reader: its data, or null when it is not what the contract says (the card says it could not be read). */
-const SECTION_READERS: { [K in Exclude<keyof OperationsHealth, 'generatedAt'>]: (data: Json) => (OperationsHealth[K] & { state: 'ok' })['data'] | null } = {
+const SECTION_READERS: { [K in Exclude<keyof OperationsHealth, 'generatedAt'>]: (data: Json) => SectionData<OperationsHealth[K]> | null } = {
   alarms: data => {
     const firing = items(data.firing, item => {
       const name = shortText(item.name, 255)
@@ -613,7 +615,7 @@ export function parseOperationsHealth(value: unknown): OperationsHealth {
   const json = record(value)
   if (!json) throw new Error('The health snapshot could not be read.')
   const read = <K extends keyof typeof SECTION_READERS>(key: K) =>
-    section(json[key], SECTION_READERS[key] as (data: Json) => (OperationsHealth[K] & { state: 'ok' })['data'] | null) as OperationsHealth[K]
+    section(json[key], SECTION_READERS[key] as (data: Json) => SectionData<OperationsHealth[K]> | null) as OperationsHealth[K]
   return {
     generatedAt: when(json.generatedAt),
     alarms: read('alarms'), services: read('services'), errors: read('errors'), messages: read('messages'),
