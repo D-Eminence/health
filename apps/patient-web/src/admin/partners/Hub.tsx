@@ -17,11 +17,14 @@ import { adminEventWords, hubProblem } from './words'
  * administrator who holds a partner code. Test accounts are left out unless asked for, as the contract's lists do.
  */
 
-/** "2026-07" → "July 2026". */
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+  'November', 'December'] as const
+
+/** "2026-07" to "July 2026": a calendar month the backend names, so no time zone applies. */
 function monthWords(month: string): string {
   const [year, number] = month.split('-').map(Number)
-  if (!year || !number) return month
-  return new Intl.DateTimeFormat('en-NG', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(year, number - 1, 1)))
+  const name = number ? MONTHS[number - 1] : undefined
+  return year && name ? `${name} ${year}` : month
 }
 
 export function PartnerOverviewPage() {
