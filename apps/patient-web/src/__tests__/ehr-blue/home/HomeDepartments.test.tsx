@@ -128,9 +128,16 @@ describe('Home’s Departments card at a real hospital', () => {
 })
 
 describe('Home’s Departments card on a product’s own site', () => {
-  it('on the Lab site, offers only what the Lab site opens: Payments, and none of the hospital’s departments', async () => {
-    await homeAt(LAB, [...CASHIER, ...FRONT_DESK, ...NURSE], { [CLINICS]: [clinics], [BILLING]: many(summary) }, { roles: ['cashier'] })
+  it('on the Lab site, offers a cashier only what the Lab site opens them: Payments', async () => {
+    await homeAt(LAB, CASHIER, { [CLINICS]: [clinics], [BILLING]: many(summary) }, { roles: ['cashier'] })
     await waitFor(() => expect(departments()).toEqual([['Payments', '/provider/payments']]))
+  })
+
+  // Finance is listed on the Lab site only for a session whose work is billing only (commerce/page.tsx financeListedHere).
+  it('on the Lab site, offers none of the hospital’s departments, and no Payments to a cashier who also works the front desk and wards', async () => {
+    await homeAt(LAB, [...CASHIER, ...FRONT_DESK, ...NURSE], { [CLINICS]: [clinics], [BILLING]: many(summary) }, { roles: ['cashier'] })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+    expect(card()).toBeNull()
   })
 
   it('on the Pharmacy site, offers none of the hospital’s or the laboratory’s departments', async () => {

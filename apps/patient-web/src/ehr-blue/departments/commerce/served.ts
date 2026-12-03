@@ -115,13 +115,21 @@ export function walkInQueueOpen(facilityId: string | null | undefined): boolean 
 }
 
 /**
+ * The codes of a facility's administrators (admin, org_admin: hid-system 0006), who also hold billing codes (0157) but
+ * may hold no lab, pharmacy or clinical code at all (0136 C6 took the lab and pharmacy queue reads from admin; org_admin
+ * never had them). Holding either means the session is not billing only.
+ */
+const ADMINISTRATOR_PERMISSIONS: readonly string[] = ['organization.manage', 'workforce.manage']
+
+/**
  * Whether this session's work at its facility is patient billing only: it holds a billing code (the facility's own
- * subscription, billing.subscription.*, aside) and no clinical, lab, pharmacy, Migrate or outreach code. A cashier or a
- * billing officer (hid-system 0157), never a pharmacist, lab scientist, doctor or administrator.
+ * subscription, billing.subscription.*, aside) and no clinical, lab, pharmacy, Migrate, outreach or administrator code.
+ * A cashier or a billing officer (hid-system 0157), never a pharmacist, lab scientist, doctor or administrator.
  */
 export function billingOnly(permissions: readonly string[]): boolean {
   return permissions.some(code => code.startsWith('billing.') && !code.startsWith('billing.subscription.'))
-    && !permissions.some(code => /^(ehr|lab|pharmacy|ocr|outreach)\./.test(code) || code === 'identity.patient.read')
+    && !permissions.some(code => /^(ehr|lab|pharmacy|ocr|outreach)\./.test(code) || code === 'identity.patient.read'
+      || ADMINISTRATOR_PERMISSIONS.includes(code))
 }
 
 /**

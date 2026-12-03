@@ -7,7 +7,7 @@ import { Payments } from './Payments'
 import { PaymentSetup } from './PaymentSetup'
 import { PriceList } from './PriceList'
 import { BillingHidden } from './BillingHidden'
-import { pointOfCareShown } from './served'
+import { billingOnly, pointOfCareShown } from './served'
 
 /**
  * Patient billing (hid-system BILL-1, on docs/POINT_OF_CARE_SPEC.md), under Finance: Payments (with Outstanding
@@ -34,23 +34,16 @@ export const financeListed = (session: StaffSession) => {
 }
 
 /**
- * The lab's and the pharmacy's own work. Staff who hold any of these, administrators among them, keep their own
- * department's money pages on the Lab and Pharmacy sites (Till / End of day, Settings, Tests & prices, Products &
- * prices), as before.
- */
-export const COUNTER_WORK_PERMISSIONS: readonly string[] = ['lab.work-item.read', 'pharmacy.work-item.read', 'pharmacy.walk-in.create']
-
-/**
  * Whether Finance is listed for this session on the site it is on. The EHR and Migrate sites: financeListed, as the
- * hospital's sidebar always had it. The Lab and Pharmacy sites: only for a session holding none of the lab's or the
- * pharmacy's work (a cashier or a billing officer), whose menu then lists Finance in place of the department's own
+ * hospital's sidebar always had it. The Lab and Pharmacy sites: only for a session whose work is billing only
+ * (served.ts billingOnly: a cashier or a billing officer, never lab or pharmacy staff nor an administrator, who keep
+ * their department's own money pages there as before), whose menu then lists Finance in place of the department's own
  * money pages (counterPageListed), so nothing is listed twice under two names.
  */
 export function financeListedHere(session: StaffSession): boolean {
   const product = productHere(session)
   if (product !== 'lab' && product !== 'pharmacy') return financeListed(session)
-  const held = session.actor.facility?.permissions ?? []
-  return !COUNTER_WORK_PERMISSIONS.some(permission => held.includes(permission))
+  return billingOnly(session.actor.facility?.permissions ?? [])
 }
 
 /**

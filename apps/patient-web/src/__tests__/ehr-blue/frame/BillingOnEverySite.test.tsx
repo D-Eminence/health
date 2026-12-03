@@ -24,8 +24,16 @@ const BILLING_OFFICER = [...CASHIER, 'billing.bill.adjust', 'billing.bill.defer'
   'billing.payment.waive', 'billing.shift.manage', 'billing.catalogue.manage', 'billing.report.read']
 const PHARMACIST = [...CASHIER, 'pharmacy.work-item.read', 'pharmacy.walk-in.create', 'pharmacy.stock.read', 'pharmacy.stock.manage']
 const LAB_SCIENTIST = ['billing.catalogue.read', 'billing.bill.read', 'billing.payment.record', 'billing.shift.own', 'lab.work-item.read']
-const ADMIN = ['billing.settings.manage', 'billing.catalogue.read', 'billing.catalogue.manage', 'billing.bill.read', 'billing.bill.adjust',
-  'billing.payment.confirm', 'billing.payment.void', 'billing.payment.waive', 'billing.shift.manage', 'billing.report.read', 'audit.read']
+/** 0157's billing codes for admin and org_admin. */
+const ADMIN_BILLING = ['billing.settings.manage', 'billing.catalogue.read', 'billing.catalogue.manage', 'billing.bill.read', 'billing.bill.adjust',
+  'billing.payment.confirm', 'billing.payment.void', 'billing.payment.waive', 'billing.shift.manage', 'billing.report.read']
+/** A hospital administrator after 0136 C6, which took the lab and pharmacy queue reads away: no lab or pharmacy code. */
+const ADMIN = ['organization.manage', 'workforce.manage', 'audit.read', 'identity.registration.approve', 'ocr.job.read', ...ADMIN_BILLING]
+/** An organisation administrator (0006, 0011, 0024, 0038): never a lab or pharmacy code. */
+const ORG_ADMIN = ['organization.manage', 'workforce.manage', 'audit.read', 'identity.registration.write', 'identity.registration.approve',
+  'outreach.registration.read', 'outreach.registration.write', 'outreach.campaign.read', 'outreach.campaign.write', ...ADMIN_BILLING]
+/** The same, should its outreach codes ever go: then only its administrator codes say it is not a cashier. */
+const ORG_ADMIN_NO_OUTREACH = ORG_ADMIN.filter(code => !code.startsWith('outreach.'))
 
 const FINANCE = ['Payments', 'Take payment', 'Price list', 'End of day', 'Payment setup']
 const LAB_MONEY = ['Tests & prices', 'Till / End of day', 'Payment setup']
@@ -165,13 +173,18 @@ describe('lab and pharmacy staff and administrators keep their menus as they wer
     for (const name of FINANCE) expect(listed(), name).not.toContain(name)
   })
 
+  // The codes administrators really hold: none of the lab's or the pharmacy's work, yet they are not cashiers.
   it.each([
-    [LAB, 'lab.work-item.read', ADMIN_LAB_MONEY, '/provider/laboratory/tests'],
-    [PHARMACY, 'pharmacy.work-item.read', ADMIN_PHARMACY_MONEY, '/provider/pharmacy/products'],
-  ])('an administrator on %s keeps the department’s own money pages, and has no Finance', async (host, work, money, path) => {
-    await openOn(host, [...ADMIN, work], path, {
+    [LAB, 'admin', ADMIN, ADMIN_LAB_MONEY, '/provider/laboratory/tests'],
+    [PHARMACY, 'admin', ADMIN, ADMIN_PHARMACY_MONEY, '/provider/pharmacy/products'],
+    [LAB, 'org_admin', ORG_ADMIN, ADMIN_LAB_MONEY, '/provider/laboratory/tests'],
+    [PHARMACY, 'org_admin', ORG_ADMIN, ADMIN_PHARMACY_MONEY, '/provider/pharmacy/products'],
+    [LAB, 'org_admin', ORG_ADMIN_NO_OUTREACH, ADMIN_LAB_MONEY, '/provider/laboratory/tests'],
+    [PHARMACY, 'org_admin', ORG_ADMIN_NO_OUTREACH, ADMIN_PHARMACY_MONEY, '/provider/pharmacy/products'],
+  ])('on %s an %s keeps the department’s own money pages, and has no Finance', async (host, role, codes, money, path) => {
+    await openOn(host, codes, path, {
       ...billingAnswers(), 'GET /api/v1/commercial/catalogue-items': many(() => json({ items: [], page: 1, pageSize: 50, more: false })),
-    }, ['org_admin'])
+    }, [role])
     await waitFor(() => expect(listed()).toEqual(expect.arrayContaining(money)))
     // Payment setup is the department's own here, under the same name: listed once.
     for (const name of FINANCE.filter(each => each !== 'Payment setup')) expect(listed(), name).not.toContain(name)
