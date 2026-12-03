@@ -141,10 +141,10 @@ export function CareSection({ activity }: { activity: PlatformActivity }) {
   const c = activity.care
   return <Section id="admin-care-title" title="Care activity" description={`Work recorded at pilot facilities, last ${activity.days} days.`}>
     <StatGroup cols={2} label="Care activity">
-      <StatCard label="Health records" value={number(c.healthRecords)} hint="Notes, vitals, diagnoses" />
-      <StatCard label="Visits recorded" value={number(c.visits)} hint="Patients seen" />
-      <StatCard label="Lab requests" value={number(c.labRequests)} hint="Tests asked for" />
-      <StatCard label="Prescriptions" value={number(c.prescriptions)} hint="Medicines prescribed" />
+      <StatCard label="Health records" value={measured(c.healthRecords)} hint={c.healthRecords === null ? NOT_MEASURED : 'Notes, vitals, diagnoses'} />
+      <StatCard label="Visits recorded" value={measured(c.visits)} hint={c.visits === null ? NOT_MEASURED : 'Patients seen'} />
+      <StatCard label="Lab requests" value={measured(c.labRequests)} hint={c.labRequests === null ? NOT_MEASURED : 'Tests asked for'} />
+      <StatCard label="Prescriptions" value={measured(c.prescriptions)} hint={c.prescriptions === null ? NOT_MEASURED : 'Medicines prescribed'} />
       <StatCard label="Emergency access" value={number(c.emergencyAccess)} hint="Records opened in an emergency" />
       <StatCard label="Outreach sign-ups" value={number(c.outreachSignups)} hint="Registered in the field" />
       {activity.appointmentsBooked && <StatCard label="Appointments booked" value={number(activity.appointmentsBooked.total)} hint="At pilot facilities" />}
@@ -159,8 +159,8 @@ export function MigrateAskSection({ activity }: { activity: PlatformActivity }) 
   return <Section id="admin-migrate-title" title="Migrate and Ask about this patient"
     description={`Records moved from paper and Health ID 1.0, and answers given to clinicians, last ${activity.days} days.`}>
     <StatGroup cols={2} label="Migrate and Ask about this patient">
-      <StatCard label="Pages read" value={number(m.pagesRead)} hint="From scanned paper records" />
-      <StatCard label="Records moved" value={number(m.recordsMoved)} hint="Checked by staff before saving" />
+      <StatCard label="Pages read" value={measured(m.pagesRead)} hint={m.pagesRead === null ? NOT_MEASURED : 'From scanned paper records'} />
+      <StatCard label="Records moved" value={measured(m.recordsMoved)} hint={m.recordsMoved === null ? NOT_MEASURED : 'Checked by staff before saving'} />
       <StatCard label="Questions answered" value={measured(m.questionsAnswered)} hint={m.questionsAnswered === null ? NOT_MEASURED : 'Ask about this patient'} />
       <StatCard label="Answers with sources" value={measured(m.answersWithSourcesPct, percent)}
         hint={m.answersWithSourcesPct === null ? NOT_MEASURED : 'Linked to the record they came from'} />
@@ -228,7 +228,9 @@ function countryName(code: string): string {
   }
 }
 
-function TopList({ id, title, head, rows, empty }: { id: string; title: string; head: [string, string]; rows: Array<{ key: string; name: string; value: number }>; empty: string }) {
+function TopList({ id, title, head, rows, empty, footer }: {
+  id: string; title: string; head: [string, string]; rows: Array<{ key: string; name: string; value: number }>; empty: string; footer?: string
+}) {
   return <Card aria-labelledby={id} className="p-5">
     <h3 id={id} className="m-0 text-sm font-semibold text-ink">{title}</h3>
     {rows.length === 0 ? <p className="m-0 mt-2 text-sm text-ink-3">{empty}</p>
@@ -239,6 +241,7 @@ function TopList({ id, title, head, rows, empty }: { id: string; title: string; 
           <td className="py-2 pr-3 break-all text-ink">{row.name}</td><td className="py-2 text-right text-ink-2 tabular">{number(row.value)}</td>
         </tr>)}</tbody>
       </table>}
+    {footer && <p className="m-0 mt-2 text-sm text-ink-2">{footer}</p>}
   </Card>
 }
 
@@ -280,7 +283,8 @@ function WebVisitsFigures({ visits, days }: { visits: WebVisits; days: ActivityD
       <TopList id="admin-visit-pages" title="Most viewed pages" head={['Page', 'Views']} empty="No pages viewed yet."
         rows={visits.topPages.slice(0, TOP).map(row => ({ key: row.path, name: row.path, value: row.pageViews }))} />
       <TopList id="admin-visit-referrers" title="Sites that sent visitors" head={['Site', 'Visits']} empty="No visits from other sites yet."
-        rows={visits.referrers.slice(0, TOP).map(row => ({ key: row.host, name: row.host, value: row.visits }))} />
+        rows={visits.referrers.slice(0, TOP).map(row => ({ key: row.host, name: row.host, value: row.visits }))}
+        footer={`${number(visits.directVisits)} ${visits.directVisits === 1 ? 'visit' : 'visits'} came straight in, with no site before them (typed in, a bookmark or an app).`} />
     </div>
   </div>
 }

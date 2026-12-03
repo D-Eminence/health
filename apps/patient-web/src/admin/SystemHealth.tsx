@@ -58,14 +58,16 @@ export const alarmName = (name: string) => label(name.replace(/^hid-(?:staging|p
 const JOB_NAMES: Record<string, string> = {
   'consultation-draft-sweep': 'Clearing old consultation drafts', 'appointment-reminder-sweep': 'Appointment reminders',
   'outreach-retention-sweep': 'Outreach data retention', 'patient-lifecycle-sweep': 'Patient account lifecycle',
-  'notification-quota-prune': 'Message quota clean-up', 'ocr-source-deletion': 'Deleting scanned originals',
+  'verification-quota-prune': 'Identity check quota clean-up', 'ocr-source-deletion': 'Deleting scanned originals',
 }
 const jobName = (name: string) => JOB_NAMES[name] ?? label(name)
 const JOB_STATES: Readonly<Record<JobState, { text: string; tone: Tone }>> = {
   ok: { text: 'On time', tone: 'success' }, late: { text: 'Late', tone: 'warn' }, failing: { text: 'Failing', tone: 'danger' },
+  off: { text: 'Switched off', tone: 'neutral' },
 }
 
-const MESSAGE_CODES: Record<string, string> = {
+/** Message failure and abnormality codes in plain words; an unknown code keeps a readable form of itself. */
+const FAILURE_CODES: Record<string, string> = {
   PATIENT_RECIPIENT_LOOKUP_FAILED: 'Patient’s contact details could not be found',
   NOTIFICATION_WORKLOAD_TOKEN_UNAVAILABLE: 'The message service could not be reached',
   OTP_SEND_FAILED: 'Sign-in codes not sent', WELCOME_EMAIL_SEND_FAILED: 'Welcome emails not sent',
@@ -73,8 +75,11 @@ const MESSAGE_CODES: Record<string, string> = {
   SHARING_EMAIL_SEND_FAILED: 'Record-sharing emails not sent', RECORD_ACCESS_NOTICE_FAILED: 'Record access notices not sent',
   CONTACT_CHANGE_EMAIL_SEND_FAILED: 'Contact-change emails not sent',
   ORGANIZATION_COMPLETION_CODE_SEND_FAILED: 'Organization sign-up codes not sent',
+  UNSPECIFIED: 'Failures without a known code', INVALID_ABNORMALITY_CODE: 'Failures without a known code',
 }
-const messageCode = (code: string) => MESSAGE_CODES[code] ?? label(code.toLowerCase())
+const failureCode = (code: string) => FAILURE_CODES[code] ?? label(code.toLowerCase())
+/** The abnormality codes the card lists, most frequent first; the total counts every one. */
+const TOP_ABNORMALITIES = 8
 
 export const SECURITY_SCAN_STATES: Readonly<Record<SecurityScanStatus, { text: string; tone: Tone; detail: (scan: SecurityScan) => string }>> = {
   clean: { text: 'Clean', tone: 'success', detail: () => 'The last daily scan of the running services found no high or critical weakness.' },
@@ -203,7 +208,15 @@ export function HealthCards({ health }: { health: OperationsHealth }) {
       badge={data => data.failed24h > 0 ? { text: `${number(data.failed24h)} failed`, tone: 'warn' } : { text: 'None failed', tone: 'success' }}>
       {data => <>
         <p className="m-0 text-sm text-ink-2">Emails, texts and alerts that failed in the last 24 hours.</p>
-        {data.byCode.length > 0 && <Rows empty="" rows={data.byCode.map(item => ({ key: item.code, name: messageCode(item.code), value: number(item.count) }))} />}
+        {data.byCode.length > 0 && <Rows empty="" rows={data.byCode.map(item => ({ key: item.code, name: failureCode(item.code), value: number(item.count) }))} />}
+      </>}
+    </HealthCard>
+    <HealthCard id="health-abnormalities" title="Handled failures" section={health.abnormalities}
+      badge={data => data.total > 0 ? { text: `${number(data.total)} logged`, tone: 'warn' } : { text: 'None', tone: 'success' }}>
+      {data => <>
+        <p className="m-0 text-sm text-ink-2">Failures the services caught and logged in the last {number(data.windowHours)} hours, such as a message that could not be sent after a request finished. The same failure is logged at most once a minute by each running copy of a service.</p>
+        {data.byCode.length > 0 && <Rows empty="" rows={[...data.byCode].sort((a, b) => b.count - a.count).slice(0, TOP_ABNORMALITIES)
+          .map(item => ({ key: item.code, name: failureCode(item.code), value: number(item.count) }))} />}
       </>}
     </HealthCard>
     <HealthCard id="health-events" title="Event delivery" section={health.events}
@@ -212,7 +225,8 @@ export function HealthCards({ health }: { health: OperationsHealth }) {
     </HealthCard>
     <HealthCard id="health-jobs" title="Scheduled jobs" section={health.jobs}
       badge={data => data.items.some(item => item.state === 'failing') ? { text: 'Failing', tone: 'danger' }
-        : data.items.some(item => item.state === 'late') ? { text: 'Late', tone: 'warn' } : { text: 'On time', tone: 'success' }}>
+        : data.items.some(item => item.state === 'late') ? { text: 'Late', tone: 'warn' }
+          : data.items.length > 0 && data.items.every(item => item.state === 'off') ? { text: 'Switched off', tone: 'neutral' } : { text: 'On time', tone: 'success' }}>
       {data => <Rows empty="No scheduled jobs reported yet." rows={data.items.map(item => ({ key: item.name, name: jobName(item.name), tone: JOB_STATES[item.state].tone,
         value: <>{JOB_STATES[item.state].text}<span className="block text-xs text-ink-3">Last finished {formatDateTime(item.lastCompletedAt, 'never')}</span></> }))} />}
     </HealthCard>
@@ -225,7 +239,7 @@ export function HealthCards({ health }: { health: OperationsHealth }) {
     </HealthCard>
     <HealthCard id="health-documents" title="Document scanning" section={health.documentScanning}
       badge={data => data.threatsFound > 0 ? { text: 'Threat found', tone: 'danger' } : data.needsPerson > 0 ? { text: 'Needs a person', tone: 'warn' } : { text: 'Working', tone: 'success' }}>
-      {data => <Figures items={[['Waiting for a scan', number(data.pending)], ['Threats found', number(data.threatsFound)], ['Need a person to check', number(data.needsPerson)]]} />}
+      {data => <Figures items={[['Waiting for a scan', data.pending === null ? 'Not known yet' : number(data.pending)], ['Threats found', number(data.threatsFound)], ['Need a person to check', number(data.needsPerson)]]} />}
     </HealthCard>
     <HealthCard id="health-release" title="Release" section={health.release}>
       {data => <Rows empty="" rows={[releaseRow('backend', 'Services (backend)', data.backend), releaseRow('website', 'Websites', data.website)]} />}
@@ -265,7 +279,7 @@ export function SystemHealthPage() {
     'Couldn’t check the system just now. Select Try again in a minute.')
   const data = health.data
   return <Page eyebrow="Operations" title="System health"
-    description="Alarms, services, errors, messages, scheduled jobs, the database, backups, releases, the security scan and spending, as AWS and Health ID’s own records show them."
+    description="Alarms, services, errors, messages, handled failures, scheduled jobs, the database, backups, releases, the security scan and spending, as AWS and Health ID’s own records show them."
     action={<Refresh onClick={health.reload} disabled={health.loading} />}>
     {health.error && <Alert intent="error" title="Couldn’t check the system" action={<Button size="sm" onClick={health.reload}>Try again</Button>}>{health.error}</Alert>}
     {!health.error && data === null && <LoadingRows rows={4} label="Loading system health" />}

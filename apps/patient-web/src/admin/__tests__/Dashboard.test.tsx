@@ -221,6 +221,22 @@ describe('platform activity (super admin)', () => {
     expect(screen.getByText('+21%')).toBeTruthy()
   })
 
+  it('says "Not measured yet" for every care and Migrate figure the backend cannot measure, never 0', async () => {
+    mocks.activity.mockImplementation((days: number) => Promise.resolve({ ...ACTIVITY(days),
+      care: { healthRecords: null, visits: null, labRequests: null, prescriptions: null, emergencyAccess: 31, outreachSignups: 58 },
+      migrateAsk: { pagesRead: null, recordsMoved: null, questionsAnswered: null, answersWithSourcesPct: null } }))
+    open(SUPER)
+    const care = within(await screen.findByRole('region', { name: 'Care activity' }))
+    expect(care.getAllByText('Not yet')).toHaveLength(4)
+    expect(care.getAllByText('Not measured yet')).toHaveLength(4)
+    expect(care.getByText('31')).toBeTruthy()
+    expect(care.queryByText('0')).toBeNull()
+    const migrate = within(screen.getByRole('region', { name: 'Migrate and Ask about this patient' }))
+    expect(migrate.getAllByText('Not yet')).toHaveLength(4)
+    expect(migrate.getAllByText('Not measured yet')).toHaveLength(4)
+    expect(migrate.queryByText('0')).toBeNull()
+  })
+
   it('shows "Not set up yet" for system health that answers 503 not_configured and for website visits not sent, never an error', async () => {
     open(SUPER)
     const health = within(await screen.findByRole('region', { name: 'System health' }))
@@ -263,7 +279,7 @@ describe('platform activity (super admin)', () => {
       appointmentsBooked: { total: 96, byDay: [{ day: '2026-11-09', count: 3 }] },
       webVisits: { state: 'ok', data: { visits: 1234, pageViews: 3702, byDay: [{ day: '2026-11-09', visits: 40, pageViews: 95 }],
         countries: [{ country: 'NG', visits: 1000 }, { country: 'GB', visits: 90 }], topPages: [{ path: '/pricing', pageViews: 400 }, { path: '/verify/:id', pageViews: 12 }],
-        referrers: [{ host: 'google.com', visits: 300 }] } } }))
+        referrers: [{ host: 'google.com', visits: 300 }], directVisits: 640 } } }))
     open(SUPER)
     const visits = within(await screen.findByRole('region', { name: 'Public website visits' }))
     expect(visits.getByText('1,234')).toBeTruthy()
@@ -273,6 +289,7 @@ describe('platform activity (super admin)', () => {
     expect(visits.getByText('/pricing')).toBeTruthy()
     expect(visits.getByText('/verify/:id')).toBeTruthy()
     expect(visits.getByText('google.com')).toBeTruthy()
+    expect(visits.getByText(/640 visits came straight in/)).toBeTruthy()
     expect(screen.getByText('Registrations completed')).toBeTruthy()
     expect(screen.getByText('Appointments booked')).toBeTruthy()
   })

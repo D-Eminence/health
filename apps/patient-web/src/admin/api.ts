@@ -401,8 +401,11 @@ export interface PlatformActivityBase {
     accounts: number; verifiedPct: number | null; profilesCompletePct: number | null; activeInPeriod: number
     sharedWithFacility: number; accessPins: number; newInPeriod: number; prevNewInPeriod: number
   }
-  care: { healthRecords: number; visits: number; labRequests: number; prescriptions: number; emergencyAccess: number; outreachSignups: number }
-  migrateAsk: { pagesRead: number; recordsMoved: number; questionsAnswered: number | null; answersWithSourcesPct: number | null }
+  care: {
+    healthRecords: number | null; visits: number | null; labRequests: number | null; prescriptions: number | null
+    emergencyAccess: number; outreachSignups: number
+  }
+  migrateAsk: { pagesRead: number | null; recordsMoved: number | null; questionsAnswered: number | null; answersWithSourcesPct: number | null }
   daily: Array<{ date: string; signups: number; activeAccounts: number }>
   recentSignups: Array<{ name: string; email: string; healthId: string; profilePct: number; status: 'verified' | 'pending' | 'suspended'; createdAt: string }>
   /** `document` is the kind of file only (hid-system#216): no part of its name leaves the database. */
@@ -428,13 +431,21 @@ export interface HealthErrors {
   windowHours: number; byService: Array<{ service: string; serverErrors: number }>; gatewayErrorRatePct: number | null
 }
 export interface HealthMessages { failed24h: number; byCode: Array<{ code: string; count: number }> }
+/**
+ * Handled failures the services logged as `hid.abnormality` in the window (24 hours), by fixed code: the breakdown of
+ * the one abnormalities alarm. The same code is logged at most once a minute per running task, so a count is minutes
+ * with that failure, not single failures.
+ */
+export interface HealthAbnormalities { windowHours: number; total: number; byCode: Array<{ code: string; count: number }> }
 export interface HealthEvents { pending: number; retrying: number; failedTerminal: number }
-export type JobState = 'ok' | 'late' | 'failing'
+/** `off`: the job is switched off (its feature is off, or its service runs no tasks), so it has no alarm to read. */
+export type JobState = 'ok' | 'late' | 'failing' | 'off'
 export interface HealthJobs { items: Array<{ name: string; lastCompletedAt: string | null; state: JobState }> }
 export interface HealthDatabase { cpuPct: number | null; freeStorageGiB: number | null; connections: number | null }
 export type BackupState = 'COMPLETED' | 'FAILED' | 'RUNNING' | 'NONE'
 export interface HealthBackups { lastJobAt: string | null; lastState: BackupState }
-export interface HealthDocumentScanning { pending: number; threatsFound: number; needsPerson: number }
+/** `pending` is null when the scanner has not reported how many files wait (not known yet, never zero). */
+export interface HealthDocumentScanning { pending: number | null; threatsFound: number; needsPerson: number }
 export type ReleaseStatus = 'deployed' | 'failed' | 'rolled_back' | 'in_progress'
 export interface ReleaseState { releaseId: string; status: ReleaseStatus; at: string | null }
 export interface HealthRelease { backend: ReleaseState | null; website: ReleaseState | null }
@@ -450,6 +461,7 @@ export interface OperationsHealth {
   services: HealthSection<HealthServices>
   errors: HealthSection<HealthErrors>
   messages: HealthSection<HealthMessages>
+  abnormalities: HealthSection<HealthAbnormalities>
   events: HealthSection<HealthEvents>
   jobs: HealthSection<HealthJobs>
   database: HealthSection<HealthDatabase>
@@ -475,13 +487,22 @@ const oneOf = <T extends string>(values: readonly T[], value: unknown): T | null
 /** A fixed code (a reason, a safe_code): capitals, digits and underscores only. */
 const CODE = /^[A-Z][A-Z0-9_]{0,63}$/
 const code = (value: unknown): string | null => typeof value === 'string' && CODE.test(value) ? value : null
+/** A message failure or abnormality code, bounded as identity-api bounds it (FAILURE_CODE there). */
+export const FAILURE_CODE = /^[A-Z][A-Z0-9_]{1,79}$/
+const failureCode = (value: unknown): string | null => typeof value === 'string' && FAILURE_CODE.test(value) ? value : null
+/** Codes and their counts, as the messages and abnormalities sections list them; a row that is not one is left out. */
+const codeCounts = (value: unknown) => items(value, item => {
+  const name = failureCode(item.code)
+  const times = count(item.count)
+  return name && times !== null ? { code: name, count: times } : null
+})
 function items<T>(value: unknown, read: (item: Json) => T | null): T[] | null {
   if (!Array.isArray(value)) return null
   return value.flatMap(item => { const json = record(item); const read_ = json ? read(json) : null; return read_ === null ? [] : [read_] })
 }
 
 const ALARM_GROUPS: readonly AlarmGroup[] = ['services', 'database', 'messages', 'events', 'jobs', 'ocr', 'documents', 'edge', 'other']
-const JOB_STATES: readonly JobState[] = ['ok', 'late', 'failing']
+const JOB_STATES: readonly JobState[] = ['ok', 'late', 'failing', 'off']
 const BACKUP_STATES: readonly BackupState[] = ['COMPLETED', 'FAILED', 'RUNNING', 'NONE']
 const RELEASE_STATUSES: readonly ReleaseStatus[] = ['deployed', 'failed', 'rolled_back', 'in_progress']
 const SCAN_STATUSES: readonly SecurityScanStatus[] = ['clean', 'findings', 'incomplete', 'missed']
@@ -523,13 +544,15 @@ const SECTION_READERS: { [K in Exclude<keyof OperationsHealth, 'generatedAt'>]: 
     return byService && windowHours !== null ? { windowHours, byService, gatewayErrorRatePct: figure(data.gatewayErrorRatePct) } : null
   },
   messages: data => {
-    const byCode = items(data.byCode, item => {
-      const name = code(item.code)
-      const times = count(item.count)
-      return name && times !== null ? { code: name, count: times } : null
-    })
+    const byCode = codeCounts(data.byCode)
     const failed24h = count(data.failed24h)
     return byCode && failed24h !== null ? { failed24h, byCode } : null
+  },
+  abnormalities: data => {
+    const byCode = codeCounts(data.byCode)
+    const windowHours = count(data.windowHours)
+    const total = count(data.total)
+    return byCode && windowHours !== null && total !== null ? { windowHours, total, byCode } : null
   },
   events: data => {
     const pending = count(data.pending)
@@ -551,10 +574,11 @@ const SECTION_READERS: { [K in Exclude<keyof OperationsHealth, 'generatedAt'>]: 
     return lastState ? { lastState, lastJobAt: when(data.lastJobAt) } : null
   },
   documentScanning: data => {
-    const pending = count(data.pending)
+    // pending may be null (the scanner has not reported it): the other figures still show.
+    const pending = data.pending === null ? null : count(data.pending)
     const threatsFound = count(data.threatsFound)
     const needsPerson = count(data.needsPerson)
-    return pending !== null && threatsFound !== null && needsPerson !== null ? { pending, threatsFound, needsPerson } : null
+    return (pending !== null || data.pending === null) && threatsFound !== null && needsPerson !== null ? { pending, threatsFound, needsPerson } : null
   },
   release: data => {
     const backend = release(data.backend)
@@ -592,7 +616,8 @@ export function parseOperationsHealth(value: unknown): OperationsHealth {
     section(json[key], SECTION_READERS[key] as (data: Json) => (OperationsHealth[K] & { state: 'ok' })['data'] | null) as OperationsHealth[K]
   return {
     generatedAt: when(json.generatedAt),
-    alarms: read('alarms'), services: read('services'), errors: read('errors'), messages: read('messages'), events: read('events'),
+    alarms: read('alarms'), services: read('services'), errors: read('errors'), messages: read('messages'),
+    abnormalities: read('abnormalities'), events: read('events'),
     jobs: read('jobs'), database: read('database'), backups: read('backups'), documentScanning: read('documentScanning'),
     release: read('release'), securityScan: read('securityScan'), cost: read('cost'),
   }
@@ -611,6 +636,8 @@ export interface WebVisits {
   countries: Array<{ country: string; visits: number }>
   topPages: Array<{ path: string; pageViews: number }>
   referrers: Array<{ host: string; visits: number }>
+  /** Visits with no referring site (typed in, a bookmark, an app): not a row of referrers. */
+  directVisits: number
 }
 /** The fields the monitoring plan (3 Dec 2026) adds to the activity answer, each absent from an Identity before it. */
 export interface ActivityAdditions {
@@ -679,11 +706,14 @@ function webVisits(value: unknown): HealthSection<WebVisits> | undefined {
       const v = count(item.visits)
       return typeof item.host === 'string' && HOST.test(item.host) && v !== null ? { host: item.host.toLowerCase(), visits: v } : null
     })
-    if (visits === null || pageViews === null || !byDay || !countries || !referrers) return null
+    const directVisits = count(data.directVisits)
+    if (visits === null || pageViews === null || !byDay || !countries || !referrers || directVisits === null) return null
     const topPages = [...pages].map(([path, views]) => ({ path, pageViews: views })).sort((a, b) => b.pageViews - a.pageViews)
-    return { visits, pageViews, byDay, countries, topPages, referrers }
+    return { visits, pageViews, byDay, countries, topPages, referrers, directVisits }
   })
 }
+
+const measuredFigures = (json: Json, keys: readonly string[]) => Object.fromEntries(keys.map(key => [key, count(json[key])]))
 
 /**
  * The activity answer as the backend sends it, with the monitoring plan's additions read to their contract: a field
@@ -694,6 +724,11 @@ export function parseActivity(value: unknown): PlatformActivity {
   if (!json) throw new Error('The activity figures could not be read.')
   const base = { ...json } as unknown as PlatformActivity & Json
   for (const key of ['signups', 'registrationsCompleted', 'appointmentsBooked', 'activeAccounts', 'webVisits']) delete base[key]
+  // The figures the backend may not measure yet: anything that is not a count reads as null (not measured), never 0.
+  const care = record(json.care)
+  if (care) base.care = { ...care, ...measuredFigures(care, ['healthRecords', 'visits', 'labRequests', 'prescriptions']) } as PlatformActivity['care']
+  const migrateAsk = record(json.migrateAsk)
+  if (migrateAsk) base.migrateAsk = { ...migrateAsk, ...measuredFigures(migrateAsk, ['pagesRead', 'recordsMoved']) } as PlatformActivity['migrateAsk']
   const activeDaily = dayCounts(record(json.activeAccounts)?.daily)
   const additions: ActivityAdditions = {
     ...(dailyTotal(json.signups) ? { signups: dailyTotal(json.signups) } : {}),

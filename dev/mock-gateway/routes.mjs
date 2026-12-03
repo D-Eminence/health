@@ -542,8 +542,9 @@ function adminActivity(days) {
   return {
     days, generatedAt: iso(),
     people: { accounts: 341, verifiedPct: 96, profilesCompletePct: 78, activeInPeriod: Math.min(341, n(188)), sharedWithFacility: 214, accessPins: 146, newInPeriod: n(64), prevNewInPeriod: n(53) },
-    care: { healthRecords: n(1184), visits: n(486), labRequests: n(212), prescriptions: n(174), emergencyAccess: n(31), outreachSignups: n(58) },
-    migrateAsk: { pagesRead: n(1140), recordsMoved: n(642), questionsAnswered: null, answersWithSourcesPct: 97 },
+    // null: a figure identity-api cannot measure yet (the page says "Not measured yet", never 0), as it sends them today.
+    care: { healthRecords: null, visits: n(486), labRequests: null, prescriptions: null, emergencyAccess: n(31), outreachSignups: n(58) },
+    migrateAsk: { pagesRead: n(1140), recordsMoved: null, questionsAnswered: null, answersWithSourcesPct: null },
     daily,
     registrationsCompleted: { total: n(51), byDay: daily.map(({ date, signups }) => ({ day: date, count: Math.max(0, signups - 1) })) },
     appointmentsBooked: { total: n(96), byDay: daily.map(({ date }, index) => ({ day: date, count: 2 + ((index * 5) % 4) })) },
@@ -580,17 +581,19 @@ function adminHealth() {
     ] }),
     errors: ok({ windowHours: 24, byService: [{ service: 'identity-api', serverErrors: 0 }, { service: 'ehr-api', serverErrors: 3 }, { service: 'gateway', serverErrors: 3 }], gatewayErrorRatePct: 0.02 }),
     messages: ok({ failed24h: 2, byCode: [{ code: 'PATIENT_RECIPIENT_LOOKUP_FAILED', count: 1 }, { code: 'OTP_SEND_FAILED', count: 1 }] }),
+    abnormalities: ok({ windowHours: 24, total: 5, byCode: [{ code: 'OTP_SEND_FAILED', count: 3 }, { code: 'NIN_CHECK_FAILED', count: 2 }] }),
     events: ok({ pending: 4, retrying: 0, failedTerminal: 0 }),
     jobs: ok({ items: [
       { name: 'consultation-draft-sweep', lastCompletedAt: iso(-6 * MIN), state: 'ok' },
       { name: 'appointment-reminder-sweep', lastCompletedAt: iso(-41 * MIN), state: 'late' },
-      { name: 'outreach-retention-sweep', lastCompletedAt: iso(-8 * MIN), state: 'ok' },
+      // off: Terraform makes no alarm for a sweep whose service runs no tasks (here outreach at desired 0).
+      { name: 'outreach-retention-sweep', lastCompletedAt: null, state: 'off' },
       { name: 'patient-lifecycle-sweep', lastCompletedAt: iso(-4 * MIN), state: 'ok' },
-      { name: 'notification-quota-prune', lastCompletedAt: iso(-50 * MIN), state: 'ok' },
+      { name: 'verification-quota-prune', lastCompletedAt: iso(-50 * MIN), state: 'ok' },
     ] }),
     database: ok({ cpuPct: 14.2, freeStorageGiB: 71.5, connections: 38 }),
     backups: ok({ lastJobAt: iso(-7 * 60 * MIN), lastState: 'COMPLETED' }),
-    documentScanning: ok({ pending: 0, threatsFound: 0, needsPerson: 0 }),
+    documentScanning: ok({ pending: null, threatsFound: 0, needsPerson: 0 }),
     release: ok({ backend: { releaseId: 'r-20261202-1', status: 'deployed', at: iso(-20 * 60 * MIN) }, website: { releaseId: 'w-20261202-3', status: 'deployed', at: iso(-18 * 60 * MIN) } }),
     securityScan: ok({ status: 'clean', generatedAt: iso(-9 * 60 * MIN), scannedCount: 12, notScannedCount: 0, grypeDbBuilt: iso(-20 * 60 * MIN),
       approvalsExpireAt: '2026-12-12', findingsHigh: 0, findingsCritical: 0 }),
@@ -610,6 +613,7 @@ function adminWebVisits(daily) {
     topPages: [{ path: '/', pageViews: Math.round(pageViews * 0.4) }, { path: '/pricing', pageViews: Math.round(pageViews * 0.14) },
       { path: '/products/ehr', pageViews: Math.round(pageViews * 0.11) }, { path: '/blog/:id', pageViews: Math.round(pageViews * 0.08) }],
     referrers: [{ host: 'google.com', visits: Math.round(visits * 0.31) }, { host: 'linkedin.com', visits: Math.round(visits * 0.06) }],
+    directVisits: Math.round(visits * 0.52),
   } }
 }
 
