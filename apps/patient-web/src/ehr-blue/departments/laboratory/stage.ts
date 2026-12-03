@@ -47,9 +47,9 @@ interface LabRequestFields {
   readonly resultStatuses?: readonly LabResult['status'][]
   readonly releasedAt?: string | null
   /**
-   * Lab's own answer to "is there work left on this request" (lab-work-items.service.ts WORK_LIST_QUERY open_work):
-   * false once every test it asks for has a released result that is not marked entered in error. Proposed; today's Lab
-   * computes it to sort the list but does not send it.
+   * Lab's own answer to "is there work left on this request": false once every test it asks for has a released result
+   * that is not marked entered in error. Proposed only; today's Lab neither computes nor sends it (its list is ordered
+   * by when the work was accepted).
    */
   readonly openWork?: boolean
 }
