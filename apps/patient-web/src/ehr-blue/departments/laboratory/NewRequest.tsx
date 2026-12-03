@@ -7,6 +7,7 @@ import { ConfirmSheet, FormActions, FormPage, PatientBanner, Step } from '../../
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Textarea, cx } from '../../../kasuwa/ui'
 import { isAllowedPatientLookup, staffApi, type LabAccession } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
+import { LAB_WORK, refusedWorkText, type RefusedWork } from '../../../staff/refusedWork'
 import {
   commerce, type CatalogueItem, type LabWalkInPatient, type ListPage, type OutsideOrder, type WalkInAnswer, type WalkInLabRequest, type WorkItemBill,
 } from '../commerce/api'
@@ -25,6 +26,8 @@ import { Labels, usePrint, type SampleLabel } from './labPrint'
 import { normalizeHealthId, normalizePhone, stampText } from './labText'
 
 const WORK = '/provider/laboratory/work'
+/** Taking a lab request at the counter, as the refusal names it: the lab's work, in plain words (staff/refusedWork.ts). */
+const LAB_REQUESTS: RefusedWork = { ...LAB_WORK, work: 'taking lab requests' }
 const SEARCH_ID = 'lab-new-search'
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE = /^\+\d{10,15}$/
@@ -81,9 +84,9 @@ function StepCard({ anchor, n, title, hint, current, done, summary, onChange, ch
  * offered after, never before. A 404 says it isn't set up: nothing is pretended saved.
  */
 export function NewRequest() {
-  const { facilityId, permissions } = useDeptAccess()
+  const { facilityId, permissions, facility } = useDeptAccess()
   if (!facilityId || !permissions.includes('lab.walk-in.create')) return <FormPage title="New request" back={{ to: WORK, label: 'Back to the work list' }}>
-    <EmptyState icon={FlaskConical} title="You can’t make lab requests here" description="Your role needs permission to take lab requests." />
+    <EmptyState icon={FlaskConical} title="You can’t make lab requests here" description={refusedWorkText(facility, permissions, LAB_REQUESTS)} />
   </FormPage>
   return <RequestForm key={facilityId} facilityId={facilityId} permissions={permissions} />
 }

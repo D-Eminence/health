@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { BadgeCheck, Hourglass, Receipt as ReceiptIcon, Search, ShieldCheck, UserRound, Wallet } from 'lucide-react'
-import { Alert, Badge, Button, Card, CardHeader, FilterTabs, Input, PageHeader, Select, timeAgo } from '../../../kasuwa/ui'
+import { formatTimeOrDateTime } from '@hid/ui/display'
+import { Alert, Badge, Button, Card, CardHeader, FilterTabs, Input, PageHeader, Select } from '../../../kasuwa/ui'
 import { LoadingRows, PageState } from '../../../kasuwa/parts'
 import { Drawer, Segmented } from '../../../kasuwa/interactive'
 import { useDeptAccess } from '../parts/access'
@@ -228,7 +229,7 @@ function BillCard({ bill, onPay, onView }: {
             <p className="m-0 text-caption text-ink-3">
               <span className="tabular">{bill.number}</span>
               {ending ? <> · <span className="whitespace-nowrap">{ending}</span></> : null}
-              {' · '}{timeAgo(bill.createdAt)}
+              {' · '}{formatTimeOrDateTime(bill.createdAt)}
             </p>
           </div>
           <Badge size="sm" tone="neutral" className="max-w-full">{SOURCE_LABEL[bill.source] ?? 'Bill'}</Badge>

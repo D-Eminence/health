@@ -3,16 +3,17 @@ import type { StaffSession } from '../../../staff/api'
 import { isDemoFacility } from '../../blueFacilities'
 
 /*
- * Where the patient billing pages show (hid-system BILL-1, migrations 0162-0167, docs/EHR_PLANNED_CONTRACT.md "BILL-1"):
- * Payments, Price list, End of day, Payment setup, and the pharmacy's Sell, Sales & receipts, Stock and Receive stock.
+ * Where the patient billing pages show (hid-system BILL-1, migrations 0157-0162, docs/EHR_PLANNED_CONTRACT.md "BILL-1"):
+ * Payments, Take payment, Price list, End of day, Payment setup, the lab's Tests & prices, Till and Settings, and the
+ * pharmacy's Sell, Sales & receipts, Stock, Products & prices, Till and Settings.
  *
- * The backend answers every billing route 404 BILLING_NOT_AVAILABLE at a real facility until the owner's go-live
- * (COMMERCIAL_BILLING_ENABLED), and serves them at the four demo facilities and the sealed QA facility. A backend before
- * 0162 has no such routes, and its gateway answers 404 too. So the pages always show at the four demo facilities, and
- * at any other facility once a billing route there has answered anything but 404 (the contract: "served.ts opens the
- * pages at a facility when the bills route answers anything but 404"). What a facility answered is kept in memory for
- * the page's life, never in the browser. Until a facility has answered, its pages are left out of the menu, search and
- * Home, and their address says they are part of the demo, sending nothing.
+ * Health ID serves BILL-1 (backend release I), and it is switched on in production. Where it is switched off, and on a
+ * backend before 0157, every billing route answers 404 (BILLING_NOT_AVAILABLE, or the gateway's own). So the pages
+ * always show at the four demo facilities, and at any other facility once a billing route there has answered anything
+ * but 404 (the contract: "served.ts opens the pages at a facility when the bills route answers anything but 404"). What
+ * a facility answered is kept in memory for the page's life, never in the browser. Until a facility has answered, its
+ * pages are left out of the menu, search and Home, and their address says why (BillingHidden.tsx): checking, can't be
+ * reached, or not switched on here, to a session that holds the page's code, and "not open to your role" to any other.
  *
  * The frame asks once per facility (useBillingProbe: GET commercial/bills/summary, numbers only, no patient), and every
  * billing answer a page gets teaches the same (api.ts). Lab walk-ins and results sent to outside doctors are not part of
@@ -75,7 +76,7 @@ export function pointOfCareOpen(facilityId: string | null | undefined): boolean 
  * Whether a failed billing read shows nothing: until a billing answer at this facility has been seen, a server error of
  * any code, a timeout or a lost connection (as the patient page's Appointments card, #350 and #351). The production
  * gateway answers every 502, 503 and 504 as its own 503 UPSTREAM_UNAVAILABLE, so billing's 503 BILLING_UNAVAILABLE (a
- * database without 0162-0167, whose switched-on check is a function of 0162) arrives renamed, and the demo facilities,
+ * database without 0157-0162, whose switched-on check is a function of 0158) can arrive renamed, and the demo facilities,
  * which show billing without asking, would otherwise show a broken card on Home. It learns nothing. Once billing has
  * answered here, a failure is said in plain words, with Try again.
  */
@@ -152,14 +153,19 @@ export function billingProbeState(facilityId: string | null | undefined): Billin
   return probe?.state === 'asking' || probe?.state === 'unavailable' ? probe.state : null
 }
 
-/** The question itself, by the first code the session holds: numbers or one page only, no patient. */
+/**
+ * The question itself, by the first code the session holds: numbers or one page only, no patient. With none of them
+ * (only a billing page's address asks then: BillingHidden.tsx), the day's summary, whose refusal of the role in BILL-1's
+ * own words (403 BILLING_NOT_ALLOWED) says billing is served here as well as an answer would.
+ */
 async function askOnce(facilityId: string, reads: readonly string[]): Promise<{ readonly ok: boolean; readonly notAvailable?: boolean; readonly status?: number }> {
   const { commerce } = await import('./api')
   if (reads.includes('billing.bill.read')) return commerce.billSummary(facilityId)
   if (reads.includes('billing.catalogue.read')) return commerce.catalogueItems(facilityId, {})
   if (reads.includes('billing.shift.own')) return commerce.currentShift(facilityId)
   if (reads.includes('billing.shift.manage')) return commerce.shifts(facilityId, {})
-  return commerce.stock(facilityId, {})
+  if (reads.includes('pharmacy.stock.read')) return commerce.stock(facilityId, {})
+  return commerce.billSummary(facilityId)
 }
 
 /**
@@ -168,12 +174,14 @@ async function askOnce(facilityId: string, reads: readonly string[]): Promise<{ 
  * or no answer (any 5xx, status 0, a lost connection) learns nothing and may be asked again; decided by its status alone,
  * whatever its code (the production gateway renames every 5xx its own 503 UPSTREAM_UNAVAILABLE). A 404 or 501 that is
  * no missing record, a success, or a refusal in BILL-1's own words is learned by api.ts. Any other refusal (a 403 of the
- * gateway's) learns nothing and is not asked again.
+ * gateway's) learns nothing and is not asked again. Without `waitTheGap` (Try again, pressed by the staff member), a
+ * server error is asked again at once, still within the cap.
  */
-function askBilling(facilityId: string, reads: readonly string[]): void {
+function askBilling(facilityId: string, reads: readonly string[], waitTheGap = true): void {
   const key = keyOf(facilityId)
   const before = probes.get(key)
-  if (before && (before.state !== 'unavailable' || before.asks > BILLING_PROBE_REASKS || Date.now() - before.lastAt < BILLING_PROBE_GAP_MS)) return
+  if (before && (before.state !== 'unavailable' || before.asks > BILLING_PROBE_REASKS
+    || (waitTheGap && Date.now() - before.lastAt < BILLING_PROBE_GAP_MS))) return
   const probe: Probe = { asks: (before?.asks ?? 0) + 1, lastAt: Date.now(), state: 'asking' }
   probes.set(key, probe)
   changed()
@@ -182,6 +190,43 @@ function askBilling(facilityId: string, reads: readonly string[]): void {
     const quiet = !answer.ok && !answer.notAvailable && (answer.status === undefined || answer.status === 0 || answer.status >= 500)
     settle(billingServed(facilityId) === null && quiet ? 'unavailable' : 'answered')
   }, () => settle('unavailable'))
+}
+
+/** The billing codes a session holds that the frame asks by (BILLING_READS). */
+const readsOf = (session: StaffSession): string[] => (session.actor.facility?.permissions ?? []).filter(code => BILLING_READS.includes(code))
+
+/**
+ * Why a billing page is not shown, to a session that holds its code (BillingHidden.tsx; a session that does not is told
+ * the page is not open to its role, whatever billing answered): 'not-switched-on' once a billing route here answered 404;
+ * 'unavailable' when the last question met a server error or no answer, or an answer that said neither (a gateway's own
+ * refusal); 'checking' while the question is on its way, or before it is asked.
+ */
+export type BillingHiddenWhy = 'checking' | 'unavailable' | 'not-switched-on'
+export function billingHiddenWhy(facilityId: string | null | undefined): BillingHiddenWhy {
+  const state = billingProbeState(facilityId)
+  if (state === 'not-served') return 'not-switched-on'
+  if (state === 'unavailable') return 'unavailable'
+  const probe = facilityId ? probes.get(keyOf(facilityId)) : undefined
+  return state === null && probe?.state === 'answered' ? 'unavailable' : 'checking'
+}
+
+/** Whether a facility whose last question met a server error may still be asked again in this page's life. */
+export function billingMayAskAgain(facilityId: string | null | undefined): boolean {
+  if (!facilityId) return false
+  const probe = probes.get(keyOf(facilityId))
+  return probe?.state === 'unavailable' && probe.asks <= BILLING_PROBE_REASKS
+}
+
+/**
+ * Asks whether billing is served at the session's facility, from a billing page's address, which shows only once it is:
+ * as the frame asks (useBillingProbe), also for a session holding none of BILLING_READS (askOnce), at a facility that is
+ * not a demo facility and has not answered yet. `now`: the staff member pressed Try again, so a server error is asked
+ * again at once rather than after a minute, within the same cap.
+ */
+export function askBillingFor(session: StaffSession, now = false): void {
+  const facilityId = session.actor.facility?.id
+  if (!facilityId || isDemoFacility(facilityId) || billingServed(facilityId) !== null) return
+  askBilling(facilityId, readsOf(session), !now)
 }
 
 /**
@@ -195,8 +240,7 @@ function askBilling(facilityId: string, reads: readonly string[]): void {
  */
 export function useBillingProbe(session: StaffSession | null, at?: string): number {
   const facilityId = session?.actor.facility?.id ?? null
-  const reads = (session?.actor.facility?.permissions ?? []).filter(code => BILLING_READS.includes(code))
-  const held = reads.join(',')
+  const held = session ? readsOf(session).join(',') : ''
   const learned = useSyncExternalStore(subscribeBillingServed, billingServedVersion, billingServedVersion)
   const [returned, setReturned] = useState(0)
   useEffect(() => {

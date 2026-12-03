@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { formatTimeOrDateTime } from '@hid/ui/display'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Payments } from '../../../../ehr-blue/departments/commerce/Payments'
 import { TakePayment } from '../../../../ehr-blue/departments/commerce/TakePayment'
@@ -43,7 +44,11 @@ describe('Payments', () => {
     renderDept(<Payments />)
     const card = (await screen.findByText('Ada Test')).closest('li')!
     expect(within(card).getByText('Health ID ending 7Q2K')).toBeTruthy()
-    expect(within(card).getByText('Visit')).toBeTruthy()
+    // A consultation's bill says so (staff screens never say visit), and when it was made through the Lagos date helper.
+    expect(within(card).getByText('Consultation')).toBeTruthy()
+    expect(within(card).queryByText('Visit')).toBeNull()
+    expect(card.textContent).toContain(formatTimeOrDateTime('2026-11-26T08:10:00.000Z'))
+    expect(card.textContent).not.toMatch(/ ago|just now|yesterday/)
     expect(card.textContent).toContain('HMO to pay')
     expect(card.textContent).toContain('₦2,000.00')
     expect(card.textContent).toContain('₦1,500.00')

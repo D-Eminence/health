@@ -105,8 +105,8 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
   const bill = cleared ?? billOf(item)
   const collects = permissions.includes('lab.accession.create') || permissions.includes('lab.specimen.collect')
   const waitsForPayment = stage === 'collect' && collects && !closed && paysFirst(settings, 'lab') && billOwing(bill)
-  // The price list's sample for this test ("Blood, EDTA tube"), as the first guess at collection. The price list is a
-  // point-of-care route Health ID does not serve yet, so it is read only where it may answer (commerce/served.ts).
+  // The price list's sample for this test ("Blood, EDTA tube"), as the first guess at collection. The price list is
+  // BILL-1's, so it is read only where billing has answered (commerce/served.ts).
   const guesses = stage === 'collect' && !accessionId && pointOfCareOpen(facilityId)
   const catalogue = useCommerceRead<ListPage<CatalogueItem>>(guesses ? `lab-test:${facilityId}:${test}` : null,
     signal => commerce.catalogueItems(facilityId, { kind: 'lab_test', q: test }, signal))

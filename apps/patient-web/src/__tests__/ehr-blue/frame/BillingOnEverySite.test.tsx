@@ -198,6 +198,13 @@ describe('Take payment', () => {
     expect(guide?.steps.join(' ')).toContain('select Take payment')
     expect(guideFor('/provider/end-of-day')?.steps.join(' ')).toContain('Open day')
   })
+
+  it('names Payments’ button as the page does (Open bill)', async () => {
+    const { guideFor } = await import('../../../ehr-blue/frame/pageGuides')
+    const steps = guideFor('/provider/payments')?.steps.join(' ') ?? ''
+    expect(steps).toContain('Select Open bill')
+    expect(steps).not.toContain('View bill')
+  })
 })
 
 describe('where a cashier lands', () => {

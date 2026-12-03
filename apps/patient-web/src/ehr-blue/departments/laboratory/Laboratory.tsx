@@ -5,6 +5,7 @@ import { PageState } from '../../../kasuwa/parts'
 import { Badge, Button, Card, EmptyState, FilterTabs, Input, PageHeader } from '../../../kasuwa/ui'
 import { staffApi, type LabWorkItem } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
+import { LAB_WORK, refusedWorkText } from '../../../staff/refusedWork'
 import { cannotCompleteOffered, holdsReceivePermission, wrongPatientOffered } from '../../../staff/orderRoutes'
 import { IncomingOrders } from '../../../staff/routes/IncomingOrders'
 import { LateWrongPatient } from '../../../staff/routes/LateWrongPatient'
@@ -14,7 +15,7 @@ import { useLateCorrectionServed } from '../../../lateCorrectionServed'
 import { useCannotCompleteServed } from '../../../cannotCompleteServed'
 import type { PaymentSettings } from '../commerce/api'
 import { BillBadge } from '../commerce/BillBadge'
-import { pointOfCareOpen } from '../commerce/served'
+import { labCounterOpen, pointOfCareOpen } from '../commerce/served'
 import { useDeptAccess } from '../parts/access'
 import { DeptEmbedded } from '../parts/DeptEmbedded'
 import { DeptNotice } from '../parts/DeptNotice'
@@ -93,8 +94,8 @@ export function Laboratory() {
   const said = useRowSaid('lab', read.value, list.refresh, (mode, route) => mode === 'wrong_patient'
     ? wrongPatientOffered(route, permissions, 'lab') : cannotCompleteOffered(route, permissions, 'lab', cannotServed))
   const [search, setSearch] = useState('')
-  // Payment setup is a point-of-care route Health ID does not serve yet (commerce/served.ts): read at the demo facilities
-  // only, as Pharmacy does, so a real facility sends no request and no test waits for payment.
+  // Payment setup is BILL-1's (commerce/served.ts): read only where billing shows, as Pharmacy does, so a facility where
+  // billing has not answered sends no request and no test waits for payment.
   const paymentSettings = usePaymentSettings(canRead && pointOfCareOpen(facilityId) ? facilityId : undefined)
   const settings: PaymentSettings | null = paymentSettings.status === 'ready' ? paymentSettings.data : null
 
@@ -134,7 +135,7 @@ export function Laboratory() {
 
   if (!facilityId || !canRead) return <div className="flex flex-col gap-5">
     <PageHeader title="Work list" />
-    <EmptyState icon={FlaskConical} title="You can’t open the lab here" description="Your role needs permission to see lab work." />
+    <EmptyState icon={FlaskConical} title="You can’t open the lab here" description={refusedWorkText(facility, permissions, LAB_WORK)} />
   </div>
   const workFacility = facilityId
   const listHref = `${WORK_HREF}${stage ? `?${STAGE_PARAM}=${stage}` : ''}`
@@ -195,7 +196,9 @@ export function Laboratory() {
           {/* Busy while the list is read, but never disabled: a disabled button would lose the focus it has. */}
           <Button icon={RotateCcw} aria-busy={list.loading || undefined} aria-disabled={list.loading || undefined}
             onClick={() => { if (!list.loading) void list.refresh() }}>Refresh</Button>
-          {permissions.includes('lab.walk-in.create') ? <Button variant="primary" icon={Plus} to="/provider/laboratory/new">New request</Button> : null}
+          {/* New request opens only where the lab's walk-in route is (commerce/served.ts labCounterOpen): not offered elsewhere. */}
+          {permissions.includes('lab.walk-in.create') && labCounterOpen(facilityId)
+            ? <Button variant="primary" icon={Plus} to="/provider/laboratory/new">New request</Button> : null}
         </>} />
       <StandaloneWorkNote facility={facility} kind="laboratory" ordersOn={read.value?.crossFacilityOrders === true} receives={receives} />
       {mounted && facility ? <DeptEmbedded className="hid-ehr-dept-laboratory-embedded"><IncomingOrders service="lab" facilityId={workFacility}

@@ -1,9 +1,9 @@
-import { formatTime, lagosDay } from '@hid/ui/display'
+import { formatTime, formatTimeOrDateTime, lagosDay } from '@hid/ui/display'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronRight, PackageCheck, Printer, ReceiptText, RotateCcw, Search, Wallet } from 'lucide-react'
 import { ConfirmSheet, FormActions, PageState } from '../../../kasuwa/parts'
-import { Alert, Badge, Button, Field, FilterTabs, Input, PageHeader, Select, Textarea, cx, timeAgo, type Tone } from '../../../kasuwa/ui'
+import { Alert, Badge, Button, Field, FilterTabs, Input, PageHeader, Select, Textarea, cx, type Tone } from '../../../kasuwa/ui'
 import { useToast } from '../../../kasuwa/toast'
 import { useBluePage } from '../../frame/pageContext'
 import {
@@ -24,7 +24,7 @@ type When = 'today' | 'all'
 
 /** The facility's day, as `GET bills?date=` takes it: today in Lagos, whatever the device's zone (BILL-1, Q181 A). */
 const localDay = () => lagosDay()
-/** "14:05", Lagos time: the list shows today's sales only by default, and "All" sales show their date (below). */
+/** "14:05", Lagos time: the list shows today's sales only by default, and "All" sales show their date and time (below). */
 const clock = (iso: string) => formatTime(iso)
 
 /**
@@ -130,7 +130,7 @@ function SaleCard({ bill, today }: { readonly bill: Bill; readonly today: boolea
           <span className="min-w-0 flex-[1_1_10rem]">
             <span className="block text-[17px] font-semibold text-ink break-words">{billName(bill)}</span>
             <span className="block text-[13px] font-normal text-ink-3">
-              <span className="tabular">{bill.receiptNumber ?? bill.number}</span> · {today ? clock(bill.createdAt) : timeAgo(bill.createdAt)}
+              <span className="tabular">{bill.receiptNumber ?? bill.number}</span> · {today ? clock(bill.createdAt) : formatTimeOrDateTime(bill.createdAt)}
               {healthIdEnding(bill.patient) ? <> · <span className="whitespace-nowrap">{healthIdEnding(bill.patient)}</span></> : null}
             </span>
           </span>
@@ -193,7 +193,7 @@ function SaleRecord({ billId }: { readonly billId: string }) {
 
   return <div data-layout="column" className="mx-auto flex w-full max-w-2xl flex-col gap-5">
     <PageHeader back={back} title={<>{billName(bill)}</>}
-      description={<><span className="tabular">Bill {bill.number}</span> · {timeAgo(bill.createdAt)} · <Badge size="sm" tone={state.tone}>{state.word}</Badge></>} />
+      description={<><span className="tabular">Bill {bill.number}</span> · {formatTimeOrDateTime(bill.createdAt)} · <Badge size="sm" tone={state.tone}>{state.word}</Badge></>} />
     <Receipt bill={bill} receipt={receipt.data} facilityName={facility?.name} hmos={settings.data?.hmos} footer={settings.data?.receiptFooter} />
     {cancelled.length > 0 ? <ul aria-label={cancelled.every(isRefund) ? 'Refunds' : cancelled.some(isRefund) ? 'Refunds and cancelled payments' : 'Cancelled payments'}
       className="m-0 flex list-none flex-col gap-1 p-0 text-[14px] text-ink-2">

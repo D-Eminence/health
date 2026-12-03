@@ -6,14 +6,15 @@ import { EndOfDay } from './EndOfDay'
 import { Payments } from './Payments'
 import { PaymentSetup } from './PaymentSetup'
 import { PriceList } from './PriceList'
+import { BillingHidden } from './BillingHidden'
 import { pointOfCareShown } from './served'
 
 /**
  * Patient billing (hid-system BILL-1, on docs/POINT_OF_CARE_SPEC.md), under Finance: Payments (with Outstanding
  * balances), Take payment, Price list, End of day and Payment setup. A hospital lists them in its sidebar; the Lab,
  * Pharmacy and Migrate sites list them too (frame/product.ts FINANCE_SITES), each by financeListedHere. They show at the
- * demo facilities, and at any facility whose billing routes answer (served.ts); a read that answers 404 says "Billing
- * is not switched on at this facility yet" and saves nothing.
+ * demo facilities, and at any facility whose billing routes answer (served.ts); until then each address says why
+ * (BillingHidden.tsx). A read that answers 404 says "Billing is not switched on at this facility yet" and saves nothing.
  */
 export const COMMERCE_PATHS = ['payments', 'take-payment', 'price-list', 'end-of-day', 'payment-setup'] as const
 
@@ -69,12 +70,12 @@ export const counterPriceListListed = (session: StaffSession): boolean => {
 
 // Partial, never sample, which would change who may open them. BILL-1 is hid-system migrations 0157-0162.
 export const commercePages: EhrBluePage[] = [
-  { path: 'payments', group: 'Finance', label: 'Payments', permission: 'billing.bill.read', status: 'partial', icon: icon(Wallet), element: <Payments />, listed: financeListedHere, visible: pointOfCareShown },
+  { path: 'payments', group: 'Finance', label: 'Payments', permission: 'billing.bill.read', status: 'partial', icon: icon(Wallet), element: <Payments />, listed: financeListedHere, visible: pointOfCareShown, whyHidden: <BillingHidden label="Payments" /> },
   // Payments opened on its To pay tab with the search ready: find the bill, then Take payment on it (the same drawer).
-  { path: 'take-payment', group: 'Finance', label: 'Take payment', permission: 'billing.payment.record', status: 'partial', icon: icon(HandCoins), element: <Payments takePayment />, listed: financeListedHere, visible: pointOfCareShown },
-  { path: 'price-list', group: 'Finance', label: 'Price list', permission: 'billing.catalogue.read', status: 'partial', icon: icon(Tags), element: <PriceList />, listed: financeListedHere, visible: pointOfCareShown },
+  { path: 'take-payment', group: 'Finance', label: 'Take payment', permission: 'billing.payment.record', status: 'partial', icon: icon(HandCoins), element: <Payments takePayment />, listed: financeListedHere, visible: pointOfCareShown, whyHidden: <BillingHidden label="Take payment" /> },
+  { path: 'price-list', group: 'Finance', label: 'Price list', permission: 'billing.catalogue.read', status: 'partial', icon: icon(Tags), element: <PriceList />, listed: financeListedHere, visible: pointOfCareShown, whyHidden: <BillingHidden label="Price list" /> },
   // Opening and closing a day is billing.shift.own; those who see every day (billing.shift.manage, an administrator) see
   // the overview even without a day of their own.
-  { path: 'end-of-day', group: 'Finance', label: 'End of day', permission: 'billing.shift.own', orPermissions: ['billing.shift.manage'], status: 'partial', icon: icon(CalendarCheck), element: <EndOfDay />, listed: financeListedHere, visible: pointOfCareShown },
-  { path: 'payment-setup', group: 'Finance', label: 'Payment setup', permission: 'billing.settings.manage', status: 'partial', icon: icon(SlidersHorizontal), element: <PaymentSetup />, listed: financeListedHere, visible: pointOfCareShown },
+  { path: 'end-of-day', group: 'Finance', label: 'End of day', permission: 'billing.shift.own', orPermissions: ['billing.shift.manage'], status: 'partial', icon: icon(CalendarCheck), element: <EndOfDay />, listed: financeListedHere, visible: pointOfCareShown, whyHidden: <BillingHidden label="End of day" /> },
+  { path: 'payment-setup', group: 'Finance', label: 'Payment setup', permission: 'billing.settings.manage', status: 'partial', icon: icon(SlidersHorizontal), element: <PaymentSetup />, listed: financeListedHere, visible: pointOfCareShown, whyHidden: <BillingHidden label="Payment setup" /> },
 ]

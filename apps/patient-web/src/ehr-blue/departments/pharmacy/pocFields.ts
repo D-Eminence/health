@@ -3,13 +3,15 @@ import type { DrugForm } from './drugForm'
 
 /*
  * What a pharmacy or lab work item carries of point of care (docs/POINT_OF_CARE_SPEC.md §3–§5), read without any
- * request: its bill summary, stock on hand and the outside order it came with. Today's backend sends none of them.
+ * request: its bill summary, stock on hand and the outside order it came with. Pharmacy sends `bill` on the facility's
+ * own prescriptions (hid-system BILL-1, pharmacy-api); the Lab sends none of them yet, and nothing sends stock or the
+ * outside order yet. Each is read only where it arrives.
  */
 
 /** A work item's stock on hand (§5), or null when Pharmacy sends none. */
 export interface WorkItemStock { readonly onHand: number; readonly unit: string }
 
-/** The point-of-care fields a pharmacy or lab work item may carry (§3, §4, §5); absent from today's backend. */
+/** The point-of-care fields a pharmacy or lab work item may carry (§3, §4, §5); each absent where the backend sends none. */
 interface PointOfCareFields { readonly bill?: WorkItemBill; readonly stock?: WorkItemStock | null; readonly outside?: OutsideOrder | null }
 
 /** The bill summary on a work item: undefined when the backend sends none at all (payments not on), null when not billed. */

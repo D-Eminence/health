@@ -178,7 +178,7 @@ export const PAGE_GUIDES: Readonly<Record<string, PageGuide>> = {
   },
   payments: {
     purpose: 'Bills across the facility: what is still to pay, transfers to confirm, and what is paid.',
-    steps: ['Choose a tab: To pay, Waiting for check, Bill follows or Paid.', 'Select View bill, or Take payment to record a payment.'],
+    steps: ['Choose a tab: To pay, Waiting for check, Bill follows or Paid.', 'Select Open bill, or Take payment to record a payment.'],
   },
   'take-payment': {
     purpose: 'Take a patient’s payment: find their bill, then record what they pay.',

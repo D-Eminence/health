@@ -31,7 +31,7 @@ import { PaperPrescription } from './PaperPrescription'
 import { PharmacyRecord } from './PharmacyRecord'
 import {
   changedAfterOf, doseMissing, incomingCountText, inTab, isWithdrawn, matchesItem, PRESCRIPTIONS_EMPTY, PRESCRIPTIONS_LOAD_FAILED, PRESCRIPTIONS_REFRESH,
-  prescriptionsIntro, queueOrder, queueTone, routeAlert, statusOf, WITHDRAWN_WORDS, withdrawnReasonOf, type PharmacyTab,
+  pharmacyRefusalText, prescriptionsIntro, queueOrder, queueTone, routeAlert, statusOf, WITHDRAWN_WORDS, withdrawnReasonOf, type PharmacyTab,
 } from './pharmacyText'
 import { useStaffNameLookup } from './staffNames'
 import { BillBadge } from '../commerce/BillBadge'
@@ -156,7 +156,7 @@ function PrescriptionQueue() {
 
   if (!facilityId || !canRead) return (
     <DeptPage title="Prescriptions">
-      <div className="hid-ehr-dept-pharmacy-error">You can’t open Prescriptions here. Your role needs permission to see prescriptions.</div>
+      <div className="hid-ehr-dept-pharmacy-error">You can’t open Prescriptions here. {pharmacyRefusalText('prescriptions', facility, permissions)}</div>
     </DeptPage>
   )
   const here = facilityId

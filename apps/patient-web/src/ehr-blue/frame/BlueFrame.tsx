@@ -34,7 +34,7 @@ import { guideFor, SAMPLE_GUIDE } from './pageGuides'
 import { BluePageProvider, BluePagesProvider, OpenPagesProvider, TodayPageProvider } from './pageContext'
 import { basePath, pageHrefOf } from './pageHref'
 import { TODAY_PAGES } from './pages'
-import { pageOpensForEveryRole, pageShownHere } from './pageAccess'
+import { holdsPagePermission, pageOpensForEveryRole, pageShownHere } from './pageAccess'
 import { RedirectNotice } from './RedirectNotice'
 import { useRoleView } from './roleView'
 import { AccountSamplePanel, DemoChip, NotificationsButton, WorkspaceSearch } from './TopBarParts'
@@ -593,12 +593,14 @@ function DrawnPage({ drawer, session, viewing, todayPage }: {
 
 /**
  * A page this session may not open, in its place: its own refusal where it has one (Laboratory unavailable, Billing
- * access unavailable), else the plain one (PageUnavailable); a page not shown at this facility at all says it is the
- * demo's (DeniedPage). Never a trip Home with a general notice (parity report 3.3-50).
+ * access unavailable), else the plain one (PageUnavailable). A page not shown at this facility says why where it can
+ * (`whyHidden`: the billing pages, checking, can't be reached or not switched on here), but only to a session that holds
+ * its permission: any other is told it is not open to its role, whatever the facility answered. Any other page not
+ * shown here says it is the demo's (DeniedPage). Never a trip Home with a general notice (parity report 3.3-50).
  */
 function Refused({ page, session, shownHere }: { page: EhrBluePage; session: StaffSession; shownHere: boolean }) {
   const facility = session.actor.facility
   if (page.refusal) return page.refusal
-  return shownHere ? <PageUnavailable label={page.label} facility={facility} />
-    : <DeniedPage label={page.label} facility={facility?.name ?? 'this facility'} />
+  if (shownHere || (page.whyHidden && !holdsPagePermission(page, session))) return <PageUnavailable label={page.label} facility={facility} />
+  return page.whyHidden ?? <DeniedPage label={page.label} facility={facility?.name ?? 'this facility'} />
 }

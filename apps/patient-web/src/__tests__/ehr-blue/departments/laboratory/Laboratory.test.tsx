@@ -8,6 +8,7 @@ import { forgetCannotCompleteServed } from '../../../../cannotCompleteServed'
 import { forgetLateCorrectionServed } from '../../../../lateCorrectionServed'
 import { forgetWrongPatientServed } from '../../../../wrongPatientServed'
 import { Laboratory } from '../../../../ehr-blue/departments/laboratory/Laboratory'
+import { NewRequest } from '../../../../ehr-blue/departments/laboratory/NewRequest'
 import { labPages, laboratoryPage } from '../../../../ehr-blue/departments/laboratory/page'
 import { DEMO_LABORATORY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 import { SAID_CHANGED, SAID_NOT_TURNED_ON, SAID_REFUSED, SAID_UNAVAILABLE } from '../../../said'
@@ -308,14 +309,23 @@ describe('the page entries', () => {
 })
 
 describe('access', () => {
-  it('says the membership cannot open the work list without lab work-item read permission, and reads nothing', () => {
+  it('says the role cannot open the work list without the lab’s work, in plain words that name no permission, and reads nothing', () => {
     as(['lab.accession.read', 'lab.execution.read', 'lab.result.verify'])
     renderPage()
     expect(screen.getByRole('heading', { level: 1, name: 'Work list' })).toBeTruthy()
     expect(screen.getByText('You can’t open the lab here')).toBeTruthy()
-    expect(screen.getByText('Your role needs permission to see lab work.')).toBeTruthy()
+    expect(screen.getByText('Your role at this facility doesn’t include the lab’s work list and results. Ask your facility administrator.')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/permission/i)
     expect(screen.queryByRole('searchbox')).toBeNull()
     expect(api.labWorkItems).not.toHaveBeenCalled()
+  })
+
+  it('says New request is not in a role that takes no lab requests, in plain words that name no permission', () => {
+    as(['lab.work-item.read'])
+    renderDept(<NewRequest />, { route: '/provider/laboratory/new' })
+    expect(screen.getByText('You can’t make lab requests here')).toBeTruthy()
+    expect(screen.getByText('Your role at this facility doesn’t include taking lab requests. Ask your facility administrator.')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/permission/i)
   })
 
   it('reads nothing without a working facility, nor a request opened by its address', () => {
@@ -345,6 +355,18 @@ describe('the work list', () => {
     expect(await findCard('Haemoglobin')).toBeTruthy()
     expect(screen.queryByRole('status', { name: 'Loading the work list' })).toBeNull()
     expect(refresh.getAttribute('aria-disabled')).toBeNull()
+  })
+
+  // New request is the lab's walk-in route, which no Health ID release serves yet: offered at the demo facilities only,
+  // so a real lab's work list never leads to a page that says it is the demo's.
+  it.each([
+    ['a demo facility', DEMO_LABORATORY_ID, true],
+    ['a real facility', 'a1000000-0000-4000-8000-00000000f001', false],
+  ])('offers New request on the work list at %s only', async (_where, id, offered) => {
+    as(['lab.work-item.read', 'lab.walk-in.create'], { id, name: 'Riverside Laboratory (fictional)' })
+    renderPage()
+    expect(await screen.findByText('Nothing in Waiting for sample')).toBeTruthy()
+    expect(Boolean(screen.queryByRole('link', { name: 'New request' }))).toBe(offered)
   })
 
   it('says there is no lab work yet, and reads the list again from its Refresh', async () => {

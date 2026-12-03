@@ -4,9 +4,9 @@ import { BrowserRouteError, assertRegisteredBrowserRequest } from '../browser-ro
 import { HID_ENDPOINTS, findEndpoint } from '../registry'
 
 /**
- * Patient billing release 1 with pharmacy point-of-care stock (hid-system BILL-1, migrations 0162-0167, on
- * claude/sprint-billing-backend; docs/EHR_PLANNED_CONTRACT.md "BILL-1"). Not live: every entry stays proposed until the
- * backend is signed and served. The routes, their methods, the codes each needs (BILL-1's table), the provider portal's
+ * Patient billing release 1 with pharmacy point-of-care stock (hid-system BILL-1, migrations 0157-0162, backend
+ * release I; docs/EHR_PLANNED_CONTRACT.md "BILL-1"). Live and switched on in production: every entry is recorded as
+ * served. The routes, their methods, the codes each needs (BILL-1's table), the provider portal's
  * grants, and Paystack's webhook kept away from browsers.
  */
 const BILLING: readonly (readonly [string, string, readonly string[], Readonly<Record<string, readonly string[]>>])[] = [
@@ -43,11 +43,11 @@ const BILLING: readonly (readonly [string, string, readonly string[], Readonly<R
 ]
 
 describe('BILL-1 in the contract registry', () => {
-  it.each(BILLING)('%s: its path, methods and codes, proposed and noted as BILL-1 until served', (name, path, methods, permissions) => {
+  it.each(BILLING)('%s: its path, methods and codes, served and noted as BILL-1', (name, path, methods, permissions) => {
     const endpoint = findEndpoint(name)
-    expect(endpoint).toMatchObject({ path, methods, permissions, status: 'proposed', auth: { kind: 'authenticated' } })
-    expect(endpoint?.note).toMatch(/^BILL-1 \(hid-system 0162-0167/)
-    expect(endpoint?.note).not.toMatch(/permission/i)
+    expect(endpoint).toMatchObject({ path, methods, permissions, status: 'surface-verified', auth: { kind: 'authenticated' } })
+    expect(endpoint?.note).toMatch(/^BILL-1 \(hid-system 0157-0162, backend release I; live\)/)
+    expect(endpoint?.note).not.toMatch(/permission|not live|0167|sealed QA/i)
   })
 
   it('grants the provider portal every billing route, and no other application', () => {

@@ -4,8 +4,8 @@ import { BrowserRouteError, assertRegisteredBrowserRequest } from '../browser-ro
 import { findEndpoint } from '../registry'
 
 /**
- * Release A on hid-system staging-novu-ci-20261005: the waiting list (0135, EHR-C7), as the blue EHR's Waiting list
- * calls it. No Health ID in any address.
+ * Release A on hid-system staging-novu-ci-20261005, the deployed line: the waiting list (0135, EHR-C7), live, as the blue
+ * EHR's Waiting list calls it. No Health ID in any address.
  */
 describe('waiting list routes (hid-system 0135)', () => {
   it('registers each route with the backend’s permissions, for the provider portal only', () => {
@@ -16,6 +16,9 @@ describe('waiting list routes (hid-system 0135)', () => {
     expect(findEndpoint('ehr.visitQueueEntry')).toMatchObject({ methods: ['PATCH'],
       permissions: { PATCH: ['ehr.encounter.read', 'ehr.encounter.write'] } })
     for (const name of ['ehr.visitQueue', 'ehr.visitQueueCheckIn', 'ehr.visitQueueEntry']) {
+      // Live on the deployed backend (Release A): recorded as served.
+      expect(findEndpoint(name)?.status, name).toBe('surface-verified')
+      expect(findEndpoint(name)?.note, name).toMatch(/^hid-system 0135 \(EHR-C7, Release A; live/)
       expect(() => assertEndpointAllowed('staff-web', name)).not.toThrow()
       expect(() => assertEndpointAllowed('patient-web', name)).toThrow(BoundaryViolationError)
     }

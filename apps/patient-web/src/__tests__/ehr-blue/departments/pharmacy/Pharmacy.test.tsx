@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
+import { formatTimeOrDateTime } from '@hid/ui/display'
 import type { PharmacyWorkItem } from '../../../../staff/api'
 import { pharmacyPage, pharmacyPages } from '../../../../ehr-blue/departments/pharmacy/page'
 import { pointOfCareShown } from '../../../../ehr-blue/departments/commerce/served'
@@ -108,7 +109,9 @@ describe('the page entry', () => {
 describe('who may open Prescriptions', () => {
   function expectRefused() {
     expect(screen.getByRole('heading', { level: 1, name: 'Prescriptions' })).toBeTruthy()
-    expect(screen.getByText('You can’t open Prescriptions here. Your role needs permission to see prescriptions.')).toBeTruthy()
+    // The plain refusal sentence the Pharmacy's other refusals use (staff/refusedWork.ts), naming no permission.
+    expect(screen.getByText(/^You can’t open Prescriptions here\. Your role at this facility doesn’t include prescriptions\. Ask your facility administrator\.$/)).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/permission/i)
     expect(screen.queryByRole('searchbox')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Refresh work' })).toBeNull()
     expect(api.pharmacyWorkItems).not.toHaveBeenCalled()
@@ -173,6 +176,9 @@ describe('the queue', () => {
     expect(within(first).getByTitle(`Accepted ${dateText(accepted.acceptedAt)}`)).toBeTruthy()
     expect(within(row(METFORMIN)).getByText('Dispensed')).toBeTruthy()
     expect(within(row(METFORMIN)).getByText('Patient (name not shown)')).toBeTruthy()
+    // A dispensed card says when it was accepted by the shared Lagos date helper, never "… ago".
+    expect(row(METFORMIN).textContent).toContain(`Accepted ${formatTimeOrDateTime(dispensed.acceptedAt)}`)
+    expect(row(METFORMIN).textContent).not.toMatch(/ ago|yesterday|just now/)
     const third = row(SALBUTAMOL)
     expect(within(third).getByText('Reversed')).toBeTruthy()
     expect(within(third).getByText('Dose not recorded')).toBeTruthy()
