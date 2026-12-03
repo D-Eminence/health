@@ -27,7 +27,7 @@ import type { EhrBluePage } from '../frame/types'
 import { scanAccess } from '../../scanAccess'
 import { fromHere } from '../clinical/parts/cameFrom'
 import { HomeBillingCard, HomeBillingTodayCard, HomePeopleCard } from './adminCards'
-import { billingOnly, usePointOfCareOpen } from '../departments/commerce/served'
+import { billingOnly, billingProbeState, usePointOfCareOpen } from '../departments/commerce/served'
 import { HomeDepartmentsCard } from './departmentCards'
 
 const ACTIVITY = ['patients', 'appointments', 'journey', 'triage'] as const
@@ -261,7 +261,8 @@ export function BlueHome() {
         {/* Classic's Workspaces grid and its notes, then its Health ID Migrate card (Dashboard.tsx; parity report 3.3-56,
             3.3-57). */}
         <WorkspacesCard permissions={permissions} products={session.actor.products} opens={opens}
-          payments={billingOnly(permissions) && permissions.includes('billing.bill.read') && opens('payments') ? billingHere ? 'open' : 'waiting' : null} />
+          payments={billingOnly(permissions) && permissions.includes('billing.bill.read') && opens('payments')
+            ? billingHere ? 'open' : billingProbeState(facility?.id) === 'not-served' ? 'off' : 'waiting' : null} />
         {/* For everyone who follows readings, the front desk's own (ocr.job.read-own) included, as Scan paper records opens. */}
         {scanAccess(permissions).followsReadings && opens('ocr') ? <MigrateCard /> : null}
       </div>

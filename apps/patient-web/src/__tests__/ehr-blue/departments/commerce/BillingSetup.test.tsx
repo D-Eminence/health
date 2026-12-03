@@ -295,8 +295,8 @@ describe('Payment setup', () => {
         expect(within(where).getByRole('radio', { name: /At the cashier/ }).getAttribute('aria-checked')).toBe('true')
         expect(within(where).getByRole('radio', { name: /At the counter/ }).getAttribute('aria-checked')).toBe('false')
         expect(screen.getByText(WHERE_EXPLAINED)).toBeTruthy()
-        expect(WHERE_EXPLAINED).toBe('This is one choice for the whole facility. At the counter or Either: pharmacy and lab staff take payment themselves. '
-          + 'At the cashier: only the cashier takes payment, and the pharmacy and the lab send patients there with the bill number.')
+        expect(WHERE_EXPLAINED).toBe('This is one choice for the whole facility. With “At the counter” or “Either”, staff at the pharmacy or lab counter take payment themselves. '
+          + 'With “At the cashier”, only the cashier takes payment, and patients are sent there with the bill number.')
       } finally {
         jsdom.reconfigure({ url: servedFrom })
       }

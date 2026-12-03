@@ -33,8 +33,8 @@ const METHOD_HINT: Readonly<Record<PaymentMethod, string>> = {
  * moves the pharmacy and the lab together, and with the cashier their own staff can't take payment (hid-system 0160,
  * PAYMENT_AT_CASHIER_ONLY). Nothing is chosen for the facility: the form starts from what it answered.
  */
-export const WHERE_EXPLAINED = 'This is one choice for the whole facility. At the counter or Either: pharmacy and lab staff take payment themselves. '
-  + 'At the cashier: only the cashier takes payment, and the pharmacy and the lab send patients there with the bill number.'
+export const WHERE_EXPLAINED = 'This is one choice for the whole facility. With “At the counter” or “Either”, staff at the pharmacy or lab counter take payment themselves. '
+  + 'With “At the cashier”, only the cashier takes payment, and patients are sent there with the bill number.'
 
 /** What a facility with no setup answers (BILL-1 §1): pay at the cashier, cash, POS and transfer, nothing waits for payment. */
 const DEFAULTS: PaymentSettings = {

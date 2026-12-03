@@ -20,6 +20,7 @@ import { loginOpensSite, siteOf, siteServing, SITE_PRODUCT_NAMES } from '../../p
 import { Badge, Button, Card, CardHeader, ListRow } from '../../kasuwa/ui'
 import { ChevronRight, Hospital, LayoutGrid, ScanText } from 'lucide-react'
 import { withdrawnReasonOf } from '../departments/pharmacy/pharmacyText'
+import { BILLING_OFF } from '../departments/commerce/NotSwitchedOn'
 import { OCR_JOB_READ, OCR_JOB_READ_OWN } from '../../scanAccess'
 
 /**
@@ -333,14 +334,14 @@ export const WORKSPACES: readonly { title: string; to: string; permission: strin
  * its notes: none of the clinical workspaces held; the others on another Health ID site this login opens, linked in the
  * sidebar; none here at all. The first note drops classic's "module permissions" for plain words (house rule: no
  * "permission" on blue staff screens); the others are classic's own. A cashier or billing officer, who holds none of
- * them, is told their work is in Payments instead (`payments`: 'open' once billing answers here, with a link; 'waiting'
- * before), never that the facility has nothing for their role.
+ * them, is told their work is in Payments instead (`payments`: 'open' once billing answers here, with a link; 'off' once
+ * it answers that billing is not switched on here; 'waiting' before), never that the facility has nothing for their role.
  */
 export function WorkspacesCard({ permissions, products, opens, payments = null }: {
   readonly permissions: readonly string[]
   readonly products: unknown
   readonly opens: (path: string) => boolean
-  readonly payments?: 'open' | 'waiting' | null
+  readonly payments?: 'open' | 'waiting' | 'off' | null
 }) {
   const held = WORKSPACES.filter(workspace => [workspace.permission, ...(workspace.orPermissions ?? [])].some(code => permissions.includes(code)))
   const here = held.filter(workspace => opens(workspace.to.replace(/^\/provider\/?/, '')))
@@ -363,6 +364,7 @@ export function WorkspacesCard({ permissions, products, opens, payments = null }
     </ul> : null}
     {held.length === 0 || elsewhere || noneHere ? <div className="flex flex-col gap-2 px-5 py-4 text-[13px] text-ink-3">
       {billingWork === 'open' ? <p className="m-0">Your work here is in <Link to="/provider/payments" className="hid-ehr-blue-link">Payments</Link>.</p>
+        : billingWork === 'off' ? <p className="m-0">Your work here is in Payments. {BILLING_OFF}</p>
         : billingWork === 'waiting' ? <p className="m-0">Your work here is in Payments, which is not open here yet.</p>
           : held.length === 0 ? <p className="m-0">Your active facility has no clinical modules for your role. Ask an administrator to review your assignment.</p> : null}
       {elsewhere ? <p className="m-0">Your other workspaces are on other Health ID sites, linked in the sidebar.</p> : null}

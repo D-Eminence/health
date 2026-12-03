@@ -240,6 +240,14 @@ describe('where a cashier lands', () => {
     expect(workspaces.queryByText(/no clinical modules/)).toBeNull()
   })
 
+  it('Home says billing is not switched on here once billing answers 404', async () => {
+    await openOn(LAB, CASHIER, '/provider', { [PROBE]: many(() => json({ code: 'BILLING_NOT_AVAILABLE', detail: 'Billing is not switched on at this facility yet.' }, 404)) })
+    const workspaces = within(await screen.findByRole('region', { name: 'Workspaces' }))
+    await waitFor(() => expect(workspaces.getByText('Your work here is in Payments. Billing is not switched on at this facility yet.')).toBeDefined())
+    expect(workspaces.queryByText(/not open here yet/)).toBeNull()
+    expect(workspaces.queryByRole('link', { name: 'Payments' })).toBeNull()
+  })
+
   it('pharmacy.: Home while billing has not answered, then Sales & receipts once it does, never Prescriptions', async () => {
     const probe = held()
     await openOn(PHARMACY, CASHIER, '/provider', { [PROBE]: [probe.answer], [BILLS]: many(() => json({ items: [], nextPage: null, page: 1 })) })
