@@ -492,6 +492,26 @@ describe('payment first', () => {
     expect(bill).not.toHaveBeenCalled()
   })
 
+  // The list reads the setup for where payment is taken (2A), never to hold dispensing back: its "pay before" stays with
+  // the setup, so a pharmacist who reads bills still dispenses an unpaid prescription where pay before is switched on.
+  it('reads the payment settings for a role that reads bills, yet nothing waits for payment even where it would come first', async () => {
+    const reads = [...ALL, 'billing.bill.read']
+    working(reads)
+    api.pharmacyWorkItems.mockResolvedValue({ items: [owed] })
+    const paymentSettings = vi.fn(async () => ({ ok: true, data: settings }))
+    commerceApi.paymentSettings = paymentSettings
+    const bill = vi.fn(async () => ({ ok: true, data: paid }))
+    commerceApi.bill = bill
+    await renderList()
+    await waitFor(() => expect(paymentSettings).toHaveBeenCalled())
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: AMOXICILLIN }))
+    expect(screen.getByRole('form', { name: 'Dispense' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Payment first' })).toBeNull()
+    await act(async () => {})
+    expect(bill).not.toHaveBeenCalled()
+  })
+
   // The record's payment step, once the list passes the payment setup and pay before is switched on.
   it('waits for payment on the record where it comes first: no Dispense until the bill is paid, then the picking view', async () => {
     working(ALL)
