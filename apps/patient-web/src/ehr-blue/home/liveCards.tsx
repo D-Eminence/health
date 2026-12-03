@@ -314,12 +314,14 @@ export function ActiveFacilityCard({ facility }: { readonly facility: Facility }
 /**
  * The classic Overview's workspaces, each under the permission it lists by (Dashboard.tsx `modules`, copied: that list
  * is not exported), or any of `orPermissions`. Only these decide, as there; which of them open on this site is the
- * caller's. Document OCR also lists for the front desk's own readings (ocr.job.read-own, hid-system 0136), as Scan paper
- * records opens to them (departments/migrate/page.tsx; owner's decision of 24 November 2026, "Migrate works as before").
+ * caller's. Clinical record's line says "consultations" where classic says "encounters" (house rule: no "encounter" on
+ * blue staff screens). Document OCR also lists for the front desk's own readings (ocr.job.read-own, hid-system 0136),
+ * as Scan paper records opens to them (departments/migrate/page.tsx; owner's decision of 24 November 2026, "Migrate
+ * works as before").
  */
 export const WORKSPACES: readonly { title: string; to: string; permission: string; orPermissions?: readonly string[]; detail: string }[] = [
   { title: 'Patient access', to: '/provider/patients', permission: 'identity.patient.read', detail: 'Look up a Health ID after consent, patient PIN, or emergency authorization.' },
-  { title: 'Clinical record', to: '/provider/clinical', permission: 'ehr.encounter.read', detail: 'Document encounters, observations, diagnoses, prescriptions, and lab requests.' },
+  { title: 'Clinical record', to: '/provider/clinical', permission: 'ehr.encounter.read', detail: 'Document consultations, observations, diagnoses, prescriptions and lab requests.' },
   { title: 'Laboratory', to: '/provider/laboratory', permission: 'lab.work-item.read', detail: 'Review accepted test work and create specimen accessions.' },
   { title: 'Pharmacy', to: '/provider/pharmacy', permission: 'pharmacy.work-item.read', detail: 'Review accepted prescriptions and confirm dispensing.' },
   { title: 'Document OCR', to: '/provider/ocr', permission: OCR_JOB_READ, orPermissions: [OCR_JOB_READ_OWN], detail: 'Follow extraction jobs for governed clinical documents.' },

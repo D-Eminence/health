@@ -23,10 +23,12 @@ import { Alert, Badge, Button, Card, CardHeader, EmptyState, IconChip, ListRow, 
 import { Drawer } from '../../kasuwa/interactive'
 import { LoadingRows } from '../../kasuwa/parts'
 import { RoleDashboard } from './RoleDashboard'
+import type { EhrBluePage } from '../frame/types'
 import { scanAccess } from '../../scanAccess'
 import { fromHere } from '../clinical/parts/cameFrom'
 import { HomeBillingCard, HomeBillingTodayCard, HomePeopleCard } from './adminCards'
 import { billingOnly, usePointOfCareOpen } from '../departments/commerce/served'
+import { HomeDepartmentsCard } from './departmentCards'
 
 const ACTIVITY = ['patients', 'appointments', 'journey', 'triage'] as const
 const MAX_SHORTCUTS = 6
@@ -54,6 +56,11 @@ export function areaName(page: { readonly path: string; readonly group: string }
   return FRONT_DESK.has(basePath(page.path)) ? 'Front desk' : 'Care'
 }
 
+/** A page's icon in its area's colour, as the shortcuts and the departments card draw it. */
+function AreaChip({ page }: { readonly page: EhrBluePage }) {
+  return <span className={`inline-flex size-8 shrink-0 items-center justify-center rounded-lg [&_svg]:size-[18px] ${AREA_CHIP[areaTone(page)]}`}>{page.icon}</span>
+}
+
 export function areaTone(page: { readonly path: string; readonly group: string }): AreaTone {
   const base = basePath(page.path)
   if (base === 'emergency' || base === 'emergency-department') return 'danger'
@@ -72,6 +79,7 @@ export function areaTone(page: { readonly path: string; readonly group: string }
  *   cards, in today's words) and Today (laboratory and pharmacy work), each under today's permission and read as
  *   today's Overview and work pages read them; and the classic Overview's own cards in its words: Active facility,
  *   Current patient, Workspaces and Health ID Migrate (staff/routes/Dashboard.tsx; parity report 3.3-53 to 3.3-57).
+ * - Departments, at every facility: a link to each department the sidebar lists here (departmentCards.tsx), no counts.
  * - Sample (demo facilities only): the reporting period and its activity counts (Health ID serves no such counts yet);
  *   on a facility administrator's Home, Patient billing in their place.
  * - People, for whoever manages the facility's staff: the staff read live at a demo facility where Staff is listed, a
@@ -223,6 +231,10 @@ export function BlueHome() {
               </ul>}
         </Card> : null}
 
+        {/* The departments the sidebar lists here, built from the same pages as the shortcuts, at every facility: a real
+            one gets the card as a demo one does (departmentCards.tsx). */}
+        <HomeDepartmentsCard pages={candidates} leading={page => <AreaChip page={page} />} />
+
         {/* Classic's "Active facility" card, with the roles as a badge (Dashboard.tsx; parity report 3.3-54). */}
         {facility ? <ActiveFacilityCard facility={facility} /> : null}
         {/* Today's card and its once-only "Done" rule, at a self-signed-up facility (Novu). */}
@@ -260,7 +272,7 @@ export function BlueHome() {
           <SectionHeader id="hid-ehr-blue-shortcuts" title="Shortcuts" action={<Button variant="link" size="sm" onClick={() => setCustomizing(true)}>Edit</Button>} />
           {shortcuts.length > 0
             ? <Card><ul className="m-0 list-none divide-y divide-line p-0">
-                {shortcuts.map(page => <li key={page.path}><ListRow to={pageHrefOf(page)} leading={<span className={`inline-flex size-8 shrink-0 items-center justify-center rounded-lg [&_svg]:size-[18px] ${AREA_CHIP[areaTone(page)]}`}>{page.icon}</span>}
+                {shortcuts.map(page => <li key={page.path}><ListRow to={pageHrefOf(page)} leading={<AreaChip page={page} />}
                   title={page.label} subtitle={page.status === 'sample' ? 'Sample' : areaName(page)} trailing={<ChevronRight className="size-4 text-ink-3" aria-hidden />} /></li>)}
               </ul></Card>
             : <p className="m-0 px-1 text-[13px] text-ink-3">Pin the pages you use most. Choose Edit to add them.</p>}
