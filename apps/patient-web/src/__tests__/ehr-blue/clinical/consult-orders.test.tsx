@@ -2939,6 +2939,33 @@ describe('Allergies on a new prescription (hid-system 0117)', () => {
     reports.stop()
   })
 
+  it('stops again when a check that ran is followed by one that could not, though nothing was saved in between', async () => {
+    const reports = listenForReports()
+    api.allergyCheck
+      .mockRejectedValueOnce(new HidApiError(503, 'Unavailable'))
+      .mockResolvedValueOnce(checkAnswer([], TOKEN_A))
+      .mockRejectedValueOnce(new HidApiError(503, 'Unavailable'))
+    api.createRecord.mockRejectedValueOnce(new HidApiError(400, 'One or more request fields are invalid.'))
+    const save = await form()
+    fill()
+    fireEvent.click(save)
+    await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
+    expect((await screen.findByRole('alert')).textContent).toBe(ALLERGY_CHECK_FAILED_ERROR)
+    expect(api.createRecord).not.toHaveBeenCalled()
+    // The check runs this time and finds nothing; the save itself is refused, so nothing is saved.
+    fireEvent.click(save)
+    await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
+    await waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).not.toBe(ALLERGY_CHECK_FAILED_ERROR))
+    // The same medicine whose check fails again is stopped and told again, not left to go ahead unchecked.
+    fireEvent.click(save)
+    await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
+    await waitFor(() => expect(api.allergyCheck).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(ALLERGY_CHECK_FAILED_ERROR))
+    expect(api.createRecord).toHaveBeenCalledTimes(1)
+    reports.stop()
+  })
+
   it('takes a 404 that names a record as a check that could not run, and tells again after a save', async () => {
     const reports = listenForReports()
     api.allergyCheck.mockRejectedValue(new HidApiError(404, 'Not found', { code: 'PATIENT_NOT_FOUND' }))
