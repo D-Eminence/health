@@ -20,6 +20,7 @@ const BEACON = 'script[data-cf-beacon]'
 
 afterEach(() => {
   vi.unstubAllEnvs()
+  vi.restoreAllMocks()
   vi.resetModules()
   document.head.querySelectorAll(BEACON).forEach(script => script.remove())
 })
@@ -31,10 +32,10 @@ function configure(environment: string) {
   vi.stubEnv('NEXT_PUBLIC_HID_APP_ORIGIN', `https://${APEX}`)
 }
 
-async function startAt(hostname: string, pathname: string, environment = 'production') {
+async function startAt(hostname: string, pathname: string, environment = 'production', referrer = '') {
   configure(environment)
   const { startWebAnalytics } = await import('@/lib/web-analytics')
-  startWebAnalytics(PAGES, { hostname, pathname })
+  startWebAnalytics(PAGES, { hostname, pathname }, referrer)
   return document.querySelectorAll<HTMLScriptElement>(BEACON)
 }
 
@@ -94,6 +95,39 @@ describe('Cloudflare Web Analytics on the public site', () => {
     expect(await startAt(APEX, pathname)).toHaveLength(0)
   })
 
+  it.each([
+    '', `https://${APEX}/`, `https://${APEX}/pricing`, `https://${APEX}/blog/why-every-access-is-recorded`,
+    `https://www.${APEX}/about`, `https://app.${APEX}/`, `https://ehr.${APEX}/`, 'https://www.google.com/search?q=health+id',
+    'https://example.org/card/HID-4F7Q-2K9M',
+  ])('measures a website page opened from %s', async referrer => {
+    expect(await startAt(APEX, '/', 'production', referrer)).toHaveLength(1)
+  })
+
+  it.each([
+    // The "page not found" page at a private link, then the front page opened from it as a new document (its link or
+    // logo in a new tab, or a hard navigation): the referrer is that whole address, which the beacon would report.
+    `https://${APEX}/card/HID-4F7Q-2K9M`, `https://${APEX}/share/0f3c2a9be1d84c55`, `https://${APEX}/invite/7a1d0c`,
+    `https://${APEX}/products/0f3c2a9be1d84c55`, `https://www.${APEX}/card/HID-4F7Q-2K9M`,
+    `https://${APEX.toUpperCase()}./card/HID-4F7Q-2K9M`,
+    // Another site of ours, should it ever send more than its origin.
+    `https://app.${APEX}/card/HID-4F7Q-2K9M`, `https://staging.${APEX}/share/0f3c2a9be1d84c55`,
+    'not an address',
+  ])('adds nothing on a website page opened from %s', async referrer => {
+    expect(await startAt(APEX, '/', 'production', referrer)).toHaveLength(0)
+    expect(await startAt(APEX, '/pricing', 'production', referrer)).toHaveLength(0)
+  })
+
+  it('reads the referrer from the document by default', async () => {
+    configure('production')
+    const { startWebAnalytics } = await import('@/lib/web-analytics')
+    const referrer = vi.spyOn(document, 'referrer', 'get').mockReturnValue(`https://${APEX}/card/HID-4F7Q-2K9M`)
+    startWebAnalytics(PAGES, { hostname: APEX, pathname: '/' })
+    expect(document.querySelectorAll(BEACON)).toHaveLength(0)
+    referrer.mockReturnValue(`https://${APEX}/pricing`)
+    startWebAnalytics(PAGES, { hostname: APEX, pathname: '/' })
+    expect(document.querySelectorAll(BEACON)).toHaveLength(1)
+  })
+
   it.each(['staging', 'local'])('adds nothing in a %s build, even on the website host', async environment => {
     expect(await startAt(APEX, '/', environment)).toHaveLength(0)
   })
@@ -104,15 +138,15 @@ describe('Cloudflare Web Analytics on the public site', () => {
     vi.stubEnv('NEXT_PUBLIC_HID_API_BASE_URL', '')
     vi.stubEnv('NEXT_PUBLIC_HID_APP_ORIGIN', '')
     const { startWebAnalytics } = await import('@/lib/web-analytics')
-    startWebAnalytics(PAGES, { hostname: APEX, pathname: '/' })
+    startWebAnalytics(PAGES, { hostname: APEX, pathname: '/' }, '')
     expect(document.querySelectorAll(BEACON)).toHaveLength(0)
   })
 
   it('adds the beacon once per page load, however often it is asked', async () => {
     configure('production')
     const { startWebAnalytics } = await import('@/lib/web-analytics')
-    startWebAnalytics(PAGES, { hostname: APEX, pathname: '/' })
-    startWebAnalytics(PAGES, { hostname: APEX, pathname: '/pricing' })
+    startWebAnalytics(PAGES, { hostname: APEX, pathname: '/' }, '')
+    startWebAnalytics(PAGES, { hostname: APEX, pathname: '/pricing' }, '')
     expect(document.querySelectorAll(BEACON)).toHaveLength(1)
   })
 

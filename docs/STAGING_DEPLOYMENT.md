@@ -71,7 +71,15 @@ all of these hold:
   the "page not found" page, which answers any address, including a card, share or
   invitation link sent to the website by mistake, is never measured. No page of the
   website carries a private code, token or id in its address; one that would must
-  not be added to that list.
+  not be added to that list;
+- the referrer is not another address of ours outside that list. The beacon also
+  reports the referrer, and the site's Referrer-Policy
+  (`strict-origin-when-cross-origin`) sends a same-origin referrer in full: the
+  front page opened in a new tab from the "page not found" page at `/card/<code>`,
+  or reached from it by a full page load, has that whole address as its referrer,
+  so it is not measured either. A referrer from any `healthidentitydirectory.com`
+  host must be one of the website's pages (the other sites send only their origin,
+  `/`); one from another site, or none, is fine.
 
 The script is the one Cloudflare injected before: the same versioned
 `static.cloudflareinsights.com` address, Subresource Integrity hash and public
@@ -85,11 +93,18 @@ allow `https://static.cloudflareinsights.com` and its `connect-src`
 `https://cloudflareinsights.com`, or the beacon is blocked.
 
 `config/production-html-insertions.json` still lists the beacon Cloudflare used
-to insert into the HTML: the production release accepts a live page that differs
-from the build only by that one script, which an edge or a page cached before the
-switch can still serve. A page the release built always matches exactly first, so
-the entry changes nothing once injection is off; it can go when no cached page
-from before the switch remains.
+to insert into the HTML, for the website alone: the production release accepts the
+website's live HTML (`public`) when it differs from the build only by that one
+script, which happens only while Cloudflare's automatic injection is still on (the
+release asks for every page with `Cache-Control: no-cache`, so an older cached page
+is not what it reads). On every other site (app., ehr., lab., pharmacy., migrate.,
+outreach., admin.) the live HTML must match the build byte for byte, so any beacon
+there fails the release (`LIVE_HTML_BYTES_DIFFER` with `analytics_beacon: true`
+in its log, or `WORKER_DEEP_LINK_DIFFERS`; `BEACON_INSERTION_APPS` in
+`scripts/deploy-production-workers.py`).
+Turn automatic injection off before the next production release, or every site
+but the website fails that check. Once it is off the entry changes nothing, and it
+can be removed with `BEACON_INSERTION_APPS`.
 
 ## Repeatable builds
 

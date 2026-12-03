@@ -10,7 +10,11 @@ import { getEnvironment } from './env'
  * - in a production build (NEXT_PUBLIC_HID_ENVIRONMENT), never in staging, local development or tests;
  * - on one of the website's own pages, by exact address (lib/web-analytics-pages.ts). The beacon reports the page's
  *   address, so anything else stays unmeasured: above all the "page not found" page, which answers any address,
- *   including a mistyped or forwarded private link (a card, share or invitation code).
+ *   including a mistyped or forwarded private link (a card, share or invitation code);
+ * - when the page was not opened from another address of ours that is not one of those pages. The beacon also reports
+ *   the referrer, and the browser sends a same-origin referrer in full (Referrer-Policy strict-origin-when-cross-origin,
+ *   infra/cloudflare/src/frontend-worker.mjs): the front page opened in a new tab from the "page not found" page at
+ *   /card/<code>, say, has that whole address as its referrer.
  *
  * The script is the one Cloudflare added until now (config/production-html-insertions.json): the same versioned
  * address, Subresource Integrity hash and site token. The token is public; it was in every page's HTML. Web Analytics
@@ -37,10 +41,34 @@ function pageOf(pathname: string): string {
   return pathname.length > 1 ? pathname.replace(/\/+$/, '') || '/' : pathname
 }
 
-/** Whether the beacon may run here: the website's host, a production build, and one of the website's own pages. */
+/**
+ * Whether the referrer the beacon would report is safe to send. Any address on one of our hosts (the website, the
+ * portal, the product sites, admin, staging) must be one of the website's pages: the other sites send only their
+ * origin ("/") under their Referrer-Policy, and the website its full address, which outside its own pages can be a
+ * private link. Another site's address is that site's own, and no referrer at all is fine. A referrer the browser
+ * cannot read is refused.
+ */
+function referrerIsSafe(referrer: string, pages: ReadonlySet<string>): boolean {
+  if (referrer === '') return true
+  let from: URL
+  try {
+    from = new URL(referrer)
+  } catch {
+    return false
+  }
+  const hostname = from.hostname.toLowerCase().replace(/\.$/, '')
+  const ours = hostname === 'healthidentitydirectory.com' || hostname.endsWith('.healthidentitydirectory.com')
+  return !ours || pages.has(pageOf(from.pathname))
+}
+
+/**
+ * Whether the beacon may run here: the website's host, a production build, one of the website's own pages, and a
+ * referrer that is not another address of ours outside those pages.
+ */
 export function measuresThisPage(
   location: Pick<Location, 'hostname' | 'pathname'>,
   pages: ReadonlySet<string>,
+  referrer: string,
 ): boolean {
   if (!ANALYTICS_HOSTS.has(location.hostname)) return false
   let environment
@@ -50,7 +78,7 @@ export function measuresThisPage(
     return false
   }
   if (environment.name !== 'production') return false
-  return pages.has(pageOf(location.pathname))
+  return pages.has(pageOf(location.pathname)) && referrerIsSafe(referrer, pages)
 }
 
 /**
@@ -60,8 +88,9 @@ export function measuresThisPage(
 export function startWebAnalytics(
   pages: ReadonlySet<string>,
   location: Pick<Location, 'hostname' | 'pathname'> = window.location,
+  referrer: string = document.referrer,
 ): void {
-  if (!measuresThisPage(location, pages)) return
+  if (!measuresThisPage(location, pages, referrer)) return
   if (document.querySelector('script[data-cf-beacon]')) return
   // Every attribute is set before the element joins the page, which is when the browser fetches it.
   const script = document.createElement('script')
