@@ -6,7 +6,7 @@ import { lagosDay } from '@hid/ui/display'
 import { Badge, Button, Card, DescriptionList, Field, Input, Select, Textarea } from '../../kasuwa/ui'
 import { ONBOARDING_STATUSES, ONBOARDING_WORDS, PAYMENT_STATUS_WORDS, rateWords } from '../../partner/words'
 import { adminApi, type AdminActor, type Facility } from '../api'
-import { Page, Pager, Refresh, Table, pageNumber, useUrlFilters } from '../ui'
+import { has, Page, Pager, Refresh, Table, pageNumber, useUrlFilters } from '../ui'
 import { partnerAdminApi, PARTNER_PAGE_SIZE } from './api'
 import type { AdminLeadDetail, AdminLeadRow, LeadSave, OnboardingStatus } from './types'
 import {
@@ -19,15 +19,26 @@ import { adminEventWords, DUPLICATE_REASON_MIN, hubProblem } from './words'
  * The facilities partners registered (contract section 10, functions 43 to 48; "leads" in the API): every partner's,
  * with their progress. An administrator who manages the hub registers one for a partner, edits or moves one to another
  * partner (If-Match its version), and links one to the Health ID customer it became, or unlinks it.
+ *
+ * Linking finds the customer by searching Health ID's facilities (GET /api/v1/admin/facilities), which needs
+ * `platform.facility.read`. Section 10 defines no lookup of its own, and partner_admin (4.2) holds no facility code, so
+ * only an account that can read the facility list is offered Link; anyone else who manages the hub is told plainly who
+ * can. Unlinking needs no search, so every manager keeps it. (A contract decision is pending: a lookup route in section
+ * 10, or a facility code for partner_admin.)
  */
+
+/** Whether this account can search Health ID's facilities, which linking a facility to its customer needs. */
+export const canSearchFacilities = (actor: AdminActor) => has(actor, 'platform.facility.read')
 
 export function PartnerFacilitiesPage({ actor }: { actor: AdminActor }) {
   const [filters, setFilters] = useUrlFilters(['q', 'progress', 'member', 'tests', 'page'] as const)
   const page = pageNumber(filters.page)
   const includeQa = filters.tests === 'yes'
   const [search, setSearch] = useState(filters.q)
+  // The progress is the lead list's `status` filter: section 10's admin lists take only the common filters, and a
+  // facility's only status is its progress (`onboardingStatus` is a filter of the partner's own list, section 9).
   const load = useCallback((signal?: AbortSignal) => partnerAdminApi.leads({ q: filters.q || undefined, includeQa, page,
-    memberId: filters.member || undefined, onboardingStatus: filters.progress || undefined }, signal),
+    memberId: filters.member || undefined, status: filters.progress || undefined }, signal),
   [filters.q, filters.progress, filters.member, includeQa, page])
   const resource = useHubResource(load, 'The facilities could not be loaded.')
   const [adding, setAdding] = useState(false)
@@ -190,6 +201,7 @@ export function PartnerFacilityPage({ actor }: { actor: AdminActor }) {
   const [notice, setNotice] = useState<string | null>(null)
   const lead = resource.data
   const manage = canManage(actor)
+  const search = canSearchFacilities(actor)
   const done = (text: string) => { setEditing(false); setLinking(false); setUnlinking(false); setNotice(text); resource.reload() }
 
   return <Page eyebrow="Partners" title={lead?.name ?? 'Facility'} description={lead ? `${lead.categoryName}, registered by ${lead.memberName}` : 'A facility a partner registered.'}
@@ -197,18 +209,21 @@ export function PartnerFacilityPage({ actor }: { actor: AdminActor }) {
     action={lead && manage ? <>
       {lead.linkedToCustomer
         ? <Button icon={Link2Off} onClick={() => setUnlinking(true)}>Unlink customer</Button>
-        : <Button icon={Link2} onClick={() => setLinking(true)}>Link to Health ID customer</Button>}
+        : search ? <Button icon={Link2} onClick={() => setLinking(true)}>Link to Health ID customer</Button> : null}
       <Button variant="primary" icon={Pencil} onClick={() => setEditing(true)}>Edit</Button>
     </> : undefined}>
     <div role="status">{notice && <p className="admin-success">{notice}</p>}</div>
-    <HubView resource={resource}>{value => <LeadDetails lead={value} ledger={canLedger(actor)} />}</HubView>
+    {lead && manage && !search && !lead.linkedToCustomer && <p className="m-0 text-sm text-ink-2">
+      Linking this facility to its Health ID customer needs a search of Health ID’s facilities, which your roles don’t
+      include. An administrator who can see Health ID’s facilities can link it.</p>}
+    <HubView resource={resource}>{value => <LeadDetails lead={value} ledger={canLedger(actor)} facilities={search} />}</HubView>
     {lead && editing && <LeadDialog lead={lead} onClose={() => setEditing(false)} onSaved={done} />}
     {lead && linking && <LinkDialog lead={lead} onClose={() => setLinking(false)} onSaved={done} />}
     {lead && unlinking && <UnlinkDialog lead={lead} onClose={() => setUnlinking(false)} onSaved={done} />}
   </Page>
 }
 
-function LeadDetails({ lead, ledger }: { lead: AdminLeadDetail; ledger: boolean }) {
+function LeadDetails({ lead, ledger, facilities }: { lead: AdminLeadDetail; ledger: boolean; facilities: boolean }) {
   return <>
     <Card className="p-4 sm:p-5">
       <DescriptionList items={[
@@ -217,7 +232,7 @@ function LeadDetails({ lead, ledger }: { lead: AdminLeadDetail; ledger: boolean 
         ['Where', [lead.address, lead.city, lead.state].filter(Boolean).join(', ') || 'Not given'],
         ['Registered', day(lead.registeredOn)], ['Progress', ONBOARDING_WORDS[lead.onboardingStatus]],
         ['Health ID customer', lead.linkedToCustomer
-          ? <span key="linked">Linked {lead.linkedAt ? moment(lead.linkedAt) : ''}{lead.facilityId
+          ? <span key="linked">Linked {lead.linkedAt ? moment(lead.linkedAt) : ''}{lead.facilityId && facilities
             ? <> · <Link to={`/admin/facilities/${encodeURIComponent(lead.facilityId)}`}>Open the facility</Link></> : null}</span>
           : lead.identityNameMatch ? 'Not linked. Its name matches a Health ID facility.' : 'Not linked'],
         lead.notes ? ['Notes', lead.notes] : null,

@@ -313,3 +313,116 @@ describe('Partner Hub admin: agreement and settings', () => {
     expect(screen.queryByText('Bring in the earlier hub’s records')).toBeNull()
   })
 })
+
+describe('Partner Hub admin: review follow-ups', () => {
+  const SUPER = [...PARTNER_ADMIN, 'platform.partner.ledger', 'platform.facility.read']
+  const LEAD_ID = '6a1f0c2e-1b2d-4c3e-8f40-5a6b7c8d9e10'
+  const FACILITY_ID = '6a1f0c2e-1b2d-4c3e-8f40-5a6b7c8d9e11'
+  const ORGANIZATION_ID = '6a1f0c2e-1b2d-4c3e-8f40-5a6b7c8d9e12'
+  const LEAD = { id: LEAD_ID, name: 'Clinic One', categoryId: '6a1f0c2e-1b2d-4c3e-8f40-5a6b7c8d9e13', categoryName: 'Hospital',
+    contactPerson: 'Contact One', contactEmail: null, contactPhone: '+2348000000010', state: 'Lagos', city: 'Ikeja', address: '',
+    memberId: MASTER_ID, memberName: 'Partner One', onboardingStatus: 'in_progress', registeredOn: '2026-11-10', notes: '',
+    serviceIds: [], linkedToCustomer: false, rowVersion: 6, createdAt: '2026-11-10T09:00:00.000Z', updatedAt: '2026-11-10T09:00:00.000Z',
+    organizationId: null, facilityId: null, organizationApplicationId: null, linkedAt: null, identityNameMatch: true,
+    statusHistory: [], duplicateReviews: [], commissions: [], activity: [] }
+  const FACILITY = { id: FACILITY_ID, organizationId: ORGANIZATION_ID, organizationName: 'Clinic One Group', name: 'Clinic One Ikeja',
+    code: 'FAC-1', status: 'active', statusReason: null, statusChangedAt: null, createdAt: '2026-10-01T09:00:00.000Z', membershipCount: 3, version: 1 }
+  const leadRoutes = (call: Call) => {
+    if (call.path === `${BASE}/leads/${LEAD_ID}` && call.method === 'GET') return json(LEAD)
+    if (call.path === `${BASE}/leads/${LEAD_ID}/customer-link`) return json({ ...LEAD, linkedToCustomer: true, rowVersion: 7 })
+    if (call.path === '/api/v1/admin/facilities') return json(page([FACILITY]))
+    if (call.path === `${BASE}/leads`) return json(page([LEAD]))
+    return undefined
+  }
+
+  it('offers Link only to an account that can search Health ID’s facilities, and says so plainly to a partner administrator', async () => {
+    const calls = serve(PARTNER_ADMIN, leadRoutes)
+    await openAt(`/admin/partners/facilities/${LEAD_ID}`)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Clinic One' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Link to Health ID customer' })).toBeNull()
+    expect(screen.getByText(/needs a search of Health ID’s facilities, which your roles don’t\s+include/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy()
+    expect(calls.some(call => call.path === '/api/v1/admin/facilities')).toBe(false)
+    expectPlainScreen()
+  })
+
+  it('links a facility found by name for an account that can search them, with If-Match (contract section 10)', async () => {
+    const calls = serve(SUPER, leadRoutes)
+    await openAt(`/admin/partners/facilities/${LEAD_ID}`)
+    fireEvent.click(await screen.findByRole('button', { name: 'Link to Health ID customer' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Link Clinic One' })
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Search' })) })
+    fireEvent.click(await within(dialog).findByRole('radio'))
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Link' })) })
+    expect(await screen.findByText('Clinic One is linked to Clinic One Ikeja.')).toBeTruthy()
+    const link = calls.find(call => call.path === `${BASE}/leads/${LEAD_ID}/customer-link`)!
+    expect(link.method).toBe('PUT')
+    expect(link.body).toEqual({ organizationId: ORGANIZATION_ID, facilityId: FACILITY_ID })
+    expect(link.ifMatch).toBe('"6"')
+    expect(link.key).toBeTruthy()
+  })
+
+  it('sends the facilities’ progress filter as section 10’s status, never onboardingStatus', async () => {
+    const calls = serve(PARTNER_ADMIN, leadRoutes)
+    await openAt('/admin/partners/facilities')
+    fireEvent.change(await screen.findByLabelText('Progress'), { target: { value: 'onboarded' } })
+    await waitFor(() => expect(calls.some(call => call.path === `${BASE}/leads` && call.search.includes('status=onboarded'))).toBe(true))
+    expect(calls.filter(call => call.path === `${BASE}/leads`).every(call => !call.search.includes('onboardingStatus'))).toBe(true)
+  })
+
+  it('offers and names a test field agent’s own master in the team pickers', async () => {
+    const QA_MASTER = { ...MASTER, fullName: 'Test Master', isQa: true }
+    const QA_AGENT = { ...DETAIL, fullName: 'Test Agent', isQa: true }
+    const calls = serve(PARTNER_ADMIN, call => {
+      if (call.path === `${BASE}/members` && call.method === 'GET') {
+        return json(page(call.search.includes('includeQa=true') ? [QA_MASTER, { ...AGENT, fullName: 'Test Agent', isQa: true }] : []))
+      }
+      if (call.path === `${BASE}/members/${AGENT_ID}` && call.method === 'GET') return json(QA_AGENT)
+      return undefined
+    })
+    await openAt(`/admin/partners/members/${AGENT_ID}`)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }))
+    const form = await screen.findByRole('dialog', { name: 'Edit Test Agent' })
+    const team = within(form).getByLabelText('Team') as HTMLSelectElement
+    await waitFor(() => expect(within(team).getByRole('option', { name: 'Test Master' })).toBeTruthy())
+    expect(team.value).toBe(MASTER_ID)
+    expect(within(team).queryByRole('option', { name: /not active/ })).toBeNull()
+    const pickerReads = calls.filter(call => call.path === `${BASE}/members` && call.search.includes('status=active'))
+    expect(pickerReads.length).toBeGreaterThan(0)
+    expect(pickerReads.every(call => call.search.includes('includeQa=true'))).toBe(true)
+  })
+
+  it('closes an edit with nothing changed without sending anything or saying it saved', async () => {
+    const calls = serve(PARTNER_ADMIN)
+    await openAt(`/admin/partners/members/${AGENT_ID}`)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }))
+    const form = await screen.findByRole('dialog', { name: 'Edit Agent Two' })
+    await act(async () => { fireEvent.click(within(form).getByRole('button', { name: 'Save changes' })) })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit Agent Two' })).toBeNull())
+    expect(screen.queryByRole('dialog', { name: 'Changes saved' })).toBeNull()
+    expect(calls.some(call => call.method === 'PATCH')).toBe(false)
+  })
+
+  it('says a check made here in its own words, before anything is sent', async () => {
+    const SERVICE = { id: '6a1f0c2e-1b2d-4c3e-8f40-5a6b7c8d9e14', name: 'Hospital records', description: '', productCode: null,
+      commissionType: 'percentage', defaultCommissionValue: 1000, status: 'active', rowVersion: 1 }
+    const calls = serve(PARTNER_ADMIN, call => call.path === `${BASE}/services` ? json({ items: [SERVICE] }) : undefined)
+    await openAt('/admin/partners/members')
+    fireEvent.click(await screen.findByRole('button', { name: 'Add partner' }))
+    const form = await screen.findByRole('dialog', { name: 'Add partner' })
+    for (const [label, value] of [['Full name', 'Partner Three'], ['Email', 'partner3@example.test'], ['Phone number', '+2348000000003'],
+      ['State', 'Oyo'], ['City or town', 'Ibadan']] as const) fireEvent.change(within(form).getByLabelText(label), { target: { value } })
+    fireEvent.change(await within(form).findByLabelText('Service'), { target: { value: SERVICE.id } })
+    fireEvent.change(within(form).getByLabelText('Rate on their own facilities (%)'), { target: { value: '150' } })
+    await act(async () => { fireEvent.click(within(form).getByRole('button', { name: 'Add and send invitation' })) })
+    expect(await within(form).findByText('Enter the rate as a percentage from 0 to 100, for example 10 or 12.5.')).toBeTruthy()
+    expect(calls.some(call => call.path === `${BASE}/members` && call.method === 'POST')).toBe(false)
+  })
+
+  it('reads the partner codes from one list: the console’s navigation', async () => {
+    const ui = await import('../partners/ui') as Record<string, unknown>
+    expect(ui.PARTNER_CODES).toBeUndefined()
+    const { PARTNER_ADMIN_PERMISSIONS } = await import('../navigation')
+    expect([...PARTNER_ADMIN_PERMISSIONS]).toEqual(['platform.partner.read', 'platform.partner.manage', 'platform.partner.ledger'])
+  })
+})

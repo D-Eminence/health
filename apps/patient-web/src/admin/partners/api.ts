@@ -36,7 +36,7 @@ export const partnerAdminApi = {
     return read<AdminOverview>(at('overview'), { includeQa: includeQa || undefined }, signal)
   },
 
-  members(filters: ListFilters & { memberType?: string }, signal?: AbortSignal) {
+  members(filters: ListFilters, signal?: AbortSignal) {
     return read<Page<AdminMemberRow>>(at('members'), listQuery(filters), signal)
   },
   member(memberId: string, signal?: AbortSignal) { return read<AdminMemberDetail>(at('members', memberId), undefined, signal) },
@@ -76,7 +76,8 @@ export const partnerAdminApi = {
     return read<{ items: RuleRevision[] }>(at('commission-rules', ruleId, 'revisions'), undefined, signal)
   },
 
-  leads(filters: ListFilters & { onboardingStatus?: string }, signal?: AbortSignal) {
+  /** Section 10's common filters only; `status` is a facility's progress (its `onboardingStatus`). */
+  leads(filters: ListFilters, signal?: AbortSignal) {
     return read<Page<AdminLeadRow>>(at('leads'), listQuery(filters), signal)
   },
   lead(leadId: string, signal?: AbortSignal) { return read<AdminLeadDetail>(at('leads', leadId), undefined, signal) },

@@ -10,8 +10,7 @@ import { newIdempotencyKey, type AdminActor } from '../api'
 import { has } from '../ui'
 import { HUB_UNAVAILABLE, hubFieldProblems, hubProblem } from './words'
 
-/** The partner codes of contract 4.2: read (every partner role), manage (configuration), ledger (money). */
-export const PARTNER_CODES = ['platform.partner.read', 'platform.partner.manage', 'platform.partner.ledger'] as const
+/** The partner codes of contract 4.2 are listed once, in navigation.ts (PARTNER_ADMIN_PERMISSIONS); these read two of them. */
 export const canManage = (actor: AdminActor) => has(actor, 'platform.partner.manage')
 export const canLedger = (actor: AdminActor) => has(actor, 'platform.partner.ledger')
 

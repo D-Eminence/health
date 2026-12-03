@@ -219,7 +219,8 @@ function RuleDialog({ rule, memberId, memberType, services, onClose, onSaved }: 
 }) {
   const writeKey = useWriteKey()
   const members = useHubResource(useCallback((signal?: AbortSignal) => memberId || rule
-    ? Promise.resolve(null) : partnerAdminApi.members({ status: 'active', pageSize: 200 }, signal), [memberId, rule]), 'The partners could not be loaded.')
+    ? Promise.resolve(null) : partnerAdminApi.members({ status: 'active', pageSize: 200, includeQa: true }, signal), [memberId, rule]),
+  'The partners could not be loaded.')
   const [member, setMember] = useState(rule?.memberId ?? memberId ?? '')
   const [serviceId, setServiceId] = useState(rule?.serviceId ?? '')
   const [scope, setScope] = useState<RuleRow['ruleScope']>(rule?.ruleScope ?? 'direct')

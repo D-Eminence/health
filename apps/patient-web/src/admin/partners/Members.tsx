@@ -11,7 +11,7 @@ import { partnerAdminApi, PARTNER_PAGE_SIZE } from './api'
 import { RulesPanel } from './Catalogue'
 import type { AdminMemberDetail, AdminMemberRow, AgentDisposition, MemberCreate, MemberType, MemberUpdate } from './types'
 import {
-  canManage, day, HubView, money, moment, Problem, TestAccountsFilter, useHubResource, useWriteKey,
+  canManage, day, FormCheck, HubView, money, moment, Problem, TestAccountsFilter, useHubResource, useWriteKey,
 } from './ui'
 import { hubProblem } from './words'
 
@@ -64,11 +64,15 @@ export function MemberSuccess({ done, onClose, onResent }: {
   </SuccessModal>
 }
 
-/** Active master partners, for a field agent's team: one read of the active partners, masters kept. */
+/**
+ * Active master partners, for a field agent's team: one read of the active partners, masters kept. Test accounts are
+ * included, as in every picker here, so a test field agent's own master is offered (and named) like any other.
+ */
 function useMasters(skip = false) {
   const load = useCallback((signal?: AbortSignal) => skip
     ? Promise.resolve([] as AdminMemberRow[])
-    : partnerAdminApi.members({ status: 'active', pageSize: 200 }, signal).then(page => page.items.filter(member => member.memberType === 'master')),
+    : partnerAdminApi.members({ status: 'active', pageSize: 200, includeQa: true }, signal)
+      .then(page => page.items.filter(member => member.memberType === 'master')),
   [skip])
   return useHubResource(load, 'The master partners could not be loaded.')
 }
@@ -143,7 +147,7 @@ function CreateMemberDialog({ onClose, onCreated }: { onClose: () => void; onCre
     let initialRule: MemberCreate['initialRule']
     if (ruleService) {
       const basisPoints = percentToBasisPoints(rulePercent)
-      if (basisPoints === null) throw new Error('Enter the rate as a percentage from 0 to 100, for example 10 or 12.5.')
+      if (basisPoints === null) throw new FormCheck('Enter the rate as a percentage from 0 to 100, for example 10 or 12.5.')
       initialRule = { serviceId: ruleService, directPercentBasisPoints: basisPoints }
     }
     const body: MemberCreate = { ...values, memberType, state: values.state, city: values.city, address: values.address,
@@ -190,9 +194,9 @@ function CreateMemberDialog({ onClose, onCreated }: { onClose: () => void; onCre
   </MemberFormDialog>
 }
 
-/** A refusal in this console's words, or the words of a check made here before sending. */
+/** The words of a check made here before sending, or any other refusal in this console's words (never raw error text). */
 function localWords(error: unknown, fallback: string): string {
-  return error instanceof Error && !('status' in error) ? error.message : hubProblem(error, fallback)
+  return error instanceof FormCheck ? error.message : hubProblem(error, fallback)
 }
 
 /** "12.5" → 1250 basis points; null when it is not a percentage from 0 to 100 with at most two decimals. */
@@ -311,7 +315,7 @@ function EditMemberDialog({ member, onClose, onSaved }: { member: AdminMemberDet
   async function save(values: MemberValues) {
     let agentDisposition: AgentDisposition | undefined
     if (closingMaster) {
-      if (disposition === 'reassign' && !newMaster) throw new Error('Choose the master partner their field agents move to, or let them work on their own.')
+      if (disposition === 'reassign' && !newMaster) throw new FormCheck('Choose the master partner their field agents move to, or let them work on their own.')
       agentDisposition = disposition === 'reassign' ? { action: 'reassign', masterId: newMaster } : { action: 'independent' }
     }
     const changes: MemberUpdate = {}
@@ -323,7 +327,8 @@ function EditMemberDialog({ member, onClose, onSaved }: { member: AdminMemberDet
     if (member.memberType === 'field') set('parentMemberId', parent || null, member.parentMemberId)
     set('status', status, member.status)
     if (agentDisposition) changes.agentDisposition = agentDisposition
-    if (Object.keys(changes).length === 0) { onSaved(values.fullName); return }
+    // Nothing changed: nothing is sent, and no "Changes saved" dialog says otherwise.
+    if (Object.keys(changes).length === 0) { onClose(); return }
     await partnerAdminApi.updateMember(member.id, changes, { key: writeKey.key(), version: member.rowVersion })
     writeKey.done()
     onSaved(values.fullName)
