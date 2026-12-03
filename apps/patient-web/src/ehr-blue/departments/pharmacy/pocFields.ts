@@ -35,6 +35,28 @@ export function summaryOf(bill: Bill): NonNullable<WorkItemBill> {
   return { billId: bill.id, status: bill.status, dueKobo: bill.dueKobo, receiptNumber: bill.receiptNumber ?? null }
 }
 
+/**
+ * Whether this session takes payment at the counter here (2A): the payment setup the facility answered has the counter
+ * take payment (counter, or either), never a form default, and the role records payments. Before the setup is read, or
+ * where it says the cashier, no.
+ */
+export function counterTakesPayment(settings: PaymentSettings | null | undefined, permissions: readonly string[]): boolean {
+  return Boolean(settings) && settings!.wherePaid !== 'cashier' && permissions.includes('billing.payment.record')
+}
+
+/** A bill as Take payment at the counter last left it, kept over the work item's own until that says something new. */
+export interface TakenBill {
+  /** The work item's summary when the payment was taken: while it still says this, `after` is what the bill now is. */
+  readonly before: NonNullable<WorkItemBill>
+  readonly after: NonNullable<WorkItemBill>
+}
+
+/** The bill to show for a work item: as a payment taken here left it, until the work item's own summary has moved on. */
+export function billNow(bill: WorkItemBill | undefined, taken: ReadonlyMap<string, TakenBill>): WorkItemBill | undefined {
+  const kept = bill ? taken.get(bill.billId) : undefined
+  return kept && bill && kept.before.status === bill.status && kept.before.dueKobo === bill.dueKobo ? kept.after : bill
+}
+
 /** Whether payment comes before the work here, for this kind of work. */
 export function paysFirst(settings: PaymentSettings | null | undefined, source: 'pharmacy' | 'lab'): boolean {
   return Boolean(settings?.payBefore[source])

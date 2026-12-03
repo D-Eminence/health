@@ -39,7 +39,7 @@ import { BillBadge } from '../commerce/BillBadge'
 import { pointOfCareOpen } from '../commerce/served'
 import { TakePayment } from '../commerce/TakePayment'
 import { PaidLine, PaymentStep, StockLine } from './pointOfCare'
-import { billOf, billOwing, paysFirst, stockOf, summaryOf } from './pocFields'
+import { billOf, billOwing, counterTakesPayment, paysFirst, stockOf, summaryOf } from './pocFields'
 
 /**
  * What a failed dispensing or reversal says, as classic's PharmacyAction says it (staff/routes/Operations.tsx): errorText
@@ -388,8 +388,7 @@ export function PharmacyRecord({ facilityId, item, permissions, undispensable, o
   // where the work item carries its bill (Pharmacy sends it on the facility's own prescriptions, not on referred ones),
   // to a role that records payments, where the payment setup the facility answered has the counter take payment (counter
   // or either). Where it says the cashier, or before it is read, nothing is offered.
-  const takeHere = !waitsForPayment && !item.orderRoute && billOwing(bill) && settings !== null && settings.wherePaid !== 'cashier'
-    && permissions.includes('billing.payment.record')
+  const takeHere = !waitsForPayment && !item.orderRoute && billOwing(bill) && counterTakesPayment(settings, permissions)
   const [paying, setPaying] = useState(false)
   // The bill as the payment drawer saved it, until the drawer closes on its receipt.
   const paidInDrawer = useRef<Bill | null>(null)

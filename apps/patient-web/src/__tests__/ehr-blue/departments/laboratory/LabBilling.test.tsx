@@ -1,0 +1,288 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { LabWorkItem } from '../../../../staff/api'
+import type { PaymentSettings, WorkItemBill } from '../../../../ehr-blue/departments/commerce/api'
+import { forgetBillingServed, learnBillingServed } from '../../../../ehr-blue/departments/commerce/served'
+import { naira } from '../../../../ehr-blue/departments/commerce/money'
+import { Laboratory } from '../../../../ehr-blue/departments/laboratory/Laboratory'
+import { billNow, counterTakesPayment, type TakenBill } from '../../../../ehr-blue/departments/pharmacy/pocFields'
+import { forgetReceiving } from '../../../../staff/orderRoutes'
+import { forgetCannotCompleteServed } from '../../../../cannotCompleteServed'
+import { forgetLateCorrectionServed } from '../../../../lateCorrectionServed'
+import { forgetWrongPatientServed } from '../../../../wrongPatientServed'
+import { fakeFacility, renderDept, type FakeFacility } from '../harness'
+import { billOf, off, ok, refused, settingsOf } from '../commerce/billingFixtures'
+
+/**
+ * 3A at the lab (S5): a test whose work item carries an owing bill offers Take payment beside the bill, on the work
+ * list's card and on the request, to a role that records payments, where the payment setup the facility answered has
+ * the counter take payment. It never holds back the work, and it is drawn only where the work item carries its bill:
+ * the Lab sends none yet, so nothing shows until it does. Every person, test and amount here is fictional.
+ */
+const session = vi.hoisted(() => ({ facility: undefined as FakeFacility | undefined }))
+const api = vi.hoisted(() => ({
+  labWorkItems: vi.fn(), createLabAccession: vi.fn(), labAccession: vi.fn(), transitionSpecimen: vi.fn(), labExecutions: vi.fn(),
+  startLabExecution: vi.fn(), completeLabExecution: vi.fn(), enterLabResult: vi.fn(), correctLabResult: vi.fn(),
+  verifyLabResult: vi.fn(), releaseLabResult: vi.fn(), labResultHistory: vi.fn(),
+}))
+const routes = vi.hoisted(() => ({ incoming: vi.fn(), cannotComplete: vi.fn(), reportWrongPatient: vi.fn(), get: vi.fn(),
+  findCorrectable: vi.fn(), correctWrongPatient: vi.fn(), accept: vi.fn(), decline: vi.fn() }))
+const commerceApi = vi.hoisted(() => ({} as Record<string, (...args: never[]) => unknown>))
+vi.mock('../../../../ehr-blue/departments/commerce/api', async importOriginal => {
+  const { commerceMock } = await import('../harness')
+  return { ...(await importOriginal<object>()), commerce: commerceMock(commerceApi) }
+})
+vi.mock('../../../../staff/App', async () => {
+  const { staffContext } = await import('../harness')
+  return { useStaff: () => staffContext(session.facility) }
+})
+vi.mock('../../../../staff/api', () => ({ staffApi: api, orderRoutesApi: routes }))
+vi.mock('../../../../staff/env', () => ({ getEnvironment: () => ({ apiBaseUrl: 'https://gateway.example.test', turnstileSiteKey: null }) }))
+
+const WORK_LIST = '/provider/laboratory/work'
+const WORK = ['lab.work-item.read', 'lab.accession.create', 'lab.accession.read']
+const PAYS = ['billing.bill.read', 'billing.payment.record', 'billing.shift.own']
+/** A fictional lab that is not one of the demo facilities. */
+const REAL_LAB_ID = 'f0000000-0000-4000-8000-0000000000a7'
+const BILL_ID = 'd4444444-4444-4444-8444-4444444444a1'
+const PERSON = { fullName: 'Kemi Example', sex: 'female', dateOfBirth: '1991-04-02', healthIdLast4: 'Q7M2' }
+
+const counter = (wherePaid: PaymentSettings['wherePaid'], patch: Partial<PaymentSettings> = {}) =>
+  settingsOf({ wherePaid, methods: ['cash'], hmos: [], transferAccount: null, ...patch })
+const unpaid: NonNullable<WorkItemBill> = { billId: BILL_ID, status: 'unpaid', dueKobo: 180_000, receiptNumber: null }
+const workItem = (overrides: Partial<LabWorkItem> & Record<string, unknown> = {}) => ({
+  id: 'w-lab-1', patientId: 'a0000000-0000-4000-8000-0000000a1b2c', version: 1, status: 'accepted', testName: 'Full blood count',
+  accessionId: null, accessionNumber: null, acceptedAt: '2026-11-30T08:00:00.000Z', patient: PERSON, ...overrides,
+}) as LabWorkItem
+const owing = workItem({ bill: unpaid })
+const routeCard = (overrides: Record<string, unknown> = {}) => ({ id: '7c1b2d3e-4f5a-4b6c-8d7e-0f1a2b3c4d5f', reference: '7C1B2D3E',
+  effectiveState: 'accepted', access: 'work', orderingFacilityName: 'Hilltop Clinic (fictional)', ordererName: 'Dr Sample Doctor', version: 2,
+  endedKind: null, ...overrides })
+const routed = (overrides: Record<string, unknown> = {}) => workItem({ id: 'w-lab-routed', orderRoute: routeCard() as LabWorkItem['orderRoute'], ...overrides })
+
+/** The bill as read in full: one line of the test, nothing paid. */
+const labBill = () => billOf({ id: BILL_ID, number: 'B-000811', source: 'lab', status: 'unpaid', visit: null,
+  lines: [{ id: 'line-fbc', catalogueItemId: null, name: 'Full blood count', kind: 'lab_test', quantity: 1, unitKobo: 180_000, totalKobo: 180_000,
+    workItemId: 'w-lab-1', origin: 'lab', cancelled: false, hmoCoveredKobo: 0, waivedKobo: 0 }],
+  totalKobo: 180_000, paidKobo: 0, hmoCoveredKobo: 0, waivedKobo: 0, dueKobo: 180_000, payments: [], hmoCovers: [], receiptNumber: null, version: 2 })
+const paidLabBill = () => ({ ...labBill(), status: 'paid' as const, paidKobo: 180_000, dueKobo: 0, receiptNumber: 'R-2026-000812', version: 3,
+  payments: [{ id: 'pay-81', method: 'cash' as const, amountKobo: 180_000, reference: null, receivedBy: 'Tolu Scientist', receivedAt: '2026-11-30T08:10:00.000Z',
+    voided: false, status: 'recorded' as const, receiptNumber: 'R-2026-000812', tillDayId: 'day-81', paperReceiptNumber: null, billLineId: null }] })
+
+function working(permissions: readonly string[], id?: string) {
+  session.facility = fakeFacility([...permissions], id ? { id, name: 'Riverside Lab (fictional)' } : {})
+}
+function listing(...items: LabWorkItem[]) {
+  api.labWorkItems.mockResolvedValue({ items, crossFacilityOrders: true, crossFacilityWork: true })
+}
+const renderPage = () => renderDept(<Laboratory />, { route: WORK_LIST })
+const cardTake = (name = PERSON.fullName) => screen.queryByRole('button', { name: `Take payment: ${name}` })
+const recordTake = () => screen.queryByRole('button', { name: 'Take payment' })
+const findCard = (test = 'Full blood count') => screen.findByRole('button', { name: new RegExp(`, ${test}$`) })
+const requestCard = () => screen.getByRole('heading', { name: 'Request' }).closest('section') as HTMLElement
+
+/** Presses a button as a pointer does: it takes focus first, which the drawer gives back as it closes. */
+function press(button: HTMLElement) {
+  button.focus()
+  fireEvent.click(button)
+}
+
+async function openRecord(test = 'Full blood count') {
+  fireEvent.click(await findCard(test))
+  await screen.findByRole('heading', { level: 1, name: test })
+}
+
+/** Takes the whole bill in cash in the open drawer, then closes it on its receipt. */
+async function payInDrawer() {
+  const drawer = await screen.findByRole('dialog', { name: 'Take payment' })
+  fireEvent.click(await within(drawer).findByRole('button', { name: `Take payment ${naira(180_000)}` }))
+  fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Done' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+}
+
+beforeEach(() => {
+  for (const key of Object.keys(commerceApi)) delete commerceApi[key]
+  vi.resetAllMocks()
+  forgetBillingServed()
+  working([...WORK, ...PAYS])
+  listing()
+  api.labExecutions.mockResolvedValue({ items: [] })
+  routes.incoming.mockResolvedValue({ items: [], crossFacilityOrders: true, crossFacilityWork: true })
+  commerceApi.paymentSettings = async () => ok(counter('counter'))
+  forgetReceiving(); forgetCannotCompleteServed(); forgetLateCorrectionServed(); forgetWrongPatientServed()
+})
+afterEach(() => {
+  forgetBillingServed()
+  forgetReceiving(); forgetCannotCompleteServed(); forgetLateCorrectionServed(); forgetWrongPatientServed()
+})
+
+describe('Take payment on a lab test', () => {
+  it('offers it beside an owing bill on the card and on the request, where the counter takes payment, and the work goes on', async () => {
+    listing(owing)
+    renderPage()
+    await waitFor(() => expect(cardTake()).toBeTruthy())
+    expect(within(document.getElementById('lab-w-lab-1-bill')!).getByText('Unpaid')).toBeTruthy()
+    // The card's own action is still the work's next step, not payment.
+    expect((await findCard()).textContent).not.toMatch(/Take payment/)
+    await openRecord()
+    expect(within(requestCard()).getByRole('button', { name: 'Take payment' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Create accession' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Payment first' })).toBeNull()
+  })
+
+  it('offers it where either takes payment, and on a part-paid bill', async () => {
+    commerceApi.paymentSettings = async () => ok(counter('both'))
+    listing(workItem({ bill: { ...unpaid, status: 'part_paid', dueKobo: 80_000 } }))
+    renderPage()
+    await waitFor(() => expect(cardTake()).toBeTruthy())
+  })
+
+  it('offers it on a test another facility sent here when its work item carries a bill', async () => {
+    listing(routed({ bill: unpaid }))
+    renderPage()
+    await waitFor(() => expect(cardTake()).toBeTruthy())
+    await openRecord()
+    expect(within(requestCard()).getByRole('button', { name: 'Take payment' })).toBeTruthy()
+  })
+
+  it.each([
+    ['the work item carries no bill (the Lab sends none yet)', () => ok(counter('counter')), [...WORK, ...PAYS], workItem()],
+    ['a test another facility sent carries no bill', () => ok(counter('counter')), [...WORK, ...PAYS], routed()],
+    ['the cashier takes payment', () => ok(counter('cashier')), [...WORK, ...PAYS], owing],
+    ['payments are not switched on (no setup)', () => off(), [...WORK, ...PAYS], owing],
+    ['the setup can’t be read', () => refused('UPSTREAM_UNAVAILABLE', 'Health ID can’t be reached just now.', 503), [...WORK, ...PAYS], owing],
+    ['the role records no payments', () => ok(counter('counter')), [...WORK, 'billing.bill.read'], owing],
+    ['the bill is paid', () => ok(counter('counter')), [...WORK, ...PAYS], workItem({ bill: { ...unpaid, status: 'paid', dueKobo: 0, receiptNumber: 'R-1' } })],
+    ['the order from another facility has ended', () => ok(counter('counter')), [...WORK, ...PAYS],
+      routed({ bill: unpaid, orderRoute: routeCard({ effectiveState: 'cancelled', access: 'read', endedKind: 'order_changed' }) })],
+  ] as const)('offers nothing where %s', async (_case, settings, permissions, item) => {
+    const read = vi.fn(async () => settings())
+    commerceApi.paymentSettings = read
+    working(permissions)
+    listing(item)
+    renderPage()
+    await findCard()
+    await waitFor(() => expect(read).toHaveBeenCalled())
+    await act(async () => {})
+    expect(cardTake()).toBeNull()
+    await openRecord()
+    await act(async () => {})
+    expect(recordTake()).toBeNull()
+  })
+
+  it('shows the bill but no button to a lab scientist who records no payments', async () => {
+    working([...WORK, 'billing.bill.read'])
+    listing(owing)
+    renderPage()
+    await findCard()
+    await act(async () => {})
+    expect(within(document.getElementById('lab-w-lab-1-bill')!).getByText('Unpaid')).toBeTruthy()
+    expect(cardTake()).toBeNull()
+  })
+
+  it('leaves payment first to lead where payment comes before the sample: no second button', async () => {
+    commerceApi.paymentSettings = async () => ok(counter('counter', { payBefore: { pharmacy: false, lab: true } }))
+    listing(owing)
+    renderPage()
+    await waitFor(() => expect((screen.getByRole('button', { name: /, Full blood count$/ })).textContent).toMatch(/Take payment/))
+    expect(cardTake()).toBeNull()
+    await openRecord()
+    expect(within(requestCard()).queryByRole('button', { name: 'Take payment' })).toBeNull()
+  })
+
+  it('takes the payment from the card: once the drawer closes the card says Paid, the button has gone and the list is read again', async () => {
+    commerceApi.bill = async () => ok(labBill())
+    const recordPayment = vi.fn(async (..._args: unknown[]) => ok(paidLabBill()))
+    commerceApi.recordPayment = recordPayment
+    commerceApi.receipt = async () => off()
+    listing(owing)
+    renderPage()
+    await waitFor(() => expect(cardTake()).toBeTruthy())
+    const reads = api.labWorkItems.mock.calls.length
+    press(cardTake()!)
+    await payInDrawer()
+    expect(recordPayment).toHaveBeenCalledTimes(1)
+    expect(recordPayment.mock.calls[0]!.slice(1, 3)).toEqual([BILL_ID, { method: 'cash', amountKobo: 180_000, expectedVersion: 2 }])
+    expect(cardTake()).toBeNull()
+    const billRow = document.getElementById('lab-w-lab-1-bill')!
+    expect(within(billRow).getByText('Paid')).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(billRow))
+    await waitFor(() => expect(api.labWorkItems.mock.calls.length).toBeGreaterThan(reads))
+    // The list read again still says unpaid (it was read before the payment reached it): the request says Paid all the same.
+    await openRecord()
+    expect(within(requestCard()).getByText('Paid')).toBeTruthy()
+    expect(recordTake()).toBeNull()
+  })
+
+  it('takes the payment from the request, which then says Paid with focus by the bill', async () => {
+    commerceApi.bill = async () => ok(labBill())
+    commerceApi.recordPayment = async () => ok(paidLabBill())
+    commerceApi.receipt = async () => off()
+    listing(owing)
+    renderPage()
+    await openRecord()
+    press(within(requestCard()).getByRole('button', { name: 'Take payment' }))
+    await payInDrawer()
+    expect(within(requestCard()).getByText('Paid')).toBeTruthy()
+    expect(recordTake()).toBeNull()
+    await waitFor(() => expect(document.activeElement?.id).toBe('lab-record-bill'))
+    expect(screen.getByRole('button', { name: 'Create accession' })).toBeTruthy()
+  })
+
+  it('offers “Open your till”, the lab’s own Till, when the payment is refused because no day is open', async () => {
+    commerceApi.bill = async () => ok(labBill())
+    commerceApi.recordPayment = async () => refused('TILL_DAY_NOT_OPEN', 'Open your day first.', 409)
+    listing(owing)
+    renderPage()
+    await waitFor(() => expect(cardTake()).toBeTruthy())
+    fireEvent.click(cardTake()!)
+    const drawer = await screen.findByRole('dialog', { name: 'Take payment' })
+    fireEvent.click(await within(drawer).findByRole('button', { name: `Take payment ${naira(180_000)}` }))
+    expect(await within(drawer).findByText('Open your day first.')).toBeTruthy()
+    expect(within(drawer).getByRole('link', { name: 'Open your till' }).getAttribute('href')).toBe('/provider/laboratory/till')
+  })
+})
+
+describe('the work list reads the payment setup once billing answers', () => {
+  it('reads nothing at a lab where billing has not answered, then reads it and offers Take payment once billing answers', async () => {
+    working([...WORK, ...PAYS], REAL_LAB_ID)
+    const read = vi.fn(async () => ok(counter('counter')))
+    commerceApi.paymentSettings = read
+    listing(owing)
+    renderPage()
+    await findCard()
+    await act(async () => {})
+    expect(read).not.toHaveBeenCalled()
+    expect(cardTake()).toBeNull()
+    act(() => learnBillingServed(REAL_LAB_ID, true))
+    await waitFor(() => expect(cardTake()).toBeTruthy())
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the bill shown after a payment at the counter', () => {
+  const after: NonNullable<WorkItemBill> = { billId: BILL_ID, status: 'paid', dueKobo: 0, receiptNumber: 'R-9' }
+  const taken: ReadonlyMap<string, TakenBill> = new Map([[BILL_ID, { before: unpaid, after }]])
+
+  it('is the payment’s while the work item still says what it said, and the work item’s once that moves on', () => {
+    expect(billNow(unpaid, taken)).toBe(after)
+    const moved = { ...unpaid, status: 'part_paid' as const, dueKobo: 20_000 }
+    expect(billNow(moved, taken)).toBe(moved)
+    expect(billNow(undefined, taken)).toBeUndefined()
+    expect(billNow(null, taken)).toBeNull()
+    const other = { ...unpaid, billId: 'another-bill' }
+    expect(billNow(other, taken)).toBe(other)
+  })
+
+  it.each([
+    ['counter', PAYS, true],
+    ['both', PAYS, true],
+    ['cashier', PAYS, false],
+    ['counter', ['billing.bill.read'], false],
+  ] as const)('counter takes payment with %s and %j: %s', (wherePaid, permissions, expected) => {
+    expect(counterTakesPayment(counter(wherePaid), permissions)).toBe(expected)
+  })
+  it('does not take payment before the setup is read', () => {
+    expect(counterTakesPayment(null, PAYS)).toBe(false)
+  })
+})

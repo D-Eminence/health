@@ -2057,9 +2057,9 @@ describe('the patient and the priority on this facility\'s own work', () => {
 })
 
 /*
- * Audit rank 3: payment setup is a point-of-care route Health ID does not serve yet (commerce/served.ts). The work list
- * reads it at the demo facilities only, as Pharmacy does, so a real lab sends no request that fails and no test waits
- * for payment. The real facility here is fictional.
+ * Audit rank 3: payment setup is BILL-1's (commerce/served.ts). The work list reads it only where billing shows (the demo
+ * facilities, or once billing has answered here; LabBilling.test.tsx), as Pharmacy does, so a lab where billing has not
+ * answered sends no request that fails and no test waits for payment. The real facility here is fictional.
  */
 describe('payment settings', () => {
   const REAL_LAB = 'a1000000-0000-4000-8000-0000000000aa'
