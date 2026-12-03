@@ -16,12 +16,16 @@ const LABELS: Readonly<Record<keyof MemberValues, string>> = {
   fullName: 'Full name', email: 'Email', phone: 'Phone number', state: 'State', city: 'City or town', address: 'Address',
 }
 
-export function MemberFormDialog({ open, title, initial, withEmail, submitLabel, onClose, onSubmit, note }: {
+export function MemberFormDialog({ open, title, initial, withEmail, submitLabel, onClose, onSubmit, note, children, wordsFor = partnerProblem }: {
   open: boolean; title: string; initial: MemberValues; withEmail: boolean; submitLabel: string
   onClose: () => void
   /** Saves the values; a refusal is shown in the form, by field where it names one. */
   onSubmit: (values: MemberValues) => Promise<void>
   note?: ReactNode
+  /** More fields after the address, kept by the caller (the admin console's type, team and notes). */
+  children?: ReactNode
+  /** The words for a refusal: the hub's by default, the admin console's there. */
+  wordsFor?: (error: unknown, fallback: string) => string
 }) {
   const [values, setValues] = useState(initial)
   const [busy, setBusy] = useState(false)
@@ -38,12 +42,14 @@ export function MemberFormDialog({ open, title, initial, withEmail, submitLabel,
         state: values.state.trim(), city: values.city.trim(), address: values.address.trim() })
     } catch (caught) {
       const named = fieldProblems(caught)
-      const own = partnerProblem(caught, 'We couldn’t save these details. Try again.')
+      const own = wordsFor(caught, 'We couldn’t save these details. Try again.')
+      // Only a field this form shows can be marked; any other refusal is said above the form.
+      const marked = Object.keys(named).some(key => key in LABELS && (key !== 'email' || withEmail))
       // An address another partner has, or one this team's accounts cannot use, is said under the email.
       if (withEmail && isHidApiError(caught) && EMAIL_CODES.includes(caught.code)) {
         setFields({ ...named, email: own }); setProblem(null)
       } else {
-        setFields(named); setProblem(Object.keys(named).length ? 'Check the details marked below.' : own)
+        setFields(named); setProblem(marked ? 'Check the details marked below.' : own)
       }
     } finally { setBusy(false) }
   }
@@ -69,6 +75,7 @@ export function MemberFormDialog({ open, title, initial, withEmail, submitLabel,
         {field('city', <Input id="member-city" required maxLength={80} value={values.city} onChange={set('city')} {...describe('city')} />)}
       </div>
       {field('address', <Textarea id="member-address" rows={2} maxLength={300} value={values.address} onChange={set('address')} {...describe('address')} />)}
+      {children}
     </form>
   </Modal>
 }
