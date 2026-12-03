@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
 import type * as ApiModule from '../api'
 import { parseOperationsHealth } from '../api'
-import { SystemHealthPage } from '../SystemHealth'
+import { SystemHealthPage, healthAttention } from '../SystemHealth'
 import { NAVIGATION_ITEMS } from '../navigation'
 import { HEALTH } from './healthFixtures'
 
@@ -73,6 +73,32 @@ describe('the System health page', () => {
     expect(scan.getByText('Missed')).toBeTruthy()
     expect(scan.getByText(/has not reported for more than 36 hours/)).toBeTruthy()
     expect(scan.getByText(/Security approvals expire on/).className).toContain('text-warn-ink')
+  })
+
+  it('lists approvals that expire within a week for "Waiting for attention" whatever the scan found', () => {
+    const soon = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    for (const status of ['clean', 'findings', 'incomplete', 'missed'] as const) {
+      const rows = healthAttention(parseOperationsHealth({ ...HEALTH, alarms: { state: 'ok', data: { firingCount: 0, okCount: 42, firing: [] } },
+        securityScan: { state: 'ok', data: { ...HEALTH.securityScan.data, status, approvalsExpireAt: soon } } }))
+      expect(rows.map(row => row.key)).toEqual(status === 'clean' ? ['security-approvals'] : ['security-scan', 'security-approvals'])
+      expect(rows.find(row => row.key === 'security-approvals')).toMatchObject({ title: 'Security approvals', badge: 'Expiring', tone: 'warn' })
+    }
+    const later = healthAttention(parseOperationsHealth({ ...HEALTH, alarms: { state: 'ok', data: { firingCount: 0, okCount: 42, firing: [] } },
+      securityScan: { state: 'ok', data: { ...HEALTH.securityScan.data, status: 'missed' } } }))
+    expect(later.map(row => row.key)).toEqual(['security-scan'])
+  })
+
+  it('passes on a session or platform-wide refusal (403) in its own plain words, never "not available to your role"', async () => {
+    for (const code of ['PLATFORM_SESSION_EXPIRED', 'CSRF_VALIDATION_FAILED', 'PLATFORM_MAINTENANCE']) {
+      mocks.operationsHealth.mockRejectedValueOnce(new HidApiError(403, 'Forbidden', { code }))
+      const { unmount } = open()
+      const alert = await screen.findByRole('alert')
+      expect(alert.textContent).toMatch(code === 'PLATFORM_MAINTENANCE' ? /.+/ : /Sign in again/)
+      expect(alert.textContent).not.toContain(code)
+      expect(screen.queryByText(/not available to your role/)).toBeNull()
+      expect(screen.queryByText(/System health is not set up yet/)).toBeNull()
+      unmount()
+    }
   })
 
   it('says "not set up yet" for a 503 not_configured or a 404, and refused for a 403, never an error', async () => {

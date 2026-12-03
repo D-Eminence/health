@@ -8,6 +8,7 @@ import {
   type SecurityScan, type SecurityScanStatus,
 } from './api'
 import { Page, Refresh, label, useResource } from './ui'
+import { ACTIONABLE_REFUSALS } from './problems'
 import { Alert, Badge, Button, Card, TONE_DOT, cx, type Tone } from '../kasuwa/ui'
 import { LoadingRows } from '../kasuwa/parts'
 
@@ -112,8 +113,10 @@ export function healthAttention(health: OperationsHealth): Array<{ key: string; 
     if (scan.status !== 'clean') {
       const shown = SECURITY_SCAN_STATES[scan.status]
       rows.push({ key: 'security-scan', title: 'Security scan', tone: shown.tone, badge: shown.text, detail: shown.detail(scan) })
-    } else if (approvalsExpireSoon(scan)) {
-      rows.push({ key: 'security-scan', title: 'Security approvals', tone: 'warn', badge: 'Expiring',
+    }
+    // Whatever the scan found: an expiry matters most when the scan is not clean.
+    if (approvalsExpireSoon(scan)) {
+      rows.push({ key: 'security-approvals', title: 'Security approvals', tone: 'warn', badge: 'Expiring',
         detail: `The security approvals expire on ${formatDate(scan.approvalsExpireAt, NOT_KNOWN)}.` })
     }
   }
@@ -247,10 +250,11 @@ export function HealthCards({ health }: { health: OperationsHealth }) {
 type HealthRead = OperationsHealth | 'not-set-up' | 'refused'
 export function readHealth(signal?: AbortSignal): Promise<HealthRead> {
   return adminApi.operationsHealth(signal).catch((error: unknown) => {
+    // A session that ended, a failed security check or a platform-wide pause keeps its own plain message, which the
+    // administrator acts on (signing in again), as on the overview: never "not available to your role".
+    if (isHidApiError(error) && (ACTIONABLE_REFUSALS.has(error.code) || error.status === 401 || error.status === 429)) throw error
     if (isHidApiError(error) && ((error.status === 503 && error.code.toLowerCase() === 'not_configured') || error.status === 404)) return 'not-set-up' as const
     if (isHidApiError(error) && error.status === 403) return 'refused' as const
-    // A session that ended keeps its own plain message, which the sign-in acts on.
-    if (isHidApiError(error) && (error.status === 401 || error.status === 429)) throw error
     // The server's own words, codes and reference ids are never shown: the page says it in its own words.
     throw new Error('health read failed')
   })

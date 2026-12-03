@@ -246,6 +246,17 @@ describe('platform activity (super admin)', () => {
     expect(row('Security scan').textContent).toContain('1 critical and 2 high')
   })
 
+  it('lists approvals that expire within a week beside a scan that is not clean, each as its own row', async () => {
+    const soon = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    mocks.operationsHealth.mockResolvedValue(parseOperationsHealth({ ...HEALTH,
+      securityScan: { state: 'ok', data: { ...HEALTH.securityScan.data, status: 'incomplete', notScannedCount: 2, approvalsExpireAt: soon } } }))
+    open(SUPER)
+    const approvals = await findRow('Security approvals')
+    expect(approvals.getAttribute('href')).toBe('/admin/system-health')
+    expect(approvals.textContent).toContain('Expiring')
+    expect(row('Security scan').textContent).toContain('Incomplete')
+  })
+
   it('shows the public website\'s visits, countries, pages and referring sites', async () => {
     mocks.activity.mockImplementation((days: number) => Promise.resolve({ ...ACTIVITY(days),
       registrationsCompleted: { total: 51, byDay: [{ day: '2026-11-09', count: 2 }] },

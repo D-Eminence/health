@@ -4,9 +4,10 @@ import { adminApi, type ActivityDays, type AdminActor, type CursorPage, type Ope
 import { CareSection, MigrateAskSection, PeopleSection, PeriodSwitch, RecentSignupsSection, RecentUploadsSection,
   SystemHealthSection, WebVisitsSection, type Optional } from './Activity'
 import { SYSTEM_HEALTH_PATH, healthAttention } from './SystemHealth'
+import { ACTIONABLE_REFUSALS } from './problems'
 import { canOpen, navigationItemFor } from './navigation'
 import { has, useResource, type Resource } from './ui'
-import { Activity, Blocks, Building2, ChevronRight, CircleCheck, ClipboardCheck, DatabaseBackup, FileCheck2, Megaphone, RefreshCw, ScanFace, ShieldAlert, Stethoscope, TriangleAlert, Users } from 'lucide-react'
+import { Activity, Blocks, Building2, CalendarClock, ChevronRight, CircleCheck, ClipboardCheck, DatabaseBackup, FileCheck2, Megaphone, RefreshCw, ScanFace, ShieldAlert, Stethoscope, TriangleAlert, Users } from 'lucide-react'
 import { Alert, Badge, Button, Card, IconChip, ListRow, PageHeader, SectionHeader, StatCard, StatGroup, type Icon, type Tone } from '../kasuwa/ui'
 import { LoadingRows } from '../kasuwa/parts'
 import { unreviewedWrongPatientReports } from './WrongPatientReports'
@@ -41,12 +42,6 @@ const UNAVAILABLE = { unavailable: true } as const
 type Unavailable = typeof UNAVAILABLE
 const isUnavailable = (value: unknown): value is Unavailable => value === UNAVAILABLE
 
-/**
- * Refusals the administrator can act on, shown in the plain words of `problems.ts`: a session that ended or needs
- * signing in again, and platform-wide pauses. Every other failure reads as the screen's own plain sentence.
- */
-const ACTIONABLE = new Set(['AUTHENTICATION_REQUIRED', 'PLATFORM_SESSION_EXPIRED', 'PLATFORM_SESSION_REVOKED',
-  'PLATFORM_SESSION_REQUIRED', 'CSRF_VALIDATION_FAILED', 'PLATFORM_PORTAL_DISABLED', 'PLATFORM_MAINTENANCE'])
 
 /**
  * Owner rule: the overview never shows a reference id, a problem code or the server's own text. A refusal of the
@@ -54,11 +49,11 @@ const ACTIONABLE = new Set(['AUTHENTICATION_REQUIRED', 'PLATFORM_SESSION_EXPIRED
  * a plain Error, which `useResource` shows as the screen's own sentence.
  */
 function plainFailure(error: unknown): never {
-  if (isHidApiError(error) && (ACTIONABLE.has(error.code) || error.status === 401 || error.status === 429)) throw error
+  if (isHidApiError(error) && (ACTIONABLE_REFUSALS.has(error.code) || error.status === 401 || error.status === 429)) throw error
   throw new Error('overview read failed')
 }
 function overviewRead<T>(load: Promise<T>): Promise<T | Unavailable> {
-  return load.catch((error: unknown) => isHidApiError(error) && error.status === 403 && !ACTIONABLE.has(error.code)
+  return load.catch((error: unknown) => isHidApiError(error) && error.status === 403 && !ACTIONABLE_REFUSALS.has(error.code)
     ? UNAVAILABLE : plainFailure(error))
 }
 /**
@@ -69,7 +64,7 @@ const NOT_SERVED = { notServed: true } as const
 type NotServed = typeof NOT_SERVED
 const isNotServed = (value: unknown): value is NotServed => value === NOT_SERVED
 function activityRead<T>(load: Promise<T>): Promise<T | NotServed> {
-  return load.catch((error: unknown) => isHidApiError(error) && (error.status === 404 || (error.status === 403 && !ACTIONABLE.has(error.code)))
+  return load.catch((error: unknown) => isHidApiError(error) && (error.status === 404 || (error.status === 403 && !ACTIONABLE_REFUSALS.has(error.code)))
     ? NOT_SERVED : plainFailure(error))
 }
 /** The health snapshot answers 503 `not_configured` until it is set up (404 before it is deployed). */
@@ -79,7 +74,7 @@ function operationsRead<T>(load: Promise<T>): Promise<T | NotSetUp | NotServed> 
   return load.catch((error: unknown) => {
     if (!isHidApiError(error)) return plainFailure(error)
     if ((error.status === 503 && error.code.toLowerCase() === 'not_configured') || error.status === 404) return NOT_SET_UP
-    if (error.status === 403 && !ACTIONABLE.has(error.code)) return NOT_SERVED
+    if (error.status === 403 && !ACTIONABLE_REFUSALS.has(error.code)) return NOT_SERVED
     return plainFailure(error)
   })
 }
@@ -92,7 +87,7 @@ function optional<T>(resource: Resource<T | NotSetUp | NotServed | null>): Optio
 
 const plain = (what: string) => `Couldn’t check ${what} just now. Select Try again in a minute.`
 
-const HEALTH_ICONS = { alarms: Activity, 'security-scan': ShieldAlert, backups: DatabaseBackup } as const
+const HEALTH_ICONS = { alarms: Activity, 'security-scan': ShieldAlert, 'security-approvals': CalendarClock, backups: DatabaseBackup } as const
 
 /**
  * The health snapshot under "Waiting for attention", as `waiting` gives each area: a row for each thing that needs
