@@ -19,13 +19,17 @@ import { getEnvironment } from './env'
  * The script is the one Cloudflare added until now (config/production-html-insertions.json): the same versioned
  * address, Subresource Integrity hash and site token. The token is public; it was in every page's HTML. Web Analytics
  * sets no cookie. app/WebAnalytics.tsx calls this once, from the root layout.
+ *
+ * The configuration is the manual snippet's (token only), not the injected one's: the injected `"r":1` sends each visit
+ * to this site's own /cdn-cgi/rum, which Cloudflare answers only while it injects the beacon itself. With the token alone
+ * the beacon reports to cloudflareinsights.com, as the dashboard's "Enable with JS Snippet installation" expects.
  */
 
 export const BEACON_SRC =
   'https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092'
 export const BEACON_INTEGRITY =
   'sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw=='
-export const BEACON_CONFIG = '{"version":"2024.11.0","token":"c6f1249ec9a44f72aff3a79ec70374be","r":1,"spa":2}'
+export const BEACON_CONFIG = '{"token":"c6f1249ec9a44f72aff3a79ec70374be"}'
 
 /**
  * The website's hosts. www. only redirects to the apex today (infra/cloudflare/src/www-redirect-worker.mjs), so no page

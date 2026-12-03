@@ -83,7 +83,10 @@ all of these hold:
 
 The script is the one Cloudflare injected before: the same versioned
 `static.cloudflareinsights.com` address, Subresource Integrity hash and public
-site token. Web Analytics sets no cookie and keeps nothing in the browser's
+site token, configured as the dashboard's manual snippet (token only), so each
+visit goes to `cloudflareinsights.com`. The injected configuration's `"r":1`
+sent visits to the site's own `/cdn-cgi/rum`, which answers 404 once Cloudflare
+no longer injects the beacon. Web Analytics sets no cookie and keeps nothing in the browser's
 storage. It sends Cloudflare the page's address, the referrer and page-load
 timings, and the request carries the IP address and user agent, as any request
 does. Once loaded it also reports moves between the website's pages made
