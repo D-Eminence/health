@@ -1,12 +1,15 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatWhen } from '../../../ehr-blue/clinical/parts/format'
 import { TriageWorkspace, triageStatus } from '../../../ehr-blue/clinical/triage/TriageWorkspace'
-import { DEMO_HOSPITAL_ID, ENCOUNTER_ID, FACILITY_ID, PATIENT_HID, PATIENT_ID, PATIENT_NAME, activePatient, allowedLookup, labelled, patientBanner, renderPage } from './harness'
+import { DEMO_HOSPITAL_ID, ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_HID, PATIENT_ID, PATIENT_NAME, activePatient, allowedLookup, labelled, patientBanner, renderPage } from './harness'
 import { consultationLabel } from '../../../plainLabels'
 import { vitalName } from '../../../ehr-blue/clinical/triage/vitals'
+import { ALLERGIES_NOT_SHOWN, ALLERGIES_UNREAD, NOTHING_REPORTED } from '../../../ehr-blue/clinical/patients/AllergiesCard'
+import { parseAllergyList } from '../../../staff/allergies'
 import { SAID_FIELDS_REFUSED, SAID_REFUSED, SAID_UNAVAILABLE } from '../../said'
+import { forgetEdBoardServed, learnEdBoardServed } from '../../../ehr-blue/departments/emergency/edRules'
 
 /**
  * Triage & Vitals: the open patient's vitals (today's records of kind "vitals", per encounter) in the design's list,
@@ -17,7 +20,7 @@ import { SAID_FIELDS_REFUSED, SAID_REFUSED, SAID_UNAVAILABLE } from '../../said'
 
 const api = vi.hoisted(() => ({
   lookupPatient: vi.fn(), consentStatus: vi.fn(), encounters: vi.fn(), encounter: vi.fn(), records: vi.fn(), createRecord: vi.fn(),
-  vitalCorrections: vi.fn(), correctVital: vi.fn(), reportedHealthProfile: vi.fn(),
+  vitalCorrections: vi.fn(), correctVital: vi.fn(), reportedHealthProfile: vi.fn(), allergies: vi.fn(),
 }))
 const staff = vi.hoisted(() => ({ permissions: [] as string[], activePatient: null as unknown, setActivePatient: vi.fn((_value: unknown) => true), facilityId: undefined as string | undefined }))
 
@@ -81,6 +84,8 @@ beforeEach(() => {
   api.records.mockImplementation(async (_f: string, _p: string, _e: string, kind: string) => ({ items: kind === 'vitals' ? vitals : others[kind] ?? [], nextCursor: null }))
   api.vitalCorrections.mockResolvedValue([])
   api.reportedHealthProfile.mockResolvedValue(null)
+  // A backend before 0117 by default: the allergy list is not served, so the patient's own text is read instead.
+  api.allergies.mockRejectedValue(new HidApiError(404, 'Cannot GET', { code: 'NOT_FOUND' }))
   api.correctVital.mockResolvedValue({ id: 'correction-9', vitalId: VITAL_ID, correctionNo: 1 })
   api.createRecord.mockImplementation(async (_f: string, _p: string, encounterId: string, _kind: string, body: object) => {
     const saved = { ...VITAL, ...body, id: NEW_ID, encounterId }
@@ -106,7 +111,7 @@ function described(element: Element) {
 }
 
 describe('Triage & Vitals list', () => {
-  it('is partial: vitals are live; the design’s priority and observations are a sample', () => {
+  it('is partial: vitals are live; the triage level is set on the board or the waiting list', () => {
     expect(triageStatus).toBe('partial')
   })
 
@@ -186,6 +191,19 @@ describe('Triage & Vitals list', () => {
     expect(screen.getByRole('link', { name: vitalName(VITAL) })).toBeTruthy()
   })
 
+  it('QA 1 Dec 2026: searches the readings as the vitals screens write them, without padded decimals, and by BMI', async () => {
+    vitals = [{ ...VITAL, oxygenSaturationPercent: '94.00', weightKg: '70.000', heightCm: '165.00' }]
+    open()
+    await screen.findByRole('table', { name: 'Triage & Vitals' })
+    const search = screen.getByLabelText('Search Triage & Vitals')
+    for (const words of ['SpO₂ 94%', '70 kg · 165 cm', 'BMI 25.7']) {
+      fireEvent.change(search, { target: { value: words } })
+      expect(screen.getByRole('link', { name: vitalName(VITAL) })).toBeTruthy()
+    }
+    fireEvent.change(search, { target: { value: '94.00' } })
+    expect(screen.getByText('Change your search.')).toBeTruthy()
+  })
+
   it('has today’s empty states: no encounters, and encounters with no vitals', async () => {
     api.encounters.mockResolvedValue({ items: [], nextCursor: null })
     const view = open()
@@ -255,7 +273,7 @@ describe('Triage & Vitals list', () => {
   it('gives an emergency patient the read-only gate: nothing is read or offered here', () => {
     staff.activePatient = activePatient('emergency')
     open()
-    expect(screen.getByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(screen.getByText('Emergency access is read-only: you can’t record vitals.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Create record' })).toBeNull()
     expect(api.encounters).not.toHaveBeenCalled()
     expect(api.records).not.toHaveBeenCalled()
@@ -277,53 +295,103 @@ describe('New triage & vitals', () => {
     expect(screen.queryByLabelText(labelled('Patient'))).toBeNull()
     expect(within(patientBanner()).getByText(PATIENT_NAME)).toBeTruthy()
     const context = screen.getByRole('region', { name: 'Allergies and earlier vitals' })
-    expect(await within(context).findByText('Recorded allergies: Penicillin (patient-reported: entered by the patient in their Health ID portal, not clinically verified).')).toBeTruthy()
+    // Before 0117: the patient's own words, labelled as theirs; nothing is said about recorded allergies.
+    expect(await within(context).findByText('Allergies reported by the patient: Penicillin (entered by the patient in their Health ID portal, not clinically verified).')).toBeTruthy()
+    expect(within(context).queryByText(/recorded by clinicians/)).toBeNull()
     expect(within(context).getByText(/^Vitals · Final · /)).toBeTruthy()
   })
 
-  it('says "None recorded" only after a read that found no allergies; a refused, unserved or unreadable read shows nothing, as today', async () => {
+  describe('allergies (hid-system 0117)', () => {
     const context = () => screen.getByRole('region', { name: 'Allergies and earlier vitals' })
-    const settle = async () => {
-      await screen.findByRole('button', { name: 'Save record' })
-      await waitFor(() => expect(api.reportedHealthProfile).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, expect.anything()))
+    const allergy = (id: string, substance: string, severity: string, reaction: string | null, status = 'active') => ({
+      id, substance, reaction, severity, status, rowVersion: 1, createdAt: '2026-10-01T09:00:00.000Z', enteredInErrorReason: null, recordedHere: true,
+    })
+    /** Ola's case: a clinician recorded a severe penicillin allergy and the patient entered nothing. */
+    const severePenicillin = allergy('a0000000-0000-4000-8000-000000000001', 'Penicillin', 'severe', 'Anaphylaxis')
+
+    it('shows the allergies clinicians recorded, in the EHR’s order, and never "None recorded" when there are some', async () => {
+      // Already most serious first (the EHR sorts them); an allergy entered in error is not one.
+      api.allergies.mockResolvedValue({ recorded: [
+        severePenicillin,
+        allergy('a0000000-0000-4000-8000-000000000002', 'Latex', 'unknown', null),
+        allergy('a0000000-0000-4000-8000-000000000003', 'Aspirin', 'moderate', 'Wheeze'),
+        allergy('a0000000-0000-4000-8000-000000000004', 'Codeine', 'mild', 'Itch'),
+        allergy('a0000000-0000-4000-8000-000000000005', 'Amoxicillin', 'severe', 'Rash', 'entered_in_error'),
+      ], patientReported: { allergies: null, updatedAt: null } })
+      await openNew()
+      expect(await within(context()).findByText('Allergies recorded by clinicians: Penicillin (severe: Anaphylaxis); Latex (severity not known); Aspirin (moderate: Wheeze); Codeine (mild: Itch).')).toBeTruthy()
+      expect(within(context()).getByText(NOTHING_REPORTED)).toBeTruthy()
+      expect(context().textContent).not.toMatch(/None recorded|Amoxicillin/)
+      expect(api.allergies).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, expect.any(AbortSignal))
+      expect(api.reportedHealthProfile).not.toHaveBeenCalled()
+    })
+
+    it('labels what the patient entered as theirs, beside what clinicians recorded', async () => {
+      api.allergies.mockResolvedValue({ recorded: [severePenicillin], patientReported: { allergies: 'Sulfa drugs; peanuts', updatedAt: null } })
+      await openNew()
+      expect(await within(context()).findByText('Allergies recorded by clinicians: Penicillin (severe: Anaphylaxis).')).toBeTruthy()
+      expect(within(context()).getByText('Allergies reported by the patient: Sulfa drugs; peanuts (entered by the patient in their Health ID portal, not clinically verified).')).toBeTruthy()
+    })
+
+    it('says "none" only after a read that found none', async () => {
+      api.allergies.mockResolvedValue({ recorded: [allergy('a0000000-0000-4000-8000-000000000009', 'Latex', 'mild', null, 'entered_in_error')], patientReported: { allergies: null, updatedAt: null } })
+      const view = open('/new')
+      expect(await within(context()).findByText('Allergies recorded by clinicians: none.')).toBeTruthy()
+      expect(within(context()).getByText(`${NOTHING_REPORTED} Confirm allergies with the patient.`)).toBeTruthy()
+      view.unmount()
+
+      // Before 0117 only the patient's text is read: nothing is said about allergies clinicians recorded.
+      api.allergies.mockRejectedValue(new HidApiError(404, 'Cannot GET', { code: 'NOT_FOUND' }))
+      for (const answer of [null, { allergies: null, bloodGroup: 'O+', genotype: null, currentMedications: null, chronicConditions: null, medicalNotes: null, updatedAt: null }]) {
+        api.reportedHealthProfile.mockResolvedValue(answer)
+        const before = open('/new')
+        expect(await within(context()).findByText(`${NOTHING_REPORTED} Confirm allergies with the patient.`)).toBeTruthy()
+        expect(context().textContent).not.toMatch(/None recorded|recorded by clinicians/)
+        before.unmount()
+      }
+    })
+
+    it('never says "None recorded" when the read failed, was refused, is not served or could not be read: it says so', async () => {
+      const cases: Array<[string, () => void, string]> = [
+        ['the list failed', () => { api.allergies.mockRejectedValue(new HidApiError(503, 'EHR is unavailable.', { code: 'UNAVAILABLE' })) }, ALLERGIES_UNREAD],
+        ['the list was refused', () => { api.allergies.mockRejectedValue(new HidApiError(403, 'Forbidden', { code: 'FORBIDDEN' })) }, ALLERGIES_NOT_SHOWN],
+        ['the list could not be read', () => { api.allergies.mockRejectedValue(new TypeError('The answer could not be read.')) }, ALLERGIES_UNREAD],
+        ['the list came back malformed', () => { api.allergies.mockResolvedValue({ recorded: 'not a list' }) }, ALLERGIES_UNREAD],
+        // One recorded allergy that can't be read fails the whole list (the real parser): never the rest as if complete.
+        ['one recorded allergy could not be read', () => { api.allergies.mockImplementation(async () => parseAllergyList({ recorded: [{ id: 'a1240000-0000-4000-8000-000000000051', substance: 'Penicillin', reaction: null, severity: 'severe', status: 'active', rowVersion: 1, createdAt: null, enteredInErrorReason: null, recordedHere: true }, { id: 'a1240000-0000-4000-8000-000000000052', substance: '', severity: 'mild', status: 'active', rowVersion: 1 }], patientReported: { allergies: null, updatedAt: null } })) }, ALLERGIES_UNREAD],
+        ['neither read is served', () => { api.reportedHealthProfile.mockRejectedValue(new HidApiError(404, 'Not found', { code: 'NOT_FOUND' })) }, ALLERGIES_NOT_SHOWN],
+        ['the patient’s text failed before 0117', () => { api.reportedHealthProfile.mockRejectedValue(new HidApiError(503, 'EHR is unavailable.', { code: 'UNAVAILABLE' })) }, ALLERGIES_UNREAD],
+      ]
+      for (const [, arrange, words] of cases) {
+        api.allergies.mockRejectedValue(new HidApiError(404, 'Cannot GET', { code: 'NOT_FOUND' }))
+        api.reportedHealthProfile.mockResolvedValue(null)
+        arrange()
+        const view = open('/new')
+        expect(await within(context()).findByText(words, { exact: false })).toBeTruthy()
+        expect(context().textContent).not.toMatch(/None recorded|: none\.|not entered any allergies/)
+        expect(within(patientBanner()).getByText(PATIENT_NAME)).toBeTruthy()
+        view.unmount()
+      }
+    })
+
+    it('reads again when asked after a failure', async () => {
+      api.allergies.mockRejectedValueOnce(new HidApiError(503, 'EHR is unavailable.', { code: 'UNAVAILABLE' }))
+        .mockResolvedValueOnce({ recorded: [severePenicillin], patientReported: { allergies: null, updatedAt: null } })
+      await openNew()
+      fireEvent.click(await within(context()).findByRole('button', { name: 'Try again' }))
+      expect(await within(context()).findByText('Allergies recorded by clinicians: Penicillin (severe: Anaphylaxis).')).toBeTruthy()
+      expect(api.allergies).toHaveBeenCalledTimes(2)
+    })
+
+    it('asks nothing without ehr.note.read, and says the allergies can’t be shown, never that there are none', async () => {
+      staff.permissions = ALL.filter(permission => permission !== 'ehr.note.read')
+      await openNew()
       await act(async () => {})
-    }
-    for (const refusal of [
-      new HidApiError(403, 'Forbidden', { code: 'FORBIDDEN' }),
-      new HidApiError(404, 'Not found', { code: 'NOT_FOUND' }),
-      new TypeError('The answer could not be read.'),
-    ]) {
-      api.reportedHealthProfile.mockClear()
-      api.reportedHealthProfile.mockRejectedValue(refusal)
-      const view = open('/new')
-      await settle()
-      expect(within(patientBanner()).getByText(PATIENT_NAME)).toBeTruthy()
-      expect(within(context()).queryByText(/^Recorded allergies:/)).toBeNull()
-      view.unmount()
-    }
-
-    for (const answer of [null, { allergies: null, bloodGroup: 'O+', genotype: null, currentMedications: null, chronicConditions: null, medicalNotes: null, updatedAt: null }]) {
-      api.reportedHealthProfile.mockClear()
-      api.reportedHealthProfile.mockResolvedValue(answer)
-      const view = open('/new')
-      await settle()
-      expect(within(context()).getByText('Recorded allergies: None recorded. Confirm with the patient.')).toBeTruthy()
-      view.unmount()
-    }
-
-    api.reportedHealthProfile.mockRejectedValue(new HidApiError(503, 'EHR is unavailable.', { code: 'UNAVAILABLE' }))
-    const view = open('/new')
-    expect(await within(context()).findByText('Recorded allergies: what the patient entered about their health could not be loaded. Confirm with the patient.')).toBeTruthy()
-    view.unmount()
-
-    // A role without note read is not asked, and is told nothing about allergies.
-    api.reportedHealthProfile.mockClear()
-    staff.permissions = ALL.filter(permission => permission !== 'ehr.note.read')
-    open('/new')
-    await screen.findByRole('button', { name: 'Save record' })
-    await act(async () => {})
-    expect(api.reportedHealthProfile).not.toHaveBeenCalled()
-    expect(within(context()).queryByText(/^Recorded allergies:/)).toBeNull()
+      expect(api.allergies).not.toHaveBeenCalled()
+      expect(api.reportedHealthProfile).not.toHaveBeenCalled()
+      expect(within(context()).getByText(ALLERGIES_NOT_SHOWN)).toBeTruthy()
+      expect(context().textContent).not.toMatch(/None recorded|: none\./)
+    })
   })
 
   it('records the vitals for the chosen visit after the access re-check, then opens the record', async () => {
@@ -353,20 +421,50 @@ describe('New triage & vitals', () => {
     expect(within(form).queryByText('Sample only: not connected to Health ID yet. Nothing you do here is saved.')).toBeNull()
   })
 
-  it('keeps the sample priority and observations in the page at a demo facility: marked, and never sent', async () => {
-    staff.facilityId = DEMO_HOSPITAL_ID
-    // The page lists only this facility's visits.
-    api.encounters.mockResolvedValue({ items: [{ ...ENCOUNTER, facilityId: DEMO_HOSPITAL_ID }], nextCursor: null })
-    const form = await openNew()
-    const sample = within(form).getByRole('group', { name: 'Priority and observations (sample)' })
-    expect(within(sample).getByText('Sample only: not connected to Health ID yet. Nothing you do here is saved.')).toBeTruthy()
-    fireEvent.change(within(sample).getByLabelText('Priority'), { target: { value: 'Urgent' } })
-    type(sample, 'Observations', 'Looks unwell')
-    fireEvent.change(input(form, 'Visit'), { target: { value: ENCOUNTER_ID } })
-    type(form, 'Pulse (bpm)', '90')
-    fireEvent.submit(form)
-    await waitFor(() => expect(api.createRecord).toHaveBeenCalled())
-    expect(JSON.stringify(api.createRecord.mock.calls[0])).not.toMatch(/Urgent|Looks unwell/)
+  it('replaces the sample priority with the live five triage levels, set on the waiting list (ED-1), at every facility', async () => {
+    forgetEdBoardServed()
+    for (const facilityId of [FACILITY_ID, DEMO_HOSPITAL_ID]) {
+      staff.facilityId = facilityId
+      api.encounters.mockResolvedValue({ items: [{ ...ENCOUNTER, facilityId }], nextCursor: null })
+      const form = await openNew()
+      const note = within(form).getByRole('group', { name: 'Triage level' })
+      expect(note.textContent).toBe('Set the triage level (Level 1: most urgent to Level 5: not urgent) on the patient’s place on the Waiting list.')
+      expect(within(note).getByRole('link', { name: 'Waiting list' }).getAttribute('href')).toBe('/provider/waiting-list')
+      // No ED code (production before 0169): the board is not named, so no one is sent to a page that turns them away.
+      expect(within(note).queryByRole('link', { name: 'Emergency department' })).toBeNull()
+      // The design's sample priority (Routine, Urgent, Emergency) is gone: nothing to type that is not saved.
+      expect(within(form).queryByRole('group', { name: 'Priority and observations (sample)' })).toBeNull()
+      expect(within(form).queryByText(/Routine/)).toBeNull()
+      cleanup()
+    }
+  })
+
+  it('names the Emergency department board only to a member it is open to, once the board has answered that it is served', async () => {
+    const ED_CODES = ['ehr.ed.read', 'ehr.encounter.read', 'ehr.encounter.write']
+    const boardLink = async () => {
+      const form = await openNew()
+      const link = within(within(form).getByRole('group', { name: 'Triage level' })).queryByRole('link', { name: 'Emergency department' })
+      cleanup()
+      return link?.getAttribute('href') ?? null
+    }
+    try {
+      staff.permissions = [...ALL, ...ED_CODES]
+      // Not known yet in this page's life (the board not read): the waiting list alone, as the board may be switched off.
+      forgetEdBoardServed()
+      expect(await boardLink()).toBeNull()
+      // The board answered 503 ED_BOARD_NOT_AVAILABLE (ED_BOARD_ENABLED off) or 404 (an ehr-api before 0168).
+      learnEdBoardServed(false)
+      expect(await boardLink()).toBeNull()
+      // The board answered: served.
+      forgetEdBoardServed()
+      learnEdBoardServed(true)
+      expect(await boardLink()).toBe('/provider/emergency-department')
+      // Served, but this member holds no ED code (a role the board is not for, or before 0169).
+      staff.permissions = [...ALL]
+      expect(await boardLink()).toBeNull()
+    } finally {
+      forgetEdBoardServed()
+    }
   })
 
   it('refuses as today: a visit, at least one measurement, both blood pressure readings, and the ranges', async () => {
@@ -552,7 +650,7 @@ describe('New triage & vitals', () => {
     view.unmount()
     staff.activePatient = activePatient('emergency')
     open('/new')
-    expect(screen.getByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(screen.getByText('Emergency access is read-only: you can’t record vitals.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Save record' })).toBeNull()
   })
 
@@ -752,7 +850,7 @@ describe('Triage & Vitals record', () => {
     await openRecord()
     expect(await screen.findByText('Corrected (correction 2)')).toBeTruthy()
     const card = saved()
-    expect(within(card).getByText('118/76')).toBeTruthy()
+    expect(await within(card).findByText('118/76')).toBeTruthy()
     expect(within(card).getByText('Repeat reading')).toBeTruthy()
     expect(within(card).queryByText('120/80')).toBeNull()
     const versions = screen.getByRole('heading', { level: 2, name: 'Earlier versions' }).closest('section')!
@@ -913,6 +1011,37 @@ describe('Triage & Vitals record', () => {
     expect(window.location.href).not.toContain(PATIENT_HID)
   })
 
+  it('ORD-3: says each order’s own pharmacy or laboratory progress under its history row, and nothing when the backend sends none', async () => {
+    staff.permissions = [...ALL, 'ehr.lab-request.read', 'ehr.prescription.read']
+    others = {
+      'clinical-notes': [],
+      'lab-requests': [{ ...LAB, ownProgress: { status: 'results_ready', receivedAt: null, collectedAt: null, lastResultAt: '2026-10-30T10:05:00.000Z' } }],
+      prescriptions: [PRESCRIPTION],
+    }
+    await openRecord()
+    await waitFor(() => expect(within(history()).queryByText('Loading records…')).toBeNull())
+    const row = (name: string) => within(history()).getByRole('link', { name }).closest('li') as HTMLElement
+    expect(within(row('Laboratory · Full blood count')).getByText('Results ready 30 Oct 2026, 11:05')).toBeTruthy()
+    expect(row('Pharmacy · Prescription').querySelector('.hid-ehr-clinical-cell-sub')).toBeNull()
+  })
+
+  it('QA 1 Dec, item 5: an active lab request reads "Ordered" in the history, naming the laboratory it went to, as the consultation does', async () => {
+    staff.permissions = [...ALL, 'ehr.lab-request.read', 'ehr.prescription.read']
+    others = {
+      'clinical-notes': [],
+      'lab-requests': [{ ...LAB, status: 'active', ownProgress: { status: 'received', receivedAt: '2026-10-30T09:40:00.000Z', collectedAt: null, lastResultAt: null } }],
+      prescriptions: [{ ...PRESCRIPTION, status: 'active' }],
+    }
+    await openRecord()
+    await waitFor(() => expect(within(history()).queryByText('Loading records…')).toBeNull())
+    const row = (name: string) => within(within(history()).getByRole('link', { name }).closest('li') as HTMLElement)
+    expect(row('Laboratory · Full blood count').getByText('Ordered')).toBeTruthy()
+    expect(row('Laboratory · Full blood count').getByText(`Sent to ${FACILITY_NAME} laboratory at 30 Oct 2026, 10:40`)).toBeTruthy()
+    expect(row('Laboratory · Full blood count').queryByText('Active')).toBeNull()
+    expect(row('Laboratory · Full blood count').queryByText(/^Received/)).toBeNull()
+    expect(row('Pharmacy · Prescription').getByText('Active')).toBeTruthy()
+  })
+
   it('audit 15: each kind is read only by a role that may read it; a read in progress or refused says so in the history', async () => {
     others = { 'clinical-notes': [OBSERVATION], 'lab-requests': [LAB], prescriptions: [PRESCRIPTION] }
     staff.permissions = ['ehr.vital.read', 'ehr.vital.write']
@@ -997,7 +1126,7 @@ describe('Triage & Vitals record', () => {
     const all = { systolicMmhg: 120, diastolicMmhg: 80, pulseBpm: 72, temperatureC: '36.6', oxygenSaturationPercent: '98', respiratoryRate: 16, weightKg: '68.4', heightCm: '170' }
     vitals = [{ ...VITAL, ...all, currentCorrectionNo: 1, rowVersion: '2' }]
     api.vitalCorrections.mockResolvedValue([{ ...CORRECTIONS[0]!, replacementValues: { ...all, pulseBpm: 76 } }])
-    const proper = ['BP', 'Pulse', 'Temperature', 'SpO₂', 'Respiratory rate', 'Weight', 'Height']
+    const proper = ['BP', 'Pulse', 'Temperature', 'SpO₂', 'Respiratory rate', 'Weight', 'Height', 'BMI']
     const view = open(RECORD)
     await screen.findByRole('heading', { level: 1, name: vitalName(VITAL) })
     expect(await within(saved()).findByText('Cuff too small')).toBeTruthy()
@@ -1013,6 +1142,43 @@ describe('Triage & Vitals record', () => {
     await within(drawer).findByText('76')
     expect(labels(drawer)).toEqual(expect.arrayContaining(proper))
     for (const raw of ['Bp', 'Spo2', 'Respiratory Rate']) expect(within(drawer).queryByText(raw)).toBeNull()
+  })
+
+  describe('QA 1 Dec 2026: the BMI from the weight and height, as vitalSummary (the row’s search text) works it out', () => {
+    const MEASURED = { ...VITAL, weightKg: '70.000', heightCm: '165.00' }
+    /** The value beside a term of a list of measurements. */
+    const valueOf = (scope: HTMLElement, label: string) =>
+      Array.from(scope.querySelectorAll('dt')).find(term => term.textContent === label)?.nextElementSibling?.textContent
+
+    it('in the Readings cell', async () => {
+      vitals = [MEASURED]
+      open()
+      const table = await screen.findByRole('table', { name: 'Triage & Vitals' })
+      const row = within(table).getByRole('link', { name: vitalName(VITAL) }).closest('tr')!
+      // 70 / 1.65², after the weight and height it comes from.
+      expect(row.textContent).toMatch(/Weight\s*70\s*kg\s*Height\s*165\s*cm\s*BMI\s*25\.7\s*kg\/m²/)
+    })
+
+    it('in the quick view', async () => {
+      vitals = [MEASURED]
+      open()
+      fireEvent.click(await screen.findByRole('button', { name: `Quick view ${vitalName(VITAL)}` }))
+      const drawer = await screen.findByRole('dialog', { name: 'Record quick view' })
+      expect(valueOf(drawer, 'BMI')).toBe('25.7kg/m²')
+    })
+
+    it('on the record page', async () => {
+      vitals = [MEASURED]
+      await openRecord()
+      expect(labels(saved())).toEqual(['Visit', 'Complaint', 'BP', 'Pulse', 'Temperature', 'Weight', 'Height', 'BMI'])
+      expect(valueOf(saved(), 'BMI')).toBe('25.7kg/m²')
+    })
+  })
+
+  it('works out no BMI where the weight or the height was not recorded', async () => {
+    vitals = [{ ...VITAL, weightKg: '70.000' }]
+    await openRecord()
+    expect(labels(saved())).toEqual(['Visit', 'Complaint', 'BP', 'Pulse', 'Temperature', 'Weight'])
   })
 
   it('uses real buttons and links: Back to list, the action and its submit', async () => {

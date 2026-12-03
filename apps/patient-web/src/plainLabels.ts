@@ -1,3 +1,5 @@
+import { formatDate, lagosDay } from '@hid/ui/display'
+import { countryName } from './profileParity'
 /**
  * Plain words for values the services send as codes, shared by the patient app and the Hospital EHR (owner rule: patient
  * and facility screens say things in plain friendly English, never an id, a code, a raw permission word or a media
@@ -18,17 +20,15 @@ export function accessLevelLabel(scope: string | null | undefined): string {
   }
 }
 
-/** "today", "yesterday", "21 Sept", or "21 Sept 2025" in another year; '' when the value is not a date. */
+/** "today", "yesterday" or "21 Sep 2026", on the Lagos calendar; '' when the value is not a date. */
 export function dayLabel(value: string | null | undefined, now: Date = new Date()): string {
-  if (!value) return ''
-  const day = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00`) : new Date(value)
-  if (Number.isNaN(day.getTime())) return ''
-  const start = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
-  const days = Math.round((start(now) - start(day)) / 86_400_000)
+  const day = lagosDay(value || null)
+  if (!day) return ''
+  const start = (text: string) => Date.parse(`${text}T00:00:00Z`)
+  const days = Math.round((start(lagosDay(now)) - start(day)) / 86_400_000)
   if (days === 0) return 'today'
   if (days === 1) return 'yesterday'
-  return day.toLocaleDateString('en-GB', day.getFullYear() === now.getFullYear()
-    ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' })
+  return formatDate(day)
 }
 
 /** A consultation named by its day, never by its id: "Consultation · today", "Consultation · 21 Sept". */
@@ -68,6 +68,30 @@ const VISIT_STATUSES: Readonly<Record<string, string>> = {
 export function visitStatusLabel(value: string | null | undefined): string {
   const key = (value ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')
   return Object.hasOwn(VISIT_STATUSES, key) ? VISIT_STATUSES[key]! : 'Status not known'
+}
+
+const LAB_REQUEST_STATUSES: Readonly<Record<string, string>> = {
+  draft: 'Not sent yet', active: 'Requested', requested: 'Requested', ordered: 'Requested', on_hold: 'On hold', in_progress: 'In progress',
+  completed: 'Done', resulted: 'Done', final: 'Done', revoked: 'Cancelled', cancelled: 'Cancelled', canceled: 'Cancelled',
+  entered_in_error: 'Entered by mistake', unknown: 'Status not known',
+}
+
+/** Where a lab test the patient was asked to have is: "Requested", "Done"; "Status not known" for any other value, never the value. */
+export function labRequestStatusLabel(value: string | null | undefined): string {
+  const key = (value ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+  return Object.hasOwn(LAB_REQUEST_STATUSES, key) ? LAB_REQUEST_STATUSES[key]! : 'Status not known'
+}
+
+const MEDICINE_STATUSES: Readonly<Record<string, string>> = {
+  draft: 'Not sent yet', active: 'Active', on_hold: 'On hold', completed: 'Finished', stopped: 'Stopped', ended: 'Finished',
+  revoked: 'Cancelled', cancelled: 'Cancelled', canceled: 'Cancelled', dispensed: 'Given out',
+  entered_in_error: 'Entered by mistake', unknown: 'Status not known',
+}
+
+/** Where a medicine the patient was prescribed is: "Active", "Stopped"; "Status not known" for any other value, never the value. */
+export function medicineStatusLabel(value: string | null | undefined): string {
+  const key = (value ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+  return Object.hasOwn(MEDICINE_STATUSES, key) ? MEDICINE_STATUSES[key]! : 'Status not known'
 }
 
 const FILE_TYPES: Readonly<Record<string, string>> = {
@@ -140,4 +164,38 @@ const PATIENT_ACCESS_STATUSES: Readonly<Record<string, string>> = {
 export function patientAccessStatusLabel(value: string | null | undefined): string {
   const key = (value ?? '').trim().toLowerCase()
   return Object.hasOwn(PATIENT_ACCESS_STATUSES, key) ? PATIENT_ACCESS_STATUSES[key]! : 'Closed'
+}
+
+const GENDERS: Readonly<Record<string, string>> = { female: 'Female', male: 'Male', intersex: 'Intersex', other: 'Other' }
+
+/**
+ * The gender on the profile in words: "Female", "Male", "Intersex", "Other". "unknown" (one of the sign-up's choices)
+ * and none both read "Not given", as every detail not there does; any other value in plain words, never as stored.
+ */
+export function genderLabel(value: string | null | undefined): string {
+  const key = (value ?? '').trim().toLowerCase()
+  if (!key || key === 'unknown') return 'Not given'
+  return Object.hasOwn(GENDERS, key) ? GENDERS[key]! : plainCode(key)
+}
+
+/** The country on the profile by its name ("Nigeria"), never its two-letter code; "Not given" for none. */
+export function countryLabel(value: string | null | undefined): string {
+  return value?.trim() ? countryName(value) : 'Not given'
+}
+
+const PRIORITIES: Readonly<Record<string, string>> = {
+  routine: 'Routine', urgent: 'Urgent', asap: 'As soon as possible', stat: 'Immediately',
+}
+
+/** How soon a test is wanted, in words: "Routine", "Urgent", "As soon as possible", "Immediately". */
+export function priorityLabel(value: string | null | undefined): string | null {
+  const key = (value ?? '').trim().toLowerCase()
+  if (!key) return null
+  return Object.hasOwn(PRIORITIES, key) ? PRIORITIES[key]! : plainCode(key)
+}
+
+/** How soon a lab test the patient was asked to have is wanted, in words; "Priority not known" for any other value, never the value. */
+export function labPriorityLabel(value: string | null | undefined): string {
+  const key = (value ?? '').trim().toLowerCase()
+  return Object.hasOwn(PRIORITIES, key) ? PRIORITIES[key]! : 'Priority not known'
 }

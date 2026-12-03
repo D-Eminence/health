@@ -57,7 +57,7 @@ const sheet = { ...clean, id: 'd0000000-0000-4000-8000-000000000003', fileName: 
 // A type a later contract might add: not named.
 const unknown = { ...clean, id: 'd0000000-0000-4000-8000-000000000004', fileName: 'imaging.pdf', documentType: 'imaging_report' }
 const allowed = { authorization: { decision: 'allow' }, patient: { patientId: PATIENT, fullName: 'Patient One' } }
-const OCR = ['ocr.job.read', 'ocr.job.write']
+const OCR = ['ocr.job.read', 'ocr.job.write', 'ocr.job.start']
 const DOCUMENTS = ['ehr.document.read', 'ehr.document.write']
 const FILE_LIMITS = '(PDF, JPEG, PNG or TIFF, max 50 MiB)'
 const TODAY_HINT = 'Files are scanned for viruses before they can be opened or sent to OCR.'
@@ -302,6 +302,16 @@ describe('Patient documents with types: once served', () => {
     }
   })
 
+  it('on a host that uploads nothing, an empty list never points to an upload below', async () => {
+    host.name = 'outreach.staging.healthidentitydirectory.com'
+    api.documents.mockResolvedValue(listed([], true))
+    renderDept(<Migrate />)
+    expect(await within(card()).findByText(NO_UPLOAD_HERE)).toBeTruthy()
+    // The notice can show while the list is still loading: wait for the empty list itself before reading its words.
+    expect(await within(card()).findByText('Documents added to this encounter are listed here.')).toBeTruthy()
+    expect(card().textContent).not.toContain('Upload a document for this encounter below.')
+  })
+
   it('stays served once learned, even when a later answer says nothing of the types', async () => {
     learnDocumentTypesServed(true)
     api.documents.mockResolvedValue(listed([clean]))
@@ -327,9 +337,15 @@ describe('Patient documents with types: once served', () => {
 
   it('hands a clean lab result to OCR by its document and patient, as any document', async () => {
     await openDocuments()
+    api.findOcrJob.mockResolvedValue({ job: null })
+    api.createOcrJob.mockResolvedValue({ id: 'j0000000-0000-4000-8000-000000000001', documentId: LAB_DOCUMENT, patientId: PATIENT,
+      provider: 'textract', version: 1, status: 'queued' })
+    api.ocrExtractions.mockResolvedValue({ items: [] })
+    api.ocrValidations.mockResolvedValue({ items: [] })
     await press(within(row('full-blood-count.jpg')).getByRole('button', { name: 'Extract with OCR' }))
-    expect(screen.getByRole('heading', { level: 1, name: 'New document job' })).toBeTruthy()
-    expect((screen.getByLabelText(/^Document ID/) as HTMLInputElement).value).toBe(LAB_DOCUMENT)
-    expect((screen.getByLabelText(/^Patient ID/) as HTMLInputElement).value).toBe(PATIENT)
+    await screen.findByRole('heading', { name: 'Progress' })
+    expect(screen.queryByRole('heading', { level: 1, name: 'New document job' })).toBeNull()
+    expect(api.findOcrJob).toHaveBeenCalledWith(DEMO_HOSPITAL_ID, LAB_DOCUMENT)
+    expect(api.createOcrJob).toHaveBeenCalledWith(DEMO_HOSPITAL_ID, LAB_DOCUMENT, PATIENT)
   })
 })

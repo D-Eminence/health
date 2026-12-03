@@ -5,7 +5,9 @@ import type { PharmacyWorkItem } from '../../../staff/api'
 import { isUrgent, PriorityBadge, QueuePatient } from '../parts/WorkQueue'
 import { DrugTile } from './DrugTile'
 import { drugOf, FORM_WORD } from './drugForm'
-import { DOSE_MISSING, doseText, durationText, statusWord, type PharmacyStatus } from './pharmacyText'
+import {
+  CONTACT_PATIENT, DOSE_MISSING, doseText, durationText, isWithdrawn, statusWord, stepText, type ChangedAfterNotice, type PharmacyStatus,
+} from './pharmacyText'
 
 /*
  * The pharmacy queue as large cards, one per prescription, made for a counter tablet and a phone. Each card leads with
@@ -40,6 +42,10 @@ export function PharmacyCard({ item, buttonId, status, tone, missing, patientFal
   const dose = doseText(item)
   const duration = durationText(item)
   const detailId = `${buttonId}-detail`
+  // Withdrawn by the prescribing team before it was dispensed (0133): it waits no more. Why is said under the card.
+  const withdrawn = isWithdrawn(item)
+  // Received or accepted by a pharmacist (ORD-4), beside the status; nothing when the backend sends no step.
+  const step = stepText(item)
   return (
     <li className={cx('@container flex min-w-0 flex-col overflow-hidden rounded-2xl bg-surface shadow-[var(--shadow-card)] ring-1',
       missing ? 'ring-warn/60' : 'ring-line')}>
@@ -49,6 +55,7 @@ export function PharmacyCard({ item, buttonId, status, tone, missing, patientFal
         <span id={detailId} className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex flex-wrap items-center gap-1.5">
             <Badge size="sm" tone={tone}>{statusWord(status)}</Badge>
+            {step ? <Badge size="sm" tone="neutral">{step}</Badge> : null}
             {isUrgent(item.priority) ? <PriorityBadge priority={item.priority} /> : null}
             {missing ? <span className="inline-flex items-center gap-1 rounded-md bg-warn-soft px-2 py-0.5 text-[12px] font-semibold text-warn-ink">
               <TriangleAlert className="size-3.5" aria-hidden />{DOSE_MISSING}</span> : null}
@@ -65,7 +72,7 @@ export function PharmacyCard({ item, buttonId, status, tone, missing, patientFal
           {item.instructions ? <span className="text-[13px] text-ink-2 break-words">{item.instructions}</span> : null}
           <span className="mt-2 flex flex-wrap items-end justify-between gap-x-3 gap-y-1 border-t border-line pt-2 text-[13px]">
             <span className="min-w-0"><span className="sr-only">For </span><QueuePatient patient={item.patient} fallback={patientFallback} /></span>
-            <span className="text-ink-3 tabular" title={`Accepted ${when}`}>{item.dispensing ? `Accepted ${timeAgo(item.acceptedAt)}` : `Waiting ${timeAgo(item.acceptedAt).replace(/ ago$/, '')}`}</span>
+            <span className="text-ink-3 tabular" title={`Accepted ${when}`}>{item.dispensing || withdrawn ? `Accepted ${timeAgo(item.acceptedAt)}` : waitingText(item.acceptedAt)}</span>
           </span>
         </span>
         <ChevronRight className="mt-1 hidden size-5 shrink-0 text-ink-3 @sm:block" aria-hidden />
@@ -73,6 +80,36 @@ export function PharmacyCard({ item, buttonId, status, tone, missing, patientFal
       {below ? <div className="flex flex-col gap-2 border-t border-line px-4 py-3 @sm:px-5">{below}</div> : null}
     </li>
   )
+}
+
+/**
+ * Under a dispensed card, a change the prescribing team made afterwards (Q132 A): in amber, as a caution, with when it
+ * was made and the next step. The card keeps its place and its status; there is no Dismiss or Seen.
+ */
+export function ChangedAfterLine({ notice }: { readonly notice: ChangedAfterNotice }) {
+  return (
+    <p className="m-0 flex items-start gap-1.5 text-[13px] text-warn-ink break-words">
+      <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+      <span className="min-w-0"><strong className="font-semibold">{notice.text}</strong>
+        <span className="block text-ink-2">{[notice.when ? `${notice.when}.` : '', CONTACT_PATIENT].filter(Boolean).join(' ')}</span></span>
+    </p>
+  )
+}
+
+/**
+ * How long a prescription has waited, as a sentence: "Waiting 25 min", "Waiting 2 days", "Waiting since 8 Oct";
+ * "Just accepted" in its first minute. Never "Waiting yesterday" or "Waiting 8 Oct".
+ */
+export function waitingText(acceptedAt: string, now = Date.now()): string {
+  const ago = timeAgo(acceptedAt, now)
+  if (!ago) return ''
+  if (ago === 'just now') return 'Just accepted'
+  // timeAgo's "yesterday" is any time 24 to 48 hours ago, which can be two calendar days back: say the days instead.
+  if (ago === 'yesterday') {
+    const days = Math.round((now - Date.parse(acceptedAt)) / 86_400_000)
+    return `Waiting ${days} day${days === 1 ? '' : 's'}`
+  }
+  return ago.endsWith(' ago') ? `Waiting ${ago.slice(0, -' ago'.length)}` : `Waiting since ${ago}`
 }
 
 /** The cards: one column on a phone, two on a counter tablet, three on a wide screen. */

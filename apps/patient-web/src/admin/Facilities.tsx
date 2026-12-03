@@ -1,3 +1,4 @@
+import { formatPhone } from '@hid/ui/display'
 import { useCallback, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { usesNovuBackend } from '../backendContract'
@@ -6,6 +7,7 @@ import { AssistedRegistrationPanel } from './AssistedRegistration'
 import { FacilityStaffPanel } from './FacilityStaffPanel'
 import { FacilityOrderRoutesPanel, knownSignUp } from './OrderRoutes'
 import { isProblem } from './problems'
+import { adminAuditRow } from './auditWords'
 import { Search } from 'lucide-react'
 import { Button, Field, FilterTabs, Input } from '../kasuwa/ui'
 import {
@@ -43,7 +45,7 @@ function FacilityStatusAction({ facility, reload }: { facility: Facility; reload
 }
 
 /** Health ID support's number, which an alert gives for a facility without its own (hid-system #109). */
-const SUPPORT_PHONE = '+234 702 671 7252'
+const SUPPORT_PHONE = formatPhone('+2347026717252')
 /** This section's explanations of the alert phone command's refusals (hid-system #109 admin.service.ts). */
 const ALERT_PHONE_PROBLEMS: Readonly<Record<string, string>> = {
   ADMIN_INVALID_FACILITY_PHONE: 'Enter the facility phone in international format (+234...) or as an 11-digit number starting with 0.',
@@ -87,7 +89,7 @@ function FacilityAlertPhone({ facility, actor, reload }: { facility: Facility; a
     }, 'The alert phone number could not be saved. Try again.', ALERT_PHONE_PROBLEMS)
     if (saved) {
       setPhone(''); setReason(''); setClearing(false)
-      setNotice(saved.alertPhoneE164 ? `Saved. Alerts about emergency access here now give ${saved.alertPhoneE164}.`
+      setNotice(saved.alertPhoneE164 ? `Saved. Alerts about emergency access here now give ${formatPhone(saved.alertPhoneE164)}.`
         : `Cleared. Alerts about emergency access here now give Health ID support's number (${SUPPORT_PHONE}).`)
       reload()
     } else if (isProblem(refused, 'ADMIN_INVALID_FACILITY_PHONE')) {
@@ -100,7 +102,7 @@ function FacilityAlertPhone({ facility, actor, reload }: { facility: Facility; a
       <p>The number a patient's emergency contacts are told to call when a health worker here uses emergency access to the
         patient's record.</p></div></div>
     <dl className="admin-detail-grid">
-      <div><dt>Current number</dt><dd>{current ?? `Not set: alerts give Health ID support's number (${SUPPORT_PHONE})`}
+      <div><dt>Current number</dt><dd>{current ? formatPhone(current) : `Not set: alerts give Health ID support's number (${SUPPORT_PHONE})`}
         {current && <small>Changed {date(facility.alertPhoneUpdatedAt)}</small>}</dd></div>
     </dl>
     {has(actor, 'platform.facility.manage') ? <details className="admin-action">
@@ -186,9 +188,12 @@ function AuditExcerpt({ id, title, description, filters, search, withReason = fa
       <Link to={`/admin/audit?${search}`}>Open in Audit</Link></div>
     <ResourceView resource={resource} empty={result => result.items.length === 0}>{result =>
       <Table headings={['When', 'What happened', 'Result', 'Who']}>
-        {result.items.slice(0, 10).map(item => <tr key={item.eventId}><td>{date(item.occurredAt)}</td>
-          <td>{label(item.action)}{withReason && item.reason ? <small>{item.reason}</small> : null}</td>
-          <td><Status value={item.outcome} /></td><td>{item.actorSubject || 'System'}</td></tr>)}
+        {result.items.slice(0, 10).map(item => {
+          const row = adminAuditRow(item)
+          return <tr key={item.eventId}><td>{date(item.occurredAt)}</td>
+            <td>{row.what}{withReason && item.reason ? <small>{item.reason}</small> : null}</td>
+            <td><Status value={row.outcome} text={row.outcomeText} /></td><td>{row.who}</td></tr>
+        })}
       </Table>}</ResourceView>
   </section>
 }
@@ -210,7 +215,7 @@ function FacilityAudit({ facilityId }: { facilityId: string }) {
 export function FacilityDetailPage({ actor }: { actor: AdminActor }) {
   const { facilityId = '' } = useParams()
   if (!FACILITY_ID.test(facilityId)) {
-    return <Page eyebrow="Facility" title="Facility not found" description="This link does not contain a valid facility ID.">
+    return <Page eyebrow="Facility" title="Facility not found" description="This link does not contain a valid facility ID." back={{ to: '/admin/facilities', label: 'Back to facilities' }}>
       <Link className="self-start text-sm font-medium text-brand-ink" to="/admin/facilities">← All facilities</Link>
     </Page>
   }
@@ -228,7 +233,7 @@ function FacilityDetail({ facilityId, actor }: { facilityId: string; actor: Admi
   // ... and the designation for registration in person, which its own change reads again by itself.
   const [refreshes, setRefreshes] = useState(0)
   const reload = () => { resource.reload(); setRevision(value => value + 1); setRefreshes(value => value + 1) }
-  return <Page eyebrow="Facility" title={resource.data?.name ?? 'Facility'} description="The platform record for one facility."
+  return <Page eyebrow="Facility" title={resource.data?.name ?? 'Facility'} description="The platform record for one facility." back={{ to: '/admin/facilities', label: 'Back to facilities' }}
     action={<Refresh onClick={reload} disabled={resource.loading} />}>
     <Link className="self-start text-sm font-medium text-brand-ink" to="/admin/facilities">← All facilities</Link>
     <ResourceView resource={resource}>{facility => <div className="admin-stack">

@@ -1,3 +1,5 @@
+import { financeListed } from '../commerce/page'
+import { productHere } from '../../frame/product'
 import { Navigate, useLocation } from 'react-router-dom'
 import { CalendarCheck, PackageOpen, ReceiptText, ShoppingBag, SlidersHorizontal, Tags } from 'lucide-react'
 import { useStaff } from '../../../staff/App'
@@ -21,8 +23,9 @@ import { StockPage } from './Stock'
 /**
  * Pharmacy (the owner's order of 2026-10-31: work first, identity optional). Seven pages, in this order, under one
  * group: in a pharmacy on its own they are the menu; in a hospital they are the Pharmacy group of the sidebar.
- * Sell, Sales & receipts, Stock, Products & prices, Till and Settings call point-of-care routes Health ID does not serve
- * yet: they show at the demo facilities only (commerce/served.ts). Prescriptions is today's pharmacy, at every facility.
+ * Sell, Sales & receipts, Stock, Products & prices, Till and Settings are patient billing release 1 with pharmacy
+ * point-of-care stock (hid-system BILL-1, not live yet): they show at the demo facilities, and wherever billing's routes
+ * answer (commerce/served.ts). Prescriptions is today's pharmacy, at every facility.
  */
 const GROUP = 'Pharmacy'
 const icon = (I: typeof ShoppingBag) => <I aria-hidden strokeWidth={1.8} />
@@ -81,10 +84,12 @@ export const pharmacyPages: EhrBluePage[] = [
   { path: 'pharmacy/products', group: GROUP, label: 'Products & prices', permission: 'billing.catalogue.read', status: 'partial', icon: icon(Tags),
     element: <PriceList kinds={['drug', 'other']} title="Products & prices" description="What you sell and what it costs: cash and each HMO’s price." />,
     visible: pointOfCareShown },
+  // The till and payment setup are the facility's, the same pages Finance lists: where Finance is in the menu, they are
+  // listed there only, never twice under two names (flow review, 18 Nov 2026). Their addresses still open.
   { path: 'pharmacy/till', group: GROUP, label: 'Till / End of day', permission: 'billing.shift.own', status: 'partial', icon: icon(CalendarCheck), element: <EndOfDay />,
-    visible: pointOfCareShown },
+    visible: pointOfCareShown, listed: session => !(productHere(session) === 'ehr' && financeListed(session)) },
   { path: 'pharmacy/settings', group: GROUP, label: 'Payment setup', permission: 'billing.settings.manage', status: 'partial', icon: icon(SlidersHorizontal),
-    element: <PaymentSetup />, visible: pointOfCareShown },
+    element: <PaymentSetup />, visible: pointOfCareShown, listed: session => !(productHere(session) === 'ehr' && financeListed(session)) },
 ]
 
 /** Prescriptions, by the name earlier code knew Pharmacy's page by. */

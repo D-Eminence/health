@@ -1,23 +1,23 @@
-import { isHidApiError } from '@hid/http'
-import { EhrCard, EhrField, EhrSelect, EhrTextarea } from '@hid/ui/ehr'
-import { useEffect, useRef, useState } from 'react'
+import { EhrCard } from '@hid/ui/ehr'
+import { useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { staffApi, type Encounter, type VitalMeasurements } from '../../../staff/api'
 import { refusalText } from '../../../staff/fieldProblem'
-import { isDemoFacility } from '../../blueFacilities'
-import { ChartGate, useChart, type Chart } from '../parts/chart'
+import { ChartGate, EMERGENCY_NO_VITALS, useChart, type Chart } from '../parts/chart'
 import { formatWhen, statusWords } from '../parts/format'
 import { KeyValueList } from '../parts/KeyValueList'
 import { ErrorBox, Loading, RecordHeading } from '../parts/Notices'
 import type { SubmitOutcome } from '../parts/RecordForm'
-import { SampleBanner } from '../parts/SampleBanner'
-import { useWorkspaceHref } from '../parts/Workspace'
+import { useClinical, useWorkspaceHref } from '../parts/Workspace'
+import { TRIAGE_LEVELS, triageText } from '../../departments/parts/triageLevels'
+import { canRead as canReadEdBoard, useEdBoardServed } from '../../departments/emergency/edRules'
+import { AllergyLines, useAllergies } from '../patients/AllergiesCard'
 import { VisitPages } from './ListCard'
 import {
   NO_COMPLAINT, NO_CREATE, NO_ENCOUNTERS, NO_RECORD_ACCESS, NO_WRITE, RECORD_NOT_SAVED, isoNow, onAnotherPage, recordKey, recordedAt,
   refusedFieldErrors, usePatientRecords, type VisitRecord,
 } from './records'
-import { CORRECTION_UNREAD, LOADING_CORRECTION, NEW_TITLE, VITAL_FIELDS, currentValues, measurementItems, orderedMeasurements, useCorrections, vitalStatus } from './vitals'
+import { CORRECTION_UNREAD, LOADING_CORRECTION, NEW_TITLE, VITAL_FIELDS, currentValues, isRetracted, measurementItems, orderedMeasurements, useCorrections, vitalStatus } from './vitals'
 import { VitalsForm, type VitalsInput } from './VitalsForm'
 
 /** "New triage & vitals": the design's create page for the open patient, or the chart's own state. */
@@ -28,13 +28,12 @@ export function NewTriage() {
   return (
     <>
       <RecordHeading title={NEW_TITLE} backHref={href()} />
-      <ChartGate>{open => <NewTriageForm chart={open} />}</ChartGate>
+      <ChartGate emergencyNotice={EMERGENCY_NO_VITALS}>{open => <NewTriageForm chart={open} />}</ChartGate>
     </>
   )
 }
 
 const MEASUREMENT_NAMES = new Set<string>(VITAL_FIELDS.map(field => field.name))
-const PRIORITIES = ['Routine', 'Urgent', 'Emergency'] as const
 
 function NewTriageForm({ chart }: { chart: Chart }) {
   const href = useWorkspaceHref()
@@ -102,8 +101,7 @@ function NewTriageForm({ chart }: { chart: Chart }) {
         {canCreate ? (
           list.encounters === null ? (list.loading ? <Loading label="Loading encounters…" /> : null) : (
             <VitalsForm mode="record" visits={visits} initialVisit={preset} visitHint={visitHint} groupLabel="Vital measurements" submitLabel="Save record" onSubmit={submit}>
-              {/* Sample fields inside a live form: only at the demo facilities, where nothing real is recorded. */}
-              {isDemoFacility(chart.facilityId) ? <SampleTriage /> : null}
+              <TriageLevelNote />
             </VitalsForm>
           )
         ) : null}
@@ -113,75 +111,50 @@ function NewTriageForm({ chart }: { chart: Chart }) {
 }
 
 /**
- * The design's priority and observations, which today's vitals have no field for: a clearly marked sample, held in
- * this page only and never sent. Shown only at the four demo facilities, so at a real facility no one can type in a
- * field that is not saved.
+ * The triage level, in place of the design's sample priority (Routine, Urgent, Emergency), which is gone: the live
+ * five-level scale (hid-system 0135, the same words as the waiting list and the emergency department board) is set on the
+ * patient's place on the Waiting list, or on the Emergency department board, not with the vitals. Nothing here is sent.
+ *
+ * The board is named only to a member it is open to (its code, 0169, and 0135's encounter pair) once it has answered in
+ * this page's life (useEdBoardServed): before 0169 no one holds its code, and production keeps it switched off
+ * (ED_BOARD_ENABLED) until go-live, so until it answers the note points to the Waiting list alone. A patient on the
+ * board shows there too, with a link to their record on the board.
  */
-function SampleTriage() {
-  const [priority, setPriority] = useState<string>('Routine')
-  const [observations, setObservations] = useState('')
+function TriageLevelNote() {
+  const { permissions } = useClinical()
+  const board = useEdBoardServed() === true && canReadEdBoard(permissions)
+  const levels = `${triageText(TRIAGE_LEVELS[0])} to ${triageText(TRIAGE_LEVELS[4])}`
+  const waitingList = <Link className="hid-ehr-clinical-link" to="/provider/waiting-list">Waiting list</Link>
   return (
-    <div className="hid-ehr-clinical-triage-sample" role="group" aria-label="Priority and observations (sample)">
-      <SampleBanner />
-      <div className="hid-ehr-clinical-form-grid">
-        <EhrField label="Priority">
-          <EhrSelect value={priority} onChange={event => setPriority(event.target.value)}>
-            {PRIORITIES.map(option => <option key={option} value={option}>{option}</option>)}
-          </EhrSelect>
-        </EhrField>
-        <EhrField className="hid-ehr-clinical-form-full" label="Observations">
-          <EhrTextarea rows={3} maxLength={4000} value={observations} onChange={event => setObservations(event.target.value)} />
-        </EhrField>
-      </div>
+    <div className="hid-ehr-clinical-triage-sample" role="group" aria-label="Triage level">
+      {board ? (
+        <p>
+          Set the triage level ({levels}) on the patient’s place
+          on the <Link className="hid-ehr-clinical-link" to="/provider/emergency-department">Emergency department</Link> board
+          or the {waitingList}.
+        </p>
+      ) : <p>Set the triage level ({levels}) on the patient’s place on the {waitingList}.</p>}
     </div>
   )
 }
 
 /**
- * As today's "Reported by the patient" (staff/routes/PatientReportedHealth.tsx): nothing shows while it is read, nor
- * when EHR refuses it (403), does not serve it (404) or its answer cannot be read ('hidden'). "None recorded" is said
- * only after a read that answered with no allergies.
+ * The design's "Patient context": the patient, their allergies and their earlier triage. The allergies are the chart's
+ * (useAllergies, read for direct care with ehr.note.read): those clinicians recorded, most serious first, and what the
+ * patient entered in their Health ID portal, each labelled; on a backend before 0117, the patient's text alone. A read
+ * that failed, was refused or is not served says so: "none" is said only after a read that found none.
  */
-type Reported = { readonly state: 'loading' | 'hidden' | 'none' | 'failed' } | { readonly state: 'shown'; readonly allergies: string }
-
-/**
- * The design's "Patient context": the patient, their allergies and their earlier triage. Today's only allergy record
- * is what the patient reported in their Health ID portal (read for direct care, with ehr.note.read), so it is
- * labelled as such.
- */
-function PatientContext({ chart, prior }: { chart: Chart; prior: readonly VisitRecord[] | null }) {
-  const { facilityId, patientId } = chart
-  const reads = chart.can('ehr.note.read')
-  const [reported, setReported] = useState<Reported>({ state: reads ? 'loading' : 'hidden' })
+function PatientContext({ chart, prior: read }: { chart: Chart; prior: readonly VisitRecord[] | null }) {
+  const { state: allergies } = useAllergies(chart)
+  // Novu's vitals are read with those entered in error (listRead) for the lists that show them withdrawn. They are not
+  // earlier vitals of this patient (one may be another patient's), so they are left out here, as EHR's latest vitals do.
+  const prior = read?.filter(item => !isRetracted(item.record)) ?? null
   const corrections = useCorrections(chart, prior?.map(item => ({ encounterId: item.encounter.id, vital: item.record })) ?? null)
-
-  useEffect(() => {
-    if (!reads) return
-    const controller = new AbortController()
-    staffApi.reportedHealthProfile(facilityId, patientId, controller.signal).then(
-      profile => controller.signal.aborted ? undefined : setReported(profile?.allergies ? { state: 'shown', allergies: profile.allergies } : { state: 'none' }),
-      caught => {
-        if (controller.signal.aborted) return
-        const hidden = !isHidApiError(caught) || caught.status === 403 || caught.status === 404
-        setReported({ state: hidden ? 'hidden' : 'failed' })
-      },
-    )
-    return () => controller.abort()
-  }, [facilityId, patientId, reads])
 
   return (
     <section className="hid-ehr-clinical-context-block" aria-labelledby="triage-patient-context">
       <h2 id="triage-patient-context">Allergies and earlier vitals</h2>
-      {!reads || reported.state === 'loading' || reported.state === 'hidden' ? null : (
-        <p>
-          {/* Today's caution and failure words (staff/routes/PatientReportedHealth.tsx:47, :54-55). */}
-          {reported.state === 'shown'
-            ? `Recorded allergies: ${reported.allergies} (patient-reported: entered by the patient in their Health ID portal, not clinically verified).`
-            : reported.state === 'failed'
-              ? 'Recorded allergies: what the patient entered about their health could not be loaded. Confirm with the patient.'
-              : 'Recorded allergies: None recorded. Confirm with the patient.'}
-        </p>
-      )}
+      <AllergyLines allergies={allergies} />
       {(prior ?? []).map(({ encounter, record }) => {
         const read = corrections(record)
         const values = currentValues(record, read)

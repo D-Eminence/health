@@ -1,5 +1,7 @@
-import { RotateCcw, Siren, UserSearch } from 'lucide-react'
+import { formatDate, formatTime } from '@hid/ui/display'
+import { AlertTriangle, RotateCcw, Siren, UserSearch } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useLocation } from 'react-router-dom'
 import { FormPage, LoadingRows, PatientBanner, Value } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, type Tone } from '../../../kasuwa/ui'
 import { usesNovuBackend } from '../../../backendContract'
@@ -8,11 +10,15 @@ import { staffApi, type EmergencyRecords, type EmergencySection } from '../../..
 import { refusalText } from '../../../staff/fieldProblem'
 import { priorityLabel } from '../../../staff/orderRoutes'
 import { selfServiceReview } from '../../../staff/staffAccess'
-import { ChartGate, type Chart } from '../parts/chart'
+import { NOTHING_REPORTED, RecordedAllergyFacts, RecordedHeading, ReportedHeading, profileUpdated } from '../patients/AllergiesCard'
+import { oldVitalsLine } from '../nursing/observations'
+import { ChartGate, EMERGENCY_REDIRECTED, isEmergencyRedirect, readEndsAccess, type Chart } from '../parts/chart'
 import { formatWhen } from '../parts/format'
 import { codeText, MoreDetails } from '../parts/MoreDetails'
 import { useClinical, useWorkspaceHref } from '../parts/Workspace'
-import { ACCESS_CLOSED, CLOSE_FAILED, CLOSE_GRANT, CLOSE_REASON, CLOSE_REFUSALS, actionUnavailable } from './access'
+import { EmergencyBoardArrival } from '../../departments/emergency/EmergencyBoardArrival'
+import { ACCESS_CLOSED, CLOSE_FAILED, CLOSE_GRANT, CLOSE_REASON, actionUnavailable } from './access'
+import { emergencyAllergies, type EmergencyAllergies } from './emergencyAllergies'
 import { ReleasedResults } from './ReleasedResults'
 import { plainErrorText } from '@hid/http'
 
@@ -20,6 +26,17 @@ import { plainErrorText } from '@hid/http'
 export const SUMMARY_EYEBROW = 'Emergency summary'
 export const SUMMARY_LEDE = 'View only. This facility’s finished visits, signed notes, diagnoses, prescriptions, lab tests and documents that your role may see. Every opening is recorded.'
 export const VITALS_NOTICE = 'Vital signs aren’t shown here: a recorded value may have been corrected since.'
+/** Before any medicine, wherever the allergies can't be shown or none are listed (Ola, W5). */
+export const ASK_ABOUT_ALLERGIES = 'Ask the patient, or the person with them, about allergies before giving any medicine.'
+/**
+ * The emergency read carries no allergies (an EHR before hid-system#218 at 7fbb04aa), or carries some that can't be
+ * read: said plainly, so the summary's silence is never read as "no allergies".
+ */
+export const EMERGENCY_ALLERGIES_NOT_SHOWN = `Allergies can’t be shown here. ${ASK_ABOUT_ALLERGIES}`
+/** The emergency read's recorded list is empty: no clinician recorded one, which is not "no allergies". */
+export const NO_RECORDED_ALLERGIES = 'No allergies recorded by clinicians.'
+/** Where the patient's own words come from, as the EHR says it. */
+export const PATIENT_REPORTED_SOURCE = 'Entered by the patient in their Health ID portal, not checked by a clinician.'
 export const SUMMARY_FAILED = 'Please try again.'
 export const LOADING_SUMMARY = 'Loading emergency summary'
 
@@ -68,13 +85,12 @@ function currentFirst<T>(items: readonly T[], rank: (item: T) => number): T[] {
 }
 
 const DAY_MS = 86_400_000
-const CALENDAR_DAY = new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeZone: 'UTC' })
 
 /** A prescription's start or end day: the day whose UTC midnight is nearest (Clinical.tsx calendarDay). */
 function calendarDay(value: string) {
   const plain = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
   const instant = plain ? Date.UTC(Number(plain[1]), Number(plain[2]) - 1, Number(plain[3])) : Date.parse(value)
-  return Number.isNaN(instant) ? value : CALENDAR_DAY.format(new Date(Math.round(instant / DAY_MS) * DAY_MS))
+  return Number.isNaN(instant) ? value : formatDate(new Date(Math.round(instant / DAY_MS) * DAY_MS).toISOString().slice(0, 10), value)
 }
 
 /** A file size in KB or MB. */
@@ -149,6 +165,52 @@ function Text({ children }: { children: ReactNode }) {
   return <p className="m-0 whitespace-pre-wrap text-ink">{children}</p>
 }
 
+/**
+ * The patient's allergies under emergency access (Ola, W5; hid-system#218 at 7fbb04aa), first: those clinicians recorded,
+ * at this facility or another, in the EHR's order (most serious first, never sorted again here), then the patient's own
+ * words, each labelled by its source with the chart card's headings and badges (RecordedHeading, ReportedHeading). The
+ * date beside the patient's words is their health profile's (profileUpdated). Reading only: nothing here adds, marks or
+ * reads anything; the allergy routes are direct care only. `allergies` null: the answer has none that can be shown, said
+ * plainly, never as "none".
+ */
+function AllergiesSection({ allergies }: { allergies: EmergencyAllergies | null }) {
+  const id = useId()
+  const recordedId = `${id}-recorded`
+  const reportedId = `${id}-reported`
+  if (!allergies) {
+    return (
+      <Card>
+        <CardHeader as="h2" title="Allergies" icon={AlertTriangle} iconTone="danger" />
+        <div className="px-5 py-4"><Alert intent="warning" size="sm" live={false}>{EMERGENCY_ALLERGIES_NOT_SHOWN}</Alert></div>
+      </Card>
+    )
+  }
+  const { recorded, patientReported } = allergies
+  return (
+    <Card>
+      <CardHeader as="h2" title="Allergies" icon={AlertTriangle} iconTone="danger" />
+      <div className="flex flex-col gap-4 px-5 py-4">
+        <section aria-labelledby={recordedId}>
+          <RecordedHeading id={recordedId} />
+          {recorded.length === 0
+            ? <p className="m-0 mt-1 text-sm text-ink-3">{NO_RECORDED_ALLERGIES}</p>
+            : <ul className="m-0 mt-2 flex list-none flex-col gap-2 p-0">
+                {recorded.map(item => <li key={item.id} className="rounded-md border border-line px-3 py-2"><RecordedAllergyFacts item={item} /></li>)}
+              </ul>}
+        </section>
+        <section aria-labelledby={reportedId}>
+          <ReportedHeading id={reportedId} />
+          {patientReported.allergies ? <>
+            <p className="m-0 mt-1 text-[12px] text-ink-3">{PATIENT_REPORTED_SOURCE}{profileUpdated(patientReported.updatedAt)}</p>
+            <p className="m-0 mt-1 text-sm break-words whitespace-pre-line text-ink">{patientReported.allergies}</p>
+          </> : <p className="m-0 mt-1 text-sm text-ink-3">{NOTHING_REPORTED}</p>}
+        </section>
+        {recorded.length === 0 && !patientReported.allergies ? <p className="m-0 text-sm text-ink">{ASK_ABOUT_ALLERGIES}</p> : null}
+      </div>
+    </Card>
+  )
+}
+
 /** The sections of one emergency summary. Reading only: no control here creates, changes, signs or sends anything. */
 function Sections({ summary, facilityId, may }: { summary: EmergencyRecords; facilityId: string; may: (permission: string) => boolean }) {
   const sectionProps = (key: keyof typeof EMERGENCY_CAPS) => ({
@@ -159,6 +221,7 @@ function Sections({ summary, facilityId, may }: { summary: EmergencyRecords; fac
   const released = (key: EmergencySection) => !summary.released || summary.released.includes(key)
   return (
     <>
+      <AllergiesSection allergies={emergencyAllergies(summary)} />
       {released('vitals') ? <Alert intent="info" size="sm" live={false}>{VITALS_NOTICE}</Alert> : null}
       <SummarySection title="Finished visits" items={summary.encounters} {...sectionProps('encounters')}
         empty="No finished visits at this facility." render={item => <>
@@ -171,6 +234,8 @@ function Sections({ summary, facilityId, may }: { summary: EmergencyRecords; fac
           {/* The note's status says whether it was amended (Clinical.tsx:1130). */}
           <span>{words(item.noteType)} · {words(item.status)} · version {item.revisionNo}{item.signedAt ? ` · signed ${formatWhen(item.signedAt)}` : ''}</span>
           <Text>{item.content}</Text>
+          {/* A nursing observation saved under the old "Vitals" category: a note, not vitals. */}
+          {oldVitalsLine(item) ? <span className="text-[13px] text-ink-3">{oldVitalsLine(item)}</span> : null}
         </>} />
       {may('ehr.diagnosis.read') ? (
         <SummarySection title="Diagnoses" {...sectionProps('diagnoses')}
@@ -248,6 +313,8 @@ function Summary({ chart, onClosed }: { chart: Chart; onClosed: () => void }) {
   const { facility, permissions, setActivePatient } = useClinical()
   const href = useWorkspaceHref()
   const id = useId()
+  // Taken here from the Consultation list (EncounterList's marker), not opened directly: said in one line.
+  const redirected = isEmergencyRedirect(useLocation().state)
   const { facilityId, patientId } = chart
   const [summary, setSummary] = useState<EmergencyRecords | null>(null)
   const [loading, setLoading] = useState(false)
@@ -260,6 +327,9 @@ function Summary({ chart, onClosed }: { chart: Chart; onClosed: () => void }) {
   // The latest re-check, so a new function identity does not read the summary again.
   const verify = useRef(chart.verify)
   useLayoutEffect(() => { verify.current = chart.verify })
+  // The latest chart: opened from an emergency search card (no Health ID to look up again), a refused read ends access.
+  const latest = useRef(chart)
+  useLayoutEffect(() => { latest.current = chart })
 
   useEffect(() => {
     let active = true
@@ -269,7 +339,11 @@ function Summary({ chart, onClosed }: { chart: Chart; onClosed: () => void }) {
     verify.current()
       .then(() => staffApi.emergencyRecords(facilityId, patientId))
       .then(result => { if (active) setSummary(result) })
-      .catch((caught: unknown) => { if (active) setError(refusalText(caught, SUMMARY_FAILED)) })
+      .catch((caught: unknown) => {
+        if (!active) return
+        if (readEndsAccess(latest.current.patient, caught)) latest.current.endAccess()
+        else setError(refusalText(caught, SUMMARY_FAILED))
+      })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [facilityId, patientId, revision])
@@ -279,7 +353,7 @@ function Summary({ chart, onClosed }: { chart: Chart; onClosed: () => void }) {
   const closeUnavailable = actionUnavailable(CLOSE_GRANT, permissions, administrator)
   const closeUnavailableId = `${id}-close-unavailable`
   const expiresAt = chart.patient.lookup.authorization.expiresAt
-  const expires = expiresAt && !Number.isNaN(new Date(expiresAt).getTime()) ? new Date(expiresAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : ''
+  const expires = formatTime(expiresAt)
 
   async function closeGrant() {
     if (!grantId || closeUnavailable || closing.current) return
@@ -289,7 +363,7 @@ function Summary({ chart, onClosed }: { chart: Chart; onClosed: () => void }) {
     try {
       await staffApi.closeGrant(facilityId, grantId, CLOSE_REASON)
     } catch (caught) {
-      setCloseError(plainErrorText(caught, CLOSE_FAILED, { codes: CLOSE_REFUSALS, audience: 'facility' }))
+      setCloseError(plainErrorText(caught, CLOSE_FAILED, { audience: 'facility' }))
       return
     } finally {
       closing.current = false
@@ -303,6 +377,7 @@ function Summary({ chart, onClosed }: { chart: Chart; onClosed: () => void }) {
     <>
       <PatientBanner name={chart.facts.name} hid={chart.facts.hid} dateOfBirth={chart.facts.dateOfBirth} sex={chart.facts.sex} sticky
         status={{ label: 'Emergency access', tone: 'danger' }} />
+      {redirected ? <Alert intent="info" size="sm" live={false}>{EMERGENCY_REDIRECTED}</Alert> : null}
       <Card>
         <div className="flex flex-col gap-3 p-5">
           <p className="m-0 text-sm text-ink-2">{SUMMARY_LEDE}{expires ? ` Access ends at ${expires}.` : ''}</p>
@@ -318,7 +393,8 @@ function Summary({ chart, onClosed }: { chart: Chart; onClosed: () => void }) {
               ? <Button variant="ghost" icon={UserSearch} to={href.to('patients')}>Find another patient</Button> : null}
           </div>
           {grantId && closeUnavailable ? <p id={closeUnavailableId} className="m-0 text-[13px] text-ink-3">{closeUnavailable}</p> : null}
-          {closeError ? <Alert intent="error" title="Couldn’t end access">{closeError}</Alert> : null}
+          {/* Today's failure has no title of its own (Patients.tsx:246, 271). */}
+          {closeError ? <Alert intent="error">{closeError}</Alert> : null}
         </div>
       </Card>
       {loading && !summary ? <Card><LoadingRows rows={3} label={LOADING_SUMMARY} /></Card> : null}
@@ -339,6 +415,7 @@ function NoEmergencyPatient() {
 /** emergency/summary: the read-only emergency summary of the patient open under emergency access. */
 export function EmergencySummaryPage() {
   const href = useWorkspaceHref()
+  const { permissions } = useClinical()
   const [closed, setClosed] = useState(0)
   const said = useRef<HTMLParagraphElement>(null)
 
@@ -356,7 +433,12 @@ export function EmergencySummaryPage() {
       </div>
       <ChartGate allowEmergency>
         {chart => chart.purpose === 'emergency'
-          ? <Summary key={chart.patientId} chart={chart} onClosed={() => setClosed(value => value + 1)} />
+          ? (
+            <>
+              <Summary key={chart.patientId} chart={chart} onClosed={() => setClosed(value => value + 1)} />
+              <EmergencyBoardArrival facilityId={chart.facilityId} patientId={chart.patientId} permissions={permissions} />
+            </>
+          )
           : <NoEmergencyPatient />}
       </ChartGate>
     </FormPage>

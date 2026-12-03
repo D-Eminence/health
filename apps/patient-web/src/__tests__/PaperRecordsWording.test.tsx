@@ -6,12 +6,13 @@ import { createApiClient } from '@hid/http'
 import { createPatientApi, type AccessRequest } from '../api'
 import { createTestSessionValue, SessionContext } from '../session'
 import { AccessPage } from '../routes/Portal'
-import { isAdult, PIN_COVERS, paperRecordsOnApproval, STAFF_ACCESS_COVERS_PAPER } from '../paperRecordsWording'
+import { isAdult, PIN_ALLOWS, PIN_COVERS, paperRecordsOnApproval, STAFF_ACCESS_COVERS_PAPER } from '../paperRecordsWording'
 import { ToastProvider } from '../kasuwa/toast'
 
 /**
- * The paper records rule as the patient reads it (records processing, 0104; wording approved 3 Nov 2026, Q22): an approved
- * request, or the Access PIN, also lets the facility add the patient's old paper records while that access lasts.
+ * The paper records rule as the patient reads it (records processing, 0104; wording approved 3 Nov 2026, Q22; shares added
+ * 5 Nov 2026, with no 24-hour bound): an approved request, the Access PIN, or a share, also lets the facility add the
+ * patient's old paper records while that access lasts. The share screen's line is pinned in ShareRecords.test.tsx.
  * Said word for word, only on a pending request, and never to someone under 18 (paper records are refused for them).
  */
 function json(value: unknown, status = 200) {
@@ -48,10 +49,11 @@ async function review() {
 
 const WORDS = 'Approving also lets Lagos General add your old paper records to your Health ID while their access lasts.'
 
-describe('the 24-hour paper records rule, as the patient reads it', () => {
+describe('the paper records rule, as the patient reads it', () => {
   it('is the decided sentence, word for word', () => {
     expect(paperRecordsOnApproval('Lagos General')).toBe(WORDS)
-    expect(PIN_COVERS).toBe('A hospital you give it to can use it to open your records, and to add your old paper records to your Health ID while that access lasts.')
+    expect(PIN_COVERS).toBe('A hospital you give your PIN to can see and add to your records for 24 hours each time they use it. While that access lasts, they can also add your old paper records to your Health ID. You can end their access at any time in Access & sharing, and change your PIN to stop them using it again.')
+    expect(PIN_ALLOWS).toBe('A hospital you give your PIN to can see and add to your records for 24 hours each time they use it. You can end their access at any time in Access & sharing, and change your PIN to stop them using it again.')
     expect(STAFF_ACCESS_COVERS_PAPER).toBe('This access also lets you bring in the patient’s paper records while it lasts.')
   })
 
@@ -91,5 +93,29 @@ describe('the 24-hour paper records rule, as the patient reads it', () => {
     expect(isAdult('2008-11-04', now)).toBe(false)
     expect(isAdult(null, now)).toBe(false)
     expect(isAdult('not a date', now)).toBe(false)
+  })
+
+  it('counts the 18th birthday from the Lagos day, which starts an hour before the UTC day', () => {
+    // 23:30 UTC on 26 Nov is 00:30 on 27 Nov in Lagos: the birthday has come.
+    expect(isAdult('2008-11-27', new Date('2026-11-26T23:30:00Z'))).toBe(true)
+    // 22:30 UTC is 23:30 in Lagos, still the eve of the birthday.
+    expect(isAdult('2008-11-27', new Date('2026-11-26T22:30:00Z'))).toBe(false)
+    // A date of birth sent as midnight in Lagos counts from that Lagos day, not the UTC day before it.
+    expect(isAdult('2008-11-26T23:00:00Z', new Date('2026-11-26T23:30:00Z'))).toBe(true)
+    expect(isAdult('2008-11-26T23:00:00Z', new Date('2026-11-26T12:00:00Z'))).toBe(false)
+  })
+
+  it('turns 18 at 00:00 in Lagos on the birthday formatDate shows, including on 29 February', () => {
+    // One minute before midnight in Lagos is still the eve of the birthday.
+    expect(isAdult('2008-11-04', new Date('2026-11-03T22:59:00Z'))).toBe(false)
+    // A date of birth sent as midnight in Lagos (the 4th) turns 18 at 23:00 UTC on the 3rd, not a minute before.
+    expect(isAdult('2008-11-03T23:00:00Z', new Date('2026-11-03T22:59:00Z'))).toBe(false)
+    expect(isAdult('2008-11-03T23:00:00Z', new Date('2026-11-03T23:00:00Z'))).toBe(true)
+    expect(isAdult('2008-11-04T00:00:00+01:00', new Date('2026-11-03T23:00:00Z'))).toBe(true)
+    // Born on 29 February: 18 on 1 March in a year with no 29th.
+    expect(isAdult('2008-02-29', new Date('2026-02-28T12:00:00Z'))).toBe(false)
+    expect(isAdult('2008-02-29', new Date('2026-03-01T12:00:00Z'))).toBe(true)
+    // A date of birth in the future is not an age.
+    expect(isAdult('2030-01-01', new Date('2026-11-03T12:00:00Z'))).toBe(false)
   })
 })

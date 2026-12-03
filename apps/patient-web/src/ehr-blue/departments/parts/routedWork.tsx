@@ -16,7 +16,7 @@ import { learnLateCorrectionServed, saysLateCorrection, useLateCorrectionServed 
 import { learnCannotCompleteFrom } from '../../../cannotCompleteServed'
 import { DeptEmbedded } from './DeptEmbedded'
 import { DeptNotice } from './DeptNotice'
-import { shortId } from './format'
+import { dayText } from './format'
 
 /*
  * Work from orders other facilities sent, as today's Laboratory and Pharmacy pages
@@ -24,9 +24,9 @@ import { shortId } from './format'
  * blue look. Logic is ported line for line; only the markup differs.
  */
 
-/** Who the patient is on a work row: named once an order from another facility is accepted, else masked. */
+/** Who the patient is on a work row: named once an order from another facility is accepted, else said in words, never by id. */
 export function patientLabel(item: { patientId: string; patient?: LabWorkItem['patient'] }): string {
-  return item.patient ? patientCard(item.patient) : `Patient ${shortId(item.patientId)}`
+  return item.patient ? patientCard(item.patient) : 'Patient (name not shown)'
 }
 
 /**
@@ -49,16 +49,24 @@ export function RoutedWorkLines({ route }: { readonly route: LabWorkItem['orderR
 }
 
 /**
- * Lab and Pharmacy list at most this many work items and offer no further page. Both list work still to do first, oldest
- * accepted first, then finished work, newest first (hid-system lab-work-items.service.ts and pharmacy.service.ts list
- * queries), so finished work leaves the list first; only once more than this many are still to do does the newest wait.
+ * Lab and Pharmacy list at most this many work items, oldest accepted first, and offer no further page. Neither filters
+ * by status, so once a facility has this many, a newer one cannot be reached from here.
  */
 export const WORK_LIST_CAP = 200
 
 export function WorkListCap({ count, children }: { readonly count: number; readonly children?: ReactNode }) {
   if (count < WORK_LIST_CAP) return null
-  return <><DeptNotice>This list shows at most {WORK_LIST_CAP} requests: work still to do first, oldest first, then finished work, newest first. If more than {WORK_LIST_CAP} are still to do, the newest wait off the list until older ones are finished. Tell your facility administrator if a request is missing.</DeptNotice>
+  return <><DeptNotice>This list can show only the {WORK_LIST_CAP} oldest accepted work items. Any item accepted after them is not shown and cannot be reached from this page: completing work or refreshing the list does not bring it into view. Contact your facility administrator about orders not listed here.</DeptNotice>
     {children}</>
+}
+
+/**
+ * Q123 A (hid-system #298): which finished work a lab or pharmacy list holds, from its `since` (kept by the client only
+ * when it is a real date). Nothing from a backend that sends none, so today's answers show as before.
+ */
+export function WorkListSince({ since }: { readonly since: string | undefined }) {
+  const day = since ? dayText(since) : ''
+  return day ? <p className="hid-ehr-dept-muted">Showing open work, and finished work received since {day}.</p> : null
 }
 
 /** A list's refresh: focusable while its read runs (aria-busy), when a second press does nothing. */
@@ -83,8 +91,7 @@ export function RoutedWorkPaused({ items, crossFacilityWork, receives }: {
 }) {
   const listed = Boolean(items?.some(item => item.orderRoute))
   if (crossFacilityWork !== false || !(receives || listed)) return null
-  // While paused, Health ID refuses every read and write on such work (hid-system 0086 order_route_item_access 'paused').
-  return <DeptNotice tone="critical">{listed ? 'Work on orders from other facilities is paused by Health ID. Until it resumes they can’t be opened or worked on. They are not cancelled.'
+  return <DeptNotice tone="critical">{listed ? 'Work on orders from other facilities is paused by Health ID.'
     : 'Work on orders from other facilities is paused by Health ID: any you accepted are hidden from this list until it resumes. '
       + 'They are not cancelled.'}</DeptNotice>
 }

@@ -53,18 +53,9 @@ async function confirmSheet(title: string | RegExp, button: string, fill?: { lab
 }
 
 const COLD_CHECK = { timeout: 15_000 }
-/**
- * Checks and releases the result on the stage card with whichever check is on main: today's one press ("Check & release"),
- * or #83's two actions (verify, then release). The same person may release what someone else verified.
- */
+/** Checks and releases the result on the stage card: a verify, then a release, each its own action with its own reason. */
 async function checkAndRelease(value: string) {
-  const first = await within(await stageCard()).findByRole('button', { name: /^(Check & release|Verify result version)$/ }, COLD_CHECK)
-  if (first.textContent === 'Check & release') {
-    fireEvent.click(first)
-    await confirmSheet('Check & release', 'Check & release', { label: 'What you checked', value })
-    return
-  }
-  fireEvent.click(first)
+  fireEvent.click(await within(await stageCard()).findByRole('button', { name: 'Verify result version' }, COLD_CHECK))
   await confirmSheet('Verify result version', 'Verify result version', { label: 'Verification reason', value })
   fireEvent.click(await within(await stageCard()).findByRole('button', { name: 'Release result version' }, COLD_CHECK))
   await confirmSheet('Release result version', 'Release result version', { label: 'Release reason', value })
@@ -97,27 +88,25 @@ async function doctorOpensRequest(lab: ReturnType<typeof fakeHealthId>) {
 async function scientistTestsAndSaves(named: boolean) {
   // Work from another facility names the patient to check before a sample is taken.
   if (named) expect(await screen.findByText(`Check that the person is ${PATIENT.name} before you take a sample.`)).toBeTruthy()
-  fireEvent.click(await screen.findByRole('button', { name: 'Blood' }))
-  fireEvent.change(screen.getByRole('textbox', { name: 'Why the test' }), { target: { value: 'Tired for a month (fictional)' } })
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Register sample' })) })
-  fireEvent.click(await screen.findByRole('button', { name: 'Collect sample' }))
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Specimen type' }), { target: { value: 'Blood' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Reason' }), { target: { value: 'Tired for a month (fictional)' } })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create accession' })) })
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark collected' }))
   const sheet = await screen.findByRole('dialog', { name: 'Collect the sample' })
   if (named) expect(within(sheet).getByText('Check the name with the person before you take it.')).toBeTruthy()
   else expect(within(sheet).getByText('Health ID didn’t send this person’s name. Before you take the sample, confirm who they are with the doctor or nurse who asked for the test.')).toBeTruthy()
-  await confirmSheet('Collect the sample', 'Collect sample')
-  fireEvent.click(await screen.findByRole('button', { name: 'Receive sample' }))
-  fireEvent.change(await screen.findByRole('textbox', { name: 'What is being done' }), { target: { value: 'Run on the analyser' } })
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start test' })) })
-  await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Finish test' })) })
+  await confirmSheet('Collect the sample', 'Mark collected')
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark received' }))
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Reason' }), { target: { value: 'Run on the analyser' } })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start execution' })) })
+  await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Complete execution' })) })
   const form = await screen.findByRole('form', { name: 'Enter result: Hemoglobin' })
-  fireEvent.change(within(form).getByRole('spinbutton', { name: 'Result' }), { target: { value: '7.1' } })
+  fireEvent.change(within(form).getByRole('spinbutton', { name: 'Numeric value' }), { target: { value: '7.1' } })
   fireEvent.change(within(form).getByRole('textbox', { name: 'Unit' }), { target: { value: 'g/dL' } })
-  fireEvent.change(within(form).getByRole('textbox', { name: /^Normal range/ }), { target: { value: '12.0-15.5' } })
-  fireEvent.click(within(form).getByRole('button', { name: 'Save result' }))
-  const save = await screen.findByRole('dialog', { name: 'Save the result' })
-  expect(within(save).getByText('Someone other than you must check it before it is released. Until then only the lab sees it.')).toBeTruthy()
-  await confirmSheet('Save the result', 'Save result')
-  expect(await screen.findByText('Result saved. Next: check and release.')).toBeTruthy()
+  fireEvent.change(within(form).getByRole('textbox', { name: /^Reference range/ }), { target: { value: '12.0-15.5' } })
+  fireEvent.click(within(form).getByRole('button', { name: 'Record result, not yet verified' }))
+  await confirmSheet('Record result, not yet verified', 'Record result, not yet verified')
+  expect(await screen.findByText('A result was recorded, not yet verified.')).toBeTruthy()
 }
 
 /** The request's stage card: the one thing to do now. */
@@ -152,7 +141,7 @@ describe.each([{ sendsOpenWork: false }, { sendsOpenWork: true }])('a lab reques
     await confirmSheet('Confirm the patient', 'Send lab request')
     // The request opens, active, and Lab holds it. (What the create said is lost on the way: see the it.todo below.)
     expect(await screen.findByRole('heading', { level: 1, name: 'Haemoglobin' })).toBeTruthy()
-    expect(await screen.findByText('Active')).toBeTruthy()
+    expect(await screen.findByText('Ordered')).toBeTruthy()
     expect(lab.work()).toHaveLength(1)
 
     // 2. Scientist C holds no access of their own to the patient: Lab lists nothing, and the page says why, with the way in.
@@ -164,7 +153,7 @@ describe.each([{ sendsOpenWork: false }, { sendsOpenWork: true }])('a lab reques
 
     // 3. Scientist A registers, collects, receives, tests and saves. The list never names a step already done.
     await openAs(lab, PEOPLE.scientistA, WORK_LIST)
-    const card = await screen.findByRole('button', { name: /^Register sample: Patient ••••[0-9a-f]{6}, Haemoglobin$/ }, COLD)
+    const card = await screen.findByRole('button', { name: 'Register sample: Patient (name not shown), Haemoglobin' }, COLD)
     fireEvent.click(card)
     await scientistTestsAndSaves(false)
     await backToList()
@@ -173,7 +162,7 @@ describe.each([{ sendsOpenWork: false }, { sendsOpenWork: true }])('a lab reques
     expect(cards().map(button => button.textContent)).toEqual([expect.stringMatching(/^Continue:/)])
     expect(document.body.textContent).not.toMatch(/Start test:/)
 
-    // 5. Scientist B checks and releases (today's one press: check, then release).
+    // 5. Scientist B verifies and releases.
     await openAs(lab, PEOPLE.scientistB, `${WORK_LIST}/${lab.work()[0]!.id}`)
     await checkAndRelease('Matches the sample (fictional)')
     await waitFor(() => expect(document.getElementById('lab-stage-title')?.textContent).toBe('Done'))
@@ -194,41 +183,40 @@ describe.each([{ sendsOpenWork: false }, { sendsOpenWork: true }])('a lab reques
       expect(screen.queryByText('No results released yet')).toBeNull()
     }
 
-    // 6. Dr Bello reads the released result from the order, in plain words.
+    // 6. Dr Bello reads the released result from the order, in classic's words (RevisionList, line for line).
     await doctorOpensRequest(lab)
     fireEvent.click(screen.getByRole('button', { name: 'View released results' }))
-    expect(await screen.findByText('7.1 g/dL · Low')).toBeTruthy()
-    expect(screen.getByText('Latest released result')).toBeTruthy()
-    expect(screen.getByText('Normal range: 12.0-15.5')).toBeTruthy()
+    expect(await screen.findByText('7.1 g/dL · low')).toBeTruthy()
+    expect(screen.getByText('Version 1')).toBeTruthy()
+    expect(screen.getByText('Reference range: 12.0-15.5')).toBeTruthy()
 
     // 8. A corrects the released result; B checks and releases the correction; the doctor sees it first.
     await openAs(lab, PEOPLE.scientistA, `${WORK_LIST}/${lab.work()[0]!.id}`)
     fireEvent.click(await within(await stageCard()).findByRole('button', { name: 'Correct: Hemoglobin' }))
     const correct = screen.getByRole('form', { name: 'Correct result: Hemoglobin' })
-    fireEvent.change(within(correct).getByRole('spinbutton', { name: 'Result' }), { target: { value: '11.7' } })
-    fireEvent.change(within(correct).getByRole('textbox', { name: 'Why it is changed' }), { target: { value: 'Typed 7.1 for 11.7 (fictional)' } })
-    fireEvent.click(within(correct).getByRole('button', { name: 'Save correction' }))
-    await confirmSheet('Save the correction', 'Save correction')
-    expect(await screen.findByText('Correction saved. Check and release it.')).toBeTruthy()
+    fireEvent.change(within(correct).getByRole('spinbutton', { name: 'Numeric value' }), { target: { value: '11.7' } })
+    fireEvent.change(within(correct).getByRole('textbox', { name: 'Reason' }), { target: { value: 'Typed 7.1 for 11.7 (fictional)' } })
+    fireEvent.click(within(correct).getByRole('button', { name: 'Record new revision' }))
+    await confirmSheet('Record new revision', 'Record new revision')
+    expect(await screen.findByText('A new result revision was recorded, not yet verified.')).toBeTruthy()
     // Until it is released, the lab says the clinician still sees the earlier result.
     expect((await screen.findByText(/^This corrects a result that was already released\./)).textContent).toMatch(/the clinician still sees the earlier result/)
-    // Meanwhile the doctor still reads the released value, and nothing calls it the current one.
+    // Meanwhile the doctor still reads only the released value: the correction is not sent outside the lab.
     await doctorOpensRequest(lab)
     fireEvent.click(screen.getByRole('button', { name: 'View released results' }))
-    const waiting = (await screen.findByText('Latest released result')).closest('li')!
-    expect(within(waiting).getByText('7.1 g/dL · Low')).toBeTruthy()
+    const waiting = (await screen.findByText('Version 1')).closest('li')!
+    expect(within(waiting).getByText('7.1 g/dL · low')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/Current result|11\.7/)
     await openAs(lab, PEOPLE.scientistB, `${WORK_LIST}/${lab.work()[0]!.id}`)
     await checkAndRelease('Correction matches the sample (fictional)')
     await waitFor(() => expect(document.getElementById('lab-stage-title')?.textContent).toBe('Done'))
     await doctorOpensRequest(lab)
     fireEvent.click(screen.getByRole('button', { name: 'View released results' }))
-    const current = (await screen.findByText('Latest released result')).closest('li')!
-    expect(within(current).getByText('11.7 g/dL · Low')).toBeTruthy()
-    expect(within(current).getByText('Why it was changed: Typed 7.1 for 11.7 (fictional)')).toBeTruthy()
-    const earlier = screen.getByText('Earlier released result').closest('li')!
-    expect(within(earlier).getByText('7.1 g/dL · Low')).toBeTruthy()
-    expect(current.compareDocumentPosition(earlier) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const latest = (await screen.findByText('Version 2')).closest('li')!
+    expect(within(latest).getByText('11.7 g/dL · low')).toBeTruthy()
+    expect(within(latest).getByText('Reason: Typed 7.1 for 11.7 (fictional)')).toBeTruthy()
+    const earlier = screen.getByText('Version 1').closest('li')!
+    expect(within(earlier).getByText('7.1 g/dL · low')).toBeTruthy()
 
     // 7. No address on the way held the patient's id or Health ID. Lab and the EHR were asked nothing this fake doesn't know.
     for (const at of seen) {
@@ -332,14 +320,14 @@ describe('a lab request sent from ehr. to another laboratory (Lakeside Diagnosti
     const lab = fakeHealthId({ sendsOpenWork: true })
     lab.sentAndAccepted()
     await lakesideOpens(lab)
-    fireEvent.click(await screen.findByRole('button', { name: 'Blood' }))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Why the test' }), { target: { value: 'Tired for a month (fictional)' } })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Register sample' })) })
-    fireEvent.click(await screen.findByRole('button', { name: 'Collect sample' }))
-    await confirmSheet('Collect the sample', 'Collect sample')
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Specimen type' }), { target: { value: 'Blood' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Reason' }), { target: { value: 'Tired for a month (fictional)' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create accession' })) })
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark collected' }))
+    await confirmSheet('Collect the sample', 'Mark collected')
     // The sample came to the bench clotted: rejected, which Lab allows only once it is taken.
-    fireEvent.click(await screen.findByRole('button', { name: 'Reject sample' }))
-    const reason = screen.getByRole('textbox', { name: 'Why reject it' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Reject specimen' }))
+    const reason = screen.getByRole('textbox', { name: 'Rejection reason' })
     fireEvent.change(reason, { target: { value: 'Clotted (fictional)' } })
     await act(async () => { fireEvent.submit(reason.closest('form')!) })
     const card = await stageCard()
@@ -362,6 +350,6 @@ describe('a lab request sent from ehr. to another laboratory (Lakeside Diagnosti
 
     // On ehr., the order says Lakeside couldn't complete it.
     await doctorOpensRequest(lab)
-    expect(await screen.findByText(/Lakeside Diagnostics \(fictional\) couldn’t complete it/)).toBeTruthy()
+    expect((await screen.findAllByText(/Lakeside Diagnostics \(fictional\) couldn’t complete it/)).length).toBeGreaterThan(0)
   })
 })

@@ -4,7 +4,7 @@
  */
 export const CSRF = 'mock-csrf'
 const options = { facility: 'blue' }
-/** `facility`: 'blue' (Demo Hospital, blue EHR) or 'classic'. */
+/** `facility`: 'blue' (Demo Hospital, blue EHR), 'classic', or 'outreach' (a fictional outreach group, open sign-up on outreach.). */
 export function configure(next) { Object.assign(options, next) }
 
 const now = () => new Date()
@@ -120,7 +120,7 @@ const STAFF_PERMISSIONS = [
   'identity.consent.read', 'identity.consent.write', 'identity.break-glass.write', 'identity.patient-access-pin.verify', 'audit.read',
   'ehr.encounter.read', 'ehr.encounter.write', 'ehr.note.read', 'ehr.note.write', 'ehr.vital.read', 'ehr.vital.write',
   'ehr.diagnosis.read', 'ehr.diagnosis.write', 'ehr.prescription.read', 'ehr.prescription.write', 'ehr.lab-request.read',
-  'ehr.lab-request.write', 'ehr.document.read', 'ehr.document.write', 'ehr.imported-history.read',
+  'ehr.lab-request.write', 'ehr.document.read', 'ehr.document.write', 'ehr.imported-history.read', 'ehr.record-chat.use',
   'lab.work-item.read', 'lab.work-item.accept', 'lab.accession.create', 'lab.accession.read', 'lab.specimen.collect',
   'lab.specimen.receive', 'lab.specimen.reject', 'lab.execution.read', 'lab.execution.start', 'lab.execution.complete',
   'lab.result.enter', 'lab.result.verify', 'lab.result.release', 'lab.result.correct', 'lab.result.released.read',
@@ -134,8 +134,17 @@ const STAFF_PERMISSIONS = [
   'billing.shift.manage', 'billing.shift.own', 'pharmacy.walk-in.create', 'pharmacy.stock.read', 'pharmacy.stock.manage', 'lab.walk-in.create',
   'lab.result.share',
 ]
+const OUTREACH_GROUP_ID = '0e7c0000-0000-4000-8000-000000000001'
 const staffFacility = () => {
   const classic = options.facility === 'classic'
+  // Open sign-up on outreach.: the demo login is the organiser of a fictional outreach group, outreach permissions only.
+  if (options.facility === 'outreach') {
+    return {
+      id: OUTREACH_GROUP_ID, membershipId: 'member-demo-1', organizationId: 'org-outreach-demo', name: 'Ajegunle Health Volunteers',
+      code: 'OUT-DEMO', roles: ['outreach_organiser'], isPrimary: true,
+      permissions: ['outreach.registration.read', 'outreach.registration.write', 'outreach.campaign.read', 'outreach.campaign.write'],
+    }
+  }
   return {
     id: classic ? CLASSIC_FACILITY_ID : DEMO_FACILITY_ID,
     membershipId: 'member-demo-1', organizationId: 'org-demo',
@@ -146,11 +155,13 @@ const staffFacility = () => {
 const staffSession = () => {
   const facility = staffFacility()
   return {
-    actor: { kind: 'staff', id: 'staff-demo-1', email: 'demo.clinician@example.test', displayName: 'Dr Tunde Bello', roles: ['doctor'], permissions: [], facilities: [facility], facility },
+    actor: { kind: 'staff', id: 'staff-demo-1', email: 'demo.clinician@example.test', displayName: 'Dr Tunde Bello', roles: facility.roles, permissions: [], facilities: [facility], facility },
     expiresAt: iso(30 * DAY), facilitySelection: 'selected',
   }
 }
 const DEMO_PATIENT_ID = 'a0000000-0000-4000-8000-000000000001'
+const TODAY_VISIT = { id: 'enc-today', patientId: DEMO_PATIENT_ID, facilityId: '98d00002-0000-4000-8000-000000000001', encounterType: 'ambulatory', status: 'in-progress', startedAt: iso(-40 * MIN), chiefComplaint: 'Fever and headache for three days', rowVersion: 1 }
+const TODAY_VITALS = { id: 'v-today', patientId: DEMO_PATIENT_ID, encounterId: 'enc-today', createdAt: iso(-30 * MIN), recordedAt: iso(-30 * MIN), status: 'final', systolicMmhg: 132, diastolicMmhg: 84, pulseBpm: 104, temperatureC: 38.6, respiratoryRate: 20, oxygenSaturationPercent: 97, weightKg: 64, heightCm: 168, source: 'manual' }
 
 // Pharmacy's queue, as GET /pharmacy/work-items sends it today: this facility's own work carries no `patient` (only routed
 // work does: BACKEND-NEEDS.md), no priority, no image and no quantity. Dispensings made here are kept for the session.
@@ -191,10 +202,227 @@ const pharmacyStock = {
 // Outreach: one active registration campaign this membership belongs to, and the cases registered in the field. Each
 // case carries `phone` and `operationalNotes` (null when none was given), as production's Outreach sends them.
 const outreachLinked = new Set(['oc-3'])
-const outreachCampaigns = () => [
-  { id: 'camp-1', name: 'Ajegunle health week', status: 'active', services: ['registration', 'screening'], startsAt: iso(-3 * DAY), rowVersion: 2 },
-  { id: 'camp-2', name: 'Makoko school screening', status: 'draft', services: ['screening'], startsAt: iso(10 * DAY), rowVersion: 1 },
+// Campaign management (hid-system#222, 0111): the demo membership is camp-1's admin. What is created, opened, closed or
+// added lasts until the mock restarts.
+const outreachCampaignStore = [
+  { id: 'camp-1', name: 'Ajegunle health week', status: 'active', services: ['registration', 'vitals'], startsAt: iso(-3 * DAY), endsAt: iso(4 * DAY), rowVersion: 2 },
+  { id: 'camp-2', name: 'Makoko school screening', status: 'planned', services: ['vitals', 'referral'], startsAt: iso(10 * DAY), endsAt: null, rowVersion: 1 },
 ]
+const outreachCampaigns = () => outreachCampaignStore.map(campaign => ({ ...campaign }))
+const outreachMemberStore = new Map([
+  ['camp-1', [
+    { id: 'cm-1', campaignId: 'camp-1', membershipId: 'member-demo-1', role: 'admin', createdAt: iso(-4 * DAY) },
+    { id: 'cm-2', campaignId: 'camp-1', membershipId: 'member-demo-7', role: 'enumerator', createdAt: iso(-4 * DAY) },
+  ]],
+  ['camp-2', [{ id: 'cm-3', campaignId: 'camp-2', membershipId: 'member-demo-7', role: 'admin', createdAt: iso(-1 * DAY) }]],
+])
+// The facility's active staff, by name, as 0111's outreach.campaign_staff names them.
+const outreachFacilityStaff = [
+  { membershipId: 'member-demo-1', name: 'Dr Tunde Bello' },
+  { membershipId: 'member-demo-7', name: 'Nurse Bisi Adeyemi' },
+  { membershipId: 'member-demo-8', name: 'Musa Ibrahim' },
+  { membershipId: 'member-demo-9', name: 'Funmi Adeyemi' },
+]
+const outreachProblem = (status, code, detail) => [status, { type: 'about:blank', title: code, status, code, detail }]
+/** Outreach campaign management as hid-system#222 serves it, for the demo membership. */
+function outreachCampaignRoute(method, path, { body, headers } = {}) {
+  const base = '/outreach/registration-cases/campaigns'
+  if (method === 'GET' && path === `${base}/governance`) {
+    // Health ID never verifies an outreach group (owner decision Q38): any group not paused is 'unverified'.
+    return [200, { rule: 'campaign_admins', organiserStatus: options.facility !== 'outreach' ? 'not_outreach_group'
+      : outreachGroupState.status === 'suspended' ? 'suspended' : 'unverified' }]
+  }
+  const match = new RegExp(`^${base}/([^/]+)/(staff|status|members)$`).exec(path)
+  const campaign = match ? outreachCampaignStore.find(entry => entry.id === decodeURIComponent(match[1])) : undefined
+  if (match && !campaign) return outreachProblem(404, 'OUTREACH_CAMPAIGN_NOT_FOUND', 'The Outreach campaign was not found')
+  const members = campaign ? outreachMemberStore.get(campaign.id) ?? [] : []
+  const role = members.find(member => member.membershipId === 'member-demo-1')?.role ?? null
+  if (method === 'GET' && match?.[2] === 'staff') {
+    const people = !role ? [] : outreachFacilityStaff
+      .map(person => ({ ...person, campaignRole: members.find(member => member.membershipId === person.membershipId)?.role ?? null }))
+      .filter(person => role === 'admin' || person.campaignRole)
+    return [200, { yourRole: role, people }]
+  }
+  if (method === 'GET' && match?.[2] === 'members') return [200, members]
+  if (method !== 'POST') return null
+  if (path === base) {
+    if (!body) return NO_BODY()
+    if (body.endsAt && Date.parse(body.endsAt) <= Date.parse(body.startsAt)) return outreachProblem(400, 'OUTREACH_CAMPAIGN_DATES_INVALID', 'An Outreach campaign must end after it starts')
+    const created = { id: `camp-${outreachCampaignStore.length + 1}-${Date.now().toString(36)}`, name: String(body.name).trim(), status: 'planned',
+      services: [...new Set(body.services ?? [])], startsAt: body.startsAt, endsAt: body.endsAt ?? null, rowVersion: 1 }
+    outreachCampaignStore.unshift(created)
+    outreachMemberStore.set(created.id, [{ id: `cm-${created.id}`, campaignId: created.id, membershipId: 'member-demo-1', role: 'admin', createdAt: iso() }])
+    return [201, { ...created }]
+  }
+  if (!match) return null
+  if (role !== 'admin') return outreachProblem(403, 'OUTREACH_CAMPAIGN_ADMIN_REQUIRED', 'Only this Outreach campaign\'s admins can change it')
+  if (!body) return NO_BODY()
+  if (match[2] === 'status') {
+    const expected = Number(String(headers?.get?.('if-match') ?? '').replace(/^W\//, '').replace(/"/g, ''))
+    if (expected !== campaign.rowVersion) return outreachProblem(412, 'VERSION_CONFLICT', 'The Outreach campaign changed; reload before retrying')
+    if (campaign.status === 'closed') return outreachProblem(409, 'OUTREACH_CAMPAIGN_CLOSED', 'A closed Outreach campaign cannot be reopened')
+    if (body.status === 'active' && Date.parse(campaign.startsAt) > Date.now()) return outreachProblem(409, 'OUTREACH_CAMPAIGN_NOT_STARTED', 'The Outreach campaign cannot become active before its start time')
+    campaign.status = body.status
+    campaign.rowVersion += 1
+    return [200, { ...campaign }]
+  }
+  if (match[2] === 'members') {
+    const person = outreachFacilityStaff.find(entry => entry.membershipId === body.membershipId)
+    if (!person) return outreachProblem(422, 'OUTREACH_STAFF_NOT_AVAILABLE', 'That person is not an active staff member at this facility')
+    if (members.some(member => member.membershipId === person.membershipId)) return outreachProblem(409, 'OUTREACH_CAMPAIGN_MEMBER_EXISTS', 'The staff member is already in this Outreach campaign')
+    const added = { id: `cm-${campaign.id}-${members.length + 1}`, campaignId: campaign.id, membershipId: person.membershipId, role: body.role, createdAt: iso() }
+    outreachMemberStore.set(campaign.id, [...members, added])
+    return [201, added]
+  }
+  return null
+}
+// --------------------------------------------- open sign-up on outreach. --
+// Owner decisions of 11 November 2026: the organiser sign-up (details, email code, terms, password), "Start an outreach
+// group" for a signed-in login, the team's invitations, accepting one, and support's list. No Health ID check before a
+// group's campaigns go live (decision Q38). Fictional data only; what is made lasts until the mock restarts. The demo
+// code is 123456.
+const OUTREACH_TERMS = '2026-11-01'
+const outreachGroupState = { status: 'active' }
+const outreachSignups = new Map()
+const outreachInvitationStore = [
+  { invitationId: 'b1000000-0000-4000-8000-000000000002', name: 'Chinedu Eze', email: 'chinedu@example.test', status: 'pending', expiresAt: iso(6 * DAY), createdAt: iso(-3 * 60 * MIN), acceptedAt: null },
+]
+// Who has joined (identity.list_outreach_team's members); invitations are listed while pending only.
+const outreachTeamMembers = [
+  { membershipId: 'member-demo-1', name: 'Funke Ade', email: 'funke@example.test', roleCode: 'outreach_organiser', status: 'active', joinedAt: iso(-5 * 60 * MIN) },
+  { membershipId: 'b2000000-0000-4000-8000-000000000001', name: 'Bisi Adeyemi', email: 'bisi@example.test', roleCode: 'outreach_volunteer', status: 'active', joinedAt: iso(-1 * DAY) },
+]
+/** Registrations whose person's details support deleted at their request. */
+const outreachRedacted = new Set()
+const outreachOrganiserStore = [
+  { organizationId: 'org-outreach-demo', facilityId: OUTREACH_GROUP_ID, version: 1, displayName: null, groupName: 'Ajegunle Health Volunteers', kind: 'group',
+    registrationNumber: 'IT123456', organiserName: 'Funke Ade', organiserEmail: 'funke@example.test', phone: '+2348012345678', termsVersion: OUTREACH_TERMS,
+    createdAt: iso(-5 * 60 * MIN), suspendedAt: null, suspensionReason: null, campaigns: 1, activeCampaigns: 0, members: 2, pendingInvitations: 1 },
+  { organizationId: 'org-outreach-demo-2', facilityId: '0e7c0000-0000-4000-8000-000000000002', version: 2, displayName: 'Makoko Youth Health Club', groupName: 'Makoko Youth Health Club', kind: 'group',
+    registrationNumber: null, organiserName: 'Tobi Bello', organiserEmail: 'tobi@example.test', phone: '+2348098765432', termsVersion: OUTREACH_TERMS,
+    createdAt: iso(-9 * DAY), suspendedAt: null, suspensionReason: null, campaigns: 3, activeCampaigns: 1, members: 6, pendingInvitations: 0 },
+]
+/** identity-api's list: `status` active, suspended or all (the default), each row with its status and label. */
+const outreachOrganiserRows = (status) => outreachOrganiserStore.map(row => {
+  const rowStatus = row.suspendedAt ? 'suspended' : 'active'
+  return { ...row, status: rowStatus, label: rowStatus === 'suspended' ? 'Paused' : 'Unverified organiser' }
+}).filter(row => status !== 'active' && status !== 'suspended' ? true : row.status === status)
+
+function outreachSignupRoute(method, path, { body } = {}) {
+  const signup = '/identity/outreach-organisers'
+  if (method === 'GET' && (path === `${signup}/availability` || path === `${signup}/for-my-account/availability`)) {
+    return [200, { open: true, termsVersion: OUTREACH_TERMS }]
+  }
+  if (method === 'POST' && path === signup) {
+    if (!body?.email || !body?.groupName) return outreachProblem(400, 'VALIDATION_FAILED', 'Complete every field.')
+    if (/hospital|ministry/i.test(body.groupName)) return outreachProblem(422, 'OUTREACH_ORGANISER_NAME_NOT_ALLOWED', 'Choose another group name.')
+    const challengeId = 'c0de0000-0000-4000-8000-000000000001'
+    // As Identity: the same answer whatever the email's account, so it says nothing about who has a login. An email with
+    // a login (here @demo-hospital.example, staff, or @patient.example, a patient) gets an email saying what to do and
+    // no code, so no sign-up starts.
+    if (!/@(demo-hospital|patient)\.example$/i.test(body.email)) outreachSignups.set(challengeId, { ...body, verified: false })
+    return [200, { accepted: true, challengeId, expiresInSeconds: 600, resendAfterSeconds: 60 }]
+  }
+  if (method === 'POST' && path === `${signup}/verify-email`) {
+    const found = outreachSignups.get(body?.challengeId)
+    if (!found) return outreachProblem(401, 'OUTREACH_ORGANISER_SIGNUP_SESSION_INVALID', 'Start again.')
+    if (body.code !== '123456') return outreachProblem(400, 'OTP_INVALID', 'That code is not right.')
+    found.verified = true
+    return [200, { verified: true }]
+  }
+  if (method === 'POST' && path === `${signup}/activate`) {
+    if (body?.termsVersion !== OUTREACH_TERMS || body?.acceptTerms !== true) return outreachProblem(409, 'OUTREACH_ORGANISER_TERMS_REQUIRED', 'The organiser terms have changed. Reload.')
+    return [200, { activated: true, organizationId: 'org-outreach-demo', facilityId: OUTREACH_GROUP_ID, accountId: 'staff-demo-1', organiserStatus: 'active', label: 'Unverified organiser',
+      actor: staffSession().actor, expiresAt: iso(15 * MIN) }]
+  }
+  if (method === 'POST' && path === `${signup}/for-my-account`) {
+    if (body?.termsVersion !== OUTREACH_TERMS || body?.acceptTerms !== true) return outreachProblem(409, 'OUTREACH_ORGANISER_TERMS_REQUIRED', 'The organiser terms have changed. Reload.')
+    return [201, { started: true, organizationId: 'org-outreach-demo', facilityId: OUTREACH_GROUP_ID, membershipId: 'member-outreach-1', organiserStatus: 'active',
+      label: 'Unverified organiser' }]
+  }
+  const invitations = '/identity/outreach-invitations'
+  if (method === 'GET' && path === invitations) {
+    return [200, { members: outreachTeamMembers, invitations: outreachInvitationStore.filter(entry => entry.status === 'pending') }]
+  }
+  if (method === 'POST' && path === invitations) {
+    if (!body?.email || !body?.name) return outreachProblem(400, 'VALIDATION_FAILED', 'Enter their name and email.')
+    const email = String(body.email).toLowerCase()
+    if (outreachTeamMembers.some(entry => entry.email === email)) return outreachProblem(409, 'OUTREACH_INVITEE_ALREADY_MEMBER', 'This person is already in your team.')
+    // Identity does not replay an invitation: the same person again while one waits is refused, and no second email goes.
+    if (outreachInvitationStore.some(entry => entry.email === email && entry.status === 'pending')) {
+      return outreachProblem(409, 'OUTREACH_INVITATION_ALREADY_SENT', 'This person already has an invitation waiting.')
+    }
+    const created = { invitationId: `b1000000-0000-4000-8000-${String(outreachInvitationStore.length + 1).padStart(12, '0')}`, name: body.name,
+      email: String(body.email).toLowerCase(), status: 'pending', expiresAt: iso(7 * DAY), createdAt: iso(), acceptedAt: null }
+    outreachInvitationStore.unshift(created)
+    return [201, { invitationId: created.invitationId, expiresAt: created.expiresAt, deliveryOutcome: 'accepted', replayed: false }]
+  }
+  if (method === 'POST' && (path === `${invitations}/accept` || path === `${invitations}/signed-in/accept`)) {
+    // By link only: the email carries no code.
+    if (!body?.invitationId || !body?.token || 'code' in body || 'email' in body) return outreachProblem(400, 'VALIDATION_FAILED', 'Open the link from the email again.')
+    // An invitation sent to a patient's Health ID login (here, an invitation id ending ...0009): it can't help a group.
+    if (String(body.invitationId).endsWith('000000000009')) return outreachProblem(409, 'OUTREACH_INVITATION_PATIENT_LOGIN', 'This email is a patient’s Health ID login.')
+    // As Identity: the answer does not name the group.
+    return [200, { accepted: true, facilityId: OUTREACH_GROUP_ID, membershipId: 'b2000000-0000-4000-8000-000000000002', roleCode: 'outreach_volunteer' }]
+  }
+  return null
+}
+
+/** The version a support command names, from If-Match (W/"3", "3" or 3) or body.version, as identity-api reads it. */
+function adminOutreachVersion(headers, body) {
+  const header = String(headers?.get?.('if-match') ?? '').trim().replace(/^W\//, '').replace(/^"|"$/g, '')
+  const version = header ? Number(header) : body?.version ?? Number.NaN
+  return Number.isSafeInteger(version) && version >= 1 ? version : null
+}
+
+function adminOutreachRoute(method, path, { body, headers, query } = {}) {
+  if (method === 'GET' && path === '/admin/outreach-organisers') return [200, { organisers: outreachOrganiserRows(query?.get?.('status') ?? 'all') }]
+  // Pausing a group; there is no review route (decision Q38).
+  const organiser = method === 'POST' && /^\/admin\/outreach-organisers\/([^/]+)\/suspend$/.exec(path)
+  if (organiser) {
+    const row = outreachOrganiserStore.find(entry => entry.organizationId === decodeURIComponent(organiser[1]))
+    if (!row) return outreachProblem(404, 'OUTREACH_ORGANISER_NOT_FOUND', 'That outreach group was not found.')
+    const version = adminOutreachVersion(headers, body)
+    if (version === null) return outreachProblem(428, 'OUTREACH_ADMIN_VERSION_REQUIRED', 'Reload the list, then try again.')
+    if (version !== row.version) return outreachProblem(409, 'OUTREACH_ORGANISER_VERSION_CONFLICT', 'Someone else changed this outreach group just now. Reload the list and try again.')
+    if (row.suspendedAt) return outreachProblem(409, 'OUTREACH_ORGANISER_ALREADY_SUSPENDED', 'This outreach group is already paused.')
+    row.version += 1
+    row.suspendedAt = iso()
+    row.suspensionReason = body?.reason ?? null
+    if (row.organizationId === 'org-outreach-demo') outreachGroupState.status = 'suspended'
+    return [200, { organizationId: row.organizationId, version: row.version, status: 'suspended', label: 'Paused', revokedRoles: row.members }]
+  }
+  // Finding a registration when someone asks for their details to be deleted: where and when only.
+  if (method === 'POST' && path === '/admin/outreach-registrations/search') {
+    if (!body?.organizationId || (!body.temporaryPatientId && !body.phone)) {
+      return outreachProblem(400, 'OUTREACH_REGISTRATION_LOOKUP_INVALID', 'Choose the group, then give a temporary ID or a phone number.')
+    }
+    const group = outreachOrganiserStore.find(entry => entry.organizationId === body.organizationId)
+    const matches = group ? outreachCases().filter(item => item.campaignId && (body.temporaryPatientId
+      ? item.temporaryPatientId === body.temporaryPatientId : String(item.phone ?? '').replace(/\D/g, '').endsWith(String(body.phone).replace(/\D/g, '').slice(-10)))) : []
+    return [200, { registrations: matches.map(item => ({ caseId: item.id, groupName: group.groupName, campaignName: 'Ajegunle market health day',
+      temporaryPatientId: item.temporaryPatientId, createdAt: item.createdAt, redacted: outreachRedacted.has(item.id) })) }]
+  }
+  const redact = method === 'POST' && /^\/admin\/outreach-registrations\/([^/]+)\/redact$/.exec(path)
+  if (redact) {
+    const caseId = decodeURIComponent(redact[1])
+    const reason = String(body?.reason ?? '').trim()
+    if (reason.length < 8 || reason.length > 500) return outreachProblem(422, 'OUTREACH_REDACTION_INVALID', 'Give a reason of 8 to 500 characters.')
+    if (outreachRedacted.has(caseId) || !outreachCases().some(item => item.id === caseId)) {
+      return outreachProblem(409, 'OUTREACH_REGISTRATION_NOT_REDACTABLE', 'Already deleted, or not found.')
+    }
+    outreachRedacted.add(caseId)
+    return [200, { caseId, outcome: 'redacted' }]
+  }
+  const campaign = method === 'POST' && /^\/admin\/outreach-campaigns\/([^/]+)\/(close|admins)$/.exec(path)
+  if (campaign) {
+    if (campaign[2] === 'admins') return [200, { campaignId: campaign[1], membershipId: body?.membershipId ?? 'member-demo-1', role: 'admin', alreadyAdmin: false }]
+    if (adminOutreachVersion(headers, body) === null) return outreachProblem(428, 'OUTREACH_ADMIN_VERSION_REQUIRED', 'Reload the list, then try again.')
+    return [200, { campaignId: campaign[1], status: 'closed', alreadyClosed: false }]
+  }
+  return null
+}
+
 const outreachCases = () => [
   { id: 'oc-1', campaignId: 'camp-1', fullName: 'Kemi Balogun', ageYears: 34, sex: 'female', temporaryPatientId: 'tmp_7f3a9c21', phone: '+2348031234567', operationalNotes: 'Met at the market. Wants a blood pressure check next week.', createdAt: iso(-40 * MIN), rowVersion: 1 },
   { id: 'oc-2', campaignId: 'camp-1', fullName: 'Ibrahim Musa', ageYears: 61, sex: 'male', temporaryPatientId: 'tmp_2b8e4d10', phone: '08029876543', operationalNotes: null, createdAt: iso(-2 * 60 * MIN), rowVersion: 1 },
@@ -202,7 +430,7 @@ const outreachCases = () => [
   { id: 'oc-4', fullName: 'Segun Adewale', ageYears: 45, sex: 'unknown', temporaryPatientId: 'tmp_4e6f0b77', phone: null, operationalNotes: null, createdAt: iso(-2 * DAY), rowVersion: 1 },
 ].map(item => ({ ...item, status: outreachLinked.has(item.id) ? 'identity_resolved' : 'identity_resolution_pending', rowVersion: item.rowVersion + (outreachLinked.has(item.id) && item.id !== 'oc-3' ? 1 : 0) }))
 
-function staffRoute(method, path) {
+function staffRoute(method, path, request = {}) {
   if (method === 'POST' && path === '/auth/facility') return [200, staffSession()]
   const dispense = method === 'POST' && /^\/pharmacy\/work-items\/([^/]+)\/dispensings$/.exec(path)
   if (dispense) {
@@ -226,9 +454,20 @@ function staffRoute(method, path) {
     outreachLinked.add(id)
     return [200, outreachCases().find(item => item.id === id)]
   }
+  // Preview only: HID-NEWPATNT is a Health ID no patient has (404 PATIENT_NOT_FOUND, as identity-api answers since Q100
+  // B); HID-FARAWAY a patient at another facility this one can't see (404 NOT_FOUND, today's answer for a patient that
+  // exists but is not available here); HID-ELSEWHRE a patient whose record this facility can't open.
+  const askedHid = String(request.body?.hid ?? '').toUpperCase()
+  if (method === 'POST' && path === '/identity/patient-lookup' && askedHid === 'HID-NEWPATNT') return [404, { code: 'PATIENT_NOT_FOUND', status: 404, detail: 'No patient has this Health ID.' }]
+  if (method === 'POST' && path === '/identity/patient-lookup' && askedHid === 'HID-FARAWAY') return [404, { code: 'NOT_FOUND', status: 404, detail: 'Patient was not found or is not available' }]
+  if (method === 'POST' && path === '/identity/patient-lookup' && askedHid === 'HID-ELSEWHRE') return [200, { authorization: { decision: 'deny' } }]
   if (method === 'POST' && path === '/identity/patient-lookup') return [200, {
     authorization: { decision: 'allow', consentGrantId: 'grant-1', expiresAt: iso(2 * 60 * MIN), breakGlass: false },
     patient: { patientId: DEMO_PATIENT_ID, hid: 'HID-ZDEMAAA2', fullName: 'Adaeze Okafor', dateOfBirth: '1991-03-04', gender: 'female', version: 1 },
+  }]
+  // What the demo patient's grant permits here: reading and adding records, as an approved request gives.
+  if (method === 'POST' && path === '/identity/consent-status') return [200, {
+    patientId: DEMO_PATIENT_ID, facilityId: '98d00002-0000-4000-8000-000000000001', purpose: 'direct-care', readAllowed: true, writeAllowed: true, expiresAt: iso(2 * 60 * MIN),
   }]
   if (method !== 'GET') return null
   const dispensing = /^\/pharmacy\/dispensings\/([^/]+)$/.exec(path)
@@ -236,11 +475,11 @@ function staffRoute(method, path) {
     const entry = [...pharmacyDispensed.values()].find(done => done.id === decodeURIComponent(dispensing[1]))
     return entry ? [200, { id: entry.id, version: entry.version, reversed: entry.reversed }] : null
   }
-  const members = /^\/outreach\/registration-cases\/campaigns\/([^/]+)\/members$/.exec(path)
-  if (members) return [200, decodeURIComponent(members[1]) === 'camp-1' ? [
-    { id: 'cm-1', campaignId: 'camp-1', membershipId: 'member-demo-1', role: 'health_worker', createdAt: iso(-4 * DAY) },
-    { id: 'cm-2', campaignId: 'camp-1', membershipId: 'member-demo-7', role: 'enumerator', createdAt: iso(-4 * DAY) },
-  ] : []]
+  // One open visit for the demo patient, with a vitals reading, so the consultation page can be reviewed.
+  const visit = /^\/ehr\/patients\/[^/]+\/encounters(?:\/(enc-today)(?:\/([a-z-]+))?)?$/.exec(path)
+  if (visit && !visit[1]) return [200, { items: [TODAY_VISIT], nextCursor: null }]
+  if (visit && visit[1] && !visit[2]) return [200, TODAY_VISIT]
+  if (visit && visit[2] === 'vitals') return [200, { items: [TODAY_VITALS], nextCursor: null }]
   if (/^\/ehr\/patients\/[^/]+\/encounters(\/[^/]+\/[a-z-]+)?$/.test(path) || path === '/ehr/documents') return [200, { items: [], nextCursor: null }]
   switch (path) {
     case '/identity/access-requests': return [200, [
@@ -278,7 +517,7 @@ const ADMIN_ACTOR = {
   accountId: 'admin-1', subject: 'staff:admin-1', displayName: 'Akorede Admin', email: 'admin@example.test',
   platformRoles: ['platform_super_admin'],
   platformPermissions: [
-    'platform.admin.access', 'platform.audit.read', 'platform.control.manage', 'platform.control.read',
+    'platform.admin.access', 'platform.audit.read', 'platform.control.manage', 'platform.control.read', 'platform.dashboard.read',
     'platform.demo.manage', 'platform.demo.read', 'platform.facility.manage', 'platform.facility.read', 'platform.facility.unlock',
     'platform.identity-review.read', 'platform.integration.manage', 'platform.integration.read', 'platform.integration.test',
     'platform.mfa.reset', 'platform.operations.read', 'platform.pricing.manage', 'platform.pricing.read', 'platform.principal.export',
@@ -292,7 +531,46 @@ const adminFacilities = [
   { id: '1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d', organizationId: 'org-2', organizationName: 'Reddington Group', name: 'Reddington Lekki', code: 'RDL', status: 'pending', statusReason: null, statusChangedAt: null, createdAt: '2026-10-12T09:00:00.000Z', membershipCount: 1, version: 1 },
 ]
 
-function adminRoute(method, path) {
+/** `GET /admin/overview/activity?days=` sample: names, emails and Health IDs already shortened, and uploads named by kind only, as the backend sends them. */
+function adminActivity(days) {
+  const scale = days / 30
+  const n = value => Math.round(value * scale)
+  const daily = Array.from({ length: days }, (_, index) => {
+    const date = new Date(now().getTime() - (days - 1 - index) * DAY).toISOString().slice(0, 10)
+    return { date, signups: 1 + ((index * 7) % 5) + Math.floor(index / Math.max(1, days / 4)), activeAccounts: 70 + ((index * 13) % 40) + index }
+  })
+  return {
+    days, generatedAt: iso(),
+    people: { accounts: 341, verifiedPct: 96, profilesCompletePct: 78, activeInPeriod: Math.min(341, n(188)), sharedWithFacility: 214, accessPins: 146, newInPeriod: n(64), prevNewInPeriod: n(53) },
+    care: { healthRecords: n(1184), visits: n(486), labRequests: n(212), prescriptions: n(174), emergencyAccess: n(31), outreachSignups: n(58) },
+    migrateAsk: { pagesRead: n(1140), recordsMoved: n(642), questionsAnswered: null, answersWithSourcesPct: 97 },
+    daily,
+    recentSignups: [
+      { name: 'Amina Y.', email: 'am***@gmail.com', healthId: 'HID-7K…M9', profilePct: 100, status: 'verified', createdAt: iso(-12 * MIN) },
+      { name: 'Chukwudi E.', email: 'ch***@yahoo.com', healthId: 'HID-Q4…X2', profilePct: 86, status: 'verified', createdAt: iso(-48 * MIN) },
+      { name: 'Folake B.', email: 'fo***@gmail.com', healthId: 'HID-M9…A4', profilePct: 100, status: 'verified', createdAt: iso(-2 * 60 * MIN) },
+      { name: 'Ibrahim A.', email: 'ib***@outlook.com', healthId: 'HID-3T…K7', profilePct: 72, status: 'pending', createdAt: iso(-3 * 60 * MIN) },
+      { name: 'Ngozi O.', email: 'ng***@gmail.com', healthId: 'HID-W8…P1', profilePct: 58, status: 'pending', createdAt: iso(-5 * 60 * MIN) },
+    ],
+    recentUploads: [
+      { document: 'PDF', patient: 'Amina Y.', facility: 'Pilot hospital', sizeBytes: 1258291, scan: 'clean', createdAt: iso(-20 * MIN) },
+      { document: 'Word', patient: 'Chukwudi E.', facility: 'Pilot hospital', sizeBytes: 655360, scan: 'clean', createdAt: iso(-60 * MIN) },
+      { document: 'Image', patient: 'Folake B.', facility: 'Pilot clinic', sizeBytes: 3565158, scan: 'pending', createdAt: iso(-2 * 60 * MIN) },
+      { document: 'Image', patient: 'Ibrahim A.', facility: 'Pilot clinic', sizeBytes: 839680, scan: 'clean', createdAt: iso(-4 * 60 * MIN) },
+    ],
+  }
+}
+
+function adminRoute(method, path, request = {}) {
+  if (method === 'GET' && path === '/admin/overview/activity') {
+    const days = Number(request.query?.get?.('days') ?? 30)
+    return [7, 30, 90].includes(days) ? [200, adminActivity(days)] : [400, { code: 'VALIDATION_FAILED', status: 400, detail: 'days must be 7, 30 or 90' }]
+  }
+  if (method === 'GET' && path === '/admin/operations/health') return [200, { services: [
+    { name: 'identity-api', availabilityPct: 99.98, p50Ms: 182, p95Ms: 412 }, { name: 'ehr-api', availabilityPct: 99.97, p50Ms: 164, p95Ms: 390 },
+  ], messagesDelivered: 99.9, documentsScanned: 1140, source: 'cloudwatch' }]
+  // Error reporting is not connected in the sample, as on a fresh install: the overview shows "Not set up yet".
+  if (method === 'GET' && path === '/admin/operations/errors') return [503, { code: 'not_configured', status: 503, detail: 'Error reporting is not set up' }]
   if (method === 'POST' && path === '/auth/admin/refresh') return [200, adminGrant()]
   if (method === 'POST' && path === '/auth/admin/logout') return [204, null]
   if (method === 'POST' && path === '/admin/principals/search') return [200, { items: [], page: 1, pageSize: 25, total: 0 }]
@@ -336,7 +614,9 @@ function adminRoute(method, path) {
     ] }]
     case '/admin/operations/services': return [200, { checkedAt: iso(), services: ['gateway', 'identity', 'ehr', 'lab', 'pharmacy'].map(service => ({ service, state: 'healthy', checkedAt: iso(), code: null })) }]
     case '/admin/operations/events': return [200, { state: 'healthy', code: null, metrics: null, failures: [] }]
-    case '/admin/controls': return [200, [{ controlKey: 'maintenance_mode', enabled: false, reason: 'Normal operation', updatedAt: '2026-10-01T09:00:00.000Z', version: 3 }]]
+    case '/admin/controls': return [200, [{ controlKey: 'maintenance_mode', enabled: false, reason: 'Normal operation', updatedAt: '2026-10-01T09:00:00.000Z', version: 3 },
+      // Open sign-up on outreach.: seeded off.
+      { controlKey: 'outreach_organiser_signup_enabled', enabled: false, reason: 'Seeded off', updatedAt: '2026-11-11T09:00:00.000Z', version: 1 }]]
     case '/admin/pricing': return [200, {
       products: [{ slug: 'ehr', name: 'EHR', status: 'active', version: 1 }],
       prices: [{ product_slug: 'ehr', context: 'per_facility', visibility: 'fixed', amount_minor: 5000000, currency: 'NGN', billing_period: 'monthly', unit: null, active: true, version: 1 }],
@@ -1067,7 +1347,10 @@ export function respond(method, path, workspace, request = {}) {
   }
   const handler = workspace === 'admin' ? adminRoute : workspace === 'provider' ? staffRoute : patientRoute
   // Point of care (proposed routes) for the provider workspace, with the request's body and query when the caller has them.
-  const hit = (workspace === 'provider' ? registrationRoute(method, path, request) ?? labRoute(method, path, request) ?? pointOfCareRoute(method, path, request) : null) ?? handler(method, path)
+  const hit = (workspace === 'admin' ? adminOutreachRoute(method, path, request) : null)
+    ?? (workspace === 'provider' ? registrationRoute(method, path, request) ?? labRoute(method, path, request)
+    ?? outreachCampaignRoute(method, path, request) ?? outreachSignupRoute(method, path, request) ?? pointOfCareRoute(method, path, request) : null)
+    ?? handler(method, path, request)
   return hit ? { status: hit[0], body: hit[1], headers: {} } : null
 }
 

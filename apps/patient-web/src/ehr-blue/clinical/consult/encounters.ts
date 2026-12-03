@@ -1,3 +1,4 @@
+import { codeOf, DIAGNOSES, namesOf } from '../parts/vocabulary'
 import { isHidApiError } from '@hid/http'
 import { useLayoutEffect, useRef } from 'react'
 import { usesNovuBackend } from '../../../backendContract'
@@ -38,6 +39,40 @@ export const ENCOUNTER_TRANSITIONS: Readonly<Record<string, readonly StatusOptio
     { value: 'entered_in_error', label: 'Mark as entered in error' }],
 }
 
+/**
+ * EHR-C8a (Novu, Release A): a completed consultation may be marked entered in error, never moved otherwise. The
+ * route refuses it for the visit holding the imported paper records, so it is not offered there; an earlier backend
+ * has no such move.
+ */
+export const COMPLETED_ENTERED_IN_ERROR: StatusOption = { value: 'entered_in_error', label: 'Mark as entered in error' }
+
+/** The status changes offered on this consultation, by its status. */
+export function encounterTransitions(encounter: Pick<Encounter, 'status' | 'importedPaperRecords'>): readonly StatusOption[] {
+  if (encounter.status === 'completed') {
+    return usesNovuBackend() && encounter.importedPaperRecords !== true ? [COMPLETED_ENTERED_IN_ERROR] : []
+  }
+  return ENCOUNTER_TRANSITIONS[encounter.status] ?? []
+}
+
+/**
+ * What marking a completed consultation entered in error does, said in its form beside the button that sends it (no
+ * dialog: release D's row 18c sends entered in error in one press, as classic's status form): it changes none of the
+ * visit's records itself, and the route refuses it while orders are open or notes are signed.
+ */
+export const COMPLETED_ERROR_WARNING = 'Use this only for a consultation recorded by mistake, for example on the wrong patient. It then leaves the patient’s record, nothing more can be added to it, and this can’t be undone. First cancel or stop its prescriptions and lab requests, drafts included, and mark its signed notes as entered in error.'
+
+/** Each refusal of a consultation status change that names what to do, in plain words (EHR-C8a's 409s first). */
+export const OPEN_ORDERS = 'Nothing was changed. Cancel or stop this consultation’s prescriptions and lab requests, drafts included, before marking it as entered in error.'
+export const SIGNED_NOTES = 'Nothing was changed. Mark this consultation’s signed notes as entered in error before marking the consultation as entered in error.'
+export const IMPORTED_VISIT = 'Nothing was changed. The consultation that holds the imported paper records can’t be marked as entered in error.'
+export const ENCOUNTER_NOT_FOUND = 'Nothing was changed. This consultation was not found. Go back to the list and open it again.'
+export const GO_TO_ORDERS = 'Go to Orders'
+export const GO_TO_NOTES = 'Go to Notes'
+/** A change the patient has not approved (403 CONSENT_REQUIRED), in New consultation's words. */
+export const NO_CONSENT = 'Nothing was changed. The patient has not approved changes to their record by this facility. Ask them to approve a read-and-write request first.'
+/** A change sent without its purpose of use (400 PURPOSE_OF_USE_REQUIRED): opening the patient again sets it. */
+export const OPEN_PATIENT_AGAIN = 'Nothing was changed. Open the patient again, then try again.'
+
 /** The changes that also change the encounter's records (today's CLOSING_STATUSES). */
 export const CLOSING_STATUSES: ReadonlySet<string> = new Set(['cancelled', 'entered_in_error'])
 
@@ -69,8 +104,20 @@ export function retractionNotPermitted(status: string): string {
 export const NOTE_EIE_LABEL = 'Mark note entered in error'
 export const SIGN_LABEL = 'Sign note'
 export const AMEND_LABEL = 'Amend signed note'
-export const EDIT_DRAFT_LABEL = 'Edit draft'
 export const WRITE_NOTE_LABEL = 'Add notes'
+
+/**
+ * The note type of a consultation's own note (History, Examination, Plan), as New consultation saves it. EHR takes any
+ * note type of 1 to 80 characters (clinical.dto.ts): it keeps no list, so the website keeps the one "Add notes" offers.
+ */
+export const CONSULTATION_NOTE_TYPE = 'Consultation'
+/** The notes added to a consultation after its own: "Add notes" offers these, after "Consultation" while it has none. */
+export const ADDED_NOTE_TYPES = ['Progress note', 'Procedure note', 'Referral note', 'Discharge note'] as const
+export const CHOOSE_NOTE_TYPE = 'Choose a note type'
+export const CHOOSE_NOTE_TYPE_ERROR = 'Choose a note type.'
+export const ADDED_NOTES_LABEL = 'Added notes'
+/** Under the Note panel's added notes when there are more than it lists. */
+export const MORE_ADDED_NOTES = 'Older added notes are listed under Notes below.'
 
 /** The Notes card (today's Notes tab): every clinical note of the encounter, nursing observations included. */
 export const NOTES_TITLE = 'Notes'
@@ -82,7 +129,7 @@ export const NO_NOTES_ON_PAGE = 'No notes on this page.'
  * be untrue.
  */
 export const NOTE_STATUS_ON_LATER_PAGE = 'See Notes below'
-export const NOTE_ON_LATER_PAGE = 'The newest notes are all nursing notes. A consultation note, if there is one, is on a later page of Notes below.'
+export const NOTE_ON_LATER_PAGE = 'The consultation note is not among the newest notes. If there is one, it is on a later page of Notes below.'
 export const REVIEW_NOTE = 'Review note content'
 export const HIDE_NOTE = 'Hide note content'
 export const ADD_REVISION_LABEL = 'Add a note revision'
@@ -121,9 +168,16 @@ export const DIAGNOSIS_VERIFICATION_STATUSES: readonly StatusOption[] = [
 
 /** The consultation's messages, in plain words. */
 export const RESTARTED = 'This list changed since it was opened, so it shows the newest entries again.'
+/**
+ * The empty list, the start's success and its failure keep the redesign's words by the coordinator's decision of
+ * 2 Nov 2026 (pre-merge review, recorded in commits a1c93d13, 098b6a77 and db9967ae): classic's "No encounters are available for
+ * this patient and facility.", "Encounter created." and "Encounter could not be created." must not ship. A visit with
+ * no complaint says classic's words (staff/routes/Clinical.tsx:1838), which that decision did not cover.
+ */
 export const NO_ENCOUNTERS = 'No consultations for this patient here yet.'
-export const NO_COMPLAINT = 'No complaint recorded'
+export const NO_COMPLAINT = 'No chief complaint provided'
 export const ENCOUNTER_CREATED = 'Consultation started.'
+export const ENCOUNTER_NOT_CREATED = 'The consultation could not be started.'
 export const RECORD_SAVED = 'Clinical record saved.'
 export const NOTE_STATUS_UPDATED = 'Clinical note status updated.'
 export const ENCOUNTER_STATUS_UPDATED = 'Consultation updated.'
@@ -133,9 +187,10 @@ export const REASON_SHORT = 'Give a reason of at least 3 characters.'
 /** A failed re-read of this consultation, in the redesign's word (today's says "Encounters could not be loaded.", staff/routes/Clinical.tsx:1306). */
 export const ENCOUNTERS_FAILED = 'This consultation could not be loaded.'
 export const ENCOUNTER_CHANGED = 'Someone changed this consultation while you had it open. It now shows its current status; choose the change again if it’s still needed.'
-export const NOTES_ARE_DRAFTS = 'Notes are saved as drafts. Review a note, then sign it.'
-/** As the chart says it under the patient banner (parts/chart.tsx READ_ONLY). */
-export const NO_WRITE = 'You can view this record but not change it.'
+/** Classic's draft hint under the note fields (staff/routes/Clinical.tsx RecordForm :558), word for word. */
+export const NOTES_ARE_DRAFTS = 'Notes are saved as drafts. Signing needs its own reviewed action.'
+/** Classic's refusal of a create without write access (staff/routes/Clinical.tsx:1492, :1676), word for word. */
+export const NO_WRITE = 'Your access doesn’t allow changes to this patient’s records.'
 
 // EHR lists encounters and each record kind newest first, 50 to a page, with an opaque cursor for the next and no
 // total. A list keeps the cursors that led to the page shown, the first page's being none.
@@ -197,15 +252,68 @@ export function field(record: ClinicalRecord, key: string): string {
   return value == null ? '' : String(value)
 }
 
+function isNoteType(note: ClinicalRecord, type: string): boolean {
+  return typeof note.noteType === 'string' && note.noteType.trim().toLowerCase() === type.toLowerCase()
+}
+
+/** A note added to the consultation after its own: a nursing observation, or one of the types "Add notes" offers. */
+function isAddedNote(note: ClinicalRecord): boolean {
+  return note.noteType === NURSING_NOTE_TYPE || ADDED_NOTE_TYPES.some(type => isNoteType(note, type))
+}
+
 /**
- * The consultation note an encounter shows: the newest note not entered in error, else the newest. EHR lists notes
- * newest first.
+ * The notes a visit's consultation note is chosen from: its notes of the consultation type, any capitals. A visit with
+ * none (a note written before the types were a list, under any words) keeps the earlier rule: its notes that are not
+ * added ones.
+ */
+function consultationNotes(notes: readonly ClinicalRecord[]): readonly ClinicalRecord[] {
+  const own = notes.filter(note => isNoteType(note, CONSULTATION_NOTE_TYPE))
+  return own.length > 0 ? own : notes.filter(note => !isAddedNote(note))
+}
+
+/**
+ * The consultation note an encounter shows: the newest of its consultation notes (consultationNotes) not entered in
+ * error, else the newest. EHR lists notes newest first.
  */
 export function consultationNote(notes: readonly ClinicalRecord[] | null): ClinicalRecord | null {
-  // A nursing observation is a clinical note too (nursing/observations.ts): it is never the consultation's note.
-  const consultation = (notes ?? []).filter(note => note.noteType !== NURSING_NOTE_TYPE)
+  const consultation = consultationNotes(notes ?? [])
   if (consultation.length === 0) return null
   return consultation.find(note => note.status !== 'entered_in_error') ?? consultation[0] ?? null
+}
+
+/**
+ * The notes added to the consultation besides its own: never a consultation note, whether the one shown, an earlier
+ * one or one entered in error (nursing observations have their own page and History).
+ */
+export function addedNotes(notes: readonly ClinicalRecord[] | null): ClinicalRecord[] {
+  const all = notes ?? []
+  const consultation = new Set(consultationNotes(all))
+  return all.filter(note => !consultation.has(note) && note.noteType !== NURSING_NOTE_TYPE)
+}
+
+/** The listed type a note has, in any capitals, or null for one typed before the list (any words). */
+function listedNoteType(note: ClinicalRecord): string | null {
+  return [CONSULTATION_NOTE_TYPE, ...ADDED_NOTE_TYPES].find(type => isNoteType(note, type)) ?? null
+}
+
+/** A listed type in words: "Consultation note", "Progress note". */
+function listedWords(type: string): string {
+  return type === CONSULTATION_NOTE_TYPE ? 'Consultation note' : type
+}
+
+/** A note's type for its row in Added notes: a listed type in words, any other as EHR holds it (as Notes lists it). */
+export function noteTypeLabel(note: ClinicalRecord): string {
+  const listed = listedNoteType(note)
+  return listed ? listedWords(listed) : field(note, 'noteType').trim() || 'Note'
+}
+
+/**
+ * "Edit draft", naming the note it edits when its type is a listed one ("Edit consultation note draft"); any other is
+ * "Edit note draft", so no typed words sit mid-sentence.
+ */
+export function editDraftLabel(note: ClinicalRecord): string {
+  const listed = listedNoteType(note)
+  return listed ? `Edit ${listedWords(listed).toLowerCase()} draft` : 'Edit note draft'
 }
 
 /**
@@ -221,7 +329,9 @@ export function composeNote(sections: readonly (readonly [string, string])[]): s
  * a code system and code, the assessment is saved as this encounter's diagnosis, as New consultation saves it.
  */
 export const NEW_DIAGNOSIS_FIELDS: readonly FieldDef[] = [
-  { key: 'diagnosis', label: 'Diagnosis', maxLength: 500, hint: 'Optional. Add its code to save it as this consultation’s diagnosis.' },
+  { key: 'diagnosis', label: 'Diagnosis', maxLength: 500, suggestions: namesOf(DIAGNOSES),
+    hint: 'Optional. Start typing and pick from the list to fill its ICD-10 code, so it’s saved as this consultation’s diagnosis.',
+    fills: value => { const code = codeOf(DIAGNOSES, value); return code ? { diagnosisCode: code, diagnosisCodeSystem: 'ICD-10' } : null } },
   { key: 'diagnosisCodeSystem', label: 'Code system', placeholder: 'ICD-10', maxLength: 255, row: 'code' },
   { key: 'diagnosisCode', label: 'Code', maxLength: 100, row: 'code' },
   { key: 'diagnosisClinicalStatus', label: 'Clinical status', choices: DIAGNOSIS_CLINICAL_STATUSES },

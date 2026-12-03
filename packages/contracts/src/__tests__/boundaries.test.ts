@@ -63,10 +63,39 @@ describe('c4b5445 route registry', () => {
     }
   })
 
+  it('registers "Verify NIN later" (hid-system 0138, ID-6) for staff only, with the NIN in the body and never the path', () => {
+    const path = '/api/v1/identity/patients/:patientId/nin'
+    expect(findEndpoint('identity.linkPatientNin')).toMatchObject({ service: 'identity', path, methods: ['POST'],
+      auth: { kind: 'authenticated' }, permissions: { POST: ['identity.registration.write'] }, status: 'surface-verified' })
+    expect(path).not.toMatch(/:nin\b/)
+    const note = findEndpoint('identity.linkPatientNin')?.note ?? ''
+    for (const term of ['Idempotency-Key', 'healthcare-operations', '{ nin, purpose: healthcare-operations }', 'NIN_VERIFICATION_FAILED',
+      'UPSTREAM_UNAVAILABLE', 'nin.available']) expect(note).toContain(term)
+    const sent = '/api/v1/identity/patients/a0000000-0000-4000-8000-0000000000f1/nin'
+    expect(assertRegisteredBrowserRequest('POST', sent).name).toBe('identity.linkPatientNin')
+    expect(() => assertRegisteredBrowserRequest('GET', sent)).toThrow(BrowserRouteError)
+    expect(() => assertEndpointAllowed('staff-web', 'identity.linkPatientNin')).not.toThrow()
+    for (const app of ['patient-web', 'admin-web', 'public-web'] as const) {
+      expect(() => assertEndpointAllowed(app, 'identity.linkPatientNin'), app).toThrow(BoundaryViolationError)
+    }
+  })
+
   it('records distinct RBAC permissions per EHR method', () => {
     const encounters = findEndpoint('ehr.encounters')
     expect(encounters?.permissions?.GET).toEqual(['ehr.encounter.read'])
     expect(encounters?.permissions?.POST).toEqual(['ehr.encounter.write'])
+  })
+
+  it('lets a vitals writer mark one reading entered in error (EHR-C8b), and no patient application reach it', () => {
+    const path = '/api/v1/ehr/patients/patient-1/encounters/encounter-1/vitals/vital-1'
+    expect(findEndpoint('ehr.vital')).toMatchObject({ methods: ['GET', 'PATCH'], permissions: { GET: ['ehr.vital.read'], PATCH: ['ehr.vital.write'] } })
+    expect(findEndpoint('ehr.vital')?.note).toMatch(/VITAL_ALREADY_ENTERED_IN_ERROR/)
+    expect(findEndpoint('ehr.vitals')?.note).toMatch(/includeEnteredInError=true/)
+    expect(assertRegisteredBrowserRequest('PATCH', path).name).toBe('ehr.vital')
+    expect(() => assertRegisteredBrowserRequest('DELETE', path)).toThrow(BrowserRouteError)
+    expect(() => assertEndpointAllowed('staff-web', 'ehr.vital')).not.toThrow()
+    expect(() => assertEndpointAllowed('ehr-web', 'ehr.vital')).not.toThrow()
+    expect(() => assertEndpointAllowed('patient-web', 'ehr.vital')).toThrow(BoundaryViolationError)
   })
 
   it('routes provider facility audit to the Identity service', () => {
@@ -556,6 +585,25 @@ describe('application boundaries', () => {
       'PRESCRIPTION_SOURCE_MISMATCH']) expect(findEndpoint('ehr.prescriptionPharmacy')?.note, code).toContain(code)
   })
 
+  it('registers Send to pharmacy for the prescriber (hid-system 0133) for the staff site only, with no Idempotency-Key', () => {
+    const name = 'ehr.prescriptionOwnPharmacySend'
+    const example = '/api/v1/ehr/patients/a0000000-0000-4000-8000-000000000001/encounters/e0000000-0000-4000-8000-000000000001'
+      + '/prescriptions/b0000000-0000-4000-8000-000000000001/own-pharmacy-send'
+    expect(findEndpoint(name)).toMatchObject({ service: 'ehr', methods: ['POST'], status: 'proposed', auth: { kind: 'authenticated' },
+      permissions: { POST: ['ehr.prescription.write'] } })
+    expect(assertRegisteredBrowserRequest('POST', example).name).toBe(name)
+    expect(() => assertRegisteredBrowserRequest('GET', example)).toThrow(BrowserRouteError)
+    // The pharmacist's hand-off beside it is still its own route.
+    expect(assertRegisteredBrowserRequest('POST', example.replace(/own-pharmacy-send$/, 'pharmacy-work-item')).name).toBe('ehr.prescriptionPharmacy')
+    expect(() => assertEndpointAllowed('staff-web', name)).not.toThrow()
+    for (const app of ['patient-web', 'admin-web', 'public-web'] as const) {
+      expect(() => assertEndpointAllowed(app, name), app).toThrow(BoundaryViolationError)
+    }
+    const note = findEndpoint(name)?.note ?? ''
+    for (const words of ['not served by hid-system main', 'No Idempotency-Key', 'direct-care', 'pharmacyHandoff', 'ALLERGY_ACKNOWLEDGEMENT_REQUIRED',
+      'VISIT_ENTERED_IN_ERROR', 'CONSENT_REQUIRED', 'OWN_PHARMACY_SEND_UNAVAILABLE']) expect(note, words).toContain(words)
+  })
+
   it('registers item 3\'s wrong-patient report: the receiver\'s command for Lab and Pharmacy, the ordering facility\'s '
     + 'Overview read for the provider portal, and support\'s list and review for the console, served since bd8676e', () => {
     const routeId = '9c1b2d3e-4f5a-4b6c-8d7e-0f1a2b3c4d5e'
@@ -812,8 +860,11 @@ describe('application boundaries', () => {
     }
     const lookups = { '/api/v1/lab/order-routes': 'lab.orderRoutes', '/api/v1/pharmacy/order-routes': 'pharmacy.orderRoutes',
       '/api/v1/admin/order-routes': 'admin.orderRoutesFind' } as const
+    // And the registration list (SX-10), which refuses a Health ID or NIN in its address too (registration-cases.test.ts),
+    // and Appointments' day list and call list (APPT-1), which refuse a Health ID, NIN or phone (appointments.test.ts).
+    const appointmentLists = ['ehr.appointments', 'identity.appointmentCallList']
     expect(HID_ENDPOINTS.filter(endpoint => endpoint.forbiddenQuery).map(endpoint => endpoint.name).sort())
-      .toEqual(Object.values(lookups).sort())
+      .toEqual([...Object.values(lookups), 'identity.registrationCases', ...appointmentLists].sort())
     for (const [path, name] of Object.entries(lookups)) {
       expect(findEndpoint(name)?.forbiddenQuery, name).toEqual({ GET: ['healthId'] })
       // Refused before transport in every form the backend refuses, alone or beside an allowed key, with a message
@@ -918,6 +969,34 @@ describe('application boundaries', () => {
     expect(() => assertEndpointAllowed('ehr-web', 'ehr.myHealthProfile')).toThrow(BoundaryViolationError)
     expect(assertRegisteredBrowserRequest('GET', '/api/v1/ehr/patients/patient-1/reported-health-profile').name).toBe(name)
     expect(() => assertRegisteredBrowserRequest('PUT', '/api/v1/ehr/patients/patient-1/reported-health-profile')).toThrow(BrowserRouteError)
+  })
+
+  it('lets the chart read and record allergies and check a medicine against them (hid-system 0117), and nothing else reach them', () => {
+    for (const [name, method, path] of [
+      ['ehr.allergies', 'GET', '/api/v1/ehr/patients/patient-1/allergies'],
+      ['ehr.allergies', 'POST', '/api/v1/ehr/patients/patient-1/allergies'],
+      ['ehr.allergyEnteredInError', 'POST', '/api/v1/ehr/patients/patient-1/allergies/allergy-1/entered-in-error'],
+      ['ehr.allergyCheck', 'POST', '/api/v1/ehr/patients/patient-1/allergy-check'],
+    ] as const) {
+      expect(findEndpoint(name)?.note).toMatch(/direct-care/)
+      expect(() => assertEndpointAllowed('staff-web', name), name).not.toThrow()
+      expect(() => assertEndpointAllowed('ehr-web', name), name).not.toThrow()
+      expect(() => assertEndpointAllowed('patient-web', name), name).toThrow(BoundaryViolationError)
+      expect(assertRegisteredBrowserRequest(method, path).name).toBe(name)
+    }
+    expect(findEndpoint('ehr.allergyCheck')?.note).toMatch(/warningToken/)
+    expect(findEndpoint('ehr.allergies')?.note).toMatch(/ALLERGY_NOT_A_SUBSTANCE/)
+  })
+
+  it('lets New consultation save in one call (EHR-C5), and no patient application reach it', () => {
+    const name = 'ehr.consultations'
+    expect(findEndpoint(name)?.note).toMatch(/direct-care/)
+    expect(findEndpoint(name)?.permissions).toEqual({ POST: ['ehr.encounter.write'] })
+    expect(() => assertEndpointAllowed('staff-web', name)).not.toThrow()
+    expect(() => assertEndpointAllowed('ehr-web', name)).not.toThrow()
+    expect(() => assertEndpointAllowed('patient-web', name)).toThrow(BoundaryViolationError)
+    expect(assertRegisteredBrowserRequest('POST', '/api/v1/ehr/patients/patient-1/consultations').name).toBe(name)
+    expect(() => assertRegisteredBrowserRequest('GET', '/api/v1/ehr/patients/patient-1/consultations')).toThrow(BrowserRouteError)
   })
 
   it('refuses an admin endpoint in a patient application', () => {

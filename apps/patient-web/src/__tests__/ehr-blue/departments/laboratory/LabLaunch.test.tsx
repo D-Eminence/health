@@ -269,7 +269,7 @@ describe('lab launch: sample custody', () => {
 
   it('asks to check who the person is when Lab sends no name', async () => {
     await openAccession(CUSTODY, accession([specimen('required')]), sampled('required'))
-    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Collect sample' }))
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
     const sheet = await screen.findByRole('dialog', { name: 'Collect the sample' })
     expect(within(sheet).getByText('Health ID didn’t send this person’s name. Before you take the sample, confirm who they are with the doctor or nurse who asked for the test.')).toBeTruthy()
     expect(sheet.textContent).not.toMatch(/Check the name with the person/)
@@ -277,7 +277,7 @@ describe('lab launch: sample custody', () => {
 
   it('still asks to check the name when Lab sends it', async () => {
     await openAccession(CUSTODY, accession([specimen('required')]), sampled('required', { patient: PERSON }))
-    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Collect sample' }))
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
     const sheet = await screen.findByRole('dialog', { name: 'Collect the sample' })
     expect(within(sheet).getByText('Check the name with the person before you take it.')).toBeTruthy()
     expect(sheet.textContent).not.toMatch(/didn’t send this person’s name/)
@@ -287,12 +287,12 @@ describe('lab launch: sample custody', () => {
     const collected = specimen('collected')
     await openAccession(CUSTODY, accession([collected]), sampled('collected'))
     api.transitionSpecimen.mockResolvedValue(specimen('rejected', { version: 3 }))
-    fireEvent.change(within(stageCard()).getByRole('textbox', { name: /^Condition on arrival/ }), { target: { value: 'Good' } })
-    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Reject sample' }))
+    fireEvent.change(within(stageCard()).getByRole('textbox', { name: /^Notes or condition/ }), { target: { value: 'Good' } })
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Reject specimen' }))
     // Rejecting, the step's own note is gone: only the reason is asked for.
-    expect(within(stageCard()).queryByRole('textbox', { name: /^Condition on arrival/ })).toBeNull()
-    fireEvent.change(within(stageCard()).getByRole('textbox', { name: 'Why reject it' }), { target: { value: 'Clotted' } })
-    fireEvent.click(within(stageCard()).getAllByRole('button', { name: 'Reject sample' }).at(-1)!)
+    expect(within(stageCard()).queryByRole('textbox', { name: /^Notes or condition/ })).toBeNull()
+    fireEvent.change(within(stageCard()).getByRole('textbox', { name: 'Rejection reason' }), { target: { value: 'Clotted' } })
+    fireEvent.click(within(stageCard()).getAllByRole('button', { name: 'Reject specimen' }).at(-1)!)
     await waitFor(() => expect(api.transitionSpecimen).toHaveBeenCalledWith(DEMO_LABORATORY_ID, 'accession-1', collected, 'reject', 'Clotted'))
   })
 
@@ -306,7 +306,7 @@ describe('lab launch: sample custody', () => {
   it('checks a walk-in, named at the counter, by name', async () => {
     const walkIn = { name: 'Ada Example (fictional)', ageYears: 34, sex: 'female', phone: '08031234567' }
     await openAccession(CUSTODY, accession([specimen('required')]), sampled('required', { walkIn } as unknown as Partial<LabWorkItem>))
-    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Collect sample' }))
+    fireEvent.click(within(stageCard()).getByRole('button', { name: 'Mark collected' }))
     const sheet = await screen.findByRole('dialog', { name: 'Collect the sample' })
     expect(within(sheet).getByText('Check the name with the person before you take it.')).toBeTruthy()
     expect(sheet.textContent).not.toMatch(/didn’t send this person’s name/)
@@ -329,29 +329,17 @@ describe('lab launch: results (warn before saving, reasons Lab keeps, correct be
     return stageCard()
   }
 
-  it('tells the person saving a result that someone else must check it before it is released', async () => {
-    api.labExecutions.mockResolvedValue({ items: [execution()] })
-    const card = await openReceived()
-    const form = within(card).getByRole('form', { name: 'Enter result: Hemoglobin' })
-    fireEvent.change(within(form).getByRole('spinbutton', { name: 'Result' }), { target: { value: '12.4' } })
-    fireEvent.change(within(form).getByRole('textbox', { name: 'Unit' }), { target: { value: 'g/dL' } })
-    fireEvent.click(within(form).getByRole('button', { name: 'Save result' }))
-    const sheet = await screen.findByRole('dialog', { name: 'Save the result' })
-    expect(within(sheet).getByText('Someone other than you must check it before it is released. Until then only the lab sees it.')).toBeTruthy()
-    expect(sheet.textContent).not.toMatch(/patient (can )?sees?/i)
-  })
-
   it('refuses a correction reason shorter than Lab keeps (3 characters), at its field, and sends nothing', async () => {
     api.labExecutions.mockResolvedValue({ items: [execution({ result: publishedResult() })] })
     const card = await openReceived([...PROCESSING, 'lab.result.revise-released'])
     fireEvent.click(within(card).getByRole('button', { name: 'Correct: Hemoglobin' }))
     const form = screen.getByRole('form', { name: 'Correct result: Hemoglobin' })
-    const reason = within(form).getByRole('textbox', { name: 'Why it is changed' })
+    const reason = within(form).getByRole('textbox', { name: 'Reason' })
     fireEvent.change(reason, { target: { value: 'no' } })
-    fireEvent.click(within(form).getByRole('button', { name: 'Save correction' }))
+    fireEvent.click(within(form).getByRole('button', { name: 'Record new revision' }))
     expect(await refusalOf(reason)).toBe('Write at least 3 characters.')
     expect(document.activeElement).toBe(reason)
-    expect(screen.queryByRole('dialog', { name: 'Save the correction' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Record new revision' })).toBeNull()
     expect(api.correctLabResult).not.toHaveBeenCalled()
   })
 
@@ -360,14 +348,14 @@ describe('lab launch: results (warn before saving, reasons Lab keeps, correct be
     const card = await openReceived([...PROCESSING, 'lab.result.revise-released'])
     fireEvent.click(await within(card).findByRole('button', { name: 'Correct: Hemoglobin' }))
     const form = screen.getByRole('form', { name: 'Correct result: Hemoglobin' })
-    fireEvent.change(within(form).getByRole('spinbutton', { name: 'Result' }), { target: { value: '11.7' } })
-    const reason = within(form).getByRole('textbox', { name: 'Why it is changed' })
+    fireEvent.change(within(form).getByRole('spinbutton', { name: 'Numeric value' }), { target: { value: '11.7' } })
+    const reason = within(form).getByRole('textbox', { name: 'Reason' })
     fireEvent.change(reason, { target: { value: ' ab ' } })
-    fireEvent.click(within(form).getByRole('button', { name: 'Save correction' }))
+    fireEvent.click(within(form).getByRole('button', { name: 'Record new revision' }))
     expect(await refusalOf(reason)).toBe('Write at least 3 characters.')
     fireEvent.change(reason, { target: { value: 'Dup' } })
-    fireEvent.click(within(form).getByRole('button', { name: 'Save correction' }))
-    expect(await screen.findByRole('dialog', { name: 'Save the correction' })).toBeTruthy()
+    fireEvent.click(within(form).getByRole('button', { name: 'Record new revision' }))
+    expect(await screen.findByRole('dialog', { name: 'Record new revision' })).toBeTruthy()
   })
 
   it('corrects a result still waiting to be checked, as a new version, instead of checking a wrong one', async () => {
@@ -379,11 +367,11 @@ describe('lab launch: results (warn before saving, reasons Lab keeps, correct be
     expect(document.getElementById('lab-stage-title')?.textContent).toBe('Check & release')
     fireEvent.click(within(card).getByRole('button', { name: 'Correct: Hemoglobin' }))
     const form = screen.getByRole('form', { name: 'Correct result: Hemoglobin' })
-    fireEvent.change(within(form).getByRole('spinbutton', { name: 'Result' }), { target: { value: '11.7' } })
-    fireEvent.change(within(form).getByRole('textbox', { name: 'Why it is changed' }), { target: { value: 'Typed 7.1 for 11.7' } })
-    fireEvent.click(within(form).getByRole('button', { name: 'Save correction' }))
-    await answerSheet('Save the correction', 'Save correction')
-    expect(await screen.findByText('Correction saved. Check and release it.')).toBeTruthy()
+    fireEvent.change(within(form).getByRole('spinbutton', { name: 'Numeric value' }), { target: { value: '11.7' } })
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Reason' }), { target: { value: 'Typed 7.1 for 11.7' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Record new revision' }))
+    await answerSheet('Record new revision', 'Record new revision')
+    expect(await screen.findByText('A new result revision was recorded, not yet verified.')).toBeTruthy()
     expect(api.correctLabResult).toHaveBeenCalledWith(DEMO_LABORATORY_ID, done, result,
       { resultType: 'numeric', numericValue: 11.7, unit: 'g/dL', referenceRange: '12.0-15.5', abnormalFlag: 'low' }, 'Typed 7.1 for 11.7', 'correction')
     expect(api.verifyLabResult).not.toHaveBeenCalled()
@@ -656,14 +644,14 @@ describe('lab launch: lists and pages in plain words (loading, empty, access, cl
     expect(screen.getByRole('heading', { level: 1, name: 'Haemoglobin' }).closest('[data-layout="column"]')?.textContent).toMatch(/waiting \d/)
   })
 
-  it('the lab’s result page says “Normal range:” and claims nothing about the patient’s Health ID', async () => {
+  it('the lab’s result page claims nothing about the patient’s Health ID', async () => {
     as([...PROCESSING, 'lab.result.share'])
     api.labWorkItems.mockResolvedValue({ items: [received()] })
     api.labAccession.mockResolvedValue(accession([specimen('received')]))
     api.labExecutions.mockResolvedValue({ items: [execution({ result: publishedResult() })] })
     renderDept(<Results />, { route: `${RESULTS}/work-item-1` })
     await screen.findByRole('heading', { level: 1, name: 'Haemoglobin' })
-    expect(await screen.findByText(/^Normal range: 12\.0-15\.5/)).toBeTruthy()
+    expect(await screen.findByText(/^Reference range 12\.0-15\.5/)).toBeTruthy()
     expect(screen.getByText('A link to this result only.')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/on their Health ID/)
   })

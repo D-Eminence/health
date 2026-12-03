@@ -1,38 +1,45 @@
+import { formatDateTime } from '@hid/ui/display'
 import { EhrBadge, EhrButton, EhrCard } from '@hid/ui/ehr'
 import { useEffect, useState } from 'react'
 import { staffApi, type LabOrderReleasedResults, type LabResultRevision } from '../../../../staff/api'
-import { revisionValue, skipsVersions } from '../../../../staff/labRevisions'
-import { FLAG_WORDS } from '../../../departments/laboratory/labText'
+import { revisionValue, sameScientistCheck, skipsVersions } from '../../../../staff/labRevisions'
+import { labPaperLines, type LabPaperLine } from '../../parts/clinicalPrint'
+import { codeText, MoreDetails } from '../../parts/MoreDetails'
 import { ErrorBox } from '../../parts/Notices'
 import { releasedResultsRefusal } from './words'
 
+/** A date as classic's released results print it (staff/labRevisions.tsx dateText, Clinical.tsx:931). */
 function dateText(value: string | null | undefined) {
-  return value ? new Date(value).toLocaleString() : 'Not available'
+  return formatDateTime(value, 'Not available')
 }
 
 /**
- * A result's released versions, newest first: "Latest released result", then each earlier one it replaced, with why it
- * was changed. Only released versions reach a clinician (lab-executions.service.ts releasedView), so no status is shown,
- * and the newest is never called current: a correction waiting to be checked in the lab is not sent here.
- * Each flag in the lab's plain words (labText.ts); "not set" says nothing, so it is left out.
+ * Today's RevisionList (staff/labRevisions.tsx) in the design's list style, line for line: the value and Lab's flag
+ * in its words ("· critical candidate", "· high"), entry and release in classic's dates, the reference range and
+ * correction reason, and the self-check (owner decision 33.3): "Checked by the same scientist who entered it", with the
+ * scientist's reason where Lab sends one.
  */
 function Revisions({ revisions }: { revisions: readonly LabResultRevision[] }) {
-  const newestFirst = [...revisions].sort((a, b) => b.version - a.version)
   return (
     <ul className="hid-ehr-clinical-orders-revisions">
-      {newestFirst.map((revision, index) => (
-        <li key={revision.version} className="hid-ehr-clinical-orders-revision">
-          <div className="hid-ehr-clinical-orders-row">
-            <strong>{index === 0 ? 'Latest released result' : 'Earlier released result'}</strong>
-            {revision.verificationStatus === 'entered_in_error' ? <EhrBadge tone="critical">Entered in error</EhrBadge>
-              : index > 0 ? <EhrBadge tone="caution">Replaced</EhrBadge> : null}
-          </div>
-          <p>{revisionValue(revision)}{revision.abnormalFlag !== 'unknown' && FLAG_WORDS[revision.abnormalFlag] ? ` · ${FLAG_WORDS[revision.abnormalFlag]}` : ''}</p>
-          {revision.referenceRange ? <p>Normal range: {revision.referenceRange}</p> : null}
-          {revision.releasedAt ? <p>Released {dateText(revision.releasedAt)}</p> : null}
-          {revision.correctionReason ? <p>Why it was changed: {revision.correctionReason}</p> : null}
-        </li>
-      ))}
+      {revisions.map(revision => {
+        const same = sameScientistCheck(revision)
+        return (
+          <li key={revision.version} className="hid-ehr-clinical-orders-revision">
+            <div className="hid-ehr-clinical-orders-row">
+              <strong>Version {revision.version}</strong>
+              <EhrBadge tone={revision.releaseStatus === 'released' ? 'positive' : 'caution'}>{revision.releaseStatus.replaceAll('_', ' ')}</EhrBadge>
+              {revision.verificationStatus === 'entered_in_error' ? <EhrBadge tone="critical">Entered in error</EhrBadge> : null}
+            </div>
+            <p>{revisionValue(revision)} · {revision.abnormalFlag.replaceAll('_', ' ')}</p>
+            <p>Entered {dateText(revision.enteredAt)} · {revision.verificationStatus.replaceAll('_', ' ')}</p>
+            {revision.releasedAt ? <p>Released {dateText(revision.releasedAt)}</p> : null}
+            {revision.referenceRange ? <p>Reference range: {revision.referenceRange}</p> : null}
+            {revision.correctionReason ? <p>Reason: {revision.correctionReason}</p> : null}
+            {same ? <p>{same.text}{same.reason ? `. Their reason: ${same.reason}` : ''}</p> : null}
+          </li>
+        )
+      })}
     </ul>
   )
 }
@@ -41,11 +48,13 @@ function Revisions({ revisions }: { revisions: readonly LabResultRevision[] }) {
  * Today's ReleasedResults (Clinical.tsx) as a card under the lab request: read only when opened or refreshed, since
  * Lab audits every read; what was shown is hidden while it is read again.
  */
-export function ReleasedResults({ facilityId, requestId, revision, onRefresh }: {
+export function ReleasedResults({ facilityId, requestId, revision, onRefresh, onPrint }: {
   facilityId: string
   requestId: string
   revision: number
   onRefresh: () => void
+  /** Prints the released results shown (their latest released versions, none entered in error). */
+  onPrint?: (test: string, lines: readonly LabPaperLine[]) => void
 }) {
   const [released, setReleased] = useState<LabOrderReleasedResults | null>(null)
   const [loading, setLoading] = useState(false)
@@ -62,24 +71,35 @@ export function ReleasedResults({ facilityId, requestId, revision, onRefresh }: 
     return () => { active = false }
   }, [revision, facilityId, requestId])
 
+  const printable = released ? labPaperLines(released.results) : []
+  // The test by its name, or by its code when it was released with no name; the printed result names it the same way.
+  const named = released?.test.name?.trim() ?? ''
+  const code = released ? codeText(released.test.codeSystem, released.test.code) : ''
+  const testName = named || code
   return (
     <EhrCard title="Released results">
       <p>
         <EhrButton variant="quiet" size="sm" busy={loading} onClick={() => { if (!loading) onRefresh() }}>Refresh released results</EhrButton>
+        {onPrint && released && printable.length > 0 && !loading ? (
+          <EhrButton variant="secondary" size="sm" onClick={() => onPrint(testName, printable)}>Print result</EhrButton>
+        ) : null}
       </p>
       <div role="status">{loading ? <p>Loading released results…</p> : null}</div>
       {error ? <ErrorBox>{error}</ErrorBox> : null}
       {released ? released.results.length === 0 ? <p>No result released yet.</p> : (
         <>
-          <p>{released.test.name} · {released.test.codeSystem} {released.test.code} · accepted by Lab {new Date(released.acceptedAt).toLocaleString()}</p>
+          {/* The test by name; a test released with no name shows its code (it is all there is). */}
+          <p>{testName} · accepted by Lab {dateText(released.acceptedAt)}</p>
+          {/* The test's code under More details, not inline (owner decision 33.4). */}
+          {named && code ? <MoreDetails about={named}><span>Code: {code}</span></MoreDetails> : null}
           {released.results.map((result, index) => (
             <div key={result.id} className="hid-ehr-clinical-orders-result">
               <div className="hid-ehr-clinical-orders-row">
                 <strong>Result {index + 1}</strong>
                 <EhrBadge tone={result.status === 'entered_in_error' ? 'critical' : 'positive'}>{result.status === 'entered_in_error' ? 'Entered in error' : 'Released'}</EhrBadge>
               </div>
-              {result.status === 'entered_in_error' ? <p>Don’t use this result: the lab marked it as entered in error.</p> : null}
-              {skipsVersions(result.revisions) ? <p className="hid-ehr-clinical-orders-muted">Some versions were never released, so they aren’t shown.</p> : null}
+              {result.status === 'entered_in_error' ? <p>The latest released version was marked entered in error: do not use it.</p> : null}
+              {skipsVersions(result.revisions) ? <p className="hid-ehr-clinical-orders-muted">Version numbers skip revisions that were never released; those are not shown.</p> : null}
               <Revisions revisions={result.revisions} />
             </div>
           ))}

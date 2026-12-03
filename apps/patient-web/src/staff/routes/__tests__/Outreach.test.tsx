@@ -128,6 +128,16 @@ const commands = () => api.createOutreachCase.mock.calls.map(call => call[2] as 
  * it is created; a different case gets a new one.
  */
 describe('creating a registration case', () => {
+  // Said from the case Outreach answers with, as the blue page says it: a command sent again can answer with a case
+  // that has been linked since.
+  it('says a created case by the status it comes back with', async () => {
+    api.createOutreachCase.mockResolvedValue({ ...pendingCase, status: 'identity_resolved' })
+    render(<Outreach />)
+    await press(await fillCase({ fullName: 'Amaka Obi', sex: 'female', age: '34' }))
+    expect(await screen.findByText('Registration case created. Its status is linked.')).toBeTruthy()
+    expect(screen.queryByText(/^Registration case created\. It stays pending/)).toBeNull()
+  })
+
   it('sends the case with a new command, and says it was created', async () => {
     api.createOutreachCase.mockResolvedValue(pendingCase)
     render(<Outreach />)
@@ -137,7 +147,7 @@ describe('creating a registration case', () => {
       ageYears: 34, phone: '0803 000 0000', operationalNotes: 'Met at the market clinic' }])
     expect(commands()[0]!.localCommandId).toMatch(UUID)
     expect(commands()[0]!.temporaryPatientId).toMatch(/^tmp_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
-    expect(await screen.findByText('Registration case created for identity resolution.')).toBeTruthy()
+    expect(await screen.findByText('Registration case created. It stays pending until it is linked to a verified Health ID patient.')).toBeTruthy()
     expect(api.outreachCases).toHaveBeenCalledTimes(2)
   })
 
@@ -163,7 +173,7 @@ describe('creating a registration case', () => {
     // A different case: the age was mistyped.
     api.createOutreachCase.mockResolvedValueOnce(pendingCase)
     await press(await fillCase({ age: '43' }))
-    await screen.findByText('Registration case created for identity resolution.')
+    await screen.findByText('Registration case created. It stays pending until it is linked to a verified Health ID patient.')
     // The next case, though its details match the last.
     api.createOutreachCase.mockResolvedValueOnce(pendingCase)
     await press(await fillCase({ fullName: 'Amaka Obi', sex: 'female', age: '43' }))
@@ -243,6 +253,34 @@ describe('what the new registration case form says', () => {
   })
 })
 
+describe('what a case and a campaign say', () => {
+  // Owner's answer on IDs: no screen shows a UUID, a short form of one, or a code. A case reads by its person, age, sex
+  // and date, with its status in words; a campaign by its status in words; a member by their role in words.
+  it('shows no case, temporary patient or membership ID, and no status, sex or role code', async () => {
+    api.outreachCases.mockResolvedValue([pendingCase])
+    render(<Outreach />)
+    await screen.findByText('Amaka Obi')
+    expect((await screen.findAllByText(/^Health worker · Added /)).length).toBe(2)
+    expect(screen.getByText('Waiting to link')).toBeTruthy()
+    expect(screen.getByText('Running')).toBeTruthy()
+    expect(screen.getByText('Not started')).toBeTruthy()
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('34 years · Female · ')
+    for (const hidden of ['••••', 'Temporary ID', 'Membership', 'identity resolution', 'health worker', 'female', 'c0000000', 'member-1'])
+      expect(text).not.toContain(hidden)
+    expect(text).toContain('A temporary registration stays pending until it is linked to a verified Health ID patient.')
+    // The campaign badges say Running and Not started, never the stored status.
+    expect(screen.queryByText('active')).toBeNull()
+    expect(screen.queryByText('planned')).toBeNull()
+    // Link verified existing patient: asked for by a plain label, with Health ID's own note and no internal terms.
+    fireEvent.click(screen.getByText('Link verified existing patient'))
+    const form = screen.getByLabelText(/^Patient ID/).closest('form')!
+    expect(within(form).getByText('Health ID checks that you may open this patient and that the case hasn’t changed since you opened it.')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('The server checks')
+    expect(document.body.innerHTML).not.toMatch(/uuid|canonical/i)
+  })
+})
+
 describe('linking a registration case to an existing patient', () => {
   const PATIENT = 'a0000000-0000-4000-8000-000000000001'
 
@@ -251,7 +289,7 @@ describe('linking a registration case to an existing patient', () => {
     api.linkExistingOutreachCase.mockResolvedValue({ ...pendingCase, status: 'identity_resolved', rowVersion: 4 })
     render(<Outreach />)
     fireEvent.click(await screen.findByText('Link verified existing patient'))
-    fireEvent.change(screen.getByLabelText(/^Canonical patient ID/), { target: { value: ` ${PATIENT} ` } })
+    fireEvent.change(screen.getByLabelText(/^Patient ID/), { target: { value: ` ${PATIENT} ` } })
     fireEvent.change(screen.getByLabelText(/^Resolution reason/), { target: { value: ' Same name, age and phone as the Health ID record ' } })
     await press(screen.getByRole('button', { name: 'Link existing patient' }))
     await waitFor(() => expect(api.linkExistingOutreachCase).toHaveBeenCalledWith('facility-1', pendingCase, PATIENT,
@@ -264,14 +302,14 @@ describe('linking a registration case to an existing patient', () => {
     api.outreachCases.mockResolvedValue([pendingCase])
     render(<Outreach />)
     fireEvent.click(await screen.findByText('Link verified existing patient'))
-    fireEvent.change(screen.getByLabelText(/^Canonical patient ID/), { target: { value: PATIENT } })
+    fireEvent.change(screen.getByLabelText(/^Patient ID/), { target: { value: PATIENT } })
     fireEvent.change(screen.getByLabelText(/^Resolution reason/), { target: { value: ' short  ' } })
     fireEvent.submit(screen.getByRole('button', { name: 'Link existing patient' }).closest('form')!)
     // Refused at the reason field (PEHR-04), which takes focus, so its description says why.
     const reason = screen.getByLabelText(/^Resolution reason/)
     await waitFor(() => expect(document.activeElement).toBe(reason))
     expect(reason.getAttribute('aria-invalid')).toBe('true')
-    expect(document.getElementById(reason.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Enter a canonical patient ID and a reason of at least 8 characters.')
+    expect(document.getElementById(reason.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Enter the patient ID and a reason of at least 8 characters.')
     expect(api.linkExistingOutreachCase).not.toHaveBeenCalled()
   })
 
@@ -356,5 +394,49 @@ describe('who can open Outreach', () => {
     const heading = screen.getByRole('heading', { level: 1, name: 'Outreach unavailable' })
     expect(heading.parentElement?.textContent).toBe('Outreach unavailableChoose a facility under “Working at” first.')
     expect(api.outreachCases).not.toHaveBeenCalled()
+  })
+})
+
+/** Owner rule (IDs on screen): a case, its temporary record and a campaign member are said in words, never by an id. */
+describe('outreach names no ids', () => {
+  it('shows a case and its temporary record without the case’s or the temporary record’s id', async () => {
+    api.outreachCases.mockResolvedValue([{ ...pendingCase, id: 'c1a5e111-1111-4111-8111-111111111111' }])
+    render(<Outreach />)
+    expect(await screen.findByText('Amaka Obi')).toBeTruthy()
+    // The temporary record is not shown at all (main's answer on IDs), so no part of its id can be.
+    expect(document.body.textContent).not.toMatch(/••••|111111\b|tmp_|000001\b/)
+  })
+
+  it('names a campaign member by role, never by membership id', async () => {
+    api.outreachCampaignMembers.mockImplementation(async (_facilityId: string, campaignId: string) =>
+      [{ id: `${campaignId}-membership`, campaignId, membershipId: 'm2222222-2222-4222-8222-222222222222', role: 'health_worker', createdAt: '2026-01-01T00:00:00.000Z' }])
+    render(<Outreach />)
+    await waitFor(() => expect(api.outreachCampaignMembers).toHaveBeenCalled())
+    // Each member is their role and when they were added.
+    await waitFor(() => expect(screen.getAllByText(/^Health worker · Added /).length).toBeGreaterThan(0))
+    expect(document.body.textContent).not.toMatch(/Membership|••••|222222\b|health worker|health_worker/)
+  })
+
+  it('names a member with a role it has no word for as a member, never by the role’s code', async () => {
+    api.outreachCampaignMembers.mockImplementation(async (_facilityId: string, campaignId: string) =>
+      [{ id: `${campaignId}-membership`, campaignId, membershipId: 'm3333333-3333-4333-8333-333333333333', role: 'field_supervisor', createdAt: '2026-01-01T00:00:00.000Z' }])
+    render(<Outreach />)
+    await waitFor(() => expect(screen.getAllByText(/^Member · Added /).length).toBeGreaterThan(0))
+    expect(document.body.textContent).not.toMatch(/field.supervisor/i)
+  })
+
+  it('says a case’s and a campaign’s status in words, never the server’s status word', async () => {
+    api.outreachCases.mockResolvedValue([pendingCase])
+    render(<Outreach />)
+    expect(await screen.findByText('Amaka Obi')).toBeTruthy()
+    // The running campaign is named twice once the case form's campaign choice has loaded: in the list and as an option.
+    await screen.findAllByText('Ikeja screening week')
+    expect(screen.getByText('Waiting to link')).toBeTruthy()
+    expect(screen.getByText('Running')).toBeTruthy()
+    expect(screen.getByText('Not started')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/identity resolution pending|identity_resolution_pending/)
+    // The campaign badges say words, not the server's "active" or "planned".
+    expect(screen.queryByText('active')).toBeNull()
+    expect(screen.queryByText('planned')).toBeNull()
   })
 })

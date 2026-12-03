@@ -33,8 +33,11 @@ export type EndpointAuth = { readonly kind: 'public' | 'authenticated' }
  * and can't complete), which no hid-system release serves yet; and phone and
  * computer notifications (B6, hid-system 0097 on `staging-novu-ci-20261005`:
  * the patient's push subscriptions), which answer 404 until the owner configures
- * the push keys as well: callers treat a 404 as "not available yet" and show
- * nothing.
+ * the push keys as well; Outreach campaign management's governance and
+ * campaign staff reads (hid-system#222, migration 0111); and Migrate learning's
+ * "Reading quality" counts, Session B's per-facility OCR quality summary, on a
+ * hid-system branch and not on main yet: callers treat a 404 as "not available
+ * yet" and show nothing.
  */
 export type ContractStatus = 'surface-verified' | 'proposed'
 export interface EndpointDescriptor {
@@ -94,15 +97,99 @@ const PARITY_B3 = 'Served by hid-system staging-novu-ci-20261005 from migration 
 const PARITY_B4 = 'Novu only, hid-system 0095 (patient parity B4, sharing); not served by hid-system main, and a backend before 0095 '
   + '(or with sharing switched off) answers 404, which the portal takes as not offered.'
 /** Account deletion (hid-1.0 parity B5): hid-system main's 0064 routes, which Novu serves from 0096 under the same paths. */
+/** Allergies (EHR clinical safety): served from hid-system 0117; a backend before it answers 404, which the chart takes as not offered. */
+const ALLERGIES_0117 = 'Novu: hid-system 0117 (allergies); 404 before, when the chart shows the patient-reported allergies only. '
+  + 'Direct care only (X-Purpose-Of-Use: direct-care) at the selected facility.'
+/**
+ * The reasons given to go ahead over an allergy warning, stored with a prescription (hid-system#218 at 7fbb04aa). The
+ * website reads them from the existing answers; an EHR before 7fbb04aa sends no such member.
+ */
+const PRESCRIPTION_ALLERGY_ACKNOWLEDGEMENTS = 'From hid-system#218 at 7fbb04aa (0117) each prescription read (every list item, and the '
+  + 'one-prescription GET; never a write answer) also carries allergyAcknowledgements: the reasons given to go ahead over an '
+  + 'allergy warning, oldest first, [] when none, each { id, stage (create, activate, resume, send, or handoff: given when '
+  + 'handing an active prescription to this facility\'s Pharmacy), reason, createdBy (an account id), createdByMembershipId '
+  + '(the membership at this facility: "you" when it is the session\'s membership here), createdAt, '
+  + 'matchedRecordedAllergyIds, patientReportedMatched, patientReportedTerms }. The member absent comes from an '
+  + 'EHR without the allergy check, where no warning can have been overridden, so the page says nothing about overrides; '
+  + 'a member that is there but can\'t be read means whether a warning was overridden can\'t be shown, never "none".'
+/** A patient's records imported from paper, listed by Lab and Pharmacy: proposed, 404 until served. */
+const PAPER_RECORD_LISTS = 'Not served by hid-system yet (404 until it is). Direct care at the working facility.'
+const RELEASE_A = 'Served by hid-system staging-novu-ci-20261005 from Release A (migrations 0128-0137); not served by hid-system '
+  + 'main, which answers 404. '
 const ACCOUNT_DELETION_NOTE = 'Novu: hid-system 0096; 404 before'
+/**
+ * The emergency department board (hid-system ED-1, migrations 0163 and 0164; backend release I, hid-system#358, live
+ * since 1 Dec 2026 and switched off): an ehr-api before it answers 404, and while the service flag
+ * ED_BOARD_ENABLED is off every route answers 503 ED_BOARD_NOT_AVAILABLE. Direct care at the X-Facility-ID facility (an
+ * arrival from an emergency search's matchRef sends emergency). Every route also needs 0135's ehr.encounter.read and
+ * ehr.encounter.write. No Health ID or NIN in any path, query, body or answer.
+ */
+const ED_1 = 'hid-system ED-1 (0163-0164, backend release I: hid-system#358, live, switched off): 404 before it, 503 '
+  + 'ED_BOARD_NOT_AVAILABLE while ED_BOARD_ENABLED is off. X-Facility-ID, direct-care; every write an Idempotency-Key.'
+/** ED-1's codes, each with 0135's waiting-list pair (the backend checks all of them). */
+const ed = (method: EndpointMethod, code: string) => one(method, code, 'ehr.encounter.read', 'ehr.encounter.write')
+/**
+ * Appointments (hid-system APPT-1, migrations 0155 and 0156; backend release H, hid-system#354). Built on
+ * claude/release-h-appointments and not live: an ehr-api before it answers 404, and while the service flag
+ * APPOINTMENTS_ENABLED is off every route answers 503 APPOINTMENTS_NOT_AVAILABLE. Staff routes are direct care at the
+ * X-Facility-ID facility. No Health ID or NIN in any path, query or answer.
+ */
+const APPT_1 = 'hid-system APPT-1 (0155-0156, backend release H: hid-system#354, not live): 404 before it, 503 '
+  + 'APPOINTMENTS_NOT_AVAILABLE while APPOINTMENTS_ENABLED is off. X-Facility-ID, direct-care.'
+/** The day list and the call list take ids and a day only: a Health ID or NIN is refused before it reaches an address. */
+const APPT_NO_ID_QUERY: Partial<Record<EndpointMethod, readonly string[]>> = { GET: ['healthId', 'nin', 'phone'] }
 /**
  * "Notifications on this device" (B6, contract b6-contract.md §3): payload-free Web Push, the subscription stored by
  * Identity. Served by Novu from hid-system 0097, and only once the owner has configured the push keys: before that, and
  * on a backend before 0097, each route answers 404, which the portal takes as not offered (the section is hidden).
  */
 const WEB_PUSH_NOTE = 'Novu: hid-system 0097 (B6); 404 before, and while push is not configured'
+/**
+ * Collected sign-up fields (hid-system 0114, owner: "allow trading name, all fields required"): facility sign-up's role,
+ * phone and facility details, Facility setup's facility profile, and patient registration's desk fields. Novu only.
+ * Released in three steps (hid-system docs/INTERFACE_CONTRACT.md section 43.0): the 0114 backend, which takes the new sign-up and desk fields all or none (a
+ * partial set is refused) so the live website keeps working; then this website, which always sends every one; then a
+ * follow-up backend that makes them required in the API. Before 0114 Identity refuses them as unknown fields.
+ */
+const COLLECTED_FIELDS = 'hid-system 0114 (claude/collect-signup-fields-be): Novu only; not served by hid-system main. '
+  + 'The new sign-up and desk fields are all or none until the follow-up release makes them required.'
 const CHAT_NOTE = `${NOT_ON_MAIN} The screen is off unless the build turns it on.`
+/**
+ * Outreach campaigns managed by their own admins (ADR-045 option B, hid-system#222, migration 0111): from then Identity
+ * accepts outreach.campaign.write, and only a campaign's admins open, close or add members to it (403
+ * OUTREACH_CAMPAIGN_ADMIN_REQUIRED otherwise). Not served before (404): the page then offers no campaign management.
+ */
+const OUTREACH_CAMPAIGN_ADMINS = 'Outreach campaign admins (hid-system#222, 0111); 404 before, and the page then offers no campaign management.'
+/**
+ * Open sign-up to run outreach on outreach. (owner decisions of 11 November 2026; hid-system identity-api
+ * OutreachOrganiserController, OutreachInvitationsController and OutreachOrganisersAdminController, with the database's
+ * "outreach organisers" migration): proposed, not served by any hid-system release yet. Callers treat a 404 as "not
+ * open" and show nothing else; every sign-up route also answers 423 OUTREACH_ORGANISER_SIGNUP_UNAVAILABLE while the
+ * control outreach_organiser_signup_enabled (seeded off) is off.
+ */
+const OUTREACH_SIGNUP = 'Open sign-up on outreach. (proposed: identity-api outreach organisers); not served by hid-system main (404).'
+/**
+ * The same POST on a Novu build (hid-system staging-novu-ci-20261005, "Patient chat safety PR 1", #167): the staging
+ * contract, no notice or idempotency key.
+ */
+const NOVU_PATIENT_CHAT_NOTE = 'Novu (staging-novu-ci-20261005, hid-system #167): { question (1 to 500) } answers '
+  + "{ status: 'ready' | 'preparing', answer, sources, coverage? }; the answer ends with the server's \"Talk to your doctor\" "
+  + 'lines and sources lists only the cited ones, each with originLabel. 400 INVALID_QUESTION; 429 PATIENT_CHAT_RATE_LIMITED; '
+  + '409 CHAT_SOURCES_CHANGED, CHAT_CONVERSATION_CHANGED or CHAT_ACCESS_CHANGED (ask again); 503 PATIENT_CHAT_UNAVAILABLE or '
+  + 'PATIENT_CHAT_DISABLED.'
 /** docs/POINT_OF_CARE_SPEC.md: proposed, not served by any hid-system release yet; callers treat a 404 as "not switched on". */
+/**
+ * Patient billing release 1 with pharmacy point-of-care stock (hid-system BILL-1, migrations 0162-0167, provisional; Release
+ * D; docs/EHR_PLANNED_CONTRACT.md "BILL-1" on claude/sprint-billing-backend, not live). ehr-api serves the commercial
+ * billing paths (the gateway's BILL-9 prefixes) and pharmacy-api stock and counter sales. A backend before 0162 answers 404,
+ * and while COMMERCIAL_BILLING_ENABLED is off every route answers 404 BILLING_NOT_AVAILABLE at a real facility (the four
+ * demo facilities and the sealed QA facility are on): callers treat both as "not switched on". X-Facility-ID; routes that
+ * show patients need X-Purpose-Of-Use: healthcare-operations; every write takes an Idempotency-Key. No Health ID or NIN in
+ * any path or query: a `q` shaped like one is refused 400 BILLING_SEARCH_TEXT_NOT_ALLOWED. Money is kobo, a day the Lagos day.
+ */
+const BILL_1 = 'BILL-1 (hid-system 0162-0167, Release D; claude/sprint-billing-backend, not live): 404 before it, 404 '
+  + 'BILLING_NOT_AVAILABLE while switched off at a real facility. X-Facility-ID, X-Purpose-Of-Use healthcare-operations; '
+  + 'Idempotency-Key on every write.'
 const POINT_OF_CARE = 'Point of care (docs/POINT_OF_CARE_SPEC.md); not served by hid-system yet (404). Every POST takes Idempotency-Key.'
 const STAFF_CHAT_NOTE = 'Staff sessions holding ehr.record-chat.use, for direct care only (X-Purpose-Of-Use: direct-care, never break-glass). '
   + 'Off by default in hid-system (ADR-069, 0101): 503 RECORD_CHAT_DISABLED until RECORD_CHAT_STAFF_ENABLED and the platform control are on.'
@@ -362,8 +449,11 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     `${RECORD_CHAT_NOTE} 200 { available: false } while off; no model call.`),
   r('ehr.patientChat','ehr','/api/v1/ehr/me/chat',P,false,undefined,
     `${RECORD_CHAT_NOTE} Needs Idempotency-Key (16 to 128 URL-safe characters) and { question (1 to 1000), noticeVersion } `
-    + 'taken from availability (428 CHAT_NOTICE_REQUIRED otherwise).'),
-  proposed(r('ehr.patientChatSource','ehr','/api/v1/ehr/me/chat/sources/:kind/:sourceId',G,false,undefined,CHAT_NOTE)),
+    + 'taken from availability (428 CHAT_NOTICE_REQUIRED otherwise). ' + NOVU_PATIENT_CHAT_NOTE),
+  proposed(r('ehr.patientChatSource','ehr','/api/v1/ehr/me/chat/sources/:kind/:sourceId',G,false,undefined,
+    `${CHAT_NOTE} From hid-system #167 (staging-novu-ci-20261005): only a source the current saved answer cites, as `
+    + '{ kind, id, kindLabel, title, recordedAt, effectiveAt, originLabel, provenance, items: [{ label, value }], notices }; '
+    + 'anything else 404 CHAT_SOURCE_UNAVAILABLE, and 503 CHAT_HISTORY_SOURCE_UNAVAILABLE while a service it needs is down.')),
   r('ehr.staffPatientChatAvailability','ehr','/api/v1/ehr/patients/:patientId/chat/availability',G,false,one('GET','ehr.record-chat.use'),
     `${STAFF_CHAT_NOTE} 200 { available: false } while off; otherwise names the categories this member's permissions let chat read (released) and the rest (withheld, Lab always among them). No model call.`),
   r('ehr.staffPatientChat','ehr','/api/v1/ehr/patients/:patientId/chat',P,false,one('POST','ehr.record-chat.use'),
@@ -524,6 +614,35 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   r('identity.facilityAudit','identity','/api/v1/audit/events',G,false,one('GET','audit.read'),
     'Gateway routes this path to Identity. Requires healthcare-operations purpose and active facility.'),
   r('identity.patientLookup','identity','/api/v1/identity/patient-lookup',P,false,one('POST','identity.patient.read')),
+  // Release A on hid-system staging-novu-ci-20261005 (identity-api 4c843270, migrations 0131 and 0132): staff patient search,
+  // emergency search, and opening this facility's own patient without a PIN. Keys and Health IDs go in the POST bodies,
+  // never in an address; a search card carries a matchRef, never a Health ID or a patient id.
+  proposed(r('identity.patientSearch','identity','/api/v1/identity/patient-search',P,false,one('POST','identity.registration.write'),
+    'Release A (0132, ID-3a) on hid-system staging-novu-ci-20261005; not served by hid-system main. X-Facility-ID, '
+    + 'direct-care. Body { firstName?, lastName?, dateOfBirth?, healthId?, phone? } (the strong and weak key rule); 200 '
+    + '{ mode, outcome: found | no_match | no_such_patient | too_many, reach: everywhere | here, message, patients: [{ matchRef, '
+    + 'matchRefExpiresAt, fullName, sex, dateOfBirth, healthIdLast4, ninStatus }] }. 400 PATIENT_SEARCH_TOO_BROAD, '
+    + 'PATIENT_SEARCH_PHONE_INVALID, PATIENT_SEARCH_DATE_INVALID; 429 PATIENT_SEARCH_LIMITED; 503 PATIENT_SEARCH_UNAVAILABLE.')),
+  proposed(r('identity.patientEmergencySearch','identity','/api/v1/identity/patient-search/emergency',P,false,
+    one('POST','identity.break-glass.write'),
+    'Release A (0132, ID-3b) on hid-system staging-novu-ci-20261005; not served by hid-system main. X-Facility-ID, '
+    + 'emergency. Body exactly { firstName, lastName, dateOfBirth, reason (8-500) }; the same answer with mode emergency and '
+    + 'at most 5 cards. The cards give no access: break-glass sends a card\'s matchRef with its own reason (ID-5). 400 '
+    + 'EMERGENCY_SEARCH_REASON_REQUIRED, 423 BREAK_GLASS_DISABLED, 429 PATIENT_SEARCH_LIMITED.')),
+  // An unknown patient's record (hid-system ID-7, 0145, Release B on staging-novu-ci-20261005; not served by hid-system
+  // main). The emergency board's New arrival makes one and puts it on the board by its patientId; only "make one" is called.
+  proposed(r('identity.unknownPatients','identity','/api/v1/identity/unknown-patients',P,false,
+    one('POST','identity.registration.write'),
+    'hid-system ID-7 (0145). X-Facility-ID, healthcare-operations (also purpose in the body), with an Idempotency-Key. Body '
+    + '{ gender, estimatedAgeYears? (0-120), unknownReason, arrivalNote? (1-1000, encrypted) }. 201 { patientId, recordKind: '
+    + 'unknown, label, displayName, sex, dateOfBirth, dateOfBirthEstimated, ninStatus, status, version, hid (this answer '
+    + 'only, for the wristband), replayed }. A sealed demo facility is refused.')),
+  proposed(r('identity.ownFacilityAccess','identity','/api/v1/identity/own-facility-access',P,false,
+    one('POST','identity.patient.open-own-facility'),
+    'Release A (0131, ID-4) on hid-system staging-novu-ci-20261005; not served by hid-system main. X-Facility-ID, '
+    + 'direct-care. Body exactly one of { hid } or { patientId }; 200 { consentGrantId, patientId, status, expiresAt, '
+    + 'existingGrant, authorization: { basis: own-facility, scope: write_records, purpose: direct-care } } for 24 hours. '
+    + 'Doctors, nurses and clinicians only. 404 PATIENT_NOT_FOUND; 403 OWN_FACILITY_ACCESS_REFUSED.')),
   r('identity.authorization','identity','/api/v1/identity/authorization/check',P,false,one('POST','identity.authorization.check')),
   r('identity.consentStatus','identity','/api/v1/identity/consent-status',P,false,one('POST','identity.consent.read')),
   // The clinician's side of patient sharing (hid-1.0 parity B4, hid-system 0095 on Novu): the provider portal's Patients page.
@@ -540,8 +659,48 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'replayed }; the patient then confirms. 404 SHARE_INVITATION_NOT_FOUND, 403 SHARE_PROVIDER_NOT_ELIGIBLE, 409 '
     + 'SHARE_INVITATION_NOT_PENDING.')),
   r('identity.registrationCapabilities','identity','/api/v1/identity/registration-capabilities',G,false,one('GET','identity.registration.write')),
-  r('identity.resolveNin','identity','/api/v1/identity/nin/resolve',P,false,one('POST','identity.registration.write')),
+  r('identity.resolveNin','identity','/api/v1/identity/nin/resolve',P,false,one('POST','identity.registration.write'),
+    `${COLLECTED_FIELDS} Body { nin, firstName, lastName, dateOfBirth, gender?, purpose } and, all or none from 0114 (required `
+    + 'after the follow-up release; the website always sends them), the desk fields { phone, addressLine, city, stateCode, lga, hasExistingHealthId, existingHealthId (exactly when '
+    + 'hasExistingHealthId) }; the answer adds contactRecorded. Allergies are refused as an unknown field.'),
+  // hid-system 0130 (ID-2, owner Q106): registration at the desk without a NIN, docs/INTERFACE_CONTRACT.md ID-2.
+  r('identity.registrationWithoutNin','identity','/api/v1/identity/registration-cases/without-nin',P,false,
+    one('POST','identity.registration.write'),
+    'X-Facility-ID, healthcare-operations, Idempotency-Key. Body { firstName, lastName, dateOfBirth, gender?, noNinReason, purpose, '
+    + 'phone, addressLine, city, stateCode, lga (together; all or none for noNinReason child), hasExistingHealthId, existingHealthId '
+    + '(exactly when hasExistingHealthId) }; 201 { caseId, status, version, outcome: registered | sent_for_review, identityEvidence: '
+    + 'none, ninStatus, replayed, patient? }. 400 PHONE_REQUIRED, NOT_A_CHILD, REGISTRATION_WITHOUT_NIN_INVALID; 403 '
+    + 'REGISTRATION_WITHOUT_NIN_DENIED, REGISTRATION_WITHOUT_NIN_NOT_AVAILABLE; 409 IDEMPOTENCY_KEY_REUSED; 503 '
+    + 'REGISTRATION_WITHOUT_NIN_UNAVAILABLE.'),
+  // SX-10 (hid-system a30888a6; evidence from 0130): the desk's registrations and, for approvers, the facility's.
+  { ...r('identity.registrationCases','identity','/api/v1/identity/registration-cases',G,false,one('GET','identity.registration.write'),
+    'X-Facility-ID, X-Purpose-Of-Use (direct-care, emergency or healthcare-operations). Query only view (mine, the default, '
+    + 'or facility, which also needs identity.registration.approve), status, evidence (none or nin), limit (1 to 100, 50 by '
+    + 'default) and cursor; any other key is 400 VALIDATION_FAILED. 200 { view, cases: [{ caseId, status, version, '
+    + 'candidateCount, contactRecorded, ninStatus, identityEvidence, patient?, fullName, dateOfBirth, createdAt, updatedAt, '
+    + 'createdByMe, createdByMembershipId, createdByName }], nextCursor }, newest first. createdByName (hid-system #340) is '
+    + 'the starter\'s name by SX-9\'s rule (login display name, else staff full name, trimmed), null once the login is '
+    + 'deleted or neither is set; a name only, no contact, account, role or licence. The page shows it, else "Started by '
+    + 'you" on the member\'s own, and reads an answer without it (an Identity before #340) as no name; it does not read '
+    + 'createdByMembershipId. 400 REGISTRATION_CASE_CURSOR_INVALID; '
+    + '403 REGISTRATION_CASE_LIST_DENIED (view facility without approve).'),
+  forbiddenQuery: { GET: ['hid', 'healthId', 'nin'] } },
   r('identity.registrationCase','identity','/api/v1/identity/registration-cases/:caseId',G,false,one('GET','identity.registration.write')),
+  // hid-system 0138 (ID-6, Akos P0-1, Release B): "Verify NIN later", the desk's QoreID check of a NIN added to this
+  // facility's own patient registered without one, docs/INTERFACE_CONTRACT.md ID-6.
+  r('identity.linkPatientNin','identity','/api/v1/identity/patients/:patientId/nin',P,false,one('POST','identity.registration.write'),
+    'X-Facility-ID, healthcare-operations, Idempotency-Key (kept for a retry of the same NIN, new for another). Body exactly '
+    + '{ nin, purpose: healthcare-operations }: the NIN only ever in the body, never the path. This facility\'s own patients '
+    + 'only (0131 own-facility basis); a consent grant does not allow it. Offered while registration-capabilities answers '
+    + 'nin.available true. 200 { patientId, outcome: nin_linked | already_linked, ninStatus: verified, message, replayed }, never '
+    + 'the NIN. 400 VALIDATION_FAILED, IDEMPOTENCY_KEY_REQUIRED, PURPOSE_OF_USE_REQUIRED; 403 PERMISSION_DENIED, '
+    + 'NIN_LINK_NOT_PERMITTED; 404 PATIENT_NOT_FOUND; 409 PATIENT_ALREADY_HAS_NIN, PATIENT_NOT_IDENTIFIED, NIN_LINK_TRY_LATER, '
+    + 'NIN_ON_ANOTHER_RECORD, NIN_CHECK_IN_PROGRESS, NIN_CHECK_HELD (retryAfterSeconds), IDEMPOTENCY_KEY_REUSED; 422 '
+    + 'NIN_VERIFICATION_FAILED (Q117); 429 QOREID_RATE_LIMITED. Every 502, 503 and 504 reaches the browser as the gateway\'s 503 '
+    + 'UPSTREAM_UNAVAILABLE. 409 PATIENT_ALREADY_HAS_NIN carries two answers told apart only by detail, read word for word: '
+    + '"This patient already has a verified NIN." (shown as NIN Verified) and "This patient\'s earlier records hold a different '
+    + 'NIN. Ask Health ID support to review it." (not verified). Any other detail is shown as neither and never as NIN Verified; '
+    + 'Identity rewording either needs this website to change with it, or a code of its own for the second.'),
   r('identity.registrationApprove','identity','/api/v1/identity/registration-cases/:caseId/approve-new',P,false,one('POST','identity.registration.approve')),
   r('identity.registrationEnroll','identity','/api/v1/identity/registration-cases/:caseId/enroll',P,false,one('POST','identity.registration.approve')),
   r('identity.registrationLink','identity','/api/v1/identity/registration-cases/:caseId/link-existing',P,false,one('POST','identity.registration.approve')),
@@ -561,6 +720,30 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     `${STAFF_ROUTE} The administrator's own licence, only before support's review (409 FACILITY_ALREADY_REVIEWED after). `
     + 'Body { licenceBody (MDCN, NMCN, MLSCN or PCN), licenceNumber (3 to 100) }; 200 { licenceBody, numberHint, '
     + 'recordedAt }. 400 ADMINISTRATOR_LICENCE_INVALID, 403 STAFF_MANAGEMENT_NOT_ADMINISTRATOR.')),
+  // The facility's details (hid-system 0114, hid-system docs/INTERFACE_CONTRACT.md section 43.4): read and saved by Facility setup.
+  proposed(r('identity.facilityProfile','identity','/api/v1/identity/facility-profile',GP,false,
+    { GET: ['workforce.manage'], POST: ['workforce.manage'] },
+    `${COLLECTED_FIELDS} Staff session with X-Facility-ID (healthcare-operations) and workforce.manage, CSRF on POST; only `
+    + 'at a self-signed-up facility (403 STAFF_MANAGEMENT_NOT_AVAILABLE otherwise; 403 PERMISSION_DENIED). GET 200 with '
+    + 'ETag: { facility { id, name, reviewState }, version (0 with no profile), profile | null }. POST (not PUT: the API\'s '
+    + 'CORS allows GET and POST) takes If-Match "<version>" and an Idempotency-Key, body FacilityProfile, every field '
+    + 'required: 200 { facilityId, version, changedFields, replayed }. 412 VERSION_CONFLICT, 428 IF_MATCH_REQUIRED, 409 '
+    + 'IDEMPOTENCY_KEY_REUSED or FACILITY_PROFILE_SEALED, 400 VALIDATION_FAILED or FACILITY_PROFILE_INVALID, 503 '
+    + 'FACILITY_PROFILE_UNAVAILABLE.')),
+  // SX-9 (hid-system staging-novu-ci-20261005): the working facility's members' names by membership, for "Accepted by
+  // <name>" on Pharmacy (ORD-4). Any member active at the facility; no permission beyond membership.
+  // Appointments' printable call list (APPT-1 route 11, 0156): Identity holds the contact key, so it reads the phone.
+  { ...proposed(r('identity.appointmentCallList','identity','/api/v1/identity/appointment-call-list',G,false,
+    one('GET','ehr.appointment.write'),
+    `${APPT_1} ?day=YYYY-MM-DD[&clinicId][&clinicianMembershipId]: this facility's booked appointments that day, at most 500, `
+    + '{ items: [{ appointmentId, startsAt, clinicName, clinicianMembershipId, fullName, healthIdLast4, phone (E.164 or '
+    + 'null), phoneSource (facility_contact or null) }] }. No reason, visit type or date of birth.')),
+  requiredQuery: { GET: ['day'] }, forbiddenQuery: APPT_NO_ID_QUERY },
+  proposed(r('identity.facilityStaffNames','identity','/api/v1/identity/facility-staff-names',G,false,undefined,
+    'hid-system SX-9 (staging-novu-ci-20261005). X-Facility-ID required (400 FACILITY_REQUIRED; 403 FACILITY_ACCESS_DENIED; '
+    + '403 PATIENT_SCOPE_DENIED), read as healthcare-operations whatever X-Purpose-Of-Use says. Query membershipIds: up to 100 '
+    + 'comma-separated UUIDs (400 VALIDATION_FAILED). 200 { facilityId, staff [{ membershipId, name (null for a deleted '
+    + 'login: "Former staff member"), current }], complete }.')),
   // One-person lab (owner decision 33.3, hid-system 0111): the facility administrator's switch.
   proposed(r('identity.facilitySettings','identity','/api/v1/identity/facility-settings',G,false,one('GET','organization.manage'),
     `${FACILITY_SETTINGS_ROUTE} 200 { onePersonLab { enabled, changedAt, changedByName, reason } } (null until first `
@@ -624,7 +807,9 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     'Accountless; refused when signed in. Requires Origin and Turnstile action provider-enrollment (on Novu, '
     + 'app.* and staging.* only). Answers { accepted, challengeId, expiresInSeconds, resendAfterSeconds }; on Novu also '
     + 'codeSent: false when no code was sent, with challengeId and expiresInSeconds naming the code still in force (absent '
-    + `when none can be entered) and resendAfterSeconds the real wait, up to about a day. ${SELF_SIGN_UP_CLOSED}`),
+    + `when none can be entered) and resendAfterSeconds the real wait, up to about a day. ${SELF_SIGN_UP_CLOSED} `
+    + `${COLLECTED_FIELDS} The body also takes administratorRole, administratorPhone and facilityProfile there, all `
+    + 'or none (required after the follow-up release; the website always sends them); 400 FACILITY_PROFILE_INVALID, 503 COLLECTED_FIELDS_UNAVAILABLE.'),
   r('enrollment.providerVerify','enrollment','/api/v1/identity/provider-enrollments/verify',P,true,undefined,
     `Accountless; verifies the emailed code and sets the enrollment cookie. ${SELF_SIGN_UP_CLOSED}`),
   // P4 round 2 (R13): the applicant sees the organization a CAC number names before its account is made.
@@ -741,6 +926,11 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   r('ehr.myRecords','ehr','/api/v1/ehr/me/records',G),
   // hid-1.0 patient parity B3 (hid-system 0094 on staging-novu-ci-20261005): the health information the patient enters,
   // kept apart from clinicians' records, and the clinician's read of it.
+  // "My appointments" in the portal (APPT-1 route 12, 0156; read only, Q-APPT-4 A). Patient sessions only.
+  proposed(r('ehr.myAppointments','ehr','/api/v1/ehr/me/appointments',G,false,undefined,
+    `${APPT_1.replace(' X-Facility-ID, direct-care.', '')} Patient sessions only (403 PATIENT_SESSION_REQUIRED). `
+    + '?when=upcoming|past[&limit=1..50][&cursor] answers { items: [{ appointmentId, facilityName, clinicName, '
+    + 'departmentCode, clinicianName, startsAt, endsAt, lengthMinutes, visitType, reason, status }], nextCursor }.')),
   proposed(r('ehr.myHealthProfile','ehr','/api/v1/ehr/me/health-profile',['GET','PUT'],false,undefined,
     `${PARITY_B3} Patient sessions only, CSRF on PUT. 200 { bloodGroup, genotype, allergies, currentMedications, `
     + 'chronicConditions, medicalNotes, rowVersion, updatedAt }; PUT the six with expectedVersion answers the same, 409 '
@@ -752,6 +942,34 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     `${PARITY_B3} Staff sessions with X-Facility-ID and X-Purpose-Of-Use: direct-care, while access to the patient is granted, `
     + 'authorised and audited as the chart reads are (a view in the patient\'s access log). 200 { bloodGroup, genotype, '
     + 'allergies, currentMedications, chronicConditions, medicalNotes, updatedAt }, shown as reported by the patient.')),
+  proposed(r('ehr.allergies','ehr','/api/v1/ehr/patients/:patientId/allergies',GP,false,
+    {GET:['ehr.note.read'],POST:['ehr.note.write']},
+    `${ALLERGIES_0117} GET { recorded: RecordedAllergy[] (each with recordedHere), patientReported: { allergies, updatedAt } }, `
+    + 'in the EHR\'s order: active first, the most serious first (severe, not known, moderate, mild), then newest; at most 200. '
+    + 'POST { substance, reaction?, severity } with Idempotency-Key, 201 the recorded allergy; "NKDA", "No known allergies", '
+    + '"none" and the like are refused with 400 ALLERGY_NOT_A_SUBSTANCE (no errors member).')),
+  proposed(r('ehr.allergyEnteredInError','ehr','/api/v1/ehr/patients/:patientId/allergies/:allergyId/entered-in-error',P,false,
+    one('POST','ehr.note.write'),
+    `${ALLERGIES_0117} { expectedRowVersion, reason } marks a recorded allergy entered in error; only at the facility that `
+    + 'recorded it (409 ALLERGY_RECORDED_ELSEWHERE); 409 ALLERGY_ALREADY_ENTERED_IN_ERROR when it already is; 412 '
+    + 'VERSION_CONFLICT. On either of the last two the chart reads the list again and says so: on the 409 that the allergy '
+    + 'is already marked entered in error, on the 412 that it changed since it was shown.')),
+  proposed(r('ehr.allergyCheck','ehr','/api/v1/ehr/patients/:patientId/allergy-check',P,false,one('POST','ehr.prescription.write'),
+    `${ALLERGIES_0117} { medicationDisplay, medicationCode? } answers { matches, acknowledgementRequired, warningToken } `
+    + '(warningToken: 64 lower-case hex, on every answer; kept only when acknowledgementRequired). A prescription create (a '
+    + 'draft too), Activate or Resume (PATCH status active), a send to another facility (of a draft or an active '
+    + 'prescription alike) and the hand-off of an active prescription to this facility\'s Pharmacy (ehr.prescriptionPharmacy) '
+    + 'that match are refused with 409 ALLERGY_ACKNOWLEDGEMENT_REQUIRED (errors: one '
+    + 'allergyAcknowledgement entry per match, then '
+    + 'allergyAcknowledgement.warningToken with the current token) until the body carries allergyAcknowledgement { reason '
+    + '(10-500, a word of three letters), warningToken }; a token that is not the current warning\'s gets the same 409. From '
+    + 'hid-system#218 at 7fbb04aa the 409 also names each refused part in an allergyAcknowledgement.rejected entry, read by code '
+    + '(never by its sentence or the detail): ALLERGY_ACKNOWLEDGEMENT_MISSING (none sent: the first warning), '
+    + 'ALLERGY_ACKNOWLEDGEMENT_REASON_MISSING, ALLERGY_ACKNOWLEDGEMENT_REASON_INVALID, ALLERGY_WARNING_TOKEN_INVALID (not 64 '
+    + 'lower-case hex) and ALLERGY_WARNING_TOKEN_STALE (another warning\'s: the warning changed); a reason and a token can be '
+    + 'refused together. A reason or token that breaks those rules now gets this 409 with its code instead of a 400; a 400 is '
+    + 'left for a body that is not well formed. An EHR before 7fbb04aa names no refused part. Sent only after a warning: a '
+    + 'backend before 0117 refuses the property (400).')),
   r('ehr.myImportedHistory','ehr','/api/v1/ehr/me/imported-history',G,false,undefined,
     'Patient sessions only. 503 IMPORTED_HISTORY_DISABLED until hid-system turns the patient read on (ADR-067, 0099). '
     + 'Optional cursor. Not part of ehr.myRecords.'),
@@ -768,9 +986,10 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'is active, 404 once it has ended or been revoked. Every read is audited to the patient\'s access log as the recipient.')),
   // A record the patient adds themselves ("Add a record", BACKEND-NEEDS.md §1): the entry is saved first, with no file bytes
   // in it, then each photo or file goes up under it as staff uploads do (an upload link, a PUT of the exact bytes to it, a
-  // confirm). Until a backend serves them, and while patient uploads are off, each answers 404 NOT_FOUND (off looks the same
-  // as not built), and the portal sends no file at all. The entries are listed in ehr.myRecords' own answer, under
-  // `patientEntries`: there is no list route. The portal says each refusal in its own fixed words, by status and code
+  // confirm). Until a backend serves them, and while they are off, each answers 404 NOT_FOUND (off looks the same as not
+  // built), and the portal sends no file at all. The entries are listed in ehr.myRecords' own answer, under
+  // `patientEntries`: there is no list route. Uploads have a switch of their own: the portal offers them only once that
+  // answer carries `patientEntryFiles: true`. The portal says each refusal in its own fixed words, by status and code
   // alone, and never shows the server's.
   proposed(r('ehr.myPatientEntries','ehr','/api/v1/ehr/me/patient-entries',P,false,undefined,
     'PROPOSED by the patient-portal redesign (BACKEND-NEEDS.md §1); no backend serves it. Patient sessions only, no facility. POST '
@@ -778,10 +997,13 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'in it, answers 201 { entry }; the same key with the same body replays it. A record the patient adds themselves, kept apart from '
     + 'clinicians\' and shown as "added by you". Not read back here: ehr.myRecords lists the entries under patientEntries [{ id, source: '
     + '\'patient\', kind, title, facilityName, occurredOn, notes, createdAt, documents[] }], newest first, removed entries left out; that '
-    + 'key, or a 201, says served. Until then the Save answers 404 NOT_FOUND and nothing is saved. While patient uploads are off (before '
-    + 'NDPA sign-off or migration 0110) the records answer leaves out patientEntries and every patient-entry route answers exactly as if '
-    + 'it were not built (404 NOT_FOUND): off must look the same as not built. The backend must not send patientEntries until uploads are '
-    + 'cleared under the NDPA: that one served signal turns on both the entries list and uploads.')),
+    + 'key, or a 201, says served and turns on text entries only. Until then the Save answers 404 NOT_FOUND and nothing is saved. While '
+    + 'patient entries are off (before migration 0110) the records answer leaves out patientEntries and every patient-entry route answers '
+    + 'exactly as if it were not built (404 NOT_FOUND): off must look the same as not built. Photos and files are a separate signal: the '
+    + 'portal offers uploads only once the records answer carries patientEntryFiles: true (exactly true; anything else says nothing, and '
+    + 'nothing turns it off for the page\'s life). Without it the drawer offers no picker and sends no upload request. While patient '
+    + 'uploads are off (before NDPA sign-off) the records answer leaves out patientEntryFiles (or sends false) and the upload-intent and complete routes '
+    + 'answer 404 NOT_FOUND. The backend must not send patientEntryFiles: true until uploads are cleared under the NDPA.')),
   proposed(r('ehr.myPatientEntryUploadIntent','ehr','/api/v1/ehr/me/patient-entries/:entryId/documents/upload-intents',P,false,undefined,
     'PROPOSED (BACKEND-NEEDS.md §1); no backend serves it. Patient sessions only. Idempotency-Key, one per file. Body { fileName, '
     + 'mediaType: application/pdf | image/jpeg | image/png, sizeBytes (1 to 10485760 bytes; at most 5 files per entry), sha256Hex }; the server '
@@ -813,11 +1035,131 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     `${NOT_ON_MAIN} The chart asks only when VITE_HID_IMPORTED_RECORDS_ENABLED is true. Main serves imported history at ehr.importedHistory instead.`)),
   proposed(r('ehr.importedAttachment','ehr','/api/v1/ehr/patients/:patientId/imported-attachments/:fileId/download',G,false,one('GET','ehr.note.read','ehr.document.read'),
     `${NOT_ON_MAIN} The chart asks only when VITE_HID_IMPORTED_RECORDS_ENABLED is true.`)),
-  r('ehr.emergencyRecords','ehr','/api/v1/ehr/patients/:patientId/emergency-records',G,false,one('GET','ehr.encounter.read','ehr.note.read')),
+  r('ehr.emergencyRecords','ehr','/api/v1/ehr/patients/:patientId/emergency-records',G,false,one('GET','ehr.encounter.read','ehr.note.read'),
+    'From hid-system#218 at 7fbb04aa (0117) the answer also carries allergies { recorded, patientReported }: the active allergies '
+    + 'recorded at every facility, most serious first, each { source, id, substance, reaction, severity, recordedHere, recordedOn }, '
+    + 'and the patient\'s own words { source, allergies, updatedAt } (updatedAt: when the patient last changed any part of their '
+    + 'health profile). Read only, under the same emergency purpose and break-glass check. The member absent (an EHR before '
+    + '7fbb04aa) means the allergies can\'t be shown here, never "none".'),
+  // Any one permission opens it, so none is listed here as required (this registry's permissions are all required).
+  r('ehr.chartSummary','ehr','/api/v1/ehr/patients/:patientId/chart-summary',G,false,undefined,
+    'EHR-C4 (hid-system 4c843270): open to a role holding any one of ehr.encounter.read, ehr.diagnosis.read, '
+    + 'ehr.prescription.read, ehr.lab-request.read, ehr.vital.read or ehr.note.read; each section is then answered only '
+    + 'with its own route\'s permission, and one not answered is listed in leftOut { section, reason, message }. The '
+    + 'patient page asks under direct care; an EHR before EHR-C4 answers 404 and the page reads today\'s lists instead.'),
   r('ehr.encounters','ehr','/api/v1/ehr/patients/:patientId/encounters',GP,false,{GET:['ehr.encounter.read'],POST:['ehr.encounter.write']}),
   r('ehr.encounter','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId',GPA,false,{GET:['ehr.encounter.read'],PATCH:['ehr.encounter.write']}),
-  r('ehr.vitals','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId/vitals',GP,false,{GET:['ehr.vital.read'],POST:['ehr.vital.write']}),
-  r('ehr.vital','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId/vitals/:vitalId',G,false,one('GET','ehr.vital.read')),
+  // The part write permissions (ehr.note.write, ehr.diagnosis.write) are needed only for the parts sent.
+  proposed(r('ehr.consultations','ehr','/api/v1/ehr/patients/:patientId/consultations',P,false,one('POST','ehr.encounter.write'),
+    'EHR-C5 (hid-system 4c843270): direct-care, with an Idempotency-Key of 16 to 128 URL-safe characters. Body { visit, '
+    + 'note?, vitals?, diagnoses? (at most 20) }, each part the body of its own route; all saved in one transaction or none. '
+    + 'Always on the open visit today (EHR-C1). 201 { encounter (with reusedOpenVisit), note, vitals, diagnoses }. A backend '
+    + 'before it answers 404, and New consultation then saves with the separate routes.')),
+  // The waiting list (hid-system 0135, EHR-C7, Release A on staging-novu-ci-20261005).
+  proposed(r('ehr.visitQueue','ehr','/api/v1/ehr/visit-queue',G,false,one('GET','ehr.encounter.read','ehr.encounter.write'),
+    `${RELEASE_A} X-Facility-ID, direct-care. Query includeClosedToday=true also lists rows closed today (its only query). `
+    + '200 { items: card[], hasMore, limit: 200 }, most urgent first. No Health ID: a card has healthIdLast4 only.')),
+  proposed(r('ehr.visitQueueCheckIn','ehr','/api/v1/ehr/visit-queue/check-in',P,false,one('POST','ehr.encounter.read','ehr.encounter.write'),
+    `${RELEASE_A} X-Facility-ID, direct-care. Body exactly one of matchRef (this member's own patient search, 10 minutes) or `
+    + 'patientId (a patient already this facility\'s own). 200 { outcome: checked_in | already_on_list, entry: card }; 403 '
+    + 'CHECK_IN_NEEDS_SEARCH for every refused patient.')),
+  proposed(r('ehr.visitQueueEntry','ehr','/api/v1/ehr/visit-queue/:entryId',['PATCH'],false,
+    one('PATCH','ehr.encounter.read','ehr.encounter.write'),
+    `${RELEASE_A} X-Facility-ID, direct-care. Body { expectedRowVersion, stage?, triageLevel? (null clears), `
+    + 'assignedMembershipId? (null clears) }. 200 the card; 409 VISIT_QUEUE_ENTRY_CHANGED or VISIT_QUEUE_ENTRY_CLOSED.')),
+  // The emergency department board (hid-system ED-1, migrations 0168 and 0169, Release D; on the branch
+  // claude/sprint-emergency-backend, not live). An ED patient is a waiting-list row plus an ED record. Every route answers
+  // 503 ED_BOARD_NOT_AVAILABLE while ED_BOARD_ENABLED is off, and an ehr-api before it answers 404: the page then says
+  // "The emergency board is not available yet."
+  proposed(r('ehr.edBoard','ehr','/api/v1/ehr/ed-board',G,false,ed('GET','ehr.ed.read'),
+    `${ED_1} Query includeClosedToday=true also lists the records that left the department today, Lagos day, whenever they arrived (its only query). 200 { items: `
+    + 'card[], counts: { waiting, beingSeen, disposition }, hasMore, limit: 200 }, by column, then triage level, then '
+    + 'arrival. A card has healthIdLast4 only; presentingComplaint is null with complaintHidden for the front desk.')),
+  proposed(r('ehr.edAttendances','ehr','/api/v1/ehr/ed-attendances',P,false,ed('POST','ehr.ed.arrive'),
+    `${ED_1} Body exactly one of matchRef (this member's direct-care search, 10 minutes; or, sent as emergency, an `
+    + 'emergency search while holding an active break-glass grant here) or patientId (this facility\'s own, every unknown '
+    + 'record made here), arrivalMode, arrivedAt?, triageLevel? and presentingComplaint? (ehr.ed.triage). 201 { outcome: '
+    + 'arrived | moved_from_waiting_list | already_on_board, attendance, replayed }; 403 ED_ARRIVAL_NEEDS_SEARCH.')),
+  proposed(r('ehr.edAttendance','ehr','/api/v1/ehr/ed-attendances/:attendanceId',G,false,ed('GET','ehr.ed.read'),
+    `${ED_1} 200 { attendance: card, history: [{ kind, at, byMembershipId, fromStage, toStage, triageLevel, outcome, reason, `
+    + 'complaintChanged }] }; 404 ED_ATTENDANCE_NOT_FOUND (also another facility\'s record).')),
+  proposed(r('ehr.edAttendanceTriage','ehr','/api/v1/ehr/ed-attendances/:attendanceId/triage',P,false,ed('POST','ehr.ed.triage'),
+    `${ED_1} Body { expectedRowVersion, triageLevel (1-5), presentingComplaint? (null clears) }. 200 { attendance, `
+    + 'replayed }; 409 ED_ATTENDANCE_DECIDED; 412 ED_VERSION_CONFLICT.')),
+  proposed(r('ehr.edAttendanceMove','ehr','/api/v1/ehr/ed-attendances/:attendanceId/move',P,false,ed('POST','ehr.ed.triage'),
+    `${ED_1} Body { expectedRowVersion, stage? (waiting|triage|ready|with_clinician), assignedMembershipId? (null clears) }, `
+    + 'at least one (400 ED_NOTHING_TO_CHANGE).')),
+  proposed(r('ehr.edAttendanceVisit','ehr','/api/v1/ehr/ed-attendances/:attendanceId/visit',P,false,ed('POST','ehr.ed.triage'),
+    `${ED_1} Body { expectedRowVersion, encounterId } (EHR-C1's emergency visit); 400 ED_VISIT_INVALID for every reason.`)),
+  proposed(r('ehr.edAttendanceDisposition','ehr','/api/v1/ehr/ed-attendances/:attendanceId/disposition',P,false,
+    ed('POST','ehr.ed.disposition'),
+    `${ED_1} Body { expectedRowVersion, outcome, admitToDepartmentCode? and admittingMembershipId? (admit_requested), `
+    + 'referredToFacilityName? (referred_out), reason? (8-500, to change a decision) }.')),
+  proposed(r('ehr.edAttendanceLeave','ehr','/api/v1/ehr/ed-attendances/:attendanceId/leave',P,false,ed('POST','ehr.ed.triage'),
+    `${ED_1} Body { expectedRowVersion }: "Left the department", only once decided (409 ED_ATTENDANCE_NOT_DECIDED).`)),
+  proposed(r('ehr.edAttendanceCancel','ehr','/api/v1/ehr/ed-attendances/:attendanceId/cancel',P,false,ed('POST','ehr.ed.arrive'),
+    `${ED_1} Body { expectedRowVersion, reason (8-500) }: an arrival made in error, while open with no visit or decision `
+    + '(409 ED_CANCEL_NOT_ALLOWED). The record is kept.')),
+  // Appointments, with check-in to the waiting list (hid-system APPT-1, migrations 0155 and 0156, backend release H; on the
+  // branch claude/release-h-appointments, not live). Every route answers 503 APPOINTMENTS_NOT_AVAILABLE while the
+  // service flag APPOINTMENTS_ENABLED is off, and an ehr-api before it answers 404: the pages then say "not available yet".
+  { ...proposed(r('ehr.appointments','ehr','/api/v1/ehr/appointments',GP,false,
+    { GET: ['ehr.appointment.read'], POST: ['ehr.appointment.write'] },
+    `${APPT_1} GET ?day=YYYY-MM-DD (a Lagos day) [&clinicId][&clinicianMembershipId][&status=booked,checked_in,cancelled,`
+    + 'no_show][&limit=1..200][&cursor] answers { items: card[], nextCursor }. POST books: { matchRef | patientId (exactly '
+    + 'one), departmentCode, clinicId?, clinicianMembershipId?, startsAt, lengthMinutes?, visitType, reason? } with an '
+    + 'Idempotency-Key; 201 { appointment, replayed }.')), requiredQuery: { GET: ['day'] }, forbiddenQuery: APPT_NO_ID_QUERY },
+  proposed(r('ehr.appointmentBookableStaff','ehr','/api/v1/ehr/appointments/bookable-staff',G,false,one('GET','ehr.appointment.read'),
+    `${APPT_1} 200 { items: [{ membershipId }] }: the nurses, clinicians and doctors here who can be booked (names from SX-9).`)),
+  proposed(r('ehr.appointment','ehr','/api/v1/ehr/appointments/:appointmentId',G,false,one('GET','ehr.appointment.read'),
+    `${APPT_1} 200 { appointment, history }; 404 APPOINTMENT_NOT_FOUND (also another facility's).`)),
+  proposed(r('ehr.appointmentReschedule','ehr','/api/v1/ehr/appointments/:appointmentId/reschedule',P,false,
+    one('POST','ehr.appointment.write'),
+    `${APPT_1} Body { expectedRowVersion, startsAt, lengthMinutes?, clinicianMembershipId? (null removes), reason (8-500) }.`)),
+  proposed(r('ehr.appointmentCancel','ehr','/api/v1/ehr/appointments/:appointmentId/cancel',P,false,
+    one('POST','ehr.appointment.write'), `${APPT_1} Body { expectedRowVersion, reason (8-500) }. Cancelled is final.`)),
+  proposed(r('ehr.appointmentNoShow','ehr','/api/v1/ehr/appointments/:appointmentId/no-show',P,false,
+    one('POST','ehr.appointment.write'), `${APPT_1} Body { expectedRowVersion }, only after the start time.`)),
+  proposed(r('ehr.appointmentCheckIn','ehr','/api/v1/ehr/appointments/:appointmentId/check-in',P,false,
+    one('POST','ehr.appointment.write','ehr.encounter.read','ehr.encounter.write'),
+    `${APPT_1} Body { expectedRowVersion, identityConfirmed: true, matchRef? }. The appointment is a check-in-only basis on `
+    + 'its own Lagos day at the facility that booked it (Q-APPT-6 A); with a matchRef it goes through 0135. 200 { outcome: '
+    + 'checked_in | already_on_list, appointment, entry (the waiting-list card), replayed }; 403 '
+    + 'APPOINTMENT_CHECK_IN_NEEDS_SEARCH.')),
+  proposed(r('ehr.patientAppointments','ehr','/api/v1/ehr/patients/:patientId/appointments',G,false,one('GET','ehr.appointment.read'),
+    `${APPT_1} 200 { items: card[] }: this facility's appointments for one patient, upcoming and the last 90 days.`)),
+  // Read with ehr.appointment.read or organization.manage (either one; the registry lists required codes only).
+  proposed(r('ehr.appointmentClinics','ehr','/api/v1/ehr/appointment-clinics',GP,false,one('POST','organization.manage'),
+    `${APPT_1} GET [?includeInactive=true] { items: [{ clinicId, name, departmentCode, defaultLengthMinutes, active, `
+    + 'rowVersion }] } for ehr.appointment.read or organization.manage. POST { name (2-80), departmentCode, '
+    + 'defaultLengthMinutes? } with an Idempotency-Key; 201 { clinic, replayed }; 409 APPOINTMENT_CLINIC_NAME_TAKEN.')),
+  proposed(r('ehr.appointmentClinic','ehr','/api/v1/ehr/appointment-clinics/:clinicId',['PATCH'],false,
+    one('PATCH','organization.manage'),
+    `${APPT_1} Body { expectedRowVersion, name?, defaultLengthMinutes? (null: the facility's), active? }. A clinic is never `
+    + 'deleted.')),
+  proposed(r('ehr.appointmentSettings','ehr','/api/v1/ehr/appointment-settings',GPA,false,one('PATCH','organization.manage'),
+    `${APPT_1} GET { defaultLengthMinutes, rowVersion }. PATCH (the contract's PUT: ehr-api's CORS allows GET, POST and `
+    + 'PATCH) { expectedRowVersion, defaultLengthMinutes } with an Idempotency-Key.')),
+  // "Ordered by me" (hid-system 0143, MY-1; Release B, live with Release C at d519e5d1). Either read permission opens it,
+  // so none is listed here as required (this registry's permissions are all required).
+  r('ehr.myOrders','ehr','/api/v1/ehr/my-orders',G,false,undefined,
+    'MY-1 (hid-system 0143): the signed-in member\'s own lab requests (ehr.lab-request.read) and prescriptions '
+    + '(ehr.prescription.read) at the working facility; kind=all lists only the kinds the member holds, and neither, or a '
+    + 'kind without its permission, is 403 PERMISSION_DENIED. X-Facility-ID, direct-care only (400 PURPOSE_OF_USE_REQUIRED '
+    + 'otherwise). Query, each optional: kind all|lab|prescription, state open|all, since YYYY-MM-DD (at most 2 years '
+    + 'back: 400 MY_ORDERS_SINCE_TOO_OLD), limit 1-50, cursor (400 INVALID_CURSOR). No patient in the path or query. 200 '
+    + '{ items: { kind, orderId, encounterId, patient { patientId, fullName, sex, dateOfBirth, healthIdLast4 }, display, '
+    + 'status, priority, createdAt, updatedAt, ownProgress, orderRoute? }[], hiddenCount, hiddenCountComplete, since, '
+    + 'nextCursor }; a page may hold fewer rows than limit while nextCursor is set. 503 MY_ORDERS_UNAVAILABLE.'),
+  r('ehr.vitals','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId/vitals',GP,false,{GET:['ehr.vital.read'],POST:['ehr.vital.write']},
+    'Novu (EHR-C8b, hid-system 0142, Release B): each reading has status recorded | entered_in_error and statusChangedAt. '
+    + 'The list leaves readings entered in error out unless the query includeEnteredInError=true (only true or false, '
+    + 'else 400 VALIDATION_FAILED); a cursor is valid only for the choice it was issued with.'),
+  r('ehr.vital','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId/vitals/:vitalId',GPA,false,{GET:['ehr.vital.read'],PATCH:['ehr.vital.write']},
+    'PATCH is EHR-C8b (Novu, hid-system 0142, Release B): direct-care, no Idempotency-Key. Body exactly { expectedRowVersion, '
+    + 'status: entered_in_error, changeReason (3 to 500 characters) }; it cannot be undone. 200 the reading. 400 '
+    + 'CHANGE_REASON_REQUIRED or VALIDATION_FAILED; 403 CONSENT_REQUIRED; 404 VITAL_NOT_FOUND; 409 '
+    + 'VITAL_ALREADY_ENTERED_IN_ERROR (before the version check); 412 VERSION_CONFLICT; 503 VITALS_STATUS_UNAVAILABLE.'),
   r('ehr.vitalCorrections','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId/vitals/:vitalId/corrections',GP,false,{GET:['ehr.vital.read'],POST:['ehr.vital.write']}),
   r('ehr.notes','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId/clinical-notes',GP,false,{GET:['ehr.note.read'],POST:['ehr.note.write']}),
   r('ehr.note','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId/clinical-notes/:noteId',GPA,false,{GET:['ehr.note.read'],PATCH:['ehr.note.write']}),
@@ -825,12 +1167,29 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   r('ehr.diagnoses','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId/diagnoses',GP,false,{GET:['ehr.diagnosis.read'],POST:['ehr.diagnosis.write']}),
   r('ehr.diagnosis','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId/diagnoses/:diagnosisId',GPA,false,{GET:['ehr.diagnosis.read'],PATCH:['ehr.diagnosis.write']}),
   r('ehr.prescriptions','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId/prescriptions',GP,false,{GET:['ehr.prescription.read'],POST:['ehr.prescription.write']},
-    ORDER_LISTS_P4C),
-  r('ehr.prescription','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId/prescriptions/:prescriptionId',GPA,false,{GET:['ehr.prescription.read'],PATCH:['ehr.prescription.write']}),
+    `${ORDER_LISTS_P4C} ${PRESCRIPTION_ALLERGY_ACKNOWLEDGEMENTS}`),
+  r('ehr.prescription','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId/prescriptions/:prescriptionId',GPA,false,{GET:['ehr.prescription.read'],PATCH:['ehr.prescription.write']},
+    PRESCRIPTION_ALLERGY_ACKNOWLEDGEMENTS),
   r('ehr.prescriptionPharmacy','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId/prescriptions/:prescriptionId/pharmacy-work-item',P,false,one('POST','pharmacy.work-item.accept'),
     'On Novu since P4c, 409 PRESCRIPTION_ROUTED while the prescription is sent to (or was accepted by) a pharmacy at another facility. '
     + "From hid-system 0100 (#139), Pharmacy's own check of the prescription, passed on by the EHR: 404 PRESCRIPTION_SOURCE_NOT_FOUND, "
-    + '409 PRESCRIPTION_SOURCE_NOT_ACTIVE or PRESCRIPTION_SOURCE_VERSION_MISMATCH, 422 PRESCRIPTION_SOURCE_MISMATCH.'),
+    + '409 PRESCRIPTION_SOURCE_NOT_ACTIVE or PRESCRIPTION_SOURCE_VERSION_MISMATCH, 422 PRESCRIPTION_SOURCE_MISMATCH. '
+    + 'From hid-system#218 (0117) the hand-off is checked against the patient\'s allergies as Activate, Resume and a send '
+    + 'are: a match is refused with 409 ALLERGY_ACKNOWLEDGEMENT_REQUIRED (the same errors: one allergyAcknowledgement entry '
+    + 'per match, allergyAcknowledgement.warningToken with the current token, and allergyAcknowledgement.rejected entries '
+    + 'read by code) until the body carries the optional allergyAcknowledgement { reason, warningToken }. It is sent only '
+    + 'after a warning, and again under the same Idempotency-Key (nothing is written on the 409); the reason is stored '
+    + 'with the prescription as stage handoff.'),
+  // "Send to pharmacy" for the prescriber (hid-system 0133, ehr-api at 06f98040): no Idempotency-Key.
+  proposed(r('ehr.prescriptionOwnPharmacySend','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId/prescriptions/:prescriptionId/own-pharmacy-send',P,false,
+    one('POST','ehr.prescription.write'),
+    'Novu: hid-system 0133 (ehr-api 06f98040); not served by hid-system main. X-Facility-ID and X-Purpose-Of-Use: direct-care. '
+    + 'No Idempotency-Key: sending twice sends once (one own pharmacy item per prescription). Body { expectedRowVersion, '
+    + 'allergyAcknowledgement? { reason, warningToken } } (the acknowledgement only after the 409 ALLERGY_ACKNOWLEDGEMENT_REQUIRED '
+    + 'warning, as on ehr.prescriptionPharmacy, stored as stage handoff); 200 { pharmacyHandoff { status, reason?, message } }. '
+    + 'Refusals: 412 PRESCRIPTION_VERSION_CONFLICT, 409 PRESCRIPTION_NOT_ELIGIBLE, PRESCRIPTION_ROUTED or VISIT_ENTERED_IN_ERROR, '
+    + '403 CONSENT_REQUIRED, 404 CLINICAL_RESOURCE_NOT_FOUND or PRESCRIPTION_NOT_FOUND, and 503 OWN_PHARMACY_SEND_UNAVAILABLE '
+    + 'on a database without 0133.')),
   r('ehr.labRequests','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId/lab-requests',GP,false,{GET:['ehr.lab-request.read'],POST:['ehr.lab-request.write']},
     ORDER_LISTS_P4C),
   r('ehr.labRequest','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId/lab-requests/:requestId',GPA,false,{GET:['ehr.lab-request.read'],PATCH:['ehr.lab-request.write']},
@@ -886,10 +1245,16 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   proposed(r('ehr.myOrderRouteWithdraw','ehr','/api/v1/ehr/me/order-routes/:routeId/withdraw',P,false,undefined,
     `${ORDER_ROUTES_P4C_NOVU} Patient sessions only; Stop. Body { expectedVersion }; 200 { route: PatientOrderRoute }. 404 `
     + 'ORDER_ROUTE_NOT_FOUND, 409 ORDER_ROUTE_NOT_PENDING (accepted or ended), 412 VERSION_CONFLICT.')),
-  r('files.list','files','/api/v1/ehr/documents',G,false,one('GET','ehr.document.read')),
+  r('files.list','files','/api/v1/ehr/documents',G,false,one('GET','ehr.document.read'),
+    'ehr.document.read or ehr.document.read-own (hid-system 0136: the front desk; the list then holds only the documents this '
+    + 'login uploaded here). Item status initiated until completed; since hid-system 0110 source_deleted once Migrate\'s source page was deleted '
+    + 'after 7 days (no download is offered); since hid-system#226 source_deleting while that deletion is under way, '
+    + 'treated the same. An earlier backend sends neither.'),
   r('files.uploadIntent','files','/api/v1/ehr/documents/upload-intents',P,false,one('POST','ehr.document.write')),
   r('files.complete','files','/api/v1/ehr/documents/:documentId/complete',P,false,one('POST','ehr.document.write')),
-  r('files.download','files','/api/v1/ehr/documents/:documentId/download',G,false,one('GET','ehr.document.read')),
+  r('files.download','files','/api/v1/ehr/documents/:documentId/download',G,false,one('GET','ehr.document.read'),
+    'ehr.document.read or ehr.document.read-own (hid-system 0136; another login\'s upload then answers 404 "Document not found"). 200 { url, expiresInSeconds }. Since hid-system 0110, 410 DOCUMENT_SOURCE_DELETED ("Source page deleted after 7 days") '
+    + 'for a document whose source page was deleted; staffApi.documentDownload answers it as its own outcome, not an error.'),
   // Point of care (docs/POINT_OF_CARE_SPEC.md §4): photos of outside prescriptions and lab request forms (photoFileId), and
   // price-list pictures (imageFileId). Proposed; 404 until served.
   // Any one of pharmacy.walk-in.create, lab.walk-in.create or billing.catalogue.manage (permissions here are all-required).
@@ -905,6 +1270,12 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     `${POINT_OF_CARE} Body { email }; answers { shareId, sentTo, expiresAt }.`)),
   r('lab.imports','lab','/api/v1/lab/imports',P,false,one('POST','lab.import.write')),
   r('lab.import','lab','/api/v1/lab/imports/:importId',G,false,one('GET','lab.import.read')),
+  // A patient's imported Lab evidence (hid-system Session B, branch claude/ecstatic-ramanujan-q4i1eo-lab-patient-imports;
+  // not on staging-novu-ci-20261005 yet). Migrate's "From paper records" hides it while it answers 404.
+  { ...proposed(r('lab.patientImports','lab','/api/v1/lab/imports',G,false,one('GET','lab.import.read'),PAPER_RECORD_LISTS
+    + ' Query patientId (Identity UUID), cursor (the last import id), limit 1-50 (20 by default). 200 { records, nextCursor }, '
+    + 'newest received first, each as GET /api/v1/lab/imports/:importId with its observations; 403 LAB_IMPORT_ACCESS_DENIED.')),
+  requiredQuery: { GET: ['patientId'] } },
   r('lab.createAccession','lab','/api/v1/lab/work-items/:workItemId/accession',P,false,one('POST','lab.accession.create')),
   r('lab.accession','lab','/api/v1/lab/accessions/:accessionId',G,false,one('GET','lab.accession.read')),
   r('lab.specimens','lab','/api/v1/lab/accessions/:accessionId/specimens',G,false,one('GET','lab.accession.read')),
@@ -950,16 +1321,45 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   r('pharmacy.dispense','pharmacy','/api/v1/pharmacy/work-items/:workItemId/dispensings',P,false,one('POST','pharmacy.dispensing.create')),
   r('pharmacy.dispensing','pharmacy','/api/v1/pharmacy/dispensings/:dispensingId',G,false,one('GET','pharmacy.dispensing.read')),
   r('pharmacy.reverse','pharmacy','/api/v1/pharmacy/dispensings/:dispensingId/reversals',P,false,one('POST','pharmacy.dispensing.reverse')),
-  // Point of care (docs/POINT_OF_CARE_SPEC.md): walk-ins and stock at the pharmacy. Proposed; 404 until served.
+  // ORD-4 (hid-system #303, Release B, migration 0144): a pharmacist accepts a prescription before dispensing. Only a
+  // work item answering `pharmacyStep: "received"` offers it, so on today's backend it is never sent.
+  proposed(r('pharmacy.acceptWorkItem','pharmacy','/api/v1/pharmacy/work-items/:workItemId/accept',P,false,one('POST','pharmacy.work-item.accept'),
+    'hid-system ORD-4 (#303, Release B, migration 0144); not served by hid-system main until Release B is signed. X-Facility-Id, '
+    + 'X-Purpose-Of-Use direct-care and Idempotency-Key; body exactly { expectedWorkItemVersion }. 201 recorded or 200 '
+    + '{ alreadyAccepted: true }, each { workItemId, pharmacyStep, pharmacistAcceptance, alreadyAccepted }; 409 '
+    + 'PHARMACY_PRESCRIPTION_NOT_DISPENSABLE with withdrawnReason; 503 PHARMACY_ACCEPTANCE_UNAVAILABLE.')),
+  // Pharmacy point-of-care stock and counter sales (hid-system BILL-1, 0166; POINT_OF_CARE_SPEC §4 counter only and §5).
   proposed(r('pharmacy.saleHandOver','pharmacy','/api/v1/pharmacy/sales/:billId/hand-over',P,false,one('POST','pharmacy.dispensing.create'),
-    `${POINT_OF_CARE} A counter sale handed over: takes stock (first to expire); 409 PAYMENT_REQUIRED or OUT_OF_STOCK.`)),
-  proposed(r('pharmacy.walkInOrders','pharmacy','/api/v1/pharmacy/walk-in-orders',P,false,one('POST','pharmacy.walk-in.create'),POINT_OF_CARE)),
-  proposed(r('pharmacy.stock','pharmacy','/api/v1/pharmacy/stock',G,false,one('GET','pharmacy.stock.read'),POINT_OF_CARE)),
-  proposed(r('pharmacy.stockReceipts','pharmacy','/api/v1/pharmacy/stock/receipts',P,false,one('POST','pharmacy.stock.manage'),POINT_OF_CARE)),
+    `${BILL_1} Body { expectedVersion? }. A counter sale handed over: every drug line taken from the batch that expires first; `
+    + '409 PAYMENT_REQUIRED (a counter sale is always paid first; one of free items only is paid as made), PAYMENT_PENDING_CHECK, '
+    + 'OUT_OF_STOCK, ALREADY_HANDED_OVER, BILL_NOT_A_COUNTER_SALE; 422 PRESCRIPTION_REQUIRED for a prescription-only line on a '
+    + 'sale with no outside prescriber. Answers { handedOverAt, bill }.')),
+  proposed(r('pharmacy.walkInOrders','pharmacy','/api/v1/pharmacy/walk-in-orders',P,false,one('POST','pharmacy.walk-in.create'),
+    `${BILL_1} Counter sales only (BILL-13): counter must be true, else 409 WALK_IN_QUEUE_NOT_AVAILABLE. patient { kind: `
+    + 'anonymous, name?, phone? (E.164) } or { kind: health_id, healthId } (a patient lookup, audited; only the bill moves); '
+    + 'outside { prescriberName } for a prescription-only item (422 PRESCRIPTION_REQUIRED); photoFileId refused until the '
+    + 'order-photo upload ships. Answers { workItemIds: [], bill }.')),
+  proposed(r('pharmacy.stock','pharmacy','/api/v1/pharmacy/stock',G,false,one('GET','pharmacy.stock.read'),
+    `${BILL_1} ?q (2-60, never a Health ID or NIN)&filter=low|expiring&page: { items: StockLine (onHand non-expired, `
+    + 'expiredOnHand, batches with expired), nextPage }, 50 per page; only items with stock settings.')),
+  proposed(r('pharmacy.stockReceipts','pharmacy','/api/v1/pharmacy/stock/receipts',P,false,one('POST','pharmacy.stock.manage'),
+    `${BILL_1} 1-100 lines { catalogueItemId, batchNumber, expiresOn (after today), quantity, unitCostKobo? }; 409 STOCK_NOT_KEPT, `
+    + 'BATCH_EXPIRY_MISMATCH. Answers { items: StockLine[] }.')),
   proposed(r('pharmacy.stockAdjustments','pharmacy','/api/v1/pharmacy/stock/adjustments',P,false,one('POST','pharmacy.stock.manage'),
-    `${POINT_OF_CARE} Reason required.`)),
-  proposed(r('pharmacy.stockMovements','pharmacy','/api/v1/pharmacy/stock/:catalogueItemId/movements',G,false,one('GET','pharmacy.stock.read'),POINT_OF_CARE)),
+    `${BILL_1} { catalogueItemId, batchId, change (non-zero), reason damaged|expired|count|returned, note (required for count) }; `
+    + '409 STOCK_BELOW_ZERO. Answers the StockLine.')),
+  proposed(r('pharmacy.stockMovements','pharmacy','/api/v1/pharmacy/stock/:catalogueItemId/movements',G,false,one('GET','pharmacy.stock.read'),
+    `${BILL_1} Append-only, newest first, 50 per page: receipt, adjustment, dispensing, dispensing_reversal, counter_sale; no patient.`)),
+  proposed(r('pharmacy.stockSettings','pharmacy','/api/v1/pharmacy/stock/:catalogueItemId/settings',['PUT'],false,one('PUT','pharmacy.stock.manage'),
+    `${BILL_1} { unit (1-40), reorderLevel (0-1,000,000), expectedVersion }: makes a drug stock-kept; 409 STOCK_UNIT_LOCKED while `
+    + 'any batch holds stock. Answers the StockLine.')),
   r('pharmacy.import','pharmacy','/api/v1/pharmacy/imports/:importId',G,false,one('GET','pharmacy.import.read')),
+  // A patient's imported medicines (hid-system Session B, branch claude/ecstatic-ramanujan-q4i1eo-pharmacy-patient-imports;
+  // not on staging-novu-ci-20261005 yet). Migrate's "From paper records" hides it while it answers 404.
+  { ...proposed(r('pharmacy.patientImports','pharmacy','/api/v1/pharmacy/imports',G,false,one('GET','pharmacy.import.read'),
+    PAPER_RECORD_LISTS + ' Query patientId (Identity UUID), limit 1-100 (50 by default), cursor (the last record id). 200 '
+    + '{ items, nextCursor }, newest first, each as GET /api/v1/pharmacy/imports/:importId; any other query is refused 400.')),
+  requiredQuery: { GET: ['patientId'] } },
   // P4c: prescriptions other facilities send to this pharmacy, as Lab's.
   { ...proposed(r('pharmacy.orderRoutes','pharmacy','/api/v1/pharmacy/order-routes',G,false,one('GET','pharmacy.order-route.receive'),
     RECEIVE_ROUTE)), forbiddenQuery: { GET: ['healthId'] } },
@@ -981,22 +1381,120 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   proposed(r('pharmacy.orderRouteWrongPatientCorrection','pharmacy','/api/v1/pharmacy/order-routes/:routeId/wrong-patient-correction',P,false,
     one('POST','pharmacy.order-route.receive'),LATE_CORRECTION_ROUTE)),
 
-  { ...r('ocr.jobs','ocr','/api/v1/ocr/jobs',GP,false,{GET:['ocr.job.read'],POST:['ocr.job.write']}),
+  // hid-system 0136 (Q112 A): starting or retrying a reading needs ocr.job.write and ocr.job.start; following one takes
+  // ocr.job.read or the front desk's ocr.job.read-own (its own uploads' readings only), which an all-required list can't
+  // say, so the GETs keep the full code and their notes name the other (apps/patient-web/src/scanAccess.ts).
+  { ...r('ocr.jobs','ocr','/api/v1/ocr/jobs',GP,false,{GET:['ocr.job.read'],POST:['ocr.job.write','ocr.job.start']},
+    'GET: ocr.job.read or ocr.job.read-own (hid-system 0136); with the "-own" code only, a job whose document this login did '
+    + 'not upload answers 404 OCR_JOB_NOT_FOUND (ehr-api\'s source read refuses it); a document with no job answers { job: null }.'),
     requiredQuery: { GET: ['documentId'] } },
-  r('ocr.job','ocr','/api/v1/ocr/jobs/:jobId',G,false,one('GET','ocr.job.read')),
-  r('ocr.retry','ocr','/api/v1/ocr/jobs/:jobId/retry',P,false,one('POST','ocr.job.write')),
+  r('ocr.job','ocr','/api/v1/ocr/jobs/:jobId',G,false,one('GET','ocr.job.read'),
+    'ocr.job.read or ocr.job.read-own (hid-system 0136); with the "-own" code only, another login\'s upload answers 404 OCR_JOB_NOT_FOUND.'),
+  r('ocr.retry','ocr','/api/v1/ocr/jobs/:jobId/retry',P,false,one('POST','ocr.job.write','ocr.job.start')),
   r('ocr.extractions','ocr','/api/v1/ocr/jobs/:jobId/extractions',G,false,one('GET','ocr.job.read')),
   r('ocr.validation','ocr','/api/v1/ocr/jobs/:jobId/validation',P,false,one('POST','ocr.validation.write')),
   r('ocr.validations','ocr','/api/v1/ocr/jobs/:jobId/validations',GP,false,{GET:['ocr.job.read'],POST:['ocr.validation.write']}),
   r('ocr.patientConfirmation','ocr','/api/v1/ocr/jobs/:jobId/patient-confirmation',P,false,one('POST','ocr.patient.confirm')),
   r('ocr.publications','ocr','/api/v1/ocr/validations/:validationId/publications',GP,false,{GET:['ocr.job.read'],POST:['ocr.publication.write']}),
+  // Session B's review-outcome summary (hid-system claude/ecstatic-ramanujan-q4i1eo-ocr-review-outcomes, #236), not on
+  // main yet, for the one facility named by X-Facility-ID. Either a platform administrator (platform.admin.access and
+  // platform.operations.read) or that facility's manager (workforce.manage there), so no permission list is recorded
+  // (permissions here are all-required); the note names both. Migrate's "Reading quality" view reads it
+  // (ehr-blue/departments/migrate/readingQualityApi.ts); 404 until served.
+  proposed(r('ocr.qualitySummary','ocr','/api/v1/ocr/quality/summary',G,false,undefined,
+    'On a hid-system branch, not main. Requires platform.admin.access and platform.operations.read (platform '
+    + 'administrators), or workforce.manage at the X-Facility-ID facility, which must be the current one and not awaiting '
+    + 'support review (its manager); otherwise 403. from/to optional YYYY-MM-DD (default the last 28 days, at most 92); '
+    + 'widened to ISO weeks. A manager gets finished weeks only, groups fewer than 3 reviewers checked suppressed, and '
+    + '{ available: false, reason: "too_few_reviewers" } when fewer than 3 reviewers contributed.')),
 
   r('outreach.campaigns','outreach','/api/v1/outreach/registration-cases/campaigns',GP,false,{GET:['outreach.campaign.read'],POST:['outreach.campaign.write']}),
+  proposed(r('outreach.campaignGovernance','outreach','/api/v1/outreach/registration-cases/campaigns/governance',G,false,one('GET','outreach.campaign.read'),
+    `${OUTREACH_CAMPAIGN_ADMINS} Answers { rule: 'campaign_admins' }. With open sign-up on outreach. it adds organiserStatus `
+    + '(not_outreach_group|unverified|suspended|unknown): unverified is any outreach group not paused; nothing waits for a check.')),
+  proposed(r('outreach.campaignStaff','outreach','/api/v1/outreach/registration-cases/campaigns/:campaignId/staff',G,false,one('GET','outreach.campaign.read'),
+    `${OUTREACH_CAMPAIGN_ADMINS} Answers { yourRole, people: [{ membershipId, name, campaignRole }] }: a campaign's members by name, `
+    + 'and to its admins the facility\'s active staff who could be added (campaignRole null); a non-member is sent no one.')),
   r('outreach.campaignStatus','outreach','/api/v1/outreach/registration-cases/campaigns/:campaignId/status',P,false,one('POST','outreach.campaign.write')),
   r('outreach.campaignMembers','outreach','/api/v1/outreach/registration-cases/campaigns/:campaignId/members',GP,false,{GET:['outreach.campaign.read'],POST:['outreach.campaign.write']}),
   r('outreach.cases','outreach','/api/v1/outreach/registration-cases',GP,false,{GET:['outreach.registration.read'],POST:['outreach.registration.write']}),
+  // The blue EHR's Outreach export (owner, 13 Nov 2026) records each file it saves; until served it answers 404 or 405, which
+  // the page ignores (ehr-blue/departments/outreach/OutreachExport.tsx).
+  proposed(r('outreach.caseExports','outreach','/api/v1/outreach/registration-cases/exports',P,false,one('POST','outreach.registration.read'),
+    'Body { format: csv|xlsx|docx|pdf, count, campaignId? }. Answers 204 and writes an audit row. The list read '
+    + '(outreach.cases GET) takes campaignId, limit (1..500, default 100) and before (a cursor) from hid-system#247, '
+    + 'and names the next page in X-Next-Cursor.')),
   r('outreach.case','outreach','/api/v1/outreach/registration-cases/:caseId',G,false,one('GET','outreach.registration.read')),
   r('outreach.linkExisting','outreach','/api/v1/outreach/registration-cases/:caseId/link-existing',P,false,one('POST','outreach.registration.write')),
+  // Health checks at an outreach event (outreach-api 0118): proposed until served; a 404 NOT_FOUND or API_ROUTE_NOT_FOUND
+  // hides the page's Health checks section.
+  proposed(r('outreach.caseScreening','outreach','/api/v1/outreach/registration-cases/:caseId/screening',['GET','PUT'],false,
+    { GET: ['outreach.registration.read'], PUT: ['outreach.registration.write'] },
+    'Outreach health checks (outreach-api 0118); not served by hid-system main (404). GET answers { screening: null | Screening } '
+    + 'with ETag "<version>". PUT takes the whole screening (nulls for what is not recorded) with Idempotency-Key, and If-Match '
+    + '"<version>" after the first save: 201 first, 200 after, { screening }. 412 VERSION_CONFLICT, 428 IF_MATCH_REQUIRED, 409 '
+    + 'OUTREACH_SCREENING_EXISTS, IDEMPOTENCY_CONFLICT or OUTREACH_REGISTRATION_REDACTED, 422 OUTREACH_SCREENING_OUT_OF_RANGE or '
+    + 'OUTREACH_SCREENING_INCOMPLETE, 404 OUTREACH_REGISTRATION_NOT_FOUND.')),
+  // Assisted Health ID at an outreach event (outreach-api 0119): proposed until served; each way hides on a 404
+  // NOT_FOUND or API_ROUTE_NOT_FOUND of its own route.
+  proposed(r('outreach.healthIdStart','outreach','/api/v1/outreach/registration-cases/:caseId/health-id/start',P,false,one('POST','outreach.registration.write'),
+    'Assisted Health ID (outreach-api 0119); not served by hid-system main (404). Idempotency-Key; { channel: "email", email } or '
+    + '{ channel: "sms" } answers 202 { channel, expiresAt, destinationHint, resendAfterSeconds }.')),
+  proposed(r('outreach.healthIdConfirm','outreach','/api/v1/outreach/registration-cases/:caseId/health-id/confirm',P,false,one('POST','outreach.registration.write'),
+    'Assisted Health ID (outreach-api 0119); not served by hid-system main (404). Idempotency-Key; { code } (6 digits) answers 201 '
+    + '{ healthId, registration }; a replay answers the same.')),
+  proposed(r('outreach.healthIdCreateUnverified','outreach','/api/v1/outreach/registration-cases/:caseId/health-id/create-unverified',P,false,
+    one('POST','outreach.registration.write'),
+    'Unverified Health ID (outreach-api, after 0119); not served by hid-system main (404). Idempotency-Key, body {}; answers 201 '
+    + '{ healthId, claimCode, registration }, the claim code this once only.')),
+  // Open sign-up on outreach. (owner decisions of 11 November 2026): the public sign-up, a signed-in account's "Start an
+  // outreach group", the organiser's team invitations and accepting one.
+  proposed(r('enrollment.outreachOrganiserAvailability','enrollment','/api/v1/identity/outreach-organisers/availability',G,true,undefined,
+    `${OUTREACH_SIGNUP} Public, never an error: 200 { open, termsVersion }; anything but open: true means not open.`)),
+  proposed(r('enrollment.outreachOrganiserStart','enrollment','/api/v1/identity/outreach-organisers',P,true,undefined,
+    `${OUTREACH_SIGNUP} Accountless (409 OUTREACH_ORGANISER_REQUIRES_SIGN_OUT when signed in); Origin and Turnstile action `
+    + 'outreach-organiser-signup (outreach. hosts only). Body { organiserName, email, phone, groupName, kind (individual|group), '
+    + 'registrationNumber?, turnstileAction, turnstileToken }; organiserName 2 to 80 characters. 200 { accepted, challengeId, '
+    + 'expiresInSeconds, resendAfterSeconds } and the hid_outreach_signup cookie, the same answer whatever the email\'s account: '
+    + 'an email that already has a Health ID login (staff or patient) gets an email saying what to do instead of a code, and '
+    + 'no sign-up starts. 422 OUTREACH_ORGANISER_NAME_NOT_ALLOWED, 400 OUTREACH_PHONE_INVALID, 429 '
+    + 'OUTREACH_ORGANISER_SIGNUP_RATE_LIMITED, 423 OUTREACH_ORGANISER_SIGNUP_UNAVAILABLE. The page also words 409 '
+    + 'OUTREACH_ORGANISER_EMAIL_REGISTERED and OUTREACH_ORGANISER_PATIENT_LOGIN if Identity names them.')),
+  proposed(r('enrollment.outreachOrganiserVerify','enrollment','/api/v1/identity/outreach-organisers/verify-email',P,true,undefined,
+    `${OUTREACH_SIGNUP} Accountless; the sign-up cookie. Body { challengeId, code (6 digits) }. 200 { verified: true }; 400 `
+    + 'OTP_INVALID, 410 OTP_EXPIRED, 429 OTP_ATTEMPTS_EXHAUSTED, 401 OUTREACH_ORGANISER_SIGNUP_SESSION_INVALID.')),
+  proposed(r('enrollment.outreachOrganiserActivate','enrollment','/api/v1/identity/outreach-organisers/activate',P,true,undefined,
+    `${OUTREACH_SIGNUP} Accountless; the sign-up cookie. Body { termsVersion: '2026-11-01', acceptTerms: true, password (12 `
+    + 'to 256) }. Signs the organiser in as a staff sign-in does: 200 { activated, organizationId, facilityId, accountId, '
+    + 'organiserStatus: \'active\', label: \'Unverified organiser\', actor, expiresAt }. 409 OUTREACH_ORGANISER_TERMS_REQUIRED '
+    + 'when the terms accepted are not the ones Identity holds now (the page asks for a reload). '
+    + 'No Health ID check follows: the group\'s campaigns can go live at once (owner decision Q38).')),
+  proposed(r('identity.outreachGroupAvailability','identity','/api/v1/identity/outreach-organisers/for-my-account/availability',G,false,undefined,
+    `${OUTREACH_SIGNUP} A staff session, no X-Facility-ID: 200 { open, termsVersion }.`)),
+  proposed(r('identity.outreachGroupStart','identity','/api/v1/identity/outreach-organisers/for-my-account',P,false,undefined,
+    `${OUTREACH_SIGNUP} "Start an outreach group" (owner decision 5): a staff session with CSRF, no X-Facility-ID. Body { `
+    + 'groupName, kind, registrationNumber?, phone, termsVersion, acceptTerms: true }. 201 { started, organizationId, '
+    + 'facilityId, membershipId, organiserStatus: \'active\', label: \'Unverified organiser\' }: the account becomes the new '
+    + 'group\'s organiser beside its hospital roles. 403 OUTREACH_ORGANISER_STAFF_ACCOUNT_REQUIRED, 409 OUTREACH_ORGANISER_ALREADY_RUNNING, '
+    + '409 OUTREACH_ORGANISER_TERMS_REQUIRED (terms changed), 409 OUTREACH_ORGANISER_PATIENT_LOGIN (a patient\'s login).')),
+  proposed(r('identity.outreachInvitations','identity','/api/v1/identity/outreach-invitations',GP,false,
+    { GET: ['outreach.campaign.read'], POST: ['outreach.campaign.write'] },
+    `${OUTREACH_SIGNUP} The organiser at the X-Facility-ID outreach group only (403 OUTREACH_ORGANISER_REQUIRED). GET: { `
+    + 'members: [{ membershipId, name, email, roleCode, status, joinedAt }], invitations: [{ invitationId, name, email, status, '
+    + 'expiresAt, createdAt, acceptedAt }] } (pending invitations only). POST: body { name, email }; 201 { invitationId, '
+    + 'expiresAt, deliveryOutcome, replayed: false }. Not replayed: the same person again answers 409 '
+    + 'OUTREACH_INVITATION_ALREADY_SENT. 429 OUTREACH_INVITATION_PENDING_LIMIT, 409 OUTREACH_INVITEE_ALREADY_MEMBER, 423 '
+    + 'OUTREACH_ORGANISER_SUSPENDED.')),
+  proposed(r('enrollment.outreachInvitationAccept','enrollment','/api/v1/identity/outreach-invitations/accept',P,true,undefined,
+    `${OUTREACH_SIGNUP} Accountless (409 OUTREACH_INVITATION_REQUIRES_SIGN_OUT when signed in); Origin and Turnstile action `
+    + 'outreach-invitation. Body { invitationId, token } (the link only: the email has no code), with password, turnstileAction and '
+    + 'turnstileToken. Signs the helper in: 200 { accepted, facilityId, membershipId, roleCode, actor, expiresAt } (no group '
+    + 'name). 409 OUTREACH_INVITATION_SIGN_IN_REQUIRED for an email that already has a login, 409 '
+    + 'OUTREACH_INVITATION_PATIENT_LOGIN for a patient\'s login.')),
+  proposed(r('identity.outreachInvitationSignedInAccept','identity','/api/v1/identity/outreach-invitations/signed-in/accept',P,false,undefined,
+    `${OUTREACH_SIGNUP} A signed-in account, no X-Facility-ID. Body { invitationId, token } (the link only). 200 { accepted, `
+    + 'facilityId, membershipId, roleCode } (no group name). 403 OUTREACH_INVITATION_WRONG_ACCOUNT, 409 '
+    + 'OUTREACH_INVITATION_PATIENT_LOGIN for a patient\'s login.')),
 
   r('commercial.pricing','commercial','/api/v1/commercial/pricing',G,true),
   r('commercial.demo','commercial','/api/v1/commercial/demo-requests',P,true),
@@ -1006,40 +1504,99 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   proposed(r('commercial.subscriptionCheckout','commercial','/api/v1/commercial/subscription/checkout',P,false,one('POST','billing.subscription.manage'),
     'Answers a Paystack authorizationUrl; payment is confirmed only by the server (webhook or verify).')),
   proposed(r('commercial.invoices','commercial','/api/v1/commercial/invoices',G,false,one('GET','billing.subscription.read'))),
-  // Point of care (docs/POINT_OF_CARE_SPEC.md): payments, price list and end of day at a facility. Proposed, not yet
-  // served by hid-system; every caller treats a 404 as "not switched on yet". Health ID records payments, never moves money.
+  // Patient billing release 1 (hid-system BILL-1, 0162-0165, built on docs/POINT_OF_CARE_SPEC.md): payment setup, the
+  // price list (the facility's one item master, BILL-7), bills, payments and HMO cover, receipts, outstanding balances
+  // and end of day. Every caller treats a 404 that is not a missing record as "not switched on yet". Health ID records
+  // payments, never moves money.
   proposed(r('commercial.paymentSettings','commercial','/api/v1/commercial/payment-settings',['GET','PUT'],false,
-    one('PUT','billing.settings.manage'), POINT_OF_CARE)),
+    {GET:['billing.bill.read'],PUT:['billing.settings.manage']}, `${BILL_1} PUT the whole object with expectedVersion (412 `
+    + 'VERSION_CONFLICT); a new HMO or till has no id, none is ever deleted (active false). 409 PAY_BEFORE_NOT_AVAILABLE while '
+    + 'payBeforeAvailable is false, EMERGENCY_DEFERRAL_REQUIRED, TILL_DAY_OPEN.')),
   proposed(r('commercial.catalogueItems','commercial','/api/v1/commercial/catalogue-items',GP,false,
-    {GET:['billing.catalogue.read'],POST:['billing.catalogue.manage']}, POINT_OF_CARE)),
+    {GET:['billing.catalogue.read'],POST:['billing.catalogue.manage']}, `${BILL_1} GET ?kind&q (2+, never a Health ID or NIN)`
+    + '&active&page: { items, page, pageSize: 50, more }. POST an item (kind drug | lab_test | other, the screen\'s "Service"), '
+    + 'with an optional national code (HID-MED, LOINC or HID-LAB), or for a drug or lab test one of this facility\'s own items '
+    + '(HID-FACILITY, its id in lower case); 409 NATIONAL_CODE_NOT_FOUND, NATIONAL_CODE_ALREADY_PRICED, '
+    + 'CATALOGUE_ITEM_EXISTS, CATALOGUE_LIMIT. No picture yet (imageFileId refused).')),
+  proposed(r('commercial.catalogueUnpricedCodes','commercial','/api/v1/commercial/catalogue-items/unpriced-codes',G,false,
+    one('GET','billing.catalogue.manage'), `${BILL_1} The last 30 days' national codes, and this facility's own items (HID-FACILITY), `
+    + 'with no priced item: { items: [{ codeSystem, code, display, count }] }. No patient.')),
   proposed(r('commercial.catalogueItem','commercial','/api/v1/commercial/catalogue-items/:itemId',['PATCH'],false,
-    one('PATCH','billing.catalogue.manage'), `${POINT_OF_CARE} An image is uploaded through the files service, then PATCH { imageFileId }.`)),
+    one('PATCH','billing.catalogue.manage'), `${BILL_1} Only the changed fields with expectedVersion; kind never changes; `
+    + 'withdrawn with active false, never deleted.')),
   proposed(r('commercial.bills','commercial','/api/v1/commercial/bills',GP,false,
-    {GET:['billing.bill.read'],POST:['billing.bill.create']}, POINT_OF_CARE)),
-  proposed(r('commercial.bill','commercial','/api/v1/commercial/bills/:billId',G,false,one('GET','billing.bill.read'), POINT_OF_CARE)),
+    {GET:['billing.bill.read'],POST:['billing.bill.create']}, `${BILL_1} GET ?status (or open)&source visit|pharmacy|lab&q (2-60: a `
+    + 'bill or receipt number or a name, never a Health ID or NIN)&date&page, 25 per page, audited per patient shown. POST '
+    + '{ source, patient: { visitQueueEntryId } | { anonymous: true, name? }, lines }: one bill per visit (merged: true). An '
+    + 'anonymous pharmacy bill is a counter sale and takes no prescription-only medicine (422 PRESCRIPTION_REQUIRED); an '
+    + 'anonymous lab bill is a walk-in lab bill (counter false, the name only, displayName "Walk-in" with none).')),
+  proposed(r('commercial.billSummary','commercial','/api/v1/commercial/bills/summary',G,false,one('GET','billing.bill.read'),
+    `${BILL_1} ?date (a Lagos day): { date, billedKobo, collectedKobo, waivedKobo, hmoCoveredKobo, outstandingKobo, billCount }. `
+    + 'Numbers only, no patient.')),
+  proposed(r('commercial.bill','commercial','/api/v1/commercial/bills/:billId',G,false,one('GET','billing.bill.read'),
+    `${BILL_1} The bill: patient { patientId, displayName, healthIdLast4 } (never the whole Health ID), lines, payments, hmoCovers, `
+    + 'deferred, sums, refundDueKobo and coverOverKobo (what a dispensing reversal left collected beyond the total: the '
+    + 'patient\'s money first, then waiver or HMO cover; nothing is due while either is above 0).')),
+  proposed(r('commercial.billLines','commercial','/api/v1/commercial/bills/:billId/lines',P,false,one('POST','billing.bill.create'),
+    `${BILL_1} { catalogueItemId, quantity, note?, expectedVersion }. Not on a void bill; on a counter sale, never after its `
+    + 'hand-over (409 ALREADY_HANDED_OVER) and never a prescription-only medicine (422 PRESCRIPTION_REQUIRED). A line '
+    + 'answers dispensingReversed: the server always takes such a line off the bill (cancelled), paid or not, and what was paid '
+    + 'for it is the bill\'s refundDueKobo.')),
+  proposed(r('commercial.billLineCancel','commercial','/api/v1/commercial/bills/:billId/lines/:lineId/cancel',P,false,
+    one('POST','billing.bill.adjust'), `${BILL_1} { reason (8-500), expectedVersion }; 409 LINE_CANCEL_BELOW_PAID.`)),
   proposed(r('commercial.billPayments','commercial','/api/v1/commercial/bills/:billId/payments',P,false,
-    one('POST','billing.payment.record'), `${POINT_OF_CARE} 409 OVERPAYMENT above dueKobo; a transfer is pending_check until confirmed.`)),
+    one('POST','billing.payment.record'), `${BILL_1} cash, pos (RRN), transfer (pending_check until a second person confirms), `
+    + 'waiver (reason; billing.payment.waive), or hmo (hmoId and approval code: recorded as HMO cover, owed by the HMO, never '
+    + 'a payment). 409 OVERPAYMENT, PAYMENT_METHOD_NOT_ACCEPTED, TILL_DAY_NOT_OPEN, BILL_VOID; 403 PAYMENT_AT_CASHIER_ONLY.')),
   proposed(r('commercial.billPaymentVoid','commercial','/api/v1/commercial/bills/:billId/payments/:paymentId/void',P,false,
-    one('POST','billing.payment.void'), `${POINT_OF_CARE} Reason required.`)),
+    one('POST','billing.payment.void'), `${BILL_1} { reason (8-500; a refund is "Refund: …") }; 403 SECOND_PERSON_REQUIRED for `
+    + 'the person who took it.')),
   proposed(r('commercial.billPaymentConfirm','commercial','/api/v1/commercial/bills/:billId/payments/:paymentId/confirm',P,false,
-    one('POST','billing.payment.confirm'), POINT_OF_CARE)),
+    one('POST','billing.payment.confirm'), `${BILL_1} A transfer arrived: by someone else (SECOND_PERSON_REQUIRED); 409 PAYMENT_NOT_PENDING.`)),
+  proposed(r('commercial.billHmoCoverCancel','commercial','/api/v1/commercial/bills/:billId/hmo-covers/:coverId/cancel',P,false,
+    one('POST','billing.payment.void'), `${BILL_1} { reason, expectedVersion }: by someone else; the amount goes back on what the `
+    + 'patient owes.')),
   proposed(r('commercial.billReceipt','commercial','/api/v1/commercial/bills/:billId/receipt',G,false,
-    one('GET','billing.bill.read'), POINT_OF_CARE)),
+    one('GET','billing.bill.read'), `${BILL_1} ?paymentId: that payment's receipt, else the latest (audited); cancelled true for a `
+    + 'voided payment. None for HMO cover (404 RECEIPT_NOT_FOUND).')),
   proposed(r('commercial.billDefer','commercial','/api/v1/commercial/bills/:billId/defer',P,false,
-    one('POST','billing.bill.defer'), `${POINT_OF_CARE} Reason: emergency | inpatient.`)),
+    one('POST','billing.bill.defer'), `${BILL_1} { reason: emergency | inpatient (409 DEFERRAL_REASON_NOT_AVAILABLE), note? }.`)),
   proposed(r('commercial.billPatient','commercial','/api/v1/commercial/bills/:billId/patient',P,false,
-    one('POST','billing.bill.create'), `${POINT_OF_CARE} { healthId }: puts a finished walk-in sale or lab request, and its work and results, on that Health ID.`)),
+    one('POST','billing.bill.create'), `${BILL_1} { healthId } in the body (a patient lookup, audited): puts an anonymous counter `
+    + 'sale on that Health ID; only the bill moves. 409 BILL_NOT_A_COUNTER_SALE.')),
+  proposed(r('commercial.billVoid','commercial','/api/v1/commercial/bills/:billId/void',P,false,
+    one('POST','billing.bill.adjust'), `${BILL_1} { reason (8-500), expectedVersion }; 409 BILL_HAS_PAYMENTS.`)),
+  // Paying online through the facility's own Paystack (BILL-14): built, switched off (404 ONLINE_PAYMENT_NOT_AVAILABLE).
+  proposed(r('commercial.billOnlinePaymentLinks','commercial','/api/v1/commercial/bills/:billId/online-payment-links',P,false,
+    one('POST','billing.payment.record'), `${BILL_1} Switched off everywhere: 404 ONLINE_PAYMENT_NOT_AVAILABLE until legal, the `
+    + 'DPO and the owner approve. { amountKobo, email? }: { authorizationUrl, reference, expiresAt }.')),
+  proposed(r('commercial.outstanding','commercial','/api/v1/commercial/outstanding',G,false,one('GET','billing.report.read'),
+    `${BILL_1} ?olderThanDays (0-365)&page: patients who owe, oldest first, { items: [{ patient, bills, dueKobo, oldestDays }], `
+    + 'totalDueKobo, nextPage }; audited per patient shown.')),
+  proposed(r('commercial.hmoReceivables','commercial','/api/v1/commercial/hmo-receivables',G,false,one('GET','billing.report.read'),
+    `${BILL_1} What each HMO owes (covers pending a claim): { items: [{ hmoId, hmoName, count, amountKobo, oldestDays }] }.`)),
   proposed(r('commercial.currentShift','commercial','/api/v1/commercial/shifts/current',G,false,
-    one('GET','billing.shift.own'), `${POINT_OF_CARE} By payment-settings dayCloseBy: the facility's day, the signed-in `
-    + 'cashier\'s own, or with ?tillId= that till\'s; null when none is open.')),
+    one('GET','billing.shift.own'), `${BILL_1} By payment-settings dayCloseBy (the day is a "till day"): { shift: the facility's `
+    + 'day, the signed-in cashier\'s own, or with ?tillId= that till\'s, or null; scope }.')),
   proposed(r('commercial.shifts','commercial','/api/v1/commercial/shifts',GP,false,
-    {GET:['billing.shift.manage'],POST:['billing.shift.own']}, `${POINT_OF_CARE} GET ?date= or ?status=open (the cashiers' or `
-    + 'tills\' overview); POST { openingCashKobo, tillId? } (tillId required when dayCloseBy is till).')),
+    {GET:['billing.shift.manage'],POST:['billing.shift.own']}, `${BILL_1} GET ?date= or ?status=open (the cashiers' or `
+    + 'tills\' overview); POST { openingCashKobo, tillId? } (tillId required when dayCloseBy is till); 409 SHIFT_ALREADY_OPEN.')),
   proposed(r('commercial.shiftClose','commercial','/api/v1/commercial/shifts/:shiftId/close',P,false,
-    one('POST','billing.shift.own'), `${POINT_OF_CARE} Your own day or till; another cashier's needs billing.shift.manage.`)),
+    one('POST','billing.shift.own'), `${BILL_1} { countedCashKobo, note (required when the difference is not 0), expectedVersion }. `
+    + 'Your own day or till; another cashier\'s needs billing.shift.manage. A closed day never changes.')),
 
   r('admin.session','admin','/api/v1/admin/session',G,false,one('GET','platform.admin.access')),
   r('admin.overview','admin','/api/v1/admin/overview',G,false,one('GET','platform.admin.access')),
+  // Admin dashboard sections (contract of 11 Nov 2026): proposed, built alongside hid-system. Super admin only; every
+  // activity read is audited. Before they are served they answer 404, and the overview shows its totals alone; the two
+  // operations reads answer 503 not_configured until monitoring and error reporting are set up.
+  proposed({ ...r('admin.overviewActivity','admin','/api/v1/admin/overview/activity',G,false,one('GET','platform.dashboard.read'),
+    'days is 7, 30 or 90 (anything else is 400). Names, emails and Health IDs arrive shortened; full values never leave the database.'),
+    requiredQuery: { GET: ['days'] } }),
+  proposed(r('admin.operationsHealth','admin','/api/v1/admin/operations/health',G,false,one('GET','platform.dashboard.read'),
+    'Service availability and response times; 503 not_configured until monitoring is set up.')),
+  proposed(r('admin.operationsErrors','admin','/api/v1/admin/operations/errors',G,false,one('GET','platform.dashboard.read'),
+    'Open problems from error reporting; 503 not_configured until it is connected.')),
   r('admin.controls','admin','/api/v1/admin/controls',GP,false,{GET:['platform.control.read'],POST:['platform.control.manage']},
     'On Novu since P4c controlKey also takes cross_facility_orders_enabled and cross_facility_route_access_enabled.'),
   r('admin.facilities','admin','/api/v1/admin/facilities',G,false,one('GET','platform.facility.read')),
@@ -1235,6 +1792,39 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'no Idempotency-Key or step-up. Answers { applicationId, rejectedAt, version }. 404 SELF_SERVICE_APPLICATION_NOT_FOUND, '
     + '409 VERSION_CONFLICT. Unless allowRetry, its email and network then can\'t start a sign-up for the CAC number and '
     + 'product for 7 days.')),
+  // Open sign-up on outreach.: support's "Outreach organisers" list, pausing a group, and rescuing a campaign whose only
+  // admin has gone. There is no review route: Health ID does not check a group before its campaigns go live (Q38).
+  proposed(r('admin.outreachOrganisers','admin','/api/v1/admin/outreach-organisers',G,false,one('GET','platform.facility.read'),
+    `${OUTREACH_SIGNUP} Query status (active|suspended|all), all by default. 200 { organisers: [{ organizationId, `
+    + 'facilityId, version, displayName, groupName, kind, registrationNumber, origin, organiserAccountId, organiserName, '
+    + 'organiserEmail, phone, status (active|suspended), label (Unverified organiser|Paused), suspendedAt, suspensionReason, '
+    + 'createdAt, termsVersion, members, pendingInvitations, campaigns, activeCampaigns }] }.')),
+  proposed(r('admin.outreachOrganiserSuspend','admin','/api/v1/admin/outreach-organisers/:organizationId/suspend',P,false,
+    one('POST','platform.facility.manage','platform.facility.unlock'),
+    `${OUTREACH_SIGNUP} If-Match with the list's version, else 428 OUTREACH_ADMIN_VERSION_REQUIRED. Body { reason (8 to 500) `
+    + '}. 200 { organizationId, version, status: \'suspended\', label: \'Paused\', revokedRoles }; the group\'s roles are '
+    + 'revoked. 409 OUTREACH_ORGANISER_ALREADY_SUSPENDED or OUTREACH_ORGANISER_VERSION_CONFLICT, 404 OUTREACH_ORGANISER_NOT_FOUND.')),
+  proposed(r('admin.outreachCampaignClose','admin','/api/v1/admin/outreach-campaigns/:campaignId/close',P,false,
+    one('POST','platform.facility.manage','platform.facility.unlock'),
+    `${OUTREACH_SIGNUP} If-Match with the campaign's version (its rowVersion), else 428 OUTREACH_ADMIN_VERSION_REQUIRED. Body `
+    + '{ reason (8 to 500) }. 200 { campaignId, status: \'closed\', alreadyClosed }. 404 OUTREACH_CAMPAIGN_NOT_FOUND, 409 '
+    + 'OUTREACH_CAMPAIGN_VERSION_CONFLICT.')),
+  proposed(r('admin.outreachCampaignAdmins','admin','/api/v1/admin/outreach-campaigns/:campaignId/admins',P,false,
+    one('POST','platform.facility.manage','platform.facility.unlock'),
+    `${OUTREACH_SIGNUP} Body { membershipId, reason (8 to 500) }. 200 { campaignId, membershipId, role: 'admin' }. 422 `
+    + 'OUTREACH_CAMPAIGN_ADMIN_NOT_ELIGIBLE when the person is not an active member of the group.')),
+  // Deleting one registered person's details sooner, at their request (the registration notice and organiser terms say
+  // they can): find the registration, then delete it (0116 identity.admin_redact_outreach_registration, found with identity.admin_find_outreach_registrations).
+  proposed(r('admin.outreachRegistrationSearch','admin','/api/v1/admin/outreach-registrations/search',P,false,
+    one('POST','platform.facility.manage','platform.facility.unlock'),
+    `${OUTREACH_SIGNUP} A read sent as POST, so a phone number stays out of addresses. Body { organizationId, and `
+    + 'temporaryPatientId or phone }. 200 { registrations: [{ caseId, groupName, campaignName, temporaryPatientId, createdAt, '
+    + 'redacted }] }: where and when only, never the person\'s name, phone or notes; audited without the phone number. 400 '
+    + 'OUTREACH_REGISTRATION_LOOKUP_INVALID.')),
+  proposed(r('admin.outreachRegistrationRedact','admin','/api/v1/admin/outreach-registrations/:caseId/redact',P,false,
+    one('POST','platform.facility.manage','platform.facility.unlock'),
+    `${OUTREACH_SIGNUP} Body { reason (8 to 500) }. 200 { caseId, outcome: 'redacted' }. 409 `
+    + 'OUTREACH_REGISTRATION_NOT_REDACTABLE (already deleted, or not found), 422 OUTREACH_REDACTION_INVALID.')),
   r('admin.verifyCac','admin','/api/v1/admin/organization-applications/:applicationId/verify-cac',P,false,one('POST','platform.facility.manage')),
   r('admin.approveApplication','admin','/api/v1/admin/organization-applications/:applicationId/approve',P,false,one('POST','platform.facility.manage','platform.principal.manage','platform.role.manage')),
   r('admin.rejectApplication','admin','/api/v1/admin/organization-applications/:applicationId/reject',P,false,one('POST','platform.facility.manage')),
@@ -1293,6 +1883,10 @@ export const NON_FRONTEND_ENDPOINTS: readonly string[] = [
   '/api/v1/notifications/emergency-contact-alert', '/api/v1/notifications/staff-invitation',
   // The empty, VAPID-signed push Identity's dispatcher asks notification-api to send (B6); the gateway does not route it.
   '/api/v1/notifications/web-push',
+  // Paystack's own call to ehr-api (BILL-14, switched off), checked by its signature: never a browser's.
+  '/api/v1/commercial/paystack/*',
+  // Identity's appointment email (APPT-1, 0156), sent by notification-api for identity-api; the gateway does not route it.
+  '/api/v1/notifications/appointment-notice',
   // This admin route exists but always returns INTEGRATION_CREDENTIAL_ROTATION_EXTERNAL.
   '/api/v1/admin/integrations/:provider/credential-reference',
 ]

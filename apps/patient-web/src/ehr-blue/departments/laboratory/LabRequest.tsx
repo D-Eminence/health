@@ -1,3 +1,4 @@
+import { formatPhone } from '@hid/ui/display'
 import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Check, Pencil, Printer, RotateCcw } from 'lucide-react'
@@ -9,6 +10,7 @@ import { cannotCompleteOffered, licenceLine, routeClosedForWork, wrongPatientOff
 import { isUrgent } from '../parts/WorkQueue'
 import { OrderEndingActions, type CannotCompleteEnding, type OrderEndingMode } from '../../../staff/routes/CannotComplete'
 import type { WrongPatientEnding } from '../../../staff/routes/WrongPatient'
+import { ImportedFromPaper, IMPORTS_PERMISSION } from '../../../staff/routes/ImportedFromPaper'
 import { useCannotCompleteServed } from '../../../cannotCompleteServed'
 import { commerce, type CatalogueItem, type ListPage, type PaymentSettings, type WorkItemBill } from '../commerce/api'
 import { BillBadge } from '../commerce/BillBadge'
@@ -25,7 +27,7 @@ import { Labels, usePrint } from './labPrint'
 import { CheckStep, CollectStep, ResultForm, ResultHistory, ResultValue, TestingStep, type LabSubject } from './labSteps'
 import { correctionWaiting, LAB_RESULTS_HIDDEN, stampText } from './labText'
 import {
-  ageSex, factsOfItem, factsOfRecord, personOf, requestOf, stageFrom, STAGE_LABEL, STAGES, waitedText, walkInOf, type LabPerson, type LabStage,
+  ageSex, clinicalIndicationOf, factsOfItem, factsOfRecord, personOf, requestOf, stageFrom, STAGE_LABEL, STAGES, waitedText, walkInOf, type LabPerson, type LabStage,
 } from './stage'
 
 /** The Lab permissions that write on a request: taken away on work from another facility's order that has closed. */
@@ -66,7 +68,7 @@ function StageTrack({ stage }: { readonly stage: LabStage }) {
  * comes before the sample, and what is known of it. Work from an order another facility sent keeps its checks and
  * endings (wrong patient, can't complete), and is read only once the order has closed.
  */
-export function LabRequest({ facilityId, item, siblings, permissions: granted, settings, said, backTo, onListChanged, onEnded, onNotCompleted, onReread }: {
+export function LabRequest({ facilityId, item, siblings, permissions: granted, settings, said, ended = false, backTo, onListChanged, onEnded, onNotCompleted, onReread }: {
   readonly facilityId: string
   readonly item: LabWorkItem
   /** The other tests asked for on the same request. */
@@ -75,6 +77,8 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
   readonly settings: PaymentSettings | null
   /** What an ending's refusal said, kept when the list read again no longer offers the form. */
   readonly said: string | null
+  /** This page has just ended the order as can't complete, keeping its reads: read only now, before the list says so. */
+  readonly ended?: boolean
   readonly backTo: string
   readonly onListChanged: () => void
   readonly onEnded: (ending: WrongPatientEnding) => void
@@ -82,7 +86,7 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
   readonly onReread: (routeId: string, mode: OrderEndingMode, said?: string) => Promise<void>
 }) {
   const route = item.orderRoute
-  const closed = routeClosedForWork(route)
+  const closed = ended || routeClosedForWork(route)
   const permissions = useMemo(() => closed ? granted.filter(permission => !LAB_WRITE_PERMISSIONS.has(permission)) : granted, [closed, granted])
   const person = personOf(item)
   const subject = useMemo(() => subjectOf(item), [item])
@@ -142,7 +146,6 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
   const canCorrect = (execution: LabExecution) => Boolean(execution.result) && permissions.includes('lab.result.correct')
     && (execution.result!.currentReleasedVersion !== execution.result!.currentVersion || permissions.includes('lab.result.revise-released'))
   const step = { facilityId, permissions, subject, routed: Boolean(route), onDone: done, onRefused: record.recheck }
-  const defaultReason = walkIn?.clinicalNote ?? (outside ? `Asked for by ${outside.prescriberName}` : walkIn ? 'Walk-in request' : '')
   // How long it has waited, only while it waits: a finished request, or an ended order, is not waiting.
   const waited = stage === 'done' || closed ? null : waitedText(item.acceptedAt)
 
@@ -155,7 +158,8 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
     {/* Focusable, so focus can be put on what a refused ending said once its form is gone. */}
     {said && route ? <DeptNotice id={`lab-${item.id}-said`} tone="critical" role="alert" tabIndex={-1}>{said}</DeptNotice> : null}
     {route ? <DeptEmbedded className="hid-ehr-dept-laboratory-routed"><RoutedWorkLines route={route} /></DeptEmbedded> : null}
-    {closed ? <Alert intent="warning">This order from another facility has ended, so nothing more can be recorded on it. You can still read what was recorded.</Alert> : null}
+    {/* Not announced while the page says the ending this page has just made, with focus on it. */}
+    {closed ? <Alert intent="warning" live={!ended}>This order from another facility has ended, so nothing more can be recorded on it. You can still read what was recorded.</Alert> : null}
     <div role="status" aria-live="polite">{notice ? <p className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-success-ink">
       <Check className="size-4" aria-hidden />{notice}</p> : null}</div>
 
@@ -174,7 +178,7 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
         {record.loading && !accession && accessionId ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading…</p> : null}
         {/* On an ended order the alert above says why nothing can be recorded: the step would blame the role instead. */}
         {stage === 'collect' && !closed && !waitsForPayment && !(accessionId && !accession) ? <CollectStep {...step} item={item} accession={accession}
-          defaultType={sampleGuess} defaultReason={defaultReason} onRegistered={value => setMade(value)} onListChanged={onListChanged} /> : null}
+          defaultType={sampleGuess} onRegistered={value => setMade(value)} onListChanged={onListChanged} /> : null}
         {stage === 'collect' && waitsForPayment ? <p className="m-0 text-[15px] text-ink-2">Take payment above, then collect the sample.</p> : null}
         {closed && stage !== 'done' ? <p className="m-0 text-[15px] text-ink-2">Nothing more can be done on this order.</p> : null}
         {/* Results hidden (their read was refused or could not be checked): no step is offered on what can't be seen. A sample
@@ -222,19 +226,23 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
       </div>
     </Card>
 
-    {/* Every version of each result is kept: read when asked, as on today's Laboratory page. */}
-    {record.executions.filter(execution => execution.result).map(execution => <ResultHistory key={execution.id} facilityId={facilityId}
-      execution={execution} onRefused={record.recheck} />)}
+    {/* Every version of each result is kept: read when asked, as on today's Laboratory page. Like there, it is offered
+        only with lab.result.released.read: the server refuses the read without it, so a role without it would get only a
+        failing request. Nothing is shown in its place, as there. */}
+    {permissions.includes('lab.result.released.read') ? record.executions.filter(execution => execution.result).map(execution =>
+      <ResultHistory key={execution.id} facilityId={facilityId} execution={execution} onRefused={record.recheck} />) : null}
 
     <Card>
       <CardHeader as="h2" title="Request" actions={bill !== undefined ? <BillBadge bill={bill} /> : undefined} />
       <DescriptionList items={[
         ['Test', test],
+        // Why the test was asked for, as written on the request (once Lab sends it).
+        clinicalIndicationOf(item) ? ['Clinical information', <span className="whitespace-pre-line break-words">{clinicalIndicationOf(item)}</span>] : null,
         // Stat, as soon as possible and urgent requests are all marked Urgent, as the work list sorts them first.
         ['Priority', isUrgent(item.priority) ? <Badge size="sm" tone="warn">Urgent</Badge> : 'Routine'],
         requestOf(item) ? ['Request', requestOf(item)!.number] : null,
         accession ? ['Sample number', accession.accessionNumber] : item.accessionNumber ? ['Sample number', item.accessionNumber] : null,
-        person.phone ? ['Phone', person.phone] : null,
+        person.phone ? ['Phone', formatPhone(person.phone)] : null,
         walkIn?.clinicalNote ? ['Clinical note', walkIn.clinicalNote] : null,
         outside ? ['Referred by', [outside.prescriberName, outside.facilityName].filter(Boolean).join(', ')] : null,
         route?.ordererName ? ['Ordered by', route.ordererName + (route.ordererLicence ? ` · ${licenceLine(route.ordererLicence.body, route.ordererLicence.number)}` : '')] : null,
@@ -246,6 +254,10 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
         never written once its order from another facility has closed. */}
     <WorkItemDocuments kind="lab" facilityId={facilityId} workItemId={item.id} patientId={item.patientId} permissions={permissions}
       writable={!closed} />
+
+    {/* The patient's lab results imported from paper, read only for a role that may read them. */}
+    {permissions.includes(IMPORTS_PERMISSION.lab)
+      ? <ImportedFromPaper key={`${facilityId}:${item.patientId}`} kind="lab" facilityId={facilityId} patientId={item.patientId} /> : null}
 
     {siblings.length > 0 ? <Card>
       <CardHeader as="h2" title="Also on this request" />
@@ -259,7 +271,7 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
       </ul>
     </Card> : null}
 
-    {route && wrongPatientOffered(route, permissions, 'lab') ? <DeptEmbedded className="hid-ehr-dept-laboratory-endings">
+    {!ended && route && wrongPatientOffered(route, permissions, 'lab') ? <DeptEmbedded className="hid-ehr-dept-laboratory-endings">
       <OrderEndingActions base={`lab-${item.id}`} service="lab" facilityId={facilityId}
         route={{ id: route.id, version: route.version, reference: route.reference }} title={test}
         patient={item.patient?.fullName ?? null} ordering={route.orderingFacilityName ?? 'The ordering facility'}
