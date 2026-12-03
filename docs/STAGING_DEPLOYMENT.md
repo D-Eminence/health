@@ -48,6 +48,49 @@ its `connect-src` must allow the ingest host the DSN names
 (`https://o4512373598519296.ingest.de.sentry.io` for production), or reports are
 blocked.
 
+## Web analytics (website only)
+
+Cloudflare Web Analytics measures the website, healthidentitydirectory.com, and
+nothing else (owner's decision, 3 Dec 2026). The patient portal (app.), the
+clinical sites (ehr., lab., pharmacy., migrate., outreach.) and admin. send it
+nothing. Cloudflare's automatic beacon injection is set to "Enable with JS
+Snippet installation", so Cloudflare no longer adds the beacon to any page; it
+runs only where the public site's own code adds it
+(`apps/public-web/lib/web-analytics.ts`, from `app/WebAnalytics.tsx` in the root
+layout). That code adds Cloudflare's beacon script, once per page load, only when
+all of these hold:
+
+- the browser is on `healthidentitydirectory.com` (or `www.`, which today only
+  redirects). The same pages open as the signed-out front page of the portal and
+  of each product site, so the check is the browser's own hostname, not the build;
+- the build is a production one (`NEXT_PUBLIC_HID_ENVIRONMENT=production`), never
+  staging, local development or tests;
+- the address is one of the website's own pages
+  (`apps/public-web/lib/web-analytics-pages.ts`, checked against `app/` by
+  `__tests__/webAnalytics.test.tsx`). The beacon reports the page's address, so
+  the "page not found" page, which answers any address, including a card, share or
+  invitation link sent to the website by mistake, is never measured. No page of the
+  website carries a private code, token or id in its address; one that would must
+  not be added to that list.
+
+The script is the one Cloudflare injected before: the same versioned
+`static.cloudflareinsights.com` address, Subresource Integrity hash and public
+site token. Web Analytics sets no cookie and keeps nothing in the browser's
+storage. It sends Cloudflare the page's address, the referrer and page-load
+timings, and the request carries the IP address and user agent, as any request
+does. Once loaded it also reports moves between the website's pages made
+without a reload; the website's own links lead only to its listed pages. When a
+Content-Security-Policy is added (hand-off D6), the website's `script-src` must
+allow `https://static.cloudflareinsights.com` and its `connect-src`
+`https://cloudflareinsights.com`, or the beacon is blocked.
+
+`config/production-html-insertions.json` still lists the beacon Cloudflare used
+to insert into the HTML: the production release accepts a live page that differs
+from the build only by that one script, which an edge or a page cached before the
+switch can still serve. A page the release built always matches exactly first, so
+the entry changes nothing once injection is off; it can go when no cached page
+from before the switch remains.
+
 ## Repeatable builds
 
 Use Node 22.23.2 and Python 3 from a clean committed checkout:
