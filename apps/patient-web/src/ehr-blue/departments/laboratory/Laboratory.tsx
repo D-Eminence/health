@@ -96,9 +96,11 @@ export function Laboratory() {
     ? wrongPatientOffered(route, permissions, 'lab') : cannotCompleteOffered(route, permissions, 'lab', cannotServed))
   const [search, setSearch] = useState('')
   // Payment setup is BILL-1's (commerce/served.ts): read only where billing shows, as Pharmacy does, so a facility where
-  // billing has not answered sends no request and no test waits for payment. Read as soon as billing answers here.
+  // billing has not answered sends no request and no test waits for payment. Read as soon as billing answers here, and
+  // only by a role that may read it (billing.bill.read): a nurse or doctor reads the work list without it, and asking
+  // would only be refused.
   const billingHere = usePointOfCareOpen(facilityId)
-  const paymentSettings = usePaymentSettings(canRead && billingHere ? facilityId : undefined)
+  const paymentSettings = usePaymentSettings(canRead && billingHere && permissions.includes('billing.bill.read') ? facilityId : undefined)
   const settings: PaymentSettings | null = paymentSettings.status === 'ready' ? paymentSettings.data : null
   // Take payment at the counter (2A, 3A), never in the way of the work: on a test whose bill is owing, drawn only where
   // the work item carries its bill (the Lab sends none yet, so nothing shows until it does), to a role that records

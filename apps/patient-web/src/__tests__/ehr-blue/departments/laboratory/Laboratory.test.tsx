@@ -9,6 +9,7 @@ import { forgetLateCorrectionServed } from '../../../../lateCorrectionServed'
 import { forgetWrongPatientServed } from '../../../../wrongPatientServed'
 import { Laboratory } from '../../../../ehr-blue/departments/laboratory/Laboratory'
 import { NewRequest } from '../../../../ehr-blue/departments/laboratory/NewRequest'
+import { Results } from '../../../../ehr-blue/departments/laboratory/Results'
 import { labPages, laboratoryPage } from '../../../../ehr-blue/departments/laboratory/page'
 import { DEMO_LABORATORY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 import { SAID_CHANGED, SAID_NOT_TURNED_ON, SAID_REFUSED, SAID_UNAVAILABLE } from '../../../said'
@@ -326,6 +327,15 @@ describe('access', () => {
     expect(screen.getByText('You can’t make lab requests here')).toBeTruthy()
     expect(screen.getByText('Your role at this facility doesn’t include taking lab requests. Ask your facility administrator.')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/permission/i)
+  })
+
+  it('says the role cannot see Results without the lab’s work, in the same plain words, and reads nothing', () => {
+    as(['lab.accession.read', 'lab.execution.read', 'lab.result.verify'])
+    renderDept(<Results />, { route: '/provider/laboratory/results' })
+    expect(screen.getByText('You can’t see lab results here')).toBeTruthy()
+    expect(screen.getByText('Your role at this facility doesn’t include the lab’s work list and results. Ask your facility administrator.')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/permission/i)
+    expect(api.labWorkItems).not.toHaveBeenCalled()
   })
 
   it('reads nothing without a working facility, nor a request opened by its address', () => {
@@ -2079,13 +2089,27 @@ describe('payment settings', () => {
     expect(cardButton('Haemoglobin').textContent).not.toMatch(/Take payment/)
   })
 
-  it('are read at a demo lab, where an unpaid test waits for payment first', async () => {
+  it('are read at a demo lab by a role that reads bills, where an unpaid test waits for payment first', async () => {
+    as([...WORK, 'billing.bill.read'])
     api.labWorkItems.mockResolvedValue({ items: [owed] })
     const paymentSettings = vi.fn(async () => ({ ok: true, data: SETTINGS }))
     commerceApi.paymentSettings = paymentSettings
     renderPage()
     await waitFor(() => expect(paymentSettings).toHaveBeenCalled())
     await waitFor(() => expect(cardButton('Haemoglobin').textContent).toMatch(/Take payment/))
+  })
+
+  // A nurse or doctor reads the work list (lab.work-item.read) but holds no billing.bill.read (hid-system 0157 gives
+  // them billing.bill.defer only), which the payment setup's read needs: never asked, so no refusal is recorded.
+  it('are not read by a role that can’t read bills, even where billing shows', async () => {
+    as([...WORK, 'billing.bill.defer'])
+    api.labWorkItems.mockResolvedValue({ items: [owed] })
+    const paymentSettings = vi.fn(async () => ({ ok: true, data: SETTINGS }))
+    commerceApi.paymentSettings = paymentSettings
+    renderPage()
+    expect(await findCard('Haemoglobin')).toBeTruthy()
+    await act(async () => {})
+    expect(paymentSettings).not.toHaveBeenCalled()
   })
 })
 
