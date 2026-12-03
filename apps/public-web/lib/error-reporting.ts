@@ -1,3 +1,4 @@
+import { setUnreachableListener } from '@hid/http'
 import { startErrorReporting, type ErrorReporter } from '@hid/observability'
 import { getEnvironment } from './env'
 import { PUBLIC_ROUTE_WORDS } from './route-words'
@@ -7,7 +8,9 @@ import { PUBLIC_ROUTE_WORDS } from './route-words'
  * NEXT_PUBLIC_HID_SENTRY_DSN; without one there is no listener and no request. A report holds the error's type, its
  * stack, the route name (only the site's own route words are kept: route-words.ts), the site (`public`) and the build
  * (NEXT_PUBLIC_HID_BUILD), nothing else: see @hid/observability's errorReporting.ts. Crashes only: a failed API call is
- * never reported from here, as the backend and AWS count server failures already (monitoring plan, 3 Dec 2026).
+ * not reported from here, as the backend and AWS count server failures already (monitoring plan, 3 Dec 2026), except an
+ * API that cannot be reached at all, which no server sees: API_NETWORK with status 0, at most once per page load, with
+ * no API route, method or correlation id, and nothing while the device says it is offline.
  * app/ErrorReporting.tsx starts it once from the root layout; app/error.tsx reports what it shows.
  */
 
@@ -32,9 +35,17 @@ export function startSiteErrorReporting(): () => void {
   })
   if (reporter === null) return () => {}
   active = reporter
+  // The site's API clients (support, facility sign-up, pricing) tell it when the API could not be reached at all.
+  setUnreachableListener(() => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    reporter.reportHandled('API_NETWORK', { status: 0 }, { oncePerPageLoad: true })
+  })
   return () => {
     reporter.stop()
-    if (active === reporter) active = null
+    if (active === reporter) {
+      active = null
+      setUnreachableListener(null)
+    }
   }
 }
 

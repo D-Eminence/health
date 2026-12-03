@@ -20,6 +20,7 @@ import {
 } from './errors'
 import { parseErrorEnvelope, parseJsonBody, unwrapData } from './envelope'
 import { PLAIN } from './plain'
+import { notifyUnreachable } from './unreachable'
 import {
   DEFAULT_READ_RETRY,
   NO_RETRY,
@@ -532,6 +533,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         }
         if (!shouldRetry({ error, method: spec.method, attempt: attemptIndex, policy, idempotent })) {
           if (error instanceof HidApiError && error.status === 401 && spec.reportUnauthorized !== false) options.onUnauthorized?.(error)
+          notifyUnreachable(error)
           throw error
         }
 

@@ -160,7 +160,7 @@ describe('portal error reporting', () => {
     }
   })
 
-  it('never reports a failed API call: the backend and AWS count server failures, and a refusal is an answer', async () => {
+  it('never reports a server failure or a refusal: the backend and AWS count server failures, and a refusal is an answer', async () => {
     configure({ VITE_HID_SENTRY_DSN: DSN, VITE_HID_BUILD: 'abc123def456' })
     const reporter = start(await load())
     const http = await import('@hid/http')
@@ -175,13 +175,66 @@ describe('portal error reporting', () => {
     fetch.mockImplementation(async (url: string) => (url.includes('sentry') ? new Response(null, { status: 200 })
       : new Response(JSON.stringify({ code: 'FORBIDDEN' }), { status: 403 })))
     await expect(client.post('/api/v1/ehr/records', {})).rejects.toMatchObject({ status: 403 })
+    expect(fetch.mock.calls.filter(([url]) => String(url).includes('sentry'))).toHaveLength(0)
+    expect('setApiFailureListener' in http).toBe(false)
+    reporter?.stop()
+  })
+
+  it('reports an API that cannot be reached at all once per page load, by its fixed code and status 0 only', async () => {
+    configure({ VITE_HID_SENTRY_DSN: DSN, VITE_HID_BUILD: 'abc123def456' })
+    const reporter = start(await load())
+    const http = await import('@hid/http')
+    let correlationId = ''
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('sentry')) return new Response(null, { status: 200 })
+      correlationId = new Headers(init?.headers).get('X-Correlation-ID') ?? correlationId
+      throw new TypeError('Failed to fetch')
+    })
+    vi.stubGlobal('fetch', fetch)
+    window.history.replaceState(null, '', `/provider/patients/${HEALTH_ID}`)
+    const client = http.createApiClient({ baseUrl: 'https://staging.healthidentitydirectory.com', clientId: 'patient-web',
+      sessionMode: 'cookie', sleep: async () => {}, fetchImpl: fetch as unknown as typeof globalThis.fetch })
+    await expect(client.get(`/api/v1/ehr/patients/${HEALTH_ID}/allergies`)).rejects.toMatchObject({ status: 0, code: 'NETWORK_ERROR' })
+    await expect(client.post('/api/v1/auth/session/check', {})).rejects.toMatchObject({ status: 0 })
+    const sent = fetch.mock.calls.filter(([url]) => String(url).includes('sentry')) as unknown as [string, RequestInit][]
+    expect(sent).toHaveLength(1)
+    const body = String(sent[0]?.[1].body)
+    const event = JSON.parse(body.split('\n')[2] ?? '{}') as { tags: unknown; exception: { values: { type: string; mechanism: unknown }[] } }
+    expect(event.tags).toEqual({ build: 'abc123def456', route: '/provider/patients/:id', site: 'app', code: 'API_NETWORK', status: '0' })
+    expect(event.exception.values[0]).toEqual({ type: 'API_NETWORK', mechanism: { type: 'handled', handled: true } })
+    expect(correlationId).not.toBe('')
+    for (const secret of [HEALTH_ID, correlationId, 'allergies', '/api/', 'Failed to fetch', 'correlation', 'api_route']) {
+      expect(body).not.toContain(secret)
+    }
+    reporter?.stop()
+  })
+
+  it('does not report an unreachable API while the device is offline, nor a timeout or a cancelled request', async () => {
+    configure({ VITE_HID_SENTRY_DSN: DSN, VITE_HID_BUILD: 'abc123def456' })
+    const reporter = start(await load())
+    const http = await import('@hid/http')
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('sentry')) return new Response(null, { status: 200 })
+      return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+      })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const client = http.createApiClient({ baseUrl: 'https://staging.healthidentitydirectory.com', clientId: 'patient-web',
+      sessionMode: 'cookie', sleep: async () => {}, timeoutMs: 5, fetchImpl: fetch as unknown as typeof globalThis.fetch })
+    await expect(client.post('/api/v1/ehr/records', {})).rejects.toMatchObject({ status: 408 })
+    const stop = new AbortController()
+    const cancelled = client.get('/api/v1/identity/me', { signal: stop.signal })
+    stop.abort()
+    await expect(cancelled).rejects.toMatchObject({ status: 0, code: 'REQUEST_CANCELLED' })
+    const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     fetch.mockImplementation(async (url: string) => {
       if (url.includes('sentry')) return new Response(null, { status: 200 })
       throw new TypeError('Failed to fetch')
     })
-    await expect(client.get('/api/v1/identity/me')).rejects.toMatchObject({ status: 0 })
+    await expect(client.get('/api/v1/identity/me')).rejects.toMatchObject({ status: 0, code: 'NETWORK_ERROR' })
     expect(fetch.mock.calls.filter(([url]) => String(url).includes('sentry'))).toHaveLength(0)
-    expect('setApiFailureListener' in http).toBe(false)
+    offline.mockRestore()
     reporter?.stop()
   })
 
