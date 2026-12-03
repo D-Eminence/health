@@ -160,10 +160,9 @@ describe('portal error reporting', () => {
     }
   })
 
-  it('reports an API failure of any client by its fixed code, status, route template and correlation id only', async () => {
+  it('never reports a failed API call: the backend and AWS count server failures, and a refusal is an answer', async () => {
     configure({ VITE_HID_SENTRY_DSN: DSN, VITE_HID_BUILD: 'abc123def456' })
-    const reporting = await load()
-    const reporter = start(reporting)
+    const reporter = start(await load())
     const http = await import('@hid/http')
     const fetch = vi.fn(async (url: string) => (url.includes('sentry')
       ? new Response(null, { status: 200 })
@@ -173,22 +172,17 @@ describe('portal error reporting', () => {
     const client = http.createApiClient({ baseUrl: 'https://staging.healthidentitydirectory.com', clientId: 'patient-web',
       sessionMode: 'cookie', sleep: async () => {}, fetchImpl: fetch as unknown as typeof globalThis.fetch })
     await expect(client.post(`/api/v1/ehr/patients/${HEALTH_ID}/allergy-check`, { medicationDisplay: 'x' })).rejects.toMatchObject({ status: 503 })
-    const sent = fetch.mock.calls.filter(([url]) => String(url).includes('sentry'))
-    expect(sent).toHaveLength(1)
-    const body = String((sent[0] as unknown as [string, RequestInit])[1].body)
-    const event = JSON.parse(body.split('\n')[2] ?? '{}') as { tags: Record<string, string> }
-    expect(event.tags).toEqual({
-      build: 'abc123def456', route: '/provider/patients/:id', site: 'app', code: 'API_503', status: '503',
-      correlation_id: expect.stringMatching(/^hid_web_[0-9a-f-]{36}$/), api_route: '/api/v1/ehr/patients/:id/allergy-check',
-    })
-    for (const secret of [EMAIL, HEALTH_ID, 'down for', 'medicationDisplay']) expect(body).not.toContain(secret)
-    // A refusal is the backend's answer, never reported.
     fetch.mockImplementation(async (url: string) => (url.includes('sentry') ? new Response(null, { status: 200 })
       : new Response(JSON.stringify({ code: 'FORBIDDEN' }), { status: 403 })))
     await expect(client.post('/api/v1/ehr/records', {})).rejects.toMatchObject({ status: 403 })
-    expect(fetch.mock.calls.filter(([url]) => String(url).includes('sentry'))).toHaveLength(1)
+    fetch.mockImplementation(async (url: string) => {
+      if (url.includes('sentry')) return new Response(null, { status: 200 })
+      throw new TypeError('Failed to fetch')
+    })
+    await expect(client.get('/api/v1/identity/me')).rejects.toMatchObject({ status: 0 })
+    expect(fetch.mock.calls.filter(([url]) => String(url).includes('sentry'))).toHaveLength(0)
+    expect('setApiFailureListener' in http).toBe(false)
     reporter?.stop()
-    http.setApiFailureListener(null)
   })
 
   it('starts once, before the portal renders, and hands React its error handlers', () => {

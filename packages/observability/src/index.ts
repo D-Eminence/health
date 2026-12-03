@@ -6,6 +6,7 @@ export type {
   ErrorReporter,
   ErrorReportingOptions,
   HandledFailureDetails,
+  HandledFailureOptions,
   ReportedEvent,
   ReportedException,
   ReportedTags,

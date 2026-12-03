@@ -1,4 +1,3 @@
-import { setApiFailureListener } from '@hid/http'
 import { startErrorReporting, type ErrorReporter } from '@hid/observability'
 import { getEnvironment } from './env'
 import { PUBLIC_ROUTE_WORDS } from './route-words'
@@ -7,8 +6,9 @@ import { PUBLIC_ROUTE_WORDS } from './route-words'
  * Error reporting for the public site (owner's approval, 2026-11-03). It starts only when the build carries
  * NEXT_PUBLIC_HID_SENTRY_DSN; without one there is no listener and no request. A report holds the error's type, its
  * stack, the route name (only the site's own route words are kept: route-words.ts), the site (`public`) and the build
- * (NEXT_PUBLIC_HID_BUILD), nothing else: see @hid/observability's
- * errorReporting.ts. app/ErrorReporting.tsx starts it once from the root layout; app/error.tsx reports what it shows.
+ * (NEXT_PUBLIC_HID_BUILD), nothing else: see @hid/observability's errorReporting.ts. Crashes only: a failed API call is
+ * never reported from here, as the backend and AWS count server failures already (monitoring plan, 3 Dec 2026).
+ * app/ErrorReporting.tsx starts it once from the root layout; app/error.tsx reports what it shows.
  */
 
 let active: ErrorReporter | null = null
@@ -32,17 +32,9 @@ export function startSiteErrorReporting(): () => void {
   })
   if (reporter === null) return () => {}
   active = reporter
-  // The site's API clients (support, facility sign-up, pricing) report a 5xx, a timeout or no answer by a fixed code,
-  // with the status, the API route template and the correlation id only; never a 4xx.
-  setApiFailureListener(failure => reporter.reportHandled(failure.code, {
-    status: failure.status, correlationId: failure.correlationId, apiRoute: failure.route,
-  }))
   return () => {
     reporter.stop()
-    if (active === reporter) {
-      active = null
-      setApiFailureListener(null)
-    }
+    if (active === reporter) active = null
   }
 }
 

@@ -3,7 +3,7 @@ import { createRegisteredBrowserClient } from '@hid/api'
 import { getEnvironment } from '../../../staff/env'
 import { staffSessionGeneration, staffSessionSignal, untilStaffSessionReady } from '../../../staff/session'
 import { refusalText } from '../../../staff/fieldProblem'
-import { billingServed, learnBillingServed } from './served'
+import { learnBillingServed } from './served'
 import { reportProbeFailure } from '../../../probeFailure'
 
 /**
@@ -373,7 +373,6 @@ async function call<T>(method: HttpMethod, path: string, facilityId: string,
       signal: options.signal ? anyAborted(options.signal, staffSessionSignal()) : staffSessionSignal(),
       beforeAttempt: () => untilStaffSessionReady(sentIn),
       ...(write ? {} : { dedupe: false }),
-      failureIsAnswer: error => notServedAnswer(error, billing, facilityId),
     })
     if (billing) learnBillingServed(facilityId, true)
     return { ok: true, data }
@@ -393,17 +392,6 @@ async function call<T>(method: HttpMethod, path: string, facilityId: string,
       ...(isHidApiError(caught) ? { code: caught.code, status: caught.status, ...(caught.field ? { field: caught.field } : {}) } : {}),
     }
   }
-}
-
-/**
- * A failure that is this module's answer, not a failure to report as API_5xx: a 501 (the route is not served, read as
- * notAvailable below), and a billing route's 503 while billing has not answered at this facility. Billing's 503
- * BILLING_UNAVAILABLE (a database without 0162) reaches the browser as the production gateway's 503 UPSTREAM_UNAVAILABLE
- * (quietUntilBillingServed), the same answer the frame's probe would otherwise report on every page load. Once billing
- * has answered here, a 503 is a failure and is reported.
- */
-function notServedAnswer(error: { readonly status: number }, billing: boolean, facilityId: string): boolean {
-  return error.status === 501 || (billing && error.status === 503 && billingServed(facilityId) !== true)
 }
 
 /**

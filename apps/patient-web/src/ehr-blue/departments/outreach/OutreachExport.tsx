@@ -1,11 +1,11 @@
 import { useId, useRef, useState } from 'react'
-import { isHidApiError, isStoppedRequest } from '@hid/http'
 import { reportHandled } from '@hid/observability'
 import { Download } from 'lucide-react'
 import { Modal } from '../../../kasuwa/interactive'
 import { Alert, Button } from '../../../kasuwa/ui'
 import { staffApi, type OutreachCampaign, type OutreachCase } from '../../../staff/api'
 import { saveFile } from '../../../download'
+import { browserSideFailure } from '../../../probeFailure'
 import { useDeptAccess } from '../parts/access'
 import {
   buildExport, EXPORT_CAPPED, EXPORT_FORMATS, EXPORT_LATEST_100, EXPORT_PAGE_SIZE, exportFileName, exportMeta, readAllCases, readScreenings, rowsFor,
@@ -179,9 +179,10 @@ export function OutreachExport({ cases, campaign, campaignOf }: {
 
 /**
  * Tells Outreach a file was saved, for its audit (POST outreach/registration-cases/exports). Never waited on, and never
- * said on screen: the file is already saved, and an Outreach before the route answers 404 or 405. Any other failure
- * means the export of patients' details went unaudited, so it is reported as OUTREACH_EXPORT_AUDIT_FAILED, with its
- * status only.
+ * said on screen: the file is already saved, and an Outreach before the route answers 404 or 405. A failure only the
+ * browser sees (no answer, a timeout, an unexpected 4xx, an answer that cannot be read) means the export of patients'
+ * details went unaudited with no record of it anywhere, so it is reported as OUTREACH_EXPORT_AUDIT_FAILED, with its
+ * status only. A server failure (5xx) is not: the backend and AWS count it already.
  */
 function recordExport(facilityId: string | undefined, input: Parameters<typeof staffApi.recordOutreachExport>[1]) {
   if (!facilityId) return
@@ -193,9 +194,10 @@ function recordExport(facilityId: string | undefined, input: Parameters<typeof s
   }
 }
 
+/** An Outreach before the audit route: 404 or 405, the backend's answer, never a fault. */
+const BEFORE_THE_ROUTE: ReadonlySet<number> = new Set([404, 405])
+
 function exportAuditFailed(caught: unknown): void {
-  if (isStoppedRequest(caught)) return
-  const status = isHidApiError(caught) ? caught.status : (caught as { status?: unknown } | null)?.status
-  if (status === 404 || status === 405) return
-  reportHandled('OUTREACH_EXPORT_AUDIT_FAILED', typeof status === 'number' ? { status } : undefined)
+  const failure = browserSideFailure(caught, BEFORE_THE_ROUTE)
+  if (failure) reportHandled('OUTREACH_EXPORT_AUDIT_FAILED', failure.status === undefined ? undefined : { status: failure.status })
 }

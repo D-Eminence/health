@@ -257,24 +257,28 @@ describe('whether billing answers at a facility', () => {
     expect(quietUntilBillingServed('98d00002-0000-4000-8000-000000000001', renamed as { status?: number; code?: string })).toBe(true)
   })
 
-  it('reports no 503 or 501 as an API failure until billing has answered here, and a 503 once it has', async () => {
+  it('reports no 503 or 501 at all: a server failure is counted by the backend and AWS, never by the browser', async () => {
     // The frame asks on every page load while billing is off (a database without 0162): its renamed 503 is the answer.
     const gateway = () => problem('UPSTREAM_UNAVAILABLE', 503, 'A required platform service is temporarily unavailable.')
     const summary = answer({ date: '2026-11-26', billedKobo: 0, collectedKobo: 0, waivedKobo: 0, hmoCoveredKobo: 0, outstandingKobo: 0, billCount: 0 })
     const { commerce } = await client(gateway(), gateway(), gateway(), problem('NOT_IMPLEMENTED', 501), summary, gateway(), gateway(), gateway())
-    const { setApiFailureListener } = await import('@hid/http')
-    const heard = vi.fn()
-    setApiFailureListener(heard)
+    // The reporter the module just loaded reports through (the modules are fresh for each test).
+    const { listenForReports } = await import('../../../reports')
+    const reports = listenForReports()
     try {
-      await commerce.billSummary(FACILITY)
-      await commerce.billSummary(FACILITY)
-      expect(heard).not.toHaveBeenCalled()
-      await commerce.billSummary(FACILITY)
-      await commerce.billSummary(FACILITY)
-      expect(heard.mock.calls.map(([failure]) => [failure.code, failure.route]))
-        .toEqual([['API_503', '/api/v1/commercial/bills/summary']])
+      // Two renamed 503s (the read's retries included, and its 501) around an answer: none of them is reported.
+      const outcomes = []
+      for (let index = 0; index < 3; index += 1) outcomes.push(await commerce.billSummary(FACILITY))
+      expect(outcomes.map(outcome => outcome.ok)).toEqual([false, true, false])
+      expect(reports.tags()).toEqual([])
+      // A contract that moved (a 4xx billing never answers) is still heard of, by the probe's code.
+      const moved = await client(problem('METHOD_NOT_ALLOWED', 405))
+      const late = listenForReports()
+      await moved.commerce.billSummary(FACILITY)
+      expect(late.codes()).toEqual(['BILLING_PROBE_FAILED'])
+      late.stop()
     } finally {
-      setApiFailureListener(null)
+      reports.stop()
     }
   })
 

@@ -157,8 +157,12 @@ describe('Outreach export', () => {
     ['an older Outreach (404)', () => Promise.reject(new HidApiError(404, 'Not found')), []],
     ['an older Outreach (405)', () => Promise.reject(new HidApiError(405, 'Method not allowed')), []],
     ['a cancelled request', () => Promise.reject(new HidApiError(0, 'Stopped', { code: 'REQUEST_CANCELLED' })), []],
-    ['a server failure', () => Promise.reject(new HidApiError(503, 'Unavailable')), [{ code: 'OUTREACH_EXPORT_AUDIT_FAILED', status: '503' }]],
+    // A server failure is counted by the backend and AWS already: never reported from the browser.
+    ['a server failure', () => Promise.reject(new HidApiError(503, 'Unavailable')), []],
+    ['a server failure (500)', () => Promise.reject(new HidApiError(500, 'Server error')), []],
     ['a refusal', () => Promise.reject(new HidApiError(403, 'Forbidden')), [{ code: 'OUTREACH_EXPORT_AUDIT_FAILED', status: '403' }]],
+    ['no answer', () => Promise.reject(new HidApiError(0, 'No connection', { code: 'NETWORK_ERROR' })), [{ code: 'OUTREACH_EXPORT_AUDIT_FAILED', status: '0' }]],
+    ['a timeout', () => Promise.reject(new HidApiError(408, 'Timed out', { code: 'REQUEST_TIMEOUT' })), [{ code: 'OUTREACH_EXPORT_AUDIT_FAILED', status: '408' }]],
     ['a lost connection', () => Promise.reject(new TypeError('Failed to fetch')), [{ code: 'OUTREACH_EXPORT_AUDIT_FAILED' }]],
     ['a call that throws at once', () => { throw new Error('boom') }, [{ code: 'OUTREACH_EXPORT_AUDIT_FAILED' }]],
   ])('reports an export its audit could not record, by a fixed code and status only: %s', async (_, answer, expected) => {
@@ -168,7 +172,7 @@ describe('Outreach export', () => {
     await press(exportButton())
     await press(within(dialog()).getByRole('button', { name: 'Export' }))
     await act(async () => { await Promise.resolve() })
-    expect(reports.tags().map(({ code, status }) => ({ code, ...(status ? { status } : {}) }))).toEqual(expected)
+    expect(reports.tags().map(({ code, status }) => ({ code, ...(status === undefined ? {} : { status }) }))).toEqual(expected)
     expect(reports.sent()).not.toContain('Patient One')
     expect(reports.sent()).not.toContain('facility-demo-1')
     reports.stop()

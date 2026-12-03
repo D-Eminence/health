@@ -19,8 +19,7 @@ export function isAppointmentsPage(page: { readonly path: string; readonly statu
  * APPOINTMENTS_NOT_AVAILABLE (an ehr-api before 0155 answers 404), so no member is offered a page that would only say
  * "Appointments are not available yet".
  *
- * It reads the facility's clinic list (route 9: names and lengths, no patient), sent once (NO_RETRY in staff/api.ts), as
- * a probe: its 503 is not reported as API_503, since that is the answer it asks for while the flag is off.
+ * It reads the facility's clinic list (route 9: names and lengths, no patient), sent once (NO_RETRY in staff/api.ts).
  * An answer, or a refusal from the appointments routes themselves (an APPOINTMENT_ code), says served; a 404 or 503
  * APPOINTMENTS_NOT_AVAILABLE, or the gateway's 503 UPSTREAM_UNAVAILABLE (its name for that answer), says not served;
  * anything else (another server error, no connection) says nothing, and the next page load asks again. What is learned lasts for the page's life, in memory
@@ -31,7 +30,7 @@ export function useAppointmentsProbe(facilityId: string | undefined, opens: bool
   useEffect(() => {
     if (!facilityId || !opens || served !== null) return
     const controller = new AbortController()
-    appointmentsApi.clinics(facilityId, false, controller.signal, true).then(() => learnFrom(), (caught: unknown) => {
+    appointmentsApi.clinics(facilityId, false, controller.signal).then(() => learnFrom(), (caught: unknown) => {
       if (controller.signal.aborted || (isHidApiError(caught) && caught.code === 'REQUEST_CANCELLED')) return
       learnFrom(caught)
     })

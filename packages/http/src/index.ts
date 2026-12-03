@@ -1,6 +1,4 @@
 export { createApiClient, createRequestId, retryAfterSeconds } from './client'
-export { apiFailureCode, apiRouteTemplate, setApiFailureListener } from './failures'
-export type { ApiFailure, ApiFailureCode, ApiFailureListener } from './failures'
 export type {
   ApiClient,
   ApiClientLogger,

@@ -368,10 +368,17 @@ export const UNKNOWN_HINT = 'For a person who cannot say who they are. The recor
 
 // ---- Refusals -----------------------------------------------------------------------
 
-/** Whether a refusal says the board's routes are not served here (an ehr-api before 0168, or the flag off). */
+/**
+ * Whether a refusal says the board's routes are not served here (an ehr-api before 0168, or the flag off). The production
+ * gateway answers every upstream 503 with its own 503 UPSTREAM_UNAVAILABLE (gateway/proxy-headers.conf
+ * `proxy_intercept_errors on`), so the flag's ED_BOARD_NOT_AVAILABLE reaches the browser renamed: taken as "not served"
+ * too while the board has not answered in this page's life (as appointments' gatewayRenamed does). Once it has, the same
+ * 503 is an outage, said as one, never as the board being switched off.
+ */
 export function notServed(caught: unknown): boolean {
   if (!isHidApiError(caught)) return false
   if (caught.status === 503 && caught.code === 'ED_BOARD_NOT_AVAILABLE') return true
+  if (caught.status === 503 && caught.code === 'UPSTREAM_UNAVAILABLE' && served !== true) return true
   return caught.status === 404 && !caught.code.startsWith('ED_')
 }
 
@@ -462,7 +469,7 @@ export function unknownRefusal(caught: unknown): string {
 
 // ---- Served ---------------------------------------------------------------------------
 // Learned from the backend's own answers, in memory for the page's life: a read answering 404 (an ehr-api before 0168)
-// or 503 ED_BOARD_NOT_AVAILABLE (the flag is off) says not served, only while nothing has said otherwise; any answer says
+// or 503 ED_BOARD_NOT_AVAILABLE (the flag is off, or the gateway's UPSTREAM_UNAVAILABLE for it) says not served, only while nothing has said otherwise; any answer says
 // served, once and for all. Until then null, and the page is listed.
 
 type Served = boolean | null

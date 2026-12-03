@@ -9,12 +9,13 @@ import { claimStorageLock } from './tabMemory'
  * A failure of this device's queue, reported by a fixed code and nothing else (never an entry, a name or an id): the
  * queue keeps going as before (a registration stays in memory, a sweep tries again later), but nobody hears of it
  * otherwise. `OUTREACH_QUEUE_STORE_UNAVAILABLE` (IndexedDB could not be opened: registrations are kept in memory only, and
- * a reload loses them), `OUTREACH_QUEUE_READ_FAILED`, `OUTREACH_QUEUE_REMOVE_FAILED` (an entry, maybe one past its 14
- * days, stays on the device) and `OUTREACH_QUEUE_SWEEP_FAILED`.
+ * a reload loses them; at most once per page load, as private browsing meets it on every open),
+ * `OUTREACH_QUEUE_READ_FAILED`, `OUTREACH_QUEUE_REMOVE_FAILED` (an entry, maybe one past its 14 days, stays on the device)
+ * and `OUTREACH_QUEUE_SWEEP_FAILED`.
  */
 function queueFailed(code: 'OUTREACH_QUEUE_STORE_UNAVAILABLE' | 'OUTREACH_QUEUE_READ_FAILED' | 'OUTREACH_QUEUE_REMOVE_FAILED'
   | 'OUTREACH_QUEUE_SWEEP_FAILED'): void {
-  reportHandled(code)
+  reportHandled(code, undefined, code === 'OUTREACH_QUEUE_STORE_UNAVAILABLE' ? { oncePerPageLoad: true } : undefined)
 }
 
 /** An entry's removal, reported when it fails; never throws. */

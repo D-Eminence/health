@@ -14,12 +14,13 @@
  *
  * Without a DSN (or with one that is not exactly a public DSN) nothing happens: no listener, no request.
  *
- * Besides errors that are thrown, a page reports failures it caught and handled (a failed API call, an allergy check
- * that could not run) with `reportHandled(code, ...)`: a synthetic error whose type is a fixed code (`API_503`,
- * `ALLERGY_CHECK_FAILED`), never free text. The only tags an event can carry are on an allow-list, each checked against
- * its own shape: the build, the page's route name, the site (one of eight fixed names), the code, an HTTP status number,
- * a UUID-shaped correlation id, an API route template, and, for a resource that failed to load or a blocked request,
- * the kind of element, an origin and a CSP directive.
+ * Besides errors that are thrown, a page reports the few failures it caught and handled that only the browser can see
+ * (an allergy check that could not run for want of an answer, a device's offline queue that could not be opened) with
+ * `reportHandled(code, ...)`: a synthetic error whose type is a fixed code (`ALLERGY_CHECK_FAILED`), never free text. A
+ * server failure is never reported from the browser: the backend and AWS count those (monitoring plan, 3 Dec 2026). The
+ * only tags an event can carry are on an allow-list, each checked against its own shape: the build, the page's route
+ * name, the site (one of eight fixed names), the code, an HTTP status number, and, for a script or stylesheet that failed
+ * to load, the kind of element and its origin.
  */
 
 const DSN_PATTERN =
@@ -53,15 +54,13 @@ const BUILD_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const ENVIRONMENT_NAME = /^[a-z][a-z0-9-]{0,31}$/
 const MECHANISM_NAME = /^[a-z][a-z0-9_.-]{0,31}$/
 
-/** Reports sent in any rolling window at most, and the window: an EHR tab open all day keeps reporting. */
-const DEFAULT_MAX_REPORTS = 30
+/** Thrown errors (and failed loads) sent per page load at most. */
+const DEFAULT_MAX_REPORTS = 10
 /**
- * Handled failures (reportHandled: API_5xx, API_NETWORK, a probe's code) sent in any window at most, counted apart from
- * the errors that are thrown: an outage sends one API failure per route and page, and must never use up the budget a
- * real crash in the same tab needs.
+ * Handled failures (reportHandled: a probe's code, a failed allergy check) sent per page load at most, counted apart
+ * from the errors that are thrown, so they never use up the budget a real crash in the same tab needs.
  */
-const DEFAULT_MAX_HANDLED_REPORTS = 20
-const DEFAULT_WINDOW_MS = 10 * 60 * 1000
+const DEFAULT_MAX_HANDLED_REPORTS = 5
 
 /** The sites a report can name. */
 export const REPORTING_SITES = ['app', 'ehr', 'lab', 'pharmacy', 'migrate', 'outreach', 'admin', 'public'] as const
@@ -69,16 +68,10 @@ export type ReportingSite = (typeof REPORTING_SITES)[number]
 
 /** A fixed failure code: capitals, digits and underscores, never free text. */
 const FAILURE_CODE = /^[A-Z0-9_]{2,64}$/
-/** The correlation id this site's API client sends (X-Correlation-ID): a UUID, with or without the client's prefix. */
-const CORRELATION_ID = /^(?:hid_web_)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-/** An API route template as @hid/http writes one: words and `:id` only. */
-const API_ROUTE = /^(?:\/(?:[a-z][a-z0-9_-]{0,39}|:id))+(?:\/\*)?$/
-const MAX_API_ROUTE_LENGTH = 200
-/** The elements whose failed load is reported, by their tag name. */
-const RESOURCE_ELEMENTS: ReadonlySet<string> = new Set(['script', 'link', 'img'])
-/** What a CSP report names in place of a URL. */
-const CSP_KEYWORDS: ReadonlySet<string> = new Set(['inline', 'eval', 'wasm-eval', 'data', 'blob', 'self', 'trusted-types-policy', 'trusted-types-sink'])
-const CSP_DIRECTIVE = /^[a-z][a-z-]{0,39}$/
+/** The elements whose failed load is reported, by their tag name: a script or a stylesheet breaks the page. */
+const RESOURCE_ELEMENTS: ReadonlySet<string> = new Set(['script', 'link'])
+/** What a resource's origin is reported as when its URL has none of its own. */
+const LOCAL_SCHEMES: ReadonlySet<string> = new Set(['data', 'blob'])
 const ORIGIN = /^https?:\/\/[a-z0-9.-]{1,253}(?::[0-9]{1,5})?$/
 
 export interface SentryDsn {
@@ -114,25 +107,25 @@ export interface ReportedTags {
   readonly code?: string
   /** An HTTP status number, as Sentry tags are text. */
   readonly status?: string
-  readonly correlation_id?: string
-  /** The route template of the API path a failed request went to. */
-  readonly api_route?: string
-  /** The kind of element that failed to load: script, link or img. */
+  /** The kind of element that failed to load: script or link. */
   readonly resource?: string
-  /** The origin a failed resource or a blocked request came from, or a CSP keyword such as `inline`. */
+  /** The origin a failed resource came from (`data` or `blob` for one with none of its own). */
   readonly origin?: string
-  /** The CSP directive a blocked request broke. */
-  readonly directive?: string
 }
 
 /** What a handled failure may carry besides its code. Anything that does not match its shape is dropped. */
 export interface HandledFailureDetails {
   /** The HTTP status of a failed request (0 for no answer). */
   readonly status?: number | null
-  /** The X-Correlation-ID the request carried: kept only when it is UUID-shaped. */
-  readonly correlationId?: string | null
-  /** The route template of the API path (@hid/http's apiRouteTemplate): words and `:id` only. */
-  readonly apiRoute?: string | null
+}
+
+/** How often a handled failure may be sent. */
+export interface HandledFailureOptions {
+  /**
+   * At most once per page load, whatever the route or status: for a failure a page meets again and again by design (a
+   * check not offered on every prescription, an offline store private browsing never opens).
+   */
+  readonly oncePerPageLoad?: boolean
 }
 
 /** Everything an event holds. Nothing else is ever added. */
@@ -165,10 +158,9 @@ export interface ReportInput {
   /** A synthetic failure: its fixed code is the exception's type, and it has no stack. */
   readonly code?: string
   readonly details?: HandledFailureDetails
-  /** A resource that failed to load or a blocked request: the element kind, its origin and the CSP directive. */
+  /** A script or stylesheet that failed to load: the element kind and its origin. */
   readonly resource?: string
   readonly origin?: string
-  readonly directive?: string
 }
 
 export type ReportTransport = (url: string, init: RequestInit) => unknown
@@ -186,12 +178,10 @@ export interface ErrorReportingOptions {
   readonly target?: EventTarget
   /** Defaults to the browser's fetch. */
   readonly fetch?: ReportTransport
-  /** Reports of thrown errors (and failed loads) sent in any rolling window at most (`windowMs`). Defaults to 30. */
+  /** Reports of thrown errors (and failed loads) sent per page load at most. Defaults to 10. */
   readonly maxReports?: number
-  /** Handled failures (reportHandled) sent in any rolling window at most, a budget of their own. Defaults to 20. */
+  /** Handled failures (reportHandled) sent per page load at most, a budget of their own. Defaults to 5. */
   readonly maxHandledReports?: number
-  /** The rolling window, in milliseconds. Defaults to ten minutes. The same failure is reported once per window. */
-  readonly windowMs?: number
   /** The site the page is: one of REPORTING_SITES; anything else sends no site tag. */
   readonly site?: string
   /**
@@ -199,8 +189,6 @@ export interface ErrorReportingOptions {
    * plain lowercase word is kept (the reporter's rule before the list).
    */
   readonly routeWords?: Iterable<string>
-  /** The clock, for tests. */
-  readonly now?: () => number
 }
 
 export interface ErrorReporter {
@@ -211,9 +199,9 @@ export interface ErrorReporter {
   report(error: unknown, mechanism?: string, handled?: boolean): void
   /**
    * Reports a failure the page caught and handled, by a fixed code (`/^[A-Z0-9_]{2,64}$/`, anything else is dropped),
-   * with an HTTP status, a UUID-shaped correlation id and an API route template at most. Never throws.
+   * with an HTTP status at most. Never throws.
    */
-  reportHandled(code: string, details?: HandledFailureDetails): void
+  reportHandled(code: string, details?: HandledFailureDetails, options?: HandledFailureOptions): void
   /** Removes the listeners; later reports are dropped. */
   stop(): void
 }
@@ -313,13 +301,8 @@ function extraTags(input: ReportInput, code: string | undefined): Omit<ReportedT
   if (code) tags.code = code
   const status = read(() => input.details?.status)
   if (typeof status === 'number' && Number.isInteger(status) && status >= 0 && status <= 599) tags.status = String(status)
-  const correlationId = read(() => input.details?.correlationId)
-  if (typeof correlationId === 'string' && CORRELATION_ID.test(correlationId.toLowerCase())) tags.correlation_id = correlationId.toLowerCase()
-  const apiRoute = read(() => input.details?.apiRoute)
-  if (typeof apiRoute === 'string' && apiRoute.length <= MAX_API_ROUTE_LENGTH && API_ROUTE.test(apiRoute)) tags.api_route = apiRoute
   if (typeof input.resource === 'string' && RESOURCE_ELEMENTS.has(input.resource)) tags.resource = input.resource
-  if (typeof input.origin === 'string' && (ORIGIN.test(input.origin) || CSP_KEYWORDS.has(input.origin))) tags.origin = input.origin
-  if (typeof input.directive === 'string' && CSP_DIRECTIVE.test(input.directive)) tags.directive = input.directive
+  if (typeof input.origin === 'string' && (ORIGIN.test(input.origin) || LOCAL_SCHEMES.has(input.origin))) tags.origin = input.origin
   return tags
 }
 
@@ -331,17 +314,17 @@ let active: ErrorReporter | null = null
  * Reports a failure the page caught and handled, through the reporter started last; nothing happens while reporting is
  * off. For code that has no reporter to hand (a page's catch, @hid/http's failure hook). Never throws.
  */
-export function reportHandled(code: string, details?: HandledFailureDetails): void {
-  active?.reportHandled(code, details)
+export function reportHandled(code: string, details?: HandledFailureDetails, options?: HandledFailureOptions): void {
+  active?.reportHandled(code, details, options)
 }
 
 /**
  * Starts reporting when `dsn` is a public DSN, and returns null (having done nothing) otherwise. Listens on the target,
- * once per target however often it is started, for `error` and `unhandledrejection`; in the capture phase for a script,
- * stylesheet or image that failed to load; for Vite's `vite:preloadError` (a chunk that could not be loaded); and for
- * `securitypolicyviolation`. The same failure (its type, code, status, route, API route and the frame it was thrown
- * from) is reported once per window, and at most `maxReports` reports are sent in any window, with handled failures
- * (reportHandled) counted apart, up to `maxHandledReports`, so an outage's API failures never crowd out a crash.
+ * once per target however often it is started, for `error` and `unhandledrejection`; in the capture phase for a script
+ * or stylesheet that failed to load; and for Vite's `vite:preloadError` (a chunk that could not be loaded). The same
+ * failure (its type, code, status, route and the frame it was thrown from) is reported once per page load, and at most
+ * `maxReports` reports are sent per page load, with handled failures (reportHandled) counted apart, up to
+ * `maxHandledReports`, so they never crowd out a crash.
  */
 export function startErrorReporting(options: ErrorReportingOptions): ErrorReporter | null {
   const dsn = parseDsn(options.dsn)
@@ -355,23 +338,20 @@ export function startErrorReporting(options: ErrorReportingOptions): ErrorReport
   const budget = (value: number | undefined, fallback: number) => Number.isSafeInteger(value) && (value ?? 0) >= 0 ? value as number : fallback
   const maxReports = budget(options.maxReports, DEFAULT_MAX_REPORTS)
   const maxHandledReports = budget(options.maxHandledReports, DEFAULT_MAX_HANDLED_REPORTS)
-  const windowMs = Number.isSafeInteger(options.windowMs) && (options.windowMs ?? 0) > 0
-    ? (options.windowMs as number) : DEFAULT_WINDOW_MS
-  const now = options.now ?? Date.now
   const routeWords = options.routeWords === undefined ? undefined : new Set(options.routeWords)
-  /** When each kind of failure was last sent. */
-  const seen = new Map<string, number>()
-  /** When each report in the window was sent: thrown errors, and handled failures apart (`handled`). */
-  const sentAt = { thrown: [] as number[], handled: [] as number[] }
+  /** Each kind of failure sent in this page load. */
+  const seen = new Set<string>()
+  /** The codes sent once per page load (HandledFailureOptions.oncePerPageLoad). */
+  const sentOnce = new Set<string>()
+  /** Reports sent in this page load: thrown errors, and handled failures apart. */
+  const sent = { thrown: 0, handled: 0 }
   let stopped = false
 
   const deliver = (input: Omit<ReportInput, 'route' | 'build' | 'environment' | 'site' | 'routeWords'>) => {
     if (stopped) return
     try {
-      const time = now()
       const kind = input.mechanism === 'handled' ? 'handled' : 'thrown'
-      sentAt[kind] = sentAt[kind].filter(at => time - at < windowMs)
-      if (sentAt[kind].length >= (kind === 'handled' ? maxHandledReports : maxReports)) return
+      if (sent[kind] >= (kind === 'handled' ? maxHandledReports : maxReports)) return
       const route = read(() => options.currentPath())
       const event = buildEvent({
         ...input,
@@ -382,11 +362,9 @@ export function startErrorReporting(options: ErrorReportingOptions): ErrorReport
         ...(routeWords === undefined ? {} : { routeWords }),
       })
       const key = sameErrorKey(event)
-      const last = seen.get(key)
-      if (last !== undefined && time - last < windowMs) return
-      for (const [old, at] of seen) if (time - at >= windowMs) seen.delete(old)
-      seen.set(key, time)
-      sentAt[kind].push(time)
+      if (seen.has(key)) return
+      seen.add(key)
+      sent[kind] += 1
       const pending = send(dsn.endpoint, {
         method: 'POST',
         body: envelope(event),
@@ -407,9 +385,13 @@ export function startErrorReporting(options: ErrorReportingOptions): ErrorReport
     deliver({ error, mechanism, handled: handled === true })
   }
 
-  const reportFailure = (code: string, details?: HandledFailureDetails) => {
+  const reportFailure = (code: string, details?: HandledFailureDetails, how?: HandledFailureOptions) => {
     // A code that is not a fixed code is never sent, not even in part.
     if (typeof code !== 'string' || !FAILURE_CODE.test(code)) return
+    if (read(() => how?.oncePerPageLoad) === true) {
+      if (sentOnce.has(code)) return
+      sentOnce.add(code)
+    }
     deliver({ error: null, code, mechanism: 'handled', handled: true, ...(details === undefined ? {} : { details }) })
   }
 
@@ -422,7 +404,7 @@ export function startErrorReporting(options: ErrorReportingOptions): ErrorReport
   const onRejection = (event: Event) => {
     report((event as Event & { readonly reason?: unknown }).reason, 'onunhandledrejection')
   }
-  /** A script, stylesheet or image that failed to load: its kind and origin only. Its own errors are onError's. */
+  /** A script or stylesheet that failed to load: its kind and origin only. Its own errors are onError's. An image is not reported. */
   const onLoadFailure = (event: Event) => {
     const element = read(() => event.target) as (EventTarget & { readonly tagName?: unknown }) | null | undefined
     if (!element || element === target) return
@@ -437,13 +419,6 @@ export function startErrorReporting(options: ErrorReportingOptions): ErrorReport
   const onPreloadError = () => {
     deliver({ error: null, code: 'CHUNK_LOAD_FAILED', mechanism: 'vite.preload', handled: false })
   }
-  /** A request the page's Content Security Policy blocked: the directive and the blocked origin only. */
-  const onPolicyViolation = (event: Event) => {
-    const violation = event as Event & { readonly effectiveDirective?: unknown; readonly violatedDirective?: unknown; readonly blockedURI?: unknown }
-    const directive = read(() => violation.effectiveDirective) ?? read(() => violation.violatedDirective)
-    deliver({ error: null, code: 'CSP_VIOLATION', mechanism: 'csp', handled: false,
-      ...(typeof directive === 'string' ? { directive: directive.split(' ', 1)[0] ?? '' } : {}), ...originOf(read(() => violation.blockedURI)) })
-  }
 
   const reporter: ErrorReporter = {
     report,
@@ -456,7 +431,6 @@ export function startErrorReporting(options: ErrorReportingOptions): ErrorReport
       target.removeEventListener('error', onLoadFailure, true)
       target.removeEventListener('unhandledrejection', onRejection)
       target.removeEventListener('vite:preloadError', onPreloadError)
-      target.removeEventListener('securitypolicyviolation', onPolicyViolation)
       if (reporters.get(target) === reporter) reporters.delete(target)
     },
   }
@@ -466,17 +440,15 @@ export function startErrorReporting(options: ErrorReportingOptions): ErrorReport
     target.addEventListener('error', onLoadFailure, true)
     target.addEventListener('unhandledrejection', onRejection)
     target.addEventListener('vite:preloadError', onPreloadError)
-    target.addEventListener('securitypolicyviolation', onPolicyViolation)
     reporters.set(target, reporter)
   }
   active = reporter
   return reporter
 }
 
-/** The origin of a resource's URL, or a CSP keyword (`inline`, `eval`, ...); nothing for anything else. */
+/** The origin of a resource's URL (`data` or `blob` for one with none of its own); nothing for anything else. */
 function originOf(source: unknown): { origin?: string } {
   if (typeof source !== 'string' || source === '') return {}
-  if (CSP_KEYWORDS.has(source)) return { origin: source }
   try {
     const url = new URL(source)
     if (url.protocol === 'data:' || url.protocol === 'blob:') return { origin: url.protocol.slice(0, -1) }
@@ -579,15 +551,14 @@ function plainName(value: string, pattern: RegExp, fallback: string): string {
 }
 
 /**
- * Two reports are the same failure when they have the same type and code, status, route and API route, and were thrown
- * from the same place: so a 503 on one API route is not taken for a 500 on another, and a value thrown without a stack
- * is reported once per route.
+ * Two reports are the same failure when they have the same type and code, status and route, and were thrown from the
+ * same place: so a value thrown without a stack is reported once per route.
  */
 function sameErrorKey(event: ReportedEvent): string {
   const [value] = event.exception.values
   const top = value?.stacktrace?.frames.at(-1)
   const { tags } = event
-  return JSON.stringify([value?.type, tags.code, tags.status, tags.route, tags.api_route, tags.resource, tags.origin, tags.directive,
+  return JSON.stringify([value?.type, tags.code, tags.status, tags.route, tags.resource, tags.origin,
     top?.filename, top?.function, top?.lineno, top?.colno])
 }
 

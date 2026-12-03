@@ -64,7 +64,7 @@ function gatewayRenamed(caught: unknown): boolean {
  * Whether "My appointments" is served, asked once per page load (for one upcoming appointment, as the page reads them) while
  * nothing has said either: on a Novu build only (`asks`; hid-system main has no such route). Until an answer says it
  * is served, the menu does not list it: today's backend answers 404, and one with appointments switched off 503 (as
- * the gateway's UPSTREAM_UNAVAILABLE in production), which is never reported as a failure (the read is a probe). A
+ * the gateway's UPSTREAM_UNAVAILABLE in production), which is never reported as a failure (a server failure). A
  * failed read (no connection) says nothing, and it is asked again the next time the portal opens.
  */
 export function useMyAppointmentsProbe(asks: boolean): boolean | null {
@@ -73,7 +73,7 @@ export function useMyAppointmentsProbe(asks: boolean): boolean | null {
   useEffect(() => {
     if (!asks || served !== null) return
     const controller = new AbortController()
-    api.myAppointments('upcoming', null, controller.signal, 1, true).then(() => learnMyAppointmentsServed(true), (caught: unknown) => {
+    api.myAppointments('upcoming', null, controller.signal, 1).then(() => learnMyAppointmentsServed(true), (caught: unknown) => {
       if (controller.signal.aborted) return
       if (notServed(caught) || gatewayRenamed(caught)) learnMyAppointmentsServed(false)
       else reportProbeFailure('MY_APPOINTMENTS_PROBE_FAILED', caught)

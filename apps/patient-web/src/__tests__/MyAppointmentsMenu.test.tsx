@@ -4,7 +4,6 @@ import { Route, Routes } from 'react-router-dom'
 import { PortalShell } from '../routes/Portal'
 import { forgetMyAppointmentsServed, myAppointmentsServed } from '../appointmentsServed'
 import { json, problem, renderPortal, type Handler } from './portalHarness'
-import { setApiFailureListener } from '@hid/http'
 import { listenForReports } from './reports'
 
 const build = vi.hoisted(() => ({ novu: true }))
@@ -60,8 +59,6 @@ describe('"Appointments" in the portal menu', () => {
 
   it('is not listed, and nothing is reported, when production\'s gateway renames that 503 UPSTREAM_UNAVAILABLE', async () => {
     const reports = listenForReports()
-    const apiFailures = vi.fn()
-    setApiFailureListener(apiFailures)
     try {
       const { sent } = portal(() => problem(503, 'UPSTREAM_UNAVAILABLE', 'The service is not available.'))
       expect(await screen.findByText('Home page')).toBeDefined()
@@ -69,9 +66,7 @@ describe('"Appointments" in the portal menu', () => {
       expect(appointmentsLink()).toBeNull()
       expect(asked(sent)).toBe(1)
       expect(reports.codes()).toEqual([])
-      expect(apiFailures).not.toHaveBeenCalled()
     } finally {
-      setApiFailureListener(null)
       reports.stop()
     }
   })

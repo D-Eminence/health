@@ -101,7 +101,7 @@ describe('public site error reporting', () => {
     expect(body).not.toContain(EMAIL)
   })
 
-  it('reports an API failure by its fixed code and route template while reporting is on, and stops with it', async () => {
+  it('never reports a failed API call while reporting is on: the backend and AWS count server failures', async () => {
     configure({ NEXT_PUBLIC_HID_SENTRY_DSN: DSN, NEXT_PUBLIC_HID_BUILD: '0123456789ab' })
     const fetch = stubFetch()
     const { ErrorReporting } = await import('../app/ErrorReporting')
@@ -111,13 +111,8 @@ describe('public site error reporting', () => {
     const client = createApiClient({ baseUrl: 'https://healthidentitydirectory.com', clientId: 'public-web', sessionMode: 'bearer',
       sleep: async () => {}, fetchImpl: gateway as unknown as typeof globalThis.fetch })
     await expect(client.post('/api/v1/commercial/demo-requests', { email: EMAIL }, { auth: 'none' })).rejects.toMatchObject({ status: 500 })
-    expect(fetch).toHaveBeenCalledTimes(1)
-    const { body, event } = sentEvent(fetch)
-    expect(event.tags).toMatchObject({ site: 'public', code: 'API_500', status: '500', api_route: '/api/v1/commercial/demo-requests' })
-    expect(body).not.toContain(EMAIL)
+    expect(fetch).not.toHaveBeenCalled()
     unmount()
-    await expect(client.post('/api/v1/commercial/demo-requests', {}, { auth: 'none' })).rejects.toMatchObject({ status: 500 })
-    expect(fetch).toHaveBeenCalledTimes(1)
   })
 
   it('sends nothing from a page boundary without a DSN', async () => {

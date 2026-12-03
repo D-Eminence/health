@@ -92,6 +92,9 @@ describe('the offline queue', () => {
     expect(reports.codes()).toEqual([])
     expect(await indexedDbQueueStore(failing)).toBeNull()
     expect(reports.codes()).toEqual(['OUTREACH_QUEUE_STORE_UNAVAILABLE'])
+    // Private browsing meets it on every open: once per page load, whatever page the outreach worker moves to.
+    expect(await indexedDbQueueStore(failing)).toBeNull()
+    expect(reports.codes()).toEqual(['OUTREACH_QUEUE_STORE_UNAVAILABLE'])
     reports.stop()
   })
 

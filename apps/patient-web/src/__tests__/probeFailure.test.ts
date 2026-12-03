@@ -6,9 +6,9 @@ import { reportProbeFailure } from '../probeFailure'
 import { listenForReports } from './reports'
 
 /**
- * A served probe (learn*Served) reports an answer it cannot learn from by its fixed code and the status only: an answer
- * that could not be read, or a 4xx that is not an ordinary refusal. Never an ordinary refusal (400, 401, 403, 404, 409,
- * 429), a cancelled request, or no answer, a timeout or a server failure, which @hid/http's listener reports by route.
+ * A served probe (learn*Served) reports a failure only the browser sees, by its fixed code and the status only: no
+ * answer, a timeout, an answer that could not be read, or a 4xx that is not an ordinary refusal. Never an ordinary
+ * refusal (400, 401, 403, 404, 409, 429), a cancelled request, or a server failure (5xx), which the backend and AWS count.
  */
 
 let reports: ReturnType<typeof listenForReports> | null = null
@@ -29,7 +29,14 @@ describe('reportProbeFailure', () => {
     expect(reports.sent()).not.toContain('Cannot read')
   })
 
-  it('reports no "not served" answer, no ordinary refusal, no cancellation, and nothing the API listener reports', () => {
+  it('reports no answer and a timeout, which only the browser sees, by the status only', () => {
+    reports = listenForReports()
+    reportProbeFailure('BILLING_PROBE_FAILED', new HidApiError(0, 'x', { code: 'NETWORK_ERROR' }))
+    reportProbeFailure('SHARE_PROBE_FAILED', new HidApiError(408, 'x', { code: 'REQUEST_TIMEOUT' }))
+    expect(reports.tags().map(({ code, status }) => [code, status])).toEqual([['BILLING_PROBE_FAILED', '0'], ['SHARE_PROBE_FAILED', '408']])
+  })
+
+  it('reports no "not served" answer, no ordinary refusal, no cancellation, and no server failure', () => {
     reports = listenForReports()
     for (const caught of [
       new HidApiError(404, 'x'),
@@ -38,9 +45,9 @@ describe('reportProbeFailure', () => {
       // The production gateway's name for every upstream 503, switched-off features included.
       new HidApiError(503, 'x', { code: 'UPSTREAM_UNAVAILABLE' }),
       new HidApiError(500, 'x', { code: 'INTERNAL_ERROR' }),
-      new HidApiError(408, 'x', { code: 'REQUEST_TIMEOUT' }),
+      new HidApiError(502, 'x', { code: 'BAD_GATEWAY' }),
+      new HidApiError(504, 'x', { code: 'GATEWAY_TIMEOUT' }),
       new HidApiError(0, 'x', { code: 'REQUEST_CANCELLED' }),
-      new HidApiError(0, 'x', { code: 'NETWORK_ERROR' }),
       new HidApiError(400, 'x', { code: 'VALIDATION_FAILED' }),
       new HidApiError(401, 'x'),
       new HidApiError(403, 'x', { code: 'PERMISSION_DENIED' }),

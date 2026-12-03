@@ -2901,7 +2901,8 @@ describe('Allergies on a new prescription (hid-system 0117)', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(ALLERGY_CHECK_FAILED_ERROR)
     expect(api.createRecord).not.toHaveBeenCalled()
     expect(screen.queryByRole('region', { name: /allergy warning/i })).toBeNull()
-    expect(reports.tags()).toEqual([expect.objectContaining({ code: 'ALLERGY_CHECK_FAILED', status: '503' })])
+    // A server failure (the gateway's 503) is counted by the backend and AWS: said on screen, never reported from here.
+    expect(reports.tags()).toEqual([])
     fireEvent.click(save)
     await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
     await waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(1))
@@ -2921,21 +2922,22 @@ describe('Allergies on a new prescription (hid-system 0117)', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(ALLERGY_CHECK_FAILED_ERROR)
     // An answer that could not be read has no status: the code alone, and nothing of the medicine or the patient.
     expect(reports.tags()).toEqual([{ build: 'test', route: '/', code: 'ALLERGY_CHECK_FAILED' }])
-    // Another medicine whose check could not run stops again.
+    // Another medicine whose check could not run stops again (a server failure: said, not reported).
     api.allergyCheck.mockRejectedValueOnce(new HidApiError(500, 'Server error'))
     fill('Paracetamol 500 mg')
     fireEvent.click(save)
     await confirmPatient(SAVE_RX('Paracetamol 500 mg'), 'Save prescription')
-    await waitFor(() => expect(reports.tags()).toHaveLength(2))
-    expect(screen.getByRole('alert').textContent).toBe(ALLERGY_CHECK_FAILED_ERROR)
+    await waitFor(() => expect(api.allergyCheck).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(ALLERGY_CHECK_FAILED_ERROR))
+    expect(reports.tags()).toHaveLength(1)
     expect(api.createRecord).not.toHaveBeenCalled()
     // A 404 with no code of its own is an EHR before 0117: no check, saved as before, and reported only as a check not
     // offered, so a route lost in a deploy is heard of.
     fireEvent.click(save)
     await confirmPatient(SAVE_RX('Paracetamol 500 mg'), 'Save prescription')
     await waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(1))
-    expect(reports.tags()).toHaveLength(3)
-    expect(reports.tags()[2]).toEqual({ build: 'test', route: '/', code: 'ALLERGY_CHECK_NOT_OFFERED', status: '404' })
+    expect(reports.tags()).toHaveLength(2)
+    expect(reports.tags()[1]).toEqual({ build: 'test', route: '/', code: 'ALLERGY_CHECK_NOT_OFFERED', status: '404' })
     reports.stop()
   })
 

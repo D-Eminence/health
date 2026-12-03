@@ -434,7 +434,7 @@ describe('startErrorReporting', () => {
     const { start, added } = harness()
     const reporter = start()
     expect(reporter).not.toBeNull()
-    expect(added.sort()).toEqual(['error', 'error', 'securitypolicyviolation', 'unhandledrejection', 'vite:preloadError'])
+    expect(added.sort()).toEqual(['error', 'error', 'unhandledrejection', 'vite:preloadError'])
     reporter?.stop()
   })
 
@@ -443,11 +443,11 @@ describe('startErrorReporting', () => {
     const first = start()
     const second = start()
     expect(second).toBe(first)
-    expect(added).toHaveLength(5)
+    expect(added).toHaveLength(4)
     first?.stop()
     const third = start()
     expect(third).not.toBe(first)
-    expect(added).toHaveLength(10)
+    expect(added).toHaveLength(8)
     third?.stop()
   })
 
@@ -516,7 +516,7 @@ describe('startErrorReporting', () => {
     reporter?.stop()
   })
 
-  it('reports the same error once per window', () => {
+  it('reports the same error once per page load', () => {
     const { start, fetch, target } = harness()
     const reporter = start()
     const stack = 'TypeError: a\n    at f (https://app.example/assets/a.js:1:2)'
@@ -531,7 +531,7 @@ describe('startErrorReporting', () => {
     reporter?.stop()
   })
 
-  it('sends at most maxReports reports per window', () => {
+  it('sends at most maxReports reports per page load', () => {
     const { start, fetch, target } = harness()
     const reporter = start({ maxReports: 3 })
     for (let line = 1; line <= 6; line += 1) {
@@ -541,44 +541,27 @@ describe('startErrorReporting', () => {
     reporter?.stop()
   })
 
-  it('counts handled failures apart, so an outage\'s API failures never crowd out a crash', () => {
+  it('counts handled failures apart, so they never crowd out a crash', () => {
     const { start, fetch } = harness()
     const reporter = start({ maxReports: 2, maxHandledReports: 3 })
-    for (let status = 500; status < 510; status += 1) reporter?.reportHandled(`API_${status}`, { status })
+    for (let index = 0; index < 10; index += 1) reporter?.reportHandled(`PROBE_${index}_FAILED`, { status: 410 })
     expect(fetch).toHaveBeenCalledTimes(3)
     const error = (line: number) => errorWithStack('Error', 'x', `Error: x\n    at f (https://app.example/assets/a.js:${line}:1)`)
     for (let line = 1; line <= 4; line += 1) reporter?.report(error(line), 'react')
     expect(fetch).toHaveBeenCalledTimes(5)
-    reporter?.reportHandled('API_599', { status: 599 })
+    reporter?.reportHandled('PROBE_99_FAILED')
     expect(fetch).toHaveBeenCalledTimes(5)
     reporter?.stop()
   })
 
-  it('sends at most twenty handled failures in ten minutes by default', () => {
+  it('sends at most ten thrown errors and five handled failures per page load by default, and never again', () => {
     const { start, fetch } = harness()
     const reporter = start()
-    for (let status = 500; status < 540; status += 1) reporter?.reportHandled(`API_${status}`, { status })
-    expect(fetch).toHaveBeenCalledTimes(20)
-    reporter?.report(new Error('x'), 'react')
-    expect(fetch).toHaveBeenCalledTimes(21)
-    reporter?.stop()
-  })
-
-  it('sends at most thirty reports in ten minutes by default, then reports again as the window rolls on', () => {
-    let time = 1_000_000
-    const { start, fetch } = harness()
-    const reporter = start({ now: () => time })
+    for (let index = 0; index < 20; index += 1) reporter?.reportHandled(`PROBE_${index}_FAILED`)
+    expect(fetch).toHaveBeenCalledTimes(5)
     const error = (line: number) => errorWithStack('Error', 'x', `Error: x\n    at f (https://app.example/assets/a.js:${line}:1)`)
-    for (let line = 1; line <= 40; line += 1) reporter?.report(error(line), 'react')
-    expect(fetch).toHaveBeenCalledTimes(30)
-    time += 10 * 60 * 1000 - 1
-    reporter?.report(error(41), 'react')
-    expect(fetch).toHaveBeenCalledTimes(30)
-    time += 1
-    reporter?.report(error(42), 'react')
-    // The same failure is reported again once its window has passed: an all-day tab keeps reporting.
-    reporter?.report(error(1), 'react')
-    expect(fetch).toHaveBeenCalledTimes(32)
+    for (let line = 1; line <= 20; line += 1) reporter?.report(error(line), 'react')
+    expect(fetch).toHaveBeenCalledTimes(15)
     reporter?.stop()
   })
 
@@ -635,19 +618,41 @@ describe('startErrorReporting', () => {
 })
 
 describe('handled failures (reportHandled)', () => {
-  const CORRELATION = 'hid_web_123e4567-e89b-42d3-a456-426614174000'
-
-  it('sends a synthetic error named by its fixed code, with the status, the correlation id and the API route', () => {
+  it('sends a synthetic error named by its fixed code, with the status only', () => {
     const { start, fetch } = harness()
     const reporter = start({ site: 'ehr' })
-    reporter?.reportHandled('API_503', { status: 503, correlationId: CORRELATION, apiRoute: '/api/v1/ehr/patients/:id/allergy-check' })
+    reporter?.reportHandled('ALLERGY_CHECK_FAILED', { status: 422 })
     expect(fetch).toHaveBeenCalledTimes(1)
     const sent = sentEvent(fetch)
-    expect(sent.tags).toEqual({
-      build: 'abc123def456', route: '/provider/patients/:id', site: 'ehr', code: 'API_503', status: '503',
-      correlation_id: CORRELATION, api_route: '/api/v1/ehr/patients/:id/allergy-check',
-    })
-    expect((sent.exception as { values: unknown[] }).values).toEqual([{ type: 'API_503', mechanism: { type: 'handled', handled: true } }])
+    expect(sent.tags).toEqual({ build: 'abc123def456', route: '/provider/patients/:id', site: 'ehr', code: 'ALLERGY_CHECK_FAILED', status: '422' })
+    expect((sent.exception as { values: unknown[] }).values).toEqual([{ type: 'ALLERGY_CHECK_FAILED', mechanism: { type: 'handled', handled: true } }])
+    reporter?.stop()
+  })
+
+  it('never sends a correlation id, an API route or anything else handed to it beside the status', () => {
+    const { start, fetch } = harness()
+    const reporter = start()
+    const details = { status: 0, correlationId: UUID, apiRoute: '/api/v1/ehr/patients/:id', directive: 'script-src', email: EMAIL }
+    reporter?.reportHandled('OUTREACH_EXPORT_AUDIT_FAILED', details as { status: number })
+    expect(Object.keys(sentEvent(fetch).tags as object).sort()).toEqual(['build', 'code', 'route', 'status'])
+    for (const secret of [UUID, EMAIL, '/api/v1', 'script-src']) expect(sentBody(fetch)).not.toContain(secret)
+    reporter?.stop()
+  })
+
+  it('sends a failure marked once per page load only once, whatever the route or status', () => {
+    let path = '/outreach/new'
+    const { start, fetch } = harness()
+    const reporter = start({ currentPath: () => path })
+    reporter?.reportHandled('ALLERGY_CHECK_NOT_OFFERED', { status: 404 }, { oncePerPageLoad: true })
+    path = '/outreach/queue'
+    reporter?.reportHandled('ALLERGY_CHECK_NOT_OFFERED', { status: 404 }, { oncePerPageLoad: true })
+    reporter?.reportHandled('ALLERGY_CHECK_NOT_OFFERED', { status: 410 }, { oncePerPageLoad: true })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    // Without the mark, another route is another failure.
+    reporter?.reportHandled('OUTREACH_QUEUE_READ_FAILED')
+    path = '/outreach/new'
+    reporter?.reportHandled('OUTREACH_QUEUE_READ_FAILED')
+    expect(fetch).toHaveBeenCalledTimes(3)
     reporter?.stop()
   })
 
@@ -659,52 +664,36 @@ describe('handled failures (reportHandled)', () => {
     reporter?.stop()
   })
 
-  it('drops a status, a correlation id or an API route that does not match its shape', () => {
+  it('drops a status that is not one', () => {
     const { start, fetch } = harness()
     const reporter = start()
-    const bad = [
-      { status: 600, correlationId: 'not-a-uuid', apiRoute: `/api/v1/patients/${HEALTH_ID}` },
-      { status: 1.5, correlationId: `hid_web_${EMAIL}`, apiRoute: '/api/v1/patients?email=x' },
-      { status: -1, correlationId: `${UUID} ${EMAIL}`, apiRoute: 'api/v1' },
-    ]
-    bad.forEach((details, index) => reporter?.reportHandled(`CODE_${index}`, details))
+    ;[600, 1.5, -1].forEach((status, index) => reporter?.reportHandled(`CODE_${index}`, { status }))
     expect(fetch).toHaveBeenCalledTimes(3)
-    for (const call of [0, 1, 2]) {
-      expect(Object.keys(sentEvent(fetch, call).tags as object).sort()).toEqual(['build', 'code', 'route'])
-      for (const secret of [EMAIL, HEALTH_ID]) expect(sentBody(fetch, call)).not.toContain(secret)
-    }
+    for (const call of [0, 1, 2]) expect(Object.keys(sentEvent(fetch, call).tags as object).sort()).toEqual(['build', 'code', 'route'])
     reporter?.stop()
   })
 
-  it('keeps a bare UUID correlation id, in lower case, and status 0 for no answer', () => {
+  it('keeps status 0 for no answer, and reports each status as its own failure', () => {
     const { start, fetch } = harness()
     const reporter = start()
-    reporter?.reportHandled('API_NETWORK', { status: 0, correlationId: UUID.toUpperCase() })
-    expect(sentEvent(fetch).tags).toMatchObject({ status: '0', correlation_id: UUID })
-    reporter?.stop()
-  })
-
-  it('reports each status and API route as its own failure, whatever the correlation id', () => {
-    const { start, fetch } = harness()
-    const reporter = start()
-    reporter?.reportHandled('API_503', { status: 503, apiRoute: '/api/v1/ehr/patients', correlationId: CORRELATION })
-    reporter?.reportHandled('API_503', { status: 503, apiRoute: '/api/v1/ehr/patients', correlationId: UUID })
+    reporter?.reportHandled('SHARE_PROBE_FAILED', { status: 0 })
+    reporter?.reportHandled('SHARE_PROBE_FAILED', { status: 0 })
+    expect(sentEvent(fetch).tags).toMatchObject({ status: '0' })
     expect(fetch).toHaveBeenCalledTimes(1)
-    reporter?.reportHandled('API_503', { status: 503, apiRoute: '/api/v1/lab/requests' })
-    reporter?.reportHandled('API_500', { status: 500, apiRoute: '/api/v1/ehr/patients' })
+    reporter?.reportHandled('SHARE_PROBE_FAILED', { status: 408 })
     reporter?.reportHandled('ALLERGY_CHECK_FAILED')
-    expect(fetch).toHaveBeenCalledTimes(4)
+    expect(fetch).toHaveBeenCalledTimes(3)
     reporter?.stop()
   })
 
   it('sends through the reporter started last, and nothing while reporting is off', () => {
-    reportHandled('API_500', { status: 500 })
+    reportHandled('ALLERGY_CHECK_FAILED', { status: 0 })
     const { start, fetch } = harness()
     const reporter = start()
-    reportHandled('API_500', { status: 500 })
+    reportHandled('ALLERGY_CHECK_FAILED', { status: 0 })
     expect(fetch).toHaveBeenCalledTimes(1)
     reporter?.stop()
-    reportHandled('API_502', { status: 502 })
+    reportHandled('ALLERGY_CHECK_FAILED', { status: 408 })
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
@@ -718,17 +707,12 @@ describe('handled failures (reportHandled)', () => {
     reporter?.stop()
   })
 
-  it('reports a CSP violation by its directive and the blocked origin only', () => {
-    const { start, fetch, target } = harness()
+  it('does not listen for CSP violations: production sends no CSP', () => {
+    const { start, fetch, target, added } = harness()
     const reporter = start()
-    target.dispatchEvent(Object.assign(new Event('securitypolicyviolation'), {
-      effectiveDirective: 'script-src-elem', violatedDirective: 'script-src-elem', blockedURI: `https://evil.example/x.js?email=${EMAIL}`,
-      sourceFile: PAGE_URL, sample: EMAIL, documentURI: PAGE_URL,
-    }))
-    target.dispatchEvent(Object.assign(new Event('securitypolicyviolation'), { effectiveDirective: 'style-src-attr', blockedURI: 'inline' }))
-    expect(sentEvent(fetch).tags).toMatchObject({ code: 'CSP_VIOLATION', directive: 'script-src-elem', origin: 'https://evil.example' })
-    expect(sentEvent(fetch, 1).tags).toMatchObject({ code: 'CSP_VIOLATION', directive: 'style-src-attr', origin: 'inline' })
-    for (const secret of SECRETS) expect(sentBody(fetch)).not.toContain(secret)
+    target.dispatchEvent(Object.assign(new Event('securitypolicyviolation'), { effectiveDirective: 'script-src-elem', blockedURI: 'inline' }))
+    expect(fetch).not.toHaveBeenCalled()
+    expect(added).not.toContain('securitypolicyviolation')
     reporter?.stop()
   })
 

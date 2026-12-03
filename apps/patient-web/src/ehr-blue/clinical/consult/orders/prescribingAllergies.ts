@@ -1,5 +1,6 @@
-import { isHidApiError, isStoppedRequest } from '@hid/http'
+import { isHidApiError } from '@hid/http'
 import { reportHandled } from '@hid/observability'
+import { browserSideFailure } from '../../../../probeFailure'
 import { staffApi, type ClinicalRecord } from '../../../../staff/api'
 import type { AllergyCheck } from '../../../../staff/allergies'
 import {
@@ -48,25 +49,32 @@ export interface AllergyCheckResult {
 }
 
 /**
+ * The refusals of the allergy check that are not a fault to report: a 401 (the session ended: the sign-in says so) and
+ * a 429 (too many requests). Any other 4xx (a 400 or 422 for a contract that moved, a 403 for a role misconfigured, a 404
+ * naming a record such as PATIENT_NOT_FOUND) means a patient-safety check is broken where only the prescriber sees it.
+ */
+const ORDINARY_REFUSALS: ReadonlySet<number> = new Set([401, 429])
+
+/**
  * The allergy check for a medicine. A 404 without a code of its own (NOT_FOUND from an EHR before 0117, or the
  * gateway's API_ROUTE_NOT_FOUND) says no check is offered: not a failure, and the save goes ahead, but it is reported as
- * ALLERGY_CHECK_NOT_OFFERED, so a route lost in a deploy, which turns the check off in silence, is heard of. Any other
- * failure (no answer, a server failure, a refusal, a 404 naming a record such as PATIENT_NOT_FOUND, an answer that
- * cannot be read) is said by the caller and reported as ALLERGY_CHECK_FAILED, with its status only; a 401 is not
- * reported (the session ended: the sign-in says so). Never throws: the save itself is checked by the EHR, which
- * answers 409 with the warning.
+ * ALLERGY_CHECK_NOT_OFFERED (once per page load: every prescription meets it), so a route lost in a deploy, which turns
+ * the check off in silence, is heard of. Any other failure (no answer, a server failure, a refusal, a 404 naming a
+ * record, an answer that cannot be read) is said by the caller. Only one the browser alone sees is reported, as
+ * ALLERGY_CHECK_FAILED with its status only (browserSideFailure: no answer, a timeout, a 4xx other than a 401 or 429, an
+ * answer that cannot be read); a server failure (5xx) never is, as the backend and AWS count it already. Never throws:
+ * the save itself is checked by the EHR, which answers 409 with the warning.
  */
 export function checkAllergies(chart: Chart, medicine: WarnedMedicine): Promise<AllergyCheckResult> {
   return Promise.resolve()
     .then(() => staffApi.allergyCheck(chart.facilityId, chart.patientId, allergyCheckInput(medicine)))
     .then(check => ({ check, failed: false }), (caught: unknown) => {
       if (isHidApiError(caught) && caught.status === 404 && (caught.code === 'NOT_FOUND' || caught.code === 'API_ROUTE_NOT_FOUND')) {
-        reportHandled('ALLERGY_CHECK_NOT_OFFERED', { status: 404 })
+        reportHandled('ALLERGY_CHECK_NOT_OFFERED', { status: 404 }, { oncePerPageLoad: true })
         return { check: null, failed: false }
       }
-      if (!isStoppedRequest(caught) && !(isHidApiError(caught) && caught.status === 401)) {
-        reportHandled('ALLERGY_CHECK_FAILED', isHidApiError(caught) ? { status: caught.status } : undefined)
-      }
+      const failure = browserSideFailure(caught, ORDINARY_REFUSALS)
+      if (failure) reportHandled('ALLERGY_CHECK_FAILED', failure.status === undefined ? undefined : { status: failure.status })
       return { check: null, failed: true }
     })
 }

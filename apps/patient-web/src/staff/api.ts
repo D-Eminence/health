@@ -19,7 +19,6 @@ import { inRefreshTurn, refreshInTurn, signOutInTurn } from '../sessionRefreshTu
 import { heldByOtherPortal } from '../sessionChange'
 import { staffLoginAction, type StaffProductKey } from '../productHostname'
 import { NIN_CHECK_TIMEOUT_MS } from '../ninCheck'
-import { SWITCHED_OFF_ANSWER } from '../probeFailure'
 import {
   DOCUMENT_TYPES_NOT_SERVED, DOCUMENT_TYPES_NOT_SERVED_MESSAGE, documentTypesServed, isDocumentType, type DocumentType,
 } from '../documentTypes'
@@ -3976,14 +3975,10 @@ export const appointmentsApi = {
   bookableStaff: (facilityId: string) =>
     client.get<{ items: Array<{ membershipId: string }> }>('/api/v1/ehr/appointments/bookable-staff',
       { headers: facilityHeaders(facilityId, 'direct-care'), dedupe: false, retry: NO_RETRY }),
-  /**
-   * The facility's clinics. `probe` (the frame's appointmentsProbe): its 503 is "switched off here" (SWITCHED_OFF_ANSWER,
-   * arriving as the gateway's UPSTREAM_UNAVAILABLE), the answer it asks for, so it is not reported as API_503.
-   */
-  clinics: (facilityId: string, includeInactive = false, signal?: AbortSignal, probe = false) =>
+  clinics: (facilityId: string, includeInactive = false, signal?: AbortSignal) =>
     client.get<{ items: AppointmentClinic[] }>('/api/v1/ehr/appointment-clinics',
       { headers: facilityHeaders(facilityId, 'direct-care'), dedupe: false, retry: NO_RETRY, ...(signal ? { signal } : {}),
-        ...(includeInactive ? { query: { includeInactive: true } } : {}), ...(probe ? { failureIsAnswer: SWITCHED_OFF_ANSWER } : {}) }),
+        ...(includeInactive ? { query: { includeInactive: true } } : {}) }),
   createClinic: (facilityId: string, clinic: { name: string; departmentCode: string; defaultLengthMinutes?: number }, idempotencyKey: string) =>
     client.post<{ clinic: AppointmentClinic; replayed: boolean }>('/api/v1/ehr/appointment-clinics', clinic,
       { headers: directCareWrite(facilityId, idempotencyKey) }),
