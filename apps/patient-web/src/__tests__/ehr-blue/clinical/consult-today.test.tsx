@@ -390,6 +390,62 @@ describe('Consultation record: imported from paper', () => {
       expect(screen.queryByText(/waiting for signature/)).toBeNull()
     })
 
+    it('never says "None" while the consultation open now is still reading its notes, then counts its paper record', async () => {
+      let answer: (page: unknown) => void = () => {}
+      notes = { [ENCOUNTER_ID]: [note(ENCOUNTER_ID, 'note-1', 'Paper record')] }
+      api.records.mockImplementation((_f: string, _p: string, encounterId: string, kind: string) => kind === 'clinical-notes' && encounterId === ENCOUNTER_ID
+        ? new Promise(resolve => { answer = resolve })
+        : Promise.resolve({ items: kind === 'clinical-notes' ? notes[encounterId] ?? [] : [], nextCursor: null }))
+      renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}`)
+      // The consultations and the imported paper records’ notes have answered, and the lab list too.
+      await waitFor(() => expect(notesReads()).toContain(IMPORTED.id))
+      await waitFor(() => expect(within(part('Lab results')).queryByRole('status')).toBeNull())
+      await act(async () => {})
+      expect(within(part('Medicines')).getByText('None imported from paper.')).toBeTruthy()
+      expect(within(part('Lab results')).queryByText('None imported from paper.')).toBeNull()
+      expect(screen.queryByText(/waiting for signature/)).toBeNull()
+      await act(async () => { answer({ items: notes[ENCOUNTER_ID], nextCursor: null }) })
+      expect((await lineIn()).textContent).toBe(`1 paper-record note waiting for signature: ${consultationLabel(ENCOUNTER)}`)
+      expect(within(part('Lab results')).queryByText('None imported from paper.')).toBeNull()
+    })
+
+    it('says the notes could not be checked, never "None", when the consultation open now cannot read its notes', async () => {
+      api.records.mockImplementation(async (_f: string, _p: string, encounterId: string, kind: string) => {
+        if (kind === 'clinical-notes' && encounterId === ENCOUNTER_ID) throw new Error('offline')
+        return { items: [], nextCursor: null }
+      })
+      renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}`)
+      expect(await within(part('Lab results')).findByText(PAPER_NOTES_UNCHECKED)).toBeTruthy()
+      expect(within(part('Lab results')).queryByText('None imported from paper.')).toBeNull()
+    })
+
+    it('says the notes could not be checked when the consultation open now cannot be read, and "None" when it is not found', async () => {
+      api.encounter.mockRejectedValueOnce(new Error('offline'))
+      const view = renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}`)
+      expect(await within(part('Lab results')).findByText(PAPER_NOTES_UNCHECKED)).toBeTruthy()
+      expect(within(part('Lab results')).queryByText('None imported from paper.')).toBeNull()
+      view.unmount()
+      api.encounter.mockRejectedValueOnce(new HidApiError(404, 'Not found', { code: 'NOT_FOUND' }))
+      renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}`)
+      expect(await within(part('Lab results')).findByText('None imported from paper.')).toBeTruthy()
+    })
+
+    it('says the notes could not be checked when the consultation page’s access check fails before its consultations are read', async () => {
+      api.lookupPatient.mockRejectedValue(new Error('offline'))
+      renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}`)
+      expect(await within(part('Lab results')).findByText(PAPER_NOTES_UNCHECKED)).toBeTruthy()
+      expect(within(part('Lab results')).queryByText('None imported from paper.')).toBeNull()
+      expect(notesReads()).toEqual([])
+    })
+
+    it('reads the imported paper records’ notes once when that consultation is opened directly, leaving the read to its page', async () => {
+      notes = { [IMPORTED.id]: [note(IMPORTED.id, 'note-3', 'Clinical note')] }
+      renderPage(<ConsultWorkspace />, 'consult', `/${IMPORTED.id}`)
+      expect((await lineIn()).textContent).toBe(`1 paper-record note waiting for signature: ${consultationLabel(IMPORTED)}`)
+      await act(async () => {})
+      expect(notesReads()).toEqual([IMPORTED.id])
+    })
+
     it('says the notes could not be checked, never "None", when the imported paper records’ notes cannot be read', async () => {
       api.records.mockImplementation(async (_f: string, _p: string, encounterId: string, kind: string) => {
         if (kind === 'clinical-notes' && encounterId === IMPORTED.id) throw new Error('offline')
@@ -432,6 +488,15 @@ describe('Consultation record: imported from paper', () => {
       expect(await within(part('Lab results')).findByText(`${NONE_FOUND} ${SOME_NOT_CHECKED}`)).toBeTruthy()
       expect(within(part('Lab results')).queryByText('None imported from paper.')).toBeNull()
       expect(notesReads()).toEqual([ENCOUNTER_ID])
+    })
+
+    it('says "None" when the imported paper records consultation is on the first page of many and holds no draft', async () => {
+      api.encounters.mockResolvedValue({ items: VISITS, nextCursor: 'visits-2' })
+      notes = { [IMPORTED.id]: [note(IMPORTED.id, 'note-3', 'Clinical note', 'signed')] }
+      renderPage(<ConsultWorkspace />, 'consult')
+      expect(await within(part('Lab results')).findByText('None imported from paper.')).toBeTruthy()
+      expect(screen.queryByText(SOME_NOT_CHECKED, { exact: false })).toBeNull()
+      expect(notesReads()).toEqual([IMPORTED.id])
     })
 
     it('stays as it is while moving from the list to a consultation, and reads nothing again', async () => {

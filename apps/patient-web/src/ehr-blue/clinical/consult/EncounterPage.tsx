@@ -92,12 +92,13 @@ function EncounterReader({ chart }: { chart: Chart }) {
   const pass = useRef<unknown>((location.state as { checked?: unknown } | null)?.checked)
   const [loaded, setLoaded] = useState<Loaded>({ phase: 'loading' })
   // The first page of consultations read here is shared with the chart's sections (chartConsultations), whatever
-  // becomes of the consultation's own read.
+  // becomes of the consultation's own read; so is which consultation is open, from the start, and whether it failed.
   const share = useShareConsultations()
 
   useEffect(() => {
     let current = true
     setLoaded({ phase: 'loading' })
+    share.opened(recordId)
     void (async () => {
       let listing = false
       try {
@@ -112,18 +113,28 @@ function EncounterReader({ chart }: { chart: Chart }) {
         })
         const [encounter, items] = await Promise.all([staffApi.encounter(facilityId, patientId, recordId), list])
         if (!current) return
-        if (encounter.patientId !== patientId || encounter.facilityId !== facilityId) return setLoaded({ phase: 'missing' })
+        if (encounter.patientId !== patientId || encounter.facilityId !== facilityId) {
+          share.left(recordId)
+          return setLoaded({ phase: 'missing' })
+        }
         const others = items.filter(item => item.id !== encounter.id)
         setLoaded({ phase: 'ready', encounter, others })
       } catch (caught) {
         if (!current) return
         // The check failed, so the consultations were not read: the sections are told so.
         if (!listing) share.consultations(null)
-        if (isHidApiError(caught) && caught.status === 404) return setLoaded({ phase: 'missing' })
+        if (isHidApiError(caught) && caught.status === 404) {
+          share.left(recordId)
+          return setLoaded({ phase: 'missing' })
+        }
+        share.failed(recordId)
         setLoaded({ phase: 'failed', message: refusalText(caught, 'This consultation could not be loaded.') })
       }
     })()
-    return () => { current = false }
+    return () => {
+      current = false
+      share.left(recordId)
+    }
   }, [facilityId, patientId, recordId, checked, share])
 
   if (loaded.phase === 'loading') return <Loading label="Loading consultation…" />
@@ -340,12 +351,15 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
   // The notes' first page has a later one (whichever page the Notes card shows).
   const notesHaveLaterPage = notes.cursors.length >= 2 || notes.next !== null
   // The notes' first page, as this page last read it (after a sign too), is shared with the chart's sections: the
-  // paper-record notes line counts from it (chartConsultations, PaperNotesWaiting).
+  // paper-record notes line counts from it (chartConsultations, PaperNotesWaiting), and holds back until it is read, or
+  // says it could not be checked when this page could not read it.
   const share = useShareConsultations()
+  const notesFailed = notes.first === null && !notes.loading && notes.error !== ''
   useEffect(() => {
-    if (notes.first !== null) share.notes({ encounter, notes: notes.first, more: notesHaveLaterPage })
-  }, [encounter, notes.first, notesHaveLaterPage, share])
-  useEffect(() => () => share.left(encounterId), [encounterId, share])
+    if (!reads.notes) share.left(encounterId)
+    else if (notes.first !== null) share.notes({ encounter, notes: notes.first, more: notesHaveLaterPage })
+    else if (notesFailed) share.failed(encounterId)
+  }, [encounter, encounterId, notes.first, notesFailed, notesHaveLaterPage, reads.notes, share])
   const revisions = useRevisions(chart, encounterId, summarySeen || printPressed ? note?.id ?? null : null, note?.rowVersion)
   const latest = revisions.items?.at(-1) ?? null
   // Nothing is signed or amended unseen: its content must have been read (today's rule).

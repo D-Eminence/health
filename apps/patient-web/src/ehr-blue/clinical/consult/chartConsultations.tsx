@@ -27,23 +27,30 @@ export interface ChartConsultations {
   readonly imported: readonly Encounter[]
   /** Each consultation opened, by its id: its notes as its page last read them. */
   readonly notes: Readonly<Record<string, ConsultationNotes>>
-  /** The consultation open now, while its page is shown. */
-  readonly current: string | null
+  /**
+   * The consultation whose page is shown now, from the moment it starts to open: its notes are counted only once its
+   * page has read them (`notes`), and `failed` says that the consultation, or its notes, could not be read.
+   */
+  readonly open: { readonly id: string; readonly failed: boolean } | null
 }
 
 interface Share {
   /** A page read the first page of consultations (null: the read failed). */
   readonly consultations: (read: ConsultationsRead) => void
+  /** A consultation page started to open (before anything of it is read). */
+  readonly opened: (encounterId: string) => void
   /** A consultation page read its first page of notes. */
   readonly notes: (seen: ConsultationNotes) => void
-  /** A consultation page closed. */
+  /** A consultation page could not read the consultation, or its first page of notes. */
+  readonly failed: (encounterId: string) => void
+  /** A consultation page closed, or has no notes to count (missing, or not read by this role). */
   readonly left: (encounterId: string) => void
 }
 
 type Held = ChartConsultations & { readonly scope: string }
 
-const EMPTY: ChartConsultations = { listed: null, imported: [], notes: {}, current: null }
-const NO_SHARE: Share = { consultations: () => {}, notes: () => {}, left: () => {} }
+const EMPTY: ChartConsultations = { listed: null, imported: [], notes: {}, open: null }
+const NO_SHARE: Share = { consultations: () => {}, opened: () => {}, notes: () => {}, failed: () => {}, left: () => {} }
 
 const DataContext = createContext<ChartConsultations>(EMPTY)
 const ShareContext = createContext<Share>(NO_SHARE)
@@ -67,13 +74,15 @@ export function ChartConsultationsProvider({ scope, children }: { readonly scope
       ? { ...current, listed: { answered: true, more: read.more }, imported: withImported(current.imported, read.items) }
       // A failed read leaves an earlier answer as it was.
       : current.listed?.answered ? current : { ...current, listed: { answered: false, more: false } }),
+    opened: encounterId => update(current => ({ ...current, open: { id: encounterId, failed: false } })),
     notes: seen => update(current => ({
       ...current,
       imported: withImported(current.imported, [seen.encounter]),
       notes: { ...current.notes, [seen.encounter.id]: seen },
-      current: seen.encounter.id,
+      open: current.open?.id === seen.encounter.id ? { id: seen.encounter.id, failed: false } : current.open,
     })),
-    left: encounterId => update(current => current.current === encounterId ? { ...current, current: null } : current),
+    failed: encounterId => update(current => current.open?.id === encounterId ? { ...current, open: { id: encounterId, failed: true } } : current),
+    left: encounterId => update(current => current.open?.id === encounterId ? { ...current, open: null } : current),
   }), [update])
 
   const data = held.scope === scope ? held : EMPTY

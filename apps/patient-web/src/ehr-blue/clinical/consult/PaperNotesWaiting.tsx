@@ -17,9 +17,11 @@ import { NOTES_ANCHOR, encounterTitle, field } from './encounters'
  * 0113), and the records processing path saves its notes there as drafts: every draft in it counts. It is found among
  * the consultations the list or the consultation open has already read (chartConsultations), so the line reads no
  * consultations of its own, and only that consultation's first page of notes is read, once while the chart is open; a
- * consultation page that has read them (as it opens, and again after a note is signed there) is counted from instead.
+ * consultation page that has read them (as it opens, and again after a note is signed there) is counted from instead,
+ * and while that consultation's page is open the line leaves the read to it.
  * A note this website's Migrate saved into an ordinary consultation (type "Paper record") is counted only from the
- * notes of the consultation open now, as its page read them: no other consultation's notes are read for it.
+ * notes of the consultation open now, as its page read them: no other consultation's notes are read for it. Until its
+ * page has read them, the line says nothing new (never "None"), and it says they could not be checked if that read fails.
  */
 
 /**
@@ -62,10 +64,14 @@ export function paperNotesWaiting(shared: ChartConsultations, reads: Readonly<Re
   const visits: Array<{ encounter: Encounter; drafts: readonly ClinicalRecord[] }> = []
   let checking = shared.listed === null
   let failed = shared.listed?.answered === false
-  let partial = shared.listed?.more === true
+  // Other consultations are never read for the line: a later page of consultations matters only while the imported
+  // paper records consultation has not been found (EHR keeps one per patient).
+  let partial = shared.listed?.more === true && shared.imported.length === 0
   for (const encounter of shared.imported) {
     // The consultation page's own read, when it has made one, is the newest.
     const seen = shared.notes[encounter.id] ?? reads[encounter.id]
+    // Left to its page while it is open: that page could not read it.
+    if (seen === undefined && shared.open?.id === encounter.id && shared.open.failed) { failed = true; continue }
     if (seen === undefined) { checking = true; continue }
     if (seen === null) { failed = true; continue }
     if (seen.more) partial = true
@@ -73,10 +79,14 @@ export function paperNotesWaiting(shared: ChartConsultations, reads: Readonly<Re
     if (drafts.length > 0) visits.push({ encounter, drafts })
   }
   // The consultation open now (an ordinary one): its own notes, as its page read them.
-  const open = shared.current ? shared.notes[shared.current] : undefined
-  if (open && !shared.imported.some(encounter => encounter.id === open.encounter.id)) {
-    const drafts = open.notes.filter(isMigrateDraft)
-    if (drafts.length > 0) visits.push({ encounter: open.encounter, drafts })
+  const open = shared.open
+  if (open && !shared.imported.some(encounter => encounter.id === open.id)) {
+    const seen = shared.notes[open.id]
+    if (seen) {
+      const drafts = seen.notes.filter(isMigrateDraft)
+      if (drafts.length > 0) visits.push({ encounter: seen.encounter, drafts })
+    } else if (open.failed) failed = true
+    else checking = true
   }
   // Newest waiting note first.
   const newest = (drafts: readonly ClinicalRecord[]) => drafts.reduce((latest, note) => note.createdAt > latest ? note.createdAt : latest, '')
@@ -105,14 +115,17 @@ function WithPaperNotes({ chart, facilityId, permissions }: {
   const { patientId } = chart
   const [reads, setReads] = useState<Readonly<Record<string, NotesRead>>>({})
   // Each imported paper records consultation's notes are read at most once while the chart is open (mounted once below
-  // the list and a consultation, ConsultWorkspace), and not at all when a consultation page has already read them.
+  // the list and a consultation, ConsultWorkspace), and not at all when a consultation page has already read them, or
+  // is open on it and reads them itself.
   const asked = useRef(new Set<string>())
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
-  const unread = shared.imported.filter(encounter => !shared.notes[encounter.id] && !asked.current.has(encounter.id)).map(encounter => encounter.id)
+  const unread = shared.imported
+    .filter(encounter => !shared.notes[encounter.id] && shared.open?.id !== encounter.id && !asked.current.has(encounter.id))
+    .map(encounter => encounter.id)
   const wanted = unread.join(' ')
   useEffect(() => {
     for (const encounterId of wanted.split(' ').filter(Boolean)) {
@@ -128,7 +141,14 @@ function WithPaperNotes({ chart, facilityId, permissions }: {
     }
   }, [facilityId, patientId, wanted])
 
-  const { visits, checking, failed, partial } = paperNotesWaiting(shared, reads)
+  const now = paperNotesWaiting(shared, reads)
+  // While a consultation opened since is still being read, what was last said stays (no flicker from the list to a
+  // consultation), unless that was "None": it is held back until the consultation open now is checked too.
+  const said = useRef<{ readonly patientId: string; readonly waiting: Waiting } | null>(null)
+  const last = said.current?.patientId === patientId ? said.current.waiting : null
+  const kept = now.checking && last !== null && (last.visits.length > 0 || last.failed || last.partial) ? last : null
+  if (!now.checking) said.current = { patientId, waiting: now }
+  const { visits, checking, failed, partial } = kept ?? now
   const count = visits.reduce((total, visit) => total + visit.drafts.length, 0)
   const after = failed ? SOME_UNCHECKED : partial ? SOME_NOT_CHECKED : ''
   // "None imported from paper." is never said while still reading, nor when a read failed or stopped at a first page,
