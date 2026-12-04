@@ -8,6 +8,7 @@ import type { MyAppointment } from '../api'
 import { useSession } from '../session'
 import { learnMyAppointmentsServed, useMyAppointmentsServed } from '../appointmentsServed'
 import { LoadProblem } from './profileParts'
+import { reportProbeFailure } from '../probeFailure'
 
 /**
  * "My appointments" (hid-system APPT-1 route 12, 0156): the patient's own appointments at every facility, read only
@@ -50,9 +51,20 @@ function notServed(caught: unknown): boolean {
 }
 
 /**
+ * The production gateway answers every upstream 503 as its own 503 UPSTREAM_UNAVAILABLE (proxy_intercept_errors, seen on
+ * production on 1 Dec 2026), so appointments switched off reach the probe renamed. Taken as "not served" for the page's
+ * life, as the staff side does (appointmentRules gatewayRenamed): otherwise every portal load asks again. An answer
+ * still says served once and for all.
+ */
+function gatewayRenamed(caught: unknown): boolean {
+  return isHidApiError(caught) && caught.status === 503 && caught.code === 'UPSTREAM_UNAVAILABLE'
+}
+
+/**
  * Whether "My appointments" is served, asked once per page load (for one upcoming appointment, as the page reads them) while
  * nothing has said either: on a Novu build only (`asks`; hid-system main has no such route). Until an answer says it
- * is served, the menu does not list it: today's backend answers 404, and one with appointments switched off 503. A
+ * is served, the menu does not list it: today's backend answers 404, and one with appointments switched off 503 (as
+ * the gateway's UPSTREAM_UNAVAILABLE in production), which is never reported as a failure (a server failure). A
  * failed read (no connection) says nothing, and it is asked again the next time the portal opens.
  */
 export function useMyAppointmentsProbe(asks: boolean): boolean | null {
@@ -62,7 +74,9 @@ export function useMyAppointmentsProbe(asks: boolean): boolean | null {
     if (!asks || served !== null) return
     const controller = new AbortController()
     api.myAppointments('upcoming', null, controller.signal, 1).then(() => learnMyAppointmentsServed(true), (caught: unknown) => {
-      if (!controller.signal.aborted && notServed(caught)) learnMyAppointmentsServed(false)
+      if (controller.signal.aborted) return
+      if (notServed(caught) || gatewayRenamed(caught)) learnMyAppointmentsServed(false)
+      else reportProbeFailure('MY_APPOINTMENTS_PROBE_FAILED', caught)
     })
     return () => controller.abort()
   }, [api, asks, served])

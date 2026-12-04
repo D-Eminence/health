@@ -17,6 +17,7 @@ import {
 } from '../orderRoutes'
 import { learnWrongPatientServed } from '../../wrongPatientServed'
 import { learnLateCorrectionServed, saysLateCorrection, useLateCorrectionServed } from '../../lateCorrectionServed'
+import { reportProbeFailure } from '../../probeFailure'
 
 const modules = [
   { title: 'Patient access', to: '/provider/patients', permission: 'identity.patient.read', detail: 'Look up a Health ID after consent, patient PIN, or emergency authorization.' },
@@ -186,6 +187,7 @@ function WrongPatientOrdersCard({ facilityId, facilityName }: { facilityId: stri
       caught => {
         const missing = isHidApiError(caught) && caught.status === 404
         if (missing) learnWrongPatientServed(false)
+        else reportProbeFailure('WRONG_PATIENT_PROBE_FAILED', caught)
         if (active) setAnswer(missing ? 'missing' : 'failed')
       })
     return () => { active = false }

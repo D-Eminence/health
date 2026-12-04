@@ -3,8 +3,8 @@ import { HidApiError } from '@hid/http'
 import {
   ADMIT_DEPARTMENTS, BOARD_REFUSED, COLUMN_WORDS, ED_REFUSALS, NOT_AVAILABLE, VISIT_CHART_CLOSED, VISIT_FAILED, VISIT_NOT_FOUND,
   arrivalMoment, awaitsBoardCodes, canArrive, canDecide, canRead, canTriage, cardName, closedWords, complaintProblem, complaintText,
-  historyText, lagosTime, lagosWhen, leaveLabel, memberInSentence, memberText, minutesText, notServed, reasonProblem, reasonText, refusalWords, statusWords,
-  unknownRefusal,
+  edBoardServed, forgetEdBoardServed, historyText, lagosTime, lagosWhen, leaveLabel, learnFrom, memberInSentence, memberText, minutesText,
+  notServed, reasonProblem, reasonText, refusalWords, statusWords, unknownRefusal,
   startEmergencyVisit, visitAttempt, visitRefusal, type VisitKeyBody,
 } from '../../../../ehr-blue/departments/emergency/edRules'
 import { lagosDay } from '@hid/ui/display'
@@ -161,6 +161,26 @@ describe('emergency board rules', () => {
     // ID-7's own refusals: a sealed demo facility (403, not about the member's role) and a database without 0145.
     expect(unknownRefusal(refused(403, 'UNKNOWN_PATIENT_NOT_AVAILABLE'))).toBe('Unknown patient records cannot be made at this facility.')
     expect(unknownRefusal(refused(503, 'UNKNOWN_PATIENT_UNAVAILABLE'))).toBe('Unknown patient records are not available right now. Try again later.')
+  })
+
+  it('takes the production gateway\'s 503 UPSTREAM_UNAVAILABLE as "not served" until the board has answered, then as an outage', () => {
+    forgetEdBoardServed()
+    try {
+      // The flag's ED_BOARD_NOT_AVAILABLE reaches the browser renamed by the gateway (proxy_intercept_errors).
+      expect(notServed(refused(503, 'UPSTREAM_UNAVAILABLE'))).toBe(true)
+      learnFrom(refused(503, 'UPSTREAM_UNAVAILABLE'))
+      expect(edBoardServed()).toBe(false)
+      // An answer says served once and for all: the same 503 is then an outage, never "switched off".
+      learnFrom()
+      expect(edBoardServed()).toBe(true)
+      expect(notServed(refused(503, 'UPSTREAM_UNAVAILABLE'))).toBe(false)
+      learnFrom(refused(503, 'UPSTREAM_UNAVAILABLE'))
+      expect(edBoardServed()).toBe(true)
+      // Another server failure never says either.
+      expect(notServed(refused(503, 'SERVICE_UNAVAILABLE'))).toBe(false)
+    } finally {
+      forgetEdBoardServed()
+    }
   })
 
   it('keeps one start time and key body per attempt to link the visit, so a retry is the same request (review fix)', () => {

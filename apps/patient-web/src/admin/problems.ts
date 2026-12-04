@@ -152,6 +152,14 @@ const ADMIN_PROBLEMS: Readonly<Record<string, string>> = {
   ADMIN_FACILITY_NOT_FOUND: 'This facility was not found. Check the facility link.',
 }
 
+/**
+ * Refusals the administrator can act on, shown in their plain words above: a session that ended or needs signing in
+ * again, and platform-wide pauses. A read that leaves out an area its role cannot see (403) still passes these on, so
+ * the administrator is told to sign in again rather than that the area is not for their role.
+ */
+export const ACTIONABLE_REFUSALS: ReadonlySet<string> = new Set(['AUTHENTICATION_REQUIRED', 'PLATFORM_SESSION_EXPIRED',
+  'PLATFORM_SESSION_REVOKED', 'PLATFORM_SESSION_REQUIRED', 'CSRF_VALIDATION_FAILED', 'PLATFORM_PORTAL_DISABLED', 'PLATFORM_MAINTENANCE'])
+
 export function problemCode(error: unknown): string | null {
   return isHidApiError(error) ? error.code : null
 }
