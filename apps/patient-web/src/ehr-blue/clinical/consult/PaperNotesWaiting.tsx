@@ -5,7 +5,7 @@ import { ImportedFromPaper, IMPORTS_PERMISSION } from '../../../staff/routes/Imp
 import type { Chart } from '../parts/chart'
 import { useWorkspaceHref } from '../parts/Workspace'
 import { useLatest, usePatientRecords } from '../triage/records'
-import { encounterTitle, field } from './encounters'
+import { NOTES_ANCHOR, encounterTitle, field } from './encounters'
 
 /**
  * The owner's decision of 4 Dec (Migrate): on the chart, "Imported from paper" says how many notes made from the
@@ -33,6 +33,13 @@ const PAPER_NOTE_TYPES = new Set([MIGRATE_NOTE_TYPE, EHR_PAPER_NOTE_TYPE].map(ty
 export function paperNotesWaitingText(count: number): string {
   return `${count} paper-record ${count === 1 ? 'note' : 'notes'} waiting for signature`
 }
+/** When no note was found and a read of the consultations, or of a consultation's notes, failed. */
+export const PAPER_NOTES_UNCHECKED = 'Paper-record notes waiting for signature could not be checked.'
+/** After the count, when some consultation's notes could not be read. */
+export const SOME_UNCHECKED = 'Some consultations could not be checked.'
+/** When none was found, but only the first page of consultations, or of a consultation's notes, was read. */
+export const NONE_FOUND = 'No paper-record notes waiting for signature were found.'
+export const SOME_NOT_CHECKED = 'Some older consultations or notes were not checked.'
 
 const isDraft = (note: ClinicalRecord) => note.status === 'draft'
 
@@ -62,30 +69,41 @@ function WithPaperNotes({ chart, facilityId, permissions }: {
   const waiting = (list.records ?? []).filter(({ encounter, record }) => isPaperRecordDraft(record, encounter))
   // Each consultation once, newest note first (as listed), named by its day, never by an id.
   const visits = [...new Map(waiting.map(({ encounter }) => [encounter.id, encounter])).values()]
+  // "None imported from paper." is never said while the notes are still being read the first time, nor when a read
+  // failed or stopped at a first page, since a note may then be waiting unseen.
+  const failed = list.error !== '' || list.recordError !== ''
+  const partial = list.truncated || list.next !== null
+  const checking = list.records === null && list.loading && !failed
 
-  // Mounted once below the list and a visit: after moving between them, a patient with notes still waiting is read
-  // again, so a note signed meanwhile is no longer counted. A patient with none waiting is not read again.
+  // Mounted once below the list and a visit: after moving between them, a patient with notes still waiting (or whose
+  // notes could not be read) is read again, so a note signed meanwhile is no longer counted. A patient with none
+  // waiting is not read again.
   const { pathname } = useLocation()
   const seen = useRef(pathname)
-  const count = useLatest(waiting.length)
+  const again = useLatest(waiting.length > 0 || failed)
   const load = useLatest(list.load)
   useEffect(() => {
     if (seen.current === pathname) return
     seen.current = pathname
-    if (count.current > 0) void load.current({ fresh: true })
-  }, [pathname, count, load])
+    if (again.current) void load.current({ fresh: true })
+  }, [pathname, again, load])
 
+  const after = failed ? SOME_UNCHECKED : partial ? SOME_NOT_CHECKED : ''
   const line = waiting.length > 0 ? (
     <p className="m-0 text-[14px] text-ink-2">
       {paperNotesWaitingText(waiting.length)}:{' '}
       {visits.map((encounter, index) => (
         <span key={encounter.id}>
           {index > 0 ? ', ' : null}
-          <Link className="hid-ehr-clinical-link" to={href(encounter.id)}>{encounterTitle(encounter)}</Link>
+          <Link className="hid-ehr-clinical-link" to={`${href(encounter.id)}#${NOTES_ANCHOR}`}>{encounterTitle(encounter)}</Link>
         </span>
       ))}
+      {after ? `. ${after}` : null}
     </p>
-  ) : null
+  ) : failed ? <p className="m-0 text-[14px] text-ink-2">{PAPER_NOTES_UNCHECKED}</p>
+    : partial && !checking ? <p className="m-0 text-[14px] text-ink-2">{NONE_FOUND} {SOME_NOT_CHECKED}</p>
+      // Any value given holds back "None imported from paper." (ImportedFromPaper), so an empty one does until the first read answers.
+      : checking ? <></> : null
   return <PaperCards patientId={chart.patientId} facilityId={facilityId} permissions={permissions} waiting={line} />
 }
 
