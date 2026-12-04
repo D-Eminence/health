@@ -1326,7 +1326,7 @@ describe('SpO2 A: every vitals screen flags from one table, the backend’s', ()
     expect(typedFlag(form, 'Temperature (°C)')).toBe('High')
   })
 
-  it('a patient under 18: pulse, breathing rate, blood pressure and temperature unflagged, SpO₂ flagged, and the form says so', async () => {
+  it('a patient under 18: pulse, breathing rate and blood pressure unflagged, SpO₂ and temperature flagged, and the form says so', async () => {
     asChild('2009-06-01')
     serve()
     const form = await newForm()
@@ -1339,28 +1339,54 @@ describe('SpO2 A: every vitals screen flags from one table, the backend’s', ()
     type(form, 'Temperature (°C)', '39.5')
     type(form, 'SpO₂ (%)', '93')
     await waitFor(() => expect(typedFlag(form, 'SpO₂ (%)')).toBe('Low'))
-    for (const label of ['Pulse (bpm)', 'Respirations / min', 'Systolic BP (mmHg)', 'Diastolic BP (mmHg)', 'Temperature (°C)']) {
+    // Temperature is not named by the owner's decision of 4 Dec: a child's fever is flagged, as today.
+    expect(typedFlag(form, 'Temperature (°C)')).toBe('Very high')
+    for (const label of ['Pulse (bpm)', 'Respirations / min', 'Systolic BP (mmHg)', 'Diastolic BP (mmHg)']) {
       expect(typedFlag(form, label), label).toBe('')
     }
   })
 
-  it('a patient under 18 where the backend does not serve the table: the same age rule on today’s flags', async () => {
+  it('a patient under 18 where the backend does not serve the table: today’s flags exactly on the list', async () => {
     asChild('2016-03-01')
     vitals = [FLAGGED]
     const row = await listRow()
     await waitFor(() => expect(api.vitalUsualRanges).toHaveBeenCalledTimes(1))
-    expect(row.textContent).toMatch(/BP\s*150\/95\s*mmHg\s*Pulse\s*135\s*bpm\s*Temperature\s*38\s*°C\s*SpO₂\s*91\s*%\s*Low/)
+    expect(row.textContent).toMatch(WEBSITE_READINGS)
   })
 
-  it('a baby in the first 28 days: nothing flagged, and the form says so', async () => {
+  it('a patient under 18 where the backend does not serve the table: today’s flags as typed, and no age note', async () => {
+    asChild('2016-03-01')
+    const form = await newForm()
+    await waitFor(() => expect(api.vitalUsualRanges).toHaveBeenCalledTimes(1))
+    type(form, 'Pulse (bpm)', '135')
+    expect(typedFlag(form, 'Pulse (bpm)')).toBe('High')
+    type(form, 'Temperature (°C)', '39.5')
+    expect(typedFlag(form, 'Temperature (°C)')).toBe('High')
+    expect(within(form).queryByText(CHILD_NOTE)).toBeNull()
+  })
+
+  it('a baby in the first 28 days where the backend does not serve the table: today’s SpO₂ flags, Critical below 90', async () => {
+    const today = new Date()
+    const born = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 10)).toISOString().slice(0, 10)
+    asChild(born)
+    const form = await newForm()
+    await waitFor(() => expect(api.vitalUsualRanges).toHaveBeenCalledTimes(1))
+    type(form, 'SpO₂ (%)', '85')
+    expect(typedFlag(form, 'SpO₂ (%)')).toBe('Critical')
+    expect(within(form).queryByText(NEWBORN_NOTE)).toBeNull()
+  })
+
+  it('a baby in the first 28 days: SpO₂ not flagged from the backend’s table, temperature flagged, and the form says so', async () => {
     const today = new Date()
     const born = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 10)).toISOString().slice(0, 10)
     asChild(born)
     serve()
     const form = await newForm()
     await waitFor(() => expect(api.vitalUsualRanges).toHaveBeenCalled())
-    expect(within(form).getByText(NEWBORN_NOTE)).toBeTruthy()
+    await waitFor(() => expect(within(form).getByText(NEWBORN_NOTE)).toBeTruthy())
     type(form, 'SpO₂ (%)', '85')
     expect(typedFlag(form, 'SpO₂ (%)')).toBe('')
+    type(form, 'Temperature (°C)', '38.5')
+    expect(typedFlag(form, 'Temperature (°C)')).toBe('High')
   })
 })

@@ -10,8 +10,9 @@ import { USUAL_RANGES_ANSWER } from './usualRangesFixture'
 
 /**
  * SpO2 A (owner decision, 4 Dec 2026): every vitals screen flags from the backend's usual-ranges table (VIT-1), read
- * once a page life; the website's own table only until the backend serves it. Under 18, only SpO₂ is flagged, and not
- * in the first 28 days. Everything is fictional.
+ * once a page life; the website's own table, exactly as today, until the backend serves it. With the backend's table,
+ * under 18 pulse, breathing rate and blood pressure are not flagged, nor SpO₂ in the first 28 days; temperature is.
+ * Everything is fictional.
  */
 
 const api = vi.hoisted(() => ({ vitalUsualRanges: vi.fn() }))
@@ -60,6 +61,9 @@ describe('reading the backend table', () => {
     // A key it does not know could narrow who the band is for (an age): not read.
     expect(parseUsualRanges(withBand({ measure: 'pulseBpm', level: 'outside_usual', above: 160, appliesToAgeDays: 365 }))).toBeNull()
     expect(parseUsualRanges({ ...USUAL_RANGES_ANSWER, ranges: [] })).toBeNull()
+    // So is a key it does not know on the answer itself (a children's table, an age): never read as the adult table.
+    expect(parseUsualRanges({ ...USUAL_RANGES_ANSWER, children: [] })).toBeNull()
+    expect(parseUsualRanges({ ...USUAL_RANGES_ANSWER, appliesFromAgeDays: 6570 })).toBeNull()
     expect(parseUsualRanges({ ...USUAL_RANGES_ANSWER, version: '' })).toBeNull()
     expect(parseUsualRanges({ ...USUAL_RANGES_ANSWER, approvedBy: 7 })).toBeNull()
     expect(parseUsualRanges({ ...USUAL_RANGES_ANSWER, usual: { pulseBpm: { low: 51 } } })).toBeNull()
@@ -110,7 +114,13 @@ describe('a value’s band, as the backend’s measureWarning', () => {
     expect(tableFlag(TABLE, 'pulseBpm', 120)).toEqual({ level: 'high', text: 'High' })
     expect(tableFlag(TABLE, 'oxygenSaturationPercent', 88)).toEqual({ level: 'critical', text: 'Very low' })
     expect(tableFlag(TABLE, 'pulseBpm', 140)).toEqual({ level: 'critical', text: 'Very high' })
-    expect(tableFlag(TABLE, 'pulseBpm', 300)).toEqual({ level: 'abnormal', text: CHECK_ENTRY })
+    expect(tableFlag(TABLE, 'pulseBpm', 300)).toEqual({ level: 'critical', text: CHECK_ENTRY })
+  })
+
+  it('shows a likely typing mistake never less serious than Very low: SpO₂ 45% in the danger tone, as today’s Critical', () => {
+    expect(tableFlag(TABLE, 'oxygenSaturationPercent', 45)).toEqual({ level: 'critical', text: CHECK_ENTRY })
+    expect(tableFlag(TABLE, 'temperatureC', 29)).toEqual({ level: 'critical', text: CHECK_ENTRY })
+    expect(vitalFlags(null, ADULT, TODAY).measure('oxygenSaturationPercent', 45)).toEqual({ level: 'critical' })
   })
 
   it('flags nothing not recorded, not a number, or not in the table (weight, height)', () => {
@@ -138,7 +148,7 @@ describe('a value’s band, as the backend’s measureWarning', () => {
     expect(tableBloodPressureFlag(TABLE, 120, 115)).toEqual({ level: 'high', text: 'High' })
     expect(tableBloodPressureFlag(TABLE, 95, 115)).toEqual({ level: 'low', text: 'Low' })
     expect(tableBloodPressureFlag(TABLE, 85, 115)).toEqual({ level: 'critical', text: 'Very low' })
-    expect(tableBloodPressureFlag(TABLE, 150, 205)).toEqual({ level: 'abnormal', text: CHECK_ENTRY })
+    expect(tableBloodPressureFlag(TABLE, 150, 205)).toEqual({ level: 'critical', text: CHECK_ENTRY })
     // The old table's High from 140/90 is not the backend's.
     expect(tableBloodPressureFlag(TABLE, '150.00', '95.00')).toBeNull()
   })
@@ -158,28 +168,47 @@ describe('which table, and the patient’s age', () => {
     expect(website.bloodPressure(150, 95)).toEqual({ level: 'high' })
   })
 
-  it('under 18 leaves pulse, breathing rate, blood pressure and temperature unflagged, whichever table', () => {
-    const seventeen = '2009-06-01'
-    for (const table of [TABLE, null]) {
-      const flags = vitalFlags(table, seventeen, TODAY)
-      expect(flags.measure('pulseBpm', 135)).toBeNull()
-      expect(flags.measure('respiratoryRate', 30)).toBeNull()
-      expect(flags.measure('systolicMmhg', 230)).toBeNull()
-      expect(flags.measure('diastolicMmhg', 120)).toBeNull()
-      expect(flags.bloodPressure(230, 120)).toBeNull()
-      expect(flags.measure('temperatureC', 39.5)).toBeNull()
-      expect(flags.ageNote).toBe(CHILD_NOTE)
-    }
+  it('with the backend’s table, under 18 leaves pulse, breathing rate and blood pressure unflagged, and flags temperature', () => {
+    const flags = vitalFlags(TABLE, '2009-06-01', TODAY)
+    expect(flags.measure('pulseBpm', 135)).toBeNull()
+    expect(flags.measure('respiratoryRate', 30)).toBeNull()
+    expect(flags.measure('systolicMmhg', 230)).toBeNull()
+    expect(flags.measure('diastolicMmhg', 120)).toBeNull()
+    expect(flags.bloodPressure(230, 120)).toBeNull()
+    // Not named by the owner's decision of 4 Dec: flagged, as today, until the owner or the clinical lead says otherwise.
+    expect(flags.measure('temperatureC', 39.5)).toEqual({ level: 'critical', text: 'Very high' })
+    expect(flags.measure('temperatureC', 38.5)).toEqual({ level: 'high', text: 'High' })
+    expect(flags.measure('oxygenSaturationPercent', 93)).toEqual({ level: 'low', text: 'Low' })
+    expect(flags.ageNote).toBe(CHILD_NOTE)
+    expect(CHILD_NOTE).not.toMatch(/temperature|only/i)
+    expect(flaggedAtAge('temperatureC', '2009-06-01', TODAY)).toBe(true)
   })
 
-  it('flags SpO₂ for a child beyond the newborn weeks (28 days), and nothing before', () => {
+  it('flags SpO₂ for a child beyond the newborn weeks (28 days), and not before; temperature from birth', () => {
     expect(vitalFlags(TABLE, '2016-03-01', TODAY).measure('oxygenSaturationPercent', 93)).toEqual({ level: 'low', text: 'Low' })
     expect(vitalFlags(TABLE, '2026-11-06', TODAY).measure('oxygenSaturationPercent', 93)).toEqual({ level: 'low', text: 'Low' })
     const twentyDays = vitalFlags(TABLE, '2026-11-14', TODAY)
     expect(twentyDays.measure('oxygenSaturationPercent', 85)).toBeNull()
+    expect(twentyDays.measure('pulseBpm', 200)).toBeNull()
+    expect(twentyDays.measure('temperatureC', 38.5)).toEqual({ level: 'high', text: 'High' })
     expect(twentyDays.ageNote).toBe(NEWBORN_NOTE)
+    expect(NEWBORN_NOTE).not.toMatch(/temperature|nothing/i)
     expect(flaggedAtAge('oxygenSaturationPercent', '2026-11-07', TODAY)).toBe(false)
     expect(flaggedAtAge('oxygenSaturationPercent', '2026-11-06', TODAY)).toBe(true)
+    expect(flaggedAtAge('temperatureC', '2026-11-14', TODAY)).toBe(true)
+  })
+
+  it('without the backend’s table, keeps today’s flags at every age: no age rule and no age note', () => {
+    for (const dateOfBirth of ['2009-06-01', '2026-11-14', ADULT, null]) {
+      const flags = vitalFlags(null, dateOfBirth, TODAY)
+      expect(flags.measure('pulseBpm', 135)).toEqual({ level: 'high' })
+      expect(flags.measure('respiratoryRate', 30)).toEqual({ level: 'high' })
+      expect(flags.bloodPressure(150, 95)).toEqual({ level: 'high' })
+      expect(flags.measure('temperatureC', 39.5)).toEqual({ level: 'high' })
+      // A newborn's hypoxia flag stays: 85% is Critical, as today.
+      expect(flags.measure('oxygenSaturationPercent', 85)).toEqual({ level: 'critical' })
+      expect(flags.ageNote).toBeNull()
+    }
   })
 
   it('flags an adult, and a patient whose date of birth is unknown, as an adult', () => {
@@ -223,6 +252,19 @@ describe('asking the backend once a page life', () => {
     await settle()
     expect(usualRangesRead()).toEqual({ state: 'failed' })
     expect(reports.reportProbeFailure).toHaveBeenCalledWith('VITAL_RANGES_PROBE_FAILED', lost)
+    askUsualRanges('facility-1')
+    await settle()
+    expect(usualRangesRead().state).toBe('served')
+    expect(api.vitalUsualRanges).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks again after a 403 (vitals read refused), which goes through the probe report', async () => {
+    const refused = new HidApiError(403, 'Forbidden', { code: 'PERMISSION_DENIED' })
+    api.vitalUsualRanges.mockRejectedValueOnce(refused).mockResolvedValueOnce(USUAL_RANGES_ANSWER)
+    askUsualRanges('facility-1')
+    await settle()
+    expect(usualRangesRead()).toEqual({ state: 'failed' })
+    expect(reports.reportProbeFailure).toHaveBeenCalledWith('VITAL_RANGES_PROBE_FAILED', refused)
     askUsualRanges('facility-1')
     await settle()
     expect(usualRangesRead().state).toBe('served')

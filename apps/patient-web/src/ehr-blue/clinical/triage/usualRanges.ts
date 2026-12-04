@@ -53,6 +53,8 @@ export interface UsualRanges {
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const BAND_KEYS: ReadonlySet<string> = new Set(['measure', 'level', 'direction', ...BOUNDS])
+/** The answer's own keys. Any other (an age, a children's table) could change who the rows are for: not read. */
+const TABLE_KEYS: ReadonlySet<string> = new Set(['version', 'appliesTo', 'approvedBy', 'ranges', 'usual'])
 
 function parseBand(value: unknown): UsualRangeBand | null {
   if (!isRecord(value)) return null
@@ -85,11 +87,15 @@ function parseUsual(value: unknown): UsualRanges['usual'] | null {
 
 /**
  * The usual-ranges answer, read strictly: a version, approvedBy (a name or null), and at least one band, every band
- * with a measure and level this screen knows and at least one numeric bound. Anything else and the whole table is
- * unreadable (null): part of a table is never used.
+ * with a measure and level this screen knows and at least one numeric bound. A key this screen does not know, on the
+ * answer or on a band, makes the whole table unreadable (null), as anything else it cannot read: part of a table is
+ * never used. So a backend that adds such a key (an age on a band, appliesFromAgeDays) needs this reader taught first,
+ * or every screen falls back to the website's own table (reported as VITAL_RANGES_PROBE_FAILED). appliesTo is kept as
+ * sent and not checked: the age rule is vitalFlags.ts's.
  */
 export function parseUsualRanges(answer: unknown): UsualRanges | null {
   if (!isRecord(answer)) return null
+  if (Object.keys(answer).some(key => !TABLE_KEYS.has(key))) return null
   const { version, appliesTo, approvedBy, ranges } = answer
   if (typeof version !== 'string' || !version.trim()) return null
   if (appliesTo !== undefined && appliesTo !== null && typeof appliesTo !== 'string') return null
@@ -185,10 +191,14 @@ export interface ShownFlag {
   readonly text?: string
 }
 
-/** The words of each band, in plain English. The far bands take the danger tone; a likely typing mistake says so. */
+/**
+ * The words of each band, in plain English. The far bands take the danger tone; a likely typing mistake says so, also in
+ * the danger tone: it is the backend's most serious level, and the value may be real (SpO₂ 45%, which today's table
+ * shows as Critical), so it is never shown as less serious than Very low. For the clinical lead to confirm.
+ */
 export const CHECK_ENTRY = 'Check this entry'
 export function bandWords(level: RangeLevel, direction: Direction | null): ShownFlag {
-  if (level === 'check_entry') return { level: 'abnormal', text: CHECK_ENTRY }
+  if (level === 'check_entry') return { level: 'critical', text: CHECK_ENTRY }
   if (level === 'far_outside_usual') {
     return { level: 'critical', text: direction === 'low' ? 'Very low' : direction === 'high' ? 'Very high' : 'Far outside the usual range' }
   }

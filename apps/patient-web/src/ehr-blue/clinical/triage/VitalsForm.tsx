@@ -180,7 +180,7 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
         >
           {VITAL_FIELDS.map(field => {
             // Flagged as typed against the usual range (vitalFlags.ts): a prompt to look again, not a diagnosis.
-            const flag = flags.measure(field.name, values[field.name])
+            const flag = flags.measure(field.name, values[field.name]?.trim())
             return (
             <EhrField key={field.name} label={fieldLabel(field)} error={errors[field.name]}>
               <span className="hid-ehr-clinical-triage-input">
