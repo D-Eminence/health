@@ -34,6 +34,7 @@ import {
   addedNotes, consultationNote, contentCheck, draftNoteReminder, editDraftLabel, noteTypeLabel, encounterClosesRecords, encounterTitle, encounterTypeLabel, field,
   isoNow, newDiagnosisBody, newDiagnosisCheck, reasonCheck, recordStatus, refusedFieldErrors, retractionNotPermitted, rowVersion, text, useLatest,
 } from './encounters'
+import { useShareConsultations } from './chartConsultations'
 import { NotesCard } from './Notes'
 import { EncounterOrders, orderPath } from './orders'
 import { KINDS, learnFrom, orderStatusLabel, ownDepartment } from './orders/orders'
@@ -90,31 +91,40 @@ function EncounterReader({ chart }: { chart: Chart }) {
   // The visit list's pass, as the visit was opened (it is used once, by the first read).
   const pass = useRef<unknown>((location.state as { checked?: unknown } | null)?.checked)
   const [loaded, setLoaded] = useState<Loaded>({ phase: 'loading' })
+  // The first page of consultations read here is shared with the chart's sections (chartConsultations), whatever
+  // becomes of the consultation's own read.
+  const share = useShareConsultations()
 
   useEffect(() => {
     let current = true
     setLoaded({ phase: 'loading' })
     void (async () => {
+      let listing = false
       try {
         const handed = pass.current
         pass.current = undefined
         await checked.current(handed)
-        const [encounter, page] = await Promise.all([
-          staffApi.encounter(facilityId, patientId, recordId),
-          staffApi.encounters(facilityId, patientId).catch(() => null),
-        ])
+        listing = true
+        const list = staffApi.encounters(facilityId, patientId).catch(() => null).then(page => {
+          const items = (page?.items ?? []).filter(item => item.patientId === patientId && item.facilityId === facilityId)
+          if (current) share.consultations(page ? { items, more: !!page.nextCursor } : null)
+          return items
+        })
+        const [encounter, items] = await Promise.all([staffApi.encounter(facilityId, patientId, recordId), list])
         if (!current) return
         if (encounter.patientId !== patientId || encounter.facilityId !== facilityId) return setLoaded({ phase: 'missing' })
-        const others = (page?.items ?? []).filter(item => item.id !== encounter.id && item.patientId === patientId && item.facilityId === facilityId)
+        const others = items.filter(item => item.id !== encounter.id)
         setLoaded({ phase: 'ready', encounter, others })
       } catch (caught) {
         if (!current) return
+        // The check failed, so the consultations were not read: the sections are told so.
+        if (!listing) share.consultations(null)
         if (isHidApiError(caught) && caught.status === 404) return setLoaded({ phase: 'missing' })
         setLoaded({ phase: 'failed', message: refusalText(caught, 'This consultation could not be loaded.') })
       }
     })()
     return () => { current = false }
-  }, [facilityId, patientId, recordId, checked])
+  }, [facilityId, patientId, recordId, checked, share])
 
   if (loaded.phase === 'loading') return <Loading label="Loading consultation…" />
   if (loaded.phase === 'missing') return <RecordNotFound backHref={href()} />
@@ -329,6 +339,13 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
   const note = consultationNote(notes.first)
   // The notes' first page has a later one (whichever page the Notes card shows).
   const notesHaveLaterPage = notes.cursors.length >= 2 || notes.next !== null
+  // The notes' first page, as this page last read it (after a sign too), is shared with the chart's sections: the
+  // paper-record notes line counts from it (chartConsultations, PaperNotesWaiting).
+  const share = useShareConsultations()
+  useEffect(() => {
+    if (notes.first !== null) share.notes({ encounter, notes: notes.first, more: notesHaveLaterPage })
+  }, [encounter, notes.first, notesHaveLaterPage, share])
+  useEffect(() => () => share.left(encounterId), [encounterId, share])
   const revisions = useRevisions(chart, encounterId, summarySeen || printPressed ? note?.id ?? null : null, note?.rowVersion)
   const latest = revisions.items?.at(-1) ?? null
   // Nothing is signed or amended unseen: its content must have been read (today's rule).

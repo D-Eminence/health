@@ -1,10 +1,11 @@
-import { useEffect, useRef, type ReactNode } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import type { ClinicalRecord, Encounter } from '../../../staff/api'
 import { ImportedFromPaper, IMPORTS_PERMISSION } from '../../../staff/routes/ImportedFromPaper'
 import type { Chart } from '../parts/chart'
 import { useWorkspaceHref } from '../parts/Workspace'
-import { useLatest, usePatientRecords } from '../triage/records'
+import { readRecords } from '../triage/records'
+import { useChartConsultations, type ChartConsultations } from './chartConsultations'
 import { NOTES_ANCHOR, encounterTitle, field } from './encounters'
 
 /**
@@ -12,12 +13,13 @@ import { NOTES_ANCHOR, encounterTitle, field } from './encounters'
  * patient's paper records are still waiting for signature, with a link to each consultation holding one, instead of
  * "None imported from paper.".
  *
- * EHR serves no field that says a note came from a paper record, and no list of a patient's draft notes: notes are
- * listed per consultation only. So a note counts here when it is a draft and either has one of the two note types a
- * paper record is saved under (this website's Migrate, reviewPayload.ts NOTE_TYPE, and EHR's own for the records
- * processing path), or sits in the consultation EHR keeps for imported paper records (importedPaperRecords). They are
- * found as Nursing observations finds its notes (usePatientRecords): the access re-check, the first page of
- * consultations (50), then each one's first page of notes, each read logged as EHR logs it.
+ * EHR keeps one consultation per patient for their imported paper records (importedPaperRecords, hid-system migration
+ * 0113), and the records processing path saves its notes there as drafts: every draft in it counts. It is found among
+ * the consultations the list or the consultation open has already read (chartConsultations), so the line reads no
+ * consultations of its own, and only that consultation's first page of notes is read, once while the chart is open; a
+ * consultation page that has read them (as it opens, and again after a note is signed there) is counted from instead.
+ * A note this website's Migrate saved into an ordinary consultation (type "Paper record") is counted only from the
+ * notes of the consultation open now, as its page read them: no other consultation's notes are read for it.
  */
 
 /**
@@ -25,27 +27,61 @@ import { NOTES_ANCHOR, encounterTitle, field } from './encounters'
  * equal by its test; not imported, so the chart does not load Migrate's code).
  */
 export const MIGRATE_NOTE_TYPE = 'Paper record'
-/** The note type EHR gives a note it saved from a paper record on the records processing path (clinical-notes.service.ts). */
-export const EHR_PAPER_NOTE_TYPE = 'From a paper record (Migrate)'
-const PAPER_NOTE_TYPES = new Set([MIGRATE_NOTE_TYPE, EHR_PAPER_NOTE_TYPE].map(type => type.toLowerCase()))
 
 /** "1 paper-record note waiting for signature", "2 paper-record notes waiting for signature". */
 export function paperNotesWaitingText(count: number): string {
   return `${count} paper-record ${count === 1 ? 'note' : 'notes'} waiting for signature`
 }
-/** When no note was found and a read of the consultations, or of a consultation's notes, failed. */
+/** When no note was found and the consultations, or the imported paper records' notes, could not be read. */
 export const PAPER_NOTES_UNCHECKED = 'Paper-record notes waiting for signature could not be checked.'
-/** After the count, when some consultation's notes could not be read. */
+/** After the count, when the imported paper records' notes could not be read. */
 export const SOME_UNCHECKED = 'Some consultations could not be checked.'
-/** When none was found, but only the first page of consultations, or of a consultation's notes, was read. */
+/** When none was found, but only the first page of consultations, or of the imported paper records' notes, was read. */
 export const NONE_FOUND = 'No paper-record notes waiting for signature were found.'
 export const SOME_NOT_CHECKED = 'Some older consultations or notes were not checked.'
 
 const isDraft = (note: ClinicalRecord) => note.status === 'draft'
+/** A draft this website's Migrate saved into an ordinary consultation. */
+const isMigrateDraft = (note: ClinicalRecord) => isDraft(note) && field(note, 'noteType').trim().toLowerCase() === MIGRATE_NOTE_TYPE.toLowerCase()
 
-/** A draft note made from a paper record, by its type or by the consultation that holds imported paper records. */
-export function isPaperRecordDraft(note: ClinicalRecord, encounter: Pick<Encounter, 'importedPaperRecords'>): boolean {
-  return isDraft(note) && (PAPER_NOTE_TYPES.has(field(note, 'noteType').trim().toLowerCase()) || encounter.importedPaperRecords === true)
+/** A consultation's first page of notes as read for the line, or null when the read failed. */
+type NotesRead = { readonly notes: readonly ClinicalRecord[]; readonly more: boolean } | null
+
+/** What the line says, from what the pages shared and the line's own reads. */
+interface Waiting {
+  /** Each consultation holding a note waiting, with its drafts. */
+  readonly visits: ReadonlyArray<{ readonly encounter: Encounter; readonly drafts: readonly ClinicalRecord[] }>
+  /** Still reading: nothing is said yet, and "None imported from paper." is held back. */
+  readonly checking: boolean
+  readonly failed: boolean
+  /** Only a first page was read where there are more. */
+  readonly partial: boolean
+}
+
+export function paperNotesWaiting(shared: ChartConsultations, reads: Readonly<Record<string, NotesRead>>): Waiting {
+  const visits: Array<{ encounter: Encounter; drafts: readonly ClinicalRecord[] }> = []
+  let checking = shared.listed === null
+  let failed = shared.listed?.answered === false
+  let partial = shared.listed?.more === true
+  for (const encounter of shared.imported) {
+    // The consultation page's own read, when it has made one, is the newest.
+    const seen = shared.notes[encounter.id] ?? reads[encounter.id]
+    if (seen === undefined) { checking = true; continue }
+    if (seen === null) { failed = true; continue }
+    if (seen.more) partial = true
+    const drafts = seen.notes.filter(isDraft)
+    if (drafts.length > 0) visits.push({ encounter, drafts })
+  }
+  // The consultation open now (an ordinary one): its own notes, as its page read them.
+  const open = shared.current ? shared.notes[shared.current] : undefined
+  if (open && !shared.imported.some(encounter => encounter.id === open.encounter.id)) {
+    const drafts = open.notes.filter(isMigrateDraft)
+    if (drafts.length > 0) visits.push({ encounter: open.encounter, drafts })
+  }
+  // Newest waiting note first.
+  const newest = (drafts: readonly ClinicalRecord[]) => drafts.reduce((latest, note) => note.createdAt > latest ? note.createdAt : latest, '')
+  visits.sort((a, b) => newest(b.drafts).localeCompare(newest(a.drafts)))
+  return { visits, checking, failed, partial }
 }
 
 /**
@@ -65,45 +101,53 @@ function WithPaperNotes({ chart, facilityId, permissions }: {
   readonly chart: Chart; readonly facilityId: string; readonly permissions: readonly string[]
 }) {
   const href = useWorkspaceHref()
-  const list = usePatientRecords(chart, 'clinical-notes', isDraft)
-  const waiting = (list.records ?? []).filter(({ encounter, record }) => isPaperRecordDraft(record, encounter))
-  // Each consultation once, newest note first (as listed), named by its day, never by an id.
-  const visits = [...new Map(waiting.map(({ encounter }) => [encounter.id, encounter])).values()]
-  // "None imported from paper." is never said while the notes are still being read the first time, nor when a read
-  // failed or stopped at a first page, since a note may then be waiting unseen.
-  const failed = list.error !== '' || list.recordError !== ''
-  const partial = list.truncated || list.next !== null
-  const checking = list.records === null && list.loading && !failed
-
-  // Mounted once below the list and a visit: after moving between them, a patient with notes still waiting (or whose
-  // notes could not be read) is read again, so a note signed meanwhile is no longer counted. A patient with none
-  // waiting is not read again.
-  const { pathname } = useLocation()
-  const seen = useRef(pathname)
-  const again = useLatest(waiting.length > 0 || failed)
-  const load = useLatest(list.load)
+  const shared = useChartConsultations()
+  const { patientId } = chart
+  const [reads, setReads] = useState<Readonly<Record<string, NotesRead>>>({})
+  // Each imported paper records consultation's notes are read at most once while the chart is open (mounted once below
+  // the list and a consultation, ConsultWorkspace), and not at all when a consultation page has already read them.
+  const asked = useRef(new Set<string>())
+  const mounted = useRef(true)
   useEffect(() => {
-    if (seen.current === pathname) return
-    seen.current = pathname
-    if (again.current) void load.current({ fresh: true })
-  }, [pathname, again, load])
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+  const unread = shared.imported.filter(encounter => !shared.notes[encounter.id] && !asked.current.has(encounter.id)).map(encounter => encounter.id)
+  const wanted = unread.join(' ')
+  useEffect(() => {
+    for (const encounterId of wanted.split(' ').filter(Boolean)) {
+      if (asked.current.has(encounterId)) continue
+      asked.current.add(encounterId)
+      void readRecords({ facilityId, patientId }, encounterId, 'clinical-notes').then(
+        page => ({
+          notes: page.items.filter(note => note.patientId === patientId && note.encounterId === encounterId),
+          more: !!page.nextCursor,
+        }),
+        () => null,
+      ).then(read => { if (mounted.current) setReads(current => ({ ...current, [encounterId]: read })) })
+    }
+  }, [facilityId, patientId, wanted])
 
+  const { visits, checking, failed, partial } = paperNotesWaiting(shared, reads)
+  const count = visits.reduce((total, visit) => total + visit.drafts.length, 0)
   const after = failed ? SOME_UNCHECKED : partial ? SOME_NOT_CHECKED : ''
-  const line = waiting.length > 0 ? (
+  // "None imported from paper." is never said while still reading, nor when a read failed or stopped at a first page,
+  // since a note may then be waiting unseen.
+  const line = checking ? <></> : count > 0 ? (
     <p className="m-0 text-[14px] text-ink-2">
-      {paperNotesWaitingText(waiting.length)}:{' '}
-      {visits.map((encounter, index) => (
+      {paperNotesWaitingText(count)}:{' '}
+      {visits.map(({ encounter }, index) => (
         <span key={encounter.id}>
           {index > 0 ? ', ' : null}
+          {/* Each consultation named by its day, never by an id. */}
           <Link className="hid-ehr-clinical-link" to={`${href(encounter.id)}#${NOTES_ANCHOR}`}>{encounterTitle(encounter)}</Link>
         </span>
       ))}
       {after ? `. ${after}` : null}
     </p>
   ) : failed ? <p className="m-0 text-[14px] text-ink-2">{PAPER_NOTES_UNCHECKED}</p>
-    : partial && !checking ? <p className="m-0 text-[14px] text-ink-2">{NONE_FOUND} {SOME_NOT_CHECKED}</p>
-      // Any value given holds back "None imported from paper." (ImportedFromPaper), so an empty one does until the first read answers.
-      : checking ? <></> : null
+    : partial ? <p className="m-0 text-[14px] text-ink-2">{NONE_FOUND} {SOME_NOT_CHECKED}</p>
+      : null
   return <PaperCards patientId={chart.patientId} facilityId={facilityId} permissions={permissions} waiting={line} />
 }
 

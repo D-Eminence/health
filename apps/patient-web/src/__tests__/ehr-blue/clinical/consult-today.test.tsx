@@ -17,7 +17,7 @@ import { NOTE_TYPE as REVIEW_NOTE_TYPE } from '../../../ehr-blue/departments/mig
 const api = vi.hoisted(() => ({
   lookupPatient: vi.fn(), consentStatus: vi.fn(), encounters: vi.fn(), encounter: vi.fn(), records: vi.fn(), noteRevisions: vi.fn(),
   documents: vi.fn(), reportedHealthProfile: vi.fn(), importedHistory: vi.fn(), importedRecords: vi.fn(), recordChatAvailability: vi.fn(),
-  labImports: vi.fn(), pharmacyImports: vi.fn(), allergies: vi.fn(),
+  labImports: vi.fn(), pharmacyImports: vi.fn(), allergies: vi.fn(), updateRecord: vi.fn(),
 }))
 const staff = vi.hoisted(() => ({ permissions: [] as string[], activePatient: null as unknown, setActivePatient: vi.fn((_value: unknown) => true) }))
 const builds = vi.hoisted(() => ({ chat: false, importedRecords: false }))
@@ -284,13 +284,16 @@ describe('Consultation record: imported from paper', () => {
 
   describe('paper-record notes waiting for signature (owner, 4 Dec)', () => {
     const IMPORTED = { ...ENCOUNTER, id: 'e3333333-0000-4000-8000-000000000003', status: 'completed', startedAt: '2026-10-01T09:00:00.000Z', importedPaperRecords: true }
+    const OTHER = { ...ENCOUNTER, id: 'e4444444-0000-4000-8000-000000000004', status: 'completed', startedAt: '2026-10-15T09:00:00.000Z' }
+    const VISITS = [ENCOUNTER, OTHER, IMPORTED]
     const note = (encounterId: string, id: string, noteType: string, status = 'draft') => ({
       id, patientId: PATIENT_ID, encounterId, createdAt: '2026-10-30T08:10:00.000Z', noteType, title: 'From a paper record', status, rowVersion: 1,
     })
-    const notesBy = (byVisit: Record<string, unknown[]>) => api.records.mockImplementation(async (_f: string, _p: string, encounterId: string, kind: string) =>
-      ({ items: kind === 'clinical-notes' ? byVisit[encounterId] ?? [] : [], nextCursor: null }))
+    let notes: Record<string, unknown[]>
     const visitLink = (encounter: { startedAt: string }) => ({ name: consultationLabel(encounter) })
-    const notesReadOf = (encounterId: string) => api.records.mock.calls.some(call => call[2] === encounterId && call[3] === 'clinical-notes')
+    /** Every read of a consultation's notes, by the consultation read. */
+    const notesReads = () => api.records.mock.calls.filter(call => call[3] === 'clinical-notes').map(call => call[2] as string)
+    const lineIn = (kind: 'Lab results' | 'Medicines' = 'Lab results') => within(part(kind)).findByText(/paper-record notes? waiting for signature/)
 
     it('knows the note type Migrate saves a paper record under', () => {
       expect(MIGRATE_NOTE_TYPE).toBe(REVIEW_NOTE_TYPE)
@@ -298,36 +301,65 @@ describe('Consultation record: imported from paper', () => {
 
     beforeEach(() => {
       staff.permissions = [...BASE, 'lab.import.read', 'pharmacy.import.read']
-      api.encounters.mockResolvedValue({ items: [ENCOUNTER, IMPORTED], nextCursor: null })
+      notes = {}
+      api.encounters.mockResolvedValue({ items: VISITS, nextCursor: null })
+      api.encounter.mockImplementation(async (_f: string, _p: string, id: string) => VISITS.find(visit => visit.id === id))
+      api.records.mockImplementation(async (_f: string, _p: string, encounterId: string, kind: string) =>
+        ({ items: kind === 'clinical-notes' ? notes[encounterId] ?? [] : [], nextCursor: null }))
     })
 
-    it('says one paper-record note waiting for signature, with a link to its consultation, instead of "None"', async () => {
-      notesBy({ [ENCOUNTER_ID]: [note(ENCOUNTER_ID, 'note-1', 'Paper record')] })
-      await openEncounter()
-      const line = await within(part('Lab results')).findByText(/^1 paper-record note waiting for signature/)
-      expect(line.textContent).toBe(`1 paper-record note waiting for signature: ${consultationLabel(ENCOUNTER)}`)
-      expect(within(line).getByRole('link', visitLink(ENCOUNTER)).getAttribute('href')).toBe(`/provider/clinical/${ENCOUNTER_ID}#consult-notes`)
+    it('says one draft in the imported paper records consultation, with a link to its Notes card, instead of "None"', async () => {
+      notes = { [IMPORTED.id]: [note(IMPORTED.id, 'note-3', 'Clinical note')] }
+      renderPage(<ConsultWorkspace />, 'consult')
+      const line = await lineIn()
+      expect(line.textContent).toBe(`1 paper-record note waiting for signature: ${consultationLabel(IMPORTED)}`)
+      expect(within(line).getByRole('link', visitLink(IMPORTED)).getAttribute('href')).toBe(`/provider/clinical/${IMPORTED.id}#consult-notes`)
       expect(within(part('Lab results')).queryByText('None imported from paper.')).toBeNull()
       // Said once, in the first card.
       expect(screen.getAllByText(/paper-record notes? waiting for signature/)).toHaveLength(1)
       expect(within(part('Medicines')).getByText('None imported from paper.')).toBeTruthy()
-      // Each consultation's notes read, as Nursing observations reads them.
-      expect(notesReadOf(IMPORTED.id)).toBe(true)
     })
 
-    it('counts EHR’s own paper-record type and any draft in the imported paper records consultation, in the plural', async () => {
-      notesBy({
-        [ENCOUNTER_ID]: [note(ENCOUNTER_ID, 'note-1', 'From a paper record (Migrate)'), note(ENCOUNTER_ID, 'note-2', 'Consultation')],
+    it('reads only the imported paper records consultation’s notes, once, and no consultations or access check of its own', async () => {
+      notes = {
         [IMPORTED.id]: [note(IMPORTED.id, 'note-3', 'Clinical note')],
-      })
+        // A paper record saved into another consultation is not looked for there.
+        [OTHER.id]: [note(OTHER.id, 'note-4', 'Paper record')],
+      }
+      renderPage(<ConsultWorkspace />, 'consult')
+      expect((await lineIn()).textContent).toBe(`1 paper-record note waiting for signature: ${consultationLabel(IMPORTED)}`)
+      await act(async () => {})
+      expect(notesReads()).toEqual([IMPORTED.id])
+      // The list's own read of the consultations and its own access check, shared, and nothing more.
+      expect(api.encounters).toHaveBeenCalledTimes(1)
+      expect(api.lookupPatient).toHaveBeenCalledTimes(1)
+    })
+
+    it('counts every draft in the imported paper records consultation, whatever its type, in the plural', async () => {
+      notes = { [IMPORTED.id]: [note(IMPORTED.id, 'note-3', 'Clinical note'), note(IMPORTED.id, 'note-5', 'Discharge summary'), note(IMPORTED.id, 'note-6', 'Clinical note', 'signed')] }
+      renderPage(<ConsultWorkspace />, 'consult')
+      const line = await lineIn()
+      expect(line.textContent).toBe(`2 paper-record notes waiting for signature: ${consultationLabel(IMPORTED)}`)
+      expect(within(line).getAllByRole('link')).toHaveLength(1)
+    })
+
+    it('counts a paper record saved into the consultation open now from the notes its page read, and reads no other consultation', async () => {
+      notes = {
+        [ENCOUNTER_ID]: [note(ENCOUNTER_ID, 'note-1', 'Paper record'), note(ENCOUNTER_ID, 'note-2', 'Consultation')],
+        [OTHER.id]: [note(OTHER.id, 'note-4', 'Paper record')],
+      }
       await openEncounter()
-      const line = await within(part('Lab results')).findByText(/^2 paper-record notes waiting for signature/)
+      const line = await lineIn()
+      expect(line.textContent).toBe(`1 paper-record note waiting for signature: ${consultationLabel(ENCOUNTER)}`)
       expect(within(line).getByRole('link', visitLink(ENCOUNTER)).getAttribute('href')).toBe(`/provider/clinical/${ENCOUNTER_ID}#consult-notes`)
-      expect(within(line).getByRole('link', visitLink(IMPORTED)).getAttribute('href')).toBe(`/provider/clinical/${IMPORTED.id}#consult-notes`)
+      // The page's own read of its notes, and the line's of the imported paper records consultation.
+      expect([...notesReads()].sort()).toEqual([ENCOUNTER_ID, IMPORTED.id].sort())
+      expect(api.encounters).toHaveBeenCalledTimes(1)
+      expect(api.lookupPatient).toHaveBeenCalledTimes(1)
     })
 
     it('still says "None" when every paper-record note is signed', async () => {
-      notesBy({ [ENCOUNTER_ID]: [note(ENCOUNTER_ID, 'note-1', 'Paper record', 'signed')], [IMPORTED.id]: [note(IMPORTED.id, 'note-3', 'Clinical note', 'signed')] })
+      notes = { [ENCOUNTER_ID]: [note(ENCOUNTER_ID, 'note-1', 'Paper record', 'signed')], [IMPORTED.id]: [note(IMPORTED.id, 'note-3', 'Clinical note', 'signed')] }
       await openEncounter()
       expect(await within(part('Lab results')).findByText('None imported from paper.')).toBeTruthy()
       expect(screen.queryByText(/waiting for signature/)).toBeNull()
@@ -335,16 +367,16 @@ describe('Consultation record: imported from paper', () => {
 
     it('says it in the Medicines card when the role reads only medicines', async () => {
       staff.permissions = [...BASE, 'pharmacy.import.read']
-      notesBy({ [ENCOUNTER_ID]: [note(ENCOUNTER_ID, 'note-1', 'Paper record')] })
+      notes = { [IMPORTED.id]: [note(IMPORTED.id, 'note-3', 'Clinical note')] }
       await openEncounter()
-      expect(await within(part('Medicines')).findByText(/^1 paper-record note waiting for signature/)).toBeTruthy()
+      expect(await lineIn('Medicines')).toBeTruthy()
       expect(within(part('Medicines')).queryByText('None imported from paper.')).toBeNull()
     })
 
     it('reads no notes for it without a list to say it in', async () => {
       staff.permissions = [...BASE]
       await openEncounter()
-      expect(notesReadOf(IMPORTED.id)).toBe(false)
+      expect(notesReads()).toEqual([ENCOUNTER_ID])
     })
 
     it('never says "None" while the notes are still being read', async () => {
@@ -358,7 +390,7 @@ describe('Consultation record: imported from paper', () => {
       expect(screen.queryByText(/waiting for signature/)).toBeNull()
     })
 
-    it('says the notes could not be checked, never "None", when a consultation’s notes cannot be read', async () => {
+    it('says the notes could not be checked, never "None", when the imported paper records’ notes cannot be read', async () => {
       api.records.mockImplementation(async (_f: string, _p: string, encounterId: string, kind: string) => {
         if (kind === 'clinical-notes' && encounterId === IMPORTED.id) throw new Error('offline')
         return { items: [], nextCursor: null }
@@ -368,17 +400,25 @@ describe('Consultation record: imported from paper', () => {
       expect(within(part('Lab results')).queryByText('None imported from paper.')).toBeNull()
     })
 
-    it('says some consultations could not be checked after the count, when one consultation’s notes cannot be read', async () => {
+    it('says the notes could not be checked when the consultations cannot be read', async () => {
+      api.encounters.mockRejectedValue(new Error('offline'))
+      renderPage(<ConsultWorkspace />, 'consult')
+      expect(await within(part('Lab results')).findByText(PAPER_NOTES_UNCHECKED)).toBeTruthy()
+      expect(within(part('Lab results')).queryByText('None imported from paper.')).toBeNull()
+      expect(notesReads()).toEqual([])
+    })
+
+    it('says some consultations could not be checked after the count, when the imported paper records’ notes cannot be read', async () => {
       api.records.mockImplementation(async (_f: string, _p: string, encounterId: string, kind: string) => {
         if (kind === 'clinical-notes' && encounterId === IMPORTED.id) throw new Error('offline')
         return { items: kind === 'clinical-notes' && encounterId === ENCOUNTER_ID ? [note(ENCOUNTER_ID, 'note-1', 'Paper record')] : [], nextCursor: null }
       })
       await openEncounter()
-      const line = await within(part('Lab results')).findByText(/^1 paper-record note waiting for signature/)
+      const line = await lineIn()
       expect(line.textContent).toBe(`1 paper-record note waiting for signature: ${consultationLabel(ENCOUNTER)}. ${SOME_UNCHECKED}`)
     })
 
-    it('says what was not checked when a consultation’s notes run to a later page, never "None"', async () => {
+    it('says what was not checked when the imported paper records’ notes run to a later page, never "None"', async () => {
       api.records.mockImplementation(async (_f: string, _p: string, encounterId: string, kind: string) =>
         ({ items: [], nextCursor: kind === 'clinical-notes' && encounterId === IMPORTED.id ? 'notes-2' : null }))
       await openEncounter()
@@ -387,36 +427,50 @@ describe('Consultation record: imported from paper', () => {
     })
 
     it('says what was not checked when the patient has more consultations than the first page', async () => {
-      api.encounters.mockResolvedValue({ items: [ENCOUNTER, IMPORTED], nextCursor: 'visits-2' })
-      notesBy({ [ENCOUNTER_ID]: [note(ENCOUNTER_ID, 'note-1', 'Paper record')] })
+      api.encounters.mockResolvedValue({ items: [ENCOUNTER], nextCursor: 'visits-2' })
       await openEncounter()
-      const line = await within(part('Lab results')).findByText(/^1 paper-record note waiting for signature/)
-      expect(line.textContent).toBe(`1 paper-record note waiting for signature: ${consultationLabel(ENCOUNTER)}. ${SOME_NOT_CHECKED}`)
+      expect(await within(part('Lab results')).findByText(`${NONE_FOUND} ${SOME_NOT_CHECKED}`)).toBeTruthy()
+      expect(within(part('Lab results')).queryByText('None imported from paper.')).toBeNull()
+      expect(notesReads()).toEqual([ENCOUNTER_ID])
     })
 
-    it('reads again after moving to a consultation when the notes could not be checked', async () => {
-      api.records.mockImplementation(async (_f: string, _p: string, encounterId: string, kind: string) => {
-        if (kind === 'clinical-notes' && encounterId === IMPORTED.id) throw new Error('offline')
-        return { items: [], nextCursor: null }
-      })
+    it('stays as it is while moving from the list to a consultation, and reads nothing again', async () => {
+      notes = { [IMPORTED.id]: [note(IMPORTED.id, 'note-3', 'Clinical note')] }
       renderPage(<ConsultWorkspace />, 'consult')
-      expect(await within(part('Lab results')).findByText(PAPER_NOTES_UNCHECKED)).toBeTruthy()
-      notesBy({ [IMPORTED.id]: [note(IMPORTED.id, 'note-3', 'Clinical note')] })
-      fireEvent.click(screen.getAllByRole('link', visitLink(ENCOUNTER))[0] as HTMLElement)
+      const said = `1 paper-record note waiting for signature: ${consultationLabel(IMPORTED)}`
+      expect((await lineIn()).textContent).toBe(said)
+      await act(async () => {})
+      fireEvent.click(screen.getAllByRole('link', visitLink(OTHER))[0] as HTMLElement)
+      // Never gone, not even while the consultation loads.
+      expect(within(part('Lab results')).getByText(/paper-record note waiting for signature/).textContent).toBe(said)
       await screen.findByRole('heading', { level: 2, name: 'Note' })
-      expect(await within(part('Lab results')).findByText(/^1 paper-record note waiting for signature/)).toBeTruthy()
-      expect(screen.queryByText(PAPER_NOTES_UNCHECKED)).toBeNull()
+      await act(async () => {})
+      expect(within(part('Lab results')).getByText(/paper-record note waiting for signature/).textContent).toBe(said)
+      expect(notesReads().filter(id => id === IMPORTED.id)).toHaveLength(1)
+      expect(notesReads().filter(id => id === ENCOUNTER_ID)).toHaveLength(0)
     })
 
-    it('reads again after moving to a consultation while a note is waiting, so a signed note is no longer counted', async () => {
-      notesBy({ [ENCOUNTER_ID]: [note(ENCOUNTER_ID, 'note-1', 'Paper record')] })
+    it('no longer counts a note signed in this session, from the consultation’s own read after signing', async () => {
+      staff.permissions = [...staff.permissions, 'ehr.note.write']
+      const draft = { ...note(IMPORTED.id, 'note-3', 'Consultation'), title: 'Consultation note', rowVersion: 2 }
+      notes = { [IMPORTED.id]: [draft] }
+      api.noteRevisions.mockResolvedValue([{ id: 'rev-1', revisionNo: 1, content: 'From the paper record.', changeReason: 'Imported', createdAt: draft.createdAt }])
+      api.updateRecord.mockResolvedValue({ ...draft, status: 'signed', rowVersion: 3 })
       renderPage(<ConsultWorkspace />, 'consult')
-      const line = await within(part('Lab results')).findByText(/^1 paper-record note waiting for signature/)
-      notesBy({ [ENCOUNTER_ID]: [note(ENCOUNTER_ID, 'note-1', 'Paper record', 'signed')] })
-      fireEvent.click(within(line).getByRole('link', visitLink(ENCOUNTER)))
-      await screen.findByRole('heading', { level: 2, name: 'Note' })
+      const line = await lineIn()
+      fireEvent.click(within(line).getByRole('link', visitLink(IMPORTED)))
+      const actions = within((await screen.findByRole('heading', { level: 2, name: 'Actions' })).closest('section') as HTMLElement)
+      fireEvent.click(await actions.findByRole('button', { name: 'Sign note' }))
+      fireEvent.change(actions.getByLabelText(/Reason for change/), { target: { value: 'Checked against the paper record' } })
+      fireEvent.click(actions.getAllByRole('button', { name: 'Sign note' }).find(button => button.getAttribute('type') === 'submit') as HTMLElement)
+      fireEvent.change(within(screen.getByRole('alertdialog')).getByLabelText('Type SIGN to confirm'), { target: { value: 'SIGN' } })
+      notes = { [IMPORTED.id]: [{ ...draft, status: 'signed', rowVersion: 3 }] }
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Sign note' }))
+      expect(await screen.findByText('Clinical note status updated.')).toBeTruthy()
       expect(await within(part('Lab results')).findByText('None imported from paper.')).toBeTruthy()
       expect(screen.queryByText(/waiting for signature/)).toBeNull()
+      // The line's one read, then the consultation page's own: as it opened, and after the note was signed.
+      expect(notesReads()).toEqual([IMPORTED.id, IMPORTED.id, IMPORTED.id])
     })
   })
 
