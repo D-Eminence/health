@@ -96,7 +96,7 @@ export const PAGE_GUIDES: Readonly<Record<string, PageGuide>> = {
     steps: [
       'Select New consultation, fill in the complaint and what you found, then select Start consultation.',
       'Open a consultation from the list. Its latest vitals show at the top.',
-      'Under Actions, add notes, then sign the note when you’re done.',
+      'Under Actions, add notes, then sign the note when you finish the consultation.',
       'Under Orders, select New lab request or New prescription. Confirm the patient before you send.',
       'Under Vitals, select Record vitals to add readings to this visit.',
     ],
