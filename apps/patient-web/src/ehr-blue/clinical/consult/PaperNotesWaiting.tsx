@@ -83,6 +83,8 @@ export function paperNotesWaiting(shared: ChartConsultations, reads: Readonly<Re
   if (open && !shared.imported.some(encounter => encounter.id === open.id)) {
     const seen = shared.notes[open.id]
     if (seen) {
+      // Only its first page of notes is shared: a later page was not checked.
+      if (seen.more) partial = true
       const drafts = seen.notes.filter(isMigrateDraft)
       if (drafts.length > 0) visits.push({ encounter: seen.encounter, drafts })
     } else if (open.failed) failed = true

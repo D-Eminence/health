@@ -482,6 +482,14 @@ describe('Consultation record: imported from paper', () => {
       expect(within(part('Lab results')).queryByText('None imported from paper.')).toBeNull()
     })
 
+    it('says what was not checked when the open consultation’s own notes run to a later page, never "None"', async () => {
+      api.records.mockImplementation(async (_f: string, _p: string, encounterId: string, kind: string) =>
+        ({ items: [], nextCursor: kind === 'clinical-notes' && encounterId === ENCOUNTER_ID ? 'notes-2' : null }))
+      await openEncounter()
+      expect(await within(part('Lab results')).findByText(`${NONE_FOUND} ${SOME_NOT_CHECKED}`)).toBeTruthy()
+      expect(within(part('Lab results')).queryByText('None imported from paper.')).toBeNull()
+    })
+
     it('says what was not checked when the patient has more consultations than the first page', async () => {
       api.encounters.mockResolvedValue({ items: [ENCOUNTER], nextCursor: 'visits-2' })
       await openEncounter()
