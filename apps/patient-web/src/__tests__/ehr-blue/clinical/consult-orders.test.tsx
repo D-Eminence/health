@@ -226,6 +226,9 @@ describe('Connected orders', () => {
       expect((await screen.findByRole('button', { name })).tagName).toBe('BUTTON')
     }
     expect(screen.getByText(CONNECTED_ORDERS_NOTE)).toBeTruthy()
+    // The owner's decision of 4 Dec: the note is signed when the consultation ends, not before orders are sent.
+    expect(screen.getByText('Each order is for this patient and this consultation. Sign the note when you finish the consultation.')).toBeTruthy()
+    expect(screen.queryByText(/before you send orders/)).toBeNull()
     const list = await screen.findByRole('list', { name: 'Orders from this consultation' })
     const rx = within(list).getByRole('link', { name: 'Pharmacy · Amoxicillin' })
     expect(rx.getAttribute('href')).toBe(`/provider/clinical/${ENCOUNTER_ID}/orders/pharmacy/${RX}`)

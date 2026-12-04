@@ -23,7 +23,7 @@ import { useSampleCan } from '../../../frame/sampleAccess'
 export type { OrderKind } from './orders'
 
 /** The note under the order buttons. */
-export const CONNECTED_ORDERS_NOTE = 'Each order is for this patient and this consultation. Sign the note before you send orders.'
+export const CONNECTED_ORDERS_NOTE = 'Each order is for this patient and this consultation. Sign the note when you finish the consultation.'
 
 /** The address of one order's page, below the consultation workspace: `{encounterId}/orders/{kind}/{orderId}` (record ids only). */
 export function orderPath(encounterId: string, kind: OrderKind, orderId: string): string {
