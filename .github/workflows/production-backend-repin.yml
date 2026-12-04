@@ -1,7 +1,8 @@
 name: Re-pin the website to the live backend
 # Owner decision Q94 5: after every successful production backend release, pin each backend service in
 # config/production-release-dependencies.json to the commit production now runs, then run the website release.
-# Reads production state only (production/current.json and its release receipts, through the release-read role);
+# Reads production state only (production/current.json, its release receipts and the production lease row, through
+# its own read role, hid-system's hid-staging-github-repin-read, which only this workflow on main can assume);
 # a message from another workflow is at most a reason to look sooner. See scripts/production_deployment_repin.py.
 on:
   schedule:
@@ -41,7 +42,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-      id-token: write   # the release-read role; no environment, so the OIDC subject is ref:refs/heads/main
+      id-token: write   # the re-pin read role; no environment, so the OIDC subject is ref:refs/heads/main
     outputs:
       action: ${{ steps.plan.outputs.action }}
     env:
@@ -53,7 +54,7 @@ jobs:
           persist-credentials: false
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a
         with:
-          role-to-assume: ${{ vars.PRODUCTION_RELEASE_READ_ROLE_ARN }}
+          role-to-assume: ${{ vars.PRODUCTION_REPIN_READ_ROLE_ARN }}
           aws-region: eu-west-1
           allowed-account-ids: '659225405023'
           role-duration-seconds: 900
@@ -72,7 +73,7 @@ jobs:
     permissions:
       contents: write   # push the re-pin commit to main
       actions: write    # start production-frontends.yml (workflow_dispatch, the one event GITHUB_TOKEN may start)
-      id-token: write   # the release-read role, as above
+      id-token: write   # the re-pin read role, as above
     env:
       GITHUB_TOKEN: ${{ github.token }}
     steps:
@@ -81,7 +82,7 @@ jobs:
           ref: ${{ github.sha }}
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a
         with:
-          role-to-assume: ${{ vars.PRODUCTION_RELEASE_READ_ROLE_ARN }}
+          role-to-assume: ${{ vars.PRODUCTION_REPIN_READ_ROLE_ARN }}
           aws-region: eu-west-1
           allowed-account-ids: '659225405023'
           role-duration-seconds: 900
