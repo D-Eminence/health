@@ -4,7 +4,7 @@ After every successful production backend release, config/production-release-dep
 backend service to the commit production now runs, and the website release must run against it. This controller
 decides, from production state alone, whether that is needed and safe right now:
 
-  plan     read-only. Reads production/current.json and the release receipts it names (release-read role), the
+  plan     read-only. Reads production/current.json and the release receipts it names (its own read role), the
            deployment lease, and GitHub's run records. Prints one JSON line and writes action=none|repin|dispatch
            to GITHUB_OUTPUT. With action=repin it has rewritten the declaration in the working tree.
            --dry-run: the same reads and decision, but nothing is written, not even the working tree; it prints
