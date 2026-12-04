@@ -3,13 +3,16 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
 import type { AdminActor } from '../api'
+import type * as ApiModule from '../api'
 import { OverviewPage } from '../Dashboard'
+import { parseOperationsHealth } from '../api'
+import { HEALTH } from './healthFixtures'
 
 const mocks = vi.hoisted(() => ({
   overview: vi.fn(), approvals: vi.fn(), applications: vi.fn(), demos: vi.fn(), integrations: vi.fn(),
-  activity: vi.fn(), operationsHealth: vi.fn(), operationsErrors: vi.fn(),
+  activity: vi.fn(), operationsHealth: vi.fn(),
 }))
-vi.mock('../api', () => ({ adminApi: mocks }))
+vi.mock('../api', async () => ({ ...await vi.importActual<typeof ApiModule>('../api'), adminApi: mocks }))
 
 const actor = (permissions: string[]): AdminActor => ({ accountId: 'admin-1', subject: 'staff:1', displayName: 'Ada',
   email: 'ada@example.test', platformRoles: [], platformPermissions: ['platform.admin.access', ...permissions] })
@@ -39,7 +42,6 @@ beforeEach(() => {
   const notDeployed = () => Promise.reject(new HidApiError(404, 'Not Found', { code: 'NOT_FOUND' }))
   mocks.activity.mockImplementation(notDeployed)
   mocks.operationsHealth.mockImplementation(notDeployed)
-  mocks.operationsErrors.mockImplementation(notDeployed)
 })
 
 describe('platform overview', () => {
@@ -170,7 +172,6 @@ describe('platform overview', () => {
     await screen.findByText('1,200')
     expect(mocks.activity).not.toHaveBeenCalled()
     expect(mocks.operationsHealth).not.toHaveBeenCalled()
-    expect(mocks.operationsErrors).not.toHaveBeenCalled()
   })
 })
 
@@ -194,7 +195,6 @@ describe('platform activity (super admin)', () => {
   beforeEach(() => {
     mocks.activity.mockImplementation((days: number) => Promise.resolve(ACTIVITY(days)))
     mocks.operationsHealth.mockImplementation(notConfigured)
-    mocks.operationsErrors.mockImplementation(notConfigured)
   })
 
   it('keeps the four totals and leaves out the new sections while the activity endpoint is not deployed (404)', async () => {
@@ -216,33 +216,90 @@ describe('platform activity (super admin)', () => {
     await screen.findByRole('heading', { name: 'People' })
     const order = screen.getAllByRole('heading', { level: 2 }).map(heading => heading.textContent)
     expect(order.filter(text => text !== 'Platform totals' && text !== 'Waiting for attention')).toEqual(['People', 'Care activity',
-      'Migrate and Ask about this patient', 'System health', 'Product analytics', 'Recent sign-ups', 'Recent uploads'])
+      'Migrate and Ask about this patient', 'System health', 'Public website visits', 'Recent sign-ups', 'Recent uploads'])
     expect(screen.getAllByText('Not yet')).toHaveLength(2) // a figure the backend cannot measure is not shown as zero
     expect(screen.getByText('+21%')).toBeTruthy()
   })
 
-  it('shows "Not set up yet" for service checks and errors that answer 503 not_configured, never an error', async () => {
+  it('says "Not measured yet" for every care and Migrate figure the backend cannot measure, never 0', async () => {
+    mocks.activity.mockImplementation((days: number) => Promise.resolve({ ...ACTIVITY(days),
+      care: { healthRecords: null, visits: null, labRequests: null, prescriptions: null, emergencyAccess: 31, outreachSignups: 58 },
+      migrateAsk: { pagesRead: null, recordsMoved: null, questionsAnswered: null, answersWithSourcesPct: null } }))
+    open(SUPER)
+    const care = within(await screen.findByRole('region', { name: 'Care activity' }))
+    expect(care.getAllByText('Not yet')).toHaveLength(4)
+    expect(care.getAllByText('Not measured yet')).toHaveLength(4)
+    expect(care.getByText('31')).toBeTruthy()
+    expect(care.queryByText('0')).toBeNull()
+    const migrate = within(screen.getByRole('region', { name: 'Migrate and Ask about this patient' }))
+    expect(migrate.getAllByText('Not yet')).toHaveLength(4)
+    expect(migrate.getAllByText('Not measured yet')).toHaveLength(4)
+    expect(migrate.queryByText('0')).toBeNull()
+  })
+
+  it('shows "Not set up yet" for system health that answers 503 not_configured and for website visits not sent, never an error', async () => {
     open(SUPER)
     const health = within(await screen.findByRole('region', { name: 'System health' }))
-    expect(await health.findByRole('heading', { name: 'Service checks: Not set up yet' })).toBeTruthy()
-    expect(await health.findByRole('heading', { name: 'Errors: Not set up yet' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Product analytics: Not set up yet' })).toBeTruthy()
+    expect(await health.findByRole('heading', { name: 'System health: Not set up yet' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Website visits: Not set up yet' })).toBeTruthy()
+    expect(screen.queryByText(/Product analytics/)).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(document.body.textContent).not.toMatch(/503|not_configured|SENTRY|hid_web_nc/)
   })
 
-  it('shows service checks and errors in plain words when they are set up', async () => {
-    mocks.operationsHealth.mockResolvedValue({ services: [{ name: 'identity-api', availabilityPct: 99.98, p50Ms: 182, p95Ms: 412 }],
-      messagesDelivered: 99.9, documentsScanned: null, source: 'cloudwatch' })
-    mocks.operationsErrors.mockResolvedValue({ unresolvedIssues: 0, errorFreeSessionsPct: 99.6, crashFreeUsersPct: null, top: [] })
+  it('sums up the system\'s health in plain words, links to the System health page, and lists what needs someone', async () => {
+    mocks.operationsHealth.mockResolvedValue(parseOperationsHealth({ ...HEALTH,
+      securityScan: { state: 'ok', data: { ...HEALTH.securityScan.data, status: 'findings', findingsCritical: 1, findingsHigh: 2 } } }))
     open(SUPER)
     const health = within(await screen.findByRole('region', { name: 'System health' }))
-    expect(await health.findByText('Sign-in and Health ID lookups')).toBeTruthy()
-    expect(health.getByText('99.98% available')).toBeTruthy()
-    expect(health.getByText('182 ms usually · 412 ms at the slowest')).toBeTruthy()
-    expect(await health.findByText('No open problems')).toBeTruthy()
-    expect(health.getByText('99.6%')).toBeTruthy()
-    expect(health.queryByText(/identity-api|p95|cloudwatch/)).toBeNull()
+    expect(await health.findByText('1 firing')).toBeTruthy()
+    expect(health.getByText('Needs attention')).toBeTruthy()
+    expect(health.getByRole('link', { name: /Open System health/ }).getAttribute('href')).toBe('/admin/system-health')
+    expect(health.queryByText(/hid-staging|UNREADABLE/)).toBeNull()
+    const alarms = await findRow('Alarms')
+    expect(alarms.getAttribute('href')).toBe('/admin/system-health')
+    expect(alarms.textContent).toContain('Scheduled jobs')
+    expect(row('Security scan').textContent).toContain('1 critical and 2 high')
+  })
+
+  it('lists approvals that expire within a week beside a scan that is not clean, each as its own row', async () => {
+    const soon = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    mocks.operationsHealth.mockResolvedValue(parseOperationsHealth({ ...HEALTH,
+      securityScan: { state: 'ok', data: { ...HEALTH.securityScan.data, status: 'incomplete', notScannedCount: 2, approvalsExpireAt: soon } } }))
+    open(SUPER)
+    const approvals = await findRow('Security approvals')
+    expect(approvals.getAttribute('href')).toBe('/admin/system-health')
+    expect(approvals.textContent).toContain('Expiring')
+    expect(row('Security scan').textContent).toContain('Incomplete')
+  })
+
+  it('shows the public website\'s visits, countries, pages and referring sites', async () => {
+    mocks.activity.mockImplementation((days: number) => Promise.resolve({ ...ACTIVITY(days),
+      registrationsCompleted: { total: 51, byDay: [{ day: '2026-11-09', count: 2 }] },
+      appointmentsBooked: { total: 96, byDay: [{ day: '2026-11-09', count: 3 }] },
+      webVisits: { state: 'ok', data: { visits: 1234, pageViews: 3702, byDay: [{ day: '2026-11-09', visits: 40, pageViews: 95 }],
+        countries: [{ country: 'NG', visits: 1000 }, { country: 'GB', visits: 90 }], topPages: [{ path: '/pricing', pageViews: 400 }, { path: '/verify/:id', pageViews: 12 }],
+        referrers: [{ host: 'google.com', visits: 300 }], directVisits: 640 } } }))
+    open(SUPER)
+    const visits = within(await screen.findByRole('region', { name: 'Public website visits' }))
+    expect(visits.getByText('1,234')).toBeTruthy()
+    expect(visits.getByText('3,702')).toBeTruthy()
+    expect(visits.getByText('Nigeria')).toBeTruthy()
+    expect(visits.getByText('United Kingdom')).toBeTruthy()
+    expect(visits.getByText('/pricing')).toBeTruthy()
+    expect(visits.getByText('/verify/:id')).toBeTruthy()
+    expect(visits.getByText('google.com')).toBeTruthy()
+    expect(visits.getByText(/640 visits came straight in/)).toBeTruthy()
+    expect(screen.getByText('Registrations completed')).toBeTruthy()
+    expect(screen.getByText('Appointments booked')).toBeTruthy()
+  })
+
+  it('says why website visits are not shown when Cloudflare cannot be read', async () => {
+    mocks.activity.mockImplementation((days: number) => Promise.resolve({ ...ACTIVITY(days), webVisits: { state: 'unavailable', reason: 'UPSTREAM_FAILED' } }))
+    open(SUPER)
+    const visits = within(await screen.findByRole('region', { name: 'Public website visits' }))
+    expect(visits.getByText(/could not be checked just now/)).toBeTruthy()
+    expect(document.body.textContent).not.toContain('UPSTREAM_FAILED')
   })
 
   it('switches the period with a radio group: a click and the arrow keys ask for that many days', async () => {
@@ -298,5 +355,36 @@ describe('platform activity (super admin)', () => {
     expect(await screen.findByText(/The activity figures couldn’t be loaded just now/)).toBeTruthy()
     expect(screen.getByText('1,200')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/INTERNAL_ERROR|relation|hid_web_q/)
+  })
+})
+
+describe('system health on the overview (super admin only)', () => {
+  it('is never asked for without platform.dashboard.read, even with platform.operations.read', async () => {
+    open([...ALL, 'platform.operations.read'])
+    await screen.findByText('1,200')
+    expect(await findRow('Approvals')).toBeTruthy()
+    expect(mocks.operationsHealth).not.toHaveBeenCalled()
+    expect(screen.queryByRole('region', { name: 'System health' })).toBeNull()
+  })
+
+  it('lists nothing while all is well, and a failed backup when the last one failed', async () => {
+    mocks.operationsHealth.mockResolvedValue(parseOperationsHealth({ ...HEALTH, alarms: { state: 'ok', data: { firingCount: 0, okCount: 42, firing: [] } } }))
+    const { unmount } = render(<MemoryRouter><OverviewPage actor={actor(SUPER)} /></MemoryRouter>)
+    await waitFor(() => expect(mocks.operationsHealth).toHaveBeenCalled())
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Waiting for attention' })).queryByText(/Loading/)).toBeNull())
+    expect(within(screen.getByRole('region', { name: 'Waiting for attention' })).queryByRole('link', { name: /^Alarms|^Security scan|^Database backup/ })).toBeNull()
+    unmount()
+    mocks.operationsHealth.mockResolvedValue(parseOperationsHealth({ ...HEALTH, backups: { state: 'ok', data: { lastJobAt: null, lastState: 'FAILED' } } }))
+    open(SUPER)
+    expect((await findRow('Database backup')).getAttribute('href')).toBe('/admin/system-health')
+  })
+
+  it('says it could not check, in plain words, when the read fails, and never "All clear" beside it', async () => {
+    mocks.operationsHealth.mockRejectedValue(new HidApiError(500, 'x', { code: 'INTERNAL', detail: 'AccessDenied arn:aws:iam::1:role/x' }))
+    open(SUPER)
+    const waiting = screen.getByRole('region', { name: 'Waiting for attention' })
+    expect(await within(waiting).findByText(/^System health: Couldn’t check the system just now/)).toBeTruthy()
+    expect(within(waiting).queryByText(/All clear/)).toBeNull()
+    expect(document.body.textContent).not.toMatch(/AccessDenied|arn:aws/)
   })
 })

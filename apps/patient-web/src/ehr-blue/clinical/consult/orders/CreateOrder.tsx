@@ -24,7 +24,7 @@ import {
   checkDetails, detailsBody, detailsRefusal, fillsDetails, ROUTED_DETAILS_NOT_SENT, takesDispensingDetails, withDetailFields,
 } from '../../../prescriptionDetails'
 import { KINDS, learnFrom, orderRights, ownDepartment, patientWord, sentFrom, useFlash, type CreateWarning, type OrderKind, type Sent } from './orders'
-import { ACK_REFUSED_ERROR, checkAllergies, MEDICINE_CHANGED_ERROR, warnAfterRefusal } from './prescribingAllergies'
+import { ACK_REFUSED_ERROR, ALLERGY_CHECK_FAILED_ERROR, checkAllergies, MEDICINE_CHANGED_ERROR, warnAfterRefusal } from './prescribingAllergies'
 import { DestinationFields, type RouteErrors } from './Routing'
 import {
   DOSE_NUMBER_TEXT, DOSE_PAIR, handoffNames, LAB_ACTIVE_NOTE, labDraftWarning, labHandoffOutcome, NO_CHANGES, PRESCRIPTION_HINT, PRESCRIPTION_ROUTING_HINT,
@@ -207,6 +207,12 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
   // The medicine in the field now: an answer (the check, or the save's 409) for one since changed is never shown.
   const medicineNow = useRef<WarnedMedicine>({ display: '' })
   const stillIn = (medicine: WarnedMedicine) => () => sameMedicine(medicineNow.current, medicine)
+  /**
+   * The medicine the prescriber was last told about after a check: that the check could not run, or the EHR's own
+   * warning from a refused save. A failed check stops the save once per medicine, so it is never passed over in silence;
+   * the same medicine saved again goes ahead, for the EHR to check.
+   */
+  const toldAbout = useRef<WarnedMedicine | null>(null)
 
   const { confirm, sheet } = usePatientCheck(chart)
 
@@ -278,10 +284,17 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
       await chart.verify()
       if (!shown) {
         // The EHR's allergy check before saving: for this medicine each time, so a changed medicine is checked afresh.
-        // A backend before 0117 answers 404 (no check: saved as before, with no acknowledgement); any other failure
-        // leaves it to the save, which the EHR refuses itself (409) when the medicine matches an allergy.
-        const check = await checkAllergies(chart, medicine)
+        // A backend before 0117 answers 404 (no check: saved as before, with no acknowledgement). Any other failure is
+        // said, never shown as no warning: the save stops once, and the same medicine saved again is left to the save,
+        // which the EHR refuses itself (409) when the medicine matches an allergy.
+        const { check, failed } = await checkAllergies(chart, medicine)
         if (!current()) return { formError: MEDICINE_CHANGED_ERROR }
+        if (failed && !(toldAbout.current && sameMedicine(toldAbout.current, medicine))) {
+          toldAbout.current = medicine
+          return { formError: ALLERGY_CHECK_FAILED_ERROR }
+        }
+        // A check that ran says nothing is left untold: a later failed check of the same medicine stops the save again.
+        if (!failed) toldAbout.current = null
         // Only a match is a warning: every answer has a token, kept only when there is something to acknowledge.
         const warning = check ? warningFromCheck(check, medicine) : null
         if (warning) {
@@ -297,6 +310,8 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
       markListChanged(chart, encounterId, 'prescriptions', saved)
       attempt.clear()
       ack.clear()
+      // Saved: the next prescription in this form starts untold, so its failed check stops its save once too.
+      toldAbout.current = null
       if (typeof saved?.id === 'string') {
         setFlash({ orderId: saved.id, success: SAVED })
         navigate(href(encounterId, 'orders', 'pharmacy', saved.id))
@@ -315,6 +330,7 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
       const refusal = readAllergyRefusal(caught, acknowledgement !== null)
       if (refusal) {
         const formError = await warnAfterRefusal({ ack, refusal, medicine, chart, current })
+        toldAbout.current = medicine
         allergies.reload()
         return { formError }
       }
