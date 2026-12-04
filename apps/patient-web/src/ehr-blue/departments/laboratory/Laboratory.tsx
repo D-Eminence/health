@@ -302,10 +302,11 @@ function RequestCard({ group, settings, onOpen, below, taken, onTakePayment }: {
   const owing = group.stage === 'collect' && paysFirst(settings, 'lab') && billOwing(bill)
   // An ended order from another facility is read only: its card names no step. Neither it nor finished work is waiting.
   const ended = group.items.every(item => routeClosedForWork(item.orderRoute))
-  // Beside an owing bill, unless payment first already leads to it, and never on an order from another facility that has ended.
-  const take = onTakePayment && listed && !owing && billOwing(bill) && !routeClosedForWork(first.orderRoute)
-  const billRow = `lab-${first.id}-bill`
   const action = ended ? 'See what was recorded' : nextAction(group.stage, factsOfItem(first), owing)
+  // Beside an owing bill, unless the card's own step already leads to the payment, and never on an order from another
+  // facility that has ended. A rejected sample comes before payment first, so the button stays beside it then.
+  const take = onTakePayment && listed && action !== 'Take payment' && billOwing(bill) && !routeClosedForWork(first.orderRoute)
+  const billRow = `lab-${first.id}-bill`
   const waited = ended || group.stage === 'done' ? null : waitedText(first.acceptedAt)
   const details = [ageSex(person), person.healthId ?? (person.hidText === 'No Health ID' ? null : person.hidText)].filter(Boolean).join(' · ')
   return <Card as="li" className="@container flex min-w-0 flex-col gap-3 p-4">

@@ -190,6 +190,14 @@ describe('Take payment on a lab test', () => {
     expect(within(requestCard()).queryByRole('button', { name: 'Take payment' })).toBeNull()
   })
 
+  it('keeps Take payment beside the bill when a rejected sample comes before payment first on the card', async () => {
+    commerceApi.paymentSettings = async () => ok(counter('counter', { payBefore: { pharmacy: false, lab: true } }))
+    listing(workItem({ bill: unpaid, accessionId: 'acc-1', accessionNumber: 'LAB-000123', specimenStatuses: ['rejected'] }))
+    renderPage()
+    await waitFor(() => expect((screen.getByRole('button', { name: /, Full blood count$/ })).textContent).toMatch(/See rejected sample/))
+    expect(await screen.findByRole('button', { name: `Take payment: ${PERSON.fullName}` })).toBeTruthy()
+  })
+
   it('takes the payment from the card: once the drawer closes the card says Paid, the button has gone and the list is read again', async () => {
     commerceApi.bill = async () => ok(labBill())
     const recordPayment = vi.fn(async (..._args: unknown[]) => ok(paidLabBill()))

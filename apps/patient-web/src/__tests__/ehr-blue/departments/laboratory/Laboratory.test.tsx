@@ -375,7 +375,7 @@ describe('the work list', () => {
   ])('offers New request on the work list at %s only', async (_where, id, offered) => {
     as(['lab.work-item.read', 'lab.walk-in.create'], { id, name: 'Riverside Laboratory (fictional)' })
     renderPage()
-    expect(await screen.findByText('Nothing in Waiting for sample')).toBeTruthy()
+    expect(await screen.findByText('No one is waiting for a sample')).toBeTruthy()
     expect(Boolean(screen.queryByRole('link', { name: 'New request' }))).toBe(offered)
   })
 
