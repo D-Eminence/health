@@ -296,10 +296,20 @@ export function addedNotes(notes: readonly ClinicalRecord[] | null): ClinicalRec
  * still a draft reminds the doctor to sign it, and never blocks the change. Nursing observations are not counted.
  */
 export const DRAFT_NOTE_REMINDER = 'A note in this consultation is still a draft. Sign the note when you finish the consultation. You can still complete the consultation now.'
+/** The consultation page's Notes card: where a draft note is signed (its id; the chart's waiting line links to it). */
+export const NOTES_ANCHOR = 'consult-notes'
+const STILL_COMPLETE = 'You can still complete the consultation now.'
 
-/** Whether one of these notes (the consultation note or a note added to it, never a nursing observation) is a draft. */
-export function hasDraftNote(notes: readonly ClinicalRecord[] | null): boolean {
-  return (notes ?? []).some(note => note.noteType !== NURSING_NOTE_TYPE && note.status === 'draft')
+/**
+ * The reminder for these notes (the first page: the consultation note and the notes added to it, never a nursing
+ * observation), or null when none is a draft and there is no later page that might hold one.
+ */
+export function draftNoteReminder(notes: readonly ClinicalRecord[] | null, laterPage: boolean): string | null {
+  const drafts = (notes ?? []).filter(note => note.noteType !== NURSING_NOTE_TYPE && note.status === 'draft').length
+  if (drafts === 1) return DRAFT_NOTE_REMINDER
+  if (drafts > 1) return `${drafts} notes in this consultation are still drafts. Sign the notes when you finish the consultation. ${STILL_COMPLETE}`
+  if (laterPage) return `Some notes in this consultation are on a later page and may still be drafts. Sign the note when you finish the consultation. ${STILL_COMPLETE}`
+  return null
 }
 
 /** The listed type a note has, in any capitals, or null for one typed before the list (any words). */

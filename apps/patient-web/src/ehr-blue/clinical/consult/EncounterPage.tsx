@@ -27,11 +27,11 @@ import { DiagnosesCard } from './Diagnoses'
 import { DocumentsCard } from './Documents'
 import {
   AMEND_LABEL, CLOSING_STATUSES, COMPLETED_ERROR_WARNING, ENCOUNTER_CHANGED, ENCOUNTER_CREATED, ENCOUNTER_NOT_FOUND, ENCOUNTER_STATUS_UPDATED,
-  DRAFT_NOTE_REMINDER, ENCOUNTERS_FAILED, GO_TO_NOTES, GO_TO_ORDERS, IMPORTED_VISIT, NO_CONSENT, OPEN_ORDERS, OPEN_PATIENT_AGAIN, REASON_SHORT, SIGNED_NOTES, encounterTransitions,
+  ENCOUNTERS_FAILED, GO_TO_NOTES, NOTES_ANCHOR, GO_TO_ORDERS, IMPORTED_VISIT, NO_CONSENT, OPEN_ORDERS, OPEN_PATIENT_AGAIN, REASON_SHORT, SIGNED_NOTES, encounterTransitions,
   NEW_DIAGNOSIS_FIELDS, NEW_DIAGNOSIS_INITIAL, NEW_DIAGNOSIS_REFUSED, NOTES_ARE_DRAFTS, NOTE_EIE_LABEL, NOTE_ON_LATER_PAGE, NOTE_STATUS_ON_LATER_PAGE, NOTE_STATUS_UPDATED, NO_COMPLAINT, NO_WRITE, REASON_FIELD, RECORD_NOT_SAVED, RECORD_SAVED, RELOAD_FAILED, RELOAD_NOTE,
   RELOAD_RECORD, REVISION_FAILED, REVISION_REASON_FIELD, REVISION_RECORDED, SAVE_DRAFT, SIGN_LABEL, STATUS_FAILED, TITLE, UPDATING,
   WRITE_NOTE_LABEL, ADDED_NOTE_TYPES, ADDED_NOTES_LABEL, CHOOSE_NOTE_TYPE, CHOOSE_NOTE_TYPE_ERROR, CONSULTATION_NOTE_TYPE, MORE_ADDED_NOTES,
-  addedNotes, consultationNote, contentCheck, editDraftLabel, hasDraftNote, noteTypeLabel, encounterClosesRecords, encounterTitle, encounterTypeLabel, field,
+  addedNotes, consultationNote, contentCheck, draftNoteReminder, editDraftLabel, noteTypeLabel, encounterClosesRecords, encounterTitle, encounterTypeLabel, field,
   isoNow, newDiagnosisBody, newDiagnosisCheck, reasonCheck, recordStatus, refusedFieldErrors, retractionNotPermitted, rowVersion, text, useLatest,
 } from './encounters'
 import { NotesCard } from './Notes'
@@ -205,16 +205,20 @@ const DISCHARGE_WAIT = 'The discharge summary can be printed once the visit’s 
 const CLOSED_LISTS = ['notes', 'diagnoses', 'vitals', 'prescriptions', 'labs', 'documents'] as const
 /** Where a refusal that names the Orders or Notes card takes the user (focus, never the address). */
 const ORDERS_ANCHOR = 'consult-orders'
-const NOTES_ANCHOR = 'consult-notes'
+
+/** Scrolls to a card further down this page and moves focus to it. */
+function jumpTo(id: string) {
+  const target = document.getElementById(id)
+  target?.scrollIntoView?.({ block: 'start' })
+  target?.focus()
+}
 
 /** A link to a card further down this page: it scrolls there and moves focus to it, and the address stays as it is. */
 function JumpLink({ to, children }: { to: string; children: ReactNode }) {
   return (
     <a className="hid-ehr-clinical-link" href={`#${to}`} onClick={event => {
       event.preventDefault()
-      const target = document.getElementById(to)
-      target?.scrollIntoView?.({ block: 'start' })
-      target?.focus()
+      jumpTo(to)
     }}>{children}</a>
   )
 }
@@ -271,6 +275,7 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
   const actionsId = `encounter-${encounterId}-actions`
   const moreId = `encounter-${encounterId}-more`
   const warningId = `encounter-${encounterId}-warning`
+  const reminderId = `encounter-${encounterId}-reminder`
 
   const reads = {
     notes: chart.can('ehr.note.read'), diagnoses: chart.can('ehr.diagnosis.read'), vitals: chart.can('ehr.vital.read'),
@@ -307,6 +312,12 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
   const [printQueued, setPrintQueued] = useState(false)
   const labsWanted = ordersSeen || historySeen || printPressed
   const notes = useRecordList(chart, encounterId, 'clinical-notes', reads.notes)
+  // Opened at the Notes card (the chart's link to a paper-record note waiting for signature, PaperNotesWaiting): after
+  // the frame and the heading have taken focus, it goes to the card where the note is signed.
+  const { hash } = location
+  useEffect(() => {
+    if (hash === `#${NOTES_ANCHOR}`) jumpTo(NOTES_ANCHOR)
+  }, [hash])
   const diagnoses = useRecordList(chart, encounterId, 'diagnoses', reads.diagnoses && (summarySeen || diagnosesSeen || printPressed))
   const vitals = useRecordList(chart, encounterId, 'vitals', reads.vitals && (vitalsSeen || historySeen))
   // Today's page learns from its orders answers what the order pages need (receiving-side reports, late corrections).
@@ -578,7 +589,7 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
         // press, with the warning beside it, as classic's status form sends it (Clinical.tsx StatusActionForm).
         confirm: transition.value === 'cancelled' ? { description: warning } : undefined, warning, run: encounterStatus(transition.value),
         // The owner's decision of 4 Dec (F3): completing with a draft note open reminds, and never blocks or asks first.
-        reminder: transition.value === 'completed' && hasDraftNote(notes.first) ? DRAFT_NOTE_REMINDER : undefined,
+        reminder: transition.value === 'completed' ? draftNoteReminder(notes.first, notesHaveLaterPage) ?? undefined : undefined,
       })
     }
   }
@@ -803,15 +814,16 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
                 validate={action.validate}
                 nativeRequired={action.nativeRequired}
                 disabled={(action.id === 'sign' || action.id === 'note-error') && revisions.loading}
-                // Today's status form ties its submit to the warning (staff/routes/Clinical.tsx:615-618).
-                describedBy={action.warning ? warningId : undefined}
+                // Today's status form ties its submit to the warning (staff/routes/Clinical.tsx:615-618); a reminder is
+                // tied to it too, read first, so a screen reader says it on the button.
+                describedBy={[action.reminder ? reminderId : '', action.warning ? warningId : ''].filter(Boolean).join(' ') || undefined}
                 onSubmit={submitAction(action)}
                 // A form More actions opened closes with "Cancel"; the note actions toggle with their button.
                 footer={more.includes(action) ? <EhrButton variant="secondary" onClick={close}>Cancel</EhrButton> : undefined}
               >
                 {action.hint ? <p className="hid-ehr-clinical-note">{action.hint}</p> : null}
                 {action.reminder ? (
-                  <p className="hid-ehr-clinical-note">
+                  <p id={reminderId} className="hid-ehr-clinical-note">
                     {action.reminder}{reads.notes ? <> <JumpLink to={NOTES_ANCHOR}>{GO_TO_NOTES}</JumpLink></> : null}
                   </p>
                 ) : null}

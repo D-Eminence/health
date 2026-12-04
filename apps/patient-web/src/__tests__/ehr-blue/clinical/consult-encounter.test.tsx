@@ -800,13 +800,52 @@ describe('Consultation record', () => {
     expect(actions().queryByText(DRAFT_REMINDER, { exact: false })).toBeNull()
   })
 
+  it('ties the reminder to the Complete consultation button, read before the warning', async () => {
+    await openEncounter()
+    chooseMore('Complete consultation')
+    const reminder = actions().getByText(DRAFT_REMINDER, { exact: false })
+    const warning = actions().getByText(MAIN_WARNING)
+    expect(reminder.id).not.toBe('')
+    expect(submitOf('Complete consultation').getAttribute('aria-describedby')).toBe(`${reminder.id} ${warning.id}`)
+  })
+
+  it('reminds of several draft notes in the plural', async () => {
+    records['clinical-notes'] = [NOTE, { ...NOTE, id: 'note-2', noteType: 'Progress note', title: 'Progress note' }]
+    await openEncounter()
+    chooseMore('Complete consultation')
+    expect(actions().getByText('2 notes in this consultation are still drafts. Sign the notes when you finish the consultation. You can still complete the consultation now.', { exact: false })).toBeTruthy()
+    expect(actions().queryByText(DRAFT_REMINDER, { exact: false })).toBeNull()
+  })
+
+  it('reminds when the notes run to a later page that may hold a draft', async () => {
+    records['clinical-notes'] = [{ ...NOTE, status: 'signed' }]
+    api.records.mockImplementation(async (_f: string, _p: string, _e: string, kind: string) =>
+      ({ items: records[kind] ?? [], nextCursor: kind === 'clinical-notes' ? 'notes-2' : null }))
+    await openEncounter()
+    chooseMore('Complete consultation')
+    expect(actions().getByText('Some notes in this consultation are on a later page and may still be drafts. Sign the note when you finish the consultation. You can still complete the consultation now.', { exact: false })).toBeTruthy()
+    expect(submitOf('Complete consultation').hasAttribute('disabled')).toBe(false)
+  })
+
+  it('opened at the Notes card (the chart’s waiting line links there), moves focus to it', async () => {
+    renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}#consult-notes`)
+    expect(await screen.findByRole('heading', { level: 1, name: consultationLabel(ENCOUNTER) })).toBeTruthy()
+    await waitFor(() => expect(document.activeElement?.id).toBe('consult-notes'))
+  })
+
+  it('opened without the Notes address, leaves focus where the page puts it', async () => {
+    await openEncounter()
+    expect(document.activeElement?.id).not.toBe('consult-notes')
+  })
+
   it('parity: shows today’s whole warning in each status form, and ties the submit to it', async () => {
     await openEncounter()
     for (const label of ['Complete consultation', 'Put on hold', 'Cancel consultation', 'Mark as entered in error']) {
       chooseMore(label)
       const warning = actions().getByText(MAIN_WARNING)
       expect(warning.id).not.toBe('')
-      expect(submitOf(label).getAttribute('aria-describedby')).toBe(warning.id)
+      // Complete consultation with the draft note open is also tied to its reminder, first (owner, 4 Dec).
+      expect(submitOf(label).getAttribute('aria-describedby')?.split(' ').at(-1)).toBe(warning.id)
       fireEvent.click(actions().getByRole('button', { name: 'Cancel' }))
     }
   })
