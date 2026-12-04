@@ -13,6 +13,7 @@ import { isAppleBrowserTab, runningInstalled } from '../deviceKind'
 import { promptInstall, useInstallPrompt } from '../installPrompt'
 import type * as PushDeviceModule from '../pushDevice'
 import type { BrowserPushSubscription, PushSupport } from '../pushDevice'
+import { reportProbeFailure } from '../probeFailure'
 
 /*
  * The profile's two device settings (once on the Notifications page) (contract b6-contract.md §11.4-11.5): "Notifications on this device", payload-free Web
@@ -90,6 +91,7 @@ export function DeviceNotificationsCard() {
     mayPass.current = isConnectionFailure(caught)
       || (isHidApiError(caught) && (caught.status >= 500 || caught.status === 429 || caught.status === 408))
     if (isHidApiError(caught) && caught.status === 404) { learnWebPushServed(false); return null }
+    reportProbeFailure('WEB_PUSH_PROBE_FAILED', caught)
     throw caught
   }), [api])
   // Kept for the account under its own name: `load` is made again each time the card is.

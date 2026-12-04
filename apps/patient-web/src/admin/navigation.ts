@@ -97,6 +97,9 @@ export const NAVIGATION: readonly NavigationSection[] = [
       description: 'Your authenticator, recovery codes and sessions.' },
   ] },
   { title: 'Operations', items: [
+    // Monitoring plan (3 Dec 2026): super admin only, as the overview's activity figures; read from AWS and our database.
+    { path: '/admin/system-health', title: 'System health', visible: can('platform.dashboard.read'),
+      description: 'Alarms, services, errors, messages, scheduled jobs, backups, releases, the security scan and spending.' },
     { path: '/admin/operations', title: 'Service health', visible: can('platform.operations.read'),
       description: 'Service checks and event delivery.' },
     { path: '/admin/integrations', title: 'Integrations', visible: can('platform.integration.read'),

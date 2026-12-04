@@ -43,5 +43,7 @@ export {
   plainStatusText,
 } from './plain'
 export type { PlainAudience, PlainErrorOptions } from './plain'
+export { setUnreachableListener } from './unreachable'
+export type { UnreachableListener } from './unreachable'
 export { assertSignedStorageUrl, uploadPresignedObject } from './upload'
 export type { PresignedUpload, PresignedUploadOptions, SignedStorageUrlOptions } from './upload'
