@@ -764,6 +764,42 @@ describe('Consultation record', () => {
     expect(menuLabels()).not.toContain('Complete consultation')
   })
 
+  // The owner's decision of 4 Dec (F3): a draft note open when completing is a reminder, never a block.
+  const DRAFT_REMINDER = 'A note in this consultation is still a draft. Sign the note when you finish the consultation. You can still complete the consultation now.'
+
+  it('reminds the doctor of a draft note on Complete consultation, links to Notes, and still completes it', async () => {
+    await openEncounter()
+    chooseMore('Complete consultation')
+    const reminder = actions().getByText(DRAFT_REMINDER, { exact: false })
+    expect(within(reminder).getByRole('link', { name: 'Go to Notes' }).getAttribute('href')).toBe('#consult-notes')
+    // Never asks first, never disables the button.
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(submitOf('Complete consultation').hasAttribute('disabled')).toBe(false)
+    fireEvent.change(actions().getByLabelText(labelled('Reason for change')), { target: { value: 'Seen and treated' } })
+    api.encounter.mockResolvedValue({ ...ENCOUNTER, status: 'completed', rowVersion: 4 })
+    fireEvent.click(submitOf('Complete consultation'))
+    expect(await screen.findByText('Consultation updated.')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(api.updateEncounter).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID,
+      { expectedRowVersion: 3, changeReason: 'Seen and treated', status: 'completed', endedAt: expect.any(String) })
+  })
+
+  it('reminds only on Complete consultation, and only when a note is still a draft', async () => {
+    await openEncounter()
+    chooseMore('Put on hold')
+    expect(actions().queryByText(DRAFT_REMINDER, { exact: false })).toBeNull()
+    cleanup()
+    // A signed note, and a nursing observation saved as a draft, ask for no reminder.
+    records['clinical-notes'] = [
+      { ...NOTE, status: 'signed' },
+      { ...NOTE, id: 'note-2', noteType: 'Nursing observation', title: 'Nursing observation', status: 'draft' },
+    ]
+    await openEncounter()
+    chooseMore('Complete consultation')
+    expect(actions().getByText(MAIN_WARNING)).toBeTruthy()
+    expect(actions().queryByText(DRAFT_REMINDER, { exact: false })).toBeNull()
+  })
+
   it('parity: shows today’s whole warning in each status form, and ties the submit to it', async () => {
     await openEncounter()
     for (const label of ['Complete consultation', 'Put on hold', 'Cancel consultation', 'Mark as entered in error']) {

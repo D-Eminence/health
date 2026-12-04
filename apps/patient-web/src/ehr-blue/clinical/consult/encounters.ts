@@ -291,6 +291,17 @@ export function addedNotes(notes: readonly ClinicalRecord[] | null): ClinicalRec
   return all.filter(note => !consultation.has(note) && note.noteType !== NURSING_NOTE_TYPE)
 }
 
+/**
+ * The owner's decision of 4 Dec (F3): "Complete consultation" pressed while one of the consultation's own notes is
+ * still a draft reminds the doctor to sign it, and never blocks the change. Nursing observations are not counted.
+ */
+export const DRAFT_NOTE_REMINDER = 'A note in this consultation is still a draft. Sign the note when you finish the consultation. You can still complete the consultation now.'
+
+/** Whether one of these notes (the consultation note or a note added to it, never a nursing observation) is a draft. */
+export function hasDraftNote(notes: readonly ClinicalRecord[] | null): boolean {
+  return (notes ?? []).some(note => note.noteType !== NURSING_NOTE_TYPE && note.status === 'draft')
+}
+
 /** The listed type a note has, in any capitals, or null for one typed before the list (any words). */
 function listedNoteType(note: ClinicalRecord): string | null {
   return [CONSULTATION_NOTE_TYPE, ...ADDED_NOTE_TYPES].find(type => isNoteType(note, type)) ?? null

@@ -27,11 +27,11 @@ import { DiagnosesCard } from './Diagnoses'
 import { DocumentsCard } from './Documents'
 import {
   AMEND_LABEL, CLOSING_STATUSES, COMPLETED_ERROR_WARNING, ENCOUNTER_CHANGED, ENCOUNTER_CREATED, ENCOUNTER_NOT_FOUND, ENCOUNTER_STATUS_UPDATED,
-  ENCOUNTERS_FAILED, GO_TO_NOTES, GO_TO_ORDERS, IMPORTED_VISIT, NO_CONSENT, OPEN_ORDERS, OPEN_PATIENT_AGAIN, REASON_SHORT, SIGNED_NOTES, encounterTransitions,
+  DRAFT_NOTE_REMINDER, ENCOUNTERS_FAILED, GO_TO_NOTES, GO_TO_ORDERS, IMPORTED_VISIT, NO_CONSENT, OPEN_ORDERS, OPEN_PATIENT_AGAIN, REASON_SHORT, SIGNED_NOTES, encounterTransitions,
   NEW_DIAGNOSIS_FIELDS, NEW_DIAGNOSIS_INITIAL, NEW_DIAGNOSIS_REFUSED, NOTES_ARE_DRAFTS, NOTE_EIE_LABEL, NOTE_ON_LATER_PAGE, NOTE_STATUS_ON_LATER_PAGE, NOTE_STATUS_UPDATED, NO_COMPLAINT, NO_WRITE, REASON_FIELD, RECORD_NOT_SAVED, RECORD_SAVED, RELOAD_FAILED, RELOAD_NOTE,
   RELOAD_RECORD, REVISION_FAILED, REVISION_REASON_FIELD, REVISION_RECORDED, SAVE_DRAFT, SIGN_LABEL, STATUS_FAILED, TITLE, UPDATING,
   WRITE_NOTE_LABEL, ADDED_NOTE_TYPES, ADDED_NOTES_LABEL, CHOOSE_NOTE_TYPE, CHOOSE_NOTE_TYPE_ERROR, CONSULTATION_NOTE_TYPE, MORE_ADDED_NOTES,
-  addedNotes, consultationNote, contentCheck, editDraftLabel, noteTypeLabel, encounterClosesRecords, encounterTitle, encounterTypeLabel, field,
+  addedNotes, consultationNote, contentCheck, editDraftLabel, hasDraftNote, noteTypeLabel, encounterClosesRecords, encounterTitle, encounterTypeLabel, field,
   isoNow, newDiagnosisBody, newDiagnosisCheck, reasonCheck, recordStatus, refusedFieldErrors, retractionNotPermitted, rowVersion, text, useLatest,
 } from './encounters'
 import { NotesCard } from './Notes'
@@ -140,6 +140,8 @@ interface ActionDef {
    */
   readonly confirm?: { readonly word?: string; readonly description?: string }
   readonly warning?: string
+  /** A reminder that never blocks the change (a draft note when completing the consultation), with a link to the Notes card. */
+  readonly reminder?: string
   /** A plain line under the fields (today's "Notes are saved as drafts…"). */
   readonly hint?: string
   /** The submit button, when it is not the action's label (today's "Save draft"), and its busy label. */
@@ -575,6 +577,8 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
         // too. Entered in error is not among the design's confirmed actions, so it is sent from its reasoned form in one
         // press, with the warning beside it, as classic's status form sends it (Clinical.tsx StatusActionForm).
         confirm: transition.value === 'cancelled' ? { description: warning } : undefined, warning, run: encounterStatus(transition.value),
+        // The owner's decision of 4 Dec (F3): completing with a draft note open reminds, and never blocks or asks first.
+        reminder: transition.value === 'completed' && hasDraftNote(notes.first) ? DRAFT_NOTE_REMINDER : undefined,
       })
     }
   }
@@ -806,6 +810,11 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
                 footer={more.includes(action) ? <EhrButton variant="secondary" onClick={close}>Cancel</EhrButton> : undefined}
               >
                 {action.hint ? <p className="hid-ehr-clinical-note">{action.hint}</p> : null}
+                {action.reminder ? (
+                  <p className="hid-ehr-clinical-note">
+                    {action.reminder}{reads.notes ? <> <JumpLink to={NOTES_ANCHOR}>{GO_TO_NOTES}</JumpLink></> : null}
+                  </p>
+                ) : null}
                 {action.warning ? <p id={warningId} className="hid-ehr-clinical-consult-warning">{action.warning}</p> : null}
               </RecordForm>
             ) : null}
