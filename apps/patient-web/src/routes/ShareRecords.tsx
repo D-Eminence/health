@@ -18,6 +18,7 @@ import {
   shareDay, shareLevelLabel, shareUntil,
   type ShareCreated, type ShareDuration, type ShareInvitationCreated, type ShareLevel, type ShareProvider,
 } from '../shareRecords'
+import { reportProbeFailure } from '../probeFailure'
 
 /**
  * Share my records (hid-1.0 parity B4, hid-system 0095 on Novu; contract b45-contract.md §2.7): one page, /access/share,
@@ -78,7 +79,10 @@ export function useShareProbe() {
     api.shareInvitations(controller.signal).then(() => learnShareServed(true), (cause: unknown) => {
       if (controller.signal.aborted) return
       if (isHidApiError(cause) && cause.status === 404) learnShareServed(false)
-      else setError(plainErrorText(cause, 'Sharing could not be opened.'))
+      else {
+        reportProbeFailure('SHARE_PROBE_FAILED', cause)
+        setError(plainErrorText(cause, 'Sharing could not be opened.'))
+      }
     })
     return () => controller.abort()
   }, [api, served, attempt])

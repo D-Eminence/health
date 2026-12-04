@@ -4,6 +4,7 @@ import { getEnvironment } from '../../../staff/env'
 import { endsStaffSession, reportStaffSessionEnded, staffSessionGeneration, staffSessionSignal, untilStaffSessionReady } from '../../../staff/session'
 import { learnReadingQualityServed } from '../../../readingLearningServed'
 import { READING_QUALITY_MANAGER_PERMISSION, READING_QUALITY_PATH, READING_QUALITY_PERMISSIONS } from '../../../readingLearningContract'
+import { reportProbeFailure } from '../../../probeFailure'
 
 /*
  * Migrate learning, phase 1: the staff "Reading quality" read (readingLearningContract.ts READING_QUALITY_PATH), Session
@@ -116,6 +117,7 @@ export const readingQualityApi = {
         return { ok: false, notServed: true }
       }
       if (endsStaffSession(caught)) reportStaffSessionEnded(sentIn)
+      else reportProbeFailure('READING_QUALITY_PROBE_FAILED', caught)
       if (isHidApiError(caught) && caught.status === 403) return { ok: false, refused: true }
       return { ok: false, failed: true }
     }

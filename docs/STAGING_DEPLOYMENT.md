@@ -48,6 +48,67 @@ its `connect-src` must allow the ingest host the DSN names
 (`https://o4512373598519296.ingest.de.sentry.io` for production), or reports are
 blocked.
 
+## Web analytics (website only)
+
+Cloudflare Web Analytics measures the website, healthidentitydirectory.com, and
+nothing else (owner's decision, 3 Dec 2026). The patient portal (app.), the
+clinical sites (ehr., lab., pharmacy., migrate., outreach.) and admin. send it
+nothing. Cloudflare's automatic beacon injection is set to "Enable with JS
+Snippet installation", so Cloudflare no longer adds the beacon to any page; it
+runs only where the public site's own code adds it
+(`apps/public-web/lib/web-analytics.ts`, from `app/WebAnalytics.tsx` in the root
+layout). That code adds Cloudflare's beacon script, once per page load, only when
+all of these hold:
+
+- the browser is on `healthidentitydirectory.com` (or `www.`, which today only
+  redirects). The same pages open as the signed-out front page of the portal and
+  of each product site, so the check is the browser's own hostname, not the build;
+- the build is a production one (`NEXT_PUBLIC_HID_ENVIRONMENT=production`), never
+  staging, local development or tests;
+- the address is one of the website's own pages
+  (`apps/public-web/lib/web-analytics-pages.ts`, checked against `app/` by
+  `__tests__/webAnalytics.test.tsx`). The beacon reports the page's address, so
+  the "page not found" page, which answers any address, including a card, share or
+  invitation link sent to the website by mistake, is never measured. No page of the
+  website carries a private code, token or id in its address; one that would must
+  not be added to that list;
+- the referrer is not another address of ours outside that list. The beacon also
+  reports the referrer, and the site's Referrer-Policy
+  (`strict-origin-when-cross-origin`) sends a same-origin referrer in full: the
+  front page opened in a new tab from the "page not found" page at `/card/<code>`,
+  or reached from it by a full page load, has that whole address as its referrer,
+  so it is not measured either. A referrer from any `healthidentitydirectory.com`
+  host must be one of the website's pages (the other sites send only their origin,
+  `/`); one from another site, or none, is fine.
+
+The script is the one Cloudflare injected before: the same versioned
+`static.cloudflareinsights.com` address, Subresource Integrity hash and public
+site token, configured as the dashboard's manual snippet (token only), so each
+visit goes to `cloudflareinsights.com`. The injected configuration's `"r":1`
+sent visits to the site's own `/cdn-cgi/rum`, which answers 404 once Cloudflare
+no longer injects the beacon. Web Analytics sets no cookie and keeps nothing in the browser's
+storage. It sends Cloudflare the page's address, the referrer and page-load
+timings, and the request carries the IP address and user agent, as any request
+does. Once loaded it also reports moves between the website's pages made
+without a reload; the website's own links lead only to its listed pages. When a
+Content-Security-Policy is added (hand-off D6), the website's `script-src` must
+allow `https://static.cloudflareinsights.com` and its `connect-src`
+`https://cloudflareinsights.com`, or the beacon is blocked.
+
+`config/production-html-insertions.json` still lists the beacon Cloudflare used
+to insert into the HTML, for the website alone: the production release accepts the
+website's live HTML (`public`) when it differs from the build only by that one
+script, which happens only while Cloudflare's automatic injection is still on (the
+release asks for every page with `Cache-Control: no-cache`, so an older cached page
+is not what it reads). On every other site (app., ehr., lab., pharmacy., migrate.,
+outreach., admin.) the live HTML must match the build byte for byte, so any beacon
+there fails the release (`LIVE_HTML_BYTES_DIFFER` with `analytics_beacon: true`
+in its log, or `WORKER_DEEP_LINK_DIFFERS`; `BEACON_INSERTION_APPS` in
+`scripts/deploy-production-workers.py`).
+Turn automatic injection off before the next production release, or every site
+but the website fails that check. Once it is off the entry changes nothing, and it
+can be removed with `BEACON_INSERTION_APPS`.
+
 ## Repeatable builds
 
 Use Node 22.23.2 and Python 3 from a clean committed checkout:

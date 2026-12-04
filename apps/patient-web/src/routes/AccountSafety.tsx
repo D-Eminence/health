@@ -23,6 +23,7 @@ import { PhoneCall, UserPlus } from 'lucide-react'
 import { PATIENT_REFUSALS, SAY } from '../copy'
 import { Actions, ButtonR, Hint, InputR, LoadProblem, Problem, Saved } from './profileParts'
 import { needsRecentSignIn, SignInAgain } from './SignInAgain'
+import { reportProbeFailure } from '../probeFailure'
 
 /*
  * Patient-facing account deletion and emergency-contact management. The
@@ -591,6 +592,7 @@ export function AccountDeletionCard() {
     return value
   }, (caught: unknown) => {
     if (isHidApiError(caught) && caught.status === 404) { learnAccountDeletionServed(false); return null }
+    reportProbeFailure('ACCOUNT_DELETION_PROBE_FAILED', caught)
     throw caught
   }), [api])
   // Kept for the account under its own name: `load` is made again each time the card is.

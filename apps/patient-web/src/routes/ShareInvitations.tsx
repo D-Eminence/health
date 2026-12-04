@@ -17,6 +17,7 @@ import { useActionFocus, useRetryFocus } from './actionFocus'
 import { shareProblem } from './ShareRecords'
 import { needsRecentSignIn, SignInAgainButton } from './RecentSignIn'
 import { isAdult, shareCoversPaper, shareCoversPaperText } from '../paperRecordsWording'
+import { reportProbeFailure } from '../probeFailure'
 
 /**
  * "Invitations to share" on Access and consent (hid-1.0 parity B4, hid-system 0095; contract b45-contract.md §2.7): the
@@ -62,6 +63,7 @@ export function ShareInvitationsCard({ onShared, activeGrants }: {
     return list
   }, (caught: unknown) => {
     if (isHidApiError(caught) && caught.status === 404) { learnShareServed(false); return null }
+    reportProbeFailure('SHARE_PROBE_FAILED', caught)
     throw caught
   }), [api])
   // Kept for the account under its own name: `load` is made again each time the card is.

@@ -354,6 +354,33 @@ class WorkerTests(unittest.TestCase):
                 self.assertFalse(w.matches(html+b'<script>unknown</script>',digest,html=True))
                 self.assertFalse(w.matches(html+b'<script>approved-analytics</script>',digest,html=False))
 
+    def test_only_the_website_may_serve_the_injected_analytics_beacon(self):
+        # The beacon Cloudflare injected until now, in the live HTML of each site: tolerated on the website alone. On the
+        # portal, the product sites and admin it fails the release once the wait is over, and says it was the beacon.
+        beacon = json.loads((w.ROOT/'config/production-html-insertions.json').read_text())['exact_insertions'][0].encode()
+        self.assertEqual(w.BEACON_INSERTION_APPS, frozenset({'public'}))
+        html = b'<html><script src="/entry.js"></script></html>'
+        injected = html.replace(b'</html>', beacon + b'</html>')
+        for app in w.HOSTS:
+            # Where each site's own index.html is read (verify_live_assets).
+            key = ('', True) if app == 'web' else 'provider/sign-in' if app in w.LANDING_APPS else ''
+            with self.subTest(app=app):
+                result, clock = self.propagation(app, {key: [(injected, 200, None)] * 1000})
+                if app == 'public':
+                    self.assertTrue(result['deep_link_verified'])
+                    self.assertEqual(clock['sleeps'], [])
+                    continue
+                self.assertEqual(str(result), 'LIVE_HTML_BYTES_DIFFER')
+                self.assertEqual(sum(clock['sleeps']), w.PROPAGATION_SECONDS)
+                self.assertTrue(all(line['analytics_beacon'] for line in clock['printed'] if 'analytics_beacon' in line))
+                # The deep link too, should only it carry the beacon.
+                deep_link = 'admin/sign-in' if app == 'admin' else 'sign-in'
+                result, clock = self.propagation(app, {deep_link: [(injected, 200, None)] * 1000})
+                self.assertEqual(str(result), 'WORKER_DEEP_LINK_DIFFERS')
+        result, clock = self.propagation('public', {'about': [(injected, 200, None)]})
+        self.assertTrue(result['deep_link_verified'])
+        self.assertEqual(clock['sleeps'], [])
+
     def test_recorded_mixed_bootstrap_can_be_selected_for_rollback(self):
         deps={'schema':'hid.frontend-dependencies/v1','declared':True,'reviewed_by':'test reviewer',
             'backend_contract':'novu-v1','backend_commits':{name:'c'*40 for name in w.REQUIRED_BACKEND_SERVICES['novu-v1']}}

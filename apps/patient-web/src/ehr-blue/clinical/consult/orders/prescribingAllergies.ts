@@ -1,3 +1,6 @@
+import { isHidApiError } from '@hid/http'
+import { reportHandled } from '@hid/observability'
+import { browserSideFailure } from '../../../../probeFailure'
 import { staffApi, type ClinicalRecord } from '../../../../staff/api'
 import type { AllergyCheck } from '../../../../staff/allergies'
 import {
@@ -31,13 +34,49 @@ export const ALLERGY_TICK_AND_REASON_ERROR = 'Your tick could not be matched to 
 export const MEDICINE_CHANGED_ERROR = 'The medicine was changed while it was being checked for allergies, so nothing was saved. Save again to check the new medicine.'
 
 /**
- * The allergy check for a medicine: the EHR's answer, or null when it fails, cannot be read, or is not offered (404
- * from a backend before 0117). Never throws: the save itself is checked by the EHR, which answers 409 with the warning.
+ * The form's error when the allergy check before a save could not run (any failure but the 404 of an EHR before 0117):
+ * nothing was saved, and the prescriber is told rather than shown no warning as if there were none. Saving the same
+ * medicine again goes ahead, and the EHR checks the save itself (409 with the warning on a match).
  */
-export function checkAllergies(chart: Chart, medicine: WarnedMedicine): Promise<AllergyCheck | null> {
+export const ALLERGY_CHECK_FAILED_ERROR = 'The allergy check could not run, so this medicine has not been checked against the patient’s '
+  + 'allergies and nothing was saved. Check the patient’s allergies, then save again: the EHR still checks the prescription when it is saved.'
+
+/** The allergy check's outcome: the EHR's answer, if any, and whether the check failed (rather than not being offered). */
+export interface AllergyCheckResult {
+  readonly check: AllergyCheck | null
+  /** True when the check could not run or its answer could not be read; false on an answer and on a 404 (no check). */
+  readonly failed: boolean
+}
+
+/**
+ * The refusals of the allergy check that are not a fault to report: a 401 (the session ended: the sign-in says so) and
+ * a 429 (too many requests). Any other 4xx (a 400 or 422 for a contract that moved, a 403 for a role misconfigured, a 404
+ * naming a record such as PATIENT_NOT_FOUND) means a patient-safety check is broken where only the prescriber sees it.
+ */
+const ORDINARY_REFUSALS: ReadonlySet<number> = new Set([401, 429])
+
+/**
+ * The allergy check for a medicine. A 404 without a code of its own (NOT_FOUND from an EHR before 0117, or the
+ * gateway's API_ROUTE_NOT_FOUND) says no check is offered: not a failure, and the save goes ahead, but it is reported as
+ * ALLERGY_CHECK_NOT_OFFERED (once per page load: every prescription meets it), so a route lost in a deploy, which turns
+ * the check off in silence, is heard of. Any other failure (no answer, a server failure, a refusal, a 404 naming a
+ * record, an answer that cannot be read) is said by the caller. Only one the browser alone sees is reported, as
+ * ALLERGY_CHECK_FAILED with its status only (browserSideFailure: no answer, a timeout, a 4xx other than a 401 or 429, an
+ * answer that cannot be read); a server failure (5xx) never is, as the backend and AWS count it already. Never throws:
+ * the save itself is checked by the EHR, which answers 409 with the warning.
+ */
+export function checkAllergies(chart: Chart, medicine: WarnedMedicine): Promise<AllergyCheckResult> {
   return Promise.resolve()
     .then(() => staffApi.allergyCheck(chart.facilityId, chart.patientId, allergyCheckInput(medicine)))
-    .catch(() => null)
+    .then(check => ({ check, failed: false }), (caught: unknown) => {
+      if (isHidApiError(caught) && caught.status === 404 && (caught.code === 'NOT_FOUND' || caught.code === 'API_ROUTE_NOT_FOUND')) {
+        reportHandled('ALLERGY_CHECK_NOT_OFFERED', { status: 404 }, { oncePerPageLoad: true })
+        return { check: null, failed: false }
+      }
+      const failure = browserSideFailure(caught, ORDINARY_REFUSALS)
+      if (failure) reportHandled('ALLERGY_CHECK_FAILED', failure.status === undefined ? undefined : { status: failure.status })
+      return { check: null, failed: true }
+    })
 }
 
 /**
@@ -85,7 +124,8 @@ export async function warnAfterRefusal({ ack, refusal, medicine, chart, current 
       return ACK_REFUSED_ERROR
     }
   }
-  const check = await checkAllergies(chart, medicine)
+  // A check that fails here leaves the 409's own sentences, which still say the warning (reported by checkAllergies).
+  const { check } = await checkAllergies(chart, medicine)
   if (!current()) return MEDICINE_CHANGED_ERROR
   const warning = warningFromRefusal(refusal, medicine, check)
   if (!warning) {
