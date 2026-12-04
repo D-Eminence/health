@@ -255,11 +255,19 @@ describe('at a real facility, where Health ID does not serve Sell yet, the pharm
     expect(document.body.textContent).not.toMatch(/include prescriptions/)
   })
 
-  it.each([[[]], [[WALK_IN]]])('the Sell address, with %j, says Sell is part of the demo only and stays there', async permissions => {
-    const landed = await settle(PHARMACY, permissions, '/provider/pharmacy/sell')
+  it('the Sell address, without selling, says Sell is not open to the role and stays there', async () => {
+    const landed = await settle(PHARMACY, [], '/provider/pharmacy/sell')
+    expect(landed).toEqual({ where: '/provider/pharmacy/sell', heading: 'Sell unavailable' })
+    expect(screen.getByText('Your role at this facility doesn’t include this page. Ask your facility administrator.')).toBeTruthy()
+    expect(screen.queryByText(/part of the Health ID demo/)).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Sell (stand-in)' })).toBeNull()
+  })
+
+  it('the Sell address, for a seller, says it is checking whether Sell is open here while billing has not answered, and stays there', async () => {
+    const landed = await settle(PHARMACY, [WALK_IN], '/provider/pharmacy/sell')
     expect(landed).toEqual({ where: '/provider/pharmacy/sell', heading: 'Sell' })
-    expect(screen.getByText('Sell is part of the Health ID demo only')).toBeTruthy()
-    expect(screen.getByText('It is not available at Corner Pharmacy (fictional).')).toBeTruthy()
+    expect(screen.getByText('Checking whether Sell is open at Corner Pharmacy (fictional)')).toBeTruthy()
+    expect(screen.queryByText(/part of the Health ID demo/)).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Sell (stand-in)' })).toBeNull()
   })
 })

@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PriceList } from '../../../../ehr-blue/departments/commerce/PriceList'
-import { PaymentSetup } from '../../../../ehr-blue/departments/commerce/PaymentSetup'
+import { PaymentSetup, WHERE_EXPLAINED } from '../../../../ehr-blue/departments/commerce/PaymentSetup'
 import { EndOfDay } from '../../../../ehr-blue/departments/commerce/EndOfDay'
 import { HomeBillingTodayCard } from '../../../../ehr-blue/home/adminCards'
 import type { CatalogueItem, Shift } from '../../../../ehr-blue/departments/commerce/api'
@@ -282,6 +282,33 @@ describe('the price list', () => {
 })
 
 describe('Payment setup', () => {
+  // 2A: where people pay is one choice for the whole facility, so the form never picks it for the site it is opened on.
+  it.each([['ehr.healthidentitydirectory.com'], ['pharmacy.healthidentitydirectory.com']])(
+    'on %s, says plainly what counter and cashier mean, and starts from what an unsaved facility answers: the cashier', async host => {
+      const jsdom = (globalThis as unknown as { jsdom: { reconfigure(options: { url: string }): void } }).jsdom
+      const servedFrom = window.location.href
+      jsdom.reconfigure({ url: `https://${host}/provider/payment-setup` })
+      try {
+        commerceApi.paymentSettings = async () => ok(settingsOf({ wherePaid: 'cashier', version: 0 }))
+        renderDept(<PaymentSetup />)
+        const where = await screen.findByRole('radiogroup', { name: 'Where people pay' })
+        expect(within(where).getByRole('radio', { name: /At the cashier/ }).getAttribute('aria-checked')).toBe('true')
+        expect(within(where).getByRole('radio', { name: /At the counter/ }).getAttribute('aria-checked')).toBe('false')
+        expect(screen.getByText(WHERE_EXPLAINED)).toBeTruthy()
+        expect(WHERE_EXPLAINED).toBe('This is one choice for the whole facility. With “At the counter” or “Either”, staff at the pharmacy or lab counter take payment themselves. '
+          + 'With “At the cashier”, only the cashier takes payment, and patients are sent there with the bill number.')
+      } finally {
+        jsdom.reconfigure({ url: servedFrom })
+      }
+    })
+
+  it('keeps a saved choice: the counter stays the counter', async () => {
+    commerceApi.paymentSettings = async () => ok(settingsOf({ wherePaid: 'counter' }))
+    renderDept(<PaymentSetup />)
+    const where = await screen.findByRole('radiogroup', { name: 'Where people pay' })
+    expect(within(where).getByRole('radio', { name: /At the counter/ }).getAttribute('aria-checked')).toBe('true')
+  })
+
   it('shows pay before switched off until it is available, and emergencies always on', async () => {
     commerceApi.catalogueItems = async () => ok({ items: [consultation], nextPage: null })
     renderDept(<PaymentSetup />)

@@ -249,8 +249,8 @@ describe('what a product opens without listing it still opens', () => {
       .toEqual({ where: '/provider/patients', heading: 'Patients (stand-in)' })
   })
 
-  // Point of care (the Till and Payment setup) shows at the demo facilities only until Health ID serves it
-  // (commerce/served.ts), so a Till that leads to Payment setup is a demo facility's.
+  // Point of care (the Till and Payment setup) shows at the demo facilities, and elsewhere only once billing answers
+  // there (commerce/served.ts), so a Till that leads to Payment setup is a demo facility's here.
   const TILL_SITES: readonly (readonly [string, string, string])[] = [
     ['lab.healthidentitydirectory.com', 'lab.work-item.read', DEMO_LABORATORY],
     ['pharmacy.healthidentitydirectory.com', 'pharmacy.work-item.read', DEMO_PHARMACY],
@@ -262,11 +262,12 @@ describe('what a product opens without listing it still opens', () => {
       .toEqual({ where: '/provider/payment-setup', heading: 'Payment setup (stand-in)' })
   })
 
-  it.each(SITES.slice(0, 2))('%s, at a real facility: Payment setup stays at its address and says it is the demo’s, without mounting', async (site, own) => {
-    // Not sent to the product’s Home: the frame’s demo-only words, in place of the page.
+  it.each(SITES.slice(0, 2))('%s, at a real facility: Payment setup stays at its address and says billing is being checked, without mounting', async (site, own) => {
+    // Not sent to the product’s Home: why it is not shown yet, in place of the page, never the demo's words.
     expect(await settle(site, [own, 'billing.settings.manage'], '/provider/payment-setup'))
       .toEqual({ where: '/provider/payment-setup', heading: 'Payment setup' })
-    expect(screen.getByText('Payment setup is part of the Health ID demo only')).toBeDefined()
+    expect(screen.getByText(/^Checking whether Payment setup is open at /)).toBeDefined()
+    expect(screen.queryByText(/part of the Health ID demo/)).toBeNull()
     expect(screen.queryByText('Payment setup (stand-in)')).toBeNull()
   })
 

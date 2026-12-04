@@ -1,5 +1,6 @@
 import { formatDate, lagosDay } from '@hid/ui/display'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { Check, CircleCheck, FileText, PackageCheck, Pencil, Plus, Printer, Search, ShoppingBag, Trash2, UserRound, Wallet, X } from 'lucide-react'
 import { Modal } from '../../../kasuwa/interactive'
 import { FormActions, PageState } from '../../../kasuwa/parts'
@@ -211,7 +212,7 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
     onClick={() => void makeSale()}>{sending ? 'Making the sale…' : <>{payWord} <span className="tabular">{naira(total)}</span></>}</Button>
 
   return <div className="flex flex-col gap-4">
-    <PageHeader title="Sell" />
+    <PageHeader title="Sell" description={settings ? <WherePaidHere settings={settings} permissions={permissions} /> : undefined} />
     <div className="grid gap-5 @4xl:grid-cols-[minmax(0,1fr)_21rem] @4xl:items-start @6xl:grid-cols-[minmax(0,1fr)_24rem]">
       <section aria-label="Find items" className="flex min-w-0 flex-col gap-3">
         <label htmlFor={SEARCH_ID} className="sr-only">Search drugs and items</label>
@@ -282,6 +283,31 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
         focus(SEARCH_ID)
       }} />
   </div>
+}
+
+/** Where payment is taken at this facility, as its payment setup answered (2A): never a default the form would offer. */
+export const WHERE_PAID_HERE: Readonly<Record<PaymentSettings['wherePaid'], string>> = {
+  counter: 'Payment is taken here at the counter.',
+  both: 'Payment is taken here at the counter or at the cashier.',
+  cashier: 'Patients pay at the cashier.',
+}
+export const SETUP_NOT_SAVED = 'Payment setup is not saved yet.'
+
+/**
+ * The rule in force at the counter, from the payment setup the facility answered (2A): taken here, here or at the
+ * cashier, or at the cashier. A facility that has not saved its setup answers the server's own default (version 0), so
+ * that is what is said, with that it is not saved yet and, to those who manage it, where to save it. Shown only once the
+ * setup is read: a 404 or a failed read says nothing and guesses nothing.
+ */
+function WherePaidHere({ settings, permissions }: { readonly settings: PaymentSettings; readonly permissions: readonly string[] }) {
+  const unsaved = settings.version === 0
+  return <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5" data-testid="sell-where-paid">
+    <Wallet className="size-4 shrink-0 text-ink-3" aria-hidden />
+    <span>{WHERE_PAID_HERE[settings.wherePaid]}</span>
+    {unsaved ? <span>{SETUP_NOT_SAVED}</span> : null}
+    {unsaved && permissions.includes('billing.settings.manage')
+      ? <Link className="font-medium text-brand-ink underline underline-offset-2" to="/provider/pharmacy/settings">Payment setup</Link> : null}
+  </span>
 }
 
 /** One basket line: name, price each and line total, a quantity stepper, Remove, and (prescription-only) the directions. */

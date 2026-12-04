@@ -4,8 +4,8 @@ import { BrowserRouteError, assertRegisteredBrowserRequest } from '../browser-ro
 import { findEndpoint } from '../registry'
 
 /**
- * Appointments (hid-system APPT-1, 0155 and 0156 on claude/release-h-appointments, backend release H, not live), as the blue
- * EHR's Appointments and the portal's "My appointments" call them. Proposed until the backend is live. No Health ID or
+ * Appointments (hid-system APPT-1, 0155 and 0156, backend release H, live), as the blue EHR's Appointments and the
+ * portal's "My appointments" call them. Recorded as served. No Health ID or
  * NIN in any address. Every id here is fictional.
  */
 const APPOINTMENT = 'a0000000-0000-4000-8000-00000000a001'
@@ -17,8 +17,11 @@ const STAFF_ROUTES = ['ehr.appointments', 'ehr.appointmentBookableStaff', 'ehr.a
   'ehr.appointmentClinics', 'ehr.appointmentClinic', 'ehr.appointmentSettings', 'identity.appointmentCallList']
 
 describe('appointments routes (hid-system APPT-1)', () => {
-  it('registers every route as proposed, with the backend’s codes', () => {
-    for (const name of [...STAFF_ROUTES, 'ehr.myAppointments']) expect(findEndpoint(name)?.status).toBe('proposed')
+  it('registers every route as served, with the backend’s codes', () => {
+    for (const name of [...STAFF_ROUTES, 'ehr.myAppointments']) {
+      expect(findEndpoint(name)?.status, name).toBe('surface-verified')
+      expect(findEndpoint(name)?.note, name).not.toMatch(/not live/)
+    }
     expect(findEndpoint('ehr.appointments')).toMatchObject({ path: '/api/v1/ehr/appointments', methods: ['GET', 'POST'],
       permissions: { GET: ['ehr.appointment.read'], POST: ['ehr.appointment.write'] } })
     expect(findEndpoint('ehr.appointmentCheckIn')?.permissions).toEqual({ POST: ['ehr.appointment.write', 'ehr.encounter.read', 'ehr.encounter.write'] })

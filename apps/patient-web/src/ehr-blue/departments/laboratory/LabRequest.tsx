@@ -1,7 +1,7 @@
 import { formatPhone } from '@hid/ui/display'
 import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Check, Pencil, Printer, RotateCcw } from 'lucide-react'
+import { ArrowRight, Check, Pencil, Printer, RotateCcw, Wallet } from 'lucide-react'
 import { FormPage, PatientBanner } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader, DescriptionList, cx } from '../../../kasuwa/ui'
 import type { LabAccession, LabExecution, LabWorkItem } from '../../../staff/api'
@@ -21,11 +21,11 @@ import { DeptNotice } from '../parts/DeptNotice'
 import { RoutedWorkLines } from '../parts/routedWork'
 import { WorkItemDocuments } from '../parts/WorkItemDocuments'
 import { PaidLine, PaymentStep } from '../pharmacy/pointOfCare'
-import { billOf, billOwing, outsideOf, paysFirst } from '../pharmacy/pocFields'
+import { billNow, billOf, billOwing, outsideOf, paysFirst, type TakenBill } from '../pharmacy/pocFields'
 import { useLabRecord } from './labRecord'
 import { Labels, usePrint } from './labPrint'
 import { CheckStep, CollectStep, ResultForm, ResultHistory, ResultValue, TestingStep, type LabSubject } from './labSteps'
-import { LAB_RESULTS_HIDDEN, stampText } from './labText'
+import { correctionWaiting, LAB_RESULTS_HIDDEN, stampText } from './labText'
 import {
   ageSex, clinicalIndicationOf, factsOfItem, factsOfRecord, personOf, requestOf, stageFrom, STAGE_LABEL, STAGES, waitedText, walkInOf, type LabPerson, type LabStage,
 } from './stage'
@@ -35,6 +35,11 @@ const LAB_WRITE_PERMISSIONS: ReadonlySet<string> = new Set(['lab.accession.creat
   'lab.specimen.reject', 'lab.execution.start', 'lab.execution.complete', 'lab.result.enter', 'lab.result.correct',
   'lab.result.revise-released', 'lab.result.verify', 'lab.result.release'])
 
+/** No bill paid here yet. */
+const NONE_TAKEN: ReadonlyMap<string, TakenBill> = new Map()
+/** The request's bill, where focus comes back after Take payment. */
+const RECORD_BILL = 'lab-record-bill'
+
 /** The patient's banner: name, Health ID (or none), age and sex. */
 export function personBanner(person: LabPerson, compact = false): ReactNode {
   const hid = person.dateOfBirth ? person.hidText : [person.hidText, person.age].filter(Boolean).join(' · ')
@@ -43,7 +48,7 @@ export function personBanner(person: LabPerson, compact = false): ReactNode {
 
 export function subjectOf(item: LabWorkItem): LabSubject {
   const person = personOf(item)
-  return { name: person.name, banner: personBanner(person, true) }
+  return { name: person.name, banner: personBanner(person, true), named: Boolean(item.patient || walkInOf(item)) }
 }
 
 /** The five stages as a track, the current one marked: where this request is, and how far it has to go. */
@@ -68,13 +73,21 @@ function StageTrack({ stage }: { readonly stage: LabStage }) {
  * comes before the sample, and what is known of it. Work from an order another facility sent keeps its checks and
  * endings (wrong patient, can't complete), and is read only once the order has closed.
  */
-export function LabRequest({ facilityId, item, siblings, permissions: granted, settings, said, ended = false, backTo, onListChanged, onEnded, onNotCompleted, onReread }: {
+export function LabRequest({ facilityId, item, siblings, permissions: granted, settings, taken = NONE_TAKEN, onTakePayment, said, ended = false, backTo,
+  onListChanged, onEnded, onNotCompleted, onReread }: {
   readonly facilityId: string
   readonly item: LabWorkItem
   /** The other tests asked for on the same request. */
   readonly siblings: readonly LabWorkItem[]
   readonly permissions: readonly string[]
   readonly settings: PaymentSettings | null
+  /** Bills paid here at the counter, by bill: the request shows its bill as the payment left it. */
+  readonly taken?: ReadonlyMap<string, TakenBill>
+  /**
+   * Given where this session takes payment at the counter (2A): opens Take payment on the work item's bill, focus coming
+   * back to `returnTo`. Without it, the bill is shown and nothing is offered.
+   */
+  readonly onTakePayment?: (bill: NonNullable<WorkItemBill>, returnTo: string) => void
   /** What an ending's refusal said, kept when the list read again no longer offers the form. */
   readonly said: string | null
   /** This page has just ended the order as can't complete, keeping its reads: read only now, before the list says so. */
@@ -102,11 +115,15 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
   const stage = stageFrom(facts)
   // Payment first (POINT_OF_CARE_SPEC §3): collecting waits for the bill to be paid or set to follow.
   const [cleared, setCleared] = useState<NonNullable<WorkItemBill> | null>(null)
-  const bill = cleared ?? billOf(item)
+  const listed = billOf(item)
+  const bill = cleared ?? billNow(listed, taken)
   const collects = permissions.includes('lab.accession.create') || permissions.includes('lab.specimen.collect')
   const waitsForPayment = stage === 'collect' && collects && !closed && paysFirst(settings, 'lab') && billOwing(bill)
-  // The price list's sample for this test ("Blood, EDTA tube"), as the first guess at collection. The price list is a
-  // point-of-care route Health ID does not serve yet, so it is read only where it may answer (commerce/served.ts).
+  // Take payment beside an owing bill (2A, 3A), never in the way of the work: not while payment first already leads to
+  // it, nor on an order from another facility that has ended. Drawn only where the work item carries its bill.
+  const takeHere = onTakePayment && listed && !cleared && !waitsForPayment && !closed && billOwing(bill)
+  // The price list's sample for this test ("Blood, EDTA tube"), as the first guess at collection. The price list is
+  // BILL-1's, so it is read only where billing has answered (commerce/served.ts).
   const guesses = stage === 'collect' && !accessionId && pointOfCareOpen(facilityId)
   const catalogue = useCommerceRead<ListPage<CatalogueItem>>(guesses ? `lab-test:${facilityId}:${test}` : null,
     signal => commerce.catalogueItems(facilityId, { kind: 'lab_test', q: test }, signal))
@@ -153,7 +170,8 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
     title={<span id="lab-record-title" tabIndex={-1} className="outline-none">{test}</span>}
     description={[isUrgent(item.priority) ? 'Urgent' : null, waited ? `waiting ${waited}` : null].filter(Boolean).join(' · ') || undefined}>
     {personBanner(person)}
-    <StageTrack stage={stage} />
+    {/* With its results hidden the stage can't be told, so no track claims one. */}
+    {record.hidden ? null : <StageTrack stage={stage} />}
     {/* Focusable, so focus can be put on what a refused ending said once its form is gone. */}
     {said && route ? <DeptNotice id={`lab-${item.id}-said`} tone="critical" role="alert" tabIndex={-1}>{said}</DeptNotice> : null}
     {route ? <DeptEmbedded className="hid-ehr-dept-laboratory-routed"><RoutedWorkLines route={route} /></DeptEmbedded> : null}
@@ -179,15 +197,34 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
         {stage === 'collect' && !closed && !waitsForPayment && !(accessionId && !accession) ? <CollectStep {...step} item={item} accession={accession}
           defaultType={sampleGuess} onRegistered={value => setMade(value)} onListChanged={onListChanged} /> : null}
         {stage === 'collect' && waitsForPayment ? <p className="m-0 text-[15px] text-ink-2">Take payment above, then collect the sample.</p> : null}
+        {closed && stage !== 'done' ? <p className="m-0 text-[15px] text-ink-2">Nothing more can be done on this order.</p> : null}
         {/* Results hidden (their read was refused or could not be checked): no step is offered on what can't be seen. A sample
-            still waiting beside one taken keeps its step, since each sample is collected on its own. */}
-        {stage === 'testing' && accession && !record.hidden ? accession.specimens.filter(specimen => specimen.status === 'required' || specimen.status === 'collected'
+            still waiting beside one taken keeps its step, since each sample is collected on its own. On an ended order no
+            step is offered at any stage, as at Waiting for sample: Lab refuses every write on it (ORDER_ROUTE_CLOSED). */}
+        {stage === 'testing' && accession && !record.hidden && !closed ? accession.specimens.filter(specimen => specimen.status === 'required' || specimen.status === 'collected'
           || specimen.status === 'received').map(specimen => <TestingStep key={`${specimen.id}-${specimen.version}`} {...step} specimen={specimen}
             accessionId={accession.id} test={test} executions={bySpecimen(specimen.id)} executionsRead={record.executionsRead} />) : null}
-        {stage === 'enter' && !record.hidden ? (permissions.includes('lab.result.enter')
+        {stage === 'enter' && !record.hidden && !closed ? (permissions.includes('lab.result.enter')
           ? toEnter.map(execution => <ResultForm key={execution.id} {...step} execution={execution} result={null} facilityOnePerson={facilityOnePerson} />)
           : <p className="m-0 text-[15px] text-ink-2">Waiting for someone who can enter results.</p>) : null}
-        {stage === 'check' && !record.hidden ? toCheck.map(execution => <CheckStep key={`${execution.id}-${execution.result?.currentVersion}-${execution.result?.status}`} {...step} execution={execution} />) : null}
+        {/* A result waiting to be checked can be corrected first (a new version, checked in its turn), as on today's page
+            (Operations.tsx ExecutionCard): whoever spots a mistake before release fixes it instead of checking it. A
+            correction of a released result says, above its check, that the clinician still sees the earlier one. On an ended
+            order the result is only shown, as never released: no one can check or release it. */}
+        {stage === 'check' && !record.hidden ? toCheck.map(execution => <div key={`${execution.id}-${execution.result?.currentVersion}-${execution.result?.status}`} className="flex flex-col gap-3">
+          {correctionWaiting(execution.result) ? <Alert intent="warning" size="sm">{closed
+            ? 'This corrects a result that was already released. The clinician still sees the earlier result.'
+            : <>This corrects a result that was already released. Until this one is released, the clinician still sees the earlier result.</>}</Alert> : null}
+          {closed ? <div className="flex flex-col gap-1">
+            <p className="m-0 text-title-3 text-ink break-words">{execution.test.name}</p>
+            <ResultValue result={execution.result!} />
+            <p className="m-0 text-caption text-ink-3">Never released.</p>
+          </div> : <CheckStep {...step} execution={execution} />}
+          {canCorrect(execution) && correcting !== execution.id ? <Button variant="ghost" icon={Pencil} className="self-start" onClick={() => setCorrecting(execution.id)}>
+            Correct<span className="sr-only">: {execution.test.name}</span></Button> : null}
+          {correcting === execution.id ? <ResultForm {...step} execution={execution} result={execution.result} onCancel={() => setCorrecting(null)}
+            onDone={message => { setCorrecting(null); done(message) }} /> : null}
+        </div>) : null}
         {stage === 'done' && !record.hidden ? <>
           {released.length > 0 ? <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
             {released.map(execution => <li key={execution.id} className="flex flex-col gap-3 py-3 first:pt-0">
@@ -213,7 +250,10 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
       <ResultHistory key={execution.id} facilityId={facilityId} execution={execution} onRefused={record.recheck} />) : null}
 
     <Card>
-      <CardHeader as="h2" title="Request" actions={bill !== undefined ? <BillBadge bill={bill} /> : undefined} />
+      <CardHeader as="h2" title="Request" actions={bill !== undefined ? <span id={RECORD_BILL} tabIndex={-1} className="inline-flex flex-wrap items-center gap-2 outline-none">
+        <BillBadge bill={bill} />
+        {takeHere ? <Button size="sm" icon={Wallet} onClick={() => onTakePayment(listed, RECORD_BILL)}>Take payment</Button> : null}
+      </span> : undefined} />
       <DescriptionList items={[
         ['Test', test],
         // Why the test was asked for, as written on the request (once Lab sends it).

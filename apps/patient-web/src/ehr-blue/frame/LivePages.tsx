@@ -40,8 +40,10 @@ export function StaffAccessPage() {
 }
 
 /**
- * A page visible() turns down here (one of the demo's): no role can open it at this facility, and the words say so.
- * A page this session's role may not open refuses in its place instead (PageUnavailable, or the page's own refusal).
+ * A page visible() turns down here that has no words of its own for it (`whyHidden`): a sample at a real facility, the
+ * lab's New request, and the other pages that are the demo's only. No role can open it at this facility, and the words
+ * say so. A page this session's role may not open refuses in its place instead (PageUnavailable, or the page's own
+ * refusal), and so does a page with `whyHidden` to a session without its permission.
  */
 export function DeniedPage({ label, facility }: { readonly label: string; readonly facility: string }) {
   return <>

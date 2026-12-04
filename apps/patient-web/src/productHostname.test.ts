@@ -21,9 +21,11 @@ import {
   providerEnrollmentHref,
   STAFF_INVITATION_PATH,
   STAFF_JOIN_PATH,
+  staffHostForInvitation,
   staffHostForRole,
   staffInvitationHref,
   staffPagesOrigin,
+  staffSiteForInvitation,
   staffSiteForOrganizationType,
   staffSiteHostname,
   staffSiteOrigin,
@@ -325,6 +327,52 @@ describe('staff invitations and staff sites (P4b)', () => {
     expect(staffHostForRole(role, 'ehr.healthidentitydirectory.com')).toBe(`${site}.healthidentitydirectory.com`)
     expect(staffHostForRole(role, 'staging.healthidentitydirectory.com')).toBe(`${site}.staging.healthidentitydirectory.com`)
     expect(staffHostForRole(role, 'lab.staging.healthidentitydirectory.com')).toBe(`${site}.staging.healthidentitydirectory.com`)
+  })
+
+  // Ola's ask (a): a cashier or billing officer works at a hospital, a lab or a pharmacy, so their invitation keeps the
+  // staff site it was opened on. Every other role keeps its own site, whichever site opened the invitation.
+  it.each([
+    ['cashier', 'ehr.healthidentitydirectory.com', 'ehr.healthidentitydirectory.com'],
+    ['cashier', 'lab.healthidentitydirectory.com', 'lab.healthidentitydirectory.com'],
+    ['cashier', 'pharmacy.healthidentitydirectory.com', 'pharmacy.healthidentitydirectory.com'],
+    ['billing_officer', 'LAB.Staging.healthidentitydirectory.com.', 'lab.staging.healthidentitydirectory.com'],
+    ['billing_officer', 'pharmacy.staging.healthidentitydirectory.com', 'pharmacy.staging.healthidentitydirectory.com'],
+    ['billing_officer', 'ehr.staging.healthidentitydirectory.com', 'ehr.staging.healthidentitydirectory.com'],
+  ])('keeps a %s invitation opened on %s on %s', (role, hostname, host) => {
+    expect(staffHostForInvitation(role, hostname)).toBe(host)
+    // The role's own site is unchanged: the EHR site, which other callers rely on.
+    expect(staffHostForRole(role, hostname)).toMatch(/^ehr\./)
+  })
+
+  it.each([
+    ['cashier', 'staging.healthidentitydirectory.com', 'ehr.staging.healthidentitydirectory.com'],
+    ['cashier', 'app.healthidentitydirectory.com', 'ehr.healthidentitydirectory.com'],
+    ['billing_officer', 'migrate.healthidentitydirectory.com', 'ehr.healthidentitydirectory.com'],
+    ['cashier', 'outreach.staging.healthidentitydirectory.com', 'ehr.staging.healthidentitydirectory.com'],
+    ['billing_officer', 'admin.healthidentitydirectory.com', 'ehr.healthidentitydirectory.com'],
+  ])('sends a %s invitation opened on %s, which is no staff site, to %s', (role, hostname, host) => {
+    expect(staffSiteForInvitation(role, hostname)).toBe('ehr')
+    expect(staffHostForInvitation(role, hostname)).toBe(host)
+  })
+
+  it.each([
+    ['lab', 'ehr.healthidentitydirectory.com', 'lab.healthidentitydirectory.com'],
+    ['lab', 'pharmacy.staging.healthidentitydirectory.com', 'lab.staging.healthidentitydirectory.com'],
+    ['pharmacist', 'lab.healthidentitydirectory.com', 'pharmacy.healthidentitydirectory.com'],
+    ['doctor', 'lab.healthidentitydirectory.com', 'ehr.healthidentitydirectory.com'],
+    ['org_admin', 'pharmacy.healthidentitydirectory.com', 'ehr.healthidentitydirectory.com'],
+    ['receptionist', 'lab.staging.healthidentitydirectory.com', 'ehr.staging.healthidentitydirectory.com'],
+  ])('keeps a %s invitation opened on %s on the role’s own site, %s', (role, hostname, host) => {
+    expect(staffHostForInvitation(role, hostname)).toBe(host)
+    expect(staffHostForInvitation(role, hostname)).toBe(staffHostForRole(role, hostname))
+  })
+
+  it('names no invitation host outside production and staging, and trusts no lookalike host', () => {
+    for (const host of ['localhost', '127.0.0.1', 'preview.pages.dev', 'lab.healthidentitydirectory.com.evil.example']) {
+      expect(staffHostForInvitation('cashier', host)).toBeNull()
+    }
+    expect(staffSiteForInvitation('cashier', 'lab.healthidentitydirectory.com.evil.example')).toBe('ehr')
+    expect(staffSiteForInvitation('cashier', 'localhost')).toBe('ehr')
   })
 
   it.each([['hospital', 'ehr'], ['clinic', 'ehr'], ['other', 'ehr'], ['laboratory', 'lab'], ['pharmacy', 'pharmacy']])(

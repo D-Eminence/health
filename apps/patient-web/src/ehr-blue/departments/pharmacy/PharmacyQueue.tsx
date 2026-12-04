@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from 'react'
 import { ChevronRight, TriangleAlert } from 'lucide-react'
-import { Badge, cx, timeAgo, type Tone } from '../../../kasuwa/ui'
+import { formatDate, formatTimeOrDateTime } from '@hid/ui/display'
+import { Badge, cx, type Tone } from '../../../kasuwa/ui'
 import type { PharmacyWorkItem } from '../../../staff/api'
 import { isUrgent, PriorityBadge, QueuePatient } from '../parts/WorkQueue'
 import { DrugTile } from './DrugTile'
@@ -72,7 +73,7 @@ export function PharmacyCard({ item, buttonId, status, tone, missing, patientFal
           {item.instructions ? <span className="text-[13px] text-ink-2 break-words">{item.instructions}</span> : null}
           <span className="mt-2 flex flex-wrap items-end justify-between gap-x-3 gap-y-1 border-t border-line pt-2 text-[13px]">
             <span className="min-w-0"><span className="sr-only">For </span><QueuePatient patient={item.patient} fallback={patientFallback} /></span>
-            <span className="text-ink-3 tabular" title={`Accepted ${when}`}>{item.dispensing || withdrawn ? `Accepted ${timeAgo(item.acceptedAt)}` : waitingText(item.acceptedAt)}</span>
+            <span className="text-ink-3 tabular" title={`Accepted ${when}`}>{item.dispensing || withdrawn ? `Accepted ${formatTimeOrDateTime(item.acceptedAt)}` : waitingText(item.acceptedAt)}</span>
           </span>
         </span>
         <ChevronRight className="mt-1 hidden size-5 shrink-0 text-ink-3 @sm:block" aria-hidden />
@@ -101,15 +102,19 @@ export function ChangedAfterLine({ notice }: { readonly notice: ChangedAfterNoti
  * "Just accepted" in its first minute. Never "Waiting yesterday" or "Waiting 8 Oct".
  */
 export function waitingText(acceptedAt: string, now = Date.now()): string {
-  const ago = timeAgo(acceptedAt, now)
-  if (!ago) return ''
-  if (ago === 'just now') return 'Just accepted'
-  // timeAgo's "yesterday" is any time 24 to 48 hours ago, which can be two calendar days back: say the days instead.
-  if (ago === 'yesterday') {
-    const days = Math.round((now - Date.parse(acceptedAt)) / 86_400_000)
+  const at = Date.parse(acceptedAt)
+  if (Number.isNaN(at)) return ''
+  // How long, not when: minutes, hours, then whole days for a week; after that the day it was accepted, said by the
+  // shared Lagos date helper.
+  const seconds = Math.max(0, Math.round((now - at) / 1000))
+  if (seconds < 60) return 'Just accepted'
+  if (seconds < 3600) return `Waiting ${Math.round(seconds / 60)} min`
+  if (seconds < 86_400) return `Waiting ${Math.round(seconds / 3600)} h`
+  if (seconds < 604_800) {
+    const days = Math.round(seconds / 86_400)
     return `Waiting ${days} day${days === 1 ? '' : 's'}`
   }
-  return ago.endsWith(' ago') ? `Waiting ${ago.slice(0, -' ago'.length)}` : `Waiting since ${ago}`
+  return `Waiting since ${formatDate(at)}`
 }
 
 /** The cards: one column on a phone, two on a counter tablet, three on a wide screen. */
