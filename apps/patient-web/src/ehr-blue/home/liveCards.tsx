@@ -20,7 +20,9 @@ import { loginOpensSite, siteOf, siteServing, SITE_PRODUCT_NAMES } from '../../p
 import { Badge, Button, Card, CardHeader, ListRow } from '../../kasuwa/ui'
 import { ChevronRight, Hospital, LayoutGrid, ScanText } from 'lucide-react'
 import { withdrawnReasonOf } from '../departments/pharmacy/pharmacyText'
+import { BILLING_OFF } from '../departments/commerce/NotSwitchedOn'
 import { OCR_JOB_READ, OCR_JOB_READ_OWN } from '../../scanAccess'
+import { reportProbeFailure } from '../../probeFailure'
 
 /**
  * Home's live cards. Each reads what today's Overview or work pages read, under the same permissions, with the same
@@ -174,6 +176,7 @@ export function WrongPatientOrdersCard({ facilityId, facilityName }: { readonly 
       caught => {
         const missing = isHidApiError(caught) && caught.status === 404
         if (missing) learnWrongPatientServed(false)
+        else reportProbeFailure('WRONG_PATIENT_PROBE_FAILED', caught)
         if (active) setAnswer(missing ? 'missing' : 'failed')
       })
     return () => { active = false }
@@ -314,12 +317,14 @@ export function ActiveFacilityCard({ facility }: { readonly facility: Facility }
 /**
  * The classic Overview's workspaces, each under the permission it lists by (Dashboard.tsx `modules`, copied: that list
  * is not exported), or any of `orPermissions`. Only these decide, as there; which of them open on this site is the
- * caller's. Document OCR also lists for the front desk's own readings (ocr.job.read-own, hid-system 0136), as Scan paper
- * records opens to them (departments/migrate/page.tsx; owner's decision of 24 November 2026, "Migrate works as before").
+ * caller's. Clinical record's line says "consultations" where classic says "encounters" (house rule: no "encounter" on
+ * blue staff screens). Document OCR also lists for the front desk's own readings (ocr.job.read-own, hid-system 0136),
+ * as Scan paper records opens to them (departments/migrate/page.tsx; owner's decision of 24 November 2026, "Migrate
+ * works as before").
  */
 export const WORKSPACES: readonly { title: string; to: string; permission: string; orPermissions?: readonly string[]; detail: string }[] = [
   { title: 'Patient access', to: '/provider/patients', permission: 'identity.patient.read', detail: 'Look up a Health ID after consent, patient PIN, or emergency authorization.' },
-  { title: 'Clinical record', to: '/provider/clinical', permission: 'ehr.encounter.read', detail: 'Document encounters, observations, diagnoses, prescriptions, and lab requests.' },
+  { title: 'Clinical record', to: '/provider/clinical', permission: 'ehr.encounter.read', detail: 'Document consultations, observations, diagnoses, prescriptions and lab requests.' },
   { title: 'Laboratory', to: '/provider/laboratory', permission: 'lab.work-item.read', detail: 'Review accepted test work and create specimen accessions.' },
   { title: 'Pharmacy', to: '/provider/pharmacy', permission: 'pharmacy.work-item.read', detail: 'Review accepted prescriptions and confirm dispensing.' },
   { title: 'Document OCR', to: '/provider/ocr', permission: OCR_JOB_READ, orPermissions: [OCR_JOB_READ_OWN], detail: 'Follow extraction jobs for governed clinical documents.' },
@@ -330,12 +335,15 @@ export const WORKSPACES: readonly { title: string; to: string; permission: strin
  * "Workspaces": the classic Overview's grid of the workspaces this role holds that open on this site (`opens`), with
  * its notes: none of the clinical workspaces held; the others on another Health ID site this login opens, linked in the
  * sidebar; none here at all. The first note drops classic's "module permissions" for plain words (house rule: no
- * "permission" on blue staff screens); the others are classic's own.
+ * "permission" on blue staff screens); the others are classic's own. A cashier or billing officer, who holds none of
+ * them, is told their work is in Payments instead (`payments`: 'open' once billing answers here, with a link; 'off' once
+ * it answers that billing is not switched on here; 'waiting' before), never that the facility has nothing for their role.
  */
-export function WorkspacesCard({ permissions, products, opens }: {
+export function WorkspacesCard({ permissions, products, opens, payments = null }: {
   readonly permissions: readonly string[]
   readonly products: unknown
   readonly opens: (path: string) => boolean
+  readonly payments?: 'open' | 'waiting' | 'off' | null
 }) {
   const held = WORKSPACES.filter(workspace => [workspace.permission, ...(workspace.orPermissions ?? [])].some(code => permissions.includes(code)))
   const here = held.filter(workspace => opens(workspace.to.replace(/^\/provider\/?/, '')))
@@ -345,6 +353,7 @@ export function WorkspacesCard({ permissions, products, opens }: {
     return site !== null && loginOpensSite(site.key, products)
   })
   const noneHere = held.length > 0 && here.length === 0 && !elsewhere
+  const billingWork = held.length === 0 ? payments : null
   const site = siteOf(hostname)
   const productName = site ? SITE_PRODUCT_NAMES[site.key] : 'Health ID'
   return <Card aria-labelledby="hid-ehr-blue-workspaces">
@@ -356,7 +365,10 @@ export function WorkspacesCard({ permissions, products, opens }: {
       </li>)}
     </ul> : null}
     {held.length === 0 || elsewhere || noneHere ? <div className="flex flex-col gap-2 px-5 py-4 text-[13px] text-ink-3">
-      {held.length === 0 ? <p className="m-0">Your active facility has no clinical modules for your role. Ask an administrator to review your assignment.</p> : null}
+      {billingWork === 'open' ? <p className="m-0">Your work here is in <Link to="/provider/payments" className="hid-ehr-blue-link">Payments</Link>.</p>
+        : billingWork === 'off' ? <p className="m-0">Your work here is in Payments. {BILLING_OFF}</p>
+        : billingWork === 'waiting' ? <p className="m-0">Your work here is in Payments, which is not open here yet.</p>
+          : held.length === 0 ? <p className="m-0">Your active facility has no clinical modules for your role. Ask an administrator to review your assignment.</p> : null}
       {elsewhere ? <p className="m-0">Your other workspaces are on other Health ID sites, linked in the sidebar.</p> : null}
       {noneHere ? <p className="m-0">Your role has no workspace in {productName}. Ask an administrator to review your assignment.</p> : null}
     </div> : null}

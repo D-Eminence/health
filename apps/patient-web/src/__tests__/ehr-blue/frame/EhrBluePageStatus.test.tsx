@@ -149,7 +149,7 @@ describe('What\'s left', () => {
 
 /**
  * On a product's own site What's left lists only the pages that site shows, by the frame's own rule: its own pages and
- * the shared ones (staff, audit, facility, Patients and Access requests), never Patient registration (the EHR's alone, by the owner's rule) or another
+ * the shared ones (staff, audit, facility, Patients and Access requests, and on the Lab and Pharmacy sites Finance's), never Patient registration (the EHR's alone, by the owner's rule) or another
  * EHR-only page, and its frame notes describe that site's frame. The product is the frame's own (productHere): from the
  * address, or off a product's address from the facility's permissions. In the EHR it lists every page, as before.
  */
@@ -177,7 +177,9 @@ describe('What\'s left on a product\'s own site', () => {
   /** What's left lists only this product's own pages and the shared ones, says so, counts only those, and notes no EHR part. */
   function expectOnly(table: HTMLElement, product: string, home: string, own: readonly string[], other: string) {
     for (const label of [...EHR_ONLY, other]) expect(within(table).queryByRole('link', { name: label })).toBeNull()
-    for (const address of addresses(table)) expect(address).toMatch(new RegExp(`^(${home}(/|$)|(|staff|audit|facility|hr|institutions|patients|requests|billing)$)`))
+    // Finance's pages too (Payments, Take payment, Price list, End of day, Payment setup): the Lab and Pharmacy sites
+    // keep them for a cashier (product.ts FINANCE_SITES).
+    for (const address of addresses(table)) expect(address).toMatch(new RegExp(`^(${home}(/|$)|(|staff|audit|facility|hr|institutions|patients|requests|billing|payments|take-payment|price-list|end-of-day|payment-setup)$)`))
     // Its own pages, and the facility's own (its people, its audit trail), are still there.
     for (const label of [...own, 'Staff & access', 'Audit trail']) expect(within(table).getAllByRole('link', { name: label }).length).toBeGreaterThan(0)
     // The page says what it lists, and its counts are of those rows only.

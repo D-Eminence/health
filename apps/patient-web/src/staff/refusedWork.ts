@@ -64,8 +64,9 @@ export const OTHER_PHARMACY_PAGE_PERMISSIONS: readonly string[] = ['pharmacy.wal
  * Pharmacy's work as the classic page's refusal of Prescriptions names it, as the blue Prescriptions' does: a role that
  * may open another Pharmacy page at this facility (it sells, keeps stock or takes payment) does pharmacy work, so it is
  * told only that prescriptions are not in it. Those pages open only where the point-of-care pages do
- * (ehr-blue/departments/commerce/served.ts pointOfCareOpen, the demo facilities until Health ID serves their routes):
- * anywhere else no Pharmacy page is in the role, so a seller there is told their role doesn't include pharmacy work.
+ * (ehr-blue/departments/commerce/served.ts pointOfCareOpen: the demo facilities, and any facility where billing has
+ * answered): anywhere else no Pharmacy page is in the role, so a seller there is told their role doesn't include
+ * pharmacy work.
  */
 export function pharmacyWorkFor(permissions: readonly string[], facilityId: string | null | undefined): RefusedWork {
   return pointOfCareOpen(facilityId) && permissions.some(permission => OTHER_PHARMACY_PAGE_PERMISSIONS.includes(permission))

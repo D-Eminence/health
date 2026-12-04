@@ -4,9 +4,9 @@ import { BrowserRouteError, assertRegisteredBrowserRequest } from '../browser-ro
 import { findEndpoint } from '../registry'
 
 /**
- * The emergency department board (hid-system ED-1, 0168 and 0169 on claude/sprint-emergency-backend, Release D, not
- * live), as the blue EHR's Emergency department page calls it, and ID-7's "make an unknown patient's record" that its New
- * arrival uses. Proposed until the backend is live. No Health ID or NIN in any address. Every id here is fictional.
+ * The emergency department board (hid-system ED-1, 0163 and 0164, backend release I, live and switched off), as the blue
+ * EHR's Emergency department page calls it, and ID-7's "make an unknown patient's record" that its New arrival uses. The
+ * board's routes are recorded as served; ID-7's stays proposed. No Health ID or NIN in any address. Every id here is fictional.
  */
 const ATTENDANCE = 'e0000000-0000-4000-8000-00000000e001'
 
@@ -15,8 +15,9 @@ const ED_ROUTES = ['ehr.edBoard', 'ehr.edAttendances', 'ehr.edAttendance', 'ehr.
 const PAIR = ['ehr.encounter.read', 'ehr.encounter.write']
 
 describe('emergency department board routes (hid-system ED-1)', () => {
-  it('registers every route as proposed, each with its ED code and the waiting list’s pair', () => {
-    for (const name of [...ED_ROUTES, 'identity.unknownPatients']) expect(findEndpoint(name)?.status, name).toBe('proposed')
+  it('registers every board route as served and ID-7’s as proposed, each with its ED code and the waiting list’s pair', () => {
+    for (const name of ED_ROUTES) expect(findEndpoint(name)?.status, name).toBe('surface-verified')
+    expect(findEndpoint('identity.unknownPatients')?.status).toBe('proposed')
     expect(findEndpoint('ehr.edBoard')).toMatchObject({ path: '/api/v1/ehr/ed-board', methods: ['GET'],
       permissions: { GET: ['ehr.ed.read', ...PAIR] } })
     expect(findEndpoint('ehr.edAttendances')).toMatchObject({ path: '/api/v1/ehr/ed-attendances', methods: ['POST'],

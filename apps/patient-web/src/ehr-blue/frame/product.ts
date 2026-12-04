@@ -42,14 +42,18 @@ const SHARED: ReadonlySet<string> = new Set(['staff', 'audit', 'facility', 'hr',
 const SINGLE: readonly Exclude<Product, 'ehr'>[] = ['lab', 'pharmacy', 'outreach', 'migrate']
 
 /**
- * The money pages a pharmacy or a lab on its own keeps (docs/POINT_OF_CARE_SPEC.md: departments/commerce): it takes
- * payment at its own counter, keeps its price list and closes its day. Each still needs its own permission.
+ * Patient billing's own pages (departments/commerce/page.tsx): Payments, Take payment, Price list, End of day and Payment
+ * setup. Each still needs its own permission and billing answering at the facility (commerce/served.ts).
  */
-const COUNTER_PAGES: ReadonlySet<string> = new Set(['payments', 'price-list', 'end-of-day', 'payment-setup'])
-// A pharmacy's menu has its own Sales & receipts, Products & prices, Till / End of day and Settings (pharmacy/page.tsx),
-// so it lists none of these.
-// A lab's menu has its own Tests & prices, Till / End of day and Settings (laboratory/page.tsx), so it lists none either.
-const SELLS: ReadonlySet<Product> = new Set<Product>([])
+const COUNTER_PAGES: ReadonlySet<string> = new Set(['payments', 'take-payment', 'price-list', 'end-of-day', 'payment-setup'])
+/**
+ * The product sites that keep them, besides the EHR, which has every page: a lab or pharmacy takes payment at its own
+ * counter, keeps its price list and closes its day, and a cashier or billing officer works there as at a hospital
+ * (docs/POINT_OF_CARE_SPEC.md). Migrate's site keeps them for a hospital's cashier, who signs in there too. Outreach never.
+ * Which of them a session's menu lists is each page's own `listed` (commerce/page.tsx financeListedHere): the lab's and
+ * pharmacy's staff keep their own department's names for them.
+ */
+const FINANCE_SITES: ReadonlySet<Product> = new Set<Product>(['lab', 'pharmacy', 'migrate'])
 
 declare global { interface Window { __HID_PREVIEW_PRODUCT__?: string } }
 
@@ -79,7 +83,7 @@ export function inProduct(product: Product, path: string): boolean {
   const base = basePath(path)
   // The product's own pages below its home too: pharmacy/sell … pharmacy/settings, laboratory/new … laboratory/settings.
   return base === PRODUCTS[product].home || base.startsWith(`${PRODUCTS[product].home}/`) || SHARED.has(base)
-    || (SELLS.has(product) && COUNTER_PAGES.has(base))
+    || (FINANCE_SITES.has(product) && COUNTER_PAGES.has(base))
 }
 
 /**
@@ -115,12 +119,6 @@ const OPENED_UNLISTED: ReadonlySet<string> = new Set(['whats-left', 'onboarding'
 const START_OUTREACH_GROUP = 'start-outreach-group'
 
 /**
- * The products with a till of their own (Till / End of day). It leads to the money pages at their own addresses
- * ("No tills yet" → Payment setup: commerce/EndOfDay.tsx), so those open there, unlisted, as commerce/page.tsx says.
- */
-const TILLS: ReadonlySet<Product> = new Set<Product>(['lab', 'pharmacy'])
-
-/**
  * Whether this product's workspace opens a page at its address; the frame sends any other to the product's Home. Home
  * itself opens (it goes on to the product's own page, or stays Home where this session may not open that page), as do
  * the pages the product lists and those above. Every other page is the hospital EHR's: Patient registration (the EHR's only, owner rule), In-person check, Consultation,
@@ -128,7 +126,7 @@ const TILLS: ReadonlySet<Product> = new Set<Product>(['lab', 'pharmacy'])
  */
 export function opensInProduct(product: Product, path: string): boolean {
   const base = basePath(path)
-  return base === '' || inProduct(product, path) || OPENED_UNLISTED.has(base) || (TILLS.has(product) && COUNTER_PAGES.has(base))
+  return base === '' || inProduct(product, path) || OPENED_UNLISTED.has(base)
     || (product === 'outreach' && base === START_OUTREACH_GROUP)
 }
 

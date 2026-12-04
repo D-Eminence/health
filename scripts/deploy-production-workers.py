@@ -295,7 +295,14 @@ class AssetRefs(HTMLParser):
         path = values.get("src") if tag == "script" else values.get("href") if tag == "link" and values.get("rel") == "stylesheet" else None
         if path and path.startswith("/") and not path.startswith("//"): self.paths.add(path.lstrip("/"))
 
+# The only site whose live HTML may carry the Cloudflare Web Analytics beacon the edge used to inject
+# (config/production-html-insertions.json): the website, while Cloudflare's automatic injection is still on. The beacon
+# must never run on the portal, the product sites or admin (owner's decision, 3 Dec 2026), so their live HTML is compared
+# byte for byte, and one that carries it fails the release (LIVE_HTML_BYTES_DIFFER, analytics_beacon: true).
+BEACON_INSERTION_APPS = frozenset({"public"})
+
 def matches(data,digest,html=False):
+    # html: also accept the page with exactly one known insertion. Only for BEACON_INSERTION_APPS.
     if sha(data) == digest: return True
     if html:
         insertions = json.loads((ROOT/"config/production-html-insertions.json").read_text())
@@ -395,7 +402,8 @@ def verify_live_assets(app,manifest_entry,landing=False,signed_in=False):
         html, headers = get("",signed_in=True,front=True)
     else:
         html, headers = get("provider/sign-in" if landing else ""), None
-    if not matches(html,manifest_entry["files"]["index.html"],html=True):
+    insertion = app in BEACON_INSERTION_APPS
+    if not matches(html,manifest_entry["files"]["index.html"],html=insertion):
         # Bytes only, never the page: enough to tell the previous release or an unknown insertion apart.
         print(json.dumps({"app":app,"live_html_sha256":sha(html),"live_html_bytes":len(html),
             "analytics_beacon":b"cloudflareinsights" in html}), flush=True)
@@ -408,9 +416,9 @@ def verify_live_assets(app,manifest_entry,landing=False,signed_in=False):
         require(path in manifest_entry["files"] and matches(get(path,asset=True),manifest_entry["files"][path]),
                 "LIVE_ENTRY_ASSET_BYTES_DIFFER")
     if app != "public":
-        require(matches(get("admin/sign-in" if app == "admin" else "sign-in"),manifest_entry["files"]["index.html"],html=True), "WORKER_DEEP_LINK_DIFFERS")
+        require(matches(get("admin/sign-in" if app == "admin" else "sign-in"),manifest_entry["files"]["index.html"],html=insertion), "WORKER_DEEP_LINK_DIFFERS")
     else:
-        require(matches(get("about"),manifest_entry["files"]["about.html"],html=True), "PUBLIC_DEEP_LINK_DIFFERS")
+        require(matches(get("about"),manifest_entry["files"]["about.html"],html=insertion), "PUBLIC_DEEP_LINK_DIFFERS")
     checks = {"entry_assets_verified":len(refs.paths),"deep_link_verified":True}
     if landing:
         if app != "web":

@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { Banknote, BadgeCheck, CreditCard, Landmark, Printer, ShieldCheck, Wallet } from 'lucide-react'
 import { Drawer } from '../../../kasuwa/interactive'
 import { Alert, Button, Field, Input, Select, Textarea, cx, type Icon } from '../../../kasuwa/ui'
@@ -9,6 +10,7 @@ import { useDeptAccess } from '../parts/access'
 import { commerce, dayTills, lineLeftKobo, METHOD_LABEL, SOURCE_LABEL, billName, type Bill, type BillLine, type CatalogueItem, type PaymentInput, type PaymentMethod, type PaymentSettings, type ReceiptData, type WorkItemBill } from './api'
 import { naira, parseNaira } from './money'
 import { NotSwitchedOn } from './NotSwitchedOn'
+import { billingOnly } from './served'
 import { Receipt } from './Receipt'
 import { useCommerceRead } from './useCommerceRead'
 import { printReceipt } from '../../../print/printPaper'
@@ -47,6 +49,21 @@ function lineOption(line: BillLine, gone: boolean): string {
   const left = lineLeftKobo(line)
   const item = `${line.quantity} × ${line.name}`
   return gone ? `${item}: no longer on this bill` : left > 0 ? `${item}: ${naira(left)} left` : `${item}: nothing left, already covered or waived`
+}
+
+/**
+ * Where a payment refused for want of an open day (TILL_DAY_NOT_OPEN, "Open your day first.") sends the person to open
+ * one: the pharmacy's or the lab's own Till when the drawer was opened there by its own staff (the page their menu
+ * lists), else End of day, which Finance lists (to a cashier or billing officer always). Null for a role that can open
+ * no day (billing.shift.own; End of day also opens with billing.shift.manage), so no link leads to a refusal.
+ */
+export function tillPageFor(pathname: string, permissions: readonly string[]): string | null {
+  const own = permissions.includes('billing.shift.own')
+  for (const department of billingOnly(permissions) ? [] : ['pharmacy', 'laboratory']) {
+    const base = `/provider/${department}`
+    if (own && (pathname === base || pathname.startsWith(`${base}/`))) return `${base}/till`
+  }
+  return own || permissions.includes('billing.shift.manage') ? '/provider/end-of-day' : null
 }
 
 /** A full bill, or the summary a pharmacy or lab work item carries (then the bill is read). */
@@ -97,6 +114,8 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   const toast = useToast()
 
   const canWaive = permissions.includes('billing.payment.waive')
+  // Refused because no day is open (TILL_DAY_NOT_OPEN): where to open one, from where the drawer was opened.
+  const tillPage = tillPageFor(useLocation().pathname, permissions)
   // Only the ways this facility takes (as built), a waiver only for those who may waive, and never paying online, which
   // is built but switched off (BILL-14).
   const allowed = useMemo(() => (settings.data?.methods ?? []).filter(method => PAYMENT_ORDER.includes(method) && (method !== 'waiver' || canWaive)), [settings.data, canWaive])
@@ -404,7 +423,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                         ) : null}
 
                         {problem ? <Alert intent="error" title="Not saved"
-                          action={problemCode === 'TILL_DAY_NOT_OPEN' ? <Button size="sm" to="/provider/end-of-day">End of day</Button> : undefined}>{problem}</Alert> : null}
+                          action={problemCode === 'TILL_DAY_NOT_OPEN' && tillPage ? <Button size="sm" to={tillPage}>Open your till</Button> : undefined}>{problem}</Alert> : null}
                       </>}
                 </div>
               )}

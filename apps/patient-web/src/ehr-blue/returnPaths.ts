@@ -30,4 +30,6 @@ export const BLUE_RETURN_PATHS: readonly string[] = [
   '/provider/emergency-department',
   // Open sign-up on outreach. (owner decision 5): "Start an outreach group" for a signed-in login.
   '/provider/start-outreach-group',
+  // Take payment under Finance: Payments opened on To pay with the search ready.
+  '/provider/take-payment',
 ]
