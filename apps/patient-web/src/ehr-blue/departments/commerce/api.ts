@@ -7,8 +7,8 @@ import { learnBillingServed } from './served'
 import { reportProbeFailure } from '../../../probeFailure'
 
 /**
- * Patient billing release 1 with pharmacy point-of-care stock (hid-system BILL-1, migrations 0162-0167; the contract is
- * docs/EHR_PLANNED_CONTRACT.md "BILL-1" on hid-system claude/sprint-billing-backend, built on docs/POINT_OF_CARE_SPEC.md):
+ * Patient billing release 1 with pharmacy point-of-care stock (hid-system BILL-1, migrations 0157-0162, backend release
+ * I; the contract is docs/EHR_PLANNED_CONTRACT.md "BILL-1", built on docs/POINT_OF_CARE_SPEC.md):
  * payment setup, the price list (the facility's one item master, BILL-7), bills and their payments and HMO cover,
  * receipts, outstanding balances, end of day, pharmacy stock and counter sales. The lab's walk-ins and results sent to
  * outside doctors (§4 and §6) are not in BILL-1 and stay proposed.
@@ -740,7 +740,8 @@ export const BILL_STATUS_LABEL: Readonly<Record<BillStatus, string>> = {
   unpaid: 'Unpaid', part_paid: 'Part paid', paid: 'Paid', deferred: 'Bill follows', void: 'Cancelled',
 }
 export const DAY_CLOSE_LABEL: Readonly<Record<DayCloseBy, string>> = { facility: 'Whole facility', cashier: 'Each cashier', till: 'Each till' }
-export const SOURCE_LABEL: Readonly<Record<BillSource, string>> = { visit: 'Visit', pharmacy: 'Pharmacy', lab: 'Lab' }
+/** Where a bill came from, in words: a `visit` bill is a consultation's (staff screens say consultation, never visit). */
+export const SOURCE_LABEL: Readonly<Record<BillSource, string>> = { visit: 'Consultation', pharmacy: 'Pharmacy', lab: 'Lab' }
 export const DEFERRED_LABEL: Readonly<Record<DeferredReason, string>> = {
   emergency: 'Emergency', inpatient: 'Admitted', unknown_patient: 'Unknown patient',
 }

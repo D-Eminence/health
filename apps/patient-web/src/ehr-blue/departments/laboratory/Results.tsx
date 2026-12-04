@@ -7,6 +7,7 @@ import { Alert, Button, Card, CardHeader, EmptyState, Input, PageHeader } from '
 import { staffApi, type LabExecution, type LabResultRevision, type LabWorkItem } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
 import { SAME_SCIENTIST, sameScientistCheck } from '../../../staff/labRevisions'
+import { LAB_WORK, refusedWorkText } from '../../../staff/refusedWork'
 import { labCounterOpen } from '../commerce/served'
 import { useDeptAccess } from '../parts/access'
 import { matchesSearch } from '../parts/format'
@@ -38,7 +39,7 @@ function releasedOf(execution: LabExecution): LabResultRevision | null {
  * (laboratory/results/:id) to print for the patient, send to them by SMS or email, or send to the referring doctor.
  */
 export function Results() {
-  const { facilityId, permissions } = useDeptAccess()
+  const { facilityId, permissions, facility } = useDeptAccess()
   const canRead = permissions.includes('lab.work-item.read')
   const read = useFacilityRead(facilityId, canRead, useCallback((id: string) => staffApi.labWorkItems(id), []))
   const location = useLocation()
@@ -60,7 +61,7 @@ export function Results() {
   useLayoutEffect(() => { if (stale) navigate(RESULTS_HREF, { replace: true }) }, [stale, navigate])
 
   if (!facilityId || !canRead) return <div className="flex flex-col gap-5"><PageHeader title="Results" />
-    <EmptyState icon={FileText} title="You can’t see lab results here" description="Your role needs permission to see lab work." /></div>
+    <EmptyState icon={FileText} title="You can’t see lab results here" description={refusedWorkText(facility, permissions, LAB_WORK)} /></div>
   const shown = items.filter(item => {
     const person = personOf(item)
     return matchesSearch(search, [person.name, person.phone, person.healthId, item.testName, item.accessionNumber, requestOf(item)?.number])

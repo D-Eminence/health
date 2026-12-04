@@ -1,7 +1,7 @@
 import { formatPhone } from '@hid/ui/display'
 import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Check, Pencil, Printer, RotateCcw } from 'lucide-react'
+import { ArrowRight, Check, Pencil, Printer, RotateCcw, Wallet } from 'lucide-react'
 import { FormPage, PatientBanner } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader, DescriptionList, cx } from '../../../kasuwa/ui'
 import type { LabAccession, LabExecution, LabWorkItem } from '../../../staff/api'
@@ -21,7 +21,7 @@ import { DeptNotice } from '../parts/DeptNotice'
 import { RoutedWorkLines } from '../parts/routedWork'
 import { WorkItemDocuments } from '../parts/WorkItemDocuments'
 import { PaidLine, PaymentStep } from '../pharmacy/pointOfCare'
-import { billOf, billOwing, outsideOf, paysFirst } from '../pharmacy/pocFields'
+import { billNow, billOf, billOwing, outsideOf, paysFirst, type TakenBill } from '../pharmacy/pocFields'
 import { useLabRecord } from './labRecord'
 import { Labels, usePrint } from './labPrint'
 import { CheckStep, CollectStep, ResultForm, ResultHistory, ResultValue, TestingStep, type LabSubject } from './labSteps'
@@ -34,6 +34,11 @@ import {
 const LAB_WRITE_PERMISSIONS: ReadonlySet<string> = new Set(['lab.accession.create', 'lab.specimen.collect', 'lab.specimen.receive',
   'lab.specimen.reject', 'lab.execution.start', 'lab.execution.complete', 'lab.result.enter', 'lab.result.correct',
   'lab.result.revise-released', 'lab.result.verify', 'lab.result.release'])
+
+/** No bill paid here yet. */
+const NONE_TAKEN: ReadonlyMap<string, TakenBill> = new Map()
+/** The request's bill, where focus comes back after Take payment. */
+const RECORD_BILL = 'lab-record-bill'
 
 /** The patient's banner: name, Health ID (or none), age and sex. */
 export function personBanner(person: LabPerson, compact = false): ReactNode {
@@ -68,13 +73,21 @@ function StageTrack({ stage }: { readonly stage: LabStage }) {
  * comes before the sample, and what is known of it. Work from an order another facility sent keeps its checks and
  * endings (wrong patient, can't complete), and is read only once the order has closed.
  */
-export function LabRequest({ facilityId, item, siblings, permissions: granted, settings, said, ended = false, backTo, onListChanged, onEnded, onNotCompleted, onReread }: {
+export function LabRequest({ facilityId, item, siblings, permissions: granted, settings, taken = NONE_TAKEN, onTakePayment, said, ended = false, backTo,
+  onListChanged, onEnded, onNotCompleted, onReread }: {
   readonly facilityId: string
   readonly item: LabWorkItem
   /** The other tests asked for on the same request. */
   readonly siblings: readonly LabWorkItem[]
   readonly permissions: readonly string[]
   readonly settings: PaymentSettings | null
+  /** Bills paid here at the counter, by bill: the request shows its bill as the payment left it. */
+  readonly taken?: ReadonlyMap<string, TakenBill>
+  /**
+   * Given where this session takes payment at the counter (2A): opens Take payment on the work item's bill, focus coming
+   * back to `returnTo`. Without it, the bill is shown and nothing is offered.
+   */
+  readonly onTakePayment?: (bill: NonNullable<WorkItemBill>, returnTo: string) => void
   /** What an ending's refusal said, kept when the list read again no longer offers the form. */
   readonly said: string | null
   /** This page has just ended the order as can't complete, keeping its reads: read only now, before the list says so. */
@@ -102,11 +115,15 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
   const stage = stageFrom(facts)
   // Payment first (POINT_OF_CARE_SPEC §3): collecting waits for the bill to be paid or set to follow.
   const [cleared, setCleared] = useState<NonNullable<WorkItemBill> | null>(null)
-  const bill = cleared ?? billOf(item)
+  const listed = billOf(item)
+  const bill = cleared ?? billNow(listed, taken)
   const collects = permissions.includes('lab.accession.create') || permissions.includes('lab.specimen.collect')
   const waitsForPayment = stage === 'collect' && collects && !closed && paysFirst(settings, 'lab') && billOwing(bill)
-  // The price list's sample for this test ("Blood, EDTA tube"), as the first guess at collection. The price list is a
-  // point-of-care route Health ID does not serve yet, so it is read only where it may answer (commerce/served.ts).
+  // Take payment beside an owing bill (2A, 3A), never in the way of the work: not while payment first already leads to
+  // it, nor on an order from another facility that has ended. Drawn only where the work item carries its bill.
+  const takeHere = onTakePayment && listed && !cleared && !waitsForPayment && !closed && billOwing(bill)
+  // The price list's sample for this test ("Blood, EDTA tube"), as the first guess at collection. The price list is
+  // BILL-1's, so it is read only where billing has answered (commerce/served.ts).
   const guesses = stage === 'collect' && !accessionId && pointOfCareOpen(facilityId)
   const catalogue = useCommerceRead<ListPage<CatalogueItem>>(guesses ? `lab-test:${facilityId}:${test}` : null,
     signal => commerce.catalogueItems(facilityId, { kind: 'lab_test', q: test }, signal))
@@ -233,7 +250,10 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
       <ResultHistory key={execution.id} facilityId={facilityId} execution={execution} onRefused={record.recheck} />) : null}
 
     <Card>
-      <CardHeader as="h2" title="Request" actions={bill !== undefined ? <BillBadge bill={bill} /> : undefined} />
+      <CardHeader as="h2" title="Request" actions={bill !== undefined ? <span id={RECORD_BILL} tabIndex={-1} className="inline-flex flex-wrap items-center gap-2 outline-none">
+        <BillBadge bill={bill} />
+        {takeHere ? <Button size="sm" icon={Wallet} onClick={() => onTakePayment(listed, RECORD_BILL)}>Take payment</Button> : null}
+      </span> : undefined} />
       <DescriptionList items={[
         ['Test', test],
         // Why the test was asked for, as written on the request (once Lab sends it).

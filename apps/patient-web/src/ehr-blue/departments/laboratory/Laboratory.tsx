@@ -1,10 +1,11 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Clock, FlaskConical, Plus, RotateCcw, Search } from 'lucide-react'
+import { Clock, FlaskConical, Plus, RotateCcw, Search, Wallet } from 'lucide-react'
 import { PageState } from '../../../kasuwa/parts'
 import { Badge, Button, Card, EmptyState, FilterTabs, Input, PageHeader } from '../../../kasuwa/ui'
 import { staffApi, type LabWorkItem } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
+import { LAB_WORK, refusedWorkText } from '../../../staff/refusedWork'
 import { selfServiceType } from '../../../staff/staffAccess'
 import { cannotCompleteOffered, holdsReceivePermission, routeClosedForWork, wrongPatientOffered } from '../../../staff/orderRoutes'
 import { IncomingOrders } from '../../../staff/routes/IncomingOrders'
@@ -13,9 +14,10 @@ import { CannotCompleteEnded, type CannotCompleteEnding } from '../../../staff/r
 import type { WrongPatientEnding } from '../../../staff/routes/WrongPatient'
 import { useLateCorrectionServed } from '../../../lateCorrectionServed'
 import { useCannotCompleteServed } from '../../../cannotCompleteServed'
-import type { PaymentSettings } from '../commerce/api'
+import type { Bill, PaymentSettings, WorkItemBill } from '../commerce/api'
 import { BillBadge } from '../commerce/BillBadge'
-import { labCounterOpen, pointOfCareOpen } from '../commerce/served'
+import { labCounterOpen, usePointOfCareOpen } from '../commerce/served'
+import { TakePayment } from '../commerce/TakePayment'
 import { useDeptAccess } from '../parts/access'
 import { DeptEmbedded } from '../parts/DeptEmbedded'
 import { DeptNotice } from '../parts/DeptNotice'
@@ -28,7 +30,7 @@ import {
   readsKept, useLearnLateCorrectionServed, useLearnWrongPatientServed, useNotCompletedEndings, useReceiving, useRowSaid, WorkListCap, WorkListSince, type Said,
 } from '../parts/routedWork'
 import { usePaymentSettings } from '../pharmacy/pointOfCare'
-import { billOf, billOwing, paysFirst } from '../pharmacy/pocFields'
+import { billNow, billOf, billOwing, counterTakesPayment, paysFirst, summaryOf, type TakenBill } from '../pharmacy/pocFields'
 import { LabRequest } from './LabRequest'
 import {
   ageSex, byUrgencyThenWait, factsOfItem, listSaysStage, nextAction, personOf, requestOf, stageOf, STAGE_LABEL, STAGES, waitedText, type LabStage,
@@ -100,10 +102,36 @@ export function Laboratory() {
   const said = useRowSaid('lab', read.value, list.refresh, (mode, route) => mode === 'wrong_patient'
     ? wrongPatientOffered(route, permissions, 'lab') : cannotCompleteOffered(route, permissions, 'lab', cannotServed))
   const [search, setSearch] = useState('')
-  // Payment setup is a point-of-care route Health ID does not serve yet (commerce/served.ts): read at the demo facilities
-  // only, as Pharmacy does, so a real facility sends no request and no test waits for payment.
-  const paymentSettings = usePaymentSettings(canRead && pointOfCareOpen(facilityId) ? facilityId : undefined)
+  // Payment setup is BILL-1's (commerce/served.ts): read only where billing shows, as Pharmacy does, so a facility where
+  // billing has not answered sends no request and no test waits for payment. Read as soon as billing answers here, and
+  // only by a role that may read it (billing.bill.read): a nurse or doctor reads the work list without it, and asking
+  // would only be refused.
+  const billingHere = usePointOfCareOpen(facilityId)
+  const paymentSettings = usePaymentSettings(canRead && billingHere && permissions.includes('billing.bill.read') ? facilityId : undefined)
   const settings: PaymentSettings | null = paymentSettings.status === 'ready' ? paymentSettings.data : null
+  // Take payment at the counter (2A, 3A), never in the way of the work: on a test whose bill is owing, drawn only where
+  // the work item carries its bill (the Lab sends none yet, so nothing shows until it does), to a role that records
+  // payments, where the payment setup the facility answered has the counter take payment. The bills paid here are kept
+  // by bill, so the card and the request (and other tests on the same bill) say what the bill now is at once.
+  const takes = counterTakesPayment(settings, permissions)
+  const [taken, setTaken] = useState<ReadonlyMap<string, TakenBill>>(() => new Map())
+  const [paying, setPaying] = useState<{ readonly bill: NonNullable<WorkItemBill>; readonly listed: NonNullable<WorkItemBill>; readonly returnTo: string } | null>(null)
+  // The bill as the payment drawer saved it, until the drawer closes on its receipt.
+  const paidInDrawer = useRef<Bill | null>(null)
+  const takePayment = useCallback((listed: NonNullable<WorkItemBill>, returnTo: string) => {
+    const bill = billNow(listed, taken)
+    if (bill) setPaying({ bill, listed, returnTo })
+  }, [taken])
+  function closePayment() {
+    const was = paying
+    const next = paidInDrawer.current
+    paidInDrawer.current = null
+    setPaying(null)
+    if (!was || !next) return
+    setTaken(current => new Map(current).set(was.listed.billId, { before: current.get(was.listed.billId)?.before ?? was.listed, after: summaryOf(next) }))
+    void list.refresh()
+    focus(was.returnTo, true)
+  }
 
   const items = list.items ? notCompleted.shown(list.items) : []
   const searched = items.filter(item => {
@@ -143,7 +171,7 @@ export function Laboratory() {
 
   if (!facilityId || !canRead) return <div className="flex flex-col gap-5">
     <PageHeader title="Work list" />
-    <EmptyState icon={FlaskConical} title="You can’t open the lab here" description="Your role needs permission to see lab work." />
+    <EmptyState icon={FlaskConical} title="You can’t open the lab here" description={refusedWorkText(facility, permissions, LAB_WORK)} />
   </div>
   const workFacility = facilityId
   const listHref = `${WORK_HREF}${stage ? `?${STAGE_PARAM}=${stage}` : ''}`
@@ -194,6 +222,7 @@ export function Laboratory() {
       </div>)}</div></DeptEmbedded>
     </div> : null}
     {chosen ? <LabRequest key={chosen.id} facilityId={workFacility} item={chosen} siblings={siblings} permissions={permissions} settings={settings}
+      taken={taken} onTakePayment={takes ? takePayment : undefined}
       ended={Boolean(chosen.orderRoute && endedByThisPage.has(chosen.orderRoute.id))}
       said={said.rowSaid(chosen.orderRoute?.id)} backTo={listHref} onListChanged={() => void list.refresh()}
       onEnded={ending => endedHere(chosen, ending)} onNotCompleted={notCompletedHere} onReread={said.reread} /> : null}
@@ -239,7 +268,8 @@ export function Laboratory() {
           description: search.trim() ? 'Check the spelling, or try another stage.' : stage === 'collect' ? 'New requests show here.'
             : stage === 'done' && !listsStage ? 'For now a finished request still shows under Testing. Open it there to see its result.' : undefined } : null}>
         <ul aria-label={STAGE_LABEL[stage]} className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
-          {shown.map(group => <RequestCard key={group.key} group={group} settings={settings} onOpen={open}
+          {shown.map(group => <RequestCard key={group.key} group={group} settings={settings} onOpen={open} taken={taken}
+            onTakePayment={takes ? takePayment : undefined}
             below={group.items.map(item => {
               const rowSaid = chosen ? null : said.rowSaid(item.orderRoute?.id)
               return item.orderRoute ? <div key={item.id} className="flex flex-col gap-2">
@@ -250,21 +280,33 @@ export function Laboratory() {
         </ul>
       </PageState>
     </div>
+    {/* Take payment at the counter: once the drawer closes on its receipt, the bill says what it now is, and focus stays
+        by it when the button has gone. */}
+    <TakePayment open={paying !== null} bill={paying?.bill ?? null} onPaid={next => { paidInDrawer.current = next }} onClose={closePayment} />
   </div>
 }
 
 /** One request at one stage: who, their age and sex, the tests, urgency, how long they have waited, the bill, and the one next action. */
-function RequestCard({ group, settings, onOpen, below }: {
+function RequestCard({ group, settings, onOpen, below, taken, onTakePayment }: {
   readonly group: Group; readonly settings: PaymentSettings | null; readonly onOpen: (item: LabWorkItem) => void; readonly below: ReactNode
+  /** Bills paid here at the counter, by bill. */
+  readonly taken: ReadonlyMap<string, TakenBill>
+  /** Given where this session takes payment at the counter: opens Take payment on the bill, focus coming back to `returnTo`. */
+  readonly onTakePayment?: (bill: NonNullable<WorkItemBill>, returnTo: string) => void
 }) {
   const first = group.items[0]!
   const person = personOf(first)
   const urgent = group.items.some(item => isUrgent(item.priority))
-  const bill = billOf(first)
+  const listed = billOf(first)
+  const bill = billNow(listed, taken)
   const owing = group.stage === 'collect' && paysFirst(settings, 'lab') && billOwing(bill)
   // An ended order from another facility is read only: its card names no step. Neither it nor finished work is waiting.
   const ended = group.items.every(item => routeClosedForWork(item.orderRoute))
   const action = ended ? 'See what was recorded' : nextAction(group.stage, factsOfItem(first), owing)
+  // Beside an owing bill, unless the card's own step already leads to the payment, and never on an order from another
+  // facility that has ended. A rejected sample comes before payment first, so the button stays beside it then.
+  const take = onTakePayment && listed && action !== 'Take payment' && billOwing(bill) && !routeClosedForWork(first.orderRoute)
+  const billRow = `lab-${first.id}-bill`
   const waited = ended || group.stage === 'done' ? null : waitedText(first.acceptedAt)
   const details = [ageSex(person), person.healthId ?? (person.hidText === 'No Health ID' ? null : person.hidText)].filter(Boolean).join(' · ')
   return <Card as="li" className="@container flex min-w-0 flex-col gap-3 p-4">
@@ -275,7 +317,11 @@ function RequestCard({ group, settings, onOpen, below }: {
       </div>
       <div className="flex max-w-full flex-wrap gap-1.5">
         {urgent ? <Badge size="sm" tone="danger">Urgent</Badge> : null}
-        {bill !== undefined ? <BillBadge bill={bill} /> : null}
+        {bill !== undefined ? <span id={billRow} tabIndex={-1} className="inline-flex flex-wrap items-center gap-1.5 outline-none">
+          <BillBadge bill={bill} />
+          {take ? <Button size="sm" icon={Wallet} onClick={() => onTakePayment(listed, billRow)}>
+            Take payment<span className="sr-only">: {person.name}</span></Button> : null}
+        </span> : null}
       </div>
     </div>
     <p className="m-0 text-[15px] font-medium text-ink break-words">{group.items.map(item => item.testName ?? 'Lab test').join(' · ')}</p>

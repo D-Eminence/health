@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowRight, Check, CircleCheck, PackagePlus, PackageX, TriangleAlert } from 'lucide-react'
+import { ArrowRight, Check, CircleCheck, PackagePlus, PackageX, TriangleAlert, Wallet } from 'lucide-react'
 import { FormActions, PatientBanner, Value } from '../../../kasuwa/parts'
 import { Badge, Button, Card, CardHeader, cx } from '../../../kasuwa/ui'
 import { useConfirm } from '../../clinical/parts/confirm'
@@ -34,11 +34,12 @@ import {
 } from './pharmacyText'
 import { useAcceptorName, type StaffNameLookup } from './staffNames'
 import { useAttemptKey } from './walkIn'
-import { BILLING_WORDS, type PaymentSettings, type WorkItemBill } from '../commerce/api'
+import { BILLING_WORDS, type Bill, type PaymentSettings, type WorkItemBill } from '../commerce/api'
 import { BillBadge } from '../commerce/BillBadge'
 import { pointOfCareOpen } from '../commerce/served'
+import { TakePayment } from '../commerce/TakePayment'
 import { PaidLine, PaymentStep, StockLine } from './pointOfCare'
-import { billOf, billOwing, paysFirst, stockOf } from './pocFields'
+import { billOf, billOwing, counterTakesPayment, paysFirst, stockOf, summaryOf } from './pocFields'
 
 /**
  * What a failed dispensing or reversal says, as classic's PharmacyAction says it (staff/routes/Operations.tsx): errorText
@@ -192,7 +193,7 @@ export interface PharmacyRecordProps {
   readonly onBack?: () => void
   /**
    * The facility's payment setup (POINT_OF_CARE_SPEC §1), or null while it is read or when payments aren't switched on:
-   * then nothing waits for payment, as today.
+   * then nothing waits for payment and Take payment is not offered.
    */
   readonly settings?: PaymentSettings | null
   /** Who accepted it, by name (SX-9), asked once per membership id while the page is open; without it no one is named. */
@@ -379,8 +380,19 @@ export function PharmacyRecord({ facilityId, item, permissions, undispensable, o
   const reversing = canReverse
   // Point of care: the bill as the payment step last left it (paid or set to follow), else as the work item carries it.
   const [cleared, setCleared] = useState<NonNullable<WorkItemBill> | null>(null)
-  const bill = cleared ?? billOf(item)
+  // The bill as Take payment at the counter last left it (paid or part paid), while nothing waits for payment.
+  const [taken, setTaken] = useState<NonNullable<WorkItemBill> | null>(null)
+  const bill = cleared ?? taken ?? billOf(item)
   const waitsForPayment = canDispense && !done && paysFirst(settings, 'pharmacy') && billOwing(bill)
+  // Take payment at the counter (2A), never in the way of dispensing: on a prescription whose bill is owing, drawn only
+  // where the work item carries its bill (Pharmacy sends it on the facility's own prescriptions, not on referred ones),
+  // to a role that records payments, where the payment setup the facility answered has the counter take payment (counter
+  // or either). Where it says the cashier, or before it is read, nothing is offered.
+  const takeHere = !waitsForPayment && !item.orderRoute && billOwing(bill) && counterTakesPayment(settings, permissions)
+  const [paying, setPaying] = useState(false)
+  // The bill as the payment drawer saved it, until the drawer closes on its receipt.
+  const paidInDrawer = useRef<Bill | null>(null)
+  const billRow = `pharmacy-${item.id}-bill`
   const stock = stockOf(item)
   const outOfStock = canDispense && !done && stock !== null && stock.onHand <= 0
   // Stock is a point-of-care page, shown only where its routes may answer (commerce/served.ts).
@@ -420,9 +432,10 @@ export function PharmacyRecord({ facilityId, item, permissions, undispensable, o
       <p className="m-0 text-[20px] font-semibold leading-tight text-ink break-words"><Breakable text={drugName} /></p>
       <p className="m-0 text-[16px] font-medium text-ink-2">{[strength, FORM_WORD[form], routeLabel(item.routeCode) ?? item.routeCode?.trim()].filter(Boolean).join(' · ')}</p>
       <p className="m-0 text-[13px] text-ink-3">{item.pharmacyStep ? 'Received' : 'Accepted'} {dateText(item.acceptedAt)}</p>
-      {stock || (bill !== undefined && !waitsForPayment) ? <div className="mt-1 flex flex-wrap items-center gap-2">
+      {stock || (bill !== undefined && !waitsForPayment) ? <div id={billRow} tabIndex={-1} className="mt-1 flex flex-wrap items-center gap-2 outline-none">
         {stock ? <StockLine stock={stock} /> : null}
         {bill !== undefined && !waitsForPayment ? <BillBadge bill={bill} /> : null}
+        {takeHere ? <Button size="sm" icon={Wallet} onClick={() => setPaying(true)}>Take payment</Button> : null}
       </div> : null}
     </div>
   </div></div>
@@ -620,6 +633,17 @@ export function PharmacyRecord({ facilityId, item, permissions, undispensable, o
       </div>
     </div>
     {sheet}
+    {/* Take payment at the counter: once the drawer closes on its receipt, the badge says what the bill now is, and focus
+        stays by it when the button has gone. */}
+    <TakePayment open={paying && Boolean(bill)} bill={bill ?? null} onPaid={next => { paidInDrawer.current = next }}
+      onClose={() => {
+        setPaying(false)
+        const next = paidInDrawer.current
+        paidInDrawer.current = null
+        if (!next) return
+        setTaken(summaryOf(next))
+        focus(billRow, true)
+      }} />
     {/* Mounted throughout, so what was recorded is announced. */}
     <div id={`pharmacy-status-${item.id}`} role="status">{statusLine && !done && <p className="hid-ehr-dept-pharmacy-success">{statusLine}</p>}
       {done ? <span className="sr-only">{statusLine}</span> : null}</div>

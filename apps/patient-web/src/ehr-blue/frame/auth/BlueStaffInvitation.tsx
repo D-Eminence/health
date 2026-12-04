@@ -6,7 +6,7 @@ import { PasswordInput } from '@hid/ui'
 import { Alert, Button, buttonClass } from '../../../kasuwa/ui'
 import { useDocumentTitle } from '../../../authSteps'
 import { Turnstile } from '../../../Turnstile'
-import { STAFF_JOIN_PATH, STAFF_SIGN_IN_PATH, staffHostForRole, staffPagesOrigin } from '../../../productHostname'
+import { STAFF_JOIN_PATH, STAFF_SIGN_IN_PATH, staffHostForInvitation, staffPagesOrigin } from '../../../productHostname'
 import { OpenStaffPage, sameStaffPageOn } from '../../../staffSignIn'
 import { getEnvironment } from '../../../staff/env'
 import { staffApi, staffInvitationApi, type StaffInvitationOpened, type StaffInvitationProof } from '../../../staff/api'
@@ -69,7 +69,7 @@ function FocusedHeading({ id, children }: { readonly id: string; readonly childr
 }
 
 function SignInOnSite({ role, children }: { readonly role: string; readonly children: ReactNode }) {
-  const host = staffHostForRole(role, window.location.hostname)
+  const host = staffHostForInvitation(role, window.location.hostname)
   const className = buttonClass({ variant: 'primary', size: 'lg', block: true })
   return host ? <a className={className} href={`https://${host}${STAFF_SIGN_IN_PATH}`}>{children}</a>
     : <Link className={className} to={STAFF_SIGN_IN_PATH}>{children}</Link>
@@ -249,7 +249,7 @@ function SignedInHere({ link, busy, onSignOut }: {
 }
 
 function doneSentence(role: string, email: string): string {
-  const host = staffHostForRole(role, window.location.hostname)
+  const host = staffHostForInvitation(role, window.location.hostname)
   return `You can now sign in ${host ? `at ${host}` : 'to the Provider Portal'} with ${email} and your new password.`
 }
 
@@ -263,7 +263,7 @@ function Opened({ opened, link, busy, password, confirm, onPassword, onConfirm, 
   const expires = when(opened.expiresAt)
   const intro = <p className={NOTE}>{inviter} invited you to join <strong>{opened.facilityName}</strong> as
     {' '}{roleNameInSentence(opened.roleCode)}.{expires ? ` The invitation expires on ${expires}.` : ''}</p>
-  const host = staffHostForRole(opened.roleCode, window.location.hostname)
+  const host = staffHostForInvitation(opened.roleCode, window.location.hostname)
   const site = host ?? 'the Provider Portal'
 
   if (opened.linkRequired) {

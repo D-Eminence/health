@@ -24,7 +24,8 @@ import { facilityRefusal } from './ChooseWorkspace'
 import { ConnectionStatus } from './ConnectionStatus'
 import { DeniedPage, LivePage, PageUnavailable } from './LivePages'
 import { useListedChanges } from './listedChanges'
-import { useBillingProbe } from '../departments/commerce/served'
+import { billingOnly, useBillingProbe } from '../departments/commerce/served'
+import { pharmacyLanding } from '../departments/pharmacy/landing'
 import { isAppointmentsPage, useAppointmentsProbe } from '../departments/appointments/appointmentsProbe'
 import { NotFoundPage } from './NotFoundPage'
 import { PageGuideButton } from './PageGuide'
@@ -33,7 +34,7 @@ import { guideFor, SAMPLE_GUIDE } from './pageGuides'
 import { BluePageProvider, BluePagesProvider, OpenPagesProvider, TodayPageProvider } from './pageContext'
 import { basePath, pageHrefOf } from './pageHref'
 import { TODAY_PAGES } from './pages'
-import { pageOpensForEveryRole, pageShownHere } from './pageAccess'
+import { holdsPagePermission, pageOpensForEveryRole, pageShownHere } from './pageAccess'
 import { RedirectNotice } from './RedirectNotice'
 import { useRoleView } from './roleView'
 import { AccountSamplePanel, DemoChip, NotificationsButton, WorkspaceSearch } from './TopBarParts'
@@ -252,9 +253,10 @@ function BlueFrameBody({ drawer, closed }: { drawer: RouteDrawerState | null; cl
   const session = state.status === 'ready' ? state.session : null
   const facility = session?.actor.facility
   const permissions = useMemo(() => facility?.permissions ?? [], [facility])
-  // Whether patient billing answers at this facility (hid-system BILL-1): asked once per facility, and the pages are
-  // worked out again when it is learned (departments/commerce/served.ts).
-  const billingLearned = useBillingProbe(session)
+  // Whether patient billing answers at this facility (hid-system BILL-1): asked once per facility, again after a server
+  // error when the window comes back or the address changes, and the pages are worked out again when it is learned
+  // (departments/commerce/served.ts).
+  const billingLearned = useBillingProbe(session, location.pathname)
   // A sample page opens to the design roles of the person, or of the demo role whose Home is being viewed.
   const allowed = useMemo(() => BLUE_PAGES.filter(page => pageAllowed(page, session, viewing)), [session, viewing, billingLearned])
   // What the sidebar and search offer: the allowed pages this session lists.
@@ -272,7 +274,10 @@ function BlueFrameBody({ drawer, closed }: { drawer: RouteDrawerState | null; cl
   // /provider lands. Owner's decision (24 November 2026, "Migrate works as before"): a product site keeps its own page as
   // its home, over parity report 3.3-53's Home on every site.
   const ownPage = product === 'ehr' ? undefined : BLUE_PAGES.find(page => basePath(page.path) === info.home)
+  // A cashier or billing officer on the Pharmacy site goes on to Sales & receipts or the Till once billing answers here,
+  // and stays Home until then, never on to Prescriptions' refusal (departments/pharmacy/landing.ts).
   const ownPageOpen = ownPage !== undefined && pageUsable(ownPage, BLUE_PAGES, session, viewing)
+    && !(product === 'pharmacy' && billingOnly(permissions) && pharmacyLanding(facility?.id, permissions, true) === null)
   // What each page that can say so says now (EhrBluePage.listedChanges): the list below is worked out again when it changes.
   const listedNow = useListedChanges(BLUE_PAGES, session)
   const listed = useMemo(() => allowed.filter(page => (page.status !== 'sample' || page.path === '') && !INTERNAL_GROUPS.has(page.group)
@@ -406,8 +411,9 @@ function BlueFrameBody({ drawer, closed }: { drawer: RouteDrawerState | null; cl
   // The groups a clinician opens all day stay open; the rest fold (Hick's Law), each opening while it holds the page.
   // A single product's own group is its whole job, so it stays open too, as do its Patients and Access requests.
   // (A pharmacy's home is a menu of pages below it, pharmacy/sell first: its group is theirs.)
+  // On a product's site, a cashier's or billing officer's whole job is Finance, so it stays open for them too.
   const OPEN = new Set(['Front desk', 'Care', ...(product === 'ehr' ? [] : [PRODUCT_CLINICAL_HEADING, listed.find(page => basePath(page.path) === info.home
-    || basePath(page.path).startsWith(`${info.home}/`))?.group ?? ''])])
+    || basePath(page.path).startsWith(`${info.home}/`))?.group ?? '']), ...(product !== 'ehr' && billingOnly(permissions) ? ['Finance'] : [])])
   const nav: NavGroup[] = groups.map(group => ({
     title: group.label,
     collapsible: Boolean(group.label),
@@ -587,12 +593,14 @@ function DrawnPage({ drawer, session, viewing, todayPage }: {
 
 /**
  * A page this session may not open, in its place: its own refusal where it has one (Laboratory unavailable, Billing
- * access unavailable), else the plain one (PageUnavailable); a page not shown at this facility at all says it is the
- * demo's (DeniedPage). Never a trip Home with a general notice (parity report 3.3-50).
+ * access unavailable), else the plain one (PageUnavailable). A page not shown at this facility says why where it can
+ * (`whyHidden`: the billing pages, checking, can't be reached or not switched on here), but only to a session that holds
+ * its permission: any other is told it is not open to its role, whatever the facility answered. Any other page not
+ * shown here says it is the demo's (DeniedPage). Never a trip Home with a general notice (parity report 3.3-50).
  */
 function Refused({ page, session, shownHere }: { page: EhrBluePage; session: StaffSession; shownHere: boolean }) {
   const facility = session.actor.facility
   if (page.refusal) return page.refusal
-  return shownHere ? <PageUnavailable label={page.label} facility={facility} />
-    : <DeniedPage label={page.label} facility={facility?.name ?? 'this facility'} />
+  if (shownHere || (page.whyHidden && !holdsPagePermission(page, session))) return <PageUnavailable label={page.label} facility={facility} />
+  return page.whyHidden ?? <DeniedPage label={page.label} facility={facility?.name ?? 'this facility'} />
 }

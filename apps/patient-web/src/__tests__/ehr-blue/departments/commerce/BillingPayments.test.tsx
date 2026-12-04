@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { formatTimeOrDateTime } from '@hid/ui/display'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Payments } from '../../../../ehr-blue/departments/commerce/Payments'
 import { TakePayment } from '../../../../ehr-blue/departments/commerce/TakePayment'
@@ -43,7 +44,11 @@ describe('Payments', () => {
     renderDept(<Payments />)
     const card = (await screen.findByText('Ada Test')).closest('li')!
     expect(within(card).getByText('Health ID ending 7Q2K')).toBeTruthy()
-    expect(within(card).getByText('Visit')).toBeTruthy()
+    // A consultation's bill says so (staff screens never say visit), and when it was made through the Lagos date helper.
+    expect(within(card).getByText('Consultation')).toBeTruthy()
+    expect(within(card).queryByText('Visit')).toBeNull()
+    expect(card.textContent).toContain(formatTimeOrDateTime('2026-11-26T08:10:00.000Z'))
+    expect(card.textContent).not.toMatch(/ ago|just now|yesterday/)
     expect(card.textContent).toContain('HMO to pay')
     expect(card.textContent).toContain('₦2,000.00')
     expect(card.textContent).toContain('₦1,500.00')
@@ -779,13 +784,23 @@ describe('Take payment', () => {
     expect(screen.queryByText(/Paracetamol/)).toBeNull()
   })
 
-  it('says to open the day first, with the way to End of day', async () => {
+  it('says to open the day first, with “Open your till” going to End of day', async () => {
     commerceApi.bill = async () => ok(unpaidBill())
     commerceApi.recordPayment = async () => refused('TILL_DAY_NOT_OPEN', 'Open your day first.')
-    renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />)
+    renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />, { route: '/provider/payments' })
     fireEvent.click(await screen.findByRole('button', { name: /Take payment/ }))
     const alert = await screen.findByText('Open your day first.')
-    expect(within(alert.closest('[role]')!.parentElement!).getByRole('link', { name: 'End of day' })).toBeTruthy()
+    expect(within(alert.closest('[role]')!.parentElement!).getByRole('link', { name: 'Open your till' }).getAttribute('href')).toBe('/provider/end-of-day')
+  })
+
+  it('offers no till link to a role that can open no day', async () => {
+    as(CASHIER.filter(code => code !== 'billing.shift.own'))
+    commerceApi.bill = async () => ok(unpaidBill())
+    commerceApi.recordPayment = async () => refused('TILL_DAY_NOT_OPEN', 'Open your day first.')
+    renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />, { route: '/provider/payments' })
+    fireEvent.click(await screen.findByRole('button', { name: /Take payment/ }))
+    const alert = await screen.findByText('Open your day first.')
+    expect(within(alert.closest('[role]')!.parentElement!).queryByRole('link')).toBeNull()
   })
 
   it('refuses more than is due before sending, and says so when the server does', async () => {

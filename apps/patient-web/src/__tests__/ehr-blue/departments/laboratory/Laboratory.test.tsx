@@ -8,6 +8,8 @@ import { forgetCannotCompleteServed } from '../../../../cannotCompleteServed'
 import { forgetLateCorrectionServed } from '../../../../lateCorrectionServed'
 import { forgetWrongPatientServed } from '../../../../wrongPatientServed'
 import { Laboratory } from '../../../../ehr-blue/departments/laboratory/Laboratory'
+import { NewRequest } from '../../../../ehr-blue/departments/laboratory/NewRequest'
+import { Results } from '../../../../ehr-blue/departments/laboratory/Results'
 import { labPages, laboratoryPage } from '../../../../ehr-blue/departments/laboratory/page'
 import { DEMO_LABORATORY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 import { SAID_CHANGED, SAID_NOT_TURNED_ON, SAID_REFUSED, SAID_UNAVAILABLE } from '../../../said'
@@ -308,13 +310,31 @@ describe('the page entries', () => {
 })
 
 describe('access', () => {
-  it('says the membership cannot open the work list without lab work-item read permission, and reads nothing', () => {
+  it('says the role cannot open the work list without the lab’s work, in plain words that name no permission, and reads nothing', () => {
     as(['lab.accession.read', 'lab.execution.read', 'lab.result.verify'])
     renderPage()
     expect(screen.getByRole('heading', { level: 1, name: 'Work list' })).toBeTruthy()
     expect(screen.getByText('You can’t open the lab here')).toBeTruthy()
-    expect(screen.getByText('Your role needs permission to see lab work.')).toBeTruthy()
+    expect(screen.getByText('Your role at this facility doesn’t include the lab’s work list and results. Ask your facility administrator.')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/permission/i)
     expect(screen.queryByRole('searchbox')).toBeNull()
+    expect(api.labWorkItems).not.toHaveBeenCalled()
+  })
+
+  it('says New request is not in a role that takes no lab requests, in plain words that name no permission', () => {
+    as(['lab.work-item.read'])
+    renderDept(<NewRequest />, { route: '/provider/laboratory/new' })
+    expect(screen.getByText('You can’t make lab requests here')).toBeTruthy()
+    expect(screen.getByText('Your role at this facility doesn’t include taking lab requests. Ask your facility administrator.')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/permission/i)
+  })
+
+  it('says the role cannot see Results without the lab’s work, in the same plain words, and reads nothing', () => {
+    as(['lab.accession.read', 'lab.execution.read', 'lab.result.verify'])
+    renderDept(<Results />, { route: '/provider/laboratory/results' })
+    expect(screen.getByText('You can’t see lab results here')).toBeTruthy()
+    expect(screen.getByText('Your role at this facility doesn’t include the lab’s work list and results. Ask your facility administrator.')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/permission/i)
     expect(api.labWorkItems).not.toHaveBeenCalled()
   })
 
@@ -345,6 +365,18 @@ describe('the work list', () => {
     expect(await findCard('Haemoglobin')).toBeTruthy()
     expect(screen.queryByRole('status', { name: 'Loading the work list' })).toBeNull()
     expect(refresh.getAttribute('aria-disabled')).toBeNull()
+  })
+
+  // New request is the lab's walk-in route, which no Health ID release serves yet: offered at the demo facilities only,
+  // so a real lab's work list never leads to a page that says it is the demo's.
+  it.each([
+    ['a demo facility', DEMO_LABORATORY_ID, true],
+    ['a real facility', 'a1000000-0000-4000-8000-00000000f001', false],
+  ])('offers New request on the work list at %s only', async (_where, id, offered) => {
+    as(['lab.work-item.read', 'lab.walk-in.create'], { id, name: 'Riverside Laboratory (fictional)' })
+    renderPage()
+    expect(await screen.findByText('No one is waiting for a sample')).toBeTruthy()
+    expect(Boolean(screen.queryByRole('link', { name: 'New request' }))).toBe(offered)
   })
 
   it('says there is no lab work yet, and reads the list again from its Refresh', async () => {
@@ -2022,9 +2054,9 @@ describe('the patient and the priority on this facility\'s own work', () => {
 })
 
 /*
- * Audit rank 3: payment setup is a point-of-care route Health ID does not serve yet (commerce/served.ts). The work list
- * reads it at the demo facilities only, as Pharmacy does, so a real lab sends no request that fails and no test waits
- * for payment. The real facility here is fictional.
+ * Audit rank 3: payment setup is BILL-1's (commerce/served.ts). The work list reads it only where billing shows (the demo
+ * facilities, or once billing has answered here; LabBilling.test.tsx), as Pharmacy does, so a lab where billing has not
+ * answered sends no request that fails and no test waits for payment. The real facility here is fictional.
  */
 describe('payment settings', () => {
   const REAL_LAB = 'a1000000-0000-4000-8000-0000000000aa'
@@ -2044,13 +2076,27 @@ describe('payment settings', () => {
     expect(cardButton('Haemoglobin').textContent).not.toMatch(/Take payment/)
   })
 
-  it('are read at a demo lab, where an unpaid test waits for payment first', async () => {
+  it('are read at a demo lab by a role that reads bills, where an unpaid test waits for payment first', async () => {
+    as([...WORK, 'billing.bill.read'])
     api.labWorkItems.mockResolvedValue({ items: [owed] })
     const paymentSettings = vi.fn(async () => ({ ok: true, data: SETTINGS }))
     commerceApi.paymentSettings = paymentSettings
     renderPage()
     await waitFor(() => expect(paymentSettings).toHaveBeenCalled())
     await waitFor(() => expect(cardButton('Haemoglobin').textContent).toMatch(/Take payment/))
+  })
+
+  // A nurse or doctor reads the work list (lab.work-item.read) but holds no billing.bill.read (hid-system 0157 gives
+  // them billing.bill.defer only), which the payment setup's read needs: never asked, so no refusal is recorded.
+  it('are not read by a role that can’t read bills, even where billing shows', async () => {
+    as([...WORK, 'billing.bill.defer'])
+    api.labWorkItems.mockResolvedValue({ items: [owed] })
+    const paymentSettings = vi.fn(async () => ({ ok: true, data: SETTINGS }))
+    commerceApi.paymentSettings = paymentSettings
+    renderPage()
+    expect(await findCard('Haemoglobin')).toBeTruthy()
+    await act(async () => {})
+    expect(paymentSettings).not.toHaveBeenCalled()
   })
 })
 

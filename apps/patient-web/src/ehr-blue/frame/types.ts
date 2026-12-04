@@ -36,12 +36,20 @@ export interface EhrBluePage {
   readonly element: ReactElement
   /**
    * What the page's address shows when `visible` or the permission turns the page down: the page's own words, as
-   * today's page gives them ("Health ID support manages who works at …"). Left out, the frame's: "… is not open to
-   * you here" for a missing permission, and "… is part of the Health ID demo only" where `visible` turns the page down,
-   * so a page that uses `visible` for any other reason gives its own. It stands in for the page, so it makes no request
-   * of its own.
+   * today's page gives them ("Health ID support manages who works at …"). Left out, the frame's: "… unavailable", with
+   * the plain sentence that the role doesn't include it (LivePages.tsx PageUnavailable), for a missing permission; and
+   * where `visible` turns the page down, `whyHidden`, or else "… is part of the Health ID demo only" (DeniedPage), so a
+   * page that uses `visible` for any other reason gives its own. It stands in for the page, so it makes no request of
+   * its own.
    */
   readonly refusal?: ReactElement
+  /**
+   * What the page's address shows where `visible` turns the page down, to a session that holds the page's permission:
+   * why it is not shown yet, in the page's own words (the billing pages: checking, can't be reached, or not switched on
+   * here: commerce/BillingHidden.tsx). A session without the permission is told the page is not open to its role
+   * (PageUnavailable) instead, whatever `visible` says. Left out, the demo's words (DeniedPage).
+   */
+  readonly whyHidden?: ReactElement
   /**
    * Whether the page shows for this session at all, beyond its permission (how the facility signed up, a setting…).
    * Left out, it shows wherever its permission allows. A page it hides is left out of the sidebar, search and Home's
