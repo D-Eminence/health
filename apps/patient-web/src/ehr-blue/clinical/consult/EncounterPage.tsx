@@ -27,13 +27,14 @@ import { DiagnosesCard } from './Diagnoses'
 import { DocumentsCard } from './Documents'
 import {
   AMEND_LABEL, CLOSING_STATUSES, COMPLETED_ERROR_WARNING, ENCOUNTER_CHANGED, ENCOUNTER_CREATED, ENCOUNTER_NOT_FOUND, ENCOUNTER_STATUS_UPDATED,
-  ENCOUNTERS_FAILED, GO_TO_NOTES, GO_TO_ORDERS, IMPORTED_VISIT, NO_CONSENT, OPEN_ORDERS, OPEN_PATIENT_AGAIN, REASON_SHORT, SIGNED_NOTES, encounterTransitions,
+  ENCOUNTERS_FAILED, GO_TO_NOTES, NOTES_ANCHOR, GO_TO_ORDERS, IMPORTED_VISIT, NO_CONSENT, OPEN_ORDERS, OPEN_PATIENT_AGAIN, REASON_SHORT, SIGNED_NOTES, encounterTransitions,
   NEW_DIAGNOSIS_FIELDS, NEW_DIAGNOSIS_INITIAL, NEW_DIAGNOSIS_REFUSED, NOTES_ARE_DRAFTS, NOTE_EIE_LABEL, NOTE_ON_LATER_PAGE, NOTE_STATUS_ON_LATER_PAGE, NOTE_STATUS_UPDATED, NO_COMPLAINT, NO_WRITE, REASON_FIELD, RECORD_NOT_SAVED, RECORD_SAVED, RELOAD_FAILED, RELOAD_NOTE,
   RELOAD_RECORD, REVISION_FAILED, REVISION_REASON_FIELD, REVISION_RECORDED, SAVE_DRAFT, SIGN_LABEL, STATUS_FAILED, TITLE, UPDATING,
   WRITE_NOTE_LABEL, ADDED_NOTE_TYPES, ADDED_NOTES_LABEL, CHOOSE_NOTE_TYPE, CHOOSE_NOTE_TYPE_ERROR, CONSULTATION_NOTE_TYPE, MORE_ADDED_NOTES,
-  addedNotes, consultationNote, contentCheck, editDraftLabel, noteTypeLabel, encounterClosesRecords, encounterTitle, encounterTypeLabel, field,
+  addedNotes, consultationNote, contentCheck, draftNoteReminder, editDraftLabel, noteTypeLabel, encounterClosesRecords, encounterTitle, encounterTypeLabel, field,
   isoNow, newDiagnosisBody, newDiagnosisCheck, reasonCheck, recordStatus, refusedFieldErrors, retractionNotPermitted, rowVersion, text, useLatest,
 } from './encounters'
+import { useShareConsultations } from './chartConsultations'
 import { NotesCard } from './Notes'
 import { EncounterOrders, orderPath } from './orders'
 import { KINDS, learnFrom, orderStatusLabel, ownDepartment } from './orders/orders'
@@ -90,31 +91,51 @@ function EncounterReader({ chart }: { chart: Chart }) {
   // The visit list's pass, as the visit was opened (it is used once, by the first read).
   const pass = useRef<unknown>((location.state as { checked?: unknown } | null)?.checked)
   const [loaded, setLoaded] = useState<Loaded>({ phase: 'loading' })
+  // The first page of consultations read here is shared with the chart's sections (chartConsultations), whatever
+  // becomes of the consultation's own read; so is which consultation is open, from the start, and whether it failed.
+  const share = useShareConsultations()
 
   useEffect(() => {
     let current = true
     setLoaded({ phase: 'loading' })
+    share.opened(recordId)
     void (async () => {
+      let listing = false
       try {
         const handed = pass.current
         pass.current = undefined
         await checked.current(handed)
-        const [encounter, page] = await Promise.all([
-          staffApi.encounter(facilityId, patientId, recordId),
-          staffApi.encounters(facilityId, patientId).catch(() => null),
-        ])
+        listing = true
+        const list = staffApi.encounters(facilityId, patientId).catch(() => null).then(page => {
+          const items = (page?.items ?? []).filter(item => item.patientId === patientId && item.facilityId === facilityId)
+          if (current) share.consultations(page ? { items, more: !!page.nextCursor } : null)
+          return items
+        })
+        const [encounter, items] = await Promise.all([staffApi.encounter(facilityId, patientId, recordId), list])
         if (!current) return
-        if (encounter.patientId !== patientId || encounter.facilityId !== facilityId) return setLoaded({ phase: 'missing' })
-        const others = (page?.items ?? []).filter(item => item.id !== encounter.id && item.patientId === patientId && item.facilityId === facilityId)
+        if (encounter.patientId !== patientId || encounter.facilityId !== facilityId) {
+          share.left(recordId)
+          return setLoaded({ phase: 'missing' })
+        }
+        const others = items.filter(item => item.id !== encounter.id)
         setLoaded({ phase: 'ready', encounter, others })
       } catch (caught) {
         if (!current) return
-        if (isHidApiError(caught) && caught.status === 404) return setLoaded({ phase: 'missing' })
+        // The check failed, so the consultations were not read: the sections are told so.
+        if (!listing) share.consultations(null)
+        if (isHidApiError(caught) && caught.status === 404) {
+          share.left(recordId)
+          return setLoaded({ phase: 'missing' })
+        }
+        share.failed(recordId)
         setLoaded({ phase: 'failed', message: refusalText(caught, 'This consultation could not be loaded.') })
       }
     })()
-    return () => { current = false }
-  }, [facilityId, patientId, recordId, checked])
+    return () => {
+      current = false
+      share.left(recordId)
+    }
+  }, [facilityId, patientId, recordId, checked, share])
 
   if (loaded.phase === 'loading') return <Loading label="Loading consultation…" />
   if (loaded.phase === 'missing') return <RecordNotFound backHref={href()} />
@@ -140,6 +161,8 @@ interface ActionDef {
    */
   readonly confirm?: { readonly word?: string; readonly description?: string }
   readonly warning?: string
+  /** A reminder that never blocks the change (a draft note when completing the consultation), with a link to the Notes card. */
+  readonly reminder?: string
   /** A plain line under the fields (today's "Notes are saved as drafts…"). */
   readonly hint?: string
   /** The submit button, when it is not the action's label (today's "Save draft"), and its busy label. */
@@ -203,16 +226,20 @@ const DISCHARGE_WAIT = 'The discharge summary can be printed once the visit’s 
 const CLOSED_LISTS = ['notes', 'diagnoses', 'vitals', 'prescriptions', 'labs', 'documents'] as const
 /** Where a refusal that names the Orders or Notes card takes the user (focus, never the address). */
 const ORDERS_ANCHOR = 'consult-orders'
-const NOTES_ANCHOR = 'consult-notes'
+
+/** Scrolls to a card further down this page and moves focus to it. */
+function jumpTo(id: string) {
+  const target = document.getElementById(id)
+  target?.scrollIntoView?.({ block: 'start' })
+  target?.focus()
+}
 
 /** A link to a card further down this page: it scrolls there and moves focus to it, and the address stays as it is. */
 function JumpLink({ to, children }: { to: string; children: ReactNode }) {
   return (
     <a className="hid-ehr-clinical-link" href={`#${to}`} onClick={event => {
       event.preventDefault()
-      const target = document.getElementById(to)
-      target?.scrollIntoView?.({ block: 'start' })
-      target?.focus()
+      jumpTo(to)
     }}>{children}</a>
   )
 }
@@ -269,6 +296,7 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
   const actionsId = `encounter-${encounterId}-actions`
   const moreId = `encounter-${encounterId}-more`
   const warningId = `encounter-${encounterId}-warning`
+  const reminderId = `encounter-${encounterId}-reminder`
 
   const reads = {
     notes: chart.can('ehr.note.read'), diagnoses: chart.can('ehr.diagnosis.read'), vitals: chart.can('ehr.vital.read'),
@@ -305,6 +333,12 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
   const [printQueued, setPrintQueued] = useState(false)
   const labsWanted = ordersSeen || historySeen || printPressed
   const notes = useRecordList(chart, encounterId, 'clinical-notes', reads.notes)
+  // Opened at the Notes card (the chart's link to a paper-record note waiting for signature, PaperNotesWaiting): after
+  // the frame and the heading have taken focus, it goes to the card where the note is signed.
+  const { hash } = location
+  useEffect(() => {
+    if (hash === `#${NOTES_ANCHOR}`) jumpTo(NOTES_ANCHOR)
+  }, [hash])
   const diagnoses = useRecordList(chart, encounterId, 'diagnoses', reads.diagnoses && (summarySeen || diagnosesSeen || printPressed))
   const vitals = useRecordList(chart, encounterId, 'vitals', reads.vitals && (vitalsSeen || historySeen))
   // Today's page learns from its orders answers what the order pages need (receiving-side reports, late corrections).
@@ -316,6 +350,16 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
   const note = consultationNote(notes.first)
   // The notes' first page has a later one (whichever page the Notes card shows).
   const notesHaveLaterPage = notes.cursors.length >= 2 || notes.next !== null
+  // The notes' first page, as this page last read it (after a sign too), is shared with the chart's sections: the
+  // paper-record notes line counts from it (chartConsultations, PaperNotesWaiting), and holds back until it is read, or
+  // says it could not be checked when this page could not read it.
+  const share = useShareConsultations()
+  const notesFailed = notes.first === null && !notes.loading && notes.error !== ''
+  useEffect(() => {
+    if (!reads.notes) share.left(encounterId)
+    else if (notes.first !== null) share.notes({ encounter, notes: notes.first, more: notesHaveLaterPage })
+    else if (notesFailed) share.failed(encounterId)
+  }, [encounter, encounterId, notes.first, notesFailed, notesHaveLaterPage, reads.notes, share])
   const revisions = useRevisions(chart, encounterId, summarySeen || printPressed ? note?.id ?? null : null, note?.rowVersion)
   const latest = revisions.items?.at(-1) ?? null
   // Nothing is signed or amended unseen: its content must have been read (today's rule).
@@ -575,6 +619,8 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
         // too. Entered in error is not among the design's confirmed actions, so it is sent from its reasoned form in one
         // press, with the warning beside it, as classic's status form sends it (Clinical.tsx StatusActionForm).
         confirm: transition.value === 'cancelled' ? { description: warning } : undefined, warning, run: encounterStatus(transition.value),
+        // The owner's decision of 4 Dec (F3): completing with a draft note open reminds, and never blocks or asks first.
+        reminder: transition.value === 'completed' ? draftNoteReminder(notes.first, notesHaveLaterPage) ?? undefined : undefined,
       })
     }
   }
@@ -799,13 +845,19 @@ function EncounterRecord({ chart, initial, others }: { chart: Chart; initial: En
                 validate={action.validate}
                 nativeRequired={action.nativeRequired}
                 disabled={(action.id === 'sign' || action.id === 'note-error') && revisions.loading}
-                // Today's status form ties its submit to the warning (staff/routes/Clinical.tsx:615-618).
-                describedBy={action.warning ? warningId : undefined}
+                // Today's status form ties its submit to the warning (staff/routes/Clinical.tsx:615-618); a reminder is
+                // tied to it too, read first, so a screen reader says it on the button.
+                describedBy={[action.reminder ? reminderId : '', action.warning ? warningId : ''].filter(Boolean).join(' ') || undefined}
                 onSubmit={submitAction(action)}
                 // A form More actions opened closes with "Cancel"; the note actions toggle with their button.
                 footer={more.includes(action) ? <EhrButton variant="secondary" onClick={close}>Cancel</EhrButton> : undefined}
               >
                 {action.hint ? <p className="hid-ehr-clinical-note">{action.hint}</p> : null}
+                {action.reminder ? (
+                  <p id={reminderId} className="hid-ehr-clinical-note">
+                    {action.reminder}{reads.notes ? <> <JumpLink to={NOTES_ANCHOR}>{GO_TO_NOTES}</JumpLink></> : null}
+                  </p>
+                ) : null}
                 {action.warning ? <p id={warningId} className="hid-ehr-clinical-consult-warning">{action.warning}</p> : null}
               </RecordForm>
             ) : null}
