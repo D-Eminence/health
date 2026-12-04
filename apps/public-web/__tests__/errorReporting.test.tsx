@@ -71,7 +71,7 @@ describe('public site error reporting', () => {
     window.dispatchEvent(new ErrorEvent('error', { error, message: error.message }))
     expect(fetch).toHaveBeenCalledTimes(1)
     const { body, event } = sentEvent(fetch)
-    expect(event.tags).toEqual({ build: '0123456789ab', route: '/blog/setting-up-your-facility/:id' })
+    expect(event.tags).toEqual({ build: '0123456789ab', route: '/blog/:id/:id', site: 'public' })
     expect(event.environment).toBe('production')
     expect(event.release).toBe('0123456789ab')
     expect(body).not.toContain(EMAIL)
@@ -96,9 +96,45 @@ describe('public site error reporting', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
     expect(fetch).toHaveBeenCalledTimes(1)
     const { body, event } = sentEvent(fetch)
-    expect(event.tags).toEqual({ build: '0123456789ab', route: '/pricing' })
-    expect((event.exception as { values: { mechanism: unknown }[] }).values[0]?.mechanism).toEqual({ type: 'react', handled: false })
+    expect(event.tags).toEqual({ build: '0123456789ab', route: '/pricing', site: 'public' })
+    expect((event.exception as { values: { mechanism: unknown }[] }).values[0]?.mechanism).toEqual({ type: 'react.boundary', handled: true })
     expect(body).not.toContain(EMAIL)
+  })
+
+  it('never reports a server failure while reporting is on: the backend and AWS count server failures', async () => {
+    configure({ NEXT_PUBLIC_HID_SENTRY_DSN: DSN, NEXT_PUBLIC_HID_BUILD: '0123456789ab' })
+    const fetch = stubFetch()
+    const { ErrorReporting } = await import('../app/ErrorReporting')
+    const { createApiClient } = await import('@hid/http')
+    const { unmount } = render(createElement(ErrorReporting))
+    const gateway = vi.fn(async () => new Response('{}', { status: 500 }))
+    const client = createApiClient({ baseUrl: 'https://healthidentitydirectory.com', clientId: 'public-web', sessionMode: 'bearer',
+      sleep: async () => {}, fetchImpl: gateway as unknown as typeof globalThis.fetch })
+    await expect(client.post('/api/v1/commercial/demo-requests', { email: EMAIL }, { auth: 'none' })).rejects.toMatchObject({ status: 500 })
+    expect(fetch).not.toHaveBeenCalled()
+    unmount()
+  })
+
+  it('reports an API that cannot be reached at all once per page load, by its fixed code and status 0 only', async () => {
+    configure({ NEXT_PUBLIC_HID_SENTRY_DSN: DSN, NEXT_PUBLIC_HID_BUILD: '0123456789ab' })
+    const fetch = stubFetch()
+    const { ErrorReporting } = await import('../app/ErrorReporting')
+    const { createApiClient } = await import('@hid/http')
+    const { unmount } = render(createElement(ErrorReporting))
+    window.history.replaceState(null, '', '/pricing')
+    const gateway = vi.fn(async () => { throw new TypeError('Failed to fetch') })
+    const client = createApiClient({ baseUrl: 'https://healthidentitydirectory.com', clientId: 'public-web', sessionMode: 'bearer',
+      sleep: async () => {}, fetchImpl: gateway as unknown as typeof globalThis.fetch })
+    await expect(client.post('/api/v1/commercial/demo-requests', { email: EMAIL }, { auth: 'none' })).rejects.toMatchObject({ status: 0 })
+    await expect(client.get('/api/v1/commercial/pricing', { auth: 'none' })).rejects.toMatchObject({ status: 0 })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    const { body, event } = sentEvent(fetch)
+    expect(event.tags).toEqual({ build: '0123456789ab', route: '/pricing', site: 'public', code: 'API_NETWORK', status: '0' })
+    for (const secret of [EMAIL, 'demo-requests', '/api/', 'Failed to fetch']) expect(body).not.toContain(secret)
+
+    unmount()
+    await expect(client.get('/api/v1/commercial/pricing', { auth: 'none' })).rejects.toMatchObject({ status: 0 })
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 
   it('sends nothing from a page boundary without a DSN', async () => {

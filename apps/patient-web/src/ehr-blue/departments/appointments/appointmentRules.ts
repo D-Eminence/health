@@ -7,6 +7,7 @@ import type {
 } from '../../../staff/api'
 import { DEPARTMENTS } from '../../collected/facilityProfile'
 import { lagosToday } from '../waiting/waitingRules'
+import { reportProbeFailure } from '../../../probeFailure'
 
 /*
  * Appointments (hid-system APPT-1, migrations 0155 and 0156; INTERFACE_CONTRACT.md "APPT-1") in plain words: who may do
@@ -377,6 +378,7 @@ export function learnFrom(caught?: unknown): void {
   if (caught === undefined) learnAppointmentsServed(true)
   else if (notServed(caught) || gatewayRenamed(caught)) learnAppointmentsServed(false)
   else if (servedRefusal(caught)) learnAppointmentsServed(true)
+  else reportProbeFailure('APPOINTMENTS_PROBE_FAILED', caught)
 }
 
 /**

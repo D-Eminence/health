@@ -4,6 +4,7 @@ import { Route, Routes } from 'react-router-dom'
 import { PortalShell } from '../routes/Portal'
 import { forgetMyAppointmentsServed, myAppointmentsServed } from '../appointmentsServed'
 import { json, problem, renderPortal, type Handler } from './portalHarness'
+import { listenForReports } from './reports'
 
 const build = vi.hoisted(() => ({ novu: true }))
 vi.mock('../backendContract', () => ({ usesNovuBackend: () => build.novu }))
@@ -54,6 +55,20 @@ describe('"Appointments" in the portal menu', () => {
     // error in ehr-api).
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 700)) })
     expect(asked(sent)).toBe(1)
+  })
+
+  it('is not listed, and nothing is reported, when production\'s gateway renames that 503 UPSTREAM_UNAVAILABLE', async () => {
+    const reports = listenForReports()
+    try {
+      const { sent } = portal(() => problem(503, 'UPSTREAM_UNAVAILABLE', 'The service is not available.'))
+      expect(await screen.findByText('Home page')).toBeDefined()
+      await waitFor(() => expect(myAppointmentsServed()).toBe(false))
+      expect(appointmentsLink()).toBeNull()
+      expect(asked(sent)).toBe(1)
+      expect(reports.codes()).toEqual([])
+    } finally {
+      reports.stop()
+    }
   })
 
   it('is not listed before an answer comes, and is once one says appointments are served', async () => {

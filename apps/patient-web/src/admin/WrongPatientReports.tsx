@@ -11,6 +11,7 @@ import { isProblem } from './problems'
 import { Page, Refresh, ResourceView, Table, date, has, useGovernedSubmit, useResource, useUrlFilters } from './ui'
 import { learnWrongPatientServed } from '../wrongPatientServed'
 import { learnLateCorrectionServed, saysLateCorrection, useLateCorrectionServed } from '../lateCorrectionServed'
+import { reportProbeFailure } from '../probeFailure'
 
 /**
  * Support's "Wrong-patient reports" (item 3, owner decisions D7, D11, D12, D14; SPEC-FINAL §8.4, §9.5): every report by a
@@ -369,6 +370,7 @@ async function learnFrom(read: Promise<WrongPatientReports>): Promise<WrongPatie
     return answer
   } catch (caught) {
     if (isProblem(caught, 'WRONG_PATIENT_REPORTS_UNAVAILABLE')) learnWrongPatientServed(false)
+    else reportProbeFailure('WRONG_PATIENT_PROBE_FAILED', caught)
     throw caught
   }
 }

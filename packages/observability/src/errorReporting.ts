@@ -13,6 +13,14 @@
  * default; a small reporter that cannot send them is easier to trust than a configuration that turns them off.
  *
  * Without a DSN (or with one that is not exactly a public DSN) nothing happens: no listener, no request.
+ *
+ * Besides errors that are thrown, a page reports the few failures it caught and handled that only the browser can see
+ * (an allergy check that could not run for want of an answer, a device's offline queue that could not be opened) with
+ * `reportHandled(code, ...)`: a synthetic error whose type is a fixed code (`ALLERGY_CHECK_FAILED`), never free text. A
+ * server failure is never reported from the browser: the backend and AWS count those (monitoring plan, 3 Dec 2026). The
+ * only tags an event can carry are on an allow-list, each checked against its own shape: the build, the page's route
+ * name, the site (one of eight fixed names), the code, an HTTP status number, and, for a script or stylesheet that failed
+ * to load, the kind of element and its origin.
  */
 
 const DSN_PATTERN =
@@ -46,7 +54,25 @@ const BUILD_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const ENVIRONMENT_NAME = /^[a-z][a-z0-9-]{0,31}$/
 const MECHANISM_NAME = /^[a-z][a-z0-9_.-]{0,31}$/
 
+/** Thrown errors (and failed loads) sent per page load at most. */
 const DEFAULT_MAX_REPORTS = 10
+/**
+ * Handled failures (reportHandled: a probe's code, a failed allergy check) sent per page load at most, counted apart
+ * from the errors that are thrown, so they never use up the budget a real crash in the same tab needs.
+ */
+const DEFAULT_MAX_HANDLED_REPORTS = 5
+
+/** The sites a report can name. */
+export const REPORTING_SITES = ['app', 'ehr', 'lab', 'pharmacy', 'migrate', 'outreach', 'admin', 'public'] as const
+export type ReportingSite = (typeof REPORTING_SITES)[number]
+
+/** A fixed failure code: capitals, digits and underscores, never free text. */
+const FAILURE_CODE = /^[A-Z0-9_]{2,64}$/
+/** The elements whose failed load is reported, by their tag name: a script or a stylesheet breaks the page. */
+const RESOURCE_ELEMENTS: ReadonlySet<string> = new Set(['script', 'link'])
+/** What a resource's origin is reported as when its URL has none of its own. */
+const LOCAL_SCHEMES: ReadonlySet<string> = new Set(['data', 'blob'])
+const ORIGIN = /^https?:\/\/[a-z0-9.-]{1,253}(?::[0-9]{1,5})?$/
 
 export interface SentryDsn {
   readonly publicKey: string
@@ -69,7 +95,37 @@ export interface StackFrame {
 export interface ReportedException {
   readonly type: string
   readonly stacktrace?: { readonly frames: readonly StackFrame[] }
-  readonly mechanism: { readonly type: string; readonly handled: false }
+  readonly mechanism: { readonly type: string; readonly handled: boolean }
+}
+
+/** Every tag an event can carry. Each is checked against its own shape, and dropped when it does not match. */
+export interface ReportedTags {
+  readonly build: string
+  readonly route: string
+  readonly site?: ReportingSite
+  /** A fixed failure code (`reportHandled`). */
+  readonly code?: string
+  /** An HTTP status number, as Sentry tags are text. */
+  readonly status?: string
+  /** The kind of element that failed to load: script or link. */
+  readonly resource?: string
+  /** The origin a failed resource came from (`data` or `blob` for one with none of its own). */
+  readonly origin?: string
+}
+
+/** What a handled failure may carry besides its code. Anything that does not match its shape is dropped. */
+export interface HandledFailureDetails {
+  /** The HTTP status of a failed request (0 for no answer). */
+  readonly status?: number | null
+}
+
+/** How often a handled failure may be sent. */
+export interface HandledFailureOptions {
+  /**
+   * At most once per page load, whatever the route or status: for a failure a page meets again and again by design (a
+   * check not offered on every prescription, an offline store private browsing never opens).
+   */
+  readonly oncePerPageLoad?: boolean
 }
 
 /** Everything an event holds. Nothing else is ever added. */
@@ -80,7 +136,7 @@ export interface ReportedEvent {
   readonly level: 'error'
   readonly environment: string
   readonly release: string
-  readonly tags: { readonly build: string; readonly route: string }
+  readonly tags: ReportedTags
   readonly exception: { readonly values: readonly ReportedException[] }
   readonly sdk: { readonly name: 'hid.observability'; readonly version: '1'; readonly settings: { readonly infer_ip: 'never' } }
 }
@@ -91,8 +147,20 @@ export interface ReportInput {
   readonly route: string
   readonly build: string
   readonly environment: string
-  /** How the error arrived: `onerror`, `onunhandledrejection`, `react`. */
+  /** How the error arrived: `onerror`, `onunhandledrejection`, `react`, `react.boundary`, `handled`. */
   readonly mechanism: string
+  /** True for an error the page caught (an error boundary, a handled failure). Defaults to false. */
+  readonly handled?: boolean
+  /** The site the page is: one of REPORTING_SITES, else no tag. */
+  readonly site?: string
+  /** The words a route name keeps (see routeName). */
+  readonly routeWords?: ReadonlySet<string>
+  /** A synthetic failure: its fixed code is the exception's type, and it has no stack. */
+  readonly code?: string
+  readonly details?: HandledFailureDetails
+  /** A script or stylesheet that failed to load: the element kind and its origin. */
+  readonly resource?: string
+  readonly origin?: string
 }
 
 export type ReportTransport = (url: string, init: RequestInit) => unknown
@@ -110,13 +178,30 @@ export interface ErrorReportingOptions {
   readonly target?: EventTarget
   /** Defaults to the browser's fetch. */
   readonly fetch?: ReportTransport
-  /** Reports sent per page load at most. Defaults to 10. */
+  /** Reports of thrown errors (and failed loads) sent per page load at most. Defaults to 10. */
   readonly maxReports?: number
+  /** Handled failures (reportHandled) sent per page load at most, a budget of their own. Defaults to 5. */
+  readonly maxHandledReports?: number
+  /** The site the page is: one of REPORTING_SITES; anything else sends no site tag. */
+  readonly site?: string
+  /**
+   * The words a route name keeps: every lowercase path segment not on the list becomes `:id`. Without a list, any
+   * plain lowercase word is kept (the reporter's rule before the list).
+   */
+  readonly routeWords?: Iterable<string>
 }
 
 export interface ErrorReporter {
-  /** Reports an error caught elsewhere (a React root or error boundary). Never throws. */
-  report(error: unknown, mechanism?: string): void
+  /**
+   * Reports an error caught elsewhere (a React root or error boundary). `handled` is true for one a boundary caught
+   * and showed. Never throws.
+   */
+  report(error: unknown, mechanism?: string, handled?: boolean): void
+  /**
+   * Reports a failure the page caught and handled, by a fixed code (`/^[A-Z0-9_]{2,64}$/`, anything else is dropped),
+   * with an HTTP status at most. Never throws.
+   */
+  reportHandled(code: string, details?: HandledFailureDetails, options?: HandledFailureOptions): void
   /** Removes the listeners; later reports are dropped. */
   stop(): void
 }
@@ -138,12 +223,15 @@ export function parseDsn(dsn: unknown): SentryDsn | null {
 /**
  * The route name of a path: no query or hash, and every segment that is not a plain lowercase word replaced by
  * `:id`. `/card/abc123` is `/card/:id`; `/provider/patients/HID-ADA2345` is `/provider/patients/:id`.
+ *
+ * Given the site's route words, a lowercase segment is kept only when it is one of them: a token or a name that happens
+ * to be one lowercase word (`/card/abcdefgh`) becomes `:id` too.
  */
-export function routeName(pathname: string): string {
+export function routeName(pathname: string, words?: ReadonlySet<string>): string {
   const path = (typeof pathname === 'string' ? pathname : '').split(/[?#]/, 1)[0] ?? ''
   const segments = path.split('/')
     .filter(segment => segment !== '')
-    .map(segment => (ROUTE_WORD.test(segment) ? segment : ':id'))
+    .map(segment => (ROUTE_WORD.test(segment) && (words === undefined || words.has(segment)) ? segment : ':id'))
   let name = `/${segments.join('/')}`
   while (name.length > MAX_ROUTE_LENGTH) {
     segments.pop()
@@ -182,8 +270,9 @@ export function errorType(value: unknown, source: 'throw' | 'rejection' = 'throw
 export function buildEvent(input: ReportInput): ReportedEvent {
   const build = plainName(input.build, BUILD_NAME, 'unknown')
   const mechanism = plainName(input.mechanism, MECHANISM_NAME, 'generic')
-  const type = errorType(input.error, mechanism === 'onunhandledrejection' ? 'rejection' : 'throw')
-  const frames = isError(input.error) ? parseStack(stackWithoutMessage(input.error)) : []
+  const code = typeof input.code === 'string' && FAILURE_CODE.test(input.code) ? input.code : undefined
+  const type = code ?? errorType(input.error, mechanism === 'onunhandledrejection' ? 'rejection' : 'throw')
+  const frames = code === undefined && isError(input.error) ? parseStack(stackWithoutMessage(input.error)) : []
   return {
     event_id: eventId(),
     timestamp: Date.now() / 1000,
@@ -191,25 +280,51 @@ export function buildEvent(input: ReportInput): ReportedEvent {
     level: 'error',
     environment: plainName(input.environment, ENVIRONMENT_NAME, 'unknown'),
     release: build,
-    tags: { build, route: routeName(input.route) },
+    tags: { build, route: routeName(input.route, input.routeWords), ...extraTags(input, code) },
     exception: {
       values: [{
         type,
         // Sentry refuses an empty frame list, so a value with no readable stack sends none.
         ...(frames.length > 0 ? { stacktrace: { frames } } : {}),
-        mechanism: { type: mechanism, handled: false },
+        mechanism: { type: mechanism, handled: input.handled === true },
       }],
     },
     sdk: { name: 'hid.observability', version: '1', settings: { infer_ip: 'never' } },
   }
 }
 
+/** The tags beyond the build and the route, each only when it matches its own shape. */
+function extraTags(input: ReportInput, code: string | undefined): Omit<ReportedTags, 'build' | 'route'> {
+  const tags: { -readonly [K in keyof ReportedTags]?: ReportedTags[K] } = {}
+  const site = (REPORTING_SITES as readonly string[]).includes(input.site ?? '') ? input.site as ReportingSite : undefined
+  if (site) tags.site = site
+  if (code) tags.code = code
+  const status = read(() => input.details?.status)
+  if (typeof status === 'number' && Number.isInteger(status) && status >= 0 && status <= 599) tags.status = String(status)
+  if (typeof input.resource === 'string' && RESOURCE_ELEMENTS.has(input.resource)) tags.resource = input.resource
+  if (typeof input.origin === 'string' && (ORIGIN.test(input.origin) || LOCAL_SCHEMES.has(input.origin))) tags.origin = input.origin
+  return tags
+}
+
 const reporters = new WeakMap<EventTarget, ErrorReporter>()
+/** The reporter started last and not stopped: what the module's own reportHandled sends through. */
+let active: ErrorReporter | null = null
 
 /**
- * Starts reporting when `dsn` is a public DSN, and returns null (having done nothing) otherwise. Listens for `error`
- * and `unhandledrejection` on the target, once per target however often it is started. Each kind of error (its type
- * and the frame it was thrown from) is reported once per page load, and at most `maxReports` reports are sent.
+ * Reports a failure the page caught and handled, through the reporter started last; nothing happens while reporting is
+ * off. For code that has no reporter to hand (a page's catch, @hid/http's failure hook). Never throws.
+ */
+export function reportHandled(code: string, details?: HandledFailureDetails, options?: HandledFailureOptions): void {
+  active?.reportHandled(code, details, options)
+}
+
+/**
+ * Starts reporting when `dsn` is a public DSN, and returns null (having done nothing) otherwise. Listens on the target,
+ * once per target however often it is started, for `error` and `unhandledrejection`; in the capture phase for a script
+ * or stylesheet that failed to load; and for Vite's `vite:preloadError` (a chunk that could not be loaded). The same
+ * failure (its type, code, status, route and the frame it was thrown from) is reported once per page load, and at most
+ * `maxReports` reports are sent per page load, with handled failures (reportHandled) counted apart, up to
+ * `maxHandledReports`, so they never crowd out a crash.
  */
 export function startErrorReporting(options: ErrorReportingOptions): ErrorReporter | null {
   const dsn = parseDsn(options.dsn)
@@ -220,23 +335,36 @@ export function startErrorReporting(options: ErrorReportingOptions): ErrorReport
   if (existing) return existing
 
   const send: ReportTransport = options.fetch ?? ((url, init) => globalThis.fetch(url, init))
-  const maxReports = Number.isSafeInteger(options.maxReports) && (options.maxReports ?? 0) >= 0
-    ? (options.maxReports as number) : DEFAULT_MAX_REPORTS
+  const budget = (value: number | undefined, fallback: number) => Number.isSafeInteger(value) && (value ?? 0) >= 0 ? value as number : fallback
+  const maxReports = budget(options.maxReports, DEFAULT_MAX_REPORTS)
+  const maxHandledReports = budget(options.maxHandledReports, DEFAULT_MAX_HANDLED_REPORTS)
+  const routeWords = options.routeWords === undefined ? undefined : new Set(options.routeWords)
+  /** Each kind of failure sent in this page load. */
   const seen = new Set<string>()
-  let sent = 0
+  /** The codes sent once per page load (HandledFailureOptions.oncePerPageLoad). */
+  const sentOnce = new Set<string>()
+  /** Reports sent in this page load: thrown errors, and handled failures apart. */
+  const sent = { thrown: 0, handled: 0 }
   let stopped = false
 
-  const report = (error: unknown, mechanism = 'generic') => {
-    if (stopped || sent >= maxReports) return
+  const deliver = (input: Omit<ReportInput, 'route' | 'build' | 'environment' | 'site' | 'routeWords'>) => {
+    if (stopped) return
     try {
+      const kind = input.mechanism === 'handled' ? 'handled' : 'thrown'
+      if (sent[kind] >= (kind === 'handled' ? maxHandledReports : maxReports)) return
       const route = read(() => options.currentPath())
       const event = buildEvent({
-        error, mechanism, route: typeof route === 'string' ? route : '/', build: options.build, environment: options.environment,
+        ...input,
+        route: typeof route === 'string' ? route : '/',
+        build: options.build,
+        environment: options.environment,
+        ...(options.site === undefined ? {} : { site: options.site }),
+        ...(routeWords === undefined ? {} : { routeWords }),
       })
       const key = sameErrorKey(event)
       if (seen.has(key)) return
       seen.add(key)
-      sent += 1
+      sent[kind] += 1
       const pending = send(dsn.endpoint, {
         method: 'POST',
         body: envelope(event),
@@ -253,6 +381,20 @@ export function startErrorReporting(options: ErrorReportingOptions): ErrorReport
     }
   }
 
+  const report = (error: unknown, mechanism = 'generic', handled = false) => {
+    deliver({ error, mechanism, handled: handled === true })
+  }
+
+  const reportFailure = (code: string, details?: HandledFailureDetails, how?: HandledFailureOptions) => {
+    // A code that is not a fixed code is never sent, not even in part.
+    if (typeof code !== 'string' || !FAILURE_CODE.test(code)) return
+    if (read(() => how?.oncePerPageLoad) === true) {
+      if (sentOnce.has(code)) return
+      sentOnce.add(code)
+    }
+    deliver({ error: null, code, mechanism: 'handled', handled: true, ...(details === undefined ? {} : { details }) })
+  }
+
   const onError = (event: Event) => {
     const { error, message } = event as Event & { readonly error?: unknown; readonly message?: unknown }
     // A script from another origin throws as "Script error." with nothing else: nothing to report.
@@ -262,24 +404,58 @@ export function startErrorReporting(options: ErrorReportingOptions): ErrorReport
   const onRejection = (event: Event) => {
     report((event as Event & { readonly reason?: unknown }).reason, 'onunhandledrejection')
   }
+  /** A script or stylesheet that failed to load: its kind and origin only. Its own errors are onError's. An image is not reported. */
+  const onLoadFailure = (event: Event) => {
+    const element = read(() => event.target) as (EventTarget & { readonly tagName?: unknown }) | null | undefined
+    if (!element || element === target) return
+    const tag = read(() => element.tagName)
+    const kind = typeof tag === 'string' ? tag.toLowerCase() : ''
+    if (!RESOURCE_ELEMENTS.has(kind)) return
+    const source = read(() => (element as { readonly src?: unknown }).src) || read(() => (element as { readonly href?: unknown }).href)
+    deliver({ error: null, code: kind === 'script' ? 'SCRIPT_LOAD_FAILED' : 'RESOURCE_LOAD_FAILED', mechanism: 'onerror.resource',
+      handled: false, resource: kind, ...originOf(source) })
+  }
+  /** Vite's event for a chunk that could not be loaded after a deploy (an old page asking for a removed file). */
+  const onPreloadError = () => {
+    deliver({ error: null, code: 'CHUNK_LOAD_FAILED', mechanism: 'vite.preload', handled: false })
+  }
 
   const reporter: ErrorReporter = {
     report,
+    reportHandled: reportFailure,
     stop() {
       stopped = true
+      if (active === reporter) active = null
       if (!target) return
       target.removeEventListener('error', onError)
+      target.removeEventListener('error', onLoadFailure, true)
       target.removeEventListener('unhandledrejection', onRejection)
+      target.removeEventListener('vite:preloadError', onPreloadError)
       if (reporters.get(target) === reporter) reporters.delete(target)
     },
   }
 
   if (target) {
     target.addEventListener('error', onError)
+    target.addEventListener('error', onLoadFailure, true)
     target.addEventListener('unhandledrejection', onRejection)
+    target.addEventListener('vite:preloadError', onPreloadError)
     reporters.set(target, reporter)
   }
+  active = reporter
   return reporter
+}
+
+/** The origin of a resource's URL (`data` or `blob` for one with none of its own); nothing for anything else. */
+function originOf(source: unknown): { origin?: string } {
+  if (typeof source !== 'string' || source === '') return {}
+  try {
+    const url = new URL(source)
+    if (url.protocol === 'data:' || url.protocol === 'blob:') return { origin: url.protocol.slice(0, -1) }
+    return url.protocol === 'https:' || url.protocol === 'http:' ? { origin: url.origin } : {}
+  } catch {
+    return {}
+  }
 }
 
 function chromeFrame(line: string): StackFrame | null {
@@ -374,11 +550,16 @@ function plainName(value: string, pattern: RegExp, fallback: string): string {
   return typeof value === 'string' && pattern.test(value) ? value : fallback
 }
 
-/** Two errors are the same when they have the same type and were thrown from the same place. */
+/**
+ * Two reports are the same failure when they have the same type and code, status and route, and were thrown from the
+ * same place: so a value thrown without a stack is reported once per route.
+ */
 function sameErrorKey(event: ReportedEvent): string {
   const [value] = event.exception.values
   const top = value?.stacktrace?.frames.at(-1)
-  return JSON.stringify([value?.type, top?.filename, top?.function, top?.lineno, top?.colno])
+  const { tags } = event
+  return JSON.stringify([value?.type, tags.code, tags.status, tags.route, tags.resource, tags.origin,
+    top?.filename, top?.function, top?.lineno, top?.colno])
 }
 
 function envelope(event: ReportedEvent): string {

@@ -22,6 +22,7 @@ import { ChevronRight, Hospital, LayoutGrid, ScanText } from 'lucide-react'
 import { withdrawnReasonOf } from '../departments/pharmacy/pharmacyText'
 import { BILLING_OFF } from '../departments/commerce/NotSwitchedOn'
 import { OCR_JOB_READ, OCR_JOB_READ_OWN } from '../../scanAccess'
+import { reportProbeFailure } from '../../probeFailure'
 
 /**
  * Home's live cards. Each reads what today's Overview or work pages read, under the same permissions, with the same
@@ -175,6 +176,7 @@ export function WrongPatientOrdersCard({ facilityId, facilityName }: { readonly 
       caught => {
         const missing = isHidApiError(caught) && caught.status === 404
         if (missing) learnWrongPatientServed(false)
+        else reportProbeFailure('WRONG_PATIENT_PROBE_FAILED', caught)
         if (active) setAnswer(missing ? 'missing' : 'failed')
       })
     return () => { active = false }

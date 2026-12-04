@@ -4,6 +4,7 @@ import { getEnvironment } from '../../../staff/env'
 import { staffSessionGeneration, staffSessionSignal, untilStaffSessionReady } from '../../../staff/session'
 import { refusalText } from '../../../staff/fieldProblem'
 import { learnBillingServed } from './served'
+import { reportProbeFailure } from '../../../probeFailure'
 
 /**
  * Patient billing release 1 with pharmacy point-of-care stock (hid-system BILL-1, migrations 0157-0162, backend release
@@ -385,7 +386,7 @@ async function call<T>(method: HttpMethod, path: string, facilityId: string,
     // gateway's own refusal) says nothing either way.
     if (billing && isHidApiError(caught) && caught.status >= 400 && caught.status < 500 && Object.hasOwn(BILLING_WORDS, caught.code)) {
       learnBillingServed(facilityId, true)
-    }
+    } else if (billing) reportProbeFailure('BILLING_PROBE_FAILED', caught)
     return {
       ok: false, error: messageOf(caught),
       ...(isHidApiError(caught) ? { code: caught.code, status: caught.status, ...(caught.field ? { field: caught.field } : {}) } : {}),
