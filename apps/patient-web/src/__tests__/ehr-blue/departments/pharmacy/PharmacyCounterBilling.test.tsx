@@ -1,4 +1,5 @@
 import { fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { formatTimeOrDateTime } from '@hid/ui/display'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { batchExpired, daysLeft, expiryOf, StockPage } from '../../../../ehr-blue/departments/pharmacy/Stock'
 import { Sell } from '../../../../ehr-blue/departments/pharmacy/Sell'
@@ -528,6 +529,25 @@ describe('Sales & receipts', () => {
     renderDept(<Sales />)
     expect(await screen.findByRole('button', { name: 'Print receipt' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Refund' })).toBeNull()
+  })
+
+  it('dates an earlier sale, in All and on its own page, by the shared Lagos date helper: its date and time, never “ago”', async () => {
+    const at = '2026-11-20T09:00:00Z'
+    commerceApi.bills = async () => ok({ items: [madeSale({ id: 'sale-5', status: 'paid', paidKobo: 20000, dueKobo: 0, createdAt: at,
+      patient: { patientId: 'p-5', displayName: 'Efe Earlier', healthIdLast4: null } })], nextPage: null })
+    const { unmount } = renderDept(<Sales />)
+    fireEvent.click(await screen.findByRole('button', { name: 'All' }))
+    const card = (await screen.findByText('Efe Earlier')).closest('li')!
+    expect(card.textContent).toContain(formatTimeOrDateTime(at))
+    expect(card.textContent).not.toMatch(/ ago|yesterday|just now/)
+    unmount()
+    session.rest = 'sale-5'
+    commerceApi.bill = async () => ok(madeSale({ id: 'sale-5', createdAt: at }))
+    commerceApi.paymentSettings = async () => ok(sellSettings('both'))
+    renderDept(<Sales />)
+    expect(await screen.findByText(`Bill B-000600`)).toBeTruthy()
+    expect(document.body.textContent).toContain(`Bill B-000600 · ${formatTimeOrDateTime(at)}`)
+    expect(document.body.textContent).not.toMatch(/ ago|yesterday|just now/)
   })
 
   it('names a counter sale by the name given and the last four of a Health ID only', async () => {

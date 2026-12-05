@@ -1,5 +1,5 @@
 import { cameFrom } from '../../clinical/parts/cameFrom'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { EhrButton } from '@hid/ui/ehr'
 import { CircleCheck, FileText, Pill, Search, Wallet } from 'lucide-react'
@@ -31,12 +31,13 @@ import { PaperPrescription } from './PaperPrescription'
 import { PharmacyRecord } from './PharmacyRecord'
 import {
   changedAfterOf, doseMissing, incomingCountText, inTab, isWithdrawn, matchesItem, PRESCRIPTIONS_EMPTY, PRESCRIPTIONS_LOAD_FAILED, PRESCRIPTIONS_REFRESH,
-  prescriptionsIntro, queueOrder, queueTone, routeAlert, statusOf, WITHDRAWN_WORDS, withdrawnReasonOf, type PharmacyTab,
+  pharmacyRefusalText, prescriptionsIntro, queueOrder, queueTone, routeAlert, statusOf, WITHDRAWN_WORDS, withdrawnReasonOf, type PharmacyTab,
 } from './pharmacyText'
 import { useStaffNameLookup } from './staffNames'
 import { BillBadge } from '../commerce/BillBadge'
-import { walkInQueueOpen } from '../commerce/served'
-import { StockLine } from './pointOfCare'
+import type { PaymentSettings } from '../commerce/api'
+import { usePointOfCareOpen, walkInQueueOpen } from '../commerce/served'
+import { StockLine, usePaymentSettings } from './pointOfCare'
 import { billOf, stockOf } from './pocFields'
 
 /** The design's list shows 50 records a page. */
@@ -116,9 +117,15 @@ function PrescriptionQueue() {
   const focus = useFocusById()
   // Who accepted a prescription, by name (SX-9), asked only by an open record that shows an acceptance, once per member.
   const staffName = useStaffNameLookup(facilityId ?? '')
-  // The facility's payment setup (POINT_OF_CARE_SPEC §1), whether a bill must be paid before dispensing, is not read:
-  // its address is proposed, not served (commerce/served.ts), so reading it on every open sent a request that always
-  // failed. Unread, nothing waits for payment, as today. Pass it to the record again once Health ID serves it.
+  // The facility's payment setup (POINT_OF_CARE_SPEC §1, BILL-1), read for where payment is taken only: a record offers
+  // Take payment on an owing bill where the counter takes it (2A), which never holds dispensing back. Its "pay before"
+  // is not passed on, so nothing waits for payment here, as before the setup was read. Read once per facility, only
+  // where billing answers here and only by a role that may read it (billing.bill.read), so no list open sends a request
+  // that can only fail. Unread, nothing is offered.
+  const billingHere = usePointOfCareOpen(facilityId)
+  const paymentSettings = usePaymentSettings(canRead && billingHere && permissions.includes('billing.bill.read') ? facilityId : undefined)
+  const setup = paymentSettings.status === 'ready' ? paymentSettings.data : null
+  const settings: PaymentSettings | null = useMemo(() => setup && { ...setup, payBefore: { ...setup.payBefore, pharmacy: false } }, [setup])
 
   // The rows shown: an order this pharmacy couldn't complete and later withdrew as the wrong person is no longer shown.
   const visible = items ? notCompleted.shown(items) : null
@@ -156,7 +163,7 @@ function PrescriptionQueue() {
 
   if (!facilityId || !canRead) return (
     <DeptPage title="Prescriptions">
-      <div className="hid-ehr-dept-pharmacy-error">You can’t open Prescriptions here. Your role needs permission to see prescriptions.</div>
+      <div className="hid-ehr-dept-pharmacy-error">You can’t open Prescriptions here. {pharmacyRefusalText('prescriptions', facility, permissions)}</div>
     </DeptPage>
   )
   const here = facilityId
@@ -322,7 +329,7 @@ function PrescriptionQueue() {
           ids: new Set(current.facilityId === here ? current.ids : []).add(selected.id) }))}
         said={said.rowSaid(selected.orderRoute?.id)} holds={holds} crossFacilityWork={read.value?.crossFacilityWork}
         onChanged={read.refresh} onBusy={setRecording} onEnded={endedHere} onNotCompleted={notCompletedHere} onReread={said.reread}
-        next={nextItem ? nextItem.medication.display : null} onNext={openNext} onBack={back} staffName={staffName} />}
+        next={nextItem ? nextItem.medication.display : null} onNext={openNext} onBack={back} staffName={staffName} settings={settings} />}
     </DeptPage>
   )
 }

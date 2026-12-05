@@ -13,9 +13,10 @@ import { DEMO_PHARMACY_ID } from '../harness'
  * Tests & prices, Till and Settings, the pharmacy's Sell, Sales & receipts, Stock, Products & prices, Till and Settings)
  * are patient billing release 1 (hid-system BILL-1), except the lab's New request and sending a result, which no release
  * serves yet. At a real facility the frame asks once whether billing answers there (GET commercial/bills/summary); while
- * it answers 404 (BILLING_NOT_AVAILABLE: switched off until go-live, or a backend before BILL-1) none of the pages is
- * listed or opens, and opening an address sends nothing else; the pharmacy's work list opens without reading payment
- * settings. Once billing answers, the billing pages are listed and open there; the lab's walk-ins and Paper prescription
+ * it answers 404 (BILLING_NOT_AVAILABLE: switched off there, or a backend before BILL-1) none of the pages is listed or
+ * opens, each address says billing is not switched on there (to a role that holds the page's code; any other is told
+ * the page is not open to its role), and opening an address sends nothing else; the pharmacy's work list opens without
+ * reading payment settings. Once billing answers, the billing pages are listed and open there; the lab's walk-ins and Paper prescription
  * stay at the demo facilities. The four demo facilities keep every page and way in as they had them. The blue EHR runs
  * as clinics have it: the clinic switch on and the real, merged registry. Every account and facility here is fictional.
  */
@@ -23,8 +24,11 @@ vi.mock('../../../../staff/env', () => ({ getEnvironment: () => ({ apiBaseUrl: '
 vi.mock('../../../../ehr-blue/clinicSwitch', () => ({ BLUE_FOR_ALL: true }))
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.resetModules() })
 
-/** The point-of-care and BILL-1 routes: proposed in the contract registry, not live on any Health ID release yet. */
-const UNSERVED = HID_ENDPOINTS.filter(endpoint => endpoint.status === 'proposed' && (endpoint.note?.startsWith('Point of care') || endpoint.note?.startsWith('BILL-1')))
+/**
+ * The point-of-care and BILL-1 routes, by their notes in the contract registry: BILL-1's are served (live, switched on
+ * in production) and the lab's walk-ins and result shares are not, but none is sent where billing has not answered.
+ */
+const UNSERVED = HID_ENDPOINTS.filter(endpoint => endpoint.note?.startsWith('Point of care') || endpoint.note?.startsWith('BILL-1'))
   .map(endpoint => new RegExp(`^(${endpoint.methods.join('|')}) ${endpoint.path.replace(/:[A-Za-z]+/g, '[^/]+')}$`))
 /** The one question the frame asks at a real facility: whether billing answers there (numbers only, no patient). */
 const PROBE = 'GET /api/v1/commercial/bills/summary'
@@ -108,14 +112,21 @@ describe('the point-of-care page entries', () => {
 })
 
 describe('at a real facility', () => {
-  it.each(POINT_OF_CARE)('says /provider/%s is not available here, and sends none of the unserved requests', async (path, label) => {
+  it.each(POINT_OF_CARE)('says at /provider/%s why it is not open here, and sends none of the unserved requests', async (path, label) => {
     const here = riverside([...CLINICAL, ...BILLING, ...PHARMACY, ...LAB])
     const sent = serve({ [SESSION]: [sessionAt(here, [here])], [PROBE]: [billingOff] })
     await openStaffApp(`/provider/${path}`)
     const nav = await screen.findByRole('navigation', { name: 'Main navigation' })
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(label)
-    expect(screen.getByText(`${label} is part of the Health ID demo only`)).toBeDefined()
-    expect(screen.getByText('It is not available at Riverside Teaching Hospital (fictional).')).toBeDefined()
+    if (LAB_COUNTER_ONLY.includes(label)) {
+      // The lab's walk-ins are no release's yet: the demo's words, kept for them alone.
+      expect(screen.getByText(`${label} is part of the Health ID demo only`)).toBeDefined()
+      expect(screen.getByText('It is not available at Riverside Teaching Hospital (fictional).')).toBeDefined()
+    } else {
+      expect(await screen.findByText('Billing is not switched on at Riverside Teaching Hospital (fictional) yet')).toBeDefined()
+      expect(screen.getByText(`${label} opens here once it is.`)).toBeDefined()
+      expect(screen.queryByText(/part of the Health ID demo/)).toBeNull()
+    }
     const listed = linksIn(nav)
     for (const name of [...FINANCE, ...PHARMACY_COUNTER]) expect(listed).not.toContain(name)
     expect(listed).toContain('Prescriptions')
@@ -406,5 +417,219 @@ describe('Home’s billing card while its first read is on its way', () => {
     expect(within(card).getByRole('status', { name: LOADING_BILLING })).toBeDefined()
     await act(async () => { summary.release(json(SUMMARY)) })
     expect(await within(card).findByText('Today · 3 bills')).toBeDefined()
+  })
+})
+
+/*
+ * The frame's question after a server error (gateway 503, any code, or no answer): it learns nothing, so it is asked
+ * again when the window comes back into focus or into view, or the address changes, at most once a minute and three
+ * more times in the page's life (each server error counts towards the gateway's alarm). Decided by the status alone,
+ * whatever the code. A refusal in billing's own words is an answer. A role that reads no bills is asked through a read
+ * it holds. Every account and facility here is fictional.
+ */
+describe('the frame’s question about billing, asked again after a server error', () => {
+  /** The clock this many milliseconds ahead from now on: the time between two questions, without waiting for it. */
+  function clockAhead(): (ms: number) => void {
+    const real = Date.now.bind(Date)
+    let ahead = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => real() + ahead)
+    return ms => { ahead += ms }
+  }
+  const asked = (sent: readonly Sent[], route = PROBE) => sent.filter(request => request.route === route).length
+  const financeListed = () => linksIn(screen.getByRole('navigation', { name: 'Main navigation' })).includes('Payments')
+  const billingUnavailable = () => json({ type: 'about:blank', title: 'Service unavailable', status: 503,
+    detail: 'Billing is not available just now.', code: 'BILLING_UNAVAILABLE' }, 503)
+  const settle = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) }) }
+
+  it.each([['UPSTREAM_UNAVAILABLE', gateway503], ['BILLING_UNAVAILABLE', billingUnavailable]])(
+    'hides billing after a 503 %s, then asks again when the window comes back a minute later, and lists Finance once it answers',
+    async (_code, unavailable) => {
+      const ahead = clockAhead()
+      const here = riverside([...CLINICAL, ...BILLING])
+      const sent = serve({ [SESSION]: [sessionAt(here, [here])], [PROBE]: [unavailable, unavailable, unavailable, () => json(SUMMARY), () => json(SUMMARY)] })
+      await openStaffApp('/provider')
+      await screen.findByRole('navigation', { name: 'Main navigation' })
+      await waitFor(() => expect(asked(sent)).toBe(3), { timeout: 5000 })
+      await settle()
+      expect(financeListed()).toBe(false)
+      // Back within the minute: not asked again.
+      await act(async () => { window.dispatchEvent(new Event('focus')) })
+      await settle()
+      expect(asked(sent)).toBe(3)
+      ahead(60_000)
+      await act(async () => { window.dispatchEvent(new Event('focus')) })
+      await waitFor(() => expect(asked(sent)).toBeGreaterThanOrEqual(4))
+      await waitFor(() => expect(financeListed()).toBe(true))
+    }, 20000)
+
+  it('asks again when the page comes back into view, and when the address changes', async () => {
+    const ahead = clockAhead()
+    const here = riverside([...CLINICAL, ...BILLING])
+    const sent = serve({ [SESSION]: [sessionAt(here, [here])], [PROBE]: [...gatewayDown(), ...gatewayDown(), () => json(SUMMARY), () => json(SUMMARY)],
+    })
+    await openStaffApp('/provider')
+    await screen.findByRole('navigation', { name: 'Main navigation' })
+    await waitFor(() => expect(asked(sent)).toBe(3), { timeout: 5000 })
+    await settle()
+    ahead(60_000)
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    await waitFor(() => expect(asked(sent)).toBe(6), { timeout: 5000 })
+    await settle()
+    expect(financeListed()).toBe(false)
+    ahead(60_000)
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Patients' }))
+    await waitFor(() => expect(where()).toBe('/provider/patients'))
+    await waitFor(() => expect(asked(sent)).toBe(7), { timeout: 5000 })
+    await waitFor(() => expect(financeListed()).toBe(true))
+  }, 30000)
+
+  it('asks at most three more times in the page’s life', async () => {
+    const ahead = clockAhead()
+    const here = riverside([...CLINICAL, ...BILLING])
+    const sent = serve({ [SESSION]: [sessionAt(here, [here])], [PROBE]: Array.from({ length: 30 }, () => gateway503) })
+    await openStaffApp('/provider')
+    await screen.findByRole('navigation', { name: 'Main navigation' })
+    await waitFor(() => expect(asked(sent)).toBe(3), { timeout: 5000 })
+    for (let again = 1; again <= 4; again += 1) {
+      await settle()
+      ahead(60_000)
+      await act(async () => { window.dispatchEvent(new Event('focus')) })
+      if (again <= 3) await waitFor(() => expect(asked(sent)).toBe(3 * (again + 1)), { timeout: 5000 })
+    }
+    await settle()
+    // The first question and three more, each tried three times by the client: never a fifth.
+    expect(asked(sent)).toBe(12)
+    expect(financeListed()).toBe(false)
+  }, 60000)
+
+  it('takes a refusal in billing’s own words (403 BILLING_NOT_ALLOWED) as billing answering, and asks no more', async () => {
+    const ahead = clockAhead()
+    const here = riverside([...CLINICAL, ...BILLING])
+    const sent = serve({ [SESSION]: [sessionAt(here, [here])],
+      [PROBE]: [() => json({ code: 'BILLING_NOT_ALLOWED', detail: 'Not for this role.' }, 403), () => json(SUMMARY)] })
+    await openStaffApp('/provider')
+    await waitFor(() => expect(financeListed()).toBe(true))
+    await settle()
+    // Home's billing card reads today's figures once billing has answered: that read, and no more questions.
+    const before = asked(sent)
+    ahead(60_000)
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    await settle()
+    expect(asked(sent)).toBe(before)
+  })
+
+  it('asks a role that reads no bills through the price list, and lists Price list once it answers', async () => {
+    const here = riverside([...CLINICAL, 'billing.catalogue.read'])
+    const sent = serve({ [SESSION]: [sessionAt(here, [here])], [CATALOGUE]: [() => json({ items: [], page: 1, pageSize: 50, more: false })] })
+    await openStaffApp('/provider')
+    await waitFor(() => expect(linksIn(screen.getByRole('navigation', { name: 'Main navigation' }))).toContain('Price list'))
+    expect(asked(sent, CATALOGUE)).toBe(1)
+    expect(asked(sent)).toBe(0)
+  })
+
+  it('asks a role that only oversees the days through every day’s list', async () => {
+    const here = riverside([...CLINICAL, 'billing.shift.manage'])
+    const sent = serve({ [SESSION]: [sessionAt(here, [here])], 'GET /api/v1/commercial/shifts': [() => json({ items: [], nextPage: null })] })
+    await openStaffApp('/provider')
+    await waitFor(() => expect(linksIn(screen.getByRole('navigation', { name: 'Main navigation' }))).toContain('End of day'))
+    expect(asked(sent, 'GET /api/v1/commercial/shifts')).toBe(1)
+  })
+})
+
+/*
+ * What a billing page's address says while the page is not shown at a real facility (the coordinator's 7351410163): a
+ * role without the page's code is told the page is not open to its role, whatever billing answered; a role with it is
+ * told billing is being checked, can't be reached just now (with Try again, which asks again at once, within the page's
+ * cap), or is not switched on here. Never the demo's words. Every account and facility here is fictional.
+ */
+describe('a billing page’s address before the page shows at a real facility', () => {
+  const ROLE_SENTENCE = 'Your role at this facility doesn’t include this page. Ask your facility administrator.'
+  const asked = (sent: readonly Sent[]) => sent.filter(request => request.route === PROBE).length
+  /** Payments' own reads, answered afresh for each test. */
+  const paymentsReads = () => ({
+    'GET /api/v1/commercial/bills': [() => json({ items: [], nextPage: null, page: 1 })],
+    'GET /api/v1/commercial/payment-settings': [() => json({ wherePaid: 'cashier', methods: ['cash'], payBefore: { pharmacy: false, lab: false },
+      allowDeferredFor: ['emergency'], hmos: [], dayCloseBy: 'facility', tills: [], version: 0 })],
+  })
+
+  it('tells a role without the page’s code that the page is not open to it, and asks nothing', async () => {
+    const here = riverside(CLINICAL)
+    const sent = serve({ [SESSION]: [sessionAt(here, [here])] })
+    await openStaffApp('/provider/payments')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Payments unavailable' })).toBeDefined()
+    expect(screen.getByText(ROLE_SENTENCE)).toBeDefined()
+    await act(async () => {})
+    expect(asked(sent)).toBe(0)
+    expect(screen.queryByText(/part of the Health ID demo|switched on|Checking/)).toBeNull()
+  })
+
+  it.each([['404', billingOff], ['an answer', () => json(SUMMARY)]])(
+    'tells a role without Payment setup’s code that it is not open to it, after billing answered %s', async (_answer, answer) => {
+      const here = riverside([...CLINICAL, 'billing.bill.read'])
+      const sent = serve({ [SESSION]: [sessionAt(here, [here])], [PROBE]: [answer, answer] })
+      await openStaffApp('/provider/payment-setup')
+      await waitFor(() => expect(asked(sent)).toBeGreaterThanOrEqual(1))
+      expect(await screen.findByRole('heading', { level: 1, name: 'Payment setup unavailable' })).toBeDefined()
+      expect(screen.getByText(ROLE_SENTENCE)).toBeDefined()
+      expect(screen.queryByText(/part of the Health ID demo|switched on/)).toBeNull()
+    })
+
+  it('says it is checking while the frame’s question is on its way, then opens the page once billing answers', async () => {
+    const here = riverside([...CLINICAL, ...BILLING])
+    const summary = held()
+    serve({ [SESSION]: [sessionAt(here, [here])], [PROBE]: [summary.answer], ...paymentsReads() })
+    await openStaffApp('/provider/payments')
+    expect(await screen.findByText('Checking whether Payments is open at Riverside Teaching Hospital (fictional)')).toBeDefined()
+    // Said as a status, so a screen reader hears it.
+    expect(screen.getByText(/^Checking whether Payments/).closest('[role="status"]')).not.toBeNull()
+    await act(async () => { summary.release(json(SUMMARY)) })
+    expect(await screen.findByText('Nothing to pay right now')).toBeDefined()
+    expect(screen.queryByText(/Checking whether/)).toBeNull()
+  })
+
+  it('says the page can’t be reached after a server error, and Try again asks at once and opens it once billing answers', async () => {
+    const here = riverside([...CLINICAL, ...BILLING])
+    const sent = serve({ [SESSION]: [sessionAt(here, [here])], [PROBE]: [...gatewayDown(), () => json(SUMMARY), () => json(SUMMARY)], ...paymentsReads() })
+    await openStaffApp('/provider/payments')
+    // The client tries the read three times, with a pause between: then the page says so.
+    expect(await screen.findByText('Payments can’t be reached just now', undefined, { timeout: 15000 })).toBeDefined()
+    expect(screen.getByText('Billing at this facility did not answer. Try again in a moment.')).toBeDefined()
+    expect(asked(sent)).toBe(3)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(asked(sent)).toBeGreaterThanOrEqual(4))
+    expect(await screen.findByText('Nothing to pay right now', undefined, { timeout: 10000 })).toBeDefined()
+  }, 30000)
+
+  it('stops offering Try again once the page’s life has asked its most', async () => {
+    const here = riverside([...CLINICAL, ...BILLING])
+    const sent = serve({ [SESSION]: [sessionAt(here, [here])], [PROBE]: Array.from({ length: 30 }, () => gateway503) })
+    await openStaffApp('/provider/payments')
+    for (let again = 1; again <= 3; again += 1) {
+      fireEvent.click(await screen.findByRole('button', { name: 'Try again' }, { timeout: 15000 }))
+      await waitFor(() => expect(asked(sent)).toBe(3 * (again + 1)), { timeout: 15000 })
+    }
+    expect(await screen.findByText('Billing at this facility did not answer. Try again later.', undefined, { timeout: 15000 })).toBeDefined()
+    expect(screen.getByText('Payments can’t be reached just now')).toBeDefined()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(asked(sent)).toBe(12)
+  }, 90000)
+
+  it('asks itself for a role the frame does not ask for, and says billing is not switched on here after a 404', async () => {
+    const here = riverside([...CLINICAL, 'billing.settings.manage'])
+    const sent = serve({ [SESSION]: [sessionAt(here, [here])], [PROBE]: [billingOff] })
+    await openStaffApp('/provider/payment-setup')
+    expect(await screen.findByText('Billing is not switched on at Riverside Teaching Hospital (fictional) yet')).toBeDefined()
+    expect(screen.getByText('Payment setup opens here once it is.')).toBeDefined()
+    expect(screen.getByRole('link', { name: 'Go to Home' })).toBeDefined()
+    expect(asked(sent)).toBe(1)
+    expect(unserved(sent)).toEqual([])
+  })
+
+  it('says the same at a lab’s Till / End of day (the lab’s New request keeps the demo’s words: above)', async () => {
+    const lab = riverside([...LAB, ...BILLING], 'Riverside Laboratory (fictional)')
+    serve({ [SESSION]: [sessionAt(lab, [lab])], [PROBE]: [billingOff] })
+    await openStaffApp('/provider/laboratory/till')
+    expect(await screen.findByText('Billing is not switched on at Riverside Laboratory (fictional) yet')).toBeDefined()
+    expect(screen.queryByText(/part of the Health ID demo/)).toBeNull()
   })
 })

@@ -12,6 +12,7 @@ import {
   FIRST_PAGE, NEW_TITLE, NO_COMPLAINT, NO_ENCOUNTERS, RESTARTED, TITLE, encounterTitle, encounterTypeLabel, readPage, useLatest, type Cursors,
 } from './encounters'
 import { NO_RECORD_ACCESS } from '../triage/records'
+import { useShareConsultations } from './chartConsultations'
 import { orderPath, type OrderKind } from './orders'
 
 /**
@@ -98,6 +99,8 @@ function Encounters({ chart }: { chart: Chart }) {
   const [notice, setNotice] = useState<Notice | null>(null)
   const [search, setSearch] = useState('')
   const sequence = useRef(0)
+  // The first page read here is shared with the chart's sections (the paper-record notes line reads none of its own).
+  const share = useShareConsultations()
 
   const load = useCallback(async (request: { cursors: Cursors; fresh?: boolean; paging?: boolean }) => {
     const run = ++sequence.current
@@ -107,19 +110,22 @@ function Encounters({ chart }: { chart: Chart }) {
       await verify.current()
       const result = await readPage((cursor, fresh) => staffApi.encounters(facilityId, patientId, { cursor, fresh }), request.cursors, request.fresh ?? false)
       if (run !== sequence.current) return
+      const items = result.page.items.filter(item => item.patientId === patientId && item.facilityId === facilityId)
       setPass(passOn.current())
-      setRows(result.page.items.filter(item => item.patientId === patientId && item.facilityId === facilityId))
+      setRows(items)
       setPosition({ cursors: result.cursors, next: result.page.nextCursor ?? null })
       setNotice(result.restarted ? { text: RESTARTED, alert: false } : null)
       setError('')
+      if (result.cursors.length < 2) share.consultations({ items, more: !!result.page.nextCursor })
     } catch (caught) {
       if (run !== sequence.current) return
       if (request.paging) setNotice({ text: `The page could not be loaded. ${refusalText(caught, '')}`.trim(), alert: true })
       else setError(refusalText(caught, 'Consultations could not be loaded.'))
+      if (!request.paging && request.cursors.length < 2) share.consultations(null)
     } finally {
       if (run === sequence.current) setLoading(false)
     }
-  }, [facilityId, passOn, patientId, verify])
+  }, [facilityId, passOn, patientId, share, verify])
 
   useEffect(() => {
     if (!reads) return

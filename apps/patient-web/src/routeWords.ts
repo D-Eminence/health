@@ -29,7 +29,7 @@ export const PORTAL_ROUTE_WORDS: readonly string[] = [
   'reviews', 'revisions', 'revoke', 'role', 'sales', 'screening', 'search', 'security', 'selection',
   'self-service-facilities', 'sell', 'services', 'session', 'sessions', 'settings', 'share', 'shifts', 'sign-in',
   'signin', 'signup', 'simulation', 'sources', 'specimens', 'staff', 'start', 'start-outreach',
-  'start-outreach-group', 'status', 'stock', 'subscription', 'summary', 'supply', 'surgery', 'system-health', 'team', 'telemedicine', 'tests',
+  'start-outreach-group', 'status', 'stock', 'subscription', 'summary', 'supply', 'surgery', 'system-health', 'take-payment', 'team', 'telemedicine', 'tests',
   'till', 'tour', 'transactions', 'triage', 'u', 'unpriced-codes', 'upload-intents', 'validation', 'validations', 'vehicles',
   'verification', 'verify', 'vitals', 'void', 'waiting-list', 'ward-config', 'wards', 'whats-left', 'withdraw',
   'word', 'work', 'worksheets', 'wrong-patient', 'wrong-patient-correction', 'wrong-patient-reports', 'xl'

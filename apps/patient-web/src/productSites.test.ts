@@ -113,9 +113,16 @@ describe('siteServing', () => {
     }
   })
 
-  it.each(['lab', 'pharmacy'])('serves the till’s money pages on %s, which has a till of its own', name => {
-    for (const path of ['/provider/payments', '/provider/price-list', '/provider/end-of-day', '/provider/payment-setup']) {
+  it.each(['lab', 'pharmacy', 'migrate'])('serves Finance’s pages on %s, Take payment among them', name => {
+    for (const path of ['/provider/payments', '/provider/take-payment', '/provider/price-list', '/provider/end-of-day', '/provider/payment-setup']) {
       expect(siteServing(path, `${name}.healthidentitydirectory.com`), path).toBeNull()
+      expect(offeredHere(path, `${name}.healthidentitydirectory.com`), path).toBe(true)
+    }
+  })
+
+  it('offers none of Finance’s pages on outreach.', () => {
+    for (const path of ['/provider/payments', '/provider/take-payment', '/provider/price-list', '/provider/end-of-day', '/provider/payment-setup']) {
+      expect(offeredHere(path, 'outreach.healthidentitydirectory.com'), path).toBe(false)
     }
   })
 

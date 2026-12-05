@@ -483,6 +483,22 @@ export function staffSiteForRole(role: string): StaffSiteKey {
   return role === 'lab' ? 'lab' : role === 'pharmacist' ? 'pharmacy' : 'ehr'
 }
 
+/** The roles every staff site serves: the cashier and the billing officer take payment at a hospital, a lab or a pharmacy. */
+const SITE_WIDE_INVITATION_ROLES: readonly string[] = ['cashier', 'billing_officer']
+
+/**
+ * The staff site an accepted invitation signs in on. A cashier or billing officer keeps the staff site the invitation was
+ * opened on (ehr, lab or pharmacy), since their facility may be a lab or a pharmacy; anywhere else (the patient portal,
+ * migrate, outreach, local) and for every other role, the role's own site (staffSiteForRole).
+ */
+export function staffSiteForInvitation(role: string, hostname: string): StaffSiteKey {
+  if (SITE_WIDE_INVITATION_ROLES.includes(role)) {
+    const here = resolveStaffProductHostname(hostname)?.key
+    if (here === 'ehr' || here === 'lab' || here === 'pharmacy') return here
+  }
+  return staffSiteForRole(role)
+}
+
 /** The staff site a self-signed-up facility's administrator works on, by the facility's type (P4b). */
 export function staffSiteForOrganizationType(organizationType: string): StaffSiteKey {
   return organizationType === 'laboratory' ? 'lab' : organizationType === 'pharmacy' ? 'pharmacy' : 'ehr'
@@ -500,6 +516,11 @@ export function staffSiteHostname(site: StaffSiteKey, hostname: string): string 
 /** The host a facility role signs in on (P4b): ehr, lab or pharmacy, production or staging; null elsewhere. */
 export function staffHostForRole(role: string, hostname: string): string | null {
   return staffSiteHostname(staffSiteForRole(role), hostname)
+}
+
+/** The host an accepted invitation signs in on (staffSiteForInvitation), production or staging; null elsewhere. */
+export function staffHostForInvitation(role: string, hostname: string): string | null {
+  return staffSiteHostname(staffSiteForInvitation(role, hostname), hostname)
 }
 
 /** The staff site `site` of a deployment: one of six fixed origins. */

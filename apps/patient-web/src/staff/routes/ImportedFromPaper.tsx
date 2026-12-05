@@ -1,5 +1,5 @@
 import { formatDate } from '@hid/ui/display'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { isHidApiError } from '@hid/http'
 import { Alert, Badge, Button, Card, CardHeader } from '../../kasuwa/ui'
@@ -117,8 +117,13 @@ function MedicineRecord({ item }: { readonly item: PharmacyImport }) {
  * One list of a patient's records imported from paper. Mounted per patient and facility; a late answer for another
  * patient or facility is never shown.
  */
-export function ImportedFromPaper({ kind, facilityId, patientId }: {
+export function ImportedFromPaper({ kind, facilityId, patientId, waiting }: {
   readonly kind: ImportedFromPaperKind; readonly facilityId: string; readonly patientId: string
+  /**
+   * The chart's line about the patient's paper-record notes waiting for signature (ehr-blue PaperNotesWaiting), shown
+   * first, and in place of "None imported from paper." when nothing is listed. Department pages pass none.
+   */
+  readonly waiting?: ReactNode
 }) {
   const id = useId()
   const titleId = `${id}-title`
@@ -172,12 +177,13 @@ export function ImportedFromPaper({ kind, facilityId, patientId }: {
   return <Card className="imported-from-paper" aria-labelledby={titleId}>
     <CardHeader as="h2" titleId={titleId} title={IMPORTED_FROM_PAPER_TITLE[kind]} />
     <div className="flex flex-col gap-3 p-5">
+      {waiting}
       {state.status === 'loading' ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading…</p> : null}
       {state.status === 'consent' ? <p className="m-0 text-[14px] text-ink-2">{CONSENT_REQUIRED_TEXT}</p> : null}
       {state.status === 'notFound' ? <p className="m-0 text-[14px] text-ink-3">{IMPORTS_NOT_FOUND}</p> : null}
       {state.status === 'failed' ? <Alert intent="error" size="sm"
         action={<Button size="sm" icon={RotateCcw} onClick={() => setReads(value => value + 1)}>Retry</Button>}>{IMPORTS_FAILED}</Alert> : null}
-      {state.status === 'ok' && state.items.length === 0 ? <p className="m-0 text-[14px] text-ink-3">{NONE_IMPORTED}</p> : null}
+      {state.status === 'ok' && state.items.length === 0 && !waiting ? <p className="m-0 text-[14px] text-ink-3">{NONE_IMPORTED}</p> : null}
       {state.status === 'ok' && state.items.length > 0 ? <>
         <p className="m-0 text-[13px] text-ink-3">Read from paper records. Check against the paper before relying on them.</p>
         <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
