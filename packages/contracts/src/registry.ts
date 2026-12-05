@@ -1166,6 +1166,14 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'status: entered_in_error, changeReason (3 to 500 characters) }; it cannot be undone. 200 the reading. 400 '
     + 'CHANGE_REASON_REQUIRED or VALIDATION_FAILED; 403 CONSENT_REQUIRED; 404 VITAL_NOT_FOUND; 409 '
     + 'VITAL_ALREADY_ENTERED_IN_ERROR (before the version check); 412 VERSION_CONFLICT; 503 VITALS_STATUS_UNAVAILABLE.'),
+  proposed(r('ehr.vitalUsualRanges','ehr','/api/v1/ehr/vitals/usual-ranges',G,false,one('GET','ehr.vital.read'),
+    'VIT-1 (hid-system c381cab2): served by hid-system staging-novu-ci-20261005; not served by hid-system main (b33ad794), '
+    + 'which answers 404. No patient, no consent check, no patient audit; Cache-Control private, max-age=3600. 200 { version '
+    + '(2026-11-adult-1), appliesTo (adults (18 and over)), approvedBy (null until the clinical lead signs the rows off, '
+    + 'Q124 A), ranges: { measure (pulseBpm | respiratoryRate | oxygenSaturationPercent | systolicMmhg | diastolicMmhg | '
+    + 'temperatureC), level (outside_usual | far_outside_usual | check_entry), from?, to?, atOrBelow?, atOrAbove? '
+    + '(inclusive), below?, above? (exclusive) }[] }. 403 PERMISSION_DENIED without ehr.vital.read. SpO2 A: every vitals '
+    + 'screen flags from this table once it answers.')),
   r('ehr.vitalCorrections','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId/vitals/:vitalId/corrections',GP,false,{GET:['ehr.vital.read'],POST:['ehr.vital.write']}),
   r('ehr.notes','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId/clinical-notes',GP,false,{GET:['ehr.note.read'],POST:['ehr.note.write']}),
   r('ehr.note','ehr','/api/v1/ehr/patients/:patientId/encounters/:encounterId/clinical-notes/:noteId',GPA,false,{GET:['ehr.note.read'],PATCH:['ehr.note.write']}),
