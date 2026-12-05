@@ -1,5 +1,5 @@
 import { usesNovuBackend } from '../../../backendContract'
-import { ImportedFromPaper, IMPORTS_PERMISSION } from '../../../staff/routes/ImportedFromPaper'
+import { IMPORTS_PERMISSION } from '../../../staff/routes/ImportedFromPaper'
 import { ImportedPatientHistory } from '../../../staff/routes/ImportedPatientHistory'
 import { PatientReportedHealth } from '../../../staff/routes/PatientReportedHealth'
 import { StaffImportedHistory } from '../../../staff/routes/StaffImportedHistory'
@@ -7,11 +7,13 @@ import { importedRecordsEnabled } from '../../../staff/stagingOnlyFeatures'
 import type { Chart } from '../parts/chart'
 import { readReportedHealth } from '../parts/reportedHealth'
 import { useClinical } from '../parts/Workspace'
+import { ChartImportedFromPaper } from './PaperNotesWaiting'
 
 /**
  * Today's chart sections, below the consultation list and a visit (mounted once for both, ConsultWorkspace): staff
  * imported history, "Reported by the patient", the imported medical history, and the Lab results
- * and medicines imported from paper (ImportedFromPaper, each behind its own read permission). Each is today's own
+ * and medicines imported from paper (ImportedFromPaper, each behind its own read permission, the first also saying the
+ * paper-record notes waiting for signature: PaperNotesWaiting). Each is today's own
  * component, with today's reads, permission checks, build switches and keys (staff/routes/Clinical.tsx), so a
  * previous actor, facility, patient or permission set never survives; each key names its section, so React keeps the
  * sections apart while they stay mounted. clinical.css draws them in the design's card style. Direct care only, as today.
@@ -44,10 +46,9 @@ export function TodaySections({ chart }: { chart: Chart }) {
         />
       ) : null}
       {/* Lab results and medicines read from the patient's paper records, each only for a role that may read its list. */}
-      {permissions.includes(IMPORTS_PERMISSION.lab)
-        ? <ImportedFromPaper key={`imported-lab:${key}`} kind="lab" facilityId={facility.id} patientId={chart.patientId} /> : null}
-      {permissions.includes(IMPORTS_PERMISSION.pharmacy)
-        ? <ImportedFromPaper key={`imported-pharmacy:${key}`} kind="pharmacy" facilityId={facility.id} patientId={chart.patientId} /> : null}
+      {/* The first of them also says the paper-record notes waiting for signature (owner, 4 Dec; PaperNotesWaiting). */}
+      {permissions.includes(IMPORTS_PERMISSION.lab) || permissions.includes(IMPORTS_PERMISSION.pharmacy)
+        ? <ChartImportedFromPaper key={`imported-from-paper:${key}`} chart={chart} facilityId={facility.id} permissions={permissions} /> : null}
     </div>
   )
 }
