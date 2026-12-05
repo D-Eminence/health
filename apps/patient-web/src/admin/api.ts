@@ -1069,6 +1069,36 @@ async function orderRoutesRead<T>(read: Promise<T>, message: string): Promise<T>
   }
 }
 
+/** The Partner Hub's admin routes (hid-system EARN-1, docs/PARTNER_HUB_CONTRACT.md section 10). */
+const PARTNER_HUB_ADMIN = '/api/v1/admin/partners/'
+
+/**
+ * One request to the Partner Hub's admin routes (contract sections 7 and 10). Reads are not repeated: a 503 there is
+ * the hub saying it is not open (or not deployed), which a second try does not change, and the page says so at once.
+ * A write sends its Idempotency-Key, and PATCH, PUT and DELETE send the row's version as If-Match (`"N"`); POST
+ * `commission-previews` writes nothing and takes no key.
+ */
+export function partnerHubRequest<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, options: {
+  query?: Readonly<Record<string, string | number | boolean | null | undefined>>; body?: unknown; signal?: AbortSignal
+  version?: number; idempotencyKey?: string
+} = {}): Promise<T> {
+  if (!path.startsWith(PARTNER_HUB_ADMIN)) throw new Error('Partner Hub admin route required.')
+  if (method !== 'GET' && method !== 'POST' && (options.version === undefined || !Number.isSafeInteger(options.version) || options.version < 1)) {
+    throw new Error('Reload this item before changing it.')
+  }
+  const query = options.query
+    ? Object.fromEntries(Object.entries(options.query).filter(([, value]) => value !== undefined && value !== null && value !== ''))
+    : undefined
+  return request<T>(path, { method, signal: options.signal,
+    ...(query && Object.keys(query).length ? { query } : {}),
+    ...(options.body !== undefined ? { body: options.body } : {}),
+    ...(method === 'GET' ? { retry: NO_RETRY } : {}),
+    headers: {
+      ...(options.version !== undefined ? { 'If-Match': `"${options.version}"` } : {}),
+      ...(options.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}),
+    } })
+}
+
 export const adminApi = {
   async novuLogin(email: string, password: string, token: string): Promise<void> {
     if (!usesNovuBackend()) throw new Error('Novu authentication requires the configured novu-v1 backend.')

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { Activity, Blocks, HeartPulse, Building2, HeartHandshake, CircleDollarSign, ClipboardCheck, FileCheck2, LayoutDashboard, Lock, Megaphone, PhoneOff, Route as RouteIcon, ScanFace, ScrollText, ShieldCheck, ShieldX, SlidersHorizontal, Stethoscope, TriangleAlert, UserPlus, Users, Compass } from 'lucide-react'
+import { Activity, Blocks, HeartPulse, Building2, HeartHandshake, CircleDollarSign, ClipboardCheck, FileCheck2, LayoutDashboard, Lock, Megaphone, PhoneOff, Route as RouteIcon, ScanFace, ScrollText, ShieldCheck, ShieldX, SlidersHorizontal, Stethoscope, TriangleAlert, UserPlus, Users, Compass, Handshake, Store, Receipt, Coins, Wallet, Tags, FileSignature, FileSpreadsheet, History, Settings2 } from 'lucide-react'
 import { AppShell, type NavItem } from '../kasuwa/AppShell'
 import { Alert, Badge, Button, EmptyState, type Icon } from '../kasuwa/ui'
 import { ToastProvider } from '../kasuwa/toast'
@@ -24,6 +24,13 @@ import { SelfServiceFacilitiesPage } from './SelfServiceFacilities'
 import { OrderRoutesPage } from './OrderRoutes'
 import { WrongPatientReportsPage } from './WrongPatientReports'
 import { OutreachOrganisersPage } from './OutreachOrganisers'
+import { PartnerMemberPage, PartnerMembersPage } from './partners/Members'
+import { PartnerFacilitiesPage, PartnerFacilityPage } from './partners/Facilities'
+import { PartnerCommissionsPage, PartnerPaymentPage, PartnerPaymentsPage, PartnerSalesPage } from './partners/Ledger'
+import { PartnerCataloguePage } from './partners/Catalogue'
+import { PartnerAgreementsPage } from './partners/Agreements'
+import { PartnerSettingsPage } from './partners/Settings'
+import { PartnerActivityPage, PartnerOverviewPage, PartnerReportsPage } from './partners/Hub'
 import { failure } from './problems'
 import { SecurityPage } from './SecurityPage'
 import {
@@ -78,7 +85,7 @@ function NotFound() {
 }
 
 /** Groups long enough to fold (Hick's law): they open while they hold the current page. */
-const FOLDING_GROUPS: ReadonlySet<string> = new Set(['Operations', 'Commercial'])
+const FOLDING_GROUPS: ReadonlySet<string> = new Set(['Partners', 'Operations', 'Commercial'])
 /** The phone tabs, in order of preference: the first three this administrator may open. */
 const TAB_PREFERENCE = ['/admin/overview', '/admin/facilities', '/admin/principals', '/admin/audit', '/admin/approvals', '/admin/applications']
 const TAB_LABELS: Readonly<Record<string, string>> = { '/admin/principals': 'Users', '/admin/applications': 'Applications' }
@@ -330,6 +337,22 @@ export function App() {
               <Route path="controls" element={<Area path="/admin/controls" actor={actor}><ControlsPage actor={actor} /></Area>} />
               <Route path="pricing" element={<Area path="/admin/pricing" actor={actor}><PricingPage actor={actor} /></Area>} />
               <Route path="demos" element={<Area path="/admin/demos" actor={actor}><DemosPage actor={actor} /></Area>} />
+              <Route path="partners" element={<Navigate to="/admin/partners/overview" replace />} />
+              <Route path="partners/overview" element={<Area path="/admin/partners/overview" actor={actor}><PartnerOverviewPage /></Area>} />
+              <Route path="partners/members" element={<Area path="/admin/partners/members" actor={actor}><PartnerMembersPage actor={actor} /></Area>} />
+              {/* The ops email's link to a partner who accepted the agreement (contract section 11). */}
+              <Route path="partners/members/:memberId" element={<Area path="/admin/partners/members" actor={actor}><PartnerMemberPage actor={actor} /></Area>} />
+              <Route path="partners/facilities" element={<Area path="/admin/partners/facilities" actor={actor}><PartnerFacilitiesPage actor={actor} /></Area>} />
+              <Route path="partners/facilities/:leadId" element={<Area path="/admin/partners/facilities" actor={actor}><PartnerFacilityPage actor={actor} /></Area>} />
+              <Route path="partners/sales" element={<Area path="/admin/partners/sales" actor={actor}><PartnerSalesPage actor={actor} /></Area>} />
+              <Route path="partners/commissions" element={<Area path="/admin/partners/commissions" actor={actor}><PartnerCommissionsPage actor={actor} /></Area>} />
+              <Route path="partners/payments" element={<Area path="/admin/partners/payments" actor={actor}><PartnerPaymentsPage actor={actor} /></Area>} />
+              <Route path="partners/payments/:paymentId" element={<Area path="/admin/partners/payments" actor={actor}><PartnerPaymentPage actor={actor} /></Area>} />
+              <Route path="partners/catalogue" element={<Area path="/admin/partners/catalogue" actor={actor}><PartnerCataloguePage actor={actor} /></Area>} />
+              <Route path="partners/agreements" element={<Area path="/admin/partners/agreements" actor={actor}><PartnerAgreementsPage actor={actor} /></Area>} />
+              <Route path="partners/reports" element={<Area path="/admin/partners/reports" actor={actor}><PartnerReportsPage /></Area>} />
+              <Route path="partners/activity" element={<Area path="/admin/partners/activity" actor={actor}><PartnerActivityPage /></Area>} />
+              <Route path="partners/settings" element={<Area path="/admin/partners/settings" actor={actor}><PartnerSettingsPage actor={actor} /></Area>} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </div>
@@ -346,6 +369,10 @@ const ADMIN_ICONS: Readonly<Record<string, Icon>> = {
   '/admin/reviews': ScanFace, '/admin/clinicians': Stethoscope, '/admin/audit': ScrollText, '/admin/security': Lock,
   '/admin/system-health': HeartPulse, '/admin/operations': Activity, '/admin/integrations': Blocks, '/admin/controls': SlidersHorizontal,
   '/admin/pricing': CircleDollarSign, '/admin/demos': Megaphone,
+  '/admin/partners/overview': Handshake, '/admin/partners/members': Users, '/admin/partners/facilities': Store,
+  '/admin/partners/sales': Receipt, '/admin/partners/commissions': Coins, '/admin/partners/payments': Wallet,
+  '/admin/partners/catalogue': Tags, '/admin/partners/agreements': FileSignature, '/admin/partners/reports': FileSpreadsheet,
+  '/admin/partners/activity': History, '/admin/partners/settings': Settings2,
 }
 
 /** Warn before the idle or absolute expiry the server last reported. */

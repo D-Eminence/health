@@ -7,6 +7,7 @@
  * - PageState: loading, error with Retry, and empty, designed once (visibility of system status; every screen's states).
  * - ConfirmSheet: a consequential action names what it acts on and what happens, before it happens (error prevention,
  *   reversal; clinical safety: confirm the patient).
+ * - SuccessModal: after a saved change, what was done and what happens next, closed with Done.
  * - PatientBanner: name, Health ID, date of birth, age and sex on every clinical screen (wrong-patient prevention).
  * - Value / Flag: a measurement always with its unit, and an abnormal one said in words with an icon, not colour alone.
  */
@@ -114,6 +115,20 @@ export function ConfirmSheet({ open, onClose, title, subject, effect, undo, conf
       {children}
       {undo ? <p className="m-0 text-caption text-ink-3">{undo}</p> : null}
     </div>
+  </Modal>
+}
+
+/**
+ * After a change is saved, a dialog that says what was done and what happens next (the Partner Hub's defect 13: its
+ * success modal was never shown). One primary Done closes it; an `action` (Resend invitation) may sit before Done.
+ * Escape, the backdrop and Close close it too; focus goes back to what opened it.
+ */
+export function SuccessModal({ open, onClose, title, children, action }: {
+  open: boolean; onClose: () => void; title: string; children: ReactNode; action?: ReactNode
+}) {
+  return <Modal open={open} onClose={onClose} title={title} size="sm"
+    footer={<>{action}<Button variant="primary" onClick={onClose}>Done</Button></>}>
+    <div className="flex flex-col gap-3 text-body text-ink [&_p]:m-0">{children}</div>
   </Modal>
 }
 

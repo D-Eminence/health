@@ -37,8 +37,17 @@ const STAFF_PRODUCT_HOSTNAMES: Record<string, StaffProduct> = {
   'outreach.staging.healthidentitydirectory.com': { key: 'outreach', hostname: 'outreach.staging.healthidentitydirectory.com', route: STAFF_PRODUCT_ROUTES.outreach },
 }
 
-/** Every staff product and admin host of each deployment, as the dev and preview servers allow them. */
-export const PORTAL_HOSTNAMES: readonly string[] = [...Object.keys(STAFF_PRODUCT_HOSTNAMES), ...PLATFORM_ADMIN_HOSTNAMES]
+/**
+ * The Partner Hub's hosts (hid-system EARN-1, contract section 3; owner Q301 A): partner-web, a host mode of this portal
+ * (Q-O13 A). Only these open it: no other page of the portal is served there, and it is served nowhere else.
+ */
+const PARTNER_HOSTNAMES: readonly string[] = ['earn.healthidentitydirectory.com', 'earn.staging.healthidentitydirectory.com']
+
+/** The Partner Hub's product name, in page titles. */
+export const PARTNER_PRODUCT_NAME = 'Health ID Partner Hub'
+
+/** Every staff product, admin and partner host of each deployment, as the dev and preview servers allow them. */
+export const PORTAL_HOSTNAMES: readonly string[] = [...Object.keys(STAFF_PRODUCT_HOSTNAMES), ...PLATFORM_ADMIN_HOSTNAMES, ...PARTNER_HOSTNAMES]
 
 function normalizeHostname(hostname: string): string {
   return hostname.trim().toLowerCase().replace(/\.+$/, '')
@@ -398,6 +407,11 @@ export function isStaffProductRoute(pathname: string): boolean {
 
 export function isPlatformAdminHostname(hostname: string): boolean {
   return PLATFORM_ADMIN_HOSTNAMES.includes(normalizeHostname(hostname))
+}
+
+/** Whether this is a Partner Hub host (earn.), where the portal opens partner-web and nothing else. */
+export function isPartnerHostname(hostname: string): boolean {
+  return PARTNER_HOSTNAMES.includes(normalizeHostname(hostname))
 }
 
 export function isPlatformAdminRoute(pathname: string): boolean {
