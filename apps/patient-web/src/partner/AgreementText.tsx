@@ -55,10 +55,16 @@ export function agreementBlocks(markdown: string): Block[] {
   return blocks
 }
 
-/** `**bold**` within a line, the rest as plain text. */
+/** Text with its line breaks kept as line breaks. */
+function broken(text: string): ReactNode[] {
+  return text.split('\n').map((line, at) => <Fragment key={at}>{at > 0 && <br />}{line}</Fragment>)
+}
+
+/** `**bold**`, which may run over a line break inside a paragraph, the rest as plain text. */
 function inline(text: string): ReactNode[] {
   return text.split(/(\*\*[^*]+\*\*)/g).filter(Boolean).map((part, index) =>
-    /^\*\*[^*]+\*\*$/.test(part) ? <strong key={index}>{part.slice(2, -2)}</strong> : part)
+    /^\*\*[^*]+\*\*$/.test(part) ? <strong key={index}>{broken(part.slice(2, -2))}</strong>
+      : <Fragment key={index}>{broken(part)}</Fragment>)
 }
 
 const HEADING_TAGS = ['h3', 'h4', 'h5', 'h6'] as const
@@ -80,7 +86,7 @@ export function AgreementText({ markdown }: { markdown: string }) {
           {block.items.map((item, at) => <li key={at} value={item.number ?? undefined}>{inline(item.text)}</li>)}
         </Tag>
       }
-      return <p key={index} className="m-0">{block.lines.map((line, at) => <Fragment key={at}>{at > 0 && <br />}{inline(line)}</Fragment>)}</p>
+      return <p key={index} className="m-0">{inline(block.lines.join('\n'))}</p>
     })}
   </div>
 }

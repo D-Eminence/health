@@ -112,4 +112,12 @@ describe('the agreement text drawer', () => {
     expect([...container.querySelectorAll('ol > li')].map(item => [(item as HTMLLIElement).value, item.textContent]))
       .toEqual([[3, 'Third step'], [4, 'Fourth step']])
   })
+
+  it('draws bold that runs over a line break as bold, the break kept, with no stars left', () => {
+    const { container } = render(<AgreementText markdown={'Before **first line\nsecond line** after\nlast <b>line</b>'} />)
+    const bold = container.querySelector('p > strong')!
+    expect(bold.innerHTML).toBe('first line<br>second line')
+    expect(container.querySelector('p')!.innerHTML).toBe('Before <strong>first line<br>second line</strong> after<br>last &lt;b&gt;line&lt;/b&gt;')
+    expect(container.textContent).not.toContain('*')
+  })
 })
