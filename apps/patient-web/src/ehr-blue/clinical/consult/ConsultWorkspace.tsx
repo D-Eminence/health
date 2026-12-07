@@ -2,6 +2,7 @@ import { Outlet, Route, Routes } from 'react-router-dom'
 import { ChartProvider, useChart } from '../parts/chart'
 import { Workspace } from '../parts/Workspace'
 import type { EhrBluePageStatus } from '../types'
+import { ChartConsultationsProvider } from './chartConsultations'
 import { EncounterList, useLinkedOrder } from './EncounterList'
 import { EncounterPage } from './EncounterPage'
 import { NewConsultation } from './NewConsultation'
@@ -41,15 +42,16 @@ export function ConsultWorkspace() {
  * The list and a visit share today's chart sections, mounted once below either page, so moving between them reads none
  * of them again, as today's Clinical page keeps them mounted while an encounter is chosen. Nothing while the list hands
  * Home's order link on to the order's page (it reads nothing on the way); TodaySections itself shows nothing but in
- * direct care.
+ * direct care. What the list and a consultation read of the patient's consultations and notes is shared with the sections
+ * (chartConsultations), so the paper-record notes line reads only what they have not.
  */
 function WithChartSections() {
   const chart = useChart()
   const linked = useLinkedOrder(chart)
   return (
-    <>
+    <ChartConsultationsProvider scope={chart ? JSON.stringify([chart.facilityId, chart.patientId]) : ''}>
       <Outlet />
       {chart && !linked ? <TodaySections chart={chart} /> : null}
-    </>
+    </ChartConsultationsProvider>
   )
 }
