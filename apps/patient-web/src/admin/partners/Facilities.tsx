@@ -58,7 +58,7 @@ export function PartnerFacilitiesPage({ actor }: { actor: AdminActor }) {
         <Button type="submit">Search</Button>
       </form>
       <Field label="Progress" htmlFor="partner-lead-progress">
-        <Select id="partner-lead-progress" value={filters.progress} onChange={event => setFilters({ progress: event.target.value, page: '' })}>
+        <Select id="partner-lead-progress" value={progress ?? ''} onChange={event => setFilters({ progress: event.target.value, page: '' })}>
           <option value="">Any</option>
           {ONBOARDING_STATUSES.map(status => <option key={status} value={status}>{ONBOARDING_WORDS[status]}</option>)}
         </Select>

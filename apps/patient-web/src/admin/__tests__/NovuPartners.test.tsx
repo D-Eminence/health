@@ -416,6 +416,8 @@ describe('Partner Hub admin: review follow-ups', () => {
     await waitFor(() => expect(calls.some(call => call.path === `${BASE}/leads`)).toBe(true))
     const reads = calls.filter(call => call.path === `${BASE}/leads`).map(call => new URLSearchParams(call.search))
     expect(reads.every(query => !query.has('onboardingStatus') && !query.has('status'))).toBe(true)
+    expect((screen.getByLabelText('Progress') as HTMLSelectElement).value).toBe('')
+    expect((screen.getByRole('option', { name: 'Any' }) as HTMLOptionElement).selected).toBe(true)
   })
 
   it('offers and names a test field agent’s own master in the team pickers', async () => {
