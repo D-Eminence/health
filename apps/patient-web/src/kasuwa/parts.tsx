@@ -184,13 +184,18 @@ export function Flag({ level, text }: { level: FlagLevel; text?: string }) {
   return <span className={cx('inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-semibold', f.tone)}><f.icon className="size-3" aria-hidden />{text ?? f.text}</span>
 }
 
-/** A measurement with its unit, always; its flag when it is out of range. Decimals keep a leading zero. */
-export function Value({ value, unit, flag, label }: { value: number | string | null | undefined; unit?: string | null; flag?: FlagLevel | null; label?: string }) {
+/**
+ * A measurement with its unit, always; its flag when it is out of range. Decimals keep a leading zero. `lines` keeps the
+ * line breaks of a value typed as text (a full blood count written one value per line), one line per break.
+ */
+export function Value({ value, unit, flag, label, lines }: {
+  value: number | string | null | undefined; unit?: string | null; flag?: FlagLevel | null; label?: string; lines?: boolean
+}) {
   if (value === null || value === undefined || value === '') return <span className="text-ink-3">Not recorded</span>
   const shown = typeof value === 'number' ? (Math.abs(value) < 1 && value !== 0 ? value.toFixed(value.toString().split('.')[1]?.length ?? 1).replace(/^(-?)\./, '$10.') : String(value)) : value
   return <span className="inline-flex flex-wrap items-baseline gap-1.5">
     {label ? <span className="text-ink-3">{label}</span> : null}
-    <span className="font-semibold text-ink tabular">{shown}</span>{unit ? <span className="text-ink-2">{unit}</span> : null}
+    <span className={cx('font-semibold text-ink tabular', lines && 'whitespace-pre-line')}>{shown}</span>{unit ? <span className="text-ink-2">{unit}</span> : null}
     {flag ? <Flag level={flag} /> : null}
   </span>
 }

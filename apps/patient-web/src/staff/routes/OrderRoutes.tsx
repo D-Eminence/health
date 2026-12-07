@@ -305,7 +305,7 @@ function WithdrawnResults({ id, lines }: { id: string; lines: readonly Withdrawn
           else next.add(line.key)
           return next
         })}>{open ? 'Hide the withdrawn value' : 'Show the withdrawn value'}</Button>
-        {open && <span id={valueId} className="staff-withdrawn-value"> {line.value}</span>}</>}
+        {open && <span id={valueId} className="staff-withdrawn-value staff-multiline"> {line.value}</span>}</>}
     </li>
   })}</ul>
 }
@@ -410,7 +410,7 @@ export function OrderRoutePanel({ id, kind, route, context, canWithdraw, onWithd
           <p>{attestedText(view.attestation.attestedByName, view.attestation.attestedAt, context.patient,
             view.attestation.receivingFacilityName ?? viewFacility)}</p>
           {withdrawn && withdrawn.length > 0 ? <WithdrawnResults id={`${id}-${view.id}`} lines={withdrawn} />
-            : returns.length > 0 ? <ul className="staff-order-notes">{returns.map((line, at) => <li key={at}>{line}</li>)}</ul>
+            : returns.length > 0 ? <ul className={lab ? 'staff-order-notes staff-multiline' : 'staff-order-notes'}>{returns.map((line, at) => <li key={at}>{line}</li>)}</ul>
               : view.effectiveState === 'accepted' ? <p className="staff-muted">Nothing has come back from {viewFacility} yet.</p> : null}
         </div>
       })}

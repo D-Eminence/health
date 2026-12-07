@@ -412,6 +412,8 @@ export function DischargeSummaryPaper({ summary }: { readonly summary: Discharge
 export interface LabPaperLine {
   readonly key: string
   readonly value: string
+  /** A value typed as text: printed one line per line break, as it was typed. */
+  readonly text: boolean
   readonly range: string
   readonly flag: string
   readonly released: string
@@ -432,7 +434,7 @@ export function labPaperLines(results: ReadonlyArray<{ readonly id: string; read
       ? revision.numericValue == null ? 'Not recorded' : [String(revision.numericValue), revision.unit ?? ''].filter(Boolean).join(' ')
       : revision.textValue ?? 'Not recorded'
     return [{
-      key: result.id, value, range: revision.referenceRange ?? '', flag: FLAG_WORDS[revision.abnormalFlag] ?? '',
+      key: result.id, value, text: revision.resultType === 'text', range: revision.referenceRange ?? '', flag: FLAG_WORDS[revision.abnormalFlag] ?? '',
       released: formatWhen(revision.releasedAt ?? null),
     }]
   })
@@ -453,7 +455,7 @@ export function LabResultPaper({ facility, patient, test, lines, printedAt }: {
         <table>
           <thead><tr><th>Result</th><th>Normal range</th><th>Flag</th><th>Released</th></tr></thead>
           <tbody>{lines.map(line => (
-            <tr key={line.key}><td><strong>{line.value}</strong></td><td>{line.range}</td><td>{line.flag}</td><td>{line.released}</td></tr>
+            <tr key={line.key}><td><strong className={line.text ? 'hid-clinical-paper-lines' : undefined}>{line.value}</strong></td><td>{line.range}</td><td>{line.flag}</td><td>{line.released}</td></tr>
           ))}</tbody>
         </table>
       </section>
