@@ -3,16 +3,16 @@
   "declared": true,
   "backend_contract": "novu-v1",
   "reviewed_by": "D-Eminence",
-  "review_reference": "Each service pinned to its live source_commit. All nine: backend release K (backend-47386134751-1-90f2cdfc63d5c322, hid-system#402), built from ed7cbf7b and deployed 2026-12-04 17:37 UTC; its deploy redeployed identity-api, notification-api, ehr-api, lab-api, pharmacy-api, ocr-api, outreach-api, notification-worker, event-dispatcher, ocr-worker, support-api and gateway. Re-pin under standing approval Q94 4/5.",
+  "review_reference": "Each service pinned to its live source_commit. All nine: backend release Q304 (backend-47490330913-1-8ae0c79f43e4512d, hid-system#394), built from 2a4b3229 and deployed 2026-12-05 06:59 UTC; its deploy redeployed identity-api, notification-api, ehr-api, lab-api, pharmacy-api, ocr-api, outreach-api, notification-worker, event-dispatcher, ocr-worker, support-api and gateway. Re-pin under standing approval Q94 4/5.",
   "backend_commits": {
-    "gateway": "ed7cbf7b31d4ae0cc8eacae3b44515f93ccf052a",
-    "identity-api": "ed7cbf7b31d4ae0cc8eacae3b44515f93ccf052a",
-    "ehr-api": "ed7cbf7b31d4ae0cc8eacae3b44515f93ccf052a",
-    "lab-api": "ed7cbf7b31d4ae0cc8eacae3b44515f93ccf052a",
-    "pharmacy-api": "ed7cbf7b31d4ae0cc8eacae3b44515f93ccf052a",
-    "ocr-api": "ed7cbf7b31d4ae0cc8eacae3b44515f93ccf052a",
-    "outreach-api": "ed7cbf7b31d4ae0cc8eacae3b44515f93ccf052a",
-    "support-api": "ed7cbf7b31d4ae0cc8eacae3b44515f93ccf052a",
-    "notification-api": "ed7cbf7b31d4ae0cc8eacae3b44515f93ccf052a"
+    "gateway": "2a4b32295812458bd5f7ff51196d0e66857a02f4",
+    "identity-api": "2a4b32295812458bd5f7ff51196d0e66857a02f4",
+    "ehr-api": "2a4b32295812458bd5f7ff51196d0e66857a02f4",
+    "lab-api": "2a4b32295812458bd5f7ff51196d0e66857a02f4",
+    "pharmacy-api": "2a4b32295812458bd5f7ff51196d0e66857a02f4",
+    "ocr-api": "2a4b32295812458bd5f7ff51196d0e66857a02f4",
+    "outreach-api": "2a4b32295812458bd5f7ff51196d0e66857a02f4",
+    "support-api": "2a4b32295812458bd5f7ff51196d0e66857a02f4",
+    "notification-api": "2a4b32295812458bd5f7ff51196d0e66857a02f4"
   }
 }

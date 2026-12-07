@@ -173,8 +173,14 @@ describe('rows 3 and 3b: the Vitals card on the consultation page', () => {
       fireEvent.change(within(form).getByLabelText(labelled('Reason for correction')), { target: { value: 'Repeat reading' } })
       fireEvent.click(within(form).getByRole('button', { name: 'Save correction' }))
     }
+    // The page reads the vitals in an effect after the heading shows: a vital changed on the server is changed only
+    // once the card shows the vital as first read, not before that read is made.
+    const loaded = async () => {
+      await openVisit()
+      await card('Vitals').findByRole('button', { name: 'Correct these vitals' })
+    }
     api.correctVital.mockRejectedValueOnce(new HidApiError(412, 'Changed', { code: 'PRECONDITION_FAILED' }))
-    await openVisit()
+    await loaded()
     // Entered in error since it was loaded: the 412's read again finds it so.
     vitals = [{ ...VITAL, status: 'entered_in_error', rowVersion: '2' }]
     await attempt()
@@ -183,10 +189,12 @@ describe('rows 3 and 3b: the Vitals card on the consultation page', () => {
     staff.activePatient = activePatient()
     vitals = [VITAL]
     api.correctVital.mockRejectedValueOnce(new HidApiError(412, 'Changed', { code: 'PRECONDITION_FAILED' }))
-    await openVisit()
+    await loaded()
     vitals = [{ ...VITAL, rowVersion: '2' }]
     await attempt()
     expect(await card('Vitals').findByText(/^These vitals changed since they were loaded, so the correction was not saved/)).toBeTruthy()
+    // Both corrections were sent with the version first read, which the 412 refused.
+    expect(api.correctVital.mock.calls.map(call => (call[4] as { expectedRowVersion: number }).expectedRowVersion)).toEqual([1, 1])
   })
 
   it('offers no correction without vitals write, under a read-only grant, or for vitals entered in error', async () => {
