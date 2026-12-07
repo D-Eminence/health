@@ -43,7 +43,7 @@ beforeEach(() => {
 describe('provider registration', () => {
   it('keeps NIN entry disabled when the backend reports deferred verification', async () => {
     render(<MemoryRouter><Registration /></MemoryRouter>)
-    expect(await screen.findByText('NIN checks are off')).toBeTruthy()
+    expect(await screen.findByText('NIN checks are off at this facility')).toBeTruthy()
     expect(screen.getByText(/New registrations can’t start until they’re back on/)).toBeTruthy()
     expect(screen.queryByLabelText(/NIN \(11 digits\)/)).toBeNull()
     expect(api.resolveNin).not.toHaveBeenCalled()
@@ -59,7 +59,7 @@ describe('provider registration', () => {
       patient: { patientId, hid: 'HID-ABCDEFG' },
     })
     render(<MemoryRouter><Registration /></MemoryRouter>)
-    await screen.findByText('NIN checks are off')
+    await screen.findByText('NIN checks are off at this facility')
     // Continuing a registration from its ID is a small disclosure under the heading.
     fireEvent.click(screen.getByText('Continue a registration'))
     fireEvent.change(screen.getByRole('textbox', { name: /^Registration ID/ }), { target: { value: caseId } })

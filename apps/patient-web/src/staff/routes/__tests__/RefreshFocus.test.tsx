@@ -240,7 +240,7 @@ describe('registration', () => {
 
   it('Check again', async () => {
     render(<MemoryRouter><Registration /></MemoryRouter>)
-    await screen.findByText('NIN checks are off')
+    await screen.findByText('NIN checks are off at this facility')
     await expectRefreshKeepsFocus(screen.getByRole('button', { name: 'Check again' }), api.registrationCapabilities,
       { nin: { enabled: false, state: 'disabled' }, newPatientRegistrationRequiresNin: true })
   })
