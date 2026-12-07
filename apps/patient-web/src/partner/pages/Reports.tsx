@@ -8,7 +8,7 @@ import { partnerApi } from '../api'
 import { columnHeading, reportCsv, shownColumns, type ReportCell, type ReportRow } from '../csv'
 import { REPORT_KINDS, type MemberType, type OnboardingStatus, type PaymentStatus, type ReportKind } from '../types'
 import { Cell, DataTable, DateRange, day, money, PartnerPage, ReadState, usePartnerRead } from '../ui'
-import { EARNING_KIND_WORDS, facilityName, MEMBER_TYPE_WORDS, methodWords, ONBOARDING_WORDS, partnerProblem, PAYMENT_STATUS_WORDS } from '../words'
+import { EARNING_KIND_WORDS, MEMBER_TYPE_WORDS, methodWords, ONBOARDING_WORDS, partnerProblem, PAYMENT_STATUS_WORDS } from '../words'
 
 /** The seven reports of contract 9.1, by name. */
 export const REPORT_WORDS: Readonly<Record<ReportKind, string>> = {
@@ -31,8 +31,6 @@ export function readableRow(row: ReportRow): ReportRow {
   const type = text('memberType'); if (type) out.memberType = MEMBER_TYPE_WORDS[type as MemberType] ?? type
   const status = text('status'); if (status) out.status = status === 'active' ? 'Active' : status === 'inactive' ? 'Not active' : status
   const method = text('paymentMethod'); if (method) out.paymentMethod = methodWords(method)
-  // A facility named on a row that is not this network's to name now (its field agent moved): moved, never a blank.
-  if ('leadName' in row) out.leadName = facilityName(text('leadName'))
   return out
 }
 

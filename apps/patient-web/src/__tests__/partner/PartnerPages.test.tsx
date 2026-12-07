@@ -153,15 +153,6 @@ describe('a facility that moved to another network', () => {
     expect(within(screen.getByText('Moved to another network').closest('tr')!).getByText('₦1,000.00')).toBeTruthy()
     expectPlainWords()
   })
-
-  it('names it as moved on a report row and in the CSV', async () => {
-    const { readableRow } = await import('../../partner/pages/Reports')
-    expect(readableRow({ leadId: MOVED_LEAD_ID, leadName: null, earnedKobo: 750000 }))
-      .toEqual({ leadId: MOVED_LEAD_ID, leadName: 'Moved to another network', earnedKobo: 750000 })
-    expect(readableRow({ leadName: 'Example Clinic' })).toEqual({ leadName: 'Example Clinic' })
-    expect(reportCsv([readableRow({ leadId: MOVED_LEAD_ID, leadName: null, earnedKobo: 750000 })]))
-      .toBe('\uFEFFLead name,Earned (₦)\r\nMoved to another network,7500.00\r\n')
-  })
 })
 
 describe('reports', () => {
