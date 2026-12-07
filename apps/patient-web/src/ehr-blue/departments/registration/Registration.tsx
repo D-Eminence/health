@@ -16,7 +16,7 @@ import { offersWithoutNin, withoutNinInput, withoutNinProblems, type WithoutNinF
 import { HidApiError } from '@hid/http'
 import { Drawer } from '../../../kasuwa/interactive'
 import { RegistrationRecord } from './RegistrationRecord'
-import { NIN_ALREADY_LINKED, NIN_LINKED, ninForLink, verifyNinRefusal } from './verifyNinLater'
+import { LINK_NIN_OFF_HERE, LINK_PROVIDER_DOWN, NIN_ALREADY_LINKED, NIN_LINKED, ninForLink, verifyNinRefusal } from './verifyNinLater'
 import {
   DESK_PREFIX, FIELD, START_HEADING, type Availability, type CaseLoading, type ListedFacts, type ReviewAction, type ShownError, type VisitCase,
 } from './registrationModel'
@@ -225,18 +225,20 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
   }, [facilityId])
 
   // Registration.tsx 98-108: Check again.
-  async function refreshCapabilities() {
+  async function refreshCapabilities(): Promise<RegistrationCapabilities | null> {
     setCapabilityError('')
     setCapabilityLoading(true)
     try {
       const value = await staffApi.registrationCapabilities(facilityId)
-      if (!live.current) return
+      if (!live.current) return null
       setCapabilities(value)
       // On the new form, Check again stands in for the form until a read answers: the form takes its place, so focus
       // goes to the form's heading if it was on the button.
       if (viewKind.current === 'new') setFocusRequest({ id: START_HEADING, ifLost: true })
+      return value
     } catch (caught) {
       if (live.current) setCapabilityError(safeError(caught, CAPABILITY_FAILED))
+      return null
     } finally { if (live.current) { setCapabilityLoading(false); setCapabilityAnswered(true) } }
   }
 
@@ -530,7 +532,14 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
       if (refused.newKey) verifyKey.clear()
       if (refused.verified) { addNin(patientId); setFocusRequest({ ifLost: true }) }
       // NIN checks may have been switched off: whether to offer the form at all is read again.
-      if (refused.recheck && !capabilityLoading) void refreshCapabilities()
+      if (refused.recheck && !capabilityLoading) {
+        void refreshCapabilities().then(value => {
+          // The gateway's 503 turned out to be NIN checks switched off at this facility: the refusal says so too, not
+          // "try again in a minute" over a line that says they are off.
+          if (value?.nin.enabled !== false) return
+          setError(shown => shown?.at === 'verifyNin' && shown.text === LINK_PROVIDER_DOWN ? { text: LINK_NIN_OFF_HERE, at: 'verifyNin' } : shown)
+        })
+      }
     } finally { if (live.current) { setBusy(false); setVerifying(false) } }
   }
 

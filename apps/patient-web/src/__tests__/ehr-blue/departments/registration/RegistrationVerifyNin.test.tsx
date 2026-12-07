@@ -326,8 +326,19 @@ describe('Verify NIN on a registration without a NIN', () => {
     await send(NIN)
     await waitFor(() => expect(api.registrationCapabilities).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(within(actions()).getByText(OFF_HERE_LINE)).toBeTruthy())
-    expect(screen.getByRole('alert').textContent).toBe(`${TITLE}NIN checks are not available right now. Try again in a minute.`)
+    // The refusal agrees with the line under it: switched off here, not "try again in a minute".
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(`${TITLE}NIN checks are off at this facility.`))
     expect(screen.queryByRole('form', { name: 'Verify NIN' })).toBeNull()
+  })
+
+  it('keeps "try again in a minute" when the read again finds NIN checks on but not answering', async () => {
+    api.linkPatientNin.mockRejectedValue(new HidApiError(503, 'x', { code: 'UPSTREAM_UNAVAILABLE' }))
+    await openForm()
+    api.registrationCapabilities.mockResolvedValue(NIN_DOWN)
+    await send(NIN)
+    await waitFor(() => expect(api.registrationCapabilities).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(within(actions()).getByText(OFF_LINE)).toBeTruthy())
+    expect(screen.getByRole('alert').textContent).toBe(`${TITLE}NIN checks are not available right now. Try again in a minute.`)
   })
 
   it('marks nothing when Identity says the patient already has a NIN in words this page does not know', async () => {

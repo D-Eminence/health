@@ -124,6 +124,9 @@ describe('Register without a NIN', () => {
     const reason = drawer.getByLabelText(/^Why is there no NIN/) as HTMLSelectElement
     expect([...reason.options].map(option => option.value)).toEqual(['', ...REASONS])
     expect([...reason.options].map(option => option.textContent)).not.toContain('no_nin')
+    // The reason a desk with NIN checks switched off picks reads as neither an outage nor "right now".
+    const unavailable = [...reason.options].find(option => option.value === 'nin_service_unavailable')
+    expect(unavailable?.textContent).toBe('NIN checks can’t be done here')
     expect((drawer.getByLabelText(/^Phone/) as HTMLInputElement).required).toBe(true)
   })
 

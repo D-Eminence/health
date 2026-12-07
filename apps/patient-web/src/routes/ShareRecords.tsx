@@ -221,7 +221,7 @@ function ShareFlow() {
       const answer = await api.createShareInvitation(body, inviteKey(body))
       setInvited({ ...answer, email: address }); go('invited')
     } catch (cause) {
-      // Identity's format rule is looser than inviteEmailProblem's, which this address has passed: so its refusal here is
+      // Identity's format rule is no stricter than inviteEmailProblem's, which this address has passed: so its refusal here is
       // of an address this account may not invite (hid-system 0098 G4, 0123 G4q), not of the format, and is said so.
       if (isHidApiError(cause) && cause.code === 'SHARE_INVITATION_EMAIL_INVALID') { setEmailProblem(INVITE_EMAIL_NOT_ALLOWED); refuseField(fromField) }
       else failWith(cause, 'The invitation could not be sent. Please try again.')

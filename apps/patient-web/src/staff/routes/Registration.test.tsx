@@ -1,3 +1,4 @@
+import { HidApiError } from '@hid/http'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Registration } from './Registration'
@@ -103,5 +104,27 @@ describe('provider registration', () => {
     expect(firstCall?.[2]).toBe(secondCall?.[2])
     await screen.findByText('NIN checked. See the result below.')
     expect(nin.value).toBe('')
+  })
+
+  it('says NIN checks are off at this facility when Identity refuses the NIN check for that, and a wait when its NIN service is not answering', async () => {
+    api.registrationCapabilities.mockResolvedValue({
+      nin: { enabled: true, state: 'test-only' }, newPatientRegistrationRequiresNin: true,
+    })
+    api.resolveNin
+      .mockRejectedValueOnce(new HidApiError(503, 'x', { code: 'NIN_PROVIDER_UNAVAILABLE', detail: 'NIN verification is not configured' }))
+      .mockRejectedValueOnce(new HidApiError(503, 'x', { code: 'NIN_PROVIDER_UNAVAILABLE',
+        detail: 'The NIN service is not answering right now. Please try again in a minute.' }))
+    render(<MemoryRouter><Registration /></MemoryRouter>)
+    fireEvent.change(await screen.findByLabelText(/NIN \(11 digits\)/), { target: { value: '12345678901' } })
+    fireEvent.change(screen.getByLabelText(/First name/), { target: { value: 'Amina' } })
+    fireEvent.change(screen.getByLabelText(/Last name/), { target: { value: 'Example' } })
+    fireEvent.change(screen.getByLabelText(/Date of birth/), { target: { value: '1990-01-02' } })
+    fillDesk()
+    fireEvent.click(screen.getByRole('button', { name: 'Check NIN' }))
+    expect(await screen.findByText('NIN checks are off at this facility.')).toBeTruthy()
+    expect(screen.queryByText(/Health ID isn’t available/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Check NIN' }))
+    expect(await screen.findByText('NIN checks are not available right now. Try again in a minute.')).toBeTruthy()
+    expect(screen.queryByText('NIN checks are off at this facility.')).toBeNull()
   })
 })

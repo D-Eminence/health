@@ -183,6 +183,20 @@ describe('HE-05 and HE-09: add refusals said where they happen', () => {
     expect(screen.getByText('Like 0803 123 4567 or +234 803 123 4567.')).toBeTruthy()
   })
 
+  it('says a phone number this account may not use in its own words, beside the example, never as a format error', async () => {
+    serve({ offer: { delivery: true, channels: ['sms'] }, listed: [] },
+      () => problem(400, 'EMERGENCY_CONTACT_DESTINATION_NOT_ALLOWED', 'Refused'))
+    await press(await screen.findByRole('button', { name: 'Add emergency contact' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Ada Obi' } })
+    const field = screen.getByRole('textbox', { name: 'Phone number' })
+    fireEvent.change(field, { target: { value: '0803 123 4567' } })
+    await press(screen.getByRole('button', { name: 'Save contact' }))
+    await waitFor(() => expect(field.getAttribute('aria-invalid')).toBe('true'))
+    expect(described(field)).toBe('This phone number can’t be used as an emergency contact for this account. Use a different one.'
+      + ' | Like 0803 123 4567 or +234 803 123 4567.')
+    expect(screen.queryByText('Enter a valid phone number.')).toBeNull()
+  })
+
   it('says the limit of 5, closes the form and reads the list again', async () => {
     const { sent } = serve(on([contact()]), () => problem(409, 'EMERGENCY_CONTACT_LIMIT_REACHED', 'You can keep up to five emergency contacts'))
     await fillNewContact('ada@example.com')
