@@ -1977,7 +1977,8 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
 
   // The Partner Hub's administration in the admin console (hid-system EARN-1, contract section 10; proposed until
   // hid-system serves them). Every route also needs platform.admin.access. With PARTNER_HUB_ENABLED off they stay served,
-  // except member create and invitation resend for a non-QA member and the import, which answer 503.
+  // except member create and invitation resend for a non-QA member, which answer 503. The contract's one-time import
+  // (POST /imports, function 66) is not registered: the owner chose to start fresh (Q-O8 A, 4 Dec), so no screen sends it.
   proposed(r('admin.partnerOverview','admin',`${ADMIN_PARTNERS}/overview`,G,false,PARTNER_READ('GET'),
     `${EARN_1} Query includeQa. { counts, earnings, registrations (6 months), aggregatorPerformance }.`)),
   proposed(r('admin.partnerMembers','admin',`${ADMIN_PARTNERS}/members`,G,false,PARTNER_READ('GET'),EARN_ADMIN_LIST)),
@@ -2051,9 +2052,6 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     `${EARN_1} Query memberId, action, from, to.`)),
   proposed(r('admin.partnerReport','admin',`${ADMIN_PARTNERS}/reports/:kind`,G,false,PARTNER_READ('GET'),
     `${EARN_1} The kinds of contract 9.1 over every member; query includeQa.`)),
-  proposed(r('admin.partnerImport','admin',`${ADMIN_PARTNERS}/imports`,P,false,
-    { POST: ['platform.partner.ledger', 'platform.partner.manage'] },
-    `${EARN_1} ${EARN_WRITE} The one-time import { documentSha256, document } (at most 1 MiB); 503 while the flag is off.`)),
 
   r('platform.live','platform','/gateway-health/live',G,true),
   r('platform.ready','platform','/gateway-health/ready',G,true),

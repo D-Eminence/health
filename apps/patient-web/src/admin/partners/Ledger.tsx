@@ -64,7 +64,7 @@ export function PartnerSalesPage({ actor }: { actor: AdminActor }) {
           <td><Link to={`/admin/partners/facilities/${encodeURIComponent(row.leadId)}`}><strong>{row.leadName}</strong></Link>
             {row.description ? <small>{row.description}</small> : null}</td>
           <td>{row.serviceName}</td>
-          <td>{money(row.amountKobo)}{row.source === 'import' ? <small>From the earlier hub</small> : null}</td>
+          <td>{money(row.amountKobo)}</td>
           <td>{money(row.commissions.reduce((total, item) => total + item.commissionAmountKobo, 0))}
             <small>{row.commissions.length === 1 ? '1 commission' : `${row.commissions.length} commissions`}</small></td>
           <td>{row.reference ?? 'None'}</td>
@@ -455,7 +455,6 @@ function PaymentDetails({ payment }: { payment: AdminPaymentRow }) {
         ['Partner', <Link key="member" to={`/admin/partners/members/${encodeURIComponent(payment.memberId)}`}>{payment.memberName}</Link>],
         ['Amount', money(payment.amountKobo)], ['Paid on', day(payment.paymentDate)], ['How', methodWords(payment.paymentMethod)],
         ['Reference', payment.reference ?? 'None'], ['Recorded', moment(payment.createdAt)],
-        payment.source === 'import' ? ['From', 'The earlier hub'] : null,
         payment.notes ? ['Notes', payment.notes] : null,
       ]} />
     </Card>

@@ -6,7 +6,9 @@ import { HID_ENDPOINTS, findEndpoint } from '../registry'
 /**
  * The Partner Hub (hid-system EARN-1, docs/PARTNER_HUB_CONTRACT.md merged as hid-system#360): partner-web's routes of
  * contract sections 8 and 9 under service `partners`, and the admin console's routes of section 10 under `admin`. Every
- * id of the contract's section 16 list is registered, proposed until hid-system serves it. Every id here is fictional.
+ * id of the contract's section 16 list is registered, proposed until hid-system serves it, but the one-time import
+ * (`admin.partnerImport`, POST /imports): the owner chose to start fresh (Q-O8 A, 4 Dec), so no screen sends it.
+ * Every id here is fictional.
  */
 const MEMBER = 'a1000000-0000-4000-8000-0000000000a1'
 const LEAD = 'b2000000-0000-4000-8000-0000000000b2'
@@ -83,16 +85,15 @@ const ADMIN_ROUTES: readonly (readonly [string, string, string, readonly string[
   ['admin.partnerSettingsUpdate', 'PUT', `${ADMIN}/settings`, ['manage']],
   ['admin.partnerActivity', 'GET', `${ADMIN}/activity`, ['read']],
   ['admin.partnerReport', 'GET', `${ADMIN}/reports/:kind`, ['read']],
-  ['admin.partnerImport', 'POST', `${ADMIN}/imports`, ['ledger', 'manage']],
 ]
 
 const PARTNER_AUTH = ['auth.staffLogin', 'auth.session', 'auth.refresh', 'auth.logout', 'auth.otpStart', 'auth.otpVerify',
   'auth.otpComplete']
 
 describe('Partner Hub registry (hid-system EARN-1, contract section 16)', () => {
-  it('registers all 65 ids of section 16, each proposed, with the contract’s path and method', () => {
+  it('registers the 64 ids of section 16 the screens use, each proposed, with the contract’s path and method', () => {
     expect(PARTNER_ROUTES).toHaveLength(25)
-    expect(ADMIN_ROUTES).toHaveLength(40)
+    expect(ADMIN_ROUTES).toHaveLength(39)
     for (const [name, method, path, isPublic] of PARTNER_ROUTES) {
       expect(findEndpoint(name), name).toMatchObject({ service: 'partners', path, methods: [method], status: 'proposed',
         auth: { kind: isPublic ? 'public' : 'authenticated' } })
@@ -106,6 +107,12 @@ describe('Partner Hub registry (hid-system EARN-1, contract section 16)', () => 
     const registered = HID_ENDPOINTS.filter(endpoint => endpoint.service === 'partners' || endpoint.name.startsWith('admin.partner'))
     expect(registered.map(endpoint => endpoint.name).sort())
       .toEqual([...PARTNER_ROUTES, ...ADMIN_ROUTES].map(([name]) => name).sort())
+  })
+
+  it('registers no import of the earlier hub (Q-O8 A: start fresh), so a browser cannot send one', () => {
+    expect(findEndpoint('admin.partnerImport')).toBeUndefined()
+    expect(HID_ENDPOINTS.filter(endpoint => endpoint.path.startsWith(`${ADMIN}/imports`))).toEqual([])
+    expect(() => assertRegisteredBrowserRequest('POST', `${ADMIN}/imports`)).toThrow()
   })
 
   it('says the gate on every partner route but /me, the agreement and its acceptance', () => {

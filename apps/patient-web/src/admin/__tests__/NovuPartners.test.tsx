@@ -309,8 +309,24 @@ describe('Partner Hub admin: agreement and settings', () => {
     const put = calls.find(call => call.method === 'PUT')!
     expect(put.ifMatch).toBe('"3"')
     expect(put.body).toEqual({ organizationName: 'Health ID Partner Hub', supportEmail: 'help@example.test', agreementRequired: true })
-    // The one-time import needs both the ledger and the manage codes.
-    expect(screen.queryByText('Bring in the earlier hub’s records')).toBeNull()
+  })
+
+  it('offers no import of the earlier hub, even with both the ledger and the manage codes (Q-O8 A: start fresh)', async () => {
+    const SETTINGS = { organizationName: 'Health ID Partner Hub', supportEmail: 'partners@example.test', currency: 'NGN',
+      agreementRequired: true, rowVersion: 3, updatedAt: '2026-11-30T09:00:00.000Z' }
+    const calls = serve([...PARTNER_ADMIN, 'platform.partner.ledger'], call => call.path === `${BASE}/settings` ? json(SETTINGS) : undefined)
+    await openAt('/admin/partners/settings')
+    expect(await screen.findByText('Naira')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Edit settings' })).toBeTruthy()
+    expect(screen.queryByText(/earlier hub|import/i)).toBeNull()
+    expect(document.querySelector('input[type="file"]')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Load/ })).toBeNull()
+    expect(calls.some(call => call.path.startsWith(`${BASE}/imports`))).toBe(false)
+    const { visibleNavigation } = await import('../navigation')
+    const settings = visibleNavigation(actor([...PARTNER_ADMIN, 'platform.partner.ledger'])).flatMap(section => section.items)
+      .find(item => item.path === '/admin/partners/settings')
+    expect(settings?.description).toBe('The hub’s name, support email and agreement.')
+    expectPlainScreen()
   })
 })
 

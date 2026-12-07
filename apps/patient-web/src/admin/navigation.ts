@@ -128,7 +128,7 @@ export const NAVIGATION: readonly NavigationSection[] = [
     partnerArea('agreements', 'Partner agreement', 'The agreement partners accept: its versions and who accepted them.'),
     partnerArea('reports', 'Partner reports', 'The hub’s reports over every partner, as a table or a spreadsheet file.'),
     partnerArea('activity', 'Partner activity', 'What partners and Health ID staff did in the Partner Hub.'),
-    partnerArea('settings', 'Partner Hub settings', 'The hub’s name, support email and agreement, and bringing in the earlier hub.'),
+    partnerArea('settings', 'Partner Hub settings', 'The hub’s name, support email and agreement.'),
   ] },
   { title: 'Commercial', items: [
     { path: '/admin/pricing', title: 'Pricing', visible: can('platform.pricing.read'),

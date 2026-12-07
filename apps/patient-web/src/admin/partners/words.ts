@@ -67,10 +67,6 @@ const CODES: Readonly<Record<string, string>> = {
   AGREEMENT_ALREADY_ACTIVE: 'This version is already active.',
   AGREEMENT_SEQUENCE: 'An earlier version must be activated first.',
   REPORT_TOO_LARGE: 'This report is too large. Narrow the dates or filters and try again.',
-  IMPORT_NOT_ALLOWED: 'The earlier hub’s records can only be brought in before any real partner exists.',
-  IMPORT_INVALID: 'The import file has a problem. Run the import script again and use its new file.',
-  IMPORT_SHA_MISMATCH: 'The import file was changed after the script wrote it. Use the file exactly as the script wrote it.',
-  PAYLOAD_TOO_LARGE: 'The import file is too large.',
 }
 
 const STATUSES: Readonly<Partial<Record<number, string>>> = {
@@ -126,7 +122,7 @@ const EVENT_WORDS: Readonly<Record<string, string>> = {
   'adjustment.recorded': 'adjusted a commission', 'payment.recorded': 'recorded a payment',
   'allocation.recorded': 'applied a payment to commissions', 'payment.reversed': 'reversed a payment',
   'service.saved': 'changed a service', 'category.saved': 'changed a kind of facility', 'rule.saved': 'changed a rate',
-  'settings.updated': 'changed the hub’s settings', 'import.loaded': 'brought in the earlier hub’s records',
+  'settings.updated': 'changed the hub’s settings',
 }
 
 export function adminEventWords(event: Pick<AdminEvent, 'action'>): string {

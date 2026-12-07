@@ -42,14 +42,14 @@ export interface RuleRevision {
 }
 
 export interface AdminTransactionRow extends TransactionRow {
-  notes: string; source: 'manual' | 'import'; recordedByAccountId: string | null; previewSha256: string | null
+  notes: string; recordedByAccountId: string | null; previewSha256: string | null
   createdAt: Instant
   commissions: { id: string; memberId: string; earningKind: 'direct' | 'override'; commissionAmountKobo: Kobo }[]
 }
 export interface AdminCommissionRow extends EarningRow { memberId: string; memberName: string }
 
 export interface AdminPaymentRow extends PaymentRow {
-  memberId: string; memberName: string; notes: string; source: 'manual' | 'import'; recordedByAccountId: string | null
+  memberId: string; memberName: string; notes: string; recordedByAccountId: string | null
   createdAt: Instant; reversal: { reason: string; reversedByAccountId: string; createdAt: Instant } | null
 }
 
@@ -125,15 +125,6 @@ export interface PaymentInput {
 export interface PaymentRecorded { id: string; allocations: { commissionId: string; amountKobo: Kobo }[]; replayed: boolean }
 
 export interface AgreementInput { version: string; title: string; effectiveOn: Day; bodyMarkdown: string; requiresReacceptance: boolean }
-
-/** Section 15.2's answer. */
-export interface ImportAnswer {
-  imported: Record<'categories' | 'services' | 'members' | 'leads' | 'rules' | 'transactions' | 'commissions' | 'adjustments'
-    | 'payments' | 'allocations' | 'events', number>
-  totals: { memberId: string; earnedKobo: Kobo; paidKobo: Kobo; outstandingKobo: Kobo; facilities: number; onboarded: number }[]
-  agentsUnderInactiveMaster: string[]
-  replayed: boolean
-}
 
 /** The filters admin lists share (section 10): test accounts are left out unless asked for. */
 export type ListFilters = {

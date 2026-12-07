@@ -3,7 +3,7 @@ import type { Page } from '../../partner/types'
 import type {
   Acceptance, AdjustmentRecorded, AdminCategory, AdminCommissionRow, AdminEvent, AdminLeadDetail, AdminLeadRow,
   AdminMemberDetail, AdminMemberRow, AdminOverview, AdminPaymentRow, AdminService, AdminTransactionRow, AgreementInput,
-  AgreementList, CommissionPreview, ImportAnswer, InvitationResent, LeadSave, ListFilters, MemberCreate, MemberCreated,
+  AgreementList, CommissionPreview, InvitationResent, LeadSave, ListFilters, MemberCreate, MemberCreated,
   MemberUpdate, PartnerSettings, PaymentInput, PaymentRecorded, ReportKind, RuleRevision, RuleRow, TransactionInput,
   TransactionRecorded,
 } from './types'
@@ -146,9 +146,5 @@ export const partnerAdminApi = {
   },
   report(kind: ReportKind, filters: Query, signal?: AbortSignal) {
     return read<{ kind: ReportKind; rows: Record<string, string | number | boolean | null>[] }>(at('reports', kind), filters, signal)
-  },
-  /** The one-time import (section 15): the document the import script wrote, with its hash. */
-  importHub(body: { documentSha256: string; document: unknown }, write: Write) {
-    return partnerHubRequest<ImportAnswer>('POST', at('imports'), { body, idempotencyKey: write.key })
   },
 }

@@ -186,7 +186,7 @@ export function PartnerActivityPage() {
       <Table headings={['When', 'Who', 'What']}>
         {value.items.map(event => <tr key={event.id}>
           <td>{moment(event.createdAt)}</td>
-          <td>{event.actorLabel}{event.details.imported === true ? <small>From the earlier hub</small> : null}</td>
+          <td>{event.actorLabel}</td>
           <td>{adminEventWords(event)}{event.scopeMemberId
             ? <small><Link to={`/admin/partners/members/${encodeURIComponent(event.scopeMemberId)}`}>Open the partner</Link></small> : null}</td>
         </tr>)}

@@ -116,7 +116,6 @@ const EVENT_WORDS: Readonly<Record<string, string>> = {
   'transaction.recorded': 'recorded a facility payment', 'commission.created': 'recorded a commission',
   'adjustment.recorded': 'adjusted a commission', 'payment.recorded': 'recorded a payment to you',
   'allocation.recorded': 'applied a payment to your commissions', 'payment.reversed': 'reversed a payment',
-  'import.loaded': 'brought in records from the earlier hub',
 }
 
 export function eventWords(event: PartnerEvent): string {
