@@ -85,14 +85,14 @@ describe('every printed paper carries it, and no web address', () => {
 
   it('a lab result from the consultation', () => {
     const { container } = render(<LabResultPaper facility="Demo Hospital" patient={PATIENT} test="Haemoglobin" printedAt="23 Nov 2026, 09:00"
-      lines={[{ key: 'r-1', value: '9.8 g/dL', range: '12.0-15.5', flag: 'Low', released: '22 Nov 2026' }]} />)
+      lines={[{ key: 'r-1', value: '9.8 g/dL', text: false, range: '12.0-15.5', flag: 'Low', released: '22 Nov 2026' }]} />)
     expectHeader(container, 'Demo Hospital')
     expect(container.textContent).not.toMatch(URL_LIKE)
   })
 
   it('the laboratory’s result slip', () => {
     const { container } = render(<ResultSlip facility="Demo Laboratory" name="Patient One" ageSex="36 years · Female" hid="HID-ZDEMAAA2"
-      requestNumber="LAB-0001" released="22 Nov 2026" lines={[{ key: 'r-1', test: 'Haemoglobin', value: '9.8', unit: 'g/dL', range: '12.0-15.5', flag: 'low' }]} />)
+      requestNumber="LAB-0001" released="22 Nov 2026" lines={[{ key: 'r-1', test: 'Haemoglobin', value: '9.8', text: false, unit: 'g/dL', range: '12.0-15.5', flag: 'low' }]} />)
     expectHeader(container, 'Demo Laboratory')
     expect(container.textContent).not.toMatch(URL_LIKE)
   })

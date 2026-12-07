@@ -61,6 +61,8 @@ export interface SlipLine {
   readonly key: string
   readonly test: string
   readonly value: string
+  /** A value typed as text: printed one line per line break, as it was typed. */
+  readonly text: boolean
   readonly unit: string | null
   readonly range: string | null
   readonly flag: LabAbnormalFlag
@@ -84,7 +86,7 @@ export function ResultSlip({ facility, name, ageSex, hid, requestNumber, release
       <thead><tr className="border-b border-black"><th className="py-1 pr-2">Test</th><th className="py-1 pr-2">Result</th><th className="py-1 pr-2">Range</th><th className="py-1">Flag</th></tr></thead>
       <tbody>{lines.map(line => <tr key={line.key} className="border-b border-[#999]">
         <td className="py-1 pr-2">{line.test}</td>
-        <td className="py-1 pr-2 font-semibold">{line.value}{line.unit ? ` ${line.unit}` : ''}</td>
+        <td className={line.text ? 'py-1 pr-2 font-semibold whitespace-pre-line' : 'py-1 pr-2 font-semibold'}>{line.value}{line.unit ? ` ${line.unit}` : ''}</td>
         <td className="py-1 pr-2">{line.range ?? ''}</td>
         <td className="py-1">{line.flag === 'normal' || line.flag === 'unknown' ? '' : FLAG_WORDS[line.flag]}</td>
       </tr>)}</tbody>
