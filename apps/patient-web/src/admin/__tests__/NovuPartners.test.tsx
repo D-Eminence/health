@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import type { AdminActor } from '../api'
+import AGREEMENT_V1_0 from '../../__tests__/partner/fixtures/agreement-v1.0.md?raw'
 
 /**
  * The admin console's Partner Hub pages (hid-system EARN-1, docs/PARTNER_HUB_CONTRACT.md 4.2, 10 and 11): listed only
@@ -292,6 +293,28 @@ describe('Partner Hub admin: agreement and settings', () => {
     expect(activate.method).toBe('POST')
     expect(activate.key).toBeTruthy()
     expectPlainScreen()
+  })
+
+  it('previews agreement v1.0 as seeded exactly as partners see it', async () => {
+    serve(PARTNER_ADMIN, call => {
+      if (call.path === `${BASE}/agreements`) return json(VERSIONS)
+      if (call.path === `${BASE}/acceptances`) return json(page([]))
+      return undefined
+    })
+    await openAt('/admin/partners/agreements')
+    await screen.findByText('No version is active yet, so no partner can get past the agreement page.')
+    fireEvent.click(screen.getByRole('button', { name: 'Publish new version' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Publish a new version' })
+    fireEvent.change(within(dialog).getByLabelText('The agreement'), { target: { value: AGREEMENT_V1_0 } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Show how partners see it' }))
+    expect(within(dialog).getByRole('heading', { level: 3 }).textContent).toBe('HEALTH ID AGGREGATOR PARTICIPATION AGREEMENT')
+    const clauses = within(dialog).getAllByRole('heading', { level: 4 })
+    expect(clauses).toHaveLength(16)
+    expect(clauses[0]!.textContent).toBe('1. Purpose of the Agreement')
+    expect(within(dialog).getByText('[Full Registered Legal Name of Health ID Operating Entity]').tagName).toBe('STRONG')
+    expect(within(dialog).getByText('Version:').closest('p')!.querySelectorAll('br')).toHaveLength(2)
+    expect(within(dialog).getByText(/^3\.1\. Aggregators participate/).tagName).toBe('P')
+    expect(within(dialog).getByText('Aggregator Name:').closest('p')!.textContent).toBe('Aggregator Name: [Automatically populated]')
   })
 
   it('saves the settings with If-Match', async () => {
