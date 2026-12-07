@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
 import type * as ApiModule from '../api'
-import { parseOperationsHealth } from '../api'
+import { parseOperationsHealth, parseSecurityFindings } from '../api'
 import { SystemHealthPage, healthAttention } from '../SystemHealth'
 import { NAVIGATION_ITEMS } from '../navigation'
-import { HEALTH } from './healthFixtures'
+import { DEBIAN_FINDING, FINDINGS, HEALTH } from './healthFixtures'
 
-const mocks = vi.hoisted(() => ({ operationsHealth: vi.fn() }))
+const mocks = vi.hoisted(() => ({ operationsHealth: vi.fn(), securityFindings: vi.fn() }))
 vi.mock('../api', async () => ({ ...await vi.importActual<typeof ApiModule>('../api'), adminApi: mocks }))
 
 const open = () => render(<MemoryRouter><SystemHealthPage /></MemoryRouter>)
@@ -17,6 +17,7 @@ const card = (name: string) => within(screen.getByRole('region', { name }))
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.operationsHealth.mockResolvedValue(parseOperationsHealth(HEALTH))
+  mocks.securityFindings.mockResolvedValue(parseSecurityFindings(FINDINGS))
 })
 
 describe('the System health page', () => {
@@ -56,7 +57,9 @@ describe('the System health page', () => {
     expect(card('AWS spending').getByText('Not available')).toBeTruthy()
     expect(card('AWS spending').getByText('Not set up yet.')).toBeTruthy()
     expect(card('AWS spending').queryByText(/\$0/)).toBeNull()
-    expect(document.body.textContent).not.toMatch(/hid-staging|NOT_CONFIGURED|PATIENT_RECIPIENT|NIN_CHECK|UNSPECIFIED|identity-api/)
+    // The findings list too: no reason code, AWS resource or bucket.
+    await screen.findByRole('table')
+    expect(document.body.textContent).not.toMatch(/hid-staging|NOT_CONFIGURED|PATIENT_RECIPIENT|NIN_CHECK|UNSPECIFIED|identity-api|CRITICAL_NOT_ADMITTED|NOT_FOUND|arn:|rescan-reports|hid-production/)
   })
 
   it('lists the most frequent handled failures first, at most eight, and says when there are none', async () => {
@@ -167,5 +170,164 @@ describe('the System health page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('region', { name: 'Alarms now' })).toBeTruthy()
     expect(mocks.operationsHealth).toHaveBeenCalledTimes(2)
+  })
+})
+
+const findingsAre = (data: Record<string, unknown>) => mocks.securityFindings.mockResolvedValue(parseSecurityFindings({ state: 'ok', data: { ...FINDINGS.data, ...data } }))
+const findingsSection = async () => within(await screen.findByRole('region', { name: 'Security scan findings' }))
+const scanIs = (status: string) => mocks.operationsHealth.mockResolvedValue(parseOperationsHealth({ ...HEALTH,
+  securityScan: { state: 'ok', data: { ...HEALTH.securityScan.data, status, findingsHigh: 2, findingsCritical: 1 } } }))
+
+describe('the security scan findings on the System health page', () => {
+  it('lists the findings Critical first, in plain words, with advisory links that open safely', async () => {
+    open()
+    const findings = await findingsSection()
+    await findings.findByRole('table')
+    const rows = findings.getAllByRole('row').slice(1)
+    expect(rows.map(row => within(row).getAllByRole('cell')[1]!.textContent)).toEqual(['CVE-0000-0001', 'GHSA-2222-3333-4444', 'CVE-0000-0002'])
+    const [critical, ehr, gateway] = rows.map(row => within(row).getAllByRole('cell').map(cell => cell.textContent))
+    expect(critical).toEqual(['Critical', 'CVE-0000-0001', 'Website connection', 'example-zlibdeb', '1.2.3-1', '1.2.3-2, 1.2.4',
+      'Critical weaknesses are never accepted.'])
+    expect(ehr).toEqual(['High', 'GHSA-2222-3333-4444', 'EHR, Laboratory and Pharmacy', 'example-parsernpm', '2.0.0', '2.0.1', 'The review has expired.'])
+    expect(gateway![5]).toBe('No fix yet')
+    expect(gateway![6]).toBe('Not yet reviewed.')
+    expect(findings.getByText('Found on 3 Dec 2026, 02:05: 1 critical and 2 high.')).toBeTruthy()
+    expect(findings.getByText('Sign-in token helper: the image couldn’t be pulled')).toBeTruthy()
+    const links = findings.getAllByRole('link')
+    expect(links.map(link => link.textContent)).toEqual(['CVE-0000-0001', 'CVE-0000-0002'])
+    for (const link of links) {
+      expect(link.getAttribute('target')).toBe('_blank')
+      expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+    }
+    // A weakness without a known advisory site is plain text.
+    expect(findings.getByText('GHSA-2222-3333-4444').closest('a')).toBeNull()
+    expect(document.body.textContent).not.toMatch(/CRITICAL_NOT_ADMITTED|NOT_ASSESSED|ECR_PULL_REFUSED|workload-token-agent|arn:|rescan-reports|abcdef012345/)
+  })
+
+  it('shows Debian versions and package names with their + and ~', async () => {
+    findingsAre({ findings: [DEBIAN_FINDING], totalFindings: 1 })
+    open()
+    const findings = await findingsSection()
+    await findings.findByRole('table')
+    const [row] = findings.getAllByRole('row').slice(1)
+    expect(within(row!).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['Critical', 'CVE-0000-0004', 'Sign-in and Health ID lookups',
+      'example-libstdc++6deb', '2.41-12+deb13u1', '2.41-12+deb13u2, 1.0~rc2', 'Critical weaknesses are never accepted.'])
+    expect(findings.queryByText('Not known')).toBeNull()
+  })
+
+  it('names every value by its column on phones', async () => {
+    open()
+    const findings = await findingsSection()
+    await findings.findByRole('table')
+    for (const row of findings.getAllByRole('row').slice(1)) {
+      expect(within(row).getAllByRole('cell').map(cell => cell.getAttribute('data-label')))
+        .toEqual(['Severity', 'Weakness', 'Service', 'Package', 'Installed', 'Fixed in', 'Why it’s listed'])
+    }
+  })
+
+  it('says when the list may be out of date', async () => {
+    findingsAre({ stale: true })
+    open()
+    const findings = await findingsSection()
+    expect((await findings.findByRole('alert')).textContent)
+      .toContain('This list is from 3 Dec 2026, 02:05. The daily scan hasn’t reported since, so it may be out of date.')
+    expect(findings.getByRole('table')).toBeTruthy()
+  })
+
+  it('says when the list was cut short', async () => {
+    findingsAre({ truncated: true, totalFindings: 1200 })
+    open()
+    const findings = await findingsSection()
+    expect(await findings.findByText('Showing the first 3 of 1,200. The rest are in the full report the owner can open.')).toBeTruthy()
+  })
+
+  it('says a clean scan found nothing, without an empty table', async () => {
+    findingsAre({ status: 'clean', findings: [], totalFindings: 0, counts: { scanned: 14, notScanned: 0, high: 0, critical: 0 },
+      services: [{ service: 'gateway', scanned: true, notScannedCode: null, revision: null }] })
+    open()
+    const findings = await findingsSection()
+    expect(await findings.findByText('The last daily scan found no high or critical weakness that isn’t covered by a review.')).toBeTruthy()
+    expect(findings.queryByRole('table')).toBeNull()
+  })
+
+  it('says no list has been saved yet, and why another list cannot be shown, never the code', async () => {
+    mocks.securityFindings.mockResolvedValue(parseSecurityFindings({ state: 'unavailable', reason: 'NOT_FOUND' }))
+    const { unmount } = open()
+    expect(await (await findingsSection()).findByText('No findings list has been saved yet. It appears after the next daily scan.')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/NOT_FOUND/)
+    unmount()
+    mocks.securityFindings.mockResolvedValue(parseSecurityFindings({ state: 'unavailable', reason: 'AWS_ACCESS_DENIED' }))
+    const second = open()
+    // Health ID may read only the latest list, so before the first list is saved S3 answers 'access denied'.
+    expect(await (await findingsSection()).findByText('No findings list can be read yet. It appears after the next daily scan once the private report store is set up.')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/AWS_ACCESS_DENIED/)
+    second.unmount()
+    mocks.securityFindings.mockResolvedValue(parseSecurityFindings({ state: 'ok', data: { ...FINDINGS.data, findings: [{ id: 'CVE-0000-0003' }] } }))
+    const third = open()
+    expect(await (await findingsSection()).findByText('The answer for this could not be read.')).toBeTruthy()
+    third.unmount()
+    // A saved list identity-api cannot read stays so until the next daily scan: the page does not say to refresh.
+    mocks.securityFindings.mockResolvedValue(parseSecurityFindings({ state: 'unavailable', reason: 'INVALID_REPORT' }))
+    open()
+    expect(await (await findingsSection()).findByText('The saved findings list could not be read. The next daily scan saves a new one.')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/INVALID_REPORT|Select Refresh/)
+  })
+
+  it('says "not set up yet" before the backend serves the list, and "not available to your role" for a 403', async () => {
+    mocks.securityFindings.mockRejectedValueOnce(new HidApiError(404, 'Not Found', { code: 'NOT_FOUND' }))
+    const { unmount } = open()
+    expect(await (await findingsSection()).findByText('Not set up yet.')).toBeTruthy()
+    unmount()
+    mocks.securityFindings.mockRejectedValueOnce(new HidApiError(403, 'Forbidden', { code: 'PERMISSION_DENIED' }))
+    open()
+    expect(await (await findingsSection()).findByText('Not available to your role.')).toBeTruthy()
+    // The cards are on screen whatever the list says.
+    expect(card('Alarms now').getByText('1 firing')).toBeTruthy()
+  })
+
+  it('says a failed read in its own words, keeps the cards, and tries the list again', async () => {
+    mocks.securityFindings.mockRejectedValueOnce(new HidApiError(500, 'x', { code: 'INTERNAL', detail: 'AccessDenied arn:aws:s3:::example', requestId: 'hid_web_f' }))
+    open()
+    const findings = await findingsSection()
+    expect(await findings.findByText('Couldn’t load the findings list. Select Try again in a minute.')).toBeTruthy()
+    expect(card('Alarms now').getByText('1 firing')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/AccessDenied|arn:aws|hid_web_f|INTERNAL/)
+    fireEvent.click(findings.getByRole('button', { name: 'Try again' }))
+    expect(await findings.findByRole('table')).toBeTruthy()
+    expect(mocks.securityFindings).toHaveBeenCalledTimes(2)
+    expect(mocks.operationsHealth).toHaveBeenCalledTimes(1)
+  })
+
+  it('reloads the cards and the list together', async () => {
+    open()
+    await (await findingsSection()).findByRole('table')
+    fireEvent.click(screen.getByRole('button', { name: /Refresh/ }))
+    await waitFor(() => expect(mocks.securityFindings).toHaveBeenCalledTimes(2))
+    expect(mocks.operationsHealth).toHaveBeenCalledTimes(2)
+  })
+
+  it('links the security scan card to the list only when the scan found something', async () => {
+    scanIs('findings')
+    const { unmount } = open()
+    const link = await within(await screen.findByRole('region', { name: 'Security scan' })).findByRole('link', { name: 'See the findings' })
+    expect(link.getAttribute('href')).toBe('#health-security-findings')
+    const heading = document.getElementById('health-security-findings')!
+    expect(heading.textContent).toBe('Security scan findings')
+    // It moves the page and keyboard focus to the list, as the app's other in-page links do, and leaves the address alone.
+    const scroll = vi.fn()
+    heading.scrollIntoView = scroll
+    const address = window.location.href
+    expect(fireEvent.click(link)).toBe(false)
+    expect(scroll).toHaveBeenCalledWith({ block: 'start' })
+    expect(document.activeElement).toBe(heading)
+    expect(window.location.href).toBe(address)
+    unmount()
+    for (const status of ['clean', 'incomplete', 'missed']) {
+      scanIs(status)
+      const { unmount: close } = open()
+      await screen.findByRole('region', { name: 'Security scan' })
+      expect(screen.queryByRole('link', { name: 'See the findings' })).toBeNull()
+      close()
+    }
   })
 })

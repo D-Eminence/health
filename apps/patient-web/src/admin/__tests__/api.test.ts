@@ -47,6 +47,15 @@ describe('platform admin API', () => {
     expect(Object.fromEntries(requests[4]!.url.searchParams)).toEqual({ limit: '50', beforeSequenceId: '41' })
   })
 
+  it('reads the security scan findings from their own route, without a facility context', async () => {
+    const requests = recordFetch([json({ state: 'unavailable', reason: 'NOT_FOUND' })])
+    const { adminApi } = await import('../api')
+    expect(await adminApi.securityFindings()).toEqual({ state: 'unavailable', reason: 'NOT_FOUND' })
+    expect(requests).toHaveLength(1)
+    expect(`${requests[0]!.method} ${requests[0]!.url.pathname}${requests[0]!.url.search}`).toBe('GET /api/v1/admin/operations/security-findings')
+    expect(requests[0]!.headers.has('x-facility-id')).toBe(false)
+  })
+
   it('sends account commands with version and the submission idempotency key and no facility', async () => {
     const requests = recordFetch()
     const { adminApi } = await import('../api')

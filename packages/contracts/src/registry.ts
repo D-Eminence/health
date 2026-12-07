@@ -1605,8 +1605,12 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   proposed(r('admin.operationsHealth','admin','/api/v1/admin/operations/health',G,false,one('GET','platform.dashboard.read'),
     'One snapshot cached 60 s, read from AWS and Health ID\'s database: alarms, services, errors, messages, abnormalities, events, '
     + 'jobs, database, backups, documentScanning, release, securityScan and cost, each {state: ok, data} or {state: unavailable, '
-    + 'reason}. jobs[].state is ok, late, failing or off; documentScanning.pending may be null. Counts only, never a row or an id; '
-    + '503 not_configured until it is set up.')),
+    + 'reason}. jobs[].state is ok, late, failing or off; documentScanning.pending may be null. Counts only, never a row or an id '
+    + '(the rows behind securityScan are admin.securityFindings); 503 not_configured until it is set up.')),
+  proposed(r('admin.securityFindings','admin','/api/v1/admin/operations/security-findings',G,false,one('GET','platform.dashboard.read'),
+    'Latest daily image rescan findings from the private report: {state: ok, data} or {state: unavailable, reason}. Rows: service, '
+    + 'weakness id, severity, package, installed, fixed in, reason code. At most 500, Critical first; stale after 36 h. Platform '
+    + 'admins only; audited.')),
   r('admin.controls','admin','/api/v1/admin/controls',GP,false,{GET:['platform.control.read'],POST:['platform.control.manage']},
     'On Novu since P4c controlKey also takes cross_facility_orders_enabled and cross_facility_route_access_enabled.'),
   r('admin.facilities','admin','/api/v1/admin/facilities',G,false,one('GET','platform.facility.read')),
