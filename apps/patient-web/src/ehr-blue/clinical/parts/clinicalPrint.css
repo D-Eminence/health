@@ -48,6 +48,7 @@
 .hid-clinical-paper th, .hid-clinical-paper td { border-bottom: .5pt solid #999; padding: 1mm 2mm 1mm 0; vertical-align: top; }
 .hid-clinical-paper th { border-bottom: 1pt solid #000; }
 .hid-clinical-paper-note { white-space: pre-wrap; }
+.hid-clinical-paper-lines { white-space: pre-line; }
 .hid-clinical-paper-sign { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm 8mm; margin-top: 6mm; }
 .hid-clinical-paper-line { border-bottom: .75pt solid #000; min-height: 8mm; display: flex; align-items: flex-end; padding-bottom: .5mm; }
 .hid-clinical-paper-caption { font-size: 9pt; }

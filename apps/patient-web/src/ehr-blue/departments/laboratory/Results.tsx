@@ -117,7 +117,8 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
   const canShare = labCounterOpen(facilityId) && permissions.includes('lab.result.share') && Boolean(item.accessionId)
   const test = item.testName ?? 'Lab test'
   const lines: SlipLine[] = released.map(({ execution, revision }) => ({
-    key: execution.id, test: execution.test.name, value: revisionText(revision), unit: revision.unit, range: revision.referenceRange, flag: revision.abnormalFlag,
+    key: execution.id, test: execution.test.name, value: revisionText(revision), text: revision.resultType === 'text', unit: revision.unit,
+    range: revision.referenceRange, flag: revision.abnormalFlag,
   }))
   const slip = <ResultSlip facility={facility?.name ?? 'Laboratory'} name={person.name} ageSex={ageSex(person)} hid={person.hidText}
     requestNumber={record.accession?.accessionNumber ?? item.accessionNumber ?? requestOf(item)?.number ?? ''}
@@ -139,7 +140,7 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
         {released.length > 0 ? <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
           {released.map(({ execution, revision }) => <li key={execution.id} className="flex flex-col gap-0.5 py-3 first:pt-0 last:pb-0">
             <span className="text-[15px] font-medium text-ink">{execution.test.name}</span>
-            <span className="text-[19px]"><Value value={revisionText(revision)} unit={revision.unit} flag={flagLevel(revision.abnormalFlag)} /></span>
+            <span className="text-[19px]"><Value value={revisionText(revision)} unit={revision.unit} flag={flagLevel(revision.abnormalFlag)} lines={revision.resultType === 'text'} /></span>
             <span className="text-caption text-ink-3">{[revision.referenceRange ? `Reference range ${revision.referenceRange}` : null,
               revision.releasedAt ? `Released ${stampText(revision.releasedAt)}` : null].filter(Boolean).join(' · ')}</span>
             {sameScientistCheck(revision) ? <span className="text-caption text-ink-2">{SAME_SCIENTIST}</span> : null}
