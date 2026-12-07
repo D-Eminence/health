@@ -310,6 +310,8 @@ function fixedIn(finding: SecurityFinding) {
 /** Why the findings list cannot be shown: a saved list that cannot be read stays so until the next daily scan saves a new one. */
 function findingsUnavailableText(reason: string): string {
   if (reason === 'NOT_FOUND') return 'No findings list has been saved yet. It appears after the next daily scan.'
+  // Health ID may read only the latest list, so before the first list is saved S3 answers 'access denied', not 'not found'.
+  if (reason === 'AWS_ACCESS_DENIED') return 'No findings list can be read yet. It appears after the next daily scan once the private report store is set up.'
   if (reason === 'INVALID_REPORT') return 'The saved findings list could not be read. The next daily scan saves a new one.'
   return unavailableText(reason)
 }

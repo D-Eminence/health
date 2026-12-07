@@ -258,7 +258,8 @@ describe('the security scan findings on the System health page', () => {
     unmount()
     mocks.securityFindings.mockResolvedValue(parseSecurityFindings({ state: 'unavailable', reason: 'AWS_ACCESS_DENIED' }))
     const second = open()
-    expect(await (await findingsSection()).findByText('Health ID is not allowed to read this yet.')).toBeTruthy()
+    // Health ID may read only the latest list, so before the first list is saved S3 answers 'access denied'.
+    expect(await (await findingsSection()).findByText('No findings list can be read yet. It appears after the next daily scan once the private report store is set up.')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/AWS_ACCESS_DENIED/)
     second.unmount()
     mocks.securityFindings.mockResolvedValue(parseSecurityFindings({ state: 'ok', data: { ...FINDINGS.data, findings: [{ id: 'CVE-0000-0003' }] } }))
