@@ -41,14 +41,16 @@ export interface RuleRevision {
   changedByAccountId: string | null; createdAt: Instant
 }
 
+/** The admin console always gets a facility's name (the moved marker is the partner side's only). */
 export interface AdminTransactionRow extends TransactionRow {
-  notes: string; recordedByAccountId: string | null; previewSha256: string | null
+  leadName: string; notes: string; recordedByAccountId: string | null; previewSha256: string | null
   createdAt: Instant
   commissions: { id: string; memberId: string; earningKind: 'direct' | 'override'; commissionAmountKobo: Kobo }[]
 }
-export interface AdminCommissionRow extends EarningRow { memberId: string; memberName: string }
+export interface AdminCommissionRow extends EarningRow { leadName: string; memberId: string; memberName: string }
 
 export interface AdminPaymentRow extends PaymentRow {
+  allocations: (PaymentRow['allocations'][number] & { leadName: string })[]
   memberId: string; memberName: string; notes: string; recordedByAccountId: string | null
   createdAt: Instant; reversal: { reason: string; reversedByAccountId: string; createdAt: Instant } | null
 }

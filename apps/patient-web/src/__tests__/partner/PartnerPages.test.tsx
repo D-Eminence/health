@@ -96,6 +96,74 @@ describe('money', () => {
   })
 })
 
+/**
+ * After a field agent moves to another master, the old master's network keeps its totals but not the facility's name
+ * (E4 decision, #258 comment 7480712086, 7 Dec). The contract does not name the field yet: a null, missing or blank
+ * `leadName` is read as such a facility. It shows as moved, never as a blank or an id, and its amounts stay.
+ */
+describe('a facility that moved to another network', () => {
+  const MOVED_LEAD_ID = '5a7e0000-0000-4000-8000-0000000000c2'
+  const facilityCells = (label: string, column = 1) => within(screen.getByRole('table', { name: label })).getAllByRole('row').slice(1)
+    .map(row => row.querySelectorAll('td')[column]!.textContent)
+
+  it('shows its commissions as moved, without a name, and keeps what they earned', async () => {
+    const { leadName: _dropped, ...withoutName } = EARNING
+    serve({ [`GET ${PARTNER}/earnings`]: [page([EARNING,
+      { ...EARNING, commissionId: 'c-2', leadId: MOVED_LEAD_ID, leadName: null, earnedKobo: 750000, allocatedKobo: 0, outstandingKobo: 750000,
+        adjustmentsKobo: 0, paymentStatus: 'unpaid' },
+      { ...withoutName, commissionId: 'c-3', leadId: MOVED_LEAD_ID, earnedKobo: 120000, allocatedKobo: 120000, outstandingKobo: 0, adjustmentsKobo: 0,
+        paymentStatus: 'paid' },
+      { ...EARNING, commissionId: 'c-4', leadId: MOVED_LEAD_ID, leadName: '  ', adjustmentsKobo: 0 }])] })
+    await openHub('/earnings')
+    await screen.findByText('Example Clinic')
+    expect(facilityCells('Your earnings')).toEqual(['Example Clinic', 'Moved to another network', 'Moved to another network',
+      'Moved to another network'])
+    // Date, facility, service, from, rate, earned, paid, still to be paid, status: the totals stay.
+    const cells = (index: number) => [...screen.getAllByText('Moved to another network')[index]!.closest('tr')!.querySelectorAll('td')]
+      .map(cell => cell.textContent)
+    expect(cells(0)).toEqual(['25 Nov 2026', 'Moved to another network', 'Health ID EHR', 'Your team’s facility', '12.5%', '₦7,500.00',
+      '₦0.00', '₦7,500.00', 'Not paid'])
+    expect(cells(1).slice(5)).toEqual(['₦1,200.00', '₦1,200.00', '₦0.00', 'Paid'])
+    expectPlainWords()
+  })
+
+  it('lists its sales as moved, with their amounts', async () => {
+    serve({ [`GET ${PARTNER}/transactions`]: [page([
+      { id: 't-1', transactionDate: '2026-11-25', leadId: LEAD_ID, leadName: 'Example Clinic', serviceId: SERVICE_ID, serviceName: 'Health ID EHR',
+        memberId: MASTER_ID, description: 'Annual plan', amountKobo: 4800000, reference: null },
+      { id: 't-2', transactionDate: '2026-11-26', leadId: MOVED_LEAD_ID, leadName: null, serviceId: SERVICE_ID, serviceName: 'Health ID EHR',
+        memberId: AGENT_ID, description: 'Annual plan', amountKobo: 3600000, reference: null }])] })
+    await openHub('/transactions')
+    await screen.findByText('Example Clinic')
+    expect(facilityCells('Facility transactions')).toEqual(['Example Clinic', 'Moved to another network'])
+    expect(within(screen.getByText('Moved to another network').closest('tr')!).getByText('₦36,000.00')).toBeTruthy()
+    expectPlainWords()
+  })
+
+  it('shows what a payment paid on it as moved', async () => {
+    serve({ [`GET ${PARTNER}/payments`]: [page([{ id: 'p-1', paymentDate: '2026-12-01', amountKobo: 300000, paymentMethod: 'bank_transfer',
+      reference: null, reversed: false, allocations: [
+        { commissionId: 'c-1', transactionDate: '2026-11-25', leadName: 'Example Clinic', serviceName: 'Health ID EHR', earningKind: 'direct', amountKobo: 200000 },
+        { commissionId: 'c-2', transactionDate: '2026-11-26', leadName: null, serviceName: 'Health ID EHR', earningKind: 'override', amountKobo: 100000 }] }])] })
+    await openHub('/payments')
+    expect(await screen.findByText('Bank transfer')).toBeTruthy()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'See details' })) })
+    await screen.findByRole('dialog', { name: 'Payment of ₦3,000.00' })
+    expect(facilityCells('What this payment paid')).toEqual(['Example Clinic', 'Moved to another network'])
+    expect(within(screen.getByText('Moved to another network').closest('tr')!).getByText('₦1,000.00')).toBeTruthy()
+    expectPlainWords()
+  })
+
+  it('names it as moved on a report row and in the CSV', async () => {
+    const { readableRow } = await import('../../partner/pages/Reports')
+    expect(readableRow({ leadId: MOVED_LEAD_ID, leadName: null, earnedKobo: 750000 }))
+      .toEqual({ leadId: MOVED_LEAD_ID, leadName: 'Moved to another network', earnedKobo: 750000 })
+    expect(readableRow({ leadName: 'Example Clinic' })).toEqual({ leadName: 'Example Clinic' })
+    expect(reportCsv([readableRow({ leadId: MOVED_LEAD_ID, leadName: null, earnedKobo: 750000 })]))
+      .toBe('\uFEFFLead name,Earned (₦)\r\nMoved to another network,7500.00\r\n')
+  })
+})
+
 describe('reports', () => {
   it('shows a report without ids, in words, and saves it as CSV', async () => {
     const calls = serve({ [`GET ${PARTNER}/reports/facility-registrations`]: [json({ kind: 'facility-registrations', rows: [

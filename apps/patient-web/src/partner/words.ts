@@ -96,6 +96,14 @@ export const PAYMENT_STATUS_WORDS: Readonly<Record<PaymentStatus, string>> = {
   unpaid: 'Not paid', partially_paid: 'Partly paid', paid: 'Paid',
 }
 
+/** A facility that moved to another network with its field agent: its name is not this network's to see (types.ts). */
+export const MOVED_FACILITY = 'Moved to another network'
+
+/** A facility's name, or the moved words when the answer leaves the name out (null, missing or blank). */
+export function facilityName(name: string | null | undefined): string {
+  return typeof name === 'string' && name.trim() ? name : MOVED_FACILITY
+}
+
 export const EARNING_KIND_WORDS = { direct: 'Your facility', override: 'Your team’s facility' } as const
 
 /** A payment method as stored ("bank_transfer") in words. */

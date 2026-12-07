@@ -6,7 +6,7 @@ import { PARTNER_PRODUCT_NAME } from '../../productHostname'
 import { partnerApi } from '../api'
 import type { PaymentRow } from '../types'
 import { Cell, DataTable, DateRange, day, money, Pager, PartnerPage, ReadState, usePartnerRead } from '../ui'
-import { EARNING_KIND_WORDS, methodWords } from '../words'
+import { EARNING_KIND_WORDS, facilityName, methodWords } from '../words'
 
 const PAGE_SIZE = 25
 
@@ -24,7 +24,7 @@ function PaymentDetails({ payment, onClose }: { payment: PaymentRow; onClose: ()
         ? <p className="m-0 text-sm text-ink-2">This payment has not been applied to any commission.</p>
         : <DataTable label="What this payment paid" headings={['Date', 'Facility', 'Service', 'From', 'Amount']}>
           {payment.allocations.map(row => <tr key={row.commissionId}>
-            <Cell>{day(row.transactionDate)}</Cell><Cell>{row.leadName}</Cell><Cell>{row.serviceName}</Cell>
+            <Cell>{day(row.transactionDate)}</Cell><Cell>{facilityName(row.leadName)}</Cell><Cell>{row.serviceName}</Cell>
             <Cell>{EARNING_KIND_WORDS[row.earningKind]}</Cell><Cell>{money(row.amountKobo)}</Cell>
           </tr>)}
         </DataTable>}

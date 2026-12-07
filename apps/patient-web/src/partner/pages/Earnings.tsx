@@ -5,14 +5,15 @@ import { PARTNER_PRODUCT_NAME } from '../../productHostname'
 import { partnerApi } from '../api'
 import type { PaymentStatus } from '../types'
 import { Cell, DataTable, DateRange, day, money, Pager, PartnerPage, ReadState, usePartnerRead } from '../ui'
-import { EARNING_KIND_WORDS, PAYMENT_STATUS_WORDS, rateWords } from '../words'
+import { EARNING_KIND_WORDS, facilityName, PAYMENT_STATUS_WORDS, rateWords } from '../words'
 
 const PAGE_SIZE = 25
 
 /**
  * The partner's own commissions (contract section 9, function 23): each one from a facility's transaction, from the
  * partner's own facility or the team's, its rate, what it earned after any adjustment, what is paid and what is still
- * to be paid. Others' commissions are never shown here.
+ * to be paid. Others' commissions are never shown here. A facility whose field agent moved to another network keeps
+ * its commissions here, shown as moved, without its name.
  */
 export function EarningsPage() {
   useDocumentTitle(`Earnings · ${PARTNER_PRODUCT_NAME}`)
@@ -48,7 +49,7 @@ export function EarningsPage() {
       : <>
         <DataTable label="Your earnings" headings={['Date', 'Facility', 'Service', 'From', 'Rate', 'Earned', 'Paid', 'Still to be paid', 'Status']}>
           {data.items.map(row => <tr key={row.commissionId}>
-            <Cell>{day(row.transactionDate)}</Cell><Cell>{row.leadName}</Cell><Cell>{row.serviceName}</Cell>
+            <Cell>{day(row.transactionDate)}</Cell><Cell>{facilityName(row.leadName)}</Cell><Cell>{row.serviceName}</Cell>
             <Cell>{EARNING_KIND_WORDS[row.earningKind]}</Cell><Cell>{rateWords(row.rate)}</Cell>
             <Cell>{money(row.earnedKobo)}{row.adjustmentsKobo !== 0 && <div className="text-ink-3">Adjusted by {money(row.adjustmentsKobo)}</div>}</Cell>
             <Cell>{money(row.allocatedKobo)}</Cell><Cell>{money(row.outstandingKobo)}</Cell>

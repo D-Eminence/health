@@ -4,12 +4,14 @@ import { Card, EmptyState } from '../../kasuwa/ui'
 import { PARTNER_PRODUCT_NAME } from '../../productHostname'
 import { partnerApi } from '../api'
 import { Cell, DataTable, DateRange, day, money, Pager, PartnerPage, ReadState, usePartnerRead } from '../ui'
+import { facilityName } from '../words'
 
 const PAGE_SIZE = 25
 
 /**
  * What the partner's facilities paid Health ID for its services (contract section 9, function 24), as Health ID
- * recorded it: the transactions commissions are worked out from.
+ * recorded it: the transactions commissions are worked out from. A sale at a facility whose field agent has since moved
+ * to another network stays listed, with its amount, shown as moved, without the facility's name.
  */
 export function TransactionsPage() {
   useDocumentTitle(`Facility transactions · ${PARTNER_PRODUCT_NAME}`)
@@ -25,7 +27,7 @@ export function TransactionsPage() {
       : <>
         <DataTable label="Facility transactions" headings={['Date', 'Facility', 'Service', 'Description', 'Amount']}>
           {data.items.map(row => <tr key={row.id}>
-            <Cell>{day(row.transactionDate)}</Cell><Cell>{row.leadName}</Cell><Cell>{row.serviceName}</Cell>
+            <Cell>{day(row.transactionDate)}</Cell><Cell>{facilityName(row.leadName)}</Cell><Cell>{row.serviceName}</Cell>
             <Cell>{row.description || 'Not given'}</Cell><Cell>{money(row.amountKobo)}</Cell>
           </tr>)}
         </DataTable>

@@ -37,8 +37,18 @@ export interface LeadRow {
   rowVersion: number; createdAt: Instant; updatedAt: Instant
 }
 
+/**
+ * A facility's name where it can belong to another network now. After a field agent moves to another master, the old
+ * master's network keeps the totals of what it earned on the agent's facilities, but not the facility's name (the
+ * owner's and coordinator's E4 decision, #258 comment 7480712086, 7 Dec: data minimisation). The contract does not
+ * name the field yet (hid-system feature/earn1-e4-contract and -e5-contract still send the name): this side reads a
+ * null, missing or blank name as such a moved facility and shows it as moved, never as a blank. The admin console
+ * always gets the name.
+ */
+export type LeadNameOrMoved = string | null
+
 export interface EarningRow {
-  commissionId: string; transactionId: string; transactionDate: Day; leadId: string; leadName: string; serviceId: string
+  commissionId: string; transactionId: string; transactionDate: Day; leadId: string; leadName: LeadNameOrMoved; serviceId: string
   serviceName: string; earningKind: 'direct' | 'override'; rate: Rate; originalKobo: Kobo; adjustmentsKobo: Kobo
   earnedKobo: Kobo; allocatedKobo: Kobo; outstandingKobo: Kobo; paymentStatus: PaymentStatus; createdAt: Instant
 }
@@ -50,13 +60,13 @@ export interface LeadDetail extends LeadRow {
 }
 
 export interface TransactionRow {
-  id: string; transactionDate: Day; leadId: string; leadName: string; serviceId: string; serviceName: string
+  id: string; transactionDate: Day; leadId: string; leadName: LeadNameOrMoved; serviceId: string; serviceName: string
   memberId: string; description: string; amountKobo: Kobo; reference: string | null
 }
 
 export interface PaymentRow {
   id: string; paymentDate: Day; amountKobo: Kobo; paymentMethod: string; reference: string | null; reversed: boolean
-  allocations: { commissionId: string; transactionDate: Day; leadName: string; serviceName: string
+  allocations: { commissionId: string; transactionDate: Day; leadName: LeadNameOrMoved; serviceName: string
     earningKind: 'direct' | 'override'; amountKobo: Kobo }[]
 }
 
