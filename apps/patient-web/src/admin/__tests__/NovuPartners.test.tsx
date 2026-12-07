@@ -401,12 +401,21 @@ describe('Partner Hub admin: review follow-ups', () => {
     expect(link.key).toBeTruthy()
   })
 
-  it('sends the facilities’ progress filter as section 10’s status, never onboardingStatus', async () => {
+  it('sends the facilities’ progress filter as onboardingStatus, never status (contract 6.4, admin_leads_list)', async () => {
     const calls = serve(PARTNER_ADMIN, leadRoutes)
     await openAt('/admin/partners/facilities')
     fireEvent.change(await screen.findByLabelText('Progress'), { target: { value: 'onboarded' } })
-    await waitFor(() => expect(calls.some(call => call.path === `${BASE}/leads` && call.search.includes('status=onboarded'))).toBe(true))
-    expect(calls.filter(call => call.path === `${BASE}/leads`).every(call => !call.search.includes('onboardingStatus'))).toBe(true)
+    const leadReads = () => calls.filter(call => call.path === `${BASE}/leads`).map(call => new URLSearchParams(call.search))
+    await waitFor(() => expect(leadReads().some(query => query.get('onboardingStatus') === 'onboarded')).toBe(true))
+    expect(leadReads().every(query => !query.has('status'))).toBe(true)
+  })
+
+  it('sends no progress filter for a progress the address names that is not one', async () => {
+    const calls = serve(PARTNER_ADMIN, leadRoutes)
+    await openAt('/admin/partners/facilities?progress=bogus')
+    await waitFor(() => expect(calls.some(call => call.path === `${BASE}/leads`)).toBe(true))
+    const reads = calls.filter(call => call.path === `${BASE}/leads`).map(call => new URLSearchParams(call.search))
+    expect(reads.every(query => !query.has('onboardingStatus') && !query.has('status'))).toBe(true)
   })
 
   it('offers and names a test field agent’s own master in the team pickers', async () => {

@@ -4,7 +4,7 @@ import type {
   Acceptance, AdjustmentRecorded, AdminCategory, AdminCommissionRow, AdminEvent, AdminLeadDetail, AdminLeadRow,
   AdminMemberDetail, AdminMemberRow, AdminOverview, AdminPaymentRow, AdminService, AdminTransactionRow, AgreementInput,
   AgreementList, CommissionPreview, InvitationResent, LeadSave, ListFilters, MemberCreate, MemberCreated,
-  MemberUpdate, PartnerSettings, PaymentInput, PaymentRecorded, ReportKind, RuleRevision, RuleRow, TransactionInput,
+  MemberUpdate, OnboardingStatus, PartnerSettings, PaymentInput, PaymentRecorded, ReportKind, RuleRevision, RuleRow, TransactionInput,
   TransactionRecorded,
 } from './types'
 
@@ -76,8 +76,11 @@ export const partnerAdminApi = {
     return read<{ items: RuleRevision[] }>(at('commission-rules', ruleId, 'revisions'), undefined, signal)
   },
 
-  /** Section 10's common filters only; `status` is a facility's progress (its `onboardingStatus`). */
-  leads(filters: ListFilters, signal?: AbortSignal) {
+  /**
+   * Section 10's GET /leads: a facility's progress is `onboardingStatus`; the list takes no `status` (400, field
+   * `status`; contract 6.4 `admin_leads_list`, hid-system feature/earn1-e3-contract).
+   */
+  leads(filters: Omit<ListFilters, 'status'> & { onboardingStatus?: OnboardingStatus }, signal?: AbortSignal) {
     return read<Page<AdminLeadRow>>(at('leads'), listQuery(filters), signal)
   },
   lead(leadId: string, signal?: AbortSignal) { return read<AdminLeadDetail>(at('leads', leadId), undefined, signal) },

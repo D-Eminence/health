@@ -35,11 +35,11 @@ export function PartnerFacilitiesPage({ actor }: { actor: AdminActor }) {
   const page = pageNumber(filters.page)
   const includeQa = filters.tests === 'yes'
   const [search, setSearch] = useState(filters.q)
-  // The progress is the lead list's `status` filter: section 10's admin lists take only the common filters, and a
-  // facility's only status is its progress (`onboardingStatus` is a filter of the partner's own list, section 9).
+  // The progress is the lead list's `onboardingStatus` filter; the list refuses `status` (contract 6.4).
+  const progress = ONBOARDING_STATUSES.find(status => status === filters.progress)
   const load = useCallback((signal?: AbortSignal) => partnerAdminApi.leads({ q: filters.q || undefined, includeQa, page,
-    memberId: filters.member || undefined, status: filters.progress || undefined }, signal),
-  [filters.q, filters.progress, filters.member, includeQa, page])
+    memberId: filters.member || undefined, onboardingStatus: progress }, signal),
+  [filters.q, progress, filters.member, includeQa, page])
   const resource = useHubResource(load, 'The facilities could not be loaded.')
   const [adding, setAdding] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
