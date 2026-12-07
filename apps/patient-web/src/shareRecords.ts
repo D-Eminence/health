@@ -173,6 +173,12 @@ export function inviteEmailProblem(value: string): string | null {
   return null
 }
 
+/**
+ * 400 SHARE_INVITATION_EMAIL_INVALID for an address that passed inviteEmailProblem: well formed, but not one this account
+ * may send a share invitation to. Not a format error, so it never asks for a valid address.
+ */
+export const INVITE_EMAIL_NOT_ALLOWED = 'This email address can’t be sent a share invitation from this account. Use a different address.'
+
 /** The invitee's name as Identity takes it (PERSON_NAME): letters, spaces, apostrophes, dots and hyphens, 1 to 120. */
 export const PERSON_NAME = /^[\p{L}\p{M}][\p{L}\p{M}' .-]{0,119}$/u
 

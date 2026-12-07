@@ -133,6 +133,19 @@ describe('HE-05 and HE-09: add refusals said where they happen', () => {
     expect(message.parentElement).toBe(field.parentElement)
   })
 
+  it('says an address this account may not use in its own words, at the field, never as a format error', async () => {
+    // QA inventory, class A: hid-system 0123 G7q refuses a well-formed address this account may not use.
+    serve(on(), () => problem(400, 'EMERGENCY_CONTACT_DESTINATION_NOT_ALLOWED', 'Refused'))
+    await fillNewContact('chidi@example.com')
+    await press(screen.getByRole('button', { name: 'Save contact' }))
+    const field = screen.getByRole('textbox', { name: 'Email address' })
+    await waitFor(() => expect(described(field))
+      .toBe('This email address can’t be used as an emergency contact for this account. Use a different one.'))
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    expect(screen.queryByText('Enter a valid email address.')).toBeNull()
+    expect(screen.queryByText(/couldn’t be added. Try again/)).toBeNull()
+  })
+
   it('says a contact already listed, at the field', async () => {
     serve(on([contact()]), () => problem(409, 'EMERGENCY_CONTACT_DUPLICATE', 'This contact is already on your list'))
     await fillNewContact('chidi@example.com')

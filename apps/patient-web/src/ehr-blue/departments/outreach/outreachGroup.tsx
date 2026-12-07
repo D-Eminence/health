@@ -3,7 +3,7 @@ import { EhrButton, EhrInput } from '@hid/ui/ehr'
 import { CloudOff, UserPlus } from 'lucide-react'
 import { Alert, Badge, Button, Card, CardHeader } from '../../../kasuwa/ui'
 import { staffApi, type Facility, type OutreachInvitation, type OutreachOrganiserStatus, type OutreachTeamMember } from '../../../staff/api'
-import { isOutreachProblem, outreachProblemText } from '../../../outreachProblems'
+import { invitationSendProblemText, isOutreachProblem } from '../../../outreachProblems'
 import { dateText } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
 import { controlProps, ErrorBox, OutreachField } from './outreachParts'
@@ -107,7 +107,7 @@ export function OutreachTeam({ facilityId }: { readonly facilityId: string }) {
     } catch (caught) {
       // Already waiting (say, the first answer was lost): the list read again shows it.
       if (isOutreachProblem(caught, 'OUTREACH_INVITATION_ALREADY_SENT')) { attempt.current = null; void team.refresh() }
-      setError(outreachProblemText(caught, 'The invitation could not be sent. Please try again.'))
+      setError(invitationSendProblemText(caught, 'The invitation could not be sent. Please try again.'))
     } finally {
       setBusy(false)
     }

@@ -332,6 +332,21 @@ describe('inviting a provider by email', () => {
     expect(sent.some(item => item.method === 'POST')).toBe(false)
   })
 
+  it('says a well-formed address Identity refuses as one this account may not invite, at the field, never as a format error', async () => {
+    // QA inventory, class A: hid-system 0123 G4q answers 400 SHARE_INVITATION_EMAIL_INVALID for an address outside its rule.
+    sharePage((path, method) => path === INVITATIONS && method === 'POST'
+      ? problem(400, 'SHARE_INVITATION_EMAIL_INVALID', 'Enter a valid email address.')
+      : problem(404, 'NOT_FOUND', path))
+    await press(await screen.findByRole('button', { name: 'Can’t find them? Invite them by email' }))
+    type('Their email address', 'dr.new@example.com')
+    await press(screen.getByRole('button', { name: 'Send invitation' }))
+    const email = screen.getByLabelText('Their email address')
+    await waitFor(() => expect(email.getAttribute('aria-invalid')).toBe('true'))
+    expect(screen.getByText('This email address can’t be sent a share invitation from this account. Use a different address.'))
+      .toBeTruthy()
+    expect(screen.queryByText(/Enter a valid email address/)).toBeNull()
+  })
+
   it('shows the backend\'s words for an invitation already open, with focus on them', async () => {
     sharePage((path, method) => path === INVITATIONS && method === 'POST'
       ? problem(409, 'SHARE_INVITATION_ALREADY_OPEN', 'You already invited this address. Cancel that invitation to send a new one.')

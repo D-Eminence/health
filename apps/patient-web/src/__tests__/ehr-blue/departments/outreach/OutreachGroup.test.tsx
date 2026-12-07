@@ -155,6 +155,20 @@ describe('Your team', () => {
     await waitFor(() => expect(api.outreachInvitations).toHaveBeenCalledTimes(2))
   })
 
+  it('says an invitation refused on sending (400 OUTREACH_INVITATION_INVALID) in the send step’s words, not the link’s', async () => {
+    // QA inventory, class A: the same code means a link that is not right when a helper accepts; here nothing was sent.
+    api.createOutreachInvitation.mockRejectedValue(new HidApiError(400, 'x', { code: 'OUTREACH_INVITATION_INVALID' }))
+    renderDept(<Outreach />)
+    const team = await screen.findByRole('region', { name: 'Your team' })
+    await within(team).findByText('Bisi Adeyemi')
+    fireEvent.change(within(team).getByRole('textbox', { name: /Their name/ }), { target: { value: 'Tayo Ojo' } })
+    fireEvent.change(within(team).getByRole('textbox', { name: /Their email/ }), { target: { value: 'tayo@example.test' } })
+    await press(within(team).getByRole('button', { name: 'Send invitation' }))
+    expect((await within(team).findByRole('alert')).textContent)
+      .toBe('This invitation can’t be sent to that address. Check their name and email, or invite a different email.')
+    expect(within(team).queryByText(/invitation link is not right/)).toBeNull()
+  })
+
   it('says nothing about campaigns until a helper has joined', async () => {
     api.outreachInvitations.mockResolvedValue({ members: [], invitations: [] })
     renderDept(<Outreach />)
