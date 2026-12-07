@@ -478,7 +478,7 @@ export function ResultForm({ facilityId, subject, routed, onDone, onRefused, exe
       <Button type="submit" variant="primary" size="lg" icon={Save}>{saveLabel}</Button>
     </FormActions>
     <ConfirmSheet open={asking} onClose={() => setAsking(false)} title={saveLabel} subject={subject.banner} busy={busy}
-      effect={<>Save <strong className="tabular">{value.trim()}{unit.trim() ? ` ${unit.trim()}` : ''}</strong> as the {execution.test.name} result for <strong>{subject.name}</strong>?</>}
+      effect={<>Save <strong className={kind === 'text' ? 'tabular whitespace-pre-line' : 'tabular'}>{value.trim()}{unit.trim() ? ` ${unit.trim()}` : ''}</strong> as the {execution.test.name} result for <strong>{subject.name}</strong>?</>}
       undo="It is checked and released in the next step; until then only the lab sees it." confirmLabel={saveLabel} onConfirm={() => void save()} />
   </form>
 }
@@ -488,7 +488,7 @@ export function ResultValue({ result }: { readonly result: LabResult }) {
   const current = result.revisions.find(revision => revision.version === result.currentVersion) ?? result.revisions.at(-1)
   if (!current) return <span className="text-ink-3">Not recorded</span>
   return <span className="flex flex-col gap-0.5">
-    <span className="text-[17px]"><Value value={revisionText(current)} unit={current.unit} flag={flagLevel(current.abnormalFlag)} /></span>
+    <span className="text-[17px]"><Value value={revisionText(current)} unit={current.unit} flag={flagLevel(current.abnormalFlag)} lines={current.resultType === 'text'} /></span>
     {current.referenceRange ? <span className="text-caption text-ink-3">Reference range {current.referenceRange}</span> : null}
   </span>
 }
@@ -682,7 +682,7 @@ export function ResultHistory({ facilityId, execution, onRefused }: {
           <summary className="cursor-pointer px-4 py-3 text-[14px] font-medium text-ink">Version {entry.version} · {RELEASE_WORDS[entry.releaseStatus]}
             {entry.verificationStatus === 'entered_in_error' ? ' · entered in error' : ''}{entry.correctionReason ? ` · ${entry.correctionReason}` : ''}</summary>
           <div className="px-4 pb-3"><DescriptionList items={[
-            ['Value', `${revisionText(entry)}${entry.unit ? ` ${entry.unit}` : ''} · ${FLAG_WORDS[entry.abnormalFlag]}`],
+            ['Value', <span className={entry.resultType === 'text' ? 'whitespace-pre-line' : undefined}>{`${revisionText(entry)}${entry.unit ? ` ${entry.unit}` : ''} · ${FLAG_WORDS[entry.abnormalFlag]}`}</span>],
             ['Entered', dateText(entry.enteredAt)],
             ['Verification', CHECK_WORDS[entry.verificationStatus]],
             entry.releasedAt ? ['Released', dateText(entry.releasedAt)] : null,

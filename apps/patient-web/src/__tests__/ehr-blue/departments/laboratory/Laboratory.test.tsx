@@ -1003,6 +1003,33 @@ describe('testing and results', () => {
     expect(api.enterLabResult).not.toHaveBeenCalled()
   })
 
+  it('confirms a text result typed one value per line as it was typed, one line per break', async () => {
+    const counted = 'Haemoglobin 12.1 g/dL\nWBC 6.2 x10^9/L'
+    api.labExecutions.mockResolvedValue({ items: [execution()] })
+    api.enterLabResult.mockResolvedValue(draftResult())
+    await openReceived()
+    const form = screen.getByRole('form', { name: 'Enter result: Hemoglobin' })
+    fireEvent.click(within(within(form).getByRole('radiogroup', { name: 'Result type' })).getByRole('radio', { name: 'Text' }))
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Text value' }), { target: { value: counted } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Record result, not yet verified' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Record result, not yet verified' })
+    const shown = within(sheet).getByText(text => text === counted, { normalizer: text => text })
+    expect(shown.className).toMatch(/\bwhitespace-pre-line\b/)
+    await answerSheet('Record result, not yet verified', 'Record result, not yet verified')
+    expect(api.enterLabResult).toHaveBeenCalledWith(DEMO_LABORATORY_ID, expect.anything(), expect.objectContaining({ resultType: 'text', textValue: counted }))
+  })
+
+  it('confirms a number as before', async () => {
+    api.labExecutions.mockResolvedValue({ items: [execution()] })
+    await openReceived()
+    const form = screen.getByRole('form', { name: 'Enter result: Hemoglobin' })
+    fireEvent.change(within(form).getByRole('spinbutton', { name: 'Numeric value' }), { target: { value: '7.1' } })
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Unit' }), { target: { value: 'g/dL' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Record result, not yet verified' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Record result, not yet verified' })
+    expect(within(sheet).getByText('7.1 g/dL').className).not.toMatch(/whitespace-pre/)
+  })
+
   // Parity 3.3-68: classic's labels (Operations.tsx ResultEntry), with the confirm and the required unit kept (Q142 B).
   it('parity 3.3-68: the save step says what classic says, and keeps the confirm and the required unit', async () => {
     api.labExecutions.mockResolvedValue({ items: [execution()] })
