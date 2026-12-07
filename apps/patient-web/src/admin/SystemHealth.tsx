@@ -1,15 +1,15 @@
 import { formatDate, formatDateTime } from '@hid/ui/display'
 import { useCallback, type ReactNode } from 'react'
 import { isHidApiError } from '@hid/http'
-import { Clock3 } from 'lucide-react'
+import { Clock3, ShieldCheck } from 'lucide-react'
 import {
   adminApi, UNREADABLE,
   type AlarmGroup, type BackupState, type HealthSection, type JobState, type OperationsHealth, type ReleaseState, type ReleaseStatus,
-  type SecurityScan, type SecurityScanStatus,
+  type SecurityFinding, type SecurityFindingsReport, type SecurityScan, type SecurityScanStatus,
 } from './api'
-import { Page, Refresh, label, useResource } from './ui'
+import { Page, Refresh, Table, label, useResource, type Resource } from './ui'
 import { ACTIONABLE_REFUSALS } from './problems'
-import { Alert, Badge, Button, Card, TONE_DOT, cx, type Tone } from '../kasuwa/ui'
+import { Alert, Badge, Button, Card, EmptyState, TONE_DOT, buttonClass, cx, type Tone } from '../kasuwa/ui'
 import { LoadingRows } from '../kasuwa/parts'
 
 /*
@@ -32,6 +32,7 @@ export function unavailableText(reason: string): string {
   switch (reason) {
     case 'NOT_CONFIGURED': return 'Not set up yet.'
     case 'ACCESS_DENIED':
+    case 'AWS_ACCESS_DENIED':
     case 'NOT_PERMITTED': return 'Health ID is not allowed to read this yet.'
     case UNREADABLE: return 'The answer for this could not be read.'
     default: return 'This could not be checked just now. Select Refresh in a minute.'
@@ -45,6 +46,7 @@ const SERVICE_NAMES: Record<string, string> = {
   'document-api': 'Document storage', 'documents-api': 'Document storage', 'ocr-api': 'Document scanning and Migrate',
   'ocr-worker': 'Document reading', 'migrate-api': 'Document scanning and Migrate', 'lab-api': 'Laboratory',
   'pharmacy-api': 'Pharmacy', 'outreach-api': 'Outreach', 'support-api': 'Support chat', 'event-dispatcher': 'Event delivery',
+  'workload-token-agent': 'Sign-in token helper', 'database-migration': 'Database update',
 }
 export const serviceName = (name: string) => SERVICE_NAMES[name] ?? label(name.replace(/-(api|worker)$/, ''))
 
@@ -251,6 +253,7 @@ export function HealthCards({ health }: { health: OperationsHealth }) {
           ['Not scanned', measured(data.notScannedCount)], ['Weakness list from', formatDate(data.grypeDbBuilt, NOT_KNOWN)]]} />
         {data.approvalsExpireAt && <p className={cx('m-0 text-sm', approvalsExpireSoon(data) ? 'font-medium text-warn-ink' : 'text-ink-2')}>
           Security approvals expire on {formatDate(data.approvalsExpireAt, NOT_KNOWN)}.</p>}
+        {data.status === 'findings' && <p className="m-0"><a href={`#${FINDINGS_ID}`} className={buttonClass({ variant: 'link', size: 'sm' })}>See the findings</a></p>}
       </>}
     </HealthCard>
     <HealthCard id="health-cost" title="AWS spending" section={health.cost}
@@ -258,6 +261,110 @@ export function HealthCards({ health }: { health: OperationsHealth }) {
       {data => <Figures items={[['Spent this month', measured(data.monthToDateUsd, usd)], ['Expected this month', measured(data.forecastUsd, usd)], ['Monthly budget', measured(data.budgetUsd, usd)]]} />}
     </HealthCard>
   </div>
+}
+
+/** The findings list's heading id: the security scan card links to it. */
+const FINDINGS_ID = 'health-security-findings'
+
+/** Why a finding is listed, in plain words; a code the page does not know reads in general words. */
+const FINDING_REASONS: Record<string, string> = {
+  CRITICAL_NOT_ADMITTED: 'Critical weaknesses are never accepted.', NOT_ASSESSED: 'Not yet reviewed.',
+  ASSESSMENT_EXPIRED: 'The review has expired.', ASSESSMENT_REFUSED: 'The review check refused this service.',
+  VEX_NOT_APPLIED: 'The review could not be applied.', VEX_NOT_APPROVED: 'The review could not be applied.',
+  VEX_REFUSED: 'The review could not be applied.', GATEWAY_VEX_MISSING: 'The gateway review is missing or out of date.',
+  GATEWAY_VEX_UNUSABLE: 'The gateway review is missing or out of date.',
+}
+export const findingReason = (code: string) => FINDING_REASONS[code] ?? 'Not covered by a review.'
+
+/** Why a service was not scanned, in plain words; a code the page does not know reads in general words. */
+const NOT_SCANNED_REASONS: Record<string, string> = {
+  ECR_PULL_REFUSED: 'the image couldn’t be pulled', IMAGE_NOT_FOUND: 'the image wasn’t found',
+  NOT_DIGEST_PINNED: 'the image isn’t pinned to an exact build', NOT_ARM64: 'the image isn’t the one the release check reviewed',
+  NO_REVISION_LABEL: 'the image doesn’t say which source it was built from', DISTRO_UNKNOWN: 'the image’s operating system couldn’t be identified',
+  GRYPE_INCOMPLETE: 'the scanner’s report was incomplete', RUNNER_DISK_FULL: 'the scan ran out of disk space',
+}
+const notScannedReason = (code: string | null) => (code && NOT_SCANNED_REASONS[code]) ?? 'the scan didn’t finish'
+
+const SEVERITY_TONES: Readonly<Record<SecurityFinding['severity'], Tone>> = { Critical: 'danger', High: 'warn' }
+
+/** Critical first, then by service as named on the page, then by weakness id; rows that tie keep their order. */
+export function sortFindings(findings: readonly SecurityFinding[]): SecurityFinding[] {
+  const rank = (finding: SecurityFinding) => finding.severity === 'Critical' ? 0 : 1
+  return [...findings].sort((a, b) => rank(a) - rank(b) || serviceName(a.service).localeCompare(serviceName(b.service)) || a.id.localeCompare(b.id))
+}
+
+function fixedIn(finding: SecurityFinding) {
+  if (finding.fixedIn.length > 0) return finding.fixedIn.join(', ')
+  if (finding.fixState === 'not-fixed') return 'No fix yet'
+  if (finding.fixState === 'wont-fix') return 'Won’t be fixed upstream'
+  return NOT_KNOWN
+}
+
+/** What the findings list can say when it cannot be shown: not set up (404 or 503 not_configured), or refused. */
+type FindingsRead = HealthSection<SecurityFindingsReport> | 'refused'
+export function readSecurityFindings(signal?: AbortSignal): Promise<FindingsRead> {
+  return adminApi.securityFindings(signal).catch((error: unknown) => {
+    if (isHidApiError(error) && (ACTIONABLE_REFUSALS.has(error.code) || error.status === 401 || error.status === 429)) throw error
+    if (isHidApiError(error) && ((error.status === 503 && error.code.toLowerCase() === 'not_configured') || error.status === 404)) {
+      return { state: 'unavailable' as const, reason: 'NOT_CONFIGURED' }
+    }
+    if (isHidApiError(error) && error.status === 403) return 'refused' as const
+    throw new Error('findings read failed')
+  })
+}
+
+function FindingsTable({ findings }: { findings: readonly SecurityFinding[] }) {
+  return <Table headings={['Severity', 'Weakness', 'Service', 'Package', 'Installed', 'Fixed in', 'Why it’s listed']}>
+    {sortFindings(findings).map((finding, index) => <tr key={`${finding.service}-${finding.id}-${finding.package ?? ''}-${finding.installed ?? ''}-${index}`}>
+      <td><Badge size="sm" solid tone={SEVERITY_TONES[finding.severity]}>{finding.severity}</Badge></td>
+      <td className="break-words">{finding.advisoryUrl
+        ? <a href={finding.advisoryUrl} target="_blank" rel="noopener noreferrer" className="text-brand-ink underline-offset-4 hover:underline">{finding.id}</a>
+        : finding.id}</td>
+      <td>{serviceName(finding.service)}</td>
+      <td className="break-words">{finding.package ?? NOT_KNOWN}{finding.packageType && <span className="block text-xs text-ink-3">{finding.packageType}</span>}</td>
+      <td className="break-words tabular">{finding.installed ?? NOT_KNOWN}</td>
+      <td className="break-words tabular">{fixedIn(finding)}</td>
+      <td>{findingReason(finding.reasonCode)}</td>
+    </tr>)}
+  </Table>
+}
+
+function FindingsReport({ report }: { report: SecurityFindingsReport }) {
+  const notScanned = report.services.filter(item => !item.scanned)
+  return <>
+    {report.stale && <Alert intent="warning">
+      This list is from {formatDateTime(report.generatedAt, NOT_KNOWN)}. The daily scan hasn’t reported since, so it may be out of date.</Alert>}
+    {report.findings.length === 0 && report.status === 'clean'
+      ? <EmptyState compact icon={ShieldCheck} title="The last daily scan found no high or critical weakness that isn’t covered by a review." />
+      : <p className="m-0 text-sm text-ink-2 tabular">
+        Found on {formatDateTime(report.generatedAt, NOT_KNOWN)}: {number(report.counts.critical)} critical and {number(report.counts.high)} high.</p>}
+    {notScanned.length > 0 && <div>
+      <h4 className="m-0 text-sm font-semibold text-ink">Not scanned</h4>
+      <Rows empty="" rows={notScanned.map(item => ({ key: item.service, tone: 'warn' as Tone,
+        name: `${serviceName(item.service)}: ${notScannedReason(item.notScannedCode)}`, value: '' }))} />
+    </div>}
+    {report.findings.length > 0 && <FindingsTable findings={report.findings} />}
+    {report.truncated && <p className="m-0 text-sm text-ink-2 tabular">
+      Showing the first {number(report.findings.length)} of {number(report.totalFindings)}. The rest are in the full report the owner can open.</p>}
+  </>
+}
+
+/**
+ * The rows behind the security scan card (owner decision of 7 Dec 2026): read on its own, after the page opens, so the
+ * cards never wait for it, and only here: the overview never reads it.
+ */
+function SecurityFindingsSection({ findings }: { findings: Resource<FindingsRead> }) {
+  const data = findings.data
+  return <Card aria-labelledby={FINDINGS_ID} className="flex flex-col gap-3 p-5">
+    <h3 id={FINDINGS_ID} className="m-0 text-sm font-semibold text-ink">Security scan findings</h3>
+    {findings.error && <Alert intent="error" action={<Button size="sm" onClick={findings.reload}>Try again</Button>}>{findings.error}</Alert>}
+    {!findings.error && data === null && <LoadingRows rows={3} label="Loading the security scan findings" />}
+    {data === 'refused' && <p className="m-0 text-sm text-ink-2" role="status">Not available to your role.</p>}
+    {data !== null && data !== 'refused' && (data.state === 'unavailable'
+      ? <p className="m-0 flex items-start gap-2 text-sm text-ink-2" role="status"><Clock3 className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden />
+        {data.reason === 'NOT_FOUND' ? 'No findings list has been saved yet. It appears after the next daily scan.' : unavailableText(data.reason)}</p>
+      : <FindingsReport report={data.data} />)}
+  </Card>
 }
 
 /** What the page can say when the whole snapshot cannot be shown: not set up, refused, or a failure. */
@@ -277,10 +384,13 @@ export function readHealth(signal?: AbortSignal): Promise<HealthRead> {
 export function SystemHealthPage() {
   const health = useResource(useCallback((signal?: AbortSignal) => readHealth(signal), []),
     'Couldn’t check the system just now. Select Try again in a minute.')
+  const findings = useResource(useCallback((signal?: AbortSignal) => readSecurityFindings(signal), []),
+    'Couldn’t load the findings list. Select Try again in a minute.')
   const data = health.data
+  const refresh = () => { health.reload(); findings.reload() }
   return <Page eyebrow="Operations" title="System health"
     description="Alarms, services, errors, messages, handled failures, scheduled jobs, the database, backups, releases, the security scan and spending, as AWS and Health ID’s own records show them."
-    action={<Refresh onClick={health.reload} disabled={health.loading} />}>
+    action={<Refresh onClick={refresh} disabled={health.loading || findings.loading} />}>
     {health.error && <Alert intent="error" title="Couldn’t check the system" action={<Button size="sm" onClick={health.reload}>Try again</Button>}>{health.error}</Alert>}
     {!health.error && data === null && <LoadingRows rows={4} label="Loading system health" />}
     {data === 'not-set-up' && <Card className="p-5"><p className="m-0 text-sm text-ink-2" role="status">System health is not set up yet. It will show here once the backend can read it from AWS.</p></Card>}
@@ -289,5 +399,6 @@ export function SystemHealthPage() {
       <p className="m-0 text-sm text-ink-3" role="status">Checked {formatDateTime(data.generatedAt, 'just now')}. The figures are at most a minute old.</p>
       <HealthCards health={data} />
     </>}
+    <SecurityFindingsSection findings={findings} />
   </Page>
 }

@@ -457,6 +457,30 @@ export interface SecurityScan {
   grypeDbBuilt: string | null; approvalsExpireAt: string | null; findingsHigh: number | null; findingsCritical: number | null
 }
 export interface HealthCost { monthToDateUsd: number | null; budgetUsd: number | null; forecastUsd: number | null }
+/**
+ * `GET /admin/operations/security-findings` (super admin only, `platform.dashboard.read`; owner decision of 7 Dec 2026):
+ * the rows behind the security scan card, from the private report the daily image rescan saves in AWS. Its own route,
+ * so the shared health snapshot stays counts only and the overview never reads a row. At most 500 rows, Critical first;
+ * `stale` when the daily scan has not reported for more than 36 hours. Nothing beyond the fields named here is kept.
+ */
+export type SecurityFindingSeverity = 'Critical' | 'High'
+export type SecurityFindingFixState = 'fixed' | 'not-fixed' | 'wont-fix' | 'unknown'
+export interface SecurityFinding {
+  service: string; id: string; severity: SecurityFindingSeverity; package: string | null; packageType: string | null
+  installed: string | null; fixedIn: string[]; fixState: SecurityFindingFixState
+  /** A fixed code for why the finding is listed; the page says it in words, and an unknown code in general words. */
+  reasonCode: string
+  /** An advisory on a known https site, or null. */
+  advisoryUrl: string | null
+}
+export interface SecurityFindingsReport {
+  generatedAt: string; status: 'clean' | 'findings' | 'incomplete'; stale: boolean
+  grypeDbBuilt: string | null; approvalsExpireAt: string | null
+  counts: { scanned: number; notScanned: number; high: number; critical: number }
+  services: Array<{ service: string; scanned: boolean; notScannedCode: string | null; revision: string | null }>
+  findings: SecurityFinding[]
+  truncated: boolean; totalFindings: number
+}
 export interface OperationsHealth {
   generatedAt: string | null
   alarms: HealthSection<HealthAlarms>
@@ -623,6 +647,84 @@ export function parseOperationsHealth(value: unknown): OperationsHealth {
     jobs: read('jobs'), database: read('database'), backups: read('backups'), documentScanning: read('documentScanning'),
     release: read('release'), securityScan: read('securityScan'), cost: read('cost'),
   }
+}
+
+const REPORT_STATUSES: readonly SecurityFindingsReport['status'][] = ['clean', 'findings', 'incomplete']
+const SEVERITIES: readonly SecurityFindingSeverity[] = ['Critical', 'High']
+const FIX_STATES: readonly SecurityFindingFixState[] = ['fixed', 'not-fixed', 'wont-fix', 'unknown']
+/** A service as the rescan names it (identity-api, workload-token-agent). */
+const SERVICE_NAME = /^[a-z][a-z0-9-]{1,62}$/
+/** A weakness id: a CVE, a GitHub advisory, or another advisory database's id (DLA-1234-1, ALPINE-...). */
+const WEAKNESS_ID = /^(CVE-\d{4}-\d{4,7}|GHSA(-[23456789cfghjmpqrvwx]{4}){3}|[A-Z][A-Z0-9]{1,15}-[A-Za-z0-9.:_-]{1,48})$/
+const REVISION = /^[0-9a-f]{12}$/
+/** Report text that names AWS resources is never kept, whatever else it says. */
+const AWS_TEXT = /arn:|rescan-reports|s3:\/\/|amazonaws\.com/i
+const reportText = (value: unknown, max: number): string | null => {
+  const text = shortText(value, max)
+  return text && !AWS_TEXT.test(text) ? text : null
+}
+/** The advisory sites a finding may link to: https on these hosts, under these paths, as the daily rescan allows. */
+const ADVISORY_SITES: Readonly<Record<string, string>> = {
+  'nvd.nist.gov': '/', 'github.com': '/advisories/', 'security-tracker.debian.org': '/', 'ubuntu.com': '/security/',
+  'security.alpinelinux.org': '/', 'osv.dev': '/',
+}
+function advisoryUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 512) return null
+  let url: URL
+  try { url = new URL(value) } catch { return null }
+  const prefix = Object.hasOwn(ADVISORY_SITES, url.hostname) ? ADVISORY_SITES[url.hostname] ?? null : null
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || prefix === null || !url.pathname.startsWith(prefix)) return null
+  return url.href
+}
+/** Every row read, or null when any row is not one: security rows are never silently left out. */
+function everyRow<T>(value: unknown, read: (item: Json) => T | null): T[] | null {
+  if (!Array.isArray(value)) return null
+  const rows: T[] = []
+  for (const item of value) {
+    const json = record(item)
+    const row = json ? read(json) : null
+    if (row === null) return null
+    rows.push(row)
+  }
+  return rows
+}
+
+function securityFinding(item: Json): SecurityFinding | null {
+  const service = typeof item.service === 'string' && SERVICE_NAME.test(item.service) ? item.service : null
+  const id = typeof item.id === 'string' && WEAKNESS_ID.test(item.id) ? item.id : null
+  const severity = oneOf(SEVERITIES, item.severity)
+  if (!service || !id || !severity) return null
+  const fixedIn = Array.isArray(item.fixedIn) ? item.fixedIn.flatMap(version => { const text = reportText(version, 128); return text ? [text] : [] }).slice(0, 10) : []
+  return { service, id, severity, package: reportText(item.package, 214), packageType: reportText(item.packageType, 32),
+    installed: reportText(item.installed, 128), fixedIn, fixState: oneOf(FIX_STATES, item.fixState) ?? 'unknown',
+    reasonCode: code(item.reasonCode) ?? 'UNKNOWN', advisoryUrl: advisoryUrl(item.advisoryUrl) }
+}
+
+function securityFindings(data: Json): SecurityFindingsReport | null {
+  const status = oneOf(REPORT_STATUSES, data.status)
+  const generatedAt = when(data.generatedAt)
+  const counts = record(data.counts)
+  const scanned = count(counts?.scanned), notScanned = count(counts?.notScanned), high = count(counts?.high), critical = count(counts?.critical)
+  const services = everyRow(data.services, item => {
+    const service = typeof item.service === 'string' && SERVICE_NAME.test(item.service) ? item.service : null
+    return service && typeof item.scanned === 'boolean' ? { service, scanned: item.scanned, notScannedCode: code(item.notScannedCode),
+      revision: typeof item.revision === 'string' && REVISION.test(item.revision) ? item.revision : null } : null
+  })
+  const findings = everyRow(data.findings, securityFinding)
+  const totalFindings = count(data.totalFindings)
+  if (!status || !generatedAt || scanned === null || notScanned === null || high === null || critical === null || !services || !findings
+    || totalFindings === null || typeof data.stale !== 'boolean' || typeof data.truncated !== 'boolean') return null
+  return { generatedAt, status, stale: data.stale, grypeDbBuilt: when(data.grypeDbBuilt), approvalsExpireAt: when(data.approvalsExpireAt),
+    counts: { scanned, notScanned, high, critical }, services, findings, truncated: data.truncated, totalFindings }
+}
+
+/**
+ * The security scan findings, keeping only the contract's fields: an answer that is not the contract's shape, or any
+ * row with a severity, weakness id or service that is not one, reads as unavailable (UNREADABLE), never as fewer rows.
+ * Text that names an AWS resource is dropped, and an advisory link is kept only on a known https site.
+ */
+export function parseSecurityFindings(value: unknown): HealthSection<SecurityFindingsReport> {
+  return section(value, securityFindings)
 }
 
 /** A day's count, as the activity series send them. */
@@ -1192,6 +1294,9 @@ export const adminApi = {
   },
   async operationsHealth(signal?: AbortSignal) {
     return parseOperationsHealth(await request<unknown>('/api/v1/admin/operations/health', { signal }))
+  },
+  async securityFindings(signal?: AbortSignal) {
+    return parseSecurityFindings(await request<unknown>('/api/v1/admin/operations/security-findings', { signal }))
   },
   controls(signal?: AbortSignal) { return request<PlatformControl[]>('/api/v1/admin/controls', { signal }) },
   facilities(filters: { page?: number; pageSize?: number; status?: string; query?: string } = {}, signal?: AbortSignal) {
