@@ -255,3 +255,20 @@ describe('Recording a sale (defect 16)', () => {
     expectPlainScreen()
   })
 })
+
+describe('Notes on a sale or a payment take up to 2,000 characters (contract 5.4)', () => {
+  it('lets a sale’s notes run to 2,000 characters', async () => {
+    serve(FINANCE)
+    await openAt(`/admin/partners/sales?facility=${LEAD_ID}`)
+    const dialog = await screen.findByRole('dialog', { name: 'Record sale' })
+    expect((await within(dialog).findByLabelText(/Notes/) as HTMLInputElement).maxLength).toBe(2000)
+  })
+
+  it('lets a payment’s notes run to 2,000 characters', async () => {
+    serve(FINANCE, call => call.path === `${BASE}/payments` && call.method === 'GET' ? json(page([])) : undefined)
+    await openAt('/admin/partners/payments')
+    fireEvent.click(await screen.findByRole('button', { name: 'Record payment' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Record payment' })
+    expect((within(dialog).getByLabelText(/Notes/) as HTMLTextAreaElement).maxLength).toBe(2000)
+  })
+})

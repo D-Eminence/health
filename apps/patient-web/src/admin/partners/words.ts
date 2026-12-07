@@ -37,7 +37,7 @@ const CODES: Readonly<Record<string, string>> = {
   REPORT_NOT_FOUND: 'That report is not available.',
   ALREADY_ACCEPTED: 'This partner has already joined, so the invitation can’t be sent again and the email can’t be changed.',
   EMAIL_IN_USE: 'Another partner already uses this email address.',
-  QA_ADDRESS_REQUIRED: 'A test partner needs one of the test team’s email addresses. Use one of those, or add a real partner.',
+  QA_ADDRESS_REQUIRED: 'A test partner needs one of the test team’s email addresses.',
   PARENT_NOT_ACTIVE_MASTER: 'Choose an active master partner for this field agent. A test field agent works for a test master partner, and a real one for a real master partner.',
   MASTER_HAS_AGENTS: 'This master partner still has field agents. Choose what happens to them first.',
   INVITE_LIMIT: 'No more invitations can be sent for now. Try again tomorrow.',
@@ -76,6 +76,14 @@ const STATUSES: Readonly<Partial<Record<number, string>>> = {
   502: HUB_UNAVAILABLE,
   503: HUB_UNAVAILABLE,
   504: HUB_UNAVAILABLE,
+}
+
+/**
+ * A resend refused because a field agent's master is not active (contract 5.2, `admin_invitation_resend`): the side of
+ * the team has nothing to do with it there, so it gets words of its own.
+ */
+export const RESEND_CODES: Readonly<Record<string, string>> = {
+  PARENT_NOT_ACTIVE_MASTER: 'This field agent’s master partner is not active, so the invitation can’t be sent. Move them to an active master partner’s team, or let them work on their own, then send it again.',
 }
 
 /** The words for a refusal on a Partner Hub admin page: the page's own words for a code, the hub's words, or `fallback`. */

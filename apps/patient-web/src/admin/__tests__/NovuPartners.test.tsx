@@ -3,9 +3,6 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import type { AdminActor } from '../api'
 import AGREEMENT_V1_0 from '../../__tests__/partner/fixtures/agreement-v1.0.md?raw'
-import FACILITIES_SOURCE from '../partners/Facilities.tsx?raw'
-import LEDGER_SOURCE from '../partners/Ledger.tsx?raw'
-import MEMBERS_SOURCE from '../partners/Members.tsx?raw'
 
 /**
  * The admin console's Partner Hub pages (hid-system EARN-1, docs/PARTNER_HUB_CONTRACT.md 4.2, 10 and 11): listed only
@@ -249,6 +246,16 @@ describe('Partner Hub admin: partners', () => {
     expectPlainScreen()
   })
 
+  it('says why a field agent’s invitation can’t be resent while their master is not active, without speaking of sides', async () => {
+    serve(PARTNER_ADMIN, call => call.path === `${BASE}/members/${AGENT_ID}/invitation` ? problem(422, 'PARENT_NOT_ACTIVE_MASTER') : undefined)
+    await openAt(`/admin/partners/members/${AGENT_ID}`)
+    const resend = await screen.findByRole('button', { name: 'Resend invitation' })
+    await act(async () => { fireEvent.click(resend) })
+    expect(await screen.findByText(/This field agent’s master partner is not active, so the invitation can’t be sent\./)).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/test master partner/)
+    expectPlainScreen()
+  })
+
   it('says an address already in use under the email, in plain words', async () => {
     serve(PARTNER_ADMIN, call => call.path === `${BASE}/members` && call.method === 'POST'
       ? problem(409, 'EMAIL_IN_USE', { errors: [{ field: 'email', messages: ['email in use'] }] }) : undefined)
@@ -403,6 +410,37 @@ describe('Partner Hub admin: review follow-ups', () => {
     expect(link.body).toEqual({ organizationId: ORGANIZATION_ID, facilityId: FACILITY_ID })
     expect(link.ifMatch).toBe('"6"')
     expect(link.key).toBeTruthy()
+  })
+
+  it('moves a real partner’s facility only to another real partner (contract 6.4, Q-R6)', async () => {
+    const QA_MASTER = { ...MASTER, id: OTHER_MASTER_ID, fullName: 'Test Master', isQa: true }
+    serve(PARTNER_ADMIN, call => {
+      if (call.path === `${BASE}/members` && call.method === 'GET') return json(page([MASTER, QA_MASTER, AGENT]))
+      if (call.path === `${BASE}/categories`) return json({ items: [] })
+      return leadRoutes(call)
+    })
+    await openAt(`/admin/partners/facilities/${LEAD_ID}`)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    const form = await screen.findByRole('dialog', { name: 'Edit Clinic One' })
+    const partnerNames = () => within(within(form).getByLabelText('Partner')).getAllByRole('option').map(option => option.textContent)
+    await waitFor(() => expect(partnerNames()).toEqual(['Choose a partner', 'Partner One', 'Agent Two']))
+  })
+
+  it('moves a test partner’s facility only to another test partner', async () => {
+    const QA_MASTER = { ...MASTER, id: OTHER_MASTER_ID, fullName: 'Test Master', isQa: true }
+    serve(PARTNER_ADMIN, call => {
+      if (call.path === `${BASE}/members` && call.method === 'GET') return json(page([MASTER, QA_MASTER, AGENT]))
+      if (call.path === `${BASE}/categories`) return json({ items: [] })
+      if (call.path === `${BASE}/leads/${LEAD_ID}` && call.method === 'GET') {
+        return json({ ...LEAD, memberId: OTHER_MASTER_ID, memberName: 'Test Master' })
+      }
+      return leadRoutes(call)
+    })
+    await openAt(`/admin/partners/facilities/${LEAD_ID}`)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    const form = await screen.findByRole('dialog', { name: 'Edit Clinic One' })
+    const partnerNames = () => within(within(form).getByLabelText('Partner')).getAllByRole('option').map(option => option.textContent)
+    await waitFor(() => expect(partnerNames()).toEqual(['Choose a partner', 'Test Master']))
   })
 
   it('sends the facilities’ progress filter as onboardingStatus, never status (contract 6.4, admin_leads_list)', async () => {
@@ -588,8 +626,9 @@ describe('Partner Hub admin: test partners (contract 5.2, Ola’s answer 2)', ()
     const form = await openAddPartner()
     fireEvent.click(within(form).getByRole('checkbox', { name: 'Test partner' }))
     await send(form)
-    expect(await within(form).findByText('A test partner needs one of the test team’s email addresses. Use one of those, or add a real partner.'))
-      .toBeTruthy()
+    // The same code answers an edit of a test partner's email, so the words offer nothing that only fits adding one.
+    expect(await within(form).findByText('A test partner needs one of the test team’s email addresses.')).toBeTruthy()
+    expect(form.textContent).not.toContain('add a real partner')
     expectPlainScreen()
   })
 
@@ -621,13 +660,11 @@ describe('Partner Hub admin: notes take up to 2,000 characters (contract 5.2)', 
     expect((within(form).getByLabelText(/Notes for Health ID/) as HTMLTextAreaElement).maxLength).toBe(2000)
   })
 
-  it('keeps one limit for every notes box, the contract’s', async () => {
-    const { NOTES_MAX } = await import('../partners/ui')
-    expect(NOTES_MAX).toBe(2000)
-    // The facility, sale and payment notes boxes use the same limit (contract 5.3 and 5.4), not a number of their own.
-    for (const source of [FACILITIES_SOURCE, LEDGER_SOURCE, MEMBERS_SOURCE]) {
-      expect(source).toMatch(/maxLength=\{NOTES_MAX\}/)
-      expect(source).not.toMatch(/notes[^\n]*maxLength=\{\d+\}/)
-    }
+  it('lets a facility’s notes run to 2,000 characters (contract 5.3)', async () => {
+    serve(PARTNER_ADMIN, call => call.path === `${BASE}/categories` || call.path === `${BASE}/leads` ? json(page([])) : undefined)
+    await openAt('/admin/partners/facilities')
+    fireEvent.click(await screen.findByRole('button', { name: 'Register facility' }))
+    const form = await screen.findByRole('dialog', { name: 'Register a facility' })
+    expect((within(form).getByLabelText(/Notes/) as HTMLTextAreaElement).maxLength).toBe(2000)
   })
 })

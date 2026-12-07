@@ -136,6 +136,10 @@ function LeadDialog({ lead, onClose, onSaved }: { lead: AdminLeadRow | null; onC
   }
 
   const data = choices.data
+  // A facility stays on its partner's side (contract 6.4, Q-R6): an edit offers only partners on the same side as the
+  // current one, test with test and real with real; moving it across answers 422.
+  const current = lead ? data?.members.find(member => member.id === lead.memberId) : undefined
+  const partners = (data?.members ?? []).filter(member => !current || member.isQa === current.isQa)
   return <FormDialog title={lead ? `Edit ${lead.name}` : 'Register a facility'} submitLabel="Save facility" onClose={onClose} onSubmit={save}
     fallback="The facility could not be saved. Try again." size="lg">{fields => <>
     <Field label="Partner" htmlFor="lead-member" error={fields.memberId}
@@ -144,7 +148,7 @@ function LeadDialog({ lead, onClose, onSaved }: { lead: AdminLeadRow | null; onC
         <option value="">Choose a partner</option>
         {lead && !(data?.members ?? []).some(member => member.id === lead.memberId)
           ? <option value={lead.memberId}>{lead.memberName}</option> : null}
-        {(data?.members ?? []).map(member => <option key={member.id} value={member.id}>{member.fullName}</option>)}
+        {partners.map(member => <option key={member.id} value={member.id}>{member.fullName}</option>)}
       </Select>
     </Field>
     <Field label="Facility name" htmlFor="lead-name" error={fields.name}>

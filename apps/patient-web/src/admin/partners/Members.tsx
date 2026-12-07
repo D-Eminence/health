@@ -13,7 +13,7 @@ import type { AdminMemberDetail, AdminMemberRow, AgentDisposition, MemberCreate,
 import {
   canManage, day, FormCheck, HubView, money, moment, NOTES_MAX, Problem, TestAccountsFilter, useHubResource, useWriteKey,
 } from './ui'
-import { hubProblem } from './words'
+import { hubProblem, RESEND_CODES } from './words'
 
 /**
  * The partners (contract section 10, functions 31 to 35): every master partner and field agent, their team, invitation,
@@ -47,7 +47,7 @@ export function MemberSuccess({ done, onClose, onResent }: {
       const answer = await partnerAdminApi.resendInvitation(done.memberId, { key: writeKey.key() })
       writeKey.done()
       onResent({ kind: 'resent', memberId: done.memberId, name: done.name, email: done.email, sent: answer.invitationSent })
-    } catch (caught) { setProblem(hubProblem(caught, 'The invitation could not be sent again. Try again.')) }
+    } catch (caught) { setProblem(hubProblem(caught, 'The invitation could not be sent again. Try again.', RESEND_CODES)) }
     finally { setBusy(false) }
   }
 
@@ -149,11 +149,10 @@ function CreateMemberDialog({ onClose, onCreated }: { onClose: () => void; onCre
   const [testPartner, setTestPartner] = useState(false)
   const [ruleService, setRuleService] = useState('')
   const [rulePercent, setRulePercent] = useState('')
-  // The Team picker offers the masters on the side chosen here; a field agent in a master's team then takes its side
-  // from that master, so the choice is not shown once a master is chosen (contract 5.2: the parent has the same isQa).
+  // The Team picker offers only the masters on the side chosen here, so a field agent in a master's team is on that
+  // master's side; the choice is not shown once a master is chosen (contract 5.2: the parent has the same isQa).
   const teamMasters = onSide(masters.data, testPartner)
   const followsMaster = memberType === 'field' && parentMemberId !== ''
-  const isQa = followsMaster ? (teamMasters.find(master => master.id === parentMemberId)?.isQa ?? testPartner) : testPartner
 
   async function create(values: MemberValues) {
     let initialRule: MemberCreate['initialRule']
@@ -164,7 +163,7 @@ function CreateMemberDialog({ onClose, onCreated }: { onClose: () => void; onCre
     }
     const body: MemberCreate = { ...values, memberType, state: values.state, city: values.city, address: values.address,
       ...(memberType === 'field' && parentMemberId ? { parentMemberId } : {}),
-      ...(notes.trim() ? { notes: notes.trim() } : {}), ...(isQa ? { isQa: true } : {}), ...(initialRule ? { initialRule } : {}) }
+      ...(notes.trim() ? { notes: notes.trim() } : {}), ...(testPartner ? { isQa: true } : {}), ...(initialRule ? { initialRule } : {}) }
     const answer = await partnerAdminApi.createMember(body, { key: writeKey.key() })
     writeKey.done()
     onCreated({ kind: 'created', memberId: answer.id, name: values.fullName, email: values.email, sent: answer.invitationSent })
@@ -188,7 +187,7 @@ function CreateMemberDialog({ onClose, onCreated }: { onClose: () => void; onCre
       <p id="member-test-hint" className="m-0 text-xs text-ink-3">For trying the Partner Hub out. A test partner needs one of the
         test team’s email addresses and is kept apart from real partners.</p>
     </div>}
-    {memberType === 'field' && <Field label="Team" htmlFor="member-parent" hint={isQa
+    {memberType === 'field' && <Field label="Team" htmlFor="member-parent" hint={testPartner
       ? 'A test field agent works for a test master partner, or on their own.'
       : 'A field agent works for a master partner, or on their own.'}>
       <Select id="member-parent" value={parentMemberId} onChange={event => setParent(event.target.value)}>
@@ -254,7 +253,7 @@ export function PartnerMemberPage({ actor }: { actor: AdminActor }) {
       resendKey.done()
       setDone({ kind: 'resent', memberId: target.id, name: target.fullName, email: target.email, sent: answer.invitationSent })
       resource.reload()
-    } catch (caught) { setProblem(hubProblem(caught, 'The invitation could not be sent again. Try again.')) }
+    } catch (caught) { setProblem(hubProblem(caught, 'The invitation could not be sent again. Try again.', RESEND_CODES)) }
     finally { setResending(false) }
   }
 
