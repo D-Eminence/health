@@ -6,7 +6,7 @@ import type * as ApiModule from '../api'
 import { parseOperationsHealth, parseSecurityFindings } from '../api'
 import { SystemHealthPage, healthAttention } from '../SystemHealth'
 import { NAVIGATION_ITEMS } from '../navigation'
-import { FINDINGS, HEALTH } from './healthFixtures'
+import { DEBIAN_FINDING, FINDINGS, HEALTH } from './healthFixtures'
 
 const mocks = vi.hoisted(() => ({ operationsHealth: vi.fn(), securityFindings: vi.fn() }))
 vi.mock('../api', async () => ({ ...await vi.importActual<typeof ApiModule>('../api'), adminApi: mocks }))
@@ -204,6 +204,17 @@ describe('the security scan findings on the System health page', () => {
     expect(document.body.textContent).not.toMatch(/CRITICAL_NOT_ADMITTED|NOT_ASSESSED|ECR_PULL_REFUSED|workload-token-agent|arn:|rescan-reports|abcdef012345/)
   })
 
+  it('shows Debian versions and package names with their + and ~', async () => {
+    findingsAre({ findings: [DEBIAN_FINDING], totalFindings: 1 })
+    open()
+    const findings = await findingsSection()
+    await findings.findByRole('table')
+    const [row] = findings.getAllByRole('row').slice(1)
+    expect(within(row!).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['Critical', 'CVE-0000-0004', 'Sign-in and Health ID lookups',
+      'example-libstdc++6deb', '2.41-12+deb13u1', '2.41-12+deb13u2, 1.0~rc2', 'Critical weaknesses are never accepted.'])
+    expect(findings.queryByText('Not known')).toBeNull()
+  })
+
   it('names every value by its column on phones', async () => {
     open()
     const findings = await findingsSection()
@@ -251,8 +262,14 @@ describe('the security scan findings on the System health page', () => {
     expect(document.body.textContent).not.toMatch(/AWS_ACCESS_DENIED/)
     second.unmount()
     mocks.securityFindings.mockResolvedValue(parseSecurityFindings({ state: 'ok', data: { ...FINDINGS.data, findings: [{ id: 'CVE-0000-0003' }] } }))
-    open()
+    const third = open()
     expect(await (await findingsSection()).findByText('The answer for this could not be read.')).toBeTruthy()
+    third.unmount()
+    // A saved list identity-api cannot read stays so until the next daily scan: the page does not say to refresh.
+    mocks.securityFindings.mockResolvedValue(parseSecurityFindings({ state: 'unavailable', reason: 'INVALID_REPORT' }))
+    open()
+    expect(await (await findingsSection()).findByText('The saved findings list could not be read. The next daily scan saves a new one.')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/INVALID_REPORT|Select Refresh/)
   })
 
   it('says "not set up yet" before the backend serves the list, and "not available to your role" for a 403', async () => {
@@ -293,7 +310,16 @@ describe('the security scan findings on the System health page', () => {
     const { unmount } = open()
     const link = await within(await screen.findByRole('region', { name: 'Security scan' })).findByRole('link', { name: 'See the findings' })
     expect(link.getAttribute('href')).toBe('#health-security-findings')
-    expect(document.getElementById('health-security-findings')?.textContent).toBe('Security scan findings')
+    const heading = document.getElementById('health-security-findings')!
+    expect(heading.textContent).toBe('Security scan findings')
+    // It moves the page and keyboard focus to the list, as the app's other in-page links do, and leaves the address alone.
+    const scroll = vi.fn()
+    heading.scrollIntoView = scroll
+    const address = window.location.href
+    expect(fireEvent.click(link)).toBe(false)
+    expect(scroll).toHaveBeenCalledWith({ block: 'start' })
+    expect(document.activeElement).toBe(heading)
+    expect(window.location.href).toBe(address)
     unmount()
     for (const status of ['clean', 'incomplete', 'missed']) {
       scanIs(status)

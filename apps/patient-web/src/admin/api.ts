@@ -652,17 +652,25 @@ export function parseOperationsHealth(value: unknown): OperationsHealth {
 const REPORT_STATUSES: readonly SecurityFindingsReport['status'][] = ['clean', 'findings', 'incomplete']
 const SEVERITIES: readonly SecurityFindingSeverity[] = ['Critical', 'High']
 const FIX_STATES: readonly SecurityFindingFixState[] = ['fixed', 'not-fixed', 'wont-fix', 'unknown']
-/** A service as the rescan names it (identity-api, workload-token-agent). */
-const SERVICE_NAME = /^[a-z][a-z0-9-]{1,62}$/
+/** The 14 images the daily rescan judges, as identity-api lists them: the 12 release components, the migration image and the token helper. */
+const RESCAN_TARGETS: readonly string[] = ['identity-api', 'ehr-api', 'lab-api', 'pharmacy-api', 'ocr-api', 'ocr-worker', 'outreach-api',
+  'notification-api', 'notification-worker', 'event-dispatcher', 'gateway', 'support-api', 'database-migration', 'workload-token-agent']
+const rescanTarget = (value: unknown): string | null => oneOf(RESCAN_TARGETS, value)
 /** A weakness id: a CVE, a GitHub advisory, or another advisory database's id (DLA-1234-1, ALPINE-...). */
 const WEAKNESS_ID = /^(CVE-\d{4}-\d{4,7}|GHSA(-[23456789cfghjmpqrvwx]{4}){3}|[A-Z][A-Z0-9]{1,15}-[A-Za-z0-9.:_-]{1,48})$/
 const REVISION = /^[0-9a-f]{12}$/
 /** Report text that names AWS resources is never kept, whatever else it says. */
 const AWS_TEXT = /arn:|rescan-reports|s3:\/\/|amazonaws\.com/i
-const reportText = (value: unknown, max: number): string | null => {
-  const text = shortText(value, max)
-  return text && !AWS_TEXT.test(text) ? text : null
-}
+/** Control and bidirectional formatting characters are never report text, as identity-api checks it (NOT_PLAIN there). */
+// eslint-disable-next-line no-control-regex -- the characters refused are the control characters themselves
+const NOT_PLAIN = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/
+/**
+ * A package name or version as the report sends it. Any printable text is one, as on the server: Debian versions
+ * (2.41-12+deb13u1, 1.0~rc2) and package names (libstdc++6) carry + and ~, which are not punctuation.
+ */
+const reportText = (value: unknown, max: number): string | null =>
+  typeof value === 'string' && value.length > 0 && value.length <= max && value.trim() === value && !NOT_PLAIN.test(value)
+    && !AWS_TEXT.test(value) ? value : null
 /** The advisory sites a finding may link to: https on these hosts, under these paths, as the daily rescan allows. */
 const ADVISORY_SITES: Readonly<Record<string, string>> = {
   'nvd.nist.gov': '/', 'github.com': '/advisories/', 'security-tracker.debian.org': '/', 'ubuntu.com': '/security/',
@@ -690,7 +698,7 @@ function everyRow<T>(value: unknown, read: (item: Json) => T | null): T[] | null
 }
 
 function securityFinding(item: Json): SecurityFinding | null {
-  const service = typeof item.service === 'string' && SERVICE_NAME.test(item.service) ? item.service : null
+  const service = rescanTarget(item.service)
   const id = typeof item.id === 'string' && WEAKNESS_ID.test(item.id) ? item.id : null
   const severity = oneOf(SEVERITIES, item.severity)
   if (!service || !id || !severity) return null
@@ -706,7 +714,7 @@ function securityFindings(data: Json): SecurityFindingsReport | null {
   const counts = record(data.counts)
   const scanned = count(counts?.scanned), notScanned = count(counts?.notScanned), high = count(counts?.high), critical = count(counts?.critical)
   const services = everyRow(data.services, item => {
-    const service = typeof item.service === 'string' && SERVICE_NAME.test(item.service) ? item.service : null
+    const service = rescanTarget(item.service)
     return service && typeof item.scanned === 'boolean' ? { service, scanned: item.scanned, notScannedCode: code(item.notScannedCode),
       revision: typeof item.revision === 'string' && REVISION.test(item.revision) ? item.revision : null } : null
   })

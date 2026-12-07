@@ -44,3 +44,13 @@ export const FINDINGS = {
     truncated: false, totalFindings: 3,
   },
 }
+
+/**
+ * A finding on a Debian image, numbered as Debian numbers security releases: + and ~ in the versions and the package
+ * name. Fictional id and package.
+ */
+export const DEBIAN_FINDING = {
+  service: 'identity-api', id: 'CVE-0000-0004', severity: 'Critical', package: 'example-libstdc++6', packageType: 'deb',
+  installed: '2.41-12+deb13u1', fixedIn: ['2.41-12+deb13u2', '1.0~rc2'], fixState: 'fixed', reasonCode: 'CRITICAL_NOT_ADMITTED',
+  advisoryUrl: null,
+}

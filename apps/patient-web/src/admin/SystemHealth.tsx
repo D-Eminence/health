@@ -1,5 +1,5 @@
 import { formatDate, formatDateTime } from '@hid/ui/display'
-import { useCallback, type ReactNode } from 'react'
+import { useCallback, type MouseEvent, type ReactNode } from 'react'
 import { isHidApiError } from '@hid/http'
 import { Clock3, ShieldCheck } from 'lucide-react'
 import {
@@ -253,7 +253,7 @@ export function HealthCards({ health }: { health: OperationsHealth }) {
           ['Not scanned', measured(data.notScannedCount)], ['Weakness list from', formatDate(data.grypeDbBuilt, NOT_KNOWN)]]} />
         {data.approvalsExpireAt && <p className={cx('m-0 text-sm', approvalsExpireSoon(data) ? 'font-medium text-warn-ink' : 'text-ink-2')}>
           Security approvals expire on {formatDate(data.approvalsExpireAt, NOT_KNOWN)}.</p>}
-        {data.status === 'findings' && <p className="m-0"><a href={`#${FINDINGS_ID}`} className={buttonClass({ variant: 'link', size: 'sm' })}>See the findings</a></p>}
+        {data.status === 'findings' && <p className="m-0"><a href={`#${FINDINGS_ID}`} onClick={showFindings} className={buttonClass({ variant: 'link', size: 'sm' })}>See the findings</a></p>}
       </>}
     </HealthCard>
     <HealthCard id="health-cost" title="AWS spending" section={health.cost}
@@ -265,6 +265,13 @@ export function HealthCards({ health }: { health: OperationsHealth }) {
 
 /** The findings list's heading id: the security scan card links to it. */
 const FINDINGS_ID = 'health-security-findings'
+/** Moves the page and keyboard focus to the findings list, leaving the address as it is. */
+function showFindings(event: MouseEvent<HTMLAnchorElement>) {
+  event.preventDefault()
+  const heading = document.getElementById(FINDINGS_ID)
+  heading?.scrollIntoView?.({ block: 'start' })
+  heading?.focus()
+}
 
 /** Why a finding is listed, in plain words; a code the page does not know reads in general words. */
 const FINDING_REASONS: Record<string, string> = {
@@ -298,6 +305,13 @@ function fixedIn(finding: SecurityFinding) {
   if (finding.fixState === 'not-fixed') return 'No fix yet'
   if (finding.fixState === 'wont-fix') return 'Won’t be fixed upstream'
   return NOT_KNOWN
+}
+
+/** Why the findings list cannot be shown: a saved list that cannot be read stays so until the next daily scan saves a new one. */
+function findingsUnavailableText(reason: string): string {
+  if (reason === 'NOT_FOUND') return 'No findings list has been saved yet. It appears after the next daily scan.'
+  if (reason === 'INVALID_REPORT') return 'The saved findings list could not be read. The next daily scan saves a new one.'
+  return unavailableText(reason)
 }
 
 /** What the findings list can say when it cannot be shown: not set up (404 or 503 not_configured), or refused. */
@@ -356,13 +370,13 @@ function FindingsReport({ report }: { report: SecurityFindingsReport }) {
 function SecurityFindingsSection({ findings }: { findings: Resource<FindingsRead> }) {
   const data = findings.data
   return <Card aria-labelledby={FINDINGS_ID} className="flex flex-col gap-3 p-5">
-    <h3 id={FINDINGS_ID} className="m-0 text-sm font-semibold text-ink">Security scan findings</h3>
+    <h3 id={FINDINGS_ID} tabIndex={-1} className="m-0 text-sm font-semibold text-ink">Security scan findings</h3>
     {findings.error && <Alert intent="error" action={<Button size="sm" onClick={findings.reload}>Try again</Button>}>{findings.error}</Alert>}
     {!findings.error && data === null && <LoadingRows rows={3} label="Loading the security scan findings" />}
     {data === 'refused' && <p className="m-0 text-sm text-ink-2" role="status">Not available to your role.</p>}
     {data !== null && data !== 'refused' && (data.state === 'unavailable'
       ? <p className="m-0 flex items-start gap-2 text-sm text-ink-2" role="status"><Clock3 className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden />
-        {data.reason === 'NOT_FOUND' ? 'No findings list has been saved yet. It appears after the next daily scan.' : unavailableText(data.reason)}</p>
+        {findingsUnavailableText(data.reason)}</p>
       : <FindingsReport report={data.data} />)}
   </Card>
 }

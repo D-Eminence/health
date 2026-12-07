@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseSecurityFindings } from '../api'
 import { findingReason } from '../SystemHealth'
-import { FINDINGS } from './healthFixtures'
+import { DEBIAN_FINDING, FINDINGS } from './healthFixtures'
 
 type Row = (typeof FINDINGS.data.findings)[number]
 const withRows = (rows: unknown[], data: Record<string, unknown> = {}) => ({ state: 'ok', data: { ...FINDINGS.data, findings: rows, ...data } })
@@ -63,6 +63,36 @@ describe('parseSecurityFindings', () => {
     const finding = parsed.state === 'ok' ? parsed.data.findings[0]! : null
     expect(finding).toMatchObject({ package: null, installed: null, fixedIn: ['1.0.0-2', '1.0.1'] })
     expect(JSON.stringify(parsed)).not.toMatch(/arn:|rescan-reports|s3:\/\//)
+  })
+
+  it('keeps Debian package names and versions, with their + and ~, as they are', () => {
+    const parsed = parseSecurityFindings(withRows([DEBIAN_FINDING, row({ installed: '3.0.11-1~deb12u2', fixedIn: ['3.0.11-1~deb12u3', '>=1.2 <2.0', '^1.2.4'] })]))
+    expect(parsed.state).toBe('ok')
+    const [debian, other] = parsed.state === 'ok' ? parsed.data.findings : []
+    expect(debian).toEqual(DEBIAN_FINDING)
+    expect(other).toMatchObject({ installed: '3.0.11-1~deb12u2', fixedIn: ['3.0.11-1~deb12u3', '>=1.2 <2.0', '^1.2.4'] })
+  })
+
+  it('drops a package or version with control or bidirectional formatting characters, or that is empty or too long', () => {
+    const read = (change: Record<string, unknown>) => {
+      const parsed = parseSecurityFindings(withRows([row(change)]))
+      return parsed.state === 'ok' ? parsed.data.findings[0] : null
+    }
+    for (const bad of ['', ' 1.0', '1.0\u0000', '1.0\u007f', '1.0\u0085', '1.0\u200e', '1.0\u202e', '1.0\u2066']) {
+      expect(read({ package: bad, installed: bad, fixedIn: [bad, '1.0.1'] })).toMatchObject({ package: null, installed: null, fixedIn: ['1.0.1'] })
+    }
+    expect(read({ package: 'x'.repeat(215), installed: '1'.repeat(129), fixedIn: ['1'.repeat(129)] })).toMatchObject({ package: null, installed: null, fixedIn: [] })
+  })
+
+  it('reads the whole list as unreadable when a service is not one the daily rescan judges', () => {
+    for (const service of ['hid-production-rescan-reports-123-eu-west-1', 'example-api', 'notifications-api']) {
+      expect(parseSecurityFindings(withRows([row({ service })]))).toEqual({ state: 'unavailable', reason: 'UNREADABLE' })
+      expect(parseSecurityFindings(withRows(FINDINGS.data.findings, { services: [{ ...FINDINGS.data.services[0]!, service }] })))
+        .toEqual({ state: 'unavailable', reason: 'UNREADABLE' })
+    }
+    for (const service of ['database-migration', 'workload-token-agent', 'support-api']) {
+      expect(parseSecurityFindings(withRows([row({ service })])).state).toBe('ok')
+    }
   })
 
   it('keeps an unknown reason only as a code, which the page says in general words', () => {
