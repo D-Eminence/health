@@ -109,6 +109,15 @@ describe('Partner Hub registry (hid-system EARN-1, contract section 16)', () => 
       .toEqual([...PARTNER_ROUTES, ...ADMIN_ROUTES].map(([name]) => name).sort())
   })
 
+  it('names each admin list’s own filters, as contract 6.4 and section 10 give them', () => {
+    const filters = (name: string) => /Filters includeQa \([^)]*\), (.*), page, pageSize;/.exec(findEndpoint(name)?.note ?? '')?.[1]
+    // The leads list takes onboardingStatus, categoryId and serviceId, and refuses status (400 VALIDATION_FAILED).
+    expect(filters('admin.partnerLeads')).toMatch(/^memberId, onboardingStatus, categoryId, serviceId, q, from, to \(no status/)
+    expect(filters('admin.partnerTransactions')).toBe('memberId, leadId, serviceId, q, from, to')
+    expect(filters('admin.partnerCommissions')).toBe('memberId, paymentStatus, from, to')
+    expect(filters('admin.partnerPayments')).toBe('memberId, q, from, to')
+  })
+
   it('registers no import of the earlier hub (Q-O8 A: start fresh), so a browser cannot send one', () => {
     expect(findEndpoint('admin.partnerImport')).toBeUndefined()
     expect(HID_ENDPOINTS.filter(endpoint => endpoint.path.startsWith(`${ADMIN}/imports`))).toEqual([])

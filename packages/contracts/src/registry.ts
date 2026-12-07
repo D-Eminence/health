@@ -156,9 +156,14 @@ const EARN_GATED = `${EARN_1} Agreement gate: 428 PARTNER_AGREEMENT_REQUIRED wit
 const EARN_WRITE = 'CSRF and Idempotency-Key (^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$); a replay answers its first status with '
   + '"replayed": true.'
 const EARN_VERSIONED = `${EARN_WRITE} If-Match with the rowVersion (428 IF_MATCH_REQUIRED without it, 412 VERSION_CONFLICT).`
-/** Admin lists leave QA members and their rows out unless includeQa=true. */
-const EARN_ADMIN_LIST = `${EARN_1} Filters includeQa (default false: QA members and their rows are left out), memberId, status, `
-  + 'q, from, to, page, pageSize; answers { items, page, pageSize, total }.'
+/**
+ * Admin lists leave QA members and their rows out unless includeQa=true. Each list takes its own filters (contract 6.4
+ * and section 10); any other key is 400 VALIDATION_FAILED naming it.
+ */
+const earnAdminList = (filters: string) => `${EARN_1} Filters includeQa (default false: QA members and their rows are left `
+  + `out), ${filters}, page, pageSize; any other key is 400. Answers { items, page, pageSize, total }.`
+/** The members list's filters are not pinned by the contract (6.4 names none): the common ones. */
+const EARN_ADMIN_LIST = earnAdminList('memberId, status, q, from, to')
 const PARTNER_PATH = '/api/v1/commercial/partner'
 const ADMIN_PARTNERS = '/api/v1/admin/partners'
 const PARTNER_READ = (method: EndpointMethod) => one(method, 'platform.partner.read')
@@ -2010,7 +2015,8 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     PARTNER_MANAGE('PATCH'), `${EARN_1} ${EARN_VERSIONED} 422 RATE_TOTAL_EXCEEDS_100.`)),
   proposed(r('admin.partnerRuleRevisions','admin',`${ADMIN_PARTNERS}/commission-rules/:ruleId/revisions`,G,false,
     PARTNER_READ('GET'), EARN_1)),
-  proposed(r('admin.partnerLeads','admin',`${ADMIN_PARTNERS}/leads`,G,false,PARTNER_READ('GET'),EARN_ADMIN_LIST)),
+  proposed(r('admin.partnerLeads','admin',`${ADMIN_PARTNERS}/leads`,G,false,PARTNER_READ('GET'),
+    earnAdminList('memberId, onboardingStatus, categoryId, serviceId, q, from, to (no status: a lead\'s status is onboardingStatus)'))),
   proposed(r('admin.partnerLead','admin',`${ADMIN_PARTNERS}/leads/:leadId`,G,false,PARTNER_READ('GET'),
     `${EARN_1} AdminLeadRow with statusHistory, duplicateReviews, commissions and activity.`)),
   proposed(r('admin.partnerLeadCreate','admin',`${ADMIN_PARTNERS}/leads`,P,false,PARTNER_MANAGE('POST'),
@@ -2024,14 +2030,17 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   proposed(r('admin.partnerCommissionPreview','admin',`${ADMIN_PARTNERS}/commission-previews`,P,false,PARTNER_LEDGER('POST'),
     `${EARN_1} Writes nothing, so no Idempotency-Key. { leadId, serviceId, amountKobo, transactionDate }; 200 { rows, `
     + 'totalKobo, previewSha256 }.')),
-  proposed(r('admin.partnerTransactions','admin',`${ADMIN_PARTNERS}/transactions`,G,false,PARTNER_READ('GET'),EARN_ADMIN_LIST)),
+  proposed(r('admin.partnerTransactions','admin',`${ADMIN_PARTNERS}/transactions`,G,false,PARTNER_READ('GET'),
+    earnAdminList('memberId, leadId, serviceId, q, from, to'))),
   proposed(r('admin.partnerTransactionRecord','admin',`${ADMIN_PARTNERS}/transactions`,P,false,PARTNER_LEDGER('POST'),
     `${EARN_1} ${EARN_WRITE} expectedPreviewSha256 from the preview is required; 409 PREVIEW_STALE means preview again.`)),
-  proposed(r('admin.partnerCommissions','admin',`${ADMIN_PARTNERS}/commissions`,G,false,PARTNER_READ('GET'),EARN_ADMIN_LIST)),
+  proposed(r('admin.partnerCommissions','admin',`${ADMIN_PARTNERS}/commissions`,G,false,PARTNER_READ('GET'),
+    earnAdminList('memberId, paymentStatus, from, to'))),
   proposed(r('admin.partnerAdjustmentRecord','admin',`${ADMIN_PARTNERS}/commissions/:commissionId/adjustments`,P,false,
     PARTNER_LEDGER('POST'), `${EARN_1} ${EARN_WRITE} { amountKobo (signed), reason }: a reason under 5 characters is 422 `
     + 'REASON_TOO_SHORT naming reason; 422 ADJUSTMENT_BELOW_ALLOCATED.')),
-  proposed(r('admin.partnerPayments','admin',`${ADMIN_PARTNERS}/payments`,G,false,PARTNER_READ('GET'),EARN_ADMIN_LIST)),
+  proposed(r('admin.partnerPayments','admin',`${ADMIN_PARTNERS}/payments`,G,false,PARTNER_READ('GET'),
+    earnAdminList('memberId, q, from, to'))),
   proposed(r('admin.partnerPayment','admin',`${ADMIN_PARTNERS}/payments/:paymentId`,G,false,PARTNER_READ('GET'),EARN_1)),
   proposed(r('admin.partnerPaymentRecord','admin',`${ADMIN_PARTNERS}/payments`,P,false,PARTNER_LEDGER('POST'),
     `${EARN_1} ${EARN_WRITE} FIFO allocation, or commissionIds; 422 PAYMENT_EXCEEDS_OUTSTANDING, COMMISSION_NOT_ELIGIBLE.`)),
