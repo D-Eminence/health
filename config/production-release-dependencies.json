@@ -3,7 +3,7 @@
   "declared": true,
   "backend_contract": "novu-v1",
   "reviewed_by": "D-Eminence",
-  "review_reference": "Each service pinned to its live source_commit. All nine: backend release J-2 (0166, backend-47841926509-1-40b05abbf49fc1c6, hid-system#346), built from 95aa6a7f and deployed 2026-12-07 14:41 UTC, after hid-system#416 (backend-47837486922-1-a5be9692172e75a1, b6832581); its deploy redeployed identity-api, notification-api, ehr-api, lab-api, pharmacy-api, ocr-api, outreach-api, notification-worker, event-dispatcher, ocr-worker, support-api and gateway. Re-pin under standing approval Q94 4/5.",
+  "review_reference": "Each service pinned to its live source_commit. All nine: backend release J-2 (0166, backend-47841926509-1-40b05abbf49fc1c6, hid-system#346), built from 95aa6a7f and deployed 2026-12-07 14:45 UTC, after hid-system#416 (backend-47837486922-1-a5be9692172e75a1, b6832581); its deploy redeployed identity-api, notification-api, ehr-api, lab-api, pharmacy-api, ocr-api, outreach-api, notification-worker, event-dispatcher, ocr-worker, support-api and gateway. Re-pin under standing approval Q94 4/5.",
   "backend_commits": {
     "gateway": "95aa6a7f0c6cec37e1a2bb2c3c2e0d71ae5d8a9c",
     "identity-api": "95aa6a7f0c6cec37e1a2bb2c3c2e0d71ae5d8a9c",
