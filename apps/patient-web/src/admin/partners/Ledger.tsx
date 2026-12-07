@@ -12,7 +12,7 @@ import { Page, Pager, Refresh, Table, pageNumber, useUrlFilters } from '../ui'
 import { partnerAdminApi, PARTNER_PAGE_SIZE } from './api'
 import type { AdminCommissionRow, AdminLeadDetail, AdminLeadRow, AdminPaymentRow, CommissionPreview } from './types'
 import {
-  canLedger, day, FormCheck, FormDialog, HubView, money, moment, Problem, ReasonField, reasonRefused, reasonTooShort,
+  canLedger, day, FormCheck, FormDialog, HubView, money, moment, NOTES_MAX, Problem, ReasonField, reasonRefused, reasonTooShort,
   TestAccountsFilter, useHubResource, useWriteKey,
 } from './ui'
 import { ADJUSTMENT_REASON_MIN, hubFieldProblems, hubProblem, REVERSAL_REASON_MIN } from './words'
@@ -205,7 +205,7 @@ function RecordSaleDialog({ leadId, onClose, onRecorded }: { leadId: string | nu
           <Field label="Reference" htmlFor="sale-reference" optional error={fields.reference}>
             <Input id="sale-reference" maxLength={120} value={reference} onChange={event => setReference(event.target.value)} /></Field>
           <Field label="Notes" htmlFor="sale-notes" optional>
-            <Input id="sale-notes" maxLength={1000} value={notes} onChange={event => setNotes(event.target.value)} /></Field>
+            <Input id="sale-notes" maxLength={NOTES_MAX} value={notes} onChange={event => setNotes(event.target.value)} /></Field>
         </div>
       </>}
       {preview && <section aria-labelledby="sale-preview-title" className="flex flex-col gap-2">
@@ -408,7 +408,7 @@ function RecordPaymentDialog({ memberId, onClose, onSaved }: { memberId: string 
       <Field label="Reference" htmlFor="payment-reference" optional error={fields.reference}>
         <Input id="payment-reference" maxLength={120} value={reference} onChange={event => setReference(event.target.value)} /></Field>
     </div>
-    <Field label="Notes" htmlFor="payment-notes" optional><Textarea id="payment-notes" rows={2} maxLength={1000} value={notes}
+    <Field label="Notes" htmlFor="payment-notes" optional><Textarea id="payment-notes" rows={2} maxLength={NOTES_MAX} value={notes}
       onChange={event => setNotes(event.target.value)} /></Field>
     <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
       <legend className="mb-1 text-[13px] font-medium text-ink-2">What it pays</legend>

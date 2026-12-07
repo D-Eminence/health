@@ -11,7 +11,7 @@ import { partnerAdminApi, PARTNER_PAGE_SIZE } from './api'
 import { RulesPanel } from './Catalogue'
 import type { AdminMemberDetail, AdminMemberRow, AgentDisposition, MemberCreate, MemberType, MemberUpdate } from './types'
 import {
-  canManage, day, FormCheck, HubView, money, moment, Problem, TestAccountsFilter, useHubResource, useWriteKey,
+  canManage, day, FormCheck, HubView, money, moment, NOTES_MAX, Problem, TestAccountsFilter, useHubResource, useWriteKey,
 } from './ui'
 import { hubProblem } from './words'
 
@@ -65,8 +65,9 @@ export function MemberSuccess({ done, onClose, onResent }: {
 }
 
 /**
- * Active master partners, for a field agent's team: one read of the active partners, masters kept. Test accounts are
- * included, as in every picker here, so a test field agent's own master is offered (and named) like any other.
+ * Active master partners, for a field agent's team: one read of the active partners, test accounts included, masters
+ * kept. Each picker then offers only the masters on the partner's own side (`onSide`): a test field agent's team is a
+ * test master partner and a real one's a real master partner (contract 5.2; any other answers 422).
  */
 function useMasters(skip = false) {
   const load = useCallback((signal?: AbortSignal) => skip
@@ -75,6 +76,11 @@ function useMasters(skip = false) {
       .then(page => page.items.filter(member => member.memberType === 'master')),
   [skip])
   return useHubResource(load, 'The master partners could not be loaded.')
+}
+
+/** The masters a partner on this side may work for: test with test, real with real (contract 5.2). */
+export function onSide(masters: readonly AdminMemberRow[] | null | undefined, isQa: boolean): AdminMemberRow[] {
+  return (masters ?? []).filter(master => master.isQa === isQa)
 }
 
 export function PartnerMembersPage({ actor }: { actor: AdminActor }) {
@@ -140,8 +146,14 @@ function CreateMemberDialog({ onClose, onCreated }: { onClose: () => void; onCre
   const [memberType, setMemberType] = useState<MemberType>('master')
   const [parentMemberId, setParent] = useState('')
   const [notes, setNotes] = useState('')
+  const [testPartner, setTestPartner] = useState(false)
   const [ruleService, setRuleService] = useState('')
   const [rulePercent, setRulePercent] = useState('')
+  // The Team picker offers the masters on the side chosen here; a field agent in a master's team then takes its side
+  // from that master, so the choice is not shown once a master is chosen (contract 5.2: the parent has the same isQa).
+  const teamMasters = onSide(masters.data, testPartner)
+  const followsMaster = memberType === 'field' && parentMemberId !== ''
+  const isQa = followsMaster ? (teamMasters.find(master => master.id === parentMemberId)?.isQa ?? testPartner) : testPartner
 
   async function create(values: MemberValues) {
     let initialRule: MemberCreate['initialRule']
@@ -152,7 +164,7 @@ function CreateMemberDialog({ onClose, onCreated }: { onClose: () => void; onCre
     }
     const body: MemberCreate = { ...values, memberType, state: values.state, city: values.city, address: values.address,
       ...(memberType === 'field' && parentMemberId ? { parentMemberId } : {}),
-      ...(notes.trim() ? { notes: notes.trim() } : {}), ...(initialRule ? { initialRule } : {}) }
+      ...(notes.trim() ? { notes: notes.trim() } : {}), ...(isQa ? { isQa: true } : {}), ...(initialRule ? { initialRule } : {}) }
     const answer = await partnerAdminApi.createMember(body, { key: writeKey.key() })
     writeKey.done()
     onCreated({ kind: 'created', memberId: answer.id, name: values.fullName, email: values.email, sent: answer.invitationSent })
@@ -167,14 +179,25 @@ function CreateMemberDialog({ onClose, onCreated }: { onClose: () => void; onCre
         <option value="field">{MEMBER_TYPE_WORDS.field}</option>
       </Select>
     </Field>
-    {memberType === 'field' && <Field label="Team" htmlFor="member-parent" hint="A field agent works for a master partner, or on their own.">
+    {!followsMaster && <div className="flex flex-col gap-1">
+      <label className="inline-flex items-center gap-2 text-sm font-medium text-ink-2">
+        <input id="member-test" type="checkbox" className="size-4" aria-describedby="member-test-hint" checked={testPartner}
+          onChange={event => { setTestPartner(event.target.checked); setParent('') }} />
+        Test partner
+      </label>
+      <p id="member-test-hint" className="m-0 text-xs text-ink-3">For trying the Partner Hub out. A test partner needs one of the
+        test team’s email addresses and is kept apart from real partners.</p>
+    </div>}
+    {memberType === 'field' && <Field label="Team" htmlFor="member-parent" hint={isQa
+      ? 'A test field agent works for a test master partner, or on their own.'
+      : 'A field agent works for a master partner, or on their own.'}>
       <Select id="member-parent" value={parentMemberId} onChange={event => setParent(event.target.value)}>
         <option value="">Works on their own</option>
-        {(masters.data ?? []).map(master => <option key={master.id} value={master.id}>{master.fullName}</option>)}
+        {teamMasters.map(master => <option key={master.id} value={master.id}>{master.fullName}</option>)}
       </Select>
     </Field>}
     <Field label="Notes for Health ID" htmlFor="member-notes" optional hint="Only Health ID staff see these.">
-      <Textarea id="member-notes" rows={2} maxLength={1000} value={notes} onChange={event => setNotes(event.target.value)} />
+      <Textarea id="member-notes" rows={2} maxLength={NOTES_MAX} value={notes} onChange={event => setNotes(event.target.value)} />
     </Field>
     <fieldset className="m-0 flex flex-col gap-3 border-0 p-0">
       <legend className="mb-2 text-[13px] font-medium text-ink-2">First rate (optional)</legend>
@@ -310,7 +333,9 @@ function EditMemberDialog({ member, onClose, onSaved }: { member: AdminMemberDet
   const [disposition, setDisposition] = useState<'independent' | 'reassign'>('reassign')
   const [newMaster, setNewMaster] = useState('')
   const closingMaster = member.memberType === 'master' && member.status === 'active' && status === 'inactive'
-  const otherMasters = (masters.data ?? []).filter(master => master.id !== member.id)
+  // Only masters on this partner's side: a test partner's team is a test master partner, a real one's a real one.
+  const sideMasters = onSide(masters.data, member.isQa)
+  const otherMasters = sideMasters.filter(master => master.id !== member.id)
 
   async function save(values: MemberValues) {
     let agentDisposition: AgentDisposition | undefined
@@ -342,9 +367,9 @@ function EditMemberDialog({ member, onClose, onSaved }: { member: AdminMemberDet
       hint="Commissions on facilities from before a move stay with the earlier master partner.">
       <Select id="member-edit-parent" value={parent} onChange={event => setParent(event.target.value)}>
         <option value="">Works on their own</option>
-        {member.parentMemberId && !(masters.data ?? []).some(master => master.id === member.parentMemberId)
+        {member.parentMemberId && !sideMasters.some(master => master.id === member.parentMemberId)
           ? <option value={member.parentMemberId}>Their current master partner (not active)</option> : null}
-        {(masters.data ?? []).map(master => <option key={master.id} value={master.id}>{master.fullName}</option>)}
+        {sideMasters.map(master => <option key={master.id} value={master.id}>{master.fullName}</option>)}
       </Select>
     </Field>}
     <Field label="Access" htmlFor="member-edit-status" hint="A partner without access can’t sign in to the Partner Hub. Nothing they did is removed.">
@@ -367,7 +392,7 @@ function EditMemberDialog({ member, onClose, onSaved }: { member: AdminMemberDet
         onChange={() => setDisposition('independent')} /> Let them work on their own</label>
     </fieldset>}
     <Field label="Notes for Health ID" htmlFor="member-edit-notes" optional hint="Only Health ID staff see these.">
-      <Textarea id="member-edit-notes" rows={2} maxLength={1000} value={notes} onChange={event => setNotes(event.target.value)} />
+      <Textarea id="member-edit-notes" rows={2} maxLength={NOTES_MAX} value={notes} onChange={event => setNotes(event.target.value)} />
     </Field>
   </MemberFormDialog>
 }

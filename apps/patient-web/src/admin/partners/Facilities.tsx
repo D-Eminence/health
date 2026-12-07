@@ -10,7 +10,7 @@ import { has, Page, Pager, Refresh, Table, pageNumber, useUrlFilters } from '../
 import { partnerAdminApi, PARTNER_PAGE_SIZE } from './api'
 import type { AdminLeadDetail, AdminLeadRow, LeadSave, OnboardingStatus } from './types'
 import {
-  canLedger, canManage, day, FormCheck, FormDialog, HubView, money, moment, Problem, ReasonField, TestAccountsFilter,
+  canLedger, canManage, day, FormCheck, FormDialog, HubView, money, moment, NOTES_MAX, Problem, ReasonField, TestAccountsFilter,
   useHubResource, useWriteKey,
 } from './ui'
 import { adminEventWords, DUPLICATE_REASON_MIN, hubProblem } from './words'
@@ -184,7 +184,7 @@ function LeadDialog({ lead, onClose, onSaved }: { lead: AdminLeadRow | null; onC
           onChange={event => set('serviceIds', event.target.checked ? [...values.serviceIds, item.id] : values.serviceIds.filter(id => id !== item.id))} />
           {item.name}</label>)}
     </fieldset>
-    <Field label="Notes" htmlFor="lead-notes" optional><Textarea id="lead-notes" rows={2} maxLength={1000} value={values.notes}
+    <Field label="Notes" htmlFor="lead-notes" optional><Textarea id="lead-notes" rows={2} maxLength={NOTES_MAX} value={values.notes}
       onChange={event => set('notes', event.target.value)} /></Field>
     {duplicate && <ReasonField id="lead-duplicate-reason" label="Why register it anyway" value={reason} onChange={setReason}
       min={DUPLICATE_REASON_MIN} error={fields.duplicateReviewReason} keptWhere="It is kept with the facility." />}

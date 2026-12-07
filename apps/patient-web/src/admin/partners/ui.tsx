@@ -139,6 +139,9 @@ export function Problem({ text }: { text: string | null }) {
   return text ? <Alert intent="error" size="sm">{text}</Alert> : null
 }
 
+/** The longest notes a partner, facility, sale or payment takes (contract 5.2 to 5.4: at most 2,000 characters). */
+export const NOTES_MAX = 2000
+
 /** A check made here before anything is sent: its words are shown as they are. */
 export class FormCheck extends Error {
   constructor(message: string, readonly field?: string) { super(message) }

@@ -92,10 +92,13 @@ export interface AdminOverview {
     earnedKobo: Kobo }[]
 }
 
-/** POST `/members` (function 33). `isQa` is never sent from here: a new member is a real partner. */
+/**
+ * POST `/members` (function 33). `isQa: true` adds a test partner (contract 5.2: a test email address, and a test master
+ * for a test field agent); it is left out for a real one.
+ */
 export interface MemberCreate {
   fullName: string; email: string; phone: string; memberType: MemberType; parentMemberId?: string; state: string; city: string
-  address: string; notes?: string; initialRule?: { serviceId: string; directPercentBasisPoints: number }
+  address: string; notes?: string; isQa?: true; initialRule?: { serviceId: string; directPercentBasisPoints: number }
 }
 export interface MemberCreated { id: string; invitationId: string; invitationSent: boolean; replayed: boolean }
 export type AgentDisposition = { action: 'reassign'; masterId: string } | { action: 'independent' }

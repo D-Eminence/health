@@ -3,6 +3,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import type { AdminActor } from '../api'
 import AGREEMENT_V1_0 from '../../__tests__/partner/fixtures/agreement-v1.0.md?raw'
+import FACILITIES_SOURCE from '../partners/Facilities.tsx?raw'
+import LEDGER_SOURCE from '../partners/Ledger.tsx?raw'
+import MEMBERS_SOURCE from '../partners/Members.tsx?raw'
 
 /**
  * The admin console's Partner Hub pages (hid-system EARN-1, docs/PARTNER_HUB_CONTRACT.md 4.2, 10 and 11): listed only
@@ -26,6 +29,7 @@ const BASE = '/api/v1/admin/partners'
 const MASTER_ID = '6a1f0c2e-1b2d-4c3e-8f40-5a6b7c8d9e01'
 const AGENT_ID = '6a1f0c2e-1b2d-4c3e-8f40-5a6b7c8d9e02'
 const NEW_ID = '6a1f0c2e-1b2d-4c3e-8f40-5a6b7c8d9e03'
+const OTHER_MASTER_ID = '6a1f0c2e-1b2d-4c3e-8f40-5a6b7c8d9e05'
 const finance = (earned: number, paid: number) => ({ earnedKobo: earned, paidKobo: paid, outstandingKobo: earned - paid })
 const MASTER = { id: MASTER_ID, fullName: 'Partner One', email: 'partner@example.test', phone: '+2348000000001', memberType: 'master',
   parentMemberId: null, status: 'active', state: 'Lagos', city: 'Ikeja', joinedOn: '2026-11-01', facilities: 3, onboarded: 1,
@@ -420,12 +424,13 @@ describe('Partner Hub admin: review follow-ups', () => {
     expect((screen.getByRole('option', { name: 'Any' }) as HTMLOptionElement).selected).toBe(true)
   })
 
-  it('offers and names a test field agent’s own master in the team pickers', async () => {
+  it('offers and names a test field agent’s own master in the team pickers, and no real master', async () => {
     const QA_MASTER = { ...MASTER, fullName: 'Test Master', isQa: true }
     const QA_AGENT = { ...DETAIL, fullName: 'Test Agent', isQa: true }
+    const REAL_MASTER = { ...MASTER, id: OTHER_MASTER_ID, fullName: 'Real Master' }
     const calls = serve(PARTNER_ADMIN, call => {
       if (call.path === `${BASE}/members` && call.method === 'GET') {
-        return json(page(call.search.includes('includeQa=true') ? [QA_MASTER, { ...AGENT, fullName: 'Test Agent', isQa: true }] : []))
+        return json(page(call.search.includes('includeQa=true') ? [QA_MASTER, REAL_MASTER, { ...AGENT, fullName: 'Test Agent', isQa: true }] : []))
       }
       if (call.path === `${BASE}/members/${AGENT_ID}` && call.method === 'GET') return json(QA_AGENT)
       return undefined
@@ -437,6 +442,7 @@ describe('Partner Hub admin: review follow-ups', () => {
     await waitFor(() => expect(within(team).getByRole('option', { name: 'Test Master' })).toBeTruthy())
     expect(team.value).toBe(MASTER_ID)
     expect(within(team).queryByRole('option', { name: /not active/ })).toBeNull()
+    expect(within(team).queryByRole('option', { name: 'Real Master' })).toBeNull()
     const pickerReads = calls.filter(call => call.path === `${BASE}/members` && call.search.includes('status=active'))
     expect(pickerReads.length).toBeGreaterThan(0)
     expect(pickerReads.every(call => call.search.includes('includeQa=true'))).toBe(true)
@@ -474,5 +480,154 @@ describe('Partner Hub admin: review follow-ups', () => {
     expect(ui.PARTNER_CODES).toBeUndefined()
     const { PARTNER_ADMIN_PERMISSIONS } = await import('../navigation')
     expect([...PARTNER_ADMIN_PERMISSIONS]).toEqual(['platform.partner.read', 'platform.partner.manage', 'platform.partner.ledger'])
+  })
+})
+
+describe('Partner Hub admin: test partners (contract 5.2, Ola’s answer 2)', () => {
+  const QA_MASTER = { ...MASTER, id: OTHER_MASTER_ID, fullName: 'Test Master', email: 'earn@example.test', isQa: true }
+  const created = (call: Call) => call.path === `${BASE}/members` && call.method === 'POST'
+    ? json({ id: NEW_ID, invitationId: '6a1f0c2e-1b2d-4c3e-8f40-5a6b7c8d9e04', invitationSent: true, replayed: false }, 201) : undefined
+  const withMasters = (answer: Answer = () => undefined): Answer => call =>
+    call.path === `${BASE}/members` && call.method === 'GET' && call.search.includes('status=active')
+      ? json(page([MASTER, QA_MASTER, AGENT])) : answer(call)
+
+  async function openAddPartner() {
+    await openAt('/admin/partners/members')
+    fireEvent.click(await screen.findByRole('button', { name: 'Add partner' }))
+    const form = await screen.findByRole('dialog', { name: 'Add partner' })
+    for (const [label, value] of [['Full name', 'Partner Three'], ['Email', 'partner3@example.test'], ['Phone number', '+2348000000003'],
+      ['State', 'Oyo'], ['City or town', 'Ibadan']] as const) fireEvent.change(within(form).getByLabelText(label), { target: { value } })
+    return form
+  }
+  const send = async (form: HTMLElement) => {
+    await act(async () => { fireEvent.click(within(form).getByRole('button', { name: 'Add and send invitation' })) })
+  }
+  const postOf = (calls: Call[]) => calls.find(call => call.path === `${BASE}/members` && call.method === 'POST')
+  const teamNames = (form: HTMLElement) => within(within(form).getByLabelText('Team')).getAllByRole('option').map(option => option.textContent)
+
+  it('adds a test master partner with isQa when Test partner is ticked; off by default, a real one sends none', async () => {
+    const calls = serve(PARTNER_ADMIN, created)
+    const form = await openAddPartner()
+    const test = within(form).getByRole('checkbox', { name: 'Test partner' }) as HTMLInputElement
+    expect(test.checked).toBe(false)
+    expect(form.textContent).toContain('A test partner needs one of the test team’s email addresses')
+    fireEvent.click(test)
+    await send(form)
+    await screen.findByRole('dialog', { name: 'Partner added' })
+    expect(postOf(calls)?.body).toEqual({ fullName: 'Partner Three', email: 'partner3@example.test', phone: '+2348000000003',
+      state: 'Oyo', city: 'Ibadan', address: '', memberType: 'master', isQa: true })
+    expectPlainScreen()
+  })
+
+  it('sends no isQa for a real partner', async () => {
+    const calls = serve(PARTNER_ADMIN, created)
+    await send(await openAddPartner())
+    await screen.findByRole('dialog', { name: 'Partner added' })
+    expect(postOf(calls)?.body).not.toHaveProperty('isQa')
+  })
+
+  it('offers a real field agent only real masters, and takes a field agent’s side from the master chosen', async () => {
+    const calls = serve(PARTNER_ADMIN, withMasters(created))
+    const form = await openAddPartner()
+    fireEvent.change(within(form).getByLabelText('Kind of partner'), { target: { value: 'field' } })
+    await waitFor(() => expect(teamNames(form)).toEqual(['Works on their own', 'Partner One']))
+    fireEvent.click(within(form).getByRole('checkbox', { name: 'Test partner' }))
+    await waitFor(() => expect(teamNames(form)).toEqual(['Works on their own', 'Test Master']))
+    expect(within(form).getByText('A test field agent works for a test master partner, or on their own.')).toBeTruthy()
+    fireEvent.change(within(form).getByLabelText('Team'), { target: { value: OTHER_MASTER_ID } })
+    // In a master's team the side is the master's: the choice is not offered.
+    expect(within(form).queryByRole('checkbox', { name: 'Test partner' })).toBeNull()
+    await send(form)
+    await screen.findByRole('dialog', { name: 'Partner added' })
+    expect(postOf(calls)?.body).toEqual({ fullName: 'Partner Three', email: 'partner3@example.test', phone: '+2348000000003',
+      state: 'Oyo', city: 'Ibadan', address: '', memberType: 'field', parentMemberId: OTHER_MASTER_ID, isQa: true })
+  })
+
+  it('sends no isQa for a field agent in a real master’s team', async () => {
+    const calls = serve(PARTNER_ADMIN, withMasters(created))
+    const form = await openAddPartner()
+    fireEvent.change(within(form).getByLabelText('Kind of partner'), { target: { value: 'field' } })
+    await waitFor(() => expect(teamNames(form)).toContain('Partner One'))
+    fireEvent.change(within(form).getByLabelText('Team'), { target: { value: MASTER_ID } })
+    expect(within(form).queryByRole('checkbox', { name: 'Test partner' })).toBeNull()
+    await send(form)
+    await screen.findByRole('dialog', { name: 'Partner added' })
+    expect(postOf(calls)?.body).toEqual({ fullName: 'Partner Three', email: 'partner3@example.test', phone: '+2348000000003',
+      state: 'Oyo', city: 'Ibadan', address: '', memberType: 'field', parentMemberId: MASTER_ID })
+  })
+
+  it('offers a real field agent no test master when editing their team', async () => {
+    serve(PARTNER_ADMIN, withMasters())
+    await openAt(`/admin/partners/members/${AGENT_ID}`)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }))
+    const form = await screen.findByRole('dialog', { name: 'Edit Agent Two' })
+    await waitFor(() => expect(teamNames(form)).toEqual(['Works on their own', 'Partner One']))
+  })
+
+  it('moves a real master’s field agents only to another real master', async () => {
+    const OTHER_REAL = { ...MASTER, id: NEW_ID, fullName: 'Partner Four' }
+    serve(PARTNER_ADMIN, call => {
+      if (call.path === `${BASE}/members` && call.method === 'GET' && call.search.includes('status=active')) {
+        return json(page([MASTER, QA_MASTER, OTHER_REAL, AGENT]))
+      }
+      if (call.path === `${BASE}/members/${MASTER_ID}` && call.method === 'GET') return json({ ...MASTER, parentHistory: [], acceptances: [] })
+      return undefined
+    })
+    await openAt(`/admin/partners/members/${MASTER_ID}`)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }))
+    const form = await screen.findByRole('dialog', { name: 'Edit Partner One' })
+    fireEvent.change(within(form).getByLabelText('Access'), { target: { value: 'inactive' } })
+    const next = await within(form).findByLabelText('New master partner')
+    await waitFor(() => expect(within(next).getAllByRole('option').map(option => option.textContent))
+      .toEqual(['Choose a master partner', 'Partner Four']))
+  })
+
+  it('says in plain words, under the email, that a test partner needs a test address', async () => {
+    serve(PARTNER_ADMIN, call => call.path === `${BASE}/members` && call.method === 'POST'
+      ? problem(422, 'QA_ADDRESS_REQUIRED') : undefined)
+    const form = await openAddPartner()
+    fireEvent.click(within(form).getByRole('checkbox', { name: 'Test partner' }))
+    await send(form)
+    expect(await within(form).findByText('A test partner needs one of the test team’s email addresses. Use one of those, or add a real partner.'))
+      .toBeTruthy()
+    expectPlainScreen()
+  })
+
+  it('says a master on the other side in plain words', async () => {
+    serve(PARTNER_ADMIN, call => call.path === `${BASE}/members` && call.method === 'POST'
+      ? problem(422, 'PARENT_NOT_ACTIVE_MASTER') : undefined)
+    const form = await openAddPartner()
+    await send(form)
+    expect(await within(form).findByText(/A test field agent works for a test master partner, and a real one for a real master partner\./))
+      .toBeTruthy()
+    expectPlainScreen()
+  })
+})
+
+describe('Partner Hub admin: notes take up to 2,000 characters (contract 5.2)', () => {
+  it('lets the notes for a new partner run to 2,000 characters', async () => {
+    serve(PARTNER_ADMIN)
+    await openAt('/admin/partners/members')
+    fireEvent.click(await screen.findByRole('button', { name: 'Add partner' }))
+    const form = await screen.findByRole('dialog', { name: 'Add partner' })
+    expect((within(form).getByLabelText(/Notes for Health ID/) as HTMLTextAreaElement).maxLength).toBe(2000)
+  })
+
+  it('lets a partner’s notes run to 2,000 characters when editing', async () => {
+    serve(PARTNER_ADMIN)
+    await openAt(`/admin/partners/members/${AGENT_ID}`)
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }))
+    const form = await screen.findByRole('dialog', { name: 'Edit Agent Two' })
+    expect((within(form).getByLabelText(/Notes for Health ID/) as HTMLTextAreaElement).maxLength).toBe(2000)
+  })
+
+  it('keeps one limit for every notes box, the contract’s', async () => {
+    const { NOTES_MAX } = await import('../partners/ui')
+    expect(NOTES_MAX).toBe(2000)
+    // The facility, sale and payment notes boxes use the same limit (contract 5.3 and 5.4), not a number of their own.
+    for (const source of [FACILITIES_SOURCE, LEDGER_SOURCE, MEMBERS_SOURCE]) {
+      expect(source).toMatch(/maxLength=\{NOTES_MAX\}/)
+      expect(source).not.toMatch(/notes[^\n]*maxLength=\{\d+\}/)
+    }
   })
 })
