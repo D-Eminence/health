@@ -50,6 +50,8 @@ import { ProfileCompletionCard, ProfileCompletionPending } from './ProfileComple
 import { completionServed } from './profileCompletion'
 import { ContactDetails } from './ProfileContact'
 import { needsRecentSignIn, SignInAgain } from './SignInAgain'
+import { canConfirmInPlace, ConfirmItsYou } from './ConfirmItsYou'
+import { FeedbackCard } from './FeedbackCard'
 import { usePatientPhoto } from './ProfilePhoto'
 import { CoverageCard } from './ProfileCoverage'
 import { HealthInformationCard } from './HealthInformation'
@@ -177,7 +179,7 @@ function PatientChrome({ api, signingOut, onSignOut, children }: { api: ReturnTy
     tabs={[{ to: '/', label: 'Home', icon: House, end: true }, { to: '/records', label: 'Records', icon: FolderHeart }, { to: '/access', label: 'Access', icon: ShieldCheck }]}
     create={{ label: 'Add or share', items: [
       ...(adds ? [{ to: '/records?add=record', label: 'Add a record', hint: addsFiles ? 'A visit, result or medicine, with a photo' : 'A visit, result or medicine', icon: FilePlus2, main: true }] : []),
-      { to: shareTo, label: 'Share my records', hint: 'Let a hospital or doctor see them', icon: Share2, main: !adds },
+      { to: shareTo, label: 'Share my records', hint: 'Let a healthcare provider see them', icon: Share2, main: !adds },
       { to: '/profile#health-information', label: 'Update health information', hint: 'Blood group, genotype, allergies', icon: HeartPulse },
       { to: '/profile#emergency-contacts', label: 'Add an emergency contact', hint: 'Who we tell in an emergency', icon: PhoneCall },
     ] }}>
@@ -294,6 +296,7 @@ export function ProfilePage() {
           <DeviceNotificationsCard />
           <InstallAppCard afterward={heading} />
         </section>
+        <FeedbackCard />
         {/* Delete account, out of the way under More (both backends: main's 0064, Novu's 0096; a 404 shows nothing). */}
         <details className="group" hidden={deletion === false} open={moreOpen} onToggle={event => setMoreOpen(event.currentTarget.open)}>
           <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 self-start rounded-md px-1 text-sm font-medium text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
@@ -314,7 +317,7 @@ const SECTION_NAMES: Readonly<Record<RecordSection, string>> = {
 const WITHHELD = 'Not shared with you yet.'
 
 /** The opening line until the record is read: what it holds is not known yet. */
-const RECORD_UNREAD = 'What your doctors and hospitals have shared with you.'
+const RECORD_UNREAD = 'What your healthcare providers have shared with you.'
 
 /**
  * The page's opening line: only what the page shows (recordSections.ts), never more. An EHR with hid-system #52 names
@@ -444,7 +447,7 @@ function SectionCard<S extends RecordSection>({ data, section, none, query, row,
 
 /** What each kind of record the patient adds is called, as "Add a record" names it (AddRecord.tsx). */
 const OWN_KINDS: Readonly<Record<PatientEntryKind, string>> = {
-  visit: 'Visit', test: 'Test result', medicine: 'Medicine', diagnosis: 'Diagnosis', vaccination: 'Vaccine', other: 'Other',
+  visit: 'Visit', test: 'Test result', imaging: 'Scan or X-ray', medicine: 'Medicine', diagnosis: 'Diagnosis', vaccination: 'Vaccine', other: 'Other',
 }
 
 /** The day the patient entered (YYYY-MM-DD), as that same calendar day wherever the browser is. */
@@ -722,7 +725,7 @@ export function RecordsPage() {
       {(searching ? noMatch : visible.length === 0 && !(ready.importedRecords?.length) && ownMatches.length === 0) && <EmptyState icon={searching ? Search : FolderHeart}
         title={searching ? (elsewhere > 0 ? 'Nothing matches here' : 'Nothing matches') : 'No records yet'}
         description={searching ? (elsewhere > 0 ? `${elsewhere === 1 ? '1 record' : `${elsewhere} records`} of another type ${elsewhere === 1 ? 'matches' : 'match'} your search.` : searchHint())
-          : `Records from your providers appear here.${ownServed === true ? ` You can add your own too, from any hospital${ownFiles ? ', with a photo of the paper' : ''}.` : ''}`}
+          : `Records from your providers appear here.${ownServed === true ? ` You can add your own too, from any healthcare facility${ownFiles ? ', with a photo of the paper' : ''}.` : ''}`}
         action={searching ? <div className="flex flex-wrap gap-2">{elsewhere > 0 && <Button variant="primary" onClick={() => { setTab('all'); searchField.current?.focus() }}>Show all record types</Button>}
           <Button onClick={clearSearch}>Clear search</Button></div>
           : ownServed !== true ? undefined : <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add a record</Button>} />}
@@ -891,7 +894,7 @@ export function AccessPage() {
   const ending = history.data?.items.find(item => item.consentGrantId === revoking) ?? null
 
   return <div className="flex flex-col gap-6">
-    <PageHeader title="Access & sharing" description="No facility sees your records until you say yes. You can take access back at any time."
+    <PageHeader title="Access & sharing" description="No healthcare facility or person can see your records without your approval. You can withdraw approval at any time."
       actions={shareServed === true ? <Button to="/access/share" variant="primary" icon={Share2}>Share records</Button> : undefined} />
     <FilterTabs label="Access" value={tab} onChange={setTab} options={[
       { value: 'requests', label: 'Requests', count: pendingCount || undefined, tone: 'danger' },
@@ -1270,7 +1273,8 @@ function pinProblem(cause: unknown, fallback: string) {
  * 2026-10-28): its status, Set or Replace PIN, and Remove. A refused PIN is tied to its field (PR-07), as a refused
  * NIN is. The PIN has a Show PIN toggle, as every password field has, so a mistyped one can be checked before it is
  * saved (PPS-08). Remove PIN asks first, in a sheet that says what removing it does, with Cancel as easy (PPS-07); only
- * the button of what runs is busy. A refusal that needs a recent sign-in offers "Sign in again" (PPS-09).
+ * the button of what runs is busy. A refusal that needs a recent sign-in asks for the password in place (ConfirmItsYou)
+ * and tries again; closing that sheet leaves "Sign in again" (PPS-09).
  */
 function AccessPinSettings({ profile, loading, onChanged }: {
   profile: PatientProfile; loading: boolean; onChanged: () => Promise<unknown>
@@ -1291,16 +1295,26 @@ function AccessPinSettings({ profile, loading, onChanged }: {
   const revokePinButton = useRef<HTMLButtonElement>(null)
   const focusAfter = useActionFocus()
 
-  const configurePin = async (event: FormEvent) => {
-    event.preventDefault(); if (busy || !/^\d{4,8}$/.test(pin)) return
-    const fromField = pinFocus.onTarget()
+  // A change that needs a recent sign-in asks for the password in place (Patient ID review: the PIN can be changed at
+  // any time), then runs again. Only when that can't be offered does it fall back to "Sign in again".
+  const [confirmFor, setConfirmFor] = useState<'save' | 'remove' | null>(null)
+  const recentSignIn = (cause: unknown, then: 'save' | 'remove') => {
+    if (!needsRecentSignIn(cause) || !canConfirmInPlace(profile.email)) return false
+    setConfirmFor(then); return true
+  }
+  const savePin = async (fromField: boolean) => {
     setWorking('saving'); setError(null); setSignInAgain(false); setNotice(null); setPinFieldError(false); setErrorAlert(true)
     try { await api.setAccessPin(pin); setPin(''); setNotice('PIN saved.'); await onChanged() }
     catch (cause) {
+      if (recentSignIn(cause, 'save')) return
       const aboutField = isFieldProblem(cause)
       setError(pinProblem(cause, 'Couldn’t save your PIN. Try again.')); setSignInAgain(needsRecentSignIn(cause))
       setPinFieldError(aboutField); setErrorAlert(!aboutField || fromField)
     } finally { setWorking(null); pinFocus.focus() }
+  }
+  const configurePin = async (event: FormEvent) => {
+    event.preventDefault(); if (busy || !/^\d{4,8}$/.test(pin)) return
+    await savePin(pinFocus.onTarget())
   }
   const askToRemove = () => { if (!busy) { setAsking(true); setError(null); setSignInAgain(false); setNotice(null) } }
   // Cancel: the sheet gives focus back to Remove PIN as it closes.
@@ -1312,6 +1326,7 @@ function AccessPinSettings({ profile, loading, onChanged }: {
       await api.revokeAccessPin(); setNotice('PIN removed.'); await onChanged()
       setAsking(false); focusAfter(() => pinHeading.current)
     } catch (cause) {
+      if (recentSignIn(cause, 'remove')) { setAsking(false); return }
       setError(pinProblem(cause, 'Couldn’t remove your PIN. Try again.')); setSignInAgain(needsRecentSignIn(cause))
       setAsking(false); focusAfter(() => revokePinButton.current)
     } finally { setWorking(null) }
@@ -1329,7 +1344,7 @@ function AccessPinSettings({ profile, loading, onChanged }: {
     {/* On a phone, Save PIN goes under the field and its hint; wider, beside the field. */}
     <form onSubmit={event => void configurePin(event)} className="flex flex-col items-start gap-3 sm:flex-row sm:gap-2">
       {/* Wide enough for the Show PIN toggle beside eight digits, on a 320px phone too. */}
-      <Field className="w-full max-w-64 sm:w-60" label={profile.accessPinConfigured ? 'New PIN' : 'Set PIN'} htmlFor="access-pin-input" hintId="access-pin-hint" hint="4 to 8 digits. You must have signed in within the last 10 minutes to change it."
+      <Field className="w-full max-w-64 sm:w-60" label={profile.accessPinConfigured ? 'New PIN' : 'Set PIN'} htmlFor="access-pin-input" hintId="access-pin-hint" hint="4 to 8 digits. You can change it at any time."
         errorId="access-pin-error" error={pinError}>
         <PasswordInput id="access-pin-input" ref={pinFocus.target} toggleLabel="Show PIN" required inputMode="numeric" autoComplete="new-password" pattern="[0-9]{4,8}" minLength={4} maxLength={8} value={pin}
           onChange={event => setPin(event.target.value.replace(/\D/g, '').slice(0, 8))}
@@ -1341,8 +1356,11 @@ function AccessPinSettings({ profile, loading, onChanged }: {
     {error && signInAgain && <SignInAgain at="access-pin" />}
     {profile.accessPinConfigured && <ButtonR ref={revokePinButton} variant="danger" className="self-start" disabled={busy || loading} onClick={askToRemove}>Remove PIN</ButtonR>}
     <ConfirmSheet open={asking} onClose={keepPin} title="Remove your Access PIN?" destructive busy={working === 'removing'}
-      effect="Hospitals you gave this PIN to won’t be able to use it to open your records."
+      effect="Healthcare facilities you gave this PIN to won’t be able to use it to open your records."
       undo="You can set a new PIN later." confirmLabel={working === 'removing' ? 'Removing…' : 'Remove PIN'} onConfirm={() => void revokePin()} />
+    <ConfirmItsYou open={confirmFor !== null} email={profile.email}
+      onClose={() => { setConfirmFor(null); setError(SAY.signInAgain); setSignInAgain(true) }}
+      onConfirmed={() => { const then = confirmFor; setConfirmFor(null); if (then === 'save') void savePin(false); else if (then === 'remove') void revokePin() }} />
   </div>
 }
 

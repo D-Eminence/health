@@ -129,7 +129,7 @@ export function ShareInvitationsCard({ onShared, activeGrants }: {
     </div>}
     <div className="px-5 empty:hidden"><Saved>{notice}</Saved></div>
     {list && !invitations.error && (list.items.length === 0 ? <EmptyState compact icon={Mail} title="No invitations yet"
-      description="Invite a doctor, nurse or clinician who isn’t on Health ID yet. Nothing is shared until you confirm."
+      description="Invite a healthcare provider who isn’t on Health ID yet. Nothing is shared until you confirm."
       action={<Button to="/access/share?by=email" size="sm" icon={Mail}>Invite by email</Button>} />
       : <ul className="m-0 list-none divide-y divide-line p-0">{list.items.map(item => <li key={item.invitationId} className="flex flex-col gap-3 px-5 py-4">
         {/* On a phone the status wraps below the name, so the name, address and offer keep the row's width. */}

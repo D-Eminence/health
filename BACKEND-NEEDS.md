@@ -30,7 +30,7 @@ reused when that Save is retried. The body is at most 8000 bytes of JSON:
 
 ```json
 {
-  "kind": "visit | test | medicine | diagnosis | vaccination | other",
+  "kind": "visit | test | imaging | medicine | diagnosis | vaccination | other",
   "title": "Malaria test",
   "facilityName": "Lagos General Hospital",
   "occurredOn": "2026-10-20",
@@ -209,6 +209,56 @@ share allows, **with no sign-in or code**. This works whether or not the provide
 **Risk the product owner accepted:** anyone the email reaches can read the card and open the records, including on
 forwarding or misdelivery. Health data is sensitive personal data under the NDPA 2023, so legal or compliance sign-off is
 recommended before launch.
+
+## 3. Patient ID review: medical history in Health information (proposed)
+
+The review of 28 Nov 2026 asks patients to record their surgery history, family medical history, immunisation history,
+past medical history and current illness or diagnosis. They are five more free texts on the patient's health profile,
+like `allergies`: each `string | null`, trimmed, at most 1000 characters, null for empty.
+
+- `GET` and `PUT /api/v1/ehr/me/health-profile` carry `currentCondition`, `pastMedicalHistory`, `surgicalHistory`,
+  `familyHistory` and `immunizations` beside the six fields there today, under the same `rowVersion` /
+  `expectedVersion`. The whole body still stays under the 8000-byte edge limit (the UI checks this before sending).
+- `GET /api/v1/ehr/patients/:id/reported-health-profile` carries the same five for a clinician with access, shown under
+  "Reported by the patient".
+
+**How the UI knows it is served.** The portal shows the "Medical history" fields only when the GET answer has all five
+keys (null or text). Until then nothing is shown and nothing is sent, so today's backend is unaffected.
+
+## 4. Patient ID review: NHIA number and home address (proposed)
+
+`GET` and `PUT /api/v1/identity/me/profile-details` carry two more optional fields beside `hospitalCurrentlyUsing` and
+`hmoName`, under the same `rowVersion`:
+
+- `nhiaNumber`: `string | null`, at most 30 characters, letters, digits, spaces, `/` and `-`
+  (`^[A-Za-z0-9][A-Za-z0-9 /-]{3,29}$`). Validated again by the server (422 with a field error).
+- `residentialAddress`: `string | null`, at most 300 characters. **Sensitive.** It is not on the card, not in shared
+  emails, not in search results and not in the reported-health answer. A clinician sees it only on the emergency
+  summary (break-glass, which is audited and the patient told), or under an approved access grant. It is listed in the
+  audit log's "what was viewed".
+
+**How the UI knows it is served.** Each field shows in "Address, insurance & hospital" only when the GET answer has its
+key. Until then it is neither shown nor sent.
+
+## 5. Patient ID review: longer PIN access for in-patients (decision and backend)
+
+Today an Access PIN gives a facility 24 hours each time it is used. The review points out that this fits out-patients
+only: a patient on admission is seen and tested every day, so 24 hours runs out mid-stay. Proposal for the backend to
+decide and build:
+
+- A PIN access can be opened as **in-patient**, by a clinician who records the admission, and lasts until discharge
+  is recorded (or a maximum, e.g. 30 days, renewable), instead of 24 hours.
+- The patient is told when an in-patient access starts, sees it under "Who has access" with "On admission", and can
+  end it at any time as today.
+- Until this is decided, the portal keeps saying 24 hours, which is what the backend does.
+
+## 6. Patient ID review: changing the Access PIN after a while
+
+The review asks that patients can change their PIN whenever they like. The backend's rule stays (a recent sign-in,
+`PATIENT_RECENT_AUTH_REQUIRED`), but the portal no longer sends them away: it asks for their password in place
+("Confirm it's you") and signs in again with `POST auth/patient/login` (or Google), then saves the PIN. No new
+endpoint is needed. If the backend later adds a lighter "confirm password" endpoint that refreshes the sign-in time
+without a new session, the sheet can call that instead.
 
 ## Lab and pharmacy queues need the patient's name and date of birth for sample matching
 

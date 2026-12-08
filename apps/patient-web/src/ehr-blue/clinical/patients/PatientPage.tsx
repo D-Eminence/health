@@ -7,7 +7,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { staffApi, type Encounter } from '../../../staff/api'
 import { refusalText } from '../../../staff/fieldProblem'
-import { HEALTH_FIELDS, type HealthFields, type ReportedHealthProfile } from '../../../profileParity'
+import { HEALTH_FIELDS, HISTORY_FIELDS, type HealthFields, type ReportedHealthProfile } from '../../../profileParity'
+import { HISTORY_LABELS } from '../../../routes/HealthInformation'
 import { ChartGate, type Chart } from '../parts/chart'
 import { PatientAssistant } from '../parts/PatientAssistant'
 import { fromPatient } from '../parts/cameFrom'
@@ -127,7 +128,9 @@ function useReportedHealth(chart: Chart): ReportedHealth | null {
   const { profile } = current
   return {
     status: 'shown', updatedAt: profile.updatedAt,
-    rows: HEALTH_FIELDS.map(field => ({ label: REPORTED_LABELS[field], value: profile[field] ?? 'Not stated' })),
+    rows: [...HEALTH_FIELDS.map(field => ({ label: REPORTED_LABELS[field], value: profile[field] ?? 'Not stated' })),
+      // The medical history, where EHR serves it (BACKEND-NEEDS.md §3): only what the patient filled in.
+      ...(profile.history ? HISTORY_FIELDS.flatMap(field => profile.history?.[field] ? [{ label: HISTORY_LABELS[field], value: profile.history[field] }] : []) : [])],
   }
 }
 

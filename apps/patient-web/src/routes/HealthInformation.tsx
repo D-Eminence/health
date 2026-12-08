@@ -5,8 +5,9 @@ import { useSession } from '../session'
 import { describedBy } from '../authSteps'
 import type { ImportedHealthProfile } from '../importedRecords'
 import {
-  BLOOD_GROUPS, EDGE_BODY_MAX_BYTES, GENOTYPES, HEALTH_FIELDS, HEALTH_TEXT_FIELDS, HEALTH_TEXT_LIMIT, bloodGroupOf, genotypeOf,
+  BLOOD_GROUPS, EDGE_BODY_MAX_BYTES, GENOTYPES, HEALTH_FIELDS, HEALTH_TEXT_FIELDS, HEALTH_TEXT_LIMIT, HISTORY_FIELDS, bloodGroupOf, genotypeOf,
   jsonBodyBytes, multiLine, sentText, type BloodGroup, type Genotype, type HealthFields, type HealthProfile, type HealthTextField,
+  type HistoryField, type HistoryFields,
 } from '../profileParity'
 import { useActionFocus, useRetryFocus } from './actionFocus'
 import { ItemName } from '../ItemName'
@@ -21,23 +22,38 @@ const CHECK_DETAILS = 'Check the details you entered and try again.'
 /** What each health field is called, as hid-1.0's biodata named them; the sixth is its "Medical notes for my care team". */
 export const HEALTH_LABELS: Readonly<Record<keyof HealthFields, string>> = {
   bloodGroup: 'Blood group', genotype: 'Genotype', allergies: 'Allergies', currentMedications: 'Current medications',
-  chronicConditions: 'Long-term conditions', medicalNotes: 'Notes for my doctors',
+  chronicConditions: 'Long-term conditions', medicalNotes: 'Notes for my healthcare providers',
 }
 
 const TEXT_HINTS: Readonly<Record<HealthTextField, string>> = {
   allergies: 'Medicines, foods or other things you react to, and what happens.',
   currentMedications: 'Medicines you take now, with the dose if you know it.',
   chronicConditions: 'Like diabetes, high blood pressure, asthma or sickle cell.',
-  medicalNotes: 'Anything else your doctors and nurses should know.',
+  medicalNotes: 'Anything else your healthcare providers should know.',
 }
+
+/** The medical history (Patient ID review), shown once EHR serves it (BACKEND-NEEDS.md §3). */
+export const HISTORY_LABELS: Readonly<Record<HistoryField, string>> = {
+  currentCondition: 'Current illness or diagnosis', pastMedicalHistory: 'Past medical history', surgicalHistory: 'Surgery history',
+  familyHistory: 'Family medical history', immunizations: 'Immunisation history',
+}
+const HISTORY_HINTS: Readonly<Record<HistoryField, string>> = {
+  currentCondition: 'What you’re being treated for now, if anything.',
+  pastMedicalHistory: 'Illnesses or hospital stays you’ve had before, with the year if you know it.',
+  surgicalHistory: 'Operations you’ve had, with the year and where, if you know them.',
+  familyHistory: 'Conditions in your parents, brothers or sisters, like diabetes, high blood pressure or cancer.',
+  immunizations: 'Vaccines you’ve had, like tetanus, hepatitis B, yellow fever or COVID-19, with the year if you know it.',
+}
+type TextKey = HealthTextField | HistoryField
 
 /** Each text's limit, said under it (HE-14): the box stops taking more at 1,000 characters. */
 const LIMIT_HINT = `Up to ${HEALTH_TEXT_LIMIT.toLocaleString('en-NG')} characters.`
 
 /** The text that takes the most bytes once sent: the one to shorten when the save is too long to send. */
-function longestText(draft: Draft): HealthTextField {
-  const bytes = (field: HealthTextField) => new TextEncoder().encode(sentText(draft[field]) ?? '').byteLength
-  return HEALTH_TEXT_FIELDS.reduce((longest, field) => bytes(field) > bytes(longest) ? field : longest)
+function longestText(draft: Draft, withHistory: boolean): TextKey {
+  const bytes = (field: TextKey) => new TextEncoder().encode(sentText(draft[field]) ?? '').byteLength
+  const fields: readonly TextKey[] = withHistory ? [...HEALTH_TEXT_FIELDS, ...HISTORY_FIELDS] : HEALTH_TEXT_FIELDS
+  return fields.reduce((longest, field) => bytes(field) > bytes(longest) ? field : longest)
 }
 
 /** After a save refused as changed elsewhere: the latest saved, with each answer the patient changed kept as they typed it. */
@@ -54,11 +70,20 @@ interface Draft {
   currentMedications: string
   chronicConditions: string
   medicalNotes: string
+  currentCondition: string
+  pastMedicalHistory: string
+  surgicalHistory: string
+  familyHistory: string
+  immunizations: string
 }
+
+const historyDraft = (history: HistoryFields | null | undefined) =>
+  Object.fromEntries(HISTORY_FIELDS.map(field => [field, history?.[field] ?? ''])) as Record<HistoryField, string>
 
 const draftOf = (saved: HealthFields): Draft => ({
   bloodGroup: saved.bloodGroup ?? '', genotype: saved.genotype ?? '', allergies: saved.allergies ?? '',
   currentMedications: saved.currentMedications ?? '', chronicConditions: saved.chronicConditions ?? '', medicalNotes: saved.medicalNotes ?? '',
+  ...historyDraft('history' in saved ? (saved as HealthProfile).history : null),
 })
 
 const imported = (text: string | undefined) => multiLine(text ?? '').slice(0, HEALTH_TEXT_LIMIT)
@@ -70,6 +95,7 @@ export function draftFromImported(profile: ImportedHealthProfile): Draft {
     bloodGroup: bloodGroupOf(content.blood_group) ?? '', genotype: genotypeOf(content.genotype) ?? '',
     allergies: imported(content.allergies), currentMedications: imported(content.current_medications),
     chronicConditions: imported(content.chronic_conditions), medicalNotes: imported(content.medical_notes),
+    ...historyDraft(null),
   }
 }
 
@@ -79,6 +105,8 @@ const fieldsOf = (draft: Draft): HealthFields => ({
   currentMedications: sentText(draft.currentMedications), chronicConditions: sentText(draft.chronicConditions),
   medicalNotes: sentText(draft.medicalNotes),
 })
+const historyOf = (draft: Draft): HistoryFields =>
+  Object.fromEntries(HISTORY_FIELDS.map(field => [field, sentText(draft[field])])) as HistoryFields
 
 /**
  * Whether the patient has never saved health information here: EHR answers rowVersion 0 until the first save. Once
@@ -87,6 +115,9 @@ const fieldsOf = (draft: Draft): HealthFields => ({
 export const neverSaved = (saved: HealthProfile): boolean => saved.rowVersion === 0
 
 const sameFields = (a: HealthFields, b: HealthFields) => HEALTH_FIELDS.every(field => a[field] === b[field])
+/** The history is compared only where it is served. */
+const sameHistory = (draft: Draft, history: HistoryFields | null) =>
+  history === null || HISTORY_FIELDS.every(field => sentText(draft[field]) === history[field])
 
 /** Where the form starts: what the patient saved, or, until they first save, what they kept in hid-1.0. */
 const startOf = (saved: HealthProfile, fromHid1: ImportedHealthProfile | null): Draft =>
@@ -140,7 +171,7 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   // The answer to shorten when the save was too long to send (HE-14).
-  const [tooLong, setTooLong] = useState<HealthTextField | null>(null)
+  const [tooLong, setTooLong] = useState<TextKey | null>(null)
   // A save refused as changed elsewhere: the next reading keeps what the patient changed (HE-07).
   const [keepDraft, setKeepDraft] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -152,7 +183,7 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
   const [basis, setBasis] = useState({ saved, fromHid1 })
   if (saved !== basis.saved || fromHid1 !== basis.fromHid1) {
     const before = basis.saved === null ? null : startOf(basis.saved, basis.fromHid1)
-    const untouched = draft === null || before === null || sameFields(fieldsOf(draft), fieldsOf(before))
+    const untouched = draft === null || before === null || (sameFields(fieldsOf(draft), fieldsOf(before)) && HISTORY_FIELDS.every(field => draft[field] === before[field]))
     setBasis({ saved, fromHid1 })
     if (saved && keepDraft && draft && before) { setKeepDraft(false); setDraft(keepChanges(draft, before, startOf(saved, fromHid1))) }
     else if (saved && (untouched || saved.rowVersion !== basis.saved?.rowVersion)) setDraft(startOf(saved, fromHid1))
@@ -160,7 +191,8 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
 
   const seeded = saved !== null && neverSaved(saved) && fromHid1 !== null
   // A form started from hid-1.0 can be saved as it stands, even emptied: that is how the patient says "none".
-  const changed = saved !== null && draft !== null && (seeded || !sameFields(fieldsOf(draft), saved))
+  const history = saved?.history ?? null
+  const changed = saved !== null && draft !== null && (seeded || !sameFields(fieldsOf(draft), saved) || !sameHistory(draft, history))
   const set = <K extends keyof Draft>(field: K, value: Draft[K]) => {
     setDraft(current => current ? { ...current, [field]: value } : current)
     setNotice(null)
@@ -170,13 +202,13 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
   const save = async (event: FormEvent) => {
     event.preventDefault()
     if (!saved || !draft || busy || !changed) return
-    const body = { ...fieldsOf(draft), expectedVersion: saved.rowVersion }
+    const body = { ...fieldsOf(draft), ...(history ? historyOf(draft) : {}), expectedVersion: saved.rowVersion }
     // Production's edge refuses a body over 8 KB (EDGE_BODY_MAX_BYTES): long texts in a script of several bytes a
     // character can pass it, so such a save is not sent.
     if (jsonBodyBytes(body) > EDGE_BODY_MAX_BYTES) {
       // The longest answer is marked and takes focus, so the patient knows which to shorten. Nothing was sent, so
       // focus moves now, from the Save button it is on.
-      const longest = longestText(draft)
+      const longest = longestText(draft, history !== null)
       setError(TOO_LONG); setNotice(null); setTooLong(longest)
       document.getElementById(`health-${longest}`)?.focus()
       return
@@ -203,7 +235,7 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
   // A read that failed is said in the heading too: the card's alert is not seen while it is closed.
   return <ProfileSection id="health-information" title="Health information"
     state={resource.error ? 'Could not load' : pending ? 'Loading…' : when ? `Saved ${when}` : null} busy={resource.loading} headingRef={heading}>
-    <Hint id="health-hint">{seeded ? 'Filled in from your old Health ID account. Check it, then save to keep it.' : 'Doctors and nurses you share with see that you wrote this.'}</Hint>
+    <Hint id="health-hint">{seeded ? 'Filled in from your old Health ID account. Check it, then save to keep it.' : 'Healthcare providers you share with see that you wrote this.'}</Hint>
     {resource.error && <LoadProblem what="your health information" error={resource.error} buttonRef={retryFocus.button}
       onRetry={() => retryFocus.retry(resource.reload)} name={<ItemName>loading your health information</ItemName>} />}
     <Saved>{notice}</Saved>
@@ -231,6 +263,16 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
           aria-invalid={tooLong === field && error ? true : undefined}
           aria-describedby={describedBy(`health-${field}-hint`, tooLong === field && error && 'health-error')} />
       </Field>)}
+      {history && <fieldset className="m-0 flex flex-col gap-4 border-0 border-t border-line p-0 pt-4">
+        <legend className="float-left mb-1 p-0 text-title-3 text-ink">Medical history</legend>
+        {HISTORY_FIELDS.map(field => <Field key={field} label={HISTORY_LABELS[field]} htmlFor={`health-${field}`} hintId={`health-${field}-hint`} optional
+          hint={`${HISTORY_HINTS[field]} ${LIMIT_HINT}`}>
+          <Textarea id={`health-${field}`} rows={3} maxLength={HEALTH_TEXT_LIMIT} value={draft[field]}
+            onChange={event => set(field, multiLine(event.target.value).slice(0, HEALTH_TEXT_LIMIT))}
+            aria-invalid={tooLong === field && error ? true : undefined}
+            aria-describedby={describedBy(`health-${field}-hint`, tooLong === field && error && 'health-error')} />
+        </Field>)}
+      </fieldset>}
       {error && <Problem id="health-error">{error}</Problem>}
       <Button id="health-save" type="submit" variant="primary" className="self-start" loading={busy} disabled={busy || !changed}>{busy ? 'Saving…' : 'Save health information'}</Button>
     </form>}

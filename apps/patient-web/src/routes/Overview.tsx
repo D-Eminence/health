@@ -337,7 +337,7 @@ export function Overview() {
           {activity.length > 0
             ? <Timeline items={activity.map(row => ({ id: row.id, text: row.text, when: timeAgo(row.at), to: row.to, tone: row.to.startsWith('/access') ? 'success' : undefined }))} empty={null} />
             : !notifications.error && !log.error && <EmptyState compact icon={History} title="No activity yet"
-                description="When a hospital asks to see your records, opens them or is given access, you’ll see it here." />}
+                description="When a healthcare facility asks to see your records, opens them or is given access, you’ll see it here." />}
         </>}
       </Card>
     </div>
@@ -352,7 +352,7 @@ const CHECKLIST: ReadonlyArray<{ key: CompletionKey; label: string; to: string }
   { key: 'photo', label: 'Add a photo to your card', to: '/?photo=add' },
   { key: 'genotype', label: 'Add your genotype', to: '/profile#health-information' },
   { key: 'hmo', label: 'Add your HMO', to: '/profile#coverage' },
-  { key: 'hospital', label: 'Name the hospital you use', to: '/profile#coverage' },
+  { key: 'hospital', label: 'Name the healthcare facility you use', to: '/profile#coverage' },
   { key: 'phone', label: 'Add a phone number', to: '/profile#contact-details' },
 ]
 

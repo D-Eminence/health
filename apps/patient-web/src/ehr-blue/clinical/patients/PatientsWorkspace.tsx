@@ -1,7 +1,7 @@
 import { HEALTH_ID_PREFIX, normalizeHealthIdInput } from '@hid/contracts'
 import { isHidApiError, plainErrorText } from '@hid/http'
-import { ArrowRight, Building2, IdCard, KeyRound, Lock, LogOut, Search, Send, Siren, UserPlus } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ArrowRight, Building2, IdCard, KeyRound, Lock, LogOut, ScanLine, Search, Send, Siren, UserPlus } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Alert, Badge, Button, Card, IconChip, Input, SectionHeader, cx, type Icon } from '../../../kasuwa/ui'
 import { FormPage } from '../../../kasuwa/parts'
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
@@ -20,6 +20,7 @@ import {
   opensOwnFacility, ownFacilityRefusal, useOpenPatient, useOpenedPatientHref, type AccessMethod,
 } from '../consent/access'
 import { NameSearchCard } from './NameSearch'
+import { healthIdFromPhoto } from './cardScan'
 import { canUseWaitingList } from '../../departments/waiting/waitingRules'
 import { PinAccess } from '../consent/PinAccess'
 import { PatientPage, accessLabel } from './PatientPage'
@@ -258,6 +259,23 @@ function PatientList({ notice: handedNotice }: { notice: string }) {
     // open and clearFeedback are this render's; only a change of the Health ID (or who may look) starts a new wait.
   }, [hid, atOnce, canLook, busy])
 
+  // "Scan card": a photo of the QR code on the back of the patient's card fills in the Health ID, and it's looked up
+  // as a pasted one is (cardScan.ts). A photo that holds no Health ID says why, at the field.
+  const scanInput = useRef<HTMLInputElement>(null)
+  const [scanning, setScanning] = useState(false)
+  async function scanned(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || scanning) return
+    setScanning(true); clearFeedback(); setProblem(null)
+    try {
+      const result = await healthIdFromPhoto(file)
+      if (!result.ok) { setProblem({ message: result.message, alert: true }); return }
+      lookedUp.current = null
+      setHid(result.hid); setAtOnce(true)
+    } finally { setScanning(false) }
+  }
+
   function search() {
     if (busy || !canLook) return
     clearFeedback()
@@ -381,7 +399,7 @@ function PatientList({ notice: handedNotice }: { notice: string }) {
   const hidError = problem ? (problem.alert ? <span key={attempt} role="alert">{problem.message}</span> : problem.message) : null
 
   return (
-    <FormPage title="Find a patient" titleRef={title} description="Paste or scan their Health ID and it’s checked at once. If you type it, select Find."
+    <FormPage title="Find a patient" titleRef={title} description="Scan their card, or paste their Health ID, and it’s checked at once. If you type it, select Find."
       actions={registers ? <Button to="/provider/registration" icon={UserPlus}>Register a patient</Button> : undefined}>
       {ended && !activePatient ? <Alert intent="error" title="Access to this patient ended">Open the patient again to keep working.</Alert> : null}
 
@@ -404,6 +422,13 @@ function PatientList({ notice: handedNotice }: { notice: string }) {
                 while the lookup runs, and a second press looks nothing up (search() returns while one is on its way). */}
             <Button type="submit" variant="primary" icon={Search} disabled={!canLook} aria-busy={busy || undefined} aria-disabled={busy || undefined} className="h-11"
               aria-describedby={lookupUnavailable ? 'patient-lookup-unavailable' : undefined}>Find</Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Button size="sm" icon={ScanLine} disabled={!canLook || busy} loading={scanning} onClick={() => scanInput.current?.click()}>
+              {scanning ? 'Reading the code…' : 'Scan card'}</Button>
+            <span className="text-[12px] text-ink-3">Take a photo of the QR code on the back of their card.</span>
+            <input ref={scanInput} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} aria-hidden="true"
+              onChange={event => void scanned(event)} />
           </div>
           <p id="patient-hid-hint" className="m-0 text-[12px] text-ink-3">It’s on the patient’s Health ID card. {HID_FORMAT}</p>
           {lookupUnavailable ? <p id="patient-lookup-unavailable" className="m-0 text-[13px] text-ink-3">{lookupUnavailable}</p> : null}

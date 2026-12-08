@@ -11,7 +11,7 @@ import type { PatientNotification } from '../api'
  * has its own words, never as the code itself.
  */
 const NOTIFICATION_TITLES: Readonly<Record<string, string>> = {
-  ACCESS_REQUEST_RECEIVED: 'A hospital or clinic asked to see your health records',
+  ACCESS_REQUEST_RECEIVED: 'A healthcare facility asked to see your health records',
   EMERGENCY_ACCESS_ACTIVATED: 'A health worker opened your records in an emergency',
   EMERGENCY_CONTACT_OPTED_OUT: 'An emergency contact asked to stop getting alerts, so we removed them',
   SECURITY_PASSWORD_RESET_REQUESTED: 'Someone asked to reset your Health ID password',
@@ -51,7 +51,7 @@ const ORDER_ROUTE_TITLES: Readonly<Record<string, (thing: string, facility: stri
   ORDER_ROUTE_WITHDRAWN: (thing, facility) => `Your ${thing} to ${facility} was withdrawn`,
   ORDER_ROUTE_ACCEPTED: (thing, facility) => `${facility} accepted your ${thing}`,
   ORDER_ROUTE_DECLINED: (thing, facility) => `${facility} couldn’t take your ${thing}`,
-  ORDER_ROUTE_ACCEPT_LOCKED: (thing, facility) => `${facility} couldn’t confirm it was you, so it can’t take your ${thing}. Ask your doctor to send it again`,
+  ORDER_ROUTE_ACCEPT_LOCKED: (thing, facility) => `${facility} couldn’t confirm it was you, so it can’t take your ${thing}. Ask your healthcare provider to send it again`,
   ORDER_ROUTE_CANCELLED: (thing, facility) => `Your ${thing} at ${facility} was cancelled`,
   // Item 3 (D8): the receiving facility reports it accepted the order for someone who was not the patient, and ended it.
   ORDER_ROUTE_WRONG_PATIENT: (thing, facility) => `${facility} accepted your ${thing} for someone who was not you, and has ended it`,
@@ -92,7 +92,7 @@ export function notificationTitle(item: PatientNotification): string {
   // Patient parity B2 (hid-system 0093): a clinician ended their own access before it was due to end
   // (identity.close_own_consent_grant). Its metadata holds the facility's name only, never the clinician's reason.
   if (item.notificationCode === 'CONSENT_GRANT_ENDED_BY_CLINICIAN') {
-    return `${metadataName(item.metadata, 'facilityName') ?? 'A hospital'} ended its access to your health records early`
+    return `${metadataName(item.metadata, 'facilityName') ?? 'A healthcare facility'} ended its access to your health records early`
   }
   // hid-1.0 parity B4 (hid-system 0095): a facility's staff opened the record (once per facility a day; the email names no
   // one), and a provider accepted the patient's invitation. Each names the facility only, never the clinician or a record.
@@ -100,13 +100,13 @@ export function notificationTitle(item: PatientNotification): string {
   // reason. The time is said in Lagos, whatever the device's zone.
   const appointment = APPOINTMENT_TITLES[item.notificationCode]
   if (appointment) {
-    return appointment(metadataName(item.metadata, 'facilityName') ?? 'A hospital', appointmentStart(item.metadata?.startsAt))
+    return appointment(metadataName(item.metadata, 'facilityName') ?? 'A healthcare facility', appointmentStart(item.metadata?.startsAt))
   }
   if (item.notificationCode === 'RECORDS_OPENED') {
-    return `${metadataName(item.metadata, 'facilityName') ?? 'A hospital'} opened your health records`
+    return `${metadataName(item.metadata, 'facilityName') ?? 'A healthcare facility'} opened your health records`
   }
   if (item.notificationCode === 'SHARE_INVITATION_ACCEPTED') {
-    return `A health worker at ${metadataName(item.metadata, 'facilityName') ?? 'a hospital'} accepted your invitation. Confirm it in Access & sharing`
+    return `A health worker at ${metadataName(item.metadata, 'facilityName') ?? 'a healthcare facility'} accepted your invitation. Confirm it in Access & sharing`
   }
   return NOTIFICATION_TITLES[item.notificationCode] ?? 'An update about your Health ID account'
 }
