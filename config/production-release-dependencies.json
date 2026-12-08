@@ -3,16 +3,16 @@
   "declared": true,
   "backend_contract": "novu-v1",
   "reviewed_by": "D-Eminence",
-  "review_reference": "Each service pinned to its live source_commit. identity-api, ehr-api, lab-api, pharmacy-api, ocr-api and outreach-api: backend release J-3 (0167-0169, backend-47852912921-1-e16c070b4c87e2ce, hid-system#421), built from d4879bb9 and deployed 2026-12-07 15:36 UTC (it redeployed those six and ocr-worker). gateway, support-api and notification-api stay on release J-2 (0166, backend-47841926509-1-40b05abbf49fc1c6, hid-system#346), built from 95aa6a7f and deployed 2026-12-07 14:45 UTC. Re-pin under standing approval Q94 4/5.",
+  "review_reference": "Each service pinned to its live source_commit. All nine: backend release backend-48105312375-1-e9096f7c5b56354b (hid-system#426, sensitive test names hidden from patient reads; no migration), built from 0e506f02 and deployed 2026-12-08 16:38 UTC; its deploy redeployed identity-api, notification-api, ehr-api, lab-api, pharmacy-api, ocr-api, outreach-api, notification-worker, event-dispatcher, ocr-worker, support-api and gateway. Re-pin under standing approval Q94 4/5.",
   "backend_commits": {
-    "gateway": "95aa6a7f0c6cec37e1a2bb2c3c2e0d71ae5d8a9c",
-    "identity-api": "d4879bb9c6b4dd62fbe8b2e8064e9b7ed2384f89",
-    "ehr-api": "d4879bb9c6b4dd62fbe8b2e8064e9b7ed2384f89",
-    "lab-api": "d4879bb9c6b4dd62fbe8b2e8064e9b7ed2384f89",
-    "pharmacy-api": "d4879bb9c6b4dd62fbe8b2e8064e9b7ed2384f89",
-    "ocr-api": "d4879bb9c6b4dd62fbe8b2e8064e9b7ed2384f89",
-    "outreach-api": "d4879bb9c6b4dd62fbe8b2e8064e9b7ed2384f89",
-    "support-api": "95aa6a7f0c6cec37e1a2bb2c3c2e0d71ae5d8a9c",
-    "notification-api": "95aa6a7f0c6cec37e1a2bb2c3c2e0d71ae5d8a9c"
+    "gateway": "0e506f02357c7a83cf805734463e25f182da1d0a",
+    "identity-api": "0e506f02357c7a83cf805734463e25f182da1d0a",
+    "ehr-api": "0e506f02357c7a83cf805734463e25f182da1d0a",
+    "lab-api": "0e506f02357c7a83cf805734463e25f182da1d0a",
+    "pharmacy-api": "0e506f02357c7a83cf805734463e25f182da1d0a",
+    "ocr-api": "0e506f02357c7a83cf805734463e25f182da1d0a",
+    "outreach-api": "0e506f02357c7a83cf805734463e25f182da1d0a",
+    "support-api": "0e506f02357c7a83cf805734463e25f182da1d0a",
+    "notification-api": "0e506f02357c7a83cf805734463e25f182da1d0a"
   }
 }
