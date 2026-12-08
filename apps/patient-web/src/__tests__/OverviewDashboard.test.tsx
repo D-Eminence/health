@@ -154,7 +154,7 @@ describe('the overview with patient parity served', () => {
     const activity = await region('Activity')
     await waitFor(() => expect(activity.getAllByRole('link').filter(link => link.getAttribute('href') !== '/notifications' || link.textContent !== 'All')
       .map(link => link.textContent)).toEqual([
-      'A hospital or clinic asked to see your health records', 'Dr Bello at Lagos General: viewed your record',
+      'A healthcare facility asked to see your health records', 'Dr Bello at Lagos General: viewed your record',
       'Ikeja Clinic: got access to your record', 'Your Health ID password was changed']))
     const contributions = await region('Latest from your providers')
     await waitFor(() => expect(contributions.getByText('Malaria review')).toBeTruthy())

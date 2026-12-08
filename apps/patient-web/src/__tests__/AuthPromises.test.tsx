@@ -17,7 +17,7 @@ import { patientApi, problem } from './portalHarness'
  */
 vi.mock('../Turnstile', () => ({ Turnstile: () => null }))
 
-const TRUST = 'You choose who can see your records. In an emergency, a hospital can open them, and we tell you.'
+const TRUST = 'You choose who can see your records. In an emergency, a healthcare facility can open them, and we tell you.'
 const CARD_LINES = ['Visits and doctors’ notes from Health ID hospitals', 'The health information you add', 'Who has opened your record']
 
 function layout() {

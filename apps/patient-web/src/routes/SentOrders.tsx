@@ -75,10 +75,10 @@ export function patientRouteState(route: PatientOrderRoute): string {
 }
 
 function stateWords(route: PatientOrderRoute, receiving: string): string {
-  const ordering = named(route.orderingFacilityName, 'your doctor’s clinic')
+  const ordering = named(route.orderingFacilityName, 'your healthcare provider')
   switch (route.effectiveState) {
     case 'sent': return route.acceptLocked
-      ? `${receiving} couldn’t confirm it was you, so it can’t take it. Ask your doctor to send it again`
+      ? `${receiving} couldn’t confirm it was you, so it can’t take it. Ask your healthcare provider to send it again`
       : `waiting for ${receiving} to accept it`
     case 'accepted': return `accepted by ${receiving}`
     case 'completed': {
@@ -86,7 +86,7 @@ function stateWords(route: PatientOrderRoute, receiving: string): string {
       // A completed order whose access ended another way no longer reads as a plain return (item 3, §8.3).
       switch (route.endedKind) {
         case 'support': return `${returned}; Health ID support has since closed it`
-        case 'entered_in_error': return `${returned}; your doctor has since marked the order as a mistake`
+        case 'entered_in_error': return `${returned}; your healthcare provider has since marked the order as a mistake`
         case 'receiving_released': return `${returned}; ${receiving} is no longer on Health ID`
         case 'ordering_released': return `${returned}; ${ordering} is no longer on Health ID`
         default: return returned
@@ -97,7 +97,7 @@ function stateWords(route: PatientOrderRoute, receiving: string): string {
       switch (route.endedKind) {
         case 'patient': return 'you stopped it'
         case 'orderer': return `withdrawn by ${ordering}`
-        case 'order_changed': case 'entered_in_error': return 'withdrawn because your doctor changed the order'
+        case 'order_changed': case 'entered_in_error': return 'withdrawn because your healthcare provider changed the order'
         case 'support': return 'withdrawn by Health ID support'
         case 'receiving_released': return `withdrawn: ${receiving} is no longer on Health ID`
         case 'ordering_released': return `withdrawn: ${ordering} is no longer on Health ID`
@@ -125,7 +125,7 @@ export function sentFields(route: PatientOrderRoute): Array<[label: string, valu
     ['Test', [text(content.testDisplay), [text(content.testCodeSystem), text(content.testCode)].filter(Boolean).join(' ')].filter(Boolean).join(', ') || null],
     ['Priority', priorityLabel(text(content.priority))],
     ['Sample type', text(content.specimenTypeCode) ? plainCode(text(content.specimenTypeCode)) : null],
-    ['Your doctor’s note', text(content.clinicalInformation)],
+    ['Your healthcare provider’s note', text(content.clinicalInformation)],
     ['Requested on', content.requestedAt ? day(String(content.requestedAt)) : null],
   ] : [
     ['Medicine', [text(content.medicationDisplay), [text(content.medicationCodeSystem), text(content.medicationCode)].filter(Boolean).join(' ')].filter(Boolean).join(', ') || null],
@@ -169,7 +169,7 @@ function attestation(route: PatientOrderRoute, patient: string): string | null {
  */
 export function wrongPatientParagraph(route: PatientOrderRoute, full = true, served = false): string[] {
   const receiving = named(route.receivingFacilityName ?? route.receivingFacility.name, 'the lab or pharmacy')
-  const ordering = named(route.orderingFacilityName, 'your doctor’s clinic')
+  const ordering = named(route.orderingFacilityName, 'your healthcare provider')
   const lab = route.kind === 'lab_request'
   const report = wrongPatientReportOf(route)
   const thing = lab ? 'test request' : 'prescription'
@@ -187,7 +187,7 @@ export function wrongPatientParagraph(route: PatientOrderRoute, full = true, ser
   const dispute = lab
     ? `If you did give a sample at ${receiving} for this test, tell ${tell}.`
     : `If you did collect this medicine at ${receiving}, or someone collected it for you, tell ${tell} before you get another prescription.`
-  const again = `If you still need this ${lab ? 'test' : 'medicine'}, contact ${ordering}. Your doctor can send a new order.`
+  const again = `If you still need this ${lab ? 'test' : 'medicine'}, contact ${ordering}. Your healthcare provider can send a new order.`
   if (!full) return report && withdrawn ? [first, withdrawn, dispute, again] : [first]
   return [first, ...(withdrawn ? [withdrawn] : []), dispute, again,
     'If you didn’t give anyone your Health ID or date of birth and think someone used them, contact Health ID support.']
@@ -201,7 +201,7 @@ export function wrongPatientParagraph(route: PatientOrderRoute, full = true, ser
  */
 export function haventBeenLine(route: PatientOrderRoute, stoppable: boolean): string | null {
   const receiving = named(route.receivingFacilityName ?? route.receivingFacility.name, 'the lab or pharmacy')
-  const ordering = named(route.orderingFacilityName, 'your doctor’s clinic')
+  const ordering = named(route.orderingFacilityName, 'your healthcare provider')
   const lab = route.kind === 'lab_request'
   // Once the receiving facility was released from Health ID it can no longer correct it (D17-3): as past its date.
   const until = receivingDeadlineOf(route)
@@ -267,7 +267,7 @@ export function SentOrdersCard() {
     setWorking(route.id); setError(null); setNotice(null)
     try {
       await api.stopOrderRoute(route)
-      setNotice(`Stopped. ${receiving} can no longer accept it, and ${named(route.orderingFacilityName, 'your doctor’s clinic')} has been told.`)
+      setNotice(`Stopped. ${receiving} can no longer accept it, and ${named(route.orderingFacilityName, 'your healthcare provider')} has been told.`)
       await routes.reload()
       focusAfter(() => heading.current)
     } catch (cause) {
@@ -280,19 +280,19 @@ export function SentOrdersCard() {
 
   return <Card aria-busy={(routes.loading && routes.data !== null) || undefined} aria-labelledby="sent-orders-heading">
     <div className="border-b border-line px-5 py-4">
-      <h2 ref={heading} id="sent-orders-heading" tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">Tests and prescriptions sent elsewhere</h2>
-      <p className="m-0 text-[13px] text-ink-3">What your doctor sent to another lab or pharmacy, and exactly what they get.</p>
+      <h2 ref={heading} id="sent-orders-heading" tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">Medical information shared</h2>
+      <p className="m-0 text-[13px] text-ink-3">Tests and prescriptions your healthcare providers shared with a lab or pharmacy, and exactly what was shared.</p>
     </div>
     {routes.loading && routes.data === null && <LoadingRows rows={2} label="Loading your orders" />}
     {(routes.error || error) && <div className="flex flex-col gap-3 px-5 pt-4">
       {routes.error && <LoadProblem what="your orders" error={routes.error} buttonRef={retryFocus.button} onRetry={() => retryFocus.retry(routes.reload)} />}
       {error && <Problem>{error}</Problem>}</div>}
     <div className="px-5 pt-4 empty:hidden"><Saved>{notice}</Saved></div>
-    {routes.data && !routes.error && (items.length === 0 ? <EmptyState compact icon={Send} title="Nothing sent elsewhere"
-      description="When your doctor sends a test or prescription to another lab or pharmacy, it shows here with exactly what they get." />
+    {routes.data && !routes.error && (items.length === 0 ? <EmptyState compact icon={Send} title="No information has been shared"
+      description="When your healthcare provider shares a test or prescription with a lab or pharmacy, what was shared shows here." />
       : <ul className="m-0 list-none divide-y divide-line p-0">{items.map(route => {
         const receiving = named(route.receivingFacilityName ?? route.receivingFacility.name, 'the lab or pharmacy')
-        const ordering = named(route.orderingFacilityName, 'your doctor’s clinic')
+        const ordering = named(route.orderingFacilityName, 'your healthcare provider')
         const inError = route.enteredInError === true
         const confirmed = inError ? null : attestation(route, patient)
         const canStop = !inError && route.actions.includes('withdraw') && route.effectiveState === 'sent'
@@ -310,7 +310,7 @@ export function SentOrdersCard() {
           {route.receivingRegisteredAddress && <p className="text-ink-3">{receiving}’s registered office: {route.receivingRegisteredAddress}</p>}
           <p className="text-ink-3">Sent on {day(route.createdAt)}{route.reference ? ` · Reference ${route.reference}` : ''}</p>
           {confirmed && <>
-            <p>{named(route.attestedByName, 'Your doctor')} at {ordering} confirmed that you agreed:</p>
+            <p>{named(route.attestedByName, 'Your healthcare provider')} at {ordering} confirmed that you agreed:</p>
             <blockquote className="m-0 rounded-xl bg-subtle px-4 py-3 text-sm text-ink ring-1 ring-line">{confirmed}</blockquote>
           </>}
           {inError ? <>
@@ -328,7 +328,7 @@ export function SentOrdersCard() {
             {canStop && <p>If you didn’t agree to this, stop it now, before {receiving} accepts it.</p>}
             {stoppable && route.effectiveState === 'accepted' && <p>{receiving} has accepted it. To stop it, contact {ordering}.</p>}
             {notCompleted && <p>If you still need this {route.kind === 'lab_request' ? 'test' : 'medicine'}, contact {ordering}. Your
-              doctor can send a new order.</p>}
+              healthcare provider can send a new order.</p>}
             {haventBeen && <p>{haventBeen}</p>}
           </>}
         </div>
@@ -340,8 +340,8 @@ export function SentOrdersCard() {
     <ConfirmSheet open={confirming !== null} destructive busy={confirming !== null && working === confirming.id}
       onClose={() => { const id = confirming?.id; setConfirming(null); if (id) focusAfter(() => document.getElementById(`stop-${id}`)) }}
       title={confirming?.kind === 'prescription' ? 'Stop this prescription?' : 'Stop this test request?'}
-      effect={confirming ? `${named(confirming.receivingFacilityName ?? confirming.receivingFacility.name, 'The lab or pharmacy')} won’t be able to accept it, and ${named(confirming.orderingFacilityName, 'your doctor’s clinic')} will be told.` : ''}
-      undo="You can’t undo this. If you need it after all, ask your doctor to send it again."
+      effect={confirming ? `${named(confirming.receivingFacilityName ?? confirming.receivingFacility.name, 'The lab or pharmacy')} won’t be able to accept it, and ${named(confirming.orderingFacilityName, 'your healthcare provider')} will be told.` : ''}
+      undo="You can’t undo this. If you need it after all, ask your healthcare provider to send it again."
       confirmLabel="Stop it" onConfirm={() => { const route = confirming; if (route) void stop(route).finally(() => setConfirming(null)) }} />
   </Card>
 }

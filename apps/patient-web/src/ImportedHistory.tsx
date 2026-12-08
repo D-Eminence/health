@@ -41,7 +41,7 @@ function InformationValue({ value }: { value: unknown }) {
 /** Each Download button's id, for focus to come back to it once the file has opened or failed to. */
 const downloadId = (fileId: string) => `imported-file-${fileId.replace(/[^A-Za-z0-9_-]/g, '_')}`
 
-const originLabel = (record: ImportedMedicalRecord) => record.origin === 'patient-provided' ? 'Added by patient' : 'From a doctor or hospital'
+const originLabel = (record: ImportedMedicalRecord) => record.origin === 'patient-provided' ? 'Added by patient' : 'From a healthcare provider'
 
 /**
  * Everything the card shows of a record, for the patient's search: its title, kind, date and the day heading it is

@@ -152,7 +152,7 @@ describe('patient health records', () => {
   it('names no part of the record while it is read', async () => {
     renderAnswering(() => new Promise<Response>(() => {}))
     const heading = await screen.findByRole('heading', { name: 'Records' })
-    expect(intro(heading)).toBe('What your doctors and hospitals have shared with you.')
+    expect(intro(heading)).toBe('What your healthcare providers have shared with you.')
     expect(intro(heading)).not.toMatch(/vitals|diagnoses|prescriptions|medicines|lab|documents/i)
   })
 
