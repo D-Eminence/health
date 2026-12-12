@@ -132,7 +132,7 @@ describe('patient emergency contacts', () => {
     expect(within(items[1]!).getByText('Verified · will be told in an emergency')).toBeTruthy()
     expect(within(items[2]!).getByText('Verified · alerts off')).toBeTruthy()
     // What hid-system main's alert carries: the first name, the facility and the time.
-    expect(screen.getByText('If a hospital opens your records in an emergency, verified contacts are told your first name, where and when. Never your medical details.')).toBeTruthy()
+    expect(screen.getByText('If a healthcare facility opens your records in an emergency, verified contacts are told your first name, where and when. Never your medical details.')).toBeTruthy()
     expect(screen.queryByText(/last four characters of your Health ID/)).toBeNull()
   })
 

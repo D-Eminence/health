@@ -372,7 +372,7 @@ describe('HCS-24: an empty Home', () => {
     expect(contributions.getByText('Show your Health ID card at your next visit. Visits and notes appear here once a provider signs them.')).toBeTruthy()
     const activity = await region('Activity')
     expect(await activity.findByText('No activity yet')).toBeTruthy()
-    expect(activity.getByText('When a hospital asks to see your records, opens them or is given access, you’ll see it here.')).toBeTruthy()
+    expect(activity.getByText('When a healthcare facility asks to see your records, opens them or is given access, you’ll see it here.')).toBeTruthy()
     // The shared empty state's drawing, in both.
     for (const name of ['Latest from your providers', 'Activity']) {
       const drawings = Array.from(screen.getByRole('region', { name }).querySelectorAll('svg')).filter(svg => svg.getAttribute('viewBox') === '0 0 120 96')

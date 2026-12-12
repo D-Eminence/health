@@ -18,7 +18,7 @@ import { learnPatientEntriesServed, learnPatientEntryFilesServed, saysPatientEnt
 import { startsAsType } from './fileSignature'
 import {
   EDGE_BODY_MAX_BYTES, jsonBodyBytes, parseEmailChangeStarted, parseHealthProfile, parsePhoneChanged, parseProfileDetails,
-  type EmailChangeStarted, type HealthFields, type HealthProfile, type PhoneChanged, type ProfileDetails,
+  type EmailChangeStarted, type HealthFields, type HealthProfile, type HistoryFields, type PhoneChanged, type ProfileDetails,
 } from './profileParity'
 import { photoBody } from './photoImage'
 import { NIN_CHECK_TIMEOUT_MS } from './ninCheck'
@@ -150,7 +150,7 @@ export interface EnrollmentSignupDetails {
  * the three after it in packages/contracts): the entry is saved first, with no file bytes in it; then each photo or file
  * goes up under it in the three steps staff uploads take (an upload link, a PUT of the exact bytes, a confirm).
  */
-export const PATIENT_ENTRY_KINDS = ['visit', 'test', 'medicine', 'diagnosis', 'vaccination', 'other'] as const
+export const PATIENT_ENTRY_KINDS = ['visit', 'test', 'imaging', 'medicine', 'diagnosis', 'vaccination', 'other'] as const
 export type PatientEntryKind = typeof PATIENT_ENTRY_KINDS[number]
 
 /** What the patient enters for a record they add themselves: the Save's whole body. */
@@ -1048,7 +1048,7 @@ export function createPatientApi(sender: ApiClient) {
     // patient uses now and their HMO, saved against the version read; a stale one is refused with 409 VERSION_CONFLICT.
     profileDetails: async (signal?: AbortSignal): Promise<ProfileDetails> =>
       parseProfileDetails(await call<unknown>('GET', 'identity/me/profile-details', undefined, { signal })),
-    saveProfileDetails: async (input: { hospitalCurrentlyUsing: string | null; hmoName: string | null; expectedVersion: number }): Promise<ProfileDetails> =>
+    saveProfileDetails: async (input: { hospitalCurrentlyUsing: string | null; hmoName: string | null; nhiaNumber?: string | null; residentialAddress?: string | null; expectedVersion: number }): Promise<ProfileDetails> =>
       parseProfileDetails(await call<unknown>('PUT', 'identity/me/profile-details', input)),
     /**
      * The patient's photo as bytes, to be shown through a blob: URL held in memory only (Identity answers it with
@@ -1075,7 +1075,7 @@ export function createPatientApi(sender: ApiClient) {
     // What the patient says about their health, apart from clinicians' records; saved against the version read.
     healthProfile: async (signal?: AbortSignal): Promise<HealthProfile> =>
       parseHealthProfile(await call<unknown>('GET', 'ehr/me/health-profile', undefined, { signal })),
-    saveHealthProfile: async (input: HealthFields & { expectedVersion: number }): Promise<HealthProfile> =>
+    saveHealthProfile: async (input: HealthFields & Partial<HistoryFields> & { expectedVersion: number }): Promise<HealthProfile> =>
       parseHealthProfile(await call<unknown>('PUT', 'ehr/me/health-profile', input)),
     setAccessPin: (pin: string) => call<{ configured: true }>('POST', 'identity/me/access-pin', { pin }),
     revokeAccessPin: () => call<{ revoked: true }>('DELETE', 'identity/me/access-pin'),

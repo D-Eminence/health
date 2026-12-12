@@ -29,7 +29,7 @@ describe('patient notifications', () => {
       item({ id: '80000000-0000-4000-8000-000000000003', notificationCode: 'SOMETHING_NEW', resourceType: null }),
     ]))
     const items = await screen.findAllByRole('listitem')
-    expect(within(items[0]!).getByText('A hospital or clinic asked to see your health records')).toBeTruthy()
+    expect(within(items[0]!).getByText('A healthcare facility asked to see your health records')).toBeTruthy()
     expect(within(items[0]!).getByText(/^Access request · /)).toBeTruthy()
     expect(readState(items[0]!)).toBe('unread')
     expect(within(items[1]!).getByText('A health worker opened your records in an emergency')).toBeTruthy()
@@ -106,8 +106,8 @@ describe('account security and early-ending notices', () => {
         metadata: { facilityName: 42 } }),
     ]))
     const items = await screen.findAllByRole('listitem')
-    expect(within(items[0]!).getByText('A hospital ended its access to your health records early')).toBeTruthy()
-    expect(within(items[1]!).getByText('A hospital ended its access to your health records early')).toBeTruthy()
+    expect(within(items[0]!).getByText('A healthcare facility ended its access to your health records early')).toBeTruthy()
+    expect(within(items[1]!).getByText('A healthcare facility ended its access to your health records early')).toBeTruthy()
     expect(document.body.textContent).not.toContain('Discharged')
   })
 })

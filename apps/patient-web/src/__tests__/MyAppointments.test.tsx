@@ -139,7 +139,7 @@ describe('appointment notices in the inbox', () => {
     expect(notificationTitle(notice('APPOINTMENT_RESCHEDULED', metadata))).toMatch(/^Fictional General Hospital moved your appointment to Thu/)
     expect(notificationTitle(notice('APPOINTMENT_CANCELLED', metadata))).toMatch(/^Fictional General Hospital cancelled your appointment on/)
     expect(notificationTitle(notice('APPOINTMENT_REMINDER', metadata))).toMatch(/^Reminder: you have an appointment at Fictional General Hospital on/)
-    expect(notificationTitle(notice('APPOINTMENT_BOOKED', {}))).toBe('A hospital booked an appointment for you')
+    expect(notificationTitle(notice('APPOINTMENT_BOOKED', {}))).toBe('A healthcare facility booked an appointment for you')
     expect(notificationAction(notice('APPOINTMENT_BOOKED', metadata))).toEqual({ to: '/appointments', label: 'Open My appointments' })
   })
 })

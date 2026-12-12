@@ -94,8 +94,8 @@ describe('a section of the profile', () => {
     expect(screen.queryByRole('combobox', { name: 'Blood group' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Add emergency contact' })).toBeNull()
     expect(screen.queryByRole('textbox', { name: NIN })).toBeNull()
-    // The only buttons are the Health ID's (it copies itself) and the headings'.
-    expect(screen.getAllByRole('button')).toEqual([screen.getByRole('button', { name: 'HID-ABC234' }), ...SECTIONS.map(sectionToggle)])
+    // The only buttons are the Health ID's (it copies itself), the card's QR code switch, and the headings'.
+    expect(screen.getAllByRole('button')).toEqual([screen.getByRole('button', { name: 'HID-ABC234' }), screen.getByRole('button', { name: 'Show QR code' }), ...SECTIONS.map(sectionToggle)])
     // The completion is shown in full, first, above every section.
     const completion = await completionCard()
     expect(completion.getAttribute('aria-expanded')).toBeNull()
@@ -154,7 +154,7 @@ describe('a section of the profile', () => {
     expect(pin.id).toBe('access-pin')
     expect((bio.querySelector('#contact-details') as HTMLElement).compareDocumentPosition(pin) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(within(pin).getByText('Not set')).toBeTruthy()
-    expect(document.getElementById('access-pin-hint')?.textContent).toBe('4 to 8 digits. You must have signed in within the last 10 minutes to change it.')
+    expect(document.getElementById('access-pin-hint')?.textContent).toBe('4 to 8 digits. You can change it at any time.')
     // No Settings page: this device's settings, under the sections, offer nothing until one is served (and are hidden then).
     const settings = screen.getByRole('heading', { name: 'Settings' }).closest('section') as HTMLElement
     expect(settings.querySelector('[data-setting]')).toBeNull()
@@ -396,7 +396,7 @@ describe('a link to a section of the profile', () => {
     expect(await health.findByRole('button', { name: 'Add emergency contact' })).toBeTruthy()
     // Main sends no hid-1.0 health details, so there is no section for them.
     expect(screen.getAllByRole('heading', { level: 2 })).toEqual(['Finish your profile', 'About you', 'Insurance & hospital', 'Health information',
-      'Verify your NIN', 'Settings'].map(name => heading(name)))
+      'Verify your NIN', 'Settings', 'Feedback and complaints'].map(name => heading(name)))
     expect(isOpen('Health information')).toBe(true)
     expect(health.queryByRole('combobox', { name: 'Blood group' })).toBeNull()
     // The list taking the place of "Loading your contacts", and the completion appearing above, leave focus where it was.

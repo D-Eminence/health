@@ -53,7 +53,7 @@ describe('per-item action names', () => {
       { id: 'n-2', notificationCode: 'ACCESS_REQUEST_RECEIVED', resourceType: 'access-request', resourceId: null, metadata: {}, readAt: null, createdAt: '2026-10-08T14:30:00Z' },
     ]))
     await screen.findAllByRole('listitem')
-    const marks = names(/^Mark as read: A hospital or clinic asked to see your health records/)
+    const marks = names(/^Mark as read: A healthcare facility asked to see your health records/)
     expect(marks).toHaveLength(2)
     expect(distinct(marks)).toBe(true)
   })

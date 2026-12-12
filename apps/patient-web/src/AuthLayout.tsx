@@ -106,7 +106,7 @@ export function AuthLayout({
 }
 
 /** The line under every sign-in, sign-up and recovery form (owner, 3 Nov 2026). */
-const TRUST_LINE = 'You choose who can see your records. In an emergency, a hospital can open them, and we tell you.'
+const TRUST_LINE = 'You choose who can see your records. In an emergency, a healthcare facility can open them, and we tell you.'
 
 /**
  * What an account includes, listing only what the portal shows today (owner, 3 Nov 2026): Records shows visits and

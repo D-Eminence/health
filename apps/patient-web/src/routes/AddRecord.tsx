@@ -1,6 +1,6 @@
 import { lagosDay } from '@hid/ui/display'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Camera, FileText, FlaskConical, HeartPulse, ImagePlus, Lock, NotebookPen, Pill, Stethoscope, Syringe, Trash2, Upload } from 'lucide-react'
+import { Camera, FileText, FlaskConical, HeartPulse, ImagePlus, Lock, NotebookPen, Pill, ScanLine, Stethoscope, Syringe, Trash2, Upload } from 'lucide-react'
 import { isHidApiError } from '@hid/http'
 import { Drawer } from '../kasuwa/interactive'
 import { useToast } from '../kasuwa/toast'
@@ -63,6 +63,7 @@ import { useSession } from '../session'
 const KINDS: ReadonlyArray<{ value: OwnRecordInput['kind']; label: string; icon: Icon; example: string }> = [
   { value: 'visit', label: 'Visit', icon: Stethoscope, example: 'Check-up at Lagos General' },
   { value: 'test', label: 'Test result', icon: FlaskConical, example: 'Malaria test' },
+  { value: 'imaging', label: 'Scan or X-ray', icon: ScanLine, example: 'Chest X-ray' },
   { value: 'medicine', label: 'Medicine', icon: Pill, example: 'Amoxicillin 500 mg' },
   { value: 'diagnosis', label: 'Diagnosis', icon: HeartPulse, example: 'Hypertension' },
   { value: 'vaccination', label: 'Vaccine', icon: Syringe, example: 'Hepatitis B, dose 2' },
