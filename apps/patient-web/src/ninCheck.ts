@@ -80,6 +80,26 @@ export function ninCheckProblem(caught: unknown, now = Date.now()): NinCheckProb
   return null
 }
 
+/** NIN checks switched off where the desk works (registration-capabilities `nin.enabled` false, or the refusal below). */
+export const NIN_OFF_HERE = 'NIN checks are off at this facility.'
+/** The NIN service not answering (Identity's breaker, or a switch it could not read): a wait, not a setting. */
+export const NIN_NOT_ANSWERING = 'NIN checks are not available right now. Try again in a minute.'
+
+/**
+ * Identity's 503 NIN_PROVIDER_UNAVAILABLE carries two answers under one code (identity-api nin-verification.provider.ts):
+ * NIN checks switched off for this desk (NIN_NOT_CONFIGURED_DETAIL, a setting that a retry never changes) and the NIN
+ * service not answering (the breaker, or the switch could not be read: try again in a minute). The sentence, word for
+ * word, is the only way to tell them apart. It is read only to choose, and never shown; a sentence this page does not
+ * know is said as the wait.
+ */
+export const IDENTITY_NIN_NOT_CONFIGURED = 'NIN verification is not configured'
+
+/** NIN_PROVIDER_UNAVAILABLE in plain words, or null for any other failure. */
+export function ninProviderText(caught: unknown): string | null {
+  if (!isHidApiError(caught) || caught.code !== 'NIN_PROVIDER_UNAVAILABLE') return null
+  return (caught.detail ?? '').trim() === IDENTITY_NIN_NOT_CONFIGURED ? NIN_OFF_HERE : NIN_NOT_ANSWERING
+}
+
 /** True once a NIN check has been waiting NIN_STILL_CHECKING_AFTER_MS; false again when it ends. */
 export function useStillChecking(checking: boolean): boolean {
   const [still, setStill] = useState(false)

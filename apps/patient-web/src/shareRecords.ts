@@ -166,12 +166,20 @@ export function parseShareInvitations(value: unknown): ShareInvitationList {
  */
 export function inviteEmailProblem(value: string): string | null {
   const email = value.trim()
-  // eslint-disable-next-line no-control-regex
-  if (email.length < 3 || email.length > 254 || /[\s\u0000-\u001f\u007f]/.test(email)) return 'Enter a valid email address.'
+  // Identity's own edges: every control character (\p{Cc}, C1 included), and 254 counted after it lower-cases the
+  // address. A share invitation refused for its format is then always refused here, as a format error.
+  const long = email.length > 254 || email.toLowerCase().length > 254
+  if (email.length < 3 || long || /[\s\p{Cc}]/u.test(email)) return 'Enter a valid email address.'
   const parts = email.split('@')
   if (parts.length !== 2 || !parts[0] || !parts[1] || !parts[1].includes('.')) return 'Enter a valid email address.'
   return null
 }
+
+/**
+ * 400 SHARE_INVITATION_EMAIL_INVALID for an address that passed inviteEmailProblem: well formed, but not one this account
+ * may send a share invitation to. Not a format error, so it never asks for a valid address.
+ */
+export const INVITE_EMAIL_NOT_ALLOWED = 'This email address can’t be sent a share invitation from this account. Use a different address.'
 
 /** The invitee's name as Identity takes it (PERSON_NAME): letters, spaces, apostrophes, dots and hyphens, 1 to 120. */
 export const PERSON_NAME = /^[\p{L}\p{M}][\p{L}\p{M}' .-]{0,119}$/u

@@ -84,6 +84,23 @@ describe('Start an outreach group', () => {
     expect(await screen.findByText('This email is a patient’s Health ID login. It can’t run or help an outreach group yet. Use a different email.')).toBeTruthy()
   })
 
+  // QA inventory, class A: hid-system 0123 G8q refuses a test login's group named other than "QA ..." with 400
+  // OUTREACH_ORGANISER_SIGNUP_INVALID, as it does a malformed detail.
+  it('says a refused detail (400 OUTREACH_ORGANISER_SIGNUP_INVALID) in this form’s own words, with no code', async () => {
+    await startWith(new HidApiError(400, 'x', { code: 'OUTREACH_ORGANISER_SIGNUP_INVALID' }))
+    expect(await screen.findByText('Some of these details can’t be used. Check the group name, phone number and CAC or IT '
+      + 'number, then try again.')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/OUTREACH_|Please try again/)
+  })
+
+  it('says under the group name how a test login’s group is named', async () => {
+    open()
+    const name = await screen.findByRole('textbox', { name: /Group name/ })
+    const hint = document.getElementById(name.getAttribute('aria-describedby')?.split(' ')[0] ?? '')
+    expect(hint?.textContent).toBe('As people will know you, for example “Ajegunle Health Volunteers”. Not your hospital’s name. '
+      + 'With a Health ID test login, start the name with “QA ”, for example “QA Ajegunle Health Volunteers”.')
+  })
+
   it('says when the login already runs a group, in plain words', async () => {
     api.startOutreachGroup.mockRejectedValue(new HidApiError(409, 'x', { code: 'OUTREACH_ORGANISER_ALREADY_RUNNING' }))
     open()

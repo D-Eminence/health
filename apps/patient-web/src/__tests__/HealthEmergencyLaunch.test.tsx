@@ -133,6 +133,19 @@ describe('HE-05 and HE-09: add refusals said where they happen', () => {
     expect(message.parentElement).toBe(field.parentElement)
   })
 
+  it('says an address this account may not use in its own words, at the field, never as a format error', async () => {
+    // QA inventory, class A: hid-system 0123 G7q refuses a well-formed address this account may not use.
+    serve(on(), () => problem(400, 'EMERGENCY_CONTACT_DESTINATION_NOT_ALLOWED', 'Refused'))
+    await fillNewContact('chidi@example.com')
+    await press(screen.getByRole('button', { name: 'Save contact' }))
+    const field = screen.getByRole('textbox', { name: 'Email address' })
+    await waitFor(() => expect(described(field))
+      .toBe('This email address can’t be used as an emergency contact for this account. Use a different one.'))
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+    expect(screen.queryByText('Enter a valid email address.')).toBeNull()
+    expect(screen.queryByText(/couldn’t be added. Try again/)).toBeNull()
+  })
+
   it('says a contact already listed, at the field', async () => {
     serve(on([contact()]), () => problem(409, 'EMERGENCY_CONTACT_DUPLICATE', 'This contact is already on your list'))
     await fillNewContact('chidi@example.com')
@@ -168,6 +181,20 @@ describe('HE-05 and HE-09: add refusals said where they happen', () => {
     await waitFor(() => expect(field.getAttribute('aria-invalid')).toBe('true'))
     expect(described(field)).toBe('Enter a valid phone number. | Like 0803 123 4567 or +234 803 123 4567.')
     expect(screen.getByText('Like 0803 123 4567 or +234 803 123 4567.')).toBeTruthy()
+  })
+
+  it('says a phone number this account may not use in its own words, beside the example, never as a format error', async () => {
+    serve({ offer: { delivery: true, channels: ['sms'] }, listed: [] },
+      () => problem(400, 'EMERGENCY_CONTACT_DESTINATION_NOT_ALLOWED', 'Refused'))
+    await press(await screen.findByRole('button', { name: 'Add emergency contact' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Ada Obi' } })
+    const field = screen.getByRole('textbox', { name: 'Phone number' })
+    fireEvent.change(field, { target: { value: '0803 123 4567' } })
+    await press(screen.getByRole('button', { name: 'Save contact' }))
+    await waitFor(() => expect(field.getAttribute('aria-invalid')).toBe('true'))
+    expect(described(field)).toBe('This phone number can’t be used as an emergency contact for this account. Use a different one.'
+      + ' | Like 0803 123 4567 or +234 803 123 4567.')
+    expect(screen.queryByText('Enter a valid phone number.')).toBeNull()
   })
 
   it('says the limit of 5, closes the form and reads the list again', async () => {
