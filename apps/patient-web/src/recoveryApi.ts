@@ -2,7 +2,10 @@ import { createRegisteredBrowserClient } from '@hid/api'
 import { createApiClient } from '@hid/http'
 import { getEnvironment } from './env'
 
-export type RecoveryAudience = 'staff' | 'admin'
+/** Whose password: a staff account's, a platform administrator's, or a partner's on earn. (hid-system EARN-1). */
+export type RecoveryAudience = 'staff' | 'admin' | 'partner'
+
+const RECOVERY_APPS = { staff: 'staff-web', admin: 'admin-web', partner: 'partner-web' } as const
 
 export interface RecoveryChallenge {
   accepted: true
@@ -12,9 +15,12 @@ export interface RecoveryChallenge {
   resendAfterSeconds: number
 }
 
-/** Identity's public OTP contract resets the account associated with an email. */
+/**
+ * Identity's public OTP contract resets the account associated with an email. A partner's reset is a staff one at
+ * Identity (audience staff), with its own Turnstile action `partner-reset` on earn. (contract sections 3 and 8).
+ */
 export function createPrincipalRecoveryApi(audience: RecoveryAudience) {
-  const app = audience === 'staff' ? 'staff-web' : 'admin-web'
+  const app = RECOVERY_APPS[audience]
   const client = createRegisteredBrowserClient(createApiClient({
     baseUrl: getEnvironment().apiBaseUrl,
     clientId: app,
