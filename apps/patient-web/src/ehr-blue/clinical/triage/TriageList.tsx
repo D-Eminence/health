@@ -13,6 +13,7 @@ import {
   CORRECTION_UNREAD, LOADING_CORRECTION, RETRACTED_TEXT, TITLE, correctionNumber, currentValues, isRetracted, measurementItems, useCorrections, vitalName,
   vitalStatus, vitalSummary, type VitalValues,
 } from './vitals'
+import { useVitalFlags, type VitalFlags } from './vitalFlags'
 
 /** The list page: the design's heading and table, or the chart's own state (no patient, access ended, emergency). */
 export function TriageList() {
@@ -48,6 +49,7 @@ function VitalsTable({ chart }: { chart: Chart }) {
   const href = useWorkspaceHref()
   const list = usePatientRecords(chart, 'vitals')
   const corrections = useCorrections(chart, list.records?.map(item => ({ encounterId: item.encounter.id, vital: item.record })) ?? null)
+  const flags = useVitalFlags(chart)
   const [search, setSearch] = useState('')
 
   const rows: RecordRow[] = (list.records ?? []).map(({ encounter, record }) => {
@@ -59,15 +61,15 @@ function VitalsTable({ chart }: { chart: Chart }) {
       { label: 'Complaint', value: encounter.chiefComplaint || NO_COMPLAINT },
     ]
     if (isRetracted(record)) details.push({ label: 'Entered in error', value: RETRACTED_TEXT })
-    if (values) details.push(...measurementItems(values))
-    else if (read.state === 'failed') details.push({ label: 'Correction', value: `${CORRECTION_UNREAD} ${read.message}` }, ...measurementItems(record))
+    if (values) details.push(...measurementItems(values, flags))
+    else if (read.state === 'failed') details.push({ label: 'Correction', value: `${CORRECTION_UNREAD} ${read.message}` }, ...measurementItems(record, flags))
     else details.push({ label: 'Correction', value: LOADING_CORRECTION })
     const readings = values ?? (read.state === 'failed' ? record : null)
     return {
       id: recordKey(encounter.id, record.id),
       name: vitalName(record),
       context: readings ? vitalSummary(readings) : '',
-      summary: readings ? <Readings values={readings} /> : null,
+      summary: readings ? <Readings values={readings} flags={flags} /> : null,
       status: vitalStatus(record),
       statusNote: number > 0 ? `Corrected (correction ${number})` : undefined,
       updated: read.state === 'shown' ? read.latest.createdAt : recordedAt(record),
@@ -83,13 +85,13 @@ function VitalsTable({ chart }: { chart: Chart }) {
 }
 
 /**
- * A row's readings, each with its unit and, outside the adult range, its flag. A reading entered in error (EHR-C8b) is
- * not struck through: its row says so in classic's words (its "Entered in error" status and RETRACTED_TEXT).
+ * A row's readings, each with its unit and, outside the usual range, its flag (`flags`). A reading entered in error
+ * (EHR-C8b) is not struck through: its row says so in classic's words (its "Entered in error" status and RETRACTED_TEXT).
  */
-export function Readings({ values }: { values: VitalValues }) {
+export function Readings({ values, flags }: { values: VitalValues; flags: VitalFlags }) {
   return (
     <span className="hid-ehr-clinical-readings">
-      {measurementItems(values).map(item => <span key={item.label}><span className="hid-ehr-clinical-cell-sub-inline">{item.label}</span> {item.value}</span>)}
+      {measurementItems(values, flags).map(item => <span key={item.label}><span className="hid-ehr-clinical-cell-sub-inline">{item.label}</span> {item.value}</span>)}
     </span>
   )
 }

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
 import { MemoryRouter, Route, Routes, useLocation, type InitialEntry } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -9,6 +9,8 @@ import { CORRECTION_UNREAD, LOADING_CORRECTION, RETRACTED_TEXT } from '../../../
 import { TONE_OUTLINE } from '../../../kasuwa/ui'
 import { consultationLabel } from '../../../plainLabels'
 import { ENCOUNTER_ID, FACILITY_ID, PATIENT_HID, PATIENT_ID, activePatient, allowedLookup, labelled, renderPage } from './harness'
+import { forgetUsualRanges } from '../../../ehr-blue/clinical/triage/vitalFlags'
+import { USUAL_RANGES_ANSWER } from './usualRangesFixture'
 
 /**
  * Consultation, one encounter: the Vitals card, today's Vitals tab (staff/routes/Clinical.tsx:1849-1858) on the
@@ -18,7 +20,7 @@ import { ENCOUNTER_ID, FACILITY_ID, PATIENT_HID, PATIENT_ID, activePatient, allo
 
 const api = vi.hoisted(() => ({
   lookupPatient: vi.fn(), consentStatus: vi.fn(), encounters: vi.fn(), encounter: vi.fn(), records: vi.fn(), noteRevisions: vi.fn(),
-  documents: vi.fn(), vitalCorrections: vi.fn(), reportedHealthProfile: vi.fn(), createRecord: vi.fn(),
+  documents: vi.fn(), vitalCorrections: vi.fn(), reportedHealthProfile: vi.fn(), createRecord: vi.fn(), vitalUsualRanges: vi.fn(),
 }))
 const staff = vi.hoisted(() => ({ permissions: [] as string[], activePatient: null as unknown, setActivePatient: vi.fn((_value: unknown) => true), facilityId: undefined as string | undefined }))
 
@@ -69,6 +71,9 @@ beforeEach(() => {
   api.documents.mockResolvedValue({ items: [], nextCursor: null })
   api.vitalCorrections.mockResolvedValue([CORRECTION])
   api.reportedHealthProfile.mockResolvedValue(null)
+  // A backend before VIT-1 by default (hid-system main): the usual-ranges table is not served, so today's flags stay.
+  forgetUsualRanges()
+  api.vitalUsualRanges.mockRejectedValue(new HidApiError(404, 'Cannot GET', { code: 'NOT_FOUND' }))
 })
 
 async function openEncounter() {
@@ -319,5 +324,43 @@ describe('Consultation record: Vitals card', () => {
     renderWithTriage({ pathname: '/provider/triage/new', state: { visitId: 'e9999999-0000-4000-8000-000000000009' } })
     // Not one of them: the clinician chooses, as before.
     expect((await screen.findByLabelText(labelled('Visit')) as HTMLSelectElement).value).toBe('')
+  })
+})
+
+describe('SpO2 A: the Vitals card flagged from one table, the backend’s', () => {
+  const FLAGGED = { ...VITAL, systolicMmhg: '150.00', diastolicMmhg: '95.00', pulseBpm: '135.00', temperatureC: '38.00', oxygenSaturationPercent: '91.00' }
+
+  it('flags from the backend’s usual ranges once served, in its words', async () => {
+    api.vitalUsualRanges.mockResolvedValue(USUAL_RANGES_ANSWER)
+    vitals = [FLAGGED]
+    const card = await openEncounter()
+    const row = (await card.findByRole('link', { name: 'Vitals recorded' })).closest('li') as HTMLElement
+    const line = within(row).getByText(/^BP 150\/95 mmHg/)
+    await waitFor(() => expect(line.textContent).toBe('BP 150/95 mmHg · 38 °C · 135 bpm Very high · SpO₂ 91% Very low'))
+    expect(api.vitalUsualRanges).toHaveBeenCalledTimes(1)
+    expect(api.vitalUsualRanges).toHaveBeenCalledWith(FACILITY_ID)
+  })
+
+  it('keeps today’s flags where the backend does not serve the table (404)', async () => {
+    vitals = [FLAGGED]
+    const card = await openEncounter()
+    const row = (await card.findByRole('link', { name: 'Vitals recorded' })).closest('li') as HTMLElement
+    await waitFor(() => expect(api.vitalUsualRanges).toHaveBeenCalledTimes(1))
+    expect(within(row).getByText(/^BP 150\/95 mmHg/).textContent).toBe('BP 150/95 mmHg High · 38 °C High · 135 bpm High · SpO₂ 91% Low')
+  })
+
+  it('keeps today’s flags while the table can’t be read (no answer), and asks again on the next visit', async () => {
+    api.vitalUsualRanges.mockRejectedValueOnce(new HidApiError(503, 'Unavailable', { code: 'UPSTREAM_UNAVAILABLE' }))
+      .mockResolvedValueOnce(USUAL_RANGES_ANSWER)
+    vitals = [FLAGGED]
+    const card = await openEncounter()
+    const row = (await card.findByRole('link', { name: 'Vitals recorded' })).closest('li') as HTMLElement
+    await waitFor(() => expect(api.vitalUsualRanges).toHaveBeenCalledTimes(1))
+    expect(within(row).getByText(/^BP 150\/95 mmHg/).textContent).toBe('BP 150/95 mmHg High · 38 °C High · 135 bpm High · SpO₂ 91% Low')
+    cleanup()
+    const again = await openEncounter()
+    const next = (await again.findByRole('link', { name: 'Vitals recorded' })).closest('li') as HTMLElement
+    await waitFor(() => expect(within(next).getByText(/^BP 150\/95 mmHg/).textContent).toBe('BP 150/95 mmHg · 38 °C · 135 bpm Very high · SpO₂ 91% Very low'))
+    expect(api.vitalUsualRanges).toHaveBeenCalledTimes(2)
   })
 })

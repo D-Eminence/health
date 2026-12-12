@@ -2945,6 +2945,11 @@ export const staffApi = {
     client.request<ClinicalRecord>({ method: 'PATCH',
       path: `${encounterPath(patientId, encounterId)}/diagnoses/${encodeURIComponent(diagnosisId)}`,
       body: input, headers: facilityHeaders(facilityId) }),
+  // VIT-1 (hid-system c381cab2, served by staging-novu-ci-20261005, not by main): the usual-ranges table every vitals
+  // screen flags from (SpO2 A), no patient. Read once a page life by ehr-blue triage/vitalFlags.ts, defensively
+  // (usualRanges.ts parseUsualRanges); a 404 says it is not served.
+  vitalUsualRanges: (facilityId: string) =>
+    client.get<unknown>('/api/v1/ehr/vitals/usual-ranges', { headers: facilityHeaders(facilityId) }),
   vitalCorrections: (facilityId: string, patientId: string, encounterId: string, vitalId: string) =>
     client.get<VitalCorrection[]>(`${encounterPath(patientId, encounterId)}/vitals/${encodeURIComponent(vitalId)}/corrections`,
       { headers: facilityHeaders(facilityId) }),

@@ -5,7 +5,7 @@ import { Flag } from '../../../kasuwa/parts'
 import { ErrorBox } from '../parts/Notices'
 import type { FieldErrors, SubmitOutcome } from '../parts/RecordForm'
 import { COMPLETE_FIELD, REASON_SHORT, visitLabel } from './records'
-import { vitalFlag } from './ranges'
+import type { VitalFlags } from './vitalFlags'
 import { BOTH_BP, CHANGE_ONE, ENTER_ONE, VITAL_FIELDS, bodyMassIndex, fieldLabel, measured, type VitalField, type VitalValues } from './vitals'
 
 /** The group of measurements, as a problem's key: a rule about the values together is told at the group. */
@@ -49,7 +49,7 @@ function validityText(field: VitalField, validity: ValidityState): string | null
  * The first problem takes focus; a field's problem clears as it changes. The visit chosen stays chosen, and offered,
  * while another page of visits is shown, as today's encounter being documented does (Clinical.tsx:1288-1292, :1795).
  */
-export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, current, groupLabel, hint, submitLabel, onSubmit, children }: {
+export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, current, groupLabel, hint, submitLabel, onSubmit, flags, children }: {
   mode: 'record' | 'correct'
   /** The visits on the page of visits shown. */
   visits?: readonly Encounter[]
@@ -63,6 +63,8 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
   hint?: string
   submitLabel: string
   onSubmit: (input: VitalsInput) => Promise<SubmitOutcome>
+  /** How a typed value is flagged: the patient's, from the screen's useVitalFlags. */
+  flags: VitalFlags
   /** Between the fields and the footer. */
   children?: ReactNode
 }) {
@@ -177,8 +179,8 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
           className="hid-ehr-clinical-form-full hid-ehr-clinical-triage-group"
         >
           {VITAL_FIELDS.map(field => {
-            // Flagged as typed against the adult range (ranges.ts): a prompt to look again, not a diagnosis.
-            const flag = vitalFlag(field.name, values[field.name]?.trim())
+            // Flagged as typed against the usual range (vitalFlags.ts): a prompt to look again, not a diagnosis.
+            const flag = flags.measure(field.name, values[field.name]?.trim())
             return (
             <EhrField key={field.name} label={fieldLabel(field)} error={errors[field.name]}>
               <span className="hid-ehr-clinical-triage-input">
@@ -194,12 +196,13 @@ export function VitalsForm({ mode, visits = [], initialVisit = null, visitHint, 
                 aria-describedby={errors[VALUES] ? groupErrorId : undefined}
                 onChange={event => change(field.name, event.target.value)}
               />
-              {flag ? <Flag level={flag} /> : null}
+              {flag ? <Flag level={flag.level} text={flag.text} /> : null}
               </span>
             </EhrField>
             )
           })}
           {errors[VALUES] ? <p id={groupErrorId} className="hid-ehr-clinical-field-error hid-ehr-clinical-triage-group-error">{errors[VALUES]}</p> : null}
+          {flags.ageNote ? <p className="hid-ehr-clinical-note hid-ehr-clinical-form-full">{flags.ageNote}</p> : null}
           {bmi ? <p className="hid-ehr-clinical-note hid-ehr-clinical-form-full">BMI {bmi} kg/m² · worked out from weight and height, not saved</p> : null}
         </div>
         {mode === 'correct' ? (

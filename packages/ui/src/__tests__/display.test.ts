@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  ageInYears, formatDate, formatDateTime, formatPhone, formatTime, formatTimeOrDateTime, formatWeekday, lagosClock,
+  ageInDays, ageInYears, formatDate, formatDateTime, formatPhone, formatTime, formatTimeOrDateTime, formatWeekday, lagosClock,
   lagosDay, sameLagosDay,
 } from '../display'
 
@@ -85,6 +85,12 @@ describe('Lagos time on every device (Q181 A)', () => {
     expect(ageInYears('1991-03-04', '2026-03-03T22:30:00Z')).toBe(34)
     expect(ageInYears('1991-03-04T00:00:00Z', '2026-03-04T12:00:00Z')).toBe(35)
     expect(ageInYears('2030-01-01', '2026-03-04T12:00:00Z')).toBeNull()
+    expect(ageInDays('2026-03-04', '2026-03-04T12:00:00Z')).toBe(0)
+    expect(ageInDays('2026-02-04', '2026-03-03T23:30:00Z')).toBe(28)
+    expect(ageInDays('2026-02-04', '2026-03-03T22:30:00Z')).toBe(27)
+    expect(ageInDays('2026-03-03T23:00:00Z', '2026-03-04T12:00:00Z')).toBe(0)
+    expect(ageInDays('2030-01-01', '2026-03-04T12:00:00Z')).toBeNull()
+    expect(ageInDays(null)).toBeNull()
     expect(ageInYears('', '2026-03-04T12:00:00Z')).toBeNull()
     expect(ageInYears('unknown', '2026-03-04T12:00:00Z')).toBeNull()
   })
