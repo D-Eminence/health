@@ -57,8 +57,19 @@ export function writeTab(key: string, value: unknown): void {
   } catch { /* storage full or refused: nothing is kept */ }
 }
 
-/** Removes everything outreach kept in this tab (signing out). Never throws. */
+/** What outreach pages keep in their own memory for this tab (never storage), forgotten with what the tab keeps. */
+const memories = new Set<() => void>()
+
+/** Forgets `forget`'s memory whenever this tab's outreach work is forgotten (signing out, another account signing in). */
+export function onForgetOutreachTab(forget: () => void): void {
+  memories.add(forget)
+}
+
+/** Removes everything outreach kept in this tab (signing out), and what its pages keep in memory. Never throws. */
 export function forgetOutreachTab(): void {
+  for (const forget of memories) {
+    try { forget() } catch { /* nothing to forget */ }
+  }
   try {
     const store = tabStore()
     if (!store) return

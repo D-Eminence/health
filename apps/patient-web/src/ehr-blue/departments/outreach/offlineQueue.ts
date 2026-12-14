@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isHidApiError, isStoppedRequest } from '@hid/http'
 import { reportHandled } from '@hid/observability'
-import { staffApi, type OutreachCase, type OutreachCaseInput } from '../../../staff/api'
+import { staffApi, type OutreachCase, type OutreachCaseInput, type OutreachScreening, type OutreachScreeningInput } from '../../../staff/api'
 import { outreachProblemText } from '../../../outreachProblems'
+import {
+  CHECKS_ORPHANED, fieldNamedIn, outOfRangeText, sameInput, screeningInputOf, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_NOT_ALLOWED,
+  SCREENING_NOT_FOUND, SCREENING_OUT_OF_RANGE, SCREENING_REDACTED, type KeptScreeningForm,
+} from './screening'
 import { claimStorageLock } from './tabMemory'
 
 /**
@@ -111,22 +115,37 @@ function request<T>(open: () => IDBRequest<T>): Promise<T> {
  * The queue in IndexedDB, or null where the browser has none or refuses to open it. With `existingOnly`, null too where
  * this browser has never kept a queue: opening it then creates nothing (the sweep outside an outreach group).
  */
+/**
+ * Opens one of the queue's databases at version 1, creating its one store, or throws. With `existingOnly`, throws too
+ * where this browser never kept it: opening it then creates nothing. A tab that holds it open lets it go as soon as
+ * another tab needs a newer version, so an upgrade is never blocked by an old tab.
+ */
+async function openDatabase(factory: IDBFactory, name: string, storeName: string, keyPath: string, existingOnly: boolean): Promise<IDBDatabase> {
+  const database = await new Promise<IDBDatabase>((resolve, reject) => {
+    const opening = factory.open(name, 1)
+    opening.onupgradeneeded = event => {
+      // Never kept here: a sweep leaves nothing behind (aborting the upgrade fails the open, and nothing is created).
+      if (existingOnly && event.oldVersion === 0) { opening.transaction?.abort(); return }
+      if (!opening.result.objectStoreNames.contains(storeName)) opening.result.createObjectStore(storeName, { keyPath })
+    }
+    opening.onsuccess = () => resolve(opening.result)
+    opening.onerror = () => reject(opening.error ?? new Error('IndexedDB could not be opened'))
+    opening.onblocked = () => reject(new Error('IndexedDB is blocked'))
+  })
+  database.onversionchange = () => database.close()
+  return database
+}
+
+/**
+ * The queue in IndexedDB, or null where the browser has none or refuses to open it. With `existingOnly`, null too where
+ * this browser has never kept a queue: opening it then creates nothing (the sweep outside an outreach group).
+ */
 export async function indexedDbQueueStore(factory: IDBFactory | undefined = globalThis.indexedDB,
   { existingOnly = false }: { existingOnly?: boolean } = {}): Promise<OutreachQueueStore | null> {
   if (!factory) return null
   let database: IDBDatabase
   try {
-    database = await new Promise<IDBDatabase>((resolve, reject) => {
-      const opening = factory.open(DATABASE, 1)
-      opening.onupgradeneeded = event => {
-        // Never kept here: a sweep leaves nothing behind (aborting the upgrade fails the open, and nothing is created).
-        if (existingOnly && event.oldVersion === 0) { opening.transaction?.abort(); return }
-        if (!opening.result.objectStoreNames.contains(STORE)) opening.result.createObjectStore(STORE, { keyPath: 'localCommandId' })
-      }
-      opening.onsuccess = () => resolve(opening.result)
-      opening.onerror = () => reject(opening.error ?? new Error('IndexedDB could not be opened'))
-      opening.onblocked = () => reject(new Error('IndexedDB is blocked'))
-    })
+    database = await openDatabase(factory, DATABASE, STORE, 'localCommandId', existingOnly)
   } catch {
     // A sweep's open fails on purpose where no queue was ever kept; the page's own open failing leaves it in memory.
     if (!existingOnly) queueFailed('OUTREACH_QUEUE_STORE_UNAVAILABLE')
@@ -142,13 +161,258 @@ export async function indexedDbQueueStore(factory: IDBFactory | undefined = glob
 }
 
 let shared: Promise<OutreachQueueStore> | null = null
-/** The page's queue: IndexedDB where the browser has it, else memory. Tests replace it with setOutreachQueueStore. */
+/**
+ * The page's queue: IndexedDB where the browser has it, else memory. Tests replace it with setOutreachQueueStore, which
+ * also starts the health checks kept on this device afresh (setOutreachChecksStore sets those).
+ */
 export function outreachQueueStore(): Promise<OutreachQueueStore> {
   shared ??= indexedDbQueueStore().then(store => store ?? memoryQueueStore(), () => memoryQueueStore())
   return shared
 }
 export function setOutreachQueueStore(store: OutreachQueueStore | null) {
   shared = store ? Promise.resolve(store) : null
+  sharedChecks = null
+}
+
+/*
+ * Health checks kept on this device (owner, 14 Dec 2026: "outreach. suppose to work 100% offline"): at an outreach group,
+ * health checks saved with no signal, for a registration Health ID holds or one still waiting here, are kept until Health
+ * ID takes them, under the same rules as the registrations: on this device only, for the account and facility that saved
+ * them, at most 14 days from when they were first kept, deleted once sent and on sign-out, never in localStorage, and
+ * nothing logged but fixed codes. One entry per registration: saving again replaces what it sends, with a new key.
+ *
+ * Kept in a database of their own (`hid-outreach-offline-checks`), not beside the registrations: a tab still running an
+ * older build lists every entry of the registrations' store and would send health checks as a registration, and adding a
+ * store there needs a new version, which an older tab holding the database open would block.
+ */
+
+/** A registration Health ID holds, or one still waiting on this device (sent first, then its health checks). */
+export type HealthChecksTarget = { readonly caseId: string } | { readonly localCommandId: string; readonly temporaryPatientId: string }
+
+export interface PendingHealthChecks {
+  /** A random id: the entry's key, and the only id a lock name holds. */
+  readonly entryId: string
+  readonly accountId: string
+  readonly facilityId: string
+  readonly target: HealthChecksTarget
+  /** The person's name, for the list on this device and the sign-out question. */
+  readonly personName: string
+  /** The body to send, exactly. */
+  readonly input: OutreachScreeningInput
+  readonly idempotencyKey: string
+  /** The version these checks were typed on: null for a first save, 'unknown' when typed with no read (read before sending). */
+  readonly baseVersion: number | null | 'unknown'
+  /** What was read when they were typed (null when nothing was, or it couldn't be), for checking them against someone else's. */
+  readonly base: OutreachScreeningInput | null
+  /** What was typed, unfinished parts kept by a save anyway among it. */
+  readonly form: KeptScreeningForm
+  /** An earlier send of these checks whose answer never came: it may have been stored. */
+  readonly previous?: { readonly input: OutreachScreeningInput; readonly idempotencyKey: string; readonly version: number | null }
+  /** Whether this body was ever sent (it may have been stored). */
+  readonly attempted: boolean
+  /** When first kept on this device: saving again never starts its 14 days again. */
+  readonly savedAt: string
+  /** 'clash': someone else saved first, so it is never sent by itself; 'refused': Health ID said no, with why (page text). */
+  readonly state: 'waiting' | 'clash' | 'refused'
+  readonly refusal?: string
+}
+
+/** Where the health checks are kept. `change` reads every entry and writes what it answers, in one transaction. */
+export interface HealthChecksStore {
+  readonly durable: boolean
+  list(): Promise<PendingHealthChecks[]>
+  change<T>(update: (all: readonly PendingHealthChecks[]) => ChecksChange<T>): Promise<T>
+}
+export interface ChecksChange<T> {
+  readonly put?: readonly PendingHealthChecks[]
+  readonly remove?: readonly string[]
+  readonly result: T
+}
+
+const CHECKS_DATABASE = 'hid-outreach-offline-checks'
+const CHECKS_STORE = 'pending-health-checks'
+
+/** The health checks' failures, by a fixed code only (as queueFailed). */
+function checksFailed(code: 'OUTREACH_CHECKS_STORE_UNAVAILABLE' | 'OUTREACH_CHECKS_READ_FAILED' | 'OUTREACH_CHECKS_REMOVE_FAILED'
+  | 'OUTREACH_CHECKS_SWEEP_FAILED'): void {
+  reportHandled(code, undefined, code === 'OUTREACH_CHECKS_STORE_UNAVAILABLE' ? { oncePerPageLoad: true } : undefined)
+}
+
+/** The health checks kept, or none (reported) when they cannot be read. */
+function listChecksOrNone(store: HealthChecksStore): Promise<PendingHealthChecks[]> {
+  return store.list().catch(() => {
+    checksFailed('OUTREACH_CHECKS_READ_FAILED')
+    return [] as PendingHealthChecks[]
+  })
+}
+
+/** Health checks kept in memory, for a browser without IndexedDB, and for tests. */
+export function memoryChecksStore(): HealthChecksStore {
+  const entries = new Map<string, PendingHealthChecks>()
+  return {
+    durable: false,
+    list: async () => [...entries.values()],
+    change: async update => {
+      const outcome = update([...entries.values()])
+      for (const entry of outcome.put ?? []) entries.set(entry.entryId, entry)
+      for (const id of outcome.remove ?? []) entries.delete(id)
+      return outcome.result
+    },
+  }
+}
+
+/** The health checks in IndexedDB, or null (as indexedDbQueueStore). */
+export async function indexedDbChecksStore(factory: IDBFactory | undefined = globalThis.indexedDB,
+  { existingOnly = false }: { existingOnly?: boolean } = {}): Promise<HealthChecksStore | null> {
+  if (!factory) return null
+  let database: IDBDatabase
+  try {
+    database = await openDatabase(factory, CHECKS_DATABASE, CHECKS_STORE, 'entryId', existingOnly)
+  } catch {
+    if (!existingOnly) checksFailed('OUTREACH_CHECKS_STORE_UNAVAILABLE')
+    return null
+  }
+  return {
+    durable: true,
+    list: () => request(() => database.transaction(CHECKS_STORE, 'readonly').objectStore(CHECKS_STORE).getAll() as IDBRequest<PendingHealthChecks[]>),
+    change: update => new Promise((resolve, reject) => {
+      const transaction = database.transaction(CHECKS_STORE, 'readwrite')
+      const store = transaction.objectStore(CHECKS_STORE)
+      let result: unknown
+      const all = store.getAll() as IDBRequest<PendingHealthChecks[]>
+      all.onsuccess = () => {
+        try {
+          const outcome = update(all.result)
+          for (const entry of outcome.put ?? []) store.put(entry)
+          for (const id of outcome.remove ?? []) store.delete(id)
+          result = outcome.result
+        } catch (caught) {
+          transaction.abort()
+          reject(caught)
+        }
+      }
+      transaction.oncomplete = () => resolve(result as never)
+      transaction.onerror = () => reject(transaction.error ?? new Error('IndexedDB request failed'))
+      transaction.onabort = () => reject(transaction.error ?? new Error('IndexedDB transaction aborted'))
+    }),
+  }
+}
+
+let sharedChecks: Promise<HealthChecksStore> | null = null
+/** The page's health checks: IndexedDB where the browser has it, else memory. Tests replace it with setOutreachChecksStore. */
+export function outreachChecksStore(): Promise<HealthChecksStore> {
+  sharedChecks ??= indexedDbChecksStore().then(store => store ?? memoryChecksStore(), () => memoryChecksStore())
+  return sharedChecks
+}
+export function setOutreachChecksStore(store: HealthChecksStore | null) {
+  sharedChecks = store ? Promise.resolve(store) : null
+}
+/** The health checks to sweep: the page's when open, else IndexedDB only where they were ever kept on this browser. */
+function checksSweepStore(): Promise<HealthChecksStore | null> {
+  return sharedChecks ?? indexedDbChecksStore(globalThis.indexedDB, { existingOnly: true }).catch(() => null)
+}
+
+/** One key per registration: the case, or the registration still waiting here. */
+export function checksTargetKey(target: HealthChecksTarget): string {
+  return 'caseId' in target ? `case:${target.caseId}` : `pending:${target.localCommandId}`
+}
+
+/** Whether an entry is for this account, facility and registration. */
+function sameChecks(entry: PendingHealthChecks, accountId: string, facilityId: string, target: HealthChecksTarget): boolean {
+  return entry.accountId === accountId && entry.facilityId === facilityId && checksTargetKey(entry.target) === checksTargetKey(target)
+}
+
+/** A save of health checks to keep on this device (HealthChecks.tsx). */
+export interface HealthChecksSave {
+  readonly accountId: string
+  readonly facilityId: string
+  readonly target: HealthChecksTarget
+  readonly personName: string
+  readonly input: OutreachScreeningInput
+  readonly idempotencyKey: string
+  readonly baseVersion: number | null | 'unknown'
+  readonly base: OutreachScreeningInput | null
+  readonly form: KeptScreeningForm
+  readonly previous?: PendingHealthChecks['previous']
+  /** Whether this body was sent already (no answer came). */
+  readonly attempted: boolean
+}
+
+/**
+ * Keeps health checks on this device, one entry per account, facility and registration: a second save replaces what the
+ * first would send, with its own key, keeping when they were first kept. A body that was sent already becomes `previous`,
+ * so it is looked for before the new one is sent. Health checks someone else saved first stay marked so: never sent by
+ * themselves. Answers the entry kept, and whether it outlives a reload.
+ */
+export async function keepHealthChecks(save: HealthChecksSave): Promise<{ entry: PendingHealthChecks; durable: boolean }> {
+  const store = await outreachChecksStore()
+  const entry = await store.change(all => {
+    const existing = all.find(other => sameChecks(other, save.accountId, save.facilityId, save.target))
+    const sameKey = existing?.idempotencyKey === save.idempotencyKey
+    const previous = existing && !sameKey && existing.attempted
+      ? { input: existing.input, idempotencyKey: existing.idempotencyKey, version: existing.baseVersion === 'unknown' ? null : existing.baseVersion }
+      : save.previous ?? existing?.previous
+    const next: PendingHealthChecks = {
+      entryId: existing?.entryId ?? crypto.randomUUID(),
+      accountId: save.accountId, facilityId: save.facilityId, target: save.target, personName: save.personName,
+      input: save.input, idempotencyKey: save.idempotencyKey, baseVersion: save.baseVersion, base: save.base, form: save.form,
+      ...(previous ? { previous } : {}),
+      attempted: sameKey ? existing.attempted || save.attempted : save.attempted,
+      savedAt: existing?.savedAt ?? new Date().toISOString(),
+      state: existing?.state === 'clash' ? 'clash' : 'waiting',
+    }
+    return { put: [next], result: next }
+  })
+  queueChanged()
+  return { entry, durable: store.durable }
+}
+
+/** The account's health checks kept for one registration, or null (none, or none can be read). Never throws. */
+export async function healthChecksKeptFor(accountId: string, facilityId: string, target: HealthChecksTarget): Promise<PendingHealthChecks | null> {
+  try {
+    const store = await outreachChecksStore()
+    return (await listChecksOrNone(store)).find(entry => sameChecks(entry, accountId, facilityId, target)) ?? null
+  } catch {
+    return null
+  }
+}
+
+/** Whether health checks kept on this device outlive a reload (IndexedDB), or only this page (memory). Never throws. */
+export async function checksKeptDurably(): Promise<boolean> {
+  try {
+    return (await outreachChecksStore()).durable
+  } catch {
+    return false
+  }
+}
+
+/** One entry as kept now, or null (gone, or unreadable). Never throws. */
+export async function healthChecksEntry(entryId: string): Promise<PendingHealthChecks | null> {
+  try {
+    const store = await outreachChecksStore()
+    return (await listChecksOrNone(store)).find(entry => entry.entryId === entryId) ?? null
+  } catch {
+    return null
+  }
+}
+
+/** Takes one registration's health checks off this device (saved with signal, or removed by the person). Never throws. */
+export async function removeHealthChecksFor(accountId: string, facilityId: string, target: HealthChecksTarget): Promise<void> {
+  try {
+    const store = await outreachChecksStore()
+    await store.change(all => ({ remove: all.filter(entry => sameChecks(entry, accountId, facilityId, target)).map(entry => entry.entryId), result: undefined }))
+  } catch {
+    checksFailed('OUTREACH_CHECKS_REMOVE_FAILED')
+  }
+  queueChanged()
+}
+
+/** Removes entries by id from `store`, reported when it fails; never throws. */
+function removeChecksQuietly(store: HealthChecksStore, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return Promise.resolve()
+  const named = new Set(ids)
+  return store.change(all => ({ remove: all.filter(entry => named.has(entry.entryId)).map(entry => entry.entryId), result: undefined }))
+    .catch(() => checksFailed('OUTREACH_CHECKS_REMOVE_FAILED'))
 }
 
 /** The store to sweep: the page's when it has one open, else IndexedDB only where a queue was ever kept on this browser. */
@@ -162,25 +426,44 @@ export function queueEntryExpired(entry: Pick<PendingRegistration, 'savedAt'>, n
 }
 
 /**
- * Deletes every entry older than 14 days, whoever saved it. The staff app calls it as it starts and on every session
+ * Deletes every entry older than 14 days, whoever saved it, registrations and health checks alike, and the health checks
+ * of each registration deleted so (they could never be sent). The staff app calls it as it starts and on every session
  * change, so the promise holds on a shared device whatever page is opened. Never throws.
  */
 export async function purgeExpiredOutreachQueue(now = Date.now()): Promise<number> {
+  let removed = 0
+  const gone = new Set<string>()
   try {
     const store = await sweepStore()
-    if (!store) return 0
-    const expired = (await store.list()).filter(entry => queueEntryExpired(entry, now))
-    await Promise.all(expired.map(entry => removeQuietly(store, entry.localCommandId)))
-    return expired.length
+    if (store) {
+      const expired = (await store.list()).filter(entry => queueEntryExpired(entry, now))
+      await Promise.all(expired.map(entry => removeQuietly(store, entry.localCommandId)))
+      for (const entry of expired) gone.add(entry.localCommandId)
+      removed += expired.length
+    }
   } catch {
     queueFailed('OUTREACH_QUEUE_SWEEP_FAILED')
-    return 0
   }
+  try {
+    const checks = await checksSweepStore()
+    if (checks) {
+      removed += await checks.change(all => {
+        const expired = all.filter(entry => queueEntryExpired(entry, now) || ('localCommandId' in entry.target && gone.has(entry.target.localCommandId)))
+        return { remove: expired.map(entry => entry.entryId), result: expired.length }
+      })
+    }
+  } catch {
+    checksFailed('OUTREACH_CHECKS_SWEEP_FAILED')
+  }
+  return removed
 }
 
-/** Deletes every entry the account saved, on any facility: signing out leaves none of its registrations here. Never throws. */
+/**
+ * Deletes every entry the account saved, on any facility, registrations and health checks alike: signing out leaves none
+ * of its work here. Never throws.
+ */
 export async function removeOutreachQueueEntriesFor(accountId: string): Promise<number> {
-  return removeEntriesFor(accountId, () => true)
+  return await removeEntriesFor(accountId, () => true) + await removeChecksEntriesFor(accountId, () => true)
 }
 
 /**
@@ -205,6 +488,20 @@ async function removeEntriesFor(accountId: string, which: (entry: PendingRegistr
   }
 }
 
+async function removeChecksEntriesFor(accountId: string, which: (entry: PendingHealthChecks) => boolean): Promise<number> {
+  try {
+    const store = await checksSweepStore()
+    if (!store) return 0
+    return await store.change(all => {
+      const own = all.filter(entry => entry.accountId === accountId && which(entry))
+      return { remove: own.map(entry => entry.entryId), result: own.length }
+    })
+  } catch {
+    checksFailed('OUTREACH_CHECKS_SWEEP_FAILED')
+    return 0
+  }
+}
+
 /**
  * Deletes the account's entries named in `localCommandIds`, and nothing else: on signing out, the ones the sign-out
  * question listed and the person agreed to delete. A registration saved or refused after the question was asked is kept,
@@ -214,6 +511,13 @@ export async function removeOutreachQueueEntries(accountId: string, localCommand
   if (localCommandIds.length === 0) return 0
   const named = new Set(localCommandIds)
   return removeEntriesFor(accountId, entry => named.has(entry.localCommandId))
+}
+
+/** As removeOutreachQueueEntries, for the health checks the sign-out question listed, by entry id. Never throws. */
+export async function removeOutreachChecksEntries(accountId: string, entryIds: readonly string[]): Promise<number> {
+  if (entryIds.length === 0) return 0
+  const named = new Set(entryIds)
+  return removeChecksEntriesFor(accountId, entry => named.has(entry.entryId))
 }
 
 /**
@@ -230,6 +534,28 @@ export async function outreachEntriesLeftFor(accountId: string): Promise<Pending
   } catch {
     return []
   }
+}
+
+/** As outreachEntriesLeftFor, for the health checks the account kept on this device, on any facility, oldest first. Never throws. */
+export async function checksEntriesLeftFor(accountId: string): Promise<PendingHealthChecks[]> {
+  try {
+    const store = await checksSweepStore()
+    if (!store) return []
+    return (await store.list()).filter(entry => entry.accountId === accountId).sort((a, b) => a.savedAt.localeCompare(b.savedAt))
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Whether health checks kept here can still go by themselves: waiting, for a registration Health ID holds or one still
+ * waiting here (`registrations`, as listed). Checks for a registration Health ID refused, or one no longer here, can't.
+ */
+export function checksSendable(entry: PendingHealthChecks, registrations: readonly PendingRegistration[]): boolean {
+  if (entry.state !== 'waiting') return false
+  if ('caseId' in entry.target) return true
+  const id = entry.target.localCommandId
+  return registrations.some(registration => registration.localCommandId === id && registration.state === 'waiting')
 }
 
 /** How many registrations the account saved that still wait to be sent, on any facility. Never throws: 0 when none can be read. */
@@ -309,16 +635,41 @@ function claimWebLock(name: string): Promise<(() => void) | null> | null {
 export async function claimSend(localCommandId: string): Promise<(() => void) | null> {
   if (sendingHere.has(localCommandId)) return null
   sendingHere.add(localCommandId)
+  sendingChanged()
   const name = `hid-outreach-send:${localCommandId}`
   const release = await (claimWebLock(name) ?? Promise.resolve(claimStorageLock(name)))
-  if (!release) { sendingHere.delete(localCommandId); return null }
+  if (!release) { sendingHere.delete(localCommandId); sendingChanged(); return null }
   let released = false
   return () => {
     if (released) return
     released = true
     sendingHere.delete(localCommandId)
     release()
+    sendingChanged()
   }
+}
+
+/** Pages told when this tab starts or stops sending something (HealthChecks.tsx shows "Sending…" meanwhile). */
+const sendingListeners = new Set<() => void>()
+function sendingChanged() { for (const listener of sendingListeners) listener() }
+
+/** Hears each time this tab starts or stops sending something; answers how to stop hearing. */
+export function onSendingChange(listener: () => void): () => void {
+  sendingListeners.add(listener)
+  return () => { sendingListeners.delete(listener) }
+}
+
+/** Whether this tab is sending these health checks just now. */
+export function sendingChecksHere(entryId: string): boolean {
+  return sendingHere.has(checksLock(entryId))
+}
+
+/** The lock name of one entry of health checks: `hc:` and its random id, nothing else. */
+const checksLock = (entryId: string) => `hc:${entryId}`
+
+/** Claims health checks for sending, as claimSend claims a registration. */
+export function claimChecks(entryId: string): Promise<(() => void) | null> {
+  return claimSend(checksLock(entryId))
 }
 
 /** Whether the browser may have a connection: it says so only when it knows it is offline. */
@@ -340,6 +691,14 @@ export interface QueueSyncResult {
   readonly reason?: WaitReason | 'session'
   /** What the page lists once the round ended (waiting and refused, oldest first): what it said holds while that is unchanged. */
   readonly left: readonly PendingRegistration[]
+  /** Health checks Health ID took this round. */
+  readonly checksSent: number
+  /** Health checks that still wait to go by themselves once the round ended. */
+  readonly checksWaiting: number
+  /** Health checks this round could not send: someone else saved first, or Health ID refused them. */
+  readonly checksNotSent: number
+  /** The health checks the page lists once the round ended. */
+  readonly checksLeft: readonly PendingHealthChecks[]
 }
 
 /** Why a round left registrations waiting, as one reason for the person: signing in again comes first. */
@@ -349,10 +708,11 @@ function oneReason(reasons: ReadonlySet<WaitReason | 'session'>): QueueSyncResul
 }
 
 /** What one round of sending did, before the page reads its list again. */
-type RoundCounts = Omit<QueueSyncResult, 'left'>
+type RoundCounts = Omit<QueueSyncResult, 'left' | 'checksLeft'>
 
-// When each registration Health ID couldn't take was last tried on this page, by round: tried after the others next
-// time, by every sender on the page (Outreach's rounds and the sign-out question's "Send now", which runs on any page).
+// When each registration (by command id) or health checks (by lock name) Health ID couldn't take was last tried on this
+// page, by round: tried after the others next time, by every sender on the page (Outreach's rounds and the sign-out
+// question's "Send now", which runs on any page).
 const triedUnavailable = new Map<string, number>()
 let sendRounds = 0
 
@@ -362,27 +722,67 @@ export function forgetOutreachSendOrder(): void {
   sendRounds = 0
 }
 
+/** One round of sending, registrations and health checks alike: what it did, and whether it stopped. */
+interface Round {
+  readonly tried: Map<string, number>
+  readonly number: number
+  sent: number
+  waiting: number
+  refused: number
+  checksSent: number
+  checksWaiting: number
+  checksNotSent: number
+  unavailableInARow: number
+  readonly reasons: Set<WaitReason | 'session'>
+  stopped: boolean
+}
+
 /**
- * Sends what waits in `store` for the entries `mine` picks, oldest first, one at a time; one Health ID couldn't take in
- * an earlier round goes after the others (`tried`, by default the page's one memory for every sender, holds by command
- * id the round it was last tried in, and this is round `round`). No connection, a sign-in needed or a send stopped as
- * the session ended stops the round; Health ID unavailable for one moves on to the next, unless Health ID asked for
- * fewer requests (429) or answered so twice in a row: the rest then wait for the next round. Anything else is Health
- * ID's answer, kept as refused.
+ * A failure judged by the round's rules, shared by registrations and health checks: 'stop' (no connection, a sign-in
+ * needed, a send stopped as the session ended; or Health ID asked for fewer requests, or was unavailable twice in a
+ * row), 'next' (Health ID couldn't take this one just now: tried after the others next time), or null for Health ID's
+ * own answer about it.
  */
-async function sendQueued(store: OutreachQueueStore, mine: (entry: PendingRegistration) => boolean,
-  onCreated: (created: OutreachCase) => void, tried: Map<string, number> = triedUnavailable, round = ++sendRounds): Promise<RoundCounts> {
-  let sent = 0
-  let waiting = 0
-  let refused = 0
-  let unavailableInARow = 0
-  const reasons = new Set<WaitReason | 'session'>()
+function roundRule(round: Round, key: string, caught: unknown): 'stop' | 'next' | null {
+  if (noConnection(caught) || waitsForSignIn(caught) || isStoppedRequest(caught)) {
+    round.reasons.add(noConnection(caught) ? 'connection' : 'session')
+    round.stopped = true
+    return 'stop'
+  }
+  if (healthIdUnavailable(caught)) {
+    round.reasons.add('unavailable')
+    round.tried.set(key, round.number)
+    round.unavailableInARow += 1
+    if ((isHidApiError(caught) && caught.status === 429) || round.unavailableInARow >= 2) round.stopped = true
+    return round.stopped ? 'stop' : 'next'
+  }
+  return null
+}
+
+/** Whose entries a round sends. */
+type Mine = (entry: { readonly accountId: string; readonly facilityId: string }) => boolean
+
+/**
+ * Sends the registrations that wait in `store` for the entries `mine` picks, oldest first, one at a time; one Health ID
+ * couldn't take in an earlier round goes after the others. No connection, a sign-in needed or a send stopped as the
+ * session ended stops the round; Health ID unavailable for one moves on to the next, unless Health ID asked for fewer
+ * requests (429) or answered so twice in a row: the rest then wait for the next round. Anything else is Health ID's
+ * answer, kept as refused.
+ *
+ * Health ID took one: its health checks kept here are first rewritten to name the case it made, and only then is the
+ * registration taken off this device, so a stop between the two sends the registration again (registered once, the same
+ * answer) and rewrites again. Its health checks are then sent straight away, before the next registration.
+ */
+async function sendQueued(store: OutreachQueueStore, checks: HealthChecksStore | null, mine: Mine, onCreated: (created: OutreachCase) => void,
+  onChecksSent: (caseId: string) => void, round: Round): Promise<void> {
+  const { tried } = round
   const queued = (await listOrNone(store)).filter(entry => mine(entry) && entry.state === 'waiting')
     .sort((a, b) => (tried.get(a.localCommandId) ?? 0) - (tried.get(b.localCommandId) ?? 0) || a.savedAt.localeCompare(b.savedAt))
   for (const [index, entry] of queued.entries()) {
     // Being sent already, from the form or another tab: left to that send.
     const release = await claimSend(entry.localCommandId)
     if (!release) continue
+    let attached: PendingHealthChecks[] = []
     try {
       // Sent and taken off this device since the round began (by the form, or another tab): nothing to send.
       const still = await store.list().then(all => all.some(other => other.localCommandId === entry.localCommandId && other.state === 'waiting'),
@@ -391,56 +791,259 @@ async function sendQueued(store: OutreachQueueStore, mine: (entry: PendingRegist
       const created = await staffApi.createOutreachCase(entry.facilityId, entry.input,
         { localCommandId: entry.localCommandId, temporaryPatientId: entry.temporaryPatientId })
       tried.delete(entry.localCommandId)
-      unavailableInARow = 0
+      round.unavailableInARow = 0
+      if (checks) {
+        try {
+          attached = await attachChecks(checks, entry, created.id)
+        } catch {
+          // Its health checks could not be rewritten: the registration stays, and is sent again (registered once).
+          checksFailed('OUTREACH_CHECKS_READ_FAILED')
+          round.waiting += 1
+          continue
+        }
+      }
       await store.remove(entry.localCommandId)
-      sent += 1
+      round.sent += 1
       onCreated(created)
     } catch (caught) {
       // Still offline, signed out, or stopped as the session ended (never judged by Health ID): stop, and try the
-      // rest when the network is back or after signing in again. Each stays waiting.
-      if (noConnection(caught) || waitsForSignIn(caught) || isStoppedRequest(caught)) {
-        waiting += queued.length - index
-        reasons.add(noConnection(caught) ? 'connection' : 'session')
-        break
-      }
-      // Health ID couldn't take this one just now: it waits, tried after the others next time, and the next is tried,
-      // unless Health ID asked for fewer requests or answered so twice in a row: the rest then wait for the next round.
-      if (healthIdUnavailable(caught)) {
-        waiting += 1
-        reasons.add('unavailable')
-        tried.set(entry.localCommandId, round)
-        unavailableInARow += 1
-        if ((isHidApiError(caught) && caught.status === 429) || unavailableInARow >= 2) {
-          waiting += queued.length - index - 1
-          break
-        }
-        continue
-      }
+      // rest when the network is back or after signing in again. Each stays waiting. Health ID couldn't take this one
+      // just now: it waits, tried after the others next time, and the next is tried, unless the round ends there.
+      const rule = roundRule(round, entry.localCommandId, caught)
+      if (rule === 'stop') { round.waiting += queued.length - index; break }
+      if (rule === 'next') { round.waiting += 1; continue }
       tried.delete(entry.localCommandId)
-      unavailableInARow = 0
+      round.unavailableInARow = 0
       await store.put({ ...entry, state: 'refused', refusal: outreachProblemText(caught, REFUSED_FALLBACK) })
-      refused += 1
+      round.refused += 1
     } finally {
       release()
     }
+    for (const checksEntry of attached) {
+      if (checks) await sendOneChecks(checks, checksEntry, round, onChecksSent)
+      if (round.stopped) break
+    }
+    if (round.stopped) { round.waiting += queued.length - index - 1; break }
   }
-  return { sent, waiting, refused, reason: oneReason(reasons) }
 }
 
-/** Pages showing the queue, told when something outside them (the sign-out question's "Send now") sent from it. */
+/** Rewrites a registration's health checks to name the case Health ID made (and answers them, with any already rewritten). */
+function attachChecks(checks: HealthChecksStore, registration: PendingRegistration, caseId: string): Promise<PendingHealthChecks[]> {
+  return checks.change(all => {
+    const own = all.filter(entry => entry.accountId === registration.accountId && entry.facilityId === registration.facilityId)
+    const moved = own.filter(entry => 'localCommandId' in entry.target && entry.target.localCommandId === registration.localCommandId)
+      .map(entry => ({ ...entry, target: { caseId } }))
+    const already = own.filter(entry => 'caseId' in entry.target && entry.target.caseId === caseId)
+    return { put: moved, result: [...moved, ...already] }
+  })
+}
+
+/** Sends the health checks that wait for registrations Health ID holds, oldest first (one it couldn't take after the others). */
+async function sendQueuedChecks(checks: HealthChecksStore, mine: Mine, onChecksSent: (caseId: string) => void, round: Round): Promise<void> {
+  const { tried } = round
+  const waiting = (await listChecksOrNone(checks)).filter(entry => mine(entry) && entry.state === 'waiting' && 'caseId' in entry.target)
+    .sort((a, b) => (tried.get(checksLock(a.entryId)) ?? 0) - (tried.get(checksLock(b.entryId)) ?? 0) || a.savedAt.localeCompare(b.savedAt))
+  for (const [index, entry] of waiting.entries()) {
+    if (round.stopped) { round.checksWaiting += waiting.length - index; break }
+    await sendOneChecks(checks, entry, round, onChecksSent)
+  }
+}
+
+/** Sends one registration's health checks, claimed first and read again under the claim, by the round's rules. */
+async function sendOneChecks(checks: HealthChecksStore, entry: PendingHealthChecks, round: Round, onChecksSent: (caseId: string) => void): Promise<void> {
+  const lock = checksLock(entry.entryId)
+  const release = await claimChecks(entry.entryId)
+  // Being sent already (the Health checks section, or another tab): left to that send.
+  if (!release) { round.checksWaiting += 1; return }
+  try {
+    const current = (await listChecksOrNone(checks)).find(other => other.entryId === entry.entryId)
+    if (!current || current.state !== 'waiting' || !('caseId' in current.target)) { round.tried.delete(lock); return }
+    try {
+      const outcome = await deliverChecks(checks, current)
+      round.tried.delete(lock)
+      round.unavailableInARow = 0
+      if (outcome.kind === 'sent') { round.checksSent += 1; onChecksSent(current.target.caseId) }
+      else if (outcome.kind === 'waiting') round.checksWaiting += 1
+      else round.checksNotSent += 1
+    } catch (caught) {
+      if (roundRule(round, lock, caught)) { round.checksWaiting += 1; return }
+      round.tried.delete(lock)
+      round.unavailableInARow = 0
+      await markChecks(checks, current, { state: 'refused', refusal: SCREENING_INVALID }).catch(() => checksFailed('OUTREACH_CHECKS_READ_FAILED'))
+      round.checksNotSent += 1
+    }
+  } finally {
+    release()
+  }
+}
+
+/** The answers that mean someone else saved health checks for this registration since these were typed. */
+const CHECKS_CLASH: ReadonlySet<string> = new Set(['OUTREACH_SCREENING_EXISTS', 'VERSION_CONFLICT', 'IF_MATCH_REQUIRED', 'IDEMPOTENCY_CONFLICT'])
+/** The 404 codes that mean Outreach does not serve health checks yet (not that the registration is missing). */
+const CHECKS_ROUTE_NOT_SERVED: ReadonlySet<string> = new Set(['NOT_FOUND', 'API_ROUTE_NOT_FOUND'])
+
+/** What Health ID's refusal of health checks says, as fixed page text; null for an answer that is not one of these. */
+function checksRefusal(caught: unknown): string | null {
+  if (!isHidApiError(caught)) return null
+  switch (caught.code) {
+    case 'OUTREACH_SCREENING_OUT_OF_RANGE': {
+      const field = fieldNamedIn(caught.detail ?? null)
+      return field ? outOfRangeText(field) : SCREENING_OUT_OF_RANGE
+    }
+    case 'OUTREACH_SCREENING_INCOMPLETE': return SCREENING_INCOMPLETE
+    case 'VALIDATION_FAILED': return SCREENING_INVALID
+    case 'OUTREACH_REGISTRATION_REDACTED': return SCREENING_REDACTED
+    case 'OUTREACH_REGISTRATION_NOT_FOUND': return SCREENING_NOT_FOUND
+    case 'PERMISSION_DENIED': return caught.status === 403 ? SCREENING_NOT_ALLOWED : null
+    default: return null
+  }
+}
+
+/** What sending one registration's health checks came to. */
+export type ChecksOutcome =
+  | { readonly kind: 'sent'; readonly screening: OutreachScreening }
+  | { readonly kind: 'clash'; readonly screening: OutreachScreening | null }
+  | { readonly kind: 'refused'; readonly refusal: string }
+  | { readonly kind: 'waiting' }
+
+async function readChecks(facilityId: string, caseId: string): Promise<OutreachScreening | null> {
+  return (await staffApi.outreachScreening(facilityId, caseId))?.screening ?? null
+}
+
+/**
+ * Sends one registration's health checks, held under its claim. Read first when an earlier send may have landed, or
+ * when they were typed with no read: if Health ID holds them already, they are done; if it holds the earlier send at a
+ * newer version, they go on that version; typed with no read, they go as a first save only onto none, and are someone
+ * else's to check otherwise. Then sent with their key, If-Match only on a version read. Someone else's first (409, 412,
+ * 428, or the key already used): read, and done when Health ID holds them, else kept to check and never sent again by
+ * themselves. Health ID's refusal is kept, with its fixed words. Throws what the round's rules judge (no connection,
+ * a sign-in needed, Health ID unavailable) and anything else unexpected.
+ */
+async function deliverChecks(store: HealthChecksStore, entry: PendingHealthChecks): Promise<ChecksOutcome> {
+  const caseId = (entry.target as { caseId: string }).caseId
+  try {
+    let baseVersion = entry.baseVersion
+    if (entry.previous || baseVersion === 'unknown') {
+      const read = await readChecks(entry.facilityId, caseId)
+      const held = read ? screeningInputOf(read) : null
+      if (read && sameInput(held, entry.input)) { await settleChecks(store, entry, read); return { kind: 'sent', screening: read } }
+      if (entry.previous && read && sameInput(held, entry.previous.input) && (read.version ?? 0) !== (entry.previous.version ?? 0)) baseVersion = read.version
+      if (baseVersion === 'unknown') {
+        if (read) { await markChecks(store, entry, { state: 'clash' }); return { kind: 'clash', screening: read } }
+        baseVersion = null
+      }
+    }
+    // Marked as sent before it is: an answer lost from here on means it may be stored.
+    const marked = await store.change(all => {
+      const now = all.find(other => other.entryId === entry.entryId)
+      if (!now || now.idempotencyKey !== entry.idempotencyKey) return { result: false }
+      const { previous: _looked, ...rest } = now
+      return { put: [{ ...rest, attempted: true, baseVersion }], result: true }
+    })
+    if (!marked) return { kind: 'waiting' }
+    const answer = await staffApi.saveOutreachScreening(entry.facilityId, caseId, entry.input,
+      { idempotencyKey: entry.idempotencyKey, version: typeof baseVersion === 'number' ? baseVersion : undefined })
+    await settleChecks(store, entry, answer.screening)
+    return { kind: 'sent', screening: answer.screening }
+  } catch (caught) {
+    const code = isHidApiError(caught) ? caught.code : ''
+    if (CHECKS_CLASH.has(code)) {
+      const read = await readChecks(entry.facilityId, caseId)
+      if (read && sameInput(screeningInputOf(read), entry.input)) { await settleChecks(store, entry, read); return { kind: 'sent', screening: read } }
+      await markChecks(store, entry, { state: 'clash' })
+      return { kind: 'clash', screening: read }
+    }
+    // Outreach does not serve health checks (yet): they wait.
+    if (isHidApiError(caught) && caught.status === 404 && CHECKS_ROUTE_NOT_SERVED.has(code)) return { kind: 'waiting' }
+    const refusal = checksRefusal(caught)
+    if (refusal) { await markChecks(store, entry, { state: 'refused', refusal }); return { kind: 'refused', refusal } }
+    throw caught
+  }
+}
+
+/**
+ * Sent: taken off this device, but only while it still holds what was sent. Saved again meanwhile (another key), the
+ * newer checks stay, now on the version Health ID answered.
+ */
+function settleChecks(store: HealthChecksStore, entry: PendingHealthChecks, screening: OutreachScreening): Promise<void> {
+  return store.change(all => {
+    const now = all.find(other => other.entryId === entry.entryId)
+    if (!now) return { result: undefined }
+    if (now.idempotencyKey === entry.idempotencyKey) return { remove: [now.entryId], result: undefined }
+    const { previous: _gone, ...rest } = now
+    return { put: [{ ...rest, baseVersion: screening.version, base: screeningInputOf(screening) }], result: undefined }
+  })
+}
+
+/** Marks an entry (someone else's first, or refused), only while it still holds what was sent. */
+function markChecks(store: HealthChecksStore, entry: PendingHealthChecks, patch: Pick<PendingHealthChecks, 'state'> & { refusal?: string }): Promise<void> {
+  return store.change(all => {
+    const now = all.find(other => other.entryId === entry.entryId)
+    if (!now || now.idempotencyKey !== entry.idempotencyKey) return { result: undefined }
+    return { put: [{ ...now, ...patch }], result: undefined }
+  })
+}
+
+/** What sending one entry now came to, for the Health checks section. */
+export type ChecksSendNow = ChecksOutcome | { readonly kind: 'busy' } | { readonly kind: 'gone' }
+  | { readonly kind: 'unsent'; readonly reason: WaitReason | 'session' }
+
+/**
+ * Sends one registration's health checks now (the Health checks section opened with signal on checks kept here): claimed
+ * first, as every sender does; 'busy' while another sender has them. Never throws.
+ */
+export async function sendHealthChecksNow(entryId: string): Promise<ChecksSendNow> {
+  const release = await claimChecks(entryId)
+  if (!release) return { kind: 'busy' }
+  try {
+    const store = await outreachChecksStore()
+    const entry = (await listChecksOrNone(store)).find(other => other.entryId === entryId)
+    if (!entry) return { kind: 'gone' }
+    if (entry.state !== 'waiting' || !('caseId' in entry.target)) return { kind: 'waiting' }
+    try {
+      return await deliverChecks(store, entry)
+    } catch (caught) {
+      if (noConnection(caught)) return { kind: 'unsent', reason: 'connection' }
+      if (waitsForSignIn(caught) || isStoppedRequest(caught)) return { kind: 'unsent', reason: 'session' }
+      if (healthIdUnavailable(caught)) return { kind: 'unsent', reason: 'unavailable' }
+      await markChecks(store, entry, { state: 'refused', refusal: SCREENING_INVALID }).catch(() => checksFailed('OUTREACH_CHECKS_READ_FAILED'))
+      return { kind: 'refused', refusal: SCREENING_INVALID }
+    }
+  } catch {
+    return { kind: 'unsent', reason: 'connection' }
+  } finally {
+    release()
+    queueChanged()
+  }
+}
+
+/**
+ * One round: the registrations that wait, oldest first, each followed by its health checks, then the health checks for
+ * registrations Health ID holds, under one set of rules.
+ */
+async function sendRound(store: OutreachQueueStore | null, checks: HealthChecksStore | null, mine: Mine, onCreated: (created: OutreachCase) => void,
+  onChecksSent: (caseId: string) => void, tried: Map<string, number> = triedUnavailable, number = ++sendRounds): Promise<RoundCounts> {
+  const round: Round = { tried, number, sent: 0, waiting: 0, refused: 0, checksSent: 0, checksWaiting: 0, checksNotSent: 0, unavailableInARow: 0,
+    reasons: new Set(), stopped: false }
+  if (store) await sendQueued(store, checks, mine, onCreated, onChecksSent, round)
+  if (checks && !round.stopped) await sendQueuedChecks(checks, mine, onChecksSent, round)
+  return { sent: round.sent, waiting: round.waiting, refused: round.refused, reason: oneReason(round.reasons),
+    checksSent: round.checksSent, checksWaiting: round.checksWaiting, checksNotSent: round.checksNotSent }
+}
+
+/** Pages showing the queue, told when something outside them (the sign-out question's "Send now", Health checks) changed it. */
 const queueListeners = new Set<() => void>()
 function queueChanged() { for (const listener of queueListeners) listener() }
 
 /**
- * Sends every registration the account saved that still waits, on any facility: the sign-out question's "Send now"
- * (staff/App.tsx), whatever page is open. Only this account's: another person's on the same phone are never sent.
- * Answers how many still wait afterwards. Never throws: what could not be read still waits.
+ * Sends every registration the account saved that still waits, on any facility, then its health checks: the sign-out
+ * question's "Send now" (staff/App.tsx), whatever page is open. Only this account's: another person's on the same phone
+ * are never sent. Answers how many registrations still wait afterwards. Never throws: what could not be read still waits.
  */
 export async function sendWaitingOutreachEntriesFor(accountId: string): Promise<number> {
   try {
-    const store = await sweepStore()
-    if (!store) return 0
-    await sendQueued(store, entry => entry.accountId === accountId, () => undefined)
+    const [store, checks] = await Promise.all([sweepStore(), checksSweepStore()])
+    if (store || checks) await sendRound(store, checks, entry => entry.accountId === accountId, () => undefined, () => undefined)
   } catch {
     // What was not sent still waits; the count below says so.
   } finally {
@@ -450,24 +1053,33 @@ export async function sendWaitingOutreachEntriesFor(accountId: string): Promise<
 }
 
 /**
- * The queue for one account at one facility: what waits, sending it again, and adding to it. `onSynced` hears each
- * registration Health ID took from the queue, with its answer. `offline` ("No signal" mode, OfflineOutreach.tsx, where
- * the session could not be read): what waits is listed and added to, and never sent from there.
+ * The queue for one account at one facility: what waits (registrations, and health checks), sending it again, and
+ * adding to it. `onSynced` hears each registration Health ID took from the queue, with its answer; `onChecksSent` each
+ * registration whose health checks Health ID took. `offline` ("No signal" mode, OfflineOutreach.tsx, where the session
+ * could not be read): what waits is listed and added to, and never sent from there.
  */
 export function useOutreachQueue(accountId: string | undefined, facilityId: string, onSynced: (created: OutreachCase) => void,
-  { offline = false }: { readonly offline?: boolean } = {}) {
+  { offline = false, onChecksSent }: { readonly offline?: boolean; readonly onChecksSent?: (caseId: string) => void } = {}) {
   const [entries, setEntries] = useState<PendingRegistration[]>([])
+  const [checks, setChecks] = useState<PendingHealthChecks[]>([])
   const [durable, setDurable] = useState(true)
+  const [checksDurable, setChecksDurable] = useState(true)
   const [syncing, setSyncing] = useState(false)
   // One round at a time on this page (a second page of Outreach, opened while a round runs, may run its own: each
   // registration is claimed before it is sent, so the two never send the same one at once).
   const busy = useRef(false)
   const synced = useRef(onSynced)
   synced.current = onSynced
-  const mine = useCallback((entry: PendingRegistration) => entry.accountId === accountId && entry.facilityId === facilityId,
+  const checksSent = useRef(onChecksSent)
+  checksSent.current = onChecksSent
+  const mine = useCallback((entry: { readonly accountId: string; readonly facilityId: string }) => entry.accountId === accountId && entry.facilityId === facilityId,
     [accountId, facilityId])
 
-  /** Reads this account's entries here again, oldest first, and answers them. */
+  /**
+   * Reads this account's entries here again, oldest first, and answers them. The registrations are read before the
+   * health checks: a registration sent rewrites its health checks before it goes, so health checks still naming a
+   * registration that is gone are left over (deleted, or past its 14 days), and say so.
+   */
   const reload = useCallback(async () => {
     const store = await outreachQueueStore()
     setDurable(store.durable)
@@ -477,7 +1089,25 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     await Promise.all(expired.map(entry => removeQuietly(store, entry.localCommandId)))
     const listed = all.filter(entry => mine(entry) && !expired.includes(entry)).sort((a, b) => a.savedAt.localeCompare(b.savedAt))
     setEntries(listed)
-    return listed
+
+    const checksStore = await outreachChecksStore()
+    setChecksDurable(checksStore.durable)
+    const gone = new Set(expired.map(entry => entry.localCommandId))
+    const present = new Set(all.filter(entry => !gone.has(entry.localCommandId)).map(entry => entry.localCommandId))
+    const allChecks = await listChecksOrNone(checksStore)
+    const stale = allChecks.filter(entry => queueEntryExpired(entry) || ('localCommandId' in entry.target && gone.has(entry.target.localCommandId)))
+    await removeChecksQuietly(checksStore, stale.map(entry => entry.entryId))
+    const orphaned = new Set(allChecks.filter(entry => mine(entry) && !stale.includes(entry) && 'localCommandId' in entry.target
+      && !present.has(entry.target.localCommandId) && !(entry.state === 'refused' && entry.refusal === CHECKS_ORPHANED)).map(entry => entry.entryId))
+    if (orphaned.size) {
+      await checksStore.change(now => ({ put: now.filter(entry => orphaned.has(entry.entryId) && 'localCommandId' in entry.target)
+        .map(entry => ({ ...entry, state: 'refused' as const, refusal: CHECKS_ORPHANED })), result: undefined }))
+        .catch(() => checksFailed('OUTREACH_CHECKS_READ_FAILED'))
+    }
+    const listedChecks = (orphaned.size ? await listChecksOrNone(checksStore) : allChecks)
+      .filter(entry => mine(entry) && !stale.some(other => other.entryId === entry.entryId)).sort((a, b) => a.savedAt.localeCompare(b.savedAt))
+    setChecks(listedChecks)
+    return { registrations: listed, checks: listedChecks }
   }, [mine])
 
   /**
@@ -488,11 +1118,11 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     if (busy.current || !accountId || offline) return null
     busy.current = true
     setSyncing(true)
-    let counts: RoundCounts = { sent: 0, waiting: 0, refused: 0 }
-    let left: readonly PendingRegistration[] = []
+    let counts: RoundCounts = { sent: 0, waiting: 0, refused: 0, checksSent: 0, checksWaiting: 0, checksNotSent: 0 }
+    let left: { registrations: readonly PendingRegistration[]; checks: readonly PendingHealthChecks[] } = { registrations: [], checks: [] }
     try {
-      const store = await outreachQueueStore()
-      counts = await sendQueued(store, mine, created => synced.current(created))
+      const [store, checksStore] = await Promise.all([outreachQueueStore(), outreachChecksStore()])
+      counts = await sendRound(store, checksStore, mine, created => synced.current(created), caseId => checksSent.current?.(caseId))
     } finally {
       busy.current = false
       setSyncing(false)
@@ -500,8 +1130,9 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     }
     // What still waits is what the page lists now: one another tab or the form was sending is counted, and one sent
     // meanwhile is not, so what "Send now" says matches the list.
-    const waiting = left.filter(entry => entry.state === 'waiting').length
-    return { ...counts, waiting, reason: waiting ? counts.reason : undefined, left }
+    const waiting = left.registrations.filter(entry => entry.state === 'waiting').length
+    const checksWaiting = left.checks.filter(entry => checksSendable(entry, left.registrations)).length
+    return { ...counts, waiting, checksWaiting, reason: waiting || checksWaiting ? counts.reason : undefined, left: left.registrations, checksLeft: left.checks }
   }, [accountId, mine, reload, offline])
 
   const add = useCallback(async (entry: Omit<PendingRegistration, 'accountId' | 'facilityId' | 'savedAt' | 'state'>) => {
@@ -511,9 +1142,21 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     await reload()
   }, [accountId, facilityId, reload])
 
+  /** Takes a registration off this device, with any health checks kept for it. */
   const discard = useCallback(async (localCommandId: string) => {
     const store = await outreachQueueStore()
     await store.remove(localCommandId)
+    const checksStore = await outreachChecksStore()
+    await checksStore.change(all => ({ remove: all.filter(entry => mine(entry) && 'localCommandId' in entry.target
+      && entry.target.localCommandId === localCommandId).map(entry => entry.entryId), result: undefined }))
+      .catch(() => checksFailed('OUTREACH_CHECKS_REMOVE_FAILED'))
+    await reload()
+  }, [mine, reload])
+
+  /** Takes one registration's health checks off this device. */
+  const discardChecks = useCallback(async (entryId: string) => {
+    const checksStore = await outreachChecksStore()
+    await removeChecksQuietly(checksStore, [entryId])
     await reload()
   }, [reload])
 
@@ -526,7 +1169,7 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     const shown = () => { if (document.visibilityState === 'visible' && mayBeOnline()) void sync() }
     window.addEventListener('online', online)
     document.addEventListener('visibilitychange', shown)
-    // Sent from outside this page (the sign-out question): what is shown is read again.
+    // Sent or kept from outside this page (the sign-out question, Health checks): what is shown is read again.
     const outside = () => { void reload() }
     queueListeners.add(outside)
     return () => {
@@ -537,7 +1180,7 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
   }, [accountId, reload, sync])
 
   // While anything waits here, it is tried again every 30 seconds the page is shown, unless the browser knows it is offline.
-  const anyWaiting = entries.some(entry => entry.state === 'waiting')
+  const anyWaiting = entries.some(entry => entry.state === 'waiting') || checks.some(entry => checksSendable(entry, entries))
   useEffect(() => {
     if (!accountId || !anyWaiting) return
     const timer = window.setInterval(() => {
@@ -546,5 +1189,5 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     return () => window.clearInterval(timer)
   }, [accountId, anyWaiting, sync])
 
-  return { entries, durable, syncing, sync, add, discard }
+  return { entries, checks, durable, checksDurable, syncing, sync, add, discard, discardChecks }
 }
