@@ -54,13 +54,20 @@ function personName(patient: PatientSummary) {
  * step is today's one action (link a verified existing patient, for a membership that may write registrations); once
  * linked, a done state with the way on.
  */
-export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite = canLink, group = false, created, listError, onBack, onNew, onChanged, onFocusHeading }: {
+export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite = canLink, group = false, keepOffline = group, created, listError, onBack, onNew, onChanged,
+  onFocusHeading }: {
   readonly facilityId: string
   /**
    * At an outreach group, which can't link anyone to a Health ID (Identity and Outreach refuse it): no "Link existing
    * patient" and no link preview, and a plain sentence that the person links their own Health ID later.
    */
   readonly group?: boolean
+  /**
+   * Health checks saved with no signal, or while Health ID is unavailable, are kept on this device and sent when they can
+   * be (HealthChecks.tsx): at an outreach group, and at a hospital's outreach team whose page runs the device's queue.
+   * Defaults to `group`.
+   */
+  readonly keepOffline?: boolean
   readonly item: OutreachCase
   readonly campaign: OutreachCampaign | undefined
   readonly canLink: boolean
@@ -320,7 +327,8 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
         <div className="grid gap-4 @3xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] @3xl:items-start">
           <div className="flex min-w-0 flex-col gap-4">
             {nextStep}
-            <HealthChecks facilityId={facilityId} caseId={item.id} canWrite={canWrite} ageYears={item.ageYears} onSaved={() => { void onChanged() }} />
+            <HealthChecks facilityId={facilityId} caseId={item.id} canWrite={canWrite} ageYears={item.ageYears} onSaved={() => { void onChanged() }}
+              keepOffline={keepOffline} personName={caseName(item)} />
             {/* While the registration waits for a Health ID: the person can make their own now, on their phone. */}
             {/* Where Outreach can make the Health ID (its registrations carry healthId), that comes first, and the person's own
                 sign-up is the fallback; elsewhere the sign-up is the way, while the registration waits for a Health ID. */}

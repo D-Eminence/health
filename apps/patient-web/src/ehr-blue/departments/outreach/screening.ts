@@ -316,6 +316,114 @@ export function withUnfinishedLeftOut(input: OutreachScreeningInput, errors: Par
   return { input: kept as unknown as OutreachScreeningInput, left }
 }
 
+/** What Outreach keeps of a saved screening, as a body to send: its fields and nothing else (not who saved it, or when). */
+export function screeningInputOf(screening: OutreachScreening): OutreachScreeningInput {
+  return checkScreening(screeningForm(screening)).input
+}
+
+/** Whether two screenings hold the same health checks. */
+export function sameInput(a: OutreachScreeningInput | null, b: OutreachScreeningInput | null): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+/** The form as kept on this device (offlineQueue.ts): the medicine rows without their page keys. */
+export type KeptScreeningForm = Omit<ScreeningForm, 'medicines'> & { readonly medicines: ReadonlyArray<{ readonly name: string; readonly dose: string }> }
+
+/** The form to keep: every field as typed, the medicine rows without their keys. */
+export function keptForm(form: ScreeningForm): KeptScreeningForm {
+  return { ...form, medicines: form.medicines.map(({ name, dose }) => ({ name, dose })) }
+}
+
+/** A kept form back on the page, its medicine rows with new keys; an empty form for anything not read as one. */
+export function formFromKept(kept: KeptScreeningForm | null | undefined): ScreeningForm {
+  const empty = screeningForm(null)
+  if (!kept || typeof kept !== 'object') return empty
+  const fields: Record<string, unknown> = { ...empty }
+  for (const key of Object.keys(empty)) {
+    if (key !== 'medicines' && typeof (kept as Record<string, unknown>)[key] === 'string') fields[key] = (kept as Record<string, unknown>)[key]
+  }
+  const rows = Array.isArray(kept.medicines) ? kept.medicines : []
+  fields.medicines = rows.map(row => medicineRow(String(row?.name ?? ''), String(row?.dose ?? '')))
+  return fields as unknown as ScreeningForm
+}
+
+/** The form for a screening body (what was read, as kept on this device), or an empty one. */
+export function formOfInput(input: OutreachScreeningInput | null | undefined): ScreeningForm {
+  return screeningForm(input ? input as OutreachScreening : null)
+}
+
+/**
+ * Someone else's checks with this volunteer's own changes put back on top: each field `mine` changed from `before` is
+ * kept, and medicines are merged (theirs stay, with this volunteer's added and removed ones applied). `kept` counts the
+ * fields put back.
+ */
+export function mergeOnto(theirs: ScreeningForm, mine: ScreeningForm, before: ScreeningForm): { form: ScreeningForm; kept: number } {
+  const merged = { ...theirs } as Record<keyof ScreeningForm, unknown>
+  let kept = 0
+  for (const key of Object.keys(mine) as (keyof ScreeningForm)[]) {
+    if (sameField(key, mine[key], before[key])) continue
+    merged[key] = key === 'medicines' ? mergeMedicines(theirs.medicines, mine.medicines, before.medicines) : mine[key]
+    kept += 1
+  }
+  return { form: merged as unknown as ScreeningForm, kept }
+}
+
+/*
+ * What a refusal of health checks says, on the page and on checks kept on this device that Health ID refused once sent
+ * (offlineQueue.ts): fixed page text only, never a value sent back.
+ */
+export const SCREENING_REDACTED = 'This person’s details were deleted, so health checks can’t be saved for them.'
+export const SCREENING_NOT_FOUND = 'This registration can’t be found. It may have been deleted. Go back to the list.'
+export const SCREENING_INCOMPLETE = 'Some health checks are incomplete. Blood pressure needs both numbers, a blood sugar reading needs its unit and fasting or random, and a referral needs where to.'
+export const SCREENING_INVALID = 'Health ID couldn’t accept these health checks. Check the values and try again.'
+export const SCREENING_OUT_OF_RANGE = 'A value is outside what Health ID accepts. Check the numbers and try again.'
+export const SCREENING_NOT_ALLOWED = 'Health ID didn’t let you save health checks for this person. Ask your organiser.'
+/** A refusal naming one field. */
+export function outOfRangeText(field: Exclude<keyof OutreachScreeningInput, 'medicinesGiven'>): string {
+  return `${FIELD_LABELS[field]} is outside what Health ID accepts. Check it and try again.`
+}
+/** How health checks kept on this device are shown, by their state: their badge, as the registrations' are. */
+export const CHECKS_BADGE: Readonly<Record<'waiting' | 'clash' | 'refused', { readonly label: string; readonly tone: 'warn' | 'danger' }>> = {
+  waiting: { label: 'Waiting to send', tone: 'warn' },
+  clash: { label: 'Needs checking', tone: 'warn' },
+  refused: { label: 'Not accepted', tone: 'danger' },
+}
+/**
+ * The readings of health checks kept on this device, as typed (unfinished parts too), each with its label in the form's
+ * words: to read them off the screen and write them down, where they can't be sent. Nothing not recorded is listed.
+ */
+export function readingsOf(kept: KeptScreeningForm | null | undefined): Array<{ readonly label: string; readonly value: string }> {
+  const form = formFromKept(kept)
+  const rows: Array<{ label: string; value: string }> = []
+  const add = (label: string, value: string) => { if (value.trim()) rows.push({ label, value: value.trim() }) }
+  const word = (choices: ReadonlyArray<{ readonly value: string; readonly label: string }>, value: string) =>
+    choices.find(choice => choice.value === value)?.label ?? value
+  const with_ = (value: string, unit: string) => (value.trim() ? `${value.trim()} ${unit}` : '')
+  add('Blood pressure', form.bpSystolic.trim() || form.bpDiastolic.trim() ? `${form.bpSystolic.trim() || '?'}/${form.bpDiastolic.trim() || '?'} mmHg` : '')
+  add(FIELD_LABELS.pulseBpm, with_(form.pulseBpm, 'beats a minute'))
+  add(FIELD_LABELS.temperatureC, with_(form.temperatureC, '°C'))
+  add(FIELD_LABELS.weightKg, with_(form.weightKg, 'kg'))
+  add(FIELD_LABELS.heightCm, with_(form.heightCm, 'cm'))
+  add('Blood sugar', form.glucoseValue.trim()
+    ? [form.glucoseValue.trim(), form.glucoseUnit, form.glucoseTiming ? word(GLUCOSE_TIMINGS, form.glucoseTiming).toLowerCase() : ''].filter(Boolean).join(' ') : '')
+  add(FIELD_LABELS.malariaRdt, form.malariaRdt ? word(MALARIA, form.malariaRdt) : '')
+  add('Genotype', form.genotype)
+  add('Blood group', form.bloodGroup)
+  add(FIELD_LABELS.hearingLeft, form.hearingLeft ? word(HEARING, form.hearingLeft) : '')
+  add(FIELD_LABELS.hearingRight, form.hearingRight ? word(HEARING, form.hearingRight) : '')
+  add(FIELD_LABELS.mainComplaint, form.mainComplaint)
+  add(FIELD_LABELS.seenByClinician, form.seenByClinician === 'yes' ? (form.clinicianName.trim() ? `Yes, ${form.clinicianName.trim()}` : 'Yes')
+    : form.seenByClinician === 'no' ? 'No' : '')
+  add(FIELD_LABELS.outcome, form.outcome)
+  form.medicines.forEach((row, index) => add(`Medicine ${index + 1}`, [row.name.trim(), row.dose.trim()].filter(Boolean).join(', ')))
+  add(FIELD_LABELS.referred, form.referred === 'yes' ? (form.referredTo.trim() ? `Yes, to ${form.referredTo.trim()}` : 'Yes')
+    : form.referred === 'no' ? 'No' : '')
+  return rows
+}
+
+/** Health checks kept on this device for a registration that is no longer on it (deleted, or past its 14 days). */
+export const CHECKS_ORPHANED = 'The registration these health checks belong to is no longer on this device.'
+
 /** The page's field a refusal's detail names (422 OUTREACH_SCREENING_OUT_OF_RANGE), when it names one. */
 export function fieldNamedIn(detail: string | null): Exclude<keyof OutreachScreeningInput, 'medicinesGiven'> | null {
   if (!detail) return null

@@ -916,7 +916,10 @@ exactly three files, `apps/patient-web/src/pushDevice.ts`,
 `apps/patient-web/src/outreachShell.ts` and `apps/patient-web/public/sw.js`;
 every other rule stays on in each. `NO_INDEXED_DB` is lifted
 for exactly one file, `apps/patient-web/src/ehr-blue/departments/outreach/offlineQueue.ts`
-(open sign-up on outreach., plan PR-5): at an outreach group only, every new
+(open sign-up on outreach., plan PR-5): at an outreach group, and at a
+hospital's outreach team for a membership that may register people (owner, 14
+December 2026: "outreach ... suppose to work 100% offline"; the hospital keeps
+its own registration form and its Health ID linking), every new
 registration is kept there before it is first sent, so a reload or a closed tab
 while it is saving loses nothing, and one that could not be sent (no network, a
 timeout, or Health ID briefly unavailable) stays; each is kept in IndexedDB with its command, keyed by its `localCommandId` (also its
@@ -940,8 +943,70 @@ ID takes it, when the person removes a refused one, when the account that saved
 it signs out on that browser, and after 14 days in any case: the staff app
 sweeps entries older than 14 days as it starts and on every session change,
 whatever page is open, and only opens the database where one already exists.
-Hospitals' outreach teams keep today's behaviour:
-nothing is kept. `NO_BROWSER_STORAGE` is lifted for exactly one more file,
+Health readings are kept too, under the same rules (owner, 14 December 2026:
+"outreach. suppose to work 100% offline"): at an outreach group and at a
+hospital's outreach team, health
+checks saved with no signal (no network or a timeout), or answered "can't take
+it just now" (a server fault, 408 or 429, as a registration waits for), for a
+registration Health ID holds or one
+still waiting on the device, are kept in IndexedDB, in a database of their own
+(`hid-outreach-offline-checks`, never beside the registrations, so a tab running
+an older build never sends them as a registration and no version upgrade is
+needed), one entry per account, facility and registration, keyed by a random
+entry id. Each holds the exact body to send, its Idempotency-Key and the version
+it was typed on, and is sent in the same rounds and by the same rules as the
+registrations: a registration's checks straight after Health ID takes it (they
+are rewritten to name the case it made before the registration is taken off the
+device), then the rest, oldest first, each claimed first under a lock named only
+`hc:` and its random id. Checks typed with no read, or after a send whose answer
+was lost, are read against Health ID first (a screening equal to what they were
+typed on is taken as their base, so the volunteer's own earlier save is never
+mistaken for someone else's); checks someone else saved first are never sent
+over theirs, and wait for the volunteer to check them. Checks whose
+registration is not on the device (Health ID refused it, or it was removed) are
+judged so only from a list of registrations actually read, from the same kind
+of store, and wait again once their registration is found; they can be shown
+read only, to write down, and moved to the person's new registration on the
+device, to be sent after it as a first save with a new key. The registration
+form's own send does what a round does: taken, its checks are rewritten to the
+case before it is removed; refused, it is removed and its checks stay. They are
+deleted once sent, when the account that saved them signs out on that browser
+(the sign-out question lists them, and names those that couldn't be sent), with
+their registration when it is removed, and after 14 days from when they were
+first kept; nothing about them is logged but fixed codes
+(`OUTREACH_CHECKS_STORE_UNAVAILABLE`, `_READ_FAILED`, `_REMOVE_FAILED`,
+`_SWEEP_FAILED`), and no reading is ever put in an address, a log or
+telemetry. A case's checks last read are kept in the page's memory only (never
+storage) to show when it is opened again with no signal, and are forgotten on
+sign-out. Readings are more sensitive than registration details: this change
+needs the DPO's review as well as the owner's sign-off before release.
+At a hospital's outreach team this works while the EHR workspace is open: a
+save that can't reach Health ID, or that Health ID can't take just now, is kept
+and sent by the open page. The hospital EHR site does not start without signal
+(no offline app shell, no "No signal" mode: those stay on Health ID Outreach's
+own site), and its session check still locks the workspace when it gets no
+answer, as before; what is kept stays on the device meanwhile and is sent once
+the workspace opens again. A hospital membership that only reads registrations
+opens nothing on the device. The Outreach page says so to hospital staff (the
+"Saved on this device" panel: keep this page open, the EHR can't be opened again
+with no signal, and a locked workspace keeps what is saved until Try again), and
+its numbers count what waits here only while any does.
+Hospital exposure, beyond an outreach group's: before this change a hospital
+kept nothing in the browser. Now, for every hospital membership that registers
+people, each registration is kept in IndexedDB before it is first sent and one
+that fails stays, with its health readings and up to 2000 characters of free-text
+notes (a hospital's form has no outreach group's "no health results in notes"
+rule). Hospital workstations are often shared. A session that ends without a
+sign-out on that browser (an idle 401 and the session-ended screen, a locked
+workspace left, a staff member walking away, or a sign-out from the staff
+invitation page, which signs out without the sign-out question) leaves what is
+kept in that browser profile for up to 14 days; it is scoped to the account and
+facility that saved it (nobody else's session lists or sends it), but it is on
+the disk. Sign-in lands hospital staff in the EHR, not on Outreach, and only the
+Outreach page and the sign-out question say anything waits, so an unsent hospital
+registration can be swept after 14 days without anyone having seen it. The
+hospital extension therefore needs the DPO's sign-off, as well as the owner's,
+before release, as the readings do. `NO_BROWSER_STORAGE` is lifted for exactly one more file,
 `apps/patient-web/src/ehr-blue/departments/outreach/tabMemory.ts` (the owner's
 "no hassle" rule for field work, 14 November 2026): at an outreach page, what this
 tab must keep across a reload goes in sessionStorage (kept through a reload of the

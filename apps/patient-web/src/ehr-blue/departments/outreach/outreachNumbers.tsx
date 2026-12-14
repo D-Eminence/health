@@ -4,7 +4,7 @@ import { EXPORT_PAGE_SIZE, readAllCases } from './outreachExport'
 
 /**
  * Registration numbers (owner, 14 Nov 2026: the frontend-only part of the campaign dashboard in the Outreach backend handover):
- * counted on this phone from every registration it has read (not only today's), so they need nothing new from Outreach. A count Outreach
+ * counted on this device from every registration it has read (not only today's), so they need nothing new from Outreach. A count Outreach
  * does not send yet (health checks before 0118, Health IDs before 0119) is left out, never shown as 0.
  */
 export interface OutreachNumbersCount {
@@ -96,18 +96,20 @@ function covers(totals: OutreachNumbersCount, loaded: OutreachNumbersCount): boo
   })
 }
 
-export function OutreachNumbers({ cases, more, totals = null, waitingOnPhone, label }: {
+export function OutreachNumbers({ cases, more, totals = null, waitingOnPhone, checksWaitingOnPhone, label }: {
   /** The registrations read so far; nothing is shown until they are read. */
   readonly cases: readonly OutreachCase[] | null
   /** Older registrations are left to read ("Show more"): the counts say they cover only those read, unless `totals` are known. */
   readonly more: boolean
   /** Every registration counted (useOutreachTotals), when read. */
   readonly totals?: OutreachTotals | null
-  /** Registrations kept on this phone, waiting for signal (an outreach group's queue). */
+  /** Registrations kept on this device, waiting for signal (an outreach group's queue). */
   readonly waitingOnPhone?: number
+  /** People whose health checks are kept on this device, waiting for signal: shown only when there are any. */
+  readonly checksWaitingOnPhone?: number
   readonly label: string
 }) {
-  if (!cases || cases.length === 0 && !waitingOnPhone) return null
+  if (!cases || cases.length === 0 && !waitingOnPhone && !checksWaitingOnPhone) return null
   const loaded = outreachNumbers(cases)
   // The totals, while older registrations are left to read; never a number below what the list itself shows.
   const whole = more && totals && covers(totals.counted, loaded) ? totals : null
@@ -115,7 +117,8 @@ export function OutreachNumbers({ cases, more, totals = null, waitingOnPhone, la
   const tiles: Array<readonly [string, number]> = [['Registered', counted.registered]]
   if (counted.healthChecks !== undefined) tiles.push(['Health checks done', counted.healthChecks])
   if (counted.healthIds !== undefined) tiles.push(['Health IDs made', counted.healthIds])
-  if (waitingOnPhone !== undefined) tiles.push(['Waiting on this phone', waitingOnPhone])
+  if (waitingOnPhone !== undefined) tiles.push(['Waiting on this device', waitingOnPhone])
+  if (checksWaitingOnPhone) tiles.push(['Health checks waiting on this device', checksWaitingOnPhone])
   const line = whole
     ? (whole.capped || whole.latestOnly ? `Counted from the newest ${counted.registered.toLocaleString('en-GB')} registrations.` : '')
     : more ? `Counted from the ${counted.registered} registrations loaded. Press “Show more” below to count older ones.` : ''

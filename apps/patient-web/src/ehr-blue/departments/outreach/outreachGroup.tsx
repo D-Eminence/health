@@ -7,7 +7,8 @@ import { isOutreachProblem, outreachProblemText } from '../../../outreachProblem
 import { dateText } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
 import { controlProps, ErrorBox, OutreachField } from './outreachParts'
-import type { PendingRegistration, QueueSyncResult, WaitReason } from './offlineQueue'
+import { checksSendable, type PendingHealthChecks, type PendingRegistration, type QueueSyncResult, type WaitReason } from './offlineQueue'
+import { CHECKS_BADGE } from './screening'
 
 /*
  * An outreach group (open sign-up on outreach., owner decisions of 11 November 2026): a volunteer, NGO or community
@@ -188,8 +189,8 @@ export function queuedText(fullName: string, reason: WaitReason | 'session'): st
   return `${queuedWhy(fullName, reason)} ${CHECKS_AFTER_SENT}`
 }
 
-/** A registration kept on this device has no case yet, so its health checks can't be recorded until it is sent. */
-const CHECKS_AFTER_SENT = 'Health checks can be added once it is sent. Write the readings on paper until then.'
+/** A registration kept on this device: its health checks can be recorded now, and go straight after it. */
+export const CHECKS_AFTER_SENT = 'You can add their health checks now. They are sent after the registration.'
 
 function queuedWhy(fullName: string, reason: WaitReason | 'session'): string {
   if (reason === 'session') return `${fullName}’s registration is saved on this device. It is sent once you are signed in again.`
@@ -199,9 +200,11 @@ function queuedWhy(fullName: string, reason: WaitReason | 'session'): string {
 }
 
 const registrations = (count: number) => `${count} registration${count === 1 ? '' : 's'}`
+const people = (count: number) => `${count} ${count === 1 ? 'person' : 'people'}`
 
 /** What "Send now" did, in plain words: how many were sent, how many still wait and why, and how many Health ID refused. */
-export function queueSyncText({ sent, waiting, refused, reason }: Pick<QueueSyncResult, 'sent' | 'waiting' | 'refused' | 'reason'>): string {
+export function queueSyncText({ sent, waiting, refused, reason, checksSent = 0, checksWaiting = 0, checksNotSent = 0 }: Pick<QueueSyncResult, 'sent' | 'waiting' | 'refused' | 'reason'>
+  & Partial<Pick<QueueSyncResult, 'checksSent' | 'checksWaiting' | 'checksNotSent'>>): string {
   const said: string[] = []
   if (sent > 0) said.push(`Sent ${registrations(sent)} to Health ID.`)
   if (waiting > 0 && reason === 'session') {
@@ -212,51 +215,166 @@ export function queueSyncText({ sent, waiting, refused, reason }: Pick<QueueSync
     said.push(`${registrations(waiting)} couldn’t be sent yet${why}. ${waiting === 1 ? 'It stays' : 'They stay'} on this device and will be tried again.`)
   }
   if (refused > 0) said.push(`${registrations(refused)} ${refused === 1 ? 'wasn’t' : 'weren’t'} accepted by Health ID: see below.`)
+  if (checksSent > 0) said.push(`Sent health checks for ${people(checksSent)}.`)
+  if (checksWaiting > 0 && reason === 'session') {
+    said.push(`Health checks for ${people(checksWaiting)} couldn’t be sent yet. Sign in again to send them: they stay on this device until then.`)
+  } else if (checksWaiting > 0) {
+    const why = reason === 'unavailable' ? ' because Health ID isn’t available right now'
+      : reason === 'connection' ? ' because there is no connection' : ''
+    said.push(`Health checks for ${people(checksWaiting)} couldn’t be sent yet${why}. They stay on this device and will be tried again.`)
+  }
+  if (checksNotSent > 0) said.push(`Health checks for ${people(checksNotSent)} couldn’t be sent: see below.`)
   return said.length > 0 ? said.join(' ') : 'Nothing was waiting to be sent.'
+}
+
+/** The registration that health checks kept on this device are waiting for, when it is still on it. */
+const waitingFor = (entry: PendingHealthChecks) => ('localCommandId' in entry.target ? entry.target.localCommandId : null)
+
+/**
+ * At a hospital's outreach team, what waits on this device is sent by the open page: the EHR can't open again with no
+ * signal (no offline app shell), and if its workspace locks while there is none, what is kept stays here until it opens
+ * again (staff/App.tsx: SessionCheck's Try again).
+ */
+export const HOSPITAL_KEEP_OPEN = 'They are sent while this page is open and has signal. Keep this page open: with no signal, the EHR can’t be opened again until signal is back. If the workspace locks, what is saved here stays on this device: press Try again once you have signal.'
+
+/** Under a registration Health ID did not accept: its health checks kept here can't go with it. */
+export const CHECKS_NOT_SENT_REFUSED = 'Health checks: not sent (registration not accepted)'
+
+/** Health checks someone else's beat to Health ID, whose registration isn't in the list loaded on the page. */
+export function openFromListText(name: string): string {
+  return `To check them, open ${name || 'this person'}’s registration from the list below. Search for their name if it isn’t shown.`
 }
 
 /**
  * The registrations kept on this device, waiting for the network, or refused by Health ID once sent: "Send now", and
- * for a refused one what Health ID said and "Remove from this device".
+ * for a refused one what Health ID said and "Remove from this device". With them, the health checks kept on this device:
+ * under their registration while it waits here, else on their own row ("{name}: health checks"), each with its badge.
+ * Health checks that can't be sent where they are (their registration not accepted, or gone; refused; someone else's
+ * first) can be shown, read only, to write down or move to the person's new registration (`onShowChecks`).
  */
-export function OutreachQueuePanel({ entries, durable, syncing, offline = false, onSync, onDiscard }: {
+export function OutreachQueuePanel({ entries, durable, syncing, offline = false, hospital = false, onSync, onDiscard, checks = [], onAddChecks, onOpenChecks,
+  canOpenChecks, onShowChecks, onDiscardChecks }: {
   readonly entries: readonly PendingRegistration[]
   readonly durable: boolean
   readonly syncing: boolean
   /** "No signal" mode (OfflineOutreach.tsx): nothing can be sent until the session is read again, so no "Send now". */
   readonly offline?: boolean
+  /**
+   * A hospital's outreach team: its EHR site has no offline app shell and no "No signal" mode, so a reload with no
+   * signal can't open the page again, and its session check locks the workspace when it gets no answer. Said so.
+   */
+  readonly hospital?: boolean
   readonly onSync: () => void
+  /** Takes a registration off this device, with its health checks. */
   readonly onDiscard: (localCommandId: string) => void
+  /** Health checks kept on this device. */
+  readonly checks?: readonly PendingHealthChecks[]
+  /** Opens Health checks for a registration still waiting here. */
+  readonly onAddChecks?: (entry: PendingRegistration) => void
+  /** Opens the registration whose health checks someone else's beat to Health ID, to check them (with signal only). */
+  readonly onOpenChecks?: (entry: PendingHealthChecks) => void
+  /** Whether that registration can be opened from here (it is in the list loaded); otherwise how to find it is said. */
+  readonly canOpenChecks?: (entry: PendingHealthChecks) => boolean
+  /** Shows health checks that can't be sent where they are, read only. */
+  readonly onShowChecks?: (entry: PendingHealthChecks) => void
+  readonly onDiscardChecks?: (entryId: string) => void
 }) {
-  if (entries.length === 0) return null
-  const waiting = entries.filter(entry => entry.state === 'waiting').length
+  if (entries.length === 0 && checks.length === 0) return null
+  const queued = new Set(entries.map(entry => entry.localCommandId))
+  const under = (entry: PendingRegistration) => checks.find(item => waitingFor(item) === entry.localCommandId)
+  const own = checks.filter(item => !queued.has(waitingFor(item) ?? ''))
+  const waiting = entries.filter(entry => entry.state === 'waiting').length + checks.filter(item => checksSendable(item, entries)).length
+  const what = checks.length > 0 ? 'These registrations and health checks haven’t' : 'These registrations haven’t'
   return (
     <section aria-labelledby="outreach-queue-heading">
       <Card>
         <CardHeader as="h2" icon={CloudOff} iconTone="warn" title="Saved on this device" titleId="outreach-queue-heading"
           description={durable
-            ? 'These registrations haven’t reached Health ID yet. They are sent when you are back online, even after a reload. Send them within 14 days: after that they are deleted from this device. Signing out deletes them too, so send them before you sign out.'
-            : 'These registrations haven’t reached Health ID yet. This browser can’t keep them after a reload: stay on this page until they are sent.'} />
+            ? `${what} reached Health ID yet. ${hospital ? HOSPITAL_KEEP_OPEN : 'They are sent when you are back online, even after a reload.'} Send them within 14 days: after that they are deleted from this device. Signing out deletes them too, so send them before you sign out.`
+            : `${what} reached Health ID yet. This browser can’t keep them after a reload: stay on this page until they are sent.`} />
         <div className="flex flex-col gap-3 p-5">
-          <ul aria-label="Registrations saved on this device" className="m-0 list-none divide-y divide-line p-0">
-            {entries.map(entry => (
-              <li key={entry.localCommandId} className="flex flex-col gap-1 py-2.5">
-                <span className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold break-words">{entry.input.fullName}</span>
-                  <Badge size="sm" tone={entry.state === 'refused' ? 'danger' : 'warn'}>{entry.state === 'refused' ? 'Not accepted' : 'Waiting to send'}</Badge>
-                </span>
-                <span className="text-[13px] text-ink-3">Saved {dateText(entry.savedAt)}</span>
-                {entry.state === 'refused' ? <>
-                  <p role="alert" className="m-0 text-[13px] text-ink-2">{entry.refusal}</p>
-                  <Button size="sm" className="self-start" onClick={() => onDiscard(entry.localCommandId)}>Remove from this device</Button>
-                </> : null}
-              </li>
-            ))}
-          </ul>
+          {entries.length > 0 ? (
+            <ul aria-label="Registrations saved on this device" className="m-0 list-none divide-y divide-line p-0">
+              {entries.map(entry => {
+                const itsChecks = under(entry)
+                return (
+                  <li key={entry.localCommandId} className="flex flex-col gap-1 py-2.5">
+                    <span className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold break-words">{entry.input.fullName}</span>
+                      <Badge size="sm" tone={entry.state === 'refused' ? 'danger' : 'warn'}>{entry.state === 'refused' ? 'Not accepted' : 'Waiting to send'}</Badge>
+                    </span>
+                    <span className="text-[13px] text-ink-3">Saved {dateText(entry.savedAt)}</span>
+                    {itsChecks ? <span className="text-[13px] text-ink-2">{entry.state === 'refused' ? CHECKS_NOT_SENT_REFUSED
+                      : `Health checks: ${CHECKS_BADGE[itsChecks.state].label.toLowerCase()}`}</span> : null}
+                    {entry.state === 'refused' ? <>
+                      <p role="alert" className="m-0 text-[13px] text-ink-2">{entry.refusal}</p>
+                      <span className="flex flex-wrap gap-2">
+                        {itsChecks && onShowChecks ? <Button size="sm" onClick={() => onShowChecks(itsChecks)}>Show health checks</Button> : null}
+                        <Button size="sm" onClick={() => onDiscard(entry.localCommandId)}>
+                          {itsChecks ? 'Remove from this device, with their health checks' : 'Remove from this device'}</Button>
+                      </span>
+                    </> : null}
+                    {onAddChecks && entry.state === 'waiting' ? <Button size="sm" className="self-start" onClick={() => onAddChecks(entry)}>
+                      {itsChecks ? 'Open health checks' : 'Add health checks'}</Button> : null}
+                  </li>
+                )
+              })}
+            </ul>
+          ) : null}
+          {own.length > 0 ? (
+            <ul aria-label="Health checks saved on this device" className="m-0 list-none divide-y divide-line p-0">
+              {own.map(item => (
+                <li key={item.entryId} className="flex flex-col gap-1 py-2.5">
+                  <span className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold break-words">{`${item.personName || 'Someone registered'}: health checks`}</span>
+                    <Badge size="sm" tone={CHECKS_BADGE[item.state].tone}>{CHECKS_BADGE[item.state].label}</Badge>
+                  </span>
+                  <span className="text-[13px] text-ink-3">Saved {dateText(item.savedAt)}</span>
+                  {item.state === 'clash' ? <>
+                    <p className="m-0 text-[13px] text-ink-2">{checksClashText(item.personName)}</p>
+                    {offline || !onOpenChecks
+                      ? <p className="m-0 text-[13px] text-ink-2">Needs signal to check. Your typing stays on this device.</p>
+                      : canOpenChecks && !canOpenChecks(item) ? <p className="m-0 text-[13px] text-ink-2">{openFromListText(item.personName)}</p>
+                        : <Button size="sm" className="self-start" onClick={() => onOpenChecks(item)}>Open them</Button>}
+                    {onShowChecks ? <Button size="sm" className="self-start" onClick={() => onShowChecks(item)}>Show health checks</Button> : null}
+                  </> : null}
+                  {item.state === 'refused' ? <>
+                    <p role="alert" className="m-0 text-[13px] text-ink-2">{item.refusal}</p>
+                    <span className="flex flex-wrap gap-2">
+                      {onShowChecks ? <Button size="sm" onClick={() => onShowChecks(item)}>Show health checks</Button> : null}
+                      {onDiscardChecks ? <Button size="sm" onClick={() => onDiscardChecks(item.entryId)}>Remove from this device</Button> : null}
+                    </span>
+                  </> : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {waiting > 0 && offline ? <p className="m-0 text-body text-ink-2">Needs signal to send. They are sent by themselves once you have signal.</p> : null}
           {waiting > 0 && !offline ? <EhrButton variant="secondary" busy={syncing} onClick={() => { if (!syncing) onSync() }}>{syncing ? 'Sending…' : 'Send now'}</EhrButton> : null}
         </div>
       </Card>
     </section>
   )
+}
+
+/**
+ * For health checks shown read only: whether they were kept for a registration Health ID did not accept, and the
+ * registrations still waiting on this device they can be moved to (none with health checks kept already, nor their own).
+ */
+export function keptChecksProps(entry: PendingHealthChecks, registrations: readonly PendingRegistration[], checks: readonly PendingHealthChecks[]): {
+  registrationRefused: boolean
+  moveTo: PendingRegistration[]
+} {
+  const own = waitingFor(entry)
+  const withChecks = new Set(checks.map(waitingFor).filter((id): id is string => id !== null))
+  return {
+    registrationRefused: own !== null && registrations.some(registration => registration.localCommandId === own && registration.state === 'refused'),
+    moveTo: registrations.filter(registration => registration.state === 'waiting' && registration.localCommandId !== own
+      && !withChecks.has(registration.localCommandId)),
+  }
+}
+
+/** Health checks kept on this device that someone else's beat to Health ID. */
+export function checksClashText(name: string): string {
+  return `Someone else saved health checks for ${name || 'this person'} before yours were sent. Open them to check, then save. Nothing was saved over theirs.`
 }

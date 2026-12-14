@@ -69,6 +69,16 @@ describe('Outreach export', () => {
     expect(saved.saveFile).not.toHaveBeenCalled()
   })
 
+  it('says health checks still on this device aren’t in the file, and nothing when there are none', async () => {
+    const { unmount } = render(<OutreachExport cases={CASES} campaignOf={campaignOf} checksOnPhone={2} />)
+    await press(exportButton())
+    expect(within(dialog()).getByText('Health checks for 2 people are still on this device and aren’t in this export.')).toBeTruthy()
+    unmount()
+    render(<OutreachExport cases={CASES} campaignOf={campaignOf} />)
+    await press(exportButton())
+    expect(within(dialog()).queryByText(/still on this device/)).toBeNull()
+  })
+
   it('saves nothing on Cancel, and gives focus back to Export', async () => {
     render(<OutreachExport cases={CASES} campaignOf={campaignOf} />)
     await press(exportButton())

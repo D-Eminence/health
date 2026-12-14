@@ -5,6 +5,8 @@ import { staffApi, type OutreachCampaign, type OutreachCase, type OutreachCasesP
 import { useFocusById } from '../../../staff/focus'
 import { dateText } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
+import { CHECKS_BADGE } from './screening'
+import type { PendingHealthChecks } from './offlineQueue'
 import { ageText, caseBadgeText, caseBadgeTone, caseName, CASES_NOT_LOADED, caseWaiting, nextStepText, sexText } from './outreachParts'
 
 /*
@@ -160,8 +162,10 @@ export function ShowMore({ more, shown, searching = false }: {
 }
 
 /** One registration as a card: who (large), age and sex, its status in words, and its next step. One button opens it. */
-export function CaseCard({ item, campaign, canLink, group, onOpen }: {
+export function CaseCard({ item, campaign, canLink, group, onOpen, checksKept }: {
   readonly item: OutreachCase
+  /** Health checks for this registration kept on this device, not on Health ID yet: their badge. */
+  readonly checksKept?: PendingHealthChecks['state']
   readonly campaign: OutreachCampaign | undefined
   readonly canLink: boolean
   readonly group: boolean
@@ -177,7 +181,10 @@ export function CaseCard({ item, campaign, canLink, group, onOpen }: {
           <Badge size="sm" tone={caseBadgeTone(item)}>{caseBadgeText(item)}</Badge>
         </span>
         <span className="text-[14px] text-ink-2">{ageText(item)} · {sexText(item)}{campaign ? ` · ${campaign.name}` : ''}</span>
-        {item.hasScreening ? <span className="self-start"><Badge size="sm" tone="success">Health checks recorded</Badge></span> : null}
+        {item.hasScreening || checksKept ? <span className="flex flex-wrap gap-2 self-start">
+          {item.hasScreening ? <Badge size="sm" tone="success">Health checks recorded</Badge> : null}
+          {checksKept ? <Badge size="sm" tone={CHECKS_BADGE[checksKept].tone}>{`Health checks: ${CHECKS_BADGE[checksKept].label.toLowerCase()}`}</Badge> : null}
+        </span> : null}
         <span className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-[13px]">
           <span className={waiting ? 'inline-flex items-center gap-1 font-medium text-brand-ink' : 'text-ink-3'}>
             {nextStepText(item, canLink, group)}{waiting && canLink ? <ArrowRight className="size-3.5" aria-hidden /> : null}

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
-import type { PendingRegistration } from '../ehr-blue/departments/outreach/offlineQueue'
+import type { PendingHealthChecks, PendingRegistration } from '../ehr-blue/departments/outreach/offlineQueue'
 
 // Today's classic workspace: the lock is the provider's (App.tsx Gate), the same around the blue EHR.
 vi.mock('../ehr-blue/clinicSwitch', () => ({ BLUE_FOR_ALL: false }))
@@ -242,7 +242,7 @@ describe('every other workspace with no signal, as today', () => {
   })
 })
 
-describe('signing out while registrations wait on this phone', () => {
+describe('signing out while registrations wait on this device', () => {
   it('asks first, with Send now as the default, and signs out once they are sent', async () => {
     const calls = serve({
       [SESSION]: [sessionOf()],
@@ -255,7 +255,7 @@ describe('signing out while registrations wait on this phone', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
 
     const prompt = await screen.findByRole('alertdialog', { name: 'Sign out?' })
-    expect(within(prompt).getByText('2 registrations are saved on this phone and not sent yet. Send them now, or they will be deleted when you sign out.')).toBeTruthy()
+    expect(within(prompt).getByText('2 registrations are saved on this device and not sent yet. Send them now, or they will be deleted when you sign out.')).toBeTruthy()
     const send = within(prompt).getByRole('button', { name: 'Send now' })
     expect(document.activeElement).toBe(send)
     expect(within(prompt).getByRole('button', { name: 'Sign out and delete them' })).toBeTruthy()
@@ -278,7 +278,7 @@ describe('signing out while registrations wait on this phone', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     const prompt = await screen.findByRole('alertdialog', { name: 'Sign out?' })
-    expect(within(prompt).getByText('1 registration is saved on this phone and not sent yet. Send it now, or it will be deleted when you sign out.')).toBeTruthy()
+    expect(within(prompt).getByText('1 registration is saved on this device and not sent yet. Send it now, or it will be deleted when you sign out.')).toBeTruthy()
     fireEvent.click(within(prompt).getByRole('button', { name: 'Send now' }))
 
     expect(await within(prompt).findByText('Could not send them yet. Try again when you have signal.')).toBeTruthy()
@@ -454,6 +454,103 @@ describe('signing out while registrations wait on this phone', () => {
   })
 })
 
+describe('signing out while health checks wait on this device', () => {
+  const SCREENING = 'PUT /api/v1/outreach/registration-cases/case-1/screening'
+  const NULLS = {
+    bpSystolic: null, bpDiastolic: null, pulseBpm: null, temperatureC: null, weightKg: null, heightCm: null, glucoseValue: null,
+    glucoseUnit: null, glucoseTiming: null, malariaRdt: null, hearingLeft: null, hearingRight: null, mainComplaint: null,
+    seenByClinician: null, clinicianName: null, outcome: null, medicinesGiven: null, referred: null, referredTo: null,
+  }
+  async function checksWith(entries: Array<Partial<PendingHealthChecks> & { entryId: string; personName: string }>) {
+    const queue = await import('../ehr-blue/departments/outreach/offlineQueue')
+    const { formOfInput, keptForm } = await import('../ehr-blue/departments/outreach/screening')
+    const store = queue.memoryChecksStore()
+    await store.change(() => ({ put: entries.map(entry => ({ accountId: 'staff-1', facilityId: facility.id, target: { caseId: 'case-1' },
+      input: { ...NULLS, pulseBpm: 72 }, idempotencyKey: `k-${entry.entryId}`, baseVersion: null, base: null, form: keptForm(formOfInput({ ...NULLS, pulseBpm: 72 })),
+      attempted: false, savedAt: new Date().toISOString(), state: 'waiting' as const, ...entry })), result: undefined }))
+    queue.setOutreachChecksStore(store)
+    return store
+  }
+
+  it('asks first, naming those that couldn’t be sent; Send now sends the rest, and delete removes only what was listed', async () => {
+    const calls = serve({
+      [SESSION]: [sessionOf()],
+      [SCREENING]: [() => json({ screening: { ...NULLS, pulseBpm: 72, caseId: 'case-1', version: 1, recordedAt: '2026-12-14T09:00:00.000Z',
+        recordedByMembershipId: 'member-1', updatedAt: '2026-12-14T09:00:00.000Z' } }, 201)],
+      [LOGOUT]: [() => new Response(null, { status: 204 })],
+    })
+    await queueWith([])
+    const store = await checksWith([
+      { entryId: 'e-1', personName: 'Kemi Balogun (fictional)' },
+      { entryId: 'e-2', personName: 'Tunde Ade (fictional)', target: { caseId: 'case-2' }, state: 'clash' },
+    ])
+    await open('/provider/outreach')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    const prompt = await screen.findByRole('alertdialog', { name: 'Sign out?' })
+    expect(within(prompt).getByText('Health checks for 1 person are saved on this device and not sent yet. Send them now, or they will be deleted when you sign out.')).toBeTruthy()
+    expect(within(prompt).getByText('Health checks for 1 person couldn’t be sent. They will be deleted when you sign out. Write the readings on paper first:')).toBeTruthy()
+    expect(within(prompt).getByText('Tunde Ade (fictional)')).toBeTruthy()
+    const send = within(prompt).getByRole('button', { name: 'Send now' })
+    expect(document.activeElement).toBe(send)
+
+    fireEvent.click(send)
+    // The waiting checks went; the one someone else's beat is still asked about, and nothing signs out by itself.
+    await waitFor(() => expect(within(prompt).queryByText(/are saved on this device and not sent yet/)).toBeNull())
+    expect(calls.filter(call => call === SCREENING)).toHaveLength(1)
+    expect(within(prompt).getByText('Tunde Ade (fictional)')).toBeTruthy()
+    expect(calls).not.toContain(LOGOUT)
+
+    // Saved while the question shows: nobody was asked about it, so it is kept.
+    await store.change(all => ({ put: [{ ...all[0]!, entryId: 'e-3', personName: 'Later Person (fictional)', target: { caseId: 'case-3' }, state: 'waiting' }], result: undefined }))
+    fireEvent.click(within(prompt).getByRole('button', { name: 'Sign out and delete them' }))
+    await waitFor(() => expect(where()).toBe('/provider/sign-in'))
+    expect((await store.list()).map(entry => entry.entryId)).toEqual(['e-3'])
+  })
+})
+
+describe('signing out at a hospital’s outreach team while its registration and health checks wait', () => {
+  // A hospital membership (not an outreach group's roles): its Outreach keeps on this device too (coordinator decision A).
+  const hospital = { id: 'hospital-1', membershipId: 'member-h', organizationId: 'org-h', name: 'Demo Hospital (fictional)', roles: ['outreach_officer'],
+    permissions: ['outreach.registration.read', 'outreach.registration.write', 'outreach.campaign.read'], isPrimary: true }
+  const hospitalSession = () => json({
+    actor: { kind: 'staff', id: 'staff-1', email: 'staff-1@example.test', displayName: 'Ada Nurse', roles: ['outreach_officer'], permissions: [],
+      facilities: [hospital], facility: hospital },
+    expiresAt: '2026-12-14T18:00:00.000Z',
+  })
+
+  it('asks, lists the hospital’s entries, and "Sign out and delete them" removes them, leaving another account’s', async () => {
+    const calls = serve({ [SESSION]: [hospitalSession], [LOGOUT]: [() => new Response(null, { status: 204 })] })
+    const { store, queue } = await queueWith([
+      { localCommandId: 'h-1', accountId: 'staff-1', facilityId: hospital.id },
+      { localCommandId: 'h-other', accountId: 'staff-2', facilityId: hospital.id },
+    ])
+    const { formOfInput, keptForm } = await import('../ehr-blue/departments/outreach/screening')
+    const input = { bpSystolic: null, bpDiastolic: null, pulseBpm: 72, temperatureC: null, weightKg: null, heightCm: null, glucoseValue: null,
+      glucoseUnit: null, glucoseTiming: null, malariaRdt: null, hearingLeft: null, hearingRight: null, mainComplaint: null,
+      seenByClinician: null, clinicianName: null, outcome: null, medicinesGiven: null, referred: null, referredTo: null }
+    const checks = queue.memoryChecksStore()
+    await checks.change(() => ({ put: [{ entryId: 'hc-1', personName: 'Kemi Balogun (fictional)', accountId: 'staff-1', facilityId: hospital.id,
+      target: { localCommandId: 'h-1', temporaryPatientId: 'tmp_h-1' }, input, idempotencyKey: 'k-hc-1', baseVersion: null, base: null, form: keptForm(formOfInput(input)),
+      attempted: false, savedAt: new Date().toISOString(), state: 'waiting' as const }], result: undefined }))
+    queue.setOutreachChecksStore(checks)
+    await open('/provider/outreach')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    const prompt = await screen.findByRole('alertdialog', { name: 'Sign out?' })
+    expect(within(prompt).getByText('1 registration is saved on this device and not sent yet. Send it now, or it will be deleted when you sign out.')).toBeTruthy()
+    expect(within(prompt).getByText('Health checks for 1 person are saved on this device and not sent yet. Send them now, or they will be deleted when you sign out.')).toBeTruthy()
+    expect(calls).not.toContain(LOGOUT)
+
+    fireEvent.click(within(prompt).getByRole('button', { name: 'Sign out and delete them' }))
+    await waitFor(() => expect(where()).toBe('/provider/sign-in'))
+    expect(calls).not.toContain(CASES)
+    expect((await store.list()).map(entry => entry.localCommandId)).toEqual(['h-other'])
+    expect(await checks.list()).toEqual([])
+    queue.setOutreachChecksStore(null)
+  })
+})
+
 describe('a session Health ID ended while registrations wait', () => {
   it('keeps them on the phone for the same account to send after signing in again; another account never sees or sends them', async () => {
     const calls = serve({
@@ -469,7 +566,7 @@ describe('a session Health ID ended while registrations wait', () => {
     // Nothing was deleted, and nothing was sent.
     expect((await store.list()).map(entry => entry.localCommandId)).toEqual(['c-1'])
     expect(calls).not.toContain(CASES)
-    // Another person signed in on this phone: none of it is theirs to see or send.
+    // Another person signed in on this device: none of it is theirs to see or send.
     expect(await queue.waitingOutreachEntriesFor('staff-2')).toBe(0)
     expect(await queue.sendWaitingOutreachEntriesFor('staff-2')).toBe(0)
     expect(calls).not.toContain(CASES)
