@@ -96,7 +96,7 @@ function covers(totals: OutreachNumbersCount, loaded: OutreachNumbersCount): boo
   })
 }
 
-export function OutreachNumbers({ cases, more, totals = null, waitingOnPhone, label }: {
+export function OutreachNumbers({ cases, more, totals = null, waitingOnPhone, checksWaitingOnPhone, label }: {
   /** The registrations read so far; nothing is shown until they are read. */
   readonly cases: readonly OutreachCase[] | null
   /** Older registrations are left to read ("Show more"): the counts say they cover only those read, unless `totals` are known. */
@@ -105,9 +105,11 @@ export function OutreachNumbers({ cases, more, totals = null, waitingOnPhone, la
   readonly totals?: OutreachTotals | null
   /** Registrations kept on this phone, waiting for signal (an outreach group's queue). */
   readonly waitingOnPhone?: number
+  /** People whose health checks are kept on this phone, waiting for signal: shown only when there are any. */
+  readonly checksWaitingOnPhone?: number
   readonly label: string
 }) {
-  if (!cases || cases.length === 0 && !waitingOnPhone) return null
+  if (!cases || cases.length === 0 && !waitingOnPhone && !checksWaitingOnPhone) return null
   const loaded = outreachNumbers(cases)
   // The totals, while older registrations are left to read; never a number below what the list itself shows.
   const whole = more && totals && covers(totals.counted, loaded) ? totals : null
@@ -116,6 +118,7 @@ export function OutreachNumbers({ cases, more, totals = null, waitingOnPhone, la
   if (counted.healthChecks !== undefined) tiles.push(['Health checks done', counted.healthChecks])
   if (counted.healthIds !== undefined) tiles.push(['Health IDs made', counted.healthIds])
   if (waitingOnPhone !== undefined) tiles.push(['Waiting on this phone', waitingOnPhone])
+  if (checksWaitingOnPhone) tiles.push(['Health checks waiting on this phone', checksWaitingOnPhone])
   const line = whole
     ? (whole.capped || whole.latestOnly ? `Counted from the newest ${counted.registered.toLocaleString('en-GB')} registrations.` : '')
     : more ? `Counted from the ${counted.registered} registrations loaded. Press “Show more” below to count older ones.` : ''

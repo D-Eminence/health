@@ -7,18 +7,20 @@ import { Alert, Badge, Button, Card, CardHeader } from '../../../kasuwa/ui'
 import { staffApi, type OutreachScreening, type OutreachScreeningInput } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
+import { DeptPage } from '../parts/DeptPage'
 import { errorText } from '../parts/errors'
 import { dateText } from '../parts/format'
 import { controlProps, ErrorBox, OutreachField, type FieldErrors } from './outreachParts'
 import {
   bmiOf, BLOOD_GROUPS, checkScreening, GENOTYPES, GLUCOSE_TIMINGS, HEARING, MALARIA, skippedFields, withUnfinishedLeftOut, implausibleBmi, outsideUsualRange, FIELD_ORDER, fieldNamedIn, MEDICINES_LIMIT, medicineRow, mergeMedicines, NOTHING_RECORDED, sameField, sameForm, screeningForm,
-  CHECKS_BADGE, formFromKept, formOfInput, keptForm, mergeOnto, outOfRangeText, screeningInputOf, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_NOT_FOUND, SCREENING_OUT_OF_RANGE, SCREENING_REDACTED,
+  CHECKS_BADGE, formFromKept, formOfInput, keptForm, mergeOnto, outOfRangeText, readingsOf, screeningInputOf, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_NOT_FOUND, SCREENING_OUT_OF_RANGE, SCREENING_REDACTED,
   type MedicineRow, type ScreeningField, type ScreeningForm,
 } from './screening'
 import {
-  checksKeptDurably, claimChecks, healthChecksEntry, healthChecksKeptFor, keepHealthChecks, onSendingChange, removeHealthChecksFor, sendHealthChecksNow,
-  sendingChecksHere, type HealthChecksTarget, type PendingHealthChecks,
+  checksKeptDurably, claimChecks, healthChecksEntry, healthChecksKeptFor, healthIdUnavailable, keepHealthChecks, moveHealthChecks, onSendingChange,
+  removeHealthChecksFor, sendHealthChecksNow, sendingChecksHere, type HealthChecksTarget, type PendingHealthChecks, type PendingRegistration, type WaitReason,
 } from './offlineQueue'
+import { checksClashText } from './outreachGroup'
 import { onForgetOutreachTab, readTab, unsavedHealthChecks, writeTab } from './tabMemory'
 
 /*
@@ -29,8 +31,9 @@ import { onForgetOutreachTab, readTab, unsavedHealthChecks, writeTab } from './t
  * saved, when the tab closes, or on sign-out. Never in localStorage.
  *
  * At an outreach group (`keepOffline`), health checks work with no signal (owner, 14 Dec 2026: "outreach. suppose to
- * work 100% offline"): a save that can't reach Health ID is kept on this phone (offlineQueue.ts) and sent when there is
- * signal, with the same key, so it is saved once. Opened with no signal, the section shows the checks last loaded on this
+ * work 100% offline"): a save that can't reach Health ID, or that Health ID can't take just now (a server fault, 408 or
+ * 429, as registrations wait for), is kept on this phone (offlineQueue.ts) and sent when it can be, with the same key,
+ * so it is saved once. Opened with no signal, the section shows the checks last loaded on this
  * phone (this page's memory only, never storage), or, with none, an empty form whose save is checked against Health ID
  * before it is sent. Checks can be recorded for a registration still waiting on this phone too (`pending`): they are sent
  * straight after it. Health checks someone else saved first are never sent over: they are shown to check, then saved.
@@ -68,19 +71,29 @@ export const SCREENING_NO_SIGNAL = 'Health checks can’t be opened without sign
 export const SCREENING_QUEUED = 'No signal. These health checks are saved on this phone and are sent when you have signal. Nothing is saved twice.'
 /** The same, in a browser that can't keep them after a reload. */
 export const SCREENING_QUEUED_PAGE = 'No signal. These health checks are saved on this page only: this browser can’t keep them after a reload. Stay on this page until they are sent.'
+/** At an outreach group, a save Health ID couldn't take just now (a server fault, too many requests): kept on this phone. */
+export const SCREENING_QUEUED_UNAVAILABLE = 'Health ID isn’t available right now. These health checks are saved on this phone and are sent automatically. Nothing is saved twice.'
+/** The same, in a browser that can't keep them after a reload. */
+export const SCREENING_QUEUED_UNAVAILABLE_PAGE = 'Health ID isn’t available right now. These health checks are saved on this page only: this browser can’t keep them after a reload. Stay on this page until they are sent.'
+/** A save while a sender had what is kept here for longer than the page waits. */
+export const SCREENING_BUSY = 'These health checks are being sent just now. Your typing is still here. Wait a moment, then press Save health checks again.'
+/** What is kept on this phone could not be read just now: nothing is said about it until it can be. */
+export const CHECKS_UNREADABLE = 'The health checks saved on this phone can’t be read just now. They are still saved there. Open this page again in a moment.'
+/** What was kept on this phone went, not by a send this page saw: sent from another tab, or removed. */
+export const CHECKS_GONE = 'These health checks are no longer saved on this phone. They were sent from another tab, or removed from this device.'
 /** Health checks for a registration still waiting on this phone. */
 export function queuedAfterText(name: string): string {
   return `Saved on this phone. They are sent after ${name}’s registration, when you have signal.`
 }
-/** Opened with no signal, showing the checks this page last read. */
-export function lastLoadedText(time: string): string {
-  return `No signal. These are the health checks last loaded on this phone, at ${time}. Anything you save is kept on this phone and sent when you have signal.`
+/** Opened with no signal (or with Health ID unavailable just now), showing the checks this page last read. */
+export function lastLoadedText(time: string, why: WaitReason = 'connection'): string {
+  return why === 'unavailable'
+    ? `Health ID isn’t available right now. These are the health checks last loaded on this phone, at ${time}. Anything you save is kept on this phone and sent automatically.`
+    : `No signal. These are the health checks last loaded on this phone, at ${time}. Anything you save is kept on this phone and sent when you have signal.`
 }
 export const SCREENING_EARLIER_UNKNOWN = 'No signal, so earlier health checks for this person can’t be shown. Record today’s checks: they are kept on this phone and sent when you have signal. Earlier checks show here once you have signal.'
-/** Health checks kept on this phone that someone else's beat to Health ID. */
-export function checksClashText(name: string): string {
-  return `Someone else saved health checks for ${name || 'this person'} before yours were sent. Open them to check, then save. Nothing was saved over theirs.`
-}
+export const SCREENING_EARLIER_UNAVAILABLE = 'Health ID isn’t available right now, so earlier health checks for this person can’t be shown. Record today’s checks: they are kept on this phone and sent automatically. Earlier checks show here once Health ID is back.'
+export { checksClashText }
 /** The same, with no signal to read theirs. */
 export const CLASH_NEEDS_SIGNAL = 'Checking them needs signal. Your typing stays on this phone.'
 export const SCREENING_KEEP_FAILED = 'These health checks couldn’t be saved on this phone. Your typing is still here. Press Save health checks again.'
@@ -141,7 +154,12 @@ interface Kept {
  */
 const lastRead = new Map<string, { readonly screening: OutreachScreening | null; readonly readAt: string }>()
 const readKey = (accountId: string, facilityId: string, caseId: string) => `${accountId}\u0000${facilityId}\u0000${caseId}`
-onForgetOutreachTab(() => lastRead.clear())
+// Counted each time this tab's outreach work is forgotten (sign-out): a save still waiting then never keeps anything.
+let forgotten = 0
+onForgetOutreachTab(() => { lastRead.clear(); forgotten += 1 })
+
+/** How long a save waits, a second at a time, while another sender has what is kept here, before it says so. */
+export const KEEP_WAIT_TRIES = 30
 
 /** Forgets what this page last read (the tests start each case afresh with it). */
 export function forgetLastReadChecks(): void {
@@ -223,12 +241,29 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   // What was read, as a body (null for none, or not known), and its version: what checks kept on this phone are typed on.
   const baseInput = useRef<OutreachScreeningInput | null>(null)
   const baseVersion = useRef<number | null | 'unknown'>(null)
-  // The form as kept on this phone: unchanged since, nothing is left to save here.
+  // The form as kept on this phone: unchanged since, nothing is left to save here. And the body kept, as it is sent.
   const keptAs = useRef<ScreeningForm | null>(null)
+  const keptInput = useRef<OutreachScreeningInput | null>(null)
+  // Why the checks were not read just now (no signal, or Health ID unavailable): what a save kept on this phone says.
+  const offlineWhy = useRef<WaitReason>('connection')
+  // Whether the section is still on the page: a save waiting for a sender stops once it is not.
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
   // Health checks kept on this phone that someone else's beat, or Health ID refused, opened here: saving takes them off.
   const fromKept = useRef(false)
   // This section's own send of what is kept (a send by the page's queue is heard through onSendingChange).
   const ownSend = useRef(false)
+  // The latest of what the page passes, and of the form, for the callbacks below (which must not change as they do, or
+  // the checks would be read again on every render).
+  const onSavedRef = useRef(onSaved)
+  onSavedRef.current = onSaved
+  const personNameRef = useRef(personName)
+  personNameRef.current = personName
+  const formRef = useRef(form)
+  formRef.current = form
   const focus = useFocusById()
   // Kept for this tab, by account, facility and registration: what was typed and not saved survives a reload.
   const { actorId } = useDeptAccess()
@@ -268,20 +303,24 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   }, [draftKey])
 
   /** The notice for health checks kept on this phone. */
-  const keptNotice = useCallback((entry: Pick<PendingHealthChecks, 'state' | 'refusal' | 'target' | 'personName'>, durable: boolean, signal: boolean) => {
-    if (entry.state === 'clash') return signal ? SCREENING_MERGED : `${checksClashText(entry.personName || personName)} ${CLASH_NEEDS_SIGNAL}`
+  const keptNotice = useCallback((entry: Pick<PendingHealthChecks, 'state' | 'refusal' | 'target' | 'personName'>, durable: boolean,
+    why: WaitReason = 'connection') => {
+    const name = entry.personName || personNameRef.current
+    if (entry.state === 'clash') return `${checksClashText(name)} ${CLASH_NEEDS_SIGNAL}`
     if (entry.state === 'refused') return ''
-    if (!durable) return SCREENING_QUEUED_PAGE
-    return 'localCommandId' in entry.target ? queuedAfterText(entry.personName || personName) : SCREENING_QUEUED
-  }, [personName])
+    if ('localCommandId' in entry.target) return durable ? queuedAfterText(name) : SCREENING_QUEUED_PAGE
+    if (why === 'unavailable') return durable ? SCREENING_QUEUED_UNAVAILABLE : SCREENING_QUEUED_UNAVAILABLE_PAGE
+    return durable ? SCREENING_QUEUED : SCREENING_QUEUED_PAGE
+  }, [])
 
   /** Shows health checks kept on this phone: what was typed, on top of the checks they were typed on. */
-  const showKept = useCallback((entry: PendingHealthChecks, durable: boolean) => {
+  const showKept = useCallback((entry: PendingHealthChecks, durable: boolean, why: WaitReason = 'connection') => {
     const typed = formFromKept(entry.form)
     keptAs.current = typed
+    keptInput.current = entry.input
     setKept({ entryId: entry.entryId, durable, state: entry.state, refusal: entry.refusal, afterRegistration: 'localCommandId' in entry.target })
     setForm(restoreDraft() ?? typed)
-    setNotice(keptNotice(entry, durable, false))
+    setNotice(keptNotice(entry, durable, why))
     setFormError(entry.state === 'refused' ? entry.refusal ?? '' : '')
   }, [keptNotice, restoreDraft])
 
@@ -302,7 +341,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         keptAs.current = null
         setKept(null)
         setNotice(SCREENING_SAVED)
-        onSaved?.()
+        onSavedRef.current?.()
       } else {
         // Someone else's first: theirs, with this volunteer's typing put back in, to check and save.
         fromKept.current = true
@@ -315,7 +354,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       setNotice('')
       setFormError(outcome.refusal)
     }
-  }, [account, caseId, facilityId, onSaved])
+  }, [account, caseId, facilityId])
 
   /** Reads the screening; null when it could not be read (said on the section). */
   const load = useCallback(async (signal?: AbortSignal, keepForm = false): Promise<OutreachScreening | null | undefined> => {
@@ -349,12 +388,13 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         // Kept on this phone: shown on top of the checks as read now, and, with signal, sent at once.
         const mine = formFromKept(entry.form)
         keptAs.current = mine
+        keptInput.current = entry.input
         const before = entry.base ? formOfInput(entry.base) : screeningForm(null)
         const merged = mergeOnto(base.current, mine, before)
         setForm(merged.form)
         setKept({ entryId: entry.entryId, durable, state: entry.state, refusal: entry.refusal, afterRegistration: false })
         if (entry.state === 'waiting') {
-          setNotice(keptNotice(entry, durable, false))
+          setNotice(keptNotice(entry, durable))
           ownSend.current = true
           setSending(true)
           const outcome = await sendHealthChecksNow(entry.entryId)
@@ -381,8 +421,11 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       if (isHidApiError(caught) && caught.status === 404 && ROUTE_NOT_SERVED.has(caught.code)) setRead({ kind: 'hidden' })
       else if (isHidApiError(caught) && caught.code === 'OUTREACH_REGISTRATION_NOT_FOUND') setRead({ kind: 'failed', text: SCREENING_NOT_FOUND })
       else if (isHidApiError(caught) && caught.code === 'OUTREACH_REGISTRATION_REDACTED') { setRedacted(true); setRead({ kind: 'failed', text: SCREENING_REDACTED }) }
-      else if (noSignal(caught) && keeps && account && !keepForm) {
-        // No signal at an outreach group: what is kept on this phone, else the checks last read here, else an empty form.
+      else if ((noSignal(caught) || healthIdUnavailable(caught)) && keeps && account && !keepForm) {
+        // No signal at an outreach group (or Health ID unavailable just now): what is kept on this phone, else the checks
+        // last read here, else an empty form.
+        const why: WaitReason = noSignal(caught) ? 'connection' : 'unavailable'
+        offlineWhy.current = why
         const cached = lastRead.get(readKey(account, facilityId, subject))
         const [entry, durable] = await Promise.all([healthChecksKeptFor(account, facilityId, target), checksKeptDurably()])
         if (signal?.aborted) return undefined
@@ -391,20 +434,19 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
           base.current = entry.base ? formOfInput(entry.base) : screeningForm(null)
           baseInput.current = entry.base
           baseVersion.current = entry.baseVersion
-          showKept(entry, durable)
+          showKept(entry, durable, why)
         } else {
           base.current = screeningForm(cached?.screening ?? null)
           baseInput.current = cached?.screening ? screeningInputOf(cached.screening) : null
           baseVersion.current = cached ? cached.screening?.version ?? null : 'unknown'
           setForm(restoreDraft() ?? base.current)
-          setNotice(cached ? lastLoadedText(dateText(cached.readAt)) : SCREENING_EARLIER_UNKNOWN)
+          setNotice(cached ? lastLoadedText(dateText(cached.readAt), why) : why === 'unavailable' ? SCREENING_EARLIER_UNAVAILABLE : SCREENING_EARLIER_UNKNOWN)
         }
       } else if (noSignal(caught)) setRead({ kind: 'failed', text: SCREENING_NO_SIGNAL })
       else setRead({ kind: 'failed', text: errorText(caught, SCREENING_NOT_LOADED) })
       return undefined
     }
     // `target` is `targetKey`'s: a new object each render, the same registration.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [facilityId, subject, pending, keeps, account, targetKey, restoreDraft, showKept, keptNotice, afterSend])
 
   useEffect(() => {
@@ -416,28 +458,36 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   // What is kept on this phone, sent by another sender (the page's queue, or another tab): read only, "Sending…", until
   // it lets go, then read again.
   const keptId = kept?.entryId
+  const keptDurable = useRef(true)
+  keptDurable.current = kept?.durable ?? true
   const recheck = useCallback(async (entryId: string) => {
-    const entry = await healthChecksEntry(entryId)
-    if (entry && entry.state === 'waiting' && 'caseId' in entry.target === !pending) {
-      setKept(previous => previous && { ...previous, state: entry.state })
-      return
-    }
-    if (!entry || ('caseId' in entry.target && pending)) {
-      if (!entry && !pending) { void load(); return }
-      // Sent from this phone (after the registration, or by itself): nothing is kept here any more.
-      if (!entry) {
-        base.current = form
-        keptAs.current = null
-        setKept(null)
+    const found = await healthChecksEntry(entryId)
+    // Not readable just now: nothing is said of what is kept, which stays as shown.
+    if (found.kind === 'unreadable') { setNotice(CHECKS_UNREADABLE); return }
+    if (found.kind === 'gone') {
+      // Gone from this phone: the checks are read again; or, for a registration that was on this phone (not read here),
+      // what was kept is now on Health ID at a version this page did not hear, or was removed. Either way the next save
+      // is read against Health ID first, its own earlier save there taken as what it was typed on.
+      if (!pending) { void load(); return }
+      keptAs.current = null
+      setKept(null)
+      baseInput.current = keptInput.current
+      baseVersion.current = 'unknown'
+      keptInput.current = null
+      if (found.sent) {
+        base.current = formRef.current
         setNotice(SCREENING_SAVED)
-        onSaved?.()
+        onSavedRef.current?.()
+      } else {
+        setNotice(CHECKS_GONE)
       }
       return
     }
-    setKept(previous => previous && { ...previous, state: entry.state, refusal: entry.refusal })
-    setNotice(keptNotice(entry, kept?.durable ?? true, false))
+    const { entry } = found
+    setKept(previous => previous && { ...previous, state: entry.state, refusal: entry.refusal, afterRegistration: 'localCommandId' in entry.target })
+    setNotice(keptNotice(entry, keptDurable.current))
     if (entry.state === 'refused') setFormError(entry.refusal ?? '')
-  }, [pending, load, form, onSaved, keptNotice, kept?.durable])
+  }, [pending, load, keptNotice])
   useEffect(() => {
     if (!keptId) return undefined
     let was = sendingChecksHere(keptId)
@@ -582,7 +632,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     // Not read just now (no signal, or a registration still on this phone): kept on this phone, to send with signal.
     if (read.offline && keeps) {
       const lost = unsure.current
-      void keep(input, { attempted: false, version: baseVersion.current,
+      void keep(input, { attempted: false, version: baseVersion.current, why: offlineWhy.current,
         previous: lost ? { input: lost.input, idempotencyKey: lost.key ?? '', version: lost.version ?? null } : undefined })
       return
     }
@@ -593,35 +643,49 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
    * Keeps a save on this phone (at an outreach group), to send with signal: what to send, its key, the version it was
    * typed on, and an earlier send that may have landed. Waits while a sender has what is kept here already.
    */
-  async function keep(input: OutreachScreeningInput, how: { attempted: boolean; version: number | null | 'unknown'; previous?: PendingHealthChecks['previous'] }) {
+  async function keep(input: OutreachScreeningInput, how: { attempted: boolean; version: number | null | 'unknown'; why?: WaitReason
+    previous?: PendingHealthChecks['previous'] }) {
     if (!account) return
     const typed = form
     const signature = JSON.stringify([input, how.version])
     if (attempt.current?.signature !== signature) attempt.current = { signature, key: crypto.randomUUID() }
     const key = attempt.current.key
+    // Signed out meanwhile, or the section left: nothing is kept for an account no longer here.
+    const tab = forgotten
+    const gone = () => !alive.current || tab !== forgotten
     setBusy(true)
     let release: (() => void) | null = null
     try {
       if (kept) {
         release = await claimChecks(kept.entryId)
         if (!release) setSending(true)
-        while (!release) {
+        // A sender has them: waited for, a second at a time, for a while, and never once the section or the account went.
+        for (let tries = 0; !release; tries += 1) {
+          if (gone()) return
+          if (tries >= KEEP_WAIT_TRIES) {
+            setSending(false)
+            setFormError(SCREENING_BUSY)
+            focus(errorId)
+            return
+          }
           await new Promise(resolve => window.setTimeout(resolve, 1000))
           release = await claimChecks(kept.entryId)
         }
         setSending(false)
       }
+      if (gone()) return
       const { entry, durable } = await keepHealthChecks({ accountId: account, facilityId, target, personName, input, idempotencyKey: key,
         baseVersion: how.version, base: baseInput.current, form: keptForm(typed), previous: how.previous, attempted: how.attempted })
       unsure.current = null
       keptAs.current = typed
+      keptInput.current = entry.input
       setKept({ entryId: entry.entryId, durable, state: entry.state, refusal: entry.refusal, afterRegistration: 'localCommandId' in entry.target })
       if (draftKey) writeTab(draftKey, null)
       const unfinished = leftOut.current
       leftOut.current = null
       if (unfinished) setProblems(previous => ({ errors: unfinished.errors, seq: previous.seq + 1 }))
       setFormError('')
-      setNotice(keptNotice(entry, durable, false))
+      setNotice(keptNotice(entry, durable, how.why))
     } catch {
       setFormError(SCREENING_KEEP_FAILED)
       focus(errorId)
@@ -642,9 +706,9 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         current = (await staffApi.outreachScreening(facilityId, subject))?.screening ?? null
       } catch (caught) {
         setBusy(false)
-        if (noSignal(caught) && keeps) {
+        if ((noSignal(caught) || healthIdUnavailable(caught)) && keeps) {
           // Kept on this phone, with the lost save to look for before it is sent.
-          await keep(input, { attempted: false, version: version ?? null,
+          await keep(input, { attempted: false, version: version ?? null, why: noSignal(caught) ? 'connection' : 'unavailable',
             previous: { input: previous.input, idempotencyKey: previous.key ?? '', version: previous.version ?? null } })
           return
         }
@@ -667,7 +731,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     const signature = JSON.stringify([input, version ?? null])
     if (attempt.current?.signature !== signature) attempt.current = { signature, key: crypto.randomUUID() }
     setBusy(true)
-    let keepNow = false
+    let keepNow: WaitReason | null = null
     try {
       const answer = await staffApi.saveOutreachScreening(facilityId, subject, input, { idempotencyKey: attempt.current.key, version })
       attempt.current = null
@@ -703,7 +767,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     } catch (caught) {
       // Not saved: the unfinished parts keep their red notes beside the reason.
       const unfinished = leftOut.current
-      if (!(keeps && noSignal(caught))) leftOut.current = null
+      if (!(keeps && (noSignal(caught) || healthIdUnavailable(caught)))) leftOut.current = null
       if (unfinished) setProblems(previous => ({ errors: unfinished.errors, seq: previous.seq + 1 }))
       const code = isHidApiError(caught) ? caught.code : ''
       if (code === 'OUTREACH_SCREENING_EXISTS' || code === 'VERSION_CONFLICT' || code === 'IF_MATCH_REQUIRED') {
@@ -720,8 +784,10 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       else if (code === 'IDEMPOTENCY_CONFLICT') { attempt.current = null; setFormError(SCREENING_CLASH) }
       else if (code === 'OUTREACH_REGISTRATION_REDACTED') setRedacted(true)
       else if (code === 'OUTREACH_REGISTRATION_NOT_FOUND') setFormError(SCREENING_NOT_FOUND)
-      // At an outreach group, kept on this phone (it may have landed: sent again with the same key, saved once).
-      else if (noSignal(caught) && keeps) keepNow = true
+      // At an outreach group, kept on this phone (it may have landed: sent again with the same key, saved once), with no
+      // signal and when Health ID can't take it just now alike, as registrations are.
+      else if (noSignal(caught) && keeps) keepNow = 'connection'
+      else if (healthIdUnavailable(caught) && keeps) keepNow = 'unavailable'
       else if (noSignal(caught)) { unsure.current = { input, version, key: attempt.current?.key }; setFormError(SCREENING_OFFLINE) }
       else {
         // A timeout, too many requests or a server fault may come after Outreach stored the save: checked before the next.
@@ -732,7 +798,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     } finally {
       setBusy(false)
     }
-    if (keepNow) await keep(input, { attempted: true, version: version ?? null })
+    if (keepNow) await keep(input, { attempted: true, version: version ?? null, why: keepNow })
   }
 
   const field = (key: ScreeningField) => ({ error: problems.errors[key], alert: problems.alert === key, seq: problems.seq })
@@ -888,5 +954,129 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         {body}
       </div>
     </Card>
+  )
+}
+
+/**
+ * Health checks for a registration still waiting on this phone (the queue's "Add health checks"), at an outreach group,
+ * with signal or none: kept on this phone and sent straight after the registration. `accountId` where the page has no
+ * session ("No signal" mode).
+ */
+export function PendingHealthChecksPage({ facilityId, accountId, registration, onBack }: {
+  readonly facilityId: string
+  readonly accountId?: string
+  readonly registration: PendingRegistrationRef & { readonly name: string; readonly ageYears?: number }
+  readonly onBack: () => void
+}) {
+  return (
+    <DeptPage title={registration.name} description="Health checks. Their registration is saved on this phone, waiting to be sent."
+      onBack={() => { if (leaveHealthChecks()) onBack() }}>
+      <HealthChecks facilityId={facilityId} accountId={accountId} canWrite keepOffline personName={registration.name} ageYears={registration.ageYears}
+        pending={{ localCommandId: registration.localCommandId, temporaryPatientId: registration.temporaryPatientId }} />
+    </DeptPage>
+  )
+}
+
+/** Why health checks kept on this phone can't be sent where they are: their registration was not accepted. */
+export const CHECKS_REGISTRATION_REFUSED = 'Health ID did not accept this person’s registration, so these health checks can’t be sent with it.'
+/** Health checks that can go with another registration on this phone. */
+export const CHECKS_MOVE_HOW = 'Registered this person again on this phone? Move these health checks to their new registration, and they are sent with it.'
+/** The same, with no registration on this phone to move them to. */
+export const CHECKS_MOVE_LATER = 'To send them, register this person again, then come back here to move these health checks to the new registration. Or write the readings on paper.'
+export const CHECKS_MOVE_TAKEN = 'That registration has health checks saved on this phone already. Open them from Saved on this device, or choose another registration.'
+export const CHECKS_MOVE_FAILED = 'The health checks couldn’t be moved. Please try again.'
+export const CHECKS_MOVE_CHOOSE = 'Choose the registration to move them to.'
+/** Health checks moved to another registration on this phone. */
+export function checksMovedText(name: string): string {
+  return `Health checks moved to ${name}’s registration. They are sent after it.`
+}
+
+/**
+ * Health checks kept on this phone that can't be sent where they are (their registration was not accepted, or is no
+ * longer on this phone; or Health ID refused them, or someone else saved first), read only: each reading in the form's
+ * words, to write down. Ones never sent (kept for a registration on this phone) can be moved to another registration
+ * still waiting on this phone (the person registered again), and are sent with it. With no signal as with signal.
+ */
+export function KeptHealthChecksPage({ entry, registrationRefused = false, moveTo, onMoved, onBack }: {
+  readonly entry: PendingHealthChecks
+  /** Kept for a registration Health ID did not accept. */
+  readonly registrationRefused?: boolean
+  /** Registrations still waiting on this phone with no health checks kept: where these can be moved. */
+  readonly moveTo: readonly PendingRegistration[]
+  /** They were moved to `to`. */
+  readonly onMoved: (to: PendingRegistration) => void
+  readonly onBack: () => void
+}) {
+  const [chosen, setChosen] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const focus = useFocusById()
+  const readings = readingsOf(entry.form)
+  const movable = 'localCommandId' in entry.target
+  const why = registrationRefused ? CHECKS_REGISTRATION_REFUSED : entry.state === 'clash' ? checksClashText(entry.personName) : entry.refusal ?? ''
+  const name = entry.personName || 'Someone registered'
+
+  async function move(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy) return
+    const to = moveTo.find(registration => registration.localCommandId === chosen)
+    if (!to) { setError(CHECKS_MOVE_CHOOSE); focus('outreach-kept-checks-move-to'); return }
+    setError('')
+    setBusy(true)
+    try {
+      const outcome = await moveHealthChecks(entry.accountId, entry.facilityId, entry.entryId, to)
+      if (outcome === 'moved') { onMoved(to); return }
+      if (outcome === 'gone') { onBack(); return }
+      setError(CHECKS_MOVE_TAKEN)
+    } catch {
+      setError(CHECKS_MOVE_FAILED)
+    } finally {
+      setBusy(false)
+    }
+    focus('outreach-kept-checks-move-error')
+  }
+
+  return (
+    <DeptPage title={`${name}: health checks`} description={`Saved on this phone ${dateText(entry.savedAt)}. Not sent to Health ID.`} onBack={onBack}>
+      <div className="flex flex-col gap-4">
+        {why ? <Alert intent="warning" title="These health checks can’t be sent as they are">{why}</Alert> : null}
+        <Card aria-labelledby="outreach-kept-checks-heading">
+          <CardHeader as="h2" titleId="outreach-kept-checks-heading" icon={HeartPulse} iconTone="brand" title="Readings"
+            description="As typed on this phone, unfinished parts too." />
+          <div className="p-5">
+            {readings.length === 0 ? <p className="m-0 text-body text-ink-2">No readings were recorded.</p> : (
+              <dl className="m-0 grid gap-x-4 gap-y-2 @md:grid-cols-[minmax(0,14rem)_1fr]">
+                {readings.map(row => <div key={row.label} className="contents">
+                  <dt className="text-[13px] text-ink-3">{row.label}</dt>
+                  <dd className="m-0 text-body text-ink break-words">{row.value}</dd>
+                </div>)}
+              </dl>
+            )}
+          </div>
+        </Card>
+        {movable ? (
+          <Card aria-labelledby="outreach-kept-checks-move-heading">
+            <CardHeader as="h2" titleId="outreach-kept-checks-move-heading" title="Send them with a new registration"
+              description={moveTo.length > 0 ? CHECKS_MOVE_HOW : CHECKS_MOVE_LATER} />
+            {moveTo.length > 0 ? (
+              <form className="flex flex-col gap-3 p-5" noValidate aria-labelledby="outreach-kept-checks-move-heading" onSubmit={event => void move(event)}>
+                <OutreachField id="outreach-kept-checks-move-to" label="Registration saved on this phone">
+                  <EhrSelect value={chosen} disabled={busy} onChange={event => { setChosen(event.target.value); setError('') }}
+                    {...controlProps('outreach-kept-checks-move-to', undefined)}>
+                    <option value="">Choose a registration</option>
+                    {moveTo.map(registration => <option key={registration.localCommandId} value={registration.localCommandId}>
+                      {`${registration.input.fullName}, saved ${dateText(registration.savedAt)}`}</option>)}
+                  </EhrSelect>
+                </OutreachField>
+                <div id="outreach-kept-checks-move-error" tabIndex={-1} className="outline-none"><ErrorBox message={error} /></div>
+                <FormActions sticky={false}>
+                  <Button type="submit" variant="primary" aria-busy={busy || undefined} aria-disabled={busy || undefined}>{busy ? 'Moving…' : 'Move health checks'}</Button>
+                </FormActions>
+              </form>
+            ) : null}
+          </Card>
+        ) : null}
+      </div>
+    </DeptPage>
   )
 }

@@ -4,7 +4,10 @@ import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
-import { memoryQueueStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
+import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore, type HealthChecksStore, type PendingHealthChecks } from '../../../../ehr-blue/departments/outreach/offlineQueue'
+import { CHECKS_ORPHANED, formOfInput, keptForm } from '../../../../ehr-blue/departments/outreach/screening'
+import { CHECKS_MOVE_LATER, CHECKS_REGISTRATION_REFUSED, checksMovedText } from '../../../../ehr-blue/departments/outreach/HealthChecks'
+import { CHECKS_NOT_SENT_REFUSED, openFromListText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
 import { queueSyncText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
 
 /*
@@ -28,7 +31,7 @@ vi.mock('../../../../staff/App', async () => {
 const api = vi.hoisted(() => ({
   outreachCampaigns: vi.fn(), outreachCampaignMembers: vi.fn(), outreachCases: vi.fn(), outreachCasesPage: vi.fn(), outreachScreening: vi.fn(), createOutreachCase: vi.fn(),
   linkExistingOutreachCase: vi.fn(), outreachCampaignGovernance: vi.fn(), outreachCampaignStaff: vi.fn(),
-  outreachInvitations: vi.fn(), createOutreachInvitation: vi.fn(),
+  outreachInvitations: vi.fn(), createOutreachInvitation: vi.fn(), saveOutreachScreening: vi.fn(),
 }))
 vi.mock('../../../../staff/api', () => ({ staffApi: api }))
 
@@ -556,7 +559,7 @@ describe('the offline queue', () => {
     await press(screen.getByRole('button', { name: 'Save registration' }))
     const queue = await screen.findByRole('region', { name: 'Saved on this device' })
     expect(within(queue).getByText('Waiting to send')).toBeTruthy()
-    expect(document.body.textContent).toContain('Health ID isn’t available right now. Kemi Balogun’s registration is saved on this device and will be sent automatically. Health checks can be added once it is sent. Write the readings on paper until then.')
+    expect(document.body.textContent).toContain('Health ID isn’t available right now. Kemi Balogun’s registration is saved on this device and will be sent automatically. You can add their health checks now. They are sent after the registration.')
     expect(document.body.textContent).not.toContain('No connection')
   })
 
@@ -919,3 +922,234 @@ describe('the campaigns a volunteer can register into', () => {
   })
 })
 
+
+/*
+ * Health checks kept on this phone at an outreach group (owner, 14 Dec 2026: "outreach. suppose to work 100% offline"):
+ * recorded for a registration still waiting here, listed with it and counted apart, and those someone else's beat shown
+ * to check. Fictional data only.
+ */
+describe('health checks kept on this phone', () => {
+  const NULLS = {
+    bpSystolic: null, bpDiastolic: null, pulseBpm: null, temperatureC: null, weightKg: null, heightCm: null, glucoseValue: null,
+    glucoseUnit: null, glucoseTiming: null, malariaRdt: null, hearingLeft: null, hearingRight: null, mainComplaint: null,
+    seenByClinician: null, clinicianName: null, outcome: null, medicinesGiven: null, referred: null, referredTo: null,
+  }
+  const WAITING = { localCommandId: 'c0000000-0000-4000-8000-000000000031', temporaryPatientId: 'tmp_31', accountId: 'staff-demo-1', facilityId: GROUP_ID,
+    savedAt: new Date().toISOString(), state: 'waiting' as const, input: { campaignId: 'campaign-1', fullName: 'Amaka Nwosu', sex: 'female', ageYears: 30 } }
+  let checks: HealthChecksStore
+  async function keptHere(entries: PendingHealthChecks[] = []) {
+    // Kept as IndexedDB keeps them: registrations and health checks alike outlive a reload.
+    const store = { ...memoryQueueStore(), durable: true }
+    await store.put(WAITING)
+    setOutreachQueueStore(store)
+    checks = { ...memoryChecksStore(), durable: true }
+    await checks.change(() => ({ put: entries, result: undefined }))
+    setOutreachChecksStore(checks)
+    // Health ID can't be reached: what is kept stays.
+    api.createOutreachCase.mockRejectedValue(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
+    api.saveOutreachScreening.mockRejectedValue(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
+    // Outreach serves health checks (its registrations carry hasScreening).
+    api.outreachCases.mockResolvedValue([{ ...pending('case-7', 'Kemi Balogun'), hasScreening: false }])
+    return store
+  }
+
+  it('adds health checks to a registration still on this phone, lists them under it, and counts them apart', async () => {
+    await keptHere()
+    renderDept(<Outreach />)
+    const queue = await screen.findByRole('region', { name: 'Saved on this device' })
+    await within(queue).findByText('Amaka Nwosu')
+    await press(await within(queue).findByRole('button', { name: 'Add health checks' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Amaka Nwosu' })).toBeTruthy()
+    const section = screen.getByRole('region', { name: 'Health checks' })
+    fireEvent.change(within(section).getByRole('textbox', { name: /^Pulse/ }), { target: { value: '72' } })
+    await press(within(section).getByRole('button', { name: 'Save health checks' }))
+    expect(await within(section).findByText('Saved on this phone. They are sent after Amaka Nwosu’s registration, when you have signal.')).toBeTruthy()
+    expect((await checks.list())[0]).toMatchObject({ target: { localCommandId: WAITING.localCommandId, temporaryPatientId: 'tmp_31' },
+      input: { ...NULLS, pulseBpm: 72 }, personName: 'Amaka Nwosu', state: 'waiting' })
+    expect(api.saveOutreachScreening).not.toHaveBeenCalled()
+
+    await press(screen.getByRole('button', { name: 'Back to list' }))
+    const after = await screen.findByRole('region', { name: 'Saved on this device' })
+    expect(await within(after).findByText('Health checks: waiting to send')).toBeTruthy()
+    expect(within(after).getByRole('button', { name: 'Open health checks' })).toBeTruthy()
+    expect(within(after).getByText(/These registrations and health checks haven’t reached Health ID yet/)).toBeTruthy()
+    const numbers = screen.getByRole('region', { name: 'Registration numbers' })
+    expect(numbers.textContent).toContain('Waiting on this phone1')
+    expect(numbers.textContent).toContain('Health checks waiting on this phone1')
+  })
+
+  it('offers health checks from “Saved on this device” as a registration is kept, and says they go after it', async () => {
+    await keptHere()
+    api.outreachCases.mockResolvedValue([{ ...pending('case-7', 'Kemi Balogun'), hasScreening: false }])
+    await openNewRegistration()
+    fillPerson()
+    await press(screen.getByRole('radio', { name: /They read it themselves and agreed/ }))
+    await press(screen.getByRole('button', { name: 'Save registration' }))
+    expect(await screen.findByText(/You can add their health checks now. They are sent after the registration./)).toBeTruthy()
+    const alertButton = screen.getAllByRole('button', { name: 'Add health checks' })
+    expect(alertButton.length).toBeGreaterThanOrEqual(2)
+    await press(alertButton[0]!)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Kemi Balogun' })).toBeTruthy()
+  })
+
+  it('removing a refused registration removes its health checks, and says so', async () => {
+    const store = await keptHere([{ entryId: 'e0000000-0000-4000-8000-000000000031', accountId: 'staff-demo-1', facilityId: GROUP_ID,
+      target: { localCommandId: WAITING.localCommandId, temporaryPatientId: 'tmp_31' }, personName: 'Amaka Nwosu', input: { ...NULLS, pulseBpm: 72 },
+      idempotencyKey: 'k-1', baseVersion: null, base: null, form: keptForm(formOfInput({ ...NULLS, pulseBpm: 72 })), attempted: false,
+      savedAt: new Date().toISOString(), state: 'waiting' }])
+    await store.put({ ...WAITING, state: 'refused', refusal: 'This campaign is finished.' })
+    renderDept(<Outreach />)
+    const queue = await screen.findByRole('region', { name: 'Saved on this device' })
+    await press(await within(queue).findByRole('button', { name: 'Remove from this device, with their health checks' }))
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Saved on this device' })).toBeNull())
+    expect(await checks.list()).toEqual([])
+  })
+
+  it('shows health checks someone else’s beat as needing a check, on their own row and on the registration’s card, and opens it', async () => {
+    await keptHere([{ entryId: 'e0000000-0000-4000-8000-000000000032', accountId: 'staff-demo-1', facilityId: GROUP_ID, target: { caseId: 'case-7' },
+      personName: 'Kemi Balogun', input: { ...NULLS, pulseBpm: 72 }, idempotencyKey: 'k-2', baseVersion: 1, base: null,
+      form: keptForm(formOfInput({ ...NULLS, pulseBpm: 72 })), attempted: true, savedAt: new Date().toISOString(), state: 'clash' }])
+    renderDept(<Outreach />)
+    const queue = await screen.findByRole('region', { name: 'Saved on this device' })
+    const row = (await within(queue).findByText('Kemi Balogun: health checks')).closest('li')!
+    expect(within(row).getByText('Needs checking')).toBeTruthy()
+    expect(within(row).getByText('Someone else saved health checks for Kemi Balogun before yours were sent. Open them to check, then save. Nothing was saved over theirs.')).toBeTruthy()
+    const card = await screen.findByRole('button', { name: /Kemi Balogun.*Registered/ })
+    expect(card.textContent).toContain('Health checks: needs checking')
+    // Never sent by itself.
+    expect(api.saveOutreachScreening).not.toHaveBeenCalled()
+    await press(within(row).getByRole('button', { name: 'Open them' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Kemi Balogun' })).toBeTruthy()
+  })
+
+  const keptFor = (target: PendingHealthChecks['target'], extra: Partial<PendingHealthChecks> = {}): PendingHealthChecks => ({
+    entryId: 'e0000000-0000-4000-8000-000000000041', accountId: 'staff-demo-1', facilityId: GROUP_ID, target, personName: 'Amaka Nwosu',
+    input: { ...NULLS, pulseBpm: 72, malariaRdt: 'positive' }, idempotencyKey: 'k-41', baseVersion: null, base: null,
+    form: { ...keptForm(formOfInput({ ...NULLS, pulseBpm: 72, malariaRdt: 'positive' })), bpSystolic: '140' }, attempted: false,
+    savedAt: new Date().toISOString(), state: 'waiting', ...extra,
+  })
+
+  it('shows the health checks of a registration Health ID did not accept, read only, and moves them to the person’s new registration', async () => {
+    const store = await keptHere([keptFor({ localCommandId: 'c-refused', temporaryPatientId: 'tmp_refused' })])
+    await store.put({ ...WAITING, localCommandId: 'c-refused', temporaryPatientId: 'tmp_refused', state: 'refused', refusal: 'This campaign is finished.',
+      savedAt: new Date(Date.now() - 60_000).toISOString() })
+    renderDept(<Outreach />)
+    const queue = await screen.findByRole('region', { name: 'Saved on this device' })
+    const row = (await within(queue).findByText('This campaign is finished.')).closest('li')!
+    expect(within(row).getByText(CHECKS_NOT_SENT_REFUSED)).toBeTruthy()
+    expect(CHECKS_NOT_SENT_REFUSED).toBe('Health checks: not sent (registration not accepted)')
+    await press(within(row).getByRole('button', { name: 'Show health checks' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Amaka Nwosu: health checks' })).toBeTruthy()
+    expect(screen.getByText(CHECKS_REGISTRATION_REFUSED)).toBeTruthy()
+    // Every reading, in the form's words, unfinished parts too: to write down.
+    const readings = screen.getByRole('region', { name: 'Readings' })
+    expect(readings.textContent).toContain('Blood pressure140/? mmHg')
+    expect(readings.textContent).toContain('Pulse72 beats a minute')
+    expect(readings.textContent).toContain('Malaria rapid testPositive')
+    expect(screen.queryByRole('textbox')).toBeNull()
+    // The person was registered again on this phone (Amaka Nwosu, waiting): moved there, and sent after it.
+    const move = screen.getByRole('region', { name: 'Send them with a new registration' })
+    fireEvent.change(within(move).getByRole('combobox', { name: 'Registration saved on this phone' }), { target: { value: WAITING.localCommandId } })
+    await press(within(move).getByRole('button', { name: 'Move health checks' }))
+    expect(await screen.findByText(checksMovedText('Amaka Nwosu'))).toBeTruthy()
+    expect(checksMovedText('Amaka Nwosu')).toBe('Health checks moved to Amaka Nwosu’s registration. They are sent after it.')
+    expect((await checks.list())[0]).toMatchObject({ target: { localCommandId: WAITING.localCommandId, temporaryPatientId: 'tmp_31' }, state: 'waiting' })
+    const after = screen.getByRole('region', { name: 'Saved on this device' })
+    expect(await within(after).findByText('Health checks: waiting to send')).toBeTruthy()
+    expect(within(after).queryByText(CHECKS_NOT_SENT_REFUSED)).toBeNull()
+  })
+
+  it('shows health checks whose registration is no longer on this phone, and how to send them when there is nowhere to move them', async () => {
+    const store = await keptHere([keptFor({ localCommandId: 'c-gone', temporaryPatientId: 'tmp_gone' })])
+    await store.remove(WAITING.localCommandId)
+    renderDept(<Outreach />)
+    const queue = await screen.findByRole('region', { name: 'Saved on this device' })
+    const row = (await within(queue).findByText('Amaka Nwosu: health checks')).closest('li')!
+    expect(await within(row).findByText(CHECKS_ORPHANED)).toBeTruthy()
+    expect(within(row).getByRole('button', { name: 'Remove from this device' })).toBeTruthy()
+    await press(within(row).getByRole('button', { name: 'Show health checks' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Amaka Nwosu: health checks' })).toBeTruthy()
+    expect(screen.getByText(CHECKS_ORPHANED)).toBeTruthy()
+    expect(screen.getByText(CHECKS_MOVE_LATER)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Move health checks' })).toBeNull()
+    await press(screen.getByRole('button', { name: 'Back to list' }))
+    expect(await screen.findByRole('region', { name: 'Saved on this device' })).toBeTruthy()
+  })
+
+  it('says how to find a registration whose health checks need checking when it isn’t in the list loaded', async () => {
+    await keptHere([keptFor({ caseId: 'case-not-loaded' }, { state: 'clash', attempted: true, baseVersion: 1, personName: 'Bola Ade' })])
+    renderDept(<Outreach />)
+    const queue = await screen.findByRole('region', { name: 'Saved on this device' })
+    const row = (await within(queue).findByText('Bola Ade: health checks')).closest('li')!
+    await waitFor(() => expect(within(row).getByText(openFromListText('Bola Ade'))).toBeTruthy())
+    expect(openFromListText('Bola Ade')).toBe('To check them, open Bola Ade’s registration from the list below. Search for their name if it isn’t shown.')
+    expect(within(row).queryByRole('button', { name: 'Open them' })).toBeNull()
+    expect(within(row).getByRole('button', { name: 'Show health checks' })).toBeTruthy()
+  })
+
+  it('the form’s send: health checks kept for its registration (in another tab) go to the case Health ID made, never deleted', async () => {
+    await keptHere()
+    const ids = ['c0000000-0000-4000-8000-000000000042', '00000000-0000-4000-8000-000000000043']
+    const real = crypto.randomUUID.bind(crypto)
+    let fixed = false
+    // The form's command, made as Save registration is pressed: known here, as a second tab holding its health checks knows it.
+    const uuid = vi.spyOn(crypto, 'randomUUID').mockImplementation(() => (fixed && ids.length ? ids.shift()! : real()) as `${string}-${string}-${string}-${string}-${string}`)
+    try {
+      await checks.change(() => ({ put: [keptFor({ localCommandId: 'c0000000-0000-4000-8000-000000000042', temporaryPatientId: 'tmp_00000000-0000-4000-8000-000000000043' },
+        { personName: 'Kemi Balogun' })], result: undefined }))
+      await openNewRegistration()
+      fillPerson()
+      await press(screen.getByRole('radio', { name: /They read it themselves and agreed/ }))
+      api.createOutreachCase.mockReset()
+      api.createOutreachCase.mockResolvedValue({ ...pending('case-42', 'Kemi Balogun'), hasScreening: false })
+      api.saveOutreachScreening.mockReset()
+      api.saveOutreachScreening.mockResolvedValue({ screening: { ...NULLS, pulseBpm: 72, caseId: 'case-42', version: 1, recordedAt: new Date().toISOString(),
+        recordedByMembershipId: 'membership-1', updatedAt: new Date().toISOString() } })
+      fixed = true
+      await press(screen.getByRole('button', { name: 'Save registration' }))
+      await waitFor(() => expect(api.createOutreachCase).toHaveBeenCalled())
+      expect(api.createOutreachCase.mock.calls[0]![2]).toEqual({ localCommandId: 'c0000000-0000-4000-8000-000000000042',
+        temporaryPatientId: 'tmp_00000000-0000-4000-8000-000000000043' })
+      await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalled())
+      expect(api.saveOutreachScreening.mock.calls[0]![1]).toBe('case-42')
+      await waitFor(async () => expect(await checks.list()).toEqual([]))
+    } finally {
+      uuid.mockRestore()
+    }
+  })
+
+  it('the form’s send refused: its registration goes, its health checks (kept in another tab) stay on this phone to show', async () => {
+    await keptHere()
+    const ids = ['c0000000-0000-4000-8000-000000000044', '00000000-0000-4000-8000-000000000045']
+    const real = crypto.randomUUID.bind(crypto)
+    let fixed = false
+    // The form's command, made as Save registration is pressed: known here, as a second tab holding its health checks knows it.
+    const uuid = vi.spyOn(crypto, 'randomUUID').mockImplementation(() => (fixed && ids.length ? ids.shift()! : real()) as `${string}-${string}-${string}-${string}-${string}`)
+    try {
+      await checks.change(() => ({ put: [keptFor({ localCommandId: 'c0000000-0000-4000-8000-000000000044', temporaryPatientId: 'tmp_00000000-0000-4000-8000-000000000045' },
+        { personName: 'Kemi Balogun' })], result: undefined }))
+      await openNewRegistration()
+      fillPerson()
+      await press(screen.getByRole('radio', { name: /They read it themselves and agreed/ }))
+      api.createOutreachCase.mockReset()
+      api.createOutreachCase.mockRejectedValue(new HidApiError(409, 'x', { code: 'OUTREACH_CAMPAIGN_CLOSED' }))
+      fixed = true
+      await press(screen.getByRole('button', { name: 'Save registration' }))
+      await waitFor(() => expect(api.createOutreachCase).toHaveBeenCalledTimes(1))
+      await waitFor(async () => expect((await checks.list())[0]).toMatchObject({ state: 'refused', refusal: CHECKS_ORPHANED }))
+      expect(api.saveOutreachScreening).not.toHaveBeenCalled()
+    } finally {
+      uuid.mockRestore()
+    }
+  })
+
+  it('says what “Send now” did with health checks in plain words', () => {
+    expect(queueSyncText({ sent: 1, waiting: 0, refused: 0, checksSent: 2, checksWaiting: 0, checksNotSent: 0 }))
+      .toBe('Sent 1 registration to Health ID. Sent health checks for 2 people.')
+    expect(queueSyncText({ sent: 0, waiting: 0, refused: 0, reason: 'connection', checksSent: 0, checksWaiting: 1, checksNotSent: 1 }))
+      .toBe('Health checks for 1 person couldn’t be sent yet because there is no connection. They stay on this phone and will be tried again. '
+        + 'Health checks for 1 person couldn’t be sent: see below.')
+    expect(queueSyncText({ sent: 0, waiting: 0, refused: 0, reason: 'session', checksSent: 0, checksWaiting: 3, checksNotSent: 0 }))
+      .toBe('Health checks for 3 people couldn’t be sent yet. Sign in again to send them: they stay on this phone until then.')
+  })
+})

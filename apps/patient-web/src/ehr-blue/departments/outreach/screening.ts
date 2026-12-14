@@ -388,6 +388,39 @@ export const CHECKS_BADGE: Readonly<Record<'waiting' | 'clash' | 'refused', { re
   clash: { label: 'Needs checking', tone: 'warn' },
   refused: { label: 'Not accepted', tone: 'danger' },
 }
+/**
+ * The readings of health checks kept on this device, as typed (unfinished parts too), each with its label in the form's
+ * words: to read them off the screen and write them down, where they can't be sent. Nothing not recorded is listed.
+ */
+export function readingsOf(kept: KeptScreeningForm | null | undefined): Array<{ readonly label: string; readonly value: string }> {
+  const form = formFromKept(kept)
+  const rows: Array<{ label: string; value: string }> = []
+  const add = (label: string, value: string) => { if (value.trim()) rows.push({ label, value: value.trim() }) }
+  const word = (choices: ReadonlyArray<{ readonly value: string; readonly label: string }>, value: string) =>
+    choices.find(choice => choice.value === value)?.label ?? value
+  const with_ = (value: string, unit: string) => (value.trim() ? `${value.trim()} ${unit}` : '')
+  add('Blood pressure', form.bpSystolic.trim() || form.bpDiastolic.trim() ? `${form.bpSystolic.trim() || '?'}/${form.bpDiastolic.trim() || '?'} mmHg` : '')
+  add(FIELD_LABELS.pulseBpm, with_(form.pulseBpm, 'beats a minute'))
+  add(FIELD_LABELS.temperatureC, with_(form.temperatureC, '°C'))
+  add(FIELD_LABELS.weightKg, with_(form.weightKg, 'kg'))
+  add(FIELD_LABELS.heightCm, with_(form.heightCm, 'cm'))
+  add('Blood sugar', form.glucoseValue.trim()
+    ? [form.glucoseValue.trim(), form.glucoseUnit, form.glucoseTiming ? word(GLUCOSE_TIMINGS, form.glucoseTiming).toLowerCase() : ''].filter(Boolean).join(' ') : '')
+  add(FIELD_LABELS.malariaRdt, form.malariaRdt ? word(MALARIA, form.malariaRdt) : '')
+  add('Genotype', form.genotype)
+  add('Blood group', form.bloodGroup)
+  add(FIELD_LABELS.hearingLeft, form.hearingLeft ? word(HEARING, form.hearingLeft) : '')
+  add(FIELD_LABELS.hearingRight, form.hearingRight ? word(HEARING, form.hearingRight) : '')
+  add(FIELD_LABELS.mainComplaint, form.mainComplaint)
+  add(FIELD_LABELS.seenByClinician, form.seenByClinician === 'yes' ? (form.clinicianName.trim() ? `Yes, ${form.clinicianName.trim()}` : 'Yes')
+    : form.seenByClinician === 'no' ? 'No' : '')
+  add(FIELD_LABELS.outcome, form.outcome)
+  form.medicines.forEach((row, index) => add(`Medicine ${index + 1}`, [row.name.trim(), row.dose.trim()].filter(Boolean).join(', ')))
+  add(FIELD_LABELS.referred, form.referred === 'yes' ? (form.referredTo.trim() ? `Yes, to ${form.referredTo.trim()}` : 'Yes')
+    : form.referred === 'no' ? 'No' : '')
+  return rows
+}
+
 /** Health checks kept on this device for a registration that is no longer on it (deleted, or past its 14 days). */
 export const CHECKS_ORPHANED = 'The registration these health checks belong to is no longer on this phone.'
 

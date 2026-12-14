@@ -940,6 +940,42 @@ ID takes it, when the person removes a refused one, when the account that saved
 it signs out on that browser, and after 14 days in any case: the staff app
 sweeps entries older than 14 days as it starts and on every session change,
 whatever page is open, and only opens the database where one already exists.
+Health readings are kept too, under the same rules (owner, 14 December 2026:
+"outreach. suppose to work 100% offline"): at an outreach group only, health
+checks saved with no signal (no network or a timeout), or answered "can't take
+it just now" (a server fault, 408 or 429, as a registration waits for), for a
+registration Health ID holds or one
+still waiting on the device, are kept in IndexedDB, in a database of their own
+(`hid-outreach-offline-checks`, never beside the registrations, so a tab running
+an older build never sends them as a registration and no version upgrade is
+needed), one entry per account, facility and registration, keyed by a random
+entry id. Each holds the exact body to send, its Idempotency-Key and the version
+it was typed on, and is sent in the same rounds and by the same rules as the
+registrations: a registration's checks straight after Health ID takes it (they
+are rewritten to name the case it made before the registration is taken off the
+device), then the rest, oldest first, each claimed first under a lock named only
+`hc:` and its random id. Checks typed with no read, or after a send whose answer
+was lost, are read against Health ID first (a screening equal to what they were
+typed on is taken as their base, so the volunteer's own earlier save is never
+mistaken for someone else's); checks someone else saved first are never sent
+over theirs, and wait for the volunteer to check them. Checks whose
+registration is not on the device (Health ID refused it, or it was removed) are
+judged so only from a list of registrations actually read, from the same kind
+of store, and wait again once their registration is found; they can be shown
+read only, to write down, and moved to the person's new registration on the
+device, to be sent after it as a first save with a new key. The registration
+form's own send does what a round does: taken, its checks are rewritten to the
+case before it is removed; refused, it is removed and its checks stay. They are
+deleted once sent, when the account that saved them signs out on that browser
+(the sign-out question lists them, and names those that couldn't be sent), with
+their registration when it is removed, and after 14 days from when they were
+first kept; nothing about them is logged but fixed codes
+(`OUTREACH_CHECKS_STORE_UNAVAILABLE`, `_READ_FAILED`, `_REMOVE_FAILED`,
+`_SWEEP_FAILED`), and no reading is ever put in an address, a log or
+telemetry. A case's checks last read are kept in the page's memory only (never
+storage) to show when it is opened again with no signal, and are forgotten on
+sign-out. Readings are more sensitive than registration details: this change
+needs the DPO's review as well as the owner's sign-off before release.
 Hospitals' outreach teams keep today's behaviour:
 nothing is kept. `NO_BROWSER_STORAGE` is lifted for exactly one more file,
 `apps/patient-web/src/ehr-blue/departments/outreach/tabMemory.ts` (the owner's

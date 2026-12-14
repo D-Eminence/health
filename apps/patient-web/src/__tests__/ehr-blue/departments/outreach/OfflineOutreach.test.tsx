@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as ProductHostname from '../../../../productHostname'
-import type { OutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
+import type { HealthChecksStore, OutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { OUTREACH_SNAPSHOT_KEY, outreachSnapshotOf, readOutreachSnapshot } from '../../../../ehr-blue/departments/outreach/offlineStart'
 import { json, openStaffApp, serve as serveRoutes, SESSION, where, type Answer } from '../../frame/blueHarness'
 
@@ -34,6 +34,7 @@ const keepFacts = (savedAt = NOW) => {
 const online = { value: true }
 const noNetwork = () => Promise.reject(new TypeError('Failed to fetch'))
 let store: OutreachQueueStore
+let checksStore: HealthChecksStore
 // The app's HTTP client takes the fetch it finds as it loads (here, before a test names its answers): it goes through
 // this one, which asks the test's answers (serve). Nothing reaches a network.
 let answerWith: typeof fetch = () => Promise.reject(new TypeError('No answer set'))
@@ -53,9 +54,11 @@ beforeEach(async () => {
   answerWith = () => Promise.reject(new TypeError('No answer set'))
   vi.stubGlobal('fetch', delegate)
   vi.resetModules()
-  const { memoryQueueStore, setOutreachQueueStore } = await import('../../../../ehr-blue/departments/outreach/offlineQueue')
+  const { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } = await import('../../../../ehr-blue/departments/outreach/offlineQueue')
   store = memoryQueueStore()
   setOutreachQueueStore(store)
+  checksStore = { ...memoryChecksStore(), durable: true }
+  setOutreachChecksStore(checksStore)
 })
 afterEach(() => {
   sessionStorage.clear()
@@ -74,7 +77,7 @@ describe('opening Outreach with no signal', () => {
     expect(await screen.findByText('No signal. You can keep registering. Your work stays on this phone.')).toBeTruthy()
     expect(screen.getByRole('heading', { level: 1, name: 'Outreach' })).toBeTruthy()
     expect(screen.getByText('Ilorin Health Volunteers · Demo Volunteer')).toBeTruthy()
-    expect(within(screen.getByRole('region', { name: 'Needs signal' })).getByText(/registrations list from Health ID, health checks, Create Health ID and export/)).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: 'Needs signal' })).getByText(/registrations list from Health ID, Create Health ID and export/)).toBeTruthy()
     expect(sent).toEqual([])
   })
 
@@ -124,7 +127,7 @@ describe('opening Outreach with no signal', () => {
     fireEvent.change(document.getElementById('outreach-case-age')!, { target: { value: '34' } })
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save registration' })) })
 
-    expect(await screen.findByText('No connection: Ada Bello’s registration is saved on this device. It is sent when you are back online. Health checks can be added once it is sent. Write the readings on paper until then.')).toBeTruthy()
+    expect(await screen.findByText('No connection: Ada Bello’s registration is saved on this device. It is sent when you are back online. You can add their health checks now. They are sent after the registration.')).toBeTruthy()
     const after = screen.getByRole('region', { name: 'Saved on this device' })
     expect(within(after).getByText('Ada Bello')).toBeTruthy()
     expect(within(after).getByText('Bola Adewale')).toBeTruthy()
@@ -342,5 +345,76 @@ describe('the facts and the accounts', () => {
     await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('signed-out'))
     expect(localStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull()
     expect(sessionStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull()
+  })
+})
+
+describe('health checks in "No signal" mode', () => {
+  it('records health checks for a registration on this phone, sends nothing, and lists them under it', async () => {
+    const raw = JSON.stringify(outreachSnapshotOf({ actorId: 'staff-demo-1', displayName: 'Demo Volunteer', facilityId: 'group-1',
+      facilityName: 'Ilorin Health Volunteers', healthChecksServed: true, campaigns: [CAMPAIGN], now: NOW }))
+    localStorage.setItem(OUTREACH_SNAPSHOT_KEY, raw)
+    await store.put({ localCommandId: 'cmd-earlier', temporaryPatientId: 'tmp_earlier', accountId: 'staff-demo-1', facilityId: 'group-1',
+      input: { fullName: 'Bola Adewale', sex: 'female', ageYears: 41, campaignId: CAMPAIGN.id }, savedAt: new Date(NOW - 60_000).toISOString(), state: 'waiting' })
+    online.value = false
+    const sent = serve({})
+    await openStaffApp('/provider/outreach')
+    const queue = await screen.findByRole('region', { name: 'Saved on this device' })
+    await act(async () => { fireEvent.click(within(queue).getByRole('button', { name: 'Add health checks' })) })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Bola Adewale' })).toBeTruthy()
+    const section = await screen.findByRole('region', { name: 'Health checks' })
+    fireEvent.change(within(section).getByRole('textbox', { name: /^Pulse/ }), { target: { value: '81' } })
+    await act(async () => { fireEvent.click(within(section).getByRole('button', { name: 'Save health checks' })) })
+    expect(await within(section).findByText('Saved on this phone. They are sent after Bola Adewale’s registration, when you have signal.')).toBeTruthy()
+    expect((await checksStore.list())[0]).toMatchObject({ accountId: 'staff-demo-1', facilityId: 'group-1',
+      target: { localCommandId: 'cmd-earlier', temporaryPatientId: 'tmp_earlier' }, input: { pulseBpm: 81 }, state: 'waiting' })
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Back to list' })) })
+    const after = await screen.findByRole('region', { name: 'Saved on this device' })
+    expect(await within(after).findByText('Health checks: waiting to send')).toBeTruthy()
+    expect(within(after).getByText(/Needs signal to send/)).toBeTruthy()
+    expect(sent).toEqual([])
+  })
+
+  it('offers no health checks where Outreach did not take them the last time it was open with signal', async () => {
+    keepFacts()
+    await store.put({ localCommandId: 'cmd-earlier', temporaryPatientId: 'tmp_earlier', accountId: 'staff-demo-1', facilityId: 'group-1',
+      input: { fullName: 'Bola Adewale', sex: 'female', ageYears: 41, campaignId: CAMPAIGN.id }, savedAt: new Date(NOW - 60_000).toISOString(), state: 'waiting' })
+    online.value = false
+    serve({})
+    await openStaffApp('/provider/outreach')
+    const queue = await screen.findByRole('region', { name: 'Saved on this device' })
+    expect(within(queue).queryByRole('button', { name: 'Add health checks' })).toBeNull()
+  })
+
+  it('shows, with no signal, the health checks of a registration Health ID did not accept, and moves them to the person’s new registration', async () => {
+    keepFacts()
+    await store.put({ localCommandId: 'cmd-refused', temporaryPatientId: 'tmp_refused', accountId: 'staff-demo-1', facilityId: 'group-1',
+      input: { fullName: 'Bola Adewale', sex: 'female', ageYears: 41, campaignId: CAMPAIGN.id }, savedAt: new Date(NOW - 120_000).toISOString(),
+      state: 'refused', refusal: 'This campaign is finished.' })
+    await store.put({ localCommandId: 'cmd-again', temporaryPatientId: 'tmp_again', accountId: 'staff-demo-1', facilityId: 'group-1',
+      input: { fullName: 'Bola Adewale', sex: 'female', ageYears: 41, campaignId: CAMPAIGN.id }, savedAt: new Date(NOW - 60_000).toISOString(), state: 'waiting' })
+    const input = { bpSystolic: null, bpDiastolic: null, pulseBpm: 81, temperatureC: null, weightKg: null, heightCm: null, glucoseValue: null,
+      glucoseUnit: null, glucoseTiming: null, malariaRdt: null, hearingLeft: null, hearingRight: null, mainComplaint: 'Cough-5521',
+      seenByClinician: null, clinicianName: null, outcome: null, medicinesGiven: null, referred: null, referredTo: null }
+    const { formOfInput, keptForm } = await import('../../../../ehr-blue/departments/outreach/screening')
+    await checksStore.change(() => ({ put: [{ entryId: 'e0000000-0000-4000-8000-000000000051', accountId: 'staff-demo-1', facilityId: 'group-1',
+      target: { localCommandId: 'cmd-refused', temporaryPatientId: 'tmp_refused' }, personName: 'Bola Adewale', input, idempotencyKey: 'k-51',
+      baseVersion: null, base: null, form: keptForm(formOfInput(input)), attempted: false, savedAt: new Date(NOW - 100_000).toISOString(), state: 'waiting' }],
+    result: undefined }))
+    online.value = false
+    const sent = serve({})
+    await openStaffApp('/provider/outreach')
+    const queue = await screen.findByRole('region', { name: 'Saved on this device' })
+    await act(async () => { fireEvent.click(await within(queue).findByRole('button', { name: 'Show health checks' })) })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Bola Adewale: health checks' })).toBeTruthy()
+    const readings = screen.getByRole('region', { name: 'Readings' })
+    expect(readings.textContent).toContain('Pulse81 beats a minute')
+    expect(readings.textContent).toContain('Main complaintCough-5521')
+    const move = screen.getByRole('region', { name: 'Send them with a new registration' })
+    fireEvent.change(within(move).getByRole('combobox', { name: 'Registration saved on this phone' }), { target: { value: 'cmd-again' } })
+    await act(async () => { fireEvent.click(within(move).getByRole('button', { name: 'Move health checks' })) })
+    expect(await screen.findByText('Health checks moved to Bola Adewale’s registration. They are sent after it.')).toBeTruthy()
+    expect((await checksStore.list())[0]).toMatchObject({ target: { localCommandId: 'cmd-again', temporaryPatientId: 'tmp_again' }, state: 'waiting' })
+    expect(sent).toEqual([])
   })
 })

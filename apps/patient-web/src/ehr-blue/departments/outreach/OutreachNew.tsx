@@ -107,8 +107,11 @@ const FIELD_ID: Record<CaseField, string> = {
 export interface OutreachGroupForm {
   readonly name: string
   readonly queue: (entry: Pick<PendingRegistration, 'localCommandId' | 'temporaryPatientId' | 'input'>) => Promise<void>
-  /** Takes a registration off this device: Health ID took it, or refused it while the person is still here to correct it. */
-  readonly dequeue: (localCommandId: string) => Promise<void>
+  /**
+   * Takes a registration off this device: Health ID took it (`created`, the case it made: health checks kept for it go
+   * to that case), or refused it while the person is still here to correct it (health checks kept for it stay here).
+   */
+  readonly dequeue: (localCommandId: string, created?: OutreachCase) => Promise<void>
   /** Claims a registration for sending (offlineQueue.ts claimSend): null while another sender has it. */
   readonly claim: (localCommandId: string) => Promise<(() => void) | null>
   /** A registration was kept on this device, and why it could not be sent: the form is cleared for the next person. */
@@ -381,7 +384,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
     try {
       const created = await staffApi.createOutreachCase(facilityId, input, command)
       // Taken by Health ID (or the registration it already made for this command): off this device before it is listed.
-      if (kept) await group?.dequeue(command.localCommandId).catch(() => undefined)
+      if (kept) await group?.dequeue(command.localCommandId, created).catch(() => undefined)
       attempt.current = null
       clearForm(element)
       release?.()

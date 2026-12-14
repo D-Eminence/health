@@ -7,7 +7,7 @@ import {
   CHECKS_ORPHANED, fieldNamedIn, outOfRangeText, sameInput, screeningInputOf, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_NOT_ALLOWED,
   SCREENING_NOT_FOUND, SCREENING_OUT_OF_RANGE, SCREENING_REDACTED, type KeptScreeningForm,
 } from './screening'
-import { claimStorageLock } from './tabMemory'
+import { claimStorageLock, onForgetOutreachTab } from './tabMemory'
 
 /**
  * A failure of this device's queue, reported by a fixed code and nothing else (never an entry, a name or an id): the
@@ -27,11 +27,14 @@ function removeQuietly(store: OutreachQueueStore, id: string): Promise<void> {
   return store.remove(id).catch(() => queueFailed('OUTREACH_QUEUE_REMOVE_FAILED'))
 }
 
-/** The queue's entries, or none (reported) when they cannot be read. */
-function listOrNone(store: OutreachQueueStore): Promise<PendingRegistration[]> {
+/**
+ * The queue's entries, or null (reported) when they cannot be read: never an empty list in its place, since health
+ * checks are judged against it (a registration missing from a list that failed to load is not gone).
+ */
+function listOrNone(store: OutreachQueueStore): Promise<PendingRegistration[] | null> {
   return store.list().catch(() => {
     queueFailed('OUTREACH_QUEUE_READ_FAILED')
-    return [] as PendingRegistration[]
+    return null
   })
 }
 
@@ -212,6 +215,8 @@ export interface PendingHealthChecks {
   readonly attempted: boolean
   /** When first kept on this device: saving again never starts its 14 days again. */
   readonly savedAt: string
+  /** When last saved on this device (absent on entries kept before it was added): which of two saves is newer. */
+  readonly keptAt?: string
   /** 'clash': someone else saved first, so it is never sent by itself; 'refused': Health ID said no, with why (page text). */
   readonly state: 'waiting' | 'clash' | 'refused'
   readonly refusal?: string
@@ -346,8 +351,14 @@ export interface HealthChecksSave {
  */
 export async function keepHealthChecks(save: HealthChecksSave): Promise<{ entry: PendingHealthChecks; durable: boolean }> {
   const store = await outreachChecksStore()
+  // The registration was sent from this page while its health checks were being typed: they go to the case it made.
+  const typedFor = save.target
+  const madeAs = 'localCommandId' in typedFor ? sentAs.get(typedFor.localCommandId) : undefined
+  if (madeAs) save = { ...save, target: { caseId: madeAs } }
   const entry = await store.change(all => {
+    // Kept already for the case, or still under the registration it was typed for (not rewritten yet): one entry either way.
     const existing = all.find(other => sameChecks(other, save.accountId, save.facilityId, save.target))
+      ?? (madeAs ? all.find(other => sameChecks(other, save.accountId, save.facilityId, typedFor)) : undefined)
     const sameKey = existing?.idempotencyKey === save.idempotencyKey
     const previous = existing && !sameKey && existing.attempted
       ? { input: existing.input, idempotencyKey: existing.idempotencyKey, version: existing.baseVersion === 'unknown' ? null : existing.baseVersion }
@@ -359,6 +370,7 @@ export async function keepHealthChecks(save: HealthChecksSave): Promise<{ entry:
       ...(previous ? { previous } : {}),
       attempted: sameKey ? existing.attempted || save.attempted : save.attempted,
       savedAt: existing?.savedAt ?? new Date().toISOString(),
+      keptAt: new Date().toISOString(),
       state: existing?.state === 'clash' ? 'clash' : 'waiting',
     }
     return { put: [next], result: next }
@@ -386,15 +398,25 @@ export async function checksKeptDurably(): Promise<boolean> {
   }
 }
 
-/** One entry as kept now, or null (gone, or unreadable). Never throws. */
-export async function healthChecksEntry(entryId: string): Promise<PendingHealthChecks | null> {
+/**
+ * One entry as kept now: 'kept' with it; 'gone', and whether this page saw Health ID take it (`sent`; another tab's
+ * send, a removal or the sweep say false); or 'unreadable' when the store can't be read just now. Never throws.
+ */
+export async function healthChecksEntry(entryId: string): Promise<
+  { readonly kind: 'kept'; readonly entry: PendingHealthChecks } | { readonly kind: 'gone'; readonly sent: boolean } | { readonly kind: 'unreadable' }> {
   try {
     const store = await outreachChecksStore()
-    return (await listChecksOrNone(store)).find(entry => entry.entryId === entryId) ?? null
+    const entry = (await store.list()).find(other => other.entryId === entryId)
+    return entry ? { kind: 'kept', entry } : { kind: 'gone', sent: sentChecks.has(entryId) }
   } catch {
-    return null
+    checksFailed('OUTREACH_CHECKS_READ_FAILED')
+    return { kind: 'unreadable' }
   }
 }
+
+/** The health checks Health ID took from this page, by entry id (random ids only, in this page's memory): said as sent. */
+const sentChecks = new Set<string>()
+onForgetOutreachTab(() => sentChecks.clear())
 
 /** Takes one registration's health checks off this device (saved with signal, or removed by the person). Never throws. */
 export async function removeHealthChecksFor(accountId: string, facilityId: string, target: HealthChecksTarget): Promise<void> {
@@ -405,6 +427,29 @@ export async function removeHealthChecksFor(accountId: string, facilityId: strin
     checksFailed('OUTREACH_CHECKS_REMOVE_FAILED')
   }
   queueChanged()
+}
+
+/**
+ * Moves health checks that can't be sent where they are (their registration was not accepted, or is no longer on this
+ * phone) to another registration still waiting on this phone: the person registered again. They are sent after it, as
+ * a first save with a new key (never sent before: health checks for a registration on this phone go only once it is on
+ * Health ID). Answers 'moved', 'taken' when that registration has health checks kept already (nothing is merged into
+ * someone's own), or 'gone'. Throws when the store can't be written.
+ */
+export async function moveHealthChecks(accountId: string, facilityId: string, entryId: string,
+  to: Pick<PendingRegistration, 'localCommandId' | 'temporaryPatientId' | 'input'>): Promise<'moved' | 'taken' | 'gone'> {
+  const store = await outreachChecksStore()
+  const target: HealthChecksTarget = { localCommandId: to.localCommandId, temporaryPatientId: to.temporaryPatientId }
+  const outcome = await store.change<'moved' | 'taken' | 'gone'>(all => {
+    const entry = all.find(other => other.entryId === entryId && other.accountId === accountId && other.facilityId === facilityId)
+    if (!entry || !('localCommandId' in entry.target)) return { result: 'gone' }
+    if (all.some(other => other.entryId !== entryId && sameChecks(other, accountId, facilityId, target))) return { result: 'taken' }
+    const { refusal: _refusal, previous: _previous, ...rest } = entry
+    return { put: [{ ...rest, target, personName: to.input.fullName, idempotencyKey: crypto.randomUUID(), baseVersion: null, base: null,
+      attempted: false, keptAt: new Date().toISOString(), state: 'waiting' }], result: 'moved' }
+  })
+  queueChanged()
+  return outcome
 }
 
 /** Removes entries by id from `store`, reported when it fails; never throws. */
@@ -716,9 +761,17 @@ type RoundCounts = Omit<QueueSyncResult, 'left' | 'checksLeft'>
 const triedUnavailable = new Map<string, number>()
 let sendRounds = 0
 
-/** Forgets which registrations Health ID couldn't take (the tests start each case afresh with it). */
+/**
+ * The case Health ID made for each registration sent from this page, by command id: health checks typed for it while it
+ * was being sent go to that case. Ids only, in this page's memory, forgotten on sign-out.
+ */
+const sentAs = new Map<string, string>()
+onForgetOutreachTab(() => sentAs.clear())
+
+/** Forgets which registrations Health ID couldn't take, and which were sent (the tests start each case afresh with it). */
 export function forgetOutreachSendOrder(): void {
   triedUnavailable.clear()
+  sentAs.clear()
   sendRounds = 0
 }
 
@@ -776,7 +829,7 @@ type Mine = (entry: { readonly accountId: string; readonly facilityId: string })
 async function sendQueued(store: OutreachQueueStore, checks: HealthChecksStore | null, mine: Mine, onCreated: (created: OutreachCase) => void,
   onChecksSent: (caseId: string) => void, round: Round): Promise<void> {
   const { tried } = round
-  const queued = (await listOrNone(store)).filter(entry => mine(entry) && entry.state === 'waiting')
+  const queued = ((await listOrNone(store)) ?? []).filter(entry => mine(entry) && entry.state === 'waiting')
     .sort((a, b) => (tried.get(a.localCommandId) ?? 0) - (tried.get(b.localCommandId) ?? 0) || a.savedAt.localeCompare(b.savedAt))
   for (const [index, entry] of queued.entries()) {
     // Being sent already, from the form or another tab: left to that send.
@@ -792,6 +845,7 @@ async function sendQueued(store: OutreachQueueStore, checks: HealthChecksStore |
         { localCommandId: entry.localCommandId, temporaryPatientId: entry.temporaryPatientId })
       tried.delete(entry.localCommandId)
       round.unavailableInARow = 0
+      sentAs.set(entry.localCommandId, created.id)
       if (checks) {
         try {
           attached = await attachChecks(checks, entry, created.id)
@@ -827,15 +881,61 @@ async function sendQueued(store: OutreachQueueStore, checks: HealthChecksStore |
   }
 }
 
-/** Rewrites a registration's health checks to name the case Health ID made (and answers them, with any already rewritten). */
-function attachChecks(checks: HealthChecksStore, registration: PendingRegistration, caseId: string): Promise<PendingHealthChecks[]> {
+/** When an entry was last saved here: which of two is newer. */
+const keptStamp = (entry: PendingHealthChecks) => entry.keptAt ?? entry.savedAt
+
+/** A body sent (or perhaps sent) earlier, to look for before a newer one goes. */
+function sentBefore(entry: PendingHealthChecks): PendingHealthChecks['previous'] {
+  return entry.attempted
+    ? { input: entry.input, idempotencyKey: entry.idempotencyKey, version: entry.baseVersion === 'unknown' ? null : entry.baseVersion }
+    : entry.previous
+}
+
+/**
+ * Two entries for one case (one rewritten from its registration, one saved for the case meanwhile): one, under the
+ * case's entry id, holding the newer save with its key, and an earlier send of the other to look for first. Its 14
+ * days run from the earlier of the two.
+ */
+function mergeChecks(onCase: PendingHealthChecks, moved: PendingHealthChecks): PendingHealthChecks {
+  const [newer, older] = keptStamp(moved) > keptStamp(onCase) ? [moved, onCase] : [onCase, moved]
+  const { previous: _previous, refusal: _refusal, ...rest } = newer
+  const previous = newer.previous ?? (older.idempotencyKey === newer.idempotencyKey ? undefined : sentBefore(older))
+  return { ...rest, ...(previous ? { previous } : {}), ...(newer.refusal ? { refusal: newer.refusal } : {}), entryId: onCase.entryId,
+    target: onCase.target, savedAt: onCase.savedAt < moved.savedAt ? onCase.savedAt : moved.savedAt }
+}
+
+/**
+ * Rewrites a registration's health checks to name the case Health ID made (and answers them, with any already rewritten):
+ * one entry per case, merged into one already kept for it. Ones said to have lost their registration (it could not be
+ * read once) wait again: it was there after all.
+ */
+function attachChecks(checks: HealthChecksStore, registration: Pick<PendingRegistration, 'accountId' | 'facilityId' | 'localCommandId'>,
+  caseId: string): Promise<PendingHealthChecks[]> {
   return checks.change(all => {
     const own = all.filter(entry => entry.accountId === registration.accountId && entry.facilityId === registration.facilityId)
     const moved = own.filter(entry => 'localCommandId' in entry.target && entry.target.localCommandId === registration.localCommandId)
-      .map(entry => ({ ...entry, target: { caseId } }))
-    const already = own.filter(entry => 'caseId' in entry.target && entry.target.caseId === caseId)
-    return { put: moved, result: [...moved, ...already] }
+      .map(entry => found(entry))
+    let onCase = own.find(entry => 'caseId' in entry.target && entry.target.caseId === caseId)
+    const put: PendingHealthChecks[] = []
+    const remove: string[] = []
+    for (const entry of moved) {
+      if (onCase) {
+        onCase = mergeChecks(onCase, entry)
+        remove.push(entry.entryId)
+      } else {
+        onCase = { ...entry, target: { caseId } }
+      }
+    }
+    if (moved.length && onCase) put.push(onCase)
+    return { put, remove, result: onCase ? [onCase] : [] }
   })
+}
+
+/** Health checks said to have lost their registration, found again: waiting as before. */
+function found(entry: PendingHealthChecks): PendingHealthChecks {
+  if (!(entry.state === 'refused' && entry.refusal === CHECKS_ORPHANED)) return entry
+  const { refusal: _orphaned, ...rest } = entry
+  return { ...rest, state: 'waiting' }
 }
 
 /** Sends the health checks that wait for registrations Health ID holds, oldest first (one it couldn't take after the others). */
@@ -929,8 +1029,10 @@ async function deliverChecks(store: HealthChecksStore, entry: PendingHealthCheck
       if (read && sameInput(held, entry.input)) { await settleChecks(store, entry, read); return { kind: 'sent', screening: read } }
       if (entry.previous && read && sameInput(held, entry.previous.input) && (read.version ?? 0) !== (entry.previous.version ?? 0)) baseVersion = read.version
       if (baseVersion === 'unknown') {
-        if (read) { await markChecks(store, entry, { state: 'clash' }); return { kind: 'clash', screening: read } }
-        baseVersion = null
+        // What Health ID holds is what these were typed on (this volunteer's own save, say): they go on its version.
+        if (read && entry.base && sameInput(held, entry.base)) baseVersion = read.version
+        else if (read) { await markChecks(store, entry, { state: 'clash' }); return { kind: 'clash', screening: read } }
+        else baseVersion = null
       }
     }
     // Marked as sent before it is: an answer lost from here on means it may be stored.
@@ -969,7 +1071,7 @@ function settleChecks(store: HealthChecksStore, entry: PendingHealthChecks, scre
   return store.change(all => {
     const now = all.find(other => other.entryId === entry.entryId)
     if (!now) return { result: undefined }
-    if (now.idempotencyKey === entry.idempotencyKey) return { remove: [now.entryId], result: undefined }
+    if (now.idempotencyKey === entry.idempotencyKey) { sentChecks.add(now.entryId); return { remove: [now.entryId], result: undefined } }
     const { previous: _gone, ...rest } = now
     return { put: [{ ...rest, baseVersion: screening.version, base: screeningInputOf(screening) }], result: undefined }
   })
@@ -1078,12 +1180,16 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
   /**
    * Reads this account's entries here again, oldest first, and answers them. The registrations are read before the
    * health checks: a registration sent rewrites its health checks before it goes, so health checks still naming a
-   * registration that is gone are left over (deleted, or past its 14 days), and say so.
+   * registration that is gone are left over (deleted, or past its 14 days), and say so. That is judged only from a list
+   * of registrations actually read, from where the health checks are kept too (not one kept in memory for this page
+   * while the health checks are in IndexedDB): a list that failed to load says nothing about what is gone. Health checks
+   * said so whose registration is listed again wait again.
    */
   const reload = useCallback(async () => {
     const store = await outreachQueueStore()
     setDurable(store.durable)
-    const all = await listOrNone(store)
+    const read = await listOrNone(store)
+    const all = read ?? []
     // Nothing waits longer than 14 days on a device, whoever saved it.
     const expired = all.filter(entry => queueEntryExpired(entry))
     await Promise.all(expired.map(entry => removeQuietly(store, entry.localCommandId)))
@@ -1094,17 +1200,19 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     setChecksDurable(checksStore.durable)
     const gone = new Set(expired.map(entry => entry.localCommandId))
     const present = new Set(all.filter(entry => !gone.has(entry.localCommandId)).map(entry => entry.localCommandId))
+    const judged = read !== null && (store.durable || !checksStore.durable)
     const allChecks = await listChecksOrNone(checksStore)
     const stale = allChecks.filter(entry => queueEntryExpired(entry) || ('localCommandId' in entry.target && gone.has(entry.target.localCommandId)))
     await removeChecksQuietly(checksStore, stale.map(entry => entry.entryId))
-    const orphaned = new Set(allChecks.filter(entry => mine(entry) && !stale.includes(entry) && 'localCommandId' in entry.target
-      && !present.has(entry.target.localCommandId) && !(entry.state === 'refused' && entry.refusal === CHECKS_ORPHANED)).map(entry => entry.entryId))
-    if (orphaned.size) {
-      await checksStore.change(now => ({ put: now.filter(entry => orphaned.has(entry.entryId) && 'localCommandId' in entry.target)
-        .map(entry => ({ ...entry, state: 'refused' as const, refusal: CHECKS_ORPHANED })), result: undefined }))
+    const isOrphaned = (entry: PendingHealthChecks) => entry.state === 'refused' && entry.refusal === CHECKS_ORPHANED
+    const changed = new Set(judged ? allChecks.filter(entry => mine(entry) && !stale.includes(entry) && 'localCommandId' in entry.target
+      && present.has(entry.target.localCommandId) === isOrphaned(entry)).map(entry => entry.entryId) : [])
+    if (changed.size) {
+      await checksStore.change(now => ({ put: now.filter(entry => changed.has(entry.entryId) && 'localCommandId' in entry.target)
+        .map(entry => (isOrphaned(entry) ? found(entry) : { ...entry, state: 'refused' as const, refusal: CHECKS_ORPHANED })), result: undefined }))
         .catch(() => checksFailed('OUTREACH_CHECKS_READ_FAILED'))
     }
-    const listedChecks = (orphaned.size ? await listChecksOrNone(checksStore) : allChecks)
+    const listedChecks = (changed.size ? await listChecksOrNone(checksStore) : allChecks)
       .filter(entry => mine(entry) && !stale.some(other => other.entryId === entry.entryId)).sort((a, b) => a.savedAt.localeCompare(b.savedAt))
     setChecks(listedChecks)
     return { registrations: listed, checks: listedChecks }
@@ -1139,6 +1247,31 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     if (!accountId) return
     const store = await outreachQueueStore()
     await store.put({ ...entry, accountId, facilityId, savedAt: new Date().toISOString(), state: 'waiting' })
+    await reload()
+  }, [accountId, facilityId, reload])
+
+  /**
+   * The form's send: Health ID took the registration (`caseId`, the case it made), so its health checks kept here are
+   * rewritten to name that case, and only then is it taken off this device (as a round does), and they are sent with
+   * the next round; or Health ID refused it (no `caseId`), and it goes, its health checks kept here, for the volunteer
+   * to move to the person's new registration or write down. A rewrite that fails leaves the registration here, to be
+   * sent again (registered once) and rewritten then.
+   */
+  const settle = useCallback(async (localCommandId: string, caseId?: string) => {
+    if (!accountId) return
+    const store = await outreachQueueStore()
+    if (caseId) {
+      sentAs.set(localCommandId, caseId)
+      const checksStore = await outreachChecksStore()
+      try {
+        await attachChecks(checksStore, { accountId, facilityId, localCommandId }, caseId)
+      } catch {
+        checksFailed('OUTREACH_CHECKS_READ_FAILED')
+        await reload()
+        return
+      }
+    }
+    await store.remove(localCommandId)
     await reload()
   }, [accountId, facilityId, reload])
 
@@ -1189,5 +1322,5 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     return () => window.clearInterval(timer)
   }, [accountId, anyWaiting, sync])
 
-  return { entries, checks, durable, checksDurable, syncing, sync, add, discard, discardChecks }
+  return { entries, checks, durable, checksDurable, syncing, sync, add, settle, discard, discardChecks }
 }
