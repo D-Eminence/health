@@ -48,7 +48,30 @@ function serve(routes: Record<string, Answer[]>) {
   return sent
 }
 
+/** This browser's other tabs, as BroadcastChannel connects them: a channel never hears its own messages. */
+class TabBus extends EventTarget {
+  static open = new Set<TabBus>()
+  constructor(readonly name: string) { super(); TabBus.open.add(this) }
+  postMessage(data: unknown) {
+    for (const other of TabBus.open) {
+      if (other !== this && other.name === this.name) setTimeout(() => other.dispatchEvent(new MessageEvent('message', { data })), 0)
+    }
+  }
+  close() { TabBus.open.delete(this) }
+}
+/** Another tab of this browser says the browser's session changed (a sign-out there, say). */
+const anotherTab = async () => { await act(async () => { new TabBus('hid-session-change').postMessage('changed'); await new Promise(resolve => setTimeout(resolve, 0)) }) }
+/** What a sign-out in another tab leaves in this browser's shared storage: no facts and, for "Sign out of this device", the account kept. */
+const signedOutInAnotherTab = (offline: boolean) => {
+  localStorage.removeItem(OUTREACH_SNAPSHOT_KEY)
+  if (offline) localStorage.setItem(OFFLINE_SIGN_OUT_KEY, JSON.stringify({ version: 1, actorId: 'staff-demo-1' }))
+}
+const SIGNED_OUT_HERE = 'Signed out of this device'
+const ENDS_WITH_SIGNAL = 'Your session ends with Health ID the next time the EHR opens here with signal.'
+const SIGNED_OUT_ELSEWHERE = 'You signed out, or your session ended, in another tab. Sign in again once there is signal.'
+
 beforeEach(async () => {
+  TabBus.open.clear()
   host.site = 'outreach'
   // Nothing a last test's page wrote after its own afterEach (it is unmounted only then) reaches this one.
   localStorage.clear()
@@ -207,6 +230,37 @@ describe('opening Outreach with no signal', () => {
     // Health ID said the session ended: the facts go, so nothing opens "No signal" mode for it again. What waits on
     // the phone stays (offlineQueue.ts) and is sent once the same account signs in.
     expect(readOutreachSnapshot()).toBeNull()
+  })
+
+  it('closes when a sign-out in another tab of this browser deletes the facts, and says so (second review, finding 1)', async () => {
+    vi.stubGlobal('BroadcastChannel', TabBus)
+    keepFacts()
+    await store.put({ localCommandId: 'cmd-earlier', temporaryPatientId: 'tmp_earlier', accountId: 'staff-demo-1', facilityId: 'group-1',
+      input: { fullName: 'Bola Adewale', sex: 'female', ageYears: 41, campaignId: CAMPAIGN.id }, savedAt: new Date(NOW - 60_000).toISOString(), state: 'waiting' })
+    online.value = false
+    serve({ [SESSION]: [noNetwork, noNetwork, noNetwork, noNetwork] })
+    await openStaffApp('/provider/outreach')
+    expect(within(await screen.findByRole('region', { name: 'Saved on this device' })).getByText('Bola Adewale')).toBeTruthy()
+    signedOutInAnotherTab(false)
+    await anotherTab()
+    expect(await screen.findByRole('heading', { level: 1, name: SIGNED_OUT_HERE }, { timeout: 5000 })).toBeTruthy()
+    expect(screen.getByText(SIGNED_OUT_ELSEWHERE)).toBeTruthy()
+    expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull()
+    expect(screen.queryByText('Bola Adewale')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'New registration' })).toBeNull()
+  })
+
+  it('stays open when another tab\'s change leaves the facts of the account it shows', async () => {
+    vi.stubGlobal('BroadcastChannel', TabBus)
+    keepFacts()
+    online.value = false
+    const sent = serve({})
+    await openStaffApp('/provider/outreach')
+    await screen.findByText(/No signal. You can keep registering/)
+    await anotherTab()
+    await act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: OUTREACH_SNAPSHOT_KEY })) })
+    expect(screen.getByText(/No signal. You can keep registering/)).toBeTruthy()
+    expect(sent).toEqual([])
   })
 })
 
@@ -680,7 +734,12 @@ describe('the hospital EHR opened with no signal', () => {
       await openStaffApp('/provider/clinical')
       await screen.findByText(/No signal. You can keep registering/)
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign out of this device' })) })
-      expect(await screen.findByRole('heading', { name: 'Session unavailable' }, { timeout: 5000 })).toBeTruthy()
+      // Said plainly (second review, finding 4), never the generic "Session unavailable".
+      expect(await screen.findByRole('heading', { level: 1, name: SIGNED_OUT_HERE }, { timeout: 5000 })).toBeTruthy()
+      expect(screen.getByText(ENDS_WITH_SIGNAL)).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Sign in again' })).toBeTruthy()
+      expect(screen.queryByRole('heading', { name: 'Session unavailable' })).toBeNull()
+      expect(document.title).toBe('Signed out · Health ID Provider')
       expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull()
       expect(readOutreachSnapshot()).toBeNull()
       // Only the account id waits for the sign-out to reach Health ID.
@@ -716,7 +775,7 @@ describe('the hospital EHR opened with no signal', () => {
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign out of this device' })) })
       const question = await screen.findByRole('alertdialog', { name: 'Sign out?' })
       await act(async () => { fireEvent.click(within(question).getByRole('button', { name: 'Sign out and delete them' })) })
-      expect(await screen.findByRole('heading', { name: 'Session unavailable' }, { timeout: 5000 })).toBeTruthy()
+      expect(await screen.findByRole('heading', { level: 1, name: SIGNED_OUT_HERE }, { timeout: 5000 })).toBeTruthy()
       expect(await store.list()).toEqual([])
       expect(readOutreachSnapshot()).toBeNull()
     })
@@ -729,9 +788,10 @@ describe('the hospital EHR opened with no signal', () => {
       await openStaffApp('/provider/clinical')
       await screen.findByText(/No signal. You can keep registering/)
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign out of this device' })) })
-      await screen.findByRole('heading', { name: 'Session unavailable' }, { timeout: 5000 })
+      await screen.findByRole('heading', { level: 1, name: SIGNED_OUT_HERE }, { timeout: 5000 })
       online.value = true
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })) })
+      // The way to sign in again: with signal, the session is ended on Health ID first, then the sign-in opens.
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign in again' })) })
       await waitFor(() => expect(where()).toBe('/provider/sign-in'), { timeout: 5000 })
       expect(sent.filter(request => request.route === 'POST /api/v1/auth/logout')).toHaveLength(1)
       expect(localStorage.getItem(OFFLINE_SIGN_OUT_KEY)).toBeNull()
@@ -749,6 +809,168 @@ describe('the hospital EHR opened with no signal', () => {
       await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('signed-out'))
       expect(sent.filter(request => request.route === 'POST /api/v1/auth/logout')).toHaveLength(1)
       expect(localStorage.getItem(OFFLINE_SIGN_OUT_KEY)).toBeNull()
+    })
+
+    it('"Stay signed in" at a sign-out with signal keeps the facts (second review, finding 2)', async () => {
+      hospitalFacts()
+      await waitingHere()
+      const sent = serve({ [SESSION]: [member] })
+      const { StaffProvider, useStaff } = await import('../../../../staff/App')
+      function Probe() {
+        const { state, signOut, signOutQuestion, answerSignOut } = useStaff()
+        return <div><output data-testid="status">{state.status}</output><output data-testid="asked">{String(signOutQuestion?.waiting ?? 'none')}</output>
+          <button type="button" onClick={() => { void signOut() }}>Sign out</button>
+          <button type="button" onClick={() => answerSignOut('stay')}>Stay signed in</button></div>
+      }
+      render(<MemoryRouter><StaffProvider><Probe /></StaffProvider></MemoryRouter>)
+      await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('ready'))
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign out' })) })
+      await waitFor(() => expect(screen.getByTestId('asked').textContent).toBe('1'))
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stay signed in' })) })
+      await waitFor(() => expect(screen.getByTestId('asked').textContent).toBe('none'))
+      expect(screen.getByTestId('status').textContent).toBe('ready')
+      // Nothing was signed out: the facts stay for this account, and Health ID was not asked.
+      expect(readOutreachSnapshot()).toMatchObject({ actorId: 'staff-demo-1' })
+      expect(sent.filter(request => request.route === 'POST /api/v1/auth/logout')).toEqual([])
+      expect(await store.list()).toHaveLength(1)
+    })
+
+    it('"Sign out of this device" goes ahead when signal comes back while the device is read (second review, finding 3)', async () => {
+      hospitalFacts()
+      online.value = false
+      const sent = serve({ [SESSION]: [nurseSession, nurseSession, nurseSession], 'POST /api/v1/auth/logout': [() => new Response(null, { status: 204 })] })
+      // Opened on the EHR's Outreach page: the hand-back reads the session at once, without reading the device first.
+      await openStaffApp('/provider/outreach')
+      await screen.findByText(/No signal. You can keep registering/)
+      // The sign-out's read of this device's registrations waits until the test lets it go.
+      const list = store.list.bind(store)
+      let release!: () => void
+      const held = new Promise<void>(resolve => { release = resolve })
+      let reads = 0
+      store.list = async () => { reads += 1; await held; return list() }
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign out of this device' })) })
+      await waitFor(() => expect(reads).toBe(1))
+      // Meanwhile signal comes back, and "No signal" mode hands back: the session is read (and opens) before the sign-out goes on.
+      online.value = true
+      await act(async () => { window.dispatchEvent(new Event('online')) })
+      await waitFor(() => expect(sent.filter(request => request.route === SESSION).length).toBeGreaterThanOrEqual(1))
+      await waitFor(() => expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull())
+      await act(async () => { release() })
+      // The sign-out asked for still happens: the session is ended on Health ID, and the sign-in opens.
+      await waitFor(() => expect(where()).toBe('/provider/sign-in'), { timeout: 5000 })
+      expect(sent.filter(request => request.route === 'POST /api/v1/auth/logout')).toHaveLength(1)
+      expect(readOutreachSnapshot()).toBeNull()
+      expect(localStorage.getItem(OFFLINE_SIGN_OUT_KEY)).toBeNull()
+    })
+
+    describe('other tabs of this browser (second review, finding 1)', () => {
+      it('"Sign out of this device" in another tab closes this tab\'s "No signal" Outreach and its waiting registrations', async () => {
+        vi.stubGlobal('BroadcastChannel', TabBus)
+        hospitalFacts()
+        await waitingHere()
+        online.value = false
+        const sent = serve({ [SESSION]: [noNetwork, noNetwork, noNetwork, noNetwork] })
+        await openStaffApp('/provider/clinical')
+        expect(within(await screen.findByRole('region', { name: 'Saved on this device' })).getByText('Bola Adewale')).toBeTruthy()
+        signedOutInAnotherTab(true)
+        await anotherTab()
+        expect(await screen.findByRole('heading', { level: 1, name: SIGNED_OUT_HERE }, { timeout: 5000 })).toBeTruthy()
+        expect(screen.getByText(ENDS_WITH_SIGNAL)).toBeTruthy()
+        expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull()
+        expect(screen.queryByText('Bola Adewale')).toBeNull()
+        expect(screen.queryByRole('button', { name: 'New registration' })).toBeNull()
+        expect(sent.filter(request => request.route === 'POST /api/v1/auth/logout')).toEqual([])
+        // What waits stays on the device, for that account only, as at the sign-out itself.
+        expect(await store.list()).toHaveLength(1)
+      })
+
+      it('closes on the storage change alone, where the browser has no channel between tabs', async () => {
+        vi.stubGlobal('BroadcastChannel', undefined)
+        hospitalFacts()
+        await waitingHere()
+        online.value = false
+        serve({ [SESSION]: [noNetwork, noNetwork, noNetwork, noNetwork] })
+        await openStaffApp('/provider/clinical')
+        await screen.findByText('Bola Adewale')
+        signedOutInAnotherTab(true)
+        await act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: OUTREACH_SNAPSHOT_KEY })) })
+        expect(await screen.findByRole('heading', { level: 1, name: SIGNED_OUT_HERE }, { timeout: 5000 })).toBeTruthy()
+        expect(screen.queryByText('Bola Adewale')).toBeNull()
+      })
+
+      it('a sign-out with signal in another tab closes this tab\'s "No signal" Outreach too', async () => {
+        vi.stubGlobal('BroadcastChannel', TabBus)
+        hospitalFacts()
+        await waitingHere()
+        online.value = false
+        serve({ [SESSION]: [noNetwork, noNetwork, noNetwork, noNetwork] })
+        await openStaffApp('/provider/clinical')
+        await screen.findByText('Bola Adewale')
+        signedOutInAnotherTab(false)
+        await anotherTab()
+        expect(await screen.findByRole('heading', { level: 1, name: SIGNED_OUT_HERE }, { timeout: 5000 })).toBeTruthy()
+        expect(screen.getByText(SIGNED_OUT_ELSEWHERE)).toBeTruthy()
+        expect(screen.queryByText('Bola Adewale')).toBeNull()
+      })
+
+      it('a sign-out with signal in another tab, heard with signal here: the sign-in opens', async () => {
+        vi.stubGlobal('BroadcastChannel', TabBus)
+        hospitalFacts()
+        online.value = false
+        serve({ [SESSION]: [() => json({ code: 'UNAUTHENTICATED', detail: 'Sign in.' }, 401)],
+          'POST /api/v1/auth/refresh': [() => json({ code: 'UNAUTHENTICATED', detail: 'Sign in.' }, 401)] })
+        await openStaffApp('/provider/clinical')
+        await screen.findByText(/No signal. You can keep registering/)
+        online.value = true
+        signedOutInAnotherTab(false)
+        await anotherTab()
+        await waitFor(() => expect(where()).toBe('/provider/sign-in'), { timeout: 5000 })
+      })
+
+      const openWithSignal = async (routes: Record<string, Answer[]>) => {
+        vi.stubGlobal('BroadcastChannel', TabBus)
+        hospitalFacts()
+        const sent = serve({ [SESSION]: [member], ...routes })
+        await openStaffApp('/provider/clinical')
+        await waitFor(() => expect(screen.queryByRole('heading', { name: 'Checking your secure session…' })).toBeNull())
+        expect(screen.queryByRole('heading', { level: 1, name: SIGNED_OUT_HERE })).toBeNull()
+        const workspace = document.querySelector('main')
+        expect(workspace).toBeTruthy()
+        return sent
+      }
+
+      it('a workspace open since before the outage, with no signal now: closed as signed out on this device, nothing sent', async () => {
+        const sent = await openWithSignal({})
+        online.value = false
+        signedOutInAnotherTab(true)
+        await anotherTab()
+        expect(await screen.findByRole('heading', { level: 1, name: SIGNED_OUT_HERE }, { timeout: 5000 })).toBeTruthy()
+        expect(screen.getByText(ENDS_WITH_SIGNAL)).toBeTruthy()
+        // The workspace is gone, not merely hidden behind a lock.
+        expect(screen.queryByRole('heading', { name: 'We could not confirm your session' })).toBeNull()
+        expect(document.querySelectorAll('[hidden]')).toHaveLength(0)
+        expect(sent.filter(request => request.route === 'POST /api/v1/auth/logout')).toEqual([])
+        expect(localStorage.getItem(OFFLINE_SIGN_OUT_KEY)).not.toBeNull()
+      })
+
+      it('a workspace open since before the outage, with no answer to the sign-out: closed as signed out on this device', async () => {
+        const sent = await openWithSignal({ 'POST /api/v1/auth/logout': [noNetwork, noNetwork, noNetwork, noNetwork] })
+        signedOutInAnotherTab(true)
+        await anotherTab()
+        expect(await screen.findByRole('heading', { level: 1, name: SIGNED_OUT_HERE }, { timeout: 5000 })).toBeTruthy()
+        expect(document.querySelectorAll('[hidden]')).toHaveLength(0)
+        expect(sent.filter(request => request.route === 'POST /api/v1/auth/logout').length).toBeGreaterThanOrEqual(1)
+        expect(localStorage.getItem(OFFLINE_SIGN_OUT_KEY)).not.toBeNull()
+      })
+
+      it('a workspace open with signal: its session is ended on Health ID, and the sign-in opens', async () => {
+        const sent = await openWithSignal({ 'POST /api/v1/auth/logout': [() => new Response(null, { status: 204 })] })
+        signedOutInAnotherTab(true)
+        await anotherTab()
+        await waitFor(() => expect(where()).toBe('/provider/sign-in'), { timeout: 5000 })
+        expect(sent.filter(request => request.route === 'POST /api/v1/auth/logout')).toHaveLength(1)
+        expect(localStorage.getItem(OFFLINE_SIGN_OUT_KEY)).toBeNull()
+      })
     })
   })
 

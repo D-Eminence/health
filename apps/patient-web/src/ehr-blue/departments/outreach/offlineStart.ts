@@ -28,7 +28,8 @@ import { isOutreachGroup } from './outreachRoles'
  * session is read again in that browser. A locked EHR workspace does not prevent this: a reload with no connection opens
  * "No signal" mode from the facts. Nothing from Health ID opens. "Sign out of this device" is how a member leaves
  * during an outage; Health ID can't be told then, so only the account id is kept (OFFLINE_SIGN_OUT_KEY below) until
- * a session read with signal ends that session.
+ * a session read with signal ends that session. It reaches the browser's other tabs at once (staff/App.tsx): one in
+ * "No signal" mode whose facts are gone closes, and a workspace still open for that account is ended or closed.
  *
  * It opens only "No signal" mode (OfflineOutreach.tsx): new registrations kept on this device, and the ones waiting.
  * They go to Health ID only once the session is read again for this same account (offlineQueue.ts).

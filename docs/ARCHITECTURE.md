@@ -1099,7 +1099,22 @@ answers, and the next start-up or session check that finds that account's
 session in the browser with signal ends it on Health ID before anything opens,
 without asking anything (another person may be at the computer; anything of that
 account's still on the device stays scoped to it, as after any sign-out). Any
-other answer (no session, another account's, a sign-in) deletes that id. This
+other answer (no session, another account's, a sign-in) deletes that id. After
+"Sign out of this device" the tab says "Signed out of this device" and that the
+session ends with Health ID the next time the EHR opens there with signal, with
+"Sign in again" (which, with signal, ends that session and opens the sign-in).
+The sign-out reaches the browser's other tabs too, at once (on the channel
+between tabs, and from the storage change itself where a browser has no
+channel): another tab in "No signal" mode whose facts are gone (after "Sign out
+of this device", or a sign-out with signal, a session end or another account's
+sign-in there) closes, so it no longer lists that account's waiting
+registrations or lets anyone add to them, and runs the start-up again, which
+with no connection ends on the same "Signed out of this device" screen. A tab
+whose workspace was open for that account since before the outage closes too:
+with signal its session is ended on Health ID and the sign-in opens; with no
+signal, or no answer, it closes as signed out on this device, never left open or
+merely locked. The same code serves Health ID Outreach's own site, where a
+sign-out in one tab closes "No signal" mode in its other tabs. This
 extension needs the DPO's sign-off as well as the owner's before release. The portal's pages keep each read's last answer
 in memory for the patient signed in (`apps/patient-web/src/resourceCache.ts`),
 so a page opened again shows it at once while it reads again; it goes as that
