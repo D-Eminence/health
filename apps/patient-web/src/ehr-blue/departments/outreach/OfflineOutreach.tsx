@@ -139,9 +139,12 @@ function useSignalBack(): boolean {
         await staffApi.session()
         if (!stopped) setBack(true)
       } catch (caught) {
-        // An answer about the session (signed out, say) means there is signal. No answer at all, or Health ID
-        // unavailable just now (408, 429, 5xx, a gateway page), means "No signal" mode stays: it would only fail again.
-        if (!stopped && !noConnection(caught) && !healthIdUnavailable(caught)) setBack(true)
+        // An answer about the session (signed out, say) means there is signal. No answer at all means "No signal" mode
+        // stays. Health ID unavailable just now (408, 429, 5xx, a gateway page) keeps it too on Outreach's own site,
+        // where the start would only open it again; on the hospital EHR's site that start says "Session unavailable"
+        // with Try again instead (staff/App.tsx refresh), so it is signal there, and what is kept stays on the device.
+        const unavailableKeeps = offlineShellSite(window.location.hostname) !== 'ehr'
+        if (!stopped && !noConnection(caught) && !(unavailableKeeps && healthIdUnavailable(caught))) setBack(true)
       } finally {
         asking = false
       }

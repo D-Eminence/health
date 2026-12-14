@@ -5,7 +5,8 @@ import type * as ProductHostname from '../../../../productHostname'
 import { renderDept } from '../harness'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
-import { memoryQueueStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
+import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore, type OutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
+import { HOSPITAL_KEEP_OPEN, HOSPITAL_OPENS_OFFLINE } from '../../../../ehr-blue/departments/outreach/outreachGroup'
 import { OUTREACH_SNAPSHOT_KEY, outreachSnapshotOf, readOutreachSnapshot, saveOutreachSnapshot } from '../../../../ehr-blue/departments/outreach/offlineStart'
 
 /*
@@ -27,7 +28,7 @@ vi.mock('../../../../staff/App', async () => {
     useStaff: () => staffContext(fakeFacility(where.permissions, { id: 'group-1', name: 'Ilorin Health Volunteers', roles: where.roles })),
   }
 })
-const shell = vi.hoisted(() => ({ startOutreachShell: vi.fn(async () => undefined), keepLoadedAssets: vi.fn(async () => undefined) }))
+const shell = vi.hoisted(() => ({ startOutreachShell: vi.fn(async (): Promise<boolean> => true), keepLoadedAssets: vi.fn(async () => undefined) }))
 vi.mock('../../../../outreachShell', () => shell)
 const api = vi.hoisted(() => ({
   outreachCampaigns: vi.fn(), outreachCampaignMembers: vi.fn(), outreachCases: vi.fn(), outreachCasesPage: vi.fn(), outreachScreening: vi.fn(),
@@ -183,5 +184,59 @@ describe('the facts on the hospital EHR\'s site', () => {
     await screen.findByText('Ilorin health day')
     expect(localStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull()
     expect(shell.startOutreachShell).not.toHaveBeenCalled()
+  })
+})
+
+/*
+ * What a hospital outreach team's "Saved on this device" says about opening the EHR with no signal (review nit): the
+ * 24-hour start is promised only once this member's facts are kept on this browser and the offline app shell runs.
+ * Otherwise it says, as before, that the EHR can't be opened again with no signal.
+ */
+describe('"Saved on this device" on the hospital EHR\'s site', () => {
+  let queue: OutreachQueueStore
+  beforeEach(async () => {
+    where.site = 'ehr'
+    where.roles = ['nurse']
+    queue = { ...memoryQueueStore(), durable: true }
+    setOutreachQueueStore(queue)
+    setOutreachChecksStore({ ...memoryChecksStore(), durable: true })
+    // Still no connection for it: it stays on the device while the page is open.
+    api.createOutreachCase.mockRejectedValue(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
+    await queue.put({ localCommandId: 'cmd-1', temporaryPatientId: 'tmp_1', accountId: 'staff-demo-1', facilityId: 'group-1',
+      input: { fullName: 'Bola Adewale', sex: 'female', ageYears: 41 }, savedAt: new Date().toISOString(), state: 'waiting' })
+  })
+  afterEach(() => {
+    setOutreachChecksStore(null)
+    shell.startOutreachShell.mockResolvedValue(true)
+  })
+
+  it('says the EHR opens Outreach with no signal once the facts are kept and the offline app shell runs', async () => {
+    renderDept(<Outreach />)
+    await waitFor(() => expect(shell.startOutreachShell).toHaveBeenCalled())
+    const panel = await screen.findByRole('region', { name: 'Saved on this device' })
+    await waitFor(() => expect(panel.textContent).toContain(HOSPITAL_OPENS_OFFLINE))
+    expect(panel.textContent).not.toContain(HOSPITAL_KEEP_OPEN)
+  })
+
+  it('says it can\'t open again with no signal where the offline app shell does not run (no worker in this browser)', async () => {
+    shell.startOutreachShell.mockResolvedValue(false)
+    renderDept(<Outreach />)
+    await waitFor(() => expect(shell.startOutreachShell).toHaveBeenCalled())
+    await waitFor(() => expect(readOutreachSnapshot()).not.toBeNull())
+    const panel = await screen.findByRole('region', { name: 'Saved on this device' })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(panel.textContent).toContain(HOSPITAL_KEEP_OPEN)
+    expect(panel.textContent).not.toContain(HOSPITAL_OPENS_OFFLINE)
+  })
+
+  it('says it can\'t open again with no signal for a member who may register people but not read campaigns (no facts kept)', async () => {
+    where.permissions = ['outreach.registration.read', 'outreach.registration.write']
+    renderDept(<Outreach />)
+    const panel = await screen.findByRole('region', { name: 'Saved on this device' })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(localStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull()
+    expect(shell.startOutreachShell).not.toHaveBeenCalled()
+    expect(panel.textContent).toContain(HOSPITAL_KEEP_OPEN)
+    expect(panel.textContent).not.toContain(HOSPITAL_OPENS_OFFLINE)
   })
 })

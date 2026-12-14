@@ -991,16 +991,22 @@ else: when the session can't be read for want of a connection, and the last
 session confirmed on that browser, under 24 hours old, was this account's at a
 hospital where it may register people (`outreach.registration.write`), the EHR
 opens Outreach alone in "No signal" mode (below), from whatever EHR page was
-opened. Every department, patient record and other page of the EHR needs signal
-and says so; nothing clinical opens or is kept. Once Health ID answers, the
-session is read again and the EHR goes online on its Outreach page, which sends
-what waits. Anyone else opening the EHR with no signal gets the start-up as
+opened. Only a lack of connection opens it there (the browser offline, no
+network, or a read that timed out): a slow session read waits as before, and
+Health ID unavailable (408, 429, 5xx) says "Session unavailable" with Try again,
+so the EHR with signal behaves as before. Every department, patient record and
+other page of the EHR needs signal and says so; nothing clinical opens or is
+kept. Once Health ID answers, the session is read again and the EHR goes online
+on its Outreach page, which sends what waits, when this account kept something on
+the device there; otherwise on the page that was opened. Anyone else opening the EHR with no signal gets the start-up as
 before ("Session unavailable", or the browser's own offline page where no
 offline app shell runs). A hospital membership that only reads registrations
 opens nothing on the device. The Outreach page says so to hospital staff (the
-"Saved on this device" panel: sent while the EHR is open with signal, with no
+"Saved on this device" panel: sent while the EHR is open with signal; once the
+facts are kept on that browser and the offline app shell runs, that with no
 signal the EHR opens Outreach only for 24 hours after the session was last
-checked there, and a locked workspace keeps what is saved until Try again), and
+checked there, and otherwise, as before, that it can't open again with no
+signal; and a locked workspace keeps what is saved until Try again), and
 its numbers count what waits here only while any does.
 Hospital exposure, beyond an outreach group's: before this change a hospital
 kept nothing in the browser. Now, for every hospital membership that registers
@@ -1087,7 +1093,12 @@ content-hashed `/assets/` files are kept as they load and served from that copy.
 On the hospital EHR's site (ehr. in production and staging; owner, 14 December
 2026) the same worker and shell run, but the page registers them only from the
 Outreach page once it has kept the offline facts for a hospital outreach team
-member, so the EHR's other staff get no worker from it; there, a page opened is
+member. Nobody else's visit registers it, but once registered it stays in that
+browser profile for everyone who uses it afterwards (after sign-out, after the
+facts are deleted, after the membership ends: nothing unregisters it, as the
+same `/sw.js` is the push worker's registration), keeping only the build files;
+with no connection at all such a profile then shows the app's start ("Session
+unavailable" without facts) instead of the browser's offline page. There, a page opened is
 always the network's own answer, however slow, and the app's page last kept
 (`/provider/clinical`'s) is used only when there is no connection at all, so the
 EHR with any signal is exactly the release the network serves. Either way it

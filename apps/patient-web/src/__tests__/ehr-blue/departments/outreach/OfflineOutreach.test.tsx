@@ -473,12 +473,15 @@ describe('the hospital EHR opened with no signal', () => {
     expect(sent).toEqual([])
   })
 
-  it('once Health ID answers again, from whatever EHR page was opened, goes online on the EHR\'s Outreach page after reading the session', async () => {
+  const nurseSession = () => json({ actor: { id: 'staff-demo-1', displayName: 'Demo Nurse', roles: ['nurse'], permissions: [], facilities: [] },
+    expiresAt: '2026-11-30T12:00:00.000Z' })
+
+  it('once Health ID answers again with something kept on the device, goes online on the EHR\'s Outreach page after reading the session', async () => {
     hospitalFacts()
+    await store.put({ localCommandId: 'cmd-earlier', temporaryPatientId: 'tmp_earlier', accountId: 'staff-demo-1', facilityId: HOSPITAL.id,
+      input: { fullName: 'Bola Adewale', sex: 'female', ageYears: 41, campaignId: CAMPAIGN.id }, savedAt: new Date(NOW - 60_000).toISOString(), state: 'waiting' })
     online.value = false
-    const session = () => json({ actor: { id: 'staff-demo-1', displayName: 'Demo Nurse', roles: ['nurse'], permissions: [], facilities: [] },
-      expiresAt: '2026-11-30T12:00:00.000Z' })
-    const sent = serve({ [SESSION]: [session, session, session] })
+    const sent = serve({ [SESSION]: [nurseSession, nurseSession, nurseSession] })
     await openStaffApp('/provider/clinical')
     await screen.findByText(/No signal. You can keep registering/)
     expect(where()).toBe('/provider/clinical')
@@ -487,6 +490,72 @@ describe('the hospital EHR opened with no signal', () => {
     await waitFor(() => expect(where()).toBe('/provider/outreach'), { timeout: 5000 })
     await waitFor(() => expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull())
     expect(sent.filter(request => request.route === SESSION).length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('once Health ID answers again with nothing kept on the device, goes online on the page that was opened', async () => {
+    hospitalFacts()
+    // Another account's, and this account's at another facility: neither is this hospital's Outreach page's to send.
+    await store.put({ localCommandId: 'cmd-other', temporaryPatientId: 'tmp_other', accountId: 'staff-other', facilityId: HOSPITAL.id,
+      input: { fullName: 'Not Mine', sex: 'male', ageYears: 30 }, savedAt: new Date(NOW - 60_000).toISOString(), state: 'waiting' })
+    online.value = false
+    const sent = serve({ [SESSION]: [nurseSession, nurseSession, nurseSession] })
+    await openStaffApp('/provider/clinical')
+    await screen.findByText(/No signal. You can keep registering/)
+    online.value = true
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    await waitFor(() => expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull(), { timeout: 5000 })
+    await waitFor(() => expect(sent.filter(request => request.route === SESSION).length).toBeGreaterThanOrEqual(2))
+    expect(where()).toBe('/provider/clinical')
+  })
+
+  it('with signal and a slow session read: waits for it, never opens "No signal" mode, and stays on the page opened', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    hospitalFacts()
+    // Every read answers, after 8 seconds (past the outreach site's 6-second "No signal" start).
+    const slow = () => new Promise<Response>(resolve => { window.setTimeout(() => resolve(nurseSession()), 8_000) })
+    serve({ [SESSION]: [slow, slow, slow, slow] })
+    await openStaffApp('/provider/clinical')
+    await act(async () => { await vi.advanceTimersByTimeAsync(7_000) })
+    expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Checking your secure session…' })).toBeTruthy()
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Checking your secure session…' })).toBeNull())
+    expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull()
+    expect(where()).toBe('/provider/clinical')
+    expect(readOutreachSnapshot()).toBeNull()
+  })
+
+  it('with signal and Health ID unavailable (a 503): "Session unavailable" with Try again, not "No signal" mode', async () => {
+    hospitalFacts()
+    const fault = () => json({ code: 'UNAVAILABLE', detail: 'x' }, 503)
+    serve({ [SESSION]: [fault, fault, fault, fault] })
+    await openStaffApp('/provider/clinical')
+    expect(await screen.findByRole('heading', { name: 'Session unavailable' }, { timeout: 5000 })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+    expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull()
+    expect(where()).toBe('/provider/clinical')
+    // The facts stay: only a lack of connection opens them, and a 503 says nothing about the session.
+    expect(readOutreachSnapshot()).not.toBeNull()
+  })
+
+  it('with no connection to read the session (not a known-offline browser): "No signal" mode from the facts', async () => {
+    hospitalFacts()
+    serve({ [SESSION]: [noNetwork, noNetwork, noNetwork, noNetwork] })
+    await openStaffApp('/provider/clinical')
+    expect(await screen.findByText(/No signal. You can keep registering/, {}, { timeout: 5000 })).toBeTruthy()
+  })
+
+  it('in "No signal" mode, once the connection is back but Health ID is unavailable: "Session unavailable" with Try again', async () => {
+    hospitalFacts()
+    online.value = false
+    const fault = () => json({ code: 'UNAVAILABLE', detail: 'x' }, 503)
+    serve({ [SESSION]: [fault, fault, fault, fault, fault, fault] })
+    await openStaffApp('/provider/clinical')
+    await screen.findByText(/No signal. You can keep registering/)
+    online.value = true
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    expect(await screen.findByRole('heading', { name: 'Session unavailable' }, { timeout: 5000 })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
   })
 
   it('with no facts kept (anyone else on the EHR): "Session unavailable", as before', async () => {
@@ -524,6 +593,22 @@ describe('the hospital EHR opened with no signal', () => {
       await staffProvider()
       await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('ready'))
       expect(readOutreachSnapshot()).not.toBeNull()
+    })
+
+    it('are deleted when a session check of the open workspace finds the membership may no longer register people there', async () => {
+      hospitalFacts()
+      const allowed = sessionWith([membership(['outreach.registration.read', 'outreach.registration.write'])])
+      const readOnly = sessionWith([membership(['outreach.registration.read'])])
+      serve({ [SESSION]: [allowed, readOnly, readOnly] })
+      await staffProvider()
+      await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('ready'))
+      expect(readOutreachSnapshot()).not.toBeNull()
+      // A check of the open workspace (as on a request refused, or a return to the page): the session is read in full,
+      // still alive, at the same hospital, without outreach.registration.write.
+      const { reportStaffSessionEnded, staffSessionGeneration } = await import('../../../../staff/session')
+      await act(async () => { reportStaffSessionEnded(staffSessionGeneration()) })
+      await waitFor(() => expect(localStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull())
+      expect(screen.getByTestId('status').textContent).toBe('ready')
     })
 
     it.each([

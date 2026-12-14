@@ -107,7 +107,10 @@ const RECHECK_AFTER_HIDDEN_MS = 60_000
 /** How often an outreach workspace with no signal asks again whether the session holds, while the page is shown. */
 export const NO_SIGNAL_RECHECK_MS = 30_000
 
-/** With the last session's facts kept on the outreach. site, a session read still unanswered after this opens "No signal" mode. */
+/**
+ * With the last session's facts kept on the outreach. site, a session read still unanswered after this opens "No signal"
+ * mode. Not on the hospital EHR's site: there "No signal" mode opens only for a lack of connection (refresh).
+ */
 export const OFFLINE_START_AFTER_MS = 6_000
 /** Handing back from "No signal" mode: a longer wait, as Health ID has just answered, but never an unbounded one. */
 export const OFFLINE_HANDBACK_AFTER_MS = 20_000
@@ -398,6 +401,10 @@ export function StaffProvider({ children }: { children: ReactNode }) {
   // (setStaffSessionFacilities). This applies before a check's answer opens the
   // workspace, and before a refreshed request is repeated.
   useEffect(() => onStaffSessionRead((read, sentIn) => {
+    // Outreach's offline facts follow every full read of this browser's session, not only a reload's: a periodic or
+    // visibility check that finds another account, the facility gone, or (on the hospital EHR's site) the membership no
+    // longer allowed to register people deletes them before its 'alive' answer starts their 24 hours again.
+    if (sentIn === staffSessionGeneration() && Array.isArray(read.actor.facilities)) clearOutreachSnapshotUnlessFor(read.actor.id, offlineStartFacilityIds(read.actor.facilities))
     const current = currentSession.current
     const working = current?.actor.facility?.id
     if (status.current !== 'ready' || sentIn !== staffSessionGeneration() || !current || !working) return
@@ -481,6 +488,11 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     // On Health ID Outreach's own site, or the hospital EHR's for a hospital outreach team member, a phone that knows it
     // has no connection opens "No signal" mode at once.
     const offline = navigator.onLine === false ? readOutreachSnapshot() : null
+    // On the hospital EHR's site "No signal" mode opens only for a lack of connection (the browser offline, no network,
+    // or a read that timed out), never because the read is slow or Health ID is unavailable just now: there the EHR
+    // with signal behaves as before (a slow read waits, a 5xx says "Session unavailable" with Try again), and the
+    // clinician who opened a department is never sent to Outreach while there is signal.
+    const ehr = offlineShellSite(window.location.hostname) === 'ehr'
     if (offline) {
       setState({ status: 'offline', session: null, snapshot: offline })
       setLock(null)
@@ -495,7 +507,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     // (OfflineOutreach.tsx onSignal), which waits until no registration is half typed and then reads the session again.
     // Handing back from "No signal" mode, its own check has just reached Health ID: a longer wait (OFFLINE_HANDBACK_AFTER_MS),
     // so a link that is slow but works goes online, and never an unbounded one on a link that keeps dropping.
-    const kept = readOutreachSnapshot()
+    const kept = ehr ? null : readOutreachSnapshot()
     let openedNoSignal = false
     const slow = kept ? window.setTimeout(() => {
       if (staffSessionGeneration() !== sentIn || status.current !== 'loading') return
@@ -532,9 +544,10 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       window.clearTimeout(slow)
       if (!current()) return
-      // No connection to read it, or Health ID unavailable just now (408, 429, 5xx), with the last session's facts (on
-      // Health ID Outreach's own site, or the hospital EHR's for a hospital outreach team member): "No signal" mode.
-      const snapshot = !endsStaffSession(error) && (noConnection(error) || healthIdUnavailable(error)) ? readOutreachSnapshot() : null
+      // No connection to read it, or (on Health ID Outreach's own site only) Health ID unavailable just now (408, 429,
+      // 5xx), with the last session's facts: "No signal" mode. On the hospital EHR's site, for a hospital outreach team
+      // member, only no connection does (above).
+      const snapshot = !endsStaffSession(error) && (noConnection(error) || (!ehr && healthIdUnavailable(error))) ? readOutreachSnapshot() : null
       if (endsStaffSession(error)) {
         closePrintTabs()
         setState({ status: 'signed-out', session: null, reason: staffSessionEndReason(sentIn) })
@@ -812,18 +825,28 @@ function Gate({ children }: { children: ReactNode }) {
   const { state, lock, refresh, noSignal, signOutQuestion } = useStaff()
   const { pathname } = useLocation()
   const navigate = useNavigate()
+  // The "No signal" page whose hand-back has started: it hands back once (onSignal below waits for the device's queue).
+  const handingBack = useRef<OutreachSnapshot | null>(null)
   // The session check reads the page shown as it asks (outreachWorkspaceShown).
   useLayoutEffect(() => { shownPathname = pathname }, [pathname])
   if (state.status === 'ended') return <SessionEnded reason={state.reason} />
   // Outreach with no signal: its own page, from the last session's facts, until Health ID answers again. On the hospital
-  // EHR's site, whatever page was opened, it goes back online on its Outreach page: what was kept on the device is sent
-  // from there, once the session is read again.
+  // EHR's site it goes back online on its Outreach page when this account kept something on the device there (what was
+  // kept is sent from that page, once the session is read again); otherwise on the page that was opened.
   if (state.status === 'offline') {
+    const snapshot = state.snapshot
     const onSignal = () => {
-      if (offlineShellSite(window.location.hostname) === 'ehr' && pathname.replace(/\/+$/, '').toLowerCase() !== STAFF_PRODUCT_ROUTES.outreach) {
-        navigate(STAFF_PRODUCT_ROUTES.outreach, { replace: true })
-      }
-      void refresh({ afterSignal: true })
+      if (handingBack.current === snapshot) return
+      handingBack.current = snapshot
+      void (async () => {
+        const opened = pathname.replace(/\/+$/, '').toLowerCase()
+        if (offlineShellSite(window.location.hostname) === 'ehr' && opened !== STAFF_PRODUCT_ROUTES.outreach) {
+          const here = (entry: { readonly facilityId: string }) => entry.facilityId === snapshot.facilityId
+          const [registrations, checks] = await Promise.all([outreachEntriesLeftFor(snapshot.actorId), checksEntriesLeftFor(snapshot.actorId)])
+          if (registrations.some(here) || checks.some(here)) navigate(STAFF_PRODUCT_ROUTES.outreach, { replace: true })
+        }
+        await refresh({ afterSignal: true })
+      })()
     }
     return <Suspense fallback={<main className="staff-centered"><p role="status">Opening Outreach…</p></main>}>
       <OfflineOutreach snapshot={state.snapshot} onSignal={onSignal} />

@@ -24,7 +24,7 @@ import { OutreachNew, type CaseAttempt, type OutreachDeviceQueue, type OutreachG
 import { isOrganiser, isOutreachGroup, keptChecksProps, OutreachGroupBanner, OutreachQueuePanel, OutreachTeam, queuedText, queueSyncText } from './outreachGroup'
 import { checksSendable, claimSend, noConnection, useOutreachQueue, type PendingHealthChecks, type PendingRegistration, type QueueSyncResult } from './offlineQueue'
 import { checksMovedText, KeptHealthChecksPage, PendingHealthChecksPage } from './HealthChecks'
-import { keptCampaign, offlineStartFor, outreachSnapshotOf, saveOutreachSnapshot } from './offlineStart'
+import { keptCampaign, offlineStartFor, outreachSnapshotOf, readOutreachSnapshot, saveOutreachSnapshot } from './offlineStart'
 import { noteOutreachRegistrations, outreachServed } from './outreachServed'
 import { offlineShellAtStart } from '../../../productHostname'
 import {
@@ -197,16 +197,24 @@ export function Outreach() {
     ? JSON.stringify({ actorId, displayName, facilityId, facilityName: facility.name, healthChecksServed, campaigns: memberCampaigns,
       pendingCampaignIds })
     : null
+  // The account and facility whose facts were kept here and whose offline app shell is running: only then does a hospital
+  // outreach team's "Saved on this device" say the EHR opens Outreach with no signal (OutreachQueuePanel `opensOffline`).
+  const [offlineReady, setOfflineReady] = useState<string | null>(null)
   useEffect(() => {
     if (!offlineFacts) return
-    saveOutreachSnapshot(outreachSnapshotOf(JSON.parse(offlineFacts) as Parameters<typeof outreachSnapshotOf>[0]))
+    const facts = JSON.parse(offlineFacts) as Parameters<typeof outreachSnapshotOf>[0]
+    saveOutreachSnapshot(outreachSnapshotOf(facts))
+    const kept = readOutreachSnapshot()
+    const keptHere = kept !== null && kept.actorId === facts.actorId && kept.facilityId === facts.facilityId
     // The "No signal" page and the build files this page loaded are kept by the offline app shell while there is signal.
     // On the hospital EHR's site the page starts the shell here, for this member only (productHostname.ts
     // offlineShellAtStart); on Outreach's own site it started as the page loaded.
     const startedAtLoad = offlineShellAtStart(window.location.hostname)
     void import('./OfflineOutreach').then(() => import('../../../outreachShell'))
-      .then(shell => (startedAtLoad ? shell.keepLoadedAssets() : shell.startOutreachShell()), () => undefined)
+      .then(shell => (startedAtLoad ? shell.keepLoadedAssets().then(() => false) : shell.startOutreachShell()))
+      .then(running => { if (running && keptHere) setOfflineReady(`${facts.actorId}:${facts.facilityId}`) }, () => undefined)
   }, [offlineFacts])
+  const opensOffline = offlineFacts !== null && offlineReady === `${actorId}:${facilityId}`
 
   // The view belongs to the facility it was opened at; another facility opens on its lists.
   const [place, setPlace] = useState<{ facilityId: string | undefined; view: View }>({ facilityId, view: { kind: 'list' } })
@@ -418,7 +426,7 @@ export function Outreach() {
           <OutreachQueuePanel entries={queueShown} durable={queue.durable && queue.checksDurable} syncing={queue.syncing} onSync={sendNow}
             onDiscard={id => void queue.discard(id)} checks={queue.checks} onAddChecks={addChecks} onOpenChecks={openChecks}
             canOpenChecks={entry => listedCase(entry) !== undefined} onShowChecks={entry => show({ kind: 'kept', entryId: entry.entryId })}
-            onDiscardChecks={id => void queue.discardChecks(id)} hospital={!group} />
+            onDiscardChecks={id => void queue.discardChecks(id)} hospital={!group} opensOffline={opensOffline} />
         </> : undefined}
         tab={listTab} onTab={setListTab}
         waitingOnPhone={keepsOnDevice && (group || waitingHere > 0) ? waitingHere : undefined}
