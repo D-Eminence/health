@@ -1,6 +1,9 @@
 /** The one line Outreach shows while Health ID can't be reached: the same words wherever the volunteer is. */
 export const NO_SIGNAL_TEXT = 'No signal. You can keep registering. Your work stays on this phone.'
 
+/** The same line on the hospital EHR's site, where staff are as often on a computer as on a phone. */
+export const NO_SIGNAL_DEVICE_TEXT = 'No signal. You can keep registering. Your work stays on this device.'
+
 /**
  * Outreach with no signal: a calm line at the top of the page (styled by staff/style.css, `.staff-no-signal`). The staff
  * app shows it over the open workspace while its session check gets no answer (staff/App.tsx), and "No signal" mode

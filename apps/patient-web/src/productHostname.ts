@@ -275,12 +275,33 @@ export function outreachSignUpHere(hostname: string): boolean {
   return resolveStaffProductHostname(hostname)?.key === 'outreach'
 }
 
+/** The sites where Outreach can open with no signal: Health ID Outreach's own, and the hospital EHR's. */
+export type OfflineShellSite = 'outreach' | 'ehr'
+
 /**
- * Whether this site keeps Outreach's offline app shell (public/sw-outreach.js, outreachShell.ts): Health ID Outreach's
- * own site, in each deployment, and nowhere else. public/sw.js names the same hosts (OFFLINE_SHELL_HOSTS).
+ * Which site this is, of those that keep Outreach's offline app shell (public/sw-outreach.js, outreachShell.ts) and
+ * the facts that open Outreach in "No signal" mode (ehr-blue/departments/outreach/offlineStart.ts): Health ID Outreach's
+ * own site, for an outreach group (owner, 13 November 2026), and the hospital EHR's, for a hospital's outreach team
+ * (owner, 14 December 2026: "yes make hospital EHR open offline too"), in each deployment; null anywhere else.
+ * public/sw.js names the same hosts (OFFLINE_SHELL_HOSTS).
  */
+export function offlineShellSite(hostname: string): OfflineShellSite | null {
+  const key = resolveStaffProductHostname(hostname)?.key
+  return key === 'outreach' || key === 'ehr' ? key : null
+}
+
+/** Whether this site keeps Outreach's offline app shell and facts at all (offlineShellSite). */
 export function offlineShellHere(hostname: string): boolean {
-  return resolveStaffProductHostname(hostname)?.key === 'outreach'
+  return offlineShellSite(hostname) !== null
+}
+
+/**
+ * Whether the page starts the offline app shell as it loads (main.tsx): on Health ID Outreach's own site only, where
+ * everyone works in Outreach. On the hospital EHR's site most staff never open Outreach, so the shell is started there
+ * only by the Outreach page, once it has kept the facts for a hospital outreach team member (Outreach.tsx).
+ */
+export function offlineShellAtStart(hostname: string): boolean {
+  return offlineShellSite(hostname) === 'outreach'
 }
 
 /**

@@ -17,13 +17,9 @@ import { CHECKS_BADGE } from './screening'
  * work at a hospital too (decision 5): what a page shows depends on the facility it is working at.
  */
 
-/** The roles that exist only at an outreach group's own facility. */
-export const OUTREACH_GROUP_ROLES: ReadonlySet<string> = new Set(['outreach_organiser', 'outreach_volunteer'])
-
-/** Whether the working facility is an outreach group (not a hospital), as its roles say. Copy only: Outreach decides. */
-export function isOutreachGroup(facility: Pick<Facility, 'roles'> | undefined): boolean {
-  return facility?.roles.some(role => OUTREACH_GROUP_ROLES.has(role)) ?? false
-}
+// The roles that exist only at an outreach group's own facility, and whether a membership is a group's: in
+// outreachRoles.ts, which offlineStart.ts uses too.
+export { isOutreachGroup, OUTREACH_GROUP_ROLES } from './outreachRoles'
 
 /** Whether this membership runs the group: only its organiser invites the team. */
 export function isOrganiser(facility: Pick<Facility, 'roles'> | undefined): boolean {
@@ -231,11 +227,19 @@ export function queueSyncText({ sent, waiting, refused, reason, checksSent = 0, 
 const waitingFor = (entry: PendingHealthChecks) => ('localCommandId' in entry.target ? entry.target.localCommandId : null)
 
 /**
- * At a hospital's outreach team, what waits on this device is sent by the open page: the EHR can't open again with no
- * signal (no offline app shell), and if its workspace locks while there is none, what is kept stays here until it opens
- * again (staff/App.tsx: SessionCheck's Try again).
+ * At a hospital's outreach team, what waits on this device is sent by the open page with signal. Where this member's
+ * offline facts are not kept on this browser (no campaign list read, no offline app shell), the EHR can't open again
+ * with no signal, and if its workspace locks while there is none, what is kept stays here until it opens again
+ * (staff/App.tsx: SessionCheck's Try again).
  */
 export const HOSPITAL_KEEP_OPEN = 'They are sent while this page is open and has signal. Keep this page open: with no signal, the EHR can’t be opened again until signal is back. If the workspace locks, what is saved here stays on this device: press Try again once you have signal.'
+
+/**
+ * The same, once this member's facts are kept on this browser and the offline app shell runs (Outreach.tsx
+ * `opensOffline`): with no signal the EHR opens Outreach alone in "No signal" mode, for 24 hours after the session was
+ * last checked here (offlineStart.ts, OfflineOutreach.tsx; owner, 14 December 2026).
+ */
+export const HOSPITAL_OPENS_OFFLINE = 'They are sent while the EHR is open and has signal. With no signal, opening the EHR on this browser opens Outreach only, for 24 hours after your session was last checked here, so you can keep registering. If the workspace locks, what is saved here stays on this device: press Try again once you have signal.'
 
 /** Under a registration Health ID did not accept: its health checks kept here can't go with it. */
 export const CHECKS_NOT_SENT_REFUSED = 'Health checks: not sent (registration not accepted)'
@@ -252,7 +256,7 @@ export function openFromListText(name: string): string {
  * Health checks that can't be sent where they are (their registration not accepted, or gone; refused; someone else's
  * first) can be shown, read only, to write down or move to the person's new registration (`onShowChecks`).
  */
-export function OutreachQueuePanel({ entries, durable, syncing, offline = false, hospital = false, onSync, onDiscard, checks = [], onAddChecks, onOpenChecks,
+export function OutreachQueuePanel({ entries, durable, syncing, offline = false, hospital = false, opensOffline = false, onSync, onDiscard, checks = [], onAddChecks, onOpenChecks,
   canOpenChecks, onShowChecks, onDiscardChecks }: {
   readonly entries: readonly PendingRegistration[]
   readonly durable: boolean
@@ -260,10 +264,16 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
   /** "No signal" mode (OfflineOutreach.tsx): nothing can be sent until the session is read again, so no "Send now". */
   readonly offline?: boolean
   /**
-   * A hospital's outreach team: its EHR site has no offline app shell and no "No signal" mode, so a reload with no
-   * signal can't open the page again, and its session check locks the workspace when it gets no answer. Said so.
+   * A hospital's outreach team: what waits is sent by the open EHR, and its session check locks the open workspace when
+   * it gets no answer. Said so.
    */
   readonly hospital?: boolean
+  /**
+   * With `hospital`: this member's offline facts are kept on this browser and the offline app shell runs, so with no
+   * signal the EHR opens Outreach alone in "No signal" mode (for 24 hours after the session was last checked here).
+   * Said so only then (HOSPITAL_OPENS_OFFLINE); otherwise that the EHR can't open again with no signal (HOSPITAL_KEEP_OPEN).
+   */
+  readonly opensOffline?: boolean
   readonly onSync: () => void
   /** Takes a registration off this device, with its health checks. */
   readonly onDiscard: (localCommandId: string) => void
@@ -290,7 +300,7 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
       <Card>
         <CardHeader as="h2" icon={CloudOff} iconTone="warn" title="Saved on this device" titleId="outreach-queue-heading"
           description={durable
-            ? `${what} reached Health ID yet. ${hospital ? HOSPITAL_KEEP_OPEN : 'They are sent when you are back online, even after a reload.'} Send them within 14 days: after that they are deleted from this device. Signing out deletes them too, so send them before you sign out.`
+            ? `${what} reached Health ID yet. ${hospital ? (opensOffline ? HOSPITAL_OPENS_OFFLINE : HOSPITAL_KEEP_OPEN) : 'They are sent when you are back online, even after a reload.'} Send them within 14 days: after that they are deleted from this device. Signing out deletes them too, so send them before you sign out.`
             : `${what} reached Health ID yet. This browser can’t keep them after a reload: stay on this page until they are sent.`} />
         <div className="flex flex-col gap-3 p-5">
           {entries.length > 0 ? (

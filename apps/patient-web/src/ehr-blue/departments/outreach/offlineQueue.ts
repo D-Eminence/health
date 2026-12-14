@@ -622,6 +622,15 @@ export function noConnection(error: unknown): boolean {
   return error.code !== 'REQUEST_CANCELLED' && (error.code === 'NETWORK_ERROR' || error.code === 'REQUEST_TIMEOUT' || error.status === 0)
 }
 
+/**
+ * Whether a failure means there was no connection at all: no network (a fetch that failed, status 0). Never a read
+ * that timed out, which may be a connection that is slow but works. The hospital EHR's site opens "No signal" mode only
+ * for this (staff/App.tsx refresh, OfflineOutreach.tsx).
+ */
+export function noConnectionAtAll(error: unknown): boolean {
+  return noConnection(error) && !(isHidApiError(error) && error.code === 'REQUEST_TIMEOUT')
+}
+
 /** Whether Health ID answered that it can't take anything just now: a server fault, too many requests, or a 408 from the server. */
 export function healthIdUnavailable(error: unknown): boolean {
   if (!isHidApiError(error) || noConnection(error)) return false

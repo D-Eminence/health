@@ -37,7 +37,7 @@ describe('starting the offline app shell', () => {
   it('registers /sw.js at scope / as push does, and names only this site\'s build files loaded', async () => {
     const { container } = stubWorker()
     const { startOutreachShell } = await import('../outreachShell')
-    await startOutreachShell()
+    await expect(startOutreachShell()).resolves.toBe(true)
     expect(container.register).toHaveBeenCalledWith('/sw.js', { scope: '/', updateViaCache: 'none' })
     expect(posted).toEqual([{ type: 'hid-outreach-keep', assets: ['/assets/index-AbCdEf12.js', '/assets/Outreach-MnOpQr56.js'] }])
     expect(container.addEventListener).toHaveBeenCalledWith('controllerchange', expect.any(Function), { once: true })
@@ -45,9 +45,9 @@ describe('starting the offline app shell', () => {
 
   it('does nothing, and never throws, where the browser has no worker or refuses it', async () => {
     const { startOutreachShell } = await import('../outreachShell')
-    await expect(startOutreachShell()).resolves.toBeUndefined()
+    await expect(startOutreachShell()).resolves.toBe(false)
     stubWorker({ register: vi.fn(async () => { throw new TypeError('refused') }) })
-    await expect(startOutreachShell()).resolves.toBeUndefined()
+    await expect(startOutreachShell()).resolves.toBe(false)
     expect(posted).toEqual([])
   })
 })

@@ -196,7 +196,9 @@ describe('a hospital outreach team’s registration with no signal', () => {
     const form = screen.getByRole('button', { name: 'Save registration' }).closest('form') as HTMLFormElement
     await press(fill(form, { fullName: 'Patient One', age: '34' }))
     const panel = await screen.findByRole('region', { name: 'Saved on this device' })
-    // The EHR site has no offline app shell: a reload with no signal can't open it, so nothing says "even after a reload".
+    // Here no offline facts are kept (not the EHR's site): what waits is sent by the open page, and the EHR can't be opened
+    // again with no signal: said so (HOSPITAL_KEEP_OPEN), not the outreach site's "even after a reload". Where the facts are
+    // kept and the shell runs it says the EHR opens Outreach alone (OutreachOfflineFacts.test.tsx).
     expect(panel.textContent).toContain(HOSPITAL_KEEP_OPEN)
     expect(panel.textContent).not.toContain('even after a reload')
     expect(panel.textContent).toContain('Send them within 14 days: after that they are deleted from this device.')

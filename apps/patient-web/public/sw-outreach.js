@@ -1,17 +1,21 @@
 /*
- * Health ID Outreach's offline app shell, added to the push worker (sw.js) on Outreach's own sites only. A volunteer
- * on weak signal who reloads, or opens Outreach with no signal, still gets the app, which then opens in "No signal"
- * mode (ehr-blue/departments/outreach/OfflineOutreach.tsx).
+ * Health ID Outreach's offline app shell, added to the push worker (sw.js) on Outreach's own sites and on the hospital
+ * EHR's sites (owner, 14 December 2026: "yes make hospital EHR open offline too"), and nowhere else. A volunteer on weak
+ * signal who reloads, or opens Outreach with no signal, still gets the app, which then opens in "No signal" mode
+ * (ehr-blue/departments/outreach/OfflineOutreach.tsx). On the EHR's site the page registers it only for a hospital
+ * outreach team member (Outreach.tsx), and the app opens Outreach alone with no signal: nothing clinical is kept here.
  *
  * What it keeps, in one cache (SHELL_CACHE): the app's page (the build's index.html, under SHELL_PATH) and the build's
  * own content-hashed files under /assets/ (code, styles, fonts, images). Nothing else: never an /api/ answer, never
  * another site's page, never a page that is not the app's page, never what a person typed. Registrations waiting to be
  * sent stay where they always were (offlineQueue.ts), not here.
  *
- * - A page opened (a navigation): the network first, as before. Its answer is used whenever it comes within
- *   NAVIGATION_TIMEOUT_MS; only when there is no answer by then, or no connection at all, the last app page kept is
- *   used, and without one the browser's own page shows, as before. A fresh app page replaces the one kept, so a new
- *   release always replaces an old one once there is signal; the files only the old one used are then deleted.
+ * - A page opened (a navigation): the network first, as before. On Outreach's site its answer is used whenever it comes
+ *   within NAVIGATION_TIMEOUT_MS; only when there is no answer by then, or no connection at all, the last app page kept
+ *   is used, and without one the browser's own page shows, as before. On the EHR's site (EHR_HOSTS) there is no time
+ *   limit: the network's answer is always used, however slow, and the page kept only when there is no connection at
+ *   all, so the EHR with any signal is exactly the release the network serves. A fresh app page replaces the one kept,
+ *   so a new release always replaces an old one once there is signal; the files only the old one used are then deleted.
  * - A build file (/assets/<name>-<hash>.<ext>): the copy kept, else the network, kept once it answers. A hashed name
  *   never changes content, so a kept copy is never stale.
  * - Anything else (the API, other files, other sites, anything but GET): not touched; the browser does as it always did.
@@ -23,9 +27,13 @@
  */
 const SHELL_CACHE = 'hid-outreach-shell-v1'
 const SHELL_CACHE_PREFIX = 'hid-outreach-shell-'
-/** Where the app's page is kept, and where it is asked for when the worker starts: Outreach's own page. */
-const SHELL_PATH = '/provider/outreach'
-const NAVIGATION_TIMEOUT_MS = 4000
+/** The hospital EHR's sites, as sw.js and src/productHostname.ts name them. */
+const EHR_HOSTS = Object.freeze(['ehr.healthidentitydirectory.com', 'ehr.staging.healthidentitydirectory.com'])
+const ON_EHR = EHR_HOSTS.includes(self.location.hostname)
+/** Where the app's page is kept, and where it is asked for when the worker starts: the site's own workspace page. */
+const SHELL_PATH = ON_EHR ? '/provider/clinical' : '/provider/outreach'
+/** How long a page opened waits for the network before the page kept is used; none on the EHR's site (see above). */
+const NAVIGATION_TIMEOUT_MS = ON_EHR ? null : 4000
 /** A file kept less than this long before a new app page arrives may still be used by a page just opened: kept. */
 const PRUNE_MARGIN_MS = 10 * 60 * 1000
 const KEPT_AT = 'x-hid-kept-at'
@@ -142,8 +150,16 @@ async function keptShell() {
   return (await cache.match(SHELL_PATH)) || null
 }
 
-/** The network's answer when it comes in time; else the app page kept; else the network's answer, whenever it comes. */
+/**
+ * The network's answer when it comes in time; else the app page kept; else the network's answer, whenever it comes. With
+ * no time limit (the EHR's site), the network's answer whenever it comes, and the app page kept only when it fails.
+ */
 async function answerNavigation(network) {
+  if (NAVIGATION_TIMEOUT_MS === null) {
+    try { return { response: await network, served: true } } catch { /* no connection at all: the page kept, if any */ }
+    const copy = await keptShell().catch(() => null)
+    return copy ? { response: copy, served: false } : { response: network, served: true }
+  }
   let timer
   const late = new Promise(resolve => { timer = setTimeout(() => resolve(null), NAVIGATION_TIMEOUT_MS) })
   const first = await Promise.race([network.then(response => ({ response }), () => ({ failed: true })), late])
