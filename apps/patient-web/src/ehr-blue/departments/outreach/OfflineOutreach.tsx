@@ -5,10 +5,11 @@ import { CloudOff, UserPlus } from 'lucide-react'
 import { BrandLogo } from '../../../BrandLogo'
 import { Alert, Button, Card, CardHeader } from '../../../kasuwa/ui'
 import { staffApi } from '../../../staff/api'
+import { offlineShellSite } from '../../../productHostname'
 import { DeptPage } from '../parts/DeptPage'
 import { claimSend, healthIdUnavailable, noConnection, useOutreachQueue } from './offlineQueue'
 import { offlineCampaigns, type OutreachSnapshot } from './offlineStart'
-import { NoSignalBanner } from './noSignal'
+import { NO_SIGNAL_DEVICE_TEXT, NoSignalBanner } from './noSignal'
 import { OutreachNew, type CaseAttempt, type OutreachGroupForm } from './OutreachNew'
 import { checksMovedText, KeptHealthChecksPage, PendingHealthChecksPage } from './HealthChecks'
 import type { PendingRegistration } from './offlineQueue'
@@ -25,8 +26,16 @@ export const SIGNAL_BACK = 'Signal is back. Save or cancel this registration to 
 export const NEEDS_SIGNAL = 'Needs signal: the registrations list from Health ID, Create Health ID and export.'
 
 /**
+ * The same, on the hospital EHR's site: Outreach alone opens with no signal there, and everything else in the EHR
+ * (departments, patient records) waits for signal.
+ */
+export const NEEDS_SIGNAL_EHR = 'Needs signal: everything else in the EHR, including departments and patient records, and in Outreach the registrations list from Health ID, Create Health ID and export.'
+
+/**
  * Outreach in "No signal" mode (owner, 13 November 2026): opened with no connection on Health ID Outreach's own site,
- * from the last confirmed session's few facts (offlineStart.ts), when the session itself can't be read. The volunteer
+ * and on the hospital EHR's for a hospital outreach team member (owner, 14 December 2026), from the last confirmed
+ * session's few facts (offlineStart.ts), when the session itself can't be read. On the EHR's site this is all that
+ * opens: every department and patient record says it needs signal (NEEDS_SIGNAL_EHR). The volunteer
  * registers people, who are kept on this device ("Saved on this device"), records their health checks (kept on this
  * device too, and sent after the registration), and sees those waiting. Nothing is sent from here: every request needs
  * the session. Registrations already on Health ID can't be opened here: their list needs signal, and no list of people
@@ -43,6 +52,8 @@ export function OfflineOutreach({ snapshot, onSignal }: { readonly snapshot: Out
   const attempt = useRef<CaseAttempt>(null)
   const queue = useOutreachQueue(snapshot.actorId, snapshot.facilityId, useCallback(() => undefined, []), { offline: true })
   const signal = useSignalBack()
+  // On the hospital EHR's site, Outreach alone opens with no signal, and everything else in the EHR needs it.
+  const hospital = offlineShellSite(window.location.hostname) === 'ehr'
 
   // Back online with no registration or health checks half typed: the session is read again, as at any start.
   useEffect(() => { if (signal && view === 'list') onSignal() }, [signal, view, onSignal])
@@ -76,8 +87,8 @@ export function OfflineOutreach({ snapshot, onSignal }: { readonly snapshot: Out
   const keptEntry = typeof view === 'object' && 'kept' in view ? queue.checks.find(entry => entry.entryId === view.kept) : undefined
 
   return (<>
-    {/* The same banner, with the same words, as the open workspace with no signal (staff/App.tsx). */}
-    <NoSignalBanner>{signal ? SIGNAL_BACK : undefined}</NoSignalBanner>
+    {/* The same banner, with the same words, as the open workspace with no signal (staff/App.tsx); "this device" on the EHR's site. */}
+    <NoSignalBanner>{signal ? SIGNAL_BACK : hospital ? NO_SIGNAL_DEVICE_TEXT : undefined}</NoSignalBanner>
     <main className="hid-ehr-host min-h-dvh bg-canvas p-4 @container">
       <div className="mx-auto flex max-w-3xl flex-col gap-4">
         <BrandLogo className="h-7 w-auto self-start" />
@@ -104,7 +115,7 @@ export function OfflineOutreach({ snapshot, onSignal }: { readonly snapshot: Out
               <section aria-labelledby="outreach-offline-needs-heading">
                 <Card>
                   <CardHeader as="h2" icon={CloudOff} iconTone="warn" title="Needs signal" titleId="outreach-offline-needs-heading"
-                    description={NEEDS_SIGNAL} />
+                    description={hospital ? NEEDS_SIGNAL_EHR : NEEDS_SIGNAL} />
                 </Card>
               </section>
             </div>

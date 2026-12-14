@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as ProductHostname from '../../../../productHostname'
 import type { HealthChecksStore, OutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { OUTREACH_SNAPSHOT_KEY, outreachSnapshotOf, readOutreachSnapshot } from '../../../../ehr-blue/departments/outreach/offlineStart'
+import { NEEDS_SIGNAL_EHR } from '../../../../ehr-blue/departments/outreach/OfflineOutreach'
 import { json, openStaffApp, serve as serveRoutes, SESSION, where, type Answer } from '../../frame/blueHarness'
 
 /*
@@ -14,10 +15,10 @@ import { json, openStaffApp, serve as serveRoutes, SESSION, where, type Answer }
  * as before. Every account, group, campaign and person here is fictional.
  */
 vi.mock('../../../../staff/env', () => ({ getEnvironment: () => ({ apiBaseUrl: 'https://gateway.example.test', turnstileSiteKey: null }) }))
-const host = vi.hoisted(() => ({ outreach: true }))
+const host = vi.hoisted(() => ({ site: 'outreach' as 'outreach' | 'ehr' | null }))
 vi.mock('../../../../productHostname', async importOriginal => {
   const actual = await importOriginal<typeof ProductHostname>()
-  return { ...actual, offlineShellHere: () => host.outreach }
+  return { ...actual, offlineShellSite: () => host.site, offlineShellHere: () => host.site !== null }
 })
 
 const NOW = Date.now()
@@ -47,7 +48,10 @@ function serve(routes: Record<string, Answer[]>) {
 }
 
 beforeEach(async () => {
-  host.outreach = true
+  host.site = 'outreach'
+  // Nothing a last test's page wrote after its own afterEach (it is unmounted only then) reaches this one.
+  localStorage.clear()
+  sessionStorage.clear()
   online.value = true
   Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online.value })
   // The app's own modules, fresh for each test (its HTTP client takes the test's fetch), with a queue in memory.
@@ -274,8 +278,8 @@ describe('start-up as before', () => {
     expect(localStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull()
   })
 
-  it('on any other site (EHR, Laboratory, Pharmacy), even with facts in storage: "Session unavailable"', async () => {
-    host.outreach = false
+  it('on any other site (Laboratory, Pharmacy, the patient portal), even with facts in storage: "Session unavailable"', async () => {
+    host.site = null
     keepFacts()
     serve({ [SESSION]: [noNetwork, noNetwork, noNetwork, noNetwork] })
     await openStaffApp('/provider')
@@ -416,5 +420,121 @@ describe('health checks in "No signal" mode', () => {
     expect(await screen.findByText('Health checks moved to Bola Adewale’s registration. They are sent after it.')).toBeTruthy()
     expect((await checksStore.list())[0]).toMatchObject({ target: { localCommandId: 'cmd-again', temporaryPatientId: 'tmp_again' }, state: 'waiting' })
     expect(sent).toEqual([])
+  })
+})
+
+/*
+ * The hospital EHR's site (owner, 14 December 2026: "yes make hospital EHR open offline too"): the facts of a hospital
+ * outreach team member who may register people open Outreach alone in "No signal" mode, whatever EHR page is opened;
+ * every department and patient record says it needs signal, and nothing is sent. Without those facts, start-up is as
+ * before. The facts go once a confirmed session no longer may register people at that hospital.
+ */
+describe('the hospital EHR opened with no signal', () => {
+  const HOSPITAL = { id: 'hospital-1', name: 'Ilorin General Hospital' }
+  const hospitalFacts = (savedAt = NOW) => localStorage.setItem(OUTREACH_SNAPSHOT_KEY, JSON.stringify(outreachSnapshotOf({ actorId: 'staff-demo-1',
+    displayName: 'Demo Nurse', facilityId: HOSPITAL.id, facilityName: HOSPITAL.name, healthChecksServed: true, campaigns: [CAMPAIGN], now: savedAt })))
+  beforeEach(() => { host.site = 'ehr' })
+
+  it.each(['/provider/clinical', '/provider', '/provider/outreach'])('opens Outreach alone from a hospital outreach team member\'s facts, at %s', async path => {
+    hospitalFacts()
+    await store.put({ localCommandId: 'cmd-earlier', temporaryPatientId: 'tmp_earlier', accountId: 'staff-demo-1', facilityId: HOSPITAL.id,
+      input: { fullName: 'Bola Adewale', sex: 'female', ageYears: 41, campaignId: CAMPAIGN.id }, savedAt: new Date(NOW - 60_000).toISOString(), state: 'waiting' })
+    online.value = false
+    const sent = serve({})
+    await openStaffApp(path)
+    expect(await screen.findByText('No signal. You can keep registering. Your work stays on this device.')).toBeTruthy()
+    expect(document.querySelectorAll('.staff-no-signal')).toHaveLength(1)
+    expect(screen.getByRole('heading', { level: 1, name: 'Outreach' })).toBeTruthy()
+    expect(screen.getByText('Ilorin General Hospital · Demo Nurse')).toBeTruthy()
+    const needs = screen.getByRole('region', { name: 'Needs signal' })
+    expect(within(needs).getByText(NEEDS_SIGNAL_EHR)).toBeTruthy()
+    expect(NEEDS_SIGNAL_EHR).toMatch(/everything else in the EHR, including departments and patient records/)
+    expect(within(await screen.findByRole('region', { name: 'Saved on this device' })).getByText('Bola Adewale')).toBeTruthy()
+    // Nothing of the EHR's own: no department, patient list or navigation opens.
+    expect(screen.queryByRole('navigation')).toBeNull()
+    expect(screen.queryByRole('link', { name: /Patients/ })).toBeNull()
+    expect(sent).toEqual([])
+  })
+
+  it('registers a person on this device and sends nothing', async () => {
+    hospitalFacts()
+    online.value = false
+    const sent = serve({})
+    await openStaffApp('/provider/clinical')
+    const start = await screen.findByRole('button', { name: 'New registration' })
+    await act(async () => { fireEvent.click(start) })
+    await screen.findByRole('heading', { level: 1, name: 'New registration' })
+    fireEvent.click(document.getElementById('outreach-consent-method-verbal_read_aloud')!)
+    fireEvent.change(document.getElementById('outreach-case-name')!, { target: { value: 'Ada Bello' } })
+    fireEvent.change(document.getElementById('outreach-case-age')!, { target: { value: '34' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save registration' })) })
+    expect(within(await screen.findByRole('region', { name: 'Saved on this device' })).getByText('Ada Bello')).toBeTruthy()
+    expect((await store.list()).find(entry => entry.input.fullName === 'Ada Bello')).toMatchObject({ accountId: 'staff-demo-1', facilityId: HOSPITAL.id, state: 'waiting' })
+    expect(sent).toEqual([])
+  })
+
+  it('once Health ID answers again, from whatever EHR page was opened, goes online on the EHR\'s Outreach page after reading the session', async () => {
+    hospitalFacts()
+    online.value = false
+    const session = () => json({ actor: { id: 'staff-demo-1', displayName: 'Demo Nurse', roles: ['nurse'], permissions: [], facilities: [] },
+      expiresAt: '2026-11-30T12:00:00.000Z' })
+    const sent = serve({ [SESSION]: [session, session, session] })
+    await openStaffApp('/provider/clinical')
+    await screen.findByText(/No signal. You can keep registering/)
+    expect(where()).toBe('/provider/clinical')
+    online.value = true
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    await waitFor(() => expect(where()).toBe('/provider/outreach'), { timeout: 5000 })
+    await waitFor(() => expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull())
+    expect(sent.filter(request => request.route === SESSION).length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('with no facts kept (anyone else on the EHR): "Session unavailable", as before', async () => {
+    serve({ [SESSION]: [noNetwork, noNetwork, noNetwork, noNetwork] })
+    await openStaffApp('/provider/clinical')
+    expect(await screen.findByRole('heading', { name: 'Session unavailable' }, { timeout: 5000 })).toBeTruthy()
+    expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull()
+  })
+
+  it('with facts over 24 hours old: "Session unavailable", and the facts are deleted', async () => {
+    hospitalFacts(NOW - 25 * 60 * 60 * 1000)
+    online.value = false
+    serve({ [SESSION]: [noNetwork, noNetwork, noNetwork, noNetwork] })
+    await openStaffApp('/provider/clinical')
+    expect(await screen.findByRole('heading', { name: 'Session unavailable' }, { timeout: 5000 })).toBeTruthy()
+    expect(localStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull()
+  })
+
+  describe('the facts and the confirmed session', () => {
+    async function staffProvider() {
+      const { StaffProvider, useStaff } = await import('../../../../staff/App')
+      function Probe() {
+        const { state } = useStaff()
+        return <output data-testid="status">{state.status}</output>
+      }
+      render(<MemoryRouter><StaffProvider><Probe /></StaffProvider></MemoryRouter>)
+    }
+    const membership = (permissions: string[], roles = ['nurse']) => ({ ...HOSPITAL, membershipId: 'membership-1', organizationId: 'org-1', isPrimary: true, roles, permissions })
+    const sessionWith = (facilities: unknown[]) => () => json({ actor: { id: 'staff-demo-1', displayName: 'Demo Nurse', roles: [], permissions: [], facilities },
+      expiresAt: '2026-11-30T12:00:00.000Z' })
+
+    it('are kept while the confirmed session may still register people at that hospital', async () => {
+      hospitalFacts()
+      serve({ [SESSION]: [sessionWith([membership(['outreach.registration.read', 'outreach.registration.write'])])] })
+      await staffProvider()
+      await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('ready'))
+      expect(readOutreachSnapshot()).not.toBeNull()
+    })
+
+    it.each([
+      ['may only read registrations there now', [membership(['outreach.registration.read'])]],
+      ['is no longer a member there', []],
+    ])('are deleted when the confirmed session %s', async (_name, facilities) => {
+      hospitalFacts()
+      serve({ [SESSION]: [sessionWith(facilities)] })
+      await staffProvider()
+      await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('ready'))
+      expect(localStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull()
+    })
   })
 })

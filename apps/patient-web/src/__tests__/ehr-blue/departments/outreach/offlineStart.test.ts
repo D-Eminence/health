@@ -1,15 +1,17 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  clearOutreachSnapshot, clearOutreachSnapshotUnlessFor, offlineCampaigns, OUTREACH_SNAPSHOT_KEY, outreachSnapshotOf, readOutreachSnapshot,
-  saveOutreachSnapshot, SNAPSHOT_MAX_AGE_MS, touchOutreachSnapshot,
+  clearOutreachSnapshot, clearOutreachSnapshotUnlessFor, offlineCampaigns, offlineStartFacilityIds, offlineStartFor, OUTREACH_SNAPSHOT_KEY,
+  outreachSnapshotOf, readOutreachSnapshot, saveOutreachSnapshot, SNAPSHOT_MAX_AGE_MS, touchOutreachSnapshot,
 } from '../../../../ehr-blue/departments/outreach/offlineStart'
 
 /*
- * The last confirmed session's few facts that open Outreach in "No signal" mode, on Health ID Outreach's own site only,
- * for 24 hours: who the volunteer is, their outreach group and the campaigns they may register into, with their dates.
- * Never a token, an email address or anyone registered. Fictional data only.
+ * The last confirmed session's few facts that open Outreach in "No signal" mode, on Health ID Outreach's own site and
+ * (owner, 14 December 2026) the hospital EHR's, for 24 hours: who the volunteer is, their outreach group or hospital and
+ * the campaigns they may register into, with their dates. Never a token, an email address or anyone registered.
+ * Fictional data only.
  */
 const OUTREACH = 'outreach.healthidentitydirectory.com'
+const EHR = 'ehr.healthidentitydirectory.com'
 const NOW = Date.parse('2026-11-13T20:00:00.000Z')
 const campaign = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: `Campaign ${id}`, status: 'active', services: ['registration'],
   startsAt: '2026-11-14T07:00:00.000Z', endsAt: '2026-11-14T18:00:00.000Z', rowVersion: 3, ...extra })
@@ -44,7 +46,16 @@ describe('the facts kept', () => {
     expect(readOutreachSnapshot(NOW + 1000, OUTREACH)?.actorId).toBe('staff-demo-1')
   })
 
-  it.each(['ehr.healthidentitydirectory.com', 'lab.healthidentitydirectory.com', 'pharmacy.healthidentitydirectory.com', 'app.healthidentitydirectory.com', 'localhost'])(
+  it.each([EHR, 'ehr.staging.healthidentitydirectory.com'])('are kept once, in localStorage, on the hospital EHR\'s site %s, and read back', hostname => {
+    saveOutreachSnapshot(facts(), hostname)
+    expect(sessionStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull()
+    expect(readOutreachSnapshot(NOW + 1000, hostname)).toEqual(facts())
+    clearOutreachSnapshot(hostname)
+    expect(localStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull()
+  })
+
+  it.each(['lab.healthidentitydirectory.com', 'pharmacy.healthidentitydirectory.com', 'migrate.healthidentitydirectory.com', 'app.healthidentitydirectory.com',
+    'admin.healthidentitydirectory.com', 'localhost'])(
     'are never kept or read on %s', hostname => {
       saveOutreachSnapshot(facts(), hostname)
       expect(sessionStorage.length + localStorage.length).toBe(0)
@@ -135,5 +146,42 @@ describe('the facts kept', () => {
   it('give the registration form its campaigns', () => {
     expect(offlineCampaigns(facts()).map(item => [item.id, item.status, item.services])).toEqual([
       ['c-1', 'active', ['registration']], ['c-open-ended', 'active', ['registration']]])
+  })
+})
+
+describe('who the facts are kept for', () => {
+  const WRITE = 'outreach.registration.write'
+  it.each([
+    [OUTREACH, { group: true, canWrite: true }, true],
+    [OUTREACH, { group: true, canWrite: false }, true],
+    [OUTREACH, { group: false, canWrite: true }, false],
+    [EHR, { group: false, canWrite: true }, true],
+    ['ehr.staging.healthidentitydirectory.com', { group: false, canWrite: true }, true],
+    [EHR, { group: false, canWrite: false }, false],
+    [EHR, { group: true, canWrite: true }, false],
+    ['lab.healthidentitydirectory.com', { group: false, canWrite: true }, false],
+    ['app.healthidentitydirectory.com', { group: true, canWrite: true }, false],
+    ['localhost', { group: false, canWrite: true }, false],
+  ])('on %s, %o: %s', (hostname, membership, kept) => {
+    expect(offlineStartFor(membership, hostname)).toBe(kept)
+  })
+
+  const membership = (id: string, permissions: string[], roles = ['nurse']) => ({ id, roles, permissions })
+  it('on the EHR\'s site, only hospitals where the session may still register people keep their facts', () => {
+    const facilities = [membership('hospital-1', ['outreach.registration.read', WRITE]), membership('hospital-2', ['outreach.registration.read']),
+      membership('group-1', [WRITE], ['outreach_volunteer'])]
+    expect(offlineStartFacilityIds(facilities, EHR)).toEqual(['hospital-1'])
+    expect(offlineStartFacilityIds(facilities, OUTREACH)).toEqual(['hospital-1', 'hospital-2', 'group-1'])
+    expect(offlineStartFacilityIds(facilities, 'lab.healthidentitydirectory.com')).toEqual([])
+  })
+
+  it('on the EHR\'s site, are deleted once the confirmed session no longer may register people at that hospital', () => {
+    const hospitalFacts = outreachSnapshotOf({ actorId: 'staff-demo-1', displayName: 'Demo Nurse', facilityId: 'hospital-1', facilityName: 'Ilorin General Hospital',
+      healthChecksServed: false, campaigns: [campaign('c-1')], now: NOW })
+    saveOutreachSnapshot(hospitalFacts, EHR)
+    clearOutreachSnapshotUnlessFor('staff-demo-1', offlineStartFacilityIds([membership('hospital-1', [WRITE])], EHR), EHR)
+    expect(readOutreachSnapshot(NOW, EHR)).not.toBeNull()
+    clearOutreachSnapshotUnlessFor('staff-demo-1', offlineStartFacilityIds([membership('hospital-1', ['outreach.registration.read'])], EHR), EHR)
+    expect(readOutreachSnapshot(NOW, EHR)).toBeNull()
   })
 })

@@ -17,13 +17,9 @@ import { CHECKS_BADGE } from './screening'
  * work at a hospital too (decision 5): what a page shows depends on the facility it is working at.
  */
 
-/** The roles that exist only at an outreach group's own facility. */
-export const OUTREACH_GROUP_ROLES: ReadonlySet<string> = new Set(['outreach_organiser', 'outreach_volunteer'])
-
-/** Whether the working facility is an outreach group (not a hospital), as its roles say. Copy only: Outreach decides. */
-export function isOutreachGroup(facility: Pick<Facility, 'roles'> | undefined): boolean {
-  return facility?.roles.some(role => OUTREACH_GROUP_ROLES.has(role)) ?? false
-}
+// The roles that exist only at an outreach group's own facility, and whether a membership is a group's: in
+// outreachRoles.ts, which offlineStart.ts uses too.
+export { isOutreachGroup, OUTREACH_GROUP_ROLES } from './outreachRoles'
 
 /** Whether this membership runs the group: only its organiser invites the team. */
 export function isOrganiser(facility: Pick<Facility, 'roles'> | undefined): boolean {
@@ -231,11 +227,12 @@ export function queueSyncText({ sent, waiting, refused, reason, checksSent = 0, 
 const waitingFor = (entry: PendingHealthChecks) => ('localCommandId' in entry.target ? entry.target.localCommandId : null)
 
 /**
- * At a hospital's outreach team, what waits on this device is sent by the open page: the EHR can't open again with no
- * signal (no offline app shell), and if its workspace locks while there is none, what is kept stays here until it opens
- * again (staff/App.tsx: SessionCheck's Try again).
+ * At a hospital's outreach team, what waits on this device is sent by the open page with signal. With no signal the EHR
+ * opens Outreach alone in "No signal" mode, from this member's last session on this browser for 24 hours
+ * (offlineStart.ts, OfflineOutreach.tsx; owner, 14 December 2026), and if its workspace locks while there is none,
+ * what is kept stays here until it opens again (staff/App.tsx: SessionCheck's Try again).
  */
-export const HOSPITAL_KEEP_OPEN = 'They are sent while this page is open and has signal. Keep this page open: with no signal, the EHR can’t be opened again until signal is back. If the workspace locks, what is saved here stays on this device: press Try again once you have signal.'
+export const HOSPITAL_KEEP_OPEN = 'They are sent while the EHR is open and has signal. With no signal, opening the EHR on this browser opens Outreach only, for 24 hours after your session was last checked here, so you can keep registering. If the workspace locks, what is saved here stays on this device: press Try again once you have signal.'
 
 /** Under a registration Health ID did not accept: its health checks kept here can't go with it. */
 export const CHECKS_NOT_SENT_REFUSED = 'Health checks: not sent (registration not accepted)'
@@ -260,8 +257,9 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
   /** "No signal" mode (OfflineOutreach.tsx): nothing can be sent until the session is read again, so no "Send now". */
   readonly offline?: boolean
   /**
-   * A hospital's outreach team: its EHR site has no offline app shell and no "No signal" mode, so a reload with no
-   * signal can't open the page again, and its session check locks the workspace when it gets no answer. Said so.
+   * A hospital's outreach team: with no signal its EHR site opens Outreach alone in "No signal" mode (for 24 hours after
+   * the session was last checked on this browser), and its session check locks the open workspace when it gets no
+   * answer. Said so.
    */
   readonly hospital?: boolean
   readonly onSync: () => void

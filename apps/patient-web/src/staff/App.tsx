@@ -28,7 +28,7 @@ import { StaffJoin } from './routes/StaffJoin'
 import { captureStaffInvitationFragment } from './invitationCapture'
 import { roleLabels } from './staffAccess'
 import { usesNovuBackend } from '../backendContract'
-import { resolveStaffProductHostname, STAFF_JOIN_PATH } from '../productHostname'
+import { offlineShellSite, resolveStaffProductHostname, STAFF_JOIN_PATH, STAFF_PRODUCT_ROUTES } from '../productHostname'
 import { revealFocusedLink } from '../navStrip'
 import { useDocumentTitle } from '../authSteps'
 import { focusPageHeading, useFocusOnPageChange } from '../pageFocus'
@@ -39,7 +39,9 @@ import {
 } from '../ehr-blue/departments/outreach/offlineQueue'
 import { dropExpiredClaimCodes, forgetOutreachTab, halfTypedRegistrationFor, rememberTabFacility, tabFacilityToRestore, unsavedHealthChecksFor } from '../ehr-blue/departments/outreach/tabMemory'
 import { NoSignalBanner } from '../ehr-blue/departments/outreach/noSignal'
-import { clearOutreachSnapshot, clearOutreachSnapshotUnlessFor, readOutreachSnapshot, touchOutreachSnapshot, type OutreachSnapshot } from '../ehr-blue/departments/outreach/offlineStart'
+import {
+  clearOutreachSnapshot, clearOutreachSnapshotUnlessFor, offlineStartFacilityIds, readOutreachSnapshot, touchOutreachSnapshot, type OutreachSnapshot,
+} from '../ehr-blue/departments/outreach/offlineStart'
 import { offeredHere, otherStaffSites, siteElsewhere, siteHref, siteOf, sitesThisLoginOpens, SITE_NAMES, SITE_PRODUCT_NAMES, type Site } from '../productSites'
 import { closePrintTabs } from '../print/printPaper'
 import './style.css'
@@ -49,8 +51,9 @@ import './style.css'
 const EhrBlueApp = lazy(() => import('../ehr-blue/EhrBlueApp'))
 // The blue EHR's sign-in, once the clinic switch is on (blueForAll): today's steps and words, in the design's look.
 const BlueSignIn = lazy(async () => ({ default: (await import('../ehr-blue/frame/auth/BlueSignIn')).BlueSignIn }))
-// Outreach with no signal, on Health ID Outreach's own site only: loaded (and so kept by the offline app shell) while
-// there is signal, by the Outreach page itself (Outreach.tsx), and opened from here when the session can't be read.
+// Outreach with no signal, on Health ID Outreach's own site and, for a hospital's outreach team, the hospital EHR's:
+// loaded (and so kept by the offline app shell) while there is signal, by the Outreach page itself (Outreach.tsx), and
+// opened from here when the session can't be read.
 const OfflineOutreach = lazy(() => import('../ehr-blue/departments/outreach/OfflineOutreach'))
 // A staff login with no facility yet, on outreach.: "Start an outreach group" alone (owner's answer to Q88).
 const AccountOnlyOutreach = lazy(() => import('../ehr-blue/departments/outreach/AccountOnlyOutreach'))
@@ -69,9 +72,10 @@ type SessionState =
    */
   | { status: 'ready'; session: StaffSession; facilityLost?: boolean }
   /**
-   * Outreach with no signal, on Health ID Outreach's own site only (ehr-blue/departments/outreach/offlineStart.ts): the
-   * session could not be read for want of a connection, and the last confirmed one's facts, under 24 hours old, open
-   * Outreach in "No signal" mode. No session is in use: nothing protected is sent.
+   * Outreach with no signal, on Health ID Outreach's own site and on the hospital EHR's, for a hospital outreach team
+   * member (ehr-blue/departments/outreach/offlineStart.ts): the session could not be read for want of a connection, and
+   * the last confirmed one's facts, under 24 hours old, open Outreach in "No signal" mode, and nothing else of the EHR.
+   * No session is in use: nothing protected is sent.
    */
   | { status: 'offline'; session: null; snapshot: OutreachSnapshot }
 
@@ -251,9 +255,10 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     setSessionState(next)
     setStaffSessionActor(next.status === 'ready' ? next.session.actor.id : null)
     // Outreach's offline facts belong to one account: another account's session confirmed here deletes them.
-    // So do the facts of a group this session no longer includes; a confirmed session starts their 24 hours again.
+    // So do the facts of a group this session no longer includes, or, on the hospital EHR's site, of a hospital where it
+    // no longer may register people (offlineStartFacilityIds); a confirmed session starts their 24 hours again.
     if (next.status === 'ready') {
-      clearOutreachSnapshotUnlessFor(next.session.actor.id, next.session.actor.facilities.map(facility => facility.id))
+      clearOutreachSnapshotUnlessFor(next.session.actor.id, offlineStartFacilityIds(next.session.actor.facilities))
       touchOutreachSnapshot(next.session.actor.id)
     }
     // Claim codes kept for a reload go after 15 minutes, whatever else happens in this tab.
@@ -473,7 +478,8 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     const sentIn = staffSessionGeneration()
     startPeriod()
     away.current = null
-    // On Health ID Outreach's own site, a phone that knows it has no connection opens "No signal" mode at once.
+    // On Health ID Outreach's own site, or the hospital EHR's for a hospital outreach team member, a phone that knows it
+    // has no connection opens "No signal" mode at once.
     const offline = navigator.onLine === false ? readOutreachSnapshot() : null
     if (offline) {
       setState({ status: 'offline', session: null, snapshot: offline })
@@ -526,8 +532,8 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       window.clearTimeout(slow)
       if (!current()) return
-      // No connection to read it, or Health ID unavailable just now (408, 429, 5xx), on Health ID Outreach's own site
-      // with the last session's facts: "No signal" mode.
+      // No connection to read it, or Health ID unavailable just now (408, 429, 5xx), with the last session's facts (on
+      // Health ID Outreach's own site, or the hospital EHR's for a hospital outreach team member): "No signal" mode.
       const snapshot = !endsStaffSession(error) && (noConnection(error) || healthIdUnavailable(error)) ? readOutreachSnapshot() : null
       if (endsStaffSession(error)) {
         closePrintTabs()
@@ -805,13 +811,22 @@ function SignOutPrompt({ question }: { question: SignOutQuestion }) {
 function Gate({ children }: { children: ReactNode }) {
   const { state, lock, refresh, noSignal, signOutQuestion } = useStaff()
   const { pathname } = useLocation()
+  const navigate = useNavigate()
   // The session check reads the page shown as it asks (outreachWorkspaceShown).
   useLayoutEffect(() => { shownPathname = pathname }, [pathname])
   if (state.status === 'ended') return <SessionEnded reason={state.reason} />
-  // Outreach with no signal: its own page, from the last session's facts, until Health ID answers again.
+  // Outreach with no signal: its own page, from the last session's facts, until Health ID answers again. On the hospital
+  // EHR's site, whatever page was opened, it goes back online on its Outreach page: what was kept on the device is sent
+  // from there, once the session is read again.
   if (state.status === 'offline') {
+    const onSignal = () => {
+      if (offlineShellSite(window.location.hostname) === 'ehr' && pathname.replace(/\/+$/, '').toLowerCase() !== STAFF_PRODUCT_ROUTES.outreach) {
+        navigate(STAFF_PRODUCT_ROUTES.outreach, { replace: true })
+      }
+      void refresh({ afterSignal: true })
+    }
     return <Suspense fallback={<main className="staff-centered"><p role="status">Opening Outreach…</p></main>}>
-      <OfflineOutreach snapshot={state.snapshot} onSignal={() => void refresh({ afterSignal: true })} />
+      <OfflineOutreach snapshot={state.snapshot} onSignal={onSignal} />
     </Suspense>
   }
   // Each state screen is the page: a main landmark, and an h1 where it has a title.

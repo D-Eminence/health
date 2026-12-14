@@ -11,20 +11,24 @@ import { OUTREACH_SNAPSHOT_KEY, outreachSnapshotOf, readOutreachSnapshot, saveOu
 /*
  * Outreach with no signal: the Outreach page of an outreach group, open with a confirmed session on Health ID Outreach's
  * own site, keeps the few facts "No signal" mode opens from (offlineStart.ts): the volunteer, the group, and the
- * campaigns they are a member of. A hospital's outreach team, or any other site, keeps none. Fictional data only.
+ * campaigns they are a member of. On the hospital EHR's site (owner, 14 December 2026), so does a hospital outreach team
+ * member who may register people there, and the page then starts the offline app shell itself. Anyone else, or any
+ * other site, keeps none. Fictional data only.
  */
-const where = vi.hoisted(() => ({ outreach: true, roles: ['outreach_volunteer'] as string[] }))
+const where = vi.hoisted(() => ({ site: 'outreach' as 'outreach' | 'ehr' | null, roles: ['outreach_volunteer'] as string[],
+  permissions: ['outreach.campaign.read', 'outreach.registration.read', 'outreach.registration.write'] }))
 vi.mock('../../../../productHostname', async importOriginal => {
   const actual = await importOriginal<typeof ProductHostname>()
-  return { ...actual, offlineShellHere: () => where.outreach }
+  return { ...actual, offlineShellSite: () => where.site, offlineShellHere: () => where.site !== null, offlineShellAtStart: () => where.site === 'outreach' }
 })
 vi.mock('../../../../staff/App', async () => {
   const { fakeFacility, staffContext } = await import('../harness')
   return {
-    useStaff: () => staffContext(fakeFacility(['outreach.campaign.read', 'outreach.registration.read', 'outreach.registration.write'],
-      { id: 'group-1', name: 'Ilorin Health Volunteers', roles: where.roles })),
+    useStaff: () => staffContext(fakeFacility(where.permissions, { id: 'group-1', name: 'Ilorin Health Volunteers', roles: where.roles })),
   }
 })
+const shell = vi.hoisted(() => ({ startOutreachShell: vi.fn(async () => undefined), keepLoadedAssets: vi.fn(async () => undefined) }))
+vi.mock('../../../../outreachShell', () => shell)
 const api = vi.hoisted(() => ({
   outreachCampaigns: vi.fn(), outreachCampaignMembers: vi.fn(), outreachCases: vi.fn(), outreachCasesPage: vi.fn(), outreachScreening: vi.fn(),
   createOutreachCase: vi.fn(), outreachCampaignGovernance: vi.fn(), outreachCampaignStaff: vi.fn(), outreachInvitations: vi.fn(),
@@ -38,9 +42,13 @@ const NOT_MEMBER = { ...MEMBER, id: 'c-other', name: 'Another group day' }
 beforeEach(() => {
   // What Outreach serves is remembered for the session (outreachServed.ts): each test starts knowing nothing.
   forgetOutreachServed()
+  // The last test's page is unmounted only after its own afterEach cleared storage: a save it made in between goes too.
+  localStorage.clear()
+  sessionStorage.clear()
   vi.clearAllMocks()
-  where.outreach = true
+  where.site = 'outreach'
   where.roles = ['outreach_volunteer']
+  where.permissions = ['outreach.campaign.read', 'outreach.registration.read', 'outreach.registration.write']
   setOutreachQueueStore(memoryQueueStore())
   api.outreachCasesPage.mockResolvedValue({ items: [], nextCursor: null })
   api.outreachCases.mockResolvedValue([])
@@ -120,17 +128,60 @@ describe('the facts "No signal" mode opens from', () => {
   })
 
   it('are not kept on any other site', async () => {
-    where.outreach = false
+    where.site = null
     renderDept(<Outreach />)
     await screen.findByText('Ilorin health day')
     expect(localStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull()
     expect(sessionStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull()
   })
 
-  it('are not kept for a hospital\'s outreach team', async () => {
+  it('are not kept for a hospital\'s outreach team on Outreach\'s own site', async () => {
     where.roles = ['nurse']
     renderDept(<Outreach />)
     await screen.findByText('Ilorin health day')
     expect(localStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull()
+  })
+
+  it('on Outreach\'s own site, leave the offline app shell as the page started it: only the files loaded are named to it', async () => {
+    renderDept(<Outreach />)
+    await waitFor(() => expect(shell.keepLoadedAssets).toHaveBeenCalled())
+    expect(shell.startOutreachShell).not.toHaveBeenCalled()
+  })
+})
+
+describe('the facts on the hospital EHR\'s site', () => {
+  beforeEach(() => {
+    where.site = 'ehr'
+    where.roles = ['nurse']
+  })
+
+  it('are kept for a hospital outreach team member who may register people, and the page starts the offline app shell', async () => {
+    renderDept(<Outreach />)
+    await screen.findByRole('heading', { level: 1, name: 'Outreach' })
+    await waitFor(() => expect(readOutreachSnapshot()?.campaigns.map(campaign => campaign.id)).toEqual(['c-member']))
+    expect(readOutreachSnapshot()).toMatchObject({ actorId: 'staff-demo-1', displayName: 'Demo Scientist', facilityId: 'group-1',
+      facilityName: 'Ilorin Health Volunteers', campaigns: [{ id: 'c-member', name: 'Ilorin health day' }] })
+    const kept = localStorage.getItem(OUTREACH_SNAPSHOT_KEY)!
+    expect(kept).not.toMatch(/@|token|permission|outreach\.registration|nurse/i)
+    expect(Object.keys(JSON.parse(kept) as object).sort()).toEqual(['actorId', 'campaigns', 'displayName', 'facilityId', 'facilityName',
+      'healthChecksServed', 'savedAt', 'version'])
+    await waitFor(() => expect(shell.startOutreachShell).toHaveBeenCalled())
+    expect(sessionStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull()
+  })
+
+  it('are not kept for a hospital membership that only reads registrations, and the shell is not started', async () => {
+    where.permissions = ['outreach.campaign.read', 'outreach.registration.read']
+    renderDept(<Outreach />)
+    await screen.findByText('Ilorin health day')
+    expect(localStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull()
+    expect(shell.startOutreachShell).not.toHaveBeenCalled()
+  })
+
+  it('are not kept for an outreach group\'s membership (its own site keeps them)', async () => {
+    where.roles = ['outreach_volunteer']
+    renderDept(<Outreach />)
+    await screen.findByText('Ilorin health day')
+    expect(localStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull()
+    expect(shell.startOutreachShell).not.toHaveBeenCalled()
   })
 })

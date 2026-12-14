@@ -1,10 +1,12 @@
 /**
- * Outreach with no signal (owner, 13 November 2026): on Health ID Outreach's own sites only (offlineShellHere), the
- * page registers the portal's worker, /sw.js, as it starts, with the same scope and settings as "Notifications on this
- * device" (pushDevice.ts), so push works there exactly as before. On those sites the worker adds the offline app shell
+ * Outreach with no signal (owner, 13 November 2026): on Health ID Outreach's own sites, the page registers the portal's
+ * worker, /sw.js, as it starts (offlineShellAtStart), with the same scope and settings as "Notifications on this device"
+ * (pushDevice.ts), so push works there exactly as before. On the hospital EHR's sites (owner, 14 December 2026) the
+ * Outreach page registers it, once it has kept the offline facts for a hospital outreach team member (Outreach.tsx), so
+ * the EHR's other staff get no worker from it. On those sites the worker adds the offline app shell
  * (public/sw-outreach.js): a reload, or opening Outreach, with no signal still gets the app.
  *
- * main.tsx loads this with import('./outreachShell') on those sites only, so it is a chunk of its own
+ * main.tsx and Outreach.tsx load this with import('./outreachShell'), so it is a chunk of its own
  * (assets/outreachShell-<hash>.js) that scripts/check-launch-build.mjs finds by name, and no other site loads it. Like
  * pushDevice.ts it is allowed the worker API (eslint.config.js). It sends the worker nothing but the names of the
  * build's own files this page has loaded, so they are kept too; nothing about a person, a session or a Health ID answer.

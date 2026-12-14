@@ -24,9 +24,9 @@ import { OutreachNew, type CaseAttempt, type OutreachDeviceQueue, type OutreachG
 import { isOrganiser, isOutreachGroup, keptChecksProps, OutreachGroupBanner, OutreachQueuePanel, OutreachTeam, queuedText, queueSyncText } from './outreachGroup'
 import { checksSendable, claimSend, noConnection, useOutreachQueue, type PendingHealthChecks, type PendingRegistration, type QueueSyncResult } from './offlineQueue'
 import { checksMovedText, KeptHealthChecksPage, PendingHealthChecksPage } from './HealthChecks'
-import { keptCampaign, outreachSnapshotOf, saveOutreachSnapshot } from './offlineStart'
+import { keptCampaign, offlineStartFor, outreachSnapshotOf, saveOutreachSnapshot } from './offlineStart'
 import { noteOutreachRegistrations, outreachServed } from './outreachServed'
-import { offlineShellHere } from '../../../productHostname'
+import { offlineShellAtStart } from '../../../productHostname'
 import {
   campaignOpenNow, CAMPAIGNS_NOT_LOADED, EMPTY_REFRESH, NO_CAMPAIGNS, NO_CASES, campaignStatusLabel, caseSearchText, caseWaiting, createdText, ErrorBox,
   NO_FACILITY, servicesText, type CampaignsUnread, type MembersRead,
@@ -172,7 +172,8 @@ export function Outreach() {
     && campaign.services.includes('registration') && campaignOpenNow(campaign))
   const caseCampaigns = runningCampaigns.filter(campaign => eligibleCampaigns.facilityId === facilityId && eligibleCampaigns.ids.has(campaign.id))
 
-  // Outreach with no signal (offlineStart.ts), on Health ID Outreach's own site, at an outreach group: the confirmed
+  // Outreach with no signal (offlineStart.ts), on Health ID Outreach's own site at an outreach group, and on the hospital
+  // EHR's site at a hospital's outreach team for a membership that may register people (offlineStartFor): the confirmed
   // session's few facts, kept for a reload or a start with no signal, with the campaigns this volunteer is in.
   // What Outreach serves, as its registrations show it, remembered for the session (outreachServed.ts): the day's first
   // registration, and a list that can't be read, keep what was seen before.
@@ -191,7 +192,8 @@ export function Outreach() {
   // Campaigns whose members read has not answered: what the facts kept before for them stays, beside the ones confirmed now.
   const pendingCampaignIds = membersAnswered || campaigns.value === null ? [] : campaigns.value.filter(campaign => keptCampaign(campaign)
     && !(members.get(campaign.id)?.facilityId === facilityId && members.get(campaign.id)?.items != null)).map(campaign => campaign.id)
-  const offlineFacts = group && facility && facilityId && actorId && state.status === 'ready' && campaigns.value !== null && offlineShellHere(window.location.hostname)
+  const offlineFacts = facility && facilityId && actorId && state.status === 'ready' && campaigns.value !== null
+    && offlineStartFor({ group, canWrite }, window.location.hostname)
     ? JSON.stringify({ actorId, displayName, facilityId, facilityName: facility.name, healthChecksServed, campaigns: memberCampaigns,
       pendingCampaignIds })
     : null
@@ -199,7 +201,11 @@ export function Outreach() {
     if (!offlineFacts) return
     saveOutreachSnapshot(outreachSnapshotOf(JSON.parse(offlineFacts) as Parameters<typeof outreachSnapshotOf>[0]))
     // The "No signal" page and the build files this page loaded are kept by the offline app shell while there is signal.
-    void import('./OfflineOutreach').then(() => import('../../../outreachShell')).then(shell => shell.keepLoadedAssets(), () => undefined)
+    // On the hospital EHR's site the page starts the shell here, for this member only (productHostname.ts
+    // offlineShellAtStart); on Outreach's own site it started as the page loaded.
+    const startedAtLoad = offlineShellAtStart(window.location.hostname)
+    void import('./OfflineOutreach').then(() => import('../../../outreachShell'))
+      .then(shell => (startedAtLoad ? shell.keepLoadedAssets() : shell.startOutreachShell()), () => undefined)
   }, [offlineFacts])
 
   // The view belongs to the facility it was opened at; another facility opens on its lists.

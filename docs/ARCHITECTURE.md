@@ -982,14 +982,25 @@ sign-out. Readings are more sensitive than registration details: this change
 needs the DPO's review as well as the owner's sign-off before release.
 At a hospital's outreach team this works while the EHR workspace is open: a
 save that can't reach Health ID, or that Health ID can't take just now, is kept
-and sent by the open page. The hospital EHR site does not start without signal
-(no offline app shell, no "No signal" mode: those stay on Health ID Outreach's
-own site), and its session check still locks the workspace when it gets no
-answer, as before; what is kept stays on the device meanwhile and is sent once
-the workspace opens again. A hospital membership that only reads registrations
+and sent by the open page. The open workspace's session check still locks it
+when it gets no answer, as before; what is kept stays on the device meanwhile
+and is sent once the workspace opens again. Since the owner's decision of 14
+December 2026 ("yes make hospital EHR open offline too"), the hospital EHR site
+also starts without signal for a hospital outreach team member, and for nobody
+else: when the session can't be read for want of a connection, and the last
+session confirmed on that browser, under 24 hours old, was this account's at a
+hospital where it may register people (`outreach.registration.write`), the EHR
+opens Outreach alone in "No signal" mode (below), from whatever EHR page was
+opened. Every department, patient record and other page of the EHR needs signal
+and says so; nothing clinical opens or is kept. Once Health ID answers, the
+session is read again and the EHR goes online on its Outreach page, which sends
+what waits. Anyone else opening the EHR with no signal gets the start-up as
+before ("Session unavailable", or the browser's own offline page where no
+offline app shell runs). A hospital membership that only reads registrations
 opens nothing on the device. The Outreach page says so to hospital staff (the
-"Saved on this device" panel: keep this page open, the EHR can't be opened again
-with no signal, and a locked workspace keeps what is saved until Try again), and
+"Saved on this device" panel: sent while the EHR is open with signal, with no
+signal the EHR opens Outreach only for 24 hours after the session was last
+checked there, and a locked workspace keeps what is saved until Try again), and
 its numbers count what waits here only while any does.
 Hospital exposure, beyond an outreach group's: before this change a hospital
 kept nothing in the browser. Now, for every hospital membership that registers
@@ -1023,19 +1034,33 @@ this tab last chose, and the tab's own random id. Its only localStorage value is
 the send lock above. This is a reviewed exception for field work with patchy
 networks; it needs the owner's sign-off before release.
 Outreach with no signal (owner, 13 November 2026): on Health ID
-Outreach's own site only, `NO_BROWSER_STORAGE` is also lifted for exactly one
-more file, `apps/patient-web/src/ehr-blue/departments/outreach/offlineStart.ts`,
-which keeps in sessionStorage and localStorage the last confirmed session's few
-facts that open Outreach in "No signal" mode when the session can't be read for
-want of a connection: the account id and display name, the outreach group's id
-and name, whether Outreach takes the health check fields, and the running or
+Outreach's own site, for an outreach group's members, and (owner, 14 December
+2026) on the hospital EHR's site, for a hospital outreach team member who may
+register people there (`offlineStartFor`), and nowhere else, `NO_BROWSER_STORAGE`
+is also lifted for exactly one more file,
+`apps/patient-web/src/ehr-blue/departments/outreach/offlineStart.ts`, which
+keeps in localStorage (one copy for every tab; an older per-tab copy in
+sessionStorage is deleted when seen) the last confirmed session's few facts that
+open Outreach in "No signal" mode when the session can't be read for want of a
+connection: the account id and display name, the outreach group's or hospital's
+id and name, whether Outreach takes the health check fields, and the running or
 coming registration campaigns the volunteer is in, with their dates. Never a
-token, a cookie, an email address, a permission or anyone registered. They are
-deleted after 24 hours, on a deliberate sign-out, and when another account's
-session is confirmed on that browser. "No signal" mode sends nothing: new
-registrations go to the queue above, and are sent once the session is read
-again for that same account. This is a reviewed exception for field work with patchy
-networks; it needs the owner's sign-off before release. The portal's pages keep each read's last answer
+token, a cookie, an email address, a permission or role list, or anyone
+registered. They are deleted after 24 hours from the session last confirmed, on
+a deliberate sign-out, when Health ID answers that the session ended, when
+another account's session is confirmed on that browser, and when the confirmed
+session no longer includes that outreach group or, on the EHR's site, no longer
+may register people at that hospital (`offlineStartFacilityIds`). "No signal"
+mode sends nothing: new registrations and health checks go to the queues above,
+and are sent once the session is read again for that same account. This is a reviewed exception for field work with patchy
+networks; it needs the owner's sign-off before release. On the hospital EHR's
+site, where workstations are often shared, the facts (an account id and display
+name, the hospital's and its campaigns' names) stay in that browser profile for
+up to 24 hours after the session was last confirmed when nobody signs out, and
+anyone opening the EHR there with no signal sees that account's Outreach and
+what it keeps waiting (never anyone's record from Health ID, and nothing can be
+sent until that same account's session is read again): this extension needs the
+DPO's sign-off as well as the owner's before release. The portal's pages keep each read's last answer
 in memory for the patient signed in (`apps/patient-web/src/resourceCache.ts`),
 so a page opened again shows it at once while it reads again; it goes as that
 patient signs out or another account signs in, and is never written to browser
@@ -1051,15 +1076,23 @@ home screen, and 192, 512 and maskable 512 icons for installing it as an app
 continues the identity of an earlier HID app installed on the same host.
 The Notifications page offers "Install the Health ID app" where the browser has offered
 installing (`beforeinstallprompt`, held in memory), and the Home Screen steps on
-iPhone and iPad. Nothing is available offline, except on Health ID Outreach's
-own site: an installed app that cannot reach the network shows the browser's
-own offline page. On Outreach's site (outreach. in production and staging), the
-page registers `/sw.js` as it starts (`outreachShell.ts`, a chunk of its own
-loaded there only), and the worker adds `/sw-outreach.js`, the offline app
-shell: a page opened is the network's own answer whenever it comes within 4
-seconds, else the app's page last kept; the build's content-hashed `/assets/`
-files are kept as they load and served from that copy. It keeps nothing else,
-never an `/api/` answer or another site's page, in one versioned cache whose
+iPhone and iPad. Nothing is available offline, except Outreach on Health ID
+Outreach's own site and on the hospital EHR's: an installed app that cannot
+reach the network shows the browser's own offline page. On Outreach's site
+(outreach. in production and staging), the page registers `/sw.js` as it starts
+(`outreachShell.ts`, a chunk of its own), and the worker adds `/sw-outreach.js`,
+the offline app shell: a page opened is the network's own answer whenever it
+comes within 4 seconds, else the app's page last kept; the build's
+content-hashed `/assets/` files are kept as they load and served from that copy.
+On the hospital EHR's site (ehr. in production and staging; owner, 14 December
+2026) the same worker and shell run, but the page registers them only from the
+Outreach page once it has kept the offline facts for a hospital outreach team
+member, so the EHR's other staff get no worker from it; there, a page opened is
+always the network's own answer, however slow, and the app's page last kept
+(`/provider/clinical`'s) is used only when there is no connection at all, so the
+EHR with any signal is exactly the release the network serves. Either way it
+keeps nothing else, never an `/api/` answer (no patient data, no clinical
+answer), another site's page or anything typed, in one versioned cache whose
 older versions are deleted as a new worker starts; a new release's page
 replaces the one kept, and the files only the old one used are then deleted.
 The launch build check (`inspectOutreachShell`) refuses a shell that does more. Each app also serves

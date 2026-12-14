@@ -26,12 +26,14 @@
  * them; hid-system's stager, on its main branch only, must take the same
  * widenings before a Health-id build is staged there again, and its CSP's
  * `worker-src 'none'` would need `'self'` (and `manifest-src 'self'`).
- * Third, for Outreach with no signal (owner, 13 November 2026): on Health ID
- * Outreach's sites only, sw.js adds /sw-outreach.js (its one importScripts, on
- * those hosts only), the offline app shell (inspectOutreachShell: the app's
- * page and its content-hashed /assets/ files in one versioned cache, never an
- * /api/ answer; no storage, IndexedDB or push), and the page registers the
- * same /sw.js at start-up from the chunk Vite makes of
+ * Third, for Outreach with no signal (owner, 13 November 2026; and on the
+ * hospital EHR's sites for a hospital outreach team, owner, 14 December 2026):
+ * on Health ID Outreach's sites and the EHR's only, sw.js adds /sw-outreach.js
+ * (its one importScripts, on those hosts only), the offline app shell
+ * (inspectOutreachShell: the app's page and its content-hashed /assets/ files
+ * in one versioned cache, never an /api/ answer; no storage, IndexedDB or
+ * push), and the page registers the same /sw.js (at start-up on Outreach's
+ * sites, from the Outreach page on the EHR's) from the chunk Vite makes of
  * apps/patient-web/src/outreachShell.ts (assets/outreachShell-<hash>.js).
  * Still refused: any other service worker (service-worker.js, workbox, a
  * worker anywhere but the root), a manifest naming one, any other manifest,
@@ -86,8 +88,8 @@ const WORKER_REFUSALS = Object.freeze([
   [/\.on[a-z]+\s*=(?!=)/, 'assigns an event handler property'],
 ])
 const WORKER_EVENTS = new Set(['push', 'notificationclick'])
-// The offline app shell's line in sw.js: its one import, behind Outreach's own hosts.
-const SHELL_IMPORT = /^const OFFLINE_SHELL_HOSTS = Object\.freeze\(\['outreach\.healthidentitydirectory\.com', 'outreach\.staging\.healthidentitydirectory\.com'\]\)\nif \(OFFLINE_SHELL_HOSTS\.includes\(self\.location\.hostname\)\) \{\n.*\n {2}try \{ importScripts\('\/sw-outreach\.js'\) \} catch \{ \/\*[^*]*\*\/ \}\n\}$/m
+// The offline app shell's line in sw.js: its one import, behind Outreach's own hosts and the hospital EHR's.
+const SHELL_IMPORT = /^const OFFLINE_SHELL_HOSTS = Object\.freeze\(\['outreach\.healthidentitydirectory\.com', 'outreach\.staging\.healthidentitydirectory\.com', 'ehr\.healthidentitydirectory\.com', 'ehr\.staging\.healthidentitydirectory\.com'\]\)\nif \(OFFLINE_SHELL_HOSTS\.includes\(self\.location\.hostname\)\) \{\n.*\n {2}try \{ importScripts\('\/sw-outreach\.js'\) \} catch \{ \/\*[^*]*\*\/ \}\n\}$/m
 // What the offline app shell may not do: use storage, IndexedDB or push, import code, or keep anything in a cache but its own.
 const SHELL_REFUSALS = Object.freeze([
   [/\bimportScripts\b/, 'imports scripts'],
@@ -312,7 +314,7 @@ function inspectServiceWorker(source, failures) {
   if (!source.includes("'/notifications'")) failures.push("sw.js does not open '/notifications'")
   const imports = (source.match(/\bimportScripts\b/g) ?? []).length
   if (imports > 0 && (imports !== 1 || !SHELL_IMPORT.test(source))) {
-    failures.push("sw.js imports /sw-outreach.js other than on Outreach's own sites, as a line of its own")
+    failures.push("sw.js imports /sw-outreach.js other than on Outreach's own sites and the EHR's, as a line of its own")
   }
 }
 
@@ -375,4 +377,4 @@ if (failures.length > 0) {
   for (const failure of failures) process.stdout.write(`  ✗ ${failure}\n`)
   process.exit(1)
 }
-process.stdout.write(`Launch build check: ${paths.length} files; no Google sign-in, source map, or file outside assets/ but the icon files, their manifest, the push worker and Outreach's offline app shell; no service worker but sw.js, which shows a fixed notification and adds the offline app shell on Outreach's sites only, registered only by pushDevice's and outreachShell's chunks; index.html is the Vite shell with its icon links.\n`)
+process.stdout.write(`Launch build check: ${paths.length} files; no Google sign-in, source map, or file outside assets/ but the icon files, their manifest, the push worker and Outreach's offline app shell; no service worker but sw.js, which shows a fixed notification and adds the offline app shell on Outreach's and the EHR's sites only, registered only by pushDevice's and outreachShell's chunks; index.html is the Vite shell with its icon links.\n`)

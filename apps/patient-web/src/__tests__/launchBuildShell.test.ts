@@ -168,7 +168,7 @@ describe('the launch build check refuses a build staging refuses', () => {
   })
 })
 
-describe('Outreach\'s offline app shell (owner, 13 November 2026)', () => {
+describe('Outreach\'s offline app shell (owner, 13 November 2026; on the hospital EHR\'s sites too, 14 December 2026)', () => {
   const SHELL = readFileSync(join(publicFiles, 'sw-outreach.js'), 'utf8')
   // What Vite makes of apps/patient-web/src/outreachShell.ts: the other chunk allowed the worker API, registering /sw.js only.
   const SHELL_CHUNK = 'assets/outreachShell-Wx9yZa12.js'
@@ -193,8 +193,11 @@ describe('Outreach\'s offline app shell (owner, 13 November 2026)', () => {
     ['a shell that imports code', { 'sw-outreach.js': `${SHELL}\nimportScripts('/assets/x-AbCdEf12.js')\n` }, /sw-outreach\.js imports scripts/],
     ['a push worker that adds the shell on every site', { 'sw.js': `${PUSH_WORKER}\nimportScripts('/sw-outreach.js')\n` },
       /sw\.js imports \/sw-outreach\.js other than on Outreach's own sites/],
-    ['a push worker that adds the shell on another site', { 'sw.js': PUSH_WORKER.replace("'outreach.staging.healthidentitydirectory.com'", "'ehr.healthidentitydirectory.com'") },
-      /sw\.js imports \/sw-outreach\.js other than on Outreach's own sites/],
+    ['a push worker that adds the shell on another site', { 'sw.js': PUSH_WORKER.replace("'ehr.staging.healthidentitydirectory.com'", "'lab.healthidentitydirectory.com'") },
+      /sw\.js imports \/sw-outreach\.js other than on Outreach's own sites and the EHR's/],
+    ['a push worker that adds the shell on one more site', { 'sw.js': PUSH_WORKER.replace("'ehr.staging.healthidentitydirectory.com'",
+      "'ehr.staging.healthidentitydirectory.com', 'pharmacy.healthidentitydirectory.com'") },
+      /sw\.js imports \/sw-outreach\.js other than on Outreach's own sites and the EHR's/],
     ['another worker beside them', { 'sw-other.js': SHELL }, /sw-other\.js is a service worker/],
     ['outreachShell\'s chunk registering another script', { [SHELL_CHUNK]: SHELL_CODE.replace('"/sw.js"', '"/sw-outreach.js"') },
       /registers \/sw-outreach\.js; only \/sw\.js may be registered/],
