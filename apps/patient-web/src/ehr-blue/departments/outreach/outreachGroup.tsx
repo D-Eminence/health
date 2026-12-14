@@ -217,11 +217,11 @@ export function queueSyncText({ sent, waiting, refused, reason, checksSent = 0, 
   if (refused > 0) said.push(`${registrations(refused)} ${refused === 1 ? 'wasn’t' : 'weren’t'} accepted by Health ID: see below.`)
   if (checksSent > 0) said.push(`Sent health checks for ${people(checksSent)}.`)
   if (checksWaiting > 0 && reason === 'session') {
-    said.push(`Health checks for ${people(checksWaiting)} couldn’t be sent yet. Sign in again to send them: they stay on this phone until then.`)
+    said.push(`Health checks for ${people(checksWaiting)} couldn’t be sent yet. Sign in again to send them: they stay on this device until then.`)
   } else if (checksWaiting > 0) {
     const why = reason === 'unavailable' ? ' because Health ID isn’t available right now'
       : reason === 'connection' ? ' because there is no connection' : ''
-    said.push(`Health checks for ${people(checksWaiting)} couldn’t be sent yet${why}. They stay on this phone and will be tried again.`)
+    said.push(`Health checks for ${people(checksWaiting)} couldn’t be sent yet${why}. They stay on this device and will be tried again.`)
   }
   if (checksNotSent > 0) said.push(`Health checks for ${people(checksNotSent)} couldn’t be sent: see below.`)
   return said.length > 0 ? said.join(' ') : 'Nothing was waiting to be sent.'
@@ -229,6 +229,13 @@ export function queueSyncText({ sent, waiting, refused, reason, checksSent = 0, 
 
 /** The registration that health checks kept on this device are waiting for, when it is still on it. */
 const waitingFor = (entry: PendingHealthChecks) => ('localCommandId' in entry.target ? entry.target.localCommandId : null)
+
+/**
+ * At a hospital's outreach team, what waits on this device is sent by the open page: the EHR can't open again with no
+ * signal (no offline app shell), and if its workspace locks while there is none, what is kept stays here until it opens
+ * again (staff/App.tsx: SessionCheck's Try again).
+ */
+export const HOSPITAL_KEEP_OPEN = 'They are sent while this page is open and has signal. Keep this page open: with no signal, the EHR can’t be opened again until signal is back. If the workspace locks, what is saved here stays on this device: press Try again once you have signal.'
 
 /** Under a registration Health ID did not accept: its health checks kept here can't go with it. */
 export const CHECKS_NOT_SENT_REFUSED = 'Health checks: not sent (registration not accepted)'
@@ -245,13 +252,18 @@ export function openFromListText(name: string): string {
  * Health checks that can't be sent where they are (their registration not accepted, or gone; refused; someone else's
  * first) can be shown, read only, to write down or move to the person's new registration (`onShowChecks`).
  */
-export function OutreachQueuePanel({ entries, durable, syncing, offline = false, onSync, onDiscard, checks = [], onAddChecks, onOpenChecks, canOpenChecks,
-  onShowChecks, onDiscardChecks }: {
+export function OutreachQueuePanel({ entries, durable, syncing, offline = false, hospital = false, onSync, onDiscard, checks = [], onAddChecks, onOpenChecks,
+  canOpenChecks, onShowChecks, onDiscardChecks }: {
   readonly entries: readonly PendingRegistration[]
   readonly durable: boolean
   readonly syncing: boolean
   /** "No signal" mode (OfflineOutreach.tsx): nothing can be sent until the session is read again, so no "Send now". */
   readonly offline?: boolean
+  /**
+   * A hospital's outreach team: its EHR site has no offline app shell and no "No signal" mode, so a reload with no
+   * signal can't open the page again, and its session check locks the workspace when it gets no answer. Said so.
+   */
+  readonly hospital?: boolean
   readonly onSync: () => void
   /** Takes a registration off this device, with its health checks. */
   readonly onDiscard: (localCommandId: string) => void
@@ -278,7 +290,7 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
       <Card>
         <CardHeader as="h2" icon={CloudOff} iconTone="warn" title="Saved on this device" titleId="outreach-queue-heading"
           description={durable
-            ? `${what} reached Health ID yet. They are sent when you are back online, even after a reload. Send them within 14 days: after that they are deleted from this device. Signing out deletes them too, so send them before you sign out.`
+            ? `${what} reached Health ID yet. ${hospital ? HOSPITAL_KEEP_OPEN : 'They are sent when you are back online, even after a reload.'} Send them within 14 days: after that they are deleted from this device. Signing out deletes them too, so send them before you sign out.`
             : `${what} reached Health ID yet. This browser can’t keep them after a reload: stay on this page until they are sent.`} />
         <div className="flex flex-col gap-3 p-5">
           {entries.length > 0 ? (
@@ -321,7 +333,7 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
                   {item.state === 'clash' ? <>
                     <p className="m-0 text-[13px] text-ink-2">{checksClashText(item.personName)}</p>
                     {offline || !onOpenChecks
-                      ? <p className="m-0 text-[13px] text-ink-2">Needs signal to check. Your typing stays on this phone.</p>
+                      ? <p className="m-0 text-[13px] text-ink-2">Needs signal to check. Your typing stays on this device.</p>
                       : canOpenChecks && !canOpenChecks(item) ? <p className="m-0 text-[13px] text-ink-2">{openFromListText(item.personName)}</p>
                         : <Button size="sm" className="self-start" onClick={() => onOpenChecks(item)}>Open them</Button>}
                     {onShowChecks ? <Button size="sm" className="self-start" onClick={() => onShowChecks(item)}>Show health checks</Button> : null}

@@ -422,7 +422,7 @@ export function readingsOf(kept: KeptScreeningForm | null | undefined): Array<{ 
 }
 
 /** Health checks kept on this device for a registration that is no longer on it (deleted, or past its 14 days). */
-export const CHECKS_ORPHANED = 'The registration these health checks belong to is no longer on this phone.'
+export const CHECKS_ORPHANED = 'The registration these health checks belong to is no longer on this device.'
 
 /** The page's field a refusal's detail names (422 OUTREACH_SCREENING_OUT_OF_RANGE), when it names one. */
 export function fieldNamedIn(detail: string | null): Exclude<keyof OutreachScreeningInput, 'medicinesGiven'> | null {

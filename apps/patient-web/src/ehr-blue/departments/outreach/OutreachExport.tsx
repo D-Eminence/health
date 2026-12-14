@@ -30,7 +30,7 @@ export function onScreenOnly(count: number) {
  * With nothing to export, the button says why and opens nothing.
  */
 export function OutreachExport({ cases, campaign, campaignOf, checksOnPhone = 0 }: {
-  /** People whose health checks are kept on this phone, not on Health ID yet: not in the file, and said so. */
+  /** People whose health checks are kept on this device, not on Health ID yet: not in the file, and said so. */
   readonly checksOnPhone?: number
   /** The registrations as read; null while they are not read. */
   readonly cases: readonly OutreachCase[] | null
@@ -157,7 +157,7 @@ export function OutreachExport({ cases, campaign, campaignOf, checksOnPhone = 0 
         </>}>
         <div className="flex flex-col gap-4">
           <p className="m-0 text-body text-ink">{what}</p>
-          {checksOnPhone > 0 ? <p className="m-0 text-body text-ink">{`Health checks for ${checksOnPhone} ${checksOnPhone === 1 ? 'person' : 'people'} are still on this phone and aren’t in this export.`}</p> : null}
+          {checksOnPhone > 0 ? <p className="m-0 text-body text-ink">{`Health checks for ${checksOnPhone} ${checksOnPhone === 1 ? 'person' : 'people'} are still on this device and aren’t in this export.`}</p> : null}
           <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
             <legend className="mb-2 p-0 font-medium text-ink">File type</legend>
             {EXPORT_FORMATS.map(option => (

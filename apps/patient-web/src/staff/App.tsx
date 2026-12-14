@@ -766,13 +766,13 @@ function SignOutPrompt({ question }: { question: SignOutQuestion }) {
     const focusOn = sent === 0 && startsOnSend.current ? 'send' : 'stay'
     prompt.current?.querySelector<HTMLButtonElement>(`button[data-answer="${focusOn}"]`)?.focus()
   }, [sent])
-  const these = waiting === 1 ? '1 registration is saved on this phone and not sent yet. Send it now, or it will be deleted when you sign out.'
-    : `${waiting} registrations are saved on this phone and not sent yet. Send them now, or they will be deleted when you sign out.`
+  const these = waiting === 1 ? '1 registration is saved on this device and not sent yet. Send it now, or it will be deleted when you sign out.'
+    : `${waiting} registrations are saved on this device and not sent yet. Send them now, or they will be deleted when you sign out.`
   const notAccepted = refused.length === 1
     ? 'Health ID did not accept 1 registration. It will be deleted when you sign out. Write the details on paper or register the person again first:'
     : `Health ID did not accept ${refused.length} registrations. They will be deleted when you sign out. Write the details on paper or register the people again first:`
   const people = (count: number) => `${count} ${count === 1 ? 'person' : 'people'}`
-  const checksWaiting = `Health checks for ${people(healthChecksWaiting)} are saved on this phone and not sent yet. Send them now, or they will be deleted when you sign out.`
+  const checksWaiting = `Health checks for ${people(healthChecksWaiting)} are saved on this device and not sent yet. Send them now, or they will be deleted when you sign out.`
   const checksNotSent = `Health checks for ${people(healthChecksNeedChecking.length)} couldn’t be sent. They will be deleted when you sign out. Write the readings on paper first:`
   return <div className="staff-sign-out-prompt-backdrop">
     <section ref={prompt} role="alertdialog" aria-modal="true" aria-labelledby="staff-sign-out-prompt-title" aria-describedby="staff-sign-out-prompt-text" className="staff-sign-out-prompt"

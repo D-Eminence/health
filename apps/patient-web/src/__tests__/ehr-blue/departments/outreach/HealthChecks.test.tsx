@@ -14,7 +14,7 @@ import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tab
 import { CLASH_NEEDS_SIGNAL, checksClashText, forgetLastReadChecks, lastLoadedText, queuedAfterText, SCREENING_EARLIER_UNKNOWN, SCREENING_QUEUED, SCREENING_QUEUED_PAGE,
   SCREENING_SAVED } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { formOfInput, keptForm } from '../../../../ehr-blue/departments/outreach/screening'
-import { listenForReports } from '../../../reports'
+import { listenForReports, withoutRandom } from '../../../reports'
 import { REGISTRATION_NOTICE_VERSION, registrationNotice, registrationNotice20261114, registrationNotice20261101 } from '../../../../outreachTerms'
 
 /*
@@ -910,9 +910,9 @@ describe('Genotype and blood group (owner, 14 Nov 2026), kept at the start of Ou
 
 /*
  * Health checks with no signal at an outreach group (owner, 14 Dec 2026: "outreach. suppose to work 100% offline"): a save
- * with no signal is kept on this phone and sent when there is signal, with the same key; opened with no signal, the
- * checks last loaded on this phone, or an empty form checked against Health ID before it is sent; checks for a
- * registration still on this phone; and checks someone else's beat, shown to check. With signal, nothing changes.
+ * with no signal is kept on this device and sent when there is signal, with the same key; opened with no signal, the
+ * checks last loaded on this device, or an empty form checked against Health ID before it is sent; checks for a
+ * registration still on this device; and checks someone else's beat, shown to check. With signal, nothing changes.
  * Fictional data only.
  */
 describe('Health checks with no signal, at an outreach group', () => {
@@ -939,15 +939,15 @@ describe('Health checks with no signal, at an outreach group', () => {
   })
 
   it('says it all in the house style', () => {
-    expect(SCREENING_QUEUED).toBe('No signal. These health checks are saved on this phone and are sent when you have signal. Nothing is saved twice.')
+    expect(SCREENING_QUEUED).toBe('No signal. These health checks are saved on this device and are sent when you have signal. Nothing is saved twice.')
     expect(SCREENING_QUEUED_PAGE).toBe('No signal. These health checks are saved on this page only: this browser can’t keep them after a reload. Stay on this page until they are sent.')
-    expect(queuedAfterText('Kemi Balogun')).toBe('Saved on this phone. They are sent after Kemi Balogun’s registration, when you have signal.')
-    expect(lastLoadedText('14 Dec 2026, 10:12')).toBe('No signal. These are the health checks last loaded on this phone, at 14 Dec 2026, 10:12. Anything you save is kept on this phone and sent when you have signal.')
-    expect(SCREENING_EARLIER_UNKNOWN).toBe('No signal, so earlier health checks for this person can’t be shown. Record today’s checks: they are kept on this phone and sent when you have signal. Earlier checks show here once you have signal.')
+    expect(queuedAfterText('Kemi Balogun')).toBe('Saved on this device. They are sent after Kemi Balogun’s registration, when you have signal.')
+    expect(lastLoadedText('14 Dec 2026, 10:12')).toBe('No signal. These are the health checks last loaded on this device, at 14 Dec 2026, 10:12. Anything you save is kept on this device and sent when you have signal.')
+    expect(SCREENING_EARLIER_UNKNOWN).toBe('No signal, so earlier health checks for this person can’t be shown. Record today’s checks: they are kept on this device and sent when you have signal. Earlier checks show here once you have signal.')
     expect(checksClashText('Kemi Balogun')).toBe('Someone else saved health checks for Kemi Balogun before yours were sent. Open them to check, then save. Nothing was saved over theirs.')
   })
 
-  it('keeps a save with no signal on this phone, exactly as sent, and stops asking before leaving', async () => {
+  it('keeps a save with no signal on this device, exactly as sent, and stops asking before leaving', async () => {
     api.outreachScreening.mockResolvedValue({ screening: saved(1, { pulseBpm: 70 }) })
     api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
     renderGroupChecks()
@@ -964,7 +964,7 @@ describe('Health checks with no signal, at an outreach group', () => {
     expect(entry!.input).toEqual({ ...NULLS, pulseBpm: 75 })
     expect(within(region()).getByText('Waiting to send')).toBeTruthy()
     expect(box(/^Pulse/).value).toBe('75')
-    // Kept on this phone: no tab copy, and no question before leaving or reloading.
+    // Kept on this device: no tab copy, and no question before leaving or reloading.
     await waitFor(() => expect(keptDraft()).toEqual([]))
     const leaving = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(leaving)
@@ -987,7 +987,7 @@ describe('Health checks with no signal, at an outreach group', () => {
   })
 
   it.each([[503, 'SERVICE_UNAVAILABLE'], [408, 'UNKNOWN'], [429, 'RATE_LIMITED']])(
-    'with signal and Health ID unavailable (%s %s), keeps the save on this phone as registrations are, with the same key, and says so', async (status, code) => {
+    'with signal and Health ID unavailable (%s %s), keeps the save on this device as registrations are, with the same key, and says so', async (status, code) => {
       api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(status, 'x', { code }))
       renderGroupChecks()
       await waitFor(() => expect(saveButton()).toBeTruthy())
@@ -998,10 +998,10 @@ describe('Health checks with no signal, at an outreach group', () => {
       // It may have landed: sent again with the same key (saved once).
       expect(entry).toMatchObject({ input: { ...NULLS, pulseBpm: 80 }, idempotencyKey: api.saveOutreachScreening.mock.calls[0]![3].idempotencyKey,
         attempted: true, state: 'waiting' })
-      expect(SCREENING_QUEUED_UNAVAILABLE).toBe('Health ID isn’t available right now. These health checks are saved on this phone and are sent automatically. Nothing is saved twice.')
+      expect(SCREENING_QUEUED_UNAVAILABLE).toBe('Health ID isn’t available right now. These health checks are saved on this device and are sent automatically. Nothing is saved twice.')
     })
 
-  it('without keepOffline (a page that runs no device queue), with Health ID unavailable, is told as before and nothing is kept on this phone', async () => {
+  it('without keepOffline (a page that runs no device queue), with Health ID unavailable, is told as before and nothing is kept on this device', async () => {
     api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(503, 'x', { code: 'SERVICE_UNAVAILABLE' }))
     renderDept(<HealthChecks facilityId={GROUP_ID} caseId={CASE_ID} canWrite />)
     await waitFor(() => expect(saveButton()).toBeTruthy())
@@ -1012,7 +1012,7 @@ describe('Health checks with no signal, at an outreach group', () => {
     expect(await checksStore.list()).toEqual([])
   })
 
-  it('opened while Health ID is unavailable, at an outreach group, records today’s checks on this phone as with no signal', async () => {
+  it('opened while Health ID is unavailable, at an outreach group, records today’s checks on this device as with no signal', async () => {
     api.outreachScreening.mockRejectedValueOnce(new HidApiError(503, 'x', { code: 'SERVICE_UNAVAILABLE' }))
     renderGroupChecks()
     expect(await within(region()).findByText(SCREENING_EARLIER_UNAVAILABLE)).toBeTruthy()
@@ -1023,14 +1023,14 @@ describe('Health checks with no signal, at an outreach group', () => {
     expect(api.saveOutreachScreening).not.toHaveBeenCalled()
   })
 
-  it('opened again with no signal, shows the checks last loaded on this phone, and keeps a save on their version', async () => {
+  it('opened again with no signal, shows the checks last loaded on this device, and keeps a save on their version', async () => {
     api.outreachScreening.mockResolvedValueOnce({ screening: saved(2, { pulseBpm: 70, malariaRdt: 'negative' }) })
     renderGroupChecks()
     await waitFor(() => expect(box(/^Pulse/).value).toBe('70'))
     cleanup()
     api.outreachScreening.mockRejectedValueOnce(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
     renderGroupChecks()
-    expect(await within(region()).findByText(/^No signal. These are the health checks last loaded on this phone, at /)).toBeTruthy()
+    expect(await within(region()).findByText(/^No signal. These are the health checks last loaded on this device, at /)).toBeTruthy()
     expect(box(/^Pulse/).value).toBe('70')
     expect((within(region()).getByRole('combobox', { name: /Malaria rapid test/ }) as HTMLSelectElement).value).toBe('negative')
     type(/^Temperature/, '37.1')
@@ -1060,7 +1060,7 @@ describe('Health checks with no signal, at an outreach group', () => {
     expect(await checksStore.list()).toEqual([])
   })
 
-  it('opened with signal, sends what waits on this phone at once, and shows it saved', async () => {
+  it('opened with signal, sends what waits on this device at once, and shows it saved', async () => {
     await checksStore.change(() => ({ put: [entryOf({})], result: undefined }))
     api.outreachScreening.mockResolvedValue({ screening: saved(1, { pulseBpm: 70 }) })
     api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(2, { pulseBpm: 75 }) })
@@ -1073,7 +1073,7 @@ describe('Health checks with no signal, at an outreach group', () => {
     expect(onSaved).toHaveBeenCalledTimes(1)
   })
 
-  it('opened with no signal, shows what waits on this phone on top of what it was typed on', async () => {
+  it('opened with no signal, shows what waits on this device on top of what it was typed on', async () => {
     await checksStore.change(() => ({ put: [entryOf({})], result: undefined }))
     api.outreachScreening.mockRejectedValue(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
     renderGroupChecks()
@@ -1110,7 +1110,7 @@ describe('Health checks with no signal, at an outreach group', () => {
     await waitFor(async () => expect(await checksStore.list()).toEqual([]))
   })
 
-  it('records checks for a registration still on this phone: nothing is read or sent, and they go after the registration', async () => {
+  it('records checks for a registration still on this device: nothing is read or sent, and they go after the registration', async () => {
     renderDept(<HealthChecks facilityId={GROUP_ID} canWrite keepOffline personName="Ada Bello"
       pending={{ localCommandId: 'c0000000-0000-4000-8000-000000000007', temporaryPatientId: 'tmp_7' }} />)
     await waitFor(() => expect(saveButton()).toBeTruthy())
@@ -1125,7 +1125,7 @@ describe('Health checks with no signal, at an outreach group', () => {
     await waitFor(() => expect(keptDraft()).toEqual([]))
   })
 
-  describe('for a registration still on this phone', () => {
+  describe('for a registration still on this device', () => {
     const REGISTRATION = { localCommandId: 'c0000000-0000-4000-8000-000000000008', temporaryPatientId: 'tmp_8' }
     async function registered() {
       const queue = await outreachQueueStore()
@@ -1258,9 +1258,9 @@ describe('Health checks with no signal, at an outreach group', () => {
       expect(await within(region()).findByText(SCREENING_QUEUED)).toBeTruthy()
       const logged = consoles.flatMap(spy => spy.mock.calls.map(call => JSON.stringify(call))).join('\n')
       for (const reading of ['173', 'Dizzy-4417']) {
-        expect(JSON.stringify({ ...localStorage })).not.toContain(reading)
+        expect(withoutRandom(JSON.stringify({ ...localStorage }))).not.toContain(reading)
         expect(window.location.href).not.toContain(reading)
-        expect(reports.sent()).not.toContain(reading)
+        expect(reports.sentPlain()).not.toContain(reading)
         expect(logged).not.toContain(reading)
       }
     } finally {

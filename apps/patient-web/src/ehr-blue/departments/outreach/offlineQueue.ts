@@ -433,8 +433,8 @@ export async function removeHealthChecksFor(accountId: string, facilityId: strin
 
 /**
  * Moves health checks that can't be sent where they are (their registration was not accepted, or is no longer on this
- * phone) to another registration still waiting on this phone: the person registered again. They are sent after it, as
- * a first save with a new key (never sent before: health checks for a registration on this phone go only once it is on
+ * device) to another registration still waiting on this device: the person registered again. They are sent after it, as
+ * a first save with a new key (never sent before: health checks for a registration on this device go only once it is on
  * Health ID). Answers 'moved', 'taken' when that registration has health checks kept already (nothing is merged into
  * someone's own), or 'gone'. Throws when the store can't be written.
  */

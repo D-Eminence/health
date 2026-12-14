@@ -164,7 +164,7 @@ export function ShowMore({ more, shown, searching = false }: {
 /** One registration as a card: who (large), age and sex, its status in words, and its next step. One button opens it. */
 export function CaseCard({ item, campaign, canLink, group, onOpen, checksKept }: {
   readonly item: OutreachCase
-  /** Health checks for this registration kept on this phone, not on Health ID yet: their badge. */
+  /** Health checks for this registration kept on this device, not on Health ID yet: their badge. */
   readonly checksKept?: PendingHealthChecks['state']
   readonly campaign: OutreachCampaign | undefined
   readonly canLink: boolean

@@ -349,7 +349,7 @@ describe('the facts and the accounts', () => {
 })
 
 describe('health checks in "No signal" mode', () => {
-  it('records health checks for a registration on this phone, sends nothing, and lists them under it', async () => {
+  it('records health checks for a registration on this device, sends nothing, and lists them under it', async () => {
     const raw = JSON.stringify(outreachSnapshotOf({ actorId: 'staff-demo-1', displayName: 'Demo Volunteer', facilityId: 'group-1',
       facilityName: 'Ilorin Health Volunteers', healthChecksServed: true, campaigns: [CAMPAIGN], now: NOW }))
     localStorage.setItem(OUTREACH_SNAPSHOT_KEY, raw)
@@ -364,7 +364,7 @@ describe('health checks in "No signal" mode', () => {
     const section = await screen.findByRole('region', { name: 'Health checks' })
     fireEvent.change(within(section).getByRole('textbox', { name: /^Pulse/ }), { target: { value: '81' } })
     await act(async () => { fireEvent.click(within(section).getByRole('button', { name: 'Save health checks' })) })
-    expect(await within(section).findByText('Saved on this phone. They are sent after Bola Adewale’s registration, when you have signal.')).toBeTruthy()
+    expect(await within(section).findByText('Saved on this device. They are sent after Bola Adewale’s registration, when you have signal.')).toBeTruthy()
     expect((await checksStore.list())[0]).toMatchObject({ accountId: 'staff-demo-1', facilityId: 'group-1',
       target: { localCommandId: 'cmd-earlier', temporaryPatientId: 'tmp_earlier' }, input: { pulseBpm: 81 }, state: 'waiting' })
 
@@ -411,7 +411,7 @@ describe('health checks in "No signal" mode', () => {
     expect(readings.textContent).toContain('Pulse81 beats a minute')
     expect(readings.textContent).toContain('Main complaintCough-5521')
     const move = screen.getByRole('region', { name: 'Send them with a new registration' })
-    fireEvent.change(within(move).getByRole('combobox', { name: 'Registration saved on this phone' }), { target: { value: 'cmd-again' } })
+    fireEvent.change(within(move).getByRole('combobox', { name: 'Registration saved on this device' }), { target: { value: 'cmd-again' } })
     await act(async () => { fireEvent.click(within(move).getByRole('button', { name: 'Move health checks' })) })
     expect(await screen.findByText('Health checks moved to Bola Adewale’s registration. They are sent after it.')).toBeTruthy()
     expect((await checksStore.list())[0]).toMatchObject({ target: { localCommandId: 'cmd-again', temporaryPatientId: 'tmp_again' }, state: 'waiting' })

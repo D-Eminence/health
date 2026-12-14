@@ -9,6 +9,7 @@ import {
   type HealthChecksStore, type OutreachQueueStore,
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { SCREENING_QUEUED, SCREENING_QUEUED_UNAVAILABLE, SCREENING_SAVED } from '../../../../ehr-blue/departments/outreach/HealthChecks'
+import { HOSPITAL_KEEP_OPEN } from '../../../../ehr-blue/departments/outreach/outreachGroup'
 import { forgetLastReadChecks } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
 
@@ -182,7 +183,29 @@ describe('a hospital outreach team’s registration with no signal', () => {
     expect(api.createOutreachCase).not.toHaveBeenCalled()
   })
 
-  it('is deleted when the account signs out', async () => {
+  it('tells hospital staff to keep the page open, and counts what waits here only while any does', async () => {
+    api.outreachCases.mockResolvedValue([pending('case-7', 'Patient Seven')])
+    api.createOutreachCase.mockRejectedValueOnce(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
+    renderDept(<Outreach />)
+    // Nothing waits: no "Waiting on this device 0" on a hospital desktop.
+    const before = await screen.findByRole('region', { name: 'Registration numbers' })
+    expect(before.textContent).toContain('Registered1')
+    expect(before.textContent).not.toContain('Waiting on this device')
+
+    await press(screen.getByRole('button', { name: 'New registration' }))
+    const form = screen.getByRole('button', { name: 'Save registration' }).closest('form') as HTMLFormElement
+    await press(fill(form, { fullName: 'Patient One', age: '34' }))
+    const panel = await screen.findByRole('region', { name: 'Saved on this device' })
+    // The EHR site has no offline app shell: a reload with no signal can't open it, so nothing says "even after a reload".
+    expect(panel.textContent).toContain(HOSPITAL_KEEP_OPEN)
+    expect(panel.textContent).not.toContain('even after a reload')
+    expect(panel.textContent).toContain('Send them within 14 days: after that they are deleted from this device.')
+    expect(screen.getByRole('region', { name: 'Registration numbers' }).textContent).toContain('Waiting on this device1')
+    // Nothing here says "phone": hospital staff are on desktops.
+    expect(document.body.textContent).not.toMatch(/this phone/)
+  })
+
+  it('removing the account’s entries (what sign-out does: staff/OutreachNoSignal.test.tsx drives the question) deletes it', async () => {
     api.createOutreachCase.mockRejectedValueOnce(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
     const form = await openNew()
     await press(fill(form, { fullName: 'Patient One', age: '34' }))
@@ -215,12 +238,13 @@ describe('a hospital outreach team’s health checks with no signal', () => {
     await within(region()).findByRole('button', { name: 'Save health checks' })
   }
 
-  it('a save with no signal is kept on this phone for this account and hospital, and sent with the same key', async () => {
+  it('a save with no signal is kept on this device for this account and hospital, and sent with the same key', async () => {
     api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
     await openCase()
     fireEvent.change(within(region()).getByRole('textbox', { name: /^Pulse/ }), { target: { value: '80' } })
     await press(within(region()).getByRole('button', { name: 'Save health checks' }))
     expect(await within(region()).findByText(SCREENING_QUEUED)).toBeTruthy()
+    expect(SCREENING_QUEUED).toBe('No signal. These health checks are saved on this device and are sent when you have signal. Nothing is saved twice.')
     const [entry] = await checks.list()
     expect(entry).toMatchObject({ accountId: ACCOUNT, facilityId: DEMO_HOSPITAL_ID, target: { caseId: 'case-7' }, input: { ...NULLS, pulseBpm: 80 },
       idempotencyKey: api.saveOutreachScreening.mock.calls[0]![3].idempotencyKey, state: 'waiting' })
@@ -235,7 +259,7 @@ describe('a hospital outreach team’s health checks with no signal', () => {
   })
 
   it.each([[503, 'SERVICE_UNAVAILABLE'], [500, 'INTERNAL_ERROR'], [408, 'UNKNOWN'], [429, 'RATE_LIMITED']])(
-    'a save answered %s (Health ID unavailable) is kept on this phone, as with no signal', async (status, code) => {
+    'a save answered %s (Health ID unavailable) is kept on this device, as with no signal', async (status, code) => {
       api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(status, 'x', { code }))
       await openCase()
       fireEvent.change(within(region()).getByRole('textbox', { name: /^Pulse/ }), { target: { value: '80' } })
@@ -244,7 +268,7 @@ describe('a hospital outreach team’s health checks with no signal', () => {
       expect(await checks.list()).toHaveLength(1)
     })
 
-  it('saved with signal, nothing is kept on this phone', async () => {
+  it('saved with signal, nothing is kept on this device', async () => {
     api.saveOutreachScreening.mockResolvedValueOnce({ screening: { ...NULLS, pulseBpm: 80, caseId: 'case-7', version: 1, recordedAt: '2026-12-14T10:00:00.000Z',
       recordedByMembershipId: 'membership-demo-1', updatedAt: '2026-12-14T10:00:00.000Z' } })
     await openCase()
@@ -254,7 +278,7 @@ describe('a hospital outreach team’s health checks with no signal', () => {
     expect(await checks.list()).toEqual([])
   })
 
-  it('can be added to a registration still on this phone, and go straight after it', async () => {
+  it('can be added to a registration still on this device, and go straight after it', async () => {
     api.createOutreachCase.mockRejectedValueOnce(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
     const form = await openNew()
     await press(fill(form, { fullName: 'Patient One', age: '34' }))

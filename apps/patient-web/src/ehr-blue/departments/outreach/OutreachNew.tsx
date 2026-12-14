@@ -148,7 +148,8 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
    * The signed-in account. With it, at an outreach group, what is typed is kept for this tab, account and facility
    * (tabMemory.ts), so a reload or a tab the phone closed in the background loses nothing: it is back when New
    * registration is opened again, until it is saved, cancelled or an hour passes, and signing out removes it. Without
-   * it, or at a hospital (whose outreach keeps nothing in the browser), nothing is kept.
+   * it, nothing is kept for the tab; at a hospital, the half-typed form is not kept for the tab either (its saved
+   * registrations wait on this device through `keep`).
    */
   readonly accountId?: string
   /** Whether the membership reads campaigns, so a case may name one. */

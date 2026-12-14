@@ -15,7 +15,7 @@ import {
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import { CHECKS_ORPHANED, formOfInput, keptForm, SCREENING_INCOMPLETE, SCREENING_NOT_FOUND } from '../../../../ehr-blue/departments/outreach/screening'
 import { STORAGE_LOCK_MS, tabId } from '../../../../ehr-blue/departments/outreach/tabMemory'
-import { listenForReports } from '../../../reports'
+import { listenForReports, withoutRandom } from '../../../reports'
 
 /** The offline queue's rules (open sign-up on outreach., plan PR-5): what waits for the network, and where it is kept. */
 describe('the offline queue', () => {
@@ -691,7 +691,7 @@ describe('health checks kept on this device', () => {
       expect(await indexedDbChecksStore(failing)).toBeNull()
       // Each code once (reportHandled says a code once per page)
       expect(reports.codes()).toEqual(['OUTREACH_CHECKS_SWEEP_FAILED', 'OUTREACH_CHECKS_STORE_UNAVAILABLE'])
-      for (const secret of ['187', 'Headache-7731', 'Person 1', ACCOUNT, 'case-1', 'k-1']) expect(reports.sent()).not.toContain(secret)
+      for (const secret of ['187', 'Headache-7731', 'Person 1', ACCOUNT, 'case-1', 'k-1']) expect(reports.sentPlain()).not.toContain(secret)
     } finally {
       reports.stop()
     }
@@ -785,12 +785,12 @@ describe('health checks kept on this device', () => {
     expect(result.current.checks).toEqual([])
   })
 
-  it('says health checks whose registration is no longer on this phone are not sent, rather than dropping them', async () => {
+  it('says health checks whose registration is no longer on this device are not sent, rather than dropping them', async () => {
     const { store } = await kept([], [checks(1, { target: { localCommandId: 'c-gone', temporaryPatientId: 'tmp_gone' } })])
     const { result } = renderHook(() => useOutreachQueue(ACCOUNT, FACILITY, () => undefined))
     await waitFor(() => expect(result.current.checks.map(entry => entry.state)).toEqual(['refused']))
     expect(result.current.checks[0]!.refusal).toBe(CHECKS_ORPHANED)
-    expect(CHECKS_ORPHANED).toBe('The registration these health checks belong to is no longer on this phone.')
+    expect(CHECKS_ORPHANED).toBe('The registration these health checks belong to is no longer on this device.')
     expect(await store.list()).toHaveLength(1)
   })
 
@@ -887,7 +887,7 @@ describe('health checks kept on this device', () => {
       previous: { input: checks(3).input, idempotencyKey: 'k-3', version: 2 } })
   })
 
-  it('the form’s send: taken, health checks kept for the registration go to the case made; refused, they stay on this phone', async () => {
+  it('the form’s send: taken, health checks kept for the registration go to the case made; refused, they stay on this device', async () => {
     const first = registration(1, 'Amaka Nwosu')
     const second = registration(2, 'Bola Ade')
     const { queue, store } = await kept([first, second], [
@@ -914,7 +914,7 @@ describe('health checks kept on this device', () => {
     expect(putCases()).toEqual(['case-new-1'])
   })
 
-  it('moves health checks that can’t be sent to the person’s new registration on this phone, as a first save with a new key', async () => {
+  it('moves health checks that can’t be sent to the person’s new registration on this device, as a first save with a new key', async () => {
     const again = registration(2, 'Amaka Nwosu')
     const other = registration(3, 'Bola Ade')
     const { store } = await kept([again, other], [
@@ -922,13 +922,15 @@ describe('health checks kept on this device', () => {
       checks(3, { target: { localCommandId: other.localCommandId, temporaryPatientId: other.temporaryPatientId } }),
       checks(5, { target: { caseId: 'case-5' }, state: 'refused', refusal: SCREENING_NOT_FOUND }),
     ])
+    // checks(1) made again would read the clock again: its savedAt is taken from what was kept.
+    const { savedAt } = (await store.list()).find(entry => entry.entryId === checks(1).entryId)!
     expect(await moveHealthChecks(ACCOUNT, FACILITY, checks(1).entryId, other)).toBe('taken')
     expect(await moveHealthChecks(ACCOUNT, FACILITY, checks(5).entryId, again)).toBe('gone')
     expect(await moveHealthChecks('acct-2', FACILITY, checks(1).entryId, again)).toBe('gone')
     expect(await moveHealthChecks(ACCOUNT, FACILITY, checks(1).entryId, again)).toBe('moved')
     const moved = (await store.list()).find(entry => entry.entryId === checks(1).entryId)!
     expect(moved).toMatchObject({ target: { localCommandId: again.localCommandId, temporaryPatientId: again.temporaryPatientId }, state: 'waiting',
-      baseVersion: null, base: null, attempted: false, input: checks(1).input, personName: 'Amaka Nwosu', savedAt: checks(1).savedAt })
+      baseVersion: null, base: null, attempted: false, input: checks(1).input, personName: 'Amaka Nwosu', savedAt })
     expect(moved.refusal).toBeUndefined()
     expect(moved.idempotencyKey).not.toBe('k-1')
     api.createOutreachCase.mockResolvedValue({ id: 'case-again', status: 'identity_resolution_pending', rowVersion: 1 })
@@ -1142,12 +1144,17 @@ describe('health checks kept on this device', () => {
       await sendWaitingOutreachEntriesFor(ACCOUNT)
       await sendWaitingOutreachEntriesFor(ACCOUNT)
       await sendWaitingOutreachEntriesFor(ACCOUNT)
-      const written = setItem.mock.calls.map(call => call.join(' ')).join('\n')
-      const logged = consoles.flatMap(spy => spy.mock.calls.map(call => JSON.stringify(call))).join('\n')
+      // Random ids and times are taken out first (withoutRandom): a reading's digits can turn up in them by chance.
+      // (Seen once: an event id "…ccb187d…". A reading itself is never taken out.)
+      expect(withoutRandom('{"event_id":"1b26a02e478b9bd73e0e2ccb187d2531","timestamp":1797273503.573} bpSystolic 187'))
+        .toBe('{"event_id":"<id>","timestamp":<epoch>} bpSystolic 187')
+      const written = withoutRandom(setItem.mock.calls.map(call => call.join(' ')).join('\n'))
+      const logged = withoutRandom(consoles.flatMap(spy => spy.mock.calls.map(call => JSON.stringify(call))).join('\n'))
+      const sent = reports.sentPlain()
       for (const reading of ['187', 'Headache-7731', 'Amaka Nwosu']) {
         expect(written).not.toContain(reading)
         expect(logged).not.toContain(reading)
-        expect(reports.sent()).not.toContain(reading)
+        expect(sent).not.toContain(reading)
         expect(window.location.href).not.toContain(reading)
       }
       // The only lock name: "hc:" and the entry's random id.

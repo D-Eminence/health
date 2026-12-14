@@ -924,11 +924,11 @@ describe('the campaigns a volunteer can register into', () => {
 
 
 /*
- * Health checks kept on this phone at an outreach group (owner, 14 Dec 2026: "outreach. suppose to work 100% offline"):
+ * Health checks kept on this device at an outreach group (owner, 14 Dec 2026: "outreach. suppose to work 100% offline"):
  * recorded for a registration still waiting here, listed with it and counted apart, and those someone else's beat shown
  * to check. Fictional data only.
  */
-describe('health checks kept on this phone', () => {
+describe('health checks kept on this device', () => {
   const NULLS = {
     bpSystolic: null, bpDiastolic: null, pulseBpm: null, temperatureC: null, weightKg: null, heightCm: null, glucoseValue: null,
     glucoseUnit: null, glucoseTiming: null, malariaRdt: null, hearingLeft: null, hearingRight: null, mainComplaint: null,
@@ -953,7 +953,7 @@ describe('health checks kept on this phone', () => {
     return store
   }
 
-  it('adds health checks to a registration still on this phone, lists them under it, and counts them apart', async () => {
+  it('adds health checks to a registration still on this device, lists them under it, and counts them apart', async () => {
     await keptHere()
     renderDept(<Outreach />)
     const queue = await screen.findByRole('region', { name: 'Saved on this device' })
@@ -963,7 +963,7 @@ describe('health checks kept on this phone', () => {
     const section = screen.getByRole('region', { name: 'Health checks' })
     fireEvent.change(within(section).getByRole('textbox', { name: /^Pulse/ }), { target: { value: '72' } })
     await press(within(section).getByRole('button', { name: 'Save health checks' }))
-    expect(await within(section).findByText('Saved on this phone. They are sent after Amaka Nwosu’s registration, when you have signal.')).toBeTruthy()
+    expect(await within(section).findByText('Saved on this device. They are sent after Amaka Nwosu’s registration, when you have signal.')).toBeTruthy()
     expect((await checks.list())[0]).toMatchObject({ target: { localCommandId: WAITING.localCommandId, temporaryPatientId: 'tmp_31' },
       input: { ...NULLS, pulseBpm: 72 }, personName: 'Amaka Nwosu', state: 'waiting' })
     expect(api.saveOutreachScreening).not.toHaveBeenCalled()
@@ -973,9 +973,12 @@ describe('health checks kept on this phone', () => {
     expect(await within(after).findByText('Health checks: waiting to send')).toBeTruthy()
     expect(within(after).getByRole('button', { name: 'Open health checks' })).toBeTruthy()
     expect(within(after).getByText(/These registrations and health checks haven’t reached Health ID yet/)).toBeTruthy()
+    // An outreach group's phone has the offline app shell: what is kept is sent even after a reload.
+    expect(after.textContent).toContain('They are sent when you are back online, even after a reload.')
+    expect(after.textContent).not.toContain('Keep this page open')
     const numbers = screen.getByRole('region', { name: 'Registration numbers' })
-    expect(numbers.textContent).toContain('Waiting on this phone1')
-    expect(numbers.textContent).toContain('Health checks waiting on this phone1')
+    expect(numbers.textContent).toContain('Waiting on this device1')
+    expect(numbers.textContent).toContain('Health checks waiting on this device1')
   })
 
   it('offers health checks from “Saved on this device” as a registration is kept, and says they go after it', async () => {
@@ -1047,9 +1050,9 @@ describe('health checks kept on this phone', () => {
     expect(readings.textContent).toContain('Pulse72 beats a minute')
     expect(readings.textContent).toContain('Malaria rapid testPositive')
     expect(screen.queryByRole('textbox')).toBeNull()
-    // The person was registered again on this phone (Amaka Nwosu, waiting): moved there, and sent after it.
+    // The person was registered again on this device (Amaka Nwosu, waiting): moved there, and sent after it.
     const move = screen.getByRole('region', { name: 'Send them with a new registration' })
-    fireEvent.change(within(move).getByRole('combobox', { name: 'Registration saved on this phone' }), { target: { value: WAITING.localCommandId } })
+    fireEvent.change(within(move).getByRole('combobox', { name: 'Registration saved on this device' }), { target: { value: WAITING.localCommandId } })
     await press(within(move).getByRole('button', { name: 'Move health checks' }))
     expect(await screen.findByText(checksMovedText('Amaka Nwosu'))).toBeTruthy()
     expect(checksMovedText('Amaka Nwosu')).toBe('Health checks moved to Amaka Nwosu’s registration. They are sent after it.')
@@ -1059,7 +1062,7 @@ describe('health checks kept on this phone', () => {
     expect(within(after).queryByText(CHECKS_NOT_SENT_REFUSED)).toBeNull()
   })
 
-  it('shows health checks whose registration is no longer on this phone, and how to send them when there is nowhere to move them', async () => {
+  it('shows health checks whose registration is no longer on this device, and how to send them when there is nowhere to move them', async () => {
     const store = await keptHere([keptFor({ localCommandId: 'c-gone', temporaryPatientId: 'tmp_gone' })])
     await store.remove(WAITING.localCommandId)
     renderDept(<Outreach />)
@@ -1118,7 +1121,7 @@ describe('health checks kept on this phone', () => {
     }
   })
 
-  it('the form’s send refused: its registration goes, its health checks (kept in another tab) stay on this phone to show', async () => {
+  it('the form’s send refused: its registration goes, its health checks (kept in another tab) stay on this device to show', async () => {
     await keptHere()
     const ids = ['c0000000-0000-4000-8000-000000000044', '00000000-0000-4000-8000-000000000045']
     const real = crypto.randomUUID.bind(crypto)
@@ -1147,9 +1150,9 @@ describe('health checks kept on this phone', () => {
     expect(queueSyncText({ sent: 1, waiting: 0, refused: 0, checksSent: 2, checksWaiting: 0, checksNotSent: 0 }))
       .toBe('Sent 1 registration to Health ID. Sent health checks for 2 people.')
     expect(queueSyncText({ sent: 0, waiting: 0, refused: 0, reason: 'connection', checksSent: 0, checksWaiting: 1, checksNotSent: 1 }))
-      .toBe('Health checks for 1 person couldn’t be sent yet because there is no connection. They stay on this phone and will be tried again. '
+      .toBe('Health checks for 1 person couldn’t be sent yet because there is no connection. They stay on this device and will be tried again. '
         + 'Health checks for 1 person couldn’t be sent: see below.')
     expect(queueSyncText({ sent: 0, waiting: 0, refused: 0, reason: 'session', checksSent: 0, checksWaiting: 3, checksNotSent: 0 }))
-      .toBe('Health checks for 3 people couldn’t be sent yet. Sign in again to send them: they stay on this phone until then.')
+      .toBe('Health checks for 3 people couldn’t be sent yet. Sign in again to send them: they stay on this device until then.')
   })
 })

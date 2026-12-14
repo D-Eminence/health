@@ -286,6 +286,8 @@ export function Outreach() {
   // once, as the list's row: not under "Saved on this device" too, while the queue sends it again (answered the same).
   const listedTemporary = new Set((cases.value ?? []).map(item => item.temporaryPatientId).filter(Boolean))
   const queueShown = queue.entries.filter(entry => !listedTemporary.has(entry.temporaryPatientId))
+  // Counted in the numbers: always at an outreach group; at a hospital (staff desktops), only while any wait.
+  const waitingHere = queueShown.filter(entry => entry.state === 'waiting').length
   const sendNow = () => {
     void syncQueue().then(result => { if (result && facilityId) setSendNote({ facilityId, result }) })
   }
@@ -410,10 +412,10 @@ export function Outreach() {
           <OutreachQueuePanel entries={queueShown} durable={queue.durable && queue.checksDurable} syncing={queue.syncing} onSync={sendNow}
             onDiscard={id => void queue.discard(id)} checks={queue.checks} onAddChecks={addChecks} onOpenChecks={openChecks}
             canOpenChecks={entry => listedCase(entry) !== undefined} onShowChecks={entry => show({ kind: 'kept', entryId: entry.entryId })}
-            onDiscardChecks={id => void queue.discardChecks(id)} />
+            onDiscardChecks={id => void queue.discardChecks(id)} hospital={!group} />
         </> : undefined}
         tab={listTab} onTab={setListTab}
-        waitingOnPhone={keepsOnDevice ? queueShown.filter(entry => entry.state === 'waiting').length : undefined}
+        waitingOnPhone={keepsOnDevice && (group || waitingHere > 0) ? waitingHere : undefined}
         checksWaitingOnPhone={keepsOnDevice ? checksWaiting : undefined} checksByCase={checksByCase} checksOnPhone={keepsOnDevice ? queue.checks.length : 0}
         bottom={organiser ? <OutreachTeam facilityId={facilityId} /> : undefined}
         onNewCampaign={canManage ? () => show({ kind: 'newCampaign' }) : undefined}
@@ -494,13 +496,13 @@ function useAutoRefresh(cases: CasesRead, searchFoundNothing: boolean) {
  */
 function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cases, totals, campaigns, refreshMembers, group, top, bottom, campaignOf, onNew, onNewCampaign,
   onOpenCase, onOpenCampaign, waitingOnPhone, checksWaitingOnPhone, checksByCase, checksOnPhone = 0, tab: chosenTab, onTab }: {
-  /** People whose health checks are kept on this phone (any state): the export says they aren't in it. */
+  /** People whose health checks are kept on this device (any state): the export says they aren't in it. */
   readonly checksOnPhone?: number
-  /** Registrations kept on this phone waiting for signal (an outreach group's, or a hospital outreach team's), counted in the numbers. */
+  /** Registrations kept on this device waiting for signal (an outreach group's, or a hospital outreach team's), counted in the numbers. */
   readonly waitingOnPhone?: number
-  /** People whose health checks are kept on this phone waiting for signal (an outreach group's, or a hospital outreach team's). */
+  /** People whose health checks are kept on this device waiting for signal (an outreach group's, or a hospital outreach team's). */
   readonly checksWaitingOnPhone?: number
-  /** Health checks kept on this phone, by registration, for each card's badge. */
+  /** Health checks kept on this device, by registration, for each card's badge. */
   readonly checksByCase?: ReadonlyMap<string, PendingHealthChecks['state']>
   /** The registrations tab shown, kept by Outreach while a person is open. */
   readonly tab: CaseTab

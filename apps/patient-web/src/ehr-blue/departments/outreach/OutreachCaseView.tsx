@@ -63,7 +63,7 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
    */
   readonly group?: boolean
   /**
-   * Health checks saved with no signal, or while Health ID is unavailable, are kept on this phone and sent when they can
+   * Health checks saved with no signal, or while Health ID is unavailable, are kept on this device and sent when they can
    * be (HealthChecks.tsx): at an outreach group, and at a hospital's outreach team whose page runs the device's queue.
    * Defaults to `group`.
    */

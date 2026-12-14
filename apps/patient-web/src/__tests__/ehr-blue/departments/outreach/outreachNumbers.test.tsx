@@ -29,7 +29,7 @@ describe('today’s numbers', () => {
     expect(numbers.textContent).toContain('Registered1')
     expect(numbers.textContent).toContain('Health checks done1')
     expect(numbers.textContent).toContain('Health IDs made1')
-    expect(numbers.textContent).toContain('Waiting on this phone2')
+    expect(numbers.textContent).toContain('Waiting on this device2')
     expect(numbers.textContent).toContain('Counted from the 1 registrations loaded.')
   })
 

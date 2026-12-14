@@ -987,7 +987,26 @@ and sent by the open page. The hospital EHR site does not start without signal
 own site), and its session check still locks the workspace when it gets no
 answer, as before; what is kept stays on the device meanwhile and is sent once
 the workspace opens again. A hospital membership that only reads registrations
-opens nothing on the device. `NO_BROWSER_STORAGE` is lifted for exactly one more file,
+opens nothing on the device. The Outreach page says so to hospital staff (the
+"Saved on this device" panel: keep this page open, the EHR can't be opened again
+with no signal, and a locked workspace keeps what is saved until Try again), and
+its numbers count what waits here only while any does.
+Hospital exposure, beyond an outreach group's: before this change a hospital
+kept nothing in the browser. Now, for every hospital membership that registers
+people, each registration is kept in IndexedDB before it is first sent and one
+that fails stays, with its health readings and up to 2000 characters of free-text
+notes (a hospital's form has no outreach group's "no health results in notes"
+rule). Hospital workstations are often shared. A session that ends without a
+sign-out on that browser (an idle 401 and the session-ended screen, a locked
+workspace left, a staff member walking away, or a sign-out from the staff
+invitation page, which signs out without the sign-out question) leaves what is
+kept in that browser profile for up to 14 days; it is scoped to the account and
+facility that saved it (nobody else's session lists or sends it), but it is on
+the disk. Sign-in lands hospital staff in the EHR, not on Outreach, and only the
+Outreach page and the sign-out question say anything waits, so an unsent hospital
+registration can be swept after 14 days without anyone having seen it. The
+hospital extension therefore needs the DPO's sign-off, as well as the owner's,
+before release, as the readings do. `NO_BROWSER_STORAGE` is lifted for exactly one more file,
 `apps/patient-web/src/ehr-blue/departments/outreach/tabMemory.ts` (the owner's
 "no hassle" rule for field work, 14 November 2026): at an outreach page, what this
 tab must keep across a reload goes in sessionStorage (kept through a reload of the
