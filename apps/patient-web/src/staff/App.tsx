@@ -141,8 +141,8 @@ function knownOffline(): boolean {
 
 /** What the "Signed out of this device" screen says next, while a sign-out made in "No signal" mode waits for signal. */
 const SIGNED_OUT_ENDS_WITH_SIGNAL = 'Your session ends with Health ID the next time the EHR opens here with signal.'
-/** What it says when another tab's sign-out (or the session's end) closed this tab's "No signal" mode. */
-const SIGNED_OUT_ELSEWHERE = 'You signed out, or your session ended, in another tab. Sign in again once there is signal.'
+/** What it says when the kept facts went (another tab's sign-out, the session's end, 24 hours, a membership change) and closed this tab's "No signal" mode. */
+const SIGNED_OUT_ELSEWHERE = 'This device no longer keeps your Outreach details. Sign in again once there is signal.'
 
 /** The "Signed out of this device" screen's state (SignedOutHere). */
 function signedOutHereState(): SessionState {
@@ -593,8 +593,12 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     let openedNoSignal = false
     const slow = kept ? window.setTimeout(() => {
       if (staffSessionGeneration() !== sentIn || status.current !== 'loading') return
+      // Read the facts again: a sign-out in another tab while this one was loading removed them, and its
+      // announcement isn't acted on while loading, so the copy read when the start began may be stale.
+      const still = readOutreachSnapshot()
+      if (!still || still.actorId !== kept.actorId) return
       openedNoSignal = true
-      setState({ status: 'offline', session: null, snapshot: kept })
+      setState({ status: 'offline', session: null, snapshot: still })
     }, options?.afterSignal ? OFFLINE_HANDBACK_AFTER_MS : OFFLINE_START_AFTER_MS) : undefined
     // A sign-in or sign-out made while the session is read owns the state by the
     // time a late answer arrives: that answer is about the browser's earlier session.

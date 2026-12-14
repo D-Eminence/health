@@ -68,7 +68,7 @@ const signedOutInAnotherTab = (offline: boolean) => {
 }
 const SIGNED_OUT_HERE = 'Signed out of this device'
 const ENDS_WITH_SIGNAL = 'Your session ends with Health ID the next time the EHR opens here with signal.'
-const SIGNED_OUT_ELSEWHERE = 'You signed out, or your session ended, in another tab. Sign in again once there is signal.'
+const SIGNED_OUT_ELSEWHERE = 'This device no longer keeps your Outreach details. Sign in again once there is signal.'
 
 beforeEach(async () => {
   TabBus.open.clear()
@@ -314,6 +314,27 @@ describe('a slow start that opened "No signal" mode (findings 2, 4 and 7)', () =
     await waitFor(() => expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull())
     await act(async () => { await vi.advanceTimersByTimeAsync(20_000) })
     expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull()
+  })
+})
+
+describe('a sign-out in another tab while this tab is still starting', () => {
+  it('a sign-out in another tab while this tab reads the session (Outreach site)', async () => {
+    vi.stubGlobal('BroadcastChannel', TabBus)
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    keepFacts()
+    const never = () => new Promise<Response>(() => undefined)
+    serve({ [SESSION]: [never, never, never, never] })
+    await openStaffApp('/provider/outreach')
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+    // Another tab signs out (with signal there, or as the session ends): the facts go, the tabs are told.
+    signedOutInAnotherTab(false)
+    await act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: OUTREACH_SNAPSHOT_KEY })) })
+    await anotherTab()
+    expect(readOutreachSnapshot()).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(6_000) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+    expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull()
+    expect(screen.queryByText('Ilorin Health Volunteers · Demo Volunteer')).toBeNull()
   })
 })
 
@@ -961,6 +982,18 @@ describe('the hospital EHR opened with no signal', () => {
         expect(document.querySelectorAll('[hidden]')).toHaveLength(0)
         expect(sent.filter(request => request.route === 'POST /api/v1/auth/logout').length).toBeGreaterThanOrEqual(1)
         expect(localStorage.getItem(OFFLINE_SIGN_OUT_KEY)).not.toBeNull()
+      })
+
+      it('storage only (no BroadcastChannel): no channel, the pending key alone closes the workspace', async () => {
+        vi.stubGlobal('BroadcastChannel', undefined)
+        hospitalFacts()
+        serve({ [SESSION]: [member] })
+        await openStaffApp('/provider/clinical')
+        await waitFor(() => expect(screen.queryByRole('heading', { name: 'Checking your secure session…' })).toBeNull())
+        online.value = false
+        signedOutInAnotherTab(true)
+        await act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: OFFLINE_SIGN_OUT_KEY })) })
+        expect(await screen.findByRole('heading', { level: 1, name: SIGNED_OUT_HERE }, { timeout: 5000 })).toBeTruthy()
       })
 
       it('a workspace open with signal: its session is ended on Health ID, and the sign-in opens', async () => {
