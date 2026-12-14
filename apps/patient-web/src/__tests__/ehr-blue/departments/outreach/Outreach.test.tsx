@@ -5,6 +5,7 @@ import { HidApiError } from '@hid/http'
 import { DEMO_HOSPITAL_ID, renderDept } from '../harness'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
+import { forgetOutreachSendOrder, memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { outreachPage } from '../../../../ehr-blue/departments/outreach/page'
 import { SAID_CHANGED, SAID_FIELDS_REFUSED, SAID_NETWORK, SAID_NOT_TURNED_ON, SAID_REFUSED, SAID_TRY_SHORTLY, SAID_UNAVAILABLE } from '../../../said'
 
@@ -98,14 +99,27 @@ beforeEach(() => {
   api.outreachCampaignMembers.mockImplementation(async (_facilityId: string, campaignId: string) => MEMBER_OF.has(campaignId)
     ? [{ id: `${campaignId}-member`, campaignId, membershipId: MEMBERSHIP, role: 'health_worker', createdAt: '2026-01-02T00:00:00.000Z' }]
     : [{ id: `${campaignId}-other`, campaignId, membershipId: 'membership-demo-9', role: 'enumerator', createdAt: '2026-01-02T00:00:00.000Z' }])
+  // A registration that can't be sent waits on this device (offlineQueue.ts): each test starts with none.
+  setOutreachQueueStore(memoryQueueStore())
+  setOutreachChecksStore(memoryChecksStore())
+  forgetOutreachSendOrder()
   setItem = vi.spyOn(Storage.prototype, 'setItem')
 })
 
 afterEach(() => {
   vi.unstubAllEnvs()
-  // Nothing outside today's Outreach requests is reached for, and nothing is kept in the browser.
+  setOutreachQueueStore(null)
+  setOutreachChecksStore(null)
+  // Nothing outside today's Outreach requests is reached for, and nothing about a person is kept in browser storage: the
+  // only values written are the send lock of a browser without Web Locks (tabMemory.ts claimStorageLock), named by the
+  // registration's random command id and holding a random tab id and an expiry, and that random tab id.
   expect([...unprovided]).toEqual([])
-  expect(setItem).not.toHaveBeenCalled()
+  const UUID_TEXT = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
+  for (const [key, value] of setItem.mock.calls as Array<[string, string]>) {
+    if (key === 'hid-outreach:tab') { expect(value).toMatch(new RegExp(`^"${UUID_TEXT}"$`)); continue }
+    expect(key).toMatch(new RegExp(`^hid-outreach:lock:hid-outreach-send:${UUID_TEXT}$`))
+    expect(Object.keys(JSON.parse(value) as object).sort()).toEqual(['tab', 'until'])
+  }
   expect(document.cookie).toBe('')
 })
 
@@ -630,9 +644,10 @@ describe('creating a registration case', () => {
     renderPage()
     await press(fill(await openNew(), { fullName: 'Patient One', age: '34' }))
     await press(formBack())
-    await act(async () => { refuse(new HidApiError(503, 'Outreach is unavailable.', { code: 'SERVICE_UNAVAILABLE' })) })
-    expect((await screen.findByRole('alert')).textContent).toBe(SAID_UNAVAILABLE)
-    expect(document.body.textContent).not.toContain('Outreach is unavailable.')
+    await act(async () => { refuse(new HidApiError(400, 'Some details were refused.', {
+      code: 'VALIDATION_FAILED', details: [{ field: 'fullName', messages: ['fullName must be shorter than or equal to 200 characters'] }] })) })
+    expect((await screen.findByRole('alert')).textContent).toBe(SAID_FIELDS_REFUSED)
+    expect(document.body.textContent).not.toContain('Some details were refused.')
     expect(heading().textContent).toBe('New registration')
     expect(formBack().getAttribute('aria-disabled')).toBeNull()
   })
@@ -647,25 +662,24 @@ describe('creating a registration case', () => {
       phone: undefined, operationalNotes: undefined })
   })
 
-  it('sends the same command again when the same case is retried after a lost answer, and says how to retry', async () => {
+  it('keeps a case that could not be sent (no signal) on this device, and sends the same command again on Send now', async () => {
     api.createOutreachCase.mockRejectedValueOnce(new HidApiError(0, 'The network request failed.', { code: 'NETWORK_ERROR' }))
     renderPage()
     const form = await openNew()
-    const save = fill(form, { fullName: 'Patient One', sex: 'female', age: '34' })
-    await press(save)
-    expect((await screen.findByRole('alert')).textContent).toBe(SAID_NETWORK)
+    await press(fill(form, { fullName: 'Patient One', sex: 'female', age: '34' }))
+    // Coordinator decision A (owner, 14 Dec 2026): a hospital's outreach team keeps it on this device, as an outreach group does.
+    const panel = await screen.findByRole('region', { name: 'Saved on this device' })
+    expect(document.body.textContent).toContain('No connection: Patient One’s registration is saved on this device.')
     expect(document.body.textContent).not.toContain('The network request failed.')
-    expect(screen.getByText('Correct the issue or retry using the same button. No success is reported until saved.')).toBeTruthy()
-    // The form keeps what was entered.
-    expect((within(form).getByLabelText(/^Full name/) as HTMLInputElement).value).toBe('Patient One')
     api.createOutreachCase.mockResolvedValueOnce(createdCase)
-    await press(save)
+    await press(within(panel).getByRole('button', { name: 'Send now' }))
     await waitFor(() => expect(api.createOutreachCase).toHaveBeenCalledTimes(2))
     expect(commands()[1]).toEqual(commands()[0])
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Saved on this device' })).toBeNull())
   })
 
   it('sends a new command for a different case, and for the next case once one is created', async () => {
-    api.createOutreachCase.mockRejectedValueOnce(new HidApiError(503, 'Outreach is unavailable.', { code: 'SERVICE_UNAVAILABLE' }))
+    api.createOutreachCase.mockRejectedValueOnce(new HidApiError(400, 'Some details were refused.', { code: 'VALIDATION_FAILED' }))
     renderPage()
     let form = await openNew()
     await press(fill(form, { fullName: 'Patient One', sex: 'female', age: '34' }))
@@ -1327,41 +1341,44 @@ describe('a campaign that refuses the registration', () => {
     await waitFor(() => expect(heading().textContent).toBe('Patient One'))
   })
 
-  it('sends the case without the campaign again as the same command when that is retried', async () => {
+  it('keeps the case without the campaign on this device when it can\'t be sent, and sends that same command again', async () => {
     api.createOutreachCase.mockRejectedValueOnce(new HidApiError(403, 'Campaign access is denied', { code: 'OUTREACH_CAMPAIGN_ACCESS_DENIED' }))
     api.createOutreachCase.mockRejectedValueOnce(new HidApiError(0, 'The network request failed.', { code: 'NETWORK_ERROR' }))
     api.createOutreachCase.mockResolvedValueOnce(createdCase)
     const form = await openWithCampaign()
     await press(fill(form, typed))
     await press(await screen.findByRole('button', { name: 'Save without the campaign' }))
-    // Not a campaign's refusal: the case had none. Said as any lost answer, with how to retry.
-    expect((await screen.findByRole('alert')).textContent).toBe(SAID_NETWORK)
-    expect(screen.getByText('Correct the issue or retry using the same button. No success is reported until saved.')).toBeTruthy()
-    await press(within(form).getByRole('button', { name: 'Save registration' }))
+    // Not a campaign's refusal: the case had none. Kept on this device, as any registration with no signal.
+    const panel = await screen.findByRole('region', { name: 'Saved on this device' })
+    await press(within(panel).getByRole('button', { name: 'Send now' }))
     await waitFor(() => expect(api.createOutreachCase).toHaveBeenCalledTimes(3))
     expect(commands()[2]).toEqual(commands()[1])
+    expect(api.createOutreachCase.mock.calls[2]![1]).toEqual({ ...api.createOutreachCase.mock.calls[0]![1], campaignId: undefined })
   })
 
-  it('says a 500 for a case with a campaign as a plain failure, retried as the same command, with no way to save without the campaign', async () => {
+  it('keeps a case with a campaign answered 500 on this device (Health ID unavailable), sent again as the same command, with no way to save without the campaign', async () => {
     api.createOutreachCase.mockRejectedValueOnce(new HidApiError(500, 'Internal error', { code: 'INTERNAL_ERROR' }))
     api.createOutreachCase.mockResolvedValueOnce(createdCase)
     const form = await openWithCampaign()
     await press(fill(form, typed))
-    expect((await screen.findByRole('alert')).textContent).toBe(SAID_UNAVAILABLE)
+    // Coordinator decision B: a 5xx is kept on this device like no signal, at a hospital as at an outreach group.
+    const panel = await screen.findByRole('region', { name: 'Saved on this device' })
+    expect(document.body.textContent).toContain('Health ID isn’t available right now. Patient One’s registration is saved on this device and will be sent automatically.')
     expect(screen.queryByRole('button', { name: 'Save without the campaign' })).toBeNull()
     expect(screen.queryByText(REFUSED)).toBeNull()
-    await press(within(form).getByRole('button', { name: 'Save registration' }))
+    await press(within(panel).getByRole('button', { name: 'Send now' }))
     await waitFor(() => expect(api.createOutreachCase).toHaveBeenCalledTimes(2))
     expect(api.createOutreachCase.mock.calls[1]![1]).toEqual(api.createOutreachCase.mock.calls[0]![1])
     expect(commands()[1]).toEqual(commands()[0])
   })
 
-  it('says a failure of a case with no campaign as it does today', async () => {
+  it('keeps a case with no campaign answered 500 on this device too, with no way to save without a campaign', async () => {
     api.createOutreachCase.mockRejectedValueOnce(new HidApiError(500, 'Internal error', { code: 'INTERNAL_ERROR' }))
     renderPage()
     const form = await openNew()
     await press(fill(form, { fullName: 'Patient One', sex: 'female', age: '34' }))
-    expect((await screen.findByRole('alert')).textContent).toBe(SAID_UNAVAILABLE)
+    expect(await screen.findByRole('region', { name: 'Saved on this device' })).toBeTruthy()
+    expect(screen.queryByText(SAID_UNAVAILABLE)).toBeNull()
     expect(screen.queryByRole('button', { name: 'Save without the campaign' })).toBeNull()
   })
 

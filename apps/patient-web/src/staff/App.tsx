@@ -270,8 +270,9 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     }
     setStaffSessionReady(next.status === 'ready' && lockRef.current === null)
   }, [setLock])
-  // An outreach group's registrations kept on this device never wait longer than 14 days, whatever page is open: swept
-  // as the app starts and on every session change (ehr-blue/departments/outreach/offlineQueue.ts).
+  // Outreach registrations kept on this device (an outreach group's or a hospital outreach team's) never wait longer than
+  // 14 days, whatever page is open: swept as the app starts and on every session change
+  // (ehr-blue/departments/outreach/offlineQueue.ts).
   const sessionActorId = state.status === 'ready' ? state.session.actor.id : null
   useEffect(() => { void purgeExpiredOutreachQueue() }, [state.status, sessionActorId])
   // In the commit that opens the workspace, not an effect a task later: a check made as soon as it opens finds the focus given back.

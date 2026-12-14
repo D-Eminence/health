@@ -1001,7 +1001,7 @@ describe('Health checks with no signal, at an outreach group', () => {
       expect(SCREENING_QUEUED_UNAVAILABLE).toBe('Health ID isn’t available right now. These health checks are saved on this phone and are sent automatically. Nothing is saved twice.')
     })
 
-  it('a hospital outreach team, with Health ID unavailable, is told as before and nothing is kept on this phone', async () => {
+  it('without keepOffline (a page that runs no device queue), with Health ID unavailable, is told as before and nothing is kept on this phone', async () => {
     api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(503, 'x', { code: 'SERVICE_UNAVAILABLE' }))
     renderDept(<HealthChecks facilityId={GROUP_ID} caseId={CASE_ID} canWrite />)
     await waitFor(() => expect(saveButton()).toBeTruthy())
@@ -1053,7 +1053,7 @@ describe('Health checks with no signal, at an outreach group', () => {
     expect(api.saveOutreachScreening).not.toHaveBeenCalled()
   })
 
-  it('a hospital outreach team keeps today’s online-only health checks', async () => {
+  it('without keepOffline, keeps the online-only health checks (hospital outreach teams keep them on the phone: OutreachHospitalOffline.test.tsx)', async () => {
     api.outreachScreening.mockRejectedValueOnce(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
     renderDept(<HealthChecks facilityId={GROUP_ID} caseId={CASE_ID} canWrite />)
     expect(await screen.findByText(SCREENING_NO_SIGNAL)).toBeTruthy()

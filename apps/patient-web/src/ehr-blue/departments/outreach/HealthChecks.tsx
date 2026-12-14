@@ -30,15 +30,15 @@ import { onForgetOutreachTab, readTab, unsavedHealthChecks, writeTab } from './t
  * this tab (sessionStorage, tabMemory.ts), so a reload brings it back on top of the checks as last saved; it goes once
  * saved, when the tab closes, or on sign-out. Never in localStorage.
  *
- * At an outreach group (`keepOffline`), health checks work with no signal (owner, 14 Dec 2026: "outreach. suppose to
- * work 100% offline"): a save that can't reach Health ID, or that Health ID can't take just now (a server fault, 408 or
+ * At an outreach group, and at a hospital's outreach team (`keepOffline`, set wherever the Outreach page runs the device's
+ * queue), health checks work with no signal (owner, 14 Dec 2026: "outreach. suppose to work 100% offline"): a save that can't reach Health ID, or that Health ID can't take just now (a server fault, 408 or
  * 429, as registrations wait for), is kept on this phone (offlineQueue.ts) and sent when it can be, with the same key,
  * so it is saved once. Opened with no signal, the section shows the checks last loaded on this
  * phone (this page's memory only, never storage), or, with none, an empty form whose save is checked against Health ID
  * before it is sent. Checks can be recorded for a registration still waiting on this phone too (`pending`): they are sent
  * straight after it. Health checks someone else saved first are never sent over: they are shown to check, then saved.
- * A hospital's outreach team keeps the online-only section: a save that can't reach Health ID is said plainly, and
- * everything typed stays on the page to save again with signal.
+ * Without `keepOffline` the section is online-only: a save that can't reach Health ID is said plainly, and everything
+ * typed stays on the page to save again with signal.
  */
 
 /** The 404 codes that mean Outreach does not serve the route yet (not that the registration is missing). */
@@ -64,14 +64,14 @@ const PART_WORDS: Readonly<Record<string, string>> = {
 export const SCREENING_RELOADED = 'Someone else saved checks for this person while you were typing. Press Show their checks: your typing stays.'
 export const SCREENING_RELOAD_OFFLINE = 'No signal: their checks couldn’t be loaded. Your typing is still here. Press Show their checks again when you have signal.'
 export const SCREENING_MERGED = 'Their checks are shown, with your changes put back in. Nothing is saved yet: check them, then press Save health checks.'
-/** A hospital's outreach team, with no signal (its health checks are online only). */
+/** Health checks without `keepOffline` (online only), with no signal. */
 export const SCREENING_OFFLINE = 'No signal, so we can’t tell if the health checks were saved. Your typing is still here while this page stays open. Write the readings on paper before you move on. Press Save again when you have signal. Nothing is saved twice.'
 export const SCREENING_NO_SIGNAL = 'Health checks can’t be opened without signal. Write the readings on paper and add them here when you have signal.'
-/** At an outreach group, a save with no signal: kept on this phone. */
+/** With `keepOffline` (an outreach group, or a hospital's outreach team), a save with no signal: kept on this phone. */
 export const SCREENING_QUEUED = 'No signal. These health checks are saved on this phone and are sent when you have signal. Nothing is saved twice.'
 /** The same, in a browser that can't keep them after a reload. */
 export const SCREENING_QUEUED_PAGE = 'No signal. These health checks are saved on this page only: this browser can’t keep them after a reload. Stay on this page until they are sent.'
-/** At an outreach group, a save Health ID couldn't take just now (a server fault, too many requests): kept on this phone. */
+/** With `keepOffline`, a save Health ID couldn't take just now (a server fault, too many requests): kept on this phone. */
 export const SCREENING_QUEUED_UNAVAILABLE = 'Health ID isn’t available right now. These health checks are saved on this phone and are sent automatically. Nothing is saved twice.'
 /** The same, in a browser that can't keep them after a reload. */
 export const SCREENING_QUEUED_UNAVAILABLE_PAGE = 'Health ID isn’t available right now. These health checks are saved on this page only: this browser can’t keep them after a reload. Stay on this page until they are sent.'
@@ -210,7 +210,10 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   readonly onSaved?: () => void
   /** The account, where the page has no session to read it from ("No signal" mode). */
   readonly accountId?: string
-  /** At an outreach group: health checks saved with no signal are kept on this phone and sent when there is signal. */
+  /**
+   * At an outreach group or a hospital's outreach team (wherever the page runs the device's queue): health checks saved
+   * with no signal, or while Health ID is unavailable, are kept on this phone and sent when there is signal.
+   */
   readonly keepOffline?: boolean
   /** The person's name, kept with checks saved on this phone (for the list there, and the sign-out question). */
   readonly personName?: string
@@ -422,7 +425,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       else if (isHidApiError(caught) && caught.code === 'OUTREACH_REGISTRATION_NOT_FOUND') setRead({ kind: 'failed', text: SCREENING_NOT_FOUND })
       else if (isHidApiError(caught) && caught.code === 'OUTREACH_REGISTRATION_REDACTED') { setRedacted(true); setRead({ kind: 'failed', text: SCREENING_REDACTED }) }
       else if ((noSignal(caught) || healthIdUnavailable(caught)) && keeps && account && !keepForm) {
-        // No signal at an outreach group (or Health ID unavailable just now): what is kept on this phone, else the checks
+        // No signal with keepOffline (or Health ID unavailable just now): what is kept on this phone, else the checks
         // last read here, else an empty form.
         const why: WaitReason = noSignal(caught) ? 'connection' : 'unavailable'
         offlineWhy.current = why
@@ -640,7 +643,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   }
 
   /**
-   * Keeps a save on this phone (at an outreach group), to send with signal: what to send, its key, the version it was
+   * Keeps a save on this phone (with `keepOffline`), to send with signal: what to send, its key, the version it was
    * typed on, and an earlier send that may have landed. Waits while a sender has what is kept here already.
    */
   async function keep(input: OutreachScreeningInput, how: { attempted: boolean; version: number | null | 'unknown'; why?: WaitReason
@@ -784,7 +787,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       else if (code === 'IDEMPOTENCY_CONFLICT') { attempt.current = null; setFormError(SCREENING_CLASH) }
       else if (code === 'OUTREACH_REGISTRATION_REDACTED') setRedacted(true)
       else if (code === 'OUTREACH_REGISTRATION_NOT_FOUND') setFormError(SCREENING_NOT_FOUND)
-      // At an outreach group, kept on this phone (it may have landed: sent again with the same key, saved once), with no
+      // With keepOffline, kept on this phone (it may have landed: sent again with the same key, saved once), with no
       // signal and when Health ID can't take it just now alike, as registrations are.
       else if (noSignal(caught) && keeps) keepNow = 'connection'
       else if (healthIdUnavailable(caught) && keeps) keepNow = 'unavailable'
@@ -958,7 +961,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
 }
 
 /**
- * Health checks for a registration still waiting on this phone (the queue's "Add health checks"), at an outreach group,
+ * Health checks for a registration still waiting on this phone (the queue's "Add health checks"), at an outreach group or a hospital's outreach team,
  * with signal or none: kept on this phone and sent straight after the registration. `accountId` where the page has no
  * session ("No signal" mode).
  */

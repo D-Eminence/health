@@ -100,12 +100,12 @@ const FIELD_ID: Record<CaseField, string> = {
 }
 
 /**
- * At an outreach group (open sign-up on outreach.): the group's name for the notice, and the device's queue, which keeps
- * each registration from before it is first sent until Health ID takes it, so a reload while it is saving loses nothing.
- * A hospital's outreach team has neither.
+ * The device's queue (offlineQueue.ts), at an outreach group and at a hospital's outreach team alike (owner, 14 Dec 2026:
+ * "outreach ... suppose to work 100% offline"): it keeps each registration from before it is first sent until Health ID
+ * takes it, so a reload while it is saving loses nothing, and one that can't be sent (no signal, or Health ID unavailable
+ * just now) waits there and is sent again with the same command.
  */
-export interface OutreachGroupForm {
-  readonly name: string
+export interface OutreachDeviceQueue {
   readonly queue: (entry: Pick<PendingRegistration, 'localCommandId' | 'temporaryPatientId' | 'input'>) => Promise<void>
   /**
    * Takes a registration off this device: Health ID took it (`created`, the case it made: health checks kept for it go
@@ -124,6 +124,11 @@ export interface OutreachGroupForm {
   }) => void
 }
 
+/** At an outreach group (open sign-up on outreach.): the device's queue, and the group's name for the notice. */
+export interface OutreachGroupForm extends OutreachDeviceQueue {
+  readonly name: string
+}
+
 /** Why no campaign is listed, at an outreach group, when it isn't that the person is in none. */
 const GROUP_CAMPAIGNS_UNREAD: Readonly<Record<CampaignsUnread, string>> = {
   loading: 'Your campaigns are still loading.',
@@ -137,7 +142,7 @@ const GROUP_CAMPAIGNS_UNREAD: Readonly<Record<CampaignsUnread, string>> = {
  * before sending (CreateRegistrationCaseDto), and the same command for the same case. The case is then opened, with
  * its next step: linking it to a verified Health ID patient.
  */
-export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, campaignsUnread, attempt, group, healthChecksServed = false, offline = false, onBack, onSending, onCreated }: {
+export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, campaignsUnread, attempt, group, keep, healthChecksServed = false, offline = false, onBack, onSending, onCreated }: {
   readonly facilityId: string
   /**
    * The signed-in account. With it, at an outreach group, what is typed is kept for this tab, account and facility
@@ -156,9 +161,16 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   /**
    * At an outreach group: the person's agreement comes first (the notice, its language, how they agreed, and a guardian
    * for anyone under 18), a campaign is required, notes keep no health check results (those go in Health checks), and a registration that could
-   * not be sent waits on this device. Absent at a hospital, where the form is today's.
+   * not be sent waits on this device. Absent at a hospital, where the form is today's (its registrations wait on this
+   * device through `keep`).
    */
   readonly group?: OutreachGroupForm
+  /**
+   * At a hospital's outreach team: the device's queue, as at an outreach group (a registration is kept on this device
+   * before it is first sent, and waits there when it can't be), with the hospital's own form. Ignored with `group`, which
+   * carries its own.
+   */
+  readonly keep?: OutreachDeviceQueue
   /**
    * Outreach serves 0118 (its registrations carry `hasScreening`): only then the area field and notes of
    * OUTREACH_NOTES_LIMIT characters; before it, no area and the earlier 280.
@@ -176,6 +188,8 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // Where a registration is kept on this device: the group's queue, or the hospital outreach team's.
+  const device: OutreachDeviceQueue | undefined = group ?? keep
   /** The campaign that refused the last case sent: the person can be saved without it. */
   const [refusedBy, setRefusedBy] = useState<{ readonly name: string | undefined } | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
@@ -357,12 +371,12 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
     setBusy(true)
     // "No signal" mode (OfflineOutreach.tsx): kept on this device with its command, and no request is made. It is sent
     // with the same command once the session is confirmed again, so it is registered once.
-    if (group && offline) {
+    if (device && offline) {
       try {
-        await group.queue({ ...command, input })
+        await device.queue({ ...command, input })
         attempt.current = null
         clearForm(element)
-        group.onQueued({ fullName, localCommandId: command.localCommandId, reason: 'connection', ageYears })
+        device.onQueued({ fullName, localCommandId: command.localCommandId, reason: 'connection', ageYears })
       } catch {
         setError(KEEP_FAILED)
       } finally {
@@ -370,13 +384,14 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
       }
       return
     }
-    // At an outreach group, the registration is kept on this device before it is sent, so a reload or a closed tab while
-    // it is saving loses nothing: it is under "Saved on this device" and sent again with the same command (registered
-    // once). Claimed first, so no other sender in this tab, or another tab, sends it at the same time.
-    const release = group ? await group.claim(command.localCommandId) : null
+    // At an outreach group, and at a hospital's outreach team, the registration is kept on this device before it is sent,
+    // so a reload or a closed tab while it is saving loses nothing: it is under "Saved on this device" and sent again with
+    // the same command (registered once). Claimed first, so no other sender in this tab, or another tab, sends it at the
+    // same time.
+    const release = device ? await device.claim(command.localCommandId) : null
     let kept = false
-    if (group && release) {
-      try { await group.queue({ ...command, input }); kept = true } catch { /* the device could not keep it: sent all the same */ }
+    if (device && release) {
+      try { await device.queue({ ...command, input }); kept = true } catch { /* the device could not keep it: sent all the same */ }
     }
     // Kept on this device, with its command: a reload now finds it under "Saved on this device", so what this tab kept of
     // the form goes, or the same person could be saved twice. Kept again if Health ID sends it back to correct.
@@ -384,7 +399,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
     try {
       const created = await staffApi.createOutreachCase(facilityId, input, command)
       // Taken by Health ID (or the registration it already made for this command): off this device before it is listed.
-      if (kept) await group?.dequeue(command.localCommandId, created).catch(() => undefined)
+      if (kept) await device?.dequeue(command.localCommandId, created).catch(() => undefined)
       attempt.current = null
       clearForm(element)
       release?.()
@@ -395,18 +410,18 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
       // the send): kept on this device with its command, and sent again when it can be. The same command is sent, so it
       // is registered once.
       const session = kept && (waitsForSignIn(caught) || isStoppedRequest(caught))
-      if (group && (waitsForNetwork(caught) || session)) {
+      if (device && (waitsForNetwork(caught) || session)) {
         try {
-          if (!kept) await group.queue({ ...command, input })
+          if (!kept) await device.queue({ ...command, input })
           attempt.current = null
           clearForm(element)
-          group.onQueued({ fullName, localCommandId: command.localCommandId, reason: session ? 'session' : waitReason(caught), ageYears })
+          device.onQueued({ fullName, localCommandId: command.localCommandId, reason: session ? 'session' : waitReason(caught), ageYears })
           return
         } catch { /* the device could not keep it: said as the refusal below */ }
       }
       // Health ID's answer (a refusal to correct here, with everything typed still on the form): not left waiting on the
       // device, where it would be sent again as it is.
-      if (kept) await group?.dequeue(command.localCommandId).catch(() => undefined)
+      if (kept) await device?.dequeue(command.localCommandId).catch(() => undefined)
       if (area !== undefined && isOutreachProblem(caught, 'OUTREACH_AREA_INVALID')) {
         // Said on the area field, with focus there (or an alert, when focus is in it already), as the form's own checks are.
         const here = document.activeElement?.id === FIELD_ID.area

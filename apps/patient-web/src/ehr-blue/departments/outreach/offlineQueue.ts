@@ -39,7 +39,9 @@ function listOrNone(store: OutreachQueueStore): Promise<PendingRegistration[] | 
 }
 
 /*
- * The offline queue for registrations at an outreach group (plan PR-5, the field critique): every new registration is
+ * The offline queue for registrations at an outreach group (plan PR-5, the field critique), and at a hospital's outreach
+ * team for a membership that may register people (owner, 14 Dec 2026: "outreach ... suppose to work 100% offline"; the
+ * same rules, the hospital's own registration form): every new registration is
  * kept on this device, with its command, before it is first sent (OutreachNew.tsx), and goes as soon as Health ID takes
  * it; one that could not be sent (no network, a timeout, or Health ID briefly unavailable) stays, and is sent again when
  * the network comes back, or when the person asks. It survives a reload, even one made while it was being sent. Outreach is idempotent on the
@@ -178,8 +180,8 @@ export function setOutreachQueueStore(store: OutreachQueueStore | null) {
 }
 
 /*
- * Health checks kept on this device (owner, 14 Dec 2026: "outreach. suppose to work 100% offline"): at an outreach group,
- * health checks saved with no signal, for a registration Health ID holds or one still waiting here, are kept until Health
+ * Health checks kept on this device (owner, 14 Dec 2026: "outreach. suppose to work 100% offline"): at an outreach group
+ * and at a hospital's outreach team, health checks saved with no signal, for a registration Health ID holds or one still waiting here, are kept until Health
  * ID takes them, under the same rules as the registrations: on this device only, for the account and facility that saved
  * them, at most 14 days from when they were first kept, deleted once sent and on sign-out, never in localStorage, and
  * nothing logged but fixed codes. One entry per registration: saving again replaces what it sends, with a new key.
@@ -1294,7 +1296,8 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
   }, [reload])
 
   useEffect(() => {
-    // Only where the queue is used (an outreach group): elsewhere nothing is opened.
+    // Only where the queue is used (an outreach group, or a hospital outreach team that registers people): elsewhere
+    // nothing is opened.
     if (!accountId) return
     void reload().then(() => { if (mayBeOnline()) void sync() })
     const online = () => { void sync() }

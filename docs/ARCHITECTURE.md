@@ -916,7 +916,10 @@ exactly three files, `apps/patient-web/src/pushDevice.ts`,
 `apps/patient-web/src/outreachShell.ts` and `apps/patient-web/public/sw.js`;
 every other rule stays on in each. `NO_INDEXED_DB` is lifted
 for exactly one file, `apps/patient-web/src/ehr-blue/departments/outreach/offlineQueue.ts`
-(open sign-up on outreach., plan PR-5): at an outreach group only, every new
+(open sign-up on outreach., plan PR-5): at an outreach group, and at a
+hospital's outreach team for a membership that may register people (owner, 14
+December 2026: "outreach ... suppose to work 100% offline"; the hospital keeps
+its own registration form and its Health ID linking), every new
 registration is kept there before it is first sent, so a reload or a closed tab
 while it is saving loses nothing, and one that could not be sent (no network, a
 timeout, or Health ID briefly unavailable) stays; each is kept in IndexedDB with its command, keyed by its `localCommandId` (also its
@@ -941,7 +944,8 @@ it signs out on that browser, and after 14 days in any case: the staff app
 sweeps entries older than 14 days as it starts and on every session change,
 whatever page is open, and only opens the database where one already exists.
 Health readings are kept too, under the same rules (owner, 14 December 2026:
-"outreach. suppose to work 100% offline"): at an outreach group only, health
+"outreach. suppose to work 100% offline"): at an outreach group and at a
+hospital's outreach team, health
 checks saved with no signal (no network or a timeout), or answered "can't take
 it just now" (a server fault, 408 or 429, as a registration waits for), for a
 registration Health ID holds or one
@@ -976,8 +980,14 @@ telemetry. A case's checks last read are kept in the page's memory only (never
 storage) to show when it is opened again with no signal, and are forgotten on
 sign-out. Readings are more sensitive than registration details: this change
 needs the DPO's review as well as the owner's sign-off before release.
-Hospitals' outreach teams keep today's behaviour:
-nothing is kept. `NO_BROWSER_STORAGE` is lifted for exactly one more file,
+At a hospital's outreach team this works while the EHR workspace is open: a
+save that can't reach Health ID, or that Health ID can't take just now, is kept
+and sent by the open page. The hospital EHR site does not start without signal
+(no offline app shell, no "No signal" mode: those stay on Health ID Outreach's
+own site), and its session check still locks the workspace when it gets no
+answer, as before; what is kept stays on the device meanwhile and is sent once
+the workspace opens again. A hospital membership that only reads registrations
+opens nothing on the device. `NO_BROWSER_STORAGE` is lifted for exactly one more file,
 `apps/patient-web/src/ehr-blue/departments/outreach/tabMemory.ts` (the owner's
 "no hassle" rule for field work, 14 November 2026): at an outreach page, what this
 tab must keep across a reload goes in sessionStorage (kept through a reload of the
