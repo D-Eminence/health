@@ -34,13 +34,14 @@ import { useDocumentTitle } from '../authSteps'
 import { focusPageHeading, useFocusOnPageChange } from '../pageFocus'
 import { blueForAll, demoFacilitySiteFrom, resetClassicEhr, showsBlueEhr, useClassicEhrChosen } from '../ehr-blue/blueFacilities'
 import {
-  checksEntriesLeftFor, checksSendable, healthIdUnavailable, noConnection, outreachEntriesLeftFor, purgeExpiredOutreachQueue, removeOutreachChecksEntries,
+  checksEntriesLeftFor, checksSendable, healthIdUnavailable, noConnection, noConnectionAtAll, outreachEntriesLeftFor, purgeExpiredOutreachQueue, removeOutreachChecksEntries,
   removeOutreachQueueEntries, sendWaitingOutreachEntriesFor, type PendingHealthChecks, type PendingRegistration,
 } from '../ehr-blue/departments/outreach/offlineQueue'
 import { dropExpiredClaimCodes, forgetOutreachTab, halfTypedRegistrationFor, rememberTabFacility, tabFacilityToRestore, unsavedHealthChecksFor } from '../ehr-blue/departments/outreach/tabMemory'
 import { NoSignalBanner } from '../ehr-blue/departments/outreach/noSignal'
 import {
-  clearOutreachSnapshot, clearOutreachSnapshotUnlessFor, offlineStartFacilityIds, readOutreachSnapshot, touchOutreachSnapshot, type OutreachSnapshot,
+  clearOutreachSnapshot, clearOutreachSnapshotUnlessFor, forgetOfflineSignOut, offlineSignOutPending, offlineStartFacilityIds, readOutreachSnapshot,
+  rememberOfflineSignOut, touchOutreachSnapshot, type OutreachSnapshot,
 } from '../ehr-blue/departments/outreach/offlineStart'
 import { offeredHere, otherStaffSites, siteElsewhere, siteHref, siteOf, sitesThisLoginOpens, SITE_NAMES, SITE_PRODUCT_NAMES, type Site } from '../productSites'
 import { closePrintTabs } from '../print/printPaper'
@@ -152,6 +153,8 @@ export interface SignOutQuestion {
   sending: boolean
   stillWaiting: boolean
   sent: number
+  /** Asked in "No signal" mode (signOutOffline): nothing can be sent, so "Send now" is not offered. */
+  noSignal?: boolean
 }
 
 interface StaffContextValue {
@@ -202,6 +205,13 @@ interface StaffContextValue {
   /** Resolves false, changing nothing, when the session ended while the switch was answered. */
   selectFacility(id: string): Promise<boolean>
   signOut(): Promise<void>
+  /**
+   * "Sign out of this device" in "No signal" mode on the hospital EHR's site (OfflineOutreach.tsx), for the account
+   * whose facts opened it. Asks first, as signOut does, while something of that account's waits on this device ("Send
+   * now" is not offered: there is no signal). Then the facts go at once, and the start-up runs again; Health ID ends the
+   * session itself once a session read finds it with signal (offlineSignOutPending).
+   */
+  signOutOffline(accountId: string): Promise<void>
   /**
    * Sets the patient open in this session. Returns false, changing nothing, when
    * the session or facility the caller's page belonged to has since ended, so a
@@ -263,11 +273,14 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     if (next.status === 'ready') {
       clearOutreachSnapshotUnlessFor(next.session.actor.id, offlineStartFacilityIds(next.session.actor.facilities))
       touchOutreachSnapshot(next.session.actor.id)
+      // A sign-out made in "No signal" mode for another account: that account's session is no longer this browser's.
+      forgetOfflineSignOut(next.session.actor.id)
     }
     // Claim codes kept for a reload go after 15 minutes, whatever else happens in this tab.
     dropExpiredClaimCodes()
-    // Health ID answered that the session ended: nothing opens "No signal" mode for it again.
-    if (next.status === 'ended' || next.status === 'signed-out') clearOutreachSnapshot()
+    // Health ID answered that the session ended: nothing opens "No signal" mode for it again, and a sign-out made in
+    // "No signal" mode has nothing left to end.
+    if (next.status === 'ended' || next.status === 'signed-out') { clearOutreachSnapshot(); forgetOfflineSignOut() }
     setStaffSessionFacilities(next.status === 'ready' ? next.session.actor.facilities.map(facility => facility.id) : null)
     // A session that becomes ready while the page is hidden (opened in the
     // background, or signed in or restored while away) is away from the start:
@@ -310,6 +323,24 @@ export function StaffProvider({ children }: { children: ReactNode }) {
       return true
     }
   }, [currentPeriod])
+
+  // A sign-out made in "No signal" mode (signOutOffline) could not reach Health ID: once a session read finds that
+  // account's session in this browser with signal, it is ended on Health ID before anything opens. What waits on the
+  // device stays, for that account only (offlineQueue.ts), and nothing is asked: the person here now may be someone else.
+  const endOfflineSignOut = useCallback(async (sentIn: number) => {
+    await staffApi.logout()
+    if (staffSessionGeneration() !== sentIn) return
+    forgetOfflineSignOut()
+    forgetOutreachTab()
+    closePrintTabs()
+    startStaffSessionGeneration()
+    startPeriod()
+    away.current = null
+    setState({ status: 'signed-out', session: null })
+    setLock(null)
+    resetClassicEhr()
+    announceStaffSessionChange()
+  }, [setState, setLock, startPeriod])
 
   // A protected request in the current session was refused with 401. That alone
   // does not prove the session ended, so the server is asked; but the refusal is
@@ -363,6 +394,11 @@ export function StaffProvider({ children }: { children: ReactNode }) {
         setNoSignal(true)
         if (lockRef.current !== null) setLock(away.current?.sentIn === sentIn ? 'away' : null)
       } else if (question.again) ask(sentIn)
+      // The session of an account signed out in "No signal" mode (another tab's, say): it ends now, and stays hidden.
+      else if (answer === 'alive' && offlineSignOutPending() === actor.id) {
+        setLock('checking')
+        void endOfflineSignOut(sentIn).catch(() => { if (status.current === 'ready' && sentIn === staffSessionGeneration()) setLock('unconfirmed') })
+      }
       // An answer that arrives while the page is away, or still hidden, opens
       // nothing: the page is judged again as it comes back.
       else if (answer === 'alive') {
@@ -373,7 +409,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
       }
       else if (!(quiet && lockRef.current === null)) setLock('unconfirmed')
     })
-  }, [setState, setLock, startPeriod])
+  }, [setState, setLock, startPeriod, endOfflineSignOut])
   useEffect(() => onStaffSessionEnded(ask), [ask])
 
   // Outreach with no signal: the session is checked again when the browser says it is back online, when the page is
@@ -488,10 +524,11 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     // On Health ID Outreach's own site, or the hospital EHR's for a hospital outreach team member, a phone that knows it
     // has no connection opens "No signal" mode at once.
     const offline = navigator.onLine === false ? readOutreachSnapshot() : null
-    // On the hospital EHR's site "No signal" mode opens only for a lack of connection (the browser offline, no network,
-    // or a read that timed out), never because the read is slow or Health ID is unavailable just now: there the EHR
-    // with signal behaves as before (a slow read waits, a 5xx says "Session unavailable" with Try again), and the
-    // clinician who opened a department is never sent to Outreach while there is signal.
+    // On the hospital EHR's site "No signal" mode opens only for no connection at all (the browser offline, or no
+    // network: a fetch that failed), never because the read is slow, timed out, or Health ID is unavailable just now:
+    // there the EHR with signal behaves as before (a slow read waits, a read that timed out or a 5xx says "Session
+    // unavailable" with Try again), and the clinician who opened a department is never sent to Outreach while there is
+    // signal.
     const ehr = offlineShellSite(window.location.hostname) === 'ehr'
     if (offline) {
       setState({ status: 'offline', session: null, snapshot: offline })
@@ -529,6 +566,12 @@ export function StaffProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(slow)
       if (!current()) return
       if (session.actor.kind === 'patient') throw new PlainError('This account isn’t a staff account. Patients sign in to the Health ID app instead.')
+      // This account signed out in "No signal" mode: its session ends on Health ID now, before anything opens.
+      if (offlineSignOutPending() === session.actor.id) {
+        setStaffSessionActor(session.actor.id)
+        await endOfflineSignOut(sentIn)
+        return
+      }
       // A login that works at a hospital and at an outreach group lands back on the group this tab chose, after a reload,
       // while it is still one of the account's (tabMemory.ts). Anything else opens as before.
       const restore = tabFacilityToRestore(session)
@@ -544,10 +587,12 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       window.clearTimeout(slow)
       if (!current()) return
-      // No connection to read it, or (on Health ID Outreach's own site only) Health ID unavailable just now (408, 429,
-      // 5xx), with the last session's facts: "No signal" mode. On the hospital EHR's site, for a hospital outreach team
-      // member, only no connection does (above).
-      const snapshot = !endsStaffSession(error) && (noConnection(error) || (!ehr && healthIdUnavailable(error))) ? readOutreachSnapshot() : null
+      // No connection to read it (or one too weak to answer in time), or Health ID unavailable just now (408, 429, 5xx),
+      // with the last session's facts: "No signal" mode on Health ID Outreach's own site. On the hospital EHR's site, for
+      // a hospital outreach team member, only no connection at all does (above): a read that timed out, like a 5xx, says
+      // "Session unavailable" with Try again.
+      const lacksConnection = ehr ? knownOffline() || noConnectionAtAll(error) : noConnection(error) || healthIdUnavailable(error)
+      const snapshot = !endsStaffSession(error) && lacksConnection ? readOutreachSnapshot() : null
       if (endsStaffSession(error)) {
         closePrintTabs()
         setState({ status: 'signed-out', session: null, reason: staffSessionEndReason(sentIn) })
@@ -557,7 +602,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
         setState({ status: 'error', session: null, error: plainErrorText(error, 'We couldn’t check that you’re signed in. Please try again.', { audience: 'facility' }) })
       }
     }
-  }, [setState, setLock, startPeriod, askIfHeardWhileOpening])
+  }, [setState, setLock, startPeriod, askIfHeardWhileOpening, endOfflineSignOut])
 
   useEffect(() => { void refresh() }, [refresh])
 
@@ -589,6 +634,8 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     setLock(null)
     // The next person starts on the blue EHR (the old classic-EHR flag, which nothing sets now, is cleared).
     resetClassicEhr()
+    // A sign-in made here: a sign-out made earlier in "No signal" mode has nothing left to end.
+    forgetOfflineSignOut()
     setState({ status: 'ready', session })
     announceStaffSessionChange()
     askIfHeardWhileOpening()
@@ -620,7 +667,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
    * Resolves to the registrations (by command id) the volunteer agreed to delete, to go on signing out (none when
    * nothing needed asking, or "Send now" left nothing), or null to stay signed in.
    */
-  async function askBeforeSignOut(accountId: string): Promise<{ registrations: readonly string[]; checks: readonly string[] } | null> {
+  async function askBeforeSignOut(accountId: string, noSignal = false): Promise<{ registrations: readonly string[]; checks: readonly string[] } | null> {
     const question = (left: readonly PendingRegistration[], checks: readonly PendingHealthChecks[]) => ({
       waiting: left.filter(entry => entry.state === 'waiting').length,
       refused: left.filter(entry => entry.state === 'refused')
@@ -629,6 +676,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
       healthChecksNeedChecking: checks.filter(entry => !checksSendable(entry, left)).map(entry => ({ entryId: entry.entryId, name: entry.personName })),
       healthChecks: unsavedHealthChecksFor(accountId),
       typing: halfTypedRegistrationFor(accountId),
+      ...(noSignal ? { noSignal } : {}),
     })
     // The registrations are read before their health checks (as the Outreach page reads them).
     let left = await outreachEntriesLeftFor(accountId)
@@ -646,6 +694,8 @@ export function StaffProvider({ children }: { children: ReactNode }) {
         // Only what the volunteer was shown, and agreed to delete: one saved after the question was asked stays.
         if (answer === 'delete') return { registrations: left.map(entry => entry.localCommandId), checks: checks.map(entry => entry.entryId) }
         if (answer === 'stay') return null
+        // Nothing can be sent in "No signal" mode ("Send now" is not offered there).
+        if (noSignal) continue
         // "Send now" with nothing waiting (a second press as a round ends) has nothing to send.
         if (asked.waiting > 0 || asked.healthChecksWaiting > 0) {
           // Only this account's own registrations, sent with its own session: the registrations, then their health checks.
@@ -675,6 +725,10 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     const asked = currentSession.current?.actor.id ?? null
     const toDelete = asked ? await askBeforeSignOut(asked) : { registrations: [], checks: [] }
     if (toDelete === null) return
+    // Outreach's offline facts (offlineStart.ts) go as soon as the sign-out is decided, before Health ID is asked: a
+    // sign-out that can't reach it (no connection, or a locked workspace whose session can't be confirmed) fails and
+    // says so, but leaves nothing that opens "No signal" mode for this account on a shared computer.
+    clearOutreachSnapshot()
     // No next session can start meanwhile: signing in waits for a sign-out in progress.
     // So a sign-out answered while the session-ended screen shows also completes, as asked.
     // From a workspace locked for a check, the server is asked first whose session the browser holds.
@@ -690,8 +744,6 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     forgetOutreachTab()
     // And any paper left open in its own PDF tab (Safari, an iPhone or iPad: printPaper.ts).
     closePrintTabs()
-    // So do Outreach's offline facts (offlineStart.ts): nothing opens "No signal" mode after a sign-out.
-    clearOutreachSnapshot()
     startStaffSessionGeneration()
     startPeriod()
     away.current = null
@@ -702,10 +754,30 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     announceStaffSessionChange()
   }
 
+  async function signOutOffline(accountId: string) {
+    // A second press while the question shows waits for the same answer.
+    if (signOutAnswer.current || status.current !== 'offline') return
+    const toDelete = await askBeforeSignOut(accountId, true)
+    // "Stay signed in", or the start-up ran again meanwhile (signal came back): "No signal" mode stays, or has gone.
+    if (toDelete === null || status.current !== 'offline') return
+    // Nothing opens "No signal" mode for this account again; the account is kept only until Health ID can be told.
+    clearOutreachSnapshot()
+    rememberOfflineSignOut(accountId)
+    // The registrations and health checks the question listed, and the person agreed to delete; nothing else does.
+    await removeOutreachQueueEntries(accountId, toDelete.registrations)
+    await removeOutreachChecksEntries(accountId, toDelete.checks)
+    // And what outreach kept for this tab, and any paper left open, as at any sign-out.
+    forgetOutreachTab()
+    closePrintTabs()
+    resetClassicEhr()
+    announceStaffSessionChange()
+    await refresh()
+  }
+
   const checkSession = useCallback(() => ask(staffSessionGeneration()), [ask])
   const value = useMemo<StaffContextValue>(() => ({ state, lock, checkSession, noSignal, signOutQuestion, answerSignOut, activePatient, login, verifyMfa,
     sendEnrollmentCode: staffApi.sendEnrollmentCode, startEnrollment: staffApi.startEnrollment, activateEnrollment,
-    completeSignIn, refresh, selectFacility, signOut, setActivePatient }), [state, lock, checkSession, noSignal, signOutQuestion, answerSignOut, activePatient, refresh, setActivePatient])
+    completeSignIn, refresh, selectFacility, signOut, signOutOffline, setActivePatient }), [state, lock, checkSession, noSignal, signOutQuestion, answerSignOut, activePatient, refresh, setActivePatient])
   return <StaffContext.Provider value={value}>{children}</StaffContext.Provider>
 }
 
@@ -779,19 +851,25 @@ function SessionCheck({ unconfirmed }: { unconfirmed: boolean }) {
 function SignOutPrompt({ question }: { question: SignOutQuestion }) {
   const { answerSignOut } = useStaff()
   const prompt = useRef<HTMLElement>(null)
-  const { waiting, refused, healthChecksWaiting, healthChecksNeedChecking, healthChecks, typing, sending, stillWaiting, sent } = question
-  const startsOnSend = useRef(waiting > 0 || healthChecksWaiting > 0)
+  const { waiting, refused, healthChecksWaiting, healthChecksNeedChecking, healthChecks, typing, sending, stillWaiting, sent, noSignal } = question
+  const startsOnSend = useRef((waiting > 0 || healthChecksWaiting > 0) && !noSignal)
   useLayoutEffect(() => {
     const focusOn = sent === 0 && startsOnSend.current ? 'send' : 'stay'
     prompt.current?.querySelector<HTMLButtonElement>(`button[data-answer="${focusOn}"]`)?.focus()
   }, [sent])
-  const these = waiting === 1 ? '1 registration is saved on this device and not sent yet. Send it now, or it will be deleted when you sign out.'
-    : `${waiting} registrations are saved on this device and not sent yet. Send them now, or they will be deleted when you sign out.`
+  // In "No signal" mode nothing can be sent: what waits is said, and that signing out deletes it.
+  const these = noSignal
+    ? (waiting === 1 ? '1 registration is saved on this device and not sent yet. It needs signal to be sent, and will be deleted when you sign out.'
+      : `${waiting} registrations are saved on this device and not sent yet. They need signal to be sent, and will be deleted when you sign out.`)
+    : waiting === 1 ? '1 registration is saved on this device and not sent yet. Send it now, or it will be deleted when you sign out.'
+      : `${waiting} registrations are saved on this device and not sent yet. Send them now, or they will be deleted when you sign out.`
   const notAccepted = refused.length === 1
     ? 'Health ID did not accept 1 registration. It will be deleted when you sign out. Write the details on paper or register the person again first:'
     : `Health ID did not accept ${refused.length} registrations. They will be deleted when you sign out. Write the details on paper or register the people again first:`
   const people = (count: number) => `${count} ${count === 1 ? 'person' : 'people'}`
-  const checksWaiting = `Health checks for ${people(healthChecksWaiting)} are saved on this device and not sent yet. Send them now, or they will be deleted when you sign out.`
+  const checksWaiting = noSignal
+    ? `Health checks for ${people(healthChecksWaiting)} are saved on this device and not sent yet. They need signal to be sent, and will be deleted when you sign out.`
+    : `Health checks for ${people(healthChecksWaiting)} are saved on this device and not sent yet. Send them now, or they will be deleted when you sign out.`
   const checksNotSent = `Health checks for ${people(healthChecksNeedChecking.length)} couldn’t be sent. They will be deleted when you sign out. Write the readings on paper first:`
   return <div className="staff-sign-out-prompt-backdrop">
     <section ref={prompt} role="alertdialog" aria-modal="true" aria-labelledby="staff-sign-out-prompt-title" aria-describedby="staff-sign-out-prompt-text" className="staff-sign-out-prompt"
@@ -810,10 +888,11 @@ function SignOutPrompt({ question }: { question: SignOutQuestion }) {
         </>}
         {typing && <p>You were typing a registration that isn’t saved. It will be deleted when you sign out. Stay signed in to finish it first.</p>}
         {healthChecks && <p>You have health checks that aren’t saved. They will be deleted when you sign out. Stay signed in to save them first.</p>}
+        {noSignal && (waiting > 0 || healthChecksWaiting > 0) && <p>Stay signed in to send them once there is signal.</p>}
       </div>
       {sent > 0 && !sending && <p role="status">{stillWaiting ? 'Could not send them yet. Try again when you have signal.' : 'Nothing is waiting to be sent now.'}</p>}
       <div className="staff-row">
-        {(waiting > 0 || healthChecksWaiting > 0 || sending) && <Button data-answer="send" onClick={() => answerSignOut('send')} aria-disabled={sending || undefined}>{sending ? 'Sending…' : 'Send now'}</Button>}
+        {!noSignal && (waiting > 0 || healthChecksWaiting > 0 || sending) && <Button data-answer="send" onClick={() => answerSignOut('send')} aria-disabled={sending || undefined}>{sending ? 'Sending…' : 'Send now'}</Button>}
         <Button data-answer="stay" tone="quiet" onClick={() => answerSignOut('stay')} disabled={sending}>Stay signed in</Button>
         <Button tone="quiet" onClick={() => answerSignOut('delete')} disabled={sending}>Sign out and delete them</Button>
       </div>
@@ -822,7 +901,7 @@ function SignOutPrompt({ question }: { question: SignOutQuestion }) {
 }
 
 function Gate({ children }: { children: ReactNode }) {
-  const { state, lock, refresh, noSignal, signOutQuestion } = useStaff()
+  const { state, lock, refresh, noSignal, signOutQuestion, signOutOffline } = useStaff()
   const { pathname } = useLocation()
   const navigate = useNavigate()
   // The "No signal" page whose hand-back has started: it hands back once (onSignal below waits for the device's queue).
@@ -848,9 +927,11 @@ function Gate({ children }: { children: ReactNode }) {
         await refresh({ afterSignal: true })
       })()
     }
-    return <Suspense fallback={<main className="staff-centered"><p role="status">Opening Outreach…</p></main>}>
-      <OfflineOutreach snapshot={state.snapshot} onSignal={onSignal} />
-    </Suspense>
+    // "Sign out of this device" (the hospital EHR's site only: OfflineOutreach.tsx) asks first, as any sign-out does.
+    return <>{signOutQuestion && <SignOutPrompt question={signOutQuestion} />}
+      <div inert={signOutQuestion !== null}><Suspense fallback={<main className="staff-centered"><p role="status">Opening Outreach…</p></main>}>
+        <OfflineOutreach snapshot={state.snapshot} onSignal={onSignal} onSignOut={() => void signOutOffline(snapshot.actorId)} />
+      </Suspense></div></>
   }
   // Each state screen is the page: a main landmark, and an h1 where it has a title.
   if (state.status === 'loading') return <main className="staff-centered staff-centered-quiet"><BrandLogo className="staff-state-logo" /><div role="status"><h1>Checking your secure session…</h1></div></main>

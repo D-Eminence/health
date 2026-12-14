@@ -13,10 +13,22 @@ import { isOutreachGroup } from './outreachRoles'
  * On the EHR's site it opens Outreach alone: no department, patient record or anything clinical opens with no signal.
  *
  * Kept in localStorage only, one copy for every tab (a reload, and a phone that closed the tab), for 24 hours from the
- * last time the session was confirmed (touchOutreachSnapshot); deleted on a deliberate sign-out, when Health ID answers
- * that the session ended, when another account signs in on this browser, and when the confirmed session no longer
- * includes the outreach group, or (on the EHR's site) no longer may register people at that hospital
- * (offlineStartFacilityIds, staff/App.tsx). An older copy in sessionStorage is deleted when seen. The only module allowed browser storage for it (eslint.config.js, docs/ARCHITECTURE.md).
+ * last time the session was confirmed (touchOutreachSnapshot); deleted on a deliberate sign-out as soon as it is decided
+ * (before Health ID is asked, so a sign-out with no connection, which fails and says so, deletes them too), on "Sign out
+ * of this device" in "No signal" mode (OfflineOutreach.tsx, the EHR's site), when Health ID answers that the session
+ * ended, when another account signs in on this browser, and when the confirmed session no longer includes the outreach
+ * group, or (on the EHR's site) no longer may register people at that hospital (offlineStartFacilityIds,
+ * staff/App.tsx). An older copy in sessionStorage is deleted when seen. The only module allowed browser storage for it
+ * (eslint.config.js, docs/ARCHITECTURE.md).
+ *
+ * What they open, on a shared computer (the hospital EHR's site): whoever opens the EHR in that browser profile with no
+ * connection, while the facts are kept, gets that account's "No signal" Outreach. It shows the registrations that
+ * account keeps waiting on the device, with each person's personal details and health-check readings; the person at the
+ * computer can discard them, and can add registrations and health checks that are sent as that account once its
+ * session is read again in that browser. A locked EHR workspace does not prevent this: a reload with no connection opens
+ * "No signal" mode from the facts. Nothing from Health ID opens. "Sign out of this device" is how a member leaves
+ * during an outage; Health ID can't be told then, so only the account id is kept (OFFLINE_SIGN_OUT_KEY below) until
+ * a session read with signal ends that session.
  *
  * It opens only "No signal" mode (OfflineOutreach.tsx): new registrations kept on this device, and the ones waiting.
  * They go to Health ID only once the session is read again for this same account (offlineQueue.ts).
@@ -253,6 +265,44 @@ export function touchOutreachSnapshot(actorId: string, now = Date.now(), hostnam
       const kept = parse(store.getItem(OUTREACH_SNAPSHOT_KEY), now)
       if (kept && kept.actorId === actorId) store.setItem(OUTREACH_SNAPSHOT_KEY, JSON.stringify({ ...kept, savedAt: now }))
     } catch { /* full or refused: the facts stay as they were */ }
+  }
+}
+
+/**
+ * A sign-out made in "No signal" mode (OfflineOutreach.tsx "Sign out of this device", on the hospital EHR's site): the
+ * facts are deleted at once, but Health ID can't be told with no connection, so the browser still holds that
+ * account's session. Only the account id is kept here, until a session read answers: the next start-up (or session
+ * check) that finds that account's session ends it on Health ID before anything opens (staff/App.tsx). Any other
+ * answer (no session, another account's, a sign-in) deletes it.
+ */
+export const OFFLINE_SIGN_OUT_KEY = 'hid-outreach-signed-out-offline'
+
+/** Keeps the account whose session ends on Health ID once there is signal. Never throws. */
+export function rememberOfflineSignOut(actorId: string, hostname = window.location.hostname): void {
+  if (offlineShellSite(hostname) === null || !text(actorId)) return
+  for (const store of stores()) {
+    try { store.setItem(OFFLINE_SIGN_OUT_KEY, JSON.stringify({ version: 1, actorId })) } catch { /* full or refused */ }
+  }
+}
+
+/** The account a sign-out made in "No signal" mode is still to end on Health ID, or null. Never throws. */
+export function offlineSignOutPending(hostname = window.location.hostname): string | null {
+  if (offlineShellSite(hostname) === null) return null
+  for (const store of stores()) {
+    try {
+      const kept = JSON.parse(store.getItem(OFFLINE_SIGN_OUT_KEY) ?? 'null') as { version?: unknown; actorId?: unknown } | null
+      if (kept?.version === 1 && text(kept.actorId)) return kept.actorId
+    } catch { /* unreadable: nothing pending */ }
+  }
+  return null
+}
+
+/** Deletes the account kept by rememberOfflineSignOut, or (with `unlessFor`) only when it is another account than that one. Never throws. */
+export function forgetOfflineSignOut(unlessFor?: string, hostname = window.location.hostname): void {
+  if (offlineShellSite(hostname) === null) return
+  if (unlessFor !== undefined && offlineSignOutPending(hostname) === unlessFor) return
+  for (const store of stores()) {
+    try { store.removeItem(OFFLINE_SIGN_OUT_KEY) } catch { /* refused: nothing kept there */ }
   }
 }
 

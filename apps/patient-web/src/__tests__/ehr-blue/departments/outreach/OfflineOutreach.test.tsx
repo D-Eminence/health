@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { useState } from 'react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as ProductHostname from '../../../../productHostname'
 import type { HealthChecksStore, OutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
-import { OUTREACH_SNAPSHOT_KEY, outreachSnapshotOf, readOutreachSnapshot } from '../../../../ehr-blue/departments/outreach/offlineStart'
+import { OFFLINE_SIGN_OUT_KEY, OUTREACH_SNAPSHOT_KEY, outreachSnapshotOf, readOutreachSnapshot } from '../../../../ehr-blue/departments/outreach/offlineStart'
 import { NEEDS_SIGNAL_EHR } from '../../../../ehr-blue/departments/outreach/OfflineOutreach'
 import { json, openStaffApp, serve as serveRoutes, SESSION, where, type Answer } from '../../frame/blueHarness'
 
@@ -621,5 +622,214 @@ describe('the hospital EHR opened with no signal', () => {
       await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('ready'))
       expect(localStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull()
     })
+  })
+
+  describe('signing out on a shared workstation (review finding 1)', () => {
+    const membership = { ...HOSPITAL, membershipId: 'membership-1', organizationId: 'org-1', isPrimary: true, roles: ['nurse'],
+      permissions: ['outreach.registration.read', 'outreach.registration.write'] }
+    const member = () => json({ actor: { id: 'staff-demo-1', displayName: 'Demo Nurse', roles: [], permissions: [], facilities: [membership] },
+      expiresAt: '2026-11-30T12:00:00.000Z' })
+    async function staffProvider() {
+      const { StaffProvider, useStaff } = await import('../../../../staff/App')
+      function Probe() {
+        const { state, lock, signOut } = useStaff()
+        const [failed, setFailed] = useState('')
+        return <div><output data-testid="status">{state.status}</output><output data-testid="lock">{String(lock)}</output>
+          <output data-testid="failed">{failed}</output>
+          <button type="button" onClick={() => { signOut().catch((caught: unknown) => setFailed(caught instanceof Error ? caught.message : 'failed')) }}>Sign out</button></div>
+      }
+      render(<MemoryRouter><StaffProvider><Probe /></StaffProvider></MemoryRouter>)
+    }
+
+    it('deletes the facts on a sign-out that gets no answer (no connection), before Health ID is asked', async () => {
+      hospitalFacts()
+      serve({ [SESSION]: [member], 'POST /api/v1/auth/logout': [noNetwork, noNetwork, noNetwork] })
+      await staffProvider()
+      await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('ready'))
+      expect(readOutreachSnapshot()).not.toBeNull()
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign out' })) })
+      await waitFor(() => expect(screen.getByTestId('failed').textContent).not.toBe(''))
+      // The sign-out failed and says so; the session stays as it was, but nothing opens "No signal" mode for it any more.
+      expect(screen.getByTestId('status').textContent).toBe('ready')
+      expect(readOutreachSnapshot()).toBeNull()
+      expect(localStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull()
+    })
+
+    it('deletes the facts on a sign-out from a locked workspace whose session check can\'t be answered', async () => {
+      hospitalFacts()
+      serve({ [SESSION]: [member, noNetwork, noNetwork, noNetwork, noNetwork, noNetwork, noNetwork, noNetwork, noNetwork, noNetwork] })
+      await staffProvider()
+      await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('ready'))
+      const { reportStaffSessionEnded, staffSessionGeneration } = await import('../../../../staff/session')
+      await act(async () => { reportStaffSessionEnded(staffSessionGeneration()) })
+      await waitFor(() => expect(screen.getByTestId('lock').textContent).toBe('unconfirmed'), { timeout: 5000 })
+      expect(readOutreachSnapshot()).not.toBeNull()
+      const { PLAIN } = await import('@hid/http')
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign out' })) })
+      await waitFor(() => expect(screen.getByTestId('failed').textContent).toBe(PLAIN.signOutFailed), { timeout: 5000 })
+      expect(readOutreachSnapshot()).toBeNull()
+    })
+
+    const waitingHere = () => store.put({ localCommandId: 'cmd-waiting', temporaryPatientId: 'tmp_waiting', accountId: 'staff-demo-1', facilityId: HOSPITAL.id,
+      input: { fullName: 'Bola Adewale', sex: 'female', ageYears: 41, campaignId: CAMPAIGN.id }, savedAt: new Date(NOW - 60_000).toISOString(), state: 'waiting' })
+
+    it('"Sign out of this device" in "No signal" mode deletes the facts and goes back to the start-up', async () => {
+      hospitalFacts()
+      online.value = false
+      serve({ [SESSION]: [noNetwork, noNetwork, noNetwork, noNetwork] })
+      await openStaffApp('/provider/clinical')
+      await screen.findByText(/No signal. You can keep registering/)
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign out of this device' })) })
+      expect(await screen.findByRole('heading', { name: 'Session unavailable' }, { timeout: 5000 })).toBeTruthy()
+      expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull()
+      expect(readOutreachSnapshot()).toBeNull()
+      // Only the account id waits for the sign-out to reach Health ID.
+      expect(JSON.parse(localStorage.getItem(OFFLINE_SIGN_OUT_KEY) ?? 'null')).toMatchObject({ actorId: 'staff-demo-1' })
+    })
+
+    it('asks first, as the sign-out question does, while registrations wait on this device: "Stay signed in" keeps everything', async () => {
+      hospitalFacts()
+      await waitingHere()
+      online.value = false
+      serve({})
+      await openStaffApp('/provider/clinical')
+      await screen.findByText(/No signal. You can keep registering/)
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign out of this device' })) })
+      const question = await screen.findByRole('alertdialog', { name: 'Sign out?' })
+      // Nothing can be sent with no signal: the question offers no "Send now".
+      expect(within(question).queryByRole('button', { name: 'Send now' })).toBeNull()
+      expect(within(question).getByText(/1 registration is saved on this device and not sent yet\. It needs signal to be sent/)).toBeTruthy()
+      await act(async () => { fireEvent.click(within(question).getByRole('button', { name: 'Stay signed in' })) })
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+      expect(screen.getByText(/No signal. You can keep registering/)).toBeTruthy()
+      expect(readOutreachSnapshot()).not.toBeNull()
+      expect(await store.list()).toHaveLength(1)
+    })
+
+    it('"Sign out and delete them" deletes what the question listed and the facts, and goes back to the start-up', async () => {
+      hospitalFacts()
+      await waitingHere()
+      online.value = false
+      serve({ [SESSION]: [noNetwork, noNetwork, noNetwork, noNetwork] })
+      await openStaffApp('/provider/clinical')
+      await screen.findByText(/No signal. You can keep registering/)
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign out of this device' })) })
+      const question = await screen.findByRole('alertdialog', { name: 'Sign out?' })
+      await act(async () => { fireEvent.click(within(question).getByRole('button', { name: 'Sign out and delete them' })) })
+      expect(await screen.findByRole('heading', { name: 'Session unavailable' }, { timeout: 5000 })).toBeTruthy()
+      expect(await store.list()).toEqual([])
+      expect(readOutreachSnapshot()).toBeNull()
+    })
+
+    it('ends the session on Health ID once the EHR is next opened with signal, before anything opens', async () => {
+      hospitalFacts()
+      online.value = false
+      const sent = serve({ [SESSION]: [noNetwork, noNetwork, noNetwork, noNetwork, nurseSession],
+        'POST /api/v1/auth/logout': [() => new Response(null, { status: 204 })] })
+      await openStaffApp('/provider/clinical')
+      await screen.findByText(/No signal. You can keep registering/)
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign out of this device' })) })
+      await screen.findByRole('heading', { name: 'Session unavailable' }, { timeout: 5000 })
+      online.value = true
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })) })
+      await waitFor(() => expect(where()).toBe('/provider/sign-in'), { timeout: 5000 })
+      expect(sent.filter(request => request.route === 'POST /api/v1/auth/logout')).toHaveLength(1)
+      expect(localStorage.getItem(OFFLINE_SIGN_OUT_KEY)).toBeNull()
+    })
+
+    it('ends the session of an account signed out in "No signal" mode when a check of a workspace still open finds it', async () => {
+      hospitalFacts()
+      const sent = serve({ [SESSION]: [member, member, member], 'POST /api/v1/auth/logout': [() => new Response(null, { status: 204 })] })
+      await staffProvider()
+      await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('ready'))
+      // Signed out in "No signal" mode in another tab of this browser.
+      localStorage.setItem(OFFLINE_SIGN_OUT_KEY, JSON.stringify({ version: 1, actorId: 'staff-demo-1' }))
+      const { reportStaffSessionEnded, staffSessionGeneration } = await import('../../../../staff/session')
+      await act(async () => { reportStaffSessionEnded(staffSessionGeneration()) })
+      await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('signed-out'))
+      expect(sent.filter(request => request.route === 'POST /api/v1/auth/logout')).toHaveLength(1)
+      expect(localStorage.getItem(OFFLINE_SIGN_OUT_KEY)).toBeNull()
+    })
+  })
+
+  describe('a session read that times out with signal (review finding 2)', () => {
+    // A link that connects but never answers: every attempt ends at the HTTP client's own deadline (REQUEST_TIMEOUT).
+    const hangs: typeof fetch = (_input, init) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')))
+    })
+
+    it('at the start: "Session unavailable" with Try again, not "No signal" mode', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+      hospitalFacts()
+      answerWith = hangs
+      await openStaffApp('/provider/clinical')
+      for (let second = 0; second < 90 && !screen.queryByRole('heading', { name: 'Session unavailable' }); second += 5) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+        expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull()
+      }
+      expect(screen.getByRole('heading', { name: 'Session unavailable' })).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+      expect(where()).toBe('/provider/clinical')
+      // A read that timed out says nothing about the session: the facts stay.
+      expect(readOutreachSnapshot()).not.toBeNull()
+    })
+
+    it('in "No signal" mode, once the browser is back online but reads time out: "Session unavailable" with Try again', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+      hospitalFacts()
+      online.value = false
+      answerWith = hangs
+      await openStaffApp('/provider/clinical')
+      await screen.findByText(/No signal. You can keep registering/)
+      online.value = true
+      await act(async () => { window.dispatchEvent(new Event('online')) })
+      for (let second = 0; second < 240 && !screen.queryByRole('heading', { name: 'Session unavailable' }); second += 5) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+      }
+      expect(screen.getByRole('heading', { name: 'Session unavailable' })).toBeTruthy()
+      expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull()
+    })
+  })
+
+  it('hands back once while the device\'s queue is read, however often the page renders meanwhile (review finding 3)', async () => {
+    hospitalFacts()
+    await store.put({ localCommandId: 'cmd-earlier', temporaryPatientId: 'tmp_earlier', accountId: 'staff-demo-1', facilityId: HOSPITAL.id,
+      input: { fullName: 'Bola Adewale', sex: 'female', ageYears: 41, campaignId: CAMPAIGN.id }, savedAt: new Date(NOW - 60_000).toISOString(), state: 'waiting' })
+    online.value = false
+    let navigations = 0
+    function Where() {
+      const { pathname, key } = useLocation()
+      const seen = useState(() => new Set<string>())[0]
+      if (!seen.has(key)) { seen.add(key); if (seen.size > 1) navigations += 1 }
+      return <output data-testid="where">{pathname}</output>
+    }
+    const sent = serve({ [SESSION]: [nurseSession, nurseSession, nurseSession, nurseSession, nurseSession, nurseSession] })
+    const { App } = await import('../../../../staff/App')
+    const tree = () => <MemoryRouter initialEntries={['/provider/clinical']}><Where /><Routes><Route path="/provider/*" element={<App />} /></Routes></MemoryRouter>
+    const view = render(tree())
+    await screen.findByText(/No signal. You can keep registering/)
+    // The hand-back's read of the device's registrations waits until the test lets it go.
+    const list = store.list.bind(store)
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    let handBackReads = 0
+    store.list = async () => { handBackReads += 1; await held; return list() }
+    online.value = true
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    await waitFor(() => expect(handBackReads).toBe(1))
+    const reads = () => sent.filter(request => request.route === SESSION).length
+    expect(reads()).toBe(1)
+    // Meanwhile the page renders again several times: each render gives "No signal" mode a new onSignal, which it calls.
+    for (let round = 0; round < 3; round += 1) {
+      await act(async () => { view.rerender(tree()) })
+    }
+    expect(handBackReads).toBe(1)
+    await act(async () => { release() })
+    await waitFor(() => expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull(), { timeout: 5000 })
+    expect(screen.getByTestId('where').textContent).toBe('/provider/outreach')
+    expect(navigations).toBe(1)
+    await waitFor(() => expect(reads()).toBe(2))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+    expect(reads()).toBe(2)
   })
 })

@@ -177,7 +177,8 @@ export default tseslint.config(
     // Outreach with no signal: the one module allowed sessionStorage and localStorage beyond the portal hint, for the last
     // confirmed session's few facts that open "No signal" mode on Outreach's own site and, for a hospital outreach team
     // member, the hospital EHR's (account id and name, outreach group or hospital, campaigns and their dates; never a
-    // token or anything about a person), 24 hours at most (docs/ARCHITECTURE.md). Every other restriction stays.
+    // token or anything about a person), 24 hours at most, and the account id of a sign-out made in "No signal" mode
+    // until Health ID can be told (docs/ARCHITECTURE.md). Every other restriction stays.
     files: ['apps/patient-web/src/ehr-blue/departments/outreach/offlineStart.ts'],
     rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS] },
   },

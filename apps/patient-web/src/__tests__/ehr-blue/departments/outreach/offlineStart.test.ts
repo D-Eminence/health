@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  clearOutreachSnapshot, clearOutreachSnapshotUnlessFor, offlineCampaigns, offlineStartFacilityIds, offlineStartFor, OUTREACH_SNAPSHOT_KEY,
-  outreachSnapshotOf, readOutreachSnapshot, saveOutreachSnapshot, SNAPSHOT_MAX_AGE_MS, touchOutreachSnapshot,
+  clearOutreachSnapshot, clearOutreachSnapshotUnlessFor, forgetOfflineSignOut, offlineCampaigns, OFFLINE_SIGN_OUT_KEY, offlineSignOutPending,
+  offlineStartFacilityIds, offlineStartFor, OUTREACH_SNAPSHOT_KEY, outreachSnapshotOf, readOutreachSnapshot, rememberOfflineSignOut, saveOutreachSnapshot,
+  SNAPSHOT_MAX_AGE_MS, touchOutreachSnapshot,
 } from '../../../../ehr-blue/departments/outreach/offlineStart'
 
 /*
@@ -183,5 +184,28 @@ describe('who the facts are kept for', () => {
     expect(readOutreachSnapshot(NOW, EHR)).not.toBeNull()
     clearOutreachSnapshotUnlessFor('staff-demo-1', offlineStartFacilityIds([membership('hospital-1', ['outreach.registration.read'])], EHR), EHR)
     expect(readOutreachSnapshot(NOW, EHR)).toBeNull()
+  })
+})
+
+describe('a sign-out made in "No signal" mode', () => {
+  it('keeps only the account id, until Health ID can be told, on the two sites only', () => {
+    rememberOfflineSignOut('staff-demo-1', EHR)
+    expect(JSON.parse(localStorage.getItem(OFFLINE_SIGN_OUT_KEY) ?? 'null')).toEqual({ version: 1, actorId: 'staff-demo-1' })
+    expect(offlineSignOutPending(EHR)).toBe('staff-demo-1')
+    expect(offlineSignOutPending('lab.healthidentitydirectory.com')).toBeNull()
+    localStorage.clear()
+    rememberOfflineSignOut('staff-demo-1', 'lab.healthidentitydirectory.com')
+    expect(localStorage.getItem(OFFLINE_SIGN_OUT_KEY)).toBeNull()
+  })
+
+  it('is forgotten for another account\'s session, and kept for the same account\'s until it is ended', () => {
+    rememberOfflineSignOut('staff-demo-1', EHR)
+    forgetOfflineSignOut('staff-demo-1', EHR)
+    expect(offlineSignOutPending(EHR)).toBe('staff-demo-1')
+    forgetOfflineSignOut('staff-someone-else', EHR)
+    expect(offlineSignOutPending(EHR)).toBeNull()
+    rememberOfflineSignOut('staff-demo-1', EHR)
+    forgetOfflineSignOut(undefined, EHR)
+    expect(localStorage.getItem(OFFLINE_SIGN_OUT_KEY)).toBeNull()
   })
 })

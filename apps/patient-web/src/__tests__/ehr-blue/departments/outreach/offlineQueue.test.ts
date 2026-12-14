@@ -4,7 +4,7 @@ import { HidApiError } from '@hid/http'
 const api = vi.hoisted(() => ({ createOutreachCase: vi.fn(), outreachScreening: vi.fn(), saveOutreachScreening: vi.fn() }))
 vi.mock('../../../../staff/api', () => ({ staffApi: api }))
 import {
-  claimSend, forgetOutreachSendOrder, healthIdUnavailable, indexedDbQueueStore, memoryQueueStore, noConnection, purgeExpiredOutreachQueue, QUEUE_MAX_AGE_MS, QUEUE_RETRY_MS,
+  claimSend, forgetOutreachSendOrder, healthIdUnavailable, indexedDbQueueStore, memoryQueueStore, noConnection, noConnectionAtAll, purgeExpiredOutreachQueue, QUEUE_MAX_AGE_MS, QUEUE_RETRY_MS,
   removeOutreachQueueEntriesFor, removeRefusedOutreachEntriesFor, sendWaitingOutreachEntriesFor, setOutreachQueueStore, useOutreachQueue,
   waitingOutreachEntriesFor, waitsForNetwork, waitsForSignIn, type OutreachQueueStore, type PendingRegistration, type QueueSyncResult,
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
@@ -32,6 +32,17 @@ describe('the offline queue', () => {
     [new HidApiError(403, 'x', { code: 'PERMISSION_DENIED' }), false],
   ])('%s waits for the network: %s', (error, waits) => {
     expect(waitsForNetwork(error)).toBe(waits)
+  })
+
+  it.each([
+    [new HidApiError(0, 'x', { code: 'NETWORK_ERROR' }), true, true],
+    [new TypeError('Failed to fetch'), true, true],
+    [new HidApiError(408, 'x', { code: 'REQUEST_TIMEOUT' }), true, false],
+    [new HidApiError(0, 'x', { code: 'REQUEST_CANCELLED' }), false, false],
+    [new HidApiError(503, 'x', { code: 'UPSTREAM_UNAVAILABLE' }), false, false],
+  ])('%s is no connection: %s; no connection at all (the hospital EHR\'s "No signal" start): %s', (error, none, noneAtAll) => {
+    expect(noConnection(error)).toBe(none)
+    expect(noConnectionAtAll(error)).toBe(noneAtAll)
   })
 
   it.each([

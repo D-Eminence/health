@@ -1,13 +1,13 @@
 import '@hid/ui/ehr.css'
 import '../../frame/frame.css'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CloudOff, UserPlus } from 'lucide-react'
+import { CloudOff, LogOut, UserPlus } from 'lucide-react'
 import { BrandLogo } from '../../../BrandLogo'
 import { Alert, Button, Card, CardHeader } from '../../../kasuwa/ui'
 import { staffApi } from '../../../staff/api'
 import { offlineShellSite } from '../../../productHostname'
 import { DeptPage } from '../parts/DeptPage'
-import { claimSend, healthIdUnavailable, noConnection, useOutreachQueue } from './offlineQueue'
+import { claimSend, healthIdUnavailable, noConnection, noConnectionAtAll, useOutreachQueue } from './offlineQueue'
 import { offlineCampaigns, type OutreachSnapshot } from './offlineStart'
 import { NO_SIGNAL_DEVICE_TEXT, NoSignalBanner } from './noSignal'
 import { OutreachNew, type CaseAttempt, type OutreachGroupForm } from './OutreachNew'
@@ -31,6 +31,9 @@ export const NEEDS_SIGNAL = 'Needs signal: the registrations list from Health ID
  */
 export const NEEDS_SIGNAL_EHR = 'Needs signal: everything else in the EHR, including departments and patient records, and in Outreach the registrations list from Health ID, Create Health ID and export.'
 
+/** Said beside "Sign out of this device" on the hospital EHR's site, where computers are often shared. */
+export const SIGN_OUT_DEVICE_TEXT = 'On a shared computer, sign out before you leave. Your Outreach then no longer opens here with no signal, and your session ends the next time the EHR opens here with signal.'
+
 /**
  * Outreach in "No signal" mode (owner, 13 November 2026): opened with no connection on Health ID Outreach's own site,
  * and on the hospital EHR's for a hospital outreach team member (owner, 14 December 2026), from the last confirmed
@@ -44,8 +47,16 @@ export const NEEDS_SIGNAL_EHR = 'Needs signal: everything else in the EHR, inclu
  * It asks every SIGNAL_CHECK_MS, and as the browser says it is back online, whether Health ID answers. Once it does,
  * and no registration is half typed, `onSignal` reads the session again as usual: the registrations then go to Health
  * ID by themselves, for this same account, after a sign-in if the session has ended.
+ *
+ * On the hospital EHR's site it also offers "Sign out of this device" (`onSignOut`, staff/App.tsx signOutOffline), so a
+ * member can leave a shared computer while there is no signal: it asks first, as any sign-out does, while something
+ * waits on this device, then deletes the facts and goes back to the start-up.
  */
-export function OfflineOutreach({ snapshot, onSignal }: { readonly snapshot: OutreachSnapshot; readonly onSignal: () => void }) {
+export function OfflineOutreach({ snapshot, onSignal, onSignOut }: {
+  readonly snapshot: OutreachSnapshot
+  readonly onSignal: () => void
+  readonly onSignOut?: () => void
+}) {
   const [view, setView] = useState<'list' | 'new' | { readonly kept: string } | Pick<PendingRegistration, 'localCommandId' | 'temporaryPatientId' | 'input'>>('list')
   const [note, setNote] = useState<{ text: string; localCommandId: string; moved?: true } | null>(null)
   const [, setTick] = useState(0)
@@ -118,6 +129,12 @@ export function OfflineOutreach({ snapshot, onSignal }: { readonly snapshot: Out
                     description={hospital ? NEEDS_SIGNAL_EHR : NEEDS_SIGNAL} />
                 </Card>
               </section>
+              {hospital && onSignOut ? (
+                <div className="flex flex-col items-start gap-2">
+                  <p className="m-0 text-body text-ink-2">{SIGN_OUT_DEVICE_TEXT}</p>
+                  <Button icon={LogOut} onClick={onSignOut}>Sign out of this device</Button>
+                </div>
+              ) : null}
             </div>
           </DeptPage>
         )}
@@ -140,11 +157,14 @@ function useSignalBack(): boolean {
         if (!stopped) setBack(true)
       } catch (caught) {
         // An answer about the session (signed out, say) means there is signal. No answer at all means "No signal" mode
-        // stays. Health ID unavailable just now (408, 429, 5xx, a gateway page) keeps it too on Outreach's own site,
-        // where the start would only open it again; on the hospital EHR's site that start says "Session unavailable"
-        // with Try again instead (staff/App.tsx refresh), so it is signal there, and what is kept stays on the device.
-        const unavailableKeeps = offlineShellSite(window.location.hostname) !== 'ehr'
-        if (!stopped && !noConnection(caught) && !(unavailableKeeps && healthIdUnavailable(caught))) setBack(true)
+        // stays. On Outreach's own site so do a read that timed out and Health ID unavailable just now (408, 429, 5xx, a
+        // gateway page), where the start would only open it again. On the hospital EHR's site only no connection at all
+        // keeps it: a read that timed out, like a 5xx, is signal there, and the start says "Session unavailable" with
+        // Try again (staff/App.tsx refresh), while what is kept stays on the device.
+        const stays = offlineShellSite(window.location.hostname) === 'ehr'
+          ? noConnectionAtAll(caught)
+          : noConnection(caught) || healthIdUnavailable(caught)
+        if (!stopped && !stays) setBack(true)
       } finally {
         asking = false
       }

@@ -991,10 +991,14 @@ else: when the session can't be read for want of a connection, and the last
 session confirmed on that browser, under 24 hours old, was this account's at a
 hospital where it may register people (`outreach.registration.write`), the EHR
 opens Outreach alone in "No signal" mode (below), from whatever EHR page was
-opened. Only a lack of connection opens it there (the browser offline, no
-network, or a read that timed out): a slow session read waits as before, and
-Health ID unavailable (408, 429, 5xx) says "Session unavailable" with Try again,
-so the EHR with signal behaves as before. Every department, patient record and
+opened. Only no connection at all opens it there (the browser offline, or no
+network: a fetch that failed): a slow session read waits as before, and a read
+that timed out (the HTTP client's 15 seconds per attempt, retried) or Health ID
+unavailable (408, 429, 5xx) says "Session unavailable" with Try again, so the
+EHR with any signal behaves as before. In "No signal" mode the same holds for
+its own signal check: a timed-out read there is signal, and the start-up then
+says "Session unavailable" (Outreach's own site is unchanged: there a timed-out
+read or Health ID unavailable keeps or opens "No signal" mode). Every department, patient record and
 other page of the EHR needs signal and says so; nothing clinical opens or is
 kept. Once Health ID answers, the session is read again and the EHR goes online
 on its Outreach page, which sends what waits, when this account kept something on
@@ -1053,20 +1057,50 @@ id and name, whether Outreach takes the health check fields, and the running or
 coming registration campaigns the volunteer is in, with their dates. Never a
 token, a cookie, an email address, a permission or role list, or anyone
 registered. They are deleted after 24 hours from the session last confirmed, on
-a deliberate sign-out, when Health ID answers that the session ended, when
-another account's session is confirmed on that browser, and when the confirmed
-session no longer includes that outreach group or, on the EHR's site, no longer
-may register people at that hospital (`offlineStartFacilityIds`). "No signal"
-mode sends nothing: new registrations and health checks go to the queues above,
-and are sent once the session is read again for that same account. This is a reviewed exception for field work with patchy
-networks; it needs the owner's sign-off before release. On the hospital EHR's
-site, where workstations are often shared, the facts (an account id and display
-name, the hospital's and its campaigns' names) stay in that browser profile for
-up to 24 hours after the session was last confirmed when nobody signs out, and
-anyone opening the EHR there with no signal sees that account's Outreach and
-what it keeps waiting (never anyone's record from Health ID, and nothing can be
-sent until that same account's session is read again): this extension needs the
-DPO's sign-off as well as the owner's before release. The portal's pages keep each read's last answer
+a deliberate sign-out (as soon as the sign-out is decided, before Health ID is
+asked, so a sign-out made with no connection, or from a locked workspace whose
+session can't be confirmed, still deletes them though the sign-out itself fails
+and says so), on "Sign out of this device" in "No signal" mode (below), when
+Health ID answers that the session ended, when another account's session is
+confirmed on that browser, and when the confirmed session no longer includes
+that outreach group or, on the EHR's site, no longer may register people at
+that hospital (`offlineStartFacilityIds`, on any full read of the session).
+"No signal" mode sends nothing: new registrations and health checks go to the
+queues above, and are sent once the session is read again for that same
+account. This is a reviewed exception for field work with patchy
+networks; it needs the owner's sign-off before release.
+
+On the hospital EHR's site, where workstations are often shared, the facts (an
+account id and display name, the hospital's and its campaigns' names) stay in
+that browser profile for up to 24 hours after the session was last confirmed
+when nobody signs out, and whoever opens the EHR in that browser profile with
+no connection gets that account's "No signal" Outreach. What it shows, and
+opens, is that account's registrations waiting on the device: each person's
+personal details as typed (name, sex and age, and where taken a phone number,
+area and notes) and their health-check readings and notes. The person at the computer can
+discard them, and can add registrations and health checks that are kept as that
+account's and are sent as that account once that account's session is read
+again in that browser (by a reload with signal while its session still holds,
+or by that account signing in again). A locked EHR workspace does not prevent
+this: the lock hides the open page, but a reload with no connection opens "No
+signal" mode from the facts. Nothing from Health ID opens (no record, list or
+department). The facts go: on a deliberate sign-out, even with no connection
+(above); on "Sign out of this device", which "No signal" mode offers on the EHR's
+site (it asks first, as the sign-out question does, while something of that
+account's waits on the device, without "Send now" as nothing can be sent: "Stay
+signed in" keeps everything and stays in "No signal" mode, "Sign out and delete
+them" deletes what it listed, as the sign-out question does); 24 hours after the
+session was last confirmed; when Health ID answers that the session ended; when
+another account's session is confirmed there; and when the membership no longer
+may register people at that hospital. With no connection, "Sign out of this
+device" cannot reach Health ID: the browser then keeps only that account's id
+(`hid-outreach-signed-out-offline`, offlineStart.ts) until a session read
+answers, and the next start-up or session check that finds that account's
+session in the browser with signal ends it on Health ID before anything opens,
+without asking anything (another person may be at the computer; anything of that
+account's still on the device stays scoped to it, as after any sign-out). Any
+other answer (no session, another account's, a sign-in) deletes that id. This
+extension needs the DPO's sign-off as well as the owner's before release. The portal's pages keep each read's last answer
 in memory for the patient signed in (`apps/patient-web/src/resourceCache.ts`),
 so a page opened again shows it at once while it reads again; it goes as that
 patient signs out or another account signs in, and is never written to browser
