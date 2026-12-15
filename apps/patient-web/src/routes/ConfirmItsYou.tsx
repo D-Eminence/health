@@ -8,11 +8,12 @@ import { useSession } from '../session'
 import { Modal } from '../kasuwa/interactive'
 import { Button, Field } from '../kasuwa/ui'
 
-const googleOffered = () => Boolean(import.meta.env.VITE_HID_GOOGLE_CLIENT_ID && googleClientId())
 
 /** Whether the sheet has a way to confirm: a password for the account's email, or Google. */
 export function canConfirmInPlace(email: string | null | undefined): boolean {
-  return Boolean(email) || googleOffered()
+  // Written out where it's used, as in SignIn, so a build without a Google client ID drops Google sign-in entirely
+  // (the launch build check refuses any trace of it).
+  return Boolean(email) || Boolean(import.meta.env.VITE_HID_GOOGLE_CLIENT_ID && googleClientId())
 }
 
 /**
@@ -34,7 +35,7 @@ export function ConfirmItsYou({ open, email, onClose, onConfirmed }: {
   const [resetKey, setResetKey] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const withGoogle = googleOffered()
+  const withGoogle = Boolean(import.meta.env.VITE_HID_GOOGLE_CLIENT_ID && googleClientId())
 
   const done = () => { setPassword(''); setError(null); onConfirmed() }
   const after = () => { setToken(null); setResetKey(value => value + 1); setBusy(false) }
