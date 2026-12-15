@@ -261,7 +261,7 @@ function ShareFlow() {
     // Two forms: the search, and the choice of who; each holds its own error, which takes focus when it is shown.
     return frame('search', <>
       <form noValidate onSubmit={event => void search(event)} className="flex flex-col gap-3">
-        {heading('Who do you want to share with?', 'Search a doctor, nurse or clinician by their name or their hospital’s. Only their name, role and hospital are shown.')}
+        {heading('Who do you want to share with?', 'Search a healthcare provider by their name or their facility’s. Only their name, role and facility are shown.')}
         {/* Search is secondary: the step's one primary is Continue, once someone is found. */}
         <Field htmlFor="share-query" label={<span className="sr-only">Name of the clinician or facility</span>} hintId="share-query-hint" hint="At least 3 characters."
           errorId="share-query-problem" error={queryProblem ? <span key={problemKey(true)} role={problemRole(true)}>{queryProblem}</span> : undefined}>
@@ -346,7 +346,7 @@ function ShareFlow() {
     <Button to="/access?tab=granted" variant="primary">See who has access</Button></>)
 
   if (step === 'invite') return frame('invite', <form id="share-invite" noValidate onSubmit={event => void invite(event)} className="flex flex-col gap-5">
-    {heading('Invite them by email', 'For a doctor, nurse or clinician who isn’t on Health ID yet.')}
+    {heading('Invite them by email', 'For a healthcare provider who isn’t on Health ID yet.')}
     <Field label="Their email address" htmlFor="invite-email" errorId="invite-email-problem"
       error={emailProblem ? <span key={problemKey(true)} role={problemRole(true)}>{emailProblem}</span> : undefined}>
       <InputR id="invite-email" ref={emailProblem || !nameProblem ? fieldFocus.target : undefined} type="email" value={email} maxLength={254}

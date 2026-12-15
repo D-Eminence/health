@@ -482,11 +482,11 @@ describe('the inbox notices of sharing', () => {
   it('names the facility, or stands in for it when the metadata lacks it', () => {
     expect(notificationTitle(notice('RECORDS_OPENED', { facilityName: 'Lagos General', accessKind: 'share' }, 'record-access')))
       .toBe('Lagos General opened your health records')
-    expect(notificationTitle(notice('RECORDS_OPENED', {}, 'record-access'))).toBe('A hospital opened your health records')
+    expect(notificationTitle(notice('RECORDS_OPENED', {}, 'record-access'))).toBe('A healthcare facility opened your health records')
     expect(notificationTitle(notice('SHARE_INVITATION_ACCEPTED', { facilityName: 'Ikeja Hospital' }, 'share-invitation')))
       .toBe('A health worker at Ikeja Hospital accepted your invitation. Confirm it in Access & sharing')
     expect(notificationTitle(notice('SHARE_INVITATION_ACCEPTED', { facilityName: 42 }, 'share-invitation')))
-      .toBe('A health worker at a hospital accepted your invitation. Confirm it in Access & sharing')
+      .toBe('A health worker at a healthcare facility accepted your invitation. Confirm it in Access & sharing')
     expect(notificationTitle(notice('SHARE_INVITATION_EXPIRED', {}, 'share-invitation')))
       .toBe('Your invitation to share your records has expired')
     expect(NOTIFICATION_SUBJECTS['record-access']).toBe('Record access')

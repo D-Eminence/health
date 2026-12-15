@@ -44,7 +44,7 @@ describe('imported medical history', () => {
   it('preserves authorship, dates, current content and previous versions without interpreting HTML', () => {
     render(<ImportedHistory records={[...historyFixture, { ...historyFixture[0]!, id: 'record-provider', title: 'Original provider entry', origin: 'provider-authored', files: [] }]} limit={50} />)
     expect(screen.getAllByText('Added by patient').length).toBeGreaterThan(0)
-    expect(screen.getByText('From a doctor or hospital')).toBeTruthy()
+    expect(screen.getByText('From a healthcare provider')).toBeTruthy()
     expect(screen.getAllByText('Preserved multiline medical information.')).toHaveLength(2)
     expect(document.querySelector('script')).toBeNull()
     expect(screen.getAllByText('<script>unsafe()</script>')).toHaveLength(2)

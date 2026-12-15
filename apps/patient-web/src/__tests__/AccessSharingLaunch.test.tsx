@@ -431,10 +431,10 @@ describe('orders sent elsewhere (SA-18, SA-19)', () => {
       if (path === '/identity/me') return json(profile)
       return json([])
     }, {}, { at: '/access?tab=granted' })
-    const region = await screen.findByRole('region', { name: 'Tests and prescriptions sent elsewhere' })
+    const region = await screen.findByRole('region', { name: 'Medical information shared' })
     expect(await within(region).findByText('Couldn’t load your orders')).toBeTruthy()
     await press(within(region).getByRole('button', { name: /Try again/ }))
-    expect(await within(region).findByText('Nothing sent elsewhere')).toBeTruthy()
+    expect(await within(region).findByText('No information has been shared')).toBeTruthy()
   })
 
   it('asks before Stop, and stops only once confirmed', async () => {

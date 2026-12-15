@@ -129,9 +129,9 @@ export function MyAppointments() {
   const items = state?.when === when ? state.items : []
 
   return <div className="flex flex-col gap-5">
-    <PageHeader title="My appointments" description="Appointments hospitals and clinics booked for you. To change or cancel one, contact the facility." />
+    <PageHeader title="My appointments" description="Appointments healthcare facilities booked for you. To change or cancel one, contact the facility." />
     {unavailable ? <Card><EmptyState icon={CalendarDays} title="Appointments are not available yet"
-      description="When hospitals and clinics book appointments for you on Health ID, you will see them here." /></Card> : <>
+      description="When healthcare facilities book appointments for you on Health ID, you will see them here." /></Card> : <>
       <div role="group" aria-label="Which appointments" className="flex gap-2">
         {(['upcoming', 'past'] as const).map(value => <Button key={value} size="sm" variant={when === value ? 'primary' : 'secondary'}
           aria-pressed={when === value} onClick={() => setWhen(value)}>{value === 'upcoming' ? 'Upcoming' : 'Past'}</Button>)}
@@ -141,7 +141,7 @@ export function MyAppointments() {
         {loading && state?.when !== when ? <div className="px-5 py-4"><LoadingRows rows={3} /></div> : null}
         {!loading && !error && state?.when === when && items.length === 0
           ? <EmptyState compact icon={CalendarDays} title={when === 'upcoming' ? 'No upcoming appointments' : 'No past appointments'}
-              description={when === 'upcoming' ? 'When a hospital or clinic books an appointment for you, it shows here.' : undefined} />
+              description={when === 'upcoming' ? 'When a healthcare facility books an appointment for you, it shows here.' : undefined} />
           : null}
         {items.length > 0 ? <ul className="m-0 list-none divide-y divide-line p-0" aria-label={when === 'upcoming' ? 'Upcoming appointments' : 'Past appointments'}>
           {items.map(item => {

@@ -35,8 +35,20 @@ export const jsonBodyBytes = (body: unknown): number => new TextEncoder().encode
 export interface ProfileDetails {
   hospitalCurrentlyUsing: string | null
   hmoName: string | null
+  /**
+   * Proposed (BACKEND-NEEDS.md §4, Patient ID review): the NHIA (National Health Insurance Authority) number and the
+   * home address. Each is undefined where Identity doesn't serve it yet (the key is absent from the answer), and then
+   * neither shown nor sent; null where it is served and empty.
+   */
+  nhiaNumber?: string | null
+  residentialAddress?: string | null
   rowVersion: number
 }
+
+/** The NHIA number as people write it: letters, digits, spaces, "/" and "-", up to 30 characters. */
+export const NHIA_NUMBER_LIMIT = 30
+export const NHIA_NUMBER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 /-]{3,29}$/
+export const ADDRESS_LIMIT = 300
 
 /** The six things the patient says about their health, each null when not stated. */
 export interface HealthFields {
@@ -51,14 +63,25 @@ export const HEALTH_FIELDS = ['bloodGroup', 'genotype', 'allergies', 'currentMed
 export const HEALTH_TEXT_FIELDS = ['allergies', 'currentMedications', 'chronicConditions', 'medicalNotes'] as const
 export type HealthTextField = typeof HEALTH_TEXT_FIELDS[number]
 
+/**
+ * Proposed (BACKEND-NEEDS.md §3, Patient ID review): the patient's medical history, each free text like the four above.
+ * Served once the health-profile answer carries every one of these keys; until then `history` is null and none is shown
+ * or sent.
+ */
+export const HISTORY_FIELDS = ['currentCondition', 'pastMedicalHistory', 'surgicalHistory', 'familyHistory', 'immunizations'] as const
+export type HistoryField = typeof HISTORY_FIELDS[number]
+export type HistoryFields = Record<HistoryField, string | null>
+
 /** GET and PUT ehr/me/health-profile: what the patient entered; rowVersion 0 and updatedAt null before the first save. */
 export interface HealthProfile extends HealthFields {
+  history?: HistoryFields | null
   rowVersion: number
   updatedAt: string | null
 }
 
 /** GET ehr/patients/:id/reported-health-profile: the same, for a clinician, without the version. */
 export interface ReportedHealthProfile extends HealthFields {
+  history?: HistoryFields | null
   updatedAt: string | null
 }
 
@@ -94,6 +117,8 @@ export function parseProfileDetails(value: unknown): ProfileDetails {
   return {
     hospitalCurrentlyUsing: textOrNull(value.hospitalCurrentlyUsing, COVERAGE_TEXT_LIMIT),
     hmoName: textOrNull(value.hmoName, COVERAGE_TEXT_LIMIT),
+    ...('nhiaNumber' in value ? { nhiaNumber: textOrNull(value.nhiaNumber, NHIA_NUMBER_LIMIT) } : {}),
+    ...('residentialAddress' in value ? { residentialAddress: textOrNull(value.residentialAddress, ADDRESS_LIMIT) } : {}),
     rowVersion,
   }
 }
@@ -109,19 +134,27 @@ function healthFields(value: Record<string, unknown>): HealthFields {
   }
 }
 
+/** The medical history, or null where the answer doesn't carry it (not served yet). */
+function historyFields(value: Record<string, unknown>): HistoryFields | null {
+  if (!HISTORY_FIELDS.every(field => field in value)) return null
+  return Object.fromEntries(HISTORY_FIELDS.map(field => [field, textOrNull(value[field], HEALTH_TEXT_LIMIT)])) as HistoryFields
+}
+
 /** The patient's health information; an answer that is not one is refused. */
 export function parseHealthProfile(value: unknown): HealthProfile {
   const rowVersion = record(value) ? count(value.rowVersion) : null
   if (!record(value) || rowVersion === null) throw new Error('Your health information could not be read.')
-  return { ...healthFields(value), rowVersion, updatedAt: time(value.updatedAt) }
+  const history = historyFields(value)
+  return { ...healthFields(value), ...(history ? { history } : {}), rowVersion, updatedAt: time(value.updatedAt) }
 }
 
 /** What a clinician reads: null when the answer is not one, or holds nothing the patient stated. */
 export function parseReportedHealthProfile(value: unknown): ReportedHealthProfile | null {
   if (!record(value)) return null
   const fields = healthFields(value)
-  if (HEALTH_FIELDS.every(field => fields[field] === null)) return null
-  return { ...fields, updatedAt: time(value.updatedAt) }
+  const history = historyFields(value)
+  if (HEALTH_FIELDS.every(field => fields[field] === null) && (!history || HISTORY_FIELDS.every(field => history[field] === null))) return null
+  return { ...fields, ...(history ? { history } : {}), updatedAt: time(value.updatedAt) }
 }
 
 export function parseEmailChangeStarted(value: unknown): EmailChangeStarted {
