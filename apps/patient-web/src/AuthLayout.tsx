@@ -34,6 +34,11 @@ interface AuthLayoutProps {
   readonly stepsLabel?: string
   /** The panel's own label, when the title is not the panel's heading. */
   readonly panelLabelledBy?: string
+  /**
+   * Who signs in here (default `patient`). The Partner Hub's pages (`partner`) leave out what is said to patients: the
+   * line about who sees their records and the Health ID card beside the form.
+   */
+  readonly audience?: 'patient' | 'partner'
   readonly children: ReactNode
 }
 
@@ -54,8 +59,9 @@ function BarLink({ to, className, children, 'aria-label': label }: {
  */
 export function AuthLayout({
   brandTo, brandLabel = 'Health ID', headerLink, title, titleId, titleAs = 'h1', titleRef, titleFocusable,
-  lede, steps, stepsLabel, panelLabelledBy, children,
+  lede, steps, stepsLabel, panelLabelledBy, audience = 'patient', children,
 }: AuthLayoutProps) {
+  const forPatients = audience === 'patient'
   const Title = titleAs
   const current = steps?.findIndex(step => step.current) ?? -1
   return (
@@ -65,9 +71,14 @@ export function AuthLayout({
         <aside className="auth-aside" aria-hidden="true">
           <span className="auth-brand"><BrandLogo /></span>
           <div className="auth-aside-body">
-            <p className="auth-aside-overline">One record · Health ID hospitals · Your choice</p>
-            <p className="auth-aside-headline">Your health, one ID.</p>
-            <PrintedCard />
+            {forPatients ? <>
+              <p className="auth-aside-overline">One record · Health ID hospitals · Your choice</p>
+              <p className="auth-aside-headline">Your health, one ID.</p>
+              <PrintedCard />
+            </> : <>
+              <p className="auth-aside-overline">Health ID partner network</p>
+              <p className="auth-aside-headline">Partner Hub</p>
+            </>}
           </div>
         </aside>
         <div className="auth-main">
@@ -97,7 +108,7 @@ export function AuthLayout({
             </div>
             {/* Emergency access is on at launch, so who sees the records is the patient's choice except in an emergency,
                 which they are told of (owner's words, 3 Nov 2026). */}
-            <p className="auth-trust"><Lock aria-hidden="true" size={14} />{TRUST_LINE}</p>
+            {forPatients && <p className="auth-trust"><Lock aria-hidden="true" size={14} />{TRUST_LINE}</p>}
           </div>
         </div>
       </div>

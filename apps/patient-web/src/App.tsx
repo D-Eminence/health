@@ -16,7 +16,7 @@ import { ParticipatingFacilitiesPage } from './routes/ParticipatingFacilities'
 import { Recovery } from './routes/Recovery'
 import { PrincipalRecovery } from './routes/PrincipalRecovery'
 import { AccessPage, NotificationsPage, PortalShell, ProfilePage, RecordsPage, SettingsRedirect } from './routes/Portal'
-import { resolveStaffProductHostname, isPlatformAdminHostname, PLATFORM_ADMIN_ROUTE, STAFF_RECOVERY_PATH, staffPageElsewhere } from './productHostname'
+import { resolveStaffProductHostname, isPartnerHostname, isPlatformAdminHostname, PLATFORM_ADMIN_ROUTE, STAFF_RECOVERY_PATH, staffPageElsewhere } from './productHostname'
 import { isStaffPath, OpenStaffPage } from './staffSignIn'
 import {
   CLINICIAN_SIGNUP_PATH, CLINICIAN_STATUS_PATH, OUTREACH_INVITATION_PATH, OUTREACH_SIGNUP_PATH, OUTREACH_TERMS_PATH, outreachSignUpHere,
@@ -48,6 +48,8 @@ const ClinicianSignUp = lazy(async () => ({ default: (await import('./staff/rout
 const ClinicianApplicationStatus = lazy(async () => ({
   default: (await import('./staff/routes/ClinicianApplicationStatus')).ClinicianApplicationStatus }))
 const AdminApp = lazy(async () => ({ default: (await import('./admin/App')).App }))
+// The Partner Hub (hid-system EARN-1): partner-web, opened on the earn. hosts only, as a chunk of its own.
+const PartnerApp = lazy(async () => ({ default: (await import('./partner/App')).App }))
 const StaffInvitation = lazy(async () => ({ default: (await import('./staff/routes/StaffInvitation')).StaffInvitation }))
 // The blue EHR's recovery and invitation, once the clinic switch is on (BLUE_FOR_ALL, as for sign-up above): today's
 // steps and words. Marked pure so that, while the switch is off and nothing uses them, the build drops both calls and
@@ -151,6 +153,11 @@ function ProductHostnameGate({ children }: { children: React.ReactNode }) {
  * the main element itself would replace the landmark.
  */
 export function App() {
+  // earn. is the Partner Hub's site (contract Q-O13 A: a host mode of this portal, still its own app, partner-web). It
+  // serves partner-web's pages alone: no patient portal, no provider workspace and no admin console there.
+  if (isPartnerHostname(window.location.hostname)) {
+    return <Suspense fallback={<main><p role="status">Opening the Partner Hub…</p></main>}><PartnerApp /></Suspense>
+  }
   const staffWorkspace = <Suspense fallback={<main><p role="status">Opening provider workspace…</p></main>}><StaffApp /></Suspense>
   const staffSite = staffHandOffSite()
   return <ProductHostnameGate><Routes>

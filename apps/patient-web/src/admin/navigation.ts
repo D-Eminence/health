@@ -39,6 +39,16 @@ const onMainBackend = () => !usesNovuBackend()
  */
 const onNovuBackend = () => usesNovuBackend()
 
+/**
+ * The Partner Hub's administration (hid-system EARN-1, docs/PARTNER_HUB_CONTRACT.md 4.2 and 10) is listed for the
+ * holders of its codes only: platform_super_admin, partner_admin and partner_finance_admin. support_admin holds none
+ * (Q-D10). Only Novu's Identity serves it.
+ */
+export const PARTNER_ADMIN_PERMISSIONS = ['platform.partner.read', 'platform.partner.manage', 'platform.partner.ledger'] as const
+const partnerAdmin = (actor: AdminActor) => PARTNER_ADMIN_PERMISSIONS.some(code => actor.platformPermissions.includes(code))
+const partnerArea = (path: string, title: string, description: string): NavigationItem =>
+  ({ path: `/admin/partners/${path}`, title, description, served: onNovuBackend, visible: partnerAdmin })
+
 /** Approvals are listed for these permissions (hid-system PlatformSecurityService.listApprovals). */
 export const APPROVAL_PERMISSIONS = ['platform.role.manage', 'platform.mfa.reset', 'platform.audit.read'] as const
 
@@ -106,6 +116,19 @@ export const NAVIGATION: readonly NavigationSection[] = [
       description: 'Provider status, routing, configuration and history.' },
     { path: '/admin/controls', title: 'Platform controls', visible: can('platform.control.read'),
       description: 'Maintenance and portal switches.' },
+  ] },
+  { title: 'Partners', items: [
+    partnerArea('overview', 'Partner overview', 'The partner network: who is in it, what they registered and what they earned.'),
+    partnerArea('members', 'Partners', 'Master partners and field agents: their team, invitation, agreement and earnings.'),
+    partnerArea('facilities', 'Partner facilities', 'Facilities partners registered, and which became Health ID customers.'),
+    partnerArea('sales', 'Sales', 'Sales to partners’ facilities, and the commissions each one earned.'),
+    partnerArea('commissions', 'Commissions', 'What each partner earned, adjustments, and what is still to pay.'),
+    partnerArea('payments', 'Payments to partners', 'Payments Health ID made to partners, and their reversal.'),
+    partnerArea('catalogue', 'Services and rates', 'What partners can sell, the kinds of facility and each partner’s rates.'),
+    partnerArea('agreements', 'Partner agreement', 'The agreement partners accept: its versions and who accepted them.'),
+    partnerArea('reports', 'Partner reports', 'The hub’s reports over every partner, as a table or a spreadsheet file.'),
+    partnerArea('activity', 'Partner activity', 'What partners and Health ID staff did in the Partner Hub.'),
+    partnerArea('settings', 'Partner Hub settings', 'The hub’s name, support email and agreement.'),
   ] },
   { title: 'Commercial', items: [
     { path: '/admin/pricing', title: 'Pricing', visible: can('platform.pricing.read'),
