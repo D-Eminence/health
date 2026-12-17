@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
@@ -164,12 +164,15 @@ describe('a New registration half typed, at an outreach group', () => {
     await waitFor(() => expect(select(/^Campaign/).value).toBe('campaign-2'))
   })
 
-  it('goes on Cancel and on Back to list: the form opens empty again', async () => {
+  it('goes on Cancel and on Back to list, once the volunteer agrees to discard it: the form opens empty again', async () => {
     for (const leave of ['Cancel', 'Back to list']) {
       await openNewRegistration()
       await typeEverything()
       expect(keptKeys()).toEqual([KEY])
       await press(screen.getByRole('button', { name: leave }))
+      // Asked first (outreach phone review, M3): nothing goes until "Discard".
+      expect(keptKeys()).toEqual([KEY])
+      await press(within(await screen.findByRole('dialog', { name: 'Discard this registration?' })).getByRole('button', { name: 'Discard' }))
       expect(keptKeys()).toEqual([])
 
       await reloadAndReopen()

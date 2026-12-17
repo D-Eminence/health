@@ -159,6 +159,16 @@ describe('a form\'s buttons on a phone', () => {
     expect(valueAt(portalCss, `${FORM_WITH_WAY_OUT} [data-hid-bottom-nav]`, 'display', 640)).toBeUndefined()
   })
 
+  it('on a phone on its side, reaches the screen\'s edges only as far as the page\'s own padding (no sideways scroll)', () => {
+    // AppShell's page is px-4 sm:px-6; "No signal" Outreach's <main> is p-4, where -1.5rem scrolled the page 8px sideways
+    // at 667x206 (scrollWidth 675).
+    const WIDE = '(pointer: coarse) and (max-height: 500px) and (min-width: 640px)'
+    expect(inMedia(portalCss, SHORT_WIDE, STICKY, 'margin-inline')).toBe('-1rem')
+    expect(inMedia(portalCss, WIDE, STICKY, 'margin-inline')).toBeUndefined()
+    expect(inMedia(portalCss, WIDE, `[data-hid-app-header] + * ${STICKY}`, 'margin-inline')).toBe('-1.5rem')
+    expect(inMedia(portalCss, WIDE, `[data-hid-app-header] + * ${STICKY}`, 'padding-inline')).toBe('1.5rem')
+  })
+
   it('on a phone on its side, lets the header and the menu scroll away and keeps only the buttons pinned', () => {
     expect(inMedia(portalCss, SHORT_WIDE, '[data-hid-app-header]', 'position')).toBe('static')
     expect(inMedia(portalCss, SHORT_WIDE, '[data-hid-bottom-nav]', 'position')).toBe('static')
@@ -200,7 +210,35 @@ describe('touch targets on a touch screen', () => {
   })
 
   it('gives the header\'s 40px icon buttons a 48px hit area around them', () => {
-    expect(inMedia(portalCss, '(pointer: coarse)', '.hid-ehr .hid-ehr-host-actions .hid-ehr-button::before', 'inset')).toBe('-4px')
+    // The hit area is placed against the button's padding box, inside its 1px border: -5px reaches 4px past the border
+    // on each side, so 40 + 4 + 4 = 48 (-4px made 46x46; measured with elementFromPoint in Chromium at 360x740).
+    for (const selector of ['.hid-ehr .hid-ehr-host-actions .hid-ehr-button::before', '.hid-ehr .hid-ehr-button.hid-ehr-icon-button:not(.hid-ehr-button-sm)::before']) {
+      expect(inMedia(portalCss, '(pointer: coarse)', selector, 'inset'), selector).toBe('-5px')
+    }
+  })
+
+  it('keeps the staff sign-in logo in proportion while its 48px neighbours take the room', () => {
+    // The theme switch grew from 32 to 48px wide; the logo (3.37:1, 26px tall) was squeezed to about 2.5:1 at 320px.
+    expect(inMedia(portalCss, '(pointer: coarse)', '.hid-ehr-blue-auth .auth-skin .auth-brand-mobile', 'flex-shrink')).toBe('0')
+    expect(inMedia(portalCss, '(pointer: coarse)', '.hid-ehr-blue-auth .auth-skin .auth-brand-mobile img', 'object-fit')).toBe('contain')
+  })
+})
+
+describe('tap feedback on a touch screen', () => {
+  it('shows no grey flash over what is tapped: links, buttons, labels and cards show their own pressed state', () => {
+    expect(valueAt(portalCss, ":where(a, button, label, summary, [role='button'])", '-webkit-tap-highlight-color', PHONE)).toBe('transparent')
+  })
+})
+
+describe('the page\'s viewport', () => {
+  const shell = readFileSync(resolve(here, '../../index.html'), 'utf8')
+
+  it('lets the keyboard cover the fixed bottom bars, as before (no interactive-widget=resizes-content)', () => {
+    // resizes-content would lift every fixed bar above Android's keyboard on every page this shell serves (the bottom
+    // menu, the patient portal's tab bar, ShareRecords' footer, a pinned Save bar above the menu), leaving about 206px of
+    // form on pharmacy Receive stock at 360x407. Only New registration and New campaign hide the menu for the form.
+    const viewport = /<meta name="viewport" content="([^"]+)"/.exec(shell)?.[1]
+    expect(viewport).toBe('width=device-width, initial-scale=1')
   })
 })
 

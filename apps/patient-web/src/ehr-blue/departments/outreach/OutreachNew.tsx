@@ -4,6 +4,7 @@ import { EhrInput, EhrSelect, EhrTextarea } from '@hid/ui/ehr'
 import { ArrowLeft } from 'lucide-react'
 import { FormActions, FormPage, Step } from '../../../kasuwa/parts'
 import { Alert, Button } from '../../../kasuwa/ui'
+import { Modal } from '../../../kasuwa/interactive'
 import { staffApi, type OutreachCampaign, type OutreachCase, type OutreachCaseInput, type OutreachConsentLanguage, type OutreachConsentMethod } from '../../../staff/api'
 import { CONSENT_LANGUAGES, CONSENT_METHODS, OUTREACH_NOTES_LIMIT, REGISTRATION_NOTICE_VERSION, registrationNotice } from '../../../outreachTerms'
 import { isOutreachProblem, outreachProblemText } from '../../../outreachProblems'
@@ -78,19 +79,32 @@ const KEPT_FIELDS = ['guardianName', 'fullName', 'sex', 'ageYears', 'phone', 'ar
 /** The fields only a volunteer types: with none of these, and nothing else changed, nothing is kept. */
 const TYPED_FIELDS = ['guardianName', 'fullName', 'ageYears', 'phone', 'area', 'operationalNotes'] as const
 
+/** The form's controls that are not boxes to type in or choose from: "Next" passes over them. */
+const NOT_A_BOX = ['hidden', 'radio', 'checkbox', 'submit', 'button', 'reset', 'image', 'file']
+
 /**
- * "Next" on a phone's keyboard (a one-line box with enterKeyHint="next") goes to the form's next box, as its name says.
- * Without this, iPhone Safari sends it as Enter, which would send a half-typed registration and stop at its errors.
+ * "Next" on a phone's keyboard (a one-line box with enterKeyHint="next") goes to the form's next box that can take focus,
+ * as its name says: one not disabled (by itself or its fieldset) and shown. Without this, iPhone Safari sends it as
+ * Enter, which would send a half-typed registration and stop at its errors. Touch screens only: on a computer's keyboard
+ * Enter sends the form, as it does everywhere else.
  */
 function nextOnEnter(event: KeyboardEvent<HTMLFormElement>) {
   const from = event.target
   if (event.key !== 'Enter' || event.nativeEvent.isComposing || !(from instanceof HTMLInputElement) || from.getAttribute('enterkeyhint') !== 'next') return
-  const boxes = [...event.currentTarget.elements].filter(element => !(element as HTMLInputElement).disabled && (element instanceof HTMLSelectElement
-    || element instanceof HTMLTextAreaElement || (element instanceof HTMLInputElement && !['hidden', 'radio', 'checkbox', 'submit', 'button'].includes(element.type))))
-  const next = boxes[boxes.indexOf(from) + 1]
-  if (!(next instanceof HTMLElement)) return
-  event.preventDefault()
-  next.focus()
+  if (typeof window.matchMedia !== 'function' || !window.matchMedia('(pointer: coarse)').matches) return
+  const boxes = [...event.currentTarget.elements].filter((element): element is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement =>
+    (element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement || (element instanceof HTMLInputElement && !NOT_A_BOX.includes(element.type)))
+    && !element.matches(':disabled'))
+  const at = boxes.indexOf(from)
+  if (at < 0) return
+  // A box that is not shown takes no focus: the one after it is tried. With none after it, Enter is left to the form.
+  for (const next of boxes.slice(at + 1)) {
+    next.focus()
+    if (document.activeElement === next) {
+      event.preventDefault()
+      return
+    }
+  }
 }
 
 /**
@@ -263,6 +277,11 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   function keepTyped() {
     const element = formRef.current
     if (!keeper || busy || !element) return
+    const { fields, typed } = typedOn(element)
+    keepNewRegistration(keeper, facilityId, typed ? { fields, language, chosenMethod: chosenMethod.current } : null)
+  }
+  /** What the form holds (with what was kept and not yet put back), and whether any of it was typed or chosen. */
+  function typedOn(element: HTMLFormElement) {
     const form = new FormData(element)
     const fields: Record<string, string> = {}
     for (const name of KEPT_FIELDS) {
@@ -271,7 +290,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
     }
     const typed = TYPED_FIELDS.some(name => fields[name]?.trim()) || (fields.sex !== undefined && fields.sex !== 'unknown')
       || language !== 'en' || chosenMethod.current !== 'verbal_read_aloud'
-    keepNewRegistration(keeper, facilityId, typed ? { fields, language, chosenMethod: chosenMethod.current } : null)
+    return { fields, typed }
   }
   // The language and how they agreed are kept as they change, and the form again once a save has its answer.
   useEffect(() => { if (!busy) keepTyped() }, [language, shownMethod, busy])
@@ -468,11 +487,19 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   const field = (key: CaseField) => ({ error: fieldError(key), alert: problems.alert === key, seq: problems.seq })
 
   // Unavailable while the case is sent, so its answer (a refusal to correct, or the case made) is not lost. Leaving the
-  // form (Cancel or Back to list) means the volunteer is done with it: what this tab kept of it goes too.
-  const back = () => {
-    if (busy) return
+  // form (Cancel or Back to list) means the volunteer is done with it: what this tab kept of it goes too. With anything
+  // typed, it asks first (outreach phone review, 17 Dec 2026, M3): one slip of the thumb on Cancel, next to Save, wiped
+  // the form, consent answers included, and on a phone the bottom menu (which kept it) steps aside for the form.
+  const [askingDiscard, setAskingDiscard] = useState(false)
+  const leave = () => {
     if (keeper) keepNewRegistration(keeper, facilityId, null)
     onBack()
+  }
+  const back = () => {
+    if (busy) return
+    const element = formRef.current
+    if (element && typedOn(element).typed) setAskingDiscard(true)
+    else leave()
   }
   return (
     <FormPage title="New registration"
@@ -567,6 +594,13 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
           <Button id={SAVE_ID} type="submit" variant="primary" size="lg" className="hid-ehr-dept-outreach-unavailable" aria-busy={busy || undefined} aria-disabled={busy || undefined}>{busy ? 'Saving…' : 'Save registration'}</Button>
         </FormActions>
       </form>
+      <Modal open={askingDiscard} onClose={() => setAskingDiscard(false)} title="Discard this registration?" size="sm"
+        footer={<>
+          <Button onClick={() => setAskingDiscard(false)}>Keep typing</Button>
+          <Button variant="destructive" onClick={() => { setAskingDiscard(false); leave() }}>Discard</Button>
+        </>}>
+        <p className="m-0 text-body text-ink">What you typed for this person isn’t saved. Discarding it deletes it.</p>
+      </Modal>
     </FormPage>
   )
 }

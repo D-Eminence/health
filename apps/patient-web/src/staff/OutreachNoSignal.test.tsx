@@ -412,7 +412,7 @@ describe('signing out while registrations wait on this device', () => {
 
     // Asked again and agreed: they go with the sign-out.
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
-    fireEvent.click(within(await screen.findByRole('alertdialog', { name: 'Sign out?' })).getByRole('button', { name: 'Sign out and delete them' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog', { name: 'Sign out?' })).getByRole('button', { name: 'Sign out and delete your unsaved health checks' }))
     await waitFor(() => expect(where()).toBe('/provider/sign-in'))
     expect(sessionStorage.getItem(draft)).toBeNull()
   })
@@ -432,6 +432,42 @@ describe('signing out while registrations wait on this device', () => {
     fireEvent.click(within(prompt).getByRole('button', { name: 'Stay signed in' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(sessionStorage.getItem(draft)).not.toBeNull()
+    sessionStorage.removeItem(draft)
+  })
+
+  it('names everything the red answer deletes, the registration being typed included', async () => {
+    // Its label said "2 registrations" while it also deleted the half-typed third (review of the phone round, 17 Dec 2026).
+    serve({ [SESSION]: [sessionOf()], [LOGOUT]: [() => new Response(null, { status: 204 })] })
+    await queueWith([{ localCommandId: 'c-1', accountId: 'staff-1' }, { localCommandId: 'c-2', accountId: 'staff-1' }])
+    const draft = 'hid-outreach:new-registration:staff-1:facility-1'
+    sessionStorage.setItem(draft, JSON.stringify({ fields: { fullName: 'Ada Bello (fictional)' }, language: 'en', chosenMethod: 'verbal_read_aloud',
+      until: Date.now() + 30 * 60 * 1000 }))
+    sessionStorage.setItem('hid-outreach:health-checks:staff-1:facility-1:case-9', JSON.stringify({ changes: { systolic: '150' }, unsure: null, attempt: null }))
+    await open('/provider/outreach')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    const prompt = await screen.findByRole('alertdialog', { name: 'Sign out?' })
+    expect(within(prompt).getAllByRole('button').at(-1)!.textContent)
+      .toBe('Sign out and delete 2 registrations, the one you were typing and your unsaved health checks')
+    fireEvent.click(within(prompt).getByRole('button', { name: 'Stay signed in' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+
+    // Without the health checks: the registrations and the one being typed.
+    sessionStorage.removeItem('hid-outreach:health-checks:staff-1:facility-1:case-9')
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(within(await screen.findByRole('alertdialog', { name: 'Sign out?' })).getByRole('button', { name: 'Sign out and delete 2 registrations and the one you were typing' })).toBeTruthy()
+    sessionStorage.removeItem(draft)
+  })
+
+  it('names the registration being typed when it is all the red answer deletes', async () => {
+    serve({ [SESSION]: [sessionOf()], [LOGOUT]: [() => new Response(null, { status: 204 })] })
+    await queueWith([])
+    const draft = 'hid-outreach:new-registration:staff-1:facility-1'
+    sessionStorage.setItem(draft, JSON.stringify({ fields: { fullName: 'Ada Bello (fictional)' }, language: 'en', chosenMethod: 'verbal_read_aloud',
+      until: Date.now() + 30 * 60 * 1000 }))
+    await open('/provider/outreach')
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(within(await screen.findByRole('alertdialog', { name: 'Sign out?' })).getByRole('button', { name: 'Sign out and delete the registration you were typing' })).toBeTruthy()
     sessionStorage.removeItem(draft)
   })
 

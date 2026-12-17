@@ -781,8 +781,10 @@
   :root:has([data-hid-bottom-nav]) .hid-chat-launcher { bottom: max(16px, env(safe-area-inset-bottom)); }
   :root:has(.hid-chat-launcher) [data-form-actions='sticky'] { padding-right: 76px; }
 }
+/* From 640px AppShell's page has 1.5rem at its sides (sm:px-6), so the bar reaches the screen's edges from there; a page
+   of its own ("No signal" Outreach's <main>, p-4) keeps the 1rem above, or the page scrolls sideways. */
 @media (pointer: coarse) and (max-height: 500px) and (min-width: 640px) {
-  [data-form-actions='sticky'] { margin-inline: -1.5rem; padding-inline: 1.5rem; }
+  [data-hid-app-header] + * [data-form-actions='sticky'] { margin-inline: -1.5rem; padding-inline: 1.5rem; }
 }
 
 /* Keyboard focus scrolled into view stays clear of what is pinned, and no further (WCAG 2.4.11): html's padding above
@@ -803,9 +805,10 @@
   .hid-ehr .hid-ehr-button.hid-ehr-button-sm:not(.hid-ehr-icon-button) { min-height: 48px; }
   .hid-ehr :is(input, select).hid-ehr-control { min-height: 48px; }
   /* The header's icon buttons (Search, Guide, Help, Notifications) and the 40px icon buttons keep their size, with a
-     48px hit area around them (their 8px gaps share it out, so no tap lands on two). */
+     48px hit area around them: placed against the padding box, inside the 1px border, so -5px is 4px past the border
+     each side (40 + 4 + 4). Their 8px gaps share it out exactly, so no tap lands on two. */
   .hid-ehr .hid-ehr-host-actions .hid-ehr-button::before,
-  .hid-ehr .hid-ehr-button.hid-ehr-icon-button:not(.hid-ehr-button-sm)::before { content: ''; position: absolute; inset: -4px; }
+  .hid-ehr .hid-ehr-button.hid-ehr-icon-button:not(.hid-ehr-button-sm)::before { content: ''; position: absolute; inset: -5px; }
   /* A tick box's whole row is its target (Services on New campaign were 21px rows of 13px boxes). */
   .hid-ehr .hid-ehr-blue-check { min-height: 48px; }
   .hid-ehr .hid-ehr-blue-check-input { width: 20px; height: 20px; flex-shrink: 0; }
@@ -819,7 +822,9 @@
 @media (pointer: coarse) {
   .hid-ehr-blue-auth .auth-skin .auth-bar-link { height: 48px; }
   .hid-ehr-blue-auth .auth-skin .auth-theme { flex-shrink: 0; width: 48px; height: 48px; }
-  .hid-ehr-blue-auth .auth-skin .auth-brand-mobile { min-height: 48px; align-items: center; }
+  /* The logo keeps its proportions (3.37:1) while the 48px link and theme switch take the room beside it. */
+  .hid-ehr-blue-auth .auth-skin .auth-brand-mobile { flex-shrink: 0; min-height: 48px; align-items: center; }
+  .hid-ehr-blue-auth .auth-skin .auth-brand-mobile img { object-fit: contain; }
   .hid-ehr-blue-auth .auth-panel p a { display: inline-flex; min-height: 48px; align-items: center; vertical-align: middle; }
 }
 

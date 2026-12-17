@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
@@ -55,6 +55,13 @@ async function openNewRegistration() {
   await waitFor(() => expect(screen.getByRole('option', { name: 'Ajegunle health week' })).toBeTruthy())
 }
 const box = (id: string) => document.getElementById(id) as HTMLInputElement
+/** jsdom has no matchMedia: a touch screen answers `(pointer: coarse)`, a computer's mouse does not. */
+function touchScreen(coarse: boolean) {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: coarse && query === '(pointer: coarse)', media: query, addEventListener() {}, removeEventListener() {} }))
+}
+afterEach(() => vi.unstubAllGlobals())
+const DRAFT = 'hid-outreach:new-registration:'
+const kept = () => Object.keys(sessionStorage).filter(key => key.startsWith(DRAFT))
 
 describe('New registration on a phone', () => {
   it('types names as they are said: no autocorrect or spelling check, a capital for each word', async () => {
@@ -67,6 +74,7 @@ describe('New registration on a phone', () => {
   })
 
   it('offers "Next" on the keyboard of each one-line box, and Next goes to the next box without sending', async () => {
+    touchScreen(true)
     await openNewRegistration()
     for (const id of ['outreach-consent-guardian', 'outreach-case-name', 'outreach-case-age', 'outreach-case-phone']) {
       expect(box(id).getAttribute('enterkeyhint')).toBe('next')
@@ -81,6 +89,62 @@ describe('New registration on a phone', () => {
     fireEvent.keyDown(box('outreach-case-age'), { key: 'Enter' })
     expect(api.createOutreachCase).not.toHaveBeenCalled()
     expect(screen.queryByText('Complete this field.')).toBeNull()
+  })
+
+  it('keeps Enter as "Save" on a computer\'s keyboard: only a touch screen\'s Next moves to the next box', async () => {
+    touchScreen(false)
+    await openNewRegistration()
+    const name = box('outreach-case-name')
+    name.focus()
+    fireEvent.change(name, { target: { value: 'Oluwaseun Adebayo' } })
+    expect(fireEvent.keyDown(name, { key: 'Enter' })).toBe(true)
+    expect(document.activeElement).toBe(name)
+  })
+
+  it('skips a box that cannot take focus (disabled by its fieldset) and goes on to the next that can', async () => {
+    touchScreen(true)
+    await openNewRegistration()
+    const phone = box('outreach-case-phone')
+    const fieldset = document.createElement('fieldset')
+    fieldset.disabled = true
+    // A box disabled by its fieldset (not by its own attribute) is passed over.
+    const blocked = document.createElement('input')
+    fieldset.append(blocked)
+    phone.after(fieldset)
+    phone.focus()
+    expect(fireEvent.keyDown(phone, { key: 'Enter' })).toBe(false)
+    expect(document.activeElement).not.toBe(blocked)
+    expect(document.activeElement).not.toBe(phone)
+    fieldset.remove()
+  })
+
+  it('asks before Cancel deletes what was typed: "Keep typing" keeps it, "Discard" deletes it', async () => {
+    await openNewRegistration()
+    fireEvent.change(box('outreach-case-name'), { target: { value: 'Oluwaseun Adebayo' } })
+    fireEvent.change(box('outreach-case-age'), { target: { value: '34' } })
+    await waitFor(() => expect(kept()).toHaveLength(1))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    let dialog = await screen.findByRole('dialog', { name: 'Discard this registration?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep typing' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(box('outreach-case-name').value).toBe('Oluwaseun Adebayo')
+    expect(screen.getByRole('heading', { level: 1, name: 'New registration' })).toBeTruthy()
+    expect(kept()).toHaveLength(1)
+
+    // Back to list asks the same.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to list' }))
+    dialog = await screen.findByRole('dialog', { name: 'Discard this registration?' })
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' })) })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Outreach' })).toBeTruthy()
+    expect(kept()).toHaveLength(0)
+  })
+
+  it('leaves at once, asking nothing, when nothing was typed', async () => {
+    await openNewRegistration()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })) })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Outreach' })).toBeTruthy()
   })
 
   it('pins Cancel and Save together, with Cancel as the way out, so the bottom menu can step aside for the form', async () => {
