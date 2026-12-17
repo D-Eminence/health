@@ -980,6 +980,73 @@ telemetry. A case's checks last read are kept in the page's memory only (never
 storage) to show when it is opened again with no signal, and are forgotten on
 sign-out. Readings are more sensitive than registration details: this change
 needs the DPO's review as well as the owner's sign-off before release.
+
+The health checks outreach-api 0222 added (owner, 17 December 2026; the
+clinical lead's review of that day, "approve with changes": breathing rate,
+oxygen level, haemoglobin or PCV, urine protein and glucose, total cholesterol,
+and a meter's LO or HI for haemoglobin, cholesterol and blood sugar) are
+ordinary health checks: kept on the device and exported like the rest, but drawn
+and sent only where Outreach names them in the screening read's `offers.fields`
+(kept for "No signal" mode as `screeningOffers`, field names only), so an older
+Outreach is never sent a key it refuses and a save that leaves one out leaves
+Outreach's value as it is. The page's two prompts, FLAG (a clinician sees them
+before they leave) and REFER TODAY, are worked out from the registration's age
+and sex and never saved; every line is in
+`apps/patient-web/src/ehr-blue/departments/outreach/clinicalLines.ts`.
+
+Sensitive tests (outreach-api 0223: the HIV, hepatitis B, C and A and syphilis
+rapid tests, a urine pregnancy test, and genotype, the owner's "give genotype
+its own protected field") have their own section (`SensitiveTests.tsx`), their
+own route and their own place on the device. On Health ID Outreach's own site
+(outreach. hosts: the volunteers' phones) a save with no signal, or one Health
+ID can't take just now, is kept on the phone automatically and sent when signal
+returns (owner, 17 December 2026: "the save on the device should be auto"; the
+DPO had approved "On the phone, they are kept only until sent, like the other
+checks"). They follow the health checks' queue design (`sensitiveQueue.ts`,
+sent by `offlineQueue.ts`'s rounds): IndexedDB, for the account and facility
+that saved them only, at most 14 days, removed once sent and on sign-out (the
+sign-out question counts them), sent with an Idempotency-Key and If-Match on
+the version they were typed on, checked test by test against someone else's
+save, and "Waiting to send" while they wait. They are kept in a database of
+their own (`hid-outreach-offline-sensitive`; ESLint lifts `NO_INDEXED_DB` for
+`sensitiveQueue.ts` alone for it), never mixed into the health checks' or the
+registrations', and the lists say only "Sensitive results
+waiting to send" with a count of tests for each registration, never which
+tests or their results; only the account that typed them sees them again, on
+that registration. A registration still waiting on the phone can have results
+too: they are sent after it. The tests offered (codes only, never a result) are
+kept with "No signal" mode's facts on that site only, for an account that may
+record them. On the hospital EHR's site (ehr. hosts: shared desktops, the
+clinical lead's safeguard) they stay online only: with no signal the section
+says "Needs signal. Record this result on paper for now." Nothing about them
+goes to sessionStorage, localStorage, this tab's drafts, the page's memory of
+what was last read, telemetry or error reports (fixed codes only), and they are
+left out of exports, the slip, the readings, the totals and every note.
+
+Every test is on for every outreach group and hospital or clinic, existing and
+newly signed up, with no switch-on step (owner, 17 December 2026, DPO signed:
+"Auto Switching a test on for all groups signup, no separate switch on should
+ne required"). This supersedes the earlier per-facility switch-on conditions
+(both approvals, a named trained HIV testing counsellor and the referral
+clinics recorded first); the clinical lead is being asked to confirm, and each
+reactive or positive result records where the person was referred. The
+database owner keeps an emergency off list per facility
+(`outreach.sensitive_test_settings`): Outreach offers a facility's tests in the
+screening read's `offers.sensitiveTests`, and refuses a result for a test
+switched off there (`OUTREACH_SENSITIVE_TEST_OFF`, said in fixed words). The
+section is drawn only for a membership holding `outreach.sensitive-test.read`
+(`.write` to record). Those permissions go to clinicians and nurses at
+hospitals and clinics and to every member of an outreach group (organiser and
+volunteer): the clinical lead advised limiting who reads these results to the
+tester or counsellor and the clinicians caring for the person, and the owner
+chose all outreach group members (17 December 2026, relaying the DPO: "let any
+outreach groups can now with no tester expilicity requires as we already have
+system examining all outreachs that will be running on our platfrom").
+Receptionists, admins and organisation admins do not hold them. The website no
+longer writes a genotype into "Outcome or advice"; a genotype typed there before
+this release stays there as the text it is (blood group stays at the start of
+"Outcome or advice" as before), and the free-text fields say not to write test
+results like HIV, hepatitis or genotype in them.
 At a hospital's outreach team this works while the EHR workspace is open: a
 save that can't reach Health ID, or that Health ID can't take just now, is kept
 and sent by the open page. The open workspace's session check still locks it

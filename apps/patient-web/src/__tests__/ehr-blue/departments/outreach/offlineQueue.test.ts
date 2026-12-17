@@ -13,7 +13,7 @@ import {
   setOutreachChecksStore, type HealthChecksStore, type PendingHealthChecks,
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
-import { CHECKS_ORPHANED, formOfInput, keptForm, SCREENING_INCOMPLETE, SCREENING_NOT_FOUND } from '../../../../ehr-blue/departments/outreach/screening'
+import { CHECKS_ORPHANED, formOfInput, keptForm, SCREENING_INCOMPLETE, SCREENING_NOT_FOUND, SENSITIVE_TEST_OFF } from '../../../../ehr-blue/departments/outreach/screening'
 import { STORAGE_LOCK_MS, tabId } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import { listenForReports, withoutRandom } from '../../../reports'
 
@@ -1050,6 +1050,38 @@ describe('health checks kept on this device', () => {
     expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1)
     expect(api.saveOutreachScreening.mock.calls[0]!.slice(1)).toEqual(['case-1', checks(1).input, { idempotencyKey: 'k-1', version: undefined }])
     expect((await store.list()).map(entry => [entry.entryId, entry.state])).toEqual([[checks(2).entryId, 'clash']])
+  })
+
+  it('sends checks kept before 0222 (none of its keys) byte for byte; Health ID holding them with a breathing rate is not a clash', async () => {
+    // Kept by the older page, typed on no read; or sent once, with a lost answer, looked for first. Health ID now answers
+    // with the fields added since 0118, a breathing rate saved from another phone among them: the same checks, not a clash.
+    const withAdded = (values: object) => ({ respiratoryRate: 18, spo2Percent: null, haemoglobinGDl: null, pcvPercent: null, urineProtein: null,
+      urineGlucose: null, cholesterolValue: null, cholesterolUnit: null, ...values })
+    const { store } = await kept([], [checks(1, { baseVersion: 'unknown', base: checks(1).input }), checks(2, { baseVersion: 2, previous: { input: checks(2).input, idempotencyKey: 'k-old', version: 1 } })])
+    api.outreachScreening.mockResolvedValueOnce({ screening: saved(2, withAdded(checks(1).input)) })
+      .mockResolvedValueOnce({ screening: saved(2, withAdded(checks(2).input)) })
+    await sendWaitingOutreachEntriesFor(ACCOUNT)
+    // Both held already: done, nothing sent over the breathing rate, nothing marked "Needs checking".
+    expect(api.saveOutreachScreening).not.toHaveBeenCalled()
+    expect(await store.list()).toEqual([])
+  })
+
+  it('sends checks kept before 0222 as they were kept, without the keys added since, and takes Health ID’s answer with them', async () => {
+    const { store } = await kept([], [checks(1, { baseVersion: 3 })])
+    api.saveOutreachScreening.mockResolvedValue({ screening: saved(4, { ...checks(1).input, respiratoryRate: 18, spo2Percent: 97 }) })
+    await sendWaitingOutreachEntriesFor(ACCOUNT)
+    const body = api.saveOutreachScreening.mock.calls[0]![2]
+    expect(JSON.stringify(body)).toBe(JSON.stringify(checks(1).input))
+    expect(body).not.toHaveProperty('respiratoryRate')
+    expect(await store.list()).toEqual([])
+  })
+
+  it('says a sensitive test switched off in plain words, should any answer carry it', async () => {
+    const { store } = await kept([], [checks(1, { baseVersion: 3 })])
+    api.saveOutreachScreening.mockRejectedValue(new HidApiError(409, 'hiv reactive', { code: 'OUTREACH_SENSITIVE_TEST_OFF' }))
+    await sendWaitingOutreachEntriesFor(ACCOUNT)
+    expect((await store.list())[0]).toMatchObject({ state: 'refused', refusal: SENSITIVE_TEST_OFF })
+    expect(JSON.stringify(await store.list())).not.toContain('hiv reactive')
   })
 
   it('looks for an earlier send first: found at a newer version, the new save goes on that version; found as sent now, done', async () => {

@@ -9,6 +9,9 @@ import type { OutreachCase } from '../../../staff/api'
  * - Health ID by email (0119): registrations carry `healthId`.
  * - Health ID with no email (0120): registrations carry `healthIdStatus`, unless its route answered 404 (not served),
  *   which then holds for the session.
+ * - Health check fields added since 0118 (0222): the screening read's `offers.fields`, as last read (a later read
+ *   replaces it, so a field Outreach stops offering goes). Kept for "No signal" mode too (offlineStart.ts), so a device
+ *   that starts with no signal shows the fields Outreach took. Never the sensitive tests, which need signal.
  *
  * Each is true once seen (served), false while only answers without it have been seen, and undefined while nothing
  * has been seen. Copy only: Outreach decides what it takes.
@@ -20,6 +23,7 @@ let healthChecks: Known
 let emailHealthId: Known
 let unverifiedHealthId: Known
 let unverifiedRefused = false
+let screeningFields: readonly string[] | undefined
 
 /** Learns what Outreach serves from registrations as it answered them (the list, or one just saved). */
 export function noteOutreachRegistrations(items: readonly OutreachCase[] | null | undefined): void {
@@ -28,6 +32,11 @@ export function noteOutreachRegistrations(items: readonly OutreachCase[] | null 
   healthChecks = healthChecks || carry('hasScreening')
   emailHealthId = emailHealthId || carry('healthId')
   unverifiedHealthId = !unverifiedRefused && (unverifiedHealthId || carry('healthIdStatus'))
+}
+
+/** Learns the health check fields Outreach offers, from a screening read that named them (or "No signal" mode's facts). */
+export function noteScreeningOffers(fields: readonly string[]): void {
+  screeningFields = [...fields]
 }
 
 /** Outreach answered 404 (route not served) to "No email or phone": not offered again, and not promised, this session. */
@@ -46,6 +55,8 @@ export interface OutreachServed {
   readonly emailHealthId: Known
   /** The Health ID routes as the notice may promise them: 'none' while nothing is known. */
   readonly healthIdRoutes: HealthIdRoutes
+  /** The health check fields added since 0118 that Outreach offers: undefined until a screening read named them. */
+  readonly screeningFields: readonly string[] | undefined
 }
 
 /** What is known this session. */
@@ -54,6 +65,7 @@ export function outreachServed(): OutreachServed {
     healthChecks: healthChecks === true,
     emailHealthId,
     healthIdRoutes: emailHealthId ? (unverifiedHealthId ? 'both' : 'email') : 'none',
+    screeningFields,
   }
 }
 
@@ -63,4 +75,5 @@ export function forgetOutreachServed(): void {
   emailHealthId = undefined
   unverifiedHealthId = undefined
   unverifiedRefused = false
+  screeningFields = undefined
 }

@@ -4,10 +4,15 @@ import { reportHandled } from '@hid/observability'
 import { staffApi, type OutreachCase, type OutreachCaseInput, type OutreachScreening, type OutreachScreeningInput } from '../../../staff/api'
 import { outreachProblemText } from '../../../outreachProblems'
 import {
-  CHECKS_ORPHANED, fieldNamedIn, outOfRangeText, sameInput, screeningInputOf, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_NOT_ALLOWED,
+  CHECKS_ORPHANED, fieldNamedIn, outOfRangeText, sameInput, screeningInputOf, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_NOT_ALLOWED, SENSITIVE_TEST_OFF,
   SCREENING_NOT_FOUND, SCREENING_OUT_OF_RANGE, SCREENING_REDACTED, type KeptScreeningForm,
 } from './screening'
 import { claimStorageLock, onForgetOutreachTab } from './tabMemory'
+import { openDatabase, request } from './offlineDb'
+import {
+  attachSensitive, deliverSensitive, listSensitiveOrNone, onSensitiveChange, outreachSensitiveStore, purgeSensitive, removeSensitiveEntriesFor,
+  sensitiveChanged, sensitiveFailed, sensitiveSweepStore, SENSITIVE_INVALID, type PendingSensitiveTests, type SensitiveOutcome, type SensitiveStore,
+} from './sensitiveQueue'
 
 /**
  * A failure of this device's queue, reported by a fixed code and nothing else (never an entry, a name or an id): the
@@ -106,39 +111,6 @@ export function memoryQueueStore(): OutreachQueueStore {
     put: async entry => { entries.set(entry.localCommandId, entry) },
     remove: async id => { entries.delete(id) },
   }
-}
-
-function request<T>(open: () => IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const pending = open()
-    pending.onsuccess = () => resolve(pending.result)
-    pending.onerror = () => reject(pending.error ?? new Error('IndexedDB request failed'))
-  })
-}
-
-/**
- * The queue in IndexedDB, or null where the browser has none or refuses to open it. With `existingOnly`, null too where
- * this browser has never kept a queue: opening it then creates nothing (the sweep outside an outreach group).
- */
-/**
- * Opens one of the queue's databases at version 1, creating its one store, or throws. With `existingOnly`, throws too
- * where this browser never kept it: opening it then creates nothing. A tab that holds it open lets it go as soon as
- * another tab needs a newer version, so an upgrade is never blocked by an old tab.
- */
-async function openDatabase(factory: IDBFactory, name: string, storeName: string, keyPath: string, existingOnly: boolean): Promise<IDBDatabase> {
-  const database = await new Promise<IDBDatabase>((resolve, reject) => {
-    const opening = factory.open(name, 1)
-    opening.onupgradeneeded = event => {
-      // Never kept here: a sweep leaves nothing behind (aborting the upgrade fails the open, and nothing is created).
-      if (existingOnly && event.oldVersion === 0) { opening.transaction?.abort(); return }
-      if (!opening.result.objectStoreNames.contains(storeName)) opening.result.createObjectStore(storeName, { keyPath })
-    }
-    opening.onsuccess = () => resolve(opening.result)
-    opening.onerror = () => reject(opening.error ?? new Error('IndexedDB could not be opened'))
-    opening.onblocked = () => reject(new Error('IndexedDB is blocked'))
-  })
-  database.onversionchange = () => database.close()
-  return database
 }
 
 /**
@@ -502,6 +474,8 @@ export async function purgeExpiredOutreachQueue(now = Date.now()): Promise<numbe
   } catch {
     checksFailed('OUTREACH_CHECKS_SWEEP_FAILED')
   }
+  // Sensitive results kept on this device (sensitiveQueue.ts), alike.
+  removed += await purgeSensitive(entry => queueEntryExpired(entry, now), gone)
   return removed
 }
 
@@ -510,7 +484,7 @@ export async function purgeExpiredOutreachQueue(now = Date.now()): Promise<numbe
  * of its work here. Never throws.
  */
 export async function removeOutreachQueueEntriesFor(accountId: string): Promise<number> {
-  return await removeEntriesFor(accountId, () => true) + await removeChecksEntriesFor(accountId, () => true)
+  return await removeEntriesFor(accountId, () => true) + await removeChecksEntriesFor(accountId, () => true) + await removeSensitiveEntriesFor(accountId)
 }
 
 /**
@@ -599,6 +573,14 @@ export async function checksEntriesLeftFor(accountId: string): Promise<PendingHe
  * waiting here (`registrations`, as listed). Checks for a registration Health ID refused, or one no longer here, can't.
  */
 export function checksSendable(entry: PendingHealthChecks, registrations: readonly PendingRegistration[]): boolean {
+  if (entry.state !== 'waiting') return false
+  if ('caseId' in entry.target) return true
+  const id = entry.target.localCommandId
+  return registrations.some(registration => registration.localCommandId === id && registration.state === 'waiting')
+}
+
+/** As checksSendable, for sensitive results kept here (sensitiveQueue.ts). */
+export function sensitiveSendable(entry: PendingSensitiveTests, registrations: readonly PendingRegistration[]): boolean {
   if (entry.state !== 'waiting') return false
   if ('caseId' in entry.target) return true
   const id = entry.target.localCommandId
@@ -796,6 +778,9 @@ interface Round {
   checksSent: number
   checksWaiting: number
   checksNotSent: number
+  sensitiveSent: number
+  sensitiveWaiting: number
+  sensitiveNotSent: number
   unavailableInARow: number
   readonly reasons: Set<WaitReason | 'session'>
   stopped: boolean
@@ -837,8 +822,8 @@ type Mine = (entry: { readonly accountId: string; readonly facilityId: string })
  * registration taken off this device, so a stop between the two sends the registration again (registered once, the same
  * answer) and rewrites again. Its health checks are then sent straight away, before the next registration.
  */
-async function sendQueued(store: OutreachQueueStore, checks: HealthChecksStore | null, mine: Mine, onCreated: (created: OutreachCase) => void,
-  onChecksSent: (caseId: string) => void, round: Round): Promise<void> {
+async function sendQueued(store: OutreachQueueStore, checks: HealthChecksStore | null, sensitive: SensitiveStore | null, mine: Mine,
+  onCreated: (created: OutreachCase) => void, onChecksSent: (caseId: string) => void, round: Round): Promise<void> {
   const { tried } = round
   const queued = ((await listOrNone(store)) ?? []).filter(entry => mine(entry) && entry.state === 'waiting')
     .sort((a, b) => (tried.get(a.localCommandId) ?? 0) - (tried.get(b.localCommandId) ?? 0) || a.savedAt.localeCompare(b.savedAt))
@@ -863,6 +848,16 @@ async function sendQueued(store: OutreachQueueStore, checks: HealthChecksStore |
         } catch {
           // Its health checks could not be rewritten: the registration stays, and is sent again (registered once).
           checksFailed('OUTREACH_CHECKS_READ_FAILED')
+          round.waiting += 1
+          continue
+        }
+      }
+      if (sensitive) {
+        try {
+          // Its sensitive results too (sent at the end of the round, with the rest kept for cases).
+          await attachSensitive(sensitive, entry, created.id)
+        } catch {
+          sensitiveFailed('OUTREACH_SENSITIVE_READ_FAILED')
           round.waiting += 1
           continue
         }
@@ -1006,6 +1001,8 @@ function checksRefusal(caught: unknown): string | null {
     case 'OUTREACH_REGISTRATION_REDACTED': return SCREENING_REDACTED
     case 'OUTREACH_REGISTRATION_NOT_FOUND': return SCREENING_NOT_FOUND
     case 'PERMISSION_DENIED': return caught.status === 403 ? SCREENING_NOT_ALLOWED : null
+    // Sensitive results are kept apart (sensitiveQueue.ts); said plainly should any answer to health checks carry it.
+    case 'OUTREACH_SENSITIVE_TEST_OFF': return SENSITIVE_TEST_OFF
     default: return null
   }
 }
@@ -1134,14 +1131,102 @@ export async function sendHealthChecksNow(entryId: string): Promise<ChecksSendNo
  * One round: the registrations that wait, oldest first, each followed by its health checks, then the health checks for
  * registrations Health ID holds, under one set of rules.
  */
-async function sendRound(store: OutreachQueueStore | null, checks: HealthChecksStore | null, mine: Mine, onCreated: (created: OutreachCase) => void,
-  onChecksSent: (caseId: string) => void, tried: Map<string, number> = triedUnavailable, number = ++sendRounds): Promise<RoundCounts> {
-  const round: Round = { tried, number, sent: 0, waiting: 0, refused: 0, checksSent: 0, checksWaiting: 0, checksNotSent: 0, unavailableInARow: 0,
-    reasons: new Set(), stopped: false }
-  if (store) await sendQueued(store, checks, mine, onCreated, onChecksSent, round)
+async function sendRound(store: OutreachQueueStore | null, checks: HealthChecksStore | null, sensitive: SensitiveStore | null, mine: Mine,
+  onCreated: (created: OutreachCase) => void, onChecksSent: (caseId: string) => void, tried: Map<string, number> = triedUnavailable,
+  number = ++sendRounds): Promise<RoundCounts> {
+  const round: Round = { tried, number, sent: 0, waiting: 0, refused: 0, checksSent: 0, checksWaiting: 0, checksNotSent: 0, sensitiveSent: 0,
+    sensitiveWaiting: 0, sensitiveNotSent: 0, unavailableInARow: 0, reasons: new Set(), stopped: false }
+  if (store) await sendQueued(store, checks, sensitive, mine, onCreated, onChecksSent, round)
   if (checks && !round.stopped) await sendQueuedChecks(checks, mine, onChecksSent, round)
+  if (sensitive && !round.stopped) await sendQueuedSensitive(sensitive, mine, round)
   return { sent: round.sent, waiting: round.waiting, refused: round.refused, reason: oneReason(round.reasons),
     checksSent: round.checksSent, checksWaiting: round.checksWaiting, checksNotSent: round.checksNotSent }
+}
+
+/** The lock name of one entry of sensitive results: `st:` and its random id, nothing else. */
+const sensitiveLock = (entryId: string) => `st:${entryId}`
+
+/** Claims one registration's sensitive results for sending, as claimSend claims a registration. */
+export function claimSensitive(entryId: string): Promise<(() => void) | null> {
+  return claimSend(sensitiveLock(entryId))
+}
+
+/** Whether this tab is sending these sensitive results just now. */
+export function sendingSensitiveHere(entryId: string): boolean {
+  return sendingHere.has(sensitiveLock(entryId))
+}
+
+/** Sends the sensitive results that wait for registrations Health ID holds, oldest first, by the round's rules. */
+async function sendQueuedSensitive(sensitive: SensitiveStore, mine: Mine, round: Round): Promise<void> {
+  const { tried } = round
+  const waiting = (await listSensitiveOrNone(sensitive)).filter(entry => mine(entry) && entry.state === 'waiting' && 'caseId' in entry.target)
+    .sort((a, b) => (tried.get(sensitiveLock(a.entryId)) ?? 0) - (tried.get(sensitiveLock(b.entryId)) ?? 0) || a.savedAt.localeCompare(b.savedAt))
+  for (const [index, entry] of waiting.entries()) {
+    if (round.stopped) { round.sensitiveWaiting += waiting.length - index; break }
+    const lock = sensitiveLock(entry.entryId)
+    const release = await claimSensitive(entry.entryId)
+    if (!release) { round.sensitiveWaiting += 1; continue }
+    try {
+      const current = (await listSensitiveOrNone(sensitive)).find(other => other.entryId === entry.entryId)
+      if (!current || current.state !== 'waiting' || !('caseId' in current.target)) { tried.delete(lock); continue }
+      try {
+        const outcome = await deliverSensitive(sensitive, current)
+        tried.delete(lock)
+        round.unavailableInARow = 0
+        if (outcome.kind === 'sent') round.sensitiveSent += 1
+        else if (outcome.kind === 'waiting') round.sensitiveWaiting += 1
+        else round.sensitiveNotSent += 1
+      } catch (caught) {
+        if (roundRule(round, lock, caught)) { round.sensitiveWaiting += 1; continue }
+        tried.delete(lock)
+        round.unavailableInARow = 0
+        await markSensitiveRefused(sensitive, current)
+        round.sensitiveNotSent += 1
+      }
+    } finally {
+      release()
+    }
+  }
+  if (round.sensitiveSent || round.sensitiveNotSent) sensitiveChanged()
+}
+
+/** Health ID's answer that is none of those expected: kept as refused, in fixed words. */
+function markSensitiveRefused(sensitive: SensitiveStore, entry: PendingSensitiveTests): Promise<void> {
+  return sensitive.change(all => {
+    const now = all.find(other => other.entryId === entry.entryId)
+    if (!now || now.idempotencyKey !== entry.idempotencyKey) return { result: undefined }
+    return { put: [{ ...now, state: 'refused' as const, refusal: SENSITIVE_INVALID }], result: undefined }
+  }).catch(() => sensitiveFailed('OUTREACH_SENSITIVE_READ_FAILED'))
+}
+
+/** What sending one registration's sensitive results now came to, for the Sensitive tests section. */
+export type SensitiveSendNow = SensitiveOutcome | { readonly kind: 'busy' } | { readonly kind: 'gone' }
+  | { readonly kind: 'unsent'; readonly reason: WaitReason | 'session' }
+
+/** Sends one registration's sensitive results now (the section opened with signal on results kept here). Never throws. */
+export async function sendSensitiveNow(entryId: string): Promise<SensitiveSendNow> {
+  const release = await claimSensitive(entryId)
+  if (!release) return { kind: 'busy' }
+  try {
+    const store = await outreachSensitiveStore()
+    const entry = (await listSensitiveOrNone(store)).find(other => other.entryId === entryId)
+    if (!entry) return { kind: 'gone' }
+    if (entry.state !== 'waiting' || !('caseId' in entry.target)) return { kind: 'waiting' }
+    try {
+      return await deliverSensitive(store, entry)
+    } catch (caught) {
+      if (noConnection(caught)) return { kind: 'unsent', reason: 'connection' }
+      if (waitsForSignIn(caught) || isStoppedRequest(caught)) return { kind: 'unsent', reason: 'session' }
+      if (healthIdUnavailable(caught)) return { kind: 'unsent', reason: 'unavailable' }
+      await markSensitiveRefused(store, entry)
+      return { kind: 'refused', refusal: SENSITIVE_INVALID }
+    }
+  } catch {
+    return { kind: 'unsent', reason: 'connection' }
+  } finally {
+    release()
+    sensitiveChanged()
+  }
 }
 
 /** Pages showing the queue, told when something outside them (the sign-out question's "Send now", Health checks) changed it. */
@@ -1155,8 +1240,8 @@ function queueChanged() { for (const listener of queueListeners) listener() }
  */
 export async function sendWaitingOutreachEntriesFor(accountId: string): Promise<number> {
   try {
-    const [store, checks] = await Promise.all([sweepStore(), checksSweepStore()])
-    if (store || checks) await sendRound(store, checks, entry => entry.accountId === accountId, () => undefined, () => undefined)
+    const [store, checks, sensitive] = await Promise.all([sweepStore(), checksSweepStore(), sensitiveSweepStore()])
+    if (store || checks || sensitive) await sendRound(store, checks, sensitive, entry => entry.accountId === accountId, () => undefined, () => undefined)
   } catch {
     // What was not sent still waits; the count below says so.
   } finally {
@@ -1175,6 +1260,8 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
   { offline = false, onChecksSent }: { readonly offline?: boolean; readonly onChecksSent?: (caseId: string) => void } = {}) {
   const [entries, setEntries] = useState<PendingRegistration[]>([])
   const [checks, setChecks] = useState<PendingHealthChecks[]>([])
+  // Sensitive results kept here (sensitiveQueue.ts): listed only as waiting, a count a registration, never their values.
+  const [sensitive, setSensitive] = useState<PendingSensitiveTests[]>([])
   const [durable, setDurable] = useState(true)
   const [checksDurable, setChecksDurable] = useState(true)
   const [syncing, setSyncing] = useState(false)
@@ -1226,7 +1313,14 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     const listedChecks = (changed.size ? await listChecksOrNone(checksStore) : allChecks)
       .filter(entry => mine(entry) && !stale.some(other => other.entryId === entry.entryId)).sort((a, b) => a.savedAt.localeCompare(b.savedAt))
     setChecks(listedChecks)
-    return { registrations: listed, checks: listedChecks }
+
+    // Opened only where sensitive results were ever kept on this browser (Health ID Outreach's own site): never created here.
+    const sensitiveStore = await sensitiveSweepStore()
+    await purgeSensitive(entry => queueEntryExpired(entry), gone)
+    const listedSensitive = (sensitiveStore ? await listSensitiveOrNone(sensitiveStore) : []).filter(entry => mine(entry) && !queueEntryExpired(entry))
+      .sort((a, b) => a.savedAt.localeCompare(b.savedAt))
+    setSensitive(listedSensitive)
+    return { registrations: listed, checks: listedChecks, sensitive: listedSensitive }
   }, [mine])
 
   /**
@@ -1240,8 +1334,8 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     let counts: RoundCounts = { sent: 0, waiting: 0, refused: 0, checksSent: 0, checksWaiting: 0, checksNotSent: 0 }
     let left: { registrations: readonly PendingRegistration[]; checks: readonly PendingHealthChecks[] } = { registrations: [], checks: [] }
     try {
-      const [store, checksStore] = await Promise.all([outreachQueueStore(), outreachChecksStore()])
-      counts = await sendRound(store, checksStore, mine, created => synced.current(created), caseId => checksSent.current?.(caseId))
+      const [store, checksStore, sensitiveStore] = await Promise.all([outreachQueueStore(), outreachChecksStore(), sensitiveSweepStore()])
+      counts = await sendRound(store, checksStore, sensitiveStore, mine, created => synced.current(created), caseId => checksSent.current?.(caseId))
     } finally {
       busy.current = false
       setSyncing(false)
@@ -1276,6 +1370,8 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
       const checksStore = await outreachChecksStore()
       try {
         await attachChecks(checksStore, { accountId, facilityId, localCommandId }, caseId)
+        const sensitiveStore = await sensitiveSweepStore()
+        if (sensitiveStore) await attachSensitive(sensitiveStore, { accountId, facilityId, localCommandId }, caseId)
       } catch {
         checksFailed('OUTREACH_CHECKS_READ_FAILED')
         await reload()
@@ -1294,6 +1390,10 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     await checksStore.change(all => ({ remove: all.filter(entry => mine(entry) && 'localCommandId' in entry.target
       && entry.target.localCommandId === localCommandId).map(entry => entry.entryId), result: undefined }))
       .catch(() => checksFailed('OUTREACH_CHECKS_REMOVE_FAILED'))
+    const sensitiveStore = await sensitiveSweepStore()
+    await sensitiveStore?.change(all => ({ remove: all.filter(entry => mine(entry) && 'localCommandId' in entry.target
+      && entry.target.localCommandId === localCommandId).map(entry => entry.entryId), result: undefined }))
+      .catch(() => sensitiveFailed('OUTREACH_SENSITIVE_REMOVE_FAILED'))
     await reload()
   }, [mine, reload])
 
@@ -1317,7 +1417,9 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     // Sent or kept from outside this page (the sign-out question, Health checks): what is shown is read again.
     const outside = () => { void reload() }
     queueListeners.add(outside)
+    const stopSensitive = onSensitiveChange(outside)
     return () => {
+      stopSensitive()
       queueListeners.delete(outside)
       window.removeEventListener('online', online)
       document.removeEventListener('visibilitychange', shown)
@@ -1326,6 +1428,7 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
 
   // While anything waits here, it is tried again every 30 seconds the page is shown, unless the browser knows it is offline.
   const anyWaiting = entries.some(entry => entry.state === 'waiting') || checks.some(entry => checksSendable(entry, entries))
+    || sensitive.some(entry => sensitiveSendable(entry, entries))
   useEffect(() => {
     if (!accountId || !anyWaiting) return
     const timer = window.setInterval(() => {
@@ -1334,5 +1437,5 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     return () => window.clearInterval(timer)
   }, [accountId, anyWaiting, sync])
 
-  return { entries, checks, durable, checksDurable, syncing, sync, add, settle, discard, discardChecks }
+  return { entries, checks, sensitive, durable, checksDurable, syncing, sync, add, settle, discard, discardChecks }
 }

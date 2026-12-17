@@ -2,7 +2,7 @@ import { ageInYears, lagosDay } from '@hid/ui/display'
 import type { OutreachCampaign, OutreachCase, OutreachCasesPage, OutreachScreening } from '../../../staff/api'
 import { birthDateText, dateText } from '../parts/format'
 import { statusLabel } from './outreachParts'
-import { GLUCOSE_TIMINGS, HEARING, MALARIA, readBloodTests } from './screening'
+import { GLUCOSE_TIMINGS, HEARING, MALARIA, readBloodTests, URINE_DIPSTICK } from './screening'
 
 /*
  * Export of the registrations a person can already see on Outreach (the list read, GET outreach/registration-cases),
@@ -10,7 +10,8 @@ import { GLUCOSE_TIMINGS, HEARING, MALARIA, readBloodTests } from './screening'
  *
  * Every column a file carries is defined here, once (OUTREACH_EXPORT_COLUMNS), so a later column (a health check
  * result, say) is added in one place and reaches all four formats. No internal id or raw code is written: codes are
- * said in words, and a value the page has no words for is left out rather than printed as its code.
+ * said in words, and a value the page has no words for is left out rather than printed as its code. Sensitive test
+ * results (SensitiveTests.tsx) are never read for a file and have no column here (owner and DPO, 17 Dec 2026).
  */
 
 export type ExportFormat = 'csv' | 'xlsx' | 'docx' | 'pdf'
@@ -118,16 +119,30 @@ function bloodPressure(item: ExportCase) {
   return top && bottom ? `${top}/${bottom}` : ''
 }
 
-/** "5.4 mmol/L, fasting". */
+/** A meter's LO or HI (0222), in the words the Health checks form gives it; '' for none. */
+const meterWords = (limit: unknown) => (limit === 'below' ? 'LO (below the meter’s range)' : limit === 'above' ? 'HI (above the meter’s range)' : '')
+
+/** "5.4 mmol/L, fasting", or "LO (below the meter’s range), fasting". */
 function bloodSugar(item: ExportCase) {
-  const value = numberText(check(item, 'glucoseValue'))
+  const value = numberText(check(item, 'glucoseValue')) || meterWords(check(item, 'glucoseMeterLimit'))
   if (!value) return ''
   const unit = text(check(item, 'glucoseUnit'))
   const timing = choiceWords(GLUCOSE_TIMINGS, check(item, 'glucoseTiming')).toLowerCase()
   return `${value}${unit ? ` ${unit}` : ''}${timing ? `, ${timing}` : ''}`
 }
 
-/** Genotype and blood group are kept at the start of "Outcome or advice" (screening.ts readBloodTests): each in its own column. */
+/** "5.2 mmol/L", or the meter's LO or HI. */
+function cholesterol(item: ExportCase) {
+  const value = numberText(check(item, 'cholesterolValue')) || meterWords(check(item, 'cholesterolMeterLimit'))
+  if (!value) return ''
+  const unit = text(check(item, 'cholesterolUnit'))
+  return `${value}${unit ? ` ${unit}` : ''}`
+}
+
+/**
+ * Blood group is kept at the start of "Outcome or advice" (screening.ts readBloodTests): in its own column. A genotype
+ * is a sensitive test since 0223 and has no column; one typed before that release stays in "Outcome or advice" as text.
+ */
 const bloodTests = (item: ExportCase) => readBloodTests(text(check(item, 'outcome')))
 
 /** "Paracetamol (500 mg); ORS". */
@@ -167,14 +182,20 @@ export const OUTREACH_EXPORT_COLUMNS: readonly ExportColumn[] = [
   // The health checks recorded (read for the file by readScreenings), in the words the Health checks form uses.
   { heading: 'Blood pressure', optional: true, value: bloodPressure },
   { heading: 'Pulse', optional: true, value: item => numberText(check(item, 'pulseBpm')) },
+  { heading: 'Breathing rate (a minute)', optional: true, value: item => numberText(check(item, 'respiratoryRate')) },
+  { heading: 'Oxygen level (SpO2 %)', optional: true, value: item => numberText(check(item, 'spo2Percent')) },
   { heading: 'Temperature (°C)', optional: true, value: item => numberText(check(item, 'temperatureC')) },
   { heading: 'Weight (kg)', optional: true, value: item => numberText(check(item, 'weightKg')) },
   { heading: 'Height (cm)', optional: true, value: item => numberText(check(item, 'heightCm')) },
   { heading: 'Blood sugar', optional: true, value: bloodSugar },
+  { heading: 'Cholesterol', optional: true, value: cholesterol },
+  { heading: 'Haemoglobin (g/dL)', optional: true, value: item => numberText(check(item, 'haemoglobinGDl')) || meterWords(check(item, 'haemoglobinMeterLimit')) },
+  { heading: 'PCV (%)', optional: true, value: item => numberText(check(item, 'pcvPercent')) },
+  { heading: 'Urine protein', optional: true, value: item => choiceWords(URINE_DIPSTICK, check(item, 'urineProtein')) },
+  { heading: 'Urine glucose', optional: true, value: item => choiceWords(URINE_DIPSTICK, check(item, 'urineGlucose')) },
   { heading: 'Malaria test', optional: true, value: item => choiceWords(MALARIA, check(item, 'malariaRdt')) },
   { heading: 'Hearing left', optional: true, value: item => choiceWords(HEARING, check(item, 'hearingLeft')) },
   { heading: 'Hearing right', optional: true, value: item => choiceWords(HEARING, check(item, 'hearingRight')) },
-  { heading: 'Genotype', optional: true, value: item => bloodTests(item).genotype },
   { heading: 'Blood group', optional: true, value: item => bloodTests(item).bloodGroup },
   { heading: 'Main complaint', optional: true, value: item => text(check(item, 'mainComplaint')) },
   { heading: 'Seen by clinician', optional: true, value: item => yesNo(check(item, 'seenByClinician')) },
