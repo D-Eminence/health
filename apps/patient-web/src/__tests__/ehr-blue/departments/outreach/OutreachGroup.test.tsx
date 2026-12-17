@@ -175,6 +175,29 @@ describe('Your team', () => {
     expect(api.createOutreachInvitation).not.toHaveBeenCalled()
   })
 
+  it('is one of three sections chosen at the top on a phone (phone round 2, M14): Team comes back to Registrations on Back', async () => {
+    window.history.replaceState(null, '')
+    renderDept(<Outreach />)
+    const sections = await screen.findByRole('navigation', { name: 'Outreach sections' })
+    const [registrations, campaigns, team] = within(sections).getAllByRole('button')
+    expect([registrations, campaigns, team].map(button => button!.textContent)).toEqual(['Registrations', 'Campaigns', 'Team'])
+    const teamSection = (await screen.findByRole('region', { name: 'Your team' })).parentElement!
+    expect(teamSection.className).toContain('@max-xl:hidden')
+    await press(campaigns!)
+    await press(team!)
+    expect(team!.getAttribute('aria-pressed')).toBe('true')
+    expect(teamSection.className).not.toContain('@max-xl:hidden')
+    expect(screen.getByRole('heading', { name: 'Campaigns' }).closest('section')!.className).toContain('@max-xl:hidden')
+    // Campaigns then Team is one step from Registrations: one Back comes back to it.
+    await act(async () => {
+      const popped = new Promise(resolve => { window.addEventListener('popstate', resolve, { once: true }) })
+      window.history.back()
+      await popped
+    })
+    await waitFor(() => expect(registrations!.getAttribute('aria-pressed')).toBe('true'))
+    expect(teamSection.className).toContain('@max-xl:hidden')
+  })
+
   it('is the organiser’s only: a helper sees no team and asks for none', async () => {
     session.roles = ['outreach_volunteer']
     renderDept(<Outreach />)
@@ -905,7 +928,7 @@ describe('the campaigns a volunteer can register into', () => {
     const list = screen.getByRole('list', { name: 'Registrations' })
     expect(within(list).queryByText('Bayo Ade')).toBeNull()
     await press(within(list).getByText('Ada Obi'))
-    await press(await screen.findByRole('button', { name: 'Back to list' }))
+    await press((await screen.findAllByRole('button', { name: 'Back to list' }))[0]!)
     await waitFor(() => expect(screen.getByRole('button', { name: /No health checks yet/ }).getAttribute('aria-pressed')).toBe('true'))
     // The numbers count what the list read; a Health ID finds its person.
     expect(screen.getByRole('region', { name: 'Registration numbers' }).textContent).toContain('Health IDs made1')

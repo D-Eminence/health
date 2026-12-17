@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MemoryRouter } from 'react-router-dom'
+import { Link, MemoryRouter } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
 import { DEMO_HOSPITAL_ID, renderDept } from '../harness'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
@@ -958,13 +958,17 @@ describe('a registration case', () => {
     await openCase()
     await press(linkOpener())
     await link(HID, 'Same name and phone as the record')
-    const back = screen.getByRole('button', { name: 'Back to list' })
-    expect(back.getAttribute('aria-disabled')).toBe('true')
-    await press(back)
-    expect(heading().textContent).toBe('Patient One')
+    // The arrow at the top-left and "Back to list" at the end of the case both hold.
+    const backs = screen.getAllByRole('button', { name: 'Back to list' })
+    expect(backs).toHaveLength(2)
+    for (const back of backs) {
+      expect(back.getAttribute('aria-disabled')).toBe('true')
+      await press(back)
+      expect(heading().textContent).toBe('Patient One')
+    }
     await act(async () => { answer({ ...pendingCase, status: 'identity_resolved', rowVersion: 4 }) })
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Patient linked' })).toBeTruthy())
-    expect(back.getAttribute('aria-disabled')).toBeNull()
+    for (const back of backs) expect(back.getAttribute('aria-disabled')).toBeNull()
   })
 
   it('offers no link without registration write permission, and says who may', async () => {
@@ -1005,7 +1009,7 @@ describe('a registration case', () => {
   it('goes back to the list with focus on the case it came from', async () => {
     renderPage()
     await openCase()
-    await press(screen.getByRole('button', { name: 'Back to list' }))
+    await press(screen.getAllByRole('button', { name: 'Back to list' })[0]!)
     expect(document.activeElement).toBe(card(await casesList(), 'Patient One'))
   })
 
@@ -1396,5 +1400,154 @@ describe('a campaign that refuses the registration', () => {
     const form = await openNew()
     const select = within(form).getByLabelText(/^Campaign/) as HTMLSelectElement
     await waitFor(() => expect(Array.from(select.options).map(option => option.textContent)).toEqual(['No campaign', 'Demo screening week']))
+  })
+})
+
+/*
+ * Phone round 2 (coordinator's brief, 17 Dec): the phone's Back and the iPhone's edge swipe close the view open over the
+ * list (M2), the bottom menu's Outreach tab comes back to the list (M12), one way back at the top-left of every view and
+ * "Back to list" at the end of a case (m2), and Registrations | Campaigns | Team at the top on a phone (M14).
+ */
+describe('Outreach on a phone: the way back and the sections', () => {
+  /** The mark Outreach put on the history entry shown (outreachHistory.ts), or null. */
+  const mark = () => ((window.history.state ?? {}) as { hidOutreachView?: string }).hidOutreachView ?? null
+  /** The phone's Back, once the page has had the history's answer. */
+  const phoneBack = () => act(async () => {
+    const popped = new Promise(resolve => { window.addEventListener('popstate', resolve, { once: true }) })
+    window.history.back()
+    await popped
+  })
+
+  beforeEach(() => {
+    window.history.replaceState(null, '')
+  })
+
+  it('opens a registration as a history entry with no change to the address, and the phone’s Back comes back to the list', async () => {
+    const address = window.location.href
+    renderPage()
+    await casesList()
+    const list = mark()
+    expect(list).not.toBeNull()
+    const entries = window.history.length
+    await openCase()
+    expect(heading().textContent).toBe('Patient One')
+    expect(window.history.length).toBe(entries + 1)
+    expect(mark()).not.toBe(list)
+    expect(window.location.href).toBe(address)
+    // Nothing about the person or the record goes in the history.
+    expect(JSON.stringify(window.history.state)).not.toMatch(new RegExp(`${CASE_ID}|Patient`))
+    await phoneBack()
+    await waitFor(() => expect(heading().textContent).toBe('Outreach'))
+    expect(document.activeElement).toBe(card(await casesList(), 'Patient One'))
+    expect(mark()).toBe(list)
+  })
+
+  it('comes back from a registration opened in a campaign to the campaign, then to the list', async () => {
+    renderPage()
+    await press(card(await campaignsList(), 'Demo screening week'))
+    await press(card(await screen.findByRole('list', { name: 'Registrations in Demo screening week' }), 'Patient One'))
+    expect(heading().textContent).toBe('Patient One')
+    await phoneBack()
+    await waitFor(() => expect(heading().textContent).toBe('Demo screening week'))
+    await phoneBack()
+    await waitFor(() => expect(heading().textContent).toBe('Outreach'))
+  })
+
+  it('takes the history back with the page’s own Back, so the next phone Back leaves Outreach', async () => {
+    renderPage()
+    await casesList()
+    const list = mark()
+    await openCase()
+    await press(screen.getAllByRole('button', { name: 'Back to list' })[0]!)
+    expect(heading().textContent).toBe('Outreach')
+    await waitFor(() => expect(mark()).toBe(list))
+  })
+
+  it('keeps a registration whose link is being sent open on the phone’s Back, and its entry with it', async () => {
+    let answer: (value: unknown) => void = () => {}
+    api.linkExistingOutreachCase.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    renderPage()
+    await casesList()
+    const list = mark()
+    await openCase()
+    const opened = mark()
+    await press(linkOpener())
+    await link(HID, 'Same name and phone as the record')
+    await phoneBack()
+    await waitFor(() => expect(mark()).toBe(opened))
+    expect(heading().textContent).toBe('Patient One')
+    await act(async () => { answer({ ...pendingCase, status: 'identity_resolved', rowVersion: 4 }) })
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Patient linked' })).toBeTruthy())
+    await phoneBack()
+    await waitFor(() => expect(heading().textContent).toBe('Outreach'))
+    expect(mark()).toBe(list)
+  })
+
+  it('comes back to the list as the Outreach tab of the bottom menu is chosen in a registration, unless it must stay', async () => {
+    let answer: (value: unknown) => void = () => {}
+    api.linkExistingOutreachCase.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    renderDept(<><Outreach /><Link to="/ehr" state={{ menu: true }}>Outreach tab</Link></>)
+    await openCase()
+    await press(screen.getByRole('link', { name: 'Outreach tab' }))
+    expect(heading().textContent).toBe('Outreach')
+    await openCase()
+    await press(linkOpener())
+    await link(HID, 'Same name and phone as the record')
+    // A link being sent keeps the registration open.
+    await press(screen.getByRole('link', { name: 'Outreach tab' }))
+    expect(heading().textContent).toBe('Patient One')
+    await act(async () => { answer({ ...pendingCase, status: 'identity_resolved', rowVersion: 4 }) })
+  })
+
+  it('has one way back at the top-left of a registration, and Back to list at its end', async () => {
+    renderPage()
+    await openCase()
+    const [top, end] = screen.getAllByRole('button', { name: 'Back to list' })
+    expect(top!.closest('.hid-ehr-page-title-row')?.contains(heading())).toBe(true)
+    expect(end!.textContent).toBe('Back to list')
+    expect(screen.getByRole('heading', { name: 'Registration' }).compareDocumentPosition(end!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await press(end!)
+    expect(heading().textContent).toBe('Outreach')
+  })
+
+  it('has the way back of New registration at its top-left, before the title', async () => {
+    renderPage()
+    await press(await screen.findByRole('button', { name: 'New registration' }))
+    const back = screen.getByRole('button', { name: 'Back to list' })
+    expect(back.closest('[data-page-title]')?.contains(heading())).toBe(true)
+    expect(back.textContent).toBe('')
+    await press(back)
+    expect(heading().textContent).toBe('Outreach')
+  })
+
+  it('shows Registrations or Campaigns on a phone, chosen at the top, and the phone’s Back comes back to Registrations', async () => {
+    renderPage()
+    const sections = await screen.findByRole('navigation', { name: 'Outreach sections' })
+    const buttons = within(sections).getAllByRole('button')
+    expect(buttons.map(button => button.textContent)).toEqual(['Registrations', 'Campaigns'])
+    const registrations = screen.getByRole('heading', { name: 'Registrations' }).closest('section')!
+    const campaigns = screen.getByRole('heading', { name: 'Campaigns' }).closest('section')!
+    // First in the list's column, above what waits on this device and the lists.
+    expect(sections.compareDocumentPosition(registrations) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(buttons[0]!.getAttribute('aria-pressed')).toBe('true')
+    expect(campaigns.className).toContain('@max-xl:hidden')
+    const list = mark()
+    await press(buttons[1]!)
+    expect(buttons[1]!.getAttribute('aria-pressed')).toBe('true')
+    expect(document.activeElement).toBe(buttons[1])
+    expect(registrations.className).toContain('@max-xl:hidden')
+    expect(campaigns.className).not.toContain('@max-xl:hidden')
+    expect(mark()).not.toBe(list)
+    await phoneBack()
+    await waitFor(() => expect(buttons[0]!.getAttribute('aria-pressed')).toBe('true'))
+    expect(campaigns.className).toContain('@max-xl:hidden')
+  })
+
+  it('has no section switcher with one section to show', async () => {
+    session.permissions = ['outreach.registration.read', 'outreach.registration.write']
+    renderPage()
+    await casesList()
+    expect(screen.queryByRole('navigation', { name: 'Outreach sections' })).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Registrations' }).closest('section')!.className).not.toContain('hidden')
   })
 })

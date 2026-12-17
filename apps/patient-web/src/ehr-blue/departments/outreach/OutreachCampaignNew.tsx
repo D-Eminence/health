@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type MutableRefObject } from 'react'
 import { EhrInput } from '@hid/ui/ehr'
 import { isHidApiError } from '@hid/http'
-import { ArrowLeft } from 'lucide-react'
 import { FormActions, FormPage, Step } from '../../../kasuwa/parts'
 import { Button } from '../../../kasuwa/ui'
+import { useLeaveGuard, type LeaveGuard } from './outreachHistory'
 import { staffApi, type OutreachCampaign } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
 import {
@@ -26,9 +26,11 @@ const SERVICES_ID = 'outreach-campaign-services'
  * day and ends at the end of its last. Outreach takes no Idempotency-Key here, so a create whose answer was lost is
  * not sent again by itself: the list is read again and the person is asked to check it first.
  */
-export function OutreachCampaignNew({ facilityId, onBack, onCreated, onUnsure }: {
+export function OutreachCampaignNew({ facilityId, onBack, onCreated, onUnsure, leaveRef }: {
   readonly facilityId: string
   readonly onBack: () => void
+  /** Where the page asks, as the phone's Back is pressed, whether the view may be left (outreachHistory.ts). */
+  readonly leaveRef?: MutableRefObject<LeaveGuard | null>
   readonly onCreated: (created: OutreachCampaign) => void
   /** No answer came: reads the campaigns again, since this one may be saved. */
   readonly onUnsure: () => void
@@ -81,11 +83,13 @@ export function OutreachCampaignNew({ facilityId, onBack, onCreated, onUnsure }:
 
   const field = (key: CampaignField) => ({ error: problems.errors[key], alert: problems.alert === key, seq: problems.seq })
   const servicesError = problems.errors.services
-  const back = () => { if (!busy) onBack() }
+  const leave = (go: () => void) => { if (!busy) go() }
+  const back = () => leave(onBack)
+  useLeaveGuard(leaveRef, leave)
   return (
     <FormPage title="New campaign"
       description="Plan outreach work. You become the campaign’s first admin: you add the people who work on it, and open and close it."
-      actions={<Button variant="ghost" icon={ArrowLeft} className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} onClick={back}>Back to list</Button>}>
+      back={{ label: 'Back to list', onClick: back, unavailable: busy }}>
       <form className="flex flex-col gap-4" noValidate onSubmit={event => void create(event)}>
         <p className="m-0 text-caption text-ink-3">Fields marked * are required.</p>
         <Step n={1} title="What it is">

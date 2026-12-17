@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MutableRefObject } from 'react'
 import { isHidApiError, isStoppedRequest } from '@hid/http'
 import { EhrInput, EhrSelect, EhrTextarea } from '@hid/ui/ehr'
-import { ArrowLeft } from 'lucide-react'
 import { FormActions, FormPage, Step } from '../../../kasuwa/parts'
 import { Alert, Button } from '../../../kasuwa/ui'
 import { staffApi, type OutreachCampaign, type OutreachCase, type OutreachCaseInput, type OutreachConsentLanguage, type OutreachConsentMethod } from '../../../staff/api'
@@ -10,6 +9,7 @@ import { isOutreachProblem, outreachProblemText } from '../../../outreachProblem
 import { waitReason, waitsForNetwork, waitsForSignIn, type PendingRegistration, type WaitReason } from './offlineQueue'
 import { useFocusById } from '../../../staff/focus'
 import { keepNewRegistration, keptNewRegistration, type NewRegistrationDraft } from './tabMemory'
+import { useLeaveGuard, type LeaveGuard } from './outreachHistory'
 import { errorText } from '../parts/errors'
 import {
   AGE_RANGE, AT_LEAST_THREE, campaignRefusedText, COMPLETE_FIELD, controlProps, CREATE_FAILED, ErrorBox, OutreachField, outreachPhoneAccepted,
@@ -142,7 +142,7 @@ const GROUP_CAMPAIGNS_UNREAD: Readonly<Record<CampaignsUnread, string>> = {
  * before sending (CreateRegistrationCaseDto), and the same command for the same case. The case is then opened, with
  * its next step: linking it to a verified Health ID patient.
  */
-export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, campaignsUnread, attempt, group, keep, healthChecksServed = false, offline = false, onBack, onSending, onCreated }: {
+export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, campaignsUnread, attempt, group, keep, healthChecksServed = false, offline = false, onBack, onSending, onCreated, leaveRef }: {
   readonly facilityId: string
   /**
    * The signed-in account. With it, at an outreach group, what is typed is kept for this tab, account and facility
@@ -183,6 +183,8 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
    */
   readonly offline?: boolean
   readonly onBack: () => void
+  /** Where the page asks, as the phone's Back is pressed, whether the form may be left (outreachHistory.ts). */
+  readonly leaveRef?: MutableRefObject<LeaveGuard | null>
   /** A case is being sent: what the last one said no longer applies. */
   readonly onSending: () => void
   readonly onCreated: (created: OutreachCase) => void
@@ -454,16 +456,18 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
 
   // Unavailable while the case is sent, so its answer (a refusal to correct, or the case made) is not lost. Leaving the
   // form (Cancel or Back to list) means the volunteer is done with it: what this tab kept of it goes too.
-  const back = () => {
+  const leave = (go: () => void) => {
     if (busy) return
     if (keeper) keepNewRegistration(keeper, facilityId, null)
-    onBack()
+    go()
   }
+  const back = () => leave(onBack)
+  useLeaveGuard(leaveRef, leave)
   return (
     <FormPage title="New registration"
       description={group ? 'Register someone you meet at your event, once they agree. They can link their own Health ID to it later.'
         : 'Register someone you meet in the field. They get a temporary record now, and you link it to their Health ID later.'}
-      actions={<Button variant="ghost" icon={ArrowLeft} className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} onClick={back}>Back to list</Button>}>
+      back={{ label: 'Back to list', onClick: back, unavailable: busy }}>
       <form ref={formRef} className="flex flex-col gap-4" noValidate onSubmit={createCase}
         onChange={event => {
           // Typed over or chosen again: a kept value not yet put back no longer applies.

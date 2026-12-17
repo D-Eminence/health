@@ -13,14 +13,14 @@
 import { ageInYears, formatDate } from '@hid/ui/display'
 import type { ComponentProps, ReactNode, Ref } from 'react'
 import { ArrowDown, ArrowUp, CircleAlert, RotateCcw, TriangleAlert } from 'lucide-react'
-import { Alert, Badge, Button, Card, EmptyState, PageHeader, cx, type Icon, type Tone } from './ui'
+import { Alert, Badge, Button, Card, EmptyState, PageHeader, cx, type BackAction, type Icon, type Tone } from './ui'
 import { Modal } from './interactive'
 import type { IllustrationName } from './illustrations'
 
 export function FormPage({ title, description, back, actions, children, titleRef, wide = false }: {
   title: ReactNode; description?: ReactNode
-  /** Back as an arrow before the title; `label` names where it goes: "Back to patients". */
-  back?: { to: string; label: string }; actions?: ReactNode; children: ReactNode
+  /** Back as an arrow before the title; `label` names where it goes: "Back to patients". An address, or a step of the page's own. */
+  back?: { to: string; label: string } | BackAction; actions?: ReactNode; children: ReactNode
   titleRef?: React.Ref<HTMLHeadingElement>; wide?: boolean
 }) {
   return <div data-layout="column" className={cx('mx-auto flex w-full flex-col gap-6', wide ? 'max-w-3xl' : 'max-w-2xl')}>
