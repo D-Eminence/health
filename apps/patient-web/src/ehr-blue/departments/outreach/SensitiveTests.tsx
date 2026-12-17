@@ -212,7 +212,8 @@ export const SENSITIVE_COUNSELLOR_NEEDED = 'Enter the name of the person who did
 export const SENSITIVE_TRAINED_NEEDED = 'An HIV, syphilis, hepatitis B or hepatitis C result can be saved only when the person who tested and counselled is trained to do it (for HIV: a trained HTS provider). Tick once they are. If no one trained is here, choose Not done and refer them for testing.'
 /** Under the age of consent (18, confirmed by the clinical lead): a parent or legal guardian agrees; no other exception. */
 export const SENSITIVE_MINOR_CONSENT = `They are under ${SENSITIVE_TEST_CONSENT_AGE}: their parent or legal guardian agrees for them. A caregiver who isn’t their legal guardian can’t agree.`
-export const SENSITIVE_MINOR_REFER = 'If no parent or legal guardian is here, don’t test them: refer them to an adolescent-friendly testing service.'
+/** Ends with the clinical lead's own sentence (sign-off, 17 Dec 2026). */
+export const SENSITIVE_MINOR_REFER = 'If no parent or legal guardian is here, don’t test them. Refer to an adolescent-friendly testing service.'
 export const SENSITIVE_UNCHANGED = 'Nothing has changed since these results were saved.'
 export const SENSITIVE_WHO_SEES = 'Only the team that recorded them and clinicians can see these results. They are not kept on this device, printed on the slip or exported.'
 /** Where a save with no signal is kept on this device (Health ID Outreach's own site). */

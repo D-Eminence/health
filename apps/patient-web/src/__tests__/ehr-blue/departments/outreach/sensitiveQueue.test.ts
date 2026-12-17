@@ -11,7 +11,7 @@ import {
   useOutreachQueue,
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import {
-  attachSensitive, deliverSensitive, indexedDbSensitiveStore, keepSensitiveTests, memorySensitiveStore, rebaseSensitive, removeSensitiveEntriesFor,
+  attachSensitive, deliverSensitive, incompleteNamed, indexedDbSensitiveStore, keepSensitiveTests, memorySensitiveStore, rebaseSensitive, removeSensitiveEntriesFor,
   sameTestResult, sensitiveEntriesLeftFor, sensitiveKeptFor, sensitiveWaitingText, SENSITIVE_COUNSELLOR_REFUSED, SENSITIVE_INVALID, SENSITIVE_ORPHANED,
   setOutreachSensitiveStore, type SensitiveStore,
 } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
@@ -255,6 +255,16 @@ describe('sensitive results kept on the phone', () => {
     expect(await deliverSensitive(store, other.entry)).toEqual({ kind: 'refused', refusal: SENSITIVE_INVALID })
     expect(reports.sent()).not.toMatch(/Demo|hiv|syphilis/i)
     reports.stop()
+  })
+
+  it('reads a field as missing only from OUTREACH_SENSITIVE_TEST_INCOMPLETE (review nit)', () => {
+    const named = { code: 'OUTREACH_SENSITIVE_TEST_INCOMPLETE', details: { test: 'hiv', field: 'counsellorName' } }
+    expect(incompleteNamed(new HidApiError(422, 'x', named))).toEqual({ field: 'counsellorName', test: 'hiv' })
+    for (const code of ['OUTREACH_SENSITIVE_TEST_RESULT_INVALID', 'VALIDATION_FAILED']) {
+      expect(incompleteNamed(new HidApiError(422, 'x', { ...named, code }))).toBeNull()
+    }
+    expect(incompleteNamed(new Error('OUTREACH_SENSITIVE_TEST_INCOMPLETE'))).toBeNull()
+    expect(incompleteNamed(new HidApiError(422, 'x', { code: 'OUTREACH_SENSITIVE_TEST_INCOMPLETE' }))).toBeNull()
   })
 
   it('compares who tested and counselled, and the tick, test by test; one kept or answered without them is as not given', () => {

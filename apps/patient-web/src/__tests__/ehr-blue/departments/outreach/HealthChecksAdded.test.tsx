@@ -360,7 +360,9 @@ describe('Sensitive tests', () => {
     write(/Tested by/, 'Demo Tester')
     // A parent or legal guardian only, no "mature minor" exception; with none there, an adolescent-friendly service.
     expect(within(region()).getByText(`${SENSITIVE_MINOR_CONSENT} ${SENSITIVE_MINOR_REFER}`)).toBeTruthy()
-    expect(SENSITIVE_MINOR_REFER).toBe('If no parent or legal guardian is here, don’t test them: refer them to an adolescent-friendly testing service.')
+    // Ends with the clinical lead's own sentence (sign-off, 17 Dec 2026), word for word.
+    expect(SENSITIVE_MINOR_REFER).toBe('If no parent or legal guardian is here, don’t test them. Refer to an adolescent-friendly testing service.')
+    expect(SENSITIVE_MINOR_REFER.endsWith('Refer to an adolescent-friendly testing service.')).toBe(true)
     expect(within(region()).getByRole('option', { name: 'Their parent or legal guardian agreed' })).toBeTruthy()
     expect(within(region()).queryByText(/mature minor/i)).toBeNull()
     pick(/Who agreed/, 'self')
@@ -559,6 +561,10 @@ describe('Sensitive tests', () => {
       renderChecks({ keepOffline: true, accountId: 'staff-demo-1', sex: 'male', keepSensitive: true })
       await waitFor(() => expect(resultBox('Syphilis rapid test').value).toBe('reactive'))
       expect(within(region()).getByText(SENSITIVE_WAITING)).toBeTruthy()
+      // Who tested and counselled, and the tick, come back from what is kept: not typed again (review nit).
+      expect((within(region()).getByRole('textbox', { name: /Tested and counselled by/ }) as HTMLInputElement).value).toBe('Demo Counsellor')
+      expect(trained().checked).toBe(true)
+      expect((within(region()).getByRole('textbox', { name: /Tested by/ }) as HTMLInputElement).value).toBe('Demo Tester')
     })
 
     it('takes results for a registration still on the phone, kept until it is sent', async () => {
@@ -755,6 +761,57 @@ describe('Sensitive tests', () => {
       expect.objectContaining({ test: 'anti_hcv', result: 'non_reactive', testerName: 'Demo Tester', counsellorName: 'Demo Tester', testerTrained: true }),
     ])
     expect(api.saveOutreachSensitiveTests.mock.calls[1]![3].version).toBe(1)
+  })
+
+  it('keeps who tested and counselled to 100 characters (review nit)', async () => {
+    session.permissions = [READ, WRITE]
+    offering(['syphilis'])
+    api.saveOutreachSensitiveTests.mockResolvedValue(savedSensitive(1, [row('syphilis', {})]))
+    renderChecks({ sex: 'male' })
+    await waitFor(() => expect(test('Syphilis rapid test')).toBeTruthy())
+    result('Syphilis rapid test', 'non_reactive')
+    await tickIn('Syphilis rapid test', 'They agreed to this test')
+    write(/Tested by/, 'Demo Tester')
+    await counsel()
+    pick(/Who agreed/, 'self')
+    // Set past the input's maxLength (as a paste or an older browser can): still refused before it is sent.
+    write(/Tested and counselled by/, 'C'.repeat(101))
+    await press(saveResults())
+    await waitFor(() => expect(document.activeElement).toBe(within(region()).getByRole('textbox', { name: /Tested and counselled by/ })))
+    expect(within(region()).getByText('Keep the name to 100 characters.')).toBeTruthy()
+    expect(api.saveOutreachSensitiveTests).not.toHaveBeenCalled()
+    write(/Tested and counselled by/, 'C'.repeat(100))
+    await press(saveResults())
+    await waitFor(() => expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(1))
+    expect(api.saveOutreachSensitiveTests.mock.calls[0]![2]).toEqual([expect.objectContaining({ test: 'syphilis', counsellorName: 'C'.repeat(100) })])
+  })
+
+  it('only OUTREACH_SENSITIVE_TEST_INCOMPLETE lands on a field: another refusal naming one is said in fixed words (review nit)', async () => {
+    session.permissions = [READ, WRITE]
+    offering(['hiv'])
+    renderChecks({ sex: 'male' })
+    await waitFor(() => expect(test('HIV rapid test')).toBeTruthy())
+    result('HIV rapid test', 'non_reactive')
+    await tickIn('HIV rapid test', 'Pre-test counselling given')
+    await tickIn('HIV rapid test', 'They agreed to this test')
+    write(/Tested by/, 'Demo Tester')
+    await counsel()
+    pick(/Who agreed/, 'self')
+    const refusals = [
+      new HidApiError(422, 'x', { code: 'OUTREACH_SENSITIVE_TEST_RESULT_INVALID', details: { test: 'hiv', field: 'testerTrained' } }),
+      new HidApiError(422, 'x', { code: 'VALIDATION_FAILED', details: { test: 'hiv', field: 'counsellorName' } }),
+      new HidApiError(422, 'x', { code: 'OUTREACH_SENSITIVE_TEST_RESULT_INVALID', details: { test: 'hiv', field: 'result' } }),
+    ]
+    for (const [index, refusal] of refusals.entries()) {
+      api.saveOutreachSensitiveTests.mockRejectedValueOnce(refusal)
+      await press(saveResults())
+      await waitFor(() => expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(index + 1))
+      expect(await within(region()).findByText(SENSITIVE_INVALID)).toBeTruthy()
+      expect(within(region()).queryByText(SENSITIVE_TRAINED_NEEDED)).toBeNull()
+      expect(within(region()).queryByText(SENSITIVE_COUNSELLOR_NEEDED)).toBeNull()
+      expect(document.activeElement).not.toBe(trained())
+      expect(document.activeElement).not.toBe(within(region()).getByRole('textbox', { name: /Tested and counselled by/ }))
+    }
   })
 
   it('a refusal naming who tested and counselled, or the tick, is said on that field, which takes focus (422 OUTREACH_SENSITIVE_TEST_INCOMPLETE)', async () => {
