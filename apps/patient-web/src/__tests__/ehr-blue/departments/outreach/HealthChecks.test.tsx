@@ -881,7 +881,7 @@ describe('Health checks saved anyway (owner, 14 Nov 2026: "without input info li
   })
 })
 
-describe('Blood group (owner, 14 Nov 2026), kept at the start of Outcome or advice; genotype is a sensitive test since 0223', () => {
+describe('Blood group (owner, 14 Nov 2026), kept at the start of Outcome or advice; genotype is a sensitive test since 0171', () => {
   it('saves "Blood group: O+." before the advice, reads it back into its box, and has no genotype choice', async () => {
     api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { outcome: 'Blood group: O+. Drink water.' }) })
     renderChecks()

@@ -9,9 +9,11 @@ import type { OutreachCase } from '../../../staff/api'
  * - Health ID by email (0119): registrations carry `healthId`.
  * - Health ID with no email (0120): registrations carry `healthIdStatus`, unless its route answered 404 (not served),
  *   which then holds for the session.
- * - Health check fields added since 0118 (0222): the screening read's `offers.fields`, as last read (a later read
+ * - Health check fields added since 0118 (0170): the screening read's `offers.fields`, as last read (a later read
  *   replaces it, so a field Outreach stops offering goes). Kept for "No signal" mode too (offlineStart.ts), so a device
- *   that starts with no signal shows the fields Outreach took. Never the sensitive tests, which need signal.
+ *   that starts with no signal shows the fields Outreach took. Never the sensitive tests: which tests Outreach offers
+ *   is kept apart (HealthChecks.tsx's sensitiveOfferedFor, codes only, and "No signal" mode's facts on Health ID
+ *   Outreach's own site), and their results only in sensitiveQueue.ts until sent.
  *
  * Each is true once seen (served), false while only answers without it have been seen, and undefined while nothing
  * has been seen. Copy only: Outreach decides what it takes.

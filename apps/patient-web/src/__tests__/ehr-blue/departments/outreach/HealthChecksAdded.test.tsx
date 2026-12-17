@@ -12,15 +12,16 @@ import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tab
 import {
   RAPID_TEST, SENSITIVE_CLASH, SENSITIVE_HINTS, SENSITIVE_KEPT, SENSITIVE_KEPT_AFTER_REGISTRATION, SENSITIVE_KEPT_PAGE, SENSITIVE_KEPT_UNAVAILABLE,
   SENSITIVE_NEEDS_SIGNAL, SENSITIVE_NOTHING, SENSITIVE_SAVED, SENSITIVE_SENT, SENSITIVE_TEST_OFF, SENSITIVE_UNCHANGED, SENSITIVE_WAITING, SENSITIVE_WHO_SEES,
-  SENSITIVE_WHO_SEES_KEPT, sensitiveHints,
+  SENSITIVE_WHO_SEES_KEPT, sensitiveHints, SENSITIVE_COUNSELLOR_NEEDED, SENSITIVE_TRAINED_NEEDED, SENSITIVE_TRAINED_LABEL, SENSITIVE_MINOR_CONSENT,
+  SENSITIVE_MINOR_REFER, SENSITIVE_INVALID,
 } from '../../../../ehr-blue/departments/outreach/SensitiveTests'
 import { memorySensitiveStore, setOutreachSensitiveStore, type SensitiveStore } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { SAFEGUARDING_TEXT, SENSITIVE_TEST_NOTICE_VERSION } from '../../../../outreachTerms'
 import { listenForReports } from '../../../reports'
 
 /*
- * The health checks outreach-api 0222 added, on the Health checks form only where Outreach offers them (an older
- * Outreach is never sent their keys), and the sensitive tests of 0223: their own section, only for the tests switched on
+ * The health checks outreach-api 0170 added, on the Health checks form only where Outreach offers them (an older
+ * Outreach is never sent their keys), and the sensitive tests of 0171: their own section, only for the tests switched on
  * and a membership that may read them, online only, never kept on this device. Fictional data only.
  */
 
@@ -52,10 +53,12 @@ const ADDED_NULLS = { respiratoryRate: null, spo2Percent: null, haemoglobinGDl: 
 const FIELDS = Object.keys(ADDED_NULLS)
 const saved = (version: number, values: Record<string, unknown>) => ({ ...NULLS, ...values, caseId: CASE_ID, version,
   recordedAt: '2026-12-17T09:30:00.000Z', recordedByMembershipId: 'membership-demo-1', updatedAt: '2026-12-17T09:30:00.000Z' })
-/** One sensitive test as Outreach holds it (0223), agreed by the person themselves unless given otherwise. */
+/** One sensitive test as Outreach holds it (0171), agreed by the person themselves unless given otherwise. */
 const row = (test: string, values: Record<string, unknown>) => ({
   test, result: 'non_reactive', consented: true, consentMethod: 'self', guardianName: null, hivPretestCounselled: test === 'hiv' ? true : null,
   repeatedAfterInvalid: false, resultGivenInPerson: null, posttestCounselled: null, referredTo: null, testerName: 'Demo Tester',
+  counsellorName: ['hiv', 'syphilis', 'hbsag', 'anti_hcv'].includes(test) ? 'Demo Counsellor' : null,
+  testerTrained: ['hiv', 'syphilis', 'hbsag', 'anti_hcv'].includes(test) ? true : null,
   consentNoticeVersion: SENSITIVE_TEST_NOTICE_VERSION, recordedAt: '2026-12-17T09:40:00.000Z', updatedAt: '2026-12-17T09:40:00.000Z', ...values,
 })
 /** Outreach's answer (GET and PUT): the set, null before any is saved. */
@@ -226,6 +229,12 @@ describe('Sensitive tests', () => {
   const tickIn = (label: string, name: RegExp | string) => act(() => { fireEvent.click(within(test(label)).getByRole('checkbox', { name })) })
   const saveResults = () => within(region()).getByRole('button', { name: 'Save results' })
   const offering = (tests: string[]) => api.outreachScreening.mockResolvedValue({ screening: null, offers: { fields: [], sensitiveTests: tests } })
+  const trained = () => within(region()).getByRole('checkbox', { name: SENSITIVE_TRAINED_LABEL }) as HTMLInputElement
+  /** Who tested and counselled, and the tick that they are trained (an HIV, syphilis, hepatitis B or C result). */
+  const counsel = async () => {
+    write(/Tested and counselled by/, ' Demo   Counsellor ')
+    await act(() => { fireEvent.click(trained()) })
+  }
 
   it('is not on the page with every test switched off, or without outreach.sensitive-test.read', async () => {
     session.permissions = ['outreach.registration.read', 'outreach.registration.write', READ, WRITE]
@@ -275,9 +284,11 @@ describe('Sensitive tests', () => {
     result('HIV rapid test', 'reactive')
     expect(within(test('HIV rapid test')).getByText(SENSITIVE_HINTS.hivReactive)).toBeTruthy()
     result('Hepatitis A rapid test (IgM)', 'reactive')
-    expect(within(test('Hepatitis A rapid test (IgM)')).getByText('See a clinician today.')).toBeTruthy()
+    expect(within(test('Hepatitis A rapid test (IgM)')).getByText('See a clinician today (recent hepatitis A infection).')).toBeTruthy()
+    expect(within(test('Hepatitis A rapid test (IgM)')).queryByText(SENSITIVE_HINTS.confirm)).toBeNull()
     result('Genotype', 'SS')
     expect(within(test('Genotype')).getByText('Refer to a sickle cell clinic.')).toBeTruthy()
+    expect(within(test('Genotype')).getByText(SENSITIVE_HINTS.genotypeScreening)).toBeTruthy()
     result('Hepatitis B rapid test (HBsAg)', 'not_done')
     await press(saveResults())
     expect(within(test('HIV rapid test')).getByText(/An HIV result can be recorded only after pre-test counselling/)).toBeTruthy()
@@ -288,7 +299,11 @@ describe('Sensitive tests', () => {
     expect(within(test('Hepatitis B rapid test (HBsAg)')).queryByText(/Tick once they agreed/)).toBeNull()
     expect(within(test('Genotype')).queryByRole('checkbox', { name: /in person/ })).toBeNull()
     expect(within(region()).getByText('Enter the name of the person doing these tests.')).toBeTruthy()
+    // An HIV result names who tested and counselled, with the tick that they are trained (the clinical lead's sign-off).
+    expect(within(region()).getByText(SENSITIVE_COUNSELLOR_NEEDED)).toBeTruthy()
+    expect(within(region()).getByText(SENSITIVE_TRAINED_NEEDED)).toBeTruthy()
     expect(api.saveOutreachSensitiveTests).not.toHaveBeenCalled()
+    await counsel()
     await tickIn('HIV rapid test', 'Pre-test counselling given')
     await tickIn('HIV rapid test', 'They agreed to this test')
     await tickIn('HIV rapid test', 'Result given to them in person')
@@ -308,11 +323,14 @@ describe('Sensitive tests', () => {
     const [facility, caseId, body, how] = api.saveOutreachSensitiveTests.mock.calls[0]!
     expect([facility, caseId]).toEqual([GROUP_ID, CASE_ID])
     const agreed = { consented: true, consentMethod: 'self', guardianName: null, consentNoticeVersion: SENSITIVE_TEST_NOTICE_VERSION, testerName: 'Demo Tester',
-      repeatedAfterInvalid: false }
+      repeatedAfterInvalid: false, counsellorName: null, testerTrained: null }
     expect(body).toEqual([
-      { ...agreed, test: 'hiv', result: 'reactive', hivPretestCounselled: true, resultGivenInPerson: true, posttestCounselled: true, referredTo: 'Demo ART clinic' },
+      { ...agreed, test: 'hiv', result: 'reactive', hivPretestCounselled: true, resultGivenInPerson: true, posttestCounselled: true, referredTo: 'Demo ART clinic',
+        counsellorName: 'Demo Counsellor', testerTrained: true },
+      // Not done, and tests other than HIV, syphilis and hepatitis B and C: no one named, no tick.
       { test: 'hbsag', result: 'not_done', consented: false, consentMethod: null, guardianName: null, consentNoticeVersion: null, testerName: 'Demo Tester',
-        repeatedAfterInvalid: false, hivPretestCounselled: null, resultGivenInPerson: null, posttestCounselled: null, referredTo: null },
+        repeatedAfterInvalid: false, hivPretestCounselled: null, resultGivenInPerson: null, posttestCounselled: null, referredTo: null,
+        counsellorName: null, testerTrained: null },
       { ...agreed, test: 'anti_hav_igm', result: 'reactive', hivPretestCounselled: null, resultGivenInPerson: true, posttestCounselled: true, referredTo: 'Demo clinic' },
       { ...agreed, test: 'genotype', result: 'SS', hivPretestCounselled: null, resultGivenInPerson: null, posttestCounselled: null, referredTo: null },
     ])
@@ -323,7 +341,7 @@ describe('Sensitive tests', () => {
     expect(api.saveOutreachScreening).not.toHaveBeenCalled()
   })
 
-  it('under the age of consent, needs a parent or guardian, and says a pregnancy or STI result follows the safeguarding policy', async () => {
+  it('under the age of consent (18), needs a parent or legal guardian, and says a pregnancy or STI result follows the safeguarding policy', async () => {
     session.permissions = [READ, WRITE]
     offering(['pregnancy', 'syphilis'])
     api.saveOutreachSensitiveTests.mockResolvedValue(savedSensitive(1, [row('pregnancy', { result: 'positive' })]))
@@ -340,13 +358,19 @@ describe('Sensitive tests', () => {
     for (const name of ['They agreed to this test', 'Result given to them in person', 'Post-test counselling given']) await tickIn('Urine pregnancy test', name)
     fireEvent.change(within(test('Urine pregnancy test')).getByRole('textbox', { name: /Referred to/ }), { target: { value: 'Demo antenatal clinic' } })
     write(/Tested by/, 'Demo Tester')
+    // A parent or legal guardian only, no "mature minor" exception; with none there, an adolescent-friendly service.
+    expect(within(region()).getByText(`${SENSITIVE_MINOR_CONSENT} ${SENSITIVE_MINOR_REFER}`)).toBeTruthy()
+    expect(SENSITIVE_MINOR_REFER).toBe('If no parent or legal guardian is here, don’t test them: refer them to an adolescent-friendly testing service.')
+    expect(within(region()).getByRole('option', { name: 'Their parent or legal guardian agreed' })).toBeTruthy()
+    expect(within(region()).queryByText(/mature minor/i)).toBeNull()
     pick(/Who agreed/, 'self')
     await press(saveResults())
-    expect(within(region()).getByText('They are under 18: their parent or guardian agrees for them.')).toBeTruthy()
+    expect(within(region()).getByText(SENSITIVE_MINOR_CONSENT)).toBeTruthy()
+    expect(SENSITIVE_MINOR_CONSENT).toBe('They are under 18: their parent or legal guardian agrees for them. A caregiver who isn’t their legal guardian can’t agree.')
     pick(/Who agreed/, 'guardian')
     await press(saveResults())
-    expect(within(region()).getByText('Enter the name of the parent or guardian who agreed.')).toBeTruthy()
-    write(/Parent or guardian’s name/, 'Demo Guardian')
+    expect(within(region()).getByText('Enter the name of the parent or legal guardian who agreed.')).toBeTruthy()
+    write(/Parent or legal guardian’s name/, 'Demo Guardian')
     await press(saveResults())
     await waitFor(() => expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(1))
     expect(api.saveOutreachSensitiveTests.mock.calls[0]![2]).toEqual([
@@ -362,12 +386,24 @@ describe('Sensitive tests', () => {
     expect(sensitiveHints('hbsag', 'non_reactive', false)).toEqual(['Advise hepatitis B vaccination.'])
     expect(sensitiveHints('hbsag', 'reactive', false)).toEqual([SENSITIVE_HINTS.confirm, SENSITIVE_HINTS.hbsagReactive])
     expect(sensitiveHints('anti_hcv', 'reactive', false)).toEqual([SENSITIVE_HINTS.confirm, SENSITIVE_HINTS.hcvReactive])
-    expect(sensitiveHints('anti_hav_igm', 'reactive', false)).toEqual(['See a clinician today.'])
+    expect(sensitiveHints('anti_hav_igm', 'reactive', false)).toEqual(['See a clinician today (recent hepatitis A infection).'])
     expect(sensitiveHints('syphilis', 'reactive', false, { sex: 'male' })).toEqual([SENSITIVE_HINTS.confirm, SENSITIVE_HINTS.syphilisReactive])
     expect(sensitiveHints('syphilis', 'reactive', false, { sex: 'female' })).toEqual([SENSITIVE_HINTS.confirm, SENSITIVE_HINTS.syphilisMaybePregnant, SENSITIVE_HINTS.syphilisReactive])
-    expect(sensitiveHints('genotype', 'AS', false)).toEqual(['Carrier: give genetic counselling advice (to confirm with the clinical lead).'])
-    expect(sensitiveHints('genotype', 'SC', false)).toEqual(['Refer to a sickle cell clinic.'])
-    expect(sensitiveHints('genotype', 'AA', false)).toEqual([])
+    // Genotype (the clinical lead's sign-off): advice by result, always that it is a screening result, and at age 0 the infant note.
+    const screening = SENSITIVE_HINTS.genotypeScreening
+    expect(screening).toBe('An outreach genotype is a screening result. SS and SC are confirmed at the clinic. AS and AC need a lab test (electrophoresis or HPLC) before anyone relies on them, for example for a partner’s choice.')
+    expect(sensitiveHints('genotype', 'AS', false)).toEqual(['Carrier: give genetic counselling advice.', screening])
+    expect(sensitiveHints('genotype', 'AC', false)).toEqual(['Carrier: give genetic counselling advice.', screening])
+    expect(sensitiveHints('genotype', 'SS', false)).toEqual(['Refer to a sickle cell clinic.', screening])
+    expect(sensitiveHints('genotype', 'SC', false)).toEqual(['Refer to a sickle cell clinic.', screening])
+    expect(sensitiveHints('genotype', 'CC', false)).toEqual([
+      'See a clinician: haemoglobin C disease (not sickle cell, but it can cause anaemia). Give genetic counselling advice too.', screening])
+    expect(sensitiveHints('genotype', 'AA', false)).toEqual([screening])
+    expect(sensitiveHints('genotype', 'AA', false, { ageYears: 0 })).toEqual([screening, 'Under 6 months a result can mislead: repeat after 6 months or confirm at the clinic.'])
+    expect(sensitiveHints('genotype', 'SS', false, { ageYears: 1 })).not.toContain(SENSITIVE_HINTS.genotypeInfant)
+    expect(sensitiveHints('genotype', 'not_done', false, { ageYears: 0 })).toEqual([])
+    expect(sensitiveHints('genotype', 'invalid', false)).toEqual([SENSITIVE_HINTS.invalid])
+    expect(Object.values(SENSITIVE_HINTS).join(' ')).not.toMatch(/to confirm/)
     expect(sensitiveHints('hiv', 'reactive', false, { ageYears: 17 })).toContain(SAFEGUARDING_TEXT)
     expect(sensitiveHints('anti_hav_igm', 'reactive', false, { ageYears: 17 })).not.toContain(SAFEGUARDING_TEXT)
     expect(SENSITIVE_HINTS.pregnancyPositive).toMatch(/pain or bleeding.*same day/)
@@ -390,11 +426,13 @@ describe('Sensitive tests', () => {
     result('Hepatitis B rapid test (HBsAg)', 'non_reactive')
     await tickIn('Hepatitis B rapid test (HBsAg)', 'They agreed to this test')
     write(/Tested by/, 'Demo Tester')
+    await counsel()
     pick(/Who agreed/, 'self')
     await press(saveResults())
     await waitFor(() => expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(1))
     const [, , body, how] = api.saveOutreachSensitiveTests.mock.calls[0]!
-    expect(body).toEqual([expect.objectContaining({ test: 'hbsag', result: 'non_reactive', testerName: 'Demo Tester', consentMethod: 'self' })])
+    expect(body).toEqual([expect.objectContaining({ test: 'hbsag', result: 'non_reactive', testerName: 'Demo Tester', consentMethod: 'self',
+      counsellorName: 'Demo Counsellor', testerTrained: true })])
     expect(how.version).toBe(3)
   })
 
@@ -404,7 +442,7 @@ describe('Sensitive tests', () => {
     api.outreachSensitiveTests.mockResolvedValue(savedSensitive(1, [row('hiv', { result: 'non_reactive' })]))
     renderChecks()
     await waitFor(() => expect(within(region()).getByText(/HIV rapid test:/)).toBeTruthy())
-    expect(within(region()).getByText(/Non-reactive\. Tested by Demo Tester\./)).toBeTruthy()
+    expect(within(region()).getByText(/Non-reactive\. Tested by Demo Tester\. Tested and counselled by Demo Counsellor, trained to do it\./)).toBeTruthy()
     expect(within(region()).queryByRole('button', { name: 'Save results' })).toBeNull()
     expect(within(region()).queryByRole('combobox')).toBeNull()
   })
@@ -426,6 +464,7 @@ describe('Sensitive tests', () => {
     result('Syphilis rapid test', 'non_reactive')
     await tickIn('Syphilis rapid test', 'They agreed to this test')
     write(/Tested by/, 'Demo Tester')
+    await counsel()
     pick(/Who agreed/, 'self')
     await press(saveResults())
     expect(await within(region()).findByText(SENSITIVE_NEEDS_SIGNAL)).toBeTruthy()
@@ -452,6 +491,7 @@ describe('Sensitive tests', () => {
       for (const name of ['They agreed to this test', 'Result given to them in person', 'Post-test counselling given']) await tickIn('Syphilis rapid test', name)
       fireEvent.change(within(test('Syphilis rapid test')).getByRole('textbox', { name: /Referred to/ }), { target: { value: 'Demo clinic' } })
       write(/Tested by/, 'Demo Tester')
+      await counsel()
       pick(/Who agreed/, 'self')
     }
     const leaks = () => [JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage })].join('\n')
@@ -476,11 +516,13 @@ describe('Sensitive tests', () => {
       const [kept, ...more] = await sensitive.list()
       expect(more).toEqual([])
       expect(kept).toMatchObject({ accountId: 'staff-demo-1', facilityId: GROUP_ID, target: { caseId: CASE_ID }, state: 'waiting', baseVersion: null })
-      expect(kept!.tests).toEqual([expect.objectContaining({ test: 'syphilis', result: 'reactive', referredTo: 'Demo clinic' })])
+      // Kept with who tested and counselled, and the tick, as Outreach needs them.
+      expect(kept!.tests).toEqual([expect.objectContaining({ test: 'syphilis', result: 'reactive', referredTo: 'Demo clinic', counsellorName: 'Demo Counsellor',
+        testerTrained: true })])
       // Never mixed into the health checks, web storage or error reports.
       expect(await checksStore.list()).toEqual([])
-      expect(leaks()).not.toMatch(/reactive|syphilis|Demo Tester|Demo clinic/i)
-      expect(reports.sent()).not.toMatch(/reactive|syphilis|Demo Tester|Demo clinic/i)
+      expect(leaks()).not.toMatch(/reactive|syphilis|Demo Tester|Demo Counsellor|Demo clinic/i)
+      expect(reports.sent()).not.toMatch(/reactive|syphilis|Demo Tester|Demo Counsellor|Demo clinic/i)
       first.unmount()
 
       // Opened again with signal: sent with the same key (saved once), then read.
@@ -581,6 +623,7 @@ describe('Sensitive tests', () => {
     result('Syphilis rapid test', 'non_reactive')
     await tickIn('Syphilis rapid test', 'They agreed to this test')
     write(/Tested by/, 'Demo Tester')
+    await counsel()
     pick(/Who agreed/, 'self')
     await press(saveResults())
     expect(await within(region()).findByText(SENSITIVE_TEST_OFF)).toBeTruthy()
@@ -635,6 +678,7 @@ describe('Sensitive tests', () => {
     result('Syphilis rapid test', 'non_reactive')
     await tickIn('Syphilis rapid test', 'They agreed to this test')
     write(/Tested by/, 'Demo Tester')
+    await counsel()
     pick(/Who agreed/, 'self')
     await press(saveResults())
     expect(await within(region()).findByText(SENSITIVE_NEEDS_SIGNAL)).toBeTruthy()
@@ -659,7 +703,91 @@ describe('Sensitive tests', () => {
     await waitFor(() => expect(test('HIV rapid test')).toBeTruthy())
     result('HIV rapid test', 'non_reactive')
     write(/Tested by/, 'Demo Tester')
+    await counsel()
     await press(saveResults())
     await waitFor(() => expect(document.activeElement).toBe(within(test('HIV rapid test')).getByRole('checkbox', { name: 'Pre-test counselling given' })))
+  })
+
+  it('without who tested and counselled, or the tick that they are trained, an HIV, syphilis or hepatitis B or C result is not saved (sign-off, blocking)', async () => {
+    session.permissions = [READ, WRITE]
+    offering(['syphilis', 'anti_hcv', 'genotype'])
+    const first = [row('syphilis', { result: 'not_done', consented: false, consentMethod: null, consentNoticeVersion: null, counsellorName: null,
+      testerTrained: null }), row('genotype', { result: 'AA' })]
+    api.saveOutreachSensitiveTests.mockResolvedValueOnce(savedSensitive(1, first))
+    api.saveOutreachSensitiveTests.mockResolvedValueOnce(savedSensitive(2, [...first, row('anti_hcv', { counsellorName: 'Demo Tester' })]))
+    renderChecks({ sex: 'male' })
+    await waitFor(() => expect(test('Syphilis rapid test')).toBeTruthy())
+    // Asked wherever such a test is drawn, below Tested by.
+    expect(within(region()).getByRole('textbox', { name: /Tested and counselled by/ })).toBeTruthy()
+    expect(trained().checked).toBe(false)
+    // A genotype alone, or a Not done, needs neither.
+    result('Genotype', 'AA')
+    await tickIn('Genotype', 'They agreed to this test')
+    result('Syphilis rapid test', 'not_done')
+    write(/Tested by/, 'Demo Tester')
+    pick(/Who agreed/, 'self')
+    await press(saveResults())
+    await waitFor(() => expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(1))
+    expect(api.saveOutreachSensitiveTests.mock.calls[0]![2]).toEqual([
+      expect.objectContaining({ test: 'syphilis', result: 'not_done', counsellorName: null, testerTrained: null }),
+      expect.objectContaining({ test: 'genotype', result: 'AA', counsellorName: null, testerTrained: null }),
+    ])
+    // A hepatitis C result: the name is asked first, and takes focus; then the tick, in plain words.
+    expect(await within(region()).findByText(SENSITIVE_SAVED)).toBeTruthy()
+    result('Hepatitis C rapid test (anti-HCV)', 'non_reactive')
+    await tickIn('Hepatitis C rapid test (anti-HCV)', 'They agreed to this test')
+    write(/Tested by/, 'Demo Tester')
+    pick(/Who agreed/, 'self')
+    await press(saveResults())
+    await waitFor(() => expect(document.activeElement).toBe(within(region()).getByRole('textbox', { name: /Tested and counselled by/ })))
+    expect(within(region()).getByText(SENSITIVE_COUNSELLOR_NEEDED)).toBeTruthy()
+    write(/Tested and counselled by/, 'Demo Tester')
+    await press(saveResults())
+    await waitFor(() => expect(document.activeElement).toBe(trained()))
+    expect(within(region()).getByText(SENSITIVE_TRAINED_NEEDED)).toBeTruthy()
+    expect(SENSITIVE_TRAINED_LABEL).toBe('They are trained to test and counsel for this (for HIV: a trained HTS provider)')
+    expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(1)
+    await act(() => { fireEvent.click(trained()) })
+    await press(saveResults())
+    await waitFor(() => expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(2))
+    // The same person may test and counsel.
+    expect(api.saveOutreachSensitiveTests.mock.calls[1]![2]).toEqual([
+      expect.objectContaining({ test: 'anti_hcv', result: 'non_reactive', testerName: 'Demo Tester', counsellorName: 'Demo Tester', testerTrained: true }),
+    ])
+    expect(api.saveOutreachSensitiveTests.mock.calls[1]![3].version).toBe(1)
+  })
+
+  it('a refusal naming who tested and counselled, or the tick, is said on that field, which takes focus (422 OUTREACH_SENSITIVE_TEST_INCOMPLETE)', async () => {
+    session.permissions = [READ, WRITE]
+    offering(['hiv'])
+    renderChecks({ sex: 'male' })
+    await waitFor(() => expect(test('HIV rapid test')).toBeTruthy())
+    result('HIV rapid test', 'non_reactive')
+    await tickIn('HIV rapid test', 'Pre-test counselling given')
+    await tickIn('HIV rapid test', 'They agreed to this test')
+    write(/Tested by/, 'Demo Tester')
+    await counsel()
+    pick(/Who agreed/, 'self')
+    api.saveOutreachSensitiveTests.mockRejectedValueOnce(new HidApiError(422, 'Tick that Demo Counsellor is trained', {
+      code: 'OUTREACH_SENSITIVE_TEST_INCOMPLETE', details: { test: 'hiv', field: 'testerTrained' } }))
+    await press(saveResults())
+    await waitFor(() => expect(document.activeElement).toBe(trained()))
+    expect(within(region()).getByText(SENSITIVE_TRAINED_NEEDED)).toBeTruthy()
+    expect(within(region()).queryByText(/Tick that Demo Counsellor/)).toBeNull()
+    api.saveOutreachSensitiveTests.mockRejectedValueOnce(new HidApiError(422, 'x', {
+      code: 'OUTREACH_SENSITIVE_TEST_INCOMPLETE', details: { test: 'hiv', field: 'counsellorName' } }))
+    await press(saveResults())
+    await waitFor(() => expect(document.activeElement).toBe(within(region()).getByRole('textbox', { name: /Tested and counselled by/ })))
+    expect(within(region()).getByText(SENSITIVE_COUNSELLOR_NEEDED)).toBeTruthy()
+    // A test's own field, named with its test.
+    api.saveOutreachSensitiveTests.mockRejectedValueOnce(new HidApiError(422, 'x', {
+      code: 'OUTREACH_SENSITIVE_TEST_INCOMPLETE', details: { test: 'hiv', field: 'hivPretestCounselled' } }))
+    await press(saveResults())
+    await waitFor(() => expect(document.activeElement).toBe(within(test('HIV rapid test')).getByRole('checkbox', { name: 'Pre-test counselling given' })))
+    // Naming nothing it draws: fixed words under the form.
+    api.saveOutreachSensitiveTests.mockRejectedValueOnce(new HidApiError(422, 'x', { code: 'OUTREACH_SENSITIVE_TEST_INCOMPLETE' }))
+    await press(saveResults())
+    expect(await within(region()).findByText(SENSITIVE_INVALID)).toBeTruthy()
+    expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(4)
   })
 })

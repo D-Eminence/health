@@ -17,26 +17,29 @@ import { controlProps, ErrorBox, OutreachField, type FieldErrors } from './outre
 import { SENSITIVE_TEST_OFF } from './screening'
 import { healthIdUnavailable, noConnection, sendSensitiveNow } from './offlineQueue'
 import {
-  keepSensitiveTests, onSensitiveChange, removeSensitiveFor, sensitiveKeptFor, sensitiveRefusal, SENSITIVE_CLASH_CODES, SENSITIVE_INVALID,
+  incompleteNamed, keepSensitiveTests, onSensitiveChange, removeSensitiveFor, sensitiveKeptFor, sensitiveRefusal, SENSITIVE_CLASH_CODES, SENSITIVE_INVALID,
   SENSITIVE_NOT_ALLOWED, SENSITIVE_NOT_FOUND, SENSITIVE_PREGNANCY_NOT_APPLICABLE, SENSITIVE_REDACTED, SENSITIVE_ROUTE_NOT_SERVED,
   type PendingSensitiveTests, type SensitiveTarget,
 } from './sensitiveQueue'
 
 /*
- * Sensitive tests at an outreach event (outreach-api 0223; owner, 17 Dec 2026: "yes add respiration, HIV, AID and
+ * Sensitive tests at an outreach event (outreach-api 0171; owner, 17 Dec 2026: "yes add respiration, HIV, AID and
  * hepatitis A, B, C and others if theres any" and "give genotype its own protected field"; the DPO approved recording
  * these results under the safeguards promised): the HIV, hepatitis B (HBsAg), hepatitis C (anti-HCV), hepatitis A (IgM)
  * and syphilis rapid tests, a urine pregnancy test and a genotype. One result a test, each with its own agreement (a
  * tick a test, never one for all), the tester, HIV pre-test counselling, and for a reactive or positive result the
  * result given in person, post-test counselling and where they were referred. The words a result shows are the
- * clinical lead's (review of 17 Dec 2026; "approve with changes").
+ * clinical lead's (review of 17 Dec 2026, "approve with changes"; sign-off of the same day, "yes, with one blocking
+ * condition"): an HIV, syphilis, hepatitis B or hepatitis C result other than Not done names who did the test and the
+ * counselling, with a tick that they are trained to (for HIV: a trained HTS provider). A field and a tick, not a role:
+ * any member who may record results records them, and without the tick the result is not saved.
  *
  * On the page only where Outreach offers a test (offers.sensitiveTests: every test is on for every outreach group and
  * hospital, the owner's decision of 17 Dec 2026, DPO signed; the database owner can switch a test off at one facility in
- * an emergency) and the membership may read them (outreach.sensitive-test.read); written with .write. outreach-api 0223
- * grants both to clinicians and nurses at hospitals and clinics and to an outreach group's organisers for now; the owner
- * chose every member of an outreach group (17 Dec 2026), and the volunteers' grant follows in a later file once
- * hid-system#351 lands. A pregnancy test only for a female.
+ * an emergency) and the membership may read them (outreach.sensitive-test.read); written with .write. outreach-api 0171
+ * grants both to clinicians and nurses at hospitals and clinics and to every member of an outreach group, organisers
+ * and volunteers alike (owner, 17 Dec 2026: any outreach group can, with no tester role required). A pregnancy test only
+ * for a female.
  *
  * On Health ID Outreach's own site (`keepOnDevice`: outreach. hosts, the outreach group's phones; owner, 17 Dec 2026: "the
  * save on the device should be auto"), a save that can't reach Health ID, or that Health ID can't take just now, is kept
@@ -52,6 +55,11 @@ import {
 export const SENSITIVE_TEST_CODES: readonly OutreachSensitiveTestCode[] = ['hiv', 'hbsag', 'anti_hcv', 'anti_hav_igm', 'syphilis', 'pregnancy', 'genotype']
 /** Tests whose reactive or positive result needs follow-up (all but genotype). */
 const FOLLOW_UP_RESULTS: ReadonlySet<string> = new Set(['reactive', 'positive'])
+/**
+ * Tests whose result (other than Not done) names who did the test and the counselling, with a tick that they are trained
+ * to (the clinical lead's sign-off, 17 Dec 2026: blocking).
+ */
+export const COUNSELLED_TESTS: ReadonlySet<OutreachSensitiveTestCode> = new Set(['hiv', 'syphilis', 'hbsag', 'anti_hcv'])
 /** Results that, for someone under SAFEGUARDING_AGE, follow the facility's safeguarding policy: a pregnancy or an STI. */
 const SAFEGUARDING_TESTS: ReadonlySet<OutreachSensitiveTestCode> = new Set(['pregnancy', 'hiv', 'syphilis', 'hbsag', 'anti_hcv'])
 
@@ -90,7 +98,11 @@ export const SENSITIVE_TESTS: Readonly<Record<OutreachSensitiveTestCode, { reado
   genotype: { label: 'Genotype' },
 }
 
-/** What a result means for the person, in the clinical lead's words (17 Dec 2026). Fixed words, never saved. */
+/**
+ * What a result means for the person, in the clinical lead's words (review and sign-off, 17 Dec 2026). Fixed words, never
+ * saved. A hepatitis A IgM result is never said to need a confirmation test. A genotype always says it is a screening
+ * result (AA has no other advice), and at age 0 (under 1 year: months are not known) that under 6 months it can mislead.
+ */
 export const SENSITIVE_HINTS = {
   invalid: 'Repeat with a new kit before the person leaves. If it is invalid again, record Invalid and refer for a lab test.',
   invalidAgain: 'Invalid twice: refer for a lab test.',
@@ -100,13 +112,16 @@ export const SENSITIVE_HINTS = {
   hbsagReactive: 'Refer for a liver assessment. Their household and sexual contacts should be tested or vaccinated.',
   hbsagNonReactive: 'Advise hepatitis B vaccination.',
   hcvReactive: 'Refer for an HCV RNA test: the antibody stays reactive after an infection has cleared.',
-  havReactive: 'See a clinician today.',
+  havReactive: 'See a clinician today (recent hepatitis A infection).',
   syphilisReactive: 'Their partners should be told, to be tested and treated.',
   syphilisPregnant: 'She is pregnant: treat today or refer to antenatal care today.',
   syphilisMaybePregnant: 'If she is pregnant or says she is: treat today or refer to antenatal care today.',
   pregnancyPositive: 'Refer for antenatal care. If she has pain or bleeding, she must go to hospital the same day (possible ectopic pregnancy).',
   genotypeDisease: 'Refer to a sickle cell clinic.',
-  genotypeCarrier: 'Carrier: give genetic counselling advice (to confirm with the clinical lead).',
+  genotypeCarrier: 'Carrier: give genetic counselling advice.',
+  genotypeHbC: 'See a clinician: haemoglobin C disease (not sickle cell, but it can cause anaemia). Give genetic counselling advice too.',
+  genotypeScreening: 'An outreach genotype is a screening result. SS and SC are confirmed at the clinic. AS and AC need a lab test (electrophoresis or HPLC) before anyone relies on them, for example for a partner’s choice.',
+  genotypeInfant: 'Under 6 months a result can mislead: repeat after 6 months or confirm at the clinic.',
 } as const
 
 /** The person as registered, for the words a result shows and who must agree. */
@@ -150,8 +165,12 @@ export function sensitiveHints(code: OutreachSensitiveTestCode, result: string, 
       if (result === 'positive') hints.push(SENSITIVE_HINTS.pregnancyPositive)
       break
     case 'genotype':
+      if (result === 'not_done') break
       if (result === 'SS' || result === 'SC') hints.push(SENSITIVE_HINTS.genotypeDisease)
       if (result === 'AS' || result === 'AC') hints.push(SENSITIVE_HINTS.genotypeCarrier)
+      if (result === 'CC') hints.push(SENSITIVE_HINTS.genotypeHbC)
+      hints.push(SENSITIVE_HINTS.genotypeScreening)
+      if (context.ageYears !== undefined && Number.isFinite(context.ageYears) && Math.floor(context.ageYears) === 0) hints.push(SENSITIVE_HINTS.genotypeInfant)
       break
   }
   if ((reactive || result === 'positive') && SAFEGUARDING_TESTS.has(code) && underAge(context.ageYears, SAFEGUARDING_AGE)) hints.push(SAFEGUARDING_TEXT)
@@ -185,6 +204,15 @@ export const SENSITIVE_KEPT_CLASH = 'Someone else saved results for this person 
 /** Results kept on this device, read with signal: sent. */
 export const SENSITIVE_SENT = 'The results saved on this phone have been sent.'
 export const SENSITIVE_NOTHING = 'Choose at least one result before saving.'
+/** Who tested and counselled, and that they are trained (the clinical lead's sign-off, 17 Dec 2026: blocking). */
+export const SENSITIVE_COUNSELLOR_LABEL = 'Tested and counselled by'
+export const SENSITIVE_TRAINED_LABEL = 'They are trained to test and counsel for this (for HIV: a trained HTS provider)'
+export const SENSITIVE_COUNSELLOR_HINT = 'For an HIV, syphilis, hepatitis B or hepatitis C result. It can be the same person as Tested by.'
+export const SENSITIVE_COUNSELLOR_NEEDED = 'Enter the name of the person who did the test and the counselling. It can be the same person as Tested by.'
+export const SENSITIVE_TRAINED_NEEDED = 'An HIV, syphilis, hepatitis B or hepatitis C result can be saved only when the person who tested and counselled is trained to do it (for HIV: a trained HTS provider). Tick once they are. If no one trained is here, choose Not done and refer them for testing.'
+/** Under the age of consent (18, confirmed by the clinical lead): a parent or legal guardian agrees; no other exception. */
+export const SENSITIVE_MINOR_CONSENT = `They are under ${SENSITIVE_TEST_CONSENT_AGE}: their parent or legal guardian agrees for them. A caregiver who isn’t their legal guardian can’t agree.`
+export const SENSITIVE_MINOR_REFER = 'If no parent or legal guardian is here, don’t test them: refer them to an adolescent-friendly testing service.'
 export const SENSITIVE_UNCHANGED = 'Nothing has changed since these results were saved.'
 export const SENSITIVE_WHO_SEES = 'Only the team that recorded them and clinicians can see these results. They are not kept on this device, printed on the slip or exported.'
 /** Where a save with no signal is kept on this device (Health ID Outreach's own site). */
@@ -200,16 +228,23 @@ export interface TestForm {
   readonly posttestCounselled: boolean
   readonly referredTo: string
 }
-/** The section as typed: each test, and who is testing and who agreed (for each test changed in this save). */
+/**
+ * The section as typed: each test, and who is testing, who tested and counselled (with the tick that they are trained:
+ * for an HIV, syphilis, hepatitis B or C result), and who agreed (for each test changed in this save).
+ */
 export interface SensitiveForm {
   readonly tests: Readonly<Record<OutreachSensitiveTestCode, TestForm>>
   readonly testerName: string
+  readonly counsellorName: string
+  readonly testerTrained: boolean
   readonly consentMethod: '' | OutreachSensitiveConsentMethod
   readonly guardianName: string
 }
 type TestField = Exclude<keyof TestForm, 'result'> | 'result'
 /** A field an error is said on: a test's (`hiv-result`) or the section's. */
-export type SensitiveField = `${OutreachSensitiveTestCode}-${TestField}` | 'testerName' | 'consentMethod' | 'guardianName'
+export type SensitiveField = `${OutreachSensitiveTestCode}-${TestField}` | 'testerName' | 'counsellorName' | 'testerTrained' | 'consentMethod' | 'guardianName'
+/** The section's own fields, in the order drawn. */
+const SHARED_FIELDS = ['testerName', 'counsellorName', 'testerTrained', 'consentMethod', 'guardianName'] as const
 
 const EMPTY_TEST: TestForm = {
   result: '', consented: false, hivPretestCounselled: false, repeatedAfterInvalid: false, resultGivenInPerson: false, posttestCounselled: false, referredTo: '',
@@ -236,7 +271,7 @@ export function savedRows(saved: OutreachSensitiveTests | null | undefined): Out
 export function sensitiveFormOf(saved: OutreachSensitiveTests | null | undefined): SensitiveForm {
   const rows = savedRows(saved)
   const tests = Object.fromEntries(SENSITIVE_TEST_CODES.map(code => [code, testFormOf(rows.find(row => row.test === code))])) as Record<OutreachSensitiveTestCode, TestForm>
-  return { tests, testerName: '', consentMethod: '', guardianName: '' }
+  return { tests, testerName: '', counsellorName: '', testerTrained: false, consentMethod: '', guardianName: '' }
 }
 
 /**
@@ -253,8 +288,10 @@ export function checkSensitiveTests(form: SensitiveForm, shown: readonly Outreac
   const testerName = squeeze(form.testerName)
   const method = form.consentMethod || null
   const guardianName = method === 'guardian' ? squeeze(form.guardianName) : ''
+  const counsellorName = squeeze(form.counsellorName)
   let needsTester = false
   let needsAgreement = false
+  let needsCounsellor = false
   for (const code of shown) {
     const row = rows.find(saved => saved.test === code)
     const typed = form.tests[code] ?? EMPTY_TEST
@@ -262,16 +299,18 @@ export function checkSensitiveTests(form: SensitiveForm, shown: readonly Outreac
     needsTester = true
     const result = typed.result
     const followUp = FOLLOW_UP_RESULTS.has(result)
-    if (result !== 'not_done' && !typed.consented) errors[`${code}-consented`] = 'Tick once they agreed to this test. If they didn’t, choose Not done.'
+    if (result !== 'not_done' && !typed.consented) errors[`${code}-consented`] = TEST_FIELD_TEXT.consented
     if (typed.consented) needsAgreement = true
     if (code === 'hiv' && result !== 'not_done' && !typed.hivPretestCounselled) {
-      errors['hiv-hivPretestCounselled'] = 'An HIV result can be recorded only after pre-test counselling. Tick once it was given.'
+      errors['hiv-hivPretestCounselled'] = TEST_FIELD_TEXT.hivPretestCounselled
     }
+    const counselled = COUNSELLED_TESTS.has(code) && result !== 'not_done'
+    if (counselled) needsCounsellor = true
     const referredTo = followUp ? squeeze(typed.referredTo) : ''
     if (followUp) {
-      if (!typed.resultGivenInPerson) errors[`${code}-resultGivenInPerson`] = 'Give this result in person, then tick.'
-      if (!typed.posttestCounselled) errors[`${code}-posttestCounselled`] = 'Give post-test counselling, then tick.'
-      if (!referredTo) errors[`${code}-referredTo`] = 'Enter the clinic or service they were referred to.'
+      if (!typed.resultGivenInPerson) errors[`${code}-resultGivenInPerson`] = TEST_FIELD_TEXT.resultGivenInPerson
+      if (!typed.posttestCounselled) errors[`${code}-posttestCounselled`] = TEST_FIELD_TEXT.posttestCounselled
+      if (!referredTo) errors[`${code}-referredTo`] = TEST_FIELD_TEXT.referredTo
       else if (referredTo.length > 200) errors[`${code}-referredTo`] = 'Keep this to 200 characters.'
     }
     tests.push({
@@ -284,27 +323,64 @@ export function checkSensitiveTests(form: SensitiveForm, shown: readonly Outreac
       posttestCounselled: followUp ? typed.posttestCounselled : null,
       referredTo: followUp ? referredTo || null : null,
       testerName,
+      counsellorName: counselled ? counsellorName || null : null,
+      testerTrained: counselled ? form.testerTrained : null,
       consentNoticeVersion: typed.consented ? SENSITIVE_TEST_NOTICE_VERSION : null,
     })
   }
   if (needsTester) {
-    if (!testerName) errors.testerName = 'Enter the name of the person doing these tests.'
+    if (!testerName) errors.testerName = SHARED_FIELD_TEXT.testerName
     else if (testerName.length > 100) errors.testerName = 'Keep the name to 100 characters.'
   }
+  if (needsCounsellor) {
+    if (!counsellorName) errors.counsellorName = SHARED_FIELD_TEXT.counsellorName
+    else if (counsellorName.length > 100) errors.counsellorName = 'Keep the name to 100 characters.'
+    if (!form.testerTrained) errors.testerTrained = SHARED_FIELD_TEXT.testerTrained
+  }
   if (needsAgreement) {
-    if (!method) errors.consentMethod = minor ? `They are under ${SENSITIVE_TEST_CONSENT_AGE}: their parent or guardian agrees for them.` : 'Choose who agreed to the tests.'
-    else if (minor && method !== 'guardian') errors.consentMethod = `They are under ${SENSITIVE_TEST_CONSENT_AGE}: their parent or guardian agrees for them.`
-    if (method === 'guardian' && !guardianName) errors.guardianName = 'Enter the name of the parent or guardian who agreed.'
+    if (!method) errors.consentMethod = minor ? SENSITIVE_MINOR_CONSENT : 'Choose who agreed to the tests.'
+    else if (minor && method !== 'guardian') errors.consentMethod = SENSITIVE_MINOR_CONSENT
+    if (method === 'guardian' && !guardianName) errors.guardianName = SHARED_FIELD_TEXT.guardianName
     else if (guardianName.length > 100) errors.guardianName = 'Keep the name to 100 characters.'
   }
   return { tests, errors }
+}
+
+/** What a field missing says, here and when Outreach names it (422 OUTREACH_SENSITIVE_TEST_INCOMPLETE). */
+const TEST_FIELD_TEXT: Readonly<Partial<Record<TestField, string>>> = {
+  consented: 'Tick once they agreed to this test. If they didn’t, choose Not done.',
+  hivPretestCounselled: 'An HIV result can be recorded only after pre-test counselling. Tick once it was given.',
+  resultGivenInPerson: 'Give this result in person, then tick.',
+  posttestCounselled: 'Give post-test counselling, then tick.',
+  referredTo: 'Enter the clinic or service they were referred to.',
+}
+const SHARED_FIELD_TEXT: Readonly<Record<typeof SHARED_FIELDS[number], string>> = {
+  testerName: 'Enter the name of the person doing these tests.',
+  counsellorName: SENSITIVE_COUNSELLOR_NEEDED,
+  testerTrained: SENSITIVE_TRAINED_NEEDED,
+  consentMethod: 'Choose who agreed to the tests.',
+  guardianName: 'Enter the name of the parent or legal guardian who agreed.',
+}
+
+/**
+ * The field a refusal names as missing (422 OUTREACH_SENSITIVE_TEST_INCOMPLETE), with what it says, when it is one this
+ * section draws; null otherwise (then the refusal is said in fixed words under the form).
+ */
+export function incompleteField(caught: unknown, shown: readonly OutreachSensitiveTestCode[]): { readonly field: SensitiveField; readonly text: string } | null {
+  const named = incompleteNamed(caught)
+  if (!named) return null
+  const shared = SHARED_FIELDS.find(field => field === named.field)
+  if (shared) return { field: shared, text: SHARED_FIELD_TEXT[shared] }
+  const test = shown.find(code => code === named.test)
+  const text = test ? TEST_FIELD_TEXT[named.field as TestField] : undefined
+  return test && text ? { field: `${test}-${named.field}` as SensitiveField, text } : null
 }
 
 /** The order errors are focused in: the section's fields, then each test's, as drawn. */
 function fieldOrder(shown: readonly OutreachSensitiveTestCode[]): SensitiveField[] {
   // As drawn: HIV's pre-test counselling tick comes above its result.
   const each: readonly TestField[] = ['hivPretestCounselled', 'result', 'consented', 'repeatedAfterInvalid', 'resultGivenInPerson', 'posttestCounselled', 'referredTo']
-  return ['testerName', 'consentMethod', 'guardianName', ...shown.flatMap(code => each.map(field => `${code}-${field}` as SensitiveField))]
+  return [...SHARED_FIELDS, ...shown.flatMap(code => each.map(field => `${code}-${field}` as SensitiveField))]
 }
 
 /** The save never reached Health ID: no network, or no answer in time. */
@@ -348,8 +424,10 @@ function withKept(form: SensitiveForm, kept: PendingSensitiveTests | null): Sens
   const tests = { ...form.tests }
   for (const row of kept.tests) if (SENSITIVE_TEST_CODES.includes(row.test)) tests[row.test] = testFormOf(row)
   const agreed = kept.tests.find(row => row.consented && row.consentMethod)
-  return { tests, testerName: kept.tests[0]?.testerName ?? form.testerName, consentMethod: agreed?.consentMethod ?? form.consentMethod,
-    guardianName: agreed?.guardianName ?? form.guardianName }
+  const counselled = kept.tests.find(row => row.counsellorName)
+  return { tests, testerName: kept.tests[0]?.testerName ?? form.testerName, counsellorName: counselled?.counsellorName ?? form.counsellorName,
+    testerTrained: counselled ? counselled.testerTrained === true : form.testerTrained,
+    consentMethod: agreed?.consentMethod ?? form.consentMethod, guardianName: agreed?.guardianName ?? form.guardianName }
 }
 
 /** Results kept on this device for this registration, as the section says them (never their values). */
@@ -472,7 +550,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       return { errors, seq: previous.seq }
     })
   }
-  function updateShared<K extends 'testerName' | 'consentMethod' | 'guardianName'>(field: K, value: SensitiveForm[K]) {
+  function updateShared<K extends typeof SHARED_FIELDS[number]>(field: K, value: SensitiveForm[K]) {
     setForm(current => ({ ...current, [field]: value }))
     clearError(field)
   }
@@ -546,7 +624,15 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       setNotice(SENSITIVE_SAVED)
     } catch (caught) {
       const code = isHidApiError(caught) ? caught.code : ''
+      const named = incompleteField(caught, shown)
       if (CLASH.has(code)) { attempt.current = null; setConflict(true); focus(errorId) }
+      else if (named) {
+        // Outreach named what is missing (422 OUTREACH_SENSITIVE_TEST_INCOMPLETE): said on that field, which takes focus.
+        attempt.current = null
+        const here = document.activeElement?.id === id(named.field)
+        setProblems(previous => ({ errors: { [named.field]: named.text }, alert: here ? named.field : undefined, seq: previous.seq + 1 }))
+        if (!here) focus(id(named.field))
+      }
       else if (keeps && (noSignal(caught) || healthIdUnavailable(caught))) {
         // No signal, or Health ID couldn't take it just now: kept on this phone with its key, sent once there is signal.
         try {
@@ -573,21 +659,21 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
   const pregnant = form.tests.pregnancy.result === 'positive'
   const field = (key: SensitiveField) => ({ error: problems.errors[key], alert: problems.alert === key, seq: problems.seq })
   const control = (key: SensitiveField, hint = false) => controlProps(id(key), problems.errors[key], hint)
-  const tick = (code: OutreachSensitiveTestCode, key: 'consented' | 'hivPretestCounselled' | 'repeatedAfterInvalid' | 'resultGivenInPerson' | 'posttestCounselled',
-    label: string) => {
-    const name = `${code}-${key}` as SensitiveField
+  const checkbox = (name: SensitiveField, checked: boolean, onChange: (checked: boolean) => void, label: string) => {
     const error = problems.errors[name]
     return (
       <div className="flex flex-col gap-1">
         <label className="flex items-start gap-3 text-body text-ink" htmlFor={id(name)}>
-          <input type="checkbox" className="mt-1 size-5" checked={form.tests[code][key]} disabled={readOnly}
-            onChange={event => updateTest(code, key, event.target.checked)} {...controlProps(id(name), error)} />
+          <input type="checkbox" className="mt-1 size-5" checked={checked} disabled={readOnly}
+            onChange={event => onChange(event.target.checked)} {...controlProps(id(name), error)} />
           <span>{label}</span>
         </label>
         {error ? <p id={`${id(name)}-error`} className="hid-ehr-error">{problems.alert === name ? <span key={problems.seq} role="alert">{error}</span> : error}</p> : null}
       </div>
     )
   }
+  const tick = (code: OutreachSensitiveTestCode, key: 'consented' | 'hivPretestCounselled' | 'repeatedAfterInvalid' | 'resultGivenInPerson' | 'posttestCounselled',
+    label: string) => checkbox(`${code}-${key}`, form.tests[code][key], checked => updateTest(code, key, checked), label)
   const hintsFor = (code: OutreachSensitiveTestCode, result: string, repeated: boolean) => {
     const hints = sensitiveHints(code, result, repeated, { ...person, pregnant })
     return hints.length ? (
@@ -636,6 +722,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
   const savedLine = (row: OutreachSensitiveTest) => (
     <li key={row.test} className="flex flex-col gap-1">
       <span><strong>{SENSITIVE_TESTS[row.test].label}:</strong> {resultWords(row.test, row.result)}. Tested by {row.testerName}.
+        {row.counsellorName ? ` ${SENSITIVE_COUNSELLOR_LABEL} ${row.counsellorName}${row.testerTrained === true ? ', trained to do it' : ''}.` : ''}
         {row.referredTo ? ` Referred to ${row.referredTo}.` : ''}</span>
       {hintsFor(row.test, row.result, row.repeatedAfterInvalid === true)}
     </li>
@@ -652,6 +739,8 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
   } else {
     const elsewhere = rows.filter(row => !shown.includes(row.test))
     const minor = underAge(ageYears, SENSITIVE_TEST_CONSENT_AGE)
+    // Who tested and counselled, and the tick: asked wherever an HIV, syphilis, hepatitis B or C test is drawn.
+    const counselling = shown.some(code => COUNSELLED_TESTS.has(code))
     body = (
       <form className="flex flex-col gap-4" noValidate aria-labelledby={headingId} onSubmit={event => void save(event)}>
         <Alert intent="info" title="Read this to them first">
@@ -661,8 +750,15 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
           <EhrInput name="testerName" value={form.testerName} readOnly={readOnly} maxLength={100} autoComplete="off"
             onChange={event => updateShared('testerName', event.target.value)} {...control('testerName', true)} />
         </OutreachField>
+        {counselling ? <>
+          <OutreachField id={id('counsellorName')} label={SENSITIVE_COUNSELLOR_LABEL} hint={SENSITIVE_COUNSELLOR_HINT} {...field('counsellorName')}>
+            <EhrInput name="counsellorName" value={form.counsellorName} readOnly={readOnly} maxLength={100} autoComplete="off"
+              onChange={event => updateShared('counsellorName', event.target.value)} {...control('counsellorName', true)} />
+          </OutreachField>
+          {checkbox('testerTrained', form.testerTrained, checked => updateShared('testerTrained', checked), SENSITIVE_TRAINED_LABEL)}
+        </> : null}
         <OutreachField id={id('consentMethod')} label="Who agreed"
-          hint={minor ? `They are under ${SENSITIVE_TEST_CONSENT_AGE}: their parent or guardian agrees for them.` : undefined} {...field('consentMethod')}>
+          hint={minor ? `${SENSITIVE_MINOR_CONSENT} ${SENSITIVE_MINOR_REFER}` : undefined} {...field('consentMethod')}>
           <EhrSelect name="consentMethod" value={form.consentMethod} disabled={readOnly}
             onChange={event => updateShared('consentMethod', event.target.value as SensitiveForm['consentMethod'])} {...control('consentMethod', minor)}>
             <option value="">Not recorded</option>
@@ -670,7 +766,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
           </EhrSelect>
         </OutreachField>
         {form.consentMethod === 'guardian' ? (
-          <OutreachField id={id('guardianName')} label="Parent or guardian’s name" {...field('guardianName')}>
+          <OutreachField id={id('guardianName')} label="Parent or legal guardian’s name" {...field('guardianName')}>
             <EhrInput name="guardianName" value={form.guardianName} readOnly={readOnly} maxLength={100} autoComplete="off"
               onChange={event => updateShared('guardianName', event.target.value)} {...control('guardianName')} />
           </OutreachField>

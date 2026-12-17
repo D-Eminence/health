@@ -7,15 +7,16 @@ import type { OutreachCholesterolUnit, OutreachGlucoseUnit, OutreachMeterLimit, 
  * clinical lead review 17 Dec 2026 ("approve with changes"): two levels for each check. FLAG: a clinician should see
  * this person before they leave. REFER TODAY: a stronger, same-day referral. A prompt only: never saved, never a
  * diagnosis, never sent anywhere. The lines for blood pressure, pulse, temperature and blood sugar are the clinical
- * owner's of 13 Nov 2026 (a flag); the rest are the clinical lead's of 17 Dec 2026. A band the clinical lead did not give
- * (breathing rate at 6 to 11 years) is marked `toConfirm` and said so on the page.
+ * owner's of 13 Nov 2026 (a flag); the rest are the clinical lead's of 17 Dec 2026. The breathing rate line at 6 to 11
+ * years (30 or more, or under 15) was confirmed in the clinical lead's sign-off of 17 Dec 2026.
  *
- * To confirm with the clinical lead (not in the review's table): a haemoglobin meter's LO is a REFER TODAY here, as
- * such a meter's lower limit is below the review's refer line (8.0 g/dL; 7.0 under 5); its HI is a FLAG. A blood sugar
- * meter's LO or HI is a FLAG only, as the 13 Nov 2026 lines give no refer level for blood sugar, though on most meters
- * LO (about 1.1 mmol/L, 20 mg/dL) and HI (about 33.3 mmol/L, 600 mg/dL) are same-day emergencies: whether they should be
- * REFER TODAY is asked of the clinical lead. The pregnancy test is offered to a female of any age: whether it should
- * have an age band (the pre-eclampsia line uses 10 to 55) is asked too.
+ * For the clinical lead to confirm (not in the review's table; the coordinator's decision of 17 Dec 2026 meanwhile): a
+ * haemoglobin meter's LO is a REFER TODAY, as such a meter's lower limit is below the review's refer line (8.0 g/dL;
+ * 7.0 under 5); its HI is a FLAG. A blood sugar meter's LO or HI is a REFER TODAY (severe hypoglycaemia or
+ * hyperglycaemia): on most meters LO is about 1.1 mmol/L (20 mg/dL) and HI about 33.3 mmol/L (600 mg/dL), same-day
+ * emergencies, though the 13 Nov 2026 lines give no refer level for a blood sugar value, which stays a FLAG. The
+ * pregnancy test is offered to a female of any age: whether it should have an age band (the pre-eclampsia line uses
+ * 10 to 55) is asked too.
  *
  * Age is the registration's, in whole years (0 is under 1 year: months are not known). An age not known is taken as an
  * adult's. Sex is the registration's: a line that differs by sex uses the man's (the higher) when sex is not known, so
@@ -29,8 +30,6 @@ export interface BreathingBand {
   readonly flagAtOrAbove?: number
   readonly referAtOrBelow?: number
   readonly referAtOrAbove?: number
-  /** A band the clinical lead did not give: to confirm with them. */
-  readonly toConfirm?: true
 }
 
 export const CLINICAL_LINES = {
@@ -43,12 +42,12 @@ export const CLINICAL_LINES = {
   /**
    * Breaths a minute, by age: the first band whose `fromAge` the person's age reaches. Children (WHO fast breathing):
    * 2 to 11 months 50 or more (age 0 is under 1 year, so under 2 months' 60 can't be told apart: 50 is used), 1 to 5 years
-   * 40 or more. 6 to 11 years: 30 or more, or under 15, to confirm with the clinical lead. 12 and over: flag under 12 or
+   * 40 or more. 6 to 11 years: 30 or more, or under 15 (confirmed in the sign-off). 12 and over: flag under 12 or
    * over 20, refer 8 or under, or 25 or more.
    */
   respiratoryRate: [
     { fromAge: 12, flagBelow: 12, flagAbove: 20, referAtOrBelow: 8, referAtOrAbove: 25 },
-    { fromAge: 6, flagBelow: 15, flagAtOrAbove: 30, toConfirm: true },
+    { fromAge: 6, flagBelow: 15, flagAtOrAbove: 30 },
     { fromAge: 1, flagAtOrAbove: 40 },
     { fromAge: 0, flagAtOrAbove: 50 },
   ] as readonly BreathingBand[],
@@ -120,9 +119,8 @@ export const FINDING_TEXT = {
   pulse: 'Pulse is outside the usual range.',
   temperature: 'Temperature is outside the usual range.',
   glucose: 'Blood sugar is outside the usual range.',
-  glucoseMeter: 'The blood sugar meter showed LO or HI.',
+  glucoseMeter: 'The blood sugar meter showed LO or HI (possible severe low or high blood sugar).',
   breathing: 'Breathing rate is outside the usual range for their age.',
-  breathingToConfirm: 'Breathing rate is outside the usual range for their age (the line for 6 to 11 years is to confirm with the clinical lead).',
   breathingRefer: 'Breathing rate is 8 or under, or 25 or more.',
   oxygen: 'Oxygen level is under 94 %.',
   oxygenRefer: 'Oxygen level is 91 % or under.',
@@ -180,7 +178,7 @@ export function checkFindings(readings: CheckReadings, person: CheckPerson = {})
       add('breathing', 'refer', FINDING_TEXT.breathingRefer)
     } else if ((flagBelow !== undefined && breathing < flagBelow) || (flagAbove !== undefined && breathing > flagAbove)
       || (flagAtOrAbove !== undefined && breathing >= flagAtOrAbove)) {
-      add('breathing', 'flag', band.toConfirm ? FINDING_TEXT.breathingToConfirm : FINDING_TEXT.breathing)
+      add('breathing', 'flag', FINDING_TEXT.breathing)
     }
   }
 
@@ -196,7 +194,8 @@ export function checkFindings(readings: CheckReadings, person: CheckPerson = {})
   }
 
   const glucose = readings.glucose
-  if (glucose?.limit) add('glucose', 'flag', FINDING_TEXT.glucoseMeter)
+  // A meter's LO or HI: REFER TODAY (severe hypo- or hyperglycaemia), for the clinical lead to confirm.
+  if (glucose?.limit) add('glucose', 'refer', FINDING_TEXT.glucoseMeter)
   else if (glucose?.value !== undefined && glucose.unit) {
     const line = lines.glucose[glucose.unit]
     if (glucose.value < line.below || glucose.value >= line.atOrAbove) add('glucose', 'flag', FINDING_TEXT.glucose)
@@ -216,6 +215,7 @@ export function checkFindings(readings: CheckReadings, person: CheckPerson = {})
     const referLine = under5 ? hb.referBelowUnder5 : hb.referBelow
     const band = hb.low.find(row => age === undefined || age >= row.fromAge)
     const lowLine = band ? (sex === 'female' ? band.female : band.male) : undefined
+    // A meter's LO: REFER TODAY (below the refer line), for the clinical lead to confirm.
     if (haemoglobin.limit === 'below') add('haemoglobin', 'refer', FINDING_TEXT.haemoglobinMeterLow)
     else if (haemoglobin.limit === 'above') add('haemoglobin', 'flag', FINDING_TEXT.haemoglobinMeterHigh)
     else if (haemoglobin.value !== undefined) {

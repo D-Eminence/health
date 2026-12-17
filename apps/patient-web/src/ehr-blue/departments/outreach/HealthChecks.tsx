@@ -110,7 +110,7 @@ export const SCREENING_NOT_LOADED = 'Health checks could not be loaded.'
 export const SCREENING_CLEAR_HOW = 'To remove these checks, write why in Outcome or advice (for example, entered on the wrong person), then save.'
 export const GLUCOSE_HINT = 'Like 5.6 mmol/L or 101 mg/dL. Choose the unit shown on the meter. If it shows HI or LO, leave the reading empty, write HI or LO in Outcome or advice and tell a clinician.'
 export const MALARIA_HINT = 'If the test was invalid (no control line), do it again with a new test. If you can’t, choose Not done.'
-/** Where Outreach takes the meter's LO or HI for blood sugar (0222): choose it instead of writing it in Outcome or advice. */
+/** Where Outreach takes the meter's LO or HI for blood sugar (0170): choose it instead of writing it in Outcome or advice. */
 export const GLUCOSE_METER_HINT = 'Like 5.6 mmol/L or 101 mg/dL. Choose the unit shown on the meter. If it shows LO or HI, leave the reading empty and choose LO or HI below.'
 /*
  * The two prompts (clinicalLines.ts; the clinical lead's review, 17 Dec 2026): FLAG, a clinician should see the person
@@ -295,7 +295,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   // The health checks kept on this device for this registration, and whether a sender has them just now.
   const [kept, setKept] = useState<Kept | null>(null)
   const [sending, setSending] = useState(false)
-  // What Outreach offers (0222 on): read with the checks; with no read (no signal, a registration still on this device),
+  // What Outreach offers (0170 on): read with the checks; with no read (no signal, a registration still on this device),
   // what this session last saw (outreachServed.ts, kept for "No signal" mode in offlineStart.ts). An older Outreach offers
   // none, and the fields it does not take are not on the page.
   const [offered, setOffered] = useState<Offered>(() => ({ fields: knownOffers(knownFields ?? outreachServed().screeningFields ?? []), sensitiveTests: [] }))
@@ -1011,7 +1011,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         <Group id={id('malaria')} title="Malaria test">
           <OutreachField id={id('malariaRdt')} label="Malaria rapid test (RDT)" hint={MALARIA_HINT} {...field('malariaRdt')}>{choice('malariaRdt', MALARIA)}</OutreachField>
         </Group>
-        {/* Genotype is a sensitive test of its own since 0223 (SensitiveTests.tsx): only blood group stays here. */}
+        {/* Genotype is a sensitive test of its own since 0171 (SensitiveTests.tsx): only blood group stays here. */}
         <Group id={id('blood-tests')} title="Blood group">
           <div className="grid grid-cols-2 gap-3">
             <OutreachField id={id('bloodGroup')} label="Blood group" {...field('bloodGroup')}>{choice('bloodGroup', BLOOD_GROUP_CHOICES)}</OutreachField>
@@ -1093,7 +1093,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     )
   }
 
-  // Sensitive tests (0223): their own section, only for a membership that may read them (or, in "No signal" mode, an
+  // Sensitive tests (0171): their own section, only for a membership that may read them (or, in "No signal" mode, an
   // account the facts say could record them), and only for the tests Outreach says are switched on. On Health ID
   // Outreach's own site a save with no signal is kept on the phone, and a registration still on this device can have
   // them too; on the hospital EHR's site they need signal (SensitiveTests.tsx).

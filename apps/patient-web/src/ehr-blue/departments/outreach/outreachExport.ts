@@ -119,7 +119,7 @@ function bloodPressure(item: ExportCase) {
   return top && bottom ? `${top}/${bottom}` : ''
 }
 
-/** A meter's LO or HI (0222), in the words the Health checks form gives it; '' for none. */
+/** A meter's LO or HI (0170), in the words the Health checks form gives it; '' for none. */
 const meterWords = (limit: unknown) => (limit === 'below' ? 'LO (below the meter’s range)' : limit === 'above' ? 'HI (above the meter’s range)' : '')
 
 /** "5.4 mmol/L, fasting", or "LO (below the meter’s range), fasting". */
@@ -141,7 +141,7 @@ function cholesterol(item: ExportCase) {
 
 /**
  * Blood group is kept at the start of "Outcome or advice" (screening.ts readBloodTests): in its own column. A genotype
- * is a sensitive test since 0223 and has no column; one typed before that release stays in "Outcome or advice" as text.
+ * is a sensitive test since 0171 and has no column; one typed before that release stays in "Outcome or advice" as text.
  */
 const bloodTests = (item: ExportCase) => readBloodTests(text(check(item, 'outcome')))
 

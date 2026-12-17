@@ -12,7 +12,8 @@ import {
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import {
   attachSensitive, deliverSensitive, indexedDbSensitiveStore, keepSensitiveTests, memorySensitiveStore, rebaseSensitive, removeSensitiveEntriesFor,
-  sensitiveEntriesLeftFor, sensitiveKeptFor, sensitiveWaitingText, SENSITIVE_ORPHANED, setOutreachSensitiveStore, type SensitiveStore,
+  sameTestResult, sensitiveEntriesLeftFor, sensitiveKeptFor, sensitiveWaitingText, SENSITIVE_COUNSELLOR_REFUSED, SENSITIVE_INVALID, SENSITIVE_ORPHANED,
+  setOutreachSensitiveStore, type SensitiveStore,
 } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { SENSITIVE_TEST_OFF } from '../../../../ehr-blue/departments/outreach/screening'
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
@@ -30,7 +31,9 @@ const FACILITY = 'f-1'
 const test = (code: OutreachSensitiveTestInput['test'], values: Partial<OutreachSensitiveTestInput> = {}): OutreachSensitiveTestInput => ({
   test: code, result: 'non_reactive', consented: true, consentMethod: 'self', guardianName: null, hivPretestCounselled: code === 'hiv' ? true : null,
   repeatedAfterInvalid: false, resultGivenInPerson: null, posttestCounselled: null, referredTo: null, testerName: 'Demo Tester',
-  consentNoticeVersion: 'outreach-sensitive-notice-2026-12-17', ...values,
+  counsellorName: ['hiv', 'syphilis', 'hbsag', 'anti_hcv'].includes(code) ? 'Demo Counsellor' : null,
+  testerTrained: ['hiv', 'syphilis', 'hbsag', 'anti_hcv'].includes(code) ? true : null,
+  consentNoticeVersion: 'outreach-sensitive-notice-2026-12-17b', ...values,
 })
 const held = (version: number, tests: OutreachSensitiveTestInput[]) => ({ caseId: 'case-1', version, tests })
 
@@ -74,7 +77,7 @@ describe('sensitive results kept on the phone', () => {
 
   it('is said only as waiting, with a count of tests: never which tests or their results', () => {
     const said = sensitiveWaitingText({ tests: [test('hiv', { result: 'reactive' }), test('genotype', { result: 'SS' })], state: 'waiting' })
-    expect(said).toBe('Sensitive results waiting to send (2 tests)')
+    expect(said).toBe('Sensitive results waiting to send: 2')
     expect(sensitiveWaitingText({ tests: [test('hiv')], state: 'clash' })).not.toMatch(/hiv|reactive|SS/i)
   })
 
@@ -235,6 +238,33 @@ describe('sensitive results kept on the phone', () => {
     expect(await store.list()).toEqual([])
   })
 
+  it('keeps a refusal for want of who tested and counselled, or the tick that they are trained, in fixed words that say so', async () => {
+    const reports = listenForReports()
+    const { entry } = await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' },
+      tests: [test('hiv', { counsellorName: null, testerTrained: null })], idempotencyKey: 'key-1', baseVersion: null, base: {}, attempted: false })
+    api.saveOutreachSensitiveTests.mockRejectedValue(new HidApiError(422, 'Name who tested Demo', {
+      code: 'OUTREACH_SENSITIVE_TEST_INCOMPLETE', details: { test: 'hiv', field: 'counsellorName' } }))
+    expect(await deliverSensitive(store, entry)).toEqual({ kind: 'refused', refusal: SENSITIVE_COUNSELLOR_REFUSED })
+    expect(SENSITIVE_COUNSELLOR_REFUSED).toMatch(/trained HTS provider/)
+    expect(SENSITIVE_COUNSELLOR_REFUSED).not.toMatch(/Demo/)
+    // Any other field missing: the general words.
+    const other = await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-2' }, tests: [test('syphilis')],
+      idempotencyKey: 'key-2', baseVersion: null, base: {}, attempted: false })
+    api.saveOutreachSensitiveTests.mockRejectedValue(new HidApiError(422, 'x', {
+      code: 'OUTREACH_SENSITIVE_TEST_INCOMPLETE', details: { test: 'syphilis', field: 'referredTo' } }))
+    expect(await deliverSensitive(store, other.entry)).toEqual({ kind: 'refused', refusal: SENSITIVE_INVALID })
+    expect(reports.sent()).not.toMatch(/Demo|hiv|syphilis/i)
+    reports.stop()
+  })
+
+  it('compares who tested and counselled, and the tick, test by test; one kept or answered without them is as not given', () => {
+    expect(sameTestResult(test('hiv'), test('hiv', { counsellorName: 'Someone Else' }))).toBe(false)
+    expect(sameTestResult(test('hiv'), test('hiv', { testerTrained: false }))).toBe(false)
+    const { counsellorName: _name, testerTrained: _trained, ...older } = test('genotype', { result: 'SS' })
+    expect(sameTestResult(older, test('genotype', { result: 'SS' }))).toBe(true)
+    expect(sameTestResult(test('genotype', { result: 'SS', testerTrained: false }), test('genotype', { result: 'SS' }))).toBe(true)
+  })
+
   it('says results whose registration is no longer on this device are not sent, never waiting', async () => {
     const queue = memoryQueueStore()
     setOutreachQueueStore(queue)
@@ -243,7 +273,7 @@ describe('sensitive results kept on the phone', () => {
     const { result } = renderHook(() => useOutreachQueue(ACCOUNT, FACILITY, () => undefined, { offline: true }))
     await waitFor(() => expect(result.current.sensitive.map(entry => entry.state)).toEqual(['refused']))
     expect(result.current.sensitive[0]!.refusal).toBe(SENSITIVE_ORPHANED)
-    expect(sensitiveWaitingText(result.current.sensitive[0]!)).toBe('Sensitive results not sent (1 test): the registration they belong to is no longer on this device')
+    expect(sensitiveWaitingText(result.current.sensitive[0]!)).toBe('Sensitive results not sent: 1 (the registration they belong to is no longer on this device)')
     expect(sensitiveWaitingText(result.current.sensitive[0]!)).not.toMatch(/waiting/i)
     // Kept still (deleted after 14 days, or on signing out), never sent by themselves.
     expect(await store.list()).toHaveLength(1)

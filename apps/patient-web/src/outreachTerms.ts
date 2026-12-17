@@ -163,16 +163,20 @@ export const CONSENT_METHODS: ReadonlyArray<{ readonly value: OutreachConsentMet
 
 /**
  * The notice read to a person before any sensitive test at outreach (HIV, hepatitis A, B and C, syphilis, a pregnancy
- * test, genotype; outreach-api 0223), recorded with each result as `consentNoticeVersion`. A draft: the clinical lead
- * and the DPO approve its words (every test is on for every facility: the owner's decision of 17 Dec 2026, DPO signed; the DPO approved recording these results
- * with these safeguards: a separate agreement for each test, seen only by the team that recorded them and clinicians,
- * never exported, printed, put in a note, sent to the AI chat or to error reports). A change of words takes a new version.
+ * test, genotype; outreach-api 0171), recorded with each result as `consentNoticeVersion`. A draft: the clinical lead
+ * and the DPO approve its words (every test is on for every facility: the owner's decision of 17 Dec 2026, DPO signed;
+ * the DPO approved recording these results with these safeguards: a separate agreement for each test, seen only by the
+ * team that recorded them and clinicians, never exported, printed, put in a note, sent to the AI chat or to error
+ * reports). A change of words takes a new version: 2026-12-17b says "parent or legal guardian" (the clinical lead's
+ * sign-off, 17 Dec 2026), where 2026-12-17 said "parent or guardian"; Outreach takes any version.
  */
-export const SENSITIVE_TEST_NOTICE_VERSION = 'outreach-sensitive-notice-2026-12-17'
+export const SENSITIVE_TEST_NOTICE_VERSION = 'outreach-sensitive-notice-2026-12-17b'
 
 /**
- * The age below which a parent or guardian agrees to a sensitive test for the person (the clinical lead's review, 17
- * Dec 2026: the age of consent in the national HTS guideline). To confirm with the clinical lead; 18 until then.
+ * The age below which a parent or legal guardian agrees to a sensitive test for the person: 18, the age of consent in
+ * the national HTS guideline (the clinical lead's review and sign-off, 17 Dec 2026: confirmed). A caregiver who isn't a
+ * legal guardian can't agree, and there is no "mature minor" exception: someone under 18 with no parent or legal guardian
+ * there is referred to an adolescent-friendly testing service instead.
  */
 export const SENSITIVE_TEST_CONSENT_AGE = 18
 
@@ -194,7 +198,7 @@ export function sensitiveTestNotice(tests: readonly (keyof typeof SENSITIVE_TEST
   return [
     `We can test you today for ${list}. Each test is your choice: we ask you about each one. You can say no to any of them, and saying no does not change any other care you get today.`,
     'A rapid test is not a diagnosis. If a result needs another test or care, we tell you in person, and we tell you where to go.',
-    `If you are under ${SENSITIVE_TEST_CONSENT_AGE}, your parent or guardian agrees for you.`,
+    `If you are under ${SENSITIVE_TEST_CONSENT_AGE}, your parent or legal guardian agrees for you.`,
     'Your results are kept on Health ID Outreach, apart from your other health checks. Only the team that recorded them and clinicians can see them. They are not printed on your slip, sent to you by text or email, or put in any list the team exports.',
   ]
 }
@@ -202,5 +206,5 @@ export function sensitiveTestNotice(tests: readonly (keyof typeof SENSITIVE_TEST
 /** Who agreed to a sensitive test. */
 export const SENSITIVE_CONSENT_METHODS: ReadonlyArray<{ readonly value: 'self' | 'guardian'; readonly label: string }> = [
   { value: 'self', label: 'They agreed themselves' },
-  { value: 'guardian', label: 'Their parent or guardian agreed' },
+  { value: 'guardian', label: 'Their parent or legal guardian agreed' },
 ]

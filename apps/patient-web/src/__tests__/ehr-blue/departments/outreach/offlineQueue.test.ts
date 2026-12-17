@@ -1052,7 +1052,7 @@ describe('health checks kept on this device', () => {
     expect((await store.list()).map(entry => [entry.entryId, entry.state])).toEqual([[checks(2).entryId, 'clash']])
   })
 
-  it('sends checks kept before 0222 (none of its keys) byte for byte; Health ID holding them with a breathing rate is not a clash', async () => {
+  it('sends checks kept before 0170 (none of its keys) byte for byte; Health ID holding them with a breathing rate is not a clash', async () => {
     // Kept by the older page, typed on no read; or sent once, with a lost answer, looked for first. Health ID now answers
     // with the fields added since 0118, a breathing rate saved from another phone among them: the same checks, not a clash.
     const withAdded = (values: object) => ({ respiratoryRate: 18, spo2Percent: null, haemoglobinGDl: null, pcvPercent: null, urineProtein: null,
@@ -1066,7 +1066,7 @@ describe('health checks kept on this device', () => {
     expect(await store.list()).toEqual([])
   })
 
-  it('sends checks kept before 0222 as they were kept, without the keys added since, and takes Health ID’s answer with them', async () => {
+  it('sends checks kept before 0170 as they were kept, without the keys added since, and takes Health ID’s answer with them', async () => {
     const { store } = await kept([], [checks(1, { baseVersion: 3 })])
     api.saveOutreachScreening.mockResolvedValue({ screening: saved(4, { ...checks(1).input, respiratoryRate: 18, spo2Percent: 97 }) })
     await sendWaitingOutreachEntriesFor(ACCOUNT)

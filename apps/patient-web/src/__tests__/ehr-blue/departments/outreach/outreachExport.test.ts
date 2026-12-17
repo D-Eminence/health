@@ -355,7 +355,7 @@ describe('health check results', () => {
       'Health check done': 'Yes', 'Blood pressure': '120/80', Pulse: '72', 'Temperature (°C)': '36.8', 'Weight (kg)': '64.5', 'Height (cm)': '165',
       'Blood sugar': '5.4 mmol/L, fasting', 'Malaria test': 'Negative', 'Hearing left': 'Passed', 'Hearing right': 'Didn’t pass (needs a full hearing test)',
       'Blood group': 'O+', 'Main complaint': 'Headache for 3 days', 'Seen by clinician': 'Yes', 'Clinician’s name': 'Demo Nurse',
-      // A genotype typed before 0223 stays in "Outcome or advice" as text: it has no column of its own (it is a sensitive test now).
+      // A genotype typed before 0171 stays in "Outcome or advice" as text: it has no column of its own (it is a sensitive test now).
       'Outcome or advice': 'Genotype: AS. Drink more water.', 'Medicines given': 'Paracetamol (500 mg); ORS', Referred: 'Yes', 'Referred to': 'Demo General Hospital',
       'Breathing rate (a minute)': '18', 'Oxygen level (SpO2 %)': '97', Cholesterol: '5.2 mmol/L', 'Haemoglobin (g/dL)': '12.5', 'PCV (%)': '38',
       'Urine protein': '+', 'Urine glucose': 'Not done',

@@ -302,7 +302,7 @@ describe('Outreach export', () => {
       outcome: null, medicinesGiven: null, referred: null, referredTo: null, caseId, version: 1, recordedAt: '2026-11-14T09:00:00.000Z',
       recordedByMembershipId: 'membership-1', updatedAt: '2026-11-14T09:00:00.000Z', ...given } })
 
-    it('reads each person’s health checks and writes them in the file, blood group in its own column (a genotype typed before 0223 stays as text)', async () => {
+    it('reads each person’s health checks and writes them in the file, blood group in its own column (a genotype typed before 0171 stays as text)', async () => {
       api.outreachCasesPage.mockResolvedValue({ items: PEOPLE, nextCursor: null })
       api.outreachScreening.mockImplementation(async (_facility: string, caseId: string) => stored(caseId, {
         bpSystolic: 130, bpDiastolic: 85, malariaRdt: 'positive', outcome: 'Genotype: AA. Blood group: A+. See a doctor this week.',

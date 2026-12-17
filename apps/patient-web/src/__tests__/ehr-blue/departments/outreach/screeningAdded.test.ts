@@ -8,7 +8,7 @@ import {
 import { CLINICAL_LINES, FINDING_TEXT } from '../../../../ehr-blue/departments/outreach/clinicalLines'
 
 /*
- * The health checks outreach-api 0222 added (breathing rate, oxygen level, haemoglobin, PCV, urine protein and glucose,
+ * The health checks outreach-api 0170 added (breathing rate, oxygen level, haemoglobin, PCV, urine protein and glucose,
  * cholesterol, and a meter's LO or HI for haemoglobin, cholesterol and blood sugar): on the form and sent only where
  * Outreach offers them, a key not sent left as Outreach holds it, and the two prompts (FLAG and REFER TODAY) with their
  * lines in one place (clinicalLines.ts; the clinical lead's review of 17 Dec 2026). Fictional values only.
@@ -177,7 +177,7 @@ describe('sameInput', () => {
   })
 })
 
-describe('genotype: a sensitive test since 0223, never in Outcome or advice', () => {
+describe('genotype: a sensitive test since 0171, never in Outcome or advice', () => {
   it('is not on the form, and a genotype written before this release stays in Outcome or advice as text', () => {
     expect('genotype' in screeningForm(null)).toBe(false)
     const legacy = { ...OLD_NULLS, outcome: 'Genotype: SS. Blood group: O+. Drink water.', caseId: 'case-1', version: 1, recordedAt: '',
@@ -210,7 +210,15 @@ describe('the prompts: FLAG and REFER TODAY (clinical lead review 17 Dec 2026)',
     expect(prompts({ temperatureC: '38.0' })).toBe(true)
     expect(prompts({ glucoseValue: '11.1', glucoseUnit: 'mmol/L' })).toBe(true)
     expect(prompts({ glucoseValue: '199', glucoseUnit: 'mg/dL' })).toBe(false)
-    expect(levels({ glucoseMeterLimit: 'below' })).toEqual({ glucose: 'flag' })
+    expect(levels({ glucoseValue: '2.0', glucoseUnit: 'mmol/L' })).toEqual({ glucose: 'flag' })
+  })
+
+  it('refers today for a blood sugar meter’s LO or HI (severe hypo- or hyperglycaemia), as for a haemoglobin meter’s LO', () => {
+    expect(levels({ glucoseMeterLimit: 'below', glucoseTiming: 'random' })).toEqual({ glucose: 'refer' })
+    expect(levels({ glucoseMeterLimit: 'above', glucoseTiming: 'fasting' })).toEqual({ glucose: 'refer' })
+    expect(screeningFindings(form({ glucoseMeterLimit: 'above' })).map(finding => finding.text)).toEqual([FINDING_TEXT.glucoseMeter])
+    expect(levels({ haemoglobinMeterLimit: 'below' }, { ageYears: 30 })).toEqual({ haemoglobin: 'refer' })
+    expect(levels({ haemoglobinMeterLimit: 'above' }, { ageYears: 30 })).toEqual({ haemoglobin: 'flag' })
   })
 
   it('judges an adult’s breathing rate (12 and over, or age not known): flag under 12 or over 20, refer 8 or under, or 25 or more', () => {
@@ -227,13 +235,13 @@ describe('the prompts: FLAG and REFER TODAY (clinical lead review 17 Dec 2026)',
   })
 
   it.each([
-    // age, flags at or above, and (6 to 11, to confirm with the clinical lead) under 15
+    // age, flags at or above, and (6 to 11, confirmed in the clinical lead's sign-off) under 15
     [0, 50], [1, 40], [5, 40], [6, 30], [11, 30],
   ] as const)('judges a child’s breathing rate (age %s): %s or more flags (WHO fast breathing)', (age, high) => {
     expect(levels({ respiratoryRate: String(high) }, { ageYears: age })).toEqual({ breathing: 'flag' })
     expect(levels({ respiratoryRate: String(high - 1) }, { ageYears: age })).toEqual({})
     const slow = screeningFindings(form({ respiratoryRate: '14' }), { ageYears: age })
-    if (age >= 6) expect(slow.map(finding => finding.text)).toEqual([FINDING_TEXT.breathingToConfirm])
+    if (age >= 6) expect(slow.map(finding => finding.text)).toEqual([FINDING_TEXT.breathing])
     else expect(slow).toEqual([])
   })
 
@@ -303,6 +311,6 @@ describe('the prompts: FLAG and REFER TODAY (clinical lead review 17 Dec 2026)',
     expect(CLINICAL_LINES.spo2Percent).toEqual({ flagBelow: 94, referAtOrBelow: 91 })
     expect(CLINICAL_LINES.cholesterol).toEqual({ 'mmol/L': { atOrAbove: 6.2 }, 'mg/dL': { atOrAbove: 240 } })
     expect(CLINICAL_LINES.respiratoryRate.map(band => band.fromAge)).toEqual([12, 6, 1, 0])
-    expect(CLINICAL_LINES.respiratoryRate.filter(band => band.toConfirm).map(band => band.fromAge)).toEqual([6])
+    expect(CLINICAL_LINES.respiratoryRate.find(band => band.fromAge === 6)).toEqual({ fromAge: 6, flagBelow: 15, flagAtOrAbove: 30 })
   })
 })

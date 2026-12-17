@@ -13,7 +13,8 @@ import type { OutreachSensitiveTestInput } from '../../../../staff/api'
 
 const row = (test: OutreachSensitiveTestInput['test'], result: OutreachSensitiveTestInput['result']): OutreachSensitiveTestInput => ({
   test, result, consented: true, consentMethod: 'self', guardianName: null, hivPretestCounselled: test === 'hiv' ? true : null, repeatedAfterInvalid: false,
-  resultGivenInPerson: true, posttestCounselled: true, referredTo: 'Demo ART clinic', testerName: 'Demo Tester', consentNoticeVersion: 'v1',
+  resultGivenInPerson: true, posttestCounselled: true, referredTo: 'Demo ART clinic', testerName: 'Demo Tester', counsellorName: 'Demo Counsellor',
+  testerTrained: true, consentNoticeVersion: 'v1',
 })
 const kept = (target: PendingSensitiveTests['target'], tests: OutreachSensitiveTestInput[]): PendingSensitiveTests => ({
   entryId: `e-${JSON.stringify(target)}`, accountId: 'staff-demo-1', facilityId: 'f-1', target, tests, idempotencyKey: 'k', baseVersion: null, base: {},
@@ -28,9 +29,10 @@ describe('sensitive results waiting on the phone', () => {
       sensitive={[kept({ caseId: 'case-1' }, [row('hiv', 'reactive'), row('genotype', 'SS')]),
         kept({ localCommandId: 'cmd-1', temporaryPatientId: 'tmp-1' }, [row('pregnancy', 'positive')])]} />)
     const panel = screen.getByRole('region', { name: 'Saved on this device' })
-    expect(within(panel).getByText('Sensitive results waiting to send (2 tests)')).toBeTruthy()
-    expect(within(panel).getByText('Sensitive results waiting to send (1 test)')).toBeTruthy()
-    expect(panel.textContent).not.toMatch(/hiv|reactive|genotype|SS\b|pregnan|positive|Demo Tester|Demo ART clinic/i)
+    // The clinical lead's words (sign-off, 17 Dec 2026): "Sensitive results waiting to send: N", no values.
+    expect(within(panel).getByText('Sensitive results waiting to send: 2')).toBeTruthy()
+    expect(within(panel).getByText('Sensitive results waiting to send: 1')).toBeTruthy()
+    expect(panel.textContent).not.toMatch(/hiv|reactive|genotype|SS\b|pregnan|positive|Demo Tester|Demo Counsellor|trained|Demo ART clinic/i)
     expect(within(panel).getByRole('button', { name: 'Send now' })).toBeTruthy()
   })
 })

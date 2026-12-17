@@ -981,7 +981,7 @@ storage) to show when it is opened again with no signal, and are forgotten on
 sign-out. Readings are more sensitive than registration details: this change
 needs the DPO's review as well as the owner's sign-off before release.
 
-The health checks outreach-api 0222 added (owner, 17 December 2026; the
+The health checks outreach-api 0170 added (owner, 17 December 2026; the
 clinical lead's review of that day, "approve with changes": breathing rate,
 oxygen level, haemoglobin or PCV, urine protein and glucose, total cholesterol,
 and a meter's LO or HI for haemoglobin, cholesterol and blood sugar) are
@@ -992,9 +992,13 @@ Outreach is never sent a key it refuses and a save that leaves one out leaves
 Outreach's value as it is. The page's two prompts, FLAG (a clinician sees them
 before they leave) and REFER TODAY, are worked out from the registration's age
 and sex and never saved; every line is in
-`apps/patient-web/src/ehr-blue/departments/outreach/clinicalLines.ts`.
+`apps/patient-web/src/ehr-blue/departments/outreach/clinicalLines.ts`. The
+clinical lead's sign-off (17 December 2026) confirmed the breathing rate line at
+6 to 11 years. A blood sugar meter's LO or HI is a REFER TODAY (severe hypo- or
+hyperglycaemia), as a haemoglobin meter's LO is: both are for the clinical lead
+to confirm.
 
-Sensitive tests (outreach-api 0223: the HIV, hepatitis B, C and A and syphilis
+Sensitive tests (outreach-api 0171: the HIV, hepatitis B, C and A and syphilis
 rapid tests, a urine pregnancy test, and genotype, the owner's "give genotype
 its own protected field") have their own section (`SensitiveTests.tsx`), their
 own route and their own place on the device. On Health ID Outreach's own site
@@ -1010,10 +1014,11 @@ the version they were typed on, checked test by test against someone else's
 save, and "Waiting to send" while they wait. They are kept in a database of
 their own (`hid-outreach-offline-sensitive`; ESLint lifts `NO_INDEXED_DB` for
 `sensitiveQueue.ts` alone for it), never mixed into the health checks' or the
-registrations', and the lists say only "Sensitive results
-waiting to send" with a count of tests for each registration, never which
-tests or their results; only the account that typed them sees them again, on
-that registration. A registration still waiting on the phone can have results
+registrations', and the lists, cards and queue panels say only "Sensitive
+results waiting to send: N" (the clinical lead's sign-off: a count of tests for
+each registration), never which tests or their results; results are shown only
+when a registration is opened, and only the account that typed them sees
+results kept on the phone again, on that registration. A registration still waiting on the phone can have results
 too: they are sent after it, and results saved again for it after this page sent
 it go to the case Health ID made for it; results left under a registration that
 is no longer on the phone (sent from another page, or deleted) are said "not
@@ -1033,8 +1038,28 @@ newly signed up, with no switch-on step (owner, 17 December 2026, DPO signed:
 "Auto Switching a test on for all groups signup, no separate switch on should
 ne required"). This supersedes the earlier per-facility switch-on conditions
 (both approvals, a named trained HIV testing counsellor and the referral
-clinics recorded first); the clinical lead is being asked to confirm, and each
-reactive or positive result records where the person was referred. The
+clinics recorded first). The clinical lead signed off on 17 December 2026 ("yes,
+with one blocking condition"): every HIV, syphilis, hepatitis B (HBsAg) and
+hepatitis C (anti-HCV) result other than Not done names who did the test and
+the counselling ("Tested and counselled by", `counsellorName`, 1 to 100
+characters, which may be the tester) with the tick "They are trained to test
+and counsel for this (for HIV: a trained HTS provider)" (`testerTrained`, true).
+It is a field and a tick on the result, not a role: any member who may record
+results records them. The page asks for both wherever one of those tests is
+drawn and refuses the save without them, in plain words; Outreach refuses it
+too (422 `OUTREACH_SENSITIVE_TEST_INCOMPLETE`, whose `details` name the field,
+said on that field, which takes focus), and so does the database. Results kept
+on the phone carry both. Each reactive or positive result records where the
+person was referred. Under 18 (confirmed) a parent or legal guardian agrees,
+never a caregiver who isn't one, with no "mature minor" exception; with no
+parent or legal guardian there, the page says to refer them to an
+adolescent-friendly testing service (the notice is version
+`outreach-sensitive-notice-2026-12-17b` for "parent or legal guardian"). A
+genotype always says it is a screening result (SS and SC confirmed at the
+clinic, AS and AC by electrophoresis or HPLC), CC says to see a clinician
+(haemoglobin C disease), and at age 0 that under 6 months a result can mislead;
+a hepatitis A IgM result says "See a clinician today (recent hepatitis A
+infection)", never that it needs a confirmation test. The
 database owner keeps an emergency off list per facility
 (`outreach.sensitive_test_settings`): Outreach offers a facility's tests in the
 screening read's `offers.sensitiveTests`, and refuses a result for a test
@@ -1045,11 +1070,12 @@ results to the tester or counsellor and the clinicians caring for the person,
 and the owner chose all outreach group members (17 December 2026, relaying the
 DPO: "let any outreach groups can now with no tester expilicity requires as we
 already have system examining all outreachs that will be running on our
-platfrom"). For now outreach-api 0223 grants both permissions to clinicians and
-nurses at hospitals and clinics and to an outreach group's organisers only: an
-outreach volunteer does not see the section, or keep results on the phone,
-until the volunteer's grant follows in a later file once hid-system#351 lands
-(its 0174 pins the volunteer's permissions).
+platfrom"). outreach-api 0171 grants both permissions to clinicians and nurses
+at hospitals and clinics and to every outreach group member, organisers and
+volunteers (`outreach_volunteer`) alike, with no tester role required. Open
+hid-system#351 (its 0174 pins the volunteer's permissions to 0115's three
+codes) must accept these two codes as well before it lands; its author is
+changing it.
 Receptionists, admins and organisation admins do not hold them. The website no
 longer writes a genotype into "Outcome or advice"; a genotype typed there before
 this release stays there as the text it is (blood group stays at the start of

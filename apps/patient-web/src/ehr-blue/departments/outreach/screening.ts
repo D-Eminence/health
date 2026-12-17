@@ -26,7 +26,7 @@ export interface ScreeningForm {
   readonly bpSystolic: string
   readonly bpDiastolic: string
   readonly pulseBpm: string
-  /** Breaths a minute (0222; on the page only where Outreach offers it, as each field added since 0118). */
+  /** Breaths a minute (0170; on the page only where Outreach offers it, as each field added since 0118). */
   readonly respiratoryRate: string
   readonly spo2Percent: string
   readonly temperatureC: string
@@ -35,7 +35,7 @@ export interface ScreeningForm {
   readonly glucoseValue: string
   readonly glucoseUnit: '' | OutreachGlucoseUnit
   readonly glucoseTiming: '' | OutreachGlucoseTiming
-  /** The meter showed LO or HI instead of a reading (0222): '' when it showed a number. */
+  /** The meter showed LO or HI instead of a reading (0170): '' when it showed a number. */
   readonly glucoseMeterLimit: '' | OutreachMeterLimit
   readonly cholesterolValue: string
   readonly cholesterolUnit: '' | OutreachCholesterolUnit
@@ -50,7 +50,7 @@ export interface ScreeningForm {
   readonly hearingRight: '' | OutreachHearing
   /**
    * Blood group (owner, 14 Nov 2026), kept at the start of "Outcome or advice" until Outreach has its own field. Not
-   * genotype: since 0223 a genotype is a sensitive test of its own (SensitiveTests.tsx; owner, 17 Dec 2026: "give
+   * genotype: since 0171 a genotype is a sensitive test of its own (SensitiveTests.tsx; owner, 17 Dec 2026: "give
    * genotype its own protected field"), never written into "Outcome or advice" again.
    */
   readonly bloodGroup: '' | BloodGroup
@@ -67,28 +67,28 @@ export interface ScreeningForm {
 export const GLUCOSE_TIMINGS = [{ value: 'fasting', label: 'Fasting' }, { value: 'random', label: 'Random' }] as const
 export const MALARIA = [{ value: 'positive', label: 'Positive' }, { value: 'negative', label: 'Negative' }, { value: 'not_done', label: 'Not done' }] as const
 export const HEARING = [{ value: 'pass', label: 'Passed' }, { value: 'refer', label: 'Didn’t pass (needs a full hearing test)' }, { value: 'not_done', label: 'Not done' }] as const
-/** A urine dipstick's readings for protein and for glucose (0222), graded up to ++++ as the dipstick shows them. */
+/** A urine dipstick's readings for protein and for glucose (0170), graded up to ++++ as the dipstick shows them. */
 export const URINE_DIPSTICK = [
   { value: 'negative', label: 'Negative' }, { value: 'trace', label: 'Trace' }, { value: 'plus1', label: '+' }, { value: 'plus2', label: '++' },
   { value: 'plus3', label: '+++' }, { value: 'plus4', label: '++++' }, { value: 'not_done', label: 'Not done' },
 ] as const
 export const CHOLESTEROL_UNITS = [{ value: 'mmol/L', label: 'mmol/L' }, { value: 'mg/dL', label: 'mg/dL' }] as const
 /**
- * A meter that showed LO or HI (0222; the clinical lead, 17 Dec 2026: "so nobody types a made-up number"). The choice
+ * A meter that showed LO or HI (0170; the clinical lead, 17 Dec 2026: "so nobody types a made-up number"). The choice
  * left empty means the meter showed a number.
  */
 export const METER_LIMITS = [
   { value: 'below', label: 'LO: below the meter’s range' }, { value: 'above', label: 'HI: above the meter’s range' },
 ] as const
 
-/** The health check fields outreach-api 0222 added (staff/api.ts OutreachScreeningNewField), in one fixed order. */
+/** The health check fields outreach-api 0170 added (staff/api.ts OutreachScreeningNewField), in one fixed order. */
 export const OUTREACH_SCREENING_NEW_FIELDS: readonly OutreachScreeningNewField[] = [
   'respiratoryRate', 'spo2Percent', 'haemoglobinGDl', 'haemoglobinMeterLimit', 'pcvPercent', 'urineProtein', 'urineGlucose', 'cholesterolValue',
   'cholesterolUnit', 'cholesterolMeterLimit', 'glucoseMeterLimit',
 ]
 
 /**
- * The health check fields Outreach offers (the screening read's `offers.fields`, 0222): a field not offered is not on
+ * The health check fields Outreach offers (the screening read's `offers.fields`, 0170): a field not offered is not on
  * the page and its key is never sent, so an older Outreach (which refuses keys it does not know) is never sent one.
  */
 export type ScreeningOffers = readonly string[]
@@ -121,7 +121,7 @@ const RANGES = {
 export const SENSITIVE_NOT_HERE = 'Don’t write test results like HIV, hepatitis or genotype here.'
 
 /**
- * The genotypes the page wrote at the start of "Outcome or advice" before 0223 (owner, 14 Nov 2026: "we should collect
+ * The genotypes the page wrote at the start of "Outcome or advice" before 0171 (owner, 14 Nov 2026: "we should collect
  * genotype and blood group"). Only read now: a genotype is recorded in Sensitive tests (owner, 17 Dec 2026), and one
  * written before this release stays in "Outcome or advice" as the text it is.
  */
@@ -132,7 +132,7 @@ export type BloodGroup = typeof BLOOD_GROUPS[number]
 /**
  * Until Outreach keeps it in its own field, blood group is saved at the start of "Outcome or advice", always written the
  * same way ("Blood group: O+."), so the form reads it back and it can be moved into its own field later without
- * guessing. Before 0223 a genotype came first ("Genotype: AS. Blood group: O+."): that text stays where it is, part of
+ * guessing. Before 0171 a genotype came first ("Genotype: AS. Blood group: O+."): that text stays where it is, part of
  * "Outcome or advice" as typed, and the blood group is still read from after it and written back after it, so a save
  * that changes nothing writes the same text.
  */
@@ -140,14 +140,14 @@ const LEGACY_GENOTYPE = `Genotype: (?:${LEGACY_GENOTYPES.map(escape).join('|')})
 const BLOOD_TESTS = new RegExp(`^(${LEGACY_GENOTYPE}\\s*)?(?:Blood group: (${BLOOD_GROUPS.map(escape).join('|')})\\.\\s*)?`)
 const LEADING_GENOTYPE = new RegExp(`^${LEGACY_GENOTYPE}(?=\\s|$)`)
 function escape(value: string) { return value.replace(/[+.]/g, match => `\\${match}`) }
-/** The blood group at the start of "Outcome or advice", and the rest as typed (a genotype written before 0223 with it). */
+/** The blood group at the start of "Outcome or advice", and the rest as typed (a genotype written before 0171 with it). */
 export function readBloodTests(outcome: string): { bloodGroup: '' | BloodGroup; rest: string } {
   const match = BLOOD_TESTS.exec(outcome)
   const bloodGroup = (match?.[2] ?? '') as '' | BloodGroup
   if (!match || !bloodGroup) return { bloodGroup: '', rest: outcome }
   return { bloodGroup, rest: `${match[1] ?? ''}${outcome.slice(match[0].length)}` }
 }
-/** "Outcome or advice" as saved: the blood group first (after a genotype written before 0223), then the advice. */
+/** "Outcome or advice" as saved: the blood group first (after a genotype written before 0171), then the advice. */
 export function outcomeWithBloodGroup(bloodGroup: '' | BloodGroup, advice: string): string {
   if (!bloodGroup) return advice
   const group = `Blood group: ${bloodGroup}.`
@@ -314,7 +314,7 @@ const GLUCOSE_RANGE: Readonly<Record<OutreachGlucoseUnit, { low: number; high: n
   'mmol/L': { low: 1, high: 40, words: 'from 1.0 to 40.0 mmol/L' },
   'mg/dL': { low: 18, high: 720, words: 'from 18 to 720 mg/dL' },
 }
-/** The cholesterol range of each unit (0222). */
+/** The cholesterol range of each unit (0170). */
 const CHOLESTEROL_RANGE: Readonly<Record<OutreachCholesterolUnit, { low: number; high: number; words: string }>> = {
   'mmol/L': { low: 1, high: 20, words: 'from 1.0 to 20.0 mmol/L' },
   'mg/dL': { low: 39, high: 770, words: 'from 39 to 770 mg/dL' },
@@ -517,7 +517,7 @@ export function formFromKept(kept: KeptScreeningForm | null | undefined): Screen
   for (const key of Object.keys(empty)) {
     if (key !== 'medicines' && typeof (kept as Record<string, unknown>)[key] === 'string') fields[key] = (kept as Record<string, unknown>)[key]
   }
-  // A form kept by a build before 0223 may hold a genotype chosen in its own list: that build sent it at the start of
+  // A form kept by a build before 0171 may hold a genotype chosen in its own list: that build sent it at the start of
   // "Outcome or advice", so it is shown there, as the text it was sent as (never as a sensitive test).
   const genotype = (kept as Record<string, unknown>).genotype
   if (typeof genotype === 'string' && (LEGACY_GENOTYPES as readonly string[]).includes(genotype) && !LEADING_GENOTYPE.test(String(fields.outcome))) {
@@ -558,7 +558,7 @@ export const SCREENING_NOT_FOUND = 'This registration can’t be found. It may h
 export const SCREENING_INCOMPLETE = 'Some health checks are incomplete. Blood pressure needs both numbers, a blood sugar reading needs its unit and fasting or random, a cholesterol reading needs its unit, a meter’s LO or HI goes without a reading, and a referral needs where to.'
 export const SCREENING_INVALID = 'Health ID couldn’t accept these health checks. Check the values and try again.'
 export const SCREENING_OUT_OF_RANGE = 'A value is outside what Health ID accepts. Check the numbers and try again.'
-/** A sensitive test switched off while the page was open (OUTREACH_SENSITIVE_TEST_OFF, 0223). */
+/** A sensitive test switched off while the page was open (OUTREACH_SENSITIVE_TEST_OFF, 0171). */
 export const SENSITIVE_TEST_OFF = 'One of these tests has been switched off, so the results weren’t saved. Record them on paper and ask your clinical lead.'
 export const SCREENING_NOT_ALLOWED = 'Health ID didn’t let you save health checks for this person. Ask your organiser.'
 /** A refusal naming one field. */

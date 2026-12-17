@@ -41,7 +41,7 @@ describe('the facts kept', () => {
     expect(readOutreachSnapshot(NOW + 1000, 'outreach.staging.healthidentitydirectory.com')).toEqual(facts())
   })
 
-  it('keep the health check fields Outreach offered (0222), by name only, so a device that starts with no signal shows them', () => {
+  it('keep the health check fields Outreach offered (0170), by name only, so a device that starts with no signal shows them', () => {
     const base = { actorId: 'staff-demo-1', displayName: 'Demo Volunteer', facilityId: 'group-1', facilityName: 'Ilorin Health Volunteers',
       healthChecksServed: true, campaigns: [campaign('c-1')], now: NOW }
     const withFields = outreachSnapshotOf({ ...base, screeningOffers: ['spo2Percent', 'respiratoryRate', 'hiv', 'somethingNew'] })

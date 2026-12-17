@@ -373,22 +373,23 @@ export async function settleSensitiveRegistrations(store: SensitiveStore, mine: 
  * tests, never which or their results (sensitiveQueue.ts).
  */
 export function sensitiveWaitingText(entry: Pick<PendingSensitiveTests, 'tests' | 'state' | 'refusal'>): string {
+  // The clinical lead (sign-off, 17 Dec 2026): lists show at most "Sensitive results waiting to send: N", never values.
   const count = entry.tests.length
-  const tests = `${count} ${count === 1 ? 'test' : 'tests'}`
-  if (entry.state === 'waiting') return `Sensitive results waiting to send (${tests})`
+  if (entry.state === 'waiting') return `Sensitive results waiting to send: ${count}`
   if (entry.state === 'refused' && entry.refusal === SENSITIVE_ORPHANED) {
-    return `Sensitive results not sent (${tests}): the registration they belong to is no longer on this device`
+    return `Sensitive results not sent: ${count} (the registration they belong to is no longer on this device)`
   }
-  return `Sensitive results not sent (${tests}): open this person’s registration with signal to check them`
+  return `Sensitive results not sent: ${count} (open this person’s registration with signal to check them)`
 }
 
 // ---- Sending ----
 
 const COMPARED = ['result', 'consented', 'consentMethod', 'guardianName', 'hivPretestCounselled', 'repeatedAfterInvalid', 'resultGivenInPerson',
-  'posttestCounselled', 'referredTo', 'testerName', 'consentNoticeVersion'] as const
+  'posttestCounselled', 'referredTo', 'testerName', 'counsellorName', 'testerTrained', 'consentNoticeVersion'] as const
 const plain = (row: Partial<OutreachSensitiveTestInput>, key: typeof COMPARED[number]) => {
   const value = row[key]
-  if (key === 'repeatedAfterInvalid') return value === true
+  // Kept before these were asked, or answered without them: as not given.
+  if (key === 'repeatedAfterInvalid' || key === 'testerTrained') return value === true
   return value === undefined ? null : value
 }
 /** Whether two results of one test say the same (Outreach's answer may leave out what is null). */
@@ -435,6 +436,20 @@ export const SENSITIVE_NOT_ALLOWED = 'Health ID didn’t let you record these re
 export const SENSITIVE_REDACTED = 'This person’s details were deleted, so results can’t be saved for them.'
 export const SENSITIVE_NOT_FOUND = 'This registration can’t be found. It may have been deleted. Go back to the list.'
 export const SENSITIVE_PREGNANCY_NOT_APPLICABLE = 'A pregnancy test can be recorded only for someone registered as female.'
+/** Kept results Health ID refused for want of who tested and counselled, or the tick that they are trained. */
+export const SENSITIVE_COUNSELLOR_REFUSED = 'Not sent: an HIV, syphilis, hepatitis B or hepatitis C result needs who tested and counselled, and a tick that they are trained (for HIV: a trained HTS provider). Add them and save again.'
+
+/**
+ * What a 422 OUTREACH_SENSITIVE_TEST_INCOMPLETE names as missing: its `details` (`field`, by the save's own names, and
+ * `test` for a test's field), or the problem's `field`. Names only, never a value; null when it names none.
+ */
+export function incompleteNamed(caught: unknown): { readonly field: string; readonly test: string | null } | null {
+  if (!isHidApiError(caught) || caught.code !== 'OUTREACH_SENSITIVE_TEST_INCOMPLETE') return null
+  const details = caught.details && typeof caught.details === 'object' && !Array.isArray(caught.details) ? caught.details as Record<string, unknown> : {}
+  const field = typeof details.field === 'string' ? details.field : caught.field
+  if (!field) return null
+  return { field, test: typeof details.test === 'string' ? details.test : null }
+}
 
 /** Health ID's refusal of results, in fixed words (never its own text, which could carry a value); null for any other answer. */
 export function sensitiveRefusal(caught: unknown): string | null {
@@ -446,6 +461,10 @@ export function sensitiveRefusal(caught: unknown): string | null {
     case 'OUTREACH_REGISTRATION_NOT_FOUND': return SENSITIVE_NOT_FOUND
     case 'PERMISSION_DENIED': return caught.status === 403 ? SENSITIVE_NOT_ALLOWED : null
     case 'VALIDATION_FAILED': return SENSITIVE_INVALID
+    case 'OUTREACH_SENSITIVE_TEST_INCOMPLETE': {
+      const field = incompleteNamed(caught)?.field
+      return field === 'counsellorName' || field === 'testerTrained' ? SENSITIVE_COUNSELLOR_REFUSED : SENSITIVE_INVALID
+    }
     default:
       if (caught.status === 422 || caught.status === 400) return SENSITIVE_INVALID
       return null
