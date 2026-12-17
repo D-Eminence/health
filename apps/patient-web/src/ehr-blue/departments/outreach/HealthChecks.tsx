@@ -267,7 +267,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   readonly canWrite: boolean
   /** The person's age, when known: the weight-and-height check is for adults (a newborn's BMI can be under 10). */
   readonly ageYears?: number
-  /** The person's sex as registered: a pregnancy test is offered only for a female. */
+  /** The person's sex as registered: a pregnancy test is offered unless they are registered as male (a sex not known is offered one), at 10 to 55. */
   readonly sex?: string
   /** Told once checks are saved, so the registration is read again (its "Health checks recorded", and the slip's line). */
   readonly onSaved?: () => void
@@ -915,9 +915,10 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   }
 
   /**
-   * After a clash: reads what Health ID holds now, puts this volunteer's changes on top (mergeOnto: only the fields they
-   * changed since their checks were read, medicines merged), and sends that with a new key on the version read. A part
-   * left unfinished is left out as on any save. The fields both changed keep this volunteer's value, and are said.
+   * After a clash: reads what Health ID holds now, puts this volunteer's changes on top (mergeOnto: each group of fields
+   * saved together that they changed since their checks were read, taken whole; medicines merged), and sends that with a
+   * new key on the version read. A part left unfinished is left out as on any save. The groups both changed differently
+   * keep this volunteer's values, and are said (bothChanged).
    */
   async function saveOnTheirs(typed: ScreeningForm, round: number, both: readonly string[]) {
     const before = base.current

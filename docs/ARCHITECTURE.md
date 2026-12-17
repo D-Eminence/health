@@ -962,14 +962,18 @@ device), then the rest, oldest first, each claimed first under a lock named only
 was lost, are read against Health ID first (a screening equal to what they were
 typed on is taken as their base, so the volunteer's own earlier save is never
 mistaken for someone else's). Checks someone else saved first are put on top
-of theirs field by field (`rebaseInput` in `screening.ts`; the owner, 17
+of theirs group by group (`rebaseInput` in `screening.ts`; the owner, 17
 December 2026: several people save the same registration at once or in turn,
 and no save is lost or blocked): each group of fields this device changed since
 it typed them (a blood pressure's two numbers, a blood sugar's reading, unit,
-timing and meter limit, and so on) goes on top of what Health ID holds, every
-other field stays theirs, medicines are merged, and they are sent once more on
-the version read with a new key. Only when someone else changed one of the same
-fields to something else do they wait, "Needs checking", for the volunteer. Checks whose
+timing and meter limit, and so on) goes on top of what Health ID holds whole,
+every other field stays theirs, medicines are merged, and they are sent once more
+on the version read with a new key. Where one side's changes to a group hold the
+other's (their "referred" yes, this device's yes with where to; their reading with
+fasting, this device's same reading with no timing), the fuller one is taken and
+nothing needs checking. Only when someone else changed a field of the same group
+to something else, or each changed a different part of it, do they wait, "Needs
+checking", for the volunteer. Checks whose
 registration is not on the device (Health ID refused it, or it was removed) are
 judged so only from a list of registrations actually read, from the same kind
 of store, and wait again once their registration is found; they can be shown
@@ -1034,11 +1038,15 @@ reading never lacks one. A part that means nothing alone (one blood pressure
 number) or a value Outreach can't take is still marked, and the rest saves
 without it, as before. A save that meets someone else's (412
 `VERSION_CONFLICT`, 409 `OUTREACH_SCREENING_EXISTS`, 428) reads theirs again at
-once, puts this volunteer's changes on top (only the fields they changed since
-their read, medicines merged) and sends that with a new Idempotency-Key, saying
-"Someone else saved health checks for this person too. Your changes are saved on
-top of theirs." and, for a field both changed to different values, that this
-volunteer's replaced theirs; only after two more clashes, or with no signal to
+once, puts this volunteer's changes on top (by groups of fields saved together,
+as on the device: a group this volunteer changed is taken whole, never mixed, so
+a reading never goes with the other station's unit or a top number with their
+bottom one; a unit, timing, clinician's name or "referred to" with nothing it
+belongs to counts as unchanged; medicines merged) and sends that with a new
+Idempotency-Key, saying "Someone else saved health checks for this person too.
+Your changes are saved on top of theirs." and, for a group both changed
+differently, that this volunteer's replaced theirs (one both changed to the same
+value is not named); only after two more clashes, or with no signal to
 read theirs, does "Show their checks" stay for the volunteer. No label on the
 Outreach screens says "optional": a field with no mark is one.
 
@@ -1064,8 +1072,9 @@ clinical lead's final check of health#399: a count beside a name says they had
 an HIV or pregnancy test); the counted line "Sensitive results waiting to send:
 N" is only in the queue panel's list, which names nobody, and in the sign-out
 question; never which tests or their results. Kept results are checked test by
-test against someone else's save: only a test someone else recorded
-differently since needs checking. Results are shown only
+test against someone else's save: only a test someone else recorded with
+another result or follow-up since needs checking (the same result under another
+tester's name is no clash; on the page it is not said to be replaced). Results are shown only
 when a registration is opened, and only the account that typed them sees
 results kept on the phone again, on that registration. A registration still waiting on the phone can have results
 too: they are sent after it, and results saved again for it after this page sent

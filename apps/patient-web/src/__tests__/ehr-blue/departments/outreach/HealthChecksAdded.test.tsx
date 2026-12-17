@@ -16,7 +16,7 @@ import {
   SENSITIVE_MINOR_REFER, SENSITIVE_INVALID, sensitiveSavedOverText, pregnancyTestOffered,
 } from '../../../../ehr-blue/departments/outreach/SensitiveTests'
 import { memorySensitiveStore, setOutreachSensitiveStore, type SensitiveStore } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
-import { SAFEGUARDING_TEXT, SENSITIVE_TEST_NOTICE_VERSION } from '../../../../outreachTerms'
+import { SAFEGUARDING_TEXT, SENSITIVE_TEST_NOTICE_VERSION, sensitiveTestNotice } from '../../../../outreachTerms'
 import { listenForReports } from '../../../reports'
 
 /*
@@ -518,6 +518,40 @@ describe('Sensitive tests', () => {
     expect(openDb?.mock.calls ?? []).toEqual([])
     expect(reports.sent()).not.toMatch(/reactive|Demo Tester/)
     reports.stop()
+  })
+
+  // The clinical lead's words (final check of health#399, fix 6), written out here so a change to them fails.
+  const WHO_CAN_SEE = 'Only your outreach team and the nurses and clinicians caring for them can see these results.'
+  const KEPT_ON_PHONE = 'With no signal, they are kept on the tester’s phone until they are sent, at most 14 days.'
+  it('reads the notice in the clinical lead’s words, the phone sentence only where results can be kept on the phone', () => {
+    const paragraphs = (keptOnPhone: boolean) => [
+      'We can test you today for HIV, syphilis and hepatitis B. Each test is your choice: we ask you about each one. You can say no to any of them, and saying no does not change any other care you get today.',
+      'A rapid test is not a diagnosis. If a result needs another test or care, we tell you in person, and we tell you where to go.',
+      'If you are under 18, your parent or legal guardian agrees for you.',
+      ['Your results are kept on Health ID Outreach, apart from your other health checks.', WHO_CAN_SEE, ...(keptOnPhone ? [KEPT_ON_PHONE] : []),
+        'They are not printed on your slip, sent to you by text or email, or put in any list the team exports.'].join(' '),
+    ]
+    expect(sensitiveTestNotice(['hiv', 'syphilis', 'hbsag'], false)).toEqual(paragraphs(false))
+    expect(sensitiveTestNotice(['hiv', 'syphilis', 'hbsag'])).toEqual(paragraphs(false))
+    expect(sensitiveTestNotice(['hiv', 'syphilis', 'hbsag'], true)).toEqual(paragraphs(true))
+    expect(SENSITIVE_WHO_SEES).toBe(`${WHO_CAN_SEE} They are not kept on this device, printed on the slip or exported.`)
+    expect(SENSITIVE_WHO_SEES_KEPT).toBe(`${WHO_CAN_SEE} ${KEPT_ON_PHONE} They are not printed on the slip or exported.`)
+  })
+
+  it('says results are kept on the tester’s phone on Health ID Outreach’s own site, and never on the hospital EHR', async () => {
+    session.permissions = [READ, WRITE]
+    offering(['hiv', 'syphilis'])
+    setOutreachChecksStore(memoryChecksStore())
+    setOutreachSensitiveStore({ ...memorySensitiveStore(), durable: true })
+    const phone = renderChecks({ keepOffline: true, accountId: 'staff-demo-1', keepSensitive: true })
+    await waitFor(() => expect(test('Syphilis rapid test')).toBeTruthy())
+    expect(region().textContent).toContain(KEPT_ON_PHONE)
+    expect(region().textContent).toContain(WHO_CAN_SEE)
+    phone.unmount()
+    renderChecks({ accountId: 'staff-demo-1' })
+    await waitFor(() => expect(test('Syphilis rapid test')).toBeTruthy())
+    expect(region().textContent).toContain(WHO_CAN_SEE)
+    expect(region().textContent).not.toContain('kept on the tester')
   })
 
   describe('on Health ID Outreach’s own site (the phones)', () => {

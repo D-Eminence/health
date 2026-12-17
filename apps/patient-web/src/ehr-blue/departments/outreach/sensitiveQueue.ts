@@ -410,6 +410,16 @@ export function sameTestResult(a: Partial<OutreachSensitiveTestInput> | null | u
   if (!a || !b) return !a && !b
   return COMPARED.every(key => plain(a, key) === plain(b, key))
 }
+/** What a result says for the person: the result and its follow-up, not who tested, counselled or agreed. */
+const OUTCOME = ['result', 'hivPretestCounselled', 'repeatedAfterInvalid', 'resultGivenInPerson', 'posttestCounselled', 'referredTo'] as const
+/**
+ * Whether two results of one test say the same for the person (OUTCOME), whoever entered them: two stations that both
+ * recorded the same result are not a clash (the owner's decision of 17 Dec 2026: only a true conflict needs checking).
+ */
+export function sameTestOutcome(a: Partial<OutreachSensitiveTestInput> | null | undefined, b: Partial<OutreachSensitiveTestInput> | null | undefined): boolean {
+  if (!a || !b) return !a && !b
+  return OUTCOME.every(key => plain(a, key) === plain(b, key))
+}
 /** The held result of one test, or undefined. */
 function heldRow(held: OutreachSensitiveTests | null, code: OutreachSensitiveTestCode): OutreachSensitiveTest | undefined {
   return (Array.isArray(held?.tests) ? held.tests : []).find(row => row?.test === code)
@@ -422,8 +432,8 @@ export function heldHasAll(held: OutreachSensitiveTests | null, tests: readonly 
 /**
  * A save from the page that clashed with someone else's (SensitiveTests.tsx), put on top of what Health ID holds now
  * (`held`): of the results this volunteer sent (`mine`, the tests they changed since `read`), those Health ID holds
- * already go no more; the rest go again. `both`: the tests someone else changed too since `read`, to another result,
- * where this volunteer's is kept (the owner's decision of 17 Dec 2026: nobody's save is lost or blocked).
+ * already go no more; the rest go again. `both`: the tests someone else changed too since `read`, to another result or
+ * follow-up (sameTestOutcome; not merely another tester's or counsellor's name), where this volunteer's is kept (the owner's decision of 17 Dec 2026: nobody's save is lost or blocked).
  */
 export function rebaseSensitiveSave(held: OutreachSensitiveTests | null, mine: readonly OutreachSensitiveTestInput[], read: OutreachSensitiveTests | null):
   { tests: OutreachSensitiveTestInput[]; both: OutreachSensitiveTestCode[] } {
@@ -434,7 +444,8 @@ export function rebaseSensitiveSave(held: OutreachSensitiveTests | null, mine: r
     if (sameTestResult(now, test)) continue
     tests.push(test)
     const before = heldRow(read, test.test)
-    if (now && !sameTestResult(now, before)) both.push(test.test)
+    // Named only when the other station recorded something else for the person, not the same result with another name.
+    if (now && !sameTestResult(now, before) && !sameTestOutcome(now, test)) both.push(test.test)
   }
   return { tests, both }
 }
@@ -454,6 +465,8 @@ export function rebaseSensitive(held: OutreachSensitiveTests | null, entry: Pick
     const earlier = entry.previous?.tests.find(other => other.test === test.test)
     if (earlier && sameTestResult(now, earlier)) continue
     if (entry.base && entry.base[test.test] && sameTestResult(now, entry.base[test.test])) continue
+    // The same result recorded by someone else (another tester's name, say): no clash, this device's goes on top.
+    if (sameTestOutcome(now, test)) continue
     return 'clash'
   }
   return held?.version ?? null

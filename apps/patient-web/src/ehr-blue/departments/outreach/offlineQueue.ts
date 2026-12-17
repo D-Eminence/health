@@ -1293,7 +1293,7 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
   { offline = false, onChecksSent }: { readonly offline?: boolean; readonly onChecksSent?: (caseId: string) => void } = {}) {
   const [entries, setEntries] = useState<PendingRegistration[]>([])
   const [checks, setChecks] = useState<PendingHealthChecks[]>([])
-  // Sensitive results kept here (sensitiveQueue.ts): listed only as waiting, a count a registration, never their values.
+  // Sensitive results kept here (sensitiveQueue.ts): beside a name only "More results waiting to send", with no count, never their values.
   const [sensitive, setSensitive] = useState<PendingSensitiveTests[]>([])
   const [durable, setDurable] = useState(true)
   const [checksDurable, setChecksDurable] = useState(true)

@@ -7,8 +7,9 @@ import type { PendingSensitiveTests } from '../../../../ehr-blue/departments/out
 import type { OutreachSensitiveTestInput } from '../../../../staff/api'
 
 /*
- * "Saved on this device" lists sensitive results kept on the phone only as waiting, with a count of tests for each
- * registration: never which tests, their results, the tester or where the person was referred. Fictional data only.
+ * "Saved on this device" lists sensitive results kept on the phone only as waiting: counted only in the list with no
+ * names, and beside a name "More results waiting to send" with no count; never which tests, their results, the tester or
+ * where the person was referred. Fictional data only.
  */
 
 const row = (test: OutreachSensitiveTestInput['test'], result: OutreachSensitiveTestInput['result']): OutreachSensitiveTestInput => ({
@@ -22,7 +23,7 @@ const kept = (target: PendingSensitiveTests['target'], tests: OutreachSensitiveT
 })
 
 describe('sensitive results waiting on the phone', () => {
-  it('are listed as waiting, a count of tests a registration, and never their values', () => {
+  it('are listed as waiting, counted only where no name is shown, and never their values', () => {
     renderDept(<OutreachQueuePanel durable syncing={false} onSync={() => undefined} onDiscard={() => undefined}
       entries={[{ localCommandId: 'cmd-1', temporaryPatientId: 'tmp-1', accountId: 'staff-demo-1', facilityId: 'f-1', savedAt: '2026-12-17T09:00:00.000Z',
         state: 'waiting', input: { fullName: 'Ada Bello', sex: 'female', ageYears: 30 } }]}

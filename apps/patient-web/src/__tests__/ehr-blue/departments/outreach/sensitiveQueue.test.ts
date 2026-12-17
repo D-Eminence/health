@@ -291,6 +291,20 @@ describe('sensitive results kept on the phone', () => {
     expect(rebaseSensitiveSave(held(1, [test('hiv', { result: 'invalid' })]), [test('hiv')], null).both).toEqual(['hiv'])
   })
 
+  it('does not call the same result recorded by two testers a clash, on the page or on the phone', () => {
+    // The other station saved HIV non-reactive with tester B; this volunteer, HIV non-reactive with tester A.
+    const theirs = held(2, [test('hiv', { testerName: 'Tester B' })])
+    const mine = [test('hiv', { testerName: 'Tester A' })]
+    const rebased = rebaseSensitiveSave(theirs, mine, null)
+    expect(rebased.tests).toEqual(mine)
+    expect(rebased.both).toEqual([])
+    expect(rebaseSensitive(theirs, { tests: mine, base: { hiv: null }, previous: undefined })).toBe(2)
+    // Another result, or another follow-up, is still one both recorded.
+    expect(rebaseSensitiveSave(held(2, [test('hiv', { result: 'reactive' })]), mine, null).both).toEqual(['hiv'])
+    expect(rebaseSensitiveSave(held(2, [test('hiv', { referredTo: 'Demo clinic' })]), mine, null).both).toEqual(['hiv'])
+    expect(rebaseSensitive(held(2, [test('hiv', { result: 'reactive' })]), { tests: mine, base: { hiv: null }, previous: undefined })).toBe('clash')
+  })
+
   it('compares who tested and counselled, and the tick, test by test; one kept or answered without them is as not given', () => {
     expect(sameTestResult(test('hiv'), test('hiv', { counsellorName: 'Someone Else' }))).toBe(false)
     expect(sameTestResult(test('hiv'), test('hiv', { testerTrained: false }))).toBe(false)

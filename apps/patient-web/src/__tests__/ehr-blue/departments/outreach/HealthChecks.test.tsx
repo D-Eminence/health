@@ -312,6 +312,50 @@ describe('Health checks', () => {
       expect(within(region()).queryByText(SCREENING_RELOADED)).toBeNull()
     })
 
+  it('after a clash, keeps a blood sugar typed with the default mmol/L whole against their mg/dL reading, and says so', async () => {
+    api.outreachScreening.mockResolvedValueOnce({ screening: null })
+      .mockResolvedValueOnce({ screening: saved(1, { glucoseValue: 100, glucoseUnit: 'mg/dL' }) })
+    api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(409, 'x', { code: 'OUTREACH_SCREENING_EXISTS' }))
+      .mockResolvedValueOnce({ screening: saved(2, { glucoseValue: 20, glucoseUnit: 'mmol/L' }) })
+    renderChecks()
+    await waitFor(() => expect(saveButton()).toBeTruthy())
+    type(/^Reading/, '20.0')
+    await press(saveButton())
+    await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(2))
+    // 20 mmol/L (a high sugar), never 20 mg/dL (a severe low): the reading goes with its own unit.
+    expect(api.saveOutreachScreening.mock.calls[1]![2]).toEqual({ ...NULLS, glucoseValue: 20, glucoseUnit: 'mmol/L' })
+    expect(await within(region()).findByText(savedOverText(['blood sugar']))).toBeTruthy()
+  })
+
+  it('after a clash, keeps a blood pressure whole when only its top number was changed here', async () => {
+    api.outreachScreening.mockResolvedValueOnce({ screening: saved(1, { bpSystolic: 120, bpDiastolic: 80 }) })
+      .mockResolvedValueOnce({ screening: saved(2, { bpSystolic: 160, bpDiastolic: 100 }) })
+    api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(412, 'x', { code: 'VERSION_CONFLICT' }))
+      .mockResolvedValueOnce({ screening: saved(3, { bpSystolic: 140, bpDiastolic: 80 }) })
+    renderChecks()
+    await waitFor(() => expect(box(/Blood pressure, top number/).value).toBe('120'))
+    type(/Blood pressure, top number/, '140')
+    await press(saveButton())
+    await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(2))
+    expect(api.saveOutreachScreening.mock.calls[1]![2]).toEqual({ ...NULLS, bpSystolic: 140, bpDiastolic: 80 })
+    expect(await within(region()).findByText(savedOverText(['blood pressure']))).toBeTruthy()
+  })
+
+  it('after a clash, does not say a pulse both stations changed to the same value was replaced', async () => {
+    api.outreachScreening.mockResolvedValueOnce({ screening: saved(1, { pulseBpm: 70 }) })
+      .mockResolvedValueOnce({ screening: saved(2, { pulseBpm: 80, malariaRdt: 'negative' }) })
+    api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(412, 'x', { code: 'VERSION_CONFLICT' }))
+      .mockResolvedValueOnce({ screening: saved(3, { pulseBpm: 80, malariaRdt: 'negative', temperatureC: 37 }) })
+    renderChecks()
+    await waitFor(() => expect(box(/^Pulse/).value).toBe('70'))
+    type(/^Pulse/, '80')
+    type(/^Temperature/, '37.0')
+    await press(saveButton())
+    await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(2))
+    expect(api.saveOutreachScreening.mock.calls[1]![2]).toEqual({ ...NULLS, pulseBpm: 80, malariaRdt: 'negative', temperatureC: 37 })
+    expect(await within(region()).findByText(savedOverText([]))).toBeTruthy()
+  })
+
   it('after a clash, a failed read of their checks keeps the typing and the way to try again', async () => {
     api.outreachScreening.mockResolvedValueOnce({ screening: saved(1, { pulseBpm: 70, malariaRdt: 'negative' }) })
       .mockRejectedValueOnce(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))

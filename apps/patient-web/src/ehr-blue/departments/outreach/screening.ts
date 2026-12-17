@@ -457,8 +457,11 @@ export function checkScreening(form: ScreeningForm, offers: ScreeningOffers = []
   return { input, errors, empty: !recorded }
 }
 
-/** The groups of fields saved together: a blood pressure is both numbers, a blood sugar is its reading, unit and timing. */
-const SCREENING_GROUPS: readonly (readonly (keyof OutreachScreeningInput)[])[] = [
+/**
+ * The groups of fields saved together: a blood pressure is both numbers, a blood sugar is its reading, unit, timing and
+ * meter LO or HI. The same keys on the form and in what Outreach keeps.
+ */
+const SCREENING_GROUPS: readonly (readonly (keyof OutreachScreeningInput & keyof ScreeningForm)[])[] = [
   ['bpSystolic', 'bpDiastolic'], ['glucoseValue', 'glucoseUnit', 'glucoseTiming', 'glucoseMeterLimit'],
   ['cholesterolValue', 'cholesterolUnit', 'cholesterolMeterLimit'], ['haemoglobinGDl', 'haemoglobinMeterLimit'],
   ['seenByClinician', 'clinicianName'], ['referred', 'referredTo'],
@@ -552,42 +555,97 @@ export function formOfInput(input: OutreachScreeningInput | null | undefined): S
 }
 
 /**
- * Someone else's checks with this volunteer's own changes put back on top: each field `mine` changed from `before` is
- * kept, and medicines are merged (theirs stay, with this volunteer's added and removed ones applied). `kept` counts the
- * fields put back.
+ * One group of fields saved together (SCREENING_GROUPS; any other field is a group of its own), merged after someone
+ * else saved: each member's value before, in their save and in this volunteer's, as compared. A group is taken whole from
+ * one side, never mixed, so a reading never goes with the other station's unit or a top number with their bottom one.
+ * - This volunteer changed nothing in it: theirs.
+ * - A member both changed, differently, or each changed a member the other did not: a conflict, this volunteer's whole
+ *   group (the page keeps it and says so; on this device it needs checking).
+ * - Otherwise one side's changes hold the other's: that side's group (theirs when they changed more, say a fasting
+ *   timing added to the same reading), with no conflict.
+ * `changed` counts the members this volunteer changed.
  */
-export function mergeOnto(theirs: ScreeningForm, mine: ScreeningForm, before: ScreeningForm): { form: ScreeningForm; kept: number } {
+function mergeGroup(before: readonly string[], theirs: readonly string[], mine: readonly string[]): { fromMine: boolean; conflict: boolean; changed: number } {
+  const mineChanged = mine.map((value, index) => value !== before[index])
+  const theirsChanged = theirs.map((value, index) => value !== before[index])
+  const changed = mineChanged.filter(Boolean).length
+  if (!changed) return { fromMine: false, conflict: false, changed }
+  const differs = mine.some((value, index) => mineChanged[index] && theirsChanged[index] && value !== theirs[index])
+  const mineOnly = mineChanged.some((was, index) => was && !theirsChanged[index])
+  const theirsOnly = theirsChanged.some((was, index) => was && !mineChanged[index])
+  if (differs || (mineOnly && theirsOnly)) return { fromMine: true, conflict: true, changed }
+  return { fromMine: !theirsOnly, conflict: false, changed }
+}
+
+/** The form's groups (SCREENING_GROUPS), then each other field but medicines alone. */
+const FORM_GROUPS: readonly (readonly Exclude<keyof ScreeningForm, 'medicines'>[])[] = [
+  ...SCREENING_GROUPS as readonly (readonly Exclude<keyof ScreeningForm, 'medicines'>[])[],
+  ...FIELD_ORDER.filter(key => !SCREENING_GROUPS.some(group => (group as readonly string[]).includes(key))).map(key => [key]),
+  ['bloodGroup'],
+]
+
+/**
+ * A form field as it counts in a merge: a choice that says nothing without its reading or its answer (a blood sugar's or
+ * cholesterol's unit and timing with no reading or LO or HI, which the form preselects; a clinician's name unless seen;
+ * where to unless referred) counts as empty, as it is never sent alone.
+ */
+function meant(form: ScreeningForm, key: Exclude<keyof ScreeningForm, 'medicines'>): string {
+  const glucose = Boolean(form.glucoseValue.trim() || form.glucoseMeterLimit)
+  const cholesterol = Boolean(form.cholesterolValue.trim() || form.cholesterolMeterLimit)
+  const unsaid = ((key === 'glucoseUnit' || key === 'glucoseTiming') && !glucose) || (key === 'cholesterolUnit' && !cholesterol)
+    || (key === 'clinicianName' && form.seenByClinician !== 'yes') || (key === 'referredTo' && form.referred !== 'yes')
+  return JSON.stringify(unsaid ? '' : form[key])
+}
+
+/** Someone else's checks merged with this volunteer's, group by group (mergeGroup), and the groups in conflict. */
+function mergeForms(theirs: ScreeningForm, mine: ScreeningForm, before: ScreeningForm): { form: ScreeningForm; kept: number; both: (keyof ScreeningForm)[] } {
   const merged = { ...theirs } as Record<keyof ScreeningForm, unknown>
   let kept = 0
-  for (const key of Object.keys(mine) as (keyof ScreeningForm)[]) {
-    if (sameField(key, mine[key], before[key])) continue
-    merged[key] = key === 'medicines' ? mergeMedicines(theirs.medicines, mine.medicines, before.medicines) : mine[key]
+  const both: (keyof ScreeningForm)[] = []
+  for (const group of FORM_GROUPS) {
+    const side = (form: ScreeningForm) => group.map(key => meant(form, key))
+    const { fromMine, conflict, changed } = mergeGroup(side(before), side(theirs), side(mine))
+    kept += changed
+    if (conflict) both.push(group[0]!)
+    if (fromMine) for (const key of group) merged[key] = mine[key]
+  }
+  if (!sameField('medicines', mine.medicines, before.medicines)) {
+    merged.medicines = mergeMedicines(theirs.medicines, mine.medicines, before.medicines)
     kept += 1
   }
-  return { form: merged as unknown as ScreeningForm, kept }
+  return { form: merged as unknown as ScreeningForm, kept, both }
 }
 
 /**
- * The fields both changed, differently: `mine` changed from `before`, someone else's save (`theirs`) changed from it
- * too, and they differ. After a clash this volunteer's value is kept for each (mergeOnto), and the page says which.
- * Medicines are merged, never overwritten, so they are never listed.
+ * Someone else's checks with this volunteer's own changes put back on top: each group of fields saved together that
+ * `mine` changed from `before` is kept whole (mergeGroup), and medicines are merged (theirs stay, with this volunteer's
+ * added and removed ones applied). `kept` counts the fields put back.
+ */
+export function mergeOnto(theirs: ScreeningForm, mine: ScreeningForm, before: ScreeningForm): { form: ScreeningForm; kept: number } {
+  const { form, kept } = mergeForms(theirs, mine, before)
+  return { form, kept }
+}
+
+/**
+ * The groups both changed, differently (mergeGroup's conflicts), one key for each (its first field): after a clash this
+ * volunteer's whole group is kept (mergeOnto), and the page says which. Medicines are merged, never overwritten, so they
+ * are never listed.
  */
 export function bothChanged(theirs: ScreeningForm, mine: ScreeningForm, before: ScreeningForm): (keyof ScreeningForm)[] {
-  return (Object.keys(mine) as (keyof ScreeningForm)[]).filter(key => key !== 'medicines' && !sameField(key, mine[key], before[key])
-    && !sameField(key, theirs[key], before[key]) && !sameField(key, theirs[key], mine[key]))
+  return mergeForms(theirs, mine, before).both
 }
 
 /** The fields of a screening saved together: one changed, the whole group is taken from the same save. */
 function groupOf(key: keyof OutreachScreeningInput): readonly (keyof OutreachScreeningInput)[] {
-  return SCREENING_GROUPS.find(group => group.includes(key)) ?? [key]
+  return SCREENING_GROUPS.find(group => (group as readonly string[]).includes(key)) ?? [key]
 }
 const medicineKey = (row: { readonly name: string; readonly dose?: string | null }) => medicineId({ name: row.name, dose: row.dose ?? '' })
 
 /**
- * Health checks kept on this device put on top of what Health ID holds now (offlineQueue.ts): each group of fields this
- * device changed from what it was typed on (`base`; null when nothing was read: typed on an empty form) is taken from
- * `mine`, every other from `held`, and medicines merged (held's, without those this device removed, with those it
- * added). `conflicts` names the groups someone else changed too, to something else: only those need checking.
+ * Health checks kept on this device put on top of what Health ID holds now (offlineQueue.ts): each group of fields saved
+ * together is merged as on the page (mergeGroup) against what it was typed on (`base`; null when nothing was read: typed
+ * on an empty form), and medicines merged (held's, without those this device removed, with those it added). `conflicts`
+ * names the groups someone else changed too, to something else: only those need checking.
  */
 export function rebaseInput(held: OutreachScreeningInput | null, mine: OutreachScreeningInput, base: OutreachScreeningInput | null):
   { input: OutreachScreeningInput; conflicts: (keyof OutreachScreeningInput)[] } {
@@ -602,12 +660,10 @@ export function rebaseInput(held: OutreachScreeningInput | null, mine: OutreachS
     if (key === 'medicinesGiven' || done.has(key)) continue
     const group = groupOf(key).filter(member => member in mine)
     for (const member of group) done.add(member)
-    const changed = group.some(member => value(mine, member) !== value(base, member))
-    if (!changed) continue
-    const theirsChanged = group.some(member => value(held, member) !== value(base, member))
-    const differs = group.some(member => value(held, member) !== value(mine, member))
-    if (theirsChanged && differs) for (const member of group) conflicts.add(member)
-    for (const member of group) result[member] = mine[member]
+    const side = (input: OutreachScreeningInput | null) => group.map(member => value(input, member))
+    const { fromMine, conflict } = mergeGroup(side(base), side(held), side(mine))
+    if (conflict) for (const member of group) conflicts.add(member)
+    if (fromMine) for (const member of group) result[member] = mine[member]
   }
   // Medicines: held's, without those this device removed since `base`, with those it added.
   const before = new Set((base?.medicinesGiven ?? []).map(medicineKey))
