@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Link, MemoryRouter } from 'react-router-dom'
@@ -7,8 +10,9 @@ import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
 import { forgetOutreachSendOrder, memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { outreachPage } from '../../../../ehr-blue/departments/outreach/page'
-import { NEW_REGISTRATION_KEPT } from '../../../../ehr-blue/departments/outreach/OutreachNew'
-import { forgetOutreachTab, halfTypedRegistrationFor } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { KEPT_REPLACES, NEW_REGISTRATION_KEPT } from '../../../../ehr-blue/departments/outreach/OutreachNew'
+import { forgetOutreachTab, halfTypedRegistrationFor, keepNewRegistration } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { valueAt } from '../../../cssRules'
 import { SAID_CHANGED, SAID_FIELDS_REFUSED, SAID_NETWORK, SAID_NOT_TURNED_ON, SAID_REFUSED, SAID_TRY_SHORTLY, SAID_UNAVAILABLE } from '../../../said'
 
 /*
@@ -494,6 +498,20 @@ describe('campaigns, read only', () => {
     expect(row.className.split(' ')).not.toContain('flex-wrap')
     expect((row.firstElementChild as HTMLElement).className.split(' ')).toEqual(expect.arrayContaining(['min-w-0', 'flex-1']))
     expect(within(row).getByText('Running').className.split(' ')).toContain('shrink-0')
+  })
+
+  // Phone round 2 (m2): a registration opened from a campaign goes back to the campaign, and both its ways back say so.
+  it('names both ways back from a registration opened in a campaign “Back to campaign”, and they go there', async () => {
+    renderPage()
+    await press(card(await campaignsList(), 'Demo screening week'))
+    const registrations = await screen.findByRole('list', { name: 'Registrations in Demo screening week' })
+    await press(within(registrations).getAllByRole('button')[0]!)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Patient One' })).toBeTruthy()
+    const backs = screen.getAllByRole('button', { name: 'Back to campaign' })
+    expect(backs).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: 'Back to list' })).toBeNull()
+    await press(backs[1]!)
+    expect(heading().textContent).toBe('Demo screening week')
   })
 
   // A campaign role the page has no word for is never shown by its code (parity report 3.1 #16).
@@ -1613,6 +1631,32 @@ describe('Outreach home on a phone', () => {
     expect(numbers.querySelector('dl')!.className).toContain('grid-cols-3')
   })
 
+  // jsdom applies no stylesheet: departments.css is read for the phone rules, at the width where @xl classes change.
+  const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../../../ehr-blue/departments/departments.css'), 'utf8')
+
+  it('lays the home out the phone way exactly below the width where its classes go wide (@xl, 576px)', () => {
+    const actions = '.hid-ehr .hid-ehr-dept-outreach-home .hid-ehr-page-actions'
+    expect(valueAt(css, actions, 'align-self', 575)).toBe('stretch')
+    expect(valueAt(css, actions, 'align-self', 600)).toBeUndefined()
+  })
+
+  it('makes every arrow back at the top-left 48px on a phone, and 44px as before on a wider screen', async () => {
+    renderPage()
+    await casesList()
+    // On the forms (New registration, New campaign): its own classes.
+    await openNew()
+    const formArrow = screen.getAllByRole('button', { name: 'Back to list' }).find(button => button.getAttribute('aria-label'))!
+    expect(formArrow.className.split(' ')).toEqual(expect.arrayContaining(['size-12', '@xl:size-11']))
+    // On a registration or a campaign (the EHR's own arrow): departments.css, under Outreach only.
+    await press(screen.getByRole('button', { name: 'Cancel' }))
+    await press(within(await casesList()).getAllByRole('button')[0]!)
+    const arrow = document.querySelector('.hid-ehr-back-button')!
+    expect(arrow.closest('.hid-ehr-dept-outreach')).not.toBeNull()
+    const rule = '.hid-ehr .hid-ehr-dept-outreach .hid-ehr-back-button'
+    expect([valueAt(css, rule, 'width', 375), valueAt(css, rule, 'height', 375)]).toEqual(['48px', '48px'])
+    expect(valueAt(css, rule, 'width', 1280)).toBeUndefined()
+  })
+
   it('has the search above the tabs', async () => {
     renderPage()
     await casesList()
@@ -1723,6 +1767,57 @@ describe('Discard this registration?, at a hospital', () => {
     expect(heading().textContent).toBe('Outreach')
     expect(continueButton()).toBeNull()
     expect(halfTypedRegistrationFor('staff-demo-1')).toBe(false)
+  })
+
+  // The next person is not given the last one's details: only Continue puts the kept registration back at a hospital.
+  it('opens a plain New registration empty, leaving the one kept for later; keeping another says it takes its place', async () => {
+    renderPage()
+    await casesList()
+    fill(await openNew(), { fullName: 'Patient Three', age: '40', phone: '08031234567' })
+    await press(formBack())
+    expect(within(asked()).queryByText(KEPT_REPLACES)).toBeNull()
+    await press(within(asked()).getByRole('button', { name: 'Keep it for later' }))
+
+    const form = await openNew()
+    expect((within(form).getByLabelText(/^Full name/) as HTMLInputElement).value).toBe('')
+    expect((within(form).getByLabelText(/^Phone/) as HTMLInputElement).value).toBe('')
+    expect(screen.queryByText(NEW_REGISTRATION_KEPT)).toBeNull()
+    // Left with nothing typed, the one kept for later is still offered.
+    await press(screen.getByRole('button', { name: 'Cancel' }))
+    expect(heading().textContent).toBe('Outreach')
+    expect(continueButton()).toBeTruthy()
+    // Discarding another one leaves it too.
+    fill(await openNew(), { fullName: 'Patient Four' })
+    await press(formBack())
+    await press(within(asked()).getByRole('button', { name: 'Discard' }))
+    await press(continueButton()!)
+    expect((screen.getByLabelText(/^Full name/) as HTMLInputElement).value).toBe('Patient Three')
+
+    // Kept for later instead of it, another one takes its place, and the question says so first.
+    await press(formBack())
+    await press(within(asked()).getByRole('button', { name: 'Keep it for later' }))
+    fill(await openNew(), { fullName: 'Patient Four' })
+    await press(formBack())
+    expect(within(asked()).getByText(KEPT_REPLACES)).toBeTruthy()
+    await press(within(asked()).getByRole('button', { name: 'Keep it for later' }))
+    await press(continueButton()!)
+    expect((screen.getByLabelText(/^Full name/) as HTMLInputElement).value).toBe('Patient Four')
+  })
+
+  // The No-signal page keeps the form for the tab (OfflineOutreach.tsx): once the signal is back the list offers it, and
+  // continued, it moves to the page's memory.
+  it('offers a registration begun on the No-signal page once there is signal, and moves it out of the tab’s storage', async () => {
+    keepNewRegistration('staff-demo-1', DEMO_HOSPITAL_ID, { fields: { fullName: 'Patient Five' }, language: 'en', chosenMethod: 'verbal_read_aloud' })
+    expect(JSON.stringify({ ...sessionStorage })).toContain('Patient Five')
+    // Written by the No-signal page, not by this one (the afterEach above checks what this page writes).
+    setItem.mockClear()
+    renderPage()
+    await casesList()
+    await press(continueButton()!)
+    expect(heading().textContent).toBe('New registration')
+    expect((screen.getByLabelText(/^Full name/) as HTMLInputElement).value).toBe('Patient Five')
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain('Patient Five')
+    expect(halfTypedRegistrationFor('staff-demo-1')).toBe(true)
   })
 
   it('asks on the phone’s Back too, keeping the form and its history entry until it is answered', async () => {

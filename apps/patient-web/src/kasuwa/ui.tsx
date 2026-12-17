@@ -121,11 +121,11 @@ export function CardHeader({ title, description, icon, iconTone = 'neutral', act
   </div>
 }
 
-const BACK_BUTTON = '-ml-2.5 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink-2 no-underline transition-colors hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]'
+const BACK_BUTTON = 'inline-flex shrink-0 items-center justify-center rounded-full text-ink-2 no-underline transition-colors hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]'
 
 /** The arrow that goes back, at the top-left just before a page title (owner, 2026-10-31): 44px, named for where it goes. */
 export function BackButton({ to, label, className }: { to: string; label: string; className?: string }) {
-  return <Link to={to} aria-label={label} title={label} className={cx(BACK_BUTTON, className)}>
+  return <Link to={to} aria-label={label} title={label} className={cx(BACK_BUTTON, '-ml-2.5 size-11', className)}>
     <ArrowLeft className="size-5" aria-hidden />
   </Link>
 }
@@ -136,10 +136,13 @@ export function BackButton({ to, label, className }: { to: string; label: string
  */
 export interface BackAction { readonly label: string; readonly onClick: () => void; readonly unavailable?: boolean }
 
+/** 48px on a phone, the least a thumb needs (Outreach phone round 2); 44px, as BackButton, on a wider screen. */
+const BACK_ACTION_SIZE = '-ml-3 size-12 @xl:-ml-2.5 @xl:size-11'
+
 function BackActionButton({ back }: { back: BackAction }) {
   return <button type="button" aria-label={back.label} title={back.label} aria-disabled={back.unavailable || undefined}
     onClick={() => { if (!back.unavailable) back.onClick() }}
-    className={cx(BACK_BUTTON, 'cursor-pointer border-0 bg-transparent', back.unavailable && 'cursor-not-allowed opacity-60')}>
+    className={cx(BACK_BUTTON, BACK_ACTION_SIZE, 'cursor-pointer border-0 bg-transparent', back.unavailable && 'cursor-not-allowed opacity-60')}>
     <ArrowLeft className="size-5" aria-hidden />
   </button>
 }

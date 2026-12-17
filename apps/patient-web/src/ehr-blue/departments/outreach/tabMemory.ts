@@ -288,6 +288,20 @@ export function keptNewRegistration(accountId: string, facilityId: string, now =
 }
 
 /**
+ * The New registration kept for later that a form keeping its own in `where` may continue, and where it was found. At a
+ * hospital (`memory`) that is the page's memory, or else one its No-signal page kept in this tab (that page keeps the
+ * form for the tab, as at an outreach group: OfflineOutreach.tsx), so a registration begun with no signal is offered
+ * once the signal is back. At an outreach group (`tab`), this tab's.
+ */
+export function newRegistrationToContinue(accountId: string, facilityId: string, where: NewRegistrationPlace, now = Date.now()):
+  { readonly draft: NewRegistrationDraft; readonly from: NewRegistrationPlace } | null {
+  const own = keptNewRegistration(accountId, facilityId, now, where)
+  if (own) return { draft: own, from: where }
+  const noSignal = where === 'memory' ? keptNewRegistration(accountId, facilityId, now, 'tab') : null
+  return noSignal ? { draft: noSignal, from: 'tab' } : null
+}
+
+/**
  * Whether this tab (or this page's memory) keeps a New registration half typed for the account, at any facility, still
  * within its time: the sign-out question names it before signing out deletes it. Never throws.
  */

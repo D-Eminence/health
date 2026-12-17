@@ -1207,12 +1207,19 @@
 }
 
 /*
- * Outreach's home on a phone (phone round 2, M9): the heading's actions take the whole width under the title, so New
- * registration spans it and Export and Refresh share the row under it (Outreach.tsx OutreachList).
+ * Outreach on a phone (phone round 2), below the width where its Tailwind classes change (@xl, 36rem or 576px):
+ * - its home (M9): the heading's actions take the whole width under the title, so New registration spans it and Export
+ *   and Refresh share the row under it (Outreach.tsx OutreachList);
+ * - the arrow back at the top-left of a registration or a campaign is 48px, the least a thumb needs (44px wider up).
  */
-@container (max-width: 640px) {
+@container (max-width: 575px) {
   .hid-ehr .hid-ehr-dept-outreach-home .hid-ehr-page-actions {
     align-self: stretch;
+  }
+  .hid-ehr .hid-ehr-dept-outreach .hid-ehr-back-button {
+    width: 48px;
+    height: 48px;
+    margin-left: -14px;
   }
 }
 

@@ -214,6 +214,38 @@ describe('opening Outreach with no signal', () => {
     expect((await store.list()).filter(entry => entry.input.fullName === 'Ada Bello')).toHaveLength(1)
   })
 
+  // Phone round 2, M3: kept for later with no signal, the No-signal list offers it, as the list with signal does.
+  it('offers a registration kept for later as "Continue the registration you started", also after a reload', async () => {
+    keepFacts()
+    online.value = false
+    serve({})
+    await openStaffApp('/provider/outreach')
+    await screen.findByText('Nothing is waiting on this device.')
+    const continueButton = () => screen.queryByRole('button', { name: 'Continue the registration you started' })
+    expect(continueButton()).toBeNull()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'New registration' })) })
+    await screen.findByRole('heading', { level: 1, name: 'New registration' })
+    fireEvent.change(document.getElementById('outreach-case-name')!, { target: { value: 'Ada Bello' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Back to list' })) })
+    const asked = screen.getByRole('dialog', { name: 'Discard this registration?' })
+    await act(async () => { fireEvent.click(within(asked).getByRole('button', { name: 'Keep it for later' })) })
+    await screen.findByText('Nothing is waiting on this device.')
+    await act(async () => { fireEvent.click(continueButton()!) })
+    await screen.findByRole('heading', { level: 1, name: 'New registration' })
+    expect((document.getElementById('outreach-case-name') as HTMLInputElement).value).toBe('Ada Bello')
+    expect(JSON.stringify({ ...localStorage })).not.toContain('Ada Bello')
+
+    // Reloaded with no signal: the list offers it at once.
+    cleanup()
+    vi.resetModules()
+    const { setOutreachQueueStore } = await import('../../../../ehr-blue/departments/outreach/offlineQueue')
+    setOutreachQueueStore(store)
+    serve({})
+    await openStaffApp('/provider/outreach')
+    await screen.findByText('Nothing is waiting on this device.')
+    expect(continueButton()).toBeTruthy()
+  })
+
   it('once Health ID answers again, reads the session as usual: an ended one goes to sign-in', async () => {
     keepFacts()
     online.value = false

@@ -72,7 +72,8 @@ function useMinuteClock(enabled: boolean) {
  */
 type View =
   | { kind: 'list'; section?: Section }
-  | { kind: 'new' }
+  /** `resume`: opened by "Continue the registration you started", so the registration kept for later goes back on it. */
+  | { kind: 'new'; resume?: true }
   | { kind: 'case'; id: string; snapshot: OutreachCase; created: boolean; from?: { kind: 'campaign'; id: string; snapshot: OutreachCampaign } }
   | { kind: 'campaign'; id: string; snapshot: OutreachCampaign; created?: boolean }
   | { kind: 'newCampaign' }
@@ -494,7 +495,7 @@ export function Outreach() {
   let content: ReactNode
   if (view.kind === 'new' && canWrite) {
     content = <OutreachNew facilityId={facilityId} accountId={actorId} showCampaign={canReadCampaigns} campaigns={caseCampaigns} campaignsUnread={campaignsUnread}
-      attempt={caseAttempt} group={groupForm} keep={group ? undefined : deviceQueue} healthChecksServed={healthChecksServed}
+      attempt={caseAttempt} group={groupForm} keep={group ? undefined : deviceQueue} healthChecksServed={healthChecksServed} resume={view.resume}
       onBack={() => back()} leaveRef={leaveRef} onSending={() => { clearCreatedNote(); setQueuedNote(null); setSendNote(null) }} onCreated={onCreated} />
   } else if (view.kind === 'case' && (canReadCases || view.created)) {
     const listed = cases.value?.find(item => item.id === view.id)
@@ -505,12 +506,13 @@ export function Outreach() {
     const item = listed ?? (view.created || view.from || !settled ? view.snapshot : null)
     // Back to what it was opened from: the list, or the campaign whose registrations it was opened from.
     const caseBack = () => back(`outreach-case-${view.id}-open`)
+    const caseBackLabel = view.from ? 'Back to campaign' : 'Back to list'
     content = item
       ? <OutreachCaseView key={item.id} facilityId={facilityId} item={item} campaign={campaignOf(item.campaignId)} canLink={canWrite && !group} canWrite={canWrite} group={group}
-        keepOffline={keepsOnDevice} created={view.created} listError={cases.error} onBack={caseBack} leaveRef={leaveRef}
+        keepOffline={keepsOnDevice} created={view.created} listError={cases.error} onBack={caseBack} backLabel={caseBackLabel} leaveRef={leaveRef}
         onNew={canWrite ? () => swap({ kind: 'new' }) : undefined}
         onChanged={cases.refresh} onFocusHeading={focusHeadingIfLost} />
-      : <RecordNotFound onBack={caseBack} />
+      : <RecordNotFound onBack={caseBack} backLabel={caseBackLabel} />
   } else if (view.kind === 'checks' && canWrite) {
     content = <PendingHealthChecksPage facilityId={facilityId} registration={view} onBack={() => back()} />
   } else if (view.kind === 'kept' && keepsOnDevice && queue.checks.some(entry => entry.entryId === view.entryId)) {
@@ -553,7 +555,7 @@ export function Outreach() {
           {group ? <OutreachGroupBanner status={organiserStatus} /> : null}
           {/* A New registration left with "Keep it for later" (or kept for a reload at an outreach group): the way back to it. */}
           {canWrite ? <ContinueRegistration accountId={actorId} facilityId={facilityId} where={groupForm ? 'tab' : 'memory'}
-            onContinue={() => open({ kind: 'new' })} /> : null}
+            onContinue={() => open({ kind: 'new', resume: true })} /> : null}
           {queuedShown ? <>
             <Alert intent="warning" title="Saved on this device">{queuedNote.text}</Alert>
             {addChecks ? (() => {
@@ -590,7 +592,7 @@ export function Outreach() {
   }
 
   return (
-    <div ref={root}>
+    <div ref={root} className="hid-ehr-dept-outreach">
       {readers}
       {content}
       {/* Mounted throughout, so what was created is announced; the created case's view shows it as a banner. */}
@@ -602,9 +604,9 @@ export function Outreach() {
 }
 
 /** The design's view of a record the list no longer holds. */
-function RecordNotFound({ onBack }: { readonly onBack: () => void }) {
+function RecordNotFound({ onBack, backLabel = 'Back to list' }: { readonly onBack: () => void; readonly backLabel?: string }) {
   return (
-    <DeptPage title="Record not found" onBack={onBack}>
+    <DeptPage title="Record not found" onBack={onBack} backLabel={backLabel}>
       <p className="hid-ehr-dept-muted">The record is missing or outside your authorized hospital / branch.</p>
     </DeptPage>
   )

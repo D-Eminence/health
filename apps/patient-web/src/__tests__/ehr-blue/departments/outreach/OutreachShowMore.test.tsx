@@ -173,7 +173,7 @@ describe('Show more on the registration list', () => {
     // A registration opened here goes back to the campaign.
     await press(within(screen.getByRole('list', { name: 'Registrations in Demo screening week' })).getByRole('button', { name: /^Person 4/ }))
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Person 4')
-    await press(screen.getAllByRole('button', { name: 'Back to list' })[0]!)
+    await press(screen.getAllByRole('button', { name: 'Back to campaign' })[0]!)
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Demo screening week')
   })
 })

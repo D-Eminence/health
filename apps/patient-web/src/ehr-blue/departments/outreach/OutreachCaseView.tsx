@@ -55,8 +55,8 @@ function personName(patient: PatientSummary) {
  * step is today's one action (link a verified existing patient, for a membership that may write registrations); once
  * linked, a done state with the way on.
  */
-export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite = canLink, group = false, keepOffline = group, created, listError, onBack, onNew, onChanged,
-  onFocusHeading, leaveRef }: {
+export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite = canLink, group = false, keepOffline = group, created, listError, onBack, backLabel = 'Back to list',
+  onNew, onChanged, onFocusHeading, leaveRef }: {
   readonly facilityId: string
   /**
    * At an outreach group, which can't link anyone to a Health ID (Identity and Outreach refuse it): no "Link existing
@@ -79,6 +79,8 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   /** The registration case list's last read failed: what is shown may be out of date. */
   readonly listError: string
   readonly onBack: () => void
+  /** What the way back is called, at the top-left and at the end: where `onBack` goes ("Back to campaign" from a campaign). */
+  readonly backLabel?: string
   /** Where the page asks, as the phone's Back is pressed, whether the view may be left (outreachHistory.ts). */
   readonly leaveRef?: MutableRefObject<LeaveGuard | null>
   /** Opens "New registration", when the membership may write registrations. */
@@ -298,9 +300,10 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   }
 
   return (
-    // One way back at the top-left, before the name (phone round 2, m2), and "Back to list" again at the end of the page.
-    // Both hold while the link is sent, a Health ID is made, or a claim code is not yet noted, so nothing is lost.
-    <DeptPage title={caseName(item)} secondaryActions={<Button icon={Printer} onClick={printSlip}>Print slip</Button>} onBack={back} backUnavailable={held}>
+    // One way back at the top-left, before the name (phone round 2, m2), and again at the end of the page, both named for
+    // where they go. Both hold while the link is sent, a Health ID is made, or a claim code is not yet noted, so nothing is lost.
+    <DeptPage title={caseName(item)} secondaryActions={<Button icon={Printer} onClick={printSlip}>Print slip</Button>} onBack={back} backLabel={backLabel}
+      backUnavailable={held}>
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-2">
           <Badge tone={linked || (pending && healthIdMade) ? 'success' : caseTone(item.status)}>
@@ -353,7 +356,7 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
         </div>
         {registerAnother && pending && !linked ? <Button variant="link" iconRight={ArrowRight} className="hid-ehr-dept-outreach-unavailable self-start"
           aria-disabled={held || undefined} onClick={registerAnother}>Register another person</Button> : null}
-        <Button icon={ArrowLeft} className="hid-ehr-dept-outreach-unavailable self-start" aria-disabled={held || undefined} onClick={back}>Back to list</Button>
+        <Button icon={ArrowLeft} className="hid-ehr-dept-outreach-unavailable self-start" aria-disabled={held || undefined} onClick={back}>{backLabel}</Button>
       </div>
       {sheet}
       {slipArea}

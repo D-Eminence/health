@@ -9,7 +9,7 @@ import { CONSENT_LANGUAGES, CONSENT_METHODS, OUTREACH_NOTES_LIMIT, REGISTRATION_
 import { isOutreachProblem, outreachProblemText } from '../../../outreachProblems'
 import { waitReason, waitsForNetwork, waitsForSignIn, type PendingRegistration, type WaitReason } from './offlineQueue'
 import { useFocusById } from '../../../staff/focus'
-import { keepNewRegistration, keptNewRegistration, type NewRegistrationDraft, type NewRegistrationPlace } from './tabMemory'
+import { keepNewRegistration, newRegistrationToContinue, type NewRegistrationDraft, type NewRegistrationPlace } from './tabMemory'
 import { useLeaveGuard, type LeaveGuard } from './outreachHistory'
 import { errorText } from '../parts/errors'
 import {
@@ -79,6 +79,8 @@ const KEPT_FOR_LATER: Readonly<Record<NewRegistrationPlace, string>> = {
   tab: 'Keep it for later to finish it from the list. It is kept in this tab for up to an hour.',
   memory: 'Keep it for later to finish it from the list. It is kept until this page is closed or reloaded, for up to an hour.',
 }
+/** Said too in "Discard this registration?" at a hospital when keeping this one for later puts aside one kept before. */
+export const KEPT_REPLACES = 'Only one is kept: keeping this one deletes the registration you kept before.'
 /** The form's fields kept for a reload, by their names. The language and how the person agreed are kept beside them. */
 const KEPT_FIELDS = ['guardianName', 'fullName', 'sex', 'ageYears', 'phone', 'area', 'campaignId', 'operationalNotes'] as const
 /** The fields only a volunteer types: with none of these, and nothing else changed, nothing is kept. */
@@ -148,7 +150,7 @@ const GROUP_CAMPAIGNS_UNREAD: Readonly<Record<CampaignsUnread, string>> = {
  * before sending (CreateRegistrationCaseDto), and the same command for the same case. The case is then opened, with
  * its next step: linking it to a verified Health ID patient.
  */
-export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, campaignsUnread, attempt, group, keep, healthChecksServed = false, offline = false, onBack, onSending, onCreated, leaveRef }: {
+export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, campaignsUnread, attempt, group, keep, healthChecksServed = false, offline = false, resume = false, onBack, onSending, onCreated, leaveRef }: {
   readonly facilityId: string
   /**
    * The signed-in account. With it, at an outreach group, what is typed is kept for this tab, account and facility
@@ -189,6 +191,12 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
    * registration is kept on this device at once, with its command, and sent once the session is read again.
    */
   readonly offline?: boolean
+  /**
+   * Opened by "Continue the registration you started" (ContinueRegistration): the registration kept for later goes back
+   * on the form. At an outreach group it always does, as before (a reload loses nothing); at a hospital only this way,
+   * so a plain New registration, for the next person, starts empty and leaves the one kept for later as it is.
+   */
+  readonly resume?: boolean
   readonly onBack: () => void
   /** Where the page asks, as the phone's Back is pressed, whether the form may be left (outreachHistory.ts). */
   readonly leaveRef?: MutableRefObject<LeaveGuard | null>
@@ -208,7 +216,17 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   // as the form opens: everything typed comes back, with the language and how the person agreed.
   const keeper = accountId
   const where: NewRegistrationPlace = group ? 'tab' : 'memory'
-  const [keptDraft] = useState(() => keeper ? restoredDraft(keptNewRegistration(keeper, facilityId, Date.now(), where)) : null)
+  // Whether this form holds the registration kept for later, so leaving it empty, saving it or discarding it deletes
+  // that: always at an outreach group; at a hospital once continued, or once this one is kept for later instead.
+  const owns = useRef(where === 'tab' || resume)
+  const [continued] = useState(() => keeper && owns.current ? newRegistrationToContinue(keeper, facilityId, where) : null)
+  const [keptDraft] = useState(() => restoredDraft(continued?.draft ?? null))
+  // One the No-signal page kept in this tab, continued at a hospital with signal: from now on in the page's memory only.
+  useEffect(() => {
+    if (!keeper || !continued || continued.from === where) return
+    keepNewRegistration(keeper, facilityId, continued.draft, Date.now(), where)
+    keepNewRegistration(keeper, facilityId, null, Date.now(), continued.from)
+  }, [])
   const keptAge = (keptDraft?.fields.ageYears ?? '').trim()
   const [keptNote, setKeptNote] = useState(keptDraft ? NEW_REGISTRATION_KEPT : '')
   // The fields kept and not yet put back on the form: a campaign waits for the campaigns to be listed, the area for
@@ -251,7 +269,12 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
 
   /** Keeps `draft` where this form keeps one (tabMemory.ts); null forgets what was kept. */
   function keepDraft(draft: NewRegistrationDraft | null) {
-    if (keeper) keepNewRegistration(keeper, facilityId, draft, Date.now(), where)
+    if (!keeper || !draft && !owns.current) return
+    keepNewRegistration(keeper, facilityId, draft, Date.now(), where)
+    if (!draft) return
+    owns.current = true
+    // Only one is kept: at a hospital, one its No-signal page kept in this tab goes once another is kept for later.
+    if (where === 'memory') keepNewRegistration(keeper, facilityId, null, Date.now(), 'tab')
   }
 
   /** What is on the form now, as kept for later; null when nothing was typed or chosen. */
@@ -478,7 +501,8 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   // form (Cancel, Back to list, the phone's Back) with nothing typed leaves at once; with something typed it asks first
   // (phone round 2, M3): "Keep it for later" keeps it, to continue from the list, and "Discard" deletes it. Closing the
   // question stays on the form.
-  const [discardAsked, setDiscardAsked] = useState(false)
+  // Asked, and whether keeping it would delete one kept before (at a hospital, from a form not continued).
+  const [discardAsked, setDiscardAsked] = useState<false | { readonly replaces: boolean }>(false)
   const leaving = useRef<(() => void) | null>(null)
   const leave = (go: () => void) => {
     if (busy) return
@@ -488,7 +512,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
       return
     }
     leaving.current = go
-    setDiscardAsked(true)
+    setDiscardAsked({ replaces: !owns.current && !!keeper && newRegistrationToContinue(keeper, facilityId, where) !== null })
   }
   const answerDiscard = (keepIt: boolean | null) => {
     const go = leaving.current
@@ -593,7 +617,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
           <Button id={SAVE_ID} type="submit" variant="primary" size="lg" className="hid-ehr-dept-outreach-unavailable" aria-busy={busy || undefined} aria-disabled={busy || undefined}>{busy ? 'Saving…' : 'Save registration'}</Button>
         </FormActions>
       </form>
-      <Modal open={discardAsked} onClose={() => answerDiscard(null)} title="Discard this registration?" size="sm"
+      <Modal open={discardAsked !== false} onClose={() => answerDiscard(null)} title="Discard this registration?" size="sm"
         footer={<>
           <Button variant="danger" size="lg" onClick={() => answerDiscard(false)}>Discard</Button>
           <Button variant="primary" size="lg" onClick={() => answerDiscard(true)}>Keep it for later</Button>
@@ -601,6 +625,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
         <div className="flex flex-col gap-3">
           <p className="m-0 text-body text-ink">What you typed for this person isn’t saved. If you discard it, it is deleted.</p>
           <p className="m-0 text-body text-ink">{KEPT_FOR_LATER[where]}</p>
+          {discardAsked && discardAsked.replaces ? <p className="m-0 text-body text-ink">{KEPT_REPLACES}</p> : null}
         </div>
       </Modal>
     </FormPage>
@@ -609,7 +634,8 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
 
 /**
  * On the Outreach list, while a New registration kept for later (or kept for a reload, at an outreach group) is still
- * within its time: the way back to it (phone round 2, M3). New registration puts it back on the form by itself.
+ * within its time: the way back to it (phone round 2, M3); open the form with `resume`. At an outreach group New
+ * registration puts it back on the form by itself too; at a hospital only this does.
  */
 export function ContinueRegistration({ accountId, facilityId, where, onContinue }: {
   readonly accountId: string | undefined
@@ -618,7 +644,7 @@ export function ContinueRegistration({ accountId, facilityId, where, onContinue 
   readonly where: NewRegistrationPlace
   readonly onContinue: () => void
 }) {
-  if (!accountId || !keptNewRegistration(accountId, facilityId, Date.now(), where)) return null
+  if (!accountId || !newRegistrationToContinue(accountId, facilityId, where)) return null
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-notice-line bg-notice px-4 py-3.5 @xl:flex-row @xl:items-center">
       <p className="m-0 flex-1 text-sm text-ink">You started a registration and haven’t saved it yet.</p>
