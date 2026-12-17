@@ -242,9 +242,15 @@ const text = (value: number | null | undefined) => value === null || value === u
 const yesNo = (value: boolean | null | undefined): YesNo => value === true ? 'yes' : value === false ? 'no' : ''
 
 /**
- * The unit a blood sugar or cholesterol reading is taken in when none was saved: preselected on the form, so a reading
- * typed never lacks its unit (owner, 17 Dec 2026: "no field is required not to be able to summit"). It is sent only with
- * a reading or a meter's LO or HI, never alone.
+ * The unit a cholesterol reading is taken in when none was saved: preselected on the form, so a reading typed never
+ * lacks its unit (owner, 17 Dec 2026: "no field is required not to be able to summit"). It is sent only with a reading
+ * or a meter's LO or HI, never alone. No mg/dL cholesterol falls in the mmol/L range (1.0 to 20.0), so a reading typed
+ * from a mg/dL meter is marked, never read as mmol/L.
+ *
+ * Blood sugar has no preselected unit (the clinical lead's blocker, hid-system#258, 17 Dec 2026): a mg/dL meter's
+ * severe low (20 to 40 mg/dL) falls inside the mmol/L range (1.0 to 40.0), so a preselected mmol/L would read it as
+ * very high blood sugar and save it so. A blood sugar typed without its unit gets no advice and is marked, and Save
+ * leaves just it out (withUnfinishedLeftOut), as it does one blood pressure number.
  */
 export const DEFAULT_UNIT = 'mmol/L' as const
 
@@ -254,7 +260,7 @@ export function screeningForm(saved: OutreachScreening | null): ScreeningForm {
     bpSystolic: text(saved?.bpSystolic), bpDiastolic: text(saved?.bpDiastolic), pulseBpm: text(saved?.pulseBpm),
     respiratoryRate: text(saved?.respiratoryRate), spo2Percent: text(saved?.spo2Percent),
     temperatureC: text(saved?.temperatureC), weightKg: text(saved?.weightKg), heightCm: text(saved?.heightCm),
-    glucoseValue: text(saved?.glucoseValue), glucoseUnit: saved?.glucoseUnit ?? DEFAULT_UNIT, glucoseTiming: saved?.glucoseTiming ?? '',
+    glucoseValue: text(saved?.glucoseValue), glucoseUnit: saved?.glucoseUnit ?? '', glucoseTiming: saved?.glucoseTiming ?? '',
     glucoseMeterLimit: saved?.glucoseMeterLimit ?? '',
     cholesterolValue: text(saved?.cholesterolValue), cholesterolUnit: saved?.cholesterolUnit ?? DEFAULT_UNIT, cholesterolMeterLimit: saved?.cholesterolMeterLimit ?? '',
     haemoglobinGDl: text(saved?.haemoglobinGDl), haemoglobinMeterLimit: saved?.haemoglobinMeterLimit ?? '', pcvPercent: text(saved?.pcvPercent),
@@ -718,7 +724,7 @@ export function readingsOf(kept: KeptScreeningForm | null | undefined): Array<{ 
   add(FIELD_LABELS.weightKg, with_(form.weightKg, 'kg'))
   add(FIELD_LABELS.heightCm, with_(form.heightCm, 'cm'))
   const meter = (limit: '' | OutreachMeterLimit) => (limit === 'below' ? 'LO (below the meter’s range)' : limit === 'above' ? 'HI (above the meter’s range)' : '')
-  // A unit only beside a reading: the form preselects one, so it says nothing alone or beside a meter's LO or HI.
+  // A unit only beside a reading: it says nothing alone or beside a meter's LO or HI.
   add('Blood sugar', form.glucoseValue.trim() || form.glucoseMeterLimit
     ? [form.glucoseValue.trim() ? `${form.glucoseValue.trim()} ${form.glucoseUnit}`.trim() : meter(form.glucoseMeterLimit),
       form.glucoseTiming ? word(GLUCOSE_TIMINGS, form.glucoseTiming).toLowerCase() : ''].filter(Boolean).join(' ') : '')
