@@ -172,6 +172,16 @@ describe('organization applications', () => {
     onlyQaSaysTest('QA Hospital Ltd', 'Ikeja Care Ltd', 'Yaba Care Ltd')
   })
 
+  it('reads the QA application\'s heading with a space before "Test", and the others as before', async () => {
+    mocks.applications.mockResolvedValue({ items: [application('app-1', 'QA Hospital Ltd', true),
+      application('app-2', 'Ikeja Care Ltd', false), application('app-3', 'Yaba Care Ltd')] })
+    open('/admin/organizations', <ApplicationsPage actor={actor(['platform.identity-review.read'])} />)
+    await screen.findByText('QA Hospital Ltd')
+    expect(screen.getByRole('heading', { level: 2, name: 'QA Hospital Ltd Test' })).toBeDefined()
+    expect(screen.getByRole('heading', { level: 2, name: 'Ikeja Care Ltd' }).textContent).toBe('Ikeja Care Ltd')
+    expect(screen.getByRole('heading', { level: 2, name: 'Yaba Care Ltd' }).textContent).toBe('Yaba Care Ltd')
+  })
+
   it('marks the QA facility among the existing facilities to link an application to', async () => {
     mocks.applications.mockResolvedValue({ items: [{ ...application('app-1', 'Lekki Care Ltd', false), status: 'ready_for_review' }] })
     mocks.facilities.mockResolvedValue({ items: [facility(QA_ID, 'QA Hospital', true), facility(REAL_ID, 'Ikeja Clinic', false),

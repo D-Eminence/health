@@ -85,4 +85,15 @@ describe('the workspace for facilities not on the blue EHR', () => {
     const options = within(select).getAllByRole('option').map(option => option.textContent)
     expect(options).toEqual(['Riverside Teaching Hospital (fictional)', 'QA Laboratory (fictional) · Test facility'])
   })
+
+  it('names only the "qa" one as a test facility in "Where are you working?"', async () => {
+    vi.doMock('../../../ehr-blue/clinicSwitch', () => ({ BLUE_FOR_ALL: false }))
+    const real = at(REAL_FACILITY, 'Riverside Teaching Hospital (fictional)', null)
+    const qa = at(OTHER_FACILITY, 'QA Laboratory (fictional)', 'qa', ['lab_scientist'])
+    serve({ [SESSION]: [sessionAt(real, [real, qa], 'default')], [REQUESTS]: many(() => json([])) })
+    await openStaffApp('/provider')
+    await screen.findByRole('heading', { level: 1, name: 'Where are you working?' })
+    expect(screen.getByRole('radio', { name: 'QA Laboratory (fictional) · Test facility' })).toBeDefined()
+    expect(screen.getByRole('radio', { name: 'Riverside Teaching Hospital (fictional)' })).toBeDefined()
+  })
 })

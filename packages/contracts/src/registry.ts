@@ -226,12 +226,20 @@ const SELF_SIGN_UP_CLOSED = 'On Novu every route answers 423 PROVIDER_ENROLLMENT
  */
 const STAFF_P4B_NOVU = 'Served by staging-novu-ci-20261005 from full access after review and staff invitations (P4b); '
   + 'not served by hid-system main (404).'
-/** The session field P4b adds to each facility of a staff session (Identity's current-staff-context). */
+/**
+ * QA item 17 (hid-system #433, not merged yet): the seal each facility of a staff session answer carries, which the
+ * staff frame shows as " · Test facility" for 'qa'. Only the session answers give it; Identity's per-request staff
+ * context does not.
+ */
+const SEALED_SESSION = "With hid-system #433 (QA item 17, not merged yet) each of actor.facilities and actor.facility "
+  + "also carries sealed: 'demo' | 'qa' | null (the sealed demo tenant, the sealed QA tenant, a real facility), a label "
+  + 'only; it is left out when Identity cannot read it, and an earlier Identity sends none.'
+/**
+ * The two fields a staff session answer (session, refresh, facility) adds to each facility: selfService (P4b) and
+ * sealed (QA item 17).
+ */
 const SELF_SERVICE_SESSION = 'On Novu since P4b each facility that signed itself up carries selfService { review: '
-  + "'pending' | 'reviewed', organizationType }; governed and legacy facilities carry none. With hid-system #433 (QA "
-  + "item 17, not merged yet) each of actor.facilities and actor.facility also carries sealed: 'demo' | 'qa' | null (the "
-  + 'sealed demo tenant, the sealed QA tenant, a real facility), a label only; it is left out when Identity cannot read '
-  + 'it, and an earlier Identity sends none.'
+  + `'pending' | 'reviewed', organizationType }; governed and legacy facilities carry none. ${SEALED_SESSION}`
 /**
  * QA item 16 (hid-system #433, not merged yet): support's lists that mark the demo tenant's rows with demo also mark the
  * sealed QA tenant's with qa, which the admin site shows as a "Test" badge.
@@ -487,7 +495,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     'Requires Origin and a workforce Turnstile action. Since hid-system #71 returns an MFA status, not a session.'),
   r('auth.googleNonce','auth','/api/v1/auth/google/nonce',G,true),
   r('auth.googleOnboarding','auth','/api/v1/auth/google/onboarding',G,true),
-  r('auth.googleExchange','auth','/api/v1/auth/oidc/exchange',P,true),
+  r('auth.googleExchange','auth','/api/v1/auth/oidc/exchange',P,true,undefined,`A sign-in answers a session. ${SEALED_SESSION}`),
   r('auth.googleLink','auth','/api/v1/auth/google/link',P),
   r('auth.session','auth','/api/v1/auth/session',G,false,undefined,SELF_SERVICE_SESSION),
   r('auth.refresh','auth','/api/v1/auth/refresh',P,true,undefined,`Requires refresh cookie and CSRF header. ${SELF_SERVICE_SESSION}`),

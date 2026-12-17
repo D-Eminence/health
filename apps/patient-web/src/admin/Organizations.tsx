@@ -151,7 +151,7 @@ function ApplicationCard({ application, actor, onReviewed }: {
   application: OrganizationApplication; actor: AdminActor; onReviewed: (message: string) => void
 }) {
   return <article className="admin-tile">
-    <div className="admin-panel-head"><h2>{application.organizationName || 'Name pending'}<TestBadge qa={application.qa} /></h2><Status value={application.status} /></div>
+    <div className="admin-panel-head"><h2>{application.organizationName || 'Name pending'}{application.qa === true && ' '}<TestBadge qa={application.qa} /></h2><Status value={application.status} /></div>
     <dl className="admin-detail-grid">
       <div><dt>Product</dt><dd>{label(application.productCode)}</dd></div>
       <div><dt>Organization type</dt><dd>{application.organizationType ? label(application.organizationType) : 'Not provided'}</dd></div>
