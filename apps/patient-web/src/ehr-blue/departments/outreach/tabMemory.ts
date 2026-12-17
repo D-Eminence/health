@@ -5,9 +5,9 @@
  * removes them all (forgetOutreachTab). What is kept here:
  *
  *  - unsaved health checks on one registration (HealthChecks.tsx), until they are saved;
- *  - a New registration half typed (OutreachNew.tsx), by account and facility: what was typed, the language and how
- *    the person agreed, until it is saved (kept on this device or sent), cancelled, or left untouched for
- *    NEW_REGISTRATION_KEEP_MS;
+ *  - a New registration half typed at an outreach group (OutreachNew.tsx), by account and facility: what was typed, the
+ *    language and how the person agreed, until it is saved (kept on this device or sent), discarded, or left untouched
+ *    for NEW_REGISTRATION_KEEP_MS (at a hospital, one kept for later stays in the page's memory only, never in storage);
  *  - a Health ID being made with an email code (CreateHealthId.tsx): that a code was sent, when, the email typed and the
  *    Idempotency-Key in use, never the code itself; and a claim code just made, for up to 15 minutes, so the slip can
  *    still print it after an accidental reload;
@@ -236,19 +236,45 @@ export interface NewRegistrationDraft {
 const newRegistrationKey = (accountId: string, facilityId: string) => `new-registration:${accountId}:${facilityId}`
 
 /**
- * Keeps the New registration being typed for this tab, account and facility, for NEW_REGISTRATION_KEEP_MS from now;
- * null forgets it (saved, cancelled, or nothing typed). Never throws.
+ * Where a New registration half typed is kept: this tab's storage (`tab`, at an outreach group: a reload loses nothing),
+ * or the page's own memory only (`memory`, at a hospital, where nothing about the person is written to the browser's
+ * storage: it lasts until the page is closed or reloaded). Either way for NEW_REGISTRATION_KEEP_MS at most, and signing
+ * out forgets it.
  */
-export function keepNewRegistration(accountId: string, facilityId: string, draft: NewRegistrationDraft | null, now = Date.now()): void {
-  writeTab(newRegistrationKey(accountId, facilityId), draft ? { ...draft, until: now + NEW_REGISTRATION_KEEP_MS } : null)
+export type NewRegistrationPlace = 'tab' | 'memory'
+const newRegistrationsInMemory = new Map<string, NewRegistrationDraft & { readonly until: number }>()
+onForgetOutreachTab(() => newRegistrationsInMemory.clear())
+
+/**
+ * Keeps the New registration being typed for this tab (or this page's memory), account and facility, for
+ * NEW_REGISTRATION_KEEP_MS from now; null forgets it (saved, discarded, or nothing typed). Never throws.
+ */
+export function keepNewRegistration(accountId: string, facilityId: string, draft: NewRegistrationDraft | null, now = Date.now(),
+  where: NewRegistrationPlace = 'tab'): void {
+  const key = newRegistrationKey(accountId, facilityId)
+  if (where === 'memory') {
+    if (draft) newRegistrationsInMemory.set(key, { fields: { ...draft.fields }, language: draft.language, chosenMethod: draft.chosenMethod, until: now + NEW_REGISTRATION_KEEP_MS })
+    else newRegistrationsInMemory.delete(key)
+    return
+  }
+  writeTab(key, draft ? { ...draft, until: now + NEW_REGISTRATION_KEEP_MS } : null)
 }
 
 /**
- * The New registration this tab kept for this account and facility, while its time lasts; one past its time, or not
- * as it was kept, is deleted and null is returned.
+ * The New registration kept for this account and facility, in this tab (or this page's memory), while its time lasts;
+ * one past its time, or not as it was kept, is deleted and null is returned.
  */
-export function keptNewRegistration(accountId: string, facilityId: string, now = Date.now()): NewRegistrationDraft | null {
+export function keptNewRegistration(accountId: string, facilityId: string, now = Date.now(), where: NewRegistrationPlace = 'tab'): NewRegistrationDraft | null {
   const key = newRegistrationKey(accountId, facilityId)
+  if (where === 'memory') {
+    const held = newRegistrationsInMemory.get(key)
+    if (!held) return null
+    if (!(held.until > now)) {
+      newRegistrationsInMemory.delete(key)
+      return null
+    }
+    return { fields: held.fields, language: held.language, chosenMethod: held.chosenMethod }
+  }
   const kept = readTab<{ fields?: unknown; language?: unknown; chosenMethod?: unknown; until?: unknown }>(key)
   if (!kept) return null
   const fields = kept.fields && typeof kept.fields === 'object' && !Array.isArray(kept.fields) ? kept.fields as Record<string, unknown> : null
@@ -262,10 +288,26 @@ export function keptNewRegistration(accountId: string, facilityId: string, now =
 }
 
 /**
- * Whether this tab keeps a New registration half typed for the account, at any facility, still within its time: the
- * sign-out question names it before signing out deletes it. Never throws.
+ * The New registration kept for later that a form keeping its own in `where` may continue, and where it was found. At a
+ * hospital (`memory`) that is the page's memory, or else one its No-signal page kept in this tab (that page keeps the
+ * form for the tab, as at an outreach group: OfflineOutreach.tsx), so a registration begun with no signal is offered
+ * once the signal is back. At an outreach group (`tab`), this tab's.
+ */
+export function newRegistrationToContinue(accountId: string, facilityId: string, where: NewRegistrationPlace, now = Date.now()):
+  { readonly draft: NewRegistrationDraft; readonly from: NewRegistrationPlace } | null {
+  const own = keptNewRegistration(accountId, facilityId, now, where)
+  if (own) return { draft: own, from: where }
+  const noSignal = where === 'memory' ? keptNewRegistration(accountId, facilityId, now, 'tab') : null
+  return noSignal ? { draft: noSignal, from: 'tab' } : null
+}
+
+/**
+ * Whether this tab (or this page's memory) keeps a New registration half typed for the account, at any facility, still
+ * within its time: the sign-out question names it before signing out deletes it. Never throws.
  */
 export function halfTypedRegistrationFor(accountId: string, now = Date.now()): boolean {
+  const inMemory = `new-registration:${accountId}:`
+  for (const [key, held] of newRegistrationsInMemory) if (key.startsWith(inMemory) && held.until > now) return true
   try {
     const store = tabStore()
     if (!store) return false

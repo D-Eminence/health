@@ -125,12 +125,33 @@ export function CardHeader({ title, description, icon, iconTone = 'neutral', act
   </div>
 }
 
+const BACK_BUTTON = 'inline-flex shrink-0 items-center justify-center rounded-full text-ink-2 no-underline transition-colors hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]'
+
 /** The arrow that goes back, at the top-left just before a page title (owner, 2026-10-31): 44px, named for where it goes. */
 export function BackButton({ to, label, className }: { to: string; label: string; className?: string }) {
-  return <Link to={to} aria-label={label} title={label}
-    className={cx('-ml-2.5 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink-2 no-underline transition-colors hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]', className)}>
+  return <Link to={to} aria-label={label} title={label} className={cx(BACK_BUTTON, '-ml-2.5 size-11', className)}>
     <ArrowLeft className="size-5" aria-hidden />
   </Link>
+}
+
+/**
+ * Back as a page's own step rather than an address (a view inside one page, such as Outreach's forms): the same arrow, a
+ * button. `unavailable` holds it while something is sent: it stays focusable, says so (aria-disabled), and does nothing.
+ */
+export interface BackAction { readonly label: string; readonly onClick: () => void; readonly unavailable?: boolean }
+
+/**
+ * 48px on a phone, the least a thumb needs (Outreach phone round 2); 44px, as BackButton, on a wider screen, unless the
+ * pointer is a finger: on any touch screen it stays at least 48px, as every button (BUTTON_COARSE, round 1).
+ */
+const BACK_ACTION_SIZE = '-ml-3 size-12 @xl:-ml-2.5 @xl:size-11 pointer-coarse:min-h-12 pointer-coarse:min-w-12'
+
+function BackActionButton({ back }: { back: BackAction }) {
+  return <button type="button" aria-label={back.label} title={back.label} aria-disabled={back.unavailable || undefined}
+    onClick={() => { if (!back.unavailable) back.onClick() }}
+    className={cx(BACK_BUTTON, BACK_ACTION_SIZE, 'cursor-pointer border-0 bg-transparent', back.unavailable && 'cursor-not-allowed opacity-60')}>
+    <ArrowLeft className="size-5" aria-hidden />
+  </button>
 }
 
 /**
@@ -154,17 +175,17 @@ function cameFromState(state: unknown): { to: string; label: string } | null {
 
 export function PageHeader({ title, description, actions, eyebrow, titleRef, back }: {
   title: ReactNode; description?: ReactNode; actions?: ReactNode; eyebrow?: ReactNode; titleRef?: React.Ref<HTMLHeadingElement>
-  /** Where Back goes, and its name: "Back to patients". Drawn as an arrow before the title. */
-  back?: { to: string; label: string }
+  /** Where Back goes, and its name: "Back to patients". Drawn as an arrow before the title. Or a step of the page's own. */
+  back?: { to: string; label: string } | BackAction
 }) {
-  // Opened from another page that said where it was (router state `from`), Back returns there by name.
+  // Opened from another page that said where it was (router state `from`), Back to an address returns there by name.
   const came = useCameFrom()
-  if (back && came) back = came
+  if (back && 'to' in back && came) back = came
   return <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
     <div className="min-w-0 flex-[1_1_20rem]">
       {eyebrow && <div className={cx('mb-2', back && 'pl-[38px]')}>{eyebrow}</div>}
       <div data-page-title className="flex items-center gap-1">
-        {back ? <BackButton to={back.to} label={back.label} /> : null}
+        {back ? 'to' in back ? <BackButton to={back.to} label={back.label} /> : <BackActionButton back={back} /> : null}
         <h1 ref={titleRef} tabIndex={-1} className="m-0 min-w-0 text-title-1 break-words text-ink outline-none">{title}</h1>
       </div>
       {description && <p className={cx('m-0 mt-1 max-w-2xl text-sm text-ink-2', back && 'pl-[38px]')}>{description}</p>}

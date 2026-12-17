@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type MutableRefObject } from 'react'
 import { EhrInput } from '@hid/ui/ehr'
 import { isHidApiError } from '@hid/http'
-import { ArrowLeft } from 'lucide-react'
 import { FormActions, FormPage, Step } from '../../../kasuwa/parts'
 import { Button } from '../../../kasuwa/ui'
+import { useLeaveGuard, type LeaveGuard } from './outreachHistory'
 import { staffApi, type OutreachCampaign } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
 import {
@@ -18,6 +18,12 @@ const FIELD_ID: Record<CampaignField, string> = {
   starts: 'outreach-campaign-starts', ends: 'outreach-campaign-ends',
 }
 const SERVICES_ID = 'outreach-campaign-services'
+const ENDS_ID = 'outreach-campaign-ends-choice'
+/** How a campaign ends: a clear choice, rather than a date left blank to mean it has none. */
+const END_CHOICES = [
+  { value: false, label: 'No end date', hint: 'You close it when the work is done.' },
+  { value: true, label: 'Ends on a date', hint: 'Its last day.' },
+] as const
 
 /**
  * "New campaign" (hid-system#222, 0111): a name, the services the team will offer, and its dates, checked here as
@@ -26,14 +32,17 @@ const SERVICES_ID = 'outreach-campaign-services'
  * day and ends at the end of its last. Outreach takes no Idempotency-Key here, so a create whose answer was lost is
  * not sent again by itself: the list is read again and the person is asked to check it first.
  */
-export function OutreachCampaignNew({ facilityId, onBack, onCreated, onUnsure }: {
+export function OutreachCampaignNew({ facilityId, onBack, onCreated, onUnsure, leaveRef }: {
   readonly facilityId: string
   readonly onBack: () => void
+  /** Where the page asks, as the phone's Back is pressed, whether the view may be left (outreachHistory.ts). */
+  readonly leaveRef?: MutableRefObject<LeaveGuard | null>
   readonly onCreated: (created: OutreachCampaign) => void
   /** No answer came: reads the campaigns again, since this one may be saved. */
   readonly onUnsure: () => void
 }) {
   const [busy, setBusy] = useState(false)
+  const [endsSet, setEndsSet] = useState(false)
   const [error, setError] = useState<{ text: string; unsure: boolean } | null>(null)
   const [problems, setProblems] = useState<FieldErrors<CampaignField>>({ errors: {}, seq: 0 })
   const focus = useFocusById()
@@ -45,14 +54,15 @@ export function OutreachCampaignNew({ facilityId, onBack, onCreated, onUnsure }:
     const name = String(form.get('name') ?? '').trim()
     const services = CAMPAIGN_SERVICES.map(service => service.value).filter(value => form.getAll('services').includes(value))
     const starts = String(form.get('startsOn') ?? '')
-    const ends = String(form.get('endsOn') ?? '')
+    const ends = endsSet ? String(form.get('endsOn') ?? '') : ''
     setError(null)
     const errors: Partial<Record<CampaignField, string>> = {}
     if (!name) errors.name = COMPLETE_FIELD
     else if (name.length < 2) errors.name = NAME_LENGTH
     if (!services.length) errors.services = CHOOSE_SERVICE
     if (!starts) errors.starts = COMPLETE_FIELD
-    if (starts && ends && ends < starts) errors.ends = END_AFTER_START
+    if (endsSet && !ends) errors.ends = COMPLETE_FIELD
+    else if (starts && ends && ends < starts) errors.ends = END_AFTER_START
     const first = FIELD_ORDER.find(field => errors[field])
     if (first) {
       const here = document.activeElement?.id === FIELD_ID[first]
@@ -81,11 +91,13 @@ export function OutreachCampaignNew({ facilityId, onBack, onCreated, onUnsure }:
 
   const field = (key: CampaignField) => ({ error: problems.errors[key], alert: problems.alert === key, seq: problems.seq })
   const servicesError = problems.errors.services
-  const back = () => { if (!busy) onBack() }
+  const leave = (go: () => void) => { if (!busy) go() }
+  const back = () => leave(onBack)
+  useLeaveGuard(leaveRef, leave)
   return (
     <FormPage title="New campaign"
       description="Plan outreach work. You become the campaign’s first admin: you add the people who work on it, and open and close it."
-      actions={<Button variant="ghost" icon={ArrowLeft} className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} onClick={back}>Back to list</Button>}>
+      back={{ label: 'Back to list', onClick: back, unavailable: busy }}>
       <form className="flex flex-col gap-4" noValidate onSubmit={event => void create(event)}>
         <p className="m-0 text-caption text-ink-3">Fields marked * are required.</p>
         <Step n={1} title="What it is">
@@ -112,9 +124,21 @@ export function OutreachCampaignNew({ facilityId, onBack, onCreated, onUnsure }:
             <OutreachField id={FIELD_ID.starts} label="Start date" required {...field('starts')}>
               <EhrInput name="startsOn" type="date" required {...controlProps(FIELD_ID.starts, problems.errors.starts)} />
             </OutreachField>
-            <OutreachField id={FIELD_ID.ends} label="End date" hint="Leave blank if it has no set end." {...field('ends')}>
-              <EhrInput name="endsOn" type="date" {...controlProps(FIELD_ID.ends, problems.errors.ends, true)} />
-            </OutreachField>
+            <fieldset id={ENDS_ID} className="hid-ehr-blue-check-field m-0 border-0 p-0">
+              <legend className="hid-ehr-label">When it ends</legend>
+              {END_CHOICES.map(choice => (
+                <label key={choice.label} className="hid-ehr-blue-check min-h-12" htmlFor={`${ENDS_ID}-${choice.value ? 'date' : 'none'}`}>
+                  <input type="radio" id={`${ENDS_ID}-${choice.value ? 'date' : 'none'}`} name="endsChoice" className="hid-ehr-blue-check-input"
+                    checked={endsSet === choice.value} onChange={() => setEndsSet(choice.value)} />
+                  <span>{choice.label}<span className="hid-ehr-dept-muted"> · {choice.hint}</span></span>
+                </label>
+              ))}
+            </fieldset>
+            {endsSet ? (
+              <OutreachField id={FIELD_ID.ends} label="End date" required {...field('ends')}>
+                <EhrInput name="endsOn" type="date" required {...controlProps(FIELD_ID.ends, problems.errors.ends)} />
+              </OutreachField>
+            ) : null}
           </div>
         </Step>
         <ErrorBox message={error?.text ?? ''} />
