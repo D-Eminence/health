@@ -233,7 +233,7 @@ function SignUpSteps() {
               <option value="individual">Just me, as a volunteer</option>
             </EhrSelect>
           </EhrField>
-          <EhrField label="CAC or IT number (optional)" controlId="outreach-signup-registration" error={field('registrationNumber')}
+          <EhrField label="CAC or IT number" controlId="outreach-signup-registration" error={field('registrationNumber')}
             hint="If your group is registered. You can leave this empty.">
             <EhrInput autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={22} value={details.registrationNumber}
               onChange={event => setDetails(previous => ({ ...previous, registrationNumber: event.target.value }))} />

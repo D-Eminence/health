@@ -459,6 +459,27 @@ describe('signing out while registrations wait on this device', () => {
     sessionStorage.removeItem(draft)
   })
 
+  it('counts sensitive results waiting on this device in the red answer', async () => {
+    serve({ [SESSION]: [sessionOf()], [LOGOUT]: [() => new Response(null, { status: 204 })] })
+    await queueWith([{ localCommandId: 'c-1', accountId: 'staff-1' }])
+    const sensitive = await import('../ehr-blue/departments/outreach/sensitiveQueue')
+    sensitive.setOutreachSensitiveStore(sensitive.memorySensitiveStore())
+    await sensitive.keepSensitiveTests({ accountId: 'staff-1', facilityId: facility.id, target: { caseId: 'case-7' }, idempotencyKey: 'k-1',
+      baseVersion: null, base: null, attempted: false,
+      tests: [{ test: 'hbsag', result: 'non_reactive', consented: true, consentMethod: 'self', guardianName: null, hivPretestCounselled: null,
+        repeatedAfterInvalid: false, resultGivenInPerson: null, posttestCounselled: null, referredTo: null, testerName: 'Demo Tester (fictional)',
+        counsellorName: 'Demo Tester (fictional)', testerTrained: true, consentNoticeVersion: null }] })
+    await open('/provider/outreach')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    const prompt = await screen.findByRole('alertdialog', { name: 'Sign out?' })
+    expect(within(prompt).getAllByRole('button').at(-1)!.textContent).toBe('Sign out and delete 1 registration and sensitive results for 1 person')
+    expect(within(prompt).getByRole('button', { name: 'Send now' })).toBeTruthy()
+    fireEvent.click(within(prompt).getByRole('button', { name: 'Stay signed in' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    sensitive.setOutreachSensitiveStore(null)
+  })
+
   it('names the registration being typed when it is all the red answer deletes', async () => {
     serve({ [SESSION]: [sessionOf()], [LOGOUT]: [() => new Response(null, { status: 204 })] })
     await queueWith([])

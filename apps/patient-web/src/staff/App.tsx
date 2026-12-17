@@ -37,6 +37,7 @@ import {
   checksEntriesLeftFor, checksSendable, healthIdUnavailable, noConnection, noConnectionAtAll, outreachEntriesLeftFor, purgeExpiredOutreachQueue, removeOutreachChecksEntries,
   removeOutreachQueueEntries, sendWaitingOutreachEntriesFor, type PendingHealthChecks, type PendingRegistration,
 } from '../ehr-blue/departments/outreach/offlineQueue'
+import { removeSensitiveEntriesFor, sensitiveEntriesLeftFor, type PendingSensitiveTests } from '../ehr-blue/departments/outreach/sensitiveQueue'
 import { dropExpiredClaimCodes, forgetOutreachTab, halfTypedRegistrationFor, rememberTabFacility, tabFacilityToRestore, unsavedHealthChecksFor } from '../ehr-blue/departments/outreach/tabMemory'
 import { NoSignalBanner } from '../ehr-blue/departments/outreach/noSignal'
 import {
@@ -163,6 +164,11 @@ export interface SignOutQuestion {
   healthChecksWaiting: number
   /** People whose health checks kept on this device couldn't be sent (someone else's first, refused, or their registration's). */
   healthChecksNeedChecking: ReadonlyArray<{ entryId: string; name: string }>
+  /**
+   * Registrations with sensitive results kept on this device (Health ID Outreach's own site), not sent yet: a count only,
+   * never who or which results.
+   */
+  sensitiveWaiting?: number
   healthChecks: boolean
   /** A New registration half typed in this tab, not saved yet. */
   typing: boolean
@@ -748,13 +754,14 @@ export function StaffProvider({ children }: { children: ReactNode }) {
    * Resolves to the registrations (by command id) the volunteer agreed to delete, to go on signing out (none when
    * nothing needed asking, or "Send now" left nothing), or null to stay signed in.
    */
-  async function askBeforeSignOut(accountId: string, noSignal = false): Promise<{ registrations: readonly string[]; checks: readonly string[] } | null> {
-    const question = (left: readonly PendingRegistration[], checks: readonly PendingHealthChecks[]) => ({
+  async function askBeforeSignOut(accountId: string, noSignal = false): Promise<{ registrations: readonly string[]; checks: readonly string[]; sensitive: readonly string[] } | null> {
+    const question = (left: readonly PendingRegistration[], checks: readonly PendingHealthChecks[], sensitive: readonly PendingSensitiveTests[]) => ({
       waiting: left.filter(entry => entry.state === 'waiting').length,
       refused: left.filter(entry => entry.state === 'refused')
         .map(entry => ({ localCommandId: entry.localCommandId, name: entry.input.fullName, refusal: entry.refusal ?? '' })),
       healthChecksWaiting: checks.filter(entry => checksSendable(entry, left)).length,
       healthChecksNeedChecking: checks.filter(entry => !checksSendable(entry, left)).map(entry => ({ entryId: entry.entryId, name: entry.personName })),
+      ...(sensitive.length ? { sensitiveWaiting: sensitive.length } : {}),
       healthChecks: unsavedHealthChecksFor(accountId),
       typing: halfTypedRegistrationFor(accountId),
       ...(noSignal ? { noSignal } : {}),
@@ -762,9 +769,10 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     // The registrations are read before their health checks (as the Outreach page reads them).
     let left = await outreachEntriesLeftFor(accountId)
     let checks = await checksEntriesLeftFor(accountId)
-    let asked = question(left, checks)
-    const nothing = () => left.length === 0 && checks.length === 0 && !asked.healthChecks && !asked.typing
-    if (nothing()) return { registrations: [], checks: [] }
+    let sensitive = await sensitiveEntriesLeftFor(accountId)
+    let asked = question(left, checks, sensitive)
+    const nothing = () => left.length === 0 && checks.length === 0 && sensitive.length === 0 && !asked.healthChecks && !asked.typing
+    if (nothing()) return { registrations: [], checks: [], sensitive: [] }
     let stillWaiting = false
     let sent = 0
     try {
@@ -773,12 +781,14 @@ export function StaffProvider({ children }: { children: ReactNode }) {
         signOutAccount.current = accountId
         const answer = await new Promise<'send' | 'delete' | 'stay'>(resolve => { signOutAnswer.current = resolve })
         // Only what the volunteer was shown, and agreed to delete: one saved after the question was asked stays.
-        if (answer === 'delete') return { registrations: left.map(entry => entry.localCommandId), checks: checks.map(entry => entry.entryId) }
+        if (answer === 'delete') {
+          return { registrations: left.map(entry => entry.localCommandId), checks: checks.map(entry => entry.entryId), sensitive: sensitive.map(entry => entry.entryId) }
+        }
         if (answer === 'stay') return null
         // Nothing can be sent in "No signal" mode ("Send now" is not offered there).
         if (noSignal) continue
         // "Send now" with nothing waiting (a second press as a round ends) has nothing to send.
-        if (asked.waiting > 0 || asked.healthChecksWaiting > 0) {
+        if (asked.waiting > 0 || asked.healthChecksWaiting > 0 || (asked.sensitiveWaiting ?? 0) > 0) {
           // Only this account's own registrations, sent with its own session: the registrations, then their health checks.
           if (currentSession.current?.actor.id !== accountId) return null
           setSignOutQuestion({ ...asked, sending: true, stillWaiting, sent })
@@ -788,10 +798,11 @@ export function StaffProvider({ children }: { children: ReactNode }) {
         }
         left = await outreachEntriesLeftFor(accountId)
         checks = await checksEntriesLeftFor(accountId)
-        asked = question(left, checks)
+        sensitive = await sensitiveEntriesLeftFor(accountId)
+        asked = question(left, checks, sensitive)
         // Everything went, and nothing else was waiting to be saved: signs out as asked, deleting nothing.
-        if (nothing()) return { registrations: [], checks: [] }
-        stillWaiting = asked.waiting > 0 || asked.healthChecksWaiting > 0
+        if (nothing()) return { registrations: [], checks: [], sensitive: [] }
+        stillWaiting = asked.waiting > 0 || asked.healthChecksWaiting > 0 || (asked.sensitiveWaiting ?? 0) > 0
       }
     } finally {
       signOutAnswer.current = null
@@ -804,7 +815,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     // A second sign-out while the question shows waits for the same answer.
     if (signOutAnswer.current) return
     const asked = currentSession.current?.actor.id ?? null
-    const toDelete = asked ? await askBeforeSignOut(asked) : { registrations: [], checks: [] }
+    const toDelete = asked ? await askBeforeSignOut(asked) : { registrations: [], checks: [], sensitive: [] }
     if (toDelete === null) return
     // Outreach's offline facts (offlineStart.ts) go as soon as the sign-out is decided, before Health ID is asked: a
     // sign-out that can't reach it (no connection, or a locked workspace whose session can't be confirmed) fails and
@@ -819,6 +830,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     if (asked && signedOut === asked) {
       await removeOutreachQueueEntries(asked, toDelete.registrations)
       await removeOutreachChecksEntries(asked, toDelete.checks)
+      await removeSensitiveListed(asked, toDelete.sensitive)
     }
     // And what outreach kept for this tab: health checks not saved, a registration half typed, a Health ID code step, the
     // group chosen.
@@ -849,6 +861,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     // The registrations and health checks the question listed, and the person agreed to delete; nothing else does.
     await removeOutreachQueueEntries(accountId, toDelete.registrations)
     await removeOutreachChecksEntries(accountId, toDelete.checks)
+    await removeSensitiveListed(accountId, toDelete.sensitive)
     // And what outreach kept for this tab, and any paper left open, as at any sign-out.
     forgetOutreachTab()
     closePrintTabs()
@@ -952,11 +965,19 @@ function SessionCheck({ unconfirmed }: { unconfirmed: boolean }) {
  * is a button. Focus starts on "Send now" while anything waits, else on "Stay signed in"; once a "Send now" leaves
  * something behind, it moves to "Stay signed in", the choice that loses nothing.
  */
+/** Deletes the sensitive results the sign-out question counted (by entry id), and nothing kept after it was asked. */
+function removeSensitiveListed(accountId: string, entryIds: readonly string[]): Promise<number> {
+  if (entryIds.length === 0) return Promise.resolve(0)
+  const named = new Set(entryIds)
+  return removeSensitiveEntriesFor(accountId, entry => named.has(entry.entryId))
+}
+
 function SignOutPrompt({ question }: { question: SignOutQuestion }) {
   const { answerSignOut } = useStaff()
   const prompt = useRef<HTMLElement>(null)
   const { waiting, refused, healthChecksWaiting, healthChecksNeedChecking, healthChecks, typing, sending, stillWaiting, sent, noSignal } = question
-  const startsOnSend = useRef((waiting > 0 || healthChecksWaiting > 0) && !noSignal)
+  const sensitiveWaiting = question.sensitiveWaiting ?? 0
+  const startsOnSend = useRef((waiting > 0 || healthChecksWaiting > 0 || sensitiveWaiting > 0) && !noSignal)
   useLayoutEffect(() => {
     const focusOn = sent === 0 && startsOnSend.current ? 'send' : 'stay'
     prompt.current?.querySelector<HTMLButtonElement>(`button[data-answer="${focusOn}"]`)?.focus()
@@ -974,13 +995,17 @@ function SignOutPrompt({ question }: { question: SignOutQuestion }) {
   const checksWaiting = noSignal
     ? `Health checks for ${people(healthChecksWaiting)} are saved on this device and not sent yet. They need signal to be sent, and will be deleted when you sign out.`
     : `Health checks for ${people(healthChecksWaiting)} are saved on this device and not sent yet. Send them now, or they will be deleted when you sign out.`
+  const sensitiveText = noSignal
+    ? `Sensitive results for ${people(sensitiveWaiting)} are saved on this device and not sent yet. They need signal to be sent, and will be deleted when you sign out.`
+    : `Sensitive results for ${people(sensitiveWaiting)} are saved on this device and not sent yet. Send them now, or they will be deleted when you sign out.`
   const checksNotSent = `Health checks for ${people(healthChecksNeedChecking.length)} couldn’t be sent. They will be deleted when you sign out. Write the readings on paper first:`
-  // Everything signing out deletes, as the question above lists it: the registrations and health checks on this device,
-  // counted, then a registration being typed and health checks not saved ("them" only if nothing is listed at all).
+  // Everything signing out deletes, as the question above lists it: the registrations, health checks and sensitive
+  // results on this device, counted, then a registration being typed and health checks not saved ("them" only if nothing is listed at all).
   const registrationsLost = waiting + refused.length
   const checksLost = healthChecksWaiting + healthChecksNeedChecking.length
   const lost = [registrationsLost > 0 ? `${registrationsLost} ${registrationsLost === 1 ? 'registration' : 'registrations'}` : '',
     checksLost > 0 ? `health checks for ${people(checksLost)}` : '',
+    sensitiveWaiting > 0 ? `sensitive results for ${people(sensitiveWaiting)}` : '',
     typing ? (registrationsLost > 0 ? 'the one you were typing' : 'the registration you were typing') : '',
     healthChecks ? 'your unsaved health checks' : ''].filter(Boolean)
   const listed = lost.length > 1 ? `${lost.slice(0, -1).join(', ')} and ${lost.at(-1)}` : lost[0]
@@ -1000,16 +1025,17 @@ function SignOutPrompt({ question }: { question: SignOutQuestion }) {
           <p>{checksNotSent}</p>
           <ul>{healthChecksNeedChecking.map(entry => <li key={entry.entryId}><strong>{entry.name || 'Someone registered'}</strong></li>)}</ul>
         </>}
+        {sensitiveWaiting > 0 && <p>{sensitiveText}</p>}
         {typing && <p>You were typing a registration that isn’t saved. It will be deleted when you sign out. Stay signed in to finish it first.</p>}
         {healthChecks && <p>You have health checks that aren’t saved. They will be deleted when you sign out. Stay signed in to save them first.</p>}
-        {noSignal && (waiting > 0 || healthChecksWaiting > 0) && <p>Stay signed in to send them once there is signal.</p>}
+        {noSignal && (waiting > 0 || healthChecksWaiting > 0 || sensitiveWaiting > 0) && <p>Stay signed in to send them once there is signal.</p>}
       </div>
       {sent > 0 && !sending && <p role="status">{stillWaiting ? 'Could not send them yet. Try again when you have signal.' : 'Nothing is waiting to be sent now.'}</p>}
       {/* Send now (where offered), then Stay signed in; the one answer that loses work comes last, apart and in red, and
           says what it deletes (outreach phone review, 17 Dec 2026: it looked exactly like Stay signed in). On a phone, one
           full-width 48px button under the other (staff/style.css). */}
       <div className="staff-row staff-sign-out-answers">
-        {!noSignal && (waiting > 0 || healthChecksWaiting > 0 || sending) && <Button data-answer="send" onClick={() => answerSignOut('send')} aria-disabled={sending || undefined}>{sending ? 'Sending…' : 'Send now'}</Button>}
+        {!noSignal && (waiting > 0 || healthChecksWaiting > 0 || sensitiveWaiting > 0 || sending) && <Button data-answer="send" onClick={() => answerSignOut('send')} aria-disabled={sending || undefined}>{sending ? 'Sending…' : 'Send now'}</Button>}
         <Button data-answer="stay" tone="secondary" onClick={() => answerSignOut('stay')} disabled={sending}>Stay signed in</Button>
         <Button data-answer="delete" tone="secondary" className="staff-sign-out-delete" onClick={() => answerSignOut('delete')} disabled={sending}>{deleteLabel}</Button>
       </div>

@@ -190,6 +190,15 @@ export default tseslint.config(
     rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS] },
   },
   {
+    // Sensitive test results on Health ID Outreach's own site (owner, 17 Dec 2026: "the save on the device should be auto";
+    // the DPO approved "On the phone, they are kept only until sent, like the other checks"): IndexedDB in a database of
+    // their own, never mixed into the health checks' or the registrations', for the account and facility that saved them,
+    // at most 14 days, deleted once sent and on sign-out; never on the hospital EHR's site (docs/ARCHITECTURE.md). Every
+    // other restriction stays, web storage among them.
+    files: ['apps/patient-web/src/ehr-blue/departments/outreach/sensitiveQueue.ts'],
+    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS] },
+  },
+  {
     // Outreach's reload safety (the owner's "no hassle" rule, 14 November 2026): the one module allowed browser storage
     // for outreach, sessionStorage for what this tab must keep across a reload (unsaved health checks, a Health ID code
     // step, a just-made claim code for 15 minutes, the outreach group chosen), keyed by account and cleared on sign-out,

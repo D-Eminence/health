@@ -12,6 +12,7 @@ import { waitReason, waitsForNetwork, waitsForSignIn, type PendingRegistration, 
 import { useFocusById } from '../../../staff/focus'
 import { keepNewRegistration, keptNewRegistration, type NewRegistrationDraft } from './tabMemory'
 import { errorText } from '../parts/errors'
+import { SENSITIVE_NOT_HERE } from './screening'
 import {
   AGE_RANGE, AT_LEAST_THREE, campaignRefusedText, COMPLETE_FIELD, controlProps, CREATE_FAILED, ErrorBox, OutreachField, outreachPhoneAccepted,
   PHONE_FORMAT, PHONE_HINT, RETRY_NOTE, type CampaignsUnread, type FieldErrors,
@@ -190,7 +191,8 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   readonly attempt: MutableRefObject<CaseAttempt>
   /**
    * At an outreach group: the person's agreement comes first (the notice, its language, how they agreed, and a guardian
-   * for anyone under 18), a campaign is required, notes keep no health check results (those go in Health checks), and a registration that could
+   * for anyone under 18), a campaign is required, notes keep no health check results (those go in Health checks) and never a sensitive
+   * test result (HIV, hepatitis, syphilis, pregnancy: only in Sensitive tests), and a registration that could
    * not be sent waits on this device. Absent at a hospital, where the form is today's (its registrations wait on this
    * device through `keep`).
    */
@@ -384,7 +386,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
       if (!campaignId) errors.campaign = campaigns.length ? 'Choose the campaign this person is being registered in.'
         : campaignsUnread ? GROUP_CAMPAIGNS_UNREAD[campaignsUnread] : 'You can register people only once your organiser adds you to a running campaign. Ask them, then press Refresh on the list.'
       if (operationalNotes !== undefined && operationalNotes.length > groupNotesLimit) {
-        errors.notes = `Keep notes to ${groupNotesLimit} characters. Record health check results in Health checks, not in the notes.`
+        errors.notes = `Keep notes to ${groupNotesLimit} characters. Record health check results in Health checks, not in the notes. ${SENSITIVE_NOT_HERE}`
       }
     }
     const first = FIELD_ORDER.find(field => errors[field])
@@ -542,12 +544,12 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
             </OutreachField>
           </div>
         </Step>
-        <Step n={group ? 3 : 2} title="How to reach them" hint="Optional. Used to follow up.">
-          <OutreachField id={FIELD_ID.phone} label="Phone number (optional)" hint={PHONE_HINT} {...field('phone')}>
+        <Step n={group ? 3 : 2} title="How to reach them" hint="Used to follow up.">
+          <OutreachField id={FIELD_ID.phone} label="Phone number" hint={PHONE_HINT} {...field('phone')}>
             <EhrInput name="phone" type="tel" inputMode="tel" minLength={3} maxLength={32} autoComplete="off" enterKeyHint="next" {...controlProps(FIELD_ID.phone, fieldError('phone'), true)} />
           </OutreachField>
           {healthChecksServed ? (
-            <OutreachField id={FIELD_ID.area} label="Area, town or LGA (optional)" hint="Where they live, so the team can follow up nearby." {...field('area')}>
+            <OutreachField id={FIELD_ID.area} label="Area, town or LGA" hint="Where they live, so the team can follow up nearby." {...field('area')}>
               <EhrInput name="area" maxLength={AREA_LIMIT} autoComplete="off" autoCorrect="off" enterKeyHint="next" {...controlProps(FIELD_ID.area, fieldError('area'), true)} />
             </OutreachField>
           ) : null}
@@ -563,7 +565,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
               </EhrSelect>
             </OutreachField>
           ) : showCampaign && (
-            <OutreachField id={CAMPAIGN_FIELD} label="Campaign (optional)"
+            <OutreachField id={CAMPAIGN_FIELD} label="Campaign"
               hint={campaigns.length ? 'Only active registration campaigns you belong to are listed.'
                 : campaignsUnread === 'loading' ? 'Campaigns are still loading. You can save without one.'
                   : campaignsUnread ? 'Campaigns couldn’t be loaded. You can save without one.' : 'You aren’t in an active registration campaign. You can save without one.'}>
@@ -573,9 +575,9 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
               </EhrSelect>
             </OutreachField>
           )}
-          <OutreachField id={FIELD_ID.notes} label="Notes for the team (optional)" {...field('notes')}
-            hint={group ? `Where you met them, what they need next.${healthChecksServed ? ' Health check results go in Health checks once the registration is sent, not here.' : ''} ${notesLength} of ${groupNotesLimit} characters.`
-              : 'Where you met them, what they need next. Not a clinical note.'}>
+          <OutreachField id={FIELD_ID.notes} label="Notes for the team" {...field('notes')}
+            hint={group ? `Where you met them, what they need next.${healthChecksServed ? ' Health check results go in Health checks once the registration is sent, not here.' : ''} ${SENSITIVE_NOT_HERE} ${notesLength} of ${groupNotesLimit} characters.`
+              : `Where you met them, what they need next. Not a clinical note. ${SENSITIVE_NOT_HERE}`}>
             <EhrTextarea name="operationalNotes" rows={3} minLength={3} maxLength={notesLimit} {...controlProps(FIELD_ID.notes, fieldError('notes'), true)}
               onChange={group ? event => setNotesLength(event.target.value.length) : undefined} />
           </OutreachField>

@@ -4,6 +4,8 @@ import { MemoryRouter } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
 import { DEMO_HOSPITAL_ID, renderDept } from '../harness'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
+import { CaseCard } from '../../../../ehr-blue/departments/outreach/OutreachCaseList'
+import type { PendingSensitiveTests } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
 import { forgetOutreachSendOrder, memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { outreachPage } from '../../../../ehr-blue/departments/outreach/page'
@@ -1396,5 +1398,16 @@ describe('a campaign that refuses the registration', () => {
     const form = await openNew()
     const select = within(form).getByLabelText(/^Campaign/) as HTMLSelectElement
     await waitFor(() => expect(Array.from(select.options).map(option => option.textContent)).toEqual(['No campaign', 'Demo screening week']))
+  })
+})
+
+describe('sensitive results waiting on this device, on a person’s card', () => {
+  it('say only “More results waiting to send”, with no count (the clinical lead’s final check of #399)', () => {
+    const kept = { state: 'waiting', tests: [{ test: 'hiv', result: 'reactive' }, { test: 'pregnancy', result: 'positive' }] } as unknown as PendingSensitiveTests
+    renderDept(<ul><CaseCard item={{ ...pendingCase, fullName: 'Ada Bello' } as never} campaign={undefined} canLink={false} group onOpen={() => undefined}
+      sensitiveKept={kept} /></ul>)
+    const card = screen.getByText('Ada Bello').closest('li')!
+    expect(within(card).getByText('More results waiting to send')).toBeTruthy()
+    expect(card.textContent).not.toMatch(/sensitive|waiting to send: \d|hiv|pregnan/i)
   })
 })

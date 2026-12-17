@@ -7,7 +7,8 @@ import { isOutreachProblem, outreachProblemText } from '../../../outreachProblem
 import { dateText } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
 import { controlProps, ErrorBox, OutreachField } from './outreachParts'
-import { checksSendable, type PendingHealthChecks, type PendingRegistration, type QueueSyncResult, type WaitReason } from './offlineQueue'
+import { checksSendable, sensitiveSendable, type PendingHealthChecks, type PendingRegistration, type QueueSyncResult, type WaitReason } from './offlineQueue'
+import { moreResultsText, sensitiveWaitingText, type PendingSensitiveTests } from './sensitiveQueue'
 import { CHECKS_BADGE } from './screening'
 
 /*
@@ -257,7 +258,7 @@ export function openFromListText(name: string): string {
  * first) can be shown, read only, to write down or move to the person's new registration (`onShowChecks`).
  */
 export function OutreachQueuePanel({ entries, durable, syncing, offline = false, hospital = false, opensOffline = false, onSync, onDiscard, checks = [], onAddChecks, onOpenChecks,
-  canOpenChecks, onShowChecks, onDiscardChecks }: {
+  canOpenChecks, onShowChecks, onDiscardChecks, sensitive = [] }: {
   readonly entries: readonly PendingRegistration[]
   readonly durable: boolean
   readonly syncing: boolean
@@ -288,12 +289,20 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
   /** Shows health checks that can't be sent where they are, read only. */
   readonly onShowChecks?: (entry: PendingHealthChecks) => void
   readonly onDiscardChecks?: (entryId: string) => void
+  /**
+   * Sensitive results kept on this device (Health ID Outreach's own site), never values: under a registration's name only
+   * "More results waiting to send"; counted only in their own list, which names nobody (the clinical lead's final check of #399).
+   */
+  readonly sensitive?: readonly PendingSensitiveTests[]
 }) {
-  if (entries.length === 0 && checks.length === 0) return null
+  if (entries.length === 0 && checks.length === 0 && sensitive.length === 0) return null
   const queued = new Set(entries.map(entry => entry.localCommandId))
   const under = (entry: PendingRegistration) => checks.find(item => waitingFor(item) === entry.localCommandId)
   const own = checks.filter(item => !queued.has(waitingFor(item) ?? ''))
+  const sensitiveUnder = (entry: PendingRegistration) => sensitive.find(item => 'localCommandId' in item.target && item.target.localCommandId === entry.localCommandId)
+  const sensitiveOwn = sensitive.filter(item => !('localCommandId' in item.target && queued.has(item.target.localCommandId)))
   const waiting = entries.filter(entry => entry.state === 'waiting').length + checks.filter(item => checksSendable(item, entries)).length
+    + sensitive.filter(item => sensitiveSendable(item, entries)).length
   const what = checks.length > 0 ? 'These registrations and health checks haven’t' : 'These registrations haven’t'
   return (
     <section aria-labelledby="outreach-queue-heading">
@@ -316,6 +325,7 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
                     <span className="text-[13px] text-ink-3">Saved {dateText(entry.savedAt)}</span>
                     {itsChecks ? <span className="text-[13px] text-ink-2">{entry.state === 'refused' ? CHECKS_NOT_SENT_REFUSED
                       : `Health checks: ${CHECKS_BADGE[itsChecks.state].label.toLowerCase()}`}</span> : null}
+                    {sensitiveUnder(entry) ? <span className="text-[13px] text-ink-2">{moreResultsText(sensitiveUnder(entry)!)}</span> : null}
                     {entry.state === 'refused' ? <>
                       <p role="alert" className="m-0 text-[13px] text-ink-2">{entry.refusal}</p>
                       <span className="flex flex-wrap gap-2">
@@ -355,6 +365,16 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
                       {onDiscardChecks ? <Button size="sm" onClick={() => onDiscardChecks(item.entryId)}>Remove from this device</Button> : null}
                     </span>
                   </> : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {sensitiveOwn.length > 0 ? (
+            <ul aria-label="Sensitive results saved on this device" className="m-0 list-none divide-y divide-line p-0">
+              {sensitiveOwn.map(item => (
+                <li key={item.entryId} className="flex flex-col gap-1 py-2.5">
+                  <span className="font-semibold break-words">{sensitiveWaitingText(item)}</span>
+                  <span className="text-[13px] text-ink-3">Saved {dateText(item.savedAt)}</span>
                 </li>
               ))}
             </ul>

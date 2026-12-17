@@ -41,6 +41,44 @@ describe('the facts kept', () => {
     expect(readOutreachSnapshot(NOW + 1000, 'outreach.staging.healthidentitydirectory.com')).toEqual(facts())
   })
 
+  it('keep the health check fields Outreach offered (0170), by name only, so a device that starts with no signal shows them', () => {
+    const base = { actorId: 'staff-demo-1', displayName: 'Demo Volunteer', facilityId: 'group-1', facilityName: 'Ilorin Health Volunteers',
+      healthChecksServed: true, campaigns: [campaign('c-1')], now: NOW }
+    const withFields = outreachSnapshotOf({ ...base, screeningOffers: ['spo2Percent', 'respiratoryRate', 'hiv', 'somethingNew'] })
+    // Only fields this page knows, in its own order; never a sensitive test.
+    expect(withFields.screeningOffers).toEqual(['respiratoryRate', 'spo2Percent'])
+    saveOutreachSnapshot(withFields, OUTREACH)
+    expect(readOutreachSnapshot(NOW + 1000, OUTREACH)?.screeningOffers).toEqual(['respiratoryRate', 'spo2Percent'])
+    // A session that has read no screening yet keeps the fields kept before for the same volunteer and group.
+    saveOutreachSnapshot(outreachSnapshotOf({ ...base, now: NOW + 2000 }), OUTREACH)
+    expect(readOutreachSnapshot(NOW + 3000, OUTREACH)?.screeningOffers).toEqual(['respiratoryRate', 'spo2Percent'])
+    // Not for another volunteer.
+    saveOutreachSnapshot(outreachSnapshotOf({ ...base, actorId: 'staff-demo-2', now: NOW + 4000 }), OUTREACH)
+    expect(readOutreachSnapshot(NOW + 5000, OUTREACH)).not.toHaveProperty('screeningOffers')
+    // An older copy without them is still read; one with them unreadable is not.
+    const older = { ...facts(), screeningOffers: undefined }
+    localStorage.setItem(OUTREACH_SNAPSHOT_KEY, JSON.stringify(older))
+    expect(readOutreachSnapshot(NOW + 1000, OUTREACH)).toEqual(facts())
+    localStorage.setItem(OUTREACH_SNAPSHOT_KEY, JSON.stringify({ ...facts(), screeningOffers: 'respiratoryRate' }))
+    expect(readOutreachSnapshot(NOW + 1000, OUTREACH)).toBeNull()
+  })
+
+  it('keep the sensitive tests offered by code only (Health ID Outreach’s own site), so "No signal" mode takes their results on the phone', () => {
+    const base = { actorId: 'staff-demo-1', displayName: 'Demo Volunteer', facilityId: 'group-1', facilityName: 'Ilorin Health Volunteers',
+      healthChecksServed: true, campaigns: [campaign('c-1')], now: NOW }
+    const withTests = outreachSnapshotOf({ ...base, sensitiveTests: ['genotype', 'hiv', 'respiratoryRate', 'reactive'] })
+    expect(withTests.sensitiveTests).toEqual(['hiv', 'genotype'])
+    saveOutreachSnapshot(withTests, OUTREACH)
+    expect(readOutreachSnapshot(NOW + 1000, OUTREACH)?.sensitiveTests).toEqual(['hiv', 'genotype'])
+    // Not read this session: the earlier copy's stay; an account that may not record them keeps none.
+    saveOutreachSnapshot(outreachSnapshotOf({ ...base, now: NOW + 2000 }), OUTREACH)
+    expect(readOutreachSnapshot(NOW + 3000, OUTREACH)?.sensitiveTests).toEqual(['hiv', 'genotype'])
+    saveOutreachSnapshot(outreachSnapshotOf({ ...base, sensitiveTests: [], now: NOW + 4000 }), OUTREACH)
+    expect(readOutreachSnapshot(NOW + 5000, OUTREACH)?.sensitiveTests).toEqual([])
+    localStorage.setItem(OUTREACH_SNAPSHOT_KEY, JSON.stringify({ ...facts(), sensitiveTests: 'hiv' }))
+    expect(readOutreachSnapshot(NOW + 1000, OUTREACH)).toBeNull()
+  })
+
   it('outlive a closed tab (localStorage alone)', () => {
     saveOutreachSnapshot(facts(), OUTREACH)
     sessionStorage.clear()
