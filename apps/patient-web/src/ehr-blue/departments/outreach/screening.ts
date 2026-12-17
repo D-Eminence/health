@@ -351,8 +351,8 @@ export const NOTHING_RECORDED = 'Enter at least one health check before saving.'
  *
  * Nothing left empty is an error (owner, 17 Dec 2026: "They should be able to save at any point"): a blood sugar reading
  * or a meter's LO or HI saves without fasting or random (the timing then not known), and "referred" yes saves without
- * where to. Only a part that means nothing alone (one blood pressure number) or a value Outreach can't take is marked,
- * and Save leaves just that part out (withUnfinishedLeftOut).
+ * where to. Only a part that means nothing alone (one blood pressure number, a blood sugar without its unit: none is
+ * preselected) or a value Outreach can't take is marked, and Save leaves just that part out (withUnfinishedLeftOut).
  */
 export function checkScreening(form: ScreeningForm, offers: ScreeningOffers = []): { input: OutreachScreeningInput; errors: Partial<Record<ScreeningField, string>>; empty: boolean } {
   const offered = new Set(knownOffers(offers))
@@ -550,6 +550,9 @@ export function formFromKept(kept: KeptScreeningForm | null | undefined): Screen
   if (typeof genotype === 'string' && (LEGACY_GENOTYPES as readonly string[]).includes(genotype) && !LEADING_GENOTYPE.test(String(fields.outcome))) {
     fields.outcome = [`Genotype: ${genotype}.`, String(fields.outcome)].filter(Boolean).join(' ')
   }
+  // A form kept by the build that preselected mmol/L for blood sugar holds that unit with no reading: a unit alone says
+  // nothing, so it comes back not chosen, never preselected (the clinical lead, hid-system#258, 17 Dec 2026).
+  if (!String(fields.glucoseValue).trim() && !fields.glucoseMeterLimit) fields.glucoseUnit = ''
   const rows = Array.isArray(kept.medicines) ? kept.medicines : []
   fields.medicines = rows.map(row => medicineRow(String(row?.name ?? ''), String(row?.dose ?? '')))
   return fields as unknown as ScreeningForm
