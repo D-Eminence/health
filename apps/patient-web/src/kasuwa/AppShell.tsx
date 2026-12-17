@@ -272,7 +272,7 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
   </div>
 
   const row = 'flex min-h-14 items-center gap-3.5 px-4 py-2.5 text-[15px] font-medium text-ink no-underline hover:bg-hover'
-  const menuPage = <div className="mx-auto flex max-w-xl flex-col gap-5 pb-4">
+  const menuPage = <div data-hid-menu-page className="mx-auto flex max-w-xl flex-col gap-5 pb-4">
     <div className="flex items-center justify-between"><h1 ref={menuHeading} tabIndex={-1} className="m-0 text-title-1 text-ink outline-none">Menu</h1>
       <button type="button" onClick={closeMenu} aria-label="Close menu" className="inline-flex size-11 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-2 ring-1 ring-line-control ring-inset"><X className="size-5" /></button></div>
     <div className="overflow-hidden rounded-2xl bg-surface ring-1 ring-line">
@@ -330,7 +330,7 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
     </div>}
     <div className={cx('transition-[padding] duration-200 print:pl-0!', rail ? 'lg:pl-[76px]' : 'lg:pl-[264px]')}>
       {/* The header: shown on phones (brand, actions); on a computer only when it carries something. */}
-      <header className={cx('sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-surface px-4 sm:px-6 lg:px-8 print:hidden', !headerStart && !headerActions && 'lg:hidden')}>
+      <header className={cx('sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-surface px-4 sm:px-6 lg:px-8 print:hidden', !headerStart && !headerActions && 'lg:hidden')} data-hid-app-header>
         <div className="flex min-w-0 items-center gap-2.5">{headerStart}</div>
         <div className="flex-1" />
         <div className="flex items-center gap-2">{headerActions}</div>

@@ -294,8 +294,11 @@ describe('a slow start that opened "No signal" mode (findings 2, 4 and 7)', () =
     expect(await screen.findByText('Signal is back. Save or cancel this registration to go online.')).toBeTruthy()
     expect((document.getElementById('outreach-case-name') as HTMLInputElement).value).toBe('Ada Bello')
 
-    // Back on the list, the session is read again and the workspace opens as usual.
+    // Back on the list (once the volunteer agrees to discard what was typed), the session is read again and the workspace
+    // opens as usual.
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Back to list' })) })
+    const discard = await screen.findByRole('dialog', { name: 'Discard this registration?' })
+    await act(async () => { fireEvent.click(within(discard).getByRole('button', { name: 'Discard' })) })
     await waitFor(() => expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull())
     expect(screen.queryByRole('heading', { level: 1, name: 'New registration' })).toBeNull()
   })
@@ -795,7 +798,7 @@ describe('the hospital EHR opened with no signal', () => {
       await screen.findByText(/No signal. You can keep registering/)
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign out of this device' })) })
       const question = await screen.findByRole('alertdialog', { name: 'Sign out?' })
-      await act(async () => { fireEvent.click(within(question).getByRole('button', { name: 'Sign out and delete them' })) })
+      await act(async () => { fireEvent.click(within(question).getByRole('button', { name: /^Sign out and delete / })) })
       expect(await screen.findByRole('heading', { level: 1, name: SIGNED_OUT_HERE }, { timeout: 5000 })).toBeTruthy()
       expect(await store.list()).toEqual([])
       expect(readOutreachSnapshot()).toBeNull()

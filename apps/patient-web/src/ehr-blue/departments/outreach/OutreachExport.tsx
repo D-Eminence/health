@@ -161,8 +161,8 @@ export function OutreachExport({ cases, campaign, campaignOf, checksOnPhone = 0 
           <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
             <legend className="mb-2 p-0 font-medium text-ink">File type</legend>
             {EXPORT_FORMATS.map(option => (
-              <label key={option.value} className="flex cursor-pointer items-start gap-2.5 text-ink">
-                <input type="radio" name={`${id}-format`} value={option.value} className="mt-1 size-4 shrink-0" checked={format === option.value}
+              <label key={option.value} className="flex cursor-pointer items-start gap-2.5 text-ink pointer-coarse:min-h-12 pointer-coarse:py-1">
+                <input type="radio" name={`${id}-format`} value={option.value} className="mt-1 size-4 shrink-0 pointer-coarse:size-5" checked={format === option.value}
                   aria-describedby={`${id}-${option.value}-hint`} disabled={busy} onChange={() => setFormat(option.value)} />
                 <span className="flex flex-col">
                   <span className="font-medium">{option.label}</span>
