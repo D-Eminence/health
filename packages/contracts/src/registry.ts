@@ -1453,9 +1453,9 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     { GET: ['outreach.sensitive-test.read'], PUT: ['outreach.sensitive-test.write'] },
     'Sensitive test results (outreach-api 0171); not served by hid-system main (404). GET answers { sensitiveTests: { caseId, '
     + 'version, tests } | null, offers: { sensitiveTests } }: one entry a test recorded (hiv, hbsag, anti_hcv, anti_hav_igm, '
-    + 'syphilis, pregnancy, genotype) with its result, consent, tester, HIV pre-test counselling and the follow-up of a '
-    + 'reactive or positive result, and for an HIV, syphilis, HBsAg or anti-HCV result other than not_done counsellorName '
-    + '(who tested and counselled) and testerTrained (true); null until any is saved. PUT takes { tests } (a test left out stays as it is) with '
+    + 'syphilis, pregnancy, genotype) with its result, consent, tester, who tested and counselled (counsellorName), HIV '
+    + 'pre-test counselling and the follow-up of a reactive or positive result; null until any is saved. Only the test '
+    + 'and its result are required (owner, 17 Dec 2026; no trained-tester tick). PUT takes { tests } (a test left out stays as it is) with '
     + 'Idempotency-Key, and If-Match "<version>" after the first save: 201 first, 200 after, { sensitiveTests }. 412 '
     + 'VERSION_CONFLICT, 409 OUTREACH_SENSITIVE_TESTS_EXIST, IDEMPOTENCY_CONFLICT or OUTREACH_SENSITIVE_TEST_OFF (a test the '
     + 'owner switched off at the facility), 422 OUTREACH_SENSITIVE_TEST_INCOMPLETE (details name the missing field), '

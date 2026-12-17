@@ -227,7 +227,7 @@ describe('registering someone at an outreach group', () => {
     api.createOutreachCase.mockResolvedValue({ ...pending('case-1', 'Kemi Balogun'), possibleDuplicate: false })
     await openNewRegistration()
     const notice = screen.getByRole('note', { name: 'Registration notice' })
-    expect(notice.textContent).toBe('Ajegunle Health Volunteers will write down your details and today\'s health check results, to care for you and follow up and assign a Health ID for you. Only this team and Health ID can see them.')
+    expect(notice.textContent).toBe('Ajegunle Health Volunteers will write down your details and today\'s health check results, to care for you and follow up and assign a Health ID for you. Only this team and Health ID can see them. Today\'s checks can include tests such as HIV, hepatitis, syphilis, pregnancy and genotype, and their results are written down too.')
     expect(document.body.textContent).not.toContain('Unverified organiser')
     // Read aloud and English are chosen already (Q76): the volunteer only taps Save.
     expect((screen.getByRole('radio', { name: /I read it to them and they said yes/ }) as HTMLInputElement).checked).toBe(true)
@@ -241,7 +241,7 @@ describe('registering someone at an outreach group', () => {
     const [facility, input, command] = api.createOutreachCase.mock.calls[0]!
     expect(facility).toBe(GROUP_ID)
     expect(input).toMatchObject({ campaignId: 'campaign-1', fullName: 'Kemi Balogun', ageYears: 30,
-      consent: { textVersion: 'outreach-notice-2026-11-14b', language: 'yo', method: 'verbal_read_aloud' } })
+      consent: { textVersion: 'outreach-notice-2026-12-17', language: 'yo', method: 'verbal_read_aloud' } })
     expect(input.consent.guardianName).toBeUndefined()
     expect(command.localCommandId).toMatch(/^[0-9a-f-]{36}$/)
   })
@@ -257,7 +257,7 @@ describe('registering someone at an outreach group', () => {
     expect((screen.getByRole('radio', { name: /I read it to them and they said yes/ }) as HTMLInputElement).checked).toBe(true)
     await press(screen.getByRole('button', { name: 'Save registration' }))
     await waitFor(() => expect(api.createOutreachCase).toHaveBeenCalled())
-    expect(api.createOutreachCase.mock.calls[0]![1].consent).toEqual({ textVersion: 'outreach-notice-2026-11-14b', language: 'en', method: 'verbal_read_aloud' })
+    expect(api.createOutreachCase.mock.calls[0]![1].consent).toEqual({ textVersion: 'outreach-notice-2026-12-17', language: 'en', method: 'verbal_read_aloud' })
   })
 
   it('an age corrected from 17 to 18 brings back the way they agreed that the volunteer chose', async () => {
@@ -284,7 +284,7 @@ describe('registering someone at an outreach group', () => {
     expect((screen.getByRole('radio', { name: /Their parent or guardian agreed for them/ }) as HTMLInputElement).checked).toBe(true)
     await press(screen.getByRole('button', { name: 'Save registration' }))
     await waitFor(() => expect(api.createOutreachCase).toHaveBeenCalled())
-    expect(api.createOutreachCase.mock.calls[0]![1].consent).toEqual({ textVersion: 'outreach-notice-2026-11-14b', language: 'en',
+    expect(api.createOutreachCase.mock.calls[0]![1].consent).toEqual({ textVersion: 'outreach-notice-2026-12-17', language: 'en',
       method: 'guardian', guardianName: 'Ngozi Elder' })
   })
 
@@ -326,7 +326,7 @@ describe('registering someone at an outreach group', () => {
     fireEvent.change(ageBox, { target: { value: '35' } })
     fireEvent.submit(ageBox.closest('form')!)
     await waitFor(() => expect(api.createOutreachCase).toHaveBeenCalled())
-    expect(api.createOutreachCase.mock.calls[0]![1].consent).toEqual({ textVersion: 'outreach-notice-2026-11-14b', language: 'en', method: 'verbal_read_aloud' })
+    expect(api.createOutreachCase.mock.calls[0]![1].consent).toEqual({ textVersion: 'outreach-notice-2026-12-17', language: 'en', method: 'verbal_read_aloud' })
   })
 
   it('needs a parent or guardian’s name for anyone under 18', async () => {
@@ -340,7 +340,7 @@ describe('registering someone at an outreach group', () => {
     fireEvent.change(textbox(/Parent or guardian’s name/), { target: { value: 'Ngozi Obi' } })
     await press(screen.getByRole('button', { name: 'Save registration' }))
     await waitFor(() => expect(api.createOutreachCase).toHaveBeenCalled())
-    expect(api.createOutreachCase.mock.calls[0]![1].consent).toEqual({ textVersion: 'outreach-notice-2026-11-14b', language: 'en',
+    expect(api.createOutreachCase.mock.calls[0]![1].consent).toEqual({ textVersion: 'outreach-notice-2026-12-17', language: 'en',
       method: 'guardian', guardianName: 'Ngozi Obi' })
   })
 
@@ -378,7 +378,7 @@ describe('registering someone at an outreach group', () => {
     expect(guardian.checked).toBe(false)
     await press(screen.getByRole('button', { name: 'Save registration' }))
     await waitFor(() => expect(api.createOutreachCase).toHaveBeenCalled())
-    expect(api.createOutreachCase.mock.calls[0]![1].consent).toEqual({ textVersion: 'outreach-notice-2026-11-14b', language: 'en',
+    expect(api.createOutreachCase.mock.calls[0]![1].consent).toEqual({ textVersion: 'outreach-notice-2026-12-17', language: 'en',
       method: 'verbal_read_aloud' })
   })
 

@@ -355,12 +355,16 @@ describe('health check results', () => {
       'Health check done': 'Yes', 'Blood pressure': '120/80', Pulse: '72', 'Temperature (°C)': '36.8', 'Weight (kg)': '64.5', 'Height (cm)': '165',
       'Blood sugar': '5.4 mmol/L, fasting', 'Malaria test': 'Negative', 'Hearing left': 'Passed', 'Hearing right': 'Didn’t pass (needs a full hearing test)',
       'Blood group': 'O+', 'Main complaint': 'Headache for 3 days', 'Seen by clinician': 'Yes', 'Clinician’s name': 'Demo Nurse',
-      // A genotype typed before 0171 stays in "Outcome or advice" as text: it has no column of its own (it is a sensitive test now).
-      'Outcome or advice': 'Genotype: AS. Drink more water.', 'Medicines given': 'Paracetamol (500 mg); ORS', Referred: 'Yes', 'Referred to': 'Demo General Hospital',
+      // A genotype written at the start before 0171 is left out (the clinical lead's final check of #399: protected now).
+      'Outcome or advice': 'Drink more water.', 'Medicines given': 'Paracetamol (500 mg); ORS', Referred: 'Yes', 'Referred to': 'Demo General Hospital',
       'Breathing rate (a minute)': '18', 'Oxygen level (SpO2 %)': '97', Cholesterol: '5.2 mmol/L', 'Haemoglobin (g/dL)': '12.5', 'PCV (%)': '38',
       'Urine protein': '+', 'Urine glucose': 'Not done',
     })
     expect(table.headings).not.toContain('Genotype')
+    expect(table.rows.flat().join(' ')).not.toContain('Genotype')
+    // Without a blood group after it, a leading "Genotype: X." goes too; the rest of the advice stays as typed.
+    const later = rowsFor([{ ...checked, screening: screening({ outcome: 'Genotype: SS. Told to see the clinic.' }) }], context)
+    expect(later.rows[0]![later.headings.indexOf('Outcome or advice')]).toBe('Told to see the clinic.')
     // The registration with no health checks has none of them: empty cells, never "null".
     expect(HEALTH_CHECK_HEADINGS.map(heading => table.rows[0]![table.headings.indexOf(heading)])).toEqual(HEALTH_CHECK_HEADINGS.map(() => ''))
     expect(JSON.stringify(table)).not.toMatch(/undefined|null|not_done|"refer"|"pass"|"negative"/)

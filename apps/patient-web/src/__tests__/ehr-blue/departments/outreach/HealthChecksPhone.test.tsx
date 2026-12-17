@@ -103,19 +103,20 @@ describe('M4: what a save came to, beside Save', () => {
     api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { bpSystolic: 120, bpDiastolic: 80 }) })
     renderChecks()
     await waitFor(() => expect(saveButton()).toBeTruthy())
+    type(/^Pulse/, '72')
     type(/top number/, '120')
-    type(/bottom number/, '80')
-    type(/^Pulse/, '400')
     type(/^Reading/, '5.6')
     await press(saveButton())
     await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
-    const text = savedExceptText(['pulse', 'blood sugar'])
-    expect(text).toBe('Health checks saved, except pulse and blood sugar. 2 parts were left out. Finish what is marked in red and save again, or leave it.')
+    // One blood pressure number is not saved on its own (the rest is, a reading with no unit included since 17 Dec).
+    const text = savedExceptText(['blood pressure'])
+    expect(text).toBe('Health checks saved, except blood pressure. 1 part was left out. Finish what is marked in red and save again, or leave it.')
     expect(await within(bar()).findByText(text)).toBeTruthy()
-    // The first left out, in the form's order: the pulse, before the blood sugar.
-    await waitFor(() => expect(document.activeElement).toBe(box(/^Pulse/)))
+    // The part left out, at the box still to fill: the bottom number.
+    await waitFor(() => expect(document.activeElement).toBe(box(/bottom number/)))
     expect(scrolled).toHaveBeenCalledWith({ block: 'center' })
-    expect(scrolled.mock.contexts.at(-1)).toBe(box(/^Pulse/))
+    expect(scrolled.mock.contexts.at(-1)).toBe(box(/bottom number/))
+    expect(savedExceptText(['pulse', 'blood sugar'])).toBe('Health checks saved, except pulse and blood sugar. 2 parts were left out. Finish what is marked in red and save again, or leave it.')
     expect(savedExceptText(['blood sugar'])).toBe('Health checks saved, except blood sugar. 1 part was left out. Finish what is marked in red and save again, or leave it.')
   })
 
@@ -126,14 +127,14 @@ describe('M4: what a save came to, beside Save', () => {
     renderChecks({ keepOffline: true, personName: 'Kemi Balogun' })
     await waitFor(() => expect(saveButton()).toBeTruthy())
     type(/^Pulse/, '72')
-    type(/^Reading/, '5.6')
+    type(/top number/, '120')
     await press(saveButton())
-    const text = `${SCREENING_QUEUED} ${keptExceptText(['blood sugar'])}`
+    const text = `${SCREENING_QUEUED} ${keptExceptText(['blood pressure'])}`
     expect(keptExceptText(['blood sugar'])).toBe('1 part was left out: blood sugar. Finish what is marked in red and save again, or leave it.')
     expect(await within(bar()).findByText(text)).toBeTruthy()
-    // The field marked in red: a blood sugar reading with no unit is refused at its unit.
-    await waitFor(() => expect(document.activeElement).toBe(combo(/^Unit/)))
-    expect(within(region()).getByText('Choose the unit of the blood sugar reading.')).toBeTruthy()
+    // The field marked in red: the blood pressure number still to type.
+    await waitFor(() => expect(document.activeElement).toBe(box(/bottom number/)))
+    expect(within(region()).getByText('Enter both blood pressure numbers, or neither.')).toBeTruthy()
     expect(api.saveOutreachScreening).not.toHaveBeenCalled()
   })
 })
@@ -193,7 +194,7 @@ describe('M5: a prompt sits in the group of its reading', () => {
     api.outreachScreening.mockResolvedValue({ screening: null, offers: { fields: ADDED_FIELDS } })
     renderChecks()
     await waitFor(() => expect(combo(/Blood sugar meter showed LO or HI/)).toBeTruthy())
-    type(/^Reading/, '2.8')
+    type(/^Reading/, '3.5')
     choose(/^Unit/, 'mmol/L')
     const sugar = within(region()).getByRole('group', { name: 'Blood sugar' })
     const flag = within(sugar).getByText(FINDING_TEXT.glucose).closest('[data-intent]') as HTMLElement

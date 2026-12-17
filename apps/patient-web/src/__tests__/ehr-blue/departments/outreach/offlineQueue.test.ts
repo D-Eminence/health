@@ -1042,13 +1042,39 @@ describe('health checks kept on this device', () => {
       expect((await store.list())[0]!.state).toBe('clash')
     })
 
-  it('typed with no read: a first save where Health ID holds none, and someone else’s to check where it holds some', async () => {
-    const { store } = await kept([], [checks(1, { baseVersion: 'unknown' }), checks(2, { baseVersion: 'unknown' })])
+  it('typed with no read: a first save where Health ID holds none, put on top where it holds other checks, someone else’s to check where both have one', async () => {
+    const { store } = await kept([], [checks(1, { baseVersion: 'unknown' }), checks(2, { baseVersion: 'unknown' }), checks(3, { baseVersion: 'unknown' })])
     api.outreachScreening.mockResolvedValueOnce({ screening: null }).mockResolvedValueOnce({ screening: saved(3, { malariaRdt: 'positive' }) })
+      .mockResolvedValueOnce({ screening: saved(5, { pulseBpm: 90 }) })
     api.saveOutreachScreening.mockResolvedValue({ screening: saved(1, {}) })
     await sendWaitingOutreachEntriesFor(ACCOUNT)
-    expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1)
+    expect(api.saveOutreachScreening).toHaveBeenCalledTimes(2)
     expect(api.saveOutreachScreening.mock.calls[0]!.slice(1)).toEqual(['case-1', checks(1).input, { idempotencyKey: 'k-1', version: undefined }])
+    // Someone else's malaria result stays, with this device's readings on top, on their version, with a new key.
+    const [, caseId, body, how] = api.saveOutreachScreening.mock.calls[1]!
+    expect([caseId, body, how.version]).toEqual(['case-2', { ...checks(2).input, malariaRdt: 'positive' }, 3])
+    expect(how.idempotencyKey).not.toBe('k-2')
+    // Both recorded a pulse, differently: only that needs checking.
+    expect((await store.list()).map(entry => [entry.entryId, entry.state])).toEqual([[checks(3).entryId, 'clash']])
+  })
+
+  it('on a clash, puts this device’s changes on top of someone else’s save field by field; only the same field changed by both needs checking (owner, 17 Dec 2026)', async () => {
+    const base = { ...READING, pulseBpm: 50, medicinesGiven: [{ name: 'Paracetamol', dose: '1 g' }] }
+    const mine = (n: number) => ({ ...base, pulseBpm: 60 + n, medicinesGiven: [{ name: 'Paracetamol', dose: '1 g' }, { name: 'ORS', dose: null }] })
+    const { store } = await kept([], [checks(1, { baseVersion: 1, base, input: mine(1) }), checks(2, { baseVersion: 1, base, input: mine(2) })])
+    api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(412, 'x', { code: 'VERSION_CONFLICT' }))
+      .mockResolvedValueOnce({ screening: saved(3, {}) })
+      .mockRejectedValueOnce(new HidApiError(412, 'x', { code: 'VERSION_CONFLICT' }))
+    const theirMedicines = [{ name: 'Paracetamol', dose: '1 g' }, { name: 'Artemether-lumefantrine', dose: null }]
+    // The first: someone else recorded malaria and a medicine. The second: someone else changed the pulse too.
+    api.outreachScreening.mockResolvedValueOnce({ screening: saved(2, { ...base, malariaRdt: 'positive', medicinesGiven: theirMedicines }) })
+      .mockResolvedValueOnce({ screening: saved(2, { ...base, pulseBpm: 90 }) })
+    await sendWaitingOutreachEntriesFor(ACCOUNT)
+    expect(api.saveOutreachScreening).toHaveBeenCalledTimes(3)
+    const [, , body, how] = api.saveOutreachScreening.mock.calls[1]!
+    expect(body).toEqual({ ...mine(1), malariaRdt: 'positive', medicinesGiven: [...theirMedicines, { name: 'ORS', dose: null }] })
+    expect(how.version).toBe(2)
+    expect(how.idempotencyKey).not.toBe('k-1')
     expect((await store.list()).map(entry => [entry.entryId, entry.state])).toEqual([[checks(2).entryId, 'clash']])
   })
 

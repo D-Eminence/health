@@ -147,6 +147,14 @@ export function readBloodTests(outcome: string): { bloodGroup: '' | BloodGroup; 
   if (!match || !bloodGroup) return { bloodGroup: '', rest: outcome }
   return { bloodGroup, rest: `${match[1] ?? ''}${outcome.slice(match[0].length)}` }
 }
+/**
+ * "Outcome or advice" without a genotype written at its start before 0171 ("Genotype: AS."): what an export shows, since
+ * a genotype is a protected result now (the clinical lead's final check of health#399). The form keeps it as typed.
+ */
+export function withoutLegacyGenotype(outcome: string): string {
+  const legacy = LEADING_GENOTYPE.exec(outcome)
+  return legacy ? outcome.slice(legacy[0].length).trim() : outcome
+}
 /** "Outcome or advice" as saved: the blood group first (after a genotype written before 0171), then the advice. */
 export function outcomeWithBloodGroup(bloodGroup: '' | BloodGroup, advice: string): string {
   if (!bloodGroup) return advice
@@ -233,15 +241,22 @@ const squeeze = (value: string) => value.trim().replace(/\s+/g, ' ')
 const text = (value: number | null | undefined) => value === null || value === undefined ? '' : String(value)
 const yesNo = (value: boolean | null | undefined): YesNo => value === true ? 'yes' : value === false ? 'no' : ''
 
+/**
+ * The unit a blood sugar or cholesterol reading is taken in when none was saved: preselected on the form, so a reading
+ * typed never lacks its unit (owner, 17 Dec 2026: "no field is required not to be able to summit"). It is sent only with
+ * a reading or a meter's LO or HI, never alone.
+ */
+export const DEFAULT_UNIT = 'mmol/L' as const
+
 /** The form for a saved screening, or an empty one. */
 export function screeningForm(saved: OutreachScreening | null): ScreeningForm {
   return {
     bpSystolic: text(saved?.bpSystolic), bpDiastolic: text(saved?.bpDiastolic), pulseBpm: text(saved?.pulseBpm),
     respiratoryRate: text(saved?.respiratoryRate), spo2Percent: text(saved?.spo2Percent),
     temperatureC: text(saved?.temperatureC), weightKg: text(saved?.weightKg), heightCm: text(saved?.heightCm),
-    glucoseValue: text(saved?.glucoseValue), glucoseUnit: saved?.glucoseUnit ?? '', glucoseTiming: saved?.glucoseTiming ?? '',
+    glucoseValue: text(saved?.glucoseValue), glucoseUnit: saved?.glucoseUnit ?? DEFAULT_UNIT, glucoseTiming: saved?.glucoseTiming ?? '',
     glucoseMeterLimit: saved?.glucoseMeterLimit ?? '',
-    cholesterolValue: text(saved?.cholesterolValue), cholesterolUnit: saved?.cholesterolUnit ?? '', cholesterolMeterLimit: saved?.cholesterolMeterLimit ?? '',
+    cholesterolValue: text(saved?.cholesterolValue), cholesterolUnit: saved?.cholesterolUnit ?? DEFAULT_UNIT, cholesterolMeterLimit: saved?.cholesterolMeterLimit ?? '',
     haemoglobinGDl: text(saved?.haemoglobinGDl), haemoglobinMeterLimit: saved?.haemoglobinMeterLimit ?? '', pcvPercent: text(saved?.pcvPercent),
     urineProtein: saved?.urineProtein ?? '', urineGlucose: saved?.urineGlucose ?? '',
     malariaRdt: saved?.malariaRdt ?? '', hearingLeft: saved?.hearingLeft ?? '', hearingRight: saved?.hearingRight ?? '',
@@ -327,6 +342,11 @@ export const NOTHING_RECORDED = 'Enter at least one health check before saving.'
  * nothing at all is recorded). Choices that only go with another answer (the clinician's name, where they were referred,
  * a blood sugar's or cholesterol's unit and timing) are sent only with it. A field added since 0118 is checked and sent
  * only when `offers` names it; otherwise its key is left out, and Outreach keeps what it holds for it.
+ *
+ * Nothing left empty is an error (owner, 17 Dec 2026: "They should be able to save at any point"): a blood sugar reading
+ * or a meter's LO or HI saves without fasting or random (the timing then not known), and "referred" yes saves without
+ * where to. Only a part that means nothing alone (one blood pressure number) or a value Outreach can't take is marked,
+ * and Save leaves just that part out (withUnfinishedLeftOut).
  */
 export function checkScreening(form: ScreeningForm, offers: ScreeningOffers = []): { input: OutreachScreeningInput; errors: Partial<Record<ScreeningField, string>>; empty: boolean } {
   const offered = new Set(knownOffers(offers))
@@ -364,11 +384,9 @@ export function checkScreening(form: ScreeningForm, offers: ScreeningOffers = []
   let glucoseValue: number | null = null
   const glucoseMeterLimit = limit('glucoseMeterLimit', 'glucoseValue')
   const glucoseTyped = glucoseMeterLimit ? '' : form.glucoseValue.trim()
-  // LO or HI: no reading, but still fasting or random (its unit, when chosen, is kept with it).
-  if (glucoseMeterLimit && !form.glucoseTiming) errors.glucoseTiming = 'Choose fasting or random.'
+  // LO or HI: no reading. Fasting or random, and the unit, are kept with it when chosen, never needed.
   if (glucoseTyped) {
     if (!form.glucoseUnit) errors.glucoseUnit = 'Choose the unit of the blood sugar reading.'
-    if (!form.glucoseTiming) errors.glucoseTiming = 'Choose fasting or random.'
     const value = parseNumber(glucoseTyped, 1)
     const range = form.glucoseUnit ? GLUCOSE_RANGE[form.glucoseUnit] : undefined
     if (value === undefined) errors.glucoseValue = 'Enter the reading as a number, with one decimal place at most.'
@@ -439,8 +457,11 @@ export function checkScreening(form: ScreeningForm, offers: ScreeningOffers = []
   return { input, errors, empty: !recorded }
 }
 
-/** The groups of fields saved together: a blood pressure is both numbers, a blood sugar is its reading, unit and timing. */
-const SCREENING_GROUPS: readonly (readonly (keyof OutreachScreeningInput)[])[] = [
+/**
+ * The groups of fields saved together: a blood pressure is both numbers, a blood sugar is its reading, unit, timing and
+ * meter LO or HI. The same keys on the form and in what Outreach keeps.
+ */
+const SCREENING_GROUPS: readonly (readonly (keyof OutreachScreeningInput & keyof ScreeningForm)[])[] = [
   ['bpSystolic', 'bpDiastolic'], ['glucoseValue', 'glucoseUnit', 'glucoseTiming', 'glucoseMeterLimit'],
   ['cholesterolValue', 'cholesterolUnit', 'cholesterolMeterLimit'], ['haemoglobinGDl', 'haemoglobinMeterLimit'],
   ['seenByClinician', 'clinicianName'], ['referred', 'referredTo'],
@@ -534,19 +555,126 @@ export function formOfInput(input: OutreachScreeningInput | null | undefined): S
 }
 
 /**
- * Someone else's checks with this volunteer's own changes put back on top: each field `mine` changed from `before` is
- * kept, and medicines are merged (theirs stay, with this volunteer's added and removed ones applied). `kept` counts the
- * fields put back.
+ * One group of fields saved together (SCREENING_GROUPS; any other field is a group of its own), merged after someone
+ * else saved: each member's value before, in their save and in this volunteer's, as compared. A group is taken whole from
+ * one side, never mixed, so a reading never goes with the other station's unit or a top number with their bottom one.
+ * - This volunteer changed nothing in it: theirs.
+ * - A member both changed, differently, or each changed a member the other did not: a conflict, this volunteer's whole
+ *   group (the page keeps it and says so; on this device it needs checking).
+ * - Otherwise one side's changes hold the other's: that side's group (theirs when they changed more, say a fasting
+ *   timing added to the same reading), with no conflict.
+ * `changed` counts the members this volunteer changed.
  */
-export function mergeOnto(theirs: ScreeningForm, mine: ScreeningForm, before: ScreeningForm): { form: ScreeningForm; kept: number } {
+function mergeGroup(before: readonly string[], theirs: readonly string[], mine: readonly string[]): { fromMine: boolean; conflict: boolean; changed: number } {
+  const mineChanged = mine.map((value, index) => value !== before[index])
+  const theirsChanged = theirs.map((value, index) => value !== before[index])
+  const changed = mineChanged.filter(Boolean).length
+  if (!changed) return { fromMine: false, conflict: false, changed }
+  const differs = mine.some((value, index) => mineChanged[index] && theirsChanged[index] && value !== theirs[index])
+  const mineOnly = mineChanged.some((was, index) => was && !theirsChanged[index])
+  const theirsOnly = theirsChanged.some((was, index) => was && !mineChanged[index])
+  if (differs || (mineOnly && theirsOnly)) return { fromMine: true, conflict: true, changed }
+  return { fromMine: !theirsOnly, conflict: false, changed }
+}
+
+/** The form's groups (SCREENING_GROUPS), then each other field but medicines alone. */
+const FORM_GROUPS: readonly (readonly Exclude<keyof ScreeningForm, 'medicines'>[])[] = [
+  ...SCREENING_GROUPS as readonly (readonly Exclude<keyof ScreeningForm, 'medicines'>[])[],
+  ...FIELD_ORDER.filter(key => !SCREENING_GROUPS.some(group => (group as readonly string[]).includes(key))).map(key => [key]),
+  ['bloodGroup'],
+]
+
+/**
+ * A form field as it counts in a merge: a choice that says nothing without its reading or its answer (a blood sugar's or
+ * cholesterol's unit and timing with no reading or LO or HI, which the form preselects; a clinician's name unless seen;
+ * where to unless referred) counts as empty, as it is never sent alone.
+ */
+function meant(form: ScreeningForm, key: Exclude<keyof ScreeningForm, 'medicines'>): string {
+  const glucose = Boolean(form.glucoseValue.trim() || form.glucoseMeterLimit)
+  const cholesterol = Boolean(form.cholesterolValue.trim() || form.cholesterolMeterLimit)
+  const unsaid = ((key === 'glucoseUnit' || key === 'glucoseTiming') && !glucose) || (key === 'cholesterolUnit' && !cholesterol)
+    || (key === 'clinicianName' && form.seenByClinician !== 'yes') || (key === 'referredTo' && form.referred !== 'yes')
+  return JSON.stringify(unsaid ? '' : form[key])
+}
+
+/** Someone else's checks merged with this volunteer's, group by group (mergeGroup), and the groups in conflict. */
+function mergeForms(theirs: ScreeningForm, mine: ScreeningForm, before: ScreeningForm): { form: ScreeningForm; kept: number; both: (keyof ScreeningForm)[] } {
   const merged = { ...theirs } as Record<keyof ScreeningForm, unknown>
   let kept = 0
-  for (const key of Object.keys(mine) as (keyof ScreeningForm)[]) {
-    if (sameField(key, mine[key], before[key])) continue
-    merged[key] = key === 'medicines' ? mergeMedicines(theirs.medicines, mine.medicines, before.medicines) : mine[key]
+  const both: (keyof ScreeningForm)[] = []
+  for (const group of FORM_GROUPS) {
+    const side = (form: ScreeningForm) => group.map(key => meant(form, key))
+    const { fromMine, conflict, changed } = mergeGroup(side(before), side(theirs), side(mine))
+    kept += changed
+    if (conflict) both.push(group[0]!)
+    if (fromMine) for (const key of group) merged[key] = mine[key]
+  }
+  if (!sameField('medicines', mine.medicines, before.medicines)) {
+    merged.medicines = mergeMedicines(theirs.medicines, mine.medicines, before.medicines)
     kept += 1
   }
-  return { form: merged as unknown as ScreeningForm, kept }
+  return { form: merged as unknown as ScreeningForm, kept, both }
+}
+
+/**
+ * Someone else's checks with this volunteer's own changes put back on top: each group of fields saved together that
+ * `mine` changed from `before` is kept whole (mergeGroup), and medicines are merged (theirs stay, with this volunteer's
+ * added and removed ones applied). `kept` counts the fields put back.
+ */
+export function mergeOnto(theirs: ScreeningForm, mine: ScreeningForm, before: ScreeningForm): { form: ScreeningForm; kept: number } {
+  const { form, kept } = mergeForms(theirs, mine, before)
+  return { form, kept }
+}
+
+/**
+ * The groups both changed, differently (mergeGroup's conflicts), one key for each (its first field): after a clash this
+ * volunteer's whole group is kept (mergeOnto), and the page says which. Medicines are merged, never overwritten, so they
+ * are never listed.
+ */
+export function bothChanged(theirs: ScreeningForm, mine: ScreeningForm, before: ScreeningForm): (keyof ScreeningForm)[] {
+  return mergeForms(theirs, mine, before).both
+}
+
+/** The fields of a screening saved together: one changed, the whole group is taken from the same save. */
+function groupOf(key: keyof OutreachScreeningInput): readonly (keyof OutreachScreeningInput)[] {
+  return SCREENING_GROUPS.find(group => (group as readonly string[]).includes(key)) ?? [key]
+}
+const medicineKey = (row: { readonly name: string; readonly dose?: string | null }) => medicineId({ name: row.name, dose: row.dose ?? '' })
+
+/**
+ * Health checks kept on this device put on top of what Health ID holds now (offlineQueue.ts): each group of fields saved
+ * together is merged as on the page (mergeGroup) against what it was typed on (`base`; null when nothing was read: typed
+ * on an empty form), and medicines merged (held's, without those this device removed, with those it added). `conflicts`
+ * names the groups someone else changed too, to something else: only those need checking.
+ */
+export function rebaseInput(held: OutreachScreeningInput | null, mine: OutreachScreeningInput, base: OutreachScreeningInput | null):
+  { input: OutreachScreeningInput; conflicts: (keyof OutreachScreeningInput)[] } {
+  const value = (input: OutreachScreeningInput | null, key: keyof OutreachScreeningInput) => JSON.stringify(input?.[key] ?? null)
+  // The keys this body sends (a field added since 0118 that it leaves out stays as Outreach holds it).
+  const keys = SCREENING_KEYS.filter(key => key in mine)
+  const result: Record<string, unknown> = {}
+  for (const key of keys) result[key] = held && key in held ? held[key] : ADDED_SINCE_0118.has(key) ? mine[key] : null
+  const conflicts = new Set<keyof OutreachScreeningInput>()
+  const done = new Set<string>()
+  for (const key of keys) {
+    if (key === 'medicinesGiven' || done.has(key)) continue
+    const group = groupOf(key).filter(member => member in mine)
+    for (const member of group) done.add(member)
+    const side = (input: OutreachScreeningInput | null) => group.map(member => value(input, member))
+    const { fromMine, conflict } = mergeGroup(side(base), side(held), side(mine))
+    if (conflict) for (const member of group) conflicts.add(member)
+    if (fromMine) for (const member of group) result[member] = mine[member]
+  }
+  // Medicines: held's, without those this device removed since `base`, with those it added.
+  const before = new Set((base?.medicinesGiven ?? []).map(medicineKey))
+  const own = new Set((mine.medicinesGiven ?? []).map(medicineKey))
+  const merged = (held?.medicinesGiven ?? []).filter(row => !before.has(medicineKey(row)) || own.has(medicineKey(row)))
+  const present = new Set(merged.map(medicineKey))
+  for (const row of mine.medicinesGiven ?? []) {
+    if (!before.has(medicineKey(row)) && !present.has(medicineKey(row))) { merged.push(row); present.add(medicineKey(row)) }
+  }
+  result.medicinesGiven = merged.length ? merged : null
+  return { input: result as unknown as OutreachScreeningInput, conflicts: [...conflicts] }
 }
 
 /*
@@ -555,7 +683,7 @@ export function mergeOnto(theirs: ScreeningForm, mine: ScreeningForm, before: Sc
  */
 export const SCREENING_REDACTED = 'This person’s details were deleted, so health checks can’t be saved for them.'
 export const SCREENING_NOT_FOUND = 'This registration can’t be found. It may have been deleted. Go back to the list.'
-export const SCREENING_INCOMPLETE = 'Some health checks are incomplete. Blood pressure needs both numbers, a blood sugar reading needs its unit and fasting or random, a cholesterol reading needs its unit, a meter’s LO or HI goes without a reading, and a referral needs where to.'
+export const SCREENING_INCOMPLETE = 'Some health checks are incomplete. Blood pressure needs both numbers, a blood sugar or cholesterol reading needs its unit, and a meter’s LO or HI goes without a reading.'
 export const SCREENING_INVALID = 'Health ID couldn’t accept these health checks. Check the values and try again.'
 export const SCREENING_OUT_OF_RANGE = 'A value is outside what Health ID accepts. Check the numbers and try again.'
 /** A sensitive test switched off while the page was open (OUTREACH_SENSITIVE_TEST_OFF, 0171). */
@@ -590,10 +718,11 @@ export function readingsOf(kept: KeptScreeningForm | null | undefined): Array<{ 
   add(FIELD_LABELS.weightKg, with_(form.weightKg, 'kg'))
   add(FIELD_LABELS.heightCm, with_(form.heightCm, 'cm'))
   const meter = (limit: '' | OutreachMeterLimit) => (limit === 'below' ? 'LO (below the meter’s range)' : limit === 'above' ? 'HI (above the meter’s range)' : '')
+  // A unit only beside a reading: the form preselects one, so it says nothing alone or beside a meter's LO or HI.
   add('Blood sugar', form.glucoseValue.trim() || form.glucoseMeterLimit
-    ? [form.glucoseValue.trim() || meter(form.glucoseMeterLimit), form.glucoseUnit, form.glucoseTiming ? word(GLUCOSE_TIMINGS, form.glucoseTiming).toLowerCase() : ''].filter(Boolean).join(' ') : '')
-  add('Cholesterol', form.cholesterolValue.trim() || form.cholesterolMeterLimit
-    ? [form.cholesterolValue.trim() || meter(form.cholesterolMeterLimit), form.cholesterolUnit].filter(Boolean).join(' ') : '')
+    ? [form.glucoseValue.trim() ? `${form.glucoseValue.trim()} ${form.glucoseUnit}`.trim() : meter(form.glucoseMeterLimit),
+      form.glucoseTiming ? word(GLUCOSE_TIMINGS, form.glucoseTiming).toLowerCase() : ''].filter(Boolean).join(' ') : '')
+  add('Cholesterol', form.cholesterolValue.trim() ? `${form.cholesterolValue.trim()} ${form.cholesterolUnit}`.trim() : meter(form.cholesterolMeterLimit))
   add('Haemoglobin', form.haemoglobinGDl.trim() ? with_(form.haemoglobinGDl, 'g/dL') : meter(form.haemoglobinMeterLimit))
   add('PCV', with_(form.pcvPercent, '%'))
   add(FIELD_LABELS.urineProtein, form.urineProtein ? word(URINE_DIPSTICK, form.urineProtein) : '')

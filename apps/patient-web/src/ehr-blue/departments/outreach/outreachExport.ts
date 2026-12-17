@@ -2,7 +2,7 @@ import { ageInYears, lagosDay } from '@hid/ui/display'
 import type { OutreachCampaign, OutreachCase, OutreachCasesPage, OutreachScreening } from '../../../staff/api'
 import { birthDateText, dateText } from '../parts/format'
 import { statusLabel } from './outreachParts'
-import { GLUCOSE_TIMINGS, HEARING, MALARIA, readBloodTests, URINE_DIPSTICK } from './screening'
+import { GLUCOSE_TIMINGS, HEARING, MALARIA, readBloodTests, URINE_DIPSTICK, withoutLegacyGenotype } from './screening'
 
 /*
  * Export of the registrations a person can already see on Outreach (the list read, GET outreach/registration-cases),
@@ -141,7 +141,8 @@ function cholesterol(item: ExportCase) {
 
 /**
  * Blood group is kept at the start of "Outcome or advice" (screening.ts readBloodTests): in its own column. A genotype
- * is a sensitive test since 0171 and has no column; one typed before that release stays in "Outcome or advice" as text.
+ * is a sensitive test since 0171 and has no column; one written at the start of "Outcome or advice" before that release
+ * ("Genotype: AS.") is left out of the export (the clinical lead's final check of health#399: genotype is protected now).
  */
 const bloodTests = (item: ExportCase) => readBloodTests(text(check(item, 'outcome')))
 
@@ -200,7 +201,7 @@ export const OUTREACH_EXPORT_COLUMNS: readonly ExportColumn[] = [
   { heading: 'Main complaint', optional: true, value: item => text(check(item, 'mainComplaint')) },
   { heading: 'Seen by clinician', optional: true, value: item => yesNo(check(item, 'seenByClinician')) },
   { heading: 'Clinician’s name', optional: true, value: item => text(check(item, 'clinicianName')) },
-  { heading: 'Outcome or advice', optional: true, value: item => bloodTests(item).rest.trim() },
+  { heading: 'Outcome or advice', optional: true, value: item => withoutLegacyGenotype(bloodTests(item).rest.trim()) },
   { heading: 'Medicines given', optional: true, value: medicines },
   { heading: 'Referred', optional: true, value: item => yesNo(check(item, 'referred')) },
   { heading: 'Referred to', optional: true, value: item => text(check(item, 'referredTo')) },

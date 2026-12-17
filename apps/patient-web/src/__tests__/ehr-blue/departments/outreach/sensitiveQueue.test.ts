@@ -12,7 +12,8 @@ import {
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import {
   attachSensitive, deliverSensitive, incompleteNamed, indexedDbSensitiveStore, keepSensitiveTests, memorySensitiveStore, rebaseSensitive, removeSensitiveEntriesFor,
-  sameTestResult, sensitiveEntriesLeftFor, sensitiveKeptFor, sensitiveWaitingText, SENSITIVE_COUNSELLOR_REFUSED, SENSITIVE_INVALID, SENSITIVE_ORPHANED,
+  moreResultsText, rebaseSensitiveSave, sameTestResult, sensitiveEntriesLeftFor, sensitiveKeptFor, sensitiveWaitingText, SENSITIVE_INVALID, SENSITIVE_ORPHANED,
+  SENSITIVE_PREGNANCY_NOT_APPLICABLE,
   setOutreachSensitiveStore, type SensitiveStore,
 } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { SENSITIVE_TEST_OFF } from '../../../../ehr-blue/departments/outreach/screening'
@@ -79,6 +80,14 @@ describe('sensitive results kept on the phone', () => {
     const said = sensitiveWaitingText({ tests: [test('hiv', { result: 'reactive' }), test('genotype', { result: 'SS' })], state: 'waiting' })
     expect(said).toBe('Sensitive results waiting to send: 2')
     expect(sensitiveWaitingText({ tests: [test('hiv')], state: 'clash' })).not.toMatch(/hiv|reactive|SS/i)
+  })
+
+  it('beside a name says only “More results waiting to send”: no count, no “sensitive” (the clinical lead’s final check of #399)', () => {
+    expect(moreResultsText({ state: 'waiting' })).toBe('More results waiting to send')
+    for (const entry of [{ state: 'clash' as const }, { state: 'refused' as const, refusal: SENSITIVE_ORPHANED }, { state: 'refused' as const, refusal: SENSITIVE_INVALID }]) {
+      expect(moreResultsText(entry)).toMatch(/^More results not sent/)
+      expect(moreResultsText(entry)).not.toMatch(/\d|sensitive/i)
+    }
   })
 
   it('sends a first save with no If-Match and takes it off the phone', async () => {
@@ -238,15 +247,16 @@ describe('sensitive results kept on the phone', () => {
     expect(await store.list()).toEqual([])
   })
 
-  it('keeps a refusal for want of who tested and counselled, or the tick that they are trained, in fixed words that say so', async () => {
+  it('keeps a refusal naming a missing field (only an older Outreach names one) in the general fixed words: no "trained" rule', async () => {
     const reports = listenForReports()
     const { entry } = await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' },
       tests: [test('hiv', { counsellorName: null, testerTrained: null })], idempotencyKey: 'key-1', baseVersion: null, base: {}, attempted: false })
     api.saveOutreachSensitiveTests.mockRejectedValue(new HidApiError(422, 'Name who tested Demo', {
       code: 'OUTREACH_SENSITIVE_TEST_INCOMPLETE', details: { test: 'hiv', field: 'counsellorName' } }))
-    expect(await deliverSensitive(store, entry)).toEqual({ kind: 'refused', refusal: SENSITIVE_COUNSELLOR_REFUSED })
-    expect(SENSITIVE_COUNSELLOR_REFUSED).toMatch(/trained HTS provider/)
-    expect(SENSITIVE_COUNSELLOR_REFUSED).not.toMatch(/Demo/)
+    expect(await deliverSensitive(store, entry)).toEqual({ kind: 'refused', refusal: SENSITIVE_INVALID })
+    expect(SENSITIVE_INVALID).not.toMatch(/trained|Demo/)
+    // A pregnancy result refused (only for someone registered as male, outreach-api 0171) says so.
+    expect(SENSITIVE_PREGNANCY_NOT_APPLICABLE).toBe('A pregnancy test can’t be recorded for someone registered as male.')
     // Any other field missing: the general words.
     const other = await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-2' }, tests: [test('syphilis')],
       idempotencyKey: 'key-2', baseVersion: null, base: {}, attempted: false })
@@ -265,6 +275,34 @@ describe('sensitive results kept on the phone', () => {
     }
     expect(incompleteNamed(new Error('OUTREACH_SENSITIVE_TEST_INCOMPLETE'))).toBeNull()
     expect(incompleteNamed(new HidApiError(422, 'x', { code: 'OUTREACH_SENSITIVE_TEST_INCOMPLETE' }))).toBeNull()
+  })
+
+  it('puts a save that clashed on top of what Health ID holds: only this volunteer’s tests go, and those both changed are named', () => {
+    const read = held(1, [test('hiv'), test('syphilis')])
+    const mine = [test('hiv', { result: 'reactive' }), test('syphilis', { result: 'reactive' }), test('genotype', { result: 'AS' })]
+    // Since then: someone else changed syphilis to invalid, and recorded the same genotype this volunteer did.
+    const now = held(2, [test('hiv'), test('syphilis', { result: 'invalid' }), test('genotype', { result: 'AS' })])
+    const rebased = rebaseSensitiveSave(now, mine, read)
+    expect(rebased.tests.map(row => [row.test, row.result])).toEqual([['hiv', 'reactive'], ['syphilis', 'reactive']])
+    expect(rebased.both).toEqual(['syphilis'])
+    // Health ID holds all of them already: nothing more to send.
+    expect(rebaseSensitiveSave(held(3, mine), mine, read)).toEqual({ tests: [], both: [] })
+    // Nothing read before (a first save): a test someone else recorded since is one both recorded.
+    expect(rebaseSensitiveSave(held(1, [test('hiv', { result: 'invalid' })]), [test('hiv')], null).both).toEqual(['hiv'])
+  })
+
+  it('does not call the same result recorded by two testers a clash, on the page or on the phone', () => {
+    // The other station saved HIV non-reactive with tester B; this volunteer, HIV non-reactive with tester A.
+    const theirs = held(2, [test('hiv', { testerName: 'Tester B' })])
+    const mine = [test('hiv', { testerName: 'Tester A' })]
+    const rebased = rebaseSensitiveSave(theirs, mine, null)
+    expect(rebased.tests).toEqual(mine)
+    expect(rebased.both).toEqual([])
+    expect(rebaseSensitive(theirs, { tests: mine, base: { hiv: null }, previous: undefined })).toBe(2)
+    // Another result, or another follow-up, is still one both recorded.
+    expect(rebaseSensitiveSave(held(2, [test('hiv', { result: 'reactive' })]), mine, null).both).toEqual(['hiv'])
+    expect(rebaseSensitiveSave(held(2, [test('hiv', { referredTo: 'Demo clinic' })]), mine, null).both).toEqual(['hiv'])
+    expect(rebaseSensitive(held(2, [test('hiv', { result: 'reactive' })]), { tests: mine, base: { hiv: null }, previous: undefined })).toBe('clash')
   })
 
   it('compares who tested and counselled, and the tick, test by test; one kept or answered without them is as not given', () => {

@@ -433,7 +433,7 @@ export function Outreach() {
   // Each registration's health checks kept on this device, for its card in the list.
   const checksByCase = new Map(queue.checks.flatMap(entry => ('caseId' in entry.target ? [[entry.target.caseId, entry.state] as const] : [])))
   const checksWaiting = queue.checks.filter(entry => checksSendable(entry, queue.entries)).length
-  // Each registration's sensitive results kept on this device: a count of tests for its card, never which or their results.
+  // Each registration's sensitive results kept on this device: "More results waiting to send" on its card, no count, never which or their results.
   const sensitiveByCase = new Map(queue.sensitive.flatMap(entry => ('caseId' in entry.target ? [[entry.target.caseId, entry] as const] : [])))
   // A registration the list already holds (Health ID took it, and its answer was lost or is still on its way) is shown
   // once, as the list's row: not under "Saved on this device" too, while the queue sends it again (answered the same).
@@ -688,7 +688,7 @@ function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cas
   readonly checksWaitingOnPhone?: number
   /** Health checks kept on this device, by registration, for each card's badge. */
   readonly checksByCase?: ReadonlyMap<string, PendingHealthChecks['state']>
-  /** Sensitive results kept on this device, by registration, for each card's line (a count of tests only). */
+  /** Sensitive results kept on this device, by registration, for each card's line ("More results waiting to send", with no count). */
   readonly sensitiveByCase?: ReadonlyMap<string, PendingSensitiveTests>
   /** The registrations tab shown, kept by Outreach while a person is open. */
   readonly tab: CaseTab

@@ -22,8 +22,11 @@ export const ORGANISER_TERMS_VERSION = '2026-11-14'
 export function organiserTermsAheadOfPage(identityVersion: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(identityVersion) ? identityVersion > ORGANISER_TERMS_VERSION : identityVersion !== ORGANISER_TERMS_VERSION
 }
-/** The registration notice's version, recorded with each person's agreement (outreach-api consent.textVersion). */
-export const REGISTRATION_NOTICE_VERSION = 'outreach-notice-2026-11-14b'
+/**
+ * The registration notice's version, recorded with each person's agreement (outreach-api consent.textVersion: any version
+ * of its shape is taken, so a new one needs no backend change).
+ */
+export const REGISTRATION_NOTICE_VERSION = 'outreach-notice-2026-12-17'
 /** The longest note an outreach group may keep on a registration (outreach-api OUTREACH_NOTES_LIMIT). */
 export const OUTREACH_NOTES_LIMIT = 1000
 /** How long details never linked to a Health ID are kept (owner decision 3). */
@@ -99,11 +102,25 @@ export const ORGANISER_TERMS_SUMMARY: readonly string[] = [
 ]
 
 /**
- * The registration notice (version outreach-notice-2026-11-14b), read to each person before they are registered.
- * `group`: the outreach group's name, as the working facility is named. One line, in the owner's words (Q76, in chat on
- * 2026-11-13): it replaces the longer 2026-11-14 notice and its line about the group not being checked.
+ * The registration notice (version outreach-notice-2026-12-17), read to each person before they are registered.
+ * `group`: the outreach group's name, as the working facility is named. The owner's one line (Q76, in chat on
+ * 2026-11-13), which replaced the longer 2026-11-14 notice, with one plain sentence added on 17 Dec 2026: the owner
+ * decided that the agreement given at registration covers the sensitive tests ("Remove the consent tick, the age tick
+ * box at the registration covers it"), replacing the agreement a test the DPO had approved, so the notice now says those
+ * tests may be done and recorded.
  */
 export function registrationNotice(group: string): readonly string[] {
+  const who = group.trim() || 'This outreach group'
+  return [
+    `${who} will write down your details and today's health check results, to care for you and follow up and assign a Health ID for you. Only this team and Health ID can see them. Today's checks can include tests such as HIV, hepatitis, syphilis, pregnancy and genotype, and their results are written down too.`,
+  ]
+}
+
+/**
+ * The registration notice's earlier version (outreach-notice-2026-11-14b), kept for the record: registrations agreed
+ * from 14 November to 17 December 2026 were given these words (the owner's one line, Q76).
+ */
+export function registrationNotice20261114b(group: string): readonly string[] {
   const who = group.trim() || 'This outreach group'
   return [
     `${who} will write down your details and today's health check results, to care for you and follow up and assign a Health ID for you. Only this team and Health ID can see them.`,
@@ -168,9 +185,18 @@ export const CONSENT_METHODS: ReadonlyArray<{ readonly value: OutreachConsentMet
  * the DPO approved recording these results with these safeguards: a separate agreement for each test, seen only by the
  * team that recorded them and clinicians, never exported, printed, put in a note, sent to the AI chat or to error
  * reports). A change of words takes a new version: 2026-12-17b says "parent or legal guardian" (the clinical lead's
- * sign-off, 17 Dec 2026), where 2026-12-17 said "parent or guardian"; Outreach takes any version.
+ * sign-off, 17 Dec 2026), where 2026-12-17 said "parent or guardian"; 2026-12-17c (the clinical lead's final check of
+ * health#399) says, in her words, "Only your outreach team and the nurses and clinicians caring for them can see these
+ * results." and, where results can be kept on the tester's phone (Health ID Outreach's own site), "With no signal, they
+ * are kept on the tester's phone until they are sent, at most 14 days." Outreach takes any version. Since the owner's
+ * decision of 17 Dec 2026 the registration's agreement covers these tests; the version is sent with a result when "Who
+ * agreed" is answered.
  */
-export const SENSITIVE_TEST_NOTICE_VERSION = 'outreach-sensitive-notice-2026-12-17b'
+export const SENSITIVE_TEST_NOTICE_VERSION = 'outreach-sensitive-notice-2026-12-17c'
+/** Who can see sensitive results, in the clinical lead's words (final check of health#399). */
+export const SENSITIVE_WHO_CAN_SEE = 'Only your outreach team and the nurses and clinicians caring for them can see these results.'
+/** Where results can be kept on the tester's phone (Health ID Outreach's own site), in the clinical lead's words. */
+export const SENSITIVE_KEPT_ON_PHONE = 'With no signal, they are kept on the tester\u2019s phone until they are sent, at most 14 days.'
 
 /**
  * The age below which a parent or legal guardian agrees to a sensitive test for the person: 18, the age of consent in
@@ -191,15 +217,19 @@ export const SENSITIVE_TEST_NAMES: Readonly<Record<'hiv' | 'hbsag' | 'anti_hcv' 
   genotype: 'your genotype (sickle cell)',
 }
 
-/** The notice's paragraphs, naming the tests offered today (in the order given). */
-export function sensitiveTestNotice(tests: readonly (keyof typeof SENSITIVE_TEST_NAMES)[]): readonly string[] {
+/**
+ * The notice's paragraphs, naming the tests offered today (in the order given). `keptOnPhone`: results saved with no
+ * signal are kept on the tester's phone (Health ID Outreach's own site; never the hospital EHR's, where they aren't).
+ */
+export function sensitiveTestNotice(tests: readonly (keyof typeof SENSITIVE_TEST_NAMES)[], keptOnPhone = false): readonly string[] {
   const names = tests.map(test => SENSITIVE_TEST_NAMES[test])
   const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? ''
   return [
     `We can test you today for ${list}. Each test is your choice: we ask you about each one. You can say no to any of them, and saying no does not change any other care you get today.`,
     'A rapid test is not a diagnosis. If a result needs another test or care, we tell you in person, and we tell you where to go.',
     `If you are under ${SENSITIVE_TEST_CONSENT_AGE}, your parent or legal guardian agrees for you.`,
-    'Your results are kept on Health ID Outreach, apart from your other health checks. Only the team that recorded them and clinicians can see them. They are not printed on your slip, sent to you by text or email, or put in any list the team exports.',
+    ['Your results are kept on Health ID Outreach, apart from your other health checks.', SENSITIVE_WHO_CAN_SEE, ...(keptOnPhone ? [SENSITIVE_KEPT_ON_PHONE] : []),
+      'They are not printed on your slip, sent to you by text or email, or put in any list the team exports.'].join(' '),
   ]
 }
 

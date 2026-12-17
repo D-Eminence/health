@@ -12,7 +12,7 @@ import { errorText } from '../parts/errors'
 import { dateText } from '../parts/format'
 import { controlProps, ErrorBox, OutreachField, type FieldErrors } from './outreachParts'
 import {
-  bmiOf, BLOOD_GROUPS, checkScreening, CHOLESTEROL_UNITS, knownOffers, METER_LIMITS, offersOf, sameInput, screeningFindings, SENSITIVE_NOT_HERE, URINE_DIPSTICK, type ScreeningOffers, GLUCOSE_TIMINGS, HEARING, MALARIA, skippedFields, withUnfinishedLeftOut, implausibleBmi, FIELD_ORDER, fieldNamedIn, MEDICINES_LIMIT, medicineRow, mergeMedicines, NOTHING_RECORDED, sameField, sameForm, screeningForm,
+  bmiOf, BLOOD_GROUPS, bothChanged, checkScreening, CHOLESTEROL_UNITS, FIELD_LABELS, knownOffers, METER_LIMITS, offersOf, sameInput, screeningFindings, SENSITIVE_NOT_HERE, URINE_DIPSTICK, type ScreeningOffers, GLUCOSE_TIMINGS, HEARING, MALARIA, skippedFields, withUnfinishedLeftOut, implausibleBmi, FIELD_ORDER, fieldNamedIn, MEDICINES_LIMIT, medicineRow, mergeMedicines, NOTHING_RECORDED, sameField, sameForm, screeningForm,
   CHECKS_BADGE, formFromKept, formOfInput, keptForm, mergeOnto, outOfRangeText, readingsOf, screeningInputOf, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_NOT_FOUND, SCREENING_OUT_OF_RANGE, SCREENING_REDACTED,
   type MedicineRow, type ScreeningField, type ScreeningForm,
 } from './screening'
@@ -87,13 +87,26 @@ const PART_WORDS: Readonly<Record<string, string>> = {
   cholesterolMeterLimit: 'cholesterol', haemoglobinMeterLimit: 'haemoglobin', glucoseMeterLimit: 'blood sugar',
   temperatureC: 'temperature', weightKg: 'weight', heightCm: 'height', mainComplaint: 'main complaint',
   seenByClinician: 'clinician', clinicianName: 'clinician', outcome: 'outcome or advice', medicinesGiven: 'medicines given',
-  referred: 'referral', referredTo: 'referral',
+  referred: 'referral', referredTo: 'referral', bloodGroup: 'blood group', hearingLeft: 'left ear', hearingRight: 'right ear',
+  malariaRdt: 'malaria test',
 }
 /** The parts a save left out, in words, each once. */
 function partsOf(left: readonly string[]): string[] {
   return [...new Set(left.map(part => PART_WORDS[part] ?? part))]
 }
+
+/** How many times a save is put on top of someone else's and sent again, before it is left for the volunteer to check. */
+const REBASE_ROUNDS = 2
 export const SCREENING_RELOADED = 'Someone else saved checks for this person while you were typing. Press Show their checks: your typing stays.'
+/**
+ * Someone else saved this person's checks while these were typed (owner, 17 Dec 2026: several people save the same
+ * registration, at once or in turn, and none may lose a save): their checks were read again and only what this volunteer
+ * changed was saved on top. `both`: the checks they changed too, to something else, where this volunteer's were kept.
+ */
+export function savedOverText(both: readonly string[]): string {
+  const said = 'Someone else saved health checks for this person too. Your changes are saved on top of theirs.'
+  return both.length ? `${said} You both changed ${both.join(', ')}: yours replaced theirs.` : said
+}
 export const SCREENING_RELOAD_OFFLINE = 'No signal: their checks couldn’t be loaded. Your typing is still here. Press Show their checks again when you have signal.'
 export const SCREENING_MERGED = 'Their checks are shown, with your changes put back in. Nothing is saved yet: check them, then press Save health checks.'
 /** Health checks without `keepOffline` (online only), with no signal. */
@@ -319,7 +332,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   readonly canWrite: boolean
   /** The person's age, when known: the weight-and-height check is for adults (a newborn's BMI can be under 10). */
   readonly ageYears?: number
-  /** The person's sex as registered: a pregnancy test is offered only for a female. */
+  /** The person's sex as registered: a pregnancy test is offered unless they are registered as male (a sex not known is offered one), at 10 to 55. */
   readonly sex?: string
   /** Told once checks are saved, so the registration is read again (its "Health checks recorded", and the slip's line). */
   readonly onSaved?: () => void
@@ -863,7 +876,11 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     }
   }
 
-  async function send(input: OutreachScreeningInput, version: number | undefined) {
+  /**
+   * Sends the checks. `typed`: the form they were checked from (for putting them on top of someone else's after a
+   * clash); `round`: how many times they were put on top of someone else's already; `both`: the checks both changed.
+   */
+  async function send(input: OutreachScreeningInput, version: number | undefined, typed: ScreeningForm = form, round = 0, both: readonly string[] = []) {
     if (unsure.current) {
       // The last save's answer was lost. Read what Outreach holds: if that save landed, carry on from its version
       // (or stop, when nothing changed since); if not, send this one on the version it was read at.
@@ -900,6 +917,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     if (attempt.current?.signature !== signature) attempt.current = { signature, key: crypto.randomUUID() }
     setBusy(true)
     let keepNow: WaitReason | null = null
+    let rebaseNow = false
     try {
       const answer = await staffApi.saveOutreachScreening(facilityId, subject, input, { idempotencyKey: attempt.current.key, version })
       attempt.current = null
@@ -926,13 +944,14 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         }
         setForm(back as unknown as ScreeningForm)
         setProblems(previous => ({ errors: unfinished.errors, seq: previous.seq + 1 }))
-        setSaid(bySave(savedExceptText(partsOf(unfinished.left))))
+        const except = savedExceptText(partsOf(unfinished.left))
+        setSaid(bySave(round ? `${savedOverText(both)} ${except}` : except))
         // Focus on the first part left out (M4), its red note beside it: the rest is saved.
         const first = firstRefused(unfinished.errors, unfinished.form.medicines)
         if (first) { focus(id(first)); setCentre(id(first)) }
       } else {
         setForm(base.current)
-        setSaid(bySave(SCREENING_SAVED))
+        setSaid(bySave(round ? savedOverText(both) : SCREENING_SAVED))
       }
       onSaved?.()
     } catch (caught) {
@@ -943,9 +962,11 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       const code = isHidApiError(caught) ? caught.code : ''
       if (code === 'OUTREACH_SCREENING_EXISTS' || code === 'VERSION_CONFLICT' || code === 'IF_MATCH_REQUIRED') {
         // Saved by someone else since this was read (409 first save, 412 a newer version, 428 a version that is not one):
-        // nothing is sent over theirs. What was typed stays on the page until the volunteer reloads.
+        // their checks are read again and only this volunteer's changes are sent on top (below). After REBASE_ROUNDS,
+        // what was typed stays on the page until the volunteer reloads.
         attempt.current = null
-        setConflict(true)
+        if (round < REBASE_ROUNDS) rebaseNow = true
+        else setConflict(true)
       } else if (code === 'OUTREACH_SCREENING_OUT_OF_RANGE') {
         const field = fieldNamedIn(isHidApiError(caught) ? caught.detail : null)
         if (field) refuse({ [field]: outOfRangeText(field) })
@@ -965,11 +986,68 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         if (isHidApiError(caught) && (caught.status === 408 || caught.status === 429 || caught.status >= 500)) unsure.current = { input, version, key: attempt.current?.key }
         setFormError(errorText(caught, SCREENING_FAILED))
       }
-      if (!keepNow && (code !== 'OUTREACH_SCREENING_OUT_OF_RANGE' || !fieldNamedIn(isHidApiError(caught) ? caught.detail : null))) focus(errorId)
+      if (!keepNow && !rebaseNow && (code !== 'OUTREACH_SCREENING_OUT_OF_RANGE' || !fieldNamedIn(isHidApiError(caught) ? caught.detail : null))) focus(errorId)
     } finally {
       setBusy(false)
     }
     if (keepNow) await keep(input, { attempted: true, version: version ?? null, why: keepNow })
+    if (rebaseNow) await saveOnTheirs(typed, round, both)
+  }
+
+  /**
+   * After a clash: reads what Health ID holds now, puts this volunteer's changes on top (mergeOnto: each group of fields
+   * saved together that they changed since their checks were read, taken whole; medicines merged), and sends that with a
+   * new key on the version read. A part left unfinished is left out as on any save. The groups both changed differently
+   * keep this volunteer's values, and are said (bothChanged).
+   */
+  async function saveOnTheirs(typed: ScreeningForm, round: number, both: readonly string[]) {
+    const before = base.current
+    setBusy(true)
+    let theirs: OutreachScreening | null
+    let offers: Offered
+    try {
+      const answer = await staffApi.outreachScreening(facilityId, subject)
+      theirs = answer?.screening ?? null
+      offers = offeredIn(answer)
+    } catch (caught) {
+      // Not read: nothing is replaced, and the way to read theirs and try again stays on the page.
+      setConflict(true)
+      setReloadError(noSignal(caught) ? SCREENING_RELOAD_OFFLINE : errorText(caught, SCREENING_NOT_LOADED))
+      const unfinished = leftOut.current
+      leftOut.current = null
+      if (unfinished) setProblems(previous => ({ errors: unfinished.errors, seq: previous.seq + 1 }))
+      focus(errorId)
+      return
+    } finally {
+      setBusy(false)
+    }
+    setOffered(offers)
+    setRead({ kind: 'ready', screening: theirs })
+    if (account) lastRead.set(readKey(account, facilityId, subject), { screening: theirs, readAt: new Date().toISOString(), offers })
+    base.current = screeningForm(theirs)
+    baseInput.current = theirs ? screeningInputOf(theirs) : null
+    baseVersion.current = theirs?.version ?? null
+    const merged = mergeOnto(base.current, typed, before).form
+    const words = [...new Set([...both, ...bothChanged(base.current, typed, before).map(key => PART_WORDS[key] ?? FIELD_LABELS[key as keyof typeof FIELD_LABELS] ?? key)])]
+    setForm(merged)
+    const { input: whole, errors } = checkScreening(merged, offers.fields)
+    let input = whole
+    leftOut.current = null
+    if (Object.keys(errors).length) {
+      const partial = withUnfinishedLeftOut(whole, errors, baseInput.current)
+      input = partial.input
+      leftOut.current = { form: merged, left: partial.left, errors }
+    }
+    if (theirs && sameInput(input, baseInput.current)) {
+      // Their save holds everything this volunteer changed already: nothing more to send.
+      const unfinished = leftOut.current
+      leftOut.current = null
+      if (unfinished) setProblems(previous => ({ errors: unfinished.errors, seq: previous.seq + 1 }))
+      setSaid(bySave(savedOverText(words)))
+      onSaved?.()
+      return
+    }
+    await send(input, theirs?.version, merged, round + 1, words)
   }
 
   // The prompts for what is typed (never saved), judged by the person's age and sex as registered: each in the group of
@@ -1013,9 +1091,11 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   )
   const choice = <K extends 'glucoseUnit' | 'glucoseTiming' | 'glucoseMeterLimit' | 'cholesterolUnit' | 'cholesterolMeterLimit' | 'haemoglobinMeterLimit' | 'urineProtein'
     | 'urineGlucose' | 'malariaRdt' | 'bloodGroup' | 'hearingLeft' | 'hearingRight' | 'seenByClinician' | 'referred'>(
-    key: K, options: ReadonlyArray<{ readonly value: string; readonly label: string }>) => (
+    key: K, options: ReadonlyArray<{ readonly value: string; readonly label: string }>, empty = true) => (
     <EhrSelect name={key} value={form[key]} disabled={!canWrite || busy || sending} onChange={event => update(key, event.target.value as ScreeningForm[K])} {...control(key)}>
-      <option value="">Not recorded</option>
+      {/* A unit has no "Not recorded": mmol/L is chosen until another is, so a reading never lacks its unit. A unit kept
+          empty by an earlier build still shows as not chosen. */}
+      {empty || !form[key] ? <option value="">Not recorded</option> : null}
       {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
     </EhrSelect>
   )
@@ -1061,7 +1141,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
           <div className="grid gap-3 @md:grid-cols-3">
             <OutreachField id={id('glucoseValue')} label="Reading" hint={has('glucoseMeterLimit') ? GLUCOSE_METER_HINT : GLUCOSE_HINT} {...field('glucoseValue')}>
               {numberInput('glucoseValue', true, true)}</OutreachField>
-            <OutreachField id={id('glucoseUnit')} label="Unit" {...field('glucoseUnit')}>{choice('glucoseUnit', GLUCOSE_UNITS)}</OutreachField>
+            <OutreachField id={id('glucoseUnit')} label="Unit" {...field('glucoseUnit')}>{choice('glucoseUnit', GLUCOSE_UNITS, false)}</OutreachField>
             <OutreachField id={id('glucoseTiming')} label="Fasting or random" {...field('glucoseTiming')}>{choice('glucoseTiming', GLUCOSE_TIMINGS)}</OutreachField>
           </div>
           {has('glucoseMeterLimit') ? <OutreachField id={id('glucoseMeterLimit')} label="Blood sugar meter showed LO or HI" hint={METER_LIMIT_HINT} {...field('glucoseMeterLimit')}>
@@ -1071,7 +1151,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
           <Group id={id('cholesterol')} title="Cholesterol" warnings={warningsIn('cholesterol')}>
             <div className="grid gap-3 @md:grid-cols-2">
               <OutreachField id={id('cholesterolValue')} label="Cholesterol reading" hint={CHOLESTEROL_HINT} {...field('cholesterolValue')}>{numberInput('cholesterolValue', true, true)}</OutreachField>
-              <OutreachField id={id('cholesterolUnit')} label="Cholesterol unit" {...field('cholesterolUnit')}>{choice('cholesterolUnit', CHOLESTEROL_UNITS)}</OutreachField>
+              <OutreachField id={id('cholesterolUnit')} label="Cholesterol unit" {...field('cholesterolUnit')}>{choice('cholesterolUnit', CHOLESTEROL_UNITS, false)}</OutreachField>
             </div>
             {has('cholesterolMeterLimit') ? <OutreachField id={id('cholesterolMeterLimit')} label="Cholesterol meter showed LO or HI" hint={METER_LIMIT_HINT}
               {...field('cholesterolMeterLimit')}>{choice('cholesterolMeterLimit', METER_LIMITS)}</OutreachField> : null}
@@ -1140,7 +1220,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
                     onChange={event => update('medicines', form.medicines.map(other => other.key === row.key ? { ...other, name: event.target.value } : other))}
                     {...control(`medicine-${row.key}-name`, true)} />
                 </OutreachField>
-                <OutreachField id={id(`medicine-${row.key}-dose`)} label={`Dose of medicine ${index + 1} (optional)`} hint="Like 500 mg twice a day for 3 days." {...field(`medicine-${row.key}-dose`)}>
+                <OutreachField id={id(`medicine-${row.key}-dose`)} label={`Dose of medicine ${index + 1}`} hint="Like 500 mg twice a day for 3 days." {...field(`medicine-${row.key}-dose`)}>
                   <EhrInput value={row.dose} readOnly={readOnly} maxLength={200} autoComplete="off"
                     onChange={event => update('medicines', form.medicines.map(other => other.key === row.key ? { ...other, dose: event.target.value } : other))}
                     {...control(`medicine-${row.key}-dose`, true)} />
