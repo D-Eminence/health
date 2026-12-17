@@ -144,7 +144,7 @@ export function OutreachCampaignNew({ facilityId, onBack, onCreated, onUnsure, l
         <ErrorBox message={error?.text ?? ''} />
         {error ? <small className="hid-ehr-dept-outreach-note">{error.unsure ? CAMPAIGN_CREATE_UNSURE : RETRY_NOTE}</small> : null}
         <FormActions>
-          <Button className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} onClick={back}>Cancel</Button>
+          <Button variant="ghost" className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} onClick={back}>Cancel</Button>
           <Button type="submit" variant="primary" size="lg" className="hid-ehr-dept-outreach-unavailable" aria-busy={busy || undefined} aria-disabled={busy || undefined}>{busy ? 'Saving…' : 'Create campaign'}</Button>
         </FormActions>
       </form>

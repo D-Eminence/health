@@ -1,6 +1,8 @@
 import type {
-  OutreachGlucoseTiming, OutreachGlucoseUnit, OutreachHearing, OutreachMalariaRdt, OutreachScreening, OutreachScreeningInput,
+  OutreachCholesterolUnit, OutreachGlucoseTiming, OutreachGlucoseUnit, OutreachHearing, OutreachMalariaRdt, OutreachMeterLimit, OutreachScreening,
+  OutreachScreeningInput, OutreachScreeningNewField, OutreachUrineDipstick,
 } from '../../../staff/api'
+import { checkFindings, type CheckFinding } from './clinicalLines'
 
 /*
  * Health checks at an outreach event (outreach-api 0118): the form's words and checks, apart from the page so they can be
@@ -24,17 +26,33 @@ export interface ScreeningForm {
   readonly bpSystolic: string
   readonly bpDiastolic: string
   readonly pulseBpm: string
+  /** Breaths a minute (0170; on the page only where Outreach offers it, as each field added since 0118). */
+  readonly respiratoryRate: string
+  readonly spo2Percent: string
   readonly temperatureC: string
   readonly weightKg: string
   readonly heightCm: string
   readonly glucoseValue: string
   readonly glucoseUnit: '' | OutreachGlucoseUnit
   readonly glucoseTiming: '' | OutreachGlucoseTiming
+  /** The meter showed LO or HI instead of a reading (0170): '' when it showed a number. */
+  readonly glucoseMeterLimit: '' | OutreachMeterLimit
+  readonly cholesterolValue: string
+  readonly cholesterolUnit: '' | OutreachCholesterolUnit
+  readonly cholesterolMeterLimit: '' | OutreachMeterLimit
+  readonly haemoglobinGDl: string
+  readonly haemoglobinMeterLimit: '' | OutreachMeterLimit
+  readonly pcvPercent: string
+  readonly urineProtein: '' | OutreachUrineDipstick
+  readonly urineGlucose: '' | OutreachUrineDipstick
   readonly malariaRdt: '' | OutreachMalariaRdt
   readonly hearingLeft: '' | OutreachHearing
   readonly hearingRight: '' | OutreachHearing
-  /** Genotype and blood group (owner, 14 Nov 2026), kept at the start of "Outcome or advice" until Outreach has their own. */
-  readonly genotype: '' | Genotype
+  /**
+   * Blood group (owner, 14 Nov 2026), kept at the start of "Outcome or advice" until Outreach has its own field. Not
+   * genotype: since 0171 a genotype is a sensitive test of its own (SensitiveTests.tsx; owner, 17 Dec 2026: "give
+   * genotype its own protected field"), never written into "Outcome or advice" again.
+   */
   readonly bloodGroup: '' | BloodGroup
   readonly mainComplaint: string
   readonly seenByClinician: YesNo
@@ -49,26 +67,93 @@ export interface ScreeningForm {
 export const GLUCOSE_TIMINGS = [{ value: 'fasting', label: 'Fasting' }, { value: 'random', label: 'Random' }] as const
 export const MALARIA = [{ value: 'positive', label: 'Positive' }, { value: 'negative', label: 'Negative' }, { value: 'not_done', label: 'Not done' }] as const
 export const HEARING = [{ value: 'pass', label: 'Passed' }, { value: 'refer', label: 'Didn’t pass (needs a full hearing test)' }, { value: 'not_done', label: 'Not done' }] as const
+/** A urine dipstick's readings for protein and for glucose (0170), graded up to ++++ as the dipstick shows them. */
+export const URINE_DIPSTICK = [
+  { value: 'negative', label: 'Negative' }, { value: 'trace', label: 'Trace' }, { value: 'plus1', label: '+' }, { value: 'plus2', label: '++' },
+  { value: 'plus3', label: '+++' }, { value: 'plus4', label: '++++' }, { value: 'not_done', label: 'Not done' },
+] as const
+export const CHOLESTEROL_UNITS = [{ value: 'mmol/L', label: 'mmol/L' }, { value: 'mg/dL', label: 'mg/dL' }] as const
+/**
+ * A meter that showed LO or HI (0170; the clinical lead, 17 Dec 2026: "so nobody types a made-up number"). The choice
+ * left empty means the meter showed a number.
+ */
+export const METER_LIMITS = [
+  { value: 'below', label: 'LO: below the meter’s range' }, { value: 'above', label: 'HI: above the meter’s range' },
+] as const
 
-/** Genotypes and blood groups (owner, 14 Nov 2026: "we should collect genotype and blood group"). */
-export const GENOTYPES = ['AA', 'AS', 'AC', 'SS', 'SC', 'CC', 'Not known'] as const
-export type Genotype = typeof GENOTYPES[number]
+/** The health check fields outreach-api 0170 added (staff/api.ts OutreachScreeningNewField), in one fixed order. */
+export const OUTREACH_SCREENING_NEW_FIELDS: readonly OutreachScreeningNewField[] = [
+  'respiratoryRate', 'spo2Percent', 'haemoglobinGDl', 'haemoglobinMeterLimit', 'pcvPercent', 'urineProtein', 'urineGlucose', 'cholesterolValue',
+  'cholesterolUnit', 'cholesterolMeterLimit', 'glucoseMeterLimit',
+]
+
+/**
+ * The health check fields Outreach offers (the screening read's `offers.fields`, 0170): a field not offered is not on
+ * the page and its key is never sent, so an older Outreach (which refuses keys it does not know) is never sent one.
+ */
+export type ScreeningOffers = readonly string[]
+/** The fields of `offers` this page knows, in a fixed order; none for anything else. */
+export function knownOffers(offers: readonly unknown[] | null | undefined): OutreachScreeningNewField[] {
+  const given = new Set(Array.isArray(offers) ? offers : [])
+  return OUTREACH_SCREENING_NEW_FIELDS.filter(field => given.has(field))
+}
+/** The fields added since 0118 that a saved screening carries: Outreach holds them, so it offers them. */
+export function offersOf(screening: OutreachScreeningInput | null | undefined): OutreachScreeningNewField[] {
+  return screening ? OUTREACH_SCREENING_NEW_FIELDS.filter(field => field in screening) : []
+}
+
+/** What Outreach takes for each number (its range, decimal places, and how the page says it). */
+const RANGES = {
+  bpSystolic: { decimals: 0, low: 50, high: 300 },
+  bpDiastolic: { decimals: 0, low: 20, high: 200 },
+  pulseBpm: { decimals: 0, low: 20, high: 250 },
+  respiratoryRate: { decimals: 0, low: 4, high: 100 },
+  spo2Percent: { decimals: 0, low: 50, high: 100 },
+  temperatureC: { decimals: 1, low: 30, high: 45 },
+  haemoglobinGDl: { decimals: 1, low: 2, high: 25 },
+  pcvPercent: { decimals: 0, low: 6, high: 75 },
+} as const
+
+/**
+ * What a free-text field says not to hold (owner and DPO, 17 Dec 2026; the clinical lead's review: "so nobody writes
+ * 'HIV positive' in outcome or complaint fields"): sensitive results go only in Sensitive tests.
+ */
+export const SENSITIVE_NOT_HERE = 'Don’t write test results like HIV, hepatitis or genotype here.'
+
+/**
+ * The genotypes the page wrote at the start of "Outcome or advice" before 0171 (owner, 14 Nov 2026: "we should collect
+ * genotype and blood group"). Only read now: a genotype is recorded in Sensitive tests (owner, 17 Dec 2026), and one
+ * written before this release stays in "Outcome or advice" as the text it is.
+ */
+const LEGACY_GENOTYPES = ['AA', 'AS', 'AC', 'SS', 'SC', 'CC', 'Not known'] as const
 export const BLOOD_GROUPS = ['A+', 'A−', 'B+', 'B−', 'AB+', 'AB−', 'O+', 'O−', 'Not known'] as const
 export type BloodGroup = typeof BLOOD_GROUPS[number]
 
 /**
- * Until Outreach keeps them in their own fields, genotype and blood group are saved at the start of "Outcome or advice",
- * always written the same way ("Genotype: AS. Blood group: O+."), so the form reads them back and they can be moved
- * into their own fields later without guessing.
+ * Until Outreach keeps it in its own field, blood group is saved at the start of "Outcome or advice", always written the
+ * same way ("Blood group: O+."), so the form reads it back and it can be moved into its own field later without
+ * guessing. Before 0171 a genotype came first ("Genotype: AS. Blood group: O+."): that text stays where it is, part of
+ * "Outcome or advice" as typed, and the blood group is still read from after it and written back after it, so a save
+ * that changes nothing writes the same text.
  */
-const BLOOD_TESTS = new RegExp(`^(?:Genotype: (${GENOTYPES.map(escape).join('|')})\\.\\s*)?(?:Blood group: (${BLOOD_GROUPS.map(escape).join('|')})\\.\\s*)?`)
+const LEGACY_GENOTYPE = `Genotype: (?:${LEGACY_GENOTYPES.map(escape).join('|')})\\.`
+const BLOOD_TESTS = new RegExp(`^(${LEGACY_GENOTYPE}\\s*)?(?:Blood group: (${BLOOD_GROUPS.map(escape).join('|')})\\.\\s*)?`)
+const LEADING_GENOTYPE = new RegExp(`^${LEGACY_GENOTYPE}(?=\\s|$)`)
 function escape(value: string) { return value.replace(/[+.]/g, match => `\\${match}`) }
-export function readBloodTests(outcome: string): { genotype: '' | Genotype; bloodGroup: '' | BloodGroup; rest: string } {
+/** The blood group at the start of "Outcome or advice", and the rest as typed (a genotype written before 0171 with it). */
+export function readBloodTests(outcome: string): { bloodGroup: '' | BloodGroup; rest: string } {
   const match = BLOOD_TESTS.exec(outcome)
-  return { genotype: (match?.[1] ?? '') as '' | Genotype, bloodGroup: (match?.[2] ?? '') as '' | BloodGroup, rest: outcome.slice(match?.[0].length ?? 0) }
+  const bloodGroup = (match?.[2] ?? '') as '' | BloodGroup
+  if (!match || !bloodGroup) return { bloodGroup: '', rest: outcome }
+  return { bloodGroup, rest: `${match[1] ?? ''}${outcome.slice(match[0].length)}` }
 }
-export function bloodTestsText(genotype: '' | Genotype, bloodGroup: '' | BloodGroup): string {
-  return [genotype ? `Genotype: ${genotype}.` : '', bloodGroup ? `Blood group: ${bloodGroup}.` : ''].filter(Boolean).join(' ')
+/** "Outcome or advice" as saved: the blood group first (after a genotype written before 0171), then the advice. */
+export function outcomeWithBloodGroup(bloodGroup: '' | BloodGroup, advice: string): string {
+  if (!bloodGroup) return advice
+  const group = `Blood group: ${bloodGroup}.`
+  const legacy = LEADING_GENOTYPE.exec(advice)
+  if (!legacy) return [group, advice].filter(Boolean).join(' ')
+  return [legacy[0], group, advice.slice(legacy[0].length).trim()].filter(Boolean).join(' ')
 }
 
 /** A field of the form an error is said on: one of the form's own, or a medicine row's name or dose. */
@@ -76,7 +161,9 @@ export type ScreeningField = Exclude<keyof ScreeningForm, 'medicines'> | `medici
 
 /** The order fields are checked in, for focus on the first refused (medicine rows follow `outcome`). */
 export const FIELD_ORDER: readonly Exclude<keyof ScreeningForm, 'medicines'>[] = [
-  'bpSystolic', 'bpDiastolic', 'pulseBpm', 'temperatureC', 'weightKg', 'heightCm', 'glucoseValue', 'glucoseUnit', 'glucoseTiming',
+  'bpSystolic', 'bpDiastolic', 'pulseBpm', 'respiratoryRate', 'spo2Percent', 'temperatureC', 'weightKg', 'heightCm', 'glucoseMeterLimit',
+  'glucoseValue', 'glucoseUnit', 'glucoseTiming', 'cholesterolMeterLimit', 'cholesterolValue', 'cholesterolUnit', 'haemoglobinMeterLimit',
+  'haemoglobinGDl', 'pcvPercent', 'urineProtein', 'urineGlucose',
   'malariaRdt', 'hearingLeft', 'hearingRight', 'mainComplaint', 'seenByClinician', 'clinicianName', 'outcome', 'referred', 'referredTo',
 ]
 
@@ -87,6 +174,10 @@ export const FIELD_LABELS: Readonly<Record<Exclude<keyof OutreachScreeningInput,
   glucoseUnit: 'Blood sugar unit', glucoseTiming: 'Fasting or random', malariaRdt: 'Malaria rapid test',
   hearingLeft: 'Left ear', hearingRight: 'Right ear', mainComplaint: 'Main complaint', seenByClinician: 'Seen by a clinician',
   clinicianName: 'Clinician’s name', outcome: 'Outcome or advice', referred: 'Referred', referredTo: 'Referred to',
+  respiratoryRate: 'Breathing rate', spo2Percent: 'Oxygen level (SpO2 %)', haemoglobinGDl: 'Haemoglobin (g/dL)',
+  haemoglobinMeterLimit: 'Haemoglobin meter LO or HI', pcvPercent: 'PCV (%)', urineProtein: 'Urine protein', urineGlucose: 'Urine glucose',
+  cholesterolValue: 'Cholesterol reading', cholesterolUnit: 'Cholesterol unit', cholesterolMeterLimit: 'Cholesterol meter LO or HI',
+  glucoseMeterLimit: 'Blood sugar meter LO or HI',
 }
 
 let rowSeq = 0
@@ -146,11 +237,16 @@ const yesNo = (value: boolean | null | undefined): YesNo => value === true ? 'ye
 export function screeningForm(saved: OutreachScreening | null): ScreeningForm {
   return {
     bpSystolic: text(saved?.bpSystolic), bpDiastolic: text(saved?.bpDiastolic), pulseBpm: text(saved?.pulseBpm),
+    respiratoryRate: text(saved?.respiratoryRate), spo2Percent: text(saved?.spo2Percent),
     temperatureC: text(saved?.temperatureC), weightKg: text(saved?.weightKg), heightCm: text(saved?.heightCm),
     glucoseValue: text(saved?.glucoseValue), glucoseUnit: saved?.glucoseUnit ?? '', glucoseTiming: saved?.glucoseTiming ?? '',
+    glucoseMeterLimit: saved?.glucoseMeterLimit ?? '',
+    cholesterolValue: text(saved?.cholesterolValue), cholesterolUnit: saved?.cholesterolUnit ?? '', cholesterolMeterLimit: saved?.cholesterolMeterLimit ?? '',
+    haemoglobinGDl: text(saved?.haemoglobinGDl), haemoglobinMeterLimit: saved?.haemoglobinMeterLimit ?? '', pcvPercent: text(saved?.pcvPercent),
+    urineProtein: saved?.urineProtein ?? '', urineGlucose: saved?.urineGlucose ?? '',
     malariaRdt: saved?.malariaRdt ?? '', hearingLeft: saved?.hearingLeft ?? '', hearingRight: saved?.hearingRight ?? '',
     mainComplaint: saved?.mainComplaint ?? '', seenByClinician: yesNo(saved?.seenByClinician), clinicianName: saved?.clinicianName ?? '',
-    ...(() => { const tests = readBloodTests(saved?.outcome ?? ''); return { genotype: tests.genotype, bloodGroup: tests.bloodGroup, outcome: tests.rest } })(),
+    ...(() => { const tests = readBloodTests(saved?.outcome ?? ''); return { bloodGroup: tests.bloodGroup, outcome: tests.rest } })(),
     medicines: (saved?.medicinesGiven ?? []).map(medicine => medicineRow(medicine.name, medicine.dose ?? '')),
     referred: yesNo(saved?.referred), referredTo: saved?.referredTo ?? '',
   }
@@ -167,28 +263,34 @@ export function parseNumber(typed: string, decimals: number): number | undefined
 }
 
 /**
- * Whether a reading typed is outside the usual range, so a clinician should see the person before they leave. Not a
- * diagnosis and never saved: a prompt only (clinical owner, 13 Nov). Blood pressure 180 or more over anything, or 110 or
- * more underneath, or a top number under 90; pulse over 120 or under 50; temperature 38.0 °C or more, or under 35.5 °C;
- * blood sugar under 3.9 or 11.1 mmol/L or more (under 70 or 200 mg/dL or more).
+ * The prompts a form's readings give (clinicalLines.ts: FLAG, a clinician should see the person before they leave; REFER
+ * TODAY, a same-day referral), judged by the person's age and sex as registered. Not a diagnosis and never saved. Only
+ * readings Outreach takes are judged, so a number part-typed ("1" on the way to "120") never prompts.
  */
-export function outsideUsualRange(form: ScreeningForm): boolean {
-  // Only readings Outreach takes are judged, so a number part-typed ("1" on the way to "120") never prompts.
+export function screeningFindings(form: ScreeningForm, person: { readonly ageYears?: number; readonly sex?: string } = {}): CheckFinding[] {
   const value = (typed: string, decimals: number, low: number, high: number) => {
     const read = parseNumber(typed, decimals)
     return read !== undefined && read >= low && read <= high ? read : undefined
   }
-  const top = value(form.bpSystolic, 0, 50, 300)
-  const bottom = value(form.bpDiastolic, 0, 20, 200)
-  const pulse = value(form.pulseBpm, 0, 20, 250)
-  const temperature = value(form.temperatureC, 1, 30, 45)
-  const mmol = form.glucoseUnit === 'mmol/L' ? value(form.glucoseValue, 1, 1, 40) : undefined
-  const mgdl = form.glucoseUnit === 'mg/dL' ? value(form.glucoseValue, 1, 18, 720) : undefined
-  return (top !== undefined && (top >= 180 || top < 90)) || (bottom !== undefined && bottom >= 110)
-    || (pulse !== undefined && (pulse > 120 || pulse < 50))
-    || (temperature !== undefined && (temperature >= 38 || temperature < 35.5))
-    || (mmol !== undefined && (mmol < 3.9 || mmol >= 11.1))
-    || (mgdl !== undefined && (mgdl < 70 || mgdl >= 200))
+  const ranged = (key: keyof typeof RANGES) => value(form[key], RANGES[key].decimals, RANGES[key].low, RANGES[key].high)
+  const glucoseUnit = form.glucoseUnit || undefined
+  const cholesterolUnit = form.cholesterolUnit || undefined
+  return checkFindings({
+    bpSystolic: ranged('bpSystolic'), bpDiastolic: ranged('bpDiastolic'), pulseBpm: ranged('pulseBpm'), temperatureC: ranged('temperatureC'),
+    glucose: { value: glucoseUnit ? value(form.glucoseValue, 1, GLUCOSE_RANGE[glucoseUnit].low, GLUCOSE_RANGE[glucoseUnit].high) : undefined,
+      unit: glucoseUnit, limit: form.glucoseMeterLimit || undefined },
+    respiratoryRate: ranged('respiratoryRate'), spo2Percent: ranged('spo2Percent'),
+    haemoglobin: { value: ranged('haemoglobinGDl'), limit: form.haemoglobinMeterLimit || undefined },
+    pcvPercent: ranged('pcvPercent'),
+    urineProtein: form.urineProtein || undefined, urineGlucose: form.urineGlucose || undefined,
+    cholesterol: { value: cholesterolUnit ? value(form.cholesterolValue, 1, CHOLESTEROL_RANGE[cholesterolUnit].low, CHOLESTEROL_RANGE[cholesterolUnit].high) : undefined,
+      unit: cholesterolUnit, limit: form.cholesterolMeterLimit || undefined },
+  }, person)
+}
+
+/** Whether any reading prompts a clinician (a flag or a referral today): see screeningFindings. */
+export function outsideUsualRange(form: ScreeningForm, ageYears?: number, sex?: string): boolean {
+  return screeningFindings(form, { ageYears, sex }).length > 0
 }
 
 /** Whether weight and height give a BMI no one has (under 10 or over 70): most likely swapped or mistyped. */
@@ -212,15 +314,22 @@ const GLUCOSE_RANGE: Readonly<Record<OutreachGlucoseUnit, { low: number; high: n
   'mmol/L': { low: 1, high: 40, words: 'from 1.0 to 40.0 mmol/L' },
   'mg/dL': { low: 18, high: 720, words: 'from 18 to 720 mg/dL' },
 }
+/** The cholesterol range of each unit (0170). */
+const CHOLESTEROL_RANGE: Readonly<Record<OutreachCholesterolUnit, { low: number; high: number; words: string }>> = {
+  'mmol/L': { low: 1, high: 20, words: 'from 1.0 to 20.0 mmol/L' },
+  'mg/dL': { low: 39, high: 770, words: 'from 39 to 770 mg/dL' },
+}
 
 export const NOTHING_RECORDED = 'Enter at least one health check before saving.'
 
 /**
  * The form checked as Outreach checks it: the screening to send, or the errors by field (and a form-level error when
  * nothing at all is recorded). Choices that only go with another answer (the clinician's name, where they were referred,
- * a blood sugar's unit and timing) are sent only with it.
+ * a blood sugar's or cholesterol's unit and timing) are sent only with it. A field added since 0118 is checked and sent
+ * only when `offers` names it; otherwise its key is left out, and Outreach keeps what it holds for it.
  */
-export function checkScreening(form: ScreeningForm): { input: OutreachScreeningInput; errors: Partial<Record<ScreeningField, string>>; empty: boolean } {
+export function checkScreening(form: ScreeningForm, offers: ScreeningOffers = []): { input: OutreachScreeningInput; errors: Partial<Record<ScreeningField, string>>; empty: boolean } {
+  const offered = new Set(knownOffers(offers))
   const errors: Partial<Record<ScreeningField, string>> = {}
   const number = (field: keyof ScreeningForm & string, decimals: number, low: number, high: number, words: string) => {
     const typed = (form[field] as string).trim()
@@ -238,9 +347,25 @@ export function checkScreening(form: ScreeningForm): { input: OutreachScreeningI
   const temperatureC = number('temperatureC', 1, 30, 45, 'Enter a temperature from 30.0 to 45.0 °C, with one decimal place at most.')
   const weightKg = number('weightKg', 1, 0.5, 400, 'Enter a weight from 0.5 to 400 kg, with one decimal place at most.')
   const heightCm = number('heightCm', 0, 30, 250, 'Enter a height from 30 to 250 cm, in whole numbers. In centimetres: 1.65 m is 165.')
+  const ranged = (field: 'respiratoryRate' | 'spo2Percent' | 'haemoglobinGDl' | 'pcvPercent', words: string) =>
+    offered.has(field) ? number(field, RANGES[field].decimals, RANGES[field].low, RANGES[field].high, words) : null
+  const respiratoryRate = ranged('respiratoryRate', 'Enter a breathing rate from 4 to 100 breaths a minute, in whole numbers.')
+  const spo2Percent = ranged('spo2Percent', 'Enter an oxygen level from 50 to 100 %, in whole numbers.')
+  // A meter limit (LO or HI) is instead of a reading, never with it.
+  const limit = (field: 'glucoseMeterLimit' | 'cholesterolMeterLimit' | 'haemoglobinMeterLimit', reading: 'glucoseValue' | 'cholesterolValue' | 'haemoglobinGDl') => {
+    if (!offered.has(field) || !form[field]) return null
+    if (form[reading].trim()) errors[field] = 'Choose LO or HI only when the meter showed no number. Otherwise clear this and type the reading.'
+    return form[field] as OutreachMeterLimit
+  }
+  const haemoglobinMeterLimit = limit('haemoglobinMeterLimit', 'haemoglobinGDl')
+  const haemoglobinGDl = haemoglobinMeterLimit ? null : ranged('haemoglobinGDl', 'Enter a haemoglobin from 2.0 to 25.0 g/dL, with one decimal place at most.')
+  const pcvPercent = ranged('pcvPercent', 'Enter a PCV from 6 to 75 %, in whole numbers.')
 
   let glucoseValue: number | null = null
-  const glucoseTyped = form.glucoseValue.trim()
+  const glucoseMeterLimit = limit('glucoseMeterLimit', 'glucoseValue')
+  const glucoseTyped = glucoseMeterLimit ? '' : form.glucoseValue.trim()
+  // LO or HI: no reading, but still fasting or random (its unit, when chosen, is kept with it).
+  if (glucoseMeterLimit && !form.glucoseTiming) errors.glucoseTiming = 'Choose fasting or random.'
   if (glucoseTyped) {
     if (!form.glucoseUnit) errors.glucoseUnit = 'Choose the unit of the blood sugar reading.'
     if (!form.glucoseTiming) errors.glucoseTiming = 'Choose fasting or random.'
@@ -249,6 +374,19 @@ export function checkScreening(form: ScreeningForm): { input: OutreachScreeningI
     if (value === undefined) errors.glucoseValue = 'Enter the reading as a number, with one decimal place at most.'
     else if (range && !within(value, range.low, range.high)) errors.glucoseValue = `Enter a reading ${range.words}.`
     else glucoseValue = value
+  }
+
+  // Cholesterol, as blood sugar: the reading with its unit, both or neither; or LO or HI, the unit then not needed.
+  let cholesterolValue: number | null = null
+  const cholesterolMeterLimit = limit('cholesterolMeterLimit', 'cholesterolValue')
+  const cholesterolTyped = offered.has('cholesterolValue') && !cholesterolMeterLimit ? form.cholesterolValue.trim() : ''
+  if (cholesterolTyped) {
+    if (!form.cholesterolUnit) errors.cholesterolUnit = 'Choose the unit of the cholesterol reading.'
+    const value = parseNumber(cholesterolTyped, 1)
+    const range = form.cholesterolUnit ? CHOLESTEROL_RANGE[form.cholesterolUnit] : undefined
+    if (value === undefined) errors.cholesterolValue = 'Enter the reading as a number, with one decimal place at most.'
+    else if (range && !within(value, range.low, range.high)) errors.cholesterolValue = `Enter a reading ${range.words}.`
+    else cholesterolValue = value
   }
 
   // Text is sent as Outreach keeps it: trimmed, with each run of spaces and line breaks made one space. Otherwise, after a
@@ -261,12 +399,12 @@ export function checkScreening(form: ScreeningForm): { input: OutreachScreeningI
   const mainComplaint = words('mainComplaint', 200)
   const seen = form.seenByClinician === '' ? null : form.seenByClinician === 'yes'
   const clinicianName = seen ? words('clinicianName', 100) : null
-  // Genotype and blood group go first in "Outcome or advice" (see readBloodTests), within its 500 characters.
-  const tests = bloodTestsText(form.genotype, form.bloodGroup)
+  // Blood group goes first in "Outcome or advice" (see readBloodTests), within its 500 characters. A genotype is never
+  // written here (it is a sensitive test, SensitiveTests.tsx).
   const advice = squeeze(form.outcome)
-  const room = 500 - (tests ? tests.length + 1 : 0)
+  const room = 500 - (form.bloodGroup ? `Blood group: ${form.bloodGroup}.`.length + 1 : 0)
   if (advice.length > room) errors.outcome = `Keep this to ${room} characters.`
-  const outcome = [tests, advice].filter(Boolean).join(' ') || null
+  const outcome = outcomeWithBloodGroup(form.bloodGroup, advice) || null
   const referred = form.referred === '' ? null : form.referred === 'yes'
   const referredTo = referred ? words('referredTo', 200) : null
 
@@ -279,12 +417,22 @@ export function checkScreening(form: ScreeningForm): { input: OutreachScreeningI
 
   const input: OutreachScreeningInput = {
     bpSystolic: systolic, bpDiastolic: diastolic, pulseBpm, temperatureC, weightKg, heightCm,
-    glucoseValue, glucoseUnit: glucoseTyped && form.glucoseUnit ? form.glucoseUnit : null,
-    glucoseTiming: glucoseTyped && form.glucoseTiming ? form.glucoseTiming : null,
+    glucoseValue, glucoseUnit: (glucoseTyped || glucoseMeterLimit) && form.glucoseUnit ? form.glucoseUnit : null,
+    glucoseTiming: (glucoseTyped || glucoseMeterLimit) && form.glucoseTiming ? form.glucoseTiming : null,
     malariaRdt: form.malariaRdt || null, hearingLeft: form.hearingLeft || null, hearingRight: form.hearingRight || null,
     mainComplaint, seenByClinician: seen, clinicianName, outcome,
     medicinesGiven: medicines.length ? medicines.map(row => ({ name: squeeze(row.name), dose: squeeze(row.dose) || null })) : null,
     referred, referredTo,
+  }
+  // Each field added since 0118, only when offered, in a fixed order (OUTREACH_SCREENING_NEW_FIELDS).
+  const added: Record<OutreachScreeningNewField, unknown> = {
+    respiratoryRate, spo2Percent, haemoglobinGDl, haemoglobinMeterLimit, pcvPercent,
+    urineProtein: form.urineProtein || null, urineGlucose: form.urineGlucose || null,
+    cholesterolValue, cholesterolUnit: (cholesterolTyped || cholesterolMeterLimit) && form.cholesterolUnit ? form.cholesterolUnit : null,
+    cholesterolMeterLimit, glucoseMeterLimit,
+  }
+  for (const field of OUTREACH_SCREENING_NEW_FIELDS) {
+    if (offered.has(field)) (input as unknown as Record<string, unknown>)[field] = added[field]
   }
   // Nothing to record unless some value reaches Outreach: a unit, timing or hidden clinician name alone is not a check.
   const recorded = Object.values(input).some(value => value !== null && value !== false)
@@ -293,7 +441,9 @@ export function checkScreening(form: ScreeningForm): { input: OutreachScreeningI
 
 /** The groups of fields saved together: a blood pressure is both numbers, a blood sugar is its reading, unit and timing. */
 const SCREENING_GROUPS: readonly (readonly (keyof OutreachScreeningInput)[])[] = [
-  ['bpSystolic', 'bpDiastolic'], ['glucoseValue', 'glucoseUnit', 'glucoseTiming'], ['seenByClinician', 'clinicianName'], ['referred', 'referredTo'],
+  ['bpSystolic', 'bpDiastolic'], ['glucoseValue', 'glucoseUnit', 'glucoseTiming', 'glucoseMeterLimit'],
+  ['cholesterolValue', 'cholesterolUnit', 'cholesterolMeterLimit'], ['haemoglobinGDl', 'haemoglobinMeterLimit'],
+  ['seenByClinician', 'clinicianName'], ['referred', 'referredTo'],
 ]
 
 /** The fields of the form (and of what Outreach keeps) that a refusal on `field` leaves unsaved. */
@@ -312,18 +462,43 @@ export function withUnfinishedLeftOut(input: OutreachScreeningInput, errors: Par
   saved: OutreachScreeningInput | null): { input: OutreachScreeningInput; left: readonly (keyof OutreachScreeningInput)[] } {
   const left = [...new Set(Object.keys(errors).flatMap(field => skippedFields(field)))]
   const kept: Record<string, unknown> = { ...input }
-  for (const field of left) kept[field] = saved ? saved[field] : null
+  // A field added since 0118 that the screening last read did not carry is left out: Outreach keeps what it holds.
+  for (const field of left) {
+    if (saved && saved[field] === undefined && (OUTREACH_SCREENING_NEW_FIELDS as readonly string[]).includes(field)) delete kept[field]
+    else kept[field] = saved ? saved[field] : null
+  }
   return { input: kept as unknown as OutreachScreeningInput, left }
 }
 
-/** What Outreach keeps of a saved screening, as a body to send: its fields and nothing else (not who saved it, or when). */
+/**
+ * What Outreach keeps of a saved screening, as a body to send: its fields and nothing else (not who saved it, or when),
+ * with the fields added since 0118 that it carries.
+ */
 export function screeningInputOf(screening: OutreachScreening): OutreachScreeningInput {
-  return checkScreening(screeningForm(screening)).input
+  return checkScreening(screeningForm(screening), offersOf(screening)).input
 }
 
-/** Whether two screenings hold the same health checks. */
+/** Every field of a screening, in one fixed order: 0118's, then those added since. */
+const SCREENING_KEYS: readonly (keyof OutreachScreeningInput)[] = [
+  'bpSystolic', 'bpDiastolic', 'pulseBpm', 'temperatureC', 'weightKg', 'heightCm', 'glucoseValue', 'glucoseUnit', 'glucoseTiming',
+  'malariaRdt', 'hearingLeft', 'hearingRight', 'mainComplaint', 'seenByClinician', 'clinicianName', 'outcome', 'medicinesGiven',
+  'referred', 'referredTo', ...OUTREACH_SCREENING_NEW_FIELDS,
+]
+const ADDED_SINCE_0118: ReadonlySet<string> = new Set(OUTREACH_SCREENING_NEW_FIELDS)
+
+/**
+ * Whether two screenings hold the same health checks: field by field in one fixed order, whatever order their keys
+ * came in, a 0118 field missing taken as null. A field added since 0118 that either one leaves out is not compared: a
+ * body without it (an older page's, or checks kept on this device before this release) leaves Outreach's value as it is.
+ */
 export function sameInput(a: OutreachScreeningInput | null, b: OutreachScreeningInput | null): boolean {
-  return JSON.stringify(a) === JSON.stringify(b)
+  if (a === null || b === null) return a === b
+  return SCREENING_KEYS.every(key => {
+    const left = a[key]
+    const right = b[key]
+    if (ADDED_SINCE_0118.has(key) && (left === undefined || right === undefined)) return true
+    return JSON.stringify(left ?? null) === JSON.stringify(right ?? null)
+  })
 }
 
 /** The form as kept on this device (offlineQueue.ts): the medicine rows without their page keys. */
@@ -341,6 +516,12 @@ export function formFromKept(kept: KeptScreeningForm | null | undefined): Screen
   const fields: Record<string, unknown> = { ...empty }
   for (const key of Object.keys(empty)) {
     if (key !== 'medicines' && typeof (kept as Record<string, unknown>)[key] === 'string') fields[key] = (kept as Record<string, unknown>)[key]
+  }
+  // A form kept by a build before 0171 may hold a genotype chosen in its own list: that build sent it at the start of
+  // "Outcome or advice", so it is shown there, as the text it was sent as (never as a sensitive test).
+  const genotype = (kept as Record<string, unknown>).genotype
+  if (typeof genotype === 'string' && (LEGACY_GENOTYPES as readonly string[]).includes(genotype) && !LEADING_GENOTYPE.test(String(fields.outcome))) {
+    fields.outcome = [`Genotype: ${genotype}.`, String(fields.outcome)].filter(Boolean).join(' ')
   }
   const rows = Array.isArray(kept.medicines) ? kept.medicines : []
   fields.medicines = rows.map(row => medicineRow(String(row?.name ?? ''), String(row?.dose ?? '')))
@@ -374,9 +555,11 @@ export function mergeOnto(theirs: ScreeningForm, mine: ScreeningForm, before: Sc
  */
 export const SCREENING_REDACTED = 'This person’s details were deleted, so health checks can’t be saved for them.'
 export const SCREENING_NOT_FOUND = 'This registration can’t be found. It may have been deleted. Go back to the list.'
-export const SCREENING_INCOMPLETE = 'Some health checks are incomplete. Blood pressure needs both numbers, a blood sugar reading needs its unit and fasting or random, and a referral needs where to.'
+export const SCREENING_INCOMPLETE = 'Some health checks are incomplete. Blood pressure needs both numbers, a blood sugar reading needs its unit and fasting or random, a cholesterol reading needs its unit, a meter’s LO or HI goes without a reading, and a referral needs where to.'
 export const SCREENING_INVALID = 'Health ID couldn’t accept these health checks. Check the values and try again.'
 export const SCREENING_OUT_OF_RANGE = 'A value is outside what Health ID accepts. Check the numbers and try again.'
+/** A sensitive test switched off while the page was open (OUTREACH_SENSITIVE_TEST_OFF, 0171). */
+export const SENSITIVE_TEST_OFF = 'One of these tests has been switched off, so the results weren’t saved. Record them on paper and ask your clinical lead.'
 export const SCREENING_NOT_ALLOWED = 'Health ID didn’t let you save health checks for this person. Ask your organiser.'
 /** A refusal naming one field. */
 export function outOfRangeText(field: Exclude<keyof OutreachScreeningInput, 'medicinesGiven'>): string {
@@ -401,13 +584,21 @@ export function readingsOf(kept: KeptScreeningForm | null | undefined): Array<{ 
   const with_ = (value: string, unit: string) => (value.trim() ? `${value.trim()} ${unit}` : '')
   add('Blood pressure', form.bpSystolic.trim() || form.bpDiastolic.trim() ? `${form.bpSystolic.trim() || '?'}/${form.bpDiastolic.trim() || '?'} mmHg` : '')
   add(FIELD_LABELS.pulseBpm, with_(form.pulseBpm, 'beats a minute'))
+  add(FIELD_LABELS.respiratoryRate, with_(form.respiratoryRate, 'breaths a minute'))
+  add('Oxygen level', with_(form.spo2Percent, '%'))
   add(FIELD_LABELS.temperatureC, with_(form.temperatureC, '°C'))
   add(FIELD_LABELS.weightKg, with_(form.weightKg, 'kg'))
   add(FIELD_LABELS.heightCm, with_(form.heightCm, 'cm'))
-  add('Blood sugar', form.glucoseValue.trim()
-    ? [form.glucoseValue.trim(), form.glucoseUnit, form.glucoseTiming ? word(GLUCOSE_TIMINGS, form.glucoseTiming).toLowerCase() : ''].filter(Boolean).join(' ') : '')
+  const meter = (limit: '' | OutreachMeterLimit) => (limit === 'below' ? 'LO (below the meter’s range)' : limit === 'above' ? 'HI (above the meter’s range)' : '')
+  add('Blood sugar', form.glucoseValue.trim() || form.glucoseMeterLimit
+    ? [form.glucoseValue.trim() || meter(form.glucoseMeterLimit), form.glucoseUnit, form.glucoseTiming ? word(GLUCOSE_TIMINGS, form.glucoseTiming).toLowerCase() : ''].filter(Boolean).join(' ') : '')
+  add('Cholesterol', form.cholesterolValue.trim() || form.cholesterolMeterLimit
+    ? [form.cholesterolValue.trim() || meter(form.cholesterolMeterLimit), form.cholesterolUnit].filter(Boolean).join(' ') : '')
+  add('Haemoglobin', form.haemoglobinGDl.trim() ? with_(form.haemoglobinGDl, 'g/dL') : meter(form.haemoglobinMeterLimit))
+  add('PCV', with_(form.pcvPercent, '%'))
+  add(FIELD_LABELS.urineProtein, form.urineProtein ? word(URINE_DIPSTICK, form.urineProtein) : '')
+  add(FIELD_LABELS.urineGlucose, form.urineGlucose ? word(URINE_DIPSTICK, form.urineGlucose) : '')
   add(FIELD_LABELS.malariaRdt, form.malariaRdt ? word(MALARIA, form.malariaRdt) : '')
-  add('Genotype', form.genotype)
   add('Blood group', form.bloodGroup)
   add(FIELD_LABELS.hearingLeft, form.hearingLeft ? word(HEARING, form.hearingLeft) : '')
   add(FIELD_LABELS.hearingRight, form.hearingRight ? word(HEARING, form.hearingRight) : '')

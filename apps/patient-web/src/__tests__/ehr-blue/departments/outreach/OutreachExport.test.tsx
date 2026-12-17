@@ -302,7 +302,7 @@ describe('Outreach export', () => {
       outcome: null, medicinesGiven: null, referred: null, referredTo: null, caseId, version: 1, recordedAt: '2026-11-14T09:00:00.000Z',
       recordedByMembershipId: 'membership-1', updatedAt: '2026-11-14T09:00:00.000Z', ...given } })
 
-    it('reads each person’s health checks and writes them in the file, genotype and blood group in their own columns', async () => {
+    it('reads each person’s health checks and writes them in the file, blood group in its own column (a genotype typed before 0171 stays as text)', async () => {
       api.outreachCasesPage.mockResolvedValue({ items: PEOPLE, nextCursor: null })
       api.outreachScreening.mockImplementation(async (_facility: string, caseId: string) => stored(caseId, {
         bpSystolic: 130, bpDiastolic: 85, malariaRdt: 'positive', outcome: 'Genotype: AA. Blood group: A+. See a doctor this week.',
@@ -316,16 +316,16 @@ describe('Outreach export', () => {
       const csv = await (saved.saveFile.mock.calls[0]![0] as Blob).text()
       const [headings, ...lines] = csvRows(csv)
       const cell = (line: number, heading: string) => lines[line]![headings!.indexOf(heading)]
-      expect(headings).toEqual(expect.arrayContaining(['Health check done', 'Blood pressure', 'Malaria test', 'Genotype', 'Blood group', 'Outcome or advice']))
+      expect(headings).toEqual(expect.arrayContaining(['Health check done', 'Blood pressure', 'Malaria test', 'Blood group', 'Outcome or advice']))
+      expect(headings).not.toContain('Genotype')
       // The first registered first: Patient Dayo (08:20) to Patient Ada (08:50), numbered 1 to 4.
       expect(lines.map(line => [cell(lines.indexOf(line), 'No.'), cell(lines.indexOf(line), 'Full name')])).toEqual([
         ['1', 'Patient Dayo'], ['2', 'Patient Chika'], ['3', 'Patient Bisi'], ['4', 'Patient Ada'],
       ])
       expect(cell(3, 'Blood pressure')).toBe('130/85')
       expect(cell(3, 'Malaria test')).toBe('Positive')
-      expect(cell(3, 'Genotype')).toBe('AA')
       expect(cell(3, 'Blood group')).toBe('A+')
-      expect(cell(3, 'Outcome or advice')).toBe('See a doctor this week.')
+      expect(cell(3, 'Outcome or advice')).toBe('Genotype: AA. See a doctor this week.')
       // Patient Dayo has no health checks: nothing is read for them, and their cells are empty.
       expect(cell(0, 'Blood pressure')).toBe('')
       expect(screen.getByRole('status', { hidden: true }).textContent ?? '').not.toMatch(/couldn’t be read/)

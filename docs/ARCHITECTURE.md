@@ -980,6 +980,111 @@ telemetry. A case's checks last read are kept in the page's memory only (never
 storage) to show when it is opened again with no signal, and are forgotten on
 sign-out. Readings are more sensitive than registration details: this change
 needs the DPO's review as well as the owner's sign-off before release.
+
+The health checks outreach-api 0170 added (owner, 17 December 2026; the
+clinical lead's review of that day, "approve with changes": breathing rate,
+oxygen level, haemoglobin or PCV, urine protein and glucose, total cholesterol,
+and a meter's LO or HI for haemoglobin, cholesterol and blood sugar) are
+ordinary health checks: kept on the device and exported like the rest, but drawn
+and sent only where Outreach names them in the screening read's `offers.fields`
+(kept for "No signal" mode as `screeningOffers`, field names only), so an older
+Outreach is never sent a key it refuses and a save that leaves one out leaves
+Outreach's value as it is. The page's two prompts, FLAG (a clinician sees them
+before they leave) and REFER TODAY, are worked out from the registration's age
+and sex and never saved; every line is in
+`apps/patient-web/src/ehr-blue/departments/outreach/clinicalLines.ts`. The
+clinical lead's sign-off (17 December 2026) confirmed the breathing rate line at
+6 to 11 years, and on the same day the meter LO and HI advice: a blood sugar
+meter's LO is a REFER TODAY with emergency advice (sugar by mouth now if awake
+and able to swallow, recheck in 15 minutes, hospital now; drowsy or unable to
+swallow is an emergency), its HI a REFER TODAY (hospital today, sooner if
+vomiting, drowsy or breathing fast); a haemoglobin meter's LO is a REFER TODAY
+and its HI a FLAG (usually an error: repeat it); a cholesterol meter's HI is a
+FLAG (see a clinician) and its LO no prompt.
+
+Sensitive tests (outreach-api 0171: the HIV, hepatitis B, C and A and syphilis
+rapid tests, a urine pregnancy test, and genotype, the owner's "give genotype
+its own protected field") have their own section (`SensitiveTests.tsx`), their
+own route and their own place on the device. On Health ID Outreach's own site
+(outreach. hosts: the outreach group's phones) a save with no signal, or one Health
+ID can't take just now, is kept on the phone automatically and sent when signal
+returns (owner, 17 December 2026: "the save on the device should be auto"; the
+DPO had approved "On the phone, they are kept only until sent, like the other
+checks"). They follow the health checks' queue design (`sensitiveQueue.ts`,
+sent by `offlineQueue.ts`'s rounds): IndexedDB, for the account and facility
+that saved them only, at most 14 days, removed once sent and on sign-out (the
+sign-out question counts them), sent with an Idempotency-Key and If-Match on
+the version they were typed on, checked test by test against someone else's
+save, and "Waiting to send" while they wait. They are kept in a database of
+their own (`hid-outreach-offline-sensitive`; ESLint lifts `NO_INDEXED_DB` for
+`sensitiveQueue.ts` alone for it), never mixed into the health checks' or the
+registrations', and the lists, cards and queue panels say only "Sensitive
+results waiting to send: N" (the clinical lead's sign-off: a count of tests for
+each registration), never which tests or their results; results are shown only
+when a registration is opened, and only the account that typed them sees
+results kept on the phone again, on that registration. A registration still waiting on the phone can have results
+too: they are sent after it, and results saved again for it after this page sent
+it go to the case Health ID made for it; results left under a registration that
+is no longer on the phone (sent from another page, or deleted) are said "not
+sent", never "waiting to send", until they are deleted. The tests offered (codes only, never a result) are
+kept with "No signal" mode's facts on that site only, for an account that may
+record them. On the hospital EHR's site (ehr. hosts: shared desktops, the
+clinical lead's safeguard) they stay online only: with no signal the section
+says "Needs signal. Record this result on paper for now." No sensitive result
+goes to sessionStorage, localStorage, this tab's drafts, the page's memory of
+what was last read, telemetry or error reports (fixed codes only); only the
+codes of the tests offered are kept with "No signal" mode's facts on outreach
+hosts. Results are left out of exports, the slip, the readings, the totals and
+every note.
+
+Every test is on for every outreach group and hospital or clinic, existing and
+newly signed up, with no switch-on step (owner, 17 December 2026, DPO signed:
+"Auto Switching a test on for all groups signup, no separate switch on should
+ne required"). This supersedes the earlier per-facility switch-on conditions
+(both approvals, a named trained HIV testing counsellor and the referral
+clinics recorded first). The clinical lead signed off on 17 December 2026 ("yes,
+with one blocking condition"): every HIV, syphilis, hepatitis B (HBsAg) and
+hepatitis C (anti-HCV) result other than Not done names who did the test and
+the counselling ("Tested and counselled by", `counsellorName`, 1 to 100
+characters, which may be the tester) with the tick "They are trained to test
+and counsel for this (for HIV: a trained HTS provider)" (`testerTrained`, true).
+It is a field and a tick on the result, not a role: any member who may record
+results records them. The page asks for both wherever one of those tests is
+drawn and refuses the save without them, in plain words; Outreach refuses it
+too (422 `OUTREACH_SENSITIVE_TEST_INCOMPLETE`, whose `details` name the field,
+said on that field, which takes focus), and so does the database. Results kept
+on the phone carry both. Each reactive or positive result records where the
+person was referred. Under 18 (confirmed) a parent or legal guardian agrees,
+never a caregiver who isn't one, with no "mature minor" exception; with no
+parent or legal guardian there, the page says to refer them to an
+adolescent-friendly testing service (the notice is version
+`outreach-sensitive-notice-2026-12-17b` for "parent or legal guardian"). A
+genotype always says it is a screening result (SS and SC confirmed at the
+clinic, AS and AC by electrophoresis or HPLC), CC says to see a clinician
+(haemoglobin C disease), and at age 0 that under 6 months a result can mislead;
+a hepatitis A IgM result says "See a clinician today (recent hepatitis A
+infection)", never that it needs a confirmation test. The
+database owner keeps an emergency off list per facility
+(`outreach.sensitive_test_settings`): Outreach offers a facility's tests in the
+screening read's `offers.sensitiveTests`, and refuses a result for a test
+switched off there (`OUTREACH_SENSITIVE_TEST_OFF`, said in fixed words). The
+section is drawn only for a membership holding `outreach.sensitive-test.read`
+(`.write` to record). The clinical lead advised limiting who reads these
+results to the tester or counsellor and the clinicians caring for the person,
+and the owner chose all outreach group members (17 December 2026, relaying the
+DPO: "let any outreach groups can now with no tester expilicity requires as we
+already have system examining all outreachs that will be running on our
+platfrom"). outreach-api 0171 grants both permissions to clinicians and nurses
+at hospitals and clinics and to every outreach group member, organisers and
+volunteers (`outreach_volunteer`) alike, with no tester role required. Open
+hid-system#351 (its 0174 pins the volunteer's permissions to 0115's three
+codes) must accept these two codes as well before it lands; its author is
+changing it.
+Receptionists, admins and organisation admins do not hold them. The website no
+longer writes a genotype into "Outcome or advice"; a genotype typed there before
+this release stays there as the text it is (blood group stays at the start of
+"Outcome or advice" as before), and the free-text fields say not to write test
+results like HIV, hepatitis or genotype in them.
 At a hospital's outreach team this works while the EHR workspace is open: a
 save that can't reach Health ID, or that Health ID can't take just now, is kept
 and sent by the open page. The open workspace's session check still locks it

@@ -24,7 +24,8 @@ import { OutreachExport } from './OutreachExport'
 import { ContinueRegistration, OutreachNew, type CaseAttempt, type OutreachDeviceQueue, type OutreachGroupForm } from './OutreachNew'
 import { isOrganiser, isOutreachGroup, keptChecksProps, OutreachGroupBanner, OutreachQueuePanel, OutreachTeam, queuedText, queueSyncText } from './outreachGroup'
 import { checksSendable, claimSend, noConnection, useOutreachQueue, type PendingHealthChecks, type PendingRegistration, type QueueSyncResult } from './offlineQueue'
-import { checksMovedText, KeptHealthChecksPage, leaveHealthChecks, PendingHealthChecksPage } from './HealthChecks'
+import type { PendingSensitiveTests } from './sensitiveQueue'
+import { checksMovedText, KeptHealthChecksPage, leaveHealthChecks, PendingHealthChecksPage, sensitiveKeptOnThisSite, sensitiveOfferedFor } from './HealthChecks'
 import { keptCampaign, offlineStartFor, outreachSnapshotOf, readOutreachSnapshot, saveOutreachSnapshot } from './offlineStart'
 import { noteOutreachRegistrations, outreachServed } from './outreachServed'
 import { historyEntryOf, markHistoryEntry, newHistoryEntry, pushHistoryEntry, type LeaveGuard } from './outreachHistory'
@@ -78,7 +79,7 @@ type View =
   | { kind: 'campaign'; id: string; snapshot: OutreachCampaign; created?: boolean }
   | { kind: 'newCampaign' }
   /** Health checks for a registration still waiting on this device. */
-  | { kind: 'checks'; localCommandId: string; temporaryPatientId: string; name: string; ageYears?: number }
+  | { kind: 'checks'; localCommandId: string; temporaryPatientId: string; name: string; ageYears?: number; sex?: string }
   /** Health checks kept on this device that can't be sent where they are, read only. */
   | { kind: 'kept'; entryId: string }
 
@@ -222,8 +223,12 @@ export function Outreach() {
     && !(members.get(campaign.id)?.facilityId === facilityId && members.get(campaign.id)?.items != null)).map(campaign => campaign.id)
   const offlineFacts = facility && facilityId && actorId && state.status === 'ready' && campaigns.value !== null
     && offlineStartFor({ group, canWrite }, window.location.hostname)
-    ? JSON.stringify({ actorId, displayName, facilityId, facilityName: facility.name, healthChecksServed, campaigns: memberCampaigns,
-      pendingCampaignIds })
+    ? JSON.stringify({ actorId, displayName, facilityId, facilityName: facility.name, healthChecksServed, screeningOffers: served.screeningFields,
+      // The sensitive tests offered (codes only), on Health ID Outreach's own site only, for an account that may record them.
+      // (Not read this session: undefined, and the earlier copy's stay. Never on the hospital EHR's site.)
+      sensitiveTests: !sensitiveKeptOnThisSite() ? undefined
+        : permissions.includes('outreach.sensitive-test.write') ? sensitiveOfferedFor(actorId, facilityId) : [],
+      campaigns: memberCampaigns, pendingCampaignIds })
     : null
   // The account and facility whose facts were kept here and whose offline app shell is running: only then does a hospital
   // outreach team's "Saved on this device" say the EHR opens Outreach with no signal (OutreachQueuePanel `opensOffline`).
@@ -411,7 +416,7 @@ export function Outreach() {
   // Health checks can be recorded for a registration still on this device where Outreach takes them (outreachServed.ts).
   const addChecks = canWrite && healthChecksServed
     ? (entry: Pick<PendingRegistration, 'localCommandId' | 'temporaryPatientId' | 'input'>) => open({ kind: 'checks', localCommandId: entry.localCommandId,
-      temporaryPatientId: entry.temporaryPatientId, name: entry.input.fullName, ageYears: entry.input.ageYears })
+      temporaryPatientId: entry.temporaryPatientId, name: entry.input.fullName, ageYears: entry.input.ageYears, sex: entry.input.sex })
     : undefined
   // Health checks someone else's beat to Health ID: their registration is opened, to check them there. Only one in the
   // list loaded can be (Outreach reads no single registration): for any other the panel says how to find it.
@@ -428,6 +433,8 @@ export function Outreach() {
   // Each registration's health checks kept on this device, for its card in the list.
   const checksByCase = new Map(queue.checks.flatMap(entry => ('caseId' in entry.target ? [[entry.target.caseId, entry.state] as const] : [])))
   const checksWaiting = queue.checks.filter(entry => checksSendable(entry, queue.entries)).length
+  // Each registration's sensitive results kept on this device: a count of tests for its card, never which or their results.
+  const sensitiveByCase = new Map(queue.sensitive.flatMap(entry => ('caseId' in entry.target ? [[entry.target.caseId, entry] as const] : [])))
   // A registration the list already holds (Health ID took it, and its answer was lost or is still on its way) is shown
   // once, as the list's row: not under "Saved on this device" too, while the queue sends it again (answered the same).
   const listedTemporary = new Set((cases.value ?? []).map(item => item.temporaryPatientId).filter(Boolean))
@@ -573,7 +580,7 @@ export function Outreach() {
           <OutreachQueuePanel entries={queueShown} durable={queue.durable && queue.checksDurable} syncing={queue.syncing} onSync={sendNow}
             onDiscard={id => void queue.discard(id)} checks={queue.checks} onAddChecks={addChecks} onOpenChecks={openChecks}
             canOpenChecks={entry => listedCase(entry) !== undefined} onShowChecks={entry => open({ kind: 'kept', entryId: entry.entryId })}
-            onDiscardChecks={id => void queue.discardChecks(id)} hospital={!group} opensOffline={opensOffline} />
+            onDiscardChecks={id => void queue.discardChecks(id)} hospital={!group} opensOffline={opensOffline} sensitive={queue.sensitive} />
           {/* The person is still here: they can get their own Health ID on their phone while this one waits for signal. After
               the list of what waits to be sent (phone round 2, m1), so what was just saved is seen first. */}
           {/* "Open it to create their Health ID", unless Outreach is known to make none (not from the list alone, which a
@@ -582,7 +589,7 @@ export function Outreach() {
         </> : undefined}
         tab={listTab} onTab={setListTab}
         waitingOnPhone={keepsOnDevice && (group || waitingHere > 0) ? waitingHere : undefined}
-        checksWaitingOnPhone={keepsOnDevice ? checksWaiting : undefined} checksByCase={checksByCase} checksOnPhone={keepsOnDevice ? queue.checks.length : 0}
+        checksWaitingOnPhone={keepsOnDevice ? checksWaiting : undefined} checksByCase={checksByCase} sensitiveByCase={sensitiveByCase} checksOnPhone={keepsOnDevice ? queue.checks.length : 0}
         bottom={organiser ? <OutreachTeam facilityId={facilityId} /> : undefined}
         onNewCampaign={canManage ? () => open({ kind: 'newCampaign' }, undefined, 'outreach-new-campaign') : undefined}
         onOpenCase={item => open({ kind: 'case', id: item.id, snapshot: item, created: false }, undefined, `outreach-case-${item.id}-open`)}
@@ -664,8 +671,8 @@ function useAutoRefresh(cases: CasesRead, searchFoundNothing: boolean) {
  * step on each), filtered by what still needs doing, then the campaigns (read only).
  */
 function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cases, totals, campaigns, refreshMembers, group, top, bottom, campaignOf, onNew, onNewCampaign,
-  onOpenCase, onOpenCampaign, waitingOnPhone, checksWaitingOnPhone, checksByCase, checksOnPhone = 0, tab: chosenTab, onTab, sections, section, onSection,
-  offline = false }: {
+  onOpenCase, onOpenCampaign, waitingOnPhone, checksWaitingOnPhone, checksByCase, sensitiveByCase, checksOnPhone = 0, tab: chosenTab, onTab, sections, section,
+  onSection, offline = false }: {
   /** A read of the lists failed for want of a network: the No-signal line shows at the top, in place of its refresh error. */
   readonly offline?: boolean
   /** The list's sections this membership has, for the phone's switcher: shown with two or more. */
@@ -681,6 +688,8 @@ function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cas
   readonly checksWaitingOnPhone?: number
   /** Health checks kept on this device, by registration, for each card's badge. */
   readonly checksByCase?: ReadonlyMap<string, PendingHealthChecks['state']>
+  /** Sensitive results kept on this device, by registration, for each card's line (a count of tests only). */
+  readonly sensitiveByCase?: ReadonlyMap<string, PendingSensitiveTests>
   /** The registrations tab shown, kept by Outreach while a person is open. */
   readonly tab: CaseTab
   readonly onTab: (tab: CaseTab) => void
@@ -799,7 +808,7 @@ function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cas
               <ul aria-label="Registrations" className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
                 {rows.slice(shownPage * PAGE_SIZE, (shownPage + 1) * PAGE_SIZE).map(item => (
                   <CaseCard key={item.id} item={item} campaign={campaignOf(item.campaignId)} canLink={canLink} group={group} onOpen={() => onOpenCase(item)}
-                    checksKept={checksByCase?.get(item.id)} />
+                    checksKept={checksByCase?.get(item.id)} sensitiveKept={sensitiveByCase?.get(item.id)} />
                 ))}
               </ul>
               {rows.length > PAGE_SIZE ? (

@@ -12,7 +12,7 @@ import { errorText } from '../parts/errors'
 import { dateText } from '../parts/format'
 import { controlProps, ErrorBox, OutreachField, type FieldErrors } from './outreachParts'
 import {
-  bmiOf, BLOOD_GROUPS, checkScreening, GENOTYPES, GLUCOSE_TIMINGS, HEARING, MALARIA, skippedFields, withUnfinishedLeftOut, implausibleBmi, outsideUsualRange, FIELD_ORDER, fieldNamedIn, MEDICINES_LIMIT, medicineRow, mergeMedicines, NOTHING_RECORDED, sameField, sameForm, screeningForm,
+  bmiOf, BLOOD_GROUPS, checkScreening, CHOLESTEROL_UNITS, knownOffers, METER_LIMITS, offersOf, sameInput, screeningFindings, SENSITIVE_NOT_HERE, URINE_DIPSTICK, type ScreeningOffers, GLUCOSE_TIMINGS, HEARING, MALARIA, skippedFields, withUnfinishedLeftOut, implausibleBmi, FIELD_ORDER, fieldNamedIn, MEDICINES_LIMIT, medicineRow, mergeMedicines, NOTHING_RECORDED, sameField, sameForm, screeningForm,
   CHECKS_BADGE, formFromKept, formOfInput, keptForm, mergeOnto, outOfRangeText, readingsOf, screeningInputOf, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_NOT_FOUND, SCREENING_OUT_OF_RANGE, SCREENING_REDACTED,
   type MedicineRow, type ScreeningField, type ScreeningForm,
 } from './screening'
@@ -22,6 +22,9 @@ import {
 } from './offlineQueue'
 import { checksClashText } from './outreachGroup'
 import { onForgetOutreachTab, readTab, unsavedHealthChecks, writeTab } from './tabMemory'
+import { noteScreeningOffers, outreachServed } from './outreachServed'
+import { SensitiveTests, SENSITIVE_TEST_CODES } from './SensitiveTests'
+import { offlineShellSite } from '../../../productHostname'
 
 /*
  * "Health checks" on a registration (outreach-api 0118, proposed): vital signs, blood sugar, a malaria rapid test,
@@ -57,7 +60,10 @@ export function savedExceptText(parts: readonly string[]): string {
 }
 const PART_WORDS: Readonly<Record<string, string>> = {
   bpSystolic: 'blood pressure', bpDiastolic: 'blood pressure', glucoseValue: 'blood sugar', glucoseUnit: 'blood sugar', glucoseTiming: 'blood sugar',
-  pulseBpm: 'pulse', temperatureC: 'temperature', weightKg: 'weight', heightCm: 'height', mainComplaint: 'main complaint',
+  pulseBpm: 'pulse', respiratoryRate: 'breathing rate', spo2Percent: 'oxygen level', haemoglobinGDl: 'haemoglobin', pcvPercent: 'PCV',
+  urineProtein: 'urine protein', urineGlucose: 'urine glucose', cholesterolValue: 'cholesterol', cholesterolUnit: 'cholesterol',
+  cholesterolMeterLimit: 'cholesterol', haemoglobinMeterLimit: 'haemoglobin', glucoseMeterLimit: 'blood sugar',
+  temperatureC: 'temperature', weightKg: 'weight', heightCm: 'height', mainComplaint: 'main complaint',
   seenByClinician: 'clinician', clinicianName: 'clinician', outcome: 'outcome or advice', medicinesGiven: 'medicines given',
   referred: 'referral', referredTo: 'referral',
 }
@@ -104,7 +110,19 @@ export const SCREENING_NOT_LOADED = 'Health checks could not be loaded.'
 export const SCREENING_CLEAR_HOW = 'To remove these checks, write why in Outcome or advice (for example, entered on the wrong person), then save.'
 export const GLUCOSE_HINT = 'Like 5.6 mmol/L or 101 mg/dL. Choose the unit shown on the meter. If it shows HI or LO, leave the reading empty, write HI or LO in Outcome or advice and tell a clinician.'
 export const MALARIA_HINT = 'If the test was invalid (no control line), do it again with a new test. If you can’t, choose Not done.'
+/** Where Outreach takes the meter's LO or HI for blood sugar (0170): choose it instead of writing it in Outcome or advice. */
+export const GLUCOSE_METER_HINT = 'Like 5.6 mmol/L or 101 mg/dL. Choose the unit shown on the meter. If it shows LO or HI, leave the reading empty and choose LO or HI below.'
+/*
+ * The two prompts (clinicalLines.ts; the clinical lead's review, 17 Dec 2026): FLAG, a clinician should see the person
+ * before they leave; REFER TODAY, a same-day referral. Each lists the checks that prompt it, in fixed words.
+ */
 export const SEE_CLINICIAN = 'This reading is outside the usual range. Make sure a clinician sees this person before they leave.'
+export const REFER_TODAY = 'Refer today. Make sure a clinician sees this person now and arrange a same-day referral.'
+export const BREATHING_HINT = 'Breaths a minute, counted for a full 60 seconds, whole numbers.'
+export const SPO2_HINT = 'At rest, on room air, warm finger, no nail polish. Pulse oximeters can read high on darker skin: 94 or 95 % in someone breathless counts as low.'
+export const CHOLESTEROL_HINT = 'Total cholesterol, no fasting needed. Like 5.2 mmol/L or 200 mg/dL. Choose the unit shown on the meter.'
+export const BLOOD_COUNT_HINT = 'Record the one that was measured. Never work one out from the other.'
+export const METER_LIMIT_HINT = 'Only when the meter showed LO or HI instead of a number.'
 export const CHECK_WEIGHT_HEIGHT = 'Check weight and height: they give a BMI no one has.'
 export const SCREENING_KEPT = 'Your health checks that weren’t saved are back. Check them, then save.'
 
@@ -138,6 +156,20 @@ type Read =
   /** `offline`: not read just now (no signal, or a registration still on this device): a save is kept on this device. */
   | { readonly kind: 'ready'; readonly screening: OutreachScreening | null; readonly offline?: true }
 
+/** What Outreach offered with a read: the health check fields added since 0118, and the sensitive tests switched on. */
+interface Offered {
+  readonly fields: ScreeningOffers
+  readonly sensitiveTests: readonly string[]
+}
+/** What an Outreach answer offers, of what this page knows; none when it says nothing (an older Outreach). */
+function offeredIn(answer: { readonly screening: OutreachScreening | null; readonly offers?: { readonly fields?: unknown; readonly sensitiveTests?: unknown } } | null | undefined): Offered {
+  const fields = knownOffers(Array.isArray(answer?.offers?.fields) ? answer.offers.fields as unknown[] : [])
+  // A saved screening carrying a field means Outreach holds it.
+  for (const field of offersOf(answer?.screening)) if (!fields.includes(field)) fields.push(field)
+  const tests = Array.isArray(answer?.offers?.sensitiveTests) ? answer.offers.sensitiveTests as unknown[] : []
+  return { fields: knownOffers(fields), sensitiveTests: SENSITIVE_TEST_CODES.filter(code => tests.includes(code)) }
+}
+
 /** The health checks kept on this device for the registration on screen. */
 interface Kept {
   readonly entryId: string
@@ -152,11 +184,28 @@ interface Kept {
  * The checks this page last read for each registration, with when: shown when it is opened again with no signal. In
  * this page's memory only, never in storage, and forgotten on sign-out or when another account signs in.
  */
-const lastRead = new Map<string, { readonly screening: OutreachScreening | null; readonly readAt: string }>()
+const lastRead = new Map<string, { readonly screening: OutreachScreening | null; readonly readAt: string; readonly offers?: Offered }>()
 const readKey = (accountId: string, facilityId: string, caseId: string) => `${accountId}\u0000${facilityId}\u0000${caseId}`
 // Counted each time this tab's outreach work is forgotten (sign-out): a save still waiting then never keeps anything.
 let forgotten = 0
-onForgetOutreachTab(() => { lastRead.clear(); forgotten += 1 })
+/*
+ * The sensitive tests Outreach last offered this account at each facility (codes only, never a result): with no signal on
+ * Health ID Outreach's own site the section is still drawn, and its results kept on the phone until sent. In this page's
+ * memory only, forgotten on sign-out.
+ */
+const sensitiveOffered = new Map<string, readonly string[]>()
+const offeredKey = (accountId: string, facilityId: string) => `${accountId}\u0000${facilityId}`
+onForgetOutreachTab(() => { lastRead.clear(); sensitiveOffered.clear(); forgotten += 1 })
+
+/** The sensitive tests Outreach last offered this account at a facility this session (codes only), for "No signal" mode's facts. */
+export function sensitiveOfferedFor(accountId: string, facilityId: string): readonly string[] | undefined {
+  return sensitiveOffered.get(offeredKey(accountId, facilityId))
+}
+
+/** Whether sensitive results saved with no signal are kept on this device: on Health ID Outreach's own site only (the phones). */
+export function sensitiveKeptOnThisSite(hostname = typeof window === 'undefined' ? '' : window.location.hostname): boolean {
+  return offlineShellSite(hostname) === 'outreach'
+}
 
 /** How long a save waits, a second at a time, while another sender has what is kept here, before it says so. */
 export const KEEP_WAIT_TRIES = 30
@@ -168,7 +217,6 @@ export function forgetLastReadChecks(): void {
 
 const GLUCOSE_UNITS = [{ value: 'mmol/L', label: 'mmol/L' }, { value: 'mg/dL', label: 'mg/dL' }] as const
 const YES_NO = [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }] as const
-const GENOTYPE_CHOICES = GENOTYPES.map(value => ({ value, label: value }))
 const BLOOD_GROUP_CHOICES = BLOOD_GROUPS.map(value => ({ value, label: value }))
 
 /** One group of the form, headed for a screen reader and a quick glance. */
@@ -197,7 +245,8 @@ export interface PendingRegistrationRef {
   readonly temporaryPatientId: string
 }
 
-export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, onSaved, accountId, keepOffline = false, personName = '' }: {
+export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, sex, onSaved, accountId, keepOffline = false, personName = '', knownFields,
+  knownSensitiveTests, keepSensitive = sensitiveKeptOnThisSite() }: {
   readonly facilityId: string
   /** The registration Health ID holds; or `pending`, one still waiting on this device. */
   readonly caseId?: string
@@ -206,6 +255,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   readonly canWrite: boolean
   /** The person's age, when known: the weight-and-height check is for adults (a newborn's BMI can be under 10). */
   readonly ageYears?: number
+  /** The person's sex as registered: a pregnancy test is offered only for a female. */
+  readonly sex?: string
   /** Told once checks are saved, so the registration is read again (its "Health checks recorded", and the slip's line). */
   readonly onSaved?: () => void
   /** The account, where the page has no session to read it from ("No signal" mode). */
@@ -217,6 +268,18 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   readonly keepOffline?: boolean
   /** The person's name, kept with checks saved on this device (for the list there, and the sign-out question). */
   readonly personName?: string
+  /**
+   * The health check fields added since 0118 that Outreach offered, where the page knows them without a read ("No signal"
+   * mode's facts); otherwise what this session last read (outreachServed.ts).
+   */
+  readonly knownFields?: readonly string[]
+  /**
+   * The sensitive tests Outreach offered this account when last read, where the page has no session ("No signal" mode's
+   * facts, kept only on Health ID Outreach's own site and only for an account that could record them).
+   */
+  readonly knownSensitiveTests?: readonly string[]
+  /** Sensitive results saved with no signal are kept on this device (Health ID Outreach's own site; never the hospital EHR's). */
+  readonly keepSensitive?: boolean
 }) {
   const [read, setRead] = useState<Read>({ kind: 'loading' })
   const [form, setForm] = useState<ScreeningForm>(() => screeningForm(null))
@@ -232,6 +295,17 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   // The health checks kept on this device for this registration, and whether a sender has them just now.
   const [kept, setKept] = useState<Kept | null>(null)
   const [sending, setSending] = useState(false)
+  // What Outreach offers (0170 on): read with the checks; with no read (no signal, a registration still on this device),
+  // what this session last saw (outreachServed.ts, kept for "No signal" mode in offlineStart.ts). An older Outreach offers
+  // none, and the fields it does not take are not on the page.
+  const [offered, setOffered] = useState<Offered>(() => ({ fields: knownOffers(knownFields ?? outreachServed().screeningFields ?? []), sensitiveTests: [] }))
+  const offeredRef = useRef(offered)
+  offeredRef.current = offered
+  // The latest fields known without a read, for load (which must not change with them).
+  const knownFieldsRef = useRef(knownFields)
+  knownFieldsRef.current = knownFields
+  const knownSensitiveRef = useRef(knownSensitiveTests)
+  knownSensitiveRef.current = knownSensitiveTests
   // The save last sent, and its key: the same screening sent again (after a lost answer or no signal) reuses the key; any
   // other save gets a new one. Cleared once saved.
   const attempt = useRef<{ signature: string; key: string } | null>(null)
@@ -269,9 +343,12 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   formRef.current = form
   const focus = useFocusById()
   // Kept for this tab, by account, facility and registration: what was typed and not saved survives a reload.
-  const { actorId } = useDeptAccess()
+  const { actorId, permissions } = useDeptAccess()
   const account = accountId ?? actorId
   const keeps = keepOffline && Boolean(account) && canWrite
+  /** The sensitive tests known without a read: "No signal" mode's facts, else this session's last read here (Outreach's own site only). */
+  const sensitiveKnown = (): readonly string[] => (keepSensitive && keeps && account
+    ? SENSITIVE_TEST_CODES.filter(code => (knownSensitiveRef.current ?? sensitiveOffered.get(offeredKey(account, facilityId)) ?? []).includes(code)) : [])
   const subject = pending ? `pending-${pending.localCommandId}` : caseId ?? ''
   const target: HealthChecksTarget = pending ? { localCommandId: pending.localCommandId, temporaryPatientId: pending.temporaryPatientId } : { caseId: subject }
   const targetKey = JSON.stringify(target)
@@ -334,7 +411,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     if (outcome.kind === 'sent' || outcome.kind === 'clash') {
       const theirs = outcome.screening
       setRead({ kind: 'ready', screening: theirs })
-      if (account && caseId) lastRead.set(readKey(account, facilityId, caseId), { screening: theirs, readAt: new Date().toISOString() })
+      if (account && caseId) lastRead.set(readKey(account, facilityId, caseId), { screening: theirs, readAt: new Date().toISOString(), offers: offeredRef.current })
       base.current = screeningForm(theirs)
       baseInput.current = theirs ? screeningInputOf(theirs) : null
       baseVersion.current = theirs?.version ?? null
@@ -368,6 +445,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       baseVersion.current = null
       const [entry, durable] = keeps && account ? await Promise.all([healthChecksKeptFor(account, facilityId, target), checksKeptDurably()]) : [null, true]
       if (signal?.aborted) return undefined
+      setOffered({ fields: knownOffers(knownFieldsRef.current ?? outreachServed().screeningFields ?? []), sensitiveTests: sensitiveKnown() })
       setRead({ kind: 'ready', screening: null, offline: true })
       if (entry) showKept(entry, durable)
       else if (!keepForm) {
@@ -380,9 +458,15 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     try {
       const answer = await staffApi.outreachScreening(facilityId, subject, signal)
       const screening = answer?.screening ?? null
-      if (account) lastRead.set(readKey(account, facilityId, subject), { screening, readAt: new Date().toISOString() })
+      const offers = offeredIn(answer)
+      // Only the health check fields are remembered for the session (and for "No signal" mode): never the sensitive tests.
+      if (answer?.offers) noteScreeningOffers(offers.fields)
+      // The sensitive tests offered: codes only, in this page's memory (drawn with no signal on Health ID Outreach's site).
+      if (answer?.offers && account) sensitiveOffered.set(offeredKey(account, facilityId), offers.sensitiveTests)
+      if (account) lastRead.set(readKey(account, facilityId, subject), { screening, readAt: new Date().toISOString(), offers })
       const [entry, durable] = keeps && account && !keepForm ? await Promise.all([healthChecksKeptFor(account, facilityId, target), checksKeptDurably()]) : [null, true]
       if (signal?.aborted) return undefined
+      setOffered(offers)
       setRead({ kind: 'ready', screening })
       base.current = screeningForm(screening)
       baseInput.current = screening ? screeningInputOf(screening) : null
@@ -432,6 +516,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         const cached = lastRead.get(readKey(account, facilityId, subject))
         const [entry, durable] = await Promise.all([healthChecksKeptFor(account, facilityId, target), checksKeptDurably()])
         if (signal?.aborted) return undefined
+        setOffered(cached?.offers ?? { fields: knownOffers(knownFieldsRef.current ?? outreachServed().screeningFields ?? []), sensitiveTests: sensitiveKnown() })
         setRead({ kind: 'ready', screening: cached?.screening ?? null, offline: true })
         if (entry) {
           base.current = entry.base ? formOfInput(entry.base) : screeningForm(null)
@@ -561,8 +646,11 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     setReloadError('')
     setBusy(true)
     let theirs: OutreachScreening | null
+    let offers: Offered
     try {
-      theirs = (await staffApi.outreachScreening(facilityId, subject))?.screening ?? null
+      const answer = await staffApi.outreachScreening(facilityId, subject)
+      theirs = answer?.screening ?? null
+      offers = offeredIn(answer)
     } catch (caught) {
       // Nothing is replaced: the typing, and the way to try again, stay on the page.
       setReloadError(noSignal(caught) ? SCREENING_RELOAD_OFFLINE : errorText(caught, SCREENING_NOT_LOADED))
@@ -572,8 +660,9 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       setBusy(false)
     }
     setConflict(false)
+    setOffered(offers)
     setRead({ kind: 'ready', screening: theirs })
-    if (account) lastRead.set(readKey(account, facilityId, subject), { screening: theirs, readAt: new Date().toISOString() })
+    if (account) lastRead.set(readKey(account, facilityId, subject), { screening: theirs, readAt: new Date().toISOString(), offers })
     base.current = screeningForm(theirs)
     baseInput.current = theirs ? screeningInputOf(theirs) : null
     baseVersion.current = theirs?.version ?? null
@@ -614,7 +703,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     setConflict(false)
     setReloadError('')
     setNotice('')
-    const { input: whole, errors, empty: nothing } = checkScreening(form)
+    const { input: whole, errors, empty: nothing } = checkScreening(form, offered.fields)
     let input = whole
     let empty = nothing
     leftOut.current = null
@@ -624,7 +713,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       const saved = baseInput.current
       const partial = withUnfinishedLeftOut(whole, errors, saved)
       const recorded = Object.values(partial.input).some(value => value !== null && value !== false)
-      if (!recorded || (saved && JSON.stringify(partial.input) === JSON.stringify(saved))) { refuse(errors); return }
+      if (!recorded || (saved && sameInput(partial.input, saved))) { refuse(errors); return }
       input = partial.input
       empty = false
       leftOut.current = { form, left: partial.left, errors }
@@ -721,13 +810,13 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       }
       setBusy(false)
       unsure.current = null
-      const held = current ? checkScreening(screeningForm(current)).input : null
-      if (current && (current.version ?? 0) !== (previous.version ?? 0) && JSON.stringify(held) === JSON.stringify(previous.input)) {
+      const held = current ? screeningInputOf(current) : null
+      if (current && (current.version ?? 0) !== (previous.version ?? 0) && sameInput(held, previous.input)) {
         setRead({ kind: 'ready', screening: current })
         base.current = screeningForm(current)
         baseInput.current = held
         baseVersion.current = current.version
-        if (JSON.stringify(held) === JSON.stringify(input)) { setForm(base.current); setNotice(SCREENING_SAVED); onSaved?.(); return }
+        if (sameInput(held, input)) { setForm(base.current); setNotice(SCREENING_SAVED); onSaved?.(); return }
         version = current.version
       }
     }
@@ -740,7 +829,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       attempt.current = null
       unsure.current = null
       setRead({ kind: 'ready', screening: answer.screening })
-      if (account) lastRead.set(readKey(account, facilityId, subject), { screening: answer.screening, readAt: new Date().toISOString() })
+      if (account) lastRead.set(readKey(account, facilityId, subject), { screening: answer.screening, readAt: new Date().toISOString(), offers: offeredRef.current })
       base.current = screeningForm(answer.screening)
       baseInput.current = screeningInputOf(answer.screening)
       baseVersion.current = answer.screening.version
@@ -807,7 +896,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   const field = (key: ScreeningField) => ({ error: problems.errors[key], alert: problems.alert === key, seq: problems.seq })
   const control = (key: ScreeningField, hint = false) => controlProps(id(key), problems.errors[key], hint)
   const readOnly = !canWrite || busy || sending
-  const numberInput = (key: 'bpSystolic' | 'bpDiastolic' | 'pulseBpm' | 'temperatureC' | 'weightKg' | 'heightCm' | 'glucoseValue', decimals: boolean, hint = false) => (
+  const numberInput = (key: 'bpSystolic' | 'bpDiastolic' | 'pulseBpm' | 'respiratoryRate' | 'spo2Percent' | 'temperatureC' | 'weightKg' | 'heightCm' | 'glucoseValue'
+    | 'cholesterolValue' | 'haemoglobinGDl' | 'pcvPercent', decimals: boolean, hint = false) => (
     <EhrInput name={key} value={form[key]} readOnly={readOnly} inputMode={decimals ? 'decimal' : 'numeric'} autoComplete="off" maxLength={7}
       onChange={event => update(key, event.target.value)} {...control(key, hint)}
       onBlur={key === 'heightCm' ? event => {
@@ -819,7 +909,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         if (/^\d{1,4}\.\d+$/.test(typed) && rounded >= 30 && rounded <= 250) update('heightCm', String(rounded))
       } : undefined} />
   )
-  const choice = <K extends 'glucoseUnit' | 'glucoseTiming' | 'malariaRdt' | 'genotype' | 'bloodGroup' | 'hearingLeft' | 'hearingRight' | 'seenByClinician' | 'referred'>(
+  const choice = <K extends 'glucoseUnit' | 'glucoseTiming' | 'glucoseMeterLimit' | 'cholesterolUnit' | 'cholesterolMeterLimit' | 'haemoglobinMeterLimit' | 'urineProtein'
+    | 'urineGlucose' | 'malariaRdt' | 'bloodGroup' | 'hearingLeft' | 'hearingRight' | 'seenByClinician' | 'referred'>(
     key: K, options: ReadonlyArray<{ readonly value: string; readonly label: string }>) => (
     <EhrSelect name={key} value={form[key]} disabled={!canWrite || busy || sending} onChange={event => update(key, event.target.value as ScreeningForm[K])} {...control(key)}>
       <option value="">Not recorded</option>
@@ -829,6 +920,12 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   const bmi = bmiOf(form)
   const bmiImplausible = (ageYears === undefined || ageYears >= 18) && implausibleBmi(form)
   const saved = read.kind === 'ready' ? read.screening : null
+  const offers = new Set<string>(offered.fields)
+  const has = (key: string) => offers.has(key)
+  // The prompts for what is typed (never saved), judged by the person's age and sex as registered.
+  const findings = canWrite ? screeningFindings(form, { ageYears, sex }) : []
+  const referNow = findings.filter(finding => finding.level === 'refer')
+  const flagged = findings.filter(finding => finding.level === 'flag')
 
   let body: ReactNode
   if (read.kind === 'loading') body = <p role="status" className="m-0 text-body text-ink-3">Loading health checks…</p>
@@ -846,6 +943,10 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
             <OutreachField id={id('bpSystolic')} label="Blood pressure, top number" hint="mmHg, like 120." {...field('bpSystolic')}>{numberInput('bpSystolic', false, true)}</OutreachField>
             <OutreachField id={id('bpDiastolic')} label="Blood pressure, bottom number" hint="mmHg, like 80." {...field('bpDiastolic')}>{numberInput('bpDiastolic', false, true)}</OutreachField>
             <OutreachField id={id('pulseBpm')} label="Pulse" hint="Beats a minute." {...field('pulseBpm')}>{numberInput('pulseBpm', false, true)}</OutreachField>
+            {has('respiratoryRate') ? <OutreachField id={id('respiratoryRate')} label="Breathing rate" hint={BREATHING_HINT} {...field('respiratoryRate')}>
+              {numberInput('respiratoryRate', false, true)}</OutreachField> : null}
+            {has('spo2Percent') ? <OutreachField id={id('spo2Percent')} label="Oxygen level (SpO2 %)" hint={SPO2_HINT} {...field('spo2Percent')}>
+              {numberInput('spo2Percent', false, true)}</OutreachField> : null}
             <OutreachField id={id('temperatureC')} label="Temperature" hint="°C, like 36.8." {...field('temperatureC')}>{numberInput('temperatureC', true, true)}</OutreachField>
             <OutreachField id={id('weightKg')} label="Weight" hint="kg, like 64.5." {...field('weightKg')}>{numberInput('weightKg', true, true)}</OutreachField>
             <OutreachField id={id('heightCm')} label="Height" hint="Whole centimetres, like 165." {...field('heightCm')}>{numberInput('heightCm', false, true)}</OutreachField>
@@ -855,19 +956,64 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         </Group>
         <Group id={id('glucose')} title="Blood sugar">
           <div className="grid gap-3 @md:grid-cols-3">
-            <OutreachField id={id('glucoseValue')} label="Reading" hint={GLUCOSE_HINT} {...field('glucoseValue')}>{numberInput('glucoseValue', true, true)}</OutreachField>
+            <OutreachField id={id('glucoseValue')} label="Reading" hint={has('glucoseMeterLimit') ? GLUCOSE_METER_HINT : GLUCOSE_HINT} {...field('glucoseValue')}>
+              {numberInput('glucoseValue', true, true)}</OutreachField>
             <OutreachField id={id('glucoseUnit')} label="Unit" {...field('glucoseUnit')}>{choice('glucoseUnit', GLUCOSE_UNITS)}</OutreachField>
             <OutreachField id={id('glucoseTiming')} label="Fasting or random" {...field('glucoseTiming')}>{choice('glucoseTiming', GLUCOSE_TIMINGS)}</OutreachField>
           </div>
+          {has('glucoseMeterLimit') ? <OutreachField id={id('glucoseMeterLimit')} label="Blood sugar meter showed LO or HI" hint={METER_LIMIT_HINT} {...field('glucoseMeterLimit')}>
+            {choice('glucoseMeterLimit', METER_LIMITS)}</OutreachField> : null}
         </Group>
-        {/* A prompt, not a diagnosis, and never saved: shown while a reading typed is outside the usual range. */}
-        <div aria-live="polite">{canWrite && outsideUsualRange(form) ? <Alert intent="warning" live={false} title={SEE_CLINICIAN}>{null}</Alert> : null}</div>
+        {has('cholesterolValue') ? (
+          <Group id={id('cholesterol')} title="Cholesterol">
+            <div className="grid gap-3 @md:grid-cols-2">
+              <OutreachField id={id('cholesterolValue')} label="Cholesterol reading" hint={CHOLESTEROL_HINT} {...field('cholesterolValue')}>{numberInput('cholesterolValue', true, true)}</OutreachField>
+              <OutreachField id={id('cholesterolUnit')} label="Cholesterol unit" {...field('cholesterolUnit')}>{choice('cholesterolUnit', CHOLESTEROL_UNITS)}</OutreachField>
+            </div>
+            {has('cholesterolMeterLimit') ? <OutreachField id={id('cholesterolMeterLimit')} label="Cholesterol meter showed LO or HI" hint={METER_LIMIT_HINT}
+              {...field('cholesterolMeterLimit')}>{choice('cholesterolMeterLimit', METER_LIMITS)}</OutreachField> : null}
+          </Group>
+        ) : null}
+        {has('haemoglobinGDl') || has('pcvPercent') ? (
+          <Group id={id('blood-count')} title="Haemoglobin or PCV">
+            <p className="m-0 text-body text-ink-2">{BLOOD_COUNT_HINT}</p>
+            <div className="grid grid-cols-2 gap-3">
+              {has('haemoglobinGDl') ? <OutreachField id={id('haemoglobinGDl')} label="Haemoglobin (g/dL)" hint="Like 12.5." {...field('haemoglobinGDl')}>
+                {numberInput('haemoglobinGDl', true, true)}</OutreachField> : null}
+              {has('pcvPercent') ? <OutreachField id={id('pcvPercent')} label="PCV (%)" hint="Whole numbers, like 36." {...field('pcvPercent')}>
+                {numberInput('pcvPercent', false, true)}</OutreachField> : null}
+            </div>
+            {has('haemoglobinMeterLimit') ? <OutreachField id={id('haemoglobinMeterLimit')} label="Haemoglobin meter showed LO or HI" hint={METER_LIMIT_HINT}
+              {...field('haemoglobinMeterLimit')}>{choice('haemoglobinMeterLimit', METER_LIMITS)}</OutreachField> : null}
+          </Group>
+        ) : null}
+        {has('urineProtein') || has('urineGlucose') ? (
+          <Group id={id('urine')} title="Urine test (dipstick)">
+            <div className="grid grid-cols-2 gap-3">
+              {has('urineProtein') ? <OutreachField id={id('urineProtein')} label="Urine protein" {...field('urineProtein')}>{choice('urineProtein', URINE_DIPSTICK)}</OutreachField> : null}
+              {has('urineGlucose') ? <OutreachField id={id('urineGlucose')} label="Urine glucose" {...field('urineGlucose')}>{choice('urineGlucose', URINE_DIPSTICK)}</OutreachField> : null}
+            </div>
+          </Group>
+        ) : null}
+        {/* Prompts, not a diagnosis, and never saved: shown while a reading typed is outside the usual range. */}
+        <div aria-live="polite" className="flex flex-col gap-3">
+          {referNow.length ? (
+            <Alert intent="error" live={false} title={REFER_TODAY}>
+              <ul className="m-0 pl-5">{referNow.map(finding => <li key={finding.check}>{finding.text}</li>)}</ul>
+            </Alert>
+          ) : null}
+          {flagged.length ? (
+            <Alert intent="warning" live={false} title={SEE_CLINICIAN}>
+              <ul className="m-0 pl-5">{flagged.map(finding => <li key={finding.check}>{finding.text}</li>)}</ul>
+            </Alert>
+          ) : null}
+        </div>
         <Group id={id('malaria')} title="Malaria test">
           <OutreachField id={id('malariaRdt')} label="Malaria rapid test (RDT)" hint={MALARIA_HINT} {...field('malariaRdt')}>{choice('malariaRdt', MALARIA)}</OutreachField>
         </Group>
-        <Group id={id('blood-tests')} title="Genotype and blood group">
+        {/* Genotype is a sensitive test of its own since 0171 (SensitiveTests.tsx): only blood group stays here. */}
+        <Group id={id('blood-tests')} title="Blood group">
           <div className="grid grid-cols-2 gap-3">
-            <OutreachField id={id('genotype')} label="Genotype" {...field('genotype')}>{choice('genotype', GENOTYPE_CHOICES)}</OutreachField>
             <OutreachField id={id('bloodGroup')} label="Blood group" {...field('bloodGroup')}>{choice('bloodGroup', BLOOD_GROUP_CHOICES)}</OutreachField>
           </div>
         </Group>
@@ -878,7 +1024,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
           </div>
         </Group>
         <Group id={id('consultation')} title="Consultation">
-          <OutreachField id={id('mainComplaint')} label="Main complaint" hint="In their words. Up to 200 characters." {...field('mainComplaint')}>
+          <OutreachField id={id('mainComplaint')} label="Main complaint" hint={`In their words. Up to 200 characters. ${SENSITIVE_NOT_HERE}`} {...field('mainComplaint')}>
             <EhrInput name="mainComplaint" value={form.mainComplaint} readOnly={readOnly} maxLength={200} autoComplete="off"
               onChange={event => update('mainComplaint', event.target.value)} {...control('mainComplaint', true)} />
           </OutreachField>
@@ -889,7 +1035,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
                 onChange={event => update('clinicianName', event.target.value)} {...control('clinicianName')} />
             </OutreachField>
           ) : null}
-          <OutreachField id={id('outcome')} label="Outcome or advice" hint="Up to 500 characters." {...field('outcome')}>
+          <OutreachField id={id('outcome')} label="Outcome or advice" hint={`Up to 500 characters. ${SENSITIVE_NOT_HERE}`} {...field('outcome')}>
             <EhrTextarea name="outcome" value={form.outcome} readOnly={readOnly} rows={3} maxLength={500}
               onChange={event => update('outcome', event.target.value)} {...control('outcome', true)} />
           </OutreachField>
@@ -927,7 +1073,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         <Group id={id('referral')} title="Referral">
           <OutreachField id={id('referred')} label="Referred" {...field('referred')}>{choice('referred', YES_NO)}</OutreachField>
           {form.referred === 'yes' ? (
-            <OutreachField id={id('referredTo')} label="Referred to" hint="The hospital, clinic or service." {...field('referredTo')}>
+            <OutreachField id={id('referredTo')} label="Referred to" hint={`The hospital, clinic or service. ${SENSITIVE_NOT_HERE}`} {...field('referredTo')}>
               <EhrInput name="referredTo" value={form.referredTo} readOnly={readOnly} maxLength={200} autoComplete="off"
                 onChange={event => update('referredTo', event.target.value)} {...control('referredTo', true)} />
             </OutreachField>
@@ -947,7 +1093,17 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     )
   }
 
-  return (
+  // Sensitive tests (0171): their own section, only for a membership that may read them (or, in "No signal" mode, an
+  // account the facts say could record them), and only for the tests Outreach says are switched on. On Health ID
+  // Outreach's own site a save with no signal is kept on the phone, and a registration still on this device can have
+  // them too; on the hospital EHR's site they need signal (SensitiveTests.tsx).
+  const sensitiveOnDevice = keepSensitive && keeps
+  const canReadSensitive = permissions.includes('outreach.sensitive-test.read') || (sensitiveOnDevice && knownSensitiveTests !== undefined)
+  const canWriteSensitive = permissions.includes('outreach.sensitive-test.write') || (sensitiveOnDevice && knownSensitiveTests !== undefined)
+  const sensitiveTests = canReadSensitive && read.kind === 'ready' && !redacted && (caseId && !pending ? true : Boolean(pending) && sensitiveOnDevice)
+    ? offered.sensitiveTests : []
+
+  return (<>
     <Card aria-labelledby={headingId}>
       <CardHeader as="h2" titleId={headingId} icon={HeartPulse} iconTone="brand" title="Health checks"
         description={saved ? `Last saved ${dateText(saved.updatedAt || saved.recordedAt)}.` : 'Record any checks done today. Leave out what wasn’t done.'} />
@@ -957,7 +1113,11 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         {body}
       </div>
     </Card>
-  )
+    {sensitiveTests.length > 0 && (caseId || pending) ? (
+      <SensitiveTests key={`${facilityId}:${subject}`} facilityId={facilityId} caseId={pending ? undefined : caseId} pending={pending} tests={sensitiveTests}
+        sex={sex} ageYears={ageYears} canWrite={canWriteSensitive} accountId={account} keepOnDevice={sensitiveOnDevice} />
+    ) : null}
+  </>)
 }
 
 /**
@@ -965,16 +1125,23 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
  * with signal or none: kept on this device and sent straight after the registration. `accountId` where the page has no
  * session ("No signal" mode).
  */
-export function PendingHealthChecksPage({ facilityId, accountId, registration, onBack }: {
+export function PendingHealthChecksPage({ facilityId, accountId, registration, knownFields, knownSensitiveTests, keepSensitive, onBack }: {
   readonly facilityId: string
   readonly accountId?: string
-  readonly registration: PendingRegistrationRef & { readonly name: string; readonly ageYears?: number }
+  /** The health check fields Outreach offered when last read ("No signal" mode's facts). */
+  readonly knownFields?: readonly string[]
+  /** The sensitive tests Outreach offered when last read ("No signal" mode's facts, Health ID Outreach's own site only). */
+  readonly knownSensitiveTests?: readonly string[]
+  /** As HealthChecks' (this site's own by default). */
+  readonly keepSensitive?: boolean
+  readonly registration: PendingRegistrationRef & { readonly name: string; readonly ageYears?: number; readonly sex?: string }
   readonly onBack: () => void
 }) {
   return (
     <DeptPage title={registration.name} description="Health checks. Their registration is saved on this device, waiting to be sent."
       onBack={() => { if (leaveHealthChecks()) onBack() }}>
-      <HealthChecks facilityId={facilityId} accountId={accountId} canWrite keepOffline personName={registration.name} ageYears={registration.ageYears}
+      <HealthChecks facilityId={facilityId} accountId={accountId} canWrite keepOffline personName={registration.name} ageYears={registration.ageYears} sex={registration.sex}
+        knownFields={knownFields} knownSensitiveTests={knownSensitiveTests} {...(keepSensitive === undefined ? {} : { keepSensitive })}
         pending={{ localCommandId: registration.localCommandId, temporaryPatientId: registration.temporaryPatientId }} />
     </DeptPage>
   )

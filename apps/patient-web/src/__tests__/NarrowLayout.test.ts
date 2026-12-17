@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { valueAt } from './cssRules'
+import { parse, valueAt } from './cssRules'
 
 /**
  * jsdom lays nothing out, so these guard the stylesheet rules that keep the
@@ -109,6 +109,136 @@ describe('keyboard focus under the sticky headers', () => {
   it('keeps no space for a bottom menu on a computer, where there is none', () => {
     expect(valueAt(portalCss, 'html', 'scroll-padding-bottom', 1024)).toBeUndefined()
     expect(valueAt(portalCss, 'html', 'scroll-padding-bottom', DESKTOP)).toBeUndefined()
+  })
+})
+
+/**
+ * A form's buttons on a phone and the bars around them (outreach phone review, 17 Dec 2026, measured in Chromium at
+ * 360x740, 375x367 and 360x407 with the keyboard's height taken off, and 667x206 on its side). The parser reads widths
+ * only, so a rule for a short screen or a touch screen is found by its media condition (`inMedia`).
+ */
+const STICKY = "[data-form-actions='sticky']"
+const WITH_MENU = `:root:has([data-hid-bottom-nav]) ${STICKY}`
+const FORM_WITH_WAY_OUT = ":root:has(form [data-form-actions='sticky'] > :nth-child(2))"
+const SHORT_WIDE = '(pointer: coarse) and (max-height: 500px) and (min-width: 560px)'
+/** The value `selector` declares for `property` in a rule whose media condition includes `condition` (the last one). */
+function inMedia(css: string, condition: string, selector: string, property: string): string | undefined {
+  return parse(css)
+    .filter(rule => rule.context.some(prelude => prelude.includes(condition)) && rule.selectors.includes(selector))
+    .flatMap(rule => [...rule.body.matchAll(new RegExp(`(?:^|;|\\s)${property}\\s*:\\s*([^;]+)`, 'g'))].map(match => match[1]!.trim()))
+    .at(-1)
+}
+const px = (value: string | undefined) => Number.parseFloat(/(\d+)px/.exec(value ?? '')?.[1] ?? 'NaN')
+
+describe('a form\'s buttons on a phone', () => {
+  it.each([PHONE, 375, 639])('are one pinned row at %ipx: Cancel at its own width, Save filling the rest', width => {
+    expect(valueAt(portalCss, STICKY, 'position', width)).toBe('sticky')
+    expect(valueAt(portalCss, STICKY, 'flex-direction', width)).toBe('row')
+    expect(valueAt(portalCss, STICKY, 'flex-wrap', width)).toBe('wrap')
+    expect(valueAt(portalCss, `${STICKY} > *`, 'flex', width)).toBe('1 0 auto')
+    expect(valueAt(portalCss, `${STICKY} > :last-child`, 'flex', width)).toBe('999 1 0%')
+  })
+
+  it('leaves the buttons in the page from 640px (a row at the form\'s end), except on a phone on its side', () => {
+    const pinned = parse(portalCss).filter(rule => rule.selectors.includes(STICKY) && /position\s*:\s*sticky/.test(rule.body))
+    expect(pinned.map(rule => rule.context.join(' '))).toEqual(['@media (max-width: 639px)', `@media ${SHORT_WIDE}`])
+    expect(valueAt(portalCss, STICKY, 'flex-direction', DESKTOP)).toBeUndefined()
+  })
+
+  it('sits on top of the bottom menu where the menu shows, and at the foot of the screen where there is none', () => {
+    expect(valueAt(portalCss, STICKY, 'bottom', PHONE)).toBe('0')
+    expect(valueAt(portalCss, STICKY, 'padding', PHONE)).toContain('env(safe-area-inset-bottom)')
+    expect(valueAt(portalCss, WITH_MENU, 'bottom', PHONE)).toBe('calc(64px + env(safe-area-inset-bottom))')
+  })
+
+  it('has the screen to itself in a form that offers its own way out: the bottom menu steps aside, the bar goes to the foot', () => {
+    expect(valueAt(portalCss, `${FORM_WITH_WAY_OUT} [data-hid-bottom-nav]`, 'display', PHONE)).toBe('none')
+    expect(valueAt(portalCss, `${FORM_WITH_WAY_OUT} ${STICKY}`, 'bottom', PHONE)).toBe('0')
+    expect(valueAt(portalCss, `${FORM_WITH_WAY_OUT} .hid-chat-launcher`, 'bottom', PHONE)).toBe('max(16px, env(safe-area-inset-bottom))')
+    // From 640px the bar is not pinned, and the menu is the way about.
+    expect(valueAt(portalCss, `${FORM_WITH_WAY_OUT} [data-hid-bottom-nav]`, 'display', 640)).toBeUndefined()
+  })
+
+  it('on a phone on its side, reaches the screen\'s edges only as far as the page\'s own padding (no sideways scroll)', () => {
+    // AppShell's page is px-4 sm:px-6; "No signal" Outreach's <main> is p-4, where -1.5rem scrolled the page 8px sideways
+    // at 667x206 (scrollWidth 675).
+    const WIDE = '(pointer: coarse) and (max-height: 500px) and (min-width: 640px)'
+    expect(inMedia(portalCss, SHORT_WIDE, STICKY, 'margin-inline')).toBe('-1rem')
+    expect(inMedia(portalCss, WIDE, STICKY, 'margin-inline')).toBeUndefined()
+    expect(inMedia(portalCss, WIDE, `[data-hid-app-header] + * ${STICKY}`, 'margin-inline')).toBe('-1.5rem')
+    expect(inMedia(portalCss, WIDE, `[data-hid-app-header] + * ${STICKY}`, 'padding-inline')).toBe('1.5rem')
+  })
+
+  it('on a phone on its side, lets the header and the menu scroll away and keeps only the buttons pinned', () => {
+    expect(inMedia(portalCss, SHORT_WIDE, '[data-hid-app-header]', 'position')).toBe('static')
+    expect(inMedia(portalCss, SHORT_WIDE, '[data-hid-bottom-nav]', 'position')).toBe('static')
+    expect(inMedia(portalCss, SHORT_WIDE, STICKY, 'position')).toBe('sticky')
+    expect(inMedia(portalCss, SHORT_WIDE, WITH_MENU, 'bottom')).toBe('0')
+  })
+})
+
+describe('keyboard focus clear of what is pinned on a phone', () => {
+  it('clears the bar and the bottom menu together where both are pinned (73px + 64px)', () => {
+    expect(px(valueAt(portalCss, `:root:has(${STICKY})`, 'scroll-padding-bottom', PHONE))).toBeGreaterThanOrEqual(73 + 64 + 8)
+  })
+
+  it('clears the bar alone where the menu stepped aside, and no more, so a short screen keeps room for the field', () => {
+    const padding = px(valueAt(portalCss, FORM_WITH_WAY_OUT, 'scroll-padding-bottom', PHONE))
+    expect(padding).toBeGreaterThanOrEqual(73 + 8)
+    expect(padding).toBeLessThan(132)
+  })
+
+  it('on a phone on its side, keeps no room for a header that is no longer pinned', () => {
+    expect(inMedia(portalCss, SHORT_WIDE, ':root', 'scroll-padding-top')).toBe('8px')
+    expect(px(inMedia(portalCss, SHORT_WIDE, ':root', 'scroll-padding-bottom'))).toBeGreaterThanOrEqual(65 + 8)
+  })
+})
+
+describe('touch targets on a touch screen', () => {
+  it.each([
+    ['.hid-ehr .hid-ehr-button:not(.hid-ehr-icon-button)', 'min-height'],
+    ['.hid-ehr .hid-ehr-button.hid-ehr-button-sm:not(.hid-ehr-icon-button)', 'min-height'],
+    ['.hid-ehr :is(input, select).hid-ehr-control', 'min-height'],
+    ['.hid-ehr .hid-ehr-blue-check', 'min-height'],
+    ['[data-hid-menu-page] :is(a, button)', 'min-height'],
+    ['[data-hid-menu-page] :is(a, button)', 'min-width'],
+    ['.hid-ehr-blue-auth .auth-panel p a', 'min-height'],
+    ['.hid-ehr-blue-auth .auth-skin .auth-bar-link', 'height'],
+    ['.hid-ehr-blue-auth .auth-skin .auth-theme', 'height'],
+  ])('%s: %s 48px', (selector, property) => {
+    expect(inMedia(portalCss, '(pointer: coarse)', selector, property)).toBe('48px')
+  })
+
+  it('gives the header\'s 40px icon buttons a 48px hit area around them', () => {
+    // The hit area is placed against the button's padding box, inside its 1px border: -5px reaches 4px past the border
+    // on each side, so 40 + 4 + 4 = 48 (-4px made 46x46; measured with elementFromPoint in Chromium at 360x740).
+    for (const selector of ['.hid-ehr .hid-ehr-host-actions .hid-ehr-button::before', '.hid-ehr .hid-ehr-button.hid-ehr-icon-button:not(.hid-ehr-button-sm)::before']) {
+      expect(inMedia(portalCss, '(pointer: coarse)', selector, 'inset'), selector).toBe('-5px')
+    }
+  })
+
+  it('keeps the staff sign-in logo in proportion while its 48px neighbours take the room', () => {
+    // The theme switch grew from 32 to 48px wide; the logo (3.37:1, 26px tall) was squeezed to about 2.5:1 at 320px.
+    expect(inMedia(portalCss, '(pointer: coarse)', '.hid-ehr-blue-auth .auth-skin .auth-brand-mobile', 'flex-shrink')).toBe('0')
+    expect(inMedia(portalCss, '(pointer: coarse)', '.hid-ehr-blue-auth .auth-skin .auth-brand-mobile img', 'object-fit')).toBe('contain')
+  })
+})
+
+describe('tap feedback on a touch screen', () => {
+  it('shows no grey flash over what is tapped: links, buttons, labels and cards show their own pressed state', () => {
+    expect(valueAt(portalCss, ":where(a, button, label, summary, [role='button'])", '-webkit-tap-highlight-color', PHONE)).toBe('transparent')
+  })
+})
+
+describe('the page\'s viewport', () => {
+  const shell = readFileSync(resolve(here, '../../index.html'), 'utf8')
+
+  it('lets the keyboard cover the fixed bottom bars, as before (no interactive-widget=resizes-content)', () => {
+    // resizes-content would lift every fixed bar above Android's keyboard on every page this shell serves (the bottom
+    // menu, the patient portal's tab bar, ShareRecords' footer, a pinned Save bar above the menu), leaving about 206px of
+    // form on pharmacy Receive stock at 360x407. Only New registration and New campaign hide the menu for the form.
+    const viewport = /<meta name="viewport" content="([^"]+)"/.exec(shell)?.[1]
+    expect(viewport).toBe('width=device-width, initial-scale=1')
   })
 })
 

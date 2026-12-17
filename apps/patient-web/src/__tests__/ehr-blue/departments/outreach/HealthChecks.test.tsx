@@ -881,30 +881,31 @@ describe('Health checks saved anyway (owner, 14 Nov 2026: "without input info li
   })
 })
 
-describe('Genotype and blood group (owner, 14 Nov 2026), kept at the start of Outcome or advice', () => {
-  it('saves them as "Genotype: AS. Blood group: O+." before the advice, and reads them back into their boxes', async () => {
-    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { outcome: 'Genotype: AS. Blood group: O+. Drink water.' }) })
+describe('Blood group (owner, 14 Nov 2026), kept at the start of Outcome or advice; genotype is a sensitive test since 0171', () => {
+  it('saves "Blood group: O+." before the advice, reads it back into its box, and has no genotype choice', async () => {
+    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { outcome: 'Blood group: O+. Drink water.' }) })
     renderChecks()
     await waitFor(() => expect(saveButton()).toBeTruthy())
-    choose(/^Genotype/, 'AS')
+    expect(within(region()).queryByRole('combobox', { name: /^Genotype/ })).toBeNull()
     choose(/^Blood group/, 'O+')
     fireEvent.change(within(region()).getByRole('textbox', { name: /Outcome or advice/ }), { target: { value: 'Drink water.' } })
     await press(saveButton())
     await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
-    expect(api.saveOutreachScreening.mock.calls[0]![2].outcome).toBe('Genotype: AS. Blood group: O+. Drink water.')
-    await waitFor(() => expect((within(region()).getByRole('combobox', { name: /^Genotype/ }) as HTMLSelectElement).value).toBe('AS'))
-    expect((within(region()).getByRole('combobox', { name: /^Blood group/ }) as HTMLSelectElement).value).toBe('O+')
+    expect(api.saveOutreachScreening.mock.calls[0]![2].outcome).toBe('Blood group: O+. Drink water.')
+    await waitFor(() => expect((within(region()).getByRole('combobox', { name: /^Blood group/ }) as HTMLSelectElement).value).toBe('O+'))
     expect((within(region()).getByRole('textbox', { name: /Outcome or advice/ }) as HTMLTextAreaElement).value).toBe('Drink water.')
   })
 
-  it('saves a genotype alone, with no other health check', async () => {
-    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { outcome: 'Genotype: SS.' }) })
+  it('keeps a genotype written before this release in Outcome or advice as text, and writes it back as it was', async () => {
+    api.outreachScreening.mockResolvedValue({ screening: saved(1, { outcome: 'Genotype: AS. Blood group: O+. Drink water.' }) })
+    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(2, { outcome: 'Genotype: AS. Blood group: O+. Drink water.', pulseBpm: 70 }) })
     renderChecks()
-    await waitFor(() => expect(saveButton()).toBeTruthy())
-    choose(/^Genotype/, 'SS')
+    await waitFor(() => expect((within(region()).getByRole('combobox', { name: /^Blood group/ }) as HTMLSelectElement).value).toBe('O+'))
+    expect((within(region()).getByRole('textbox', { name: /Outcome or advice/ }) as HTMLTextAreaElement).value).toBe('Genotype: AS. Drink water.')
+    type(/^Pulse/, '70')
     await press(saveButton())
     await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
-    expect(api.saveOutreachScreening.mock.calls[0]![2].outcome).toBe('Genotype: SS.')
+    expect(api.saveOutreachScreening.mock.calls[0]![2].outcome).toBe('Genotype: AS. Blood group: O+. Drink water.')
   })
 })
 

@@ -1647,6 +1647,8 @@ describe('Outreach home on a phone', () => {
     await openNew()
     const formArrow = screen.getAllByRole('button', { name: 'Back to list' }).find(button => button.getAttribute('aria-label'))!
     expect(formArrow.className.split(' ')).toEqual(expect.arrayContaining(['size-12', '@xl:size-11']))
+    // On any touch screen, a wide one too, at least 48px, as every button there (round 1).
+    expect(formArrow.className.split(' ')).toEqual(expect.arrayContaining(['pointer-coarse:min-h-12', 'pointer-coarse:min-w-12']))
     // On a registration or a campaign (the EHR's own arrow): departments.css, under Outreach only.
     await press(screen.getByRole('button', { name: 'Cancel' }))
     await press(within(await casesList()).getAllByRole('button')[0]!)

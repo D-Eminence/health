@@ -1814,6 +1814,20 @@ export type OutreachGlucoseTiming = 'fasting' | 'random'
 export type OutreachMalariaRdt = 'positive' | 'negative' | 'not_done'
 export type OutreachHearing = 'pass' | 'refer' | 'not_done'
 export interface OutreachMedicineGiven { name: string; dose?: string | null }
+/** A urine dipstick's reading for protein or glucose (outreach-api 0170): negative, trace, + to ++++, or not done. */
+export type OutreachUrineDipstick = 'negative' | 'trace' | 'plus1' | 'plus2' | 'plus3' | 'plus4' | 'not_done'
+/** A cholesterol reading's unit (outreach-api 0170). */
+export type OutreachCholesterolUnit = 'mmol/L' | 'mg/dL'
+/** A meter that showed LO or HI instead of a number (0170): below or above its range, never a made-up number. */
+export type OutreachMeterLimit = 'below' | 'above'
+
+/**
+ * The health checks outreach-api 0170 added, by their keys. Outreach names those it takes in the screening read's
+ * `offers.fields`; a key it does not name is never sent (an older Outreach refuses keys it does not know). A key left out
+ * of a save means "unchanged": an older page's save never clears them.
+ */
+export type OutreachScreeningNewField = 'respiratoryRate' | 'spo2Percent' | 'haemoglobinGDl' | 'haemoglobinMeterLimit' | 'pcvPercent'
+  | 'urineProtein' | 'urineGlucose' | 'cholesterolValue' | 'cholesterolUnit' | 'cholesterolMeterLimit' | 'glucoseMeterLimit'
 
 /**
  * A registration's health checks as outreach-api 0118 takes them: the whole screening each time, null for anything not
@@ -1840,6 +1854,36 @@ export interface OutreachScreeningInput {
   medicinesGiven: OutreachMedicineGiven[] | null
   referred: boolean | null
   referredTo: string | null
+  /** Breaths a minute, 4 to 100, counted for a full minute (0170). This and the keys below are sent only when offered. */
+  respiratoryRate?: number | null
+  /** Oxygen saturation, 50 to 100 % (0170). */
+  spo2Percent?: number | null
+  /** Haemoglobin, 2.0 to 25.0 g/dL (0170); or haemoglobinMeterLimit, never both. */
+  haemoglobinGDl?: number | null
+  haemoglobinMeterLimit?: OutreachMeterLimit | null
+  /** Packed cell volume, 6 to 75 % (0170). */
+  pcvPercent?: number | null
+  urineProtein?: OutreachUrineDipstick | null
+  urineGlucose?: OutreachUrineDipstick | null
+  /**
+   * Total cholesterol with its unit (mmol/L 1.0 to 20.0, mg/dL 39 to 770), both or neither; or cholesterolMeterLimit
+   * instead of a reading, its unit then not needed (0170).
+   */
+  cholesterolValue?: number | null
+  cholesterolUnit?: OutreachCholesterolUnit | null
+  cholesterolMeterLimit?: OutreachMeterLimit | null
+  /** The blood sugar meter showed LO or HI (0170): instead of glucoseValue, never with it; its timing is still recorded. */
+  glucoseMeterLimit?: OutreachMeterLimit | null
+}
+
+/**
+ * What this Outreach takes, from the screening read (0170 on): the health check fields it added since 0118, and the
+ * sensitive tests switched on that this membership may read (outreach.sensitive-test.read; 0171). Absent from an older
+ * Outreach: then none of either.
+ */
+export interface OutreachScreeningOffers {
+  fields: string[]
+  sensitiveTests?: string[]
 }
 
 /** A saved screening: what was sent, and who saved it when, at its version (the ETag the next save sends as If-Match). */
@@ -1849,6 +1893,72 @@ export interface OutreachScreening extends OutreachScreeningInput {
   recordedAt: string
   recordedByMembershipId: string
   updatedAt: string
+}
+
+/**
+ * A sensitive test's code, as Outreach names those switched on at the facility (offers.sensitiveTests; outreach-api
+ * 0171): the HIV, hepatitis B (HBsAg), hepatitis C (anti-HCV), hepatitis A (IgM) and syphilis rapid tests, a urine
+ * pregnancy test, and a haemoglobin genotype (owner, 17 Dec 2026: "give genotype its own protected field").
+ */
+export type OutreachSensitiveTestCode = 'hiv' | 'hbsag' | 'anti_hcv' | 'anti_hav_igm' | 'syphilis' | 'pregnancy' | 'genotype'
+/** A rapid test's result (HIV, HBsAg, anti-HCV, anti-HAV IgM, syphilis): never "positive" (0171). */
+export type OutreachRapidTestResult = 'non_reactive' | 'reactive' | 'invalid' | 'not_done'
+/** A urine pregnancy test's result (0171). */
+export type OutreachPregnancyTestResult = 'positive' | 'negative' | 'invalid' | 'not_done'
+/** A haemoglobin genotype's result (0171). */
+export type OutreachGenotypeResult = 'AA' | 'AS' | 'AC' | 'SS' | 'SC' | 'CC' | 'invalid' | 'not_done'
+export type OutreachSensitiveTestResult = OutreachRapidTestResult | OutreachPregnancyTestResult | OutreachGenotypeResult
+/** Who agreed to a sensitive test: the person themselves, or their parent or guardian for them. */
+export type OutreachSensitiveConsentMethod = 'self' | 'guardian'
+
+/**
+ * One sensitive test's result on a registration (outreach-api 0171: one row per registration and test). `consented` is
+ * true for any result but not_done, and then `consentMethod` and `consentNoticeVersion` are given (null otherwise), with
+ * `guardianName` exactly when a guardian agreed. `hivPretestCounselled` is for HIV only (true for any HIV result but
+ * not_done; null for any other test). A reactive or positive result needs the result given in person, post-test
+ * counselling and where they were referred (not a genotype, which is never reactive). `testerName` always.
+ * For an HIV, syphilis, hepatitis B (HBsAg) or hepatitis C (anti-HCV) result other than not_done (the clinical lead's
+ * sign-off, 17 Dec 2026, blocking): `counsellorName`, who did the test and the counselling (may be the tester), and
+ * `testerTrained` true, that they are trained to test and counsel for it (for HIV, a trained HTS provider). A field
+ * and a tick on the result, not a role: any member who may record results records them. This page sends null for any
+ * other result; Outreach answers `testerTrained` false there. A 422 OUTREACH_SENSITIVE_TEST_INCOMPLETE names the test
+ * and the missing field in `details` ({ test, field }), never a value.
+ */
+export interface OutreachSensitiveTestInput {
+  test: OutreachSensitiveTestCode
+  result: OutreachSensitiveTestResult
+  consented: boolean
+  consentMethod: OutreachSensitiveConsentMethod | null
+  guardianName: string | null
+  hivPretestCounselled: boolean | null
+  repeatedAfterInvalid: boolean
+  resultGivenInPerson: boolean | null
+  posttestCounselled: boolean | null
+  referredTo: string | null
+  testerName: string
+  counsellorName: string | null
+  testerTrained: boolean | null
+  consentNoticeVersion: string | null
+}
+
+/** A saved sensitive test: what was sent, with its own version and when it was recorded and last changed. */
+export interface OutreachSensitiveTest extends OutreachSensitiveTestInput {
+  version?: number
+  recordedAt?: string
+  recordedByMembershipId?: string
+  updatedAt?: string
+}
+
+/**
+ * A registration's sensitive test results (outreach-api 0171): one entry per test recorded, at the set's version (the
+ * ETag the next save sends as If-Match). Kept apart from the health checks: read and written only with
+ * outreach.sensitive-test.read and .write, only for the tests on at the facility. Never exported, printed or put in a
+ * note; kept on a device only on Health ID Outreach's own site, until sent (sensitiveQueue.ts), never on the hospital EHR's.
+ */
+export interface OutreachSensitiveTests {
+  caseId?: string
+  version: number
+  tests: OutreachSensitiveTest[]
 }
 
 /** How the code for an assisted Health ID is sent (0119): email, or a text message (not available yet). */
@@ -3237,7 +3347,7 @@ export const staffApi = {
    * without the route answers 404 NOT_FOUND or API_ROUTE_NOT_FOUND, and the page then shows no Health checks section.
    */
   outreachScreening: (facilityId: string, caseId: string, signal?: AbortSignal) =>
-    client.get<{ screening: OutreachScreening | null }>(`/api/v1/outreach/registration-cases/${encodeURIComponent(caseId)}/screening`,
+    client.get<{ screening: OutreachScreening | null; offers?: OutreachScreeningOffers }>(`/api/v1/outreach/registration-cases/${encodeURIComponent(caseId)}/screening`,
       // Tried once for 10 s: a case opened with no signal says so quickly, and Try again is on the page.
       { headers: facilityHeaders(facilityId), signal, dedupe: false, retry: NO_RETRY, timeoutMs: OUTREACH_SCREENING_READ_TIMEOUT_MS }),
   /**
@@ -3251,6 +3361,29 @@ export const staffApi = {
       path: `/api/v1/outreach/registration-cases/${encodeURIComponent(caseId)}/screening`, body: input,
       headers: { ...facilityHeaders(facilityId), 'Idempotency-Key': write.idempotencyKey,
         ...(write.version !== undefined ? { 'If-Match': `"${write.version}"` } : {}) } }),
+
+  /**
+   * A registration's sensitive test results (outreach-api 0171): `{ sensitiveTests: { version, tests } | null, offers }`,
+   * null until any is saved. Read only with outreach.sensitive-test.read, and only where Outreach offers sensitive tests
+   * (the screening read's `offers.sensitiveTests`). Tried once, never kept: with no signal the hospital EHR's page says to
+   * use paper, and Health ID Outreach's own site keeps a save on the phone until sent (sensitiveQueue.ts).
+   */
+  outreachSensitiveTests: (facilityId: string, caseId: string, signal?: AbortSignal) =>
+    client.get<{ sensitiveTests: OutreachSensitiveTests | null; offers?: { sensitiveTests?: string[] } }>(`/api/v1/outreach/registration-cases/${encodeURIComponent(caseId)}/sensitive-tests`,
+      { headers: facilityHeaders(facilityId), signal, dedupe: false, retry: NO_RETRY, timeoutMs: OUTREACH_SCREENING_READ_TIMEOUT_MS }),
+  /**
+   * Saves the tests this save records or changes, each once (a stored test left out stays as it is: a result is never
+   * deleted, only changed or made not_done): 201 the first time (no If-Match; 409 OUTREACH_SENSITIVE_TESTS_EXIST when
+   * someone saved first), 200 after, against the set's version read (412 VERSION_CONFLICT when it changed since). The
+   * caller holds the Idempotency-Key, one per save attempt and the same on a retry of that attempt. A result for a test
+   * switched off at the facility is refused (OUTREACH_SENSITIVE_TEST_OFF).
+   */
+  saveOutreachSensitiveTests: (facilityId: string, caseId: string, tests: readonly OutreachSensitiveTestInput[],
+    write: { idempotencyKey: string; version?: number | null }) =>
+    client.request<{ sensitiveTests: OutreachSensitiveTests }>({ method: 'PUT',
+      path: `/api/v1/outreach/registration-cases/${encodeURIComponent(caseId)}/sensitive-tests`, body: { tests },
+      headers: { ...facilityHeaders(facilityId), 'Idempotency-Key': write.idempotencyKey,
+        ...(write.version !== undefined && write.version !== null ? { 'If-Match': `"${write.version}"` } : {}) } }),
 
   /**
    * Assisted Health ID (outreach-api 0119, proposed; each way ships on its own): a code sent to the email the person gives

@@ -160,3 +160,51 @@ export const CONSENT_METHODS: ReadonlyArray<{ readonly value: OutreachConsentMet
   { value: 'self_ticked', label: 'They read it themselves and agreed', hint: 'Let them read the notice on this screen.' },
   { value: 'guardian', label: 'Their parent or guardian agreed for them', hint: 'Needed for anyone under 18.' },
 ]
+
+/**
+ * The notice read to a person before any sensitive test at outreach (HIV, hepatitis A, B and C, syphilis, a pregnancy
+ * test, genotype; outreach-api 0171), recorded with each result as `consentNoticeVersion`. A draft: the clinical lead
+ * and the DPO approve its words (every test is on for every facility: the owner's decision of 17 Dec 2026, DPO signed;
+ * the DPO approved recording these results with these safeguards: a separate agreement for each test, seen only by the
+ * team that recorded them and clinicians, never exported, printed, put in a note, sent to the AI chat or to error
+ * reports). A change of words takes a new version: 2026-12-17b says "parent or legal guardian" (the clinical lead's
+ * sign-off, 17 Dec 2026), where 2026-12-17 said "parent or guardian"; Outreach takes any version.
+ */
+export const SENSITIVE_TEST_NOTICE_VERSION = 'outreach-sensitive-notice-2026-12-17b'
+
+/**
+ * The age below which a parent or legal guardian agrees to a sensitive test for the person: 18, the age of consent in
+ * the national HTS guideline (the clinical lead's review and sign-off, 17 Dec 2026: confirmed). A caregiver who isn't a
+ * legal guardian can't agree, and there is no "mature minor" exception: someone under 18 with no parent or legal guardian
+ * there is referred to an adolescent-friendly testing service instead.
+ */
+export const SENSITIVE_TEST_CONSENT_AGE = 18
+
+/** Under this age a pregnancy or STI result follows the facility's safeguarding policy (the clinical lead, 17 Dec 2026). */
+export const SAFEGUARDING_AGE = 18
+/** What the page says with such a result (the clinical lead, 17 Dec 2026). */
+export const SAFEGUARDING_TEXT = `They are under ${SAFEGUARDING_AGE}: follow your facility’s safeguarding policy for this result.`
+
+/** The sensitive tests, as the notice names them. */
+export const SENSITIVE_TEST_NAMES: Readonly<Record<'hiv' | 'hbsag' | 'anti_hcv' | 'anti_hav_igm' | 'syphilis' | 'pregnancy' | 'genotype', string>> = {
+  hiv: 'HIV', hbsag: 'hepatitis B', anti_hcv: 'hepatitis C', anti_hav_igm: 'hepatitis A', syphilis: 'syphilis', pregnancy: 'pregnancy',
+  genotype: 'your genotype (sickle cell)',
+}
+
+/** The notice's paragraphs, naming the tests offered today (in the order given). */
+export function sensitiveTestNotice(tests: readonly (keyof typeof SENSITIVE_TEST_NAMES)[]): readonly string[] {
+  const names = tests.map(test => SENSITIVE_TEST_NAMES[test])
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? ''
+  return [
+    `We can test you today for ${list}. Each test is your choice: we ask you about each one. You can say no to any of them, and saying no does not change any other care you get today.`,
+    'A rapid test is not a diagnosis. If a result needs another test or care, we tell you in person, and we tell you where to go.',
+    `If you are under ${SENSITIVE_TEST_CONSENT_AGE}, your parent or legal guardian agrees for you.`,
+    'Your results are kept on Health ID Outreach, apart from your other health checks. Only the team that recorded them and clinicians can see them. They are not printed on your slip, sent to you by text or email, or put in any list the team exports.',
+  ]
+}
+
+/** Who agreed to a sensitive test. */
+export const SENSITIVE_CONSENT_METHODS: ReadonlyArray<{ readonly value: 'self' | 'guardian'; readonly label: string }> = [
+  { value: 'self', label: 'They agreed themselves' },
+  { value: 'guardian', label: 'Their parent or legal guardian agreed' },
+]

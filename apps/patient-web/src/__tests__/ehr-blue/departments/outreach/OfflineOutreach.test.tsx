@@ -829,7 +829,7 @@ describe('the hospital EHR opened with no signal', () => {
       await screen.findByText(/No signal. You can keep registering/)
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign out of this device' })) })
       const question = await screen.findByRole('alertdialog', { name: 'Sign out?' })
-      await act(async () => { fireEvent.click(within(question).getByRole('button', { name: 'Sign out and delete them' })) })
+      await act(async () => { fireEvent.click(within(question).getByRole('button', { name: /^Sign out and delete / })) })
       expect(await screen.findByRole('heading', { level: 1, name: SIGNED_OUT_HERE }, { timeout: 5000 })).toBeTruthy()
       expect(await store.list()).toEqual([])
       expect(readOutreachSnapshot()).toBeNull()

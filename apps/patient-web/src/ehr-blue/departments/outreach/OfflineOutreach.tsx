@@ -100,15 +100,17 @@ export function OfflineOutreach({ snapshot, onSignal, onSignOut }: {
   return (<>
     {/* The same banner, with the same words, as the open workspace with no signal (staff/App.tsx); "this device" on the EHR's site. */}
     <NoSignalBanner>{signal ? SIGNAL_BACK : hospital ? NO_SIGNAL_DEVICE_TEXT : undefined}</NoSignalBanner>
-    <main className="hid-ehr-host min-h-dvh bg-canvas p-4 @container">
+    <main className="hid-ehr hid-ehr-host min-h-dvh bg-canvas p-4 @container">
       <div className="mx-auto flex max-w-3xl flex-col gap-4">
         <BrandLogo className="h-7 w-auto self-start" />
         {keptEntry ? (
           <KeptHealthChecksPage entry={keptEntry} {...keptChecksProps(keptEntry, queue.entries, queue.checks)} onBack={() => setView('list')}
             onMoved={to => { setNote({ text: checksMovedText(to.input.fullName), localCommandId: to.localCommandId, moved: true }); setView('list') }} />
         ) : typeof view === 'object' && 'localCommandId' in view ? (
-          <PendingHealthChecksPage facilityId={snapshot.facilityId} accountId={snapshot.actorId} onBack={() => setView('list')}
-            registration={{ localCommandId: view.localCommandId, temporaryPatientId: view.temporaryPatientId, name: view.input.fullName, ageYears: view.input.ageYears }} />
+          <PendingHealthChecksPage facilityId={snapshot.facilityId} accountId={snapshot.actorId} knownFields={snapshot.screeningOffers ?? []}
+            knownSensitiveTests={snapshot.sensitiveTests ?? []} onBack={() => setView('list')}
+            registration={{ localCommandId: view.localCommandId, temporaryPatientId: view.temporaryPatientId, name: view.input.fullName, ageYears: view.input.ageYears,
+              sex: view.input.sex }} />
         ) : view === 'new' ? (
           <OutreachNew facilityId={snapshot.facilityId} accountId={snapshot.actorId} showCampaign campaigns={campaigns} campaignsUnread={campaignsUnread} attempt={attempt} group={group} offline
             healthChecksServed={snapshot.healthChecksServed} onBack={() => setView('list')} onSending={() => setNote(null)} onCreated={() => setView('list')} />
@@ -123,8 +125,8 @@ export function OfflineOutreach({ snapshot, onSignal, onSignOut }: {
               {note && !note.moved && noted && addChecks ? <Button className="self-start" onClick={() => addChecks(noted)}>Add health checks</Button> : null}
               <OutreachQueuePanel entries={queue.entries} durable={queue.durable && queue.checksDurable} syncing={false} offline onSync={() => undefined}
                 onDiscard={id => void queue.discard(id)} checks={queue.checks} onAddChecks={addChecks} onDiscardChecks={id => void queue.discardChecks(id)}
-                onShowChecks={entry => setView({ kept: entry.entryId })} />
-              {queue.entries.length === 0 && queue.checks.length === 0 ? <p className="m-0 text-body text-ink-2">Nothing is waiting on this device.</p> : null}
+                onShowChecks={entry => setView({ kept: entry.entryId })} sensitive={queue.sensitive} />
+              {queue.entries.length === 0 && queue.checks.length === 0 && queue.sensitive.length === 0 ? <p className="m-0 text-body text-ink-2">Nothing is waiting on this device.</p> : null}
               <section aria-labelledby="outreach-offline-needs-heading">
                 <Card>
                   <CardHeader as="h2" icon={CloudOff} iconTone="warn" title="Needs signal" titleId="outreach-offline-needs-heading"

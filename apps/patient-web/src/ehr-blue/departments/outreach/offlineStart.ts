@@ -1,12 +1,17 @@
 import { offlineShellSite } from '../../../productHostname'
 import type { Facility, OutreachCampaign } from '../../../staff/api'
 import { isOutreachGroup } from './outreachRoles'
+import { knownOffers } from './screening'
+
+/** The sensitive tests a snapshot may name (codes only). */
+const SENSITIVE_CODES: readonly string[] = ['hiv', 'hbsag', 'anti_hcv', 'anti_hav_igm', 'syphilis', 'pregnancy', 'genotype']
+const knownSensitive = (codes: readonly unknown[]) => SENSITIVE_CODES.filter(code => codes.includes(code))
 
 /*
  * Outreach with no signal (owner, 13 November 2026): opening Outreach with no connection, the session can't be read,
  * so the last confirmed session's few facts needed to show Outreach are kept here: who the volunteer is (account id and
- * display name), their outreach group or hospital (id and name), whether Outreach takes the health check fields, and
- * the campaigns they may register people into, with their dates. Never a token, a cookie, a permission, an email
+ * display name), their outreach group or hospital (id and name), whether Outreach takes the health check fields (and
+ * which of those added since 0118 it offers), and the campaigns they may register people into, with their dates. Never a token, a cookie, a permission, an email
  * address or anything about a person registered. Kept on two sites only (offlineStartFor): Health ID Outreach's own,
  * for a member of an outreach group, and the hospital EHR's (owner, 14 December 2026: "yes make hospital EHR open
  * offline too"), for a member of a hospital's outreach team who may register people (outreach.registration.write) there.
@@ -52,6 +57,18 @@ export interface OutreachSnapshot {
   readonly facilityName: string
   /** Whether Outreach took the area field and the longer notes (OutreachNew's healthChecksServed). */
   readonly healthChecksServed: boolean
+  /**
+   * The health check fields added since 0118 that Outreach offered (the screening read's `offers.fields`), so a device
+   * that starts with no signal shows them. Absent from an older copy, or when no screening was read: then none are shown.
+   * Field names only; never the sensitive tests, which need signal.
+   */
+  readonly screeningOffers?: readonly string[]
+  /**
+   * The sensitive tests Outreach offered this account (the screening read's `offers.sensitiveTests`: codes only, never a
+   * result), kept on Health ID Outreach's own site only and only for an account that may record them, so "No signal" mode
+   * there can take results for a registration on the phone (kept until sent; owner, 17 Dec 2026). Absent: none.
+   */
+  readonly sensitiveTests?: readonly string[]
   /** The running or coming registration campaigns the volunteer is a member of. */
   readonly campaigns: readonly OfflineCampaign[]
   /**
@@ -93,6 +110,16 @@ function parse(raw: string | null, now: number): OutreachSnapshot | null {
   if (!(now - s.savedAt < SNAPSHOT_MAX_AGE_MS) || s.savedAt > now + 60_000) return null
   if (!text(s.actorId) || !text(s.facilityId) || !text(s.facilityName) || typeof s.displayName !== 'string' || s.displayName.length > LIMIT) return null
   if (typeof s.healthChecksServed !== 'boolean' || !Array.isArray(s.campaigns) || s.campaigns.length > 50) return null
+  let screeningOffers: string[] | undefined
+  if (s.screeningOffers !== undefined) {
+    if (!Array.isArray(s.screeningOffers) || s.screeningOffers.length > 20) return null
+    screeningOffers = knownOffers(s.screeningOffers as unknown[])
+  }
+  let sensitiveTests: string[] | undefined
+  if (s.sensitiveTests !== undefined) {
+    if (!Array.isArray(s.sensitiveTests) || s.sensitiveTests.length > 20) return null
+    sensitiveTests = knownSensitive(s.sensitiveTests as unknown[])
+  }
   const campaigns: OfflineCampaign[] = []
   for (const item of s.campaigns as unknown[]) {
     const c = (typeof item === 'object' && item !== null ? item : {}) as Record<string, unknown>
@@ -100,7 +127,9 @@ function parse(raw: string | null, now: number): OutreachSnapshot | null {
     campaigns.push({ id: c.id, name: c.name, startsAt: c.startsAt, endsAt: c.endsAt })
   }
   return { version: 1, savedAt: s.savedAt, actorId: s.actorId, displayName: s.displayName, facilityId: s.facilityId,
-    facilityName: s.facilityName, healthChecksServed: s.healthChecksServed, campaigns, ...(s.campaignsUnread === true ? { campaignsUnread: true } : {}) }
+    facilityName: s.facilityName, healthChecksServed: s.healthChecksServed, ...(screeningOffers ? { screeningOffers } : {}),
+    ...(sensitiveTests ? { sensitiveTests } : {}), campaigns,
+    ...(s.campaignsUnread === true ? { campaignsUnread: true } : {}) }
 }
 
 /**
@@ -140,12 +169,17 @@ export function offlineStartFacilityIds(facilities: readonly Pick<Facility, 'id'
 }
 
 /** The facts to keep from a confirmed session at an outreach group or a hospital's outreach team: only those listed above. */
-export function outreachSnapshotOf({ actorId, displayName, facilityId, facilityName, healthChecksServed, campaigns, pendingCampaignIds, now = Date.now() }: {
+export function outreachSnapshotOf({ actorId, displayName, facilityId, facilityName, healthChecksServed, screeningOffers, sensitiveTests, campaigns, pendingCampaignIds,
+  now = Date.now() }: {
   readonly actorId: string
   readonly displayName: string | undefined
   readonly facilityId: string
   readonly facilityName: string
   readonly healthChecksServed: boolean
+  /** The health check fields Outreach offered this session; undefined when no screening was read (the earlier copy's stay). */
+  readonly screeningOffers?: readonly string[]
+  /** The sensitive tests offered (codes only; Health ID Outreach's own site); undefined when not read (the earlier copy's stay). */
+  readonly sensitiveTests?: readonly string[]
   /**
    * Campaigns the volunteer is a member of; only running or coming registration campaigns are kept. Null while they
    * can't all be told yet (a campaign's members are still being read, or couldn't be): the facts then say the campaigns
@@ -159,6 +193,8 @@ export function outreachSnapshotOf({ actorId, displayName, facilityId, facilityN
   const facts = {
     version: 1 as const, savedAt: now, actorId, displayName: (displayName ?? '').slice(0, LIMIT), facilityId, facilityName: facilityName.slice(0, LIMIT),
     healthChecksServed,
+    ...(screeningOffers ? { screeningOffers: knownOffers(screeningOffers) } : {}),
+    ...(sensitiveTests ? { sensitiveTests: knownSensitive(sensitiveTests) } : {}),
   }
   if (campaigns === null) return { ...facts, campaigns: [], campaignsUnread: true }
   return {
@@ -184,7 +220,16 @@ export function saveOutreachSnapshot(snapshot: OutreachSnapshot, hostname = wind
   if (offlineShellSite(hostname) === null) return
   for (const store of stores()) {
     try {
-      const { pendingCampaignIds: pending, ...facts } = snapshot
+      const { pendingCampaignIds: pending, ...given } = snapshot
+      let facts: OutreachSnapshot = given
+      if (!given.screeningOffers || !given.sensitiveTests) {
+        // No screening read this session: what an earlier copy for the same volunteer and group kept stays.
+        const kept = parse(store.getItem(OUTREACH_SNAPSHOT_KEY), snapshot.savedAt)
+        if (kept && kept.actorId === given.actorId && kept.facilityId === given.facilityId) {
+          if (!given.screeningOffers && kept.screeningOffers) facts = { ...facts, screeningOffers: kept.screeningOffers }
+          if (!given.sensitiveTests && kept.sensitiveTests) facts = { ...facts, sensitiveTests: kept.sensitiveTests }
+        }
+      }
       let next: OutreachSnapshot = facts
       if (pending?.length) {
         // Some members reads have not answered: the campaigns confirmed now, and for the rest what was kept before.

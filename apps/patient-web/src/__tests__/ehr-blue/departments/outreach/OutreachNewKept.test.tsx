@@ -264,6 +264,9 @@ describe('a New registration half typed, at an outreach group', () => {
     const asked = screen.getByRole('dialog', { name: 'Discard this registration?' })
     expect(asked.getAttribute('aria-modal')).toBe('true')
     expect(within(asked).getByRole('button', { name: 'Keep it for later' })).toBeTruthy()
+    // "Keep typing" stays on the form (round 1), as closing it does; "Keep it for later" and "Discard" leave it.
+    expect(within(asked).getAllByRole('button').map(button => button.textContent).filter(name => name !== '')).toEqual(
+      expect.arrayContaining(['Keep typing', 'Discard', 'Keep it for later']))
     // Escape (or Close) answers neither: the form stays as typed, and focus goes back to Cancel.
     await act(async () => { fireEvent.keyDown(document, { key: 'Escape' }) })
     expect(screen.queryByRole('dialog')).toBeNull()

@@ -436,14 +436,14 @@ describe('registering someone at an outreach group', () => {
   it('keeps notes to 1000 characters, with health check results kept out of them', async () => {
     api.outreachCases.mockResolvedValue([{ ...pending('case-0', 'Ada Obi'), hasScreening: false }])
     await openNewRegistration()
-    expect(document.body.textContent).toContain('Health check results go in Health checks once the registration is sent, not here.')
+    expect(document.body.textContent).toContain('Health check results go in Health checks once the registration is sent, not here. Don’t write test results like HIV, hepatitis or genotype here.')
     const notes = screen.getByRole('textbox', { name: /Notes for the team/ }) as HTMLTextAreaElement
     expect(notes.maxLength).toBe(1000)
     fireEvent.change(notes, { target: { value: 'x'.repeat(1001) } })
     fillPerson()
     await press(screen.getByRole('radio', { name: /They read it themselves and agreed/ }))
     await press(screen.getByRole('button', { name: 'Save registration' }))
-    expect(screen.getByText('Keep notes to 1000 characters. Record health check results in Health checks, not in the notes.')).toBeTruthy()
+    expect(screen.getByText('Keep notes to 1000 characters. Record health check results in Health checks, not in the notes. Don’t write test results like HIV, hepatitis or genotype here.')).toBeTruthy()
     expect(api.createOutreachCase).not.toHaveBeenCalled()
   })
 

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MutableRefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MutableRefObject } from 'react'
 import { isHidApiError, isStoppedRequest } from '@hid/http'
 import { EhrInput, EhrSelect, EhrTextarea } from '@hid/ui/ehr'
 import { FormActions, FormPage, Step } from '../../../kasuwa/parts'
@@ -12,6 +12,7 @@ import { useFocusById } from '../../../staff/focus'
 import { keepNewRegistration, newRegistrationToContinue, type NewRegistrationDraft, type NewRegistrationPlace } from './tabMemory'
 import { useLeaveGuard, type LeaveGuard } from './outreachHistory'
 import { errorText } from '../parts/errors'
+import { SENSITIVE_NOT_HERE } from './screening'
 import {
   AGE_RANGE, AT_LEAST_THREE, campaignRefusedText, COMPLETE_FIELD, controlProps, CREATE_FAILED, ErrorBox, OutreachField, outreachPhoneAccepted,
   PHONE_FORMAT, PHONE_HINT, RETRY_NOTE, type CampaignsUnread, type FieldErrors,
@@ -85,6 +86,34 @@ export const KEPT_REPLACES = 'Only one is kept: keeping this one deletes the reg
 const KEPT_FIELDS = ['guardianName', 'fullName', 'sex', 'ageYears', 'phone', 'area', 'campaignId', 'operationalNotes'] as const
 /** The fields only a volunteer types: with none of these, and nothing else changed, nothing is kept. */
 const TYPED_FIELDS = ['guardianName', 'fullName', 'ageYears', 'phone', 'area', 'operationalNotes'] as const
+
+/** The form's controls that are not boxes to type in or choose from: "Next" passes over them. */
+const NOT_A_BOX = ['hidden', 'radio', 'checkbox', 'submit', 'button', 'reset', 'image', 'file']
+
+/**
+ * "Next" on a phone's keyboard (a one-line box with enterKeyHint="next") goes to the form's next box that can take focus,
+ * as its name says: one not disabled (by itself or its fieldset) and shown. Without this, iPhone Safari sends it as
+ * Enter, which would send a half-typed registration and stop at its errors. Touch screens only: on a computer's keyboard
+ * Enter sends the form, as it does everywhere else.
+ */
+function nextOnEnter(event: KeyboardEvent<HTMLFormElement>) {
+  const from = event.target
+  if (event.key !== 'Enter' || event.nativeEvent.isComposing || !(from instanceof HTMLInputElement) || from.getAttribute('enterkeyhint') !== 'next') return
+  if (typeof window.matchMedia !== 'function' || !window.matchMedia('(pointer: coarse)').matches) return
+  const boxes = [...event.currentTarget.elements].filter((element): element is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement =>
+    (element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement || (element instanceof HTMLInputElement && !NOT_A_BOX.includes(element.type)))
+    && !element.matches(':disabled'))
+  const at = boxes.indexOf(from)
+  if (at < 0) return
+  // A box that is not shown takes no focus: the one after it is tried. With none after it, Enter is left to the form.
+  for (const next of boxes.slice(at + 1)) {
+    next.focus()
+    if (document.activeElement === next) {
+      event.preventDefault()
+      return
+    }
+  }
+}
 
 /**
  * The registration kept for this tab, as the form can use it: a language or a way of agreeing it does not offer (an
@@ -170,7 +199,8 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   readonly attempt: MutableRefObject<CaseAttempt>
   /**
    * At an outreach group: the person's agreement comes first (the notice, its language, how they agreed, and a guardian
-   * for anyone under 18), a campaign is required, notes keep no health check results (those go in Health checks), and a registration that could
+   * for anyone under 18), a campaign is required, notes keep no health check results (those go in Health checks) and never a sensitive
+   * test result (HIV, hepatitis, syphilis, pregnancy: only in Sensitive tests), and a registration that could
    * not be sent waits on this device. Absent at a hospital, where the form is today's (its registrations wait on this
    * device through `keep`).
    */
@@ -395,7 +425,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
       if (!campaignId) errors.campaign = campaigns.length ? 'Choose the campaign this person is being registered in.'
         : campaignsUnread ? GROUP_CAMPAIGNS_UNREAD[campaignsUnread] : 'You can register people only once your organiser adds you to a running campaign. Ask them, then press Refresh on the list.'
       if (operationalNotes !== undefined && operationalNotes.length > groupNotesLimit) {
-        errors.notes = `Keep notes to ${groupNotesLimit} characters. Record health check results in Health checks, not in the notes.`
+        errors.notes = `Keep notes to ${groupNotesLimit} characters. Record health check results in Health checks, not in the notes. ${SENSITIVE_NOT_HERE}`
       }
     }
     const first = FIELD_ORDER.find(field => errors[field])
@@ -499,8 +529,9 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
 
   // Unavailable while the case is sent, so its answer (a refusal to correct, or the case made) is not lost. Leaving the
   // form (Cancel, Back to list, the phone's Back) with nothing typed leaves at once; with something typed it asks first
-  // (phone round 2, M3): "Keep it for later" keeps it, to continue from the list, and "Discard" deletes it. Closing the
-  // question stays on the form.
+  // (phone round 2, M3; one slip of the thumb on Cancel, next to Save, wiped the form, consent answers included):
+  // "Keep it for later" keeps it, to continue from the list, and "Discard" deletes it. "Keep typing", or closing the
+  // question, stays on the form.
   // Asked, and whether keeping it would delete one kept before (at a hospital, from a form not continued).
   const [discardAsked, setDiscardAsked] = useState<false | { readonly replaces: boolean }>(false)
   const leaving = useRef<(() => void) | null>(null)
@@ -529,7 +560,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
       description={group ? 'Register someone you meet at your event, once they agree. They can link their own Health ID to it later.'
         : 'Register someone you meet in the field. They get a temporary record now, and you link it to their Health ID later.'}
       back={{ label: 'Back to list', onClick: back, unavailable: busy }}>
-      <form ref={formRef} className="flex flex-col gap-4" noValidate onSubmit={createCase}
+      <form ref={formRef} className="flex flex-col gap-4" noValidate onSubmit={createCase} onKeyDown={nextOnEnter}
         onChange={event => {
           // Typed over or chosen again: a kept value not yet put back no longer applies.
           const name = (event.target as { name?: unknown }).name
@@ -543,7 +574,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
           methodError={fieldError('method')} methodAlert={problems.alert === 'method'} guardian={field('guardian')} /> : null}
         <Step n={group ? 2 : 1} title="Who they are" hint={group ? 'As they say it.' : 'As they say it. You can correct it when you link their Health ID.'}>
           <OutreachField id={FIELD_ID.name} label="Full name" required {...field('name')}>
-            <EhrInput name="fullName" maxLength={200} required autoComplete="off" {...controlProps(FIELD_ID.name, fieldError('name'))} />
+            <EhrInput name="fullName" maxLength={200} required autoComplete="off" autoCapitalize="words" autoCorrect="off" spellCheck={false} enterKeyHint="next" {...controlProps(FIELD_ID.name, fieldError('name'))} />
           </OutreachField>
           <div className="grid gap-4 @md:grid-cols-2">
             <OutreachField id="outreach-case-sex" label="Sex" required>
@@ -555,7 +586,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
               </EhrSelect>
             </OutreachField>
             <OutreachField id={FIELD_ID.age} label="Age in years" required hint="A best guess is fine. Under 1 year: enter 0." {...field('age')}>
-              <EhrInput name="ageYears" type="number" inputMode="numeric" min="0" max="130" required {...controlProps(FIELD_ID.age, fieldError('age'), true)}
+              <EhrInput name="ageYears" type="number" inputMode="numeric" min="0" max="130" required enterKeyHint="next" {...controlProps(FIELD_ID.age, fieldError('age'), true)}
                 onBlur={group ? event => {
                   // Decided once the age is typed, not on each keystroke: "35" passes through "3" on the way.
                   const ageText = event.target.value.trim()
@@ -567,11 +598,11 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
         </Step>
         <Step n={group ? 3 : 2} title="How to reach them" hint="Optional. Used to follow up.">
           <OutreachField id={FIELD_ID.phone} label="Phone number (optional)" hint={PHONE_HINT} {...field('phone')}>
-            <EhrInput name="phone" type="tel" inputMode="tel" minLength={3} maxLength={32} autoComplete="off" {...controlProps(FIELD_ID.phone, fieldError('phone'), true)} />
+            <EhrInput name="phone" type="tel" inputMode="tel" minLength={3} maxLength={32} autoComplete="off" enterKeyHint="next" {...controlProps(FIELD_ID.phone, fieldError('phone'), true)} />
           </OutreachField>
           {healthChecksServed ? (
             <OutreachField id={FIELD_ID.area} label="Area, town or LGA (optional)" hint="Where they live, so the team can follow up nearby." {...field('area')}>
-              <EhrInput name="area" maxLength={AREA_LIMIT} autoComplete="off" {...controlProps(FIELD_ID.area, fieldError('area'), true)} />
+              <EhrInput name="area" maxLength={AREA_LIMIT} autoComplete="off" autoCorrect="off" enterKeyHint="next" {...controlProps(FIELD_ID.area, fieldError('area'), true)} />
             </OutreachField>
           ) : null}
         </Step>
@@ -597,8 +628,8 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
             </OutreachField>
           )}
           <OutreachField id={FIELD_ID.notes} label="Notes for the team (optional)" {...field('notes')}
-            hint={group ? `Where you met them, what they need next.${healthChecksServed ? ' Health check results go in Health checks once the registration is sent, not here.' : ''} ${notesLength} of ${groupNotesLimit} characters.`
-              : 'Where you met them, what they need next. Not a clinical note.'}>
+            hint={group ? `Where you met them, what they need next.${healthChecksServed ? ' Health check results go in Health checks once the registration is sent, not here.' : ''} ${SENSITIVE_NOT_HERE} ${notesLength} of ${groupNotesLimit} characters.`
+              : `Where you met them, what they need next. Not a clinical note. ${SENSITIVE_NOT_HERE}`}>
             <EhrTextarea name="operationalNotes" rows={3} minLength={3} maxLength={notesLimit} {...controlProps(FIELD_ID.notes, fieldError('notes'), true)}
               onChange={group ? event => setNotesLength(event.target.value.length) : undefined} />
           </OutreachField>
@@ -613,12 +644,13 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
         <ErrorBox message={error} />
         {error ? <small className="hid-ehr-dept-outreach-note">{RETRY_NOTE}</small> : null}
         <FormActions>
-          <Button className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} onClick={back}>Cancel</Button>
+          <Button variant="ghost" className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} onClick={back}>Cancel</Button>
           <Button id={SAVE_ID} type="submit" variant="primary" size="lg" className="hid-ehr-dept-outreach-unavailable" aria-busy={busy || undefined} aria-disabled={busy || undefined}>{busy ? 'Saving…' : 'Save registration'}</Button>
         </FormActions>
       </form>
       <Modal open={discardAsked !== false} onClose={() => answerDiscard(null)} title="Discard this registration?" size="sm"
         footer={<>
+          <Button size="lg" onClick={() => answerDiscard(null)}>Keep typing</Button>
           <Button variant="danger" size="lg" onClick={() => answerDiscard(false)}>Discard</Button>
           <Button variant="primary" size="lg" onClick={() => answerDiscard(true)}>Keep it for later</Button>
         </>}>
@@ -690,7 +722,7 @@ function ConsentStep({ group, language, method, minor, onLanguage, onMethod, met
         <legend className="hid-ehr-label">How they agreed<span aria-hidden="true"> *</span></legend>
         {CONSENT_METHODS.map(option => {
           const closed = minor && option.value !== 'guardian'
-          return <label key={option.value} className="flex items-start gap-2 py-1" htmlFor={`outreach-consent-method-${option.value}`}>
+          return <label key={option.value} className="flex items-start gap-2 py-1 pointer-coarse:min-h-12" htmlFor={`outreach-consent-method-${option.value}`}>
             <input id={`outreach-consent-method-${option.value}`} type="radio" name="consentMethod" value={option.value} disabled={closed}
               checked={method === option.value} onChange={() => onMethod(option.value)} />
             <span>{option.label}<span className="block text-caption text-ink-3">{closed ? 'Not for anyone under 18.' : option.hint}</span></span>
@@ -699,7 +731,7 @@ function ConsentStep({ group, language, method, minor, onLanguage, onMethod, met
         {methodError ? <p id="outreach-consent-method-error" className="hid-ehr-error">{methodAlert ? <span role="alert">{methodError}</span> : methodError}</p> : null}
       </fieldset>
       <OutreachField id="outreach-consent-guardian" label="Parent or guardian’s name" hint="Required for anyone under 18." {...guardian}>
-        <EhrInput name="guardianName" maxLength={GUARDIAN_NAME_LIMIT} autoComplete="off" {...controlProps('outreach-consent-guardian', guardian.error, true)} />
+        <EhrInput name="guardianName" maxLength={GUARDIAN_NAME_LIMIT} autoComplete="off" autoCapitalize="words" autoCorrect="off" spellCheck={false} enterKeyHint="next" {...controlProps('outreach-consent-guardian', guardian.error, true)} />
       </OutreachField>
       <p className="m-0 text-caption text-ink-3">If they say no, don’t register them.</p>
     </Step>

@@ -42,20 +42,20 @@ export function Step({ n, title, hint, children, done, bodyClassName }: { n: num
 /**
  * A form's buttons (Fitts, thumb reach, Jakob): children in the order [secondary…, primary].
  * - From 640px: one row on the form's right edge, the primary last (rightmost), where the eye ends and people expect it.
- * - Phones: full-width buttons stacked with the primary last (at the bottom, in thumb reach), held at the bottom of the
- *   screen above the 64px tab bar (and the safe area) on the page's surface under a hairline, so it is always in reach.
+ * - Phones, in the page: full-width buttons stacked with the primary last (at the bottom, in thumb reach).
+ * - Phones, `sticky` (the default): held at the bottom of the screen on the page's surface under a hairline, so it is
+ *   always in reach, as one row (the secondary buttons at their own width on the left, the primary filling the rest) so
+ *   it covers as little of the form as it can. Pinned in a phone's short landscape too. Where it sits (above the bottom
+ *   menu, or at the foot of the screen while the menu steps aside for a form) is in index.css ("A form's buttons on a
+ *   phone"), with the rules for the bottom menu it depends on.
  * `sticky={false}` for a form that is short or sits inside a card that ends with it.
  */
 export function FormActions({ children, sticky = true, className, align = 'end' }: {
   children: ReactNode; sticky?: boolean; className?: string; align?: 'end' | 'start'
 }) {
-  return <div data-form-actions="" className={cx('flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center',
+  return <div data-form-actions={sticky ? 'sticky' : ''} className={cx('flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center',
     align === 'end' ? 'sm:justify-end' : 'sm:justify-start',
     '[&>*]:w-full sm:[&>*]:w-auto sm:[&>*]:max-w-full',
-    sticky && 'max-sm:sticky max-sm:bottom-[calc(64px+env(safe-area-inset-bottom))] max-sm:z-[var(--z-sticky)] max-sm:-mx-4 max-sm:border-t max-sm:border-line max-sm:bg-surface max-sm:px-4 max-sm:py-3',
-    // Where the Support chat launcher is on the page, it sits above the bottom menu too, at the bar's right end (48px,
-    // 16 to 20px in): the buttons end 8px or more before it, so a tap there is the button's.
-    sticky && 'max-sm:[:root:has(.hid-chat-launcher)_&]:pr-[76px]',
     className)}>
     {children}
   </div>

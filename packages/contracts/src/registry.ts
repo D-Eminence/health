@@ -1440,7 +1440,27 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'with ETag "<version>". PUT takes the whole screening (nulls for what is not recorded) with Idempotency-Key, and If-Match '
     + '"<version>" after the first save: 201 first, 200 after, { screening }. 412 VERSION_CONFLICT, 428 IF_MATCH_REQUIRED, 409 '
     + 'OUTREACH_SCREENING_EXISTS, IDEMPOTENCY_CONFLICT or OUTREACH_REGISTRATION_REDACTED, 422 OUTREACH_SCREENING_OUT_OF_RANGE or '
-    + 'OUTREACH_SCREENING_INCOMPLETE, 404 OUTREACH_REGISTRATION_NOT_FOUND.')),
+    + 'OUTREACH_SCREENING_INCOMPLETE, 404 OUTREACH_REGISTRATION_NOT_FOUND. From 0170 GET also answers offers { fields, '
+    + 'sensitiveTests }: the health check keys added since 0118 (respiratoryRate, spo2Percent, haemoglobinGDl, '
+    + 'haemoglobinMeterLimit, pcvPercent, urineProtein, urineGlucose, cholesterolValue, cholesterolUnit, cholesterolMeterLimit, '
+    + 'glucoseMeterLimit), sent only when offered; a key not sent is unchanged. sensitiveTests: the tests on at the '
+    + 'facility (all seven unless the owner switched one off there), only for a caller holding outreach.sensitive-test.read.')),
+  // Sensitive test results (outreach-api 0171): their own route and permissions. Every test is on for every outreach group
+  // and hospital (owner, 17 Dec 2026, DPO signed); the database owner can switch a test off at one facility in an emergency
+  // (outreach.sensitive_test_settings). Offered in the screening read's offers.sensitiveTests. Online only on the hospital
+  // EHR's site; on Health ID Outreach's own site a save with no signal is kept on the phone until sent.
+  proposed(r('outreach.caseSensitiveTests','outreach','/api/v1/outreach/registration-cases/:caseId/sensitive-tests',['GET','PUT'],false,
+    { GET: ['outreach.sensitive-test.read'], PUT: ['outreach.sensitive-test.write'] },
+    'Sensitive test results (outreach-api 0171); not served by hid-system main (404). GET answers { sensitiveTests: { caseId, '
+    + 'version, tests } | null, offers: { sensitiveTests } }: one entry a test recorded (hiv, hbsag, anti_hcv, anti_hav_igm, '
+    + 'syphilis, pregnancy, genotype) with its result, consent, tester, HIV pre-test counselling and the follow-up of a '
+    + 'reactive or positive result, and for an HIV, syphilis, HBsAg or anti-HCV result other than not_done counsellorName '
+    + '(who tested and counselled) and testerTrained (true); null until any is saved. PUT takes { tests } (a test left out stays as it is) with '
+    + 'Idempotency-Key, and If-Match "<version>" after the first save: 201 first, 200 after, { sensitiveTests }. 412 '
+    + 'VERSION_CONFLICT, 409 OUTREACH_SENSITIVE_TESTS_EXIST, IDEMPOTENCY_CONFLICT or OUTREACH_SENSITIVE_TEST_OFF (a test the '
+    + 'owner switched off at the facility), 422 OUTREACH_SENSITIVE_TEST_INCOMPLETE (details name the missing field), '
+    + 'OUTREACH_SENSITIVE_TEST_RESULT_INVALID, '
+    + 'OUTREACH_SENSITIVE_TESTS_DUPLICATE or OUTREACH_PREGNANCY_TEST_NOT_APPLICABLE.')),
   // Assisted Health ID at an outreach event (outreach-api 0119): proposed until served; each way hides on a 404
   // NOT_FOUND or API_ROUTE_NOT_FOUND of its own route.
   proposed(r('outreach.healthIdStart','outreach','/api/v1/outreach/registration-cases/:caseId/health-id/start',P,false,one('POST','outreach.registration.write'),
