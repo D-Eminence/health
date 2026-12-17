@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
@@ -12,8 +12,9 @@ import { forgetOutreachTab, keepNewRegistration, keptNewRegistration, NEW_REGIST
  * A New registration half typed at an outreach group is kept for the tab (sessionStorage, tabMemory.ts), so a reload,
  * or a tab the phone closed in the background mid-form, loses nothing: everything typed, the language, how the person
  * agreed and the guardian's name come back when New registration is opened again on the same account and facility. It
- * goes once the registration is saved (kept on this device or sent), on Cancel or Back, on sign-out, and an hour after
- * it was last changed. Never in localStorage. Fictional data only.
+ * goes once the registration is saved (kept on this device or sent), when it is discarded (Cancel or Back asks first,
+ * "Discard this registration?"), on sign-out, and an hour after it was last changed. Kept for later, the list offers
+ * "Continue the registration you started". Never in localStorage. Fictional data only.
  */
 
 const GROUP_ID = '0e7c0000-0000-4000-8000-000000000001'
@@ -164,13 +165,20 @@ describe('a New registration half typed, at an outreach group', () => {
     await waitFor(() => expect(select(/^Campaign/).value).toBe('campaign-2'))
   })
 
-  it('goes on Cancel and on Back to list: the form opens empty again', async () => {
+  it('goes when Cancel or Back to list is answered with Discard: the form opens empty again', async () => {
     for (const leave of ['Cancel', 'Back to list']) {
       await openNewRegistration()
       await typeEverything()
       expect(keptKeys()).toEqual([KEY])
       await press(screen.getByRole('button', { name: leave }))
+      // Asked first: nothing goes until Discard is chosen.
+      const asked = screen.getByRole('dialog', { name: 'Discard this registration?' })
+      expect(keptKeys()).toEqual([KEY])
+      await press(within(asked).getByRole('button', { name: 'Discard' }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(await screen.findByRole('heading', { level: 1, name: 'Outreach' })).toBeTruthy()
       expect(keptKeys()).toEqual([])
+      expect(screen.queryByRole('button', { name: 'Continue the registration you started' })).toBeNull()
 
       await reloadAndReopen()
       expect(screen.queryByText(NEW_REGISTRATION_KEPT)).toBeNull()
@@ -245,5 +253,51 @@ describe('a New registration half typed, at an outreach group', () => {
     expect(keptKeys()).toEqual([KEY])
     forgetOutreachTab()
     expect(keptKeys()).toEqual([])
+  })
+
+  it('asks "Discard this registration?" before Cancel throws away what was typed; closing it stays on the form', async () => {
+    await openNewRegistration()
+    await typeEverything()
+    const cancel = screen.getByRole('button', { name: 'Cancel' })
+    cancel.focus()
+    await press(cancel)
+    const asked = screen.getByRole('dialog', { name: 'Discard this registration?' })
+    expect(asked.getAttribute('aria-modal')).toBe('true')
+    expect(within(asked).getByRole('button', { name: 'Keep it for later' })).toBeTruthy()
+    // Escape (or Close) answers neither: the form stays as typed, and focus goes back to Cancel.
+    await act(async () => { fireEvent.keyDown(document, { key: 'Escape' }) })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('heading', { level: 1, name: 'New registration' })).toBeTruthy()
+    expect(textbox(/Full name/).value).toBe('Kemi Balogun')
+    expect(document.activeElement).toBe(cancel)
+    expect(keptKeys()).toEqual([KEY])
+  })
+
+  it('kept for later, is offered on the list as "Continue the registration you started", which opens it as typed', async () => {
+    await openNewRegistration()
+    await typeEverything()
+    await press(screen.getByRole('button', { name: 'Back to list' }))
+    await press(within(screen.getByRole('dialog', { name: 'Discard this registration?' })).getByRole('button', { name: 'Keep it for later' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Outreach' })).toBeTruthy()
+    expect(keptKeys()).toEqual([KEY])
+
+    await press(screen.getByRole('button', { name: 'Continue the registration you started' }))
+    await screen.findByRole('heading', { level: 1, name: 'New registration' })
+    await waitFor(() => expect(select(/^Campaign/).value).toBe('campaign-2'))
+    expect(textbox(/Full name/).value).toBe('Kemi Balogun')
+    expect(select(/Language the notice was given in/).value).toBe('yo')
+
+    // Also after a reload: the list offers it at once.
+    cleanup()
+    renderDept(<Outreach />)
+    expect(await screen.findByRole('button', { name: 'Continue the registration you started' })).toBeTruthy()
+  })
+
+  it('leaves at once, asking nothing, when nothing was typed', async () => {
+    await openNewRegistration()
+    await press(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Outreach' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Continue the registration you started' })).toBeNull()
   })
 })

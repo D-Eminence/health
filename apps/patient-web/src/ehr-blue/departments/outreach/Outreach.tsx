@@ -21,7 +21,7 @@ import { CaseCard, ShowMore, useOutreachCases, type CasesRead } from './Outreach
 import { OutreachNumbers, useOutreachTotals, type OutreachTotals } from './outreachNumbers'
 import { GetHealthIdNow } from './GetHealthIdNow'
 import { OutreachExport } from './OutreachExport'
-import { OutreachNew, type CaseAttempt, type OutreachDeviceQueue, type OutreachGroupForm } from './OutreachNew'
+import { ContinueRegistration, OutreachNew, type CaseAttempt, type OutreachDeviceQueue, type OutreachGroupForm } from './OutreachNew'
 import { isOrganiser, isOutreachGroup, keptChecksProps, OutreachGroupBanner, OutreachQueuePanel, OutreachTeam, queuedText, queueSyncText } from './outreachGroup'
 import { checksSendable, claimSend, noConnection, useOutreachQueue, type PendingHealthChecks, type PendingRegistration, type QueueSyncResult } from './offlineQueue'
 import { checksMovedText, KeptHealthChecksPage, leaveHealthChecks, PendingHealthChecksPage } from './HealthChecks'
@@ -551,6 +551,9 @@ export function Outreach() {
         refreshMembers={refreshMembers} group={group} campaignOf={campaignOf} onNew={() => open({ kind: 'new' })}
         top={keepsOnDevice ? <>
           {group ? <OutreachGroupBanner status={organiserStatus} /> : null}
+          {/* A New registration left with "Keep it for later" (or kept for a reload at an outreach group): the way back to it. */}
+          {canWrite ? <ContinueRegistration accountId={actorId} facilityId={facilityId} where={groupForm ? 'tab' : 'memory'}
+            onContinue={() => open({ kind: 'new' })} /> : null}
           {queuedShown ? <>
             <Alert intent="warning" title="Saved on this device">{queuedNote.text}</Alert>
             {addChecks ? (() => {

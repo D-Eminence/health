@@ -7,6 +7,8 @@ import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
 import { forgetOutreachSendOrder, memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { outreachPage } from '../../../../ehr-blue/departments/outreach/page'
+import { NEW_REGISTRATION_KEPT } from '../../../../ehr-blue/departments/outreach/OutreachNew'
+import { forgetOutreachTab, halfTypedRegistrationFor } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import { SAID_CHANGED, SAID_FIELDS_REFUSED, SAID_NETWORK, SAID_NOT_TURNED_ON, SAID_REFUSED, SAID_TRY_SHORTLY, SAID_UNAVAILABLE } from '../../../said'
 
 /*
@@ -83,6 +85,8 @@ let setItem: ReturnType<typeof vi.spyOn>
 beforeEach(() => {
   // What Outreach serves is remembered for the session (outreachServed.ts): each test starts knowing nothing.
   forgetOutreachServed()
+  // A New registration kept for later stays in the page's memory at a hospital (tabMemory.ts): each test starts with none.
+  forgetOutreachTab()
   // The list's first read (hid-system#247) is today's request; an Outreach before paging answers it with no cursor.
   api.outreachCasesPage.mockImplementation(async (facilityId: string) => ({ items: await api.outreachCases(facilityId), nextCursor: null }))
   vi.clearAllMocks()
@@ -1671,5 +1675,70 @@ describe('Outreach home on a phone', () => {
     await press(screen.getAllByRole('button', { name: 'Refresh' })[0]!)
     await screen.findByText('Couldn’t refresh registrations')
     expect(screen.queryByText(NO_SIGNAL)).toBeNull()
+  })
+})
+
+/*
+ * Phone round 2, M3: leaving a New registration with something typed asks "Discard this registration?" first. Kept for
+ * later, the list offers "Continue the registration you started"; at a hospital it is kept in the page's memory only,
+ * never in the browser's storage (the afterEach above checks every value written there).
+ */
+describe('Discard this registration?, at a hospital', () => {
+  const mark = () => ((window.history.state ?? {}) as { hidOutreachView?: string }).hidOutreachView ?? null
+  const phoneBack = () => act(async () => {
+    const popped = new Promise(resolve => { window.addEventListener('popstate', resolve, { once: true }) })
+    window.history.back()
+    await popped
+  })
+  const asked = () => screen.getByRole('dialog', { name: 'Discard this registration?' })
+  const continueButton = () => screen.queryByRole('button', { name: 'Continue the registration you started' })
+
+  beforeEach(() => {
+    window.history.replaceState(null, '')
+  })
+
+  it('keeps it for later in memory only, offers it on the list, and puts it back as typed', async () => {
+    renderPage()
+    await casesList()
+    expect(continueButton()).toBeNull()
+    fill(await openNew(), { fullName: 'Patient Three', age: '40', phone: '08031234567' })
+    await press(formBack())
+    expect(heading().textContent).toBe('New registration')
+    await press(within(asked()).getByRole('button', { name: 'Keep it for later' }))
+    expect(heading().textContent).toBe('Outreach')
+    expect(document.activeElement).toBe(heading())
+    // Kept in this page's memory, named by the sign-out question, and nothing of it in the browser's storage.
+    expect(halfTypedRegistrationFor('staff-demo-1')).toBe(true)
+    expect(JSON.stringify({ ...sessionStorage, ...localStorage })).not.toMatch(/Patient Three|0803/)
+
+    await press(continueButton()!)
+    expect(heading().textContent).toBe('New registration')
+    expect(screen.getByText(NEW_REGISTRATION_KEPT)).toBeTruthy()
+    expect((screen.getByLabelText(/^Full name/) as HTMLInputElement).value).toBe('Patient Three')
+    expect((screen.getByLabelText(/^Phone/) as HTMLInputElement).value).toBe('08031234567')
+
+    // Discarded: nothing is kept, and the list offers nothing.
+    await press(screen.getByRole('button', { name: 'Cancel' }))
+    await press(within(asked()).getByRole('button', { name: 'Discard' }))
+    expect(heading().textContent).toBe('Outreach')
+    expect(continueButton()).toBeNull()
+    expect(halfTypedRegistrationFor('staff-demo-1')).toBe(false)
+  })
+
+  it('asks on the phone’s Back too, keeping the form and its history entry until it is answered', async () => {
+    renderPage()
+    await casesList()
+    const list = mark()
+    fill(await openNew(), { fullName: 'Patient Three' })
+    const opened = mark()
+    await phoneBack()
+    await waitFor(() => expect(asked()).toBeTruthy())
+    // Still on the form, its entry put back while the question is open.
+    expect(heading().textContent).toBe('New registration')
+    await waitFor(() => expect(mark()).toBe(opened))
+    await press(within(asked()).getByRole('button', { name: 'Keep it for later' }))
+    expect(heading().textContent).toBe('Outreach')
+    await waitFor(() => expect(mark()).toBe(list))
+    expect(continueButton()).toBeTruthy()
   })
 })
