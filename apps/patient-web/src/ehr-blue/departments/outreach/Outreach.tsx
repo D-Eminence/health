@@ -28,6 +28,7 @@ import { checksMovedText, KeptHealthChecksPage, leaveHealthChecks, PendingHealth
 import { keptCampaign, offlineStartFor, outreachSnapshotOf, readOutreachSnapshot, saveOutreachSnapshot } from './offlineStart'
 import { noteOutreachRegistrations, outreachServed } from './outreachServed'
 import { historyEntryOf, markHistoryEntry, newHistoryEntry, pushHistoryEntry, type LeaveGuard } from './outreachHistory'
+import { NO_SIGNAL_DEVICE_TEXT, NoSignalBanner, readFailedForLackOfNetwork } from './noSignal'
 import { offlineShellAtStart } from '../../../productHostname'
 import {
   campaignOpenNow, CAMPAIGNS_NOT_LOADED, EMPTY_REFRESH, NO_CAMPAIGNS, NO_CASES, campaignStatusLabel, caseSearchText, caseWaiting, createdText, ErrorBox,
@@ -135,7 +136,7 @@ interface Governance {
  */
 export function Outreach() {
   const { facility, facilityId, membershipId, permissions, actorId } = useDeptAccess()
-  const { lock, state } = useStaff()
+  const { lock, state, noSignal } = useStaff()
   const displayName = state.status === 'ready' ? state.session.actor.displayName : undefined
   // An outreach group's own facility (open sign-up on outreach.), as its roles say; a hospital's outreach team is not one.
   const group = isOutreachGroup(facility)
@@ -165,6 +166,10 @@ export function Outreach() {
   // Every registration counted, read again each time the list reads its first page again (not only the newest 100 loaded).
   const totals = useOutreachTotals(facilityId, canReadCases, cases.firstPage)
   const caseAttempt = useRef<CaseAttempt>(null)
+  // A read of the lists that failed for want of a network (phone round 2, M10): the No-signal line at the top, where work
+  // is kept on this device, unless the staff app already shows it over the workspace (its session check got no answer).
+  const offlineRead = keepsOnDevice && !noSignal
+    && [canReadCases ? cases.caught : null, canReadCampaigns ? campaigns.caught : null].some(readFailedForLackOfNetwork)
 
   // Each campaign's members, as read for it, by campaign.
   const [members, setMembers] = useState<ReadonlyMap<string, MembersRead>>(() => new Map())
@@ -552,10 +557,6 @@ export function Outreach() {
               const entry = queue.entries.find(item => item.localCommandId === queuedNote.localCommandId)
               return entry ? <Button className="self-start" onClick={() => addChecks(entry)}>Add health checks</Button> : null
             })() : null}
-            {/* The person is still here: they can get their own Health ID on their phone while this one waits for signal. */}
-            {/* "Open it to create their Health ID", unless Outreach is known to make none (not from the list alone, which a
-                page opened with no signal has not read). */}
-            {group ? <GetHealthIdNow id="outreach-queued-health-id" queued={served.emailHealthId !== false} ageYears={queuedNote.ageYears} /> : null}
           </> : null}
           {movedShown ? <Alert intent="success" title="Health checks moved">{movedNote.text}</Alert> : null}
           {sendShown && sendNote ? (
@@ -568,6 +569,11 @@ export function Outreach() {
             onDiscard={id => void queue.discard(id)} checks={queue.checks} onAddChecks={addChecks} onOpenChecks={openChecks}
             canOpenChecks={entry => listedCase(entry) !== undefined} onShowChecks={entry => open({ kind: 'kept', entryId: entry.entryId })}
             onDiscardChecks={id => void queue.discardChecks(id)} hospital={!group} opensOffline={opensOffline} />
+          {/* The person is still here: they can get their own Health ID on their phone while this one waits for signal. After
+              the list of what waits to be sent (phone round 2, m1), so what was just saved is seen first. */}
+          {/* "Open it to create their Health ID", unless Outreach is known to make none (not from the list alone, which a
+              page opened with no signal has not read). */}
+          {queuedShown && group ? <GetHealthIdNow id="outreach-queued-health-id" queued={served.emailHealthId !== false} ageYears={queuedNote.ageYears} /> : null}
         </> : undefined}
         tab={listTab} onTab={setListTab}
         waitingOnPhone={keepsOnDevice && (group || waitingHere > 0) ? waitingHere : undefined}
@@ -576,7 +582,7 @@ export function Outreach() {
         onNewCampaign={canManage ? () => open({ kind: 'newCampaign' }, undefined, 'outreach-new-campaign') : undefined}
         onOpenCase={item => open({ kind: 'case', id: item.id, snapshot: item, created: false }, undefined, `outreach-case-${item.id}-open`)}
         onOpenCampaign={campaign => open({ kind: 'campaign', id: campaign.id, snapshot: campaign }, undefined, `outreach-campaign-${campaign.id}-open`)}
-        sections={sections} section={section} onSection={chooseSection} />
+        sections={sections} section={section} onSection={chooseSection} offline={offlineRead} />
     )
   }
 
@@ -605,6 +611,8 @@ interface ListRead<T> {
   readonly value: T[] | null
   readonly loading: boolean
   readonly error: string
+  /** What the last read failed with (null when it did not). */
+  readonly caught?: unknown
   readonly refresh: () => Promise<void>
 }
 
@@ -651,7 +659,10 @@ function useAutoRefresh(cases: CasesRead, searchFoundNothing: boolean) {
  * step on each), filtered by what still needs doing, then the campaigns (read only).
  */
 function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cases, totals, campaigns, refreshMembers, group, top, bottom, campaignOf, onNew, onNewCampaign,
-  onOpenCase, onOpenCampaign, waitingOnPhone, checksWaitingOnPhone, checksByCase, checksOnPhone = 0, tab: chosenTab, onTab, sections, section, onSection }: {
+  onOpenCase, onOpenCampaign, waitingOnPhone, checksWaitingOnPhone, checksByCase, checksOnPhone = 0, tab: chosenTab, onTab, sections, section, onSection,
+  offline = false }: {
+  /** A read of the lists failed for want of a network: the No-signal line shows at the top, in place of its refresh error. */
+  readonly offline?: boolean
   /** The list's sections this membership has, for the phone's switcher: shown with two or more. */
   readonly sections: readonly Section[]
   /** The section shown on a phone (a wider screen shows them all). */
@@ -719,7 +730,23 @@ function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cas
   const first = shownPage === 0
   const last = shownPage + 1 >= pages
   const listed = cases.value !== null
-  const newButton = canWrite ? <Button variant="primary" icon={UserPlus} onClick={onNew}>New registration</Button> : null
+  // On a phone (phone round 2, M9): New registration first, the full width; Export and Refresh share the row under it. A
+  // wider screen keeps them on one line, New registration last.
+  const newButton = canWrite
+    ? <Button variant="primary" icon={UserPlus} className="col-span-2 w-full @xl:order-last @xl:w-auto" onClick={onNew}>New registration</Button>
+    : null
+  const actions = (
+    <div className="grid w-full grid-cols-2 gap-2 @xl:flex @xl:w-auto @xl:flex-wrap @xl:items-center">
+      {newButton}
+      {canExport ? <OutreachExport cases={cases.value} campaignOf={campaignOf} checksOnPhone={checksOnPhone} className="w-full @xl:w-auto"
+        buttonClassName="w-full @xl:w-auto" /> : null}
+      <EhrButton variant="secondary" className={cx('w-full @xl:w-auto', !canExport && 'col-span-2')} busy={loading}
+        onClick={() => { if (!loading) void refresh() }}>Refresh</EhrButton>
+    </div>
+  )
+  // Its refresh error is not said again under the No-signal line.
+  const casesRefreshError = cases.error && listed && !(offline && readFailedForLackOfNetwork(cases.caught))
+  const campaignsRefreshError = campaigns.error && campaigns.value && !(offline && readFailedForLackOfNetwork(campaigns.caught))
   const canLink = canWrite && !group
   // The classic Outreach section's empty list (staff/routes/Operations.tsx ListState; parity 3.3-72): its title, its line and Refresh.
   const emptyAll = { icon: Users, title: NO_CASES, description: EMPTY_REFRESH,
@@ -731,12 +758,13 @@ function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cas
       : { icon: Users, title: 'None linked yet', description: 'Registrations move here once they are linked to a Health ID.' }
 
   return (
-    <DeptPage title="Outreach" description="People registered in the field, and what each one needs next." primaryAction={newButton ?? undefined}
-      secondaryActions={<>
-        {canExport ? <OutreachExport cases={cases.value} campaignOf={campaignOf} checksOnPhone={checksOnPhone} /> : null}
-        <EhrButton variant="secondary" busy={loading} onClick={() => { if (!loading) void refresh() }}>Refresh</EhrButton>
-      </>}>
+    <DeptPage title="Outreach" description="People registered in the field, and what each one needs next." className="hid-ehr-dept-outreach-home"
+      primaryAction={actions}>
       <div className="flex flex-col gap-6">
+        {/* No signal, then what couldn't be read again, at the top where they are seen (phone round 2, M10). */}
+        {offline ? <NoSignalBanner>{group ? undefined : NO_SIGNAL_DEVICE_TEXT}</NoSignalBanner> : null}
+        {canReadCases && casesRefreshError ? <Alert intent="error" title="Couldn’t refresh registrations">{cases.error}</Alert> : null}
+        {canReadCampaigns && campaignsRefreshError ? <Alert intent="error" title="Couldn’t refresh campaigns">{campaigns.error}</Alert> : null}
         {switcher ? <SectionSwitcher sections={sections} section={section} onSection={onSection} /> : null}
         {top}
         {canReadCases ? (
@@ -744,21 +772,23 @@ function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cas
             <h2 id="outreach-cases-heading" className="m-0 text-title-2 text-ink">Registrations</h2>
             <OutreachNumbers cases={cases.value} more={cases.more.available} totals={totals} waitingOnPhone={waitingOnPhone}
               checksWaitingOnPhone={checksWaitingOnPhone} label="Registration numbers" />
+            {/* On a phone the search comes first, above the tabs (phone round 2, M9); a wider screen keeps it on the right. */}
             <div className="flex flex-col gap-3 @xl:flex-row @xl:flex-wrap @xl:items-center @xl:justify-between">
-              <FilterTabs label="Show registrations" value={tab} onChange={value => { setTab(value); setPage(0) }} options={[
-                { value: 'waiting', label: 'Waiting to link', count: waiting.length },
-                { value: 'done', label: 'Linked', count: all.length - waiting.length },
-                { value: 'all', label: 'All', count: all.length },
-                ...(checksKnown ? [{ value: 'noChecks' as const, label: 'No health checks yet', count: noChecks.length }] : []),
-              ]} />
-              <div className="flex min-w-0 items-center gap-2 @xl:w-80">
+              <div className="flex min-w-0 items-center gap-2 @xl:order-last @xl:w-80">
                 <label htmlFor="outreach-search" className="sr-only">Search Outreach</label>
                 <Input id="outreach-search" type="search" icon={Search} className="min-w-0 flex-1" value={search} autoComplete="off"
                   placeholder="Search by name or Health ID" onChange={event => { setSearch(event.target.value); setPage(0) }} />
                 {search ? <EhrButton variant="secondary" onClick={() => { setSearch(''); setPage(0); focus('outreach-search') }}>Clear search</EhrButton> : null}
               </div>
+              <div className="min-w-0">
+                <FilterTabs label="Show registrations" value={tab} onChange={value => { setTab(value); setPage(0) }} options={[
+                  { value: 'waiting', label: 'Waiting to link', count: waiting.length },
+                  { value: 'done', label: 'Linked', count: all.length - waiting.length },
+                  { value: 'all', label: 'All', count: all.length },
+                  ...(checksKnown ? [{ value: 'noChecks' as const, label: 'No health checks yet', count: noChecks.length }] : []),
+                ]} />
+              </div>
             </div>
-            {cases.error && listed ? <Alert intent="error" title="Couldn’t refresh registrations">{cases.error}</Alert> : null}
             <PageState loading={cases.loading} error={listed ? null : cases.error || null} hasData={listed} onRetry={() => void cases.refresh()}
               what="registrations" empty={empty}>
               <ul aria-label="Registrations" className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
@@ -788,7 +818,6 @@ function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cas
               <h2 id="outreach-campaigns-heading" className="m-0 text-title-2 text-ink">Campaigns</h2>
               {onNewCampaign ? <Button id="outreach-new-campaign" icon={Plus} onClick={onNewCampaign}>New campaign</Button> : null}
             </div>
-            {campaigns.error && campaigns.value ? <Alert intent="error" title="Couldn’t refresh campaigns">{campaigns.error}</Alert> : null}
             <PageState loading={campaigns.loading} error={campaigns.value ? null : campaigns.error || null} hasData={campaigns.value !== null}
               onRetry={() => void campaigns.refresh()} what="campaigns" rows={2}
               empty={campaigns.value?.length === 0 ? group && onNewCampaign

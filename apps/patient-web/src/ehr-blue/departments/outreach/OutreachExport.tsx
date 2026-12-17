@@ -2,7 +2,7 @@ import { useId, useRef, useState } from 'react'
 import { reportHandled } from '@hid/observability'
 import { Download } from 'lucide-react'
 import { Modal } from '../../../kasuwa/interactive'
-import { Alert, Button } from '../../../kasuwa/ui'
+import { Alert, Button, cx } from '../../../kasuwa/ui'
 import { staffApi, type OutreachCampaign, type OutreachCase } from '../../../staff/api'
 import { saveFile } from '../../../download'
 import { browserSideFailure } from '../../../probeFailure'
@@ -29,7 +29,11 @@ export function onScreenOnly(count: number) {
  * (or Escape) also works while the file is being made: the reads stop and nothing is saved. Focus goes back to the button either way.
  * With nothing to export, the button says why and opens nothing.
  */
-export function OutreachExport({ cases, campaign, campaignOf, checksOnPhone = 0 }: {
+export function OutreachExport({ cases, campaign, campaignOf, checksOnPhone = 0, className, buttonClassName }: {
+  /** Added to the wrapper of the button and what is said beside it (the list's phone layout: the full width of its cell). */
+  readonly className?: string
+  /** Added to the Export button itself. */
+  readonly buttonClassName?: string
   /** People whose health checks are kept on this device, not on Health ID yet: not in the file, and said so. */
   readonly checksOnPhone?: number
   /** The registrations as read; null while they are not read. */
@@ -142,8 +146,8 @@ export function OutreachExport({ cases, campaign, campaignOf, checksOnPhone = 0 
 
   return (
     <>
-      <span className="inline-flex flex-wrap items-center gap-2">
-        <Button icon={Download} aria-disabled={reason ? true : undefined} aria-describedby={reason ? `${id}-reason` : undefined}
+      <span className={cx('inline-flex flex-wrap items-center gap-2', className)}>
+        <Button icon={Download} className={buttonClassName} aria-disabled={reason ? true : undefined} aria-describedby={reason ? `${id}-reason` : undefined}
           aria-haspopup="dialog"
           onClick={() => { if (!reason) { setError(''); setOpen(true) } }}>Export</Button>
         {reason ? <span id={`${id}-reason`} className="text-caption text-ink-3">{reason}</span> : null}

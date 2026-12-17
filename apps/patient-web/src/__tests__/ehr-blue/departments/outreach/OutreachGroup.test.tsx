@@ -508,6 +508,18 @@ describe('registering someone at an outreach group', () => {
 })
 
 describe('the offline queue', () => {
+  it('shows the list of what waits to be sent before the card to get a Health ID now (phone round 2, m1)', async () => {
+    api.createOutreachCase.mockRejectedValueOnce(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
+    await openNewRegistration()
+    fillPerson()
+    await press(screen.getByRole('radio', { name: /They read it themselves and agreed/ }))
+    await press(screen.getByRole('button', { name: 'Save registration' }))
+    const queue = await screen.findByRole('region', { name: 'Saved on this device' })
+    const card = document.getElementById('outreach-queued-health-id-heading')!
+    expect(card).not.toBeNull()
+    expect(queue.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('keeps a registration that could not be sent, with its command, and sends the same command when asked', async () => {
     api.createOutreachCase.mockRejectedValueOnce(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
     await openNewRegistration()

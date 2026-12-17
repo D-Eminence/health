@@ -124,11 +124,12 @@ export function OutreachNumbers({ cases, more, totals = null, waitingOnPhone, ch
     : more ? `Counted from the ${counted.registered} registrations loaded. Press “Show more” below to count older ones.` : ''
   return (
     <section aria-label={label} className="flex flex-col gap-2">
-      <dl className="m-0 grid grid-cols-2 gap-3 @xl:grid-cols-4">
+      {/* On a phone a strip of three, smaller, so the numbers take little of the screen; four a row on a wider one. */}
+      <dl className="m-0 grid grid-cols-3 gap-2 @xl:grid-cols-4 @xl:gap-3">
         {tiles.map(([title, value]) => (
-          <div key={title} className="flex flex-col gap-0.5 rounded-2xl bg-surface px-4 py-3 ring-1 ring-line">
-            <dt className="text-[13px] text-ink-3">{title}</dt>
-            <dd className="m-0 text-[24px] font-semibold leading-tight text-ink tabular">{value}</dd>
+          <div key={title} className="flex min-w-0 flex-col gap-0.5 rounded-2xl bg-surface px-3 py-2 ring-1 ring-line @xl:px-4 @xl:py-3">
+            <dt className="text-[12px] text-ink-3 break-words @xl:text-[13px]">{title}</dt>
+            <dd className="m-0 text-[20px] font-semibold leading-tight text-ink tabular @xl:text-[24px]">{value}</dd>
           </div>
         ))}
       </dl>

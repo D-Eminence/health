@@ -1206,6 +1206,16 @@
   margin: 0;
 }
 
+/*
+ * Outreach's home on a phone (phone round 2, M9): the heading's actions take the whole width under the title, so New
+ * registration spans it and Export and Refresh share the row under it (Outreach.tsx OutreachList).
+ */
+@container (max-width: 640px) {
+  .hid-ehr .hid-ehr-dept-outreach-home .hid-ehr-page-actions {
+    align-self: stretch;
+  }
+}
+
 /* A button that keeps its focus while it cannot be used (aria-disabled), dimmed as a disabled one. */
 .hid-ehr .hid-ehr-dept-outreach-unavailable[aria-disabled='true'] {
   opacity: 0.55;

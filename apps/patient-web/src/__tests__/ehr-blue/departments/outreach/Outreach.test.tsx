@@ -1551,3 +1551,95 @@ describe('Outreach on a phone: the way back and the sections', () => {
     expect(screen.getByRole('heading', { name: 'Registrations' }).closest('section')!.className).not.toContain('hidden')
   })
 })
+
+/*
+ * Phone round 2 (coordinator's brief, 17 Dec): the home on a phone (M9) has New registration first and the full width,
+ * Export and Refresh under it, the numbers as a strip of three and the search above the tabs; a read that fails for want
+ * of a network says No signal at the top, and a refresh error is said at the top too (M10).
+ */
+describe('Outreach home on a phone', () => {
+  /** Whether `a` comes before `b` in the page. */
+  const before = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+  const NO_SIGNAL = 'No signal. You can keep registering. Your work stays on this device.'
+
+  it('puts New registration first and the full width, then Export and Refresh, then the numbers as a strip of three', async () => {
+    api.outreachCases.mockResolvedValue([{ ...pendingCase, hasScreening: true, hid: HID }, resolvedCase])
+    renderPage()
+    await casesList()
+    const newButton = screen.getByRole('button', { name: 'New registration' })
+    const exportButton = screen.getByRole('button', { name: 'Export' })
+    const refresh = screen.getAllByRole('button', { name: 'Refresh' })[0]!
+    expect(before(newButton, exportButton)).toBe(true)
+    expect(before(exportButton, refresh)).toBe(true)
+    expect(newButton.className).toContain('col-span-2')
+    // A wider screen keeps them on one line, New registration last, as before.
+    expect(newButton.className).toContain('@xl:order-last')
+    expect(document.querySelector('.hid-ehr-dept-outreach-home')).not.toBeNull()
+    const numbers = screen.getByRole('region', { name: 'Registration numbers' })
+    expect(numbers.querySelector('dl')!.className).toContain('grid-cols-3')
+  })
+
+  it('has the search above the tabs', async () => {
+    renderPage()
+    await casesList()
+    const search = screen.getByRole('searchbox', { name: 'Search Outreach' })
+    const tabs = screen.getByRole('navigation', { name: 'Show registrations' })
+    expect(before(search, tabs)).toBe(true)
+  })
+
+  it('says No signal at the top when the list can’t be read again for want of a network, not the refresh error', async () => {
+    renderPage()
+    await casesList()
+    expect(screen.queryByText(NO_SIGNAL)).toBeNull()
+    api.outreachCases.mockRejectedValueOnce(new HidApiError(0, 'The network request failed.', { code: 'NETWORK_ERROR' }))
+    await press(screen.getAllByRole('button', { name: 'Refresh' })[0]!)
+    const banner = await screen.findByText(NO_SIGNAL)
+    expect(banner.getAttribute('role')).toBe('status')
+    expect(before(banner, screen.getByRole('heading', { name: 'Registrations' }))).toBe(true)
+    expect(screen.queryByText('Couldn’t refresh registrations')).toBeNull()
+
+    // Signal back: the list is read again and the line goes.
+    await press(screen.getAllByRole('button', { name: 'Refresh' })[0]!)
+    await waitFor(() => expect(screen.queryByText(NO_SIGNAL)).toBeNull())
+  })
+
+  it('says No signal for a failure with no answer whatever its code, and not for a timeout', async () => {
+    renderPage()
+    await casesList()
+    api.outreachCases.mockRejectedValueOnce(new HidApiError(408, 'Timeout', { code: 'REQUEST_TIMEOUT' }))
+    await press(screen.getAllByRole('button', { name: 'Refresh' })[0]!)
+    await screen.findByText('Couldn’t refresh registrations')
+    expect(screen.queryByText(NO_SIGNAL)).toBeNull()
+
+    api.outreachCases.mockRejectedValueOnce(new HidApiError(0, 'Failed', { code: 'SOMETHING_NEW' }))
+    await press(screen.getAllByRole('button', { name: 'Refresh' })[0]!)
+    expect(await screen.findByText(NO_SIGNAL)).toBeTruthy()
+
+    // A fetch that never left (the browser's own TypeError) is the same.
+    await press(screen.getAllByRole('button', { name: 'Refresh' })[0]!)
+    await waitFor(() => expect(screen.queryByText(NO_SIGNAL)).toBeNull())
+    api.outreachCases.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await press(screen.getAllByRole('button', { name: 'Refresh' })[0]!)
+    expect(await screen.findByText(NO_SIGNAL)).toBeTruthy()
+  })
+
+  it('says a refresh that Health ID refused at the top of the page, with no No-signal line', async () => {
+    renderPage()
+    await casesList()
+    api.outreachCases.mockRejectedValueOnce(new HidApiError(503, 'Unavailable', { code: 'SERVICE_UNAVAILABLE' }))
+    await press(screen.getAllByRole('button', { name: 'Refresh' })[0]!)
+    const alert = (await screen.findByText('Couldn’t refresh registrations')).closest('[role="alert"]') ?? screen.getByText('Couldn’t refresh registrations')
+    expect(before(alert, screen.getByRole('heading', { name: 'Registrations' }))).toBe(true)
+    expect(screen.queryByText(NO_SIGNAL)).toBeNull()
+  })
+
+  it('says no No-signal line to a membership that only reads, which keeps nothing on this device', async () => {
+    session.permissions = READ
+    renderPage()
+    await casesList()
+    api.outreachCases.mockRejectedValueOnce(new HidApiError(0, 'The network request failed.', { code: 'NETWORK_ERROR' }))
+    await press(screen.getAllByRole('button', { name: 'Refresh' })[0]!)
+    await screen.findByText('Couldn’t refresh registrations')
+    expect(screen.queryByText(NO_SIGNAL)).toBeNull()
+  })
+})
