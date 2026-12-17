@@ -493,7 +493,7 @@ function BlueFrameBody({ drawer, closed }: { drawer: RouteDrawerState | null; cl
             signingOut={signingOut}
             signOutProblem={signOutError || undefined}
             headerStart={<>
-              <a href="/provider" onClick={event => { event.preventDefault(); navigate('/provider') }} className="inline-flex no-underline lg:hidden" aria-label={`Health ID ${info.name} home`}><BrandLogo className="h-7 w-auto" /></a>
+              <a href="/provider" onClick={event => { event.preventDefault(); navigate('/provider') }} className="inline-flex items-center no-underline pointer-coarse:min-h-12 lg:hidden" aria-label={`Health ID ${info.name} home`}><BrandLogo className="h-7 w-auto" /></a>
               {arrival ? <SwitchBackLink arrival={arrival} /> : null}
               <span className="hidden min-w-0 items-center gap-2 text-sm text-ink-3 lg:inline-flex"><Hospital className="size-4" aria-hidden /><span className="truncate font-medium text-ink">{facility?.name}</span>{isDemoFacility(facility?.id) ? <DemoChip facility={facility?.name ?? 'This facility'} /> : null}</span>
             </>}

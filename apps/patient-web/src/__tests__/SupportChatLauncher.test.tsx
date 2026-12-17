@@ -21,6 +21,7 @@ const contact = 'mailto:support@healthidentitydirectory.com'
 const launcher = () => screen.getByRole('button', { name: 'Support chat' })
 const tokens = readFileSync(resolve(__dirname, '../../../../packages/ui/src/tokens.css'), 'utf8')
 const authLayout = readFileSync(resolve(__dirname, '../authLayout.css'), 'utf8')
+const portal = readFileSync(resolve(__dirname, '../index.css'), 'utf8')
 const shellSource = readFileSync(resolve(__dirname, '../kasuwa/AppShell.tsx'), 'utf8')
 const shareSource = readFileSync(resolve(__dirname, '../routes/ShareRecords.tsx'), 'utf8')
 /** The body of the first `@media (<query>) { … }` block that contains `selector`, braces balanced. */
@@ -147,11 +148,16 @@ describe('the Support chat launcher on a phone', () => {
   it('keeps the buttons held at the foot of a phone\'s screen clear of it, where it is on the page', () => {
     // A form's sticky buttons sit above the bottom menu, where the launcher is: it covered the right end of Share's
     // Continue and "Share my records", and a tap there opened the chat. Their bar ends its buttons before the launcher.
+    // The pinned bar is placed by index.css (data-form-actions="sticky"), held clear of the launcher on a phone and on
+    // a phone on its side; a bar in the page is not.
     const { container, rerender } = render(<FormActions><button type="submit">Save</button></FormActions>)
-    const bar = () => container.querySelector('[data-form-actions]')!.getAttribute('class')!.split(/\s+/)
-    expect(bar()).toContain('max-sm:[:root:has(.hid-chat-launcher)_&]:pr-[76px]')
+    const bar = () => container.querySelector('[data-form-actions]')!.getAttribute('data-form-actions')
+    expect(bar()).toBe('sticky')
     rerender(<FormActions sticky={false}><button type="submit">Save</button></FormActions>)
-    expect(bar().some(name => name.includes('hid-chat-launcher'))).toBe(false)
+    expect(bar()).toBe('')
+    for (const query of ['max-width: 639px', 'pointer: coarse) and (max-height: 500px) and (min-width: 560px']) {
+      expect(mediaBlocks(portal, query).join('\n')).toMatch(/:root:has\(\.hid-chat-launcher\)\s+\[data-form-actions='sticky'\]\s*\{[^}]*padding-right:\s*76px/)
+    }
     // Share's steps end in their own bar, inside the card (16px in from the screen's edge).
     // On the footer's own line: its classes hold "[&>*]", so the match cannot stop at ">".
     expect(shareSource).toMatch(/data-form-actions=""[^\n]*max-sm:sticky[^\n]*max-sm:\[:root:has\(\.hid-chat-launcher\)_&\]:pr-\[60px\]/)
