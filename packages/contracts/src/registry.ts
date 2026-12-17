@@ -228,7 +228,16 @@ const STAFF_P4B_NOVU = 'Served by staging-novu-ci-20261005 from full access afte
   + 'not served by hid-system main (404).'
 /** The session field P4b adds to each facility of a staff session (Identity's current-staff-context). */
 const SELF_SERVICE_SESSION = 'On Novu since P4b each facility that signed itself up carries selfService { review: '
-  + "'pending' | 'reviewed', organizationType }; governed and legacy facilities carry none."
+  + "'pending' | 'reviewed', organizationType }; governed and legacy facilities carry none. With hid-system #433 (QA "
+  + "item 17, not merged yet) each of actor.facilities and actor.facility also carries sealed: 'demo' | 'qa' | null (the "
+  + 'sealed demo tenant, the sealed QA tenant, a real facility), a label only; it is left out when Identity cannot read '
+  + 'it, and an earlier Identity sends none.'
+/**
+ * QA item 16 (hid-system #433, not merged yet): support's lists that mark the demo tenant's rows with demo also mark the
+ * sealed QA tenant's with qa, which the admin site shows as a "Test" badge.
+ */
+const QA_ROWS = "With hid-system #433 (QA item 16, not merged yet) each row also carries qa: boolean beside demo, true for "
+  + "the sealed QA tenant's; an earlier Identity sends none."
 /** The staff routes' shared rules (P4b SPEC 6.3-6.5). */
 const STAFF_ROUTE = `${STAFF_P4B_NOVU} Staff session with X-Facility-ID (healthcare-operations) and workforce.manage, `
   + 'CSRF on POST; only at a self-signed-up facility (403 STAFF_MANAGEMENT_NOT_AVAILABLE otherwise).'
@@ -1613,9 +1622,9 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'admins only; audited.')),
   r('admin.controls','admin','/api/v1/admin/controls',GP,false,{GET:['platform.control.read'],POST:['platform.control.manage']},
     'On Novu since P4c controlKey also takes cross_facility_orders_enabled and cross_facility_route_access_enabled.'),
-  r('admin.facilities','admin','/api/v1/admin/facilities',G,false,one('GET','platform.facility.read')),
+  r('admin.facilities','admin','/api/v1/admin/facilities',G,false,one('GET','platform.facility.read'),QA_ROWS),
   r('admin.facility','admin','/api/v1/admin/facilities/:facilityId',G,false,one('GET','platform.facility.read'),
-    'On staging-novu-ci-20261005 since hid-system #109 the read also answers alertPhoneE164 and alertPhoneUpdatedAt.'),
+    `On staging-novu-ci-20261005 since hid-system #109 the read also answers alertPhoneE164 and alertPhoneUpdatedAt. ${QA_ROWS}`),
   r('admin.facilityStatus','admin','/api/v1/admin/facilities/:facilityId/status',P,false,one('POST','platform.facility.manage')),
   // hid-system #109: the phone an emergency-contact alert gives for a facility, and support's opt-out of a recipient.
   proposed(r('admin.facilityAlertPhone','admin','/api/v1/admin/facilities/:facilityId/alert-phone',P,false,
@@ -1634,15 +1643,16 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   // URLs and access logs. The deprecated GET forms (GET /principals and GET /principals/export) are not
   // registered, so the browser cannot put a name, an email address or a reason in a URL.
   r('admin.principalsSearch','admin','/api/v1/admin/principals/search',P,false,one('POST','platform.principal.read'),
-    'Body { query, page, pageSize, status? }; answers as GET /principals did. CSRF; no step-up, reason, If-Match or Idempotency-Key.'),
+    `Body { query, page, pageSize, status? }; answers as GET /principals did. CSRF; no step-up, reason, If-Match or Idempotency-Key. ${QA_ROWS}`),
   { ...r('admin.principalsExport','admin','/api/v1/admin/principals/export',P,false,one('POST','platform.principal.export'),
-    'Body { reason, query?, status? }. CSV response; use a dedicated download transport. Requires step-up; at most 5,000 rows.'),
+    'Body { reason, query?, status? }. CSV response; use a dedicated download transport. Requires step-up; at most 5,000 rows. '
+    + 'With hid-system #433 (QA item 16) a last qa column (true or false) follows demo.'),
     responseKind: 'download' },
   r('admin.principalStatus','admin','/api/v1/admin/principals/:accountId/status',P,false,one('POST','platform.principal.manage')),
   r('admin.principalRoles','admin','/api/v1/admin/principals/:accountId/platform-roles',P,false,one('POST','platform.role.manage')),
   r('admin.principalRevokeSessions','admin','/api/v1/admin/principals/:accountId/sessions/revoke',P,false,one('POST','platform.session.revoke')),
-  r('admin.identityReviews','admin','/api/v1/admin/identity/reviews',G,false,one('GET','platform.identity-review.read')),
-  r('admin.audit','admin','/api/v1/admin/audit/events',G,false,one('GET','platform.audit.read')),
+  r('admin.identityReviews','admin','/api/v1/admin/identity/reviews',G,false,one('GET','platform.identity-review.read'),QA_ROWS),
+  r('admin.audit','admin','/api/v1/admin/audit/events',G,false,one('GET','platform.audit.read'),QA_ROWS),
   r('admin.services','admin','/api/v1/admin/operations/services',G,false,one('GET','platform.operations.read')),
   r('admin.events','admin','/api/v1/admin/operations/events',G,false,one('GET','platform.operations.read')),
   r('admin.pricing','admin','/api/v1/admin/pricing',G,false,one('GET','platform.pricing.read')),
@@ -1650,7 +1660,8 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   r('admin.updatePrice','admin','/api/v1/admin/pricing/products/:productSlug/prices/:context',P,false,one('POST','platform.pricing.manage')),
   r('admin.demoRequests','admin','/api/v1/admin/demo-requests',G,false,one('GET','platform.demo.read')),
   r('admin.demoStatus','admin','/api/v1/admin/demo-requests/:requestId/status',P,false,one('POST','platform.demo.manage')),
-  r('admin.organizationApplications','admin','/api/v1/admin/organization-applications',G,false,one('GET','platform.identity-review.read')),
+  r('admin.organizationApplications','admin','/api/v1/admin/organization-applications',G,false,one('GET','platform.identity-review.read'),
+    QA_ROWS),
   // Support's review of facilities that signed themselves up (P4, owner decision "alert + daily review").
   proposed(r('admin.selfServiceFacilities','admin','/api/v1/admin/self-service-facilities',G,false,
     one('GET','platform.identity-review.read'),
@@ -1726,7 +1737,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'late } | null, and the answer lateCorrection: true (as does admin.orderRoutesSearch\'s); an earlier Identity sends '
     + 'none of these. With "We can\'t complete this order" (D18, hid-system 0091) endedKind may be receiving_unable '
     + '(cancelled, closable false, correction correctable), and the answer also carries cannotComplete: true (as does '
-    + 'admin.orderRoutesSearch\'s); an earlier Identity sends no such field.')),
+    + `admin.orderRoutesSearch's); an earlier Identity sends no such field. ${QA_ROWS}`)),
   requiredQuery: { GET: ['reference'] }, forbiddenQuery: { GET: ['healthId'] } },
   proposed(r('admin.orderRoutesSearch','admin','/api/v1/admin/order-routes/search',P,false,one('POST','platform.principal.read'),
     `${ORDER_ROUTES_P4C_NOVU} P4c review: finds orders as admin.orderRoutesFind, with the same permissions, audit row `
@@ -1752,7 +1763,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'endedKindBefore, discoveredBy, discoveredOn, reporterLateReportsLast30Days, orderingSenderActive and requiredActions '
     + '(referred_to_dpo, ordering_facility_told, or none: what the review requires), stateBefore may be cancelled, flags '
     + 'may also hold late_correction, patient_prompted and patient_reported_before, and the answer carries '
-    + 'lateCorrection: true; an earlier Identity sends none of these.')),
+    + `lateCorrection: true; an earlier Identity sends none of these. ${QA_ROWS}`)),
   requiredQuery: { GET: ['status'] } },
   proposed(r('admin.wrongPatientReportReview','admin','/api/v1/admin/wrong-patient-reports/:reportId/review',P,false,
     one('POST','platform.facility.manage'),

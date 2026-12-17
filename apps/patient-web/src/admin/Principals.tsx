@@ -9,7 +9,7 @@ import { adminApi, type AdminActor, type Page as ResultPage, type Principal } fr
 import { failure } from './problems'
 import { ApprovalRequestForm, ExportPanel, PrincipalSessions } from './PrincipalSecurity'
 import {
-  ConfirmAction, Page, Pager, ReasonConfirm, Refresh, Status, Subject, Table, date, has, label, pageNumber, unlessDialogAbove,
+  ConfirmAction, Page, Pager, ReasonConfirm, Refresh, Status, Subject, Table, TestBadge, date, has, label, pageNumber, unlessDialogAbove,
 } from './ui'
 
 /** `ListPrincipalsDto` statuses. */
@@ -98,7 +98,7 @@ export function PrincipalsPage({ actor }: { actor: AdminActor }) {
       <p className="m-0 text-caption text-ink-3">{result.items.length} of {result.total} matching users</p>
       <Table headings={['User', 'Status', 'Platform roles', 'Two-step sign-in', '']}>
         {result.items.map(principal => <tr key={principal.id}>
-          <td><strong>{principal.displayName || principal.email || 'Account'}</strong><small>{principal.email || 'No email'}</small></td>
+          <td><strong>{principal.displayName || principal.email || 'Account'}</strong><TestBadge qa={principal.qa} /><small>{principal.email || 'No email'}</small></td>
           <td><Status value={principal.status} /></td>
           <td>{principal.platformRoles.length ? principal.platformRoles.map(label).join(', ') : 'None'}</td>
           <td>{twoStep(principal)}</td>

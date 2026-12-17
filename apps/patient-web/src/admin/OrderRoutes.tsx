@@ -8,7 +8,7 @@ import {
   type FoundOrderRoute,
 } from './api'
 import { failure, isProblem } from './problems'
-import { Page, ResourceView, Table, date, has, useGovernedSubmit, useResource } from './ui'
+import { Page, ResourceView, Table, TestBadge, date, has, useGovernedSubmit, useResource } from './ui'
 import { FacilityWrongPatientCount, lateCaseNote } from './WrongPatientReports'
 import { learnWrongPatientServed, useWrongPatientServed } from '../wrongPatientServed'
 import { correctableUntilOf, learnLateCorrectionFrom, useLateCorrectionServed, wrongPatientReportOf } from '../lateCorrectionServed'
@@ -553,7 +553,7 @@ export function OrderRoutesPage({ actor }: { actor: AdminActor }) {
         {found && found.length === 0 && <p className="admin-state">No order has {what}.</p>}</div>
       {found && found.length > 0 && <Table headings={['Order', 'From', 'To', 'State', 'Sent', 'Action']}>
         {found.map(route => <tr key={`${route.routeId}-${route.version}`}>
-          <td><strong>{route.reference}</strong><small>{route.kind === 'lab_request' ? 'Lab request' : route.kind === 'prescription' ? 'Prescription' : route.kind}</small></td>
+          <td><strong>{route.reference}</strong><TestBadge qa={route.qa} /><small>{route.kind === 'lab_request' ? 'Lab request' : route.kind === 'prescription' ? 'Prescription' : route.kind}</small></td>
           <td><Link to={`/admin/facilities/${encodeURIComponent(route.orderingFacilityId)}`}>{route.orderingFacilityName}</Link></td>
           <td><Link to={`/admin/facilities/${encodeURIComponent(route.receivingFacilityId)}`}>{route.receivingFacilityName}</Link></td>
           <td><span className="admin-status" data-state={route.effectiveState}>{stateWord(route.effectiveState)}</span>{route.acceptedAt ? <small>Accepted {date(route.acceptedAt)}</small> : null}

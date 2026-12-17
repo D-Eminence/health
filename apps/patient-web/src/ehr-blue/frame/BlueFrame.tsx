@@ -9,6 +9,7 @@ import type { StaffSession } from '../../staff/api'
 import { FacilityCheckCard, ReviewBanner } from '../../staff/routes/ReviewBanner'
 import { BillingBanner } from '../../staff/routes/Billing'
 import { roleLabels } from '../../staff/staffAccess'
+import { testFacilitySuffix } from '../../staff/testFacility'
 import { BrandLogo } from '../../BrandLogo'
 import { useFocusOnPageChange } from '../../pageFocus'
 import { otherStaffSites, ownProductPage, servedHere, siteElsewhere, siteOf, sitesThisLoginOpens, SITE_NAMES, SITE_PRODUCT_NAMES, type Site } from '../../productSites'
@@ -463,7 +464,7 @@ function BlueFrameBody({ drawer, closed }: { drawer: RouteDrawerState | null; cl
               <BrandLogo className="h-7 w-auto" /><Badge tone="brand" size="sm">{info.name}</Badge></a>}
             switcher={{
               name: facility?.name ?? `Health ID ${info.name}`,
-              subtitle: `${roles}${isDemoFacility(facility?.id) ? ' · Demo facility' : ''}`,
+              subtitle: `${roles}${isDemoFacility(facility?.id) ? ' · Demo facility' : ''}${testFacilitySuffix(facility)}`,
               avatar: <span aria-hidden="true" className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-fill text-white"><info.icon className="size-5" /></span>,
               menu: close => <ul className="m-0 list-none p-0">
                 {/* Classic's name for the place a facility is switched from (staff/App.tsx "Working at"), which the
@@ -472,7 +473,7 @@ function BlueFrameBody({ drawer, closed }: { drawer: RouteDrawerState | null; cl
                 {session.actor.facilities.map(f => <li key={f.id}><button type="button" onClick={() => { if (f.id !== facility?.id) { setSwitchError(''); setProposed({ id: f.id, name: f.name }) } else close() }} disabled={switching !== null}
                   aria-pressed={proposed?.id === f.id ? true : undefined}
                   className="flex w-full cursor-pointer disabled:cursor-wait items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-sm text-ink hover:bg-hover">
-                  <span className="min-w-0 flex-1 truncate">{f.name}</span>{f.id === switching ? <span className="text-ink-3">Switching…</span> : null}{f.id === facility?.id && <Check className="size-4 text-brand" aria-hidden />}</button></li>)}
+                  <span className="min-w-0 flex-1 truncate">{f.name}{testFacilitySuffix(f)}</span>{f.id === switching ? <span className="text-ink-3">Switching…</span> : null}{f.id === facility?.id && <Check className="size-4 text-brand" aria-hidden />}</button></li>)}
                 {/* Classic's in-place question (staff/App.tsx Shell): nothing switches until it is confirmed. */}
                 {proposed ? <li role="group" aria-labelledby="hid-ehr-blue-facility-question" className="m-1 rounded-md bg-subtle p-2.5">
                   <p id="hid-ehr-blue-facility-question" className="m-0 text-sm text-ink">{facility ? `You are working at ${facility.name}. Switch to ${proposed.name}?` : `Work at ${proposed.name}?`}{activePatient ? ' The open patient record will close.' : ''}</p>
@@ -495,7 +496,7 @@ function BlueFrameBody({ drawer, closed }: { drawer: RouteDrawerState | null; cl
             headerStart={<>
               <a href="/provider" onClick={event => { event.preventDefault(); navigate('/provider') }} className="inline-flex items-center no-underline pointer-coarse:min-h-12 lg:hidden" aria-label={`Health ID ${info.name} home`}><BrandLogo className="h-7 w-auto" /></a>
               {arrival ? <SwitchBackLink arrival={arrival} /> : null}
-              <span className="hidden min-w-0 items-center gap-2 text-sm text-ink-3 lg:inline-flex"><Hospital className="size-4" aria-hidden /><span className="truncate font-medium text-ink">{facility?.name}</span>{isDemoFacility(facility?.id) ? <DemoChip facility={facility?.name ?? 'This facility'} /> : null}</span>
+              <span className="hidden min-w-0 items-center gap-2 text-sm text-ink-3 lg:inline-flex"><Hospital className="size-4" aria-hidden /><span className="truncate font-medium text-ink">{facility?.name}{testFacilitySuffix(facility)}</span>{isDemoFacility(facility?.id) ? <DemoChip facility={facility?.name ?? 'This facility'} /> : null}</span>
             </>}
             headerActions={<div className="hid-ehr-host-actions flex items-center gap-2"><WorkspaceSearch pages={listed} />
               {/* The Guide for the page open now, in plain sight on every page (owner, 18 Nov 2026). */}

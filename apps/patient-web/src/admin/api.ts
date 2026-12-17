@@ -26,6 +26,8 @@ export interface Facility extends Versioned {
   statusReason: string | null; statusChangedAt: string | null; createdAt: string; membershipCount: number
   /** The phone an emergency-contact alert gives for it, null when not set: Novu's read since hid-system #109 only. */
   alertPhoneE164?: string | null; alertPhoneUpdatedAt?: string | null
+  /** QA item 16 (hid-system #433): true for the sealed QA tenant's facility. An Identity before #433 sends none. */
+  qa?: boolean
 }
 /** `POST /admin/facilities/:id/alert-phone` (hid-system #109): the phone as stored, and the facility's new version. */
 export interface FacilityAlertPhoneSaved extends Versioned { facilityId: string; alertPhoneE164: string | null; replayed: boolean }
@@ -55,15 +57,21 @@ export interface Principal extends Versioned {
    * decides. Absent from an Identity build before hid-system Stage 4A.
    */
   mfaEnrolled?: boolean
+  /** QA item 16 (hid-system #433): true for the sealed QA tenant's login (staff or patient). An Identity before #433 sends none. */
+  qa?: boolean
 }
 export interface IdentityReview extends Versioned {
   id: string; facilityId: string; facilityName: string; maskedNin: string; provider: string; status: string
   candidateCount: number; createdAt: string; updatedAt: string
+  /** QA item 16 (hid-system #433): true for the sealed QA tenant's case (one at a QA facility). An Identity before #433 sends none. */
+  qa?: boolean
 }
 export interface AuditEvent {
   sequenceId: string; eventId: string; occurredAt: string; correlationId: string; actorType: string | null
   actorSubject: string | null; facilityId: string | null; action: string; outcome: string; resourceType: string | null
   resourceId: string | null; purposeOfUse: string | null; reason: string | null; sourceSystem: string | null
+  /** QA item 16 (hid-system #433): true for the sealed QA tenant's event (at a QA facility or by a QA login). An Identity before #433 sends none. */
+  qa?: boolean
 }
 export interface AuditEventPage { items: AuditEvent[]; nextBeforeSequenceId: string | null }
 /** Backend filters for the platform audit (exact matches; dates are ISO instants). */
@@ -152,6 +160,8 @@ export interface OrganizationApplication extends Versioned {
   profileCompanyName: string | null; profileEntityType: string | null; profileRegistrationDate: string | null
   profileAddress: string | null; profileRegistryStatus: string | null; profileState: string | null
   fieldSources: Record<string, string | null> | null; createdAt: string; verifiedAt: string | null; reviewedAt: string | null
+  /** QA item 16 (hid-system #433): true for the sealed QA tenant's application (a QA facility's, from 0218's marker). An Identity before #433 sends none. */
+  qa?: boolean
 }
 /**
  * Which facility sign-ups to list: the ones support has not checked yet (the default), the ones it has reviewed or
@@ -293,6 +303,8 @@ export interface FoundOrderRoute extends Versioned {
   correction?: 'not_accepted' | 'open' | 'correctable' | 'reported' | 'receiver_released' | 'too_late' | string
   correctableUntil?: string | null
   wrongPatient?: { reportedAt: string; late: boolean } | null
+  /** QA item 16 (hid-system #433): true for the sealed QA tenant's order (between QA facilities). An Identity before #433 sends none. */
+  qa?: boolean
 }
 /** `POST /admin/order-routes/:routeId/close`. */
 export interface OrderRouteClosed extends Versioned { routeId: string; effectiveState: string }
@@ -329,6 +341,8 @@ export interface WrongPatientReport extends Versioned {
   discoveredBy?: 'patient' | 'ordering_facility' | 'own_check' | 'support' | 'other' | string | null
   discoveredOn?: string | null; reporterLateReportsLast30Days?: number; orderingSenderActive?: boolean
   requiredActions?: string[]
+  /** QA item 16 (hid-system #433): true for the sealed QA tenant's report (an order between QA facilities). An Identity before #433 sends none. */
+  qa?: boolean
 }
 /** Support's list of wrong-patient reports (C26); `lateCorrection: true` from an Identity that serves D17 (CT3). */
 export interface WrongPatientReports { items: WrongPatientReport[]; lateCorrection?: boolean }

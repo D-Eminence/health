@@ -8,7 +8,7 @@ import {
 } from './api'
 import { endedWord } from './OrderRoutes'
 import { isProblem } from './problems'
-import { Page, Refresh, ResourceView, Table, date, has, useGovernedSubmit, useResource, useUrlFilters } from './ui'
+import { Page, Refresh, ResourceView, Table, TestBadge, date, has, useGovernedSubmit, useResource, useUrlFilters } from './ui'
 import { learnWrongPatientServed } from '../wrongPatientServed'
 import { learnLateCorrectionServed, saysLateCorrection, useLateCorrectionServed } from '../lateCorrectionServed'
 import { reportProbeFailure } from '../probeFailure'
@@ -220,7 +220,7 @@ function ReportRow({ report, canReview, onReviewed, onStale }: { report: WrongPa
   return <tr data-flagged={flags.length > 0 || undefined}>
     <td>{date(report.reportedAt)}<small>by {nameOf(report.reportedBy)}</small></td>
     <td>{flags.length === 0 ? 'None' : <ul className="admin-flags">{flags.map(flag => <li key={flag}><strong>{FLAG_WORDS[flag]}</strong></li>)}</ul>}</td>
-    <td><strong>{report.reference}</strong><small>{KIND_WORDS[report.kind] ?? report.kind}</small></td>
+    <td><strong>{report.reference}</strong><TestBadge qa={report.qa} /><small>{KIND_WORDS[report.kind] ?? report.kind}</small></td>
     <td><Link to={`/admin/facilities/${encodeURIComponent(report.receivingFacility.id)}`}>{report.receivingFacility.name ?? 'Facility'}</Link></td>
     <td><Link to={`/admin/facilities/${encodeURIComponent(report.orderingFacility.id)}`}>{report.orderingFacility.name ?? 'Facility'}</Link>
       {report.orderingSenderActive === false && <small className="admin-flag-text">The clinician who sent the order is no longer

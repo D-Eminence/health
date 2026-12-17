@@ -43,6 +43,12 @@ export interface Facility {
    * Copy only: Identity decides every request (see staffAccess.selfServiceReview).
    */
   selfService?: { review: string; organizationType: string }
+  /**
+   * QA item 17 (hid-system #433): 'demo' for the sealed demo tenant's facility, 'qa' for the sealed QA tenant's, null for
+   * a real one. An Identity before #433, or one whose read failed, sends none: not known, never "real". A label only
+   * (testFacility.ts); nothing else reads it, and a 'qa' facility is never treated as a demo one.
+   */
+  sealed?: 'demo' | 'qa' | null
 }
 
 export interface Actor {
