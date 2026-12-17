@@ -33,11 +33,12 @@ import {
  *
  * On the page only where Outreach offers a test (offers.sensitiveTests: every test is on for every outreach group and
  * hospital, the owner's decision of 17 Dec 2026, DPO signed; the database owner can switch a test off at one facility in
- * an emergency) and the membership may read them (outreach.sensitive-test.read: clinicians and nurses at hospitals and
- * clinics, and every member of an outreach group, the owner's decision of 17 Dec 2026); written with .write. A pregnancy
- * test only for a female.
+ * an emergency) and the membership may read them (outreach.sensitive-test.read); written with .write. outreach-api 0223
+ * grants both to clinicians and nurses at hospitals and clinics and to an outreach group's organisers for now; the owner
+ * chose every member of an outreach group (17 Dec 2026), and the volunteers' grant follows in a later file once
+ * hid-system#351 lands. A pregnancy test only for a female.
  *
- * On Health ID Outreach's own site (`keepOnDevice`: outreach. hosts, the volunteers' phones; owner, 17 Dec 2026: "the
+ * On Health ID Outreach's own site (`keepOnDevice`: outreach. hosts, the outreach group's phones; owner, 17 Dec 2026: "the
  * save on the device should be auto"), a save that can't reach Health ID, or that Health ID can't take just now, is kept
  * on this device and sent when signal returns (sensitiveQueue.ts: its own IndexedDB database, for this account only,
  * 14 days at most, deleted once sent and on sign-out), and a registration still waiting on this device can have results
@@ -163,8 +164,20 @@ export const SENSITIVE_NOT_LOADED = 'These results could not be loaded. Please t
 export const SENSITIVE_FAILED = 'These results could not be saved. Please try again.'
 export { SENSITIVE_TEST_OFF, SENSITIVE_INVALID, SENSITIVE_NOT_ALLOWED, SENSITIVE_REDACTED, SENSITIVE_NOT_FOUND, SENSITIVE_PREGNANCY_NOT_APPLICABLE }
 export const SENSITIVE_CLASH = 'Someone else saved results for this person while you were typing. Press Show their results, then enter yours again if they differ.'
-/** On Health ID Outreach's own site, a save with no signal (or that Health ID couldn't take just now). */
+/** On Health ID Outreach's own site, a save with no signal, kept on this phone. */
 export const SENSITIVE_KEPT = 'No signal. These results are saved on this phone and will be sent when there is signal.'
+/** The same, for a save Health ID couldn't take just now (a server fault, too many requests: the signal was fine). */
+export const SENSITIVE_KEPT_UNAVAILABLE = 'Health ID isn’t available right now. These results are saved on this phone and will be sent automatically.'
+/** A save for a registration still waiting on this phone: sent after it. */
+export const SENSITIVE_KEPT_AFTER_REGISTRATION = 'Saved on this phone. They are sent after this person’s registration, when there is signal.'
+/** Any of these, in a browser that can't keep them after a reload (kept in this page's memory only). */
+export const SENSITIVE_KEPT_PAGE = 'These results are saved on this page only: this browser can’t keep them after a reload. Stay on this page until they are sent, and record them on paper too.'
+/** Why a save was kept on this device, and whether it outlives a reload. */
+export function sensitiveKeptText(why: 'connection' | 'unavailable' | 'after-registration', durable: boolean): string {
+  if (!durable) return SENSITIVE_KEPT_PAGE
+  return why === 'after-registration' ? SENSITIVE_KEPT_AFTER_REGISTRATION : why === 'unavailable' ? SENSITIVE_KEPT_UNAVAILABLE : SENSITIVE_KEPT
+}
+const KEPT_NOTICES: ReadonlySet<string> = new Set([SENSITIVE_KEPT, SENSITIVE_KEPT_UNAVAILABLE, SENSITIVE_KEPT_AFTER_REGISTRATION, SENSITIVE_KEPT_PAGE])
 /** Results kept on this device, not sent yet. */
 export const SENSITIVE_WAITING = 'Waiting to send. These results are saved on this phone until they are sent.'
 /** Kept results someone else's save beat, opened here. */
@@ -289,7 +302,8 @@ export function checkSensitiveTests(form: SensitiveForm, shown: readonly Outreac
 
 /** The order errors are focused in: the section's fields, then each test's, as drawn. */
 function fieldOrder(shown: readonly OutreachSensitiveTestCode[]): SensitiveField[] {
-  const each: readonly TestField[] = ['result', 'consented', 'hivPretestCounselled', 'repeatedAfterInvalid', 'resultGivenInPerson', 'posttestCounselled', 'referredTo']
+  // As drawn: HIV's pre-test counselling tick comes above its result.
+  const each: readonly TestField[] = ['hivPretestCounselled', 'result', 'consented', 'repeatedAfterInvalid', 'resultGivenInPerson', 'posttestCounselled', 'referredTo']
   return ['testerName', 'consentMethod', 'guardianName', ...shown.flatMap(code => each.map(field => `${code}-${field}` as SensitiveField))]
 }
 
@@ -317,8 +331,10 @@ type Read =
   /**
    * `offered`: the tests the read itself says are switched on here, when it says (fresher than the screening read's).
    * `offline`: not read (no signal, on Health ID Outreach's own site): a save is kept on this device, typed on nothing read.
+   * `offlineWhy`: why it wasn't read (no signal, or Health ID not available just now).
    */
-  | { readonly kind: 'ready'; readonly saved: OutreachSensitiveTests | null; readonly offered?: readonly string[]; readonly offline?: true }
+  | { readonly kind: 'ready'; readonly saved: OutreachSensitiveTests | null; readonly offered?: readonly string[]; readonly offline?: true
+    readonly offlineWhy?: 'connection' | 'unavailable' }
 
 /** When the results were last saved: the latest a test was changed, where Outreach says. */
 function lastSaved(saved: OutreachSensitiveTests | null): string | undefined {
@@ -386,9 +402,9 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
   const person: SensitivePerson = { ageYears, sex }
 
   const showRead = useCallback((saved: OutreachSensitiveTests | null, offers?: { readonly sensitiveTests?: unknown }, keptEntry: PendingSensitiveTests | null = null,
-    offline = false) => {
+    offline: false | 'connection' | 'unavailable' = false) => {
     const offered = Array.isArray(offers?.sensitiveTests) ? offers.sensitiveTests.filter((code): code is string => typeof code === 'string') : undefined
-    setRead(current => ({ kind: 'ready', saved, offered: offered ?? (current.kind === 'ready' ? current.offered : undefined), ...(offline ? { offline: true as const } : {}) }))
+    setRead(current => ({ kind: 'ready', saved, offered: offered ?? (current.kind === 'ready' ? current.offered : undefined), ...(offline ? { offline: true as const, offlineWhy: offline } : {}) }))
     setForm(withKept(sensitiveFormOf(saved), keptEntry))
     setKept(keptEntry ? { entryId: keptEntry.entryId, state: keptEntry.state, refusal: keptEntry.refusal } : null)
     attempt.current = null
@@ -417,7 +433,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       if (signal?.aborted) return
       if (isHidApiError(caught) && caught.status === 404 && ROUTE_NOT_SERVED.has(caught.code)) setRead({ kind: 'hidden' })
       // With no signal on Health ID Outreach's own site: results can still be saved, on this phone.
-      else if (keeps && (noSignal(caught) || healthIdUnavailable(caught))) showRead(null, undefined, keptEntry, true)
+      else if (keeps && (noSignal(caught) || healthIdUnavailable(caught))) showRead(null, undefined, keptEntry, healthIdUnavailable(caught) ? 'unavailable' : 'connection')
       else {
         const text = refusalText(caught)
         setRead({ kind: 'failed', text: text === SENSITIVE_FAILED ? SENSITIVE_NOT_LOADED : text })
@@ -484,16 +500,17 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
   }
 
   /** Keeps this save on this device (Health ID Outreach's own site): sent when there is signal. */
-  async function keepHere(body: OutreachSensitiveTestInput[], key: string, saved: OutreachSensitiveTests | null, offline: boolean, attempted: boolean) {
+  async function keepHere(body: OutreachSensitiveTestInput[], key: string, saved: OutreachSensitiveTests | null, offline: boolean, attempted: boolean,
+    why: 'connection' | 'unavailable' = 'connection') {
     if (!accountId || !target) return
     const rows = savedRows(saved)
-    const { entry } = await keepSensitiveTests({
+    const { entry, durable } = await keepSensitiveTests({
       accountId, facilityId, target, tests: body, idempotencyKey: key, attempted,
       baseVersion: 'localCommandId' in target ? null : offline ? 'unknown' : saved?.version ?? null,
       base: 'localCommandId' in target ? {} : offline ? null : Object.fromEntries(body.map(test => [test.test, rows.find(row => row.test === test.test) ?? null])),
     })
     setKept({ entryId: entry.entryId, state: entry.state, refusal: entry.refusal })
-    setNotice(SENSITIVE_KEPT)
+    setNotice(sensitiveKeptText('localCommandId' in entry.target ? 'after-registration' : why, durable))
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -520,7 +537,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     setBusy(true)
     try {
       // Not read (no signal), or a registration still on this device: kept here straight away.
-      if (keeps && (read.offline || pending)) { await keepHere(body, key, saved, Boolean(read.offline), false); return }
+      if (keeps && (read.offline || pending)) { await keepHere(body, key, saved, Boolean(read.offline), false, read.offlineWhy); return }
       if (!caseId) return
       const answer = await staffApi.saveOutreachSensitiveTests(facilityId, caseId, body, { idempotencyKey: key, version })
       attempt.current = null
@@ -533,7 +550,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       else if (keeps && (noSignal(caught) || healthIdUnavailable(caught))) {
         // No signal, or Health ID couldn't take it just now: kept on this phone with its key, sent once there is signal.
         try {
-          await keepHere(body, key, saved, false, true)
+          await keepHere(body, key, saved, false, true, healthIdUnavailable(caught) ? 'unavailable' : 'connection')
         } catch {
           setFormError(SENSITIVE_NEEDS_SIGNAL)
           focus(errorId)
@@ -593,7 +610,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
         <h3 id={id(`${code}-legend`)} aria-hidden="true" className="m-0 text-title-3 text-ink">{test.label}</h3>
         {code === 'hiv' ? tick(code, 'hivPretestCounselled', 'Pre-test counselling given') : null}
         <OutreachField id={id(resultKey)} label="Result" hint={test.hint} {...field(resultKey)}>
-          <EhrSelect name={resultKey} value={typed.result} disabled={readOnly}
+          <EhrSelect name={resultKey} value={typed.result} disabled={readOnly} aria-label={`${test.label} result`}
             onChange={event => updateTest(code, 'result', event.target.value as TestForm['result'])} {...control(resultKey, Boolean(test.hint))}>
             {/* A result Health ID holds can't be removed: it can be changed, or made Not done. */}
             {wasSaved ? null : <option value="">Not recorded</option>}
@@ -683,7 +700,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       <CardHeader as="h2" titleId={headingId} icon={ShieldCheck} iconTone="brand" title="Sensitive tests"
         description={when ? `Last saved ${dateText(when)}. ${whoSees}` : whoSees} />
       <div className="flex flex-col gap-4 p-5">
-        <div role="status">{notice ? <Alert intent={notice === SENSITIVE_KEPT ? 'warning' : 'success'} live={false} title={notice}>{null}</Alert>
+        <div role="status">{notice ? <Alert intent={KEPT_NOTICES.has(notice) ? 'warning' : 'success'} live={false} title={notice}>{null}</Alert>
           : kept?.state === 'waiting' ? <Alert intent="info" live={false} title={SENSITIVE_WAITING}>{null}</Alert> : null}</div>
         {body}
       </div>

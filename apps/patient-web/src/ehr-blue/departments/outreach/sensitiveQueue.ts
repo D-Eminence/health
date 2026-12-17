@@ -5,11 +5,12 @@ import {
 } from '../../../staff/api'
 import { openDatabase, request } from './offlineDb'
 import { SENSITIVE_TEST_OFF } from './screening'
+import { caseMadeFor } from './sentRegistrations'
 
 /*
  * Sensitive test results kept on this device until sent (owner, 17 Dec 2026: "the save on the device should be auto";
  * the DPO approved earlier: "On the phone, they are kept only until sent, like the other checks"). On Health ID
- * Outreach's own site only (outreach. hosts: the volunteers' phones), never on the hospital EHR's (shared desktops: the
+ * Outreach's own site only (outreach. hosts: the outreach group's phones), never on the hospital EHR's (shared desktops: the
  * clinical lead's safeguard keeps them online only there). A save that can't reach Health ID, or that Health ID can't
  * take just now, is kept here and sent when signal returns, as the health checks are (offlineQueue.ts): for the account
  * and facility that saved them, at most 14 days from when first kept, deleted once sent and on sign-out, sent with an
@@ -149,6 +150,22 @@ export function sensitiveTargetKey(target: SensitiveTarget): string {
 function sameTarget(entry: PendingSensitiveTests, accountId: string, facilityId: string, target: SensitiveTarget): boolean {
   return entry.accountId === accountId && entry.facilityId === facilityId && sensitiveTargetKey(entry.target) === sensitiveTargetKey(target)
 }
+/** The case Health ID made for a registration this page sent, where it was one still waiting here; else undefined. */
+function madeCase(target: SensitiveTarget): string | undefined {
+  return 'localCommandId' in target ? caseMadeFor(target.localCommandId) : undefined
+}
+/**
+ * The account's entry for one registration: kept for the case Health ID made for it when this page sent it (rewritten
+ * by attachSensitive), or still under the registration as typed for.
+ */
+function findFor(all: readonly PendingSensitiveTests[], accountId: string, facilityId: string, target: SensitiveTarget): PendingSensitiveTests | undefined {
+  const made = madeCase(target)
+  return (made ? all.find(entry => sameTarget(entry, accountId, facilityId, { caseId: made })) : undefined)
+    ?? all.find(entry => sameTarget(entry, accountId, facilityId, target))
+}
+
+/** Results whose registration was on this device and is no longer (sent from another page, deleted): never sent by themselves. */
+export const SENSITIVE_ORPHANED = 'The registration these results belong to is no longer on this device.'
 
 /** Pages showing what is kept, told when it changes (a save kept or sent, a sweep). */
 const listeners = new Set<() => void>()
@@ -179,8 +196,14 @@ export interface SensitiveSave {
  */
 export async function keepSensitiveTests(save: SensitiveSave): Promise<{ entry: PendingSensitiveTests; durable: boolean }> {
   const store = await outreachSensitiveStore()
+  // The registration was sent from this page while these were being typed (offlineQueue.ts's rounds): they go to the
+  // case it made, typed on nothing read for it, so what Health ID holds is read before they are sent.
+  const typedFor = save.target
+  const madeAs = madeCase(typedFor)
+  if (madeAs) save = { ...save, target: { caseId: madeAs }, baseVersion: 'unknown', base: null }
   const entry = await store.change(all => {
-    const existing = all.find(other => sameTarget(other, save.accountId, save.facilityId, save.target))
+    // Kept already for the case, or still under the registration it was typed for (not rewritten yet): one entry either way.
+    const existing = findFor(all, save.accountId, save.facilityId, typedFor)
     const sameKey = existing?.idempotencyKey === save.idempotencyKey
     const codes = new Set(save.tests.map(test => test.test))
     const tests = [...(existing?.tests ?? []).filter(test => !codes.has(test.test)), ...save.tests]
@@ -200,7 +223,8 @@ export async function keepSensitiveTests(save: SensitiveSave): Promise<{ entry: 
     const next: PendingSensitiveTests = {
       entryId: existing?.entryId ?? crypto.randomUUID(),
       accountId: save.accountId, facilityId: save.facilityId, target: save.target, tests, idempotencyKey: save.idempotencyKey,
-      baseVersion: existing && save.baseVersion === 'unknown' ? existing.baseVersion : save.baseVersion, base,
+      // One still under the registration (typed on nothing for it) is read before it is sent to the case, like this save.
+      baseVersion: existing && save.baseVersion === 'unknown' && 'caseId' in existing.target ? existing.baseVersion : save.baseVersion, base,
       ...(previous ? { previous } : {}),
       attempted: sameKey ? existing.attempted || save.attempted : save.attempted,
       savedAt: existing?.savedAt ?? now, keptAt: now, state: 'waiting',
@@ -211,10 +235,13 @@ export async function keepSensitiveTests(save: SensitiveSave): Promise<{ entry: 
   return { entry, durable: store.durable }
 }
 
-/** The account's results kept for one registration, or null (none, or none can be read). Never throws. */
+/**
+ * The account's results kept for one registration (for one this page sent meanwhile, those kept for its case), or null
+ * (none, or none can be read). Never throws.
+ */
 export async function sensitiveKeptFor(accountId: string, facilityId: string, target: SensitiveTarget): Promise<PendingSensitiveTests | null> {
   try {
-    return (await listSensitiveOrNone(await outreachSensitiveStore())).find(entry => sameTarget(entry, accountId, facilityId, target)) ?? null
+    return findFor(await listSensitiveOrNone(await outreachSensitiveStore()), accountId, facilityId, target) ?? null
   } catch {
     return null
   }
@@ -224,7 +251,9 @@ export async function sensitiveKeptFor(accountId: string, facilityId: string, ta
 export async function removeSensitiveFor(accountId: string, facilityId: string, target: SensitiveTarget): Promise<void> {
   try {
     const store = await outreachSensitiveStore()
-    await store.change(all => ({ remove: all.filter(entry => sameTarget(entry, accountId, facilityId, target)).map(entry => entry.entryId), result: undefined }))
+    const made = madeCase(target)
+    await store.change(all => ({ remove: all.filter(entry => sameTarget(entry, accountId, facilityId, target)
+      || (made !== undefined && sameTarget(entry, accountId, facilityId, { caseId: made }))).map(entry => entry.entryId), result: undefined }))
   } catch {
     sensitiveFailed('OUTREACH_SENSITIVE_REMOVE_FAILED')
   }
@@ -308,14 +337,49 @@ export async function attachSensitive(store: SensitiveStore, registration: { rea
 }
 
 /**
+ * Settles the results `mine` picks that were typed for a registration still waiting here, against the registrations
+ * waiting now (`present`): those of one this page sent go to the case it made; those of one no longer here (sent from
+ * another page, deleted) are said so, never "waiting to send", and never sent by themselves; said so, and listed again,
+ * they wait again. Judged only from a list of registrations actually read (`judged`): one that failed to load says
+ * nothing about what is gone. Throws when the store can't be read or written.
+ */
+export async function settleSensitiveRegistrations(store: SensitiveStore, mine: (entry: PendingSensitiveTests) => boolean,
+  present: ReadonlySet<string>, judged: boolean): Promise<void> {
+  const pendingOf = (entry: PendingSensitiveTests) => ('localCommandId' in entry.target ? entry.target.localCommandId : null)
+  const sent = (await store.list()).filter(entry => mine(entry) && pendingOf(entry) !== null && caseMadeFor(pendingOf(entry)!) !== undefined)
+  for (const entry of sent) {
+    await attachSensitive(store, { accountId: entry.accountId, facilityId: entry.facilityId, localCommandId: pendingOf(entry)! }, caseMadeFor(pendingOf(entry)!)!)
+  }
+  if (!judged) return
+  const orphaned = (entry: PendingSensitiveTests) => entry.state === 'refused' && entry.refusal === SENSITIVE_ORPHANED
+  const changed = await store.change(all => {
+    const put = all.flatMap((entry): PendingSensitiveTests[] => {
+      const id = pendingOf(entry)
+      if (!mine(entry) || id === null || caseMadeFor(id) !== undefined) return []
+      if (!present.has(id) && entry.state === 'waiting') return [{ ...entry, state: 'refused', refusal: SENSITIVE_ORPHANED }]
+      if (present.has(id) && orphaned(entry)) {
+        const { refusal: _orphaned, ...rest } = entry
+        return [{ ...rest, state: 'waiting' }]
+      }
+      return []
+    })
+    return { put, result: put.length }
+  })
+  if (changed) sensitiveChanged()
+}
+
+/**
  * Sensitive results kept on this device for one registration, as the list says them: that they wait, and how many
  * tests, never which or their results (sensitiveQueue.ts).
  */
-export function sensitiveWaitingText(entry: Pick<PendingSensitiveTests, 'tests' | 'state'>): string {
+export function sensitiveWaitingText(entry: Pick<PendingSensitiveTests, 'tests' | 'state' | 'refusal'>): string {
   const count = entry.tests.length
   const tests = `${count} ${count === 1 ? 'test' : 'tests'}`
-  return entry.state === 'waiting' ? `Sensitive results waiting to send (${tests})`
-    : `Sensitive results not sent (${tests}): open this person’s registration with signal to check them`
+  if (entry.state === 'waiting') return `Sensitive results waiting to send (${tests})`
+  if (entry.state === 'refused' && entry.refusal === SENSITIVE_ORPHANED) {
+    return `Sensitive results not sent (${tests}): the registration they belong to is no longer on this device`
+  }
+  return `Sensitive results not sent (${tests}): open this person’s registration with signal to check them`
 }
 
 // ---- Sending ----

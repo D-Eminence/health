@@ -998,7 +998,7 @@ Sensitive tests (outreach-api 0223: the HIV, hepatitis B, C and A and syphilis
 rapid tests, a urine pregnancy test, and genotype, the owner's "give genotype
 its own protected field") have their own section (`SensitiveTests.tsx`), their
 own route and their own place on the device. On Health ID Outreach's own site
-(outreach. hosts: the volunteers' phones) a save with no signal, or one Health
+(outreach. hosts: the outreach group's phones) a save with no signal, or one Health
 ID can't take just now, is kept on the phone automatically and sent when signal
 returns (owner, 17 December 2026: "the save on the device should be auto"; the
 DPO had approved "On the phone, they are kept only until sent, like the other
@@ -1014,14 +1014,19 @@ registrations', and the lists say only "Sensitive results
 waiting to send" with a count of tests for each registration, never which
 tests or their results; only the account that typed them sees them again, on
 that registration. A registration still waiting on the phone can have results
-too: they are sent after it. The tests offered (codes only, never a result) are
+too: they are sent after it, and results saved again for it after this page sent
+it go to the case Health ID made for it; results left under a registration that
+is no longer on the phone (sent from another page, or deleted) are said "not
+sent", never "waiting to send", until they are deleted. The tests offered (codes only, never a result) are
 kept with "No signal" mode's facts on that site only, for an account that may
 record them. On the hospital EHR's site (ehr. hosts: shared desktops, the
 clinical lead's safeguard) they stay online only: with no signal the section
-says "Needs signal. Record this result on paper for now." Nothing about them
+says "Needs signal. Record this result on paper for now." No sensitive result
 goes to sessionStorage, localStorage, this tab's drafts, the page's memory of
-what was last read, telemetry or error reports (fixed codes only), and they are
-left out of exports, the slip, the readings, the totals and every note.
+what was last read, telemetry or error reports (fixed codes only); only the
+codes of the tests offered are kept with "No signal" mode's facts on outreach
+hosts. Results are left out of exports, the slip, the readings, the totals and
+every note.
 
 Every test is on for every outreach group and hospital or clinic, existing and
 newly signed up, with no switch-on step (owner, 17 December 2026, DPO signed:
@@ -1035,13 +1040,16 @@ database owner keeps an emergency off list per facility
 screening read's `offers.sensitiveTests`, and refuses a result for a test
 switched off there (`OUTREACH_SENSITIVE_TEST_OFF`, said in fixed words). The
 section is drawn only for a membership holding `outreach.sensitive-test.read`
-(`.write` to record). Those permissions go to clinicians and nurses at
-hospitals and clinics and to every member of an outreach group (organiser and
-volunteer): the clinical lead advised limiting who reads these results to the
-tester or counsellor and the clinicians caring for the person, and the owner
-chose all outreach group members (17 December 2026, relaying the DPO: "let any
-outreach groups can now with no tester expilicity requires as we already have
-system examining all outreachs that will be running on our platfrom").
+(`.write` to record). The clinical lead advised limiting who reads these
+results to the tester or counsellor and the clinicians caring for the person,
+and the owner chose all outreach group members (17 December 2026, relaying the
+DPO: "let any outreach groups can now with no tester expilicity requires as we
+already have system examining all outreachs that will be running on our
+platfrom"). For now outreach-api 0223 grants both permissions to clinicians and
+nurses at hospitals and clinics and to an outreach group's organisers only: an
+outreach volunteer does not see the section, or keep results on the phone,
+until the volunteer's grant follows in a later file once hid-system#351 lands
+(its 0174 pins the volunteer's permissions).
 Receptionists, admins and organisation admins do not hold them. The website no
 longer writes a genotype into "Outcome or advice"; a genotype typed there before
 this release stays there as the text it is (blood group stays at the start of

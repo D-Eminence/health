@@ -1,16 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderHook, waitFor } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
 const api = vi.hoisted(() => ({
   createOutreachCase: vi.fn(), outreachScreening: vi.fn(), saveOutreachScreening: vi.fn(), outreachSensitiveTests: vi.fn(), saveOutreachSensitiveTests: vi.fn(),
 }))
 vi.mock('../../../../staff/api', () => ({ staffApi: api }))
 import {
-  forgetOutreachSendOrder, memoryChecksStore, memoryQueueStore, purgeExpiredOutreachQueue, QUEUE_MAX_AGE_MS, removeOutreachQueueEntriesFor,
-  sendSensitiveNow, sendWaitingOutreachEntriesFor, setOutreachChecksStore, setOutreachQueueStore,
+  forgetOutreachSendOrder, indexedDbChecksStore, indexedDbQueueStore, memoryChecksStore, memoryQueueStore, purgeExpiredOutreachQueue, QUEUE_MAX_AGE_MS,
+  removeOutreachQueueEntriesFor, sendSensitiveNow, sendWaitingOutreachEntriesFor, sensitiveSendable, setOutreachChecksStore, setOutreachQueueStore,
+  useOutreachQueue,
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import {
-  attachSensitive, deliverSensitive, keepSensitiveTests, memorySensitiveStore, rebaseSensitive, removeSensitiveEntriesFor, sensitiveEntriesLeftFor,
-  sensitiveKeptFor, sensitiveWaitingText, setOutreachSensitiveStore, type SensitiveStore,
+  attachSensitive, deliverSensitive, indexedDbSensitiveStore, keepSensitiveTests, memorySensitiveStore, rebaseSensitive, removeSensitiveEntriesFor,
+  sensitiveEntriesLeftFor, sensitiveKeptFor, sensitiveWaitingText, SENSITIVE_ORPHANED, setOutreachSensitiveStore, type SensitiveStore,
 } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { SENSITIVE_TEST_OFF } from '../../../../ehr-blue/departments/outreach/screening'
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
@@ -199,5 +201,79 @@ describe('sensitive results kept on the phone', () => {
     expect(await removeOutreachQueueEntriesFor(ACCOUNT)).toBe(2)
     expect(await store.list()).toEqual([])
     expect(await removeSensitiveEntriesFor(ACCOUNT)).toBe(0)
+  })
+
+  it('a save for a registration sent meanwhile goes to the case Health ID made for it, and is sent (review blocker)', async () => {
+    const queue = memoryQueueStore()
+    setOutreachQueueStore(queue)
+    await queue.put({ localCommandId: 'cmd-1', temporaryPatientId: 'tmp-1', accountId: ACCOUNT, facilityId: FACILITY, savedAt: new Date().toISOString(),
+      state: 'waiting', input: { fullName: 'Ada Bello', sex: 'female', ageYears: 30 } })
+    const pending = { localCommandId: 'cmd-1', temporaryPatientId: 'tmp-1' }
+    await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: pending, tests: [test('hbsag')], idempotencyKey: 'key-1',
+      baseVersion: null, base: {}, attempted: false })
+    api.createOutreachCase.mockResolvedValue({ id: 'case-1' })
+    api.saveOutreachSensitiveTests.mockImplementation(async (_facility: string, _case: string, _tests: unknown, { version }: { version: number | null }) => {
+      if (api.saveOutreachSensitiveTests.mock.calls.length === 1) return { sensitiveTests: held(1, [test('hbsag')]) }
+      // Health ID holds the first save now: a second save on nothing is someone else's first.
+      if (version === null) throw new HidApiError(409, 'x', { code: 'OUTREACH_SENSITIVE_TESTS_EXIST' })
+      return { sensitiveTests: held(2, [test('hbsag'), test('syphilis')]) }
+    })
+    await sendWaitingOutreachEntriesFor(ACCOUNT)
+    expect(await store.list()).toEqual([])
+    // Saved again on the registration as typed for: kept for the case it became, never under a registration gone from here.
+    const { entry } = await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: pending, tests: [test('syphilis')], idempotencyKey: 'key-2',
+      baseVersion: null, base: {}, attempted: false })
+    expect(entry.target).toEqual({ caseId: 'case-1' })
+    expect((await store.list()).map(kept => kept.target)).toEqual([{ caseId: 'case-1' }])
+    expect(sensitiveSendable(entry, [])).toBe(true)
+    // The section, still open on the registration, finds them there.
+    expect((await sensitiveKeptFor(ACCOUNT, FACILITY, pending))?.entryId).toBe(entry.entryId)
+    api.outreachSensitiveTests.mockResolvedValue({ sensitiveTests: held(1, [test('hbsag')]), offers: { sensitiveTests: ['hbsag', 'syphilis'] } })
+    await sendWaitingOutreachEntriesFor(ACCOUNT)
+    // Typed on nothing read for the case: read first, then sent on the version Health ID holds.
+    expect(api.saveOutreachSensitiveTests).toHaveBeenLastCalledWith(FACILITY, 'case-1', [test('syphilis')], { idempotencyKey: 'key-2', version: 1 })
+    expect(await store.list()).toEqual([])
+  })
+
+  it('says results whose registration is no longer on this device are not sent, never waiting', async () => {
+    const queue = memoryQueueStore()
+    setOutreachQueueStore(queue)
+    await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { localCommandId: 'c-gone', temporaryPatientId: 'tmp_gone' },
+      tests: [test('hiv')], idempotencyKey: 'key-1', baseVersion: null, base: {}, attempted: false })
+    const { result } = renderHook(() => useOutreachQueue(ACCOUNT, FACILITY, () => undefined, { offline: true }))
+    await waitFor(() => expect(result.current.sensitive.map(entry => entry.state)).toEqual(['refused']))
+    expect(result.current.sensitive[0]!.refusal).toBe(SENSITIVE_ORPHANED)
+    expect(sensitiveWaitingText(result.current.sensitive[0]!)).toBe('Sensitive results not sent (1 test): the registration they belong to is no longer on this device')
+    expect(sensitiveWaitingText(result.current.sensitive[0]!)).not.toMatch(/waiting/i)
+    // Kept still (deleted after 14 days, or on signing out), never sent by themselves.
+    expect(await store.list()).toHaveLength(1)
+    expect(sensitiveSendable(result.current.sensitive[0]!, [])).toBe(false)
+  })
+
+  it('never says results lost their registration from a list of registrations that failed to load', async () => {
+    const queue = memoryQueueStore()
+    queue.list = () => Promise.reject(new Error('unreadable'))
+    setOutreachQueueStore(queue)
+    await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { localCommandId: 'c-1', temporaryPatientId: 'tmp_1' },
+      tests: [test('hiv')], idempotencyKey: 'key-1', baseVersion: null, base: {}, attempted: false })
+    const { result } = renderHook(() => useOutreachQueue(ACCOUNT, FACILITY, () => undefined, { offline: true }))
+    await waitFor(() => expect(result.current.sensitive).toHaveLength(1))
+    expect(result.current.sensitive[0]!.state).toBe('waiting')
+  })
+
+  it('keeps them in an IndexedDB database of their own, never the registrations’ or the health checks’', async () => {
+    const opened: string[] = []
+    const factory = { open: (name: string) => {
+      opened.push(name)
+      const opening = {} as IDBOpenDBRequest
+      queueMicrotask(() => opening.onerror?.(new Event('error')))
+      return opening
+    } } as unknown as IDBFactory
+    expect(await indexedDbSensitiveStore(factory)).toBeNull()
+    await indexedDbQueueStore(factory)
+    await indexedDbChecksStore(factory)
+    expect(opened[0]).toBe('hid-outreach-offline-sensitive')
+    expect(opened).toHaveLength(3)
+    expect(new Set(opened).size).toBe(3)
   })
 })

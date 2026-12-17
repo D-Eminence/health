@@ -9,9 +9,10 @@ import {
 } from './screening'
 import { claimStorageLock, onForgetOutreachTab } from './tabMemory'
 import { openDatabase, request } from './offlineDb'
+import { caseMadeFor, forgetSentRegistrations, noteRegistrationSent } from './sentRegistrations'
 import {
   attachSensitive, deliverSensitive, listSensitiveOrNone, onSensitiveChange, outreachSensitiveStore, purgeSensitive, removeSensitiveEntriesFor,
-  sensitiveChanged, sensitiveFailed, sensitiveSweepStore, SENSITIVE_INVALID, type PendingSensitiveTests, type SensitiveOutcome, type SensitiveStore,
+  sensitiveChanged, sensitiveFailed, sensitiveSweepStore, settleSensitiveRegistrations, SENSITIVE_INVALID, type PendingSensitiveTests, type SensitiveOutcome, type SensitiveStore,
 } from './sensitiveQueue'
 
 /**
@@ -327,7 +328,7 @@ export async function keepHealthChecks(save: HealthChecksSave): Promise<{ entry:
   const store = await outreachChecksStore()
   // The registration was sent from this page while its health checks were being typed: they go to the case it made.
   const typedFor = save.target
-  const madeAs = 'localCommandId' in typedFor ? sentAs.get(typedFor.localCommandId) : undefined
+  const madeAs = 'localCommandId' in typedFor ? caseMadeFor(typedFor.localCommandId) : undefined
   if (madeAs) save = { ...save, target: { caseId: madeAs } }
   const entry = await store.change(all => {
     // Kept already for the case, or still under the registration it was typed for (not rewritten yet): one entry either way.
@@ -754,17 +755,11 @@ type RoundCounts = Omit<QueueSyncResult, 'left' | 'checksLeft'>
 const triedUnavailable = new Map<string, number>()
 let sendRounds = 0
 
-/**
- * The case Health ID made for each registration sent from this page, by command id: health checks typed for it while it
- * was being sent go to that case. Ids only, in this page's memory, forgotten on sign-out.
- */
-const sentAs = new Map<string, string>()
-onForgetOutreachTab(() => sentAs.clear())
 
 /** Forgets which registrations Health ID couldn't take, and which were sent (the tests start each case afresh with it). */
 export function forgetOutreachSendOrder(): void {
   triedUnavailable.clear()
-  sentAs.clear()
+  forgetSentRegistrations()
   sendRounds = 0
 }
 
@@ -841,7 +836,7 @@ async function sendQueued(store: OutreachQueueStore, checks: HealthChecksStore |
         { localCommandId: entry.localCommandId, temporaryPatientId: entry.temporaryPatientId })
       tried.delete(entry.localCommandId)
       round.unavailableInARow = 0
-      sentAs.set(entry.localCommandId, created.id)
+      noteRegistrationSent(entry.localCommandId, created.id)
       if (checks) {
         try {
           attached = await attachChecks(checks, entry, created.id)
@@ -1317,6 +1312,11 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     // Opened only where sensitive results were ever kept on this browser (Health ID Outreach's own site): never created here.
     const sensitiveStore = await sensitiveSweepStore()
     await purgeSensitive(entry => queueEntryExpired(entry), gone)
+    // Typed for a registration this page sent: moved to its case; for one no longer here: said so, never "waiting to send".
+    if (sensitiveStore) {
+      await settleSensitiveRegistrations(sensitiveStore, entry => mine(entry) && !queueEntryExpired(entry), present,
+        read !== null && (store.durable || !sensitiveStore.durable)).catch(() => sensitiveFailed('OUTREACH_SENSITIVE_READ_FAILED'))
+    }
     const listedSensitive = (sensitiveStore ? await listSensitiveOrNone(sensitiveStore) : []).filter(entry => mine(entry) && !queueEntryExpired(entry))
       .sort((a, b) => a.savedAt.localeCompare(b.savedAt))
     setSensitive(listedSensitive)
@@ -1366,7 +1366,7 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     if (!accountId) return
     const store = await outreachQueueStore()
     if (caseId) {
-      sentAs.set(localCommandId, caseId)
+      noteRegistrationSent(localCommandId, caseId)
       const checksStore = await outreachChecksStore()
       try {
         await attachChecks(checksStore, { accountId, facilityId, localCommandId }, caseId)

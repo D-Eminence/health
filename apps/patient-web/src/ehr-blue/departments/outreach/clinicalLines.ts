@@ -10,6 +10,13 @@ import type { OutreachCholesterolUnit, OutreachGlucoseUnit, OutreachMeterLimit, 
  * owner's of 13 Nov 2026 (a flag); the rest are the clinical lead's of 17 Dec 2026. A band the clinical lead did not give
  * (breathing rate at 6 to 11 years) is marked `toConfirm` and said so on the page.
  *
+ * To confirm with the clinical lead (not in the review's table): a haemoglobin meter's LO is a REFER TODAY here, as
+ * such a meter's lower limit is below the review's refer line (8.0 g/dL; 7.0 under 5); its HI is a FLAG. A blood sugar
+ * meter's LO or HI is a FLAG only, as the 13 Nov 2026 lines give no refer level for blood sugar, though on most meters
+ * LO (about 1.1 mmol/L, 20 mg/dL) and HI (about 33.3 mmol/L, 600 mg/dL) are same-day emergencies: whether they should be
+ * REFER TODAY is asked of the clinical lead. The pregnancy test is offered to a female of any age: whether it should
+ * have an age band (the pre-eclampsia line uses 10 to 55) is asked too.
+ *
  * Age is the registration's, in whole years (0 is under 1 year: months are not known). An age not known is taken as an
  * adult's. Sex is the registration's: a line that differs by sex uses the man's (the higher) when sex is not known, so
  * the prompt errs towards a clinician seeing the person.

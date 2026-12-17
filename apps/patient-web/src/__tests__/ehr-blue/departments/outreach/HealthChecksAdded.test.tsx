@@ -3,15 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
 import {
-  BREATHING_HINT, forgetLastReadChecks, HealthChecks, PendingHealthChecksPage, REFER_TODAY, SEE_CLINICIAN, SPO2_HINT,
+  BREATHING_HINT, forgetLastReadChecks, HealthChecks, PendingHealthChecksPage, REFER_TODAY, SEE_CLINICIAN, sensitiveKeptOnThisSite, SPO2_HINT,
 } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { FINDING_TEXT } from '../../../../ehr-blue/departments/outreach/clinicalLines'
 import { forgetOutreachServed, noteScreeningOffers, outreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
 import { memoryChecksStore, setOutreachChecksStore, type HealthChecksStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import {
-  RAPID_TEST, SENSITIVE_CLASH, SENSITIVE_HINTS, SENSITIVE_KEPT, SENSITIVE_NEEDS_SIGNAL, SENSITIVE_NOTHING, SENSITIVE_SAVED, SENSITIVE_SENT, SENSITIVE_TEST_OFF,
-  SENSITIVE_UNCHANGED, SENSITIVE_WAITING, SENSITIVE_WHO_SEES, SENSITIVE_WHO_SEES_KEPT, sensitiveHints,
+  RAPID_TEST, SENSITIVE_CLASH, SENSITIVE_HINTS, SENSITIVE_KEPT, SENSITIVE_KEPT_AFTER_REGISTRATION, SENSITIVE_KEPT_PAGE, SENSITIVE_KEPT_UNAVAILABLE,
+  SENSITIVE_NEEDS_SIGNAL, SENSITIVE_NOTHING, SENSITIVE_SAVED, SENSITIVE_SENT, SENSITIVE_TEST_OFF, SENSITIVE_UNCHANGED, SENSITIVE_WAITING, SENSITIVE_WHO_SEES,
+  SENSITIVE_WHO_SEES_KEPT, sensitiveHints,
 } from '../../../../ehr-blue/departments/outreach/SensitiveTests'
 import { memorySensitiveStore, setOutreachSensitiveStore, type SensitiveStore } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { SAFEGUARDING_TEXT, SENSITIVE_TEST_NOTICE_VERSION } from '../../../../outreachTerms'
@@ -219,7 +220,9 @@ describe('Sensitive tests', () => {
   const pick = (name: RegExp | string, value: string) => fireEvent.change(within(region()).getByRole('combobox', { name }), { target: { value } })
   const write = (name: RegExp | string, value: string) => fireEvent.change(within(region()).getByRole('textbox', { name }), { target: { value } })
   const test = (label: string) => within(region()).getByRole('group', { name: label })
-  const result = (label: string, value: string) => fireEvent.change(within(test(label)).getByRole('combobox', { name: 'Result' }), { target: { value } })
+  /** A test's result: named by its test, so a screen reader moving between controls hears which (review nit). */
+  const resultBox = (label: string) => within(test(label)).getByRole('combobox', { name: `${label} result` }) as HTMLSelectElement
+  const result = (label: string, value: string) => fireEvent.change(resultBox(label), { target: { value } })
   const tickIn = (label: string, name: RegExp | string) => act(() => { fireEvent.click(within(test(label)).getByRole('checkbox', { name })) })
   const saveResults = () => within(region()).getByRole('button', { name: 'Save results' })
   const offering = (tests: string[]) => api.outreachScreening.mockResolvedValue({ screening: null, offers: { fields: [], sensitiveTests: tests } })
@@ -250,9 +253,9 @@ describe('Sensitive tests', () => {
     expect(within(region()).queryByRole('group', { name: /pregnancy/i })).toBeNull()
     expect(within(region()).getByText(SENSITIVE_WHO_SEES, { exact: false })).toBeTruthy()
     expect(RAPID_TEST.map(choice => choice.label).join(' ')).not.toMatch(/positive/i)
-    const options = within(within(test('Syphilis rapid test')).getByRole('combobox', { name: 'Result' })).getAllByRole('option').map(option => option.textContent)
+    const options = within(resultBox('Syphilis rapid test')).getAllByRole('option').map(option => option.textContent)
     expect(options).toEqual(['Not recorded', 'Non-reactive', 'Reactive', 'Invalid (no control line)', 'Not done'])
-    const genotypes = within(within(test('Genotype')).getByRole('combobox', { name: 'Result' })).getAllByRole('option').map(option => option.textContent)
+    const genotypes = within(resultBox('Genotype')).getAllByRole('option').map(option => option.textContent)
     expect(genotypes).toEqual(['Not recorded', 'AA', 'AS', 'AC', 'SS', 'SC', 'CC', 'Invalid', 'Not done'])
     first.unmount()
     renderChecks({ sex: 'female' })
@@ -378,9 +381,9 @@ describe('Sensitive tests', () => {
     api.outreachSensitiveTests.mockResolvedValue(savedSensitive(3, [hiv, hbsag]))
     api.saveOutreachSensitiveTests.mockResolvedValue(savedSensitive(4, [hiv, row('hbsag', {})]))
     renderChecks()
-    await waitFor(() => expect((within(test('Hepatitis B rapid test (HBsAg)')).getByRole('combobox', { name: 'Result' }) as HTMLSelectElement).value).toBe('not_done'))
+    await waitFor(() => expect(resultBox('Hepatitis B rapid test (HBsAg)').value).toBe('not_done'))
     // A result Health ID holds can't be removed, only changed; the HIV result (switched off here since) is listed, read only.
-    expect(within(within(test('Hepatitis B rapid test (HBsAg)')).getByRole('combobox', { name: 'Result' })).queryByRole('option', { name: 'Not recorded' })).toBeNull()
+    expect(within(resultBox('Hepatitis B rapid test (HBsAg)')).queryByRole('option', { name: 'Not recorded' })).toBeNull()
     expect(within(region()).getByText(/Recorded earlier/)).toBeTruthy()
     await press(saveResults())
     expect(within(region()).getByText(SENSITIVE_UNCHANGED)).toBeTruthy()
@@ -452,6 +455,8 @@ describe('Sensitive tests', () => {
       pick(/Who agreed/, 'self')
     }
     const leaks = () => [JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage })].join('\n')
+    /** Kept as IndexedDB keeps them: outliving a reload. */
+    const durableStore = (): SensitiveStore => ({ ...memorySensitiveStore(), durable: true })
 
     it('keeps a save with no signal on the phone, in its own store, and sends it when signal returns', async () => {
       session.permissions = [READ, WRITE]
@@ -459,7 +464,7 @@ describe('Sensitive tests', () => {
       const reports = listenForReports()
       const checksStore = memoryChecksStore()
       setOutreachChecksStore(checksStore)
-      const sensitive: SensitiveStore = memorySensitiveStore()
+      const sensitive: SensitiveStore = durableStore()
       setOutreachSensitiveStore(sensitive)
       api.saveOutreachSensitiveTests.mockRejectedValue(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
       const first = renderChecks({ keepOffline: true, accountId: 'staff-demo-1', sex: 'male', keepSensitive: true })
@@ -493,7 +498,7 @@ describe('Sensitive tests', () => {
     it('opened with no signal, draws the tests offered earlier this session and keeps the save; the same account sees it waiting', async () => {
       session.permissions = [READ, WRITE]
       offering(['syphilis'])
-      const sensitive = memorySensitiveStore()
+      const sensitive = durableStore()
       setOutreachSensitiveStore(sensitive)
       const first = renderChecks({ keepOffline: true, accountId: 'staff-demo-1', sex: 'male', keepSensitive: true })
       await waitFor(() => expect(test('Syphilis rapid test')).toBeTruthy())
@@ -510,13 +515,13 @@ describe('Sensitive tests', () => {
       expect(api.saveOutreachSensitiveTests).not.toHaveBeenCalled()
       second.unmount()
       renderChecks({ keepOffline: true, accountId: 'staff-demo-1', sex: 'male', keepSensitive: true })
-      await waitFor(() => expect((within(test('Syphilis rapid test')).getByRole('combobox', { name: 'Result' }) as HTMLSelectElement).value).toBe('reactive'))
+      await waitFor(() => expect(resultBox('Syphilis rapid test').value).toBe('reactive'))
       expect(within(region()).getByText(SENSITIVE_WAITING)).toBeTruthy()
     })
 
     it('takes results for a registration still on the phone, kept until it is sent', async () => {
       session.permissions = []
-      const sensitive = memorySensitiveStore()
+      const sensitive = durableStore()
       setOutreachSensitiveStore(sensitive)
       renderDept(<PendingHealthChecksPage facilityId={GROUP_ID} accountId="staff-demo-1" knownSensitiveTests={['syphilis', 'pregnancy']} keepSensitive
         registration={{ localCommandId: 'cmd-2', temporaryPatientId: 'tmp-2', name: 'Ada Bello', ageYears: 40, sex: 'female' }} onBack={() => undefined} />)
@@ -524,10 +529,38 @@ describe('Sensitive tests', () => {
       await waitFor(() => expect(test('Urine pregnancy test')).toBeTruthy())
       await fill()
       await press(saveResults())
-      expect(await within(region()).findByText(SENSITIVE_KEPT)).toBeTruthy()
+      expect(await within(region()).findByText(SENSITIVE_KEPT_AFTER_REGISTRATION)).toBeTruthy()
+      expect(SENSITIVE_KEPT_AFTER_REGISTRATION).toBe('Saved on this phone. They are sent after this person’s registration, when there is signal.')
       expect((await sensitive.list())[0]).toMatchObject({ target: { localCommandId: 'cmd-2', temporaryPatientId: 'tmp-2' }, baseVersion: null })
       expect(api.outreachSensitiveTests).not.toHaveBeenCalled()
       expect(api.saveOutreachSensitiveTests).not.toHaveBeenCalled()
+    })
+
+    it('says why a save was kept, and that it is kept only on this page where the browser can’t keep it (review nit)', async () => {
+      session.permissions = [READ, WRITE]
+      offering(['syphilis'])
+      const sensitive = durableStore()
+      setOutreachSensitiveStore(sensitive)
+      api.saveOutreachSensitiveTests.mockRejectedValue(new HidApiError(503, 'x', { code: 'SERVICE_UNAVAILABLE' }))
+      const first = renderChecks({ keepOffline: true, accountId: 'staff-demo-1', sex: 'male', keepSensitive: true })
+      await waitFor(() => expect(test('Syphilis rapid test')).toBeTruthy())
+      await fill()
+      await press(saveResults())
+      // Signal was fine: Health ID couldn't take it just now.
+      expect(await within(region()).findByText(SENSITIVE_KEPT_UNAVAILABLE)).toBeTruthy()
+      expect(within(region()).queryByText(SENSITIVE_KEPT)).toBeNull()
+      first.unmount()
+      // A browser that can't keep them after a reload: never promised they outlive the page.
+      setOutreachSensitiveStore(memorySensitiveStore())
+      api.saveOutreachSensitiveTests.mockRejectedValue(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
+      renderChecks({ keepOffline: true, accountId: 'staff-demo-1', sex: 'male', keepSensitive: true })
+      await waitFor(() => expect(test('Syphilis rapid test')).toBeTruthy())
+      await fill()
+      await press(saveResults())
+      expect(await within(region()).findByText(SENSITIVE_KEPT_PAGE)).toBeTruthy()
+      expect(SENSITIVE_KEPT_PAGE).toMatch(/this page only/)
+      expect(SENSITIVE_KEPT_PAGE).toMatch(/paper/)
+      expect(within(region()).queryByText(SENSITIVE_KEPT)).toBeNull()
     })
   })
 
@@ -558,7 +591,7 @@ describe('Sensitive tests', () => {
     api.outreachSensitiveTests.mockResolvedValueOnce(savedSensitive(2, [row('syphilis', { result: 'not_done', consented: false, consentMethod: null,
       consentNoticeVersion: null, testerName: 'Other Tester' })]))
     await press(within(region()).getByRole('button', { name: 'Show their results' }))
-    await waitFor(() => expect((within(test('Syphilis rapid test')).getByRole('combobox', { name: 'Result' }) as HTMLSelectElement).value).toBe('not_done'))
+    await waitFor(() => expect(resultBox('Syphilis rapid test').value).toBe('not_done'))
   })
 
   it('is not on a registration still waiting on the hospital EHR’s site', async () => {
@@ -569,5 +602,64 @@ describe('Sensitive tests', () => {
     await waitFor(() => expect(saveChecks()).toBeTruthy())
     expect(screen.queryByRole('region', { name: 'Sensitive tests' })).toBeNull()
     expect(api.outreachScreening).not.toHaveBeenCalled()
+  })
+
+  it('keeps results on the device only on Health ID Outreach’s own site, never the hospital EHR’s or any other (review)', () => {
+    expect(sensitiveKeptOnThisSite('outreach.healthidentitydirectory.com')).toBe(true)
+    expect(sensitiveKeptOnThisSite('outreach.staging.healthidentitydirectory.com')).toBe(true)
+    for (const host of ['ehr.healthidentitydirectory.com', 'ehr.staging.healthidentitydirectory.com', 'lab.healthidentitydirectory.com',
+      'healthidentitydirectory.com', 'localhost', '127.0.0.1', '']) expect(sensitiveKeptOnThisSite(host)).toBe(false)
+    // This test page's own host is not Outreach's site: the tests below take its default.
+    expect(sensitiveKeptOnThisSite()).toBe(false)
+  })
+
+  it('by default on a site that isn’t Outreach’s, has no section on a registration still waiting, even with tests known (review)', async () => {
+    session.permissions = [READ, WRITE]
+    noteScreeningOffers([])
+    renderDept(<PendingHealthChecksPage facilityId={GROUP_ID} accountId="staff-demo-1" knownSensitiveTests={['syphilis', 'pregnancy']}
+      registration={{ localCommandId: 'cmd-2', temporaryPatientId: 'tmp-2', name: 'Ada Bello', ageYears: 40, sex: 'female' }} onBack={() => undefined} />)
+    await waitFor(() => expect(saveChecks()).toBeTruthy())
+    expect(screen.queryByRole('region', { name: 'Sensitive tests' })).toBeNull()
+  })
+
+  it('by default on a site that isn’t Outreach’s, a save with no signal opens no IndexedDB and keeps nothing (review)', async () => {
+    session.permissions = [READ, WRITE]
+    offering(['syphilis'])
+    const sensitive = memorySensitiveStore()
+    setOutreachSensitiveStore(sensitive)
+    const openDb = globalThis.indexedDB ? vi.spyOn(globalThis.indexedDB, 'open') : null
+    api.saveOutreachSensitiveTests.mockRejectedValue(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
+    renderChecks({ keepOffline: true, accountId: 'staff-demo-1', sex: 'male' })
+    await waitFor(() => expect(test('Syphilis rapid test')).toBeTruthy())
+    expect(within(region()).getByText(SENSITIVE_WHO_SEES, { exact: false })).toBeTruthy()
+    result('Syphilis rapid test', 'non_reactive')
+    await tickIn('Syphilis rapid test', 'They agreed to this test')
+    write(/Tested by/, 'Demo Tester')
+    pick(/Who agreed/, 'self')
+    await press(saveResults())
+    expect(await within(region()).findByText(SENSITIVE_NEEDS_SIGNAL)).toBeTruthy()
+    expect(await sensitive.list()).toEqual([])
+    expect(openDb?.mock.calls ?? []).toEqual([])
+  })
+
+  it('is gone when its own read offers no tests, though the screening read offered some (review nit)', async () => {
+    session.permissions = [READ, WRITE]
+    offering(['hiv', 'syphilis'])
+    api.outreachSensitiveTests.mockResolvedValue({ ...savedSensitive(null, []), offers: { sensitiveTests: [] } })
+    renderChecks()
+    await waitFor(() => expect(api.outreachSensitiveTests).toHaveBeenCalled())
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Sensitive tests' })).toBeNull())
+    expect(screen.queryByRole('button', { name: 'Save results' })).toBeNull()
+  })
+
+  it('focuses the HIV pre-test counselling tick, drawn above the result, before the result’s own ticks (review nit)', async () => {
+    session.permissions = [READ, WRITE]
+    offering(['hiv'])
+    renderChecks({ sex: 'male' })
+    await waitFor(() => expect(test('HIV rapid test')).toBeTruthy())
+    result('HIV rapid test', 'non_reactive')
+    write(/Tested by/, 'Demo Tester')
+    await press(saveResults())
+    await waitFor(() => expect(document.activeElement).toBe(within(test('HIV rapid test')).getByRole('checkbox', { name: 'Pre-test counselling given' })))
   })
 })

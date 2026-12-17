@@ -282,6 +282,9 @@ describe('the prompts: FLAG and REFER TODAY (clinical lead review 17 Dec 2026)',
     expect(screeningFindings(form(preEclampsia), { ageYears: 55, sex: 'female' }).map(f => f.text)).toEqual([FINDING_TEXT.preEclampsia])
     expect(levels(preEclampsia, { ageYears: 56, sex: 'female' })).toEqual({ urineProtein: 'flag' })
     expect(levels(preEclampsia, { ageYears: 25, sex: 'male' })).toEqual({ urineProtein: 'flag' })
+    // Sex not known: a flag only (a clinician sees them), never the pre-eclampsia referral (review nit).
+    expect(levels(preEclampsia, { ageYears: 25 })).toEqual({ urineProtein: 'flag' })
+    expect(levels(preEclampsia, { ageYears: 25, sex: 'unknown' })).toEqual({ urineProtein: 'flag' })
     expect(levels({ urineProtein: 'plus1', bpSystolic: '139', bpDiastolic: '89' }, { ageYears: 25, sex: 'female' })).toEqual({ urineProtein: 'flag' })
   })
 
