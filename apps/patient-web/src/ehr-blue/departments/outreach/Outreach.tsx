@@ -831,12 +831,12 @@ function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cas
                   {(campaigns.value ?? []).map(campaign => (
                     <li key={campaign.id}>
                       <button type="button" id={`outreach-campaign-${campaign.id}-open`} onClick={() => onOpenCampaign(campaign)}
-                        className="flex w-full cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 border-0 bg-transparent px-5 py-3.5 text-left text-ink hover:bg-subtle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]">
-                        <span className="flex min-w-0 flex-[1_1_12rem] flex-col">
+                        className="flex w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-5 py-3.5 text-left text-ink hover:bg-subtle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]">
+                        <span className="flex min-w-0 flex-1 flex-col">
                           <span className="font-semibold break-words">{campaign.name}</span>
                           <span className="text-[13px] text-ink-3">{servicesText(campaign.services)} · starts {dateText(campaign.startsAt)}</span>
                         </span>
-                        <Badge size="sm" tone={campaign.status === 'active' ? 'success' : 'neutral'}>{campaignStatusLabel(campaign.status)}</Badge>
+                        <Badge size="sm" className="shrink-0" tone={campaign.status === 'active' ? 'success' : 'neutral'}>{campaignStatusLabel(campaign.status)}</Badge>
                         <ChevronRight className="size-4 shrink-0 text-ink-3" aria-hidden />
                       </button>
                     </li>

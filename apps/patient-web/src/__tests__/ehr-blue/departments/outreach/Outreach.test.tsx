@@ -462,6 +462,36 @@ describe('campaigns, read only', () => {
     expect(document.activeElement).toBe(card(await campaignsList(), 'Demo screening week'))
   })
 
+  // Phone round 2 (m4): on a phone the registrations are what a campaign is opened for, so they come before its details.
+  it('shows a campaign’s registrations before its saved record and members', async () => {
+    renderPage()
+    await press(card(await campaignsList(), 'Demo screening week'))
+    const registrations = await screen.findByRole('heading', { name: 'Registrations' })
+    for (const later of ['Saved record', 'Members']) {
+      expect(registrations.compareDocumentPosition(screen.getByRole('heading', { name: later })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+  })
+
+  // Phone round 2 (m5): the campaign's name is its heading, said once; not again in its record or on its registrations.
+  it('says the campaign’s name once inside it, as its heading', async () => {
+    renderPage()
+    await press(card(await campaignsList(), 'Demo screening week'))
+    const registrations = await screen.findByRole('list', { name: 'Registrations in Demo screening week' })
+    expect(within(registrations).getByText('34 years · Female')).toBeTruthy()
+    expect(screen.getAllByText('Demo screening week')).toEqual([heading()])
+    const saved = screen.getByRole('heading', { name: 'Saved record' }).closest('section') as HTMLElement
+    expect(within(saved).queryByText('Name')).toBeNull()
+  })
+
+  // Phone round 2 (m3): a long campaign name wraps inside its text, so the status and chevron stay on its row.
+  it('keeps a campaign row on one line, its name wrapping beside the status and chevron', async () => {
+    renderPage()
+    const row = card(await campaignsList(), 'Demo screening week')
+    expect(row.className.split(' ')).not.toContain('flex-wrap')
+    expect((row.firstElementChild as HTMLElement).className.split(' ')).toEqual(expect.arrayContaining(['min-w-0', 'flex-1']))
+    expect(within(row).getByText('Running').className.split(' ')).toContain('shrink-0')
+  })
+
   // A campaign role the page has no word for is never shown by its code (parity report 3.1 #16).
   it.each(['field_supervisor', 'constructor'])('reads “Member” for a campaign role it has no word for (%s)', async role => {
     api.outreachCampaignMembers.mockImplementation(async (_facilityId: string, campaignId: string) =>

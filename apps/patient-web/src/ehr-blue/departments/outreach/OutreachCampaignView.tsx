@@ -365,6 +365,8 @@ export function OutreachCampaignView({ facilityId, campaign, members, manage, gr
       {done ? <div id={ids.done} tabIndex={-1} className="outline-none"><Alert intent="success" title="Saved" live={false}>{done}</Alert></div> : null}
       {/* A refusal whose form is gone (the campaign, read again, no longer offers it) is said here instead. */}
       {error && !shown ? <ErrorBox message={error} /> : null}
+      {/* Its registrations first: on a phone they are what the team opens a campaign for. */}
+      {registrations ? <CampaignRegistrations facilityId={facilityId} campaign={campaign} {...registrations} /> : null}
       <DeptRecordLayout
         main={<DeptSection title="Saved record"><DeptFacts facts={campaignFacts(campaign)} /></DeptSection>}
         aside={actions}
@@ -387,7 +389,6 @@ export function OutreachCampaignView({ facilityId, campaign, members, manage, gr
           </ul>
         </PageState>
       </DeptSection>
-      {registrations ? <CampaignRegistrations facilityId={facilityId} campaign={campaign} {...registrations} /> : null}
       {sheet}
     </DeptPage>
   )
@@ -419,7 +420,7 @@ function CampaignRegistrations({ facilityId, campaign, canLink, group, onOpen }:
         <div className="flex flex-col gap-3">
           <OutreachNumbers cases={cases.value} more={cases.more.available} totals={totals} label={`Numbers for ${campaign.name}`} />
           <ul aria-label={`Registrations in ${campaign.name}`} className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
-            {rows.map(item => <CaseCard key={item.id} item={item} campaign={campaign} canLink={canLink} group={group} onOpen={() => onOpen(item)} />)}
+            {rows.map(item => <CaseCard key={item.id} item={item} campaign={undefined} canLink={canLink} group={group} onOpen={() => onOpen(item)} />)}
           </ul>
           <ShowMore more={cases.more} shown={rows.length} />
         </div>

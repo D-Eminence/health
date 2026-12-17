@@ -18,6 +18,12 @@ const FIELD_ID: Record<CampaignField, string> = {
   starts: 'outreach-campaign-starts', ends: 'outreach-campaign-ends',
 }
 const SERVICES_ID = 'outreach-campaign-services'
+const ENDS_ID = 'outreach-campaign-ends-choice'
+/** How a campaign ends: a clear choice, rather than a date left blank to mean it has none. */
+const END_CHOICES = [
+  { value: false, label: 'No end date', hint: 'You close it when the work is done.' },
+  { value: true, label: 'Ends on a date', hint: 'Its last day.' },
+] as const
 
 /**
  * "New campaign" (hid-system#222, 0111): a name, the services the team will offer, and its dates, checked here as
@@ -36,6 +42,7 @@ export function OutreachCampaignNew({ facilityId, onBack, onCreated, onUnsure, l
   readonly onUnsure: () => void
 }) {
   const [busy, setBusy] = useState(false)
+  const [endsSet, setEndsSet] = useState(false)
   const [error, setError] = useState<{ text: string; unsure: boolean } | null>(null)
   const [problems, setProblems] = useState<FieldErrors<CampaignField>>({ errors: {}, seq: 0 })
   const focus = useFocusById()
@@ -47,14 +54,15 @@ export function OutreachCampaignNew({ facilityId, onBack, onCreated, onUnsure, l
     const name = String(form.get('name') ?? '').trim()
     const services = CAMPAIGN_SERVICES.map(service => service.value).filter(value => form.getAll('services').includes(value))
     const starts = String(form.get('startsOn') ?? '')
-    const ends = String(form.get('endsOn') ?? '')
+    const ends = endsSet ? String(form.get('endsOn') ?? '') : ''
     setError(null)
     const errors: Partial<Record<CampaignField, string>> = {}
     if (!name) errors.name = COMPLETE_FIELD
     else if (name.length < 2) errors.name = NAME_LENGTH
     if (!services.length) errors.services = CHOOSE_SERVICE
     if (!starts) errors.starts = COMPLETE_FIELD
-    if (starts && ends && ends < starts) errors.ends = END_AFTER_START
+    if (endsSet && !ends) errors.ends = COMPLETE_FIELD
+    else if (starts && ends && ends < starts) errors.ends = END_AFTER_START
     const first = FIELD_ORDER.find(field => errors[field])
     if (first) {
       const here = document.activeElement?.id === FIELD_ID[first]
@@ -116,9 +124,21 @@ export function OutreachCampaignNew({ facilityId, onBack, onCreated, onUnsure, l
             <OutreachField id={FIELD_ID.starts} label="Start date" required {...field('starts')}>
               <EhrInput name="startsOn" type="date" required {...controlProps(FIELD_ID.starts, problems.errors.starts)} />
             </OutreachField>
-            <OutreachField id={FIELD_ID.ends} label="End date (optional)" hint="Leave blank if it has no set end." {...field('ends')}>
-              <EhrInput name="endsOn" type="date" {...controlProps(FIELD_ID.ends, problems.errors.ends, true)} />
-            </OutreachField>
+            <fieldset id={ENDS_ID} className="hid-ehr-blue-check-field m-0 border-0 p-0">
+              <legend className="hid-ehr-label">When it ends</legend>
+              {END_CHOICES.map(choice => (
+                <label key={choice.label} className="hid-ehr-blue-check min-h-12" htmlFor={`${ENDS_ID}-${choice.value ? 'date' : 'none'}`}>
+                  <input type="radio" id={`${ENDS_ID}-${choice.value ? 'date' : 'none'}`} name="endsChoice" className="hid-ehr-blue-check-input"
+                    checked={endsSet === choice.value} onChange={() => setEndsSet(choice.value)} />
+                  <span>{choice.label}<span className="hid-ehr-dept-muted"> · {choice.hint}</span></span>
+                </label>
+              ))}
+            </fieldset>
+            {endsSet ? (
+              <OutreachField id={FIELD_ID.ends} label="End date" required {...field('ends')}>
+                <EhrInput name="endsOn" type="date" required {...controlProps(FIELD_ID.ends, problems.errors.ends)} />
+              </OutreachField>
+            ) : null}
           </div>
         </Step>
         <ErrorBox message={error?.text ?? ''} />
