@@ -135,6 +135,8 @@ describe('New registration on a phone', () => {
     // Back to list asks the same.
     fireEvent.click(screen.getByRole('button', { name: 'Back to list' }))
     dialog = await screen.findByRole('dialog', { name: 'Discard this registration?' })
+    // A solid red button, as round 1's sign-out "Discard" is: it deletes what was typed.
+    expect(within(dialog).getByRole('button', { name: 'Discard' }).className).toContain('bg-danger-fill')
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' })) })
     expect(await screen.findByRole('heading', { level: 1, name: 'Outreach' })).toBeTruthy()
     expect(kept()).toHaveLength(0)

@@ -37,6 +37,8 @@ export interface CasesRead {
   readonly value: OutreachCase[] | null
   readonly loading: boolean
   readonly error: string
+  /** What the last read of the first page failed with (null when it did not): whether it was for want of a network. */
+  readonly caught: unknown
   /** Reads the first page again; the pages added are let go. */
   readonly refresh: () => Promise<void>
   readonly more: MoreCases
@@ -98,6 +100,7 @@ export function useOutreachCases(facilityId: string | undefined, enabled: boolea
     value,
     loading: first.loading,
     error: first.error,
+    caught: first.caught,
     refresh,
     more: { available: current.cursor !== null, loading: current.loading, error: current.error, load },
     firstPage: base,

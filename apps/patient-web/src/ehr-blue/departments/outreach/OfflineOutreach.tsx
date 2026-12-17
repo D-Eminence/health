@@ -10,7 +10,7 @@ import { DeptPage } from '../parts/DeptPage'
 import { claimSend, healthIdUnavailable, noConnection, noConnectionAtAll, useOutreachQueue } from './offlineQueue'
 import { offlineCampaigns, type OutreachSnapshot } from './offlineStart'
 import { NO_SIGNAL_DEVICE_TEXT, NoSignalBanner } from './noSignal'
-import { OutreachNew, type CaseAttempt, type OutreachGroupForm } from './OutreachNew'
+import { ContinueRegistration, OutreachNew, type CaseAttempt, type OutreachGroupForm } from './OutreachNew'
 import { checksMovedText, KeptHealthChecksPage, PendingHealthChecksPage } from './HealthChecks'
 import type { PendingRegistration } from './offlineQueue'
 import { keptChecksProps, OutreachQueuePanel, queuedText } from './outreachGroup'
@@ -118,6 +118,8 @@ export function OfflineOutreach({ snapshot, onSignal, onSignOut }: {
           <DeptPage title="Outreach" description={`${snapshot.facilityName}${snapshot.displayName ? ` · ${snapshot.displayName}` : ''}`}
             primaryAction={<Button variant="primary" icon={UserPlus} onClick={() => setView('new')}>New registration</Button>}>
             <div className="flex flex-col gap-6">
+              {/* A New registration left with "Keep it for later", or kept for a reload: the way back to it. */}
+              <ContinueRegistration accountId={snapshot.actorId} facilityId={snapshot.facilityId} where="tab" onContinue={() => setView('new')} />
               {note?.moved ? <Alert intent="success" title="Health checks moved">{note.text}</Alert>
                 : note ? <Alert intent="warning" title="Saved on this device">{note.text}</Alert> : null}
               {note && !note.moved && noted && addChecks ? <Button className="self-start" onClick={() => addChecks(noted)}>Add health checks</Button> : null}

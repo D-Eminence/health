@@ -1206,10 +1206,53 @@
   margin: 0;
 }
 
+/*
+ * Outreach on a phone (phone round 2), below the width where its Tailwind classes change (@xl, 36rem or 576px):
+ * - its home (M9): the heading's actions take the whole width under the title, so New registration spans it and Export
+ *   and Refresh share the row under it (Outreach.tsx OutreachList);
+ * - the arrow back at the top-left of a registration or a campaign is 48px, the least a thumb needs (44px wider up).
+ */
+@container (max-width: 575px) {
+  .hid-ehr .hid-ehr-dept-outreach-home .hid-ehr-page-actions {
+    align-self: stretch;
+  }
+  .hid-ehr .hid-ehr-dept-outreach .hid-ehr-back-button {
+    width: 48px;
+    height: 48px;
+    margin-left: -14px;
+  }
+}
+
 /* A button that keeps its focus while it cannot be used (aria-disabled), dimmed as a disabled one. */
 .hid-ehr .hid-ehr-dept-outreach-unavailable[aria-disabled='true'] {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+/*
+ * Health checks (phone round 2, M5): a reading outside the usual range has a warning border, twice as thick as a
+ * control's own, so it is not told by colour alone; its prompt, in its group, says which reading. A red note wins.
+ */
+.hid-ehr .hid-ehr-control[data-warning]:not([aria-invalid='true']) {
+  border-color: var(--ehr-warning-600);
+  box-shadow: inset 0 0 0 1px var(--ehr-warning-600);
+}
+
+/*
+ * Health checks on a phone (phone round 2, M6): Save is pinned to the foot of the screen (round 1's bar, index.css, at
+ * the same widths), with "Unsaved changes" beside it while there is typing not saved. The card clips its corners without
+ * being a scroll box (overflow: clip, not hidden), or Save would not stay pinned. From 640px, as before.
+ */
+.hid-ehr .hid-ehr-dept-outreach-unsaved {
+  display: none;
+}
+@media (max-width: 639px), (pointer: coarse) and (max-height: 500px) and (min-width: 560px) {
+  .hid-ehr .hid-ehr-dept-outreach-unsaved {
+    display: inline;
+  }
+  .hid-ehr .hid-ehr-dept-outreach-checks {
+    overflow: clip;
+  }
 }
 
 
