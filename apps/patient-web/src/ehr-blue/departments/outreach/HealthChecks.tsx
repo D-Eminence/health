@@ -21,6 +21,7 @@ import {
   removeHealthChecksFor, sendHealthChecksNow, sendingChecksHere, type HealthChecksTarget, type PendingHealthChecks, type PendingRegistration, type WaitReason,
 } from './offlineQueue'
 import { checksClashText } from './outreachGroup'
+import { FINDING_TEXT, type CheckFinding } from './clinicalLines'
 import { onForgetOutreachTab, readTab, unsavedHealthChecks, writeTab } from './tabMemory'
 import { noteScreeningOffers, outreachServed } from './outreachServed'
 import { SensitiveTests, SENSITIVE_TEST_CODES } from './SensitiveTests'
@@ -58,9 +59,12 @@ export const SCREENING_SAVED = 'Health checks saved.'
 function listed(parts: readonly string[]): string {
   return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
 }
-/** How many checks a save left out, in words (phone round 2, M4). */
+/**
+ * How many parts a save left out, in words (phone round 2, M4). "Parts", not "checks": the clinician, outcome or advice,
+ * medicines given and referral can be left out too, and they are not checks.
+ */
 function leftOutCount(count: number): string {
-  return count === 1 ? '1 check was left out' : `${count} checks were left out`
+  return count === 1 ? '1 part was left out' : `${count} parts were left out`
 }
 const FINISH_OR_LEAVE = 'Finish what is marked in red and save again, or leave it.'
 /**
@@ -159,7 +163,10 @@ const bySave = (text: string): Said => ({ text, bySave: true })
  * Where each prompt (clinicalLines.ts) sits on the form (phone round 2, M5): in the group of the reading that gave it,
  * described to the fields it is about, which get a warning border. A meter's LO or HI is the meter's choice, not the reading.
  */
-const PROMPT_PLACE: Readonly<Record<string, { readonly group: string; readonly fields: (form: ScreeningForm) => readonly ScreeningField[] }>> = {
+const PROMPT_PLACE: Readonly<Record<string, {
+  readonly group: string
+  readonly fields: (form: ScreeningForm, finding: CheckFinding) => readonly ScreeningField[]
+}>> = {
   bloodPressure: { group: 'vitals', fields: () => ['bpSystolic', 'bpDiastolic'] },
   pulse: { group: 'vitals', fields: () => ['pulseBpm'] },
   breathing: { group: 'vitals', fields: () => ['respiratoryRate'] },
@@ -169,7 +176,8 @@ const PROMPT_PLACE: Readonly<Record<string, { readonly group: string; readonly f
   cholesterol: { group: 'cholesterol', fields: form => [form.cholesterolMeterLimit ? 'cholesterolMeterLimit' : 'cholesterolValue'] },
   haemoglobin: { group: 'blood-count', fields: form => [form.haemoglobinMeterLimit ? 'haemoglobinMeterLimit' : 'haemoglobinGDl'] },
   pcv: { group: 'blood-count', fields: () => ['pcvPercent'] },
-  urineProtein: { group: 'urine', fields: () => ['urineProtein'] },
+  // Possible pre-eclampsia names the blood pressure too: both its boxes are described by it, as by the blood pressure's own.
+  urineProtein: { group: 'urine', fields: (_form, finding) => finding.text === FINDING_TEXT.preEclampsia ? ['urineProtein', 'bpSystolic', 'bpDiastolic'] : ['urineProtein'] },
   urineGlucose: { group: 'urine', fields: () => ['urineGlucose'] },
 }
 
@@ -970,7 +978,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   const warningId = (check: string) => id(`warning-${check}`)
   const warned = new Map<string, { readonly id: string; readonly level: string }>()
   for (const finding of findings) {
-    for (const key of PROMPT_PLACE[finding.check]?.fields(form) ?? []) {
+    for (const key of PROMPT_PLACE[finding.check]?.fields(form, finding) ?? []) {
       const before = warned.get(key)
       warned.set(key, { id: before ? `${before.id} ${warningId(finding.check)}` : warningId(finding.check),
         level: before?.level === 'refer' ? 'refer' : finding.level })
@@ -1113,7 +1121,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
           <OutreachField id={id('seenByClinician')} label="Seen by a clinician" {...field('seenByClinician')}>{choice('seenByClinician', YES_NO)}</OutreachField>
           {form.seenByClinician === 'yes' ? (
             <OutreachField id={id('clinicianName')} label="Clinician’s name" {...field('clinicianName')}>
-              <EhrInput name="clinicianName" value={form.clinicianName} readOnly={readOnly} maxLength={100} autoComplete="off" autoCorrect="off" autoCapitalize="words"
+              <EhrInput name="clinicianName" value={form.clinicianName} readOnly={readOnly} maxLength={100} autoComplete="off" autoCorrect="off" autoCapitalize="words" spellCheck={false}
                 onChange={event => update('clinicianName', event.target.value)} {...control('clinicianName')} />
             </OutreachField>
           ) : null}
@@ -1128,7 +1136,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
             {form.medicines.map((row, index) => (
               <li key={row.key} className="grid gap-3 rounded-lg bg-subtle p-3 @md:grid-cols-[1fr_1fr_auto] @md:items-end">
                 <OutreachField id={id(`medicine-${row.key}-name`)} label={`Medicine ${index + 1}`} hint="Its name as given." {...field(`medicine-${row.key}-name`)}>
-                  <EhrInput value={row.name} readOnly={readOnly} maxLength={100} autoComplete="off" autoCorrect="off" autoCapitalize="words"
+                  <EhrInput value={row.name} readOnly={readOnly} maxLength={100} autoComplete="off" autoCorrect="off" autoCapitalize="words" spellCheck={false}
                     onChange={event => update('medicines', form.medicines.map(other => other.key === row.key ? { ...other, name: event.target.value } : other))}
                     {...control(`medicine-${row.key}-name`, true)} />
                 </OutreachField>
@@ -1173,7 +1181,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
            */
           <FormActions>
             <div className="flex min-w-0 flex-col sm:items-end">
-              <div role="status" id={id('result')}>
+              <div role="status" id={id('result')} data-save-result>
                 {said.bySave && notice ? <Alert size="sm" className="mb-2" intent={noticeIntent} live={false} title={notice}>{null}</Alert> : null}
               </div>
               <div className="flex items-center gap-3">

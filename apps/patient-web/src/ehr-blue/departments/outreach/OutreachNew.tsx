@@ -651,7 +651,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
       <Modal open={discardAsked !== false} onClose={() => answerDiscard(null)} title="Discard this registration?" size="sm"
         footer={<>
           <Button size="lg" onClick={() => answerDiscard(null)}>Keep typing</Button>
-          <Button variant="danger" size="lg" onClick={() => answerDiscard(false)}>Discard</Button>
+          <Button variant="destructive" size="lg" onClick={() => answerDiscard(false)}>Discard</Button>
           <Button variant="primary" size="lg" onClick={() => answerDiscard(true)}>Keep it for later</Button>
         </>}>
         <div className="flex flex-col gap-3">

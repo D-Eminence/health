@@ -44,6 +44,7 @@ const saved = (version: number, values: Record<string, unknown>) => ({ ...NULLS,
 
 const here = dirname(fileURLToPath(import.meta.url))
 const css = readFileSync(resolve(here, '../../../../ehr-blue/departments/departments.css'), 'utf8')
+const indexCss = readFileSync(resolve(here, '../../../../index.css'), 'utf8')
 const source = readFileSync(resolve(here, '../../../../ehr-blue/departments/outreach/HealthChecks.tsx'), 'utf8')
 
 const scrolled = vi.fn()
@@ -109,13 +110,13 @@ describe('M4: what a save came to, beside Save', () => {
     await press(saveButton())
     await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
     const text = savedExceptText(['pulse', 'blood sugar'])
-    expect(text).toBe('Health checks saved, except pulse and blood sugar. 2 checks were left out. Finish what is marked in red and save again, or leave it.')
+    expect(text).toBe('Health checks saved, except pulse and blood sugar. 2 parts were left out. Finish what is marked in red and save again, or leave it.')
     expect(await within(bar()).findByText(text)).toBeTruthy()
     // The first left out, in the form's order: the pulse, before the blood sugar.
     await waitFor(() => expect(document.activeElement).toBe(box(/^Pulse/)))
     expect(scrolled).toHaveBeenCalledWith({ block: 'center' })
     expect(scrolled.mock.contexts.at(-1)).toBe(box(/^Pulse/))
-    expect(savedExceptText(['blood sugar'])).toBe('Health checks saved, except blood sugar. 1 check was left out. Finish what is marked in red and save again, or leave it.')
+    expect(savedExceptText(['blood sugar'])).toBe('Health checks saved, except blood sugar. 1 part was left out. Finish what is marked in red and save again, or leave it.')
   })
 
   it('with no signal at an outreach group, says what is kept on this device and what was left out, beside Save, and focuses it', async () => {
@@ -128,12 +129,36 @@ describe('M4: what a save came to, beside Save', () => {
     type(/^Reading/, '5.6')
     await press(saveButton())
     const text = `${SCREENING_QUEUED} ${keptExceptText(['blood sugar'])}`
-    expect(keptExceptText(['blood sugar'])).toBe('1 check was left out: blood sugar. Finish what is marked in red and save again, or leave it.')
+    expect(keptExceptText(['blood sugar'])).toBe('1 part was left out: blood sugar. Finish what is marked in red and save again, or leave it.')
     expect(await within(bar()).findByText(text)).toBeTruthy()
     // The field marked in red: a blood sugar reading with no unit is refused at its unit.
     await waitFor(() => expect(document.activeElement).toBe(combo(/^Unit/)))
     expect(within(region()).getByText('Choose the unit of the blood sugar reading.')).toBeTruthy()
     expect(api.saveOutreachScreening).not.toHaveBeenCalled()
+  })
+})
+
+describe('M4: focus stays clear of a taller bar', () => {
+  /** The rule's selector inside :root:has(…), for the result beside Save. */
+  const RESULT = "[data-form-actions='sticky'] [data-save-result]:not(:empty)"
+
+  it('keeps more room at the foot of the screen while the bar says what a save came to', async () => {
+    const portrait = /@media \(max-width: 639px\) \{\n {2}:root:has\(\[data-form-actions='sticky'\]\) \{ scroll-padding-bottom[\s\S]*?\n\}/.exec(indexCss)?.[0] ?? ''
+    expect(portrait).toContain(`:root:has(${RESULT}) { scroll-padding-bottom: calc(276px + env(safe-area-inset-bottom)); }`)
+    const side = /@media \(pointer: coarse\) and \(max-height: 500px\) and \(min-width: 560px\) \{\n {2}:root \{ scroll-padding-top[\s\S]*?\n\}/.exec(indexCss)?.[0] ?? ''
+    expect(side).toContain(`:root:has(${RESULT}) { scroll-padding-bottom: calc(164px + env(safe-area-inset-bottom)); }`)
+
+    // The rule holds only while there is a result beside Save.
+    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { pulseBpm: 72 }) })
+    renderChecks()
+    await waitFor(() => expect(saveButton()).toBeTruthy())
+    expect(document.querySelector(RESULT)).toBeNull()
+    type(/^Pulse/, '72')
+    await press(saveButton())
+    await within(bar()).findByText(SCREENING_SAVED)
+    expect(document.querySelector(RESULT)?.textContent).toContain(SCREENING_SAVED)
+    type(/^Pulse/, '74')
+    expect(document.querySelector(RESULT)).toBeNull()
   })
 })
 
@@ -198,6 +223,27 @@ describe('M5: a prompt sits in the group of its reading', () => {
     expect(box(/Breathing rate/).getAttribute('data-warning')).toBe('refer')
   })
 
+  it('describes both blood pressure boxes with a possible pre-eclampsia, which names the blood pressure', async () => {
+    api.outreachScreening.mockResolvedValue({ screening: null, offers: { fields: ADDED_FIELDS } })
+    renderChecks({ ageYears: 25, sex: 'female' })
+    await waitFor(() => expect(combo(/Urine protein/)).toBeTruthy())
+    type(/top number/, '140')
+    type(/bottom number/, '85')
+    choose(/Urine protein/, 'plus1')
+    const urine = within(region()).getByRole('group', { name: 'Urine test (dipstick)' })
+    const note = within(urine).getByText(FINDING_TEXT.preEclampsia).closest('[data-intent]') as HTMLElement
+    expect(within(note).getByText(REFER_TODAY)).toBeTruthy()
+    for (const control of [combo(/Urine protein/), box(/top number/), box(/bottom number/)]) {
+      expect(describedBy(control)).toContain(note.id)
+      expect(control.getAttribute('data-warning')).toBe('refer')
+    }
+    // No protein in the urine: the prompt goes, and with it the boxes' description by it.
+    choose(/Urine protein/, '')
+    expect(within(urine).queryByText(FINDING_TEXT.preEclampsia)).toBeNull()
+    expect(describedBy(box(/top number/))).not.toContain(note.id)
+    expect(describedBy(box(/bottom number/))).not.toContain(note.id)
+  })
+
   it('has a warning border that a red note wins over, twice a control’s border so it is not colour alone', () => {
     expect(css).toMatch(/\.hid-ehr \.hid-ehr-control\[data-warning\]:not\(\[aria-invalid='true'\]\)\s*\{[^}]*border-color:\s*var\(--ehr-warning-600\);[^}]*box-shadow:\s*inset 0 0 0 1px var\(--ehr-warning-600\)/)
     // The place for a group's prompts takes no room while there are none (no gap under the group on a wide screen).
@@ -249,6 +295,8 @@ describe('names typed as names', () => {
     for (const name of [/Clinician’s name/, /^Medicine 1/]) {
       expect(box(name).getAttribute('autocorrect')).toBe('off')
       expect(box(name).getAttribute('autocapitalize')).toBe('words')
+      // No red spelling underline under a name, as round 1's name boxes.
+      expect(box(name).getAttribute('spellcheck')).toBe('false')
     }
     // A dose is not a name.
     expect(box(/Dose of medicine 1/).hasAttribute('autocapitalize')).toBe(false)

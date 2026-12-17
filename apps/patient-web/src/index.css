@@ -789,13 +789,17 @@
 
 /* Keyboard focus scrolled into view stays clear of what is pinned, and no further (WCAG 2.4.11): html's padding above
    is for the bottom menu (and the chat launcher above it). With a form's bar on top of the menu it is both (73 + 64px);
-   with the menu stepped aside for a form, the bar alone; on a phone on its side, the bar alone and no header. */
+   with the menu stepped aside for a form, the bar alone; on a phone on its side, the bar alone and no header. While the
+   bar also says what a press of Save came to (health checks, phone round 2 M4: up to about six lines at 360px, three on
+   a phone on its side), it is that much taller. */
 @media (max-width: 639px) {
   :root:has([data-form-actions='sticky']) { scroll-padding-bottom: calc(148px + env(safe-area-inset-bottom)); }
   :root:has(form [data-form-actions='sticky'] > :nth-child(2)) { scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  :root:has([data-form-actions='sticky'] [data-save-result]:not(:empty)) { scroll-padding-bottom: calc(276px + env(safe-area-inset-bottom)); }
 }
 @media (pointer: coarse) and (max-height: 500px) and (min-width: 560px) {
   :root { scroll-padding-top: 8px; scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  :root:has([data-form-actions='sticky'] [data-save-result]:not(:empty)) { scroll-padding-bottom: calc(164px + env(safe-area-inset-bottom)); }
 }
 
 /* ── Touch targets on touch screens (outreach phone review, 17 Dec 2026): 48px, Android's minimum and above iOS's 44.
