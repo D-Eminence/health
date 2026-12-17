@@ -49,8 +49,8 @@ export function siteName(product: Product = productOf(window.location.hostname, 
 
 export const NOTE = 'm-0 text-sm text-ink-2'
 export const HINT = 'm-0 text-[13px] text-ink-3'
-/** A text link with a 44px target. */
-export const LINK = 'inline-flex min-h-11 items-center font-medium text-brand-ink'
+/** A text link with a 44px target, 48px on a touch screen. */
+export const LINK = 'inline-flex min-h-11 items-center font-medium text-brand-ink pointer-coarse:min-h-12'
 
 /** A page of this portal, or of another Health ID site where this host's rules send the person (productHostname.ts). */
 export function SiteLink({ href, className, children }: { readonly href: string; readonly className?: string; readonly children: ReactNode }) {

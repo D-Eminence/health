@@ -740,7 +740,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
   // registrations not sent yet, registrations Health ID refused, or health checks typed and not saved. The sign-out
   // waits for the answer. "Send now" sends what waits, and signs out by itself only once nothing at all is left; if
   // anything was refused or still waits, the question shows again with what is left, and the volunteer chooses.
-  // "Stay signed in" keeps everything. "Sign out and delete them" signs out and deletes exactly what the question listed.
+  // "Stay signed in" keeps everything. "Sign out and delete …" (what it deletes, counted) signs out and deletes exactly what the question listed.
   const [signOutQuestion, setSignOutQuestion] = useState<SignOutQuestion | null>(null)
   const answerSignOut = useCallback((answer: 'send' | 'delete' | 'stay') => { signOutAnswer.current?.(answer) }, [])
 
@@ -974,6 +974,12 @@ function SignOutPrompt({ question }: { question: SignOutQuestion }) {
     ? `Health checks for ${people(healthChecksWaiting)} are saved on this device and not sent yet. They need signal to be sent, and will be deleted when you sign out.`
     : `Health checks for ${people(healthChecksWaiting)} are saved on this device and not sent yet. Send them now, or they will be deleted when you sign out.`
   const checksNotSent = `Health checks for ${people(healthChecksNeedChecking.length)} couldn’t be sent. They will be deleted when you sign out. Write the readings on paper first:`
+  // What signing out deletes, counted as the question above lists it; "them" for what has no count (a form being typed).
+  const registrationsLost = waiting + refused.length
+  const checksLost = healthChecksWaiting + healthChecksNeedChecking.length
+  const lost = [registrationsLost > 0 ? `${registrationsLost} ${registrationsLost === 1 ? 'registration' : 'registrations'}` : '',
+    checksLost > 0 ? `health checks for ${people(checksLost)}` : ''].filter(Boolean)
+  const deleteLabel = `Sign out and delete ${lost.length ? lost.join(' and ') : 'them'}`
   return <div className="staff-sign-out-prompt-backdrop">
     <section ref={prompt} role="alertdialog" aria-modal="true" aria-labelledby="staff-sign-out-prompt-title" aria-describedby="staff-sign-out-prompt-text" className="staff-sign-out-prompt"
       onKeyDown={event => { if (event.key === 'Escape' && !sending) answerSignOut('stay') }}>
@@ -994,10 +1000,13 @@ function SignOutPrompt({ question }: { question: SignOutQuestion }) {
         {noSignal && (waiting > 0 || healthChecksWaiting > 0) && <p>Stay signed in to send them once there is signal.</p>}
       </div>
       {sent > 0 && !sending && <p role="status">{stillWaiting ? 'Could not send them yet. Try again when you have signal.' : 'Nothing is waiting to be sent now.'}</p>}
-      <div className="staff-row">
+      {/* Send now (where offered), then Stay signed in; the one answer that loses work comes last, apart and in red, and
+          says what it deletes (outreach phone review, 17 Dec 2026: it looked exactly like Stay signed in). On a phone, one
+          full-width 48px button under the other (staff/style.css). */}
+      <div className="staff-row staff-sign-out-answers">
         {!noSignal && (waiting > 0 || healthChecksWaiting > 0 || sending) && <Button data-answer="send" onClick={() => answerSignOut('send')} aria-disabled={sending || undefined}>{sending ? 'Sending…' : 'Send now'}</Button>}
-        <Button data-answer="stay" tone="quiet" onClick={() => answerSignOut('stay')} disabled={sending}>Stay signed in</Button>
-        <Button tone="quiet" onClick={() => answerSignOut('delete')} disabled={sending}>Sign out and delete them</Button>
+        <Button data-answer="stay" tone="secondary" onClick={() => answerSignOut('stay')} disabled={sending}>Stay signed in</Button>
+        <Button data-answer="delete" tone="secondary" className="staff-sign-out-delete" onClick={() => answerSignOut('delete')} disabled={sending}>{deleteLabel}</Button>
       </div>
     </section>
   </div>

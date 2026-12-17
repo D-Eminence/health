@@ -721,3 +721,108 @@
     font-size: 20px !important;
   }
 }
+
+/* ── A form's buttons on a phone, and the bars around them (outreach phone review, 17 Dec 2026). Not in a layer, so
+   these win over the utilities on the elements. ─────────────────────────────────────────────────────────────── */
+
+/* kasuwa FormActions, sticky (data-form-actions="sticky"): pinned to the foot of the screen on the page's surface under a
+   hairline, as one row: the secondary buttons (Cancel) at their own width on the left, the primary (Save) filling the
+   rest. One button tall (73px, where two stacked buttons were 125px), so the form keeps the screen; buttons that do not
+   fit on one row wrap, each row filling the width. */
+@media (max-width: 639px) {
+  [data-form-actions='sticky'] {
+    position: sticky;
+    bottom: 0;
+    z-index: var(--z-sticky);
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-inline: -1rem;
+    border-top: 1px solid var(--color-line);
+    background: var(--color-surface);
+    padding: .75rem 1rem calc(.75rem + env(safe-area-inset-bottom));
+  }
+  [data-form-actions='sticky'] > * { width: auto; flex: 1 0 auto; }
+  [data-form-actions='sticky'] > :last-child { flex: 999 1 0%; }
+  /* The Support chat launcher, where the page has it, sits at the bar's right end (48px, 16 to 20px in): the buttons end
+     8px or more before it, so a tap there is the button's. */
+  :root:has(.hid-chat-launcher) [data-form-actions='sticky'] { padding-right: 76px; }
+  /* With the bottom menu (kasuwa AppShell: 64px and the safe area), the bar sits on top of it. */
+  :root:has([data-hid-bottom-nav]) [data-form-actions='sticky'] { bottom: calc(64px + env(safe-area-inset-bottom)); padding-bottom: .75rem; }
+  /* A form whose bar has its own way out (a second button: Cancel or Back) has the screen to itself: the bottom menu
+     steps aside while it is open, so the header, the form and its bar are all there is, also with the keyboard up
+     (the bar and the menu together left 114-206px of form). A bar with one button (Save setup, Check details) is on a
+     page whose only other way out is the menu, so the menu stays. */
+  :root:has(form [data-form-actions='sticky'] > :nth-child(2)) [data-hid-bottom-nav] { display: none; }
+  :root:has(form [data-form-actions='sticky'] > :nth-child(2)) [data-form-actions='sticky'] { bottom: 0; padding-bottom: calc(.75rem + env(safe-area-inset-bottom)); }
+  :root:has(form [data-form-actions='sticky'] > :nth-child(2)) .hid-chat-launcher { bottom: max(16px, env(safe-area-inset-bottom)); }
+}
+
+/* A phone on its side (touch, under 500px tall and at least 560px wide; a phone held upright is narrower, also while
+   the keyboard makes the page short): the header and the bottom menu scroll with the page instead of staying on screen
+   (the header, the bar and the menu left 68-76px of form with the keyboard up), and only a form's buttons stay pinned,
+   as on a phone held upright, in a slimmer bar (65px), in the same row as from 640px. */
+@media (pointer: coarse) and (max-height: 500px) and (min-width: 560px) {
+  [data-hid-app-header] { position: static; }
+  [data-hid-bottom-nav] { position: static; }
+  /* The page no longer keeps room at its foot for a menu over it (AppShell's 144px). */
+  [data-hid-app-header] + * { padding-bottom: 1.5rem; }
+  [data-form-actions='sticky'] {
+    position: sticky;
+    bottom: 0;
+    z-index: var(--z-sticky);
+    margin-inline: -1rem;
+    border-top: 1px solid var(--color-line);
+    background: var(--color-surface);
+    padding: .5rem 1rem calc(.5rem + env(safe-area-inset-bottom));
+  }
+  /* The bottom menu is in the page here, not over it (as the phone rule above has it). */
+  :root:has([data-hid-bottom-nav]) [data-form-actions='sticky'] { bottom: 0; padding-bottom: calc(.5rem + env(safe-area-inset-bottom)); }
+  :root:has([data-hid-bottom-nav]) .hid-chat-launcher { bottom: max(16px, env(safe-area-inset-bottom)); }
+  :root:has(.hid-chat-launcher) [data-form-actions='sticky'] { padding-right: 76px; }
+}
+@media (pointer: coarse) and (max-height: 500px) and (min-width: 640px) {
+  [data-form-actions='sticky'] { margin-inline: -1.5rem; padding-inline: 1.5rem; }
+}
+
+/* Keyboard focus scrolled into view stays clear of what is pinned, and no further (WCAG 2.4.11): html's padding above
+   is for the bottom menu (and the chat launcher above it). With a form's bar on top of the menu it is both (73 + 64px);
+   with the menu stepped aside for a form, the bar alone; on a phone on its side, the bar alone and no header. */
+@media (max-width: 639px) {
+  :root:has([data-form-actions='sticky']) { scroll-padding-bottom: calc(148px + env(safe-area-inset-bottom)); }
+  :root:has(form [data-form-actions='sticky'] > :nth-child(2)) { scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+}
+@media (pointer: coarse) and (max-height: 500px) and (min-width: 560px) {
+  :root { scroll-padding-top: 8px; scroll-padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+}
+
+/* ── Touch targets on touch screens (outreach phone review, 17 Dec 2026): 48px, Android's minimum and above iOS's 44.
+   The kasuwa parts carry their own (pointer-coarse: utilities); these are the older EHR parts and the shell. ───── */
+@media (pointer: coarse) {
+  .hid-ehr .hid-ehr-button:not(.hid-ehr-icon-button),
+  .hid-ehr .hid-ehr-button.hid-ehr-button-sm:not(.hid-ehr-icon-button) { min-height: 48px; }
+  .hid-ehr :is(input, select).hid-ehr-control { min-height: 48px; }
+  /* The header's icon buttons (Search, Guide, Help, Notifications) and the 40px icon buttons keep their size, with a
+     48px hit area around them (their 8px gaps share it out, so no tap lands on two). */
+  .hid-ehr .hid-ehr-host-actions .hid-ehr-button::before,
+  .hid-ehr .hid-ehr-button.hid-ehr-icon-button:not(.hid-ehr-button-sm)::before { content: ''; position: absolute; inset: -4px; }
+  /* A tick box's whole row is its target (Services on New campaign were 21px rows of 13px boxes). */
+  .hid-ehr .hid-ehr-blue-check { min-height: 48px; }
+  .hid-ehr .hid-ehr-blue-check-input { width: 20px; height: 20px; flex-shrink: 0; }
+  /* The rows of the phone menu: places, the facility's own menu, the appearance switch, sign out. */
+  [data-hid-menu-page] :is(a, button) { min-width: 48px; min-height: 48px; }
+}
+
+/* The staff sign-in (BlueAuthLayout) on a touch screen: the top bar's brand, link and theme switch, and a link inside a
+   sentence ("Check your application" was 15px tall), each 48px; a link in a sentence gets a 48px line of its own height,
+   so no two links' targets overlap. */
+@media (pointer: coarse) {
+  .hid-ehr-blue-auth .auth-skin .auth-bar-link { height: 48px; }
+  .hid-ehr-blue-auth .auth-skin .auth-theme { flex-shrink: 0; width: 48px; height: 48px; }
+  .hid-ehr-blue-auth .auth-skin .auth-brand-mobile { min-height: 48px; align-items: center; }
+  .hid-ehr-blue-auth .auth-panel p a { display: inline-flex; min-height: 48px; align-items: center; vertical-align: middle; }
+}
+
+/* No grey flash over a whole card or button when it is tapped (iPhone Safari, Android Chrome): what is tapped shows
+   its own pressed or hover state instead. */
+:where(a, button, label, summary, [role='button']) { -webkit-tap-highlight-color: transparent; }

@@ -141,11 +141,11 @@ export function ChooseWorkspace({ reason, onChosen }: { readonly reason: Workspa
         </p>
       </div>
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
-        <fieldset disabled={busy !== null} className="m-0 flex flex-col gap-1.5 rounded-2xl border-0 bg-tray p-1.5"
+        <fieldset disabled={busy !== null} className="m-0 flex min-w-0 flex-col gap-1.5 rounded-2xl border-0 bg-tray p-1.5"
           aria-describedby={['hid-ehr-blue-chooser-why', missing > 0 && 'hid-ehr-blue-chooser-missing', error && 'hid-ehr-blue-chooser-error'].filter(Boolean).join(' ')}>
           <legend className="sr-only">Facility</legend>
           {actor.facilities.map(facility => (
-            <label key={facility.id} className="flex cursor-pointer items-center gap-3 rounded-xl bg-surface p-4 ring-1 ring-line">
+            <label key={facility.id} className="flex min-w-0 cursor-pointer items-center gap-3 rounded-xl bg-surface p-4 ring-1 ring-line">
               <input type="radio" name="hid-ehr-blue-facility-choice" value={facility.id} checked={checked === facility.id} className="size-4 accent-brand-fill"
                 onChange={() => { setPicked(facility.id); setMissing(0); setError('') }} />
               <span className="min-w-0 flex-1">

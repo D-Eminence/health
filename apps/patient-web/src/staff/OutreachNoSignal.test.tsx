@@ -258,7 +258,10 @@ describe('signing out while registrations wait on this device', () => {
     expect(within(prompt).getByText('2 registrations are saved on this device and not sent yet. Send them now, or they will be deleted when you sign out.')).toBeTruthy()
     const send = within(prompt).getByRole('button', { name: 'Send now' })
     expect(document.activeElement).toBe(send)
-    expect(within(prompt).getByRole('button', { name: 'Sign out and delete them' })).toBeTruthy()
+    // The answer that loses work comes last, in red, and says what it deletes (outreach phone review, 17 Dec 2026).
+    const answers = within(prompt).getAllByRole('button')
+    expect(answers.map(button => button.textContent)).toEqual(['Send now', 'Stay signed in', 'Sign out and delete 2 registrations'])
+    expect(answers.at(-1)!.classList.contains('staff-sign-out-delete')).toBe(true)
     // Nothing is signed out, or deleted, before the answer.
     expect(calls).not.toContain(LOGOUT)
     expect(await store.list()).toHaveLength(2)
@@ -294,7 +297,7 @@ describe('signing out while registrations wait on this device', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     const prompt = await screen.findByRole('alertdialog', { name: 'Sign out?' })
-    fireEvent.click(within(prompt).getByRole('button', { name: 'Sign out and delete them' }))
+    fireEvent.click(within(prompt).getByRole('button', { name: /^Sign out and delete / }))
 
     await waitFor(() => expect(where()).toBe('/provider/sign-in'))
     expect(calls).not.toContain(CASES)
@@ -368,7 +371,7 @@ describe('signing out while registrations wait on this device', () => {
     // Saved while the question shows (another tab, say): nobody was asked about it, so it is kept.
     await store.put({ localCommandId: 'c-3', temporaryPatientId: 'tmp_c-3', accountId: 'staff-1', facilityId: facility.id, savedAt: new Date().toISOString(),
       state: 'waiting', input: { fullName: 'Later Person (fictional)', sex: 'female', ageYears: 22 } })
-    fireEvent.click(within(prompt).getByRole('button', { name: 'Sign out and delete them' }))
+    fireEvent.click(within(prompt).getByRole('button', { name: /^Sign out and delete / }))
 
     await waitFor(() => expect(where()).toBe('/provider/sign-in'))
     expect((await store.list()).map(entry => entry.localCommandId)).toEqual(['c-3'])
@@ -503,7 +506,7 @@ describe('signing out while health checks wait on this device', () => {
 
     // Saved while the question shows: nobody was asked about it, so it is kept.
     await store.change(all => ({ put: [{ ...all[0]!, entryId: 'e-3', personName: 'Later Person (fictional)', target: { caseId: 'case-3' }, state: 'waiting' }], result: undefined }))
-    fireEvent.click(within(prompt).getByRole('button', { name: 'Sign out and delete them' }))
+    fireEvent.click(within(prompt).getByRole('button', { name: /^Sign out and delete / }))
     await waitFor(() => expect(where()).toBe('/provider/sign-in'))
     expect((await store.list()).map(entry => entry.entryId)).toEqual(['e-3'])
   })
@@ -542,7 +545,7 @@ describe('signing out at a hospital’s outreach team while its registration and
     expect(within(prompt).getByText('Health checks for 1 person are saved on this device and not sent yet. Send them now, or they will be deleted when you sign out.')).toBeTruthy()
     expect(calls).not.toContain(LOGOUT)
 
-    fireEvent.click(within(prompt).getByRole('button', { name: 'Sign out and delete them' }))
+    fireEvent.click(within(prompt).getByRole('button', { name: /^Sign out and delete / }))
     await waitFor(() => expect(where()).toBe('/provider/sign-in'))
     expect(calls).not.toContain(CASES)
     expect((await store.list()).map(entry => entry.localCommandId)).toEqual(['h-other'])
