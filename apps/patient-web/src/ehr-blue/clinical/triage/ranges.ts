@@ -2,9 +2,11 @@ import type { FlagLevel } from '../../../kasuwa/parts'
 import type { VitalMeasurement } from '../../../staff/api'
 
 /*
- * Common adult reference ranges for vital signs, used only to flag a value for a second look. They are adult defaults,
- * not a diagnosis: children, pregnancy, athletes and many conditions have other normals, and the clinician decides.
- * One table, so every screen that shows a vital flags it the same way.
+ * The website's own adult table, retired by SpO2 A (owner decision, 4 Dec 2026): every vitals screen flags from the
+ * backend's usual-ranges table (usualRanges.ts) once it answers. This table is used only until then, and where the
+ * backend does not serve it (hid-system main, a backend before VIT-1), so those screens keep today's flags (vitalFlags.ts).
+ * Delete it once every backend serves GET /api/v1/ehr/vitals/usual-ranges. Adult defaults, not a diagnosis: the
+ * clinician decides.
  */
 interface Range {
   /** At or above: high. */

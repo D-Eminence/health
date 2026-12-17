@@ -12,6 +12,7 @@ export type ProbeFailureCode =
   | 'BILLING_PROBE_FAILED'
   | 'READING_QUALITY_PROBE_FAILED'
   | 'WRONG_PATIENT_PROBE_FAILED'
+  | 'VITAL_RANGES_PROBE_FAILED'
 
 /**
  * The refusals of an ordinary request, which a probe's catch also hears from the page's own reads and writes (learnFrom

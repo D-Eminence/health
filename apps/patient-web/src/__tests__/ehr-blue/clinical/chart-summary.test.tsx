@@ -8,6 +8,8 @@ import {
 import { progressTime } from '../../../ehr-blue/clinical/consult/orders/progress'
 import { consultationLabel } from '../../../plainLabels'
 import { ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_ID, activePatient, allowedLookup, renderPage } from './harness'
+import { forgetUsualRanges } from '../../../ehr-blue/clinical/triage/vitalFlags'
+import { USUAL_RANGES_ANSWER } from './usualRangesFixture'
 
 /**
  * The patient page's chart summary (EHR-C4, GET chart-summary as hid-system 4c843270 serves it): one call for the
@@ -17,7 +19,7 @@ import { ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, PATIENT_ID, activePatient, al
 
 const api = vi.hoisted(() => ({
   lookupPatient: vi.fn(), consentStatus: vi.fn(), closeGrant: vi.fn(), encounters: vi.fn(), chartSummary: vi.fn(),
-  reportedHealthProfile: vi.fn(), allergies: vi.fn(), sharedWithMe: vi.fn(), staffShareInvitations: vi.fn(),
+  reportedHealthProfile: vi.fn(), allergies: vi.fn(), sharedWithMe: vi.fn(), staffShareInvitations: vi.fn(), vitalUsualRanges: vi.fn(),
 }))
 const staff = vi.hoisted(() => ({ permissions: [] as string[], activePatient: null as unknown, setActivePatient: vi.fn((_value: unknown) => true), facilityId: undefined as string | undefined, roles: undefined as string[] | undefined }))
 const session = vi.hoisted(() => ({
@@ -105,6 +107,9 @@ beforeEach(() => {
   api.allergies.mockResolvedValue({ recorded: [], patientReported: { allergies: null, updatedAt: null } })
   api.sharedWithMe.mockRejectedValue(NOT_FOUND)
   api.staffShareInvitations.mockRejectedValue(NOT_FOUND)
+  // A backend before VIT-1 by default (hid-system main): the usual-ranges table is not served, so today's flags stay.
+  forgetUsualRanges()
+  api.vitalUsualRanges.mockRejectedValue(new HidApiError(404, 'Cannot GET', { code: 'NOT_FOUND' }))
 })
 
 function openPatient() {
@@ -530,5 +535,63 @@ describe('Reading the chart summary', () => {
     expect(() => parseChartSummary(null, PATIENT_ID)).toThrow()
     expect(() => parseChartSummary({ patientId: PATIENT_ID }, PATIENT_ID)).toThrow()
     expect(() => parseChartSummary({ ...fullAnswer(), patientId: 'another-patient' }, PATIENT_ID)).toThrow()
+  })
+})
+
+describe('SpO2 A: Latest vitals flagged from one table, the backend’s', () => {
+  function flaggedAnswer() {
+    const answer = fullAnswer()
+    const reading = { recordedAt: '2026-11-18T08:05:00.000Z', vitalId: VITAL_ID, encounterId: ENCOUNTER_ID, corrected: false }
+    answer.sections.latestVitals.measures = {
+      ...answer.sections.latestVitals.measures,
+      bloodPressure: { ...reading, value: { systolicMmhg: 150, diastolicMmhg: 95 } },
+      temperatureC: { ...reading, value: 38 },
+      pulseBpm: { ...reading, value: 135 },
+      oxygenSaturationPercent: { ...reading, value: 91 },
+    } as typeof answer.sections.latestVitals.measures
+    return answer
+  }
+
+  it('flags from the backend’s usual ranges once served (NEWS2: SpO₂ 91% Very low)', async () => {
+    api.vitalUsualRanges.mockResolvedValue(USUAL_RANGES_ANSWER)
+    api.chartSummary.mockResolvedValue(flaggedAnswer())
+    openPatient()
+    await summaryShown()
+    const vitals = section('Latest vitals')
+    const titled = (text: string) => within(vitals).getByText(text)
+    await waitFor(() => expect(titled('SpO₂: 91%').textContent).toBe('SpO₂: 91% Very low'))
+    expect(titled('Pulse: 135 bpm').textContent).toBe('Pulse: 135 bpm Very high')
+    // The backend's blood pressure is High from 180/110, its temperature High from 38.1.
+    expect(titled('Blood pressure: 150/95 mmHg').textContent).toBe('Blood pressure: 150/95 mmHg')
+    expect(titled('Temperature: 38 °C').textContent).toBe('Temperature: 38 °C')
+    expect(api.vitalUsualRanges).toHaveBeenCalledWith(FACILITY_ID)
+  })
+
+  it('keeps today’s flags where the backend does not serve the table (404)', async () => {
+    api.chartSummary.mockResolvedValue(flaggedAnswer())
+    openPatient()
+    await summaryShown()
+    await waitFor(() => expect(api.vitalUsualRanges).toHaveBeenCalledTimes(1))
+    const vitals = section('Latest vitals')
+    const titled = (text: string) => within(vitals).getByText(text)
+    expect(titled('SpO₂: 91%').textContent).toBe('SpO₂: 91% Low')
+    expect(titled('Pulse: 135 bpm').textContent).toBe('Pulse: 135 bpm High')
+    expect(titled('Blood pressure: 150/95 mmHg').textContent).toBe('Blood pressure: 150/95 mmHg High')
+    expect(titled('Temperature: 38 °C').textContent).toBe('Temperature: 38 °C High')
+  })
+
+  it('leaves a child’s pulse and blood pressure unflagged, and flags their SpO₂', async () => {
+    const child = { ...allowedLookup, patient: { ...allowedLookup.patient, dateOfBirth: '2016-03-01' } }
+    staff.activePatient = { ...activePatient(), lookup: child }
+    api.lookupPatient.mockResolvedValue(child)
+    api.vitalUsualRanges.mockResolvedValue(USUAL_RANGES_ANSWER)
+    api.chartSummary.mockResolvedValue(flaggedAnswer())
+    openPatient()
+    await summaryShown()
+    const vitals = section('Latest vitals')
+    const titled = (text: string) => within(vitals).getByText(text)
+    await waitFor(() => expect(titled('SpO₂: 91%').textContent).toBe('SpO₂: 91% Very low'))
+    expect(titled('Pulse: 135 bpm').textContent).toBe('Pulse: 135 bpm')
+    expect(titled('Blood pressure: 150/95 mmHg').textContent).toBe('Blood pressure: 150/95 mmHg')
   })
 })

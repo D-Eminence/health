@@ -23,6 +23,7 @@ import {
 } from './vitals'
 import { EnteredInErrorForm, canWithdraw, type Withdrawal } from './EnteredInError'
 import { VitalsForm, type VitalsInput } from './VitalsForm'
+import { useVitalFlags, type VitalFlags } from './vitalFlags'
 
 /** One vitals record's page, or the chart's own state. */
 export function TriageRecord() {
@@ -119,6 +120,7 @@ function VitalRecord({ chart, encounter, vital, reload }: {
   const actionsId = `vital-${vital.id}-actions`
   const focusActions = useFocusAfterChange(actionsId)
   const corrections = useVitalCorrections(chart, encounter.id, vital)
+  const flags = useVitalFlags(chart)
   const reloads = useLatest(reload)
   // The vitals are read again after a change: no correction starts from the version shown until they are, as today's
   // form is off while the records reload (Clinical.tsx:1811 disabled={recordsLoading}, :714, :748). Otherwise one
@@ -207,7 +209,7 @@ function VitalRecord({ chart, encounter, vital, reload }: {
   const saved: KeyValue[] = [
     { label: 'Visit', value: encounterTitle(encounter) },
     { label: 'Complaint', value: encounter.chiefComplaint || NO_COMPLAINT },
-    ...(current ? measurementItems(current) : corrections.state === 'failed' ? measurementItems(vital) : []),
+    ...(current ? measurementItems(current, flags) : corrections.state === 'failed' ? measurementItems(vital, flags) : []),
     ...(latest ? [{ label: 'Reason', value: latest.reason }, { label: 'Corrected at', value: formatWhen(latest.createdAt) }] : []),
   ]
 
@@ -252,6 +254,7 @@ function VitalRecord({ chart, encounter, vital, reload }: {
               groupLabel="Corrected vital measurements"
               submitLabel={SAVE_CORRECTION}
               onSubmit={amend}
+              flags={flags}
             />
           ) : null}
           {withdrawable && opened === 'withdraw' ? (
@@ -260,7 +263,7 @@ function VitalRecord({ chart, encounter, vital, reload }: {
         </EhrCard>
       </DetailGrid>
       <ConnectedHistory chart={chart} encounter={encounter} owner="triage" />
-      <VersionsCard versions={versionItems(vital, corrections)} />
+      <VersionsCard versions={versionItems(vital, corrections, flags)} />
     </>
   )
 }
@@ -269,7 +272,7 @@ function VitalRecord({ chart, encounter, vital, reload }: {
  * "Preserved versions & amendments": for each correction, what it replaced (the values first recorded, or the
  * correction before it), under "{when} · {status} · {reason}".
  */
-function versionItems(vital: ClinicalRecord, corrections: Corrections): VersionItem[] {
+function versionItems(vital: ClinicalRecord, corrections: Corrections, flags: VitalFlags): VersionItem[] {
   if (corrections.state !== 'shown') return []
   const status = statusLabel(vitalStatus(vital))
   return corrections.items.map((correction, index) => {
@@ -279,7 +282,7 @@ function versionItems(vital: ClinicalRecord, corrections: Corrections): VersionI
       summary: `${formatWhen(correction.createdAt)} · ${status} · ${correction.reason}`,
       items: [
         { label: 'Version', value: before ? `Corrected (correction ${before.correctionNo})` : 'Originally recorded' },
-        ...measurementItems(before ? before.replacementValues : vital),
+        ...measurementItems(before ? before.replacementValues : vital, flags),
       ],
     }
   })

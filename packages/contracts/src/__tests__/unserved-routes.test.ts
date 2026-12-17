@@ -78,6 +78,8 @@ const NOT_ON_MAIN = [
   'outreach.healthIdStart', 'outreach.healthIdConfirm', 'outreach.healthIdCreateUnverified',
   // Release A (0131, 0132): staff patient search, emergency search, and opening this facility's own patient.
   'identity.patientSearch', 'identity.patientEmergencySearch', 'identity.ownFacilityAccess',
+  // VIT-1 (hid-system c381cab2 on staging-novu-ci-20261005): the usual-ranges table every vitals screen flags from (SpO2 A).
+  'ehr.vitalUsualRanges',
 ] as const
 
 describe('routes hid-system main does not serve', () => {

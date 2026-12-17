@@ -10,6 +10,8 @@ import { ALLERGIES_NOT_SHOWN, ALLERGIES_UNREAD, NOTHING_REPORTED } from '../../.
 import { parseAllergyList } from '../../../staff/allergies'
 import { SAID_FIELDS_REFUSED, SAID_REFUSED, SAID_UNAVAILABLE } from '../../said'
 import { forgetEdBoardServed, learnEdBoardServed } from '../../../ehr-blue/departments/emergency/edRules'
+import { CHILD_NOTE, NEWBORN_NOTE, forgetUsualRanges } from '../../../ehr-blue/clinical/triage/vitalFlags'
+import { USUAL_RANGES_ANSWER } from './usualRangesFixture'
 
 /**
  * Triage & Vitals: the open patient's vitals (today's records of kind "vitals", per encounter) in the design's list,
@@ -20,7 +22,7 @@ import { forgetEdBoardServed, learnEdBoardServed } from '../../../ehr-blue/depar
 
 const api = vi.hoisted(() => ({
   lookupPatient: vi.fn(), consentStatus: vi.fn(), encounters: vi.fn(), encounter: vi.fn(), records: vi.fn(), createRecord: vi.fn(),
-  vitalCorrections: vi.fn(), correctVital: vi.fn(), reportedHealthProfile: vi.fn(), allergies: vi.fn(),
+  vitalCorrections: vi.fn(), correctVital: vi.fn(), reportedHealthProfile: vi.fn(), allergies: vi.fn(), vitalUsualRanges: vi.fn(),
 }))
 const staff = vi.hoisted(() => ({ permissions: [] as string[], activePatient: null as unknown, setActivePatient: vi.fn((_value: unknown) => true), facilityId: undefined as string | undefined }))
 
@@ -92,6 +94,9 @@ beforeEach(() => {
     vitals = [saved, ...vitals]
     return saved
   })
+  // A backend before VIT-1 by default (hid-system main): the usual-ranges table is not served, so today's flags stay.
+  forgetUsualRanges()
+  api.vitalUsualRanges.mockRejectedValue(new HidApiError(404, 'Cannot GET', { code: 'NOT_FOUND' }))
 })
 
 function open(rest = '') {
@@ -1197,5 +1202,191 @@ describe('Triage & Vitals record', () => {
     expect(screen.queryByRole('button', { name: 'Save correction' })).toBeNull()
     fireEvent.click(back)
     expect(await screen.findByRole('heading', { level: 1, name: 'Triage & Vitals' })).toBeTruthy()
+  })
+})
+
+describe('SpO2 A: every vitals screen flags from one table, the backend’s', () => {
+  // Backend (2026-11-adult-1): BP 150/95 and 38 °C in the usual range, pulse 135 Very high, SpO₂ 91% Very low.
+  // Website's own table (until the backend serves it): BP High, 38 °C High, pulse High, SpO₂ 91% Low.
+  const FLAGGED = { ...VITAL, systolicMmhg: 150, diastolicMmhg: 95, pulseBpm: 135, temperatureC: '38.00', oxygenSaturationPercent: '91.00' }
+  const SERVED_READINGS = /BP\s*150\/95\s*mmHg\s*Pulse\s*135\s*bpm\s*Very high\s*Temperature\s*38\s*°C\s*SpO₂\s*91\s*%\s*Very low/
+  const WEBSITE_READINGS = /BP\s*150\/95\s*mmHg\s*High\s*Pulse\s*135\s*bpm\s*High\s*Temperature\s*38\s*°C\s*High\s*SpO₂\s*91\s*%\s*Low/
+  const serve = () => api.vitalUsualRanges.mockResolvedValue(USUAL_RANGES_ANSWER)
+  /** The flag shown beside a field of the vitals form, as typed. */
+  const typedFlag = (form: HTMLElement, label: string) => input(form, label).parentElement!.textContent
+  function asChild(dateOfBirth: string) {
+    const lookup = { ...allowedLookup, patient: { ...allowedLookup.patient, dateOfBirth } }
+    staff.activePatient = { ...activePatient(), lookup }
+    api.lookupPatient.mockResolvedValue(lookup)
+  }
+
+  async function listRow() {
+    open()
+    const table = await screen.findByRole('table', { name: 'Triage & Vitals' })
+    return within(table).getByRole('link', { name: vitalName(VITAL) }).closest('tr')!
+  }
+
+  async function recordCard() {
+    open(RECORD)
+    expect(await screen.findByRole('heading', { level: 1, name: vitalName(VITAL) })).toBeTruthy()
+    return screen.getByRole('heading', { level: 2, name: 'Saved record' }).closest('section')!
+  }
+
+  async function newForm() {
+    open('/new')
+    return (await screen.findByRole('button', { name: 'Save record' })).closest('form')!
+  }
+
+  it('the list’s readings: the backend’s table once served, asked once a page life', async () => {
+    serve()
+    vitals = [FLAGGED]
+    const row = await listRow()
+    await waitFor(() => expect(row.textContent).toMatch(SERVED_READINGS))
+    expect(api.vitalUsualRanges).toHaveBeenCalledTimes(1)
+    expect(api.vitalUsualRanges).toHaveBeenCalledWith(FACILITY_ID)
+  })
+
+  it('the list’s readings: today’s flags where the backend does not serve the table (404)', async () => {
+    vitals = [FLAGGED]
+    const row = await listRow()
+    await waitFor(() => expect(api.vitalUsualRanges).toHaveBeenCalledTimes(1))
+    expect(row.textContent).toMatch(WEBSITE_READINGS)
+  })
+
+  it('the record page and its correction form: the backend’s table once served, also as a value is typed', async () => {
+    serve()
+    vitals = [FLAGGED]
+    const card = await recordCard()
+    await waitFor(() => expect(card.textContent).toMatch(SERVED_READINGS))
+    fireEvent.click(screen.getByRole('button', { name: 'Correct these vitals' }))
+    const form = screen.getByRole('button', { name: 'Save correction' }).closest('form')!
+    expect(typedFlag(form, 'SpO₂ (%)')).toBe('Very low')
+    type(form, 'SpO₂ (%)', '95')
+    expect(typedFlag(form, 'SpO₂ (%)')).toBe('Low')
+    type(form, 'SpO₂ (%)', '96')
+    expect(typedFlag(form, 'SpO₂ (%)')).toBe('')
+    type(form, 'Pulse (bpm)', '300')
+    expect(typedFlag(form, 'Pulse (bpm)')).toBe('Check this entry')
+    expect(typedFlag(form, 'Systolic BP (mmHg)')).toBe('')
+  })
+
+  it('the record page and its correction form: today’s flags where the backend does not serve the table', async () => {
+    vitals = [FLAGGED]
+    const card = await recordCard()
+    await waitFor(() => expect(api.vitalUsualRanges).toHaveBeenCalledTimes(1))
+    expect(card.textContent).toMatch(WEBSITE_READINGS)
+    fireEvent.click(screen.getByRole('button', { name: 'Correct these vitals' }))
+    const form = screen.getByRole('button', { name: 'Save correction' }).closest('form')!
+    expect(typedFlag(form, 'SpO₂ (%)')).toBe('Low')
+    type(form, 'SpO₂ (%)', '95')
+    expect(typedFlag(form, 'SpO₂ (%)')).toBe('')
+    expect(typedFlag(form, 'Systolic BP (mmHg)')).toBe('High')
+  })
+
+  it('the record page’s earlier versions: the backend’s table once served', async () => {
+    serve()
+    vitals = [{ ...FLAGGED, currentCorrectionNo: 1, rowVersion: '2' }]
+    api.vitalCorrections.mockResolvedValue([{ ...CORRECTIONS[0]!, replacementValues: { systolicMmhg: 120, diastolicMmhg: 80, pulseBpm: 72 } }])
+    open(RECORD)
+    const versions = (await screen.findByRole('heading', { level: 2, name: 'Earlier versions' })).closest('section')!
+    await waitFor(() => expect(versions.textContent).toMatch(/Pulse\s*135\s*bpm\s*Very high/))
+  })
+
+  it('New triage: flags as typed from the backend’s table once served', async () => {
+    serve()
+    const form = await newForm()
+    await waitFor(() => expect(api.vitalUsualRanges).toHaveBeenCalled())
+    type(form, 'SpO₂ (%)', '93')
+    await waitFor(() => expect(typedFlag(form, 'SpO₂ (%)')).toBe('Low'))
+    type(form, 'SpO₂ (%)', '91.99')
+    expect(typedFlag(form, 'SpO₂ (%)')).toBe('Very low')
+    type(form, 'Temperature (°C)', '38')
+    expect(typedFlag(form, 'Temperature (°C)')).toBe('')
+    type(form, 'Temperature (°C)', '38.1')
+    expect(typedFlag(form, 'Temperature (°C)')).toBe('High')
+    expect(within(form).queryByText(CHILD_NOTE)).toBeNull()
+  })
+
+  it('New triage: the earlier vitals from the backend’s table once served', async () => {
+    serve()
+    vitals = [FLAGGED]
+    await newForm()
+    const context = screen.getByRole('region', { name: 'Allergies and earlier vitals' })
+    await waitFor(() => expect(context.textContent).toMatch(SERVED_READINGS))
+  })
+
+  it('New triage: today’s flags as typed where the backend does not serve the table', async () => {
+    const form = await newForm()
+    await waitFor(() => expect(api.vitalUsualRanges).toHaveBeenCalledTimes(1))
+    type(form, 'SpO₂ (%)', '93')
+    expect(typedFlag(form, 'SpO₂ (%)')).toBe('Low')
+    type(form, 'SpO₂ (%)', '89')
+    expect(typedFlag(form, 'SpO₂ (%)')).toBe('Critical')
+    type(form, 'Temperature (°C)', '38')
+    expect(typedFlag(form, 'Temperature (°C)')).toBe('High')
+  })
+
+  it('a patient under 18: pulse, breathing rate and blood pressure unflagged, SpO₂ and temperature flagged, and the form says so', async () => {
+    asChild('2009-06-01')
+    serve()
+    const form = await newForm()
+    await waitFor(() => expect(api.vitalUsualRanges).toHaveBeenCalled())
+    expect(within(form).getByText(CHILD_NOTE)).toBeTruthy()
+    type(form, 'Pulse (bpm)', '135')
+    type(form, 'Respirations / min', '30')
+    type(form, 'Systolic BP (mmHg)', '230')
+    type(form, 'Diastolic BP (mmHg)', '120')
+    type(form, 'Temperature (°C)', '39.5')
+    type(form, 'SpO₂ (%)', '93')
+    await waitFor(() => expect(typedFlag(form, 'SpO₂ (%)')).toBe('Low'))
+    // Temperature is not named by the owner's decision of 4 Dec: a child's fever is flagged, as today.
+    expect(typedFlag(form, 'Temperature (°C)')).toBe('Very high')
+    for (const label of ['Pulse (bpm)', 'Respirations / min', 'Systolic BP (mmHg)', 'Diastolic BP (mmHg)']) {
+      expect(typedFlag(form, label), label).toBe('')
+    }
+  })
+
+  it('a patient under 18 where the backend does not serve the table: today’s flags exactly on the list', async () => {
+    asChild('2016-03-01')
+    vitals = [FLAGGED]
+    const row = await listRow()
+    await waitFor(() => expect(api.vitalUsualRanges).toHaveBeenCalledTimes(1))
+    expect(row.textContent).toMatch(WEBSITE_READINGS)
+  })
+
+  it('a patient under 18 where the backend does not serve the table: today’s flags as typed, and no age note', async () => {
+    asChild('2016-03-01')
+    const form = await newForm()
+    await waitFor(() => expect(api.vitalUsualRanges).toHaveBeenCalledTimes(1))
+    type(form, 'Pulse (bpm)', '135')
+    expect(typedFlag(form, 'Pulse (bpm)')).toBe('High')
+    type(form, 'Temperature (°C)', '39.5')
+    expect(typedFlag(form, 'Temperature (°C)')).toBe('High')
+    expect(within(form).queryByText(CHILD_NOTE)).toBeNull()
+  })
+
+  it('a baby in the first 28 days where the backend does not serve the table: today’s SpO₂ flags, Critical below 90', async () => {
+    const today = new Date()
+    const born = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 10)).toISOString().slice(0, 10)
+    asChild(born)
+    const form = await newForm()
+    await waitFor(() => expect(api.vitalUsualRanges).toHaveBeenCalledTimes(1))
+    type(form, 'SpO₂ (%)', '85')
+    expect(typedFlag(form, 'SpO₂ (%)')).toBe('Critical')
+    expect(within(form).queryByText(NEWBORN_NOTE)).toBeNull()
+  })
+
+  it('a baby in the first 28 days: SpO₂ not flagged from the backend’s table, temperature flagged, and the form says so', async () => {
+    const today = new Date()
+    const born = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 10)).toISOString().slice(0, 10)
+    asChild(born)
+    serve()
+    const form = await newForm()
+    await waitFor(() => expect(api.vitalUsualRanges).toHaveBeenCalled())
+    await waitFor(() => expect(within(form).getByText(NEWBORN_NOTE)).toBeTruthy())
+    type(form, 'SpO₂ (%)', '85')
+    expect(typedFlag(form, 'SpO₂ (%)')).toBe('')
+    type(form, 'Temperature (°C)', '38.5')
+    expect(typedFlag(form, 'Temperature (°C)')).toBe('High')
   })
 })

@@ -18,6 +18,7 @@ import {
   refusedFieldErrors, usePatientRecords, type VisitRecord,
 } from './records'
 import { CORRECTION_UNREAD, LOADING_CORRECTION, NEW_TITLE, VITAL_FIELDS, currentValues, isRetracted, measurementItems, orderedMeasurements, useCorrections, vitalStatus } from './vitals'
+import { useVitalFlags } from './vitalFlags'
 import { VitalsForm, type VitalsInput } from './VitalsForm'
 
 /** "New triage & vitals": the design's create page for the open patient, or the chart's own state. */
@@ -43,6 +44,7 @@ function NewTriageForm({ chart }: { chart: Chart }) {
   const writes = chart.can('ehr.vital.write')
   const canCreate = reads && chart.canWrite && writes
   const list = usePatientRecords(chart, reads ? 'vitals' : null)
+  const flags = useVitalFlags(chart)
   const attempt = useRef<{ signature: string; body: object; key: string } | null>(null)
 
   const submit = async ({ encounterId, values }: VitalsInput): Promise<SubmitOutcome> => {
@@ -100,7 +102,7 @@ function NewTriageForm({ chart }: { chart: Chart }) {
         {reads ? <VisitPages list={list} label="Encounter pages" /> : null}
         {canCreate ? (
           list.encounters === null ? (list.loading ? <Loading label="Loading encounters…" /> : null) : (
-            <VitalsForm mode="record" visits={visits} initialVisit={preset} visitHint={visitHint} groupLabel="Vital measurements" submitLabel="Save record" onSubmit={submit}>
+            <VitalsForm mode="record" visits={visits} initialVisit={preset} visitHint={visitHint} groupLabel="Vital measurements" submitLabel="Save record" onSubmit={submit} flags={flags}>
               <TriageLevelNote />
             </VitalsForm>
           )
@@ -150,6 +152,7 @@ function PatientContext({ chart, prior: read }: { chart: Chart; prior: readonly 
   // earlier vitals of this patient (one may be another patient's), so they are left out here, as EHR's latest vitals do.
   const prior = read?.filter(item => !isRetracted(item.record)) ?? null
   const corrections = useCorrections(chart, prior?.map(item => ({ encounterId: item.encounter.id, vital: item.record })) ?? null)
+  const flags = useVitalFlags(chart)
 
   return (
     <section className="hid-ehr-clinical-context-block" aria-labelledby="triage-patient-context">
@@ -158,8 +161,8 @@ function PatientContext({ chart, prior: read }: { chart: Chart; prior: readonly 
       {(prior ?? []).map(({ encounter, record }) => {
         const read = corrections(record)
         const values = currentValues(record, read)
-        const items = values ? measurementItems(values) : read.state === 'failed'
-          ? [{ label: 'Correction', value: `${CORRECTION_UNREAD} ${read.message}` }, ...measurementItems(record)]
+        const items = values ? measurementItems(values, flags) : read.state === 'failed'
+          ? [{ label: 'Correction', value: `${CORRECTION_UNREAD} ${read.message}` }, ...measurementItems(record, flags)]
           : [{ label: 'Correction', value: LOADING_CORRECTION }]
         return (
           <details key={`${encounter.id}-${record.id}`} className="hid-ehr-clinical-version">
