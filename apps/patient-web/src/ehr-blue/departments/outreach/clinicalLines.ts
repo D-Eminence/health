@@ -10,12 +10,12 @@ import type { OutreachCholesterolUnit, OutreachGlucoseUnit, OutreachMeterLimit, 
  * owner's of 13 Nov 2026 (a flag); the rest are the clinical lead's of 17 Dec 2026. The breathing rate line at 6 to 11
  * years (30 or more, or under 15) was confirmed in the clinical lead's sign-off of 17 Dec 2026.
  *
- * For the clinical lead to confirm (not in the review's table; the coordinator's decision of 17 Dec 2026 meanwhile): a
- * haemoglobin meter's LO is a REFER TODAY, as such a meter's lower limit is below the review's refer line (8.0 g/dL;
- * 7.0 under 5); its HI is a FLAG. A blood sugar meter's LO or HI is a REFER TODAY (severe hypoglycaemia or
- * hyperglycaemia): on most meters LO is about 1.1 mmol/L (20 mg/dL) and HI about 33.3 mmol/L (600 mg/dL), same-day
- * emergencies, though the 13 Nov 2026 lines give no refer level for a blood sugar value, which stays a FLAG. The
- * pregnancy test is offered to a female of any age: whether it should have an age band (the pre-eclampsia line uses
+ * Meter LO and HI, confirmed by the clinical lead on 17 Dec 2026 (04:38 UTC): a haemoglobin meter's LO is a REFER TODAY
+ * (below the refer line); its HI is a FLAG (usually a sampling or meter error: repeat it). A blood sugar meter's LO is a
+ * REFER TODAY with emergency advice (severe hypoglycaemia: sugar by mouth now if awake and able to swallow, recheck in
+ * 15 minutes, hospital now); its HI is a REFER TODAY (hospital today, sooner if vomiting, drowsy or breathing fast). A
+ * cholesterol meter's HI is a FLAG (see a clinician); its LO is no prompt. A blood sugar value keeps the 13 Nov 2026
+ * flag lines. For the clinical lead to confirm: the pregnancy test is offered to a female of any age: whether it should have an age band (the pre-eclampsia line uses
  * 10 to 55) is asked too.
  *
  * Age is the registration's, in whole years (0 is under 1 year: months are not known). An age not known is taken as an
@@ -119,7 +119,8 @@ export const FINDING_TEXT = {
   pulse: 'Pulse is outside the usual range.',
   temperature: 'Temperature is outside the usual range.',
   glucose: 'Blood sugar is outside the usual range.',
-  glucoseMeter: 'The blood sugar meter showed LO or HI (possible severe low or high blood sugar).',
+  glucoseMeterLow: 'The blood sugar meter showed LO: possible severe low blood sugar. If they are awake and can swallow, give sugar by mouth now (a sugary drink or glucose), check again in 15 minutes, and send them to hospital now. If they are drowsy or can\u2019t swallow, it is an emergency.',
+  glucoseMeterHigh: 'The blood sugar meter showed HI: possible very high blood sugar. To hospital today, sooner if they are vomiting, drowsy or breathing fast.',
   breathing: 'Breathing rate is outside the usual range for their age.',
   breathingRefer: 'Breathing rate is 8 or under, or 25 or more.',
   oxygen: 'Oxygen level is under 94 %.',
@@ -129,7 +130,7 @@ export const FINDING_TEXT = {
   haemoglobinRefer: 'Haemoglobin is under 8.0 g/dL.',
   haemoglobinReferUnder5: 'Haemoglobin is under 7.0 g/dL in a child under 5.',
   haemoglobinMeterLow: 'The haemoglobin meter showed LO (below its range).',
-  haemoglobinMeterHigh: 'The haemoglobin meter showed HI (above its range).',
+  haemoglobinMeterHigh: 'The haemoglobin meter showed HI: usually a sampling or meter error. Repeat it; if it still shows HI, a clinician should see them.',
   pcvLow: 'PCV is low for their sex (anaemia).',
   pcvHigh: 'PCV is over 55 %.',
   pcvRefer: 'PCV is under 24 %.',
@@ -137,7 +138,7 @@ export const FINDING_TEXT = {
   urineGlucose: 'Glucose in the urine: check their blood sugar.',
   preEclampsia: 'Protein in the urine and blood pressure 140/90 or more in a woman who could be pregnant: possible pre-eclampsia.',
   cholesterol: 'Cholesterol is 6.2 mmol/L (240 mg/dL) or more.',
-  cholesterolMeter: 'The cholesterol meter showed HI (above its range).',
+  cholesterolMeter: 'The cholesterol meter showed HI: a clinician should see them.',
 } as const
 
 type Sex = 'male' | 'female' | 'unknown'
@@ -194,8 +195,10 @@ export function checkFindings(readings: CheckReadings, person: CheckPerson = {})
   }
 
   const glucose = readings.glucose
-  // A meter's LO or HI: REFER TODAY (severe hypo- or hyperglycaemia), for the clinical lead to confirm.
-  if (glucose?.limit) add('glucose', 'refer', FINDING_TEXT.glucoseMeter)
+  // A meter's LO or HI: REFER TODAY (the clinical lead, 17 Dec 2026 04:38 UTC): LO is severe hypoglycaemia (sugar by mouth
+  // now and hospital now), HI a possible DKA or HHS (hospital today).
+  if (glucose?.limit === 'below') add('glucose', 'refer', FINDING_TEXT.glucoseMeterLow)
+  else if (glucose?.limit === 'above') add('glucose', 'refer', FINDING_TEXT.glucoseMeterHigh)
   else if (glucose?.value !== undefined && glucose.unit) {
     const line = lines.glucose[glucose.unit]
     if (glucose.value < line.below || glucose.value >= line.atOrAbove) add('glucose', 'flag', FINDING_TEXT.glucose)
@@ -215,7 +218,8 @@ export function checkFindings(readings: CheckReadings, person: CheckPerson = {})
     const referLine = under5 ? hb.referBelowUnder5 : hb.referBelow
     const band = hb.low.find(row => age === undefined || age >= row.fromAge)
     const lowLine = band ? (sex === 'female' ? band.female : band.male) : undefined
-    // A meter's LO: REFER TODAY (below the refer line), for the clinical lead to confirm.
+    // A meter's LO: REFER TODAY (below the refer line); HI: usually an error, repeat it (FLAG). Confirmed by the clinical
+  // lead, 17 Dec 2026 04:38 UTC.
     if (haemoglobin.limit === 'below') add('haemoglobin', 'refer', FINDING_TEXT.haemoglobinMeterLow)
     else if (haemoglobin.limit === 'above') add('haemoglobin', 'flag', FINDING_TEXT.haemoglobinMeterHigh)
     else if (haemoglobin.value !== undefined) {

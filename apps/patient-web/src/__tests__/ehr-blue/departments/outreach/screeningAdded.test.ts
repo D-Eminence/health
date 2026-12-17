@@ -216,9 +216,24 @@ describe('the prompts: FLAG and REFER TODAY (clinical lead review 17 Dec 2026)',
   it('refers today for a blood sugar meter’s LO or HI (severe hypo- or hyperglycaemia), as for a haemoglobin meter’s LO', () => {
     expect(levels({ glucoseMeterLimit: 'below', glucoseTiming: 'random' })).toEqual({ glucose: 'refer' })
     expect(levels({ glucoseMeterLimit: 'above', glucoseTiming: 'fasting' })).toEqual({ glucose: 'refer' })
-    expect(screeningFindings(form({ glucoseMeterLimit: 'above' })).map(finding => finding.text)).toEqual([FINDING_TEXT.glucoseMeter])
     expect(levels({ haemoglobinMeterLimit: 'below' }, { ageYears: 30 })).toEqual({ haemoglobin: 'refer' })
     expect(levels({ haemoglobinMeterLimit: 'above' }, { ageYears: 30 })).toEqual({ haemoglobin: 'flag' })
+  })
+
+  it('gives the clinical lead’s advice for each meter LO and HI (17 Dec 2026)', () => {
+    const texts = (fields: Parameters<typeof form>[0]) => screeningFindings(form(fields)).map(finding => finding.text)
+    expect(texts({ glucoseMeterLimit: 'below' })).toEqual([FINDING_TEXT.glucoseMeterLow])
+    expect(FINDING_TEXT.glucoseMeterLow).toMatch(/give sugar by mouth now/)
+    expect(FINDING_TEXT.glucoseMeterLow).toMatch(/check again in 15 minutes, and send them to hospital now/)
+    expect(FINDING_TEXT.glucoseMeterLow).toMatch(/drowsy or can.t swallow, it is an emergency/)
+    expect(texts({ glucoseMeterLimit: 'above' })).toEqual([FINDING_TEXT.glucoseMeterHigh])
+    expect(FINDING_TEXT.glucoseMeterHigh).toMatch(/To hospital today, sooner if they are vomiting, drowsy or breathing fast/)
+    expect(texts({ haemoglobinMeterLimit: 'above' })).toEqual([FINDING_TEXT.haemoglobinMeterHigh])
+    expect(FINDING_TEXT.haemoglobinMeterHigh).toMatch(/Repeat it/)
+    expect(levels({ cholesterolMeterLimit: 'above' })).toEqual({ cholesterol: 'flag' })
+    expect(texts({ cholesterolMeterLimit: 'above' })).toEqual([FINDING_TEXT.cholesterolMeter])
+    expect(FINDING_TEXT.cholesterolMeter).toMatch(/a clinician should see them/)
+    expect(levels({ cholesterolMeterLimit: 'below' })).toEqual({})
   })
 
   it('judges an adult’s breathing rate (12 and over, or age not known): flag under 12 or over 20, refer 8 or under, or 25 or more', () => {

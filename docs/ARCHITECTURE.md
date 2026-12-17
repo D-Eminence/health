@@ -994,9 +994,13 @@ before they leave) and REFER TODAY, are worked out from the registration's age
 and sex and never saved; every line is in
 `apps/patient-web/src/ehr-blue/departments/outreach/clinicalLines.ts`. The
 clinical lead's sign-off (17 December 2026) confirmed the breathing rate line at
-6 to 11 years. A blood sugar meter's LO or HI is a REFER TODAY (severe hypo- or
-hyperglycaemia), as a haemoglobin meter's LO is: both are for the clinical lead
-to confirm.
+6 to 11 years, and on the same day the meter LO and HI advice: a blood sugar
+meter's LO is a REFER TODAY with emergency advice (sugar by mouth now if awake
+and able to swallow, recheck in 15 minutes, hospital now; drowsy or unable to
+swallow is an emergency), its HI a REFER TODAY (hospital today, sooner if
+vomiting, drowsy or breathing fast); a haemoglobin meter's LO is a REFER TODAY
+and its HI a FLAG (usually an error: repeat it); a cholesterol meter's HI is a
+FLAG (see a clinician) and its LO no prompt.
 
 Sensitive tests (outreach-api 0171: the HIV, hepatitis B, C and A and syphilis
 rapid tests, a urine pregnancy test, and genotype, the owner's "give genotype
