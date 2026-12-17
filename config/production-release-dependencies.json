@@ -3,15 +3,15 @@
   "declared": true,
   "backend_contract": "novu-v1",
   "reviewed_by": "D-Eminence",
-  "review_reference": "Each service pinned to its live source_commit. All nine: backend release backend-49395061305-1-875b3f9c5b9da902 (hid-system#436, Node base on distroless libc6 2.41-12+deb13u6 and Node 22.24.0, owner Q306 A; no migration), built from f38f5dbc and deployed 2026-12-14 21:33 UTC; its deploy redeployed identity-api, notification-api, ehr-api, lab-api, pharmacy-api, ocr-api, outreach-api, notification-worker, event-dispatcher, ocr-worker, support-api and gateway. Re-pin under standing approval Q94 4/5.",
+  "review_reference": "Each service pinned to its live source_commit. Backend release backend-50073975965-1-428ad8a512f0a917 (hid-system#438, Outreach health checks: migrations 0170 and 0171, signed declaration), built from 5d820a28 and deployed 2026-12-17 14:38 UTC; its deploy redeployed identity-api, ehr-api, lab-api, pharmacy-api, ocr-api, outreach-api and ocr-worker, so those six pins move to 5d820a28. gateway, support-api and notification-api stay on backend-49395061305-1-875b3f9c5b9da902 (hid-system#436, f38f5dbc). Re-pin under standing approval Q94 4/5.",
   "backend_commits": {
     "gateway": "f38f5dbc9403e34afbdfd1f018b8f978967fae46",
-    "identity-api": "f38f5dbc9403e34afbdfd1f018b8f978967fae46",
-    "ehr-api": "f38f5dbc9403e34afbdfd1f018b8f978967fae46",
-    "lab-api": "f38f5dbc9403e34afbdfd1f018b8f978967fae46",
-    "pharmacy-api": "f38f5dbc9403e34afbdfd1f018b8f978967fae46",
-    "ocr-api": "f38f5dbc9403e34afbdfd1f018b8f978967fae46",
-    "outreach-api": "f38f5dbc9403e34afbdfd1f018b8f978967fae46",
+    "identity-api": "5d820a28175fca0087af4bcc9ad026d10e560f4c",
+    "ehr-api": "5d820a28175fca0087af4bcc9ad026d10e560f4c",
+    "lab-api": "5d820a28175fca0087af4bcc9ad026d10e560f4c",
+    "pharmacy-api": "5d820a28175fca0087af4bcc9ad026d10e560f4c",
+    "ocr-api": "5d820a28175fca0087af4bcc9ad026d10e560f4c",
+    "outreach-api": "5d820a28175fca0087af4bcc9ad026d10e560f4c",
     "support-api": "f38f5dbc9403e34afbdfd1f018b8f978967fae46",
     "notification-api": "f38f5dbc9403e34afbdfd1f018b8f978967fae46"
   }
