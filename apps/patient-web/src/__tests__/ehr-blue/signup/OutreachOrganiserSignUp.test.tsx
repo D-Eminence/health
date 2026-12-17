@@ -166,6 +166,16 @@ describe('Start running outreach', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/sounds like a hospital, a ministry/)
   })
 
+  it('says a refused detail in plain words (Identity’s 400 OUTREACH_ORGANISER_SIGNUP_INVALID), with no code', async () => {
+    api.start.mockRejectedValue(new HidApiError(400, 'x', { code: 'OUTREACH_ORGANISER_SIGNUP_INVALID' }))
+    open()
+    await screen.findByRole('heading', { level: 2, name: 'Your details' })
+    details()
+    await press('Send me a code')
+    expect((await screen.findByRole('alert')).textContent)
+      .toBe('Some of your details can’t be used. Check your name, email, phone number and group name, then try again.')
+  })
+
   it('sends the person back to the start when the sign-up has expired (410)', async () => {
     api.verify.mockRejectedValue(new HidApiError(410, 'x', { code: 'OUTREACH_ORGANISER_SIGNUP_EXPIRED' }))
     open()

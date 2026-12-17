@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { plainErrorText } from '@hid/http'
 import type { RegistrationCase, ResolveNinInput } from './api'
-import { NIN_DETAILS_CHECK, NIN_HELD_FEW_MINUTES, NIN_IN_PROGRESS, NIN_NOT_VERIFIED_TEXT, NIN_TAKING_LONGER } from '../ninCheck'
+import { NIN_DETAILS_CHECK, NIN_HELD_FEW_MINUTES, NIN_IN_PROGRESS, NIN_NOT_VERIFIED_TEXT, NIN_TAKING_LONGER, ninProviderText } from '../ninCheck'
 
 /*
  * The parts of facility registration (NIN check → case → approve or link → enroll) that more than one screen uses:
@@ -32,7 +32,8 @@ const REGISTRATION_REFUSALS: Readonly<Record<string, string>> = {
 
 /** A registration step's refusal in plain words (plainErrorText), or the step's own `fallback`. Never Identity's text. */
 export function registrationErrorText(error: unknown, fallback: string) {
-  return plainErrorText(error, fallback, { codes: REGISTRATION_REFUSALS, audience: 'facility' })
+  // NIN checks off at this facility, or the NIN service not answering: its own words, not "Health ID isn't available".
+  return ninProviderText(error) ?? plainErrorText(error, fallback, { codes: REGISTRATION_REFUSALS, audience: 'facility' })
 }
 
 /** Idempotency keys stay in component memory only and are reused for an unchanged retry. */

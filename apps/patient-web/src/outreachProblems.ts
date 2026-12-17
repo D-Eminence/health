@@ -16,6 +16,19 @@ export const PATIENT_LOGIN = 'This email is a patient’s Health ID login. It ca
 /** As PATIENT_LOGIN, for someone invited: the organiser has to invite another email. */
 export const INVITED_PATIENT_LOGIN = 'This email is a patient’s Health ID login. It can’t help an outreach group yet. Ask the organiser to invite a different email.'
 
+/**
+ * 400 OUTREACH_ORGANISER_SIGNUP_INVALID: a detail Identity would not take for a new outreach group (a malformed field, or
+ * a group name outside its rule for this login, hid-system 0123 G8q). Said on each form in its own fields' names.
+ */
+export const SIGNUP_DETAILS_INVALID = 'Some of your details can’t be used. Check your name, email, phone number and group name, then try again.'
+/** The same, on Start an outreach group, where the login is already known: only the group's own details are asked. */
+export const GROUP_DETAILS_INVALID = 'Some of these details can’t be used. Check the group name, phone number and CAC or IT number, then try again.'
+/**
+ * 400 OUTREACH_INVITATION_INVALID when the organiser sends an invitation (a malformed name or email, or an address this
+ * group may not invite, hid-system 0123 G9q): not the link the helper opens, which the same code means on accepting.
+ */
+export const INVITATION_NOT_SENDABLE = 'This invitation can’t be sent to that address. Check their name and email, or invite a different email.'
+
 const OUTREACH_PROBLEMS: Readonly<Record<string, string>> = {
   OUTREACH_ORGANISER_SIGNUP_UNAVAILABLE: SIGNUP_CLOSED,
   OUTREACH_ORGANISER_EMAIL_REGISTERED: EMAIL_HAS_LOGIN,
@@ -26,6 +39,7 @@ const OUTREACH_PROBLEMS: Readonly<Record<string, string>> = {
   OUTREACH_ORGANISER_SIGNUP_SESSION_INVALID: 'This sign-up has expired. Start again from the beginning.',
   OUTREACH_ORGANISER_SIGNUP_EXPIRED: 'This sign-up has expired. Start again from the beginning.',
   OUTREACH_ORGANISER_SIGNUP_NOT_READY: 'Confirm your email with the code first, then try again.',
+  OUTREACH_ORGANISER_SIGNUP_INVALID: SIGNUP_DETAILS_INVALID,
   // Identity's answer when the terms accepted are not the ones it holds now (the page sends acceptance only once ticked).
   OUTREACH_ORGANISER_TERMS_REQUIRED: TERMS_CHANGED,
   OUTREACH_ORGANISER_NOT_VERIFIED: 'Confirm your email with the code first.',
@@ -83,6 +97,12 @@ export function signupClosed(error: unknown): boolean {
 export function outreachProblemText(error: unknown, fallback: string): string {
   if (isHidApiError(error) && Object.hasOwn(OUTREACH_PROBLEMS, error.code)) return OUTREACH_PROBLEMS[error.code]!
   return plainErrorText(error, fallback)
+}
+
+/** A refusal of sending a helper's invitation in plain words: OUTREACH_INVITATION_INVALID in the send step's own words. */
+export function invitationSendProblemText(error: unknown, fallback: string): string {
+  if (isOutreachProblem(error, 'OUTREACH_INVITATION_INVALID')) return INVITATION_NOT_SENDABLE
+  return outreachProblemText(error, fallback)
 }
 
 /** Whether an outreach refusal is one this module words (so a page can tell it from a fault). */

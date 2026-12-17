@@ -7,8 +7,8 @@ import { staffApi, type OutreachGroupDetails } from '../../../staff/api'
 import { useStaff } from '../../../staff/App'
 import { OUTREACH_TERMS_PATH, PRODUCT_SITE_NAMES, startOutreachGroupHere, startOutreachGroupHref } from '../../../productHostname'
 import { ORGANISER_TERMS_SUMMARY, ORGANISER_TERMS_VERSION, organiserTermsAheadOfPage } from '../../../outreachTerms'
-import { isOutreachProblem, outreachProblemText, SIGNUP_CLOSED, signupClosed, TERMS_CHANGED } from '../../../outreachProblems'
-import { groupDetailsProblems } from '../../../outreachGroupDetails'
+import { GROUP_DETAILS_INVALID, isOutreachProblem, outreachProblemText, SIGNUP_CLOSED, signupClosed, TERMS_CHANGED } from '../../../outreachProblems'
+import { GROUP_NAME_HINT, groupDetailsProblems } from '../../../outreachGroupDetails'
 import { loginOpensSite, siteElsewhere, siteHref, startOutreachGroupRunsHere } from '../../../productSites'
 import { controlProps, ErrorBox, OutreachField } from './outreachParts'
 
@@ -104,6 +104,7 @@ export function StartOutreachGroup() {
     } catch (caught) {
       if (signupClosed(caught)) setOpen(false)
       else if (isOutreachProblem(caught, 'OUTREACH_ORGANISER_TERMS_REQUIRED')) { setAccepted(false); setTermsChanged(true) }
+      else if (isOutreachProblem(caught, 'OUTREACH_ORGANISER_SIGNUP_INVALID')) setError(GROUP_DETAILS_INVALID)
       else setError(outreachProblemText(caught, FAILED))
     } finally {
       setBusy(false)
@@ -162,7 +163,7 @@ export function StartOutreachGroup() {
         <p className="m-0 text-caption text-ink-3">Fields marked * are required.</p>
         <Step n={1} title="Your group">
           <OutreachField id="start-group-name" label="Group name" required error={problems.groupName}
-            hint="As people will know you, for example “Ajegunle Health Volunteers”. Not your hospital’s name.">
+            hint={GROUP_NAME_HINT}>
             <EhrInput maxLength={120} autoComplete="organization" value={details.groupName}
               onChange={event => setDetails(previous => ({ ...previous, groupName: event.target.value }))}
               {...controlProps('start-group-name', problems.groupName, true)} />

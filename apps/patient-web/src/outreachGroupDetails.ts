@@ -6,6 +6,14 @@ const REGISTRATION = /^(RC|BN|IT)?[0-9]{4,20}$/
 export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 /**
+ * The group name's hint. Its last sentence is hid-system 0123 G8q: a group started with a Health ID test login is named
+ * "QA " then the rest, which is how Health ID keeps it apart from real groups; any other name is refused. Said to every
+ * login, as the page cannot tell a test login from another.
+ */
+export const GROUP_NAME_HINT = 'As people will know you, for example “Ajegunle Health Volunteers”. Not your hospital’s name. '
+  + 'With a Health ID test login, start the name with “QA ”, for example “QA Ajegunle Health Volunteers”.'
+
+/**
  * The group details the sign-up and "Start an outreach group" both collect, checked as Identity checks them
  * (OutreachGroupDetailsDto): a group name of 2 to 120 letters, numbers and simple punctuation, individual or group, an
  * optional CAC or IT number (stored, not checked), and a phone number of 7 to 32 characters.

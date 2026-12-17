@@ -88,6 +88,8 @@ describe('Verify your NIN, on the profile', () => {
     [409, 'PATIENT_NIN_DETAILS_MISMATCH', 'This NIN doesn’t match your name and date of birth. Check them and try again.'],
     [409, 'PATIENT_NIN_BINDING_CONFLICT', 'This NIN needs a review before it can be added to your account. Contact Health ID support.'],
     [422, 'PATIENT_IDENTITY_PROFILE_INCOMPLETE', 'Your profile is missing details we need, like your date of birth. Contact Health ID support.'],
+    // QA inventory, class A: "Verification is not permitted" (hid-system 0123 G6q), never "You don't have access".
+    [403, 'PERMISSION_DENIED', 'NIN checks are not available for this account.'],
   ])('says a %i %s plainly, and keeps the card', async (status, code, text) => {
     renderPortal(<ProfilePage />, gateway({ ninVerified: false }, () => problem(status, code, 'refused')))
     const section = await openSection('Verify your NIN')

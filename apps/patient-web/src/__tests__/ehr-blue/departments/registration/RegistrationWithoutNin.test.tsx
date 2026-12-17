@@ -91,6 +91,7 @@ describe('the list while NIN checks are off', () => {
   it('points to registering without a NIN instead of the dead end', async () => {
     renderDept(<PatientRegistration />)
     expect(await screen.findByText(/You can still register a new patient without a NIN/)).toBeTruthy()
+    expect(screen.getByText('NIN checks are off at this facility')).toBeTruthy()
     expect(screen.queryByText(OLD_DEAD_END)).toBeNull()
   })
 
@@ -117,10 +118,15 @@ describe('Register without a NIN', () => {
     expect(await drawer.findByRole('heading', { name: 'Register without a NIN' })).toBeTruthy()
     expect(drawer.queryByLabelText(/^NIN \(11 digits\)/)).toBeNull()
     expect(drawer.queryByText(OLD_DEAD_END)).toBeNull()
-    expect(drawer.getByText(/this patient is registered without a NIN\. Their record will show NIN Not Verified\./)).toBeTruthy()
+    // NIN checks switched off at this facility are a setting, not an outage: said so, never "right now".
+    expect(drawer.getByText('NIN checks are off at this facility, so this patient is registered without a NIN. '
+      + 'Their record will show NIN Not Verified.')).toBeTruthy()
     const reason = drawer.getByLabelText(/^Why is there no NIN/) as HTMLSelectElement
     expect([...reason.options].map(option => option.value)).toEqual(['', ...REASONS])
     expect([...reason.options].map(option => option.textContent)).not.toContain('no_nin')
+    // The reason a desk with NIN checks switched off picks reads as neither an outage nor "right now".
+    const unavailable = [...reason.options].find(option => option.value === 'nin_service_unavailable')
+    expect(unavailable?.textContent).toBe('NIN checks can’t be done here')
     expect((drawer.getByLabelText(/^Phone/) as HTMLInputElement).required).toBe(true)
   })
 

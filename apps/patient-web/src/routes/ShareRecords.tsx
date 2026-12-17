@@ -14,7 +14,7 @@ import { learnShareServed, useShareServed } from '../shareServed'
 import { isAdult, shareCoversPaper, shareCoversPaperText } from '../paperRecordsWording'
 import { usePatientResource } from './usePatientResource'
 import {
-  COLLABORATION_WARNING, PERSON_NAME, SHARE_DURATIONS, SHARE_LEVELS, SHARE_ROLE_LABELS, inviteEmailProblem, shareDurationLabel,
+  COLLABORATION_WARNING, INVITE_EMAIL_NOT_ALLOWED, PERSON_NAME, SHARE_DURATIONS, SHARE_LEVELS, SHARE_ROLE_LABELS, inviteEmailProblem, shareDurationLabel,
   shareDay, shareLevelLabel, shareUntil,
   type ShareCreated, type ShareDuration, type ShareInvitationCreated, type ShareLevel, type ShareProvider,
 } from '../shareRecords'
@@ -221,7 +221,9 @@ function ShareFlow() {
       const answer = await api.createShareInvitation(body, inviteKey(body))
       setInvited({ ...answer, email: address }); go('invited')
     } catch (cause) {
-      if (isHidApiError(cause) && cause.code === 'SHARE_INVITATION_EMAIL_INVALID') { setEmailProblem('Enter a valid email address, like name@example.com.'); refuseField(fromField) }
+      // Identity's format rule is no stricter than inviteEmailProblem's, which this address has passed: so its refusal here is
+      // of an address this account may not invite (hid-system 0098 G4, 0123 G4q), not of the format, and is said so.
+      if (isHidApiError(cause) && cause.code === 'SHARE_INVITATION_EMAIL_INVALID') { setEmailProblem(INVITE_EMAIL_NOT_ALLOWED); refuseField(fromField) }
       else failWith(cause, 'The invitation could not be sent. Please try again.')
     } finally { setBusy(false) }
   }
