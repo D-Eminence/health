@@ -7,7 +7,7 @@ import { dateText } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
 import { CHECKS_BADGE } from './screening'
 import type { PendingHealthChecks } from './offlineQueue'
-import { sensitiveWaitingText, type PendingSensitiveTests } from './sensitiveQueue'
+import { moreResultsText, type PendingSensitiveTests } from './sensitiveQueue'
 import { ageText, caseBadgeText, caseBadgeTone, caseName, CASES_NOT_LOADED, caseWaiting, nextStepText, sexText } from './outreachParts'
 
 /*
@@ -165,8 +165,11 @@ export function ShowMore({ more, shown, searching = false }: {
 /** One registration as a card: who (large), age and sex, its status in words, and its next step. One button opens it. */
 export function CaseCard({ item, campaign, canLink, group, onOpen, checksKept, sensitiveKept }: {
   readonly item: OutreachCase
-  /** Sensitive results for this registration kept on this device (sensitiveQueue.ts): said as waiting, with a count only. */
-  readonly sensitiveKept?: Pick<PendingSensitiveTests, 'tests' | 'state'>
+  /**
+   * Sensitive results for this registration kept on this device (sensitiveQueue.ts): beside the name only "More results
+   * waiting to send", with no count (the clinical lead's final check of #399).
+   */
+  readonly sensitiveKept?: Pick<PendingSensitiveTests, 'state' | 'refusal'>
   /** Health checks for this registration kept on this device, not on Health ID yet: their badge. */
   readonly checksKept?: PendingHealthChecks['state']
   readonly campaign: OutreachCampaign | undefined
@@ -184,7 +187,7 @@ export function CaseCard({ item, campaign, canLink, group, onOpen, checksKept, s
           <Badge size="sm" tone={caseBadgeTone(item)}>{caseBadgeText(item)}</Badge>
         </span>
         <span className="text-[14px] text-ink-2">{ageText(item)} · {sexText(item)}{campaign ? ` · ${campaign.name}` : ''}</span>
-        {sensitiveKept ? <span className="text-[13px] text-ink-2">{sensitiveWaitingText(sensitiveKept)}</span> : null}
+        {sensitiveKept ? <span className="text-[13px] text-ink-2">{moreResultsText(sensitiveKept)}</span> : null}
         {item.hasScreening || checksKept ? <span className="flex flex-wrap gap-2 self-start">
           {item.hasScreening ? <Badge size="sm" tone="success">Health checks recorded</Badge> : null}
           {checksKept ? <Badge size="sm" tone={CHECKS_BADGE[checksKept].tone}>{`Health checks: ${CHECKS_BADGE[checksKept].label.toLowerCase()}`}</Badge> : null}

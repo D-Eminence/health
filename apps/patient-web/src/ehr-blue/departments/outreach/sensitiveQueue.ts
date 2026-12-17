@@ -19,8 +19,10 @@ import { caseMadeFor } from './sentRegistrations'
  * Kept in a database of its own (`hid-outreach-offline-sensitive`), never mixed into the health checks' or the
  * registrations' (a tab running an older build lists every entry of those and would send them as health checks), never
  * in sessionStorage, localStorage, telemetry or error reports (fixed codes only), exports, the slip, the readings, notes
- * or the totals. No name is kept with them: the page lists only "Sensitive results waiting to send", with a count for
- * each registration, and shows what was typed only to the account that typed it, on that registration.
+ * or the totals. No name is kept with them: beside a person's name (their card, a registration waiting on this device)
+ * the page says only "More results waiting to send", with no count (the clinical lead's final check of #399: a count
+ * beside a name says they had an HIV or pregnancy test); the counted line is only in the list with no names and in the
+ * sign-out question. What was typed is shown only to the account that typed it, on that registration.
  */
 
 /** A registration Health ID holds, or one still waiting on this device (as offlineQueue.ts's HealthChecksTarget). */
@@ -369,11 +371,12 @@ export async function settleSensitiveRegistrations(store: SensitiveStore, mine: 
 }
 
 /**
- * Sensitive results kept on this device for one registration, as the list says them: that they wait, and how many
- * tests, never which or their results (sensitiveQueue.ts).
+ * Sensitive results kept on this device for one registration, as the list with no names says them: that they wait, and
+ * how many tests, never which or their results.
  */
 export function sensitiveWaitingText(entry: Pick<PendingSensitiveTests, 'tests' | 'state' | 'refusal'>): string {
-  // The clinical lead (sign-off, 17 Dec 2026): lists show at most "Sensitive results waiting to send: N", never values.
+  // The clinical lead (sign-off, 17 Dec 2026): lists show at most "Sensitive results waiting to send: N", never values;
+  // and (final check of #399) never beside a name: there moreResultsText says it.
   const count = entry.tests.length
   if (entry.state === 'waiting') return `Sensitive results waiting to send: ${count}`
   if (entry.state === 'refused' && entry.refusal === SENSITIVE_ORPHANED) {
@@ -382,14 +385,24 @@ export function sensitiveWaitingText(entry: Pick<PendingSensitiveTests, 'tests' 
   return `Sensitive results not sent: ${count} (open this person’s registration with signal to check them)`
 }
 
+/**
+ * The same, said beside a person's name (their card, a registration waiting on this device): never a count or the word
+ * "sensitive" (the clinical lead's final check of #399: a count beside a name says they had an HIV or pregnancy test).
+ */
+export function moreResultsText(entry: Pick<PendingSensitiveTests, 'state' | 'refusal'>): string {
+  if (entry.state === 'waiting') return 'More results waiting to send'
+  if (entry.state === 'refused' && entry.refusal === SENSITIVE_ORPHANED) return 'More results not sent (the registration they belong to is no longer on this device)'
+  return 'More results not sent (open this person’s registration with signal to check them)'
+}
+
 // ---- Sending ----
 
 const COMPARED = ['result', 'consented', 'consentMethod', 'guardianName', 'hivPretestCounselled', 'repeatedAfterInvalid', 'resultGivenInPerson',
   'posttestCounselled', 'referredTo', 'testerName', 'counsellorName', 'testerTrained', 'consentNoticeVersion'] as const
 const plain = (row: Partial<OutreachSensitiveTestInput>, key: typeof COMPARED[number]) => {
   const value = row[key]
-  // Kept before these were asked, or answered without them: as not given.
-  if (key === 'repeatedAfterInvalid' || key === 'testerTrained') return value === true
+  // Kept before these were asked, or answered without them (the "trained" tick is no longer sent): as not given.
+  if (key === 'repeatedAfterInvalid' || key === 'testerTrained' || key === 'consented') return value === true
   return value === undefined ? null : value
 }
 /** Whether two results of one test say the same (Outreach's answer may leave out what is null). */
@@ -404,6 +417,26 @@ function heldRow(held: OutreachSensitiveTests | null, code: OutreachSensitiveTes
 /** Whether Health ID holds every one of these results already. */
 export function heldHasAll(held: OutreachSensitiveTests | null, tests: readonly OutreachSensitiveTestInput[]): boolean {
   return tests.every(test => sameTestResult(heldRow(held, test.test), test))
+}
+
+/**
+ * A save from the page that clashed with someone else's (SensitiveTests.tsx), put on top of what Health ID holds now
+ * (`held`): of the results this volunteer sent (`mine`, the tests they changed since `read`), those Health ID holds
+ * already go no more; the rest go again. `both`: the tests someone else changed too since `read`, to another result,
+ * where this volunteer's is kept (the owner's decision of 17 Dec 2026: nobody's save is lost or blocked).
+ */
+export function rebaseSensitiveSave(held: OutreachSensitiveTests | null, mine: readonly OutreachSensitiveTestInput[], read: OutreachSensitiveTests | null):
+  { tests: OutreachSensitiveTestInput[]; both: OutreachSensitiveTestCode[] } {
+  const tests: OutreachSensitiveTestInput[] = []
+  const both: OutreachSensitiveTestCode[] = []
+  for (const test of mine) {
+    const now = heldRow(held, test.test)
+    if (sameTestResult(now, test)) continue
+    tests.push(test)
+    const before = heldRow(read, test.test)
+    if (now && !sameTestResult(now, before)) both.push(test.test)
+  }
+  return { tests, both }
 }
 
 /**
@@ -435,9 +468,8 @@ export const SENSITIVE_INVALID = 'Health ID couldn’t accept these results. Che
 export const SENSITIVE_NOT_ALLOWED = 'Health ID didn’t let you record these results. Ask your clinical lead.'
 export const SENSITIVE_REDACTED = 'This person’s details were deleted, so results can’t be saved for them.'
 export const SENSITIVE_NOT_FOUND = 'This registration can’t be found. It may have been deleted. Go back to the list.'
-export const SENSITIVE_PREGNANCY_NOT_APPLICABLE = 'A pregnancy test can be recorded only for someone registered as female.'
-/** Kept results Health ID refused for want of who tested and counselled, or the tick that they are trained. */
-export const SENSITIVE_COUNSELLOR_REFUSED = 'Not sent: an HIV, syphilis, hepatitis B or hepatitis C result needs who tested and counselled, and a tick that they are trained (for HIV: a trained HTS provider). Add them and save again.'
+/** outreach-api 0171 refuses a pregnancy result only for a registration recorded as male. */
+export const SENSITIVE_PREGNANCY_NOT_APPLICABLE = 'A pregnancy test can’t be recorded for someone registered as male.'
 
 /**
  * What a 422 OUTREACH_SENSITIVE_TEST_INCOMPLETE names as missing: its `details` (`field`, by the save's own names, and
@@ -461,10 +493,8 @@ export function sensitiveRefusal(caught: unknown): string | null {
     case 'OUTREACH_REGISTRATION_NOT_FOUND': return SENSITIVE_NOT_FOUND
     case 'PERMISSION_DENIED': return caught.status === 403 ? SENSITIVE_NOT_ALLOWED : null
     case 'VALIDATION_FAILED': return SENSITIVE_INVALID
-    case 'OUTREACH_SENSITIVE_TEST_INCOMPLETE': {
-      const field = incompleteNamed(caught)?.field
-      return field === 'counsellorName' || field === 'testerTrained' ? SENSITIVE_COUNSELLOR_REFUSED : SENSITIVE_INVALID
-    }
+    // Only an older Outreach names a field as missing (nothing is required since the owner's decision of 17 Dec 2026).
+    case 'OUTREACH_SENSITIVE_TEST_INCOMPLETE': return SENSITIVE_INVALID
     default:
       if (caught.status === 422 || caught.status === 400) return SENSITIVE_INVALID
       return null

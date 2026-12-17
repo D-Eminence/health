@@ -70,8 +70,11 @@ describe('the fields added since 0118', () => {
     expect(checkScreening(form({ [field]: value }), ALL).errors).toEqual({})
   })
 
-  it('takes a cholesterol reading with its unit, both or neither, in the unit’s range', () => {
-    expect(checkScreening(form({ cholesterolValue: '5.2' }), ALL).errors).toEqual({ cholesterolUnit: 'Choose the unit of the cholesterol reading.' })
+  it('takes a cholesterol reading in its unit (mmol/L until another is chosen), in the unit’s range', () => {
+    expect(empty.cholesterolUnit).toBe('mmol/L')
+    expect(checkScreening(form({ cholesterolValue: '5.2' }), ALL)).toMatchObject({ errors: {}, input: { cholesterolValue: 5.2, cholesterolUnit: 'mmol/L' } })
+    // A unit left empty by an earlier build: only that part is marked.
+    expect(checkScreening(form({ cholesterolValue: '5.2', cholesterolUnit: '' }), ALL).errors).toEqual({ cholesterolUnit: 'Choose the unit of the cholesterol reading.' })
     expect(checkScreening(form({ cholesterolValue: '20.1', cholesterolUnit: 'mmol/L' }), ALL).errors.cholesterolValue).toBe('Enter a reading from 1.0 to 20.0 mmol/L.')
     expect(checkScreening(form({ cholesterolValue: '38', cholesterolUnit: 'mg/dL' }), ALL).errors.cholesterolValue).toBe('Enter a reading from 39 to 770 mg/dL.')
     expect(checkScreening(form({ cholesterolValue: '771', cholesterolUnit: 'mg/dL' }), ALL).errors.cholesterolValue).toBeTruthy()
@@ -93,13 +96,13 @@ describe('the fields added since 0118', () => {
     expect(lowHb.input).toMatchObject({ haemoglobinGDl: null, haemoglobinMeterLimit: 'below' })
     expect(lowHb.empty).toBe(false)
     expect(checkScreening(form({ haemoglobinMeterLimit: 'below', haemoglobinGDl: '5.0' }), ALL).errors.haemoglobinMeterLimit).toBeTruthy()
-    // Cholesterol HI: its unit is not needed, and kept when chosen.
-    expect(checkScreening(form({ cholesterolMeterLimit: 'above' }), ALL)).toMatchObject({ errors: {}, input: { cholesterolValue: null, cholesterolUnit: null, cholesterolMeterLimit: 'above' } })
+    // Cholesterol HI: its unit is not needed, and kept with it as chosen.
+    expect(checkScreening(form({ cholesterolMeterLimit: 'above', cholesterolUnit: '' }), ALL)).toMatchObject({ errors: {}, input: { cholesterolValue: null, cholesterolUnit: null, cholesterolMeterLimit: 'above' } })
     expect(checkScreening(form({ cholesterolMeterLimit: 'above', cholesterolUnit: 'mg/dL' }), ALL).input).toMatchObject({ cholesterolUnit: 'mg/dL', cholesterolMeterLimit: 'above' })
     expect(checkScreening(form({ cholesterolMeterLimit: 'above', cholesterolValue: '6.0' }), ALL).errors.cholesterolMeterLimit).toBeTruthy()
-    // Blood sugar LO: fasting or random is still recorded.
-    expect(checkScreening(form({ glucoseMeterLimit: 'below' }), ALL).errors).toEqual({ glucoseTiming: 'Choose fasting or random.' })
-    expect(checkScreening(form({ glucoseMeterLimit: 'below', glucoseTiming: 'random' }), ALL).input)
+    // Blood sugar LO: fasting or random is recorded when chosen, and never needed (owner, 17 Dec 2026).
+    expect(checkScreening(form({ glucoseMeterLimit: 'below' }), ALL)).toMatchObject({ errors: {}, input: { glucoseValue: null, glucoseTiming: null, glucoseMeterLimit: 'below' } })
+    expect(checkScreening(form({ glucoseMeterLimit: 'below', glucoseTiming: 'random', glucoseUnit: '' }), ALL).input)
       .toMatchObject({ glucoseValue: null, glucoseUnit: null, glucoseTiming: 'random', glucoseMeterLimit: 'below' })
     expect(checkScreening(form({ glucoseMeterLimit: 'above', glucoseValue: '20', glucoseUnit: 'mmol/L', glucoseTiming: 'random' }), ALL).errors.glucoseMeterLimit).toBeTruthy()
     // Not offered: never sent, and the reading is judged as before.
@@ -210,7 +213,23 @@ describe('the prompts: FLAG and REFER TODAY (clinical lead review 17 Dec 2026)',
     expect(prompts({ temperatureC: '38.0' })).toBe(true)
     expect(prompts({ glucoseValue: '11.1', glucoseUnit: 'mmol/L' })).toBe(true)
     expect(prompts({ glucoseValue: '199', glucoseUnit: 'mg/dL' })).toBe(false)
-    expect(levels({ glucoseValue: '2.0', glucoseUnit: 'mmol/L' })).toEqual({ glucose: 'flag' })
+    expect(levels({ glucoseValue: '3.5', glucoseUnit: 'mmol/L' })).toEqual({ glucose: 'flag' })
+    expect(levels({ glucoseValue: '19.9', glucoseUnit: 'mmol/L' })).toEqual({ glucose: 'flag' })
+  })
+
+  it('gives a typed blood sugar under 3.0 mmol/L (54 mg/dL) the LO advice and 20.0 mmol/L (360 mg/dL) or more the HI advice (final check of #399)', () => {
+    const texts = (fields: Partial<ScreeningForm>) => screeningFindings(form(fields)).map(finding => [finding.level, finding.text])
+    expect(texts({ glucoseValue: '2.9', glucoseUnit: 'mmol/L' })).toEqual([['refer', FINDING_TEXT.glucoseLow]])
+    expect(texts({ glucoseValue: '1.0', glucoseUnit: 'mmol/L' })).toEqual([['refer', FINDING_TEXT.glucoseLow]])
+    expect(texts({ glucoseValue: '3.0', glucoseUnit: 'mmol/L' })).toEqual([['flag', FINDING_TEXT.glucose]])
+    expect(texts({ glucoseValue: '53', glucoseUnit: 'mg/dL' })).toEqual([['refer', FINDING_TEXT.glucoseLow]])
+    expect(texts({ glucoseValue: '54', glucoseUnit: 'mg/dL' })).toEqual([['flag', FINDING_TEXT.glucose]])
+    expect(texts({ glucoseValue: '20.0', glucoseUnit: 'mmol/L' })).toEqual([['refer', FINDING_TEXT.glucoseHigh]])
+    expect(texts({ glucoseValue: '360', glucoseUnit: 'mg/dL' })).toEqual([['refer', FINDING_TEXT.glucoseHigh]])
+    expect(texts({ glucoseValue: '359', glucoseUnit: 'mg/dL' })).toEqual([['flag', FINDING_TEXT.glucose]])
+    // Her words, the same as the meter's LO and HI.
+    expect(FINDING_TEXT.glucoseLow).toContain('If they\u2019re awake and can swallow, give sugar by mouth now (a sugary drink or glucose), check again in 15 minutes, and send them to hospital now. If they\u2019re drowsy or can\u2019t swallow, it\u2019s an emergency.')
+    expect(FINDING_TEXT.glucoseHigh).toContain('To hospital today, sooner if vomiting, drowsy or breathing fast.')
   })
 
   it('refers today for a blood sugar meter’s LO or HI (severe hypo- or hyperglycaemia), as for a haemoglobin meter’s LO', () => {
@@ -225,9 +244,9 @@ describe('the prompts: FLAG and REFER TODAY (clinical lead review 17 Dec 2026)',
     expect(texts({ glucoseMeterLimit: 'below' })).toEqual([FINDING_TEXT.glucoseMeterLow])
     expect(FINDING_TEXT.glucoseMeterLow).toMatch(/give sugar by mouth now/)
     expect(FINDING_TEXT.glucoseMeterLow).toMatch(/check again in 15 minutes, and send them to hospital now/)
-    expect(FINDING_TEXT.glucoseMeterLow).toMatch(/drowsy or can.t swallow, it is an emergency/)
+    expect(FINDING_TEXT.glucoseMeterLow).toMatch(/drowsy or can.t swallow, it.s an emergency/)
     expect(texts({ glucoseMeterLimit: 'above' })).toEqual([FINDING_TEXT.glucoseMeterHigh])
-    expect(FINDING_TEXT.glucoseMeterHigh).toMatch(/To hospital today, sooner if they are vomiting, drowsy or breathing fast/)
+    expect(FINDING_TEXT.glucoseMeterHigh).toMatch(/To hospital today, sooner if vomiting, drowsy or breathing fast/)
     expect(texts({ haemoglobinMeterLimit: 'above' })).toEqual([FINDING_TEXT.haemoglobinMeterHigh])
     expect(FINDING_TEXT.haemoglobinMeterHigh).toMatch(/Repeat it/)
     expect(levels({ cholesterolMeterLimit: 'above' })).toEqual({ cholesterol: 'flag' })
@@ -250,14 +269,19 @@ describe('the prompts: FLAG and REFER TODAY (clinical lead review 17 Dec 2026)',
   })
 
   it.each([
-    // age, flags at or above, and (6 to 11, confirmed in the clinical lead's sign-off) under 15
-    [0, 50], [1, 40], [5, 40], [6, 30], [11, 30],
-  ] as const)('judges a child’s breathing rate (age %s): %s or more flags (WHO fast breathing)', (age, high) => {
+    // age, flags at or above (WHO fast breathing), flags under (6 to 11 confirmed in the sign-off; 1 to 5 and under 1 year
+    // from the clinical lead's final check of #399)
+    [0, 50, 25], [1, 40, 20], [5, 40, 20], [6, 30, 15], [11, 30, 15],
+  ] as const)('judges a child’s breathing rate (age %s): %s or more flags, under %s flags, 8 or under refers', (age, high, low) => {
     expect(levels({ respiratoryRate: String(high) }, { ageYears: age })).toEqual({ breathing: 'flag' })
     expect(levels({ respiratoryRate: String(high - 1) }, { ageYears: age })).toEqual({})
-    const slow = screeningFindings(form({ respiratoryRate: '14' }), { ageYears: age })
-    if (age >= 6) expect(slow.map(finding => finding.text)).toEqual([FINDING_TEXT.breathing])
-    else expect(slow).toEqual([])
+    expect(levels({ respiratoryRate: String(low) }, { ageYears: age })).toEqual({})
+    expect(screeningFindings(form({ respiratoryRate: String(low - 1) }), { ageYears: age }).map(finding => finding.text)).toEqual([FINDING_TEXT.breathing])
+    expect(levels({ respiratoryRate: '9' }, { ageYears: age })).toEqual({ breathing: 'flag' })
+    // 8 or under is REFER TODAY at any age (the clinical lead's final check of #399).
+    expect(screeningFindings(form({ respiratoryRate: '8' }), { ageYears: age }).map(finding => [finding.level, finding.text]))
+      .toEqual([['refer', FINDING_TEXT.breathingReferLow]])
+    expect(levels({ respiratoryRate: '4' }, { ageYears: age })).toEqual({ breathing: 'refer' })
   })
 
   it('flags oxygen under 94 % and refers at 91 % or under', () => {
@@ -267,7 +291,7 @@ describe('the prompts: FLAG and REFER TODAY (clinical lead review 17 Dec 2026)',
     expect(levels({ spo2Percent: '91' })).toEqual({ oxygen: 'refer' })
   })
 
-  it('judges anaemia by sex and age (WHO), never automatically at age 0, and refers a very low haemoglobin', () => {
+  it('judges anaemia by sex and age (WHO), refers a very low haemoglobin, and at age 0 refers severe anaemia and flags any other reading', () => {
     expect(levels({ haemoglobinGDl: '12.9' }, { ageYears: 30, sex: 'male' })).toEqual({ haemoglobin: 'flag' })
     expect(levels({ haemoglobinGDl: '13.0' }, { ageYears: 30, sex: 'male' })).toEqual({})
     expect(levels({ haemoglobinGDl: '12.9' }, { ageYears: 30, sex: 'female' })).toEqual({})
@@ -281,13 +305,38 @@ describe('the prompts: FLAG and REFER TODAY (clinical lead review 17 Dec 2026)',
     expect(levels({ haemoglobinGDl: '6.9' }, { ageYears: 3 })).toEqual({ haemoglobin: 'refer' })
     expect(levels({ haemoglobinGDl: '18.6' }, { ageYears: 30 })).toEqual({ haemoglobin: 'flag' })
     expect(levels({ haemoglobinMeterLimit: 'below' }, { ageYears: 30 })).toEqual({ haemoglobin: 'refer' })
-    // Age 0 (under 1 year): no automatic prompt for haemoglobin or PCV.
-    expect(levels({ haemoglobinGDl: '6.0', pcvPercent: '20' }, { ageYears: 0 })).toEqual({})
+    // Age 0 (under 1 year; the clinical lead's final check of #399): the meter's LO, a haemoglobin under 7.0 or a PCV under
+    // 24 is REFER TODAY; any other reading gets her flag, once.
+    expect(levels({ haemoglobinGDl: '6.0', pcvPercent: '20' }, { ageYears: 0 })).toEqual({ haemoglobin: 'refer', pcv: 'refer' })
+    expect(levels({ haemoglobinGDl: '3.0' }, { ageYears: 0 })).toEqual({ haemoglobin: 'refer' })
+    expect(levels({ haemoglobinGDl: '6.9' }, { ageYears: 0 })).toEqual({ haemoglobin: 'refer' })
+    expect(levels({ haemoglobinMeterLimit: 'below' }, { ageYears: 0 })).toEqual({ haemoglobin: 'refer' })
+    expect(levels({ pcvPercent: '23' }, { ageYears: 0 })).toEqual({ pcv: 'refer' })
+    const infant = (fields: Partial<ScreeningForm>) => screeningFindings(form(fields), { ageYears: 0 }).map(finding => [finding.check, finding.level, finding.text])
+    expect(infant({ haemoglobinGDl: '7.0' })).toEqual([['haemoglobin', 'flag', FINDING_TEXT.infantBloodCount]])
+    expect(infant({ haemoglobinGDl: '12.0' })).toEqual([['haemoglobin', 'flag', FINDING_TEXT.infantBloodCount]])
+    expect(infant({ haemoglobinMeterLimit: 'above' })).toEqual([['haemoglobin', 'flag', FINDING_TEXT.infantBloodCount]])
+    expect(infant({ pcvPercent: '24' })).toEqual([['pcv', 'flag', FINDING_TEXT.infantBloodCount]])
+    expect(infant({ haemoglobinGDl: '10.0', pcvPercent: '30' })).toEqual([['haemoglobin', 'flag', FINDING_TEXT.infantBloodCount]])
+    expect(infant({ haemoglobinGDl: '6.5', pcvPercent: '30' })).toEqual([['haemoglobin', 'refer', FINDING_TEXT.haemoglobinReferUnder5],
+      ['pcv', 'flag', FINDING_TEXT.infantBloodCount]])
+    expect(FINDING_TEXT.infantBloodCount).toBe('Under 1 year: haemoglobin and PCV aren\u2019t judged automatically. A clinician should look at this reading before they leave.')
     // PCV: men under 39, women under 36, refer under 24, high over 55; never worked out from haemoglobin.
     expect(levels({ pcvPercent: '38' }, { ageYears: 30, sex: 'male' })).toEqual({ pcv: 'flag' })
     expect(levels({ pcvPercent: '38' }, { ageYears: 30, sex: 'female' })).toEqual({})
     expect(levels({ pcvPercent: '23' }, { ageYears: 30, sex: 'female' })).toEqual({ pcv: 'refer' })
     expect(levels({ pcvPercent: '56' }, { ageYears: 30, sex: 'female' })).toEqual({ pcv: 'flag' })
+  })
+
+  it('flags a child’s low PCV by age (WHO; the clinical lead’s final check of #399)', () => {
+    const pcv = (value: string, ageYears: number) => screeningFindings(form({ pcvPercent: value }), { ageYears }).map(finding => [finding.level, finding.text])
+    for (const [age, line] of [[1, 33], [4, 33], [5, 34], [11, 34], [12, 36], [14, 36]] as const) {
+      expect(pcv(String(line - 1), age)).toEqual([['flag', FINDING_TEXT.pcvLowChild]])
+      expect(pcv(String(line), age)).toEqual([])
+    }
+    expect(levels({ pcvPercent: '38' }, { ageYears: 15, sex: 'female' })).toEqual({})
+    expect(levels({ pcvPercent: '38' }, { ageYears: 15, sex: 'male' })).toEqual({ pcv: 'flag' })
+    expect(pcv('23', 3)).toEqual([['refer', FINDING_TEXT.pcvRefer]])
   })
 
   it('flags urine protein at + or more, and urine glucose at trace or more (check their blood sugar)', () => {
@@ -319,13 +368,17 @@ describe('the prompts: FLAG and REFER TODAY (clinical lead review 17 Dec 2026)',
     expect(levels({ cholesterolMeterLimit: 'above' })).toEqual({ cholesterol: 'flag' })
     // Part-typed or out of Outreach's range: no prompt.
     expect(prompts({ spo2Percent: '9' })).toBe(false)
-    expect(prompts({ cholesterolValue: '6.2' })).toBe(false)
+    expect(prompts({ cholesterolValue: '6.2', cholesterolUnit: '' })).toBe(false)
+    // In the unit chosen until another is (mmol/L): judged.
+    expect(prompts({ cholesterolValue: '6.2' })).toBe(true)
   })
 
   it('keeps every line in one place (clinicalLines.ts)', () => {
     expect(CLINICAL_LINES.spo2Percent).toEqual({ flagBelow: 94, referAtOrBelow: 91 })
     expect(CLINICAL_LINES.cholesterol).toEqual({ 'mmol/L': { atOrAbove: 6.2 }, 'mg/dL': { atOrAbove: 240 } })
     expect(CLINICAL_LINES.respiratoryRate.map(band => band.fromAge)).toEqual([12, 6, 1, 0])
-    expect(CLINICAL_LINES.respiratoryRate.find(band => band.fromAge === 6)).toEqual({ fromAge: 6, flagBelow: 15, flagAtOrAbove: 30 })
+    expect(CLINICAL_LINES.respiratoryRate.find(band => band.fromAge === 6)).toEqual({ fromAge: 6, flagBelow: 15, flagAtOrAbove: 30, referAtOrBelow: 8 })
+    expect(CLINICAL_LINES.glucoseRefer).toEqual({ 'mmol/L': { below: 3.0, atOrAbove: 20.0 }, 'mg/dL': { below: 54, atOrAbove: 360 } })
+    expect(CLINICAL_LINES.pcvPercent.low.map(band => band.fromAge)).toEqual([15, 12, 5, 1])
   })
 })

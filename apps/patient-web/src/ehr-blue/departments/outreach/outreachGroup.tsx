@@ -8,7 +8,7 @@ import { dateText } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
 import { controlProps, ErrorBox, OutreachField } from './outreachParts'
 import { checksSendable, sensitiveSendable, type PendingHealthChecks, type PendingRegistration, type QueueSyncResult, type WaitReason } from './offlineQueue'
-import { sensitiveWaitingText, type PendingSensitiveTests } from './sensitiveQueue'
+import { moreResultsText, sensitiveWaitingText, type PendingSensitiveTests } from './sensitiveQueue'
 import { CHECKS_BADGE } from './screening'
 
 /*
@@ -289,7 +289,10 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
   /** Shows health checks that can't be sent where they are, read only. */
   readonly onShowChecks?: (entry: PendingHealthChecks) => void
   readonly onDiscardChecks?: (entryId: string) => void
-  /** Sensitive results kept on this device (Health ID Outreach's own site): listed as waiting, a count a registration, never values. */
+  /**
+   * Sensitive results kept on this device (Health ID Outreach's own site), never values: under a registration's name only
+   * "More results waiting to send"; counted only in their own list, which names nobody (the clinical lead's final check of #399).
+   */
   readonly sensitive?: readonly PendingSensitiveTests[]
 }) {
   if (entries.length === 0 && checks.length === 0 && sensitive.length === 0) return null
@@ -322,7 +325,7 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
                     <span className="text-[13px] text-ink-3">Saved {dateText(entry.savedAt)}</span>
                     {itsChecks ? <span className="text-[13px] text-ink-2">{entry.state === 'refused' ? CHECKS_NOT_SENT_REFUSED
                       : `Health checks: ${CHECKS_BADGE[itsChecks.state].label.toLowerCase()}`}</span> : null}
-                    {sensitiveUnder(entry) ? <span className="text-[13px] text-ink-2">{sensitiveWaitingText(sensitiveUnder(entry)!)}</span> : null}
+                    {sensitiveUnder(entry) ? <span className="text-[13px] text-ink-2">{moreResultsText(sensitiveUnder(entry)!)}</span> : null}
                     {entry.state === 'refused' ? <>
                       <p role="alert" className="m-0 text-[13px] text-ink-2">{entry.refusal}</p>
                       <span className="flex flex-wrap gap-2">

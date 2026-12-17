@@ -29,9 +29,13 @@ describe('sensitive results waiting on the phone', () => {
       sensitive={[kept({ caseId: 'case-1' }, [row('hiv', 'reactive'), row('genotype', 'SS')]),
         kept({ localCommandId: 'cmd-1', temporaryPatientId: 'tmp-1' }, [row('pregnancy', 'positive')])]} />)
     const panel = screen.getByRole('region', { name: 'Saved on this device' })
-    // The clinical lead's words (sign-off, 17 Dec 2026): "Sensitive results waiting to send: N", no values.
+    // The clinical lead's words (sign-off, 17 Dec 2026): "Sensitive results waiting to send: N", no values; counted only
+    // in the list with no names. Under a registration's name (final check of #399): "More results waiting to send", no count.
     expect(within(panel).getByText('Sensitive results waiting to send: 2')).toBeTruthy()
-    expect(within(panel).getByText('Sensitive results waiting to send: 1')).toBeTruthy()
+    expect(within(panel).queryByText('Sensitive results waiting to send: 1')).toBeNull()
+    const registration = within(panel).getByText('Ada Bello').closest('li')!
+    expect(within(registration).getByText('More results waiting to send')).toBeTruthy()
+    expect(registration.textContent).not.toMatch(/sensitive|send: \d/i)
     expect(panel.textContent).not.toMatch(/hiv|reactive|genotype|SS\b|pregnan|positive|Demo Tester|Demo Counsellor|trained|Demo ART clinic/i)
     expect(within(panel).getByRole('button', { name: 'Send now' })).toBeTruthy()
   })

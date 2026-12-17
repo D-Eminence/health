@@ -112,7 +112,7 @@ export function OutreachCampaignNew({ facilityId, onBack, onCreated, onUnsure }:
             <OutreachField id={FIELD_ID.starts} label="Start date" required {...field('starts')}>
               <EhrInput name="startsOn" type="date" required {...controlProps(FIELD_ID.starts, problems.errors.starts)} />
             </OutreachField>
-            <OutreachField id={FIELD_ID.ends} label="End date (optional)" hint="Leave blank if it has no set end." {...field('ends')}>
+            <OutreachField id={FIELD_ID.ends} label="End date" hint="Leave blank if it has no set end." {...field('ends')}>
               <EhrInput name="endsOn" type="date" {...controlProps(FIELD_ID.ends, problems.errors.ends, true)} />
             </OutreachField>
           </div>

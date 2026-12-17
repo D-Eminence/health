@@ -56,9 +56,11 @@ describe('checkScreening', () => {
       expect(checkScreening(form(changes)).errors).toEqual({})
     })
 
-  it('needs a blood sugar reading’s unit and timing, in the unit’s range, and sends neither without a reading', () => {
-    expect(checkScreening(form({ glucoseValue: '5.6' })).errors).toEqual({
-      glucoseUnit: 'Choose the unit of the blood sugar reading.', glucoseTiming: 'Choose fasting or random.' })
+  it('takes a blood sugar reading without fasting or random, in its unit (mmol/L until another is chosen) and range, and sends neither without a reading', () => {
+    // Owner, 17 Dec 2026: nothing left empty stops a save. The timing is then not known; the unit is chosen already.
+    expect(checkScreening(form({ glucoseValue: '5.6' }))).toMatchObject({ errors: {}, input: { glucoseValue: 5.6, glucoseUnit: 'mmol/L', glucoseTiming: null } })
+    // A unit left empty by an earlier build: only that part is marked.
+    expect(checkScreening(form({ glucoseValue: '5.6', glucoseUnit: '' })).errors).toEqual({ glucoseUnit: 'Choose the unit of the blood sugar reading.' })
     expect(checkScreening(form({ glucoseValue: '41', glucoseUnit: 'mmol/L', glucoseTiming: 'random' })).errors.glucoseValue)
       .toBe('Enter a reading from 1.0 to 40.0 mmol/L.')
     expect(checkScreening(form({ glucoseValue: '17', glucoseUnit: 'mg/dL', glucoseTiming: 'random' })).errors.glucoseValue)

@@ -544,12 +544,12 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
             </OutreachField>
           </div>
         </Step>
-        <Step n={group ? 3 : 2} title="How to reach them" hint="Optional. Used to follow up.">
-          <OutreachField id={FIELD_ID.phone} label="Phone number (optional)" hint={PHONE_HINT} {...field('phone')}>
+        <Step n={group ? 3 : 2} title="How to reach them" hint="Used to follow up.">
+          <OutreachField id={FIELD_ID.phone} label="Phone number" hint={PHONE_HINT} {...field('phone')}>
             <EhrInput name="phone" type="tel" inputMode="tel" minLength={3} maxLength={32} autoComplete="off" enterKeyHint="next" {...controlProps(FIELD_ID.phone, fieldError('phone'), true)} />
           </OutreachField>
           {healthChecksServed ? (
-            <OutreachField id={FIELD_ID.area} label="Area, town or LGA (optional)" hint="Where they live, so the team can follow up nearby." {...field('area')}>
+            <OutreachField id={FIELD_ID.area} label="Area, town or LGA" hint="Where they live, so the team can follow up nearby." {...field('area')}>
               <EhrInput name="area" maxLength={AREA_LIMIT} autoComplete="off" autoCorrect="off" enterKeyHint="next" {...controlProps(FIELD_ID.area, fieldError('area'), true)} />
             </OutreachField>
           ) : null}
@@ -565,7 +565,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
               </EhrSelect>
             </OutreachField>
           ) : showCampaign && (
-            <OutreachField id={CAMPAIGN_FIELD} label="Campaign (optional)"
+            <OutreachField id={CAMPAIGN_FIELD} label="Campaign"
               hint={campaigns.length ? 'Only active registration campaigns you belong to are listed.'
                 : campaignsUnread === 'loading' ? 'Campaigns are still loading. You can save without one.'
                   : campaignsUnread ? 'Campaigns couldn’t be loaded. You can save without one.' : 'You aren’t in an active registration campaign. You can save without one.'}>
@@ -575,7 +575,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
               </EhrSelect>
             </OutreachField>
           )}
-          <OutreachField id={FIELD_ID.notes} label="Notes for the team (optional)" {...field('notes')}
+          <OutreachField id={FIELD_ID.notes} label="Notes for the team" {...field('notes')}
             hint={group ? `Where you met them, what they need next.${healthChecksServed ? ' Health check results go in Health checks once the registration is sent, not here.' : ''} ${SENSITIVE_NOT_HERE} ${notesLength} of ${groupNotesLimit} characters.`
               : `Where you met them, what they need next. Not a clinical note. ${SENSITIVE_NOT_HERE}`}>
             <EhrTextarea name="operationalNotes" rows={3} minLength={3} maxLength={notesLimit} {...controlProps(FIELD_ID.notes, fieldError('notes'), true)}

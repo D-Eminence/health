@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
-import { CHECK_WEIGHT_HEIGHT, HealthChecks, leaveHealthChecks, SEE_CLINICIAN, SCREENING_CLASH, SCREENING_MERGED, SCREENING_NO_SIGNAL, SCREENING_RELOAD_OFFLINE, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_KEPT, SCREENING_NOT_FOUND, SCREENING_OFFLINE,
+import { CHECK_WEIGHT_HEIGHT, HealthChecks, leaveHealthChecks, REFER_TODAY, savedOverText, SEE_CLINICIAN, SCREENING_CLASH, SCREENING_MERGED, SCREENING_NO_SIGNAL, SCREENING_RELOAD_OFFLINE, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_KEPT, SCREENING_NOT_FOUND, SCREENING_OFFLINE,
   SCREENING_REDACTED, SCREENING_RELOADED } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
@@ -14,8 +14,9 @@ import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tab
 import { CLASH_NEEDS_SIGNAL, checksClashText, forgetLastReadChecks, lastLoadedText, queuedAfterText, SCREENING_EARLIER_UNKNOWN, SCREENING_QUEUED, SCREENING_QUEUED_PAGE,
   SCREENING_SAVED } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { formOfInput, keptForm } from '../../../../ehr-blue/departments/outreach/screening'
+import { FINDING_TEXT } from '../../../../ehr-blue/departments/outreach/clinicalLines'
 import { listenForReports, withoutRandom } from '../../../reports'
-import { REGISTRATION_NOTICE_VERSION, registrationNotice, registrationNotice20261114, registrationNotice20261101 } from '../../../../outreachTerms'
+import { REGISTRATION_NOTICE_VERSION, registrationNotice, registrationNotice20261114, registrationNotice20261114b, registrationNotice20261101 } from '../../../../outreachTerms'
 
 /*
  * "Health checks" on a registration (outreach-api 0118): hidden while Outreach does not serve the route, the whole
@@ -229,12 +230,14 @@ describe('Health checks', () => {
     expect(within(region()).getByText('Enter at least one health check before saving.')).toBeTruthy()
     type(/Blood pressure, top number/, '120')
     type(/^Temperature/, '36.55')
-    type(/^Reading/, '5')
+    type(/^Reading/, '5.65')
     await press(saveButton())
     expect(within(region()).getByText('Enter both blood pressure numbers, or neither.')).toBeTruthy()
     expect(within(region()).getByText('Enter a temperature from 30.0 to 45.0 °C, with one decimal place at most.')).toBeTruthy()
-    expect(within(region()).getByText('Choose the unit of the blood sugar reading.')).toBeTruthy()
-    expect(within(region()).getByText('Choose fasting or random.')).toBeTruthy()
+    expect(within(region()).getByText('Enter the reading as a number, with one decimal place at most.')).toBeTruthy()
+    // Nothing left empty is marked (owner, 17 Dec 2026): not fasting or random, nor a unit (one is chosen already).
+    expect(within(region()).queryByText('Choose fasting or random.')).toBeNull()
+    expect(within(region()).queryByText('Choose the unit of the blood sugar reading.')).toBeNull()
     await waitFor(() => expect(document.activeElement).toBe(box(/Blood pressure, bottom number/)))
     expect(api.saveOutreachScreening).not.toHaveBeenCalled()
   })
@@ -284,33 +287,29 @@ describe('Health checks', () => {
   })
 
   it.each([[412, 'VERSION_CONFLICT'], [409, 'OUTREACH_SCREENING_EXISTS'], [428, 'IF_MATCH_REQUIRED']])(
-    'on %s %s sends nothing over the other save, keeps the typing, and reloads only when asked', async (status, code) => {
-      api.outreachScreening.mockResolvedValueOnce({ screening: saved(1, { pulseBpm: 70, malariaRdt: 'negative' }) })
-        .mockResolvedValueOnce({ screening: saved(2, { pulseBpm: 90, malariaRdt: 'positive' }) })
+    'on %s %s reads their checks and saves only this volunteer’s changes on top, with a new key, saying so (owner, 17 Dec 2026)', async (status, code) => {
+      api.outreachScreening.mockResolvedValueOnce({ screening: saved(1, { pulseBpm: 70, malariaRdt: 'negative', temperatureC: 36.5 }) })
+        .mockResolvedValueOnce({ screening: saved(2, { pulseBpm: 90, malariaRdt: 'positive', temperatureC: 36.5 }) })
       api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(status, 'x', { code }))
-        .mockResolvedValueOnce({ screening: saved(3, { pulseBpm: 95, malariaRdt: 'positive' }) })
+        .mockResolvedValueOnce({ screening: saved(3, { pulseBpm: 75, malariaRdt: 'positive', temperatureC: 37.0 }) })
       renderChecks()
       await waitFor(() => expect(box(/^Pulse/).value).toBe('70'))
       type(/^Pulse/, '75')
-      await press(saveButton())
-      expect(await within(region()).findByText(SCREENING_RELOADED)).toBeTruthy()
-      expect(SCREENING_RELOADED).toBe('Someone else saved checks for this person while you were typing. Press Show their checks: your typing stays.')
-      // Every field is sent back, so one station never erases another's entries.
-      expect(api.saveOutreachScreening.mock.calls[0]![2]).toEqual({ ...NULLS, pulseBpm: 75, malariaRdt: 'negative' })
-      expect(api.saveOutreachScreening.mock.calls[0]![3].version).toBe(1)
-      expect(box(/^Pulse/).value).toBe('75')
-      expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1)
-      await press(within(region()).getByRole('button', { name: 'Show their checks' }))
-      // Their checks are read; this volunteer's own change (the pulse) is kept on top, marked, and nothing typed is lost.
-      expect(await within(region()).findByText(SCREENING_MERGED)).toBeTruthy()
-      expect(box(/^Pulse/).value).toBe('75')
-      expect(within(region()).queryByText(SCREENING_RELOADED)).toBeNull()
+      type(/^Temperature/, '37.0')
       await press(saveButton())
       await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(2))
-      // Their malaria result is kept, with this volunteer's pulse, on their version.
-      expect(api.saveOutreachScreening.mock.calls[1]![2]).toEqual({ ...NULLS, pulseBpm: 75, malariaRdt: 'positive' })
+      // Every field is sent, so one station never erases another's entries.
+      expect(api.saveOutreachScreening.mock.calls[0]![2]).toEqual({ ...NULLS, pulseBpm: 75, malariaRdt: 'negative', temperatureC: 37 })
+      expect(api.saveOutreachScreening.mock.calls[0]![3].version).toBe(1)
+      // Their malaria result is kept, with this volunteer's pulse and temperature, on their version, with a new key.
+      expect(api.saveOutreachScreening.mock.calls[1]![2]).toEqual({ ...NULLS, pulseBpm: 75, malariaRdt: 'positive', temperatureC: 37 })
       expect(api.saveOutreachScreening.mock.calls[1]![3].version).toBe(2)
       expect(api.saveOutreachScreening.mock.calls[1]![3].idempotencyKey).not.toBe(api.saveOutreachScreening.mock.calls[0]![3].idempotencyKey)
+      // Both changed the pulse: this volunteer's was kept, and the page says which.
+      expect(await within(region()).findByText(savedOverText(['pulse']))).toBeTruthy()
+      expect(savedOverText(['pulse'])).toBe('Someone else saved health checks for this person too. Your changes are saved on top of theirs. You both changed pulse: yours replaced theirs.')
+      expect(box(/^Pulse/).value).toBe('75')
+      expect(within(region()).queryByText(SCREENING_RELOADED)).toBeNull()
     })
 
   it('after a clash, a failed read of their checks keeps the typing and the way to try again', async () => {
@@ -323,8 +322,7 @@ describe('Health checks', () => {
     await waitFor(() => expect(box(/^Pulse/).value).toBe('70'))
     type(/^Pulse/, '75')
     await press(saveButton())
-    expect(await within(region()).findByText(SCREENING_RELOADED)).toBeTruthy()
-    await press(within(region()).getByRole('button', { name: 'Show their checks' }))
+    // Their checks are read at once; with no signal for that, it says so, and the way to read them again stays.
     expect(await within(region()).findByText(SCREENING_RELOAD_OFFLINE)).toBeTruthy()
     // Nothing replaced: the typing and the form are still here, and leaving still asks.
     expect(box(/^Pulse/).value).toBe('75')
@@ -341,6 +339,21 @@ describe('Health checks', () => {
     await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(2))
     expect(api.saveOutreachScreening.mock.calls[1]![2]).toEqual({ ...NULLS, pulseBpm: 75, malariaRdt: 'positive' })
     expect(api.saveOutreachScreening.mock.calls[1]![3].version).toBe(2)
+  })
+
+  it('after clashing again and again, keeps the typing and the way to see their checks', async () => {
+    api.outreachScreening.mockResolvedValueOnce({ screening: saved(1, { pulseBpm: 70 }) })
+      .mockResolvedValue({ screening: saved(2, { pulseBpm: 90 }) })
+    api.saveOutreachScreening.mockRejectedValue(new HidApiError(412, 'x', { code: 'VERSION_CONFLICT' }))
+    renderChecks()
+    await waitFor(() => expect(box(/^Pulse/).value).toBe('70'))
+    type(/^Pulse/, '75')
+    await press(saveButton())
+    expect(await within(region()).findByText(SCREENING_RELOADED)).toBeTruthy()
+    expect(SCREENING_RELOADED).toBe('Someone else saved checks for this person while you were typing. Press Show their checks: your typing stays.')
+    expect(api.saveOutreachScreening).toHaveBeenCalledTimes(3)
+    expect(box(/^Pulse/).value).toBe('75')
+    expect(within(region()).getByRole('button', { name: 'Show their checks' })).toBeTruthy()
   })
 
   it('after a clash, keeps the other station’s medicines: this station saved a medicine earlier, then only typed a pulse', async () => {
@@ -361,13 +374,11 @@ describe('Health checks', () => {
     // Meanwhile another station adds an antimalarial (version 2). This station types a pulse only.
     type(/^Pulse/, '88')
     await press(saveButton())
-    expect(await within(region()).findByText(SCREENING_RELOADED)).toBeTruthy()
-    await press(within(region()).getByRole('button', { name: 'Show their checks' }))
-    await waitFor(() => expect(box(/^Medicine 2/).value).toBe('Artemether-lumefantrine'))
-    expect(box(/^Pulse/).value).toBe('88')
-    await press(saveButton())
     await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(3))
     expect(api.saveOutreachScreening.mock.calls[2]![2]).toEqual({ ...NULLS, pulseBpm: 88, medicinesGiven: [paracetamol, antimalarial] })
+    expect(api.saveOutreachScreening.mock.calls[2]![3].version).toBe(2)
+    expect(await within(region()).findByText(savedOverText([]))).toBeTruthy()
+    await waitFor(() => expect(box(/^Medicine 2/).value).toBe('Artemether-lumefantrine'))
   })
 
   it('after a clash, keeps the medicines both stations added', async () => {
@@ -380,10 +391,6 @@ describe('Health checks', () => {
     await waitFor(() => expect(box(/^Medicine 1/).value).toBe('Paracetamol'))
     await press(within(region()).getByRole('button', { name: 'Add a medicine' }))
     type(/^Medicine 2/, 'ORS')
-    await press(saveButton())
-    expect(await within(region()).findByText(SCREENING_RELOADED)).toBeTruthy()
-    await press(within(region()).getByRole('button', { name: 'Show their checks' }))
-    await waitFor(() => expect(box(/^Medicine 3/).value).toBe('ORS'))
     await press(saveButton())
     await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(2))
     expect(api.saveOutreachScreening.mock.calls[1]![2].medicinesGiven).toEqual([paracetamol, { name: 'Artemether-lumefantrine', dose: null }, { name: 'ORS', dose: null }])
@@ -505,7 +512,7 @@ describe('Health checks', () => {
     ['a blood pressure of 182/117', (t: typeof type) => { t(/top number/, '182'); t(/bottom number/, '117') }],
     ['a pulse of 130', (t: typeof type) => t(/^Pulse/, '130')],
     ['a temperature of 38.6', (t: typeof type) => t(/^Temperature/, '38.6')],
-    ['a blood sugar of 2.8 mmol/L', (t: typeof type) => { t(/^Reading/, '2.8'); choose(/^Unit/, 'mmol/L') }],
+    ['a blood sugar of 3.2 mmol/L', (t: typeof type) => { t(/^Reading/, '3.2'); choose(/^Unit/, 'mmol/L') }],
     ['a blood sugar of 250 mg/dL', (t: typeof type) => { t(/^Reading/, '250'); choose(/^Unit/, 'mg/dL') }],
   ])('asks for a clinician to see the person after %s, and not for usual readings', async (_name, enter) => {
     renderChecks()
@@ -518,6 +525,22 @@ describe('Health checks', () => {
     enter(type)
     expect(within(region()).getByText(SEE_CLINICIAN)).toBeTruthy()
     expect(SEE_CLINICIAN).toBe('This reading is outside the usual range. Make sure a clinician sees this person before they leave.')
+  })
+
+  it('refers today for a typed blood sugar under 3.0 mmol/L or of 20.0 mmol/L or more, with the meter’s LO or HI advice (final check of #399)', async () => {
+    renderChecks()
+    await waitFor(() => expect(saveButton()).toBeTruthy())
+    // mmol/L is chosen until another unit is: typed alone, the reading is judged in it.
+    expect((within(region()).getByRole('combobox', { name: /^Unit/ }) as HTMLSelectElement).value).toBe('mmol/L')
+    type(/^Reading/, '2.8')
+    expect(within(region()).getByText(REFER_TODAY)).toBeTruthy()
+    expect(within(region()).getByText(FINDING_TEXT.glucoseLow)).toBeTruthy()
+    expect(within(region()).queryByText(SEE_CLINICIAN)).toBeNull()
+    type(/^Reading/, '20.0')
+    expect(within(region()).getByText(FINDING_TEXT.glucoseHigh)).toBeTruthy()
+    choose(/^Unit/, 'mg/dL')
+    type(/^Reading/, '360')
+    expect(within(region()).getByText(FINDING_TEXT.glucoseHigh)).toBeTruthy()
   })
 
   it('never asks for a clinician while a usual reading is being typed, nor for 70 mg/dL', async () => {
@@ -821,11 +844,16 @@ describe('the registration’s area and the list', () => {
     expect(screen.getByRole('button', { name: /Ada Obi/ }).textContent).not.toContain('Health checks recorded')
   })
 
-  it('reads the one-line notice the owner chose (Q76), and keeps the 2026-11-14 notice for the record', () => {
+  it('reads the owner’s one-line notice (Q76) with the sentence that covers the sensitive tests (17 Dec 2026), and keeps earlier notices for the record', () => {
     expect(registrationNotice('Ajegunle Health Volunteers')).toEqual([
+      'Ajegunle Health Volunteers will write down your details and today\'s health check results, to care for you and follow up and assign a Health ID for you. Only this team and Health ID can see them. Today\'s checks can include tests such as HIV, hepatitis, syphilis, pregnancy and genotype, and their results are written down too.',
+    ])
+    expect(REGISTRATION_NOTICE_VERSION).toBe('outreach-notice-2026-12-17')
+    // Outreach takes any version of this shape (outreach-api RegistrationConsentDto): no backend change.
+    expect(REGISTRATION_NOTICE_VERSION).toMatch(/^[a-z0-9][a-z0-9.-]{2,63}$/)
+    expect(registrationNotice20261114b('Ajegunle Health Volunteers')).toEqual([
       'Ajegunle Health Volunteers will write down your details and today\'s health check results, to care for you and follow up and assign a Health ID for you. Only this team and Health ID can see them.',
     ])
-    expect(REGISTRATION_NOTICE_VERSION).toBe('outreach-notice-2026-11-14b')
     const notice = registrationNotice20261114('Ajegunle Health Volunteers')
     expect(notice).toEqual([
       'Ajegunle Health Volunteers is registering people at this event on Health ID Outreach.',
@@ -841,43 +869,66 @@ describe('the registration’s area and the list', () => {
 })
 
 describe('Health checks saved anyway (owner, 14 Nov 2026: "without input info like this they should be able continue")', () => {
-  it('saves the rest when a blood sugar has no unit or timing, says what was not saved, and keeps it to finish', async () => {
-    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { bpSystolic: 120, bpDiastolic: 80 }) })
+  it('saves a blood sugar reading without fasting or random, in the unit chosen for it (mmol/L until another is), with no red note', async () => {
+    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { glucoseValue: 5.6, glucoseUnit: 'mmol/L' }) })
     renderChecks()
     await waitFor(() => expect(saveButton()).toBeTruthy())
-    type(/Blood pressure, top number/, '120')
-    type(/Blood pressure, bottom number/, '80')
+    // No "Not recorded" for a unit: a reading never lacks one.
+    const unit = within(region()).getByRole('combobox', { name: /^Unit/ })
+    expect(within(unit).getAllByRole('option').map(option => option.textContent)).toEqual(['mmol/L', 'mg/dL'])
     type(/^Reading/, '5.6')
     await press(saveButton())
     await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
-    const body = api.saveOutreachScreening.mock.calls[0]![2]
-    expect(body).toMatchObject({ bpSystolic: 120, bpDiastolic: 80, glucoseValue: null, glucoseUnit: null, glucoseTiming: null })
-    await waitFor(() => expect(within(region()).getByText(/Health checks saved, except blood sugar/)).toBeTruthy())
-    expect(box(/^Reading/).value).toBe('5.6')
-    expect(within(region()).getByText('Choose the unit of the blood sugar reading.')).toBeTruthy()
+    expect(api.saveOutreachScreening.mock.calls[0]![2]).toMatchObject({ glucoseValue: 5.6, glucoseUnit: 'mmol/L', glucoseTiming: null })
+    expect(await within(region()).findByText('Health checks saved.')).toBeTruthy()
+    expect(within(region()).queryByText('Choose fasting or random.')).toBeNull()
+  })
+
+  it('saves “referred” yes without where to', async () => {
+    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { referred: true }) })
+    renderChecks()
+    await waitFor(() => expect(saveButton()).toBeTruthy())
+    choose(/^Referred$/, 'yes')
+    await press(saveButton())
+    await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
+    expect(api.saveOutreachScreening.mock.calls[0]![2]).toMatchObject({ referred: true, referredTo: null })
+    expect(await within(region()).findByText('Health checks saved.')).toBeTruthy()
+  })
+
+  it('saves the rest when only one blood pressure number is typed, says what was not saved, and keeps it to finish', async () => {
+    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { pulseBpm: 72 }) })
+    renderChecks()
+    await waitFor(() => expect(saveButton()).toBeTruthy())
+    type(/^Pulse/, '72')
+    type(/Blood pressure, top number/, '120')
+    await press(saveButton())
+    await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
+    expect(api.saveOutreachScreening.mock.calls[0]![2]).toMatchObject({ pulseBpm: 72, bpSystolic: null, bpDiastolic: null })
+    await waitFor(() => expect(within(region()).getByText(/Health checks saved, except blood pressure/)).toBeTruthy())
+    expect(box(/Blood pressure, top number/).value).toBe('120')
+    expect(within(region()).getByText('Enter both blood pressure numbers, or neither.')).toBeTruthy()
   })
 
   it('takes a red note away as soon as its field, or one saved with it, is changed', async () => {
     renderChecks()
     await waitFor(() => expect(saveButton()).toBeTruthy())
-    type(/^Reading/, '5.6')
+    type(/Blood pressure, top number/, '120')
     await press(saveButton())
-    expect(within(region()).getByText('Choose the unit of the blood sugar reading.')).toBeTruthy()
-    choose(/^Unit/, 'mmol/L')
-    await waitFor(() => expect(within(region()).queryByText('Choose the unit of the blood sugar reading.')).toBeNull())
-    expect(within(region()).queryByText('Choose fasting or random.')).toBeNull()
+    expect(within(region()).getByText('Enter both blood pressure numbers, or neither.')).toBeTruthy()
+    type(/Blood pressure, bottom number/, '80')
+    await waitFor(() => expect(within(region()).queryByText('Enter both blood pressure numbers, or neither.')).toBeNull())
   })
 
   it('keeps what was saved before for a part left unfinished, so nothing saved is lost', async () => {
-    api.outreachScreening.mockResolvedValue({ screening: saved(1, { glucoseValue: 6.1, glucoseUnit: 'mmol/L', glucoseTiming: 'random' }) })
-    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(2, { glucoseValue: 6.1, glucoseUnit: 'mmol/L', glucoseTiming: 'random', pulseBpm: 72 }) })
+    api.outreachScreening.mockResolvedValue({ screening: saved(1, { bpSystolic: 120, bpDiastolic: 80 }) })
+    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(2, { bpSystolic: 120, bpDiastolic: 80, pulseBpm: 72 }) })
     renderChecks()
-    await waitFor(() => expect(box(/^Reading/).value).toBe('6.1'))
+    await waitFor(() => expect(box(/Blood pressure, top number/).value).toBe('120'))
     type(/^Pulse/, '72')
-    choose(/^Unit/, '')
+    type(/Blood pressure, bottom number/, '')
     await press(saveButton())
     await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
-    expect(api.saveOutreachScreening.mock.calls[0]![2]).toMatchObject({ pulseBpm: 72, glucoseValue: 6.1, glucoseUnit: 'mmol/L', glucoseTiming: 'random' })
+    expect(api.saveOutreachScreening.mock.calls[0]![2]).toMatchObject({ pulseBpm: 72, bpSystolic: 120, bpDiastolic: 80 })
   })
 })
 

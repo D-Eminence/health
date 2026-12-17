@@ -1912,17 +1912,17 @@ export type OutreachSensitiveTestResult = OutreachRapidTestResult | OutreachPreg
 export type OutreachSensitiveConsentMethod = 'self' | 'guardian'
 
 /**
- * One sensitive test's result on a registration (outreach-api 0171: one row per registration and test). `consented` is
- * true for any result but not_done, and then `consentMethod` and `consentNoticeVersion` are given (null otherwise), with
- * `guardianName` exactly when a guardian agreed. `hivPretestCounselled` is for HIV only (true for any HIV result but
- * not_done; null for any other test). A reactive or positive result needs the result given in person, post-test
- * counselling and where they were referred (not a genotype, which is never reactive). `testerName` always.
- * For an HIV, syphilis, hepatitis B (HBsAg) or hepatitis C (anti-HCV) result other than not_done (the clinical lead's
- * sign-off, 17 Dec 2026, blocking): `counsellorName`, who did the test and the counselling (may be the tester), and
- * `testerTrained` true, that they are trained to test and counsel for it (for HIV, a trained HTS provider). A field
- * and a tick on the result, not a role: any member who may record results records them. This page sends null for any
- * other result; Outreach answers `testerTrained` false there. A 422 OUTREACH_SENSITIVE_TEST_INCOMPLETE names the test
- * and the missing field in `details` ({ test, field }), never a value.
+ * One sensitive test's result on a registration (outreach-api 0171: one row per registration and test). Only the test
+ * and its result are needed: nothing left empty stops a save (the owner's decisions of 17 Dec 2026), so several people
+ * can save one registration at once or in turn. `consented` is this test's own agreement, an answer (false when not
+ * given: the registration's agreement covers the sensitive tests); with it, `consentMethod` and
+ * `consentNoticeVersion`, and `guardianName` when a guardian agreed. `hivPretestCounselled` is for HIV only (null for
+ * any other test). A reactive or positive result asks for the result given in person, post-test counselling and where
+ * they were referred, each an answer. `testerName` (who did the test) and `counsellorName` (who tested and
+ * counselled; may be the tester) are answers too. There is no "trained" tick: trained-tester status is not enforced in
+ * the app, because the organisation verifies its testers itself (owner, 17 Dec 2026); `testerTrained` is never sent,
+ * and Outreach answers false for it on a result saved without it. A 422 from an older Outreach naming a missing field
+ * (OUTREACH_SENSITIVE_TEST_INCOMPLETE) puts it in `details` ({ test, field }), never a value.
  */
 export interface OutreachSensitiveTestInput {
   test: OutreachSensitiveTestCode
@@ -1935,9 +1935,10 @@ export interface OutreachSensitiveTestInput {
   resultGivenInPerson: boolean | null
   posttestCounselled: boolean | null
   referredTo: string | null
-  testerName: string
+  testerName: string | null
   counsellorName: string | null
-  testerTrained: boolean | null
+  /** Never sent by this page (no "trained" tick since the owner's decision of 17 Dec 2026); answered on a saved result. */
+  testerTrained?: boolean | null
   consentNoticeVersion: string | null
 }
 
