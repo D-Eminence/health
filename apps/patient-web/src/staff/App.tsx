@@ -27,6 +27,7 @@ import { StaffPage } from './routes/Staff'
 import { StaffJoin } from './routes/StaffJoin'
 import { captureStaffInvitationFragment } from './invitationCapture'
 import { roleLabels } from './staffAccess'
+import { testFacilitySuffix } from './testFacility'
 import { usesNovuBackend } from '../backendContract'
 import { offlineShellSite, resolveStaffProductHostname, STAFF_JOIN_PATH, STAFF_PRODUCT_ROUTES } from '../productHostname'
 import { revealFocusedLink } from '../navStrip'
@@ -1172,7 +1173,7 @@ function FacilityChoice({ reason, onChosen }: { reason: FacilityQuestion; onChos
         <legend>Facility</legend>
         {facilities.map(facility => <label key={facility.id} className="staff-choice">
           <input type="radio" name="staff-facility-choice" value={facility.id} checked={picked === facility.id}
-            onChange={() => { setPicked(facility.id); setMissing(0); setError('') }} /> {facility.name}
+            onChange={() => { setPicked(facility.id); setMissing(0); setError('') }} /> {facility.name}{testFacilitySuffix(facility)}
         </label>)}
       </fieldset>
       {missing > 0 && <p key={missing} id="staff-facility-choice-missing" role={missingAlert ? 'alert' : undefined} className="staff-error">Choose a facility to continue.</p>}
@@ -1347,7 +1348,7 @@ function Shell() {
           <Select id="staff-facility-select" value={chosenId} disabled={switching} aria-describedby={chosen ? 'staff-facility-question' : undefined}
             onChange={event => { setFacilityError(''); setChoice({ from: choosingFrom, to: event.target.value }) }}>
             {!currentFacility && <option value="">Select a facility</option>}
-            {actor.facilities.map(facility => <option key={facility.id} value={facility.id}>{facility.name}</option>)}
+            {actor.facilities.map(facility => <option key={facility.id} value={facility.id}>{`${facility.name}${testFacilitySuffix(facility)}`}</option>)}
           </Select>
           {chosen && <div className="staff-facility-confirm" role="group" aria-labelledby="staff-facility-question">
             <p id="staff-facility-question">{currentFacility ? `You are working at ${currentFacility.name}. Switch to ${chosen.name}?` : `Work at ${chosen.name}?`}{activePatient ? ' The open patient record will close.' : ''}</p>

@@ -10,7 +10,8 @@ import {
 } from './api'
 import { Card } from '../kasuwa/ui'
 import {
-  ActionForm, ConfirmAction, Subject, LoadMore, Page, Pager, Refresh, ResourceView, Status, Table, date, has, label, pageNumber, useCursorPages,
+  ActionForm, ConfirmAction, Subject, LoadMore, Page, Pager, Refresh, ResourceView, Status, Table, TestBadge, date, has, label, pageNumber,
+  useCursorPages,
   useGovernedSubmit, useResource, useUrlFilters,
 } from './ui'
 
@@ -41,7 +42,7 @@ export function ReviewsPage() {
     <ResourceView resource={resource} empty={result => result.items.length === 0}>{result => <>
       <p className="admin-result-count">Showing {result.items.length} of {result.total} reviews</p>
       <Table headings={['Case', 'Facility', 'Provider', 'Candidates', 'Status', 'Opened', 'Updated']}>
-        {result.items.map(review => <tr key={review.id}><td>{review.maskedNin}</td><td>{review.facilityName}</td>
+        {result.items.map(review => <tr key={review.id}><td>{review.maskedNin}</td><td>{review.facilityName}<TestBadge qa={review.qa} /></td>
           <td>{label(review.provider)}</td><td>{review.candidateCount}</td><td><Status value={review.status} /></td>
           <td>{date(review.createdAt)}</td><td>{date(review.updatedAt)}</td></tr>)}
       </Table>
