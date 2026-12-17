@@ -592,7 +592,7 @@ const FORM_GROUPS: readonly (readonly Exclude<keyof ScreeningForm, 'medicines'>[
 
 /**
  * A form field as it counts in a merge: a choice that says nothing without its reading or its answer (a blood sugar's or
- * cholesterol's unit and timing with no reading or LO or HI, which the form preselects; a clinician's name unless seen;
+ * cholesterol's unit and timing with no reading or LO or HI (the form preselects cholesterol's); a clinician's name unless seen;
  * where to unless referred) counts as empty, as it is never sent alone.
  */
 function meant(form: ScreeningForm, key: Exclude<keyof ScreeningForm, 'medicines'>): string {

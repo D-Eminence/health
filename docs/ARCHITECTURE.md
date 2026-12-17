@@ -1032,11 +1032,15 @@ people can be imputing things on the same simultaneously or after the other.
 They should be able to save at any point"). A blood sugar reading or a meter's
 LO or HI saves without fasting or random (the timing then not known; outreach-api
 0170 relaxes 0118's glucose check to match), "referred" yes saves without where
-to (0170 relaxes 0118's referral check the same way), and a blood sugar's and a
-cholesterol's unit is preselected (mmol/L) with no "Not recorded" choice, so a
-reading never lacks one. A part that means nothing alone (one blood pressure
-number) or a value Outreach can't take is still marked, and the rest saves
-without it, as before. A save that meets someone else's (412
+to (0170 relaxes 0118's referral check the same way), and a cholesterol's unit
+is preselected (mmol/L) with no "Not recorded" choice, so a reading never lacks
+one (no mg/dL cholesterol falls in the mmol/L range). A blood sugar's unit is
+never preselected and starts at "Not recorded" (the clinical lead's blocker,
+hid-system#258, 17 Dec 2026): a mg/dL meter's severe low (20 to 40 mg/dL) falls
+inside the mmol/L range (1.0 to 40.0), so a preselected mmol/L read it as very
+high blood sugar and saved it so. A part that means nothing alone (one blood
+pressure number, a blood sugar without its unit) or a value Outreach can't take
+is still marked, gets no advice, and the rest saves without it, as before. A save that meets someone else's (412
 `VERSION_CONFLICT`, 409 `OUTREACH_SCREENING_EXISTS`, 428) reads theirs again at
 once, puts this volunteer's changes on top (by groups of fields saved together,
 as on the device: a group this volunteer changed is taken whole, never mixed, so
