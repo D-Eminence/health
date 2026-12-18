@@ -23,7 +23,8 @@ import { Alert, Button, buttonClass } from '../kasuwa/ui'
 import { LoadingRows } from '../kasuwa/parts'
 import { RegistrationClosed } from './enrollment/RegistrationClosed'
 import { routesOf, type OwnershipRoutes } from './enrollment/availability'
-import { NIN_CHECK_UNAVAILABLE, STEP_UNAVAILABLE, refusedWith, registrationClosed, temporarilyUnavailable } from './enrollment/problems'
+import { BUSY_NETWORK, NIN_CHECK_UNAVAILABLE, STEP_UNAVAILABLE, refusedWith, registrationClosed, temporarilyUnavailable } from './enrollment/problems'
+import { useOneRequest } from './enrollment/oneRequest'
 import { ONLINE_NOT_FOR_RECORD, ONLINE_OFF, RouteChoice } from './enrollment/RouteChoice'
 import { HolderCodeStep } from './enrollment/HolderCodeStep'
 import { FacilityStep } from './enrollment/FacilityStep'
@@ -80,6 +81,8 @@ const ENROLLMENT_REFUSALS: Readonly<Record<string, string>> = {
   PASSWORD_INVALID: 'This password can’t be used. Choose a password of at least 12 characters that isn’t easy to guess.',
   ENROLLMENT_PROFILE_REQUIRED: 'Fill in this detail to continue.',
   ENROLLMENT_PROFILE_FIELD_VERIFIED: 'This detail comes from your NIN record and can’t be changed here.',
+  // 429: the network's count of sign-ups, starts and codes is spent for 15 minutes (problems.ts).
+  ENROLLMENT_RATE_LIMITED: BUSY_NETWORK,
 }
 const ENROLLMENT_STATUSES: Readonly<Partial<Record<number, string>>> = {
   400: 'Check what you entered and try again.',
@@ -245,7 +248,7 @@ export function Enrollment() {
   const googleHeading = useRef<HTMLSpanElement>(null)
   // A Google sign-up refused because that Google email already has a Health ID (googleAccountExists.tsx).
   const [accountExists, setAccountExists] = useState<ExistingAccount | null>(null)
-  const [busy, setBusy] = useState(false)
+  const { busy, hold, release } = useOneRequest()
   // The NIN start checks the NIN with QoreID, which can take up to half a minute: the page says it is still checking
   // after a few seconds, and keeps Continue off while Identity holds the NIN (ninCheck.ts).
   const [ninChecking, setNinChecking] = useState(false)
@@ -575,7 +578,7 @@ export function Enrollment() {
   /** Texts a code, or a new one, to the phone on the NIN record (POST .../holder, no body). */
   const sendHolderCode = async () => {
     if (busy) return
-    setBusy(true); clearError()
+    if (!hold()) return; clearError()
     try {
       const sent = await api.enrollmentHolderCode()
       setHolderChallenge(sent.challengeId)
@@ -583,7 +586,7 @@ export function Enrollment() {
       beginResendWait(sent.resendAfterSeconds)
       setCode(''); setStage('holder_code')
     } catch (reason) { await holderRefusal(reason) }
-    finally { setBusy(false); stepFocus.focus() }
+    finally { release(); stepFocus.focus() }
   }
 
   const submitHolderCode = async (event: FormEvent) => {
@@ -591,20 +594,20 @@ export function Enrollment() {
     // Sent with Enter in the code field: a refusal about the code is an alert, since focus stays there.
     const fromField = sentFromField(event)
     if (busy || !holderChallenge || !/^\d{6}$/.test(code)) return
-    setBusy(true); clearError()
+    if (!hold()) return; clearError()
     try {
       const proved = await api.enrollmentHolderVerify(holderChallenge, code)
       const fields = profileFieldsOf(proved?.requiredProfileFields)
       if (fields) setProfileFields(fields)
       setCode(''); forgetHolder(); setStage('contact')
     } catch (reason) { await holderRefusal(reason, fromField) }
-    finally { setBusy(false); stepFocus.focus() }
+    finally { release(); stepFocus.focus() }
   }
 
   /** The desk code this device shows at the facility (POST .../facility-code): only when asked. */
   const getDeskCode = async () => {
     if (busy) return
-    setBusy(true); clearError()
+    if (!hold()) return; clearError()
     try { applyProgress(await api.enrollmentFacilityCode()) }
     catch (reason) {
       if (refusedWith(reason, 409, 'ASSISTED_REGISTRATION_UNAVAILABLE')) {
@@ -615,13 +618,13 @@ export function Enrollment() {
         try { applyProgress(await api.enrollmentCurrent()) } catch (again) { await holderRefusal(again) }
       } else await holderRefusal(reason)
     }
-    finally { setBusy(false); stepFocus.focus() }
+    finally { release(); stepFocus.focus() }
   }
 
   /** "I have been checked": GET .../current says whether the facility recorded the check (ADR-063). */
   const checkedAtFacility = async () => {
     if (busy) return
-    setBusy(true); clearError()
+    if (!hold()) return; clearError()
     try {
       const progress = await api.enrollmentCurrent()
       applyProgress(progress)
@@ -634,7 +637,7 @@ export function Enrollment() {
       if (enrollmentEnded(reason)) endAfterFacility()
       else await holderRefusal(reason)
     }
-    finally { setBusy(false); stepFocus.focus() }
+    finally { release(); stepFocus.focus() }
   }
 
   /** "Use a different NIN": the next start is a new registration, with a new key. */
@@ -660,33 +663,33 @@ export function Enrollment() {
    */
   const differentNin = async () => {
     if (busy) return
-    setBusy(true); clearError()
+    if (!hold()) return; clearError()
     let progress: EnrollmentProgress
     try { progress = await api.enrollmentCurrent() }
     catch (reason) {
       // A registration that is gone leaves nothing to keep (back to the NIN step); a sign-in is said as usual.
       if (enrollmentEnded(reason) || requiresSignOut(reason)) displayError(reason)
       else sayError(DIFFERENT_NIN_UNCHECKED)
-      setBusy(false); stepFocus.focus()
+      release(); stepFocus.focus()
       return
     }
     if (progress.stage === 'active') {
       applyProgress(progress); setPassword(''); forgetProfile(); setStepHint(null)
-      setBusy(false); stepFocus.focus()
+      release(); stepFocus.focus()
       return
     }
     const googleEnds = progress.googleOnboardingRequired === true ? Date.parse(progress.googleOnboardingExpiresAt ?? '') : NaN
     if (progress.googleOnboardingRequired === true && !(Number.isFinite(googleEnds) && googleEnds <= Date.now())) {
       const named = applyProgress(progress) !== null
       sayError(googleTiedUntil(Number.isFinite(googleEnds) ? googleEnds : null, named))
-      setBusy(false); stepFocus.focus()
+      release(); stepFocus.focus()
       return
     }
     forgetRegistration()
     // A registration left that asked for Google: the NIN step neither waits for Google nor says it is
     // confirmed, and the next start carries no Google sign-up (its cookie ended with it).
     if (googleRequired || progress.googleOnboardingRequired === true) { setGoogleRequired(false); setGooglePending(false) }
-    setBusy(false); stepFocus.focus()
+    release(); stepFocus.focus()
   }
   /** "Start again" after a registration ended at the facility stage: the kept key resumes it if it is still open. */
   const againAtNin = () => {
@@ -699,7 +702,7 @@ export function Enrollment() {
     const fromField = stepFocus.onTarget()
     if (!/^\d{11}$/.test(nin) || !turnstileToken || busy || ninHold.held) return
     if (googleRequired && !googlePending) { setError('Reconnect Google before continuing.'); setFieldError(false); return }
-    setBusy(true); setNinChecking(true); clearError()
+    if (!hold()) return; setNinChecking(true); clearError()
     const key = startKeys.current.get(nin) ?? crypto.randomUUID()
     startKeys.current.set(nin, key)
     try {
@@ -725,14 +728,14 @@ export function Enrollment() {
         setError(NIN_CHECK_UNAVAILABLE); setFieldError(false); setErrorAlert(true)
       } else displayError(reason, fromField)
     }
-    finally { setTurnstileToken(null); setResetKey(value => value + 1); setBusy(false); setNinChecking(false); stepFocus.focus() }
+    finally { setTurnstileToken(null); setResetKey(value => value + 1); release(); setNinChecking(false); stepFocus.focus() }
   }
 
   const submitContact = async (event: FormEvent) => {
     event.preventDefault()
     const fromField = stepFocus.onTarget()
     if (busy || !contact.trim()) return
-    setBusy(true); clearError()
+    if (!hold()) return; clearError()
     try {
       const result = await api.enrollmentContact(channel, contact.trim())
       setChallengeId(result.challengeId)
@@ -740,14 +743,14 @@ export function Enrollment() {
       // Kept, so 'Request another code' comes back to it filled in (PA-10).
       setStage('otp')
     } catch (reason) { displayError(reason, fromField, ['CONTACT_ALREADY_REGISTERED']) }
-    finally { setBusy(false); stepFocus.focus() }
+    finally { release(); stepFocus.focus() }
   }
 
   const submitCode = async (event: FormEvent) => {
     event.preventDefault()
     const fromField = stepFocus.onTarget()
     if (busy || !challengeId || !/^\d{6}$/.test(code)) return
-    setBusy(true); clearError()
+    if (!hold()) return; clearError()
     try {
       const result = await api.enrollmentVerify(challengeId, code)
       const fields = profileFieldsOf(result?.requiredProfileFields)
@@ -758,7 +761,7 @@ export function Enrollment() {
       if (isHidApiError(reason) && reason.code === 'OTP_INVALID') setStepHint('code')
       displayError(reason, fromField)
     }
-    finally { setBusy(false); stepFocus.focus() }
+    finally { release(); stepFocus.focus() }
   }
 
   const submitPassword = async (event: FormEvent) => {
@@ -778,7 +781,7 @@ export function Enrollment() {
       ...(profileFields.includes('dateOfBirth') ? { dateOfBirth } : {}),
       ...(profileFields.includes('gender') && gender !== '' ? { gender } : {}),
     }
-    setBusy(true); clearError(); setProfileError(null)
+    if (!hold()) return; clearError(); setProfileError(null)
     try {
       const result = await api.enrollmentActivate(password, profile)
       // Taken up before the Health ID is shown, as sign-in takes up its session; never a refusal of the activation.
@@ -828,12 +831,12 @@ export function Enrollment() {
       if (isHidApiError(reason) && reason.status === 429) setStepHint('activation')
       displayError(reason, fromField)
     }
-    finally { setBusy(false); stepFocus.focus() }
+    finally { release(); stepFocus.focus() }
   }
 
   const onGoogle = async (idToken: string) => {
     if (!googleTurnstileToken) return
-    setBusy(true); clearError()
+    if (!hold()) return; clearError()
     try {
       const result = await api.googleExchange(idToken, googleTurnstileToken, 'enroll')
       if ('actor' in result) { acceptGoogleSession(result); navigate('/', { replace: true }); return }
@@ -848,7 +851,7 @@ export function Enrollment() {
       if (existing) setAccountExists(existing)
       else { displayError(reason); setFieldError(false); setErrorAlert(true) }
     }
-    finally { setGoogleTurnstileToken(null); setGoogleResetKey(value => value + 1); setBusy(false); stepFocus.focus() }
+    finally { setGoogleTurnstileToken(null); setGoogleResetKey(value => value + 1); release(); stepFocus.focus() }
   }
 
   // No step is offered while the check runs, after it failed, or while a sign-in blocks enrollment.

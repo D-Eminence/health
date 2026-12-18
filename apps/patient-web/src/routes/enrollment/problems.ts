@@ -31,3 +31,11 @@ export function temporarilyUnavailable(reason: unknown) {
 export const NIN_CHECK_UNAVAILABLE = 'We could not check your NIN now. Try again later.'
 /** Any other step's outage: the step is kept. */
 export const STEP_UNAVAILABLE = 'Registration is temporarily unavailable. Try again in a few minutes.'
+
+/**
+ * 429 ENROLLMENT_RATE_LIMITED: Identity counts sign-ups, NIN starts and codes sent per network address over 15 minutes
+ * (OTP_RATE_WINDOW_SECONDS, 900). Many people on one network, such as an event's Wi-Fi, share that count, so the page
+ * offers mobile data, which has its own address, or the wait.
+ */
+export const enrollmentRateLimited = (reason: unknown) => refusedWith(reason, 429, 'ENROLLMENT_RATE_LIMITED')
+export const BUSY_NETWORK = 'Lots of people are signing up on this network. Switch to your mobile data and try again, or wait 15 minutes.'

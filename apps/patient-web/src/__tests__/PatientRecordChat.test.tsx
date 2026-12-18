@@ -102,6 +102,8 @@ describe('a failed question', () => {
   const cases: Array<[number, string, RegExp, boolean]> = [
     [400, 'INVALID_QUESTION', /could not be sent\. Please write it in 1 to 500 characters/, false],
     [429, 'PATIENT_CHAT_RATE_LIMITED', /several questions in a short time/, false],
+    // The gateway's own 429 (nginx sends no problem body, so the client names it RATE_LIMITED): a busy network.
+    [429, 'RATE_LIMITED', /^Lots of people are asking questions on this network\. Switch to your mobile data and try again, or wait a minute\.$/, false],
     [409, 'CHAT_SOURCES_CHANGED', /Your records changed while we were answering/, true],
     [409, 'CHAT_CONVERSATION_CHANGED', /conversation was cleared while we were answering/, true],
     [409, 'CHAT_ACCESS_CHANGED', /Access to your records changed/, true],
