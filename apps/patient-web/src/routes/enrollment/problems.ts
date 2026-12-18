@@ -34,7 +34,7 @@ export const STEP_UNAVAILABLE = 'Registration is temporarily unavailable. Try ag
 
 /**
  * 429 ENROLLMENT_RATE_LIMITED: Identity counts sign-ups, NIN starts and codes sent per network address over 15 minutes
- * (OTP_RATE_WINDOW_SECONDS, 900). Many people on one network, such as an event's Wi-Fi, share that count, so the page
+ * (OTP_RATE_WINDOW_SECONDS, 900). Many people on one shared Wi-Fi share that count, so the page
  * offers mobile data, which has its own address, or the wait.
  */
 export const enrollmentRateLimited = (reason: unknown) => refusedWith(reason, 429, 'ENROLLMENT_RATE_LIMITED')

@@ -5,8 +5,8 @@ import { json, press, problem, renderPortal, type Handler } from './portalHarnes
 import { enterCode } from './codeBoxes'
 
 /**
- * The sign-up on a busy network (an event's Wi-Fi): Identity counts sign-ups and codes sent per network address over
- * 15 minutes and answers 429 ENROLLMENT_RATE_LIMITED once the count is spent. The page says what to do in plain words,
+ * The sign-up on a busy network (many people on one Wi-Fi): Identity counts sign-ups and codes sent per network
+ * address over 15 minutes and answers 429 ENROLLMENT_RATE_LIMITED once the count is spent. The page says what to do in plain words,
  * and a second press while a request is running (a double tap on a phone) sends nothing, so it spends nothing.
  */
 vi.mock('../Turnstile', () => ({

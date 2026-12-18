@@ -2,7 +2,7 @@ import { isHidApiError } from '@hid/http'
 
 /**
  * A 429 the service did not send: the gateway allows each network address a few questions a minute (hid-system
- * gateway, zone hid_chat), so many people on one Wi-Fi, such as at an event, share that allowance. Mobile data has its
+ * gateway, zone hid_chat), so many people on one shared Wi-Fi share that allowance. Mobile data has its
  * own address. The service's own limits keep their own words (by their codes).
  */
 export const CHAT_BUSY_NETWORK = 'Lots of people are asking questions on this network. Switch to your mobile data and try again, or wait a minute.'
