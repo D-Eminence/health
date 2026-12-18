@@ -140,4 +140,20 @@ describe('the sign-up on a busy network', () => {
     expect(sentTo(sent, '/contact/verify')).toHaveLength(2)
     await act(async () => { answer.resolve(problem(422, 'OTP_INVALID', 'The code is invalid or expired')) })
   })
+
+  it('keeps the plain limit words, not the mobile data advice, when activation is refused: that limit is the sign-up\'s own', async () => {
+    renderPortal(<Enrollment />, gateway(path => {
+      if (path === `${BASE}/signup`) return json(PROGRESS)
+      if (path === `${BASE}/contact/verify`) return json({ stage: 'set_password' })
+      if (path === `${BASE}/activate`) return limited()
+      return problem(500, 'UNEXPECTED', path)
+    }), anonymous)
+    await toPassword()
+    await press(screen.getByRole('button', { name: 'Create account' }))
+    await enterCode(await screen.findByLabelText('Code'), '123456')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('You’ve tried this too many times. Please wait a few minutes and try again.')
+    expect(alert.textContent).not.toContain('mobile data')
+  })
 })

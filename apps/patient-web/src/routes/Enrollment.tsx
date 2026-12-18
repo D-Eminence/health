@@ -23,7 +23,7 @@ import { Alert, Button, buttonClass } from '../kasuwa/ui'
 import { LoadingRows } from '../kasuwa/parts'
 import { RegistrationClosed } from './enrollment/RegistrationClosed'
 import { routesOf, type OwnershipRoutes } from './enrollment/availability'
-import { BUSY_NETWORK, NIN_CHECK_UNAVAILABLE, STEP_UNAVAILABLE, refusedWith, registrationClosed, temporarilyUnavailable } from './enrollment/problems'
+import { BUSY_NETWORK, NIN_CHECK_UNAVAILABLE, STEP_UNAVAILABLE, enrollmentRateLimited, refusedWith, registrationClosed, temporarilyUnavailable } from './enrollment/problems'
 import { useOneRequest } from './enrollment/oneRequest'
 import { ONLINE_NOT_FOR_RECORD, ONLINE_OFF, RouteChoice } from './enrollment/RouteChoice'
 import { HolderCodeStep } from './enrollment/HolderCodeStep'
@@ -81,7 +81,8 @@ const ENROLLMENT_REFUSALS: Readonly<Record<string, string>> = {
   PASSWORD_INVALID: 'This password can’t be used. Choose a password of at least 12 characters that isn’t easy to guess.',
   ENROLLMENT_PROFILE_REQUIRED: 'Fill in this detail to continue.',
   ENROLLMENT_PROFILE_FIELD_VERIFIED: 'This detail comes from your NIN record and can’t be changed here.',
-  // 429: the network's count of sign-ups, starts and codes is spent for 15 minutes (problems.ts).
+  // 429: the network's count of sign-ups, starts and codes is spent for 15 minutes (problems.ts). Activation's own
+  // 429 counts the registration's tries instead and is said before this (submitPassword).
   ENROLLMENT_RATE_LIMITED: BUSY_NETWORK,
 }
 const ENROLLMENT_STATUSES: Readonly<Partial<Record<number, string>>> = {
@@ -828,7 +829,11 @@ export function Enrollment() {
           return
         }
       }
-      if (isHidApiError(reason) && reason.status === 429) setStepHint('activation')
+      if (isHidApiError(reason) && reason.status === 429) {
+        setStepHint('activation')
+        // Activation's limit counts this registration's own tries, not the network's: mobile data would not help.
+        if (enrollmentRateLimited(reason)) { setError(plainErrorText(reason, STEP_FAILED)); setFieldError(false); setErrorAlert(true); return }
+      }
       displayError(reason, fromField)
     }
     finally { release(); stepFocus.focus() }

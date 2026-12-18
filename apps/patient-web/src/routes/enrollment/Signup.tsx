@@ -235,6 +235,8 @@ export function PatientSignup({ focusOnArrival = false, initialEmail = '', signe
       if (fromField) sayError(PASSWORD_REFUSED)
       return
     }
+    // Activation's limit counts this sign-up's own tries, not the network's: mobile data would not help.
+    if (enrollmentRateLimited(reason)) return sayError(plainErrorText(reason, 'We could not create your account just now. Try again.'))
     sayRefusal(reason, 'We could not create your account just now. Try again.')
   }
 
