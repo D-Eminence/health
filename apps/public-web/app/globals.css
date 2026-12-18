@@ -1522,7 +1522,7 @@ h1.hero-title, .text-center > h1.hero-title { max-width: 20ch; margin-inline: au
 .hero-wide[data-inview="true"] { animation: hero-stage-in 1s cubic-bezier(.22, 1, .36, 1) .1s both; }
 @media (prefers-reduced-motion: reduce) { .hero-wide[data-inview] { opacity: 1; transform: none; animation: none; } }
 /* Hero headline: two clean lines on a computer (promise, then the journey), balanced lines on a phone. */
-@media (min-width: 1024px) { h1.hero-title, .text-center > h1.hero-title { max-width: none; font-size: clamp(2.75rem, 3.6vw, 3.25rem); text-wrap: nowrap; } }
+@media (min-width: 1024px) { h1.hero-title, .text-center > h1.hero-title { max-width: 100%; font-size: clamp(2.25rem, 3.3vw, 3.25rem); text-wrap: balance; } h1.hero-title .hero-accent { display: block; } }
 @media (max-width: 1023px) { h1.hero-title, .text-center > h1.hero-title { max-width: 22ch; } }
 
 /* Dashboard back on the blue mesh, still set wide between the rails (owner, 2026-12-18). */
@@ -1666,3 +1666,24 @@ html { --radius-button: 4px; --radius-card: 4px; --radius-panel: 4px; --radius-c
 .api-card-code { font-size: 10px; padding: 12px 10px; }
 @media (min-width: 640px) { .api-card-code { font-size: 11.5px; padding: 14px; } }
 .api-ln { width: 16px; }
+
+/* Footer panel sits exactly between the page rails, so it always fits the screen (owner, 2026-12-19). */
+.health-footer { padding: 0 0 12px; }
+.health-footer-wrap { width: auto; max-width: none; margin-inline: var(--rail); }
+/* Long words and lines never push past the screen edge. */
+h1.hero-title { overflow-wrap: break-word; }
+/* Compact footer: the whole panel fits in one screen on a computer. */
+@media (min-width: 768px) {
+  .health-footer-wrap { padding: 44px 44px 20px; }
+  .health-footer-wrap::before { top: 70px; }
+  .health-footer-statement { margin-bottom: 26px; font-size: clamp(1.75rem, 2.8vw, 2.5rem); max-width: none; }
+  .health-footer-intro { padding-bottom: 26px; }
+  .health-footer-navigation { padding-block: 26px; gap: 28px; }
+  .health-footer-column h2 { margin-bottom: 12px; }
+  .health-footer-column ul { gap: 8px; }
+  .health-footer-column ul:has(li:nth-child(7)) { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); column-gap: 28px; }
+  .health-footer-bottom { padding-top: 16px; }
+}
+.health-footer-column a { white-space: nowrap; }
+@media (min-width: 768px) { .health-footer-navigation { grid-template-columns: auto auto auto auto; justify-content: space-between; } }
+.closing-rails { margin-inline: var(--rail); }
