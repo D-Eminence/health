@@ -235,9 +235,10 @@ describe('Health checks', () => {
     expect(within(region()).getByText('Enter both blood pressure numbers, or neither.')).toBeTruthy()
     expect(within(region()).getByText('Enter a temperature from 30.0 to 45.0 °C, with one decimal place at most.')).toBeTruthy()
     expect(within(region()).getByText('Enter the reading as a number, with one decimal place at most.')).toBeTruthy()
-    // Nothing left empty is marked (owner, 17 Dec 2026): not fasting or random, nor a unit (one is chosen already).
+    // Nothing left empty is marked (owner, 17 Dec 2026): not fasting or random. A blood sugar typed without its unit is
+    // marked, as one blood pressure number is: alone it means nothing (the clinical lead, hid-system#258, 17 Dec 2026).
     expect(within(region()).queryByText('Choose fasting or random.')).toBeNull()
-    expect(within(region()).queryByText('Choose the unit of the blood sugar reading.')).toBeNull()
+    expect(within(region()).getByText('Choose the unit of the blood sugar reading.')).toBeTruthy()
     await waitFor(() => expect(document.activeElement).toBe(box(/Blood pressure, bottom number/)))
     expect(api.saveOutreachScreening).not.toHaveBeenCalled()
   })
@@ -312,13 +313,14 @@ describe('Health checks', () => {
       expect(within(region()).queryByText(SCREENING_RELOADED)).toBeNull()
     })
 
-  it('after a clash, keeps a blood sugar typed with the default mmol/L whole against their mg/dL reading, and says so', async () => {
+  it('after a clash, keeps a blood sugar typed in mmol/L whole against their mg/dL reading, and says so', async () => {
     api.outreachScreening.mockResolvedValueOnce({ screening: null })
       .mockResolvedValueOnce({ screening: saved(1, { glucoseValue: 100, glucoseUnit: 'mg/dL' }) })
     api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(409, 'x', { code: 'OUTREACH_SCREENING_EXISTS' }))
       .mockResolvedValueOnce({ screening: saved(2, { glucoseValue: 20, glucoseUnit: 'mmol/L' }) })
     renderChecks()
     await waitFor(() => expect(saveButton()).toBeTruthy())
+    choose(/^Unit/, 'mmol/L')
     type(/^Reading/, '20.0')
     await press(saveButton())
     await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(2))
@@ -574,8 +576,18 @@ describe('Health checks', () => {
   it('refers today for a typed blood sugar under 3.0 mmol/L or of 20.0 mmol/L or more, with the meter’s LO or HI advice (final check of #399)', async () => {
     renderChecks()
     await waitFor(() => expect(saveButton()).toBeTruthy())
-    // mmol/L is chosen until another unit is: typed alone, the reading is judged in it.
-    expect((within(region()).getByRole('combobox', { name: /^Unit/ }) as HTMLSelectElement).value).toBe('mmol/L')
+    // No unit is chosen until the volunteer chooses one: a reading typed alone gets no advice, so a mg/dL meter's severe
+    // low (20 to 40 mg/dL) is never judged as a very high mmol/L reading (the clinical lead, hid-system#258, 17 Dec 2026).
+    expect((within(region()).getByRole('combobox', { name: /^Unit/ }) as HTMLSelectElement).value).toBe('')
+    type(/^Reading/, '30')
+    expect(within(region()).queryByText(REFER_TODAY)).toBeNull()
+    expect(within(region()).queryByText(FINDING_TEXT.glucoseHigh)).toBeNull()
+    expect(within(region()).queryByText(FINDING_TEXT.glucoseLow)).toBeNull()
+    choose(/^Unit/, 'mg/dL')
+    expect(within(region()).getByText(REFER_TODAY)).toBeTruthy()
+    expect(within(region()).getByText(FINDING_TEXT.glucoseLow)).toBeTruthy()
+    expect(within(region()).queryByText(FINDING_TEXT.glucoseHigh)).toBeNull()
+    choose(/^Unit/, 'mmol/L')
     type(/^Reading/, '2.8')
     expect(within(region()).getByText(REFER_TODAY)).toBeTruthy()
     expect(within(region()).getByText(FINDING_TEXT.glucoseLow)).toBeTruthy()
@@ -913,13 +925,15 @@ describe('the registration’s area and the list', () => {
 })
 
 describe('Health checks saved anyway (owner, 14 Nov 2026: "without input info like this they should be able continue")', () => {
-  it('saves a blood sugar reading without fasting or random, in the unit chosen for it (mmol/L until another is), with no red note', async () => {
+  it('saves a blood sugar reading without fasting or random, in the unit chosen for it, with no red note', async () => {
     api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { glucoseValue: 5.6, glucoseUnit: 'mmol/L' }) })
     renderChecks()
     await waitFor(() => expect(saveButton()).toBeTruthy())
-    // No "Not recorded" for a unit: a reading never lacks one.
+    // The blood sugar unit starts at "Not recorded": none is preselected (the clinical lead, hid-system#258, 17 Dec 2026).
     const unit = within(region()).getByRole('combobox', { name: /^Unit/ })
-    expect(within(unit).getAllByRole('option').map(option => option.textContent)).toEqual(['mmol/L', 'mg/dL'])
+    expect(within(unit).getAllByRole('option').map(option => option.textContent)).toEqual(['Not recorded', 'mmol/L', 'mg/dL'])
+    expect((unit as HTMLSelectElement).value).toBe('')
+    choose(/^Unit/, 'mmol/L')
     type(/^Reading/, '5.6')
     await press(saveButton())
     await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
@@ -951,6 +965,23 @@ describe('Health checks saved anyway (owner, 14 Nov 2026: "without input info li
     await waitFor(() => expect(within(region()).getByText(/Health checks saved, except blood pressure/)).toBeTruthy())
     expect(box(/Blood pressure, top number/).value).toBe('120')
     expect(within(region()).getByText('Enter both blood pressure numbers, or neither.')).toBeTruthy()
+  })
+
+  it('saves the rest when a blood sugar is typed without its unit, says what was not saved, and keeps it to finish', async () => {
+    // A mg/dL meter's severe low typed with no unit chosen: never saved or judged as mmol/L (the clinical lead,
+    // hid-system#258, 17 Dec 2026). The rest is saved, as with one blood pressure number.
+    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { pulseBpm: 72 }) })
+    renderChecks()
+    await waitFor(() => expect(saveButton()).toBeTruthy())
+    type(/^Pulse/, '72')
+    type(/^Reading/, '30')
+    await press(saveButton())
+    await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
+    expect(api.saveOutreachScreening.mock.calls[0]![2]).toMatchObject({ pulseBpm: 72, glucoseValue: null, glucoseUnit: null })
+    await waitFor(() => expect(within(region()).getByText(/Health checks saved, except blood sugar/)).toBeTruthy())
+    expect(box(/^Reading/).value).toBe('30')
+    expect(within(region()).getByText('Choose the unit of the blood sugar reading.')).toBeTruthy()
+    expect(within(region()).queryByText(FINDING_TEXT.glucoseHigh)).toBeNull()
   })
 
   it('takes a red note away as soon as its field, or one saved with it, is changed', async () => {

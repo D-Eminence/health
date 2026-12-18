@@ -1093,8 +1093,10 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     | 'urineGlucose' | 'malariaRdt' | 'bloodGroup' | 'hearingLeft' | 'hearingRight' | 'seenByClinician' | 'referred'>(
     key: K, options: ReadonlyArray<{ readonly value: string; readonly label: string }>, empty = true) => (
     <EhrSelect name={key} value={form[key]} disabled={!canWrite || busy || sending} onChange={event => update(key, event.target.value as ScreeningForm[K])} {...control(key)}>
-      {/* A unit has no "Not recorded": mmol/L is chosen until another is, so a reading never lacks its unit. A unit kept
-          empty by an earlier build still shows as not chosen. */}
+      {/* The cholesterol unit has no "Not recorded": mmol/L is chosen until another is, so a reading never lacks its unit
+          (no mg/dL cholesterol falls in the mmol/L range). A unit kept empty by an earlier build still shows as not chosen.
+          The blood sugar unit starts at "Not recorded": a mg/dL meter's severe low falls in the mmol/L range, so it is
+          never preselected (the clinical lead, hid-system#258, 17 Dec 2026). */}
       {empty || !form[key] ? <option value="">Not recorded</option> : null}
       {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
     </EhrSelect>
@@ -1141,7 +1143,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
           <div className="grid gap-3 @md:grid-cols-3">
             <OutreachField id={id('glucoseValue')} label="Reading" hint={has('glucoseMeterLimit') ? GLUCOSE_METER_HINT : GLUCOSE_HINT} {...field('glucoseValue')}>
               {numberInput('glucoseValue', true, true)}</OutreachField>
-            <OutreachField id={id('glucoseUnit')} label="Unit" {...field('glucoseUnit')}>{choice('glucoseUnit', GLUCOSE_UNITS, false)}</OutreachField>
+            <OutreachField id={id('glucoseUnit')} label="Unit" {...field('glucoseUnit')}>{choice('glucoseUnit', GLUCOSE_UNITS)}</OutreachField>
             <OutreachField id={id('glucoseTiming')} label="Fasting or random" {...field('glucoseTiming')}>{choice('glucoseTiming', GLUCOSE_TIMINGS)}</OutreachField>
           </div>
           {has('glucoseMeterLimit') ? <OutreachField id={id('glucoseMeterLimit')} label="Blood sugar meter showed LO or HI" hint={METER_LIMIT_HINT} {...field('glucoseMeterLimit')}>

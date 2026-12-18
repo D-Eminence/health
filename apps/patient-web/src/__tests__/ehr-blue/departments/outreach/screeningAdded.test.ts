@@ -198,6 +198,15 @@ describe('genotype: a sensitive test since 0171, never in Outcome or advice', ()
     expect(formFromKept({ ...keptForm(empty), genotype: 'not a genotype' } as unknown as KeptScreeningForm).outcome).toBe('')
     expect(readingsOf(kept).map(row => row.label)).not.toContain('Genotype')
   })
+
+  it('brings back a kept blood sugar unit only with its reading or LO or HI, never preselected (hid-system#258, 17 Dec 2026)', () => {
+    // A form kept by the build that preselected mmol/L: no reading, so the unit comes back not chosen.
+    expect(formFromKept({ ...keptForm(empty), pulseBpm: '72', glucoseUnit: 'mmol/L' }).glucoseUnit).toBe('')
+    expect(formFromKept({ ...keptForm(empty), glucoseValue: '5.6', glucoseUnit: 'mmol/L' }).glucoseUnit).toBe('mmol/L')
+    expect(formFromKept({ ...keptForm(empty), glucoseMeterLimit: 'below', glucoseUnit: 'mg/dL' }).glucoseUnit).toBe('mg/dL')
+    // Cholesterol's preselected unit is kept as it was.
+    expect(formFromKept({ ...keptForm(empty), cholesterolUnit: 'mmol/L' }).cholesterolUnit).toBe('mmol/L')
+  })
 })
 
 describe('the prompts: FLAG and REFER TODAY (clinical lead review 17 Dec 2026)', () => {
