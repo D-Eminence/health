@@ -11,8 +11,8 @@ looks (colours, type, spacing, borders, radii, imagery) but must not change how 
 - The bar is sticky at the top of the page and always opaque; its border firms up once the page scrolls or a menu opens.
 - The round switch button beside the logo stays there and moves between the providers and patients sites.
 - Phone: the menu opens full screen and each group expands and collapses on tap.
-- The Search button in the bar opens the search palette. While search is open, Escape closes only the search. (The
-  "⌘ K" label beside it is a hint only: no keyboard shortcut is wired up today.)
+- The Search button in the bar, or ⌘ K / Ctrl K from anywhere on the page, opens the search palette. While search is
+  open, Escape closes only the search.
 - Reduced motion is still respected.
 
 Changing any of these needs the owner's explicit approval first.
