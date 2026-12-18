@@ -17,7 +17,8 @@ import { REGISTRATION_CLOSED } from './RegistrationClosed'
 import { Complete } from './Complete'
 import { Alert, Button, Field, Select } from '../../kasuwa/ui'
 import { Hint, InputR, SelectR } from '../profileParts'
-import { STEP_UNAVAILABLE, refusedWith, registrationClosed, temporarilyUnavailable } from './problems'
+import { BUSY_NETWORK, STEP_UNAVAILABLE, enrollmentRateLimited, refusedWith, registrationClosed, temporarilyUnavailable } from './problems'
+import { useOneRequest } from './oneRequest'
 import { DEFAULT_PHONE_COUNTRY, PHONE_COUNTRIES, internationalPhone } from './phoneCountries'
 import { ExistingAccountAlert, existingAccount, type ExistingAccount } from './googleAccountExists'
 
@@ -158,7 +159,7 @@ export function PatientSignup({ focusOnArrival = false, initialEmail = '', signe
   const [signedIn, setSignedIn] = useState(false)
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
   const [resetKey, setResetKey] = useState(0)
-  const [busy, setBusy] = useState(false)
+  const { busy, hold, release } = useOneRequest()
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [error, setError] = useState<string | null>(null)
   // An error is an alert when focus does not move to what it describes (PA-02): sent with Enter in a field.
@@ -196,6 +197,7 @@ export function PatientSignup({ focusOnArrival = false, initialEmail = '', signe
   /** A refusal not about a field of the step: said as an alert, in plain words (never Identity's own text). */
   const sayRefusal = (reason: unknown, fallback: string) => {
     if (registrationClosed(reason)) return sayError(REGISTRATION_CLOSED)
+    if (enrollmentRateLimited(reason)) return sayError(BUSY_NETWORK)
     if (temporarilyUnavailable(reason)) return sayError(STEP_UNAVAILABLE)
     sayError(plainErrorText(reason, fallback))
   }
@@ -233,6 +235,8 @@ export function PatientSignup({ focusOnArrival = false, initialEmail = '', signe
       if (fromField) sayError(PASSWORD_REFUSED)
       return
     }
+    // Activation's limit counts this sign-up's own tries, not the network's: mobile data would not help.
+    if (enrollmentRateLimited(reason)) return sayError(plainErrorText(reason, 'We could not create your account just now. Try again.'))
     sayRefusal(reason, 'We could not create your account just now. Try again.')
   }
 
@@ -248,7 +252,7 @@ export function PatientSignup({ focusOnArrival = false, initialEmail = '', signe
       return
     }
     if (!verified && !turnstileToken) return
-    setBusy(true); clearMessages()
+    if (!hold()) return; clearMessages()
     try {
       if (verified) { await activate(); return }
       const input: EnrollmentSignupDetails = {
@@ -270,7 +274,7 @@ export function PatientSignup({ focusOnArrival = false, initialEmail = '', signe
       sayRefusal(reason, 'We could not start your sign-up just now. Try again.')
     } finally {
       // Each security check is used once: a new one is needed for another attempt.
-      setTurnstileToken(null); setResetKey(value => value + 1); setBusy(false); stepFocus.focus()
+      setTurnstileToken(null); setResetKey(value => value + 1); release(); stepFocus.focus()
     }
   }
 
@@ -278,7 +282,7 @@ export function PatientSignup({ focusOnArrival = false, initialEmail = '', signe
     event.preventDefault()
     const fromField = sentFromField(event)
     if (busy || !challengeId || !codeComplete(code)) return
-    setBusy(true); clearMessages()
+    if (!hold()) return; clearMessages()
     let proved = verified
     try {
       if (!proved) { await api.enrollmentVerify(challengeId, code); proved = true; setVerified(true) }
@@ -290,12 +294,12 @@ export function PatientSignup({ focusOnArrival = false, initialEmail = '', signe
       else if (isHidApiError(reason) && (reason.code === 'OTP_INVALID' || reason.status === 422)) {
         setFieldErrors({ code: CODE_REFUSED }); setError(fromField ? CODE_REFUSED : null); setErrorAlert(true)
       } else sayRefusal(reason, 'We could not check the code just now. Try again.')
-    } finally { setBusy(false); stepFocus.focus() }
+    } finally { release(); stepFocus.focus() }
   }
 
   const sendCodeAgain = async () => {
     if (busy) return
-    setBusy(true); clearMessages()
+    if (!hold()) return; clearMessages()
     try {
       const sent = await api.enrollmentContact('email', details.email.trim())
       setChallengeId(sent.challengeId); setCode('')
@@ -307,7 +311,7 @@ export function PatientSignup({ focusOnArrival = false, initialEmail = '', signe
         const wait = Math.max(1, Math.ceil(retryAfterSeconds(reason) ?? 60))
         beginResendWait(wait); sayError(resendWaitText(wait))
       } else sayRefusal(reason, 'We could not send a new code just now. Try again.')
-    } finally { setBusy(false); stepFocus.focus() }
+    } finally { release(); stepFocus.focus() }
   }
 
   /** Fills in the name and email from a Google credential (as hid-1.0's prefillSignupWithGoogle). */
@@ -339,7 +343,7 @@ export function PatientSignup({ focusOnArrival = false, initialEmail = '', signe
    */
   const continueWithGoogle = async (idToken: string): Promise<void> => {
     if (!googleToken || busy) return
-    setBusy(true); clearMessages()
+    if (!hold()) return; clearMessages()
     try {
       const result = await api.googleExchange(idToken, googleToken, 'enroll')
       if ('actor' in result) { acceptGoogleSession(result); navigate('/', { replace: true }); return }
@@ -348,7 +352,7 @@ export function PatientSignup({ focusOnArrival = false, initialEmail = '', signe
       const existing = existingAccount(reason)
       if (existing) setAccountExists(existing)
       else fillFrom(idToken)
-    } finally { setGoogleToken(null); setGoogleResetKey(value => value + 1); setBusy(false) }
+    } finally { setGoogleToken(null); setGoogleResetKey(value => value + 1); release() }
   }
 
   const invalid = (field: Field) => fieldErrors[field] ? true as const : undefined
