@@ -11,9 +11,9 @@ export function UseCases() {
     <section className="bg-white py-16 sm:py-24" aria-label="Who it is for">
       <div className="page-wrap">
         <WordReveal as="h2" className="t-h2 max-w-[640px]" parts={[PROVIDER_USES.title]} />
-        <div className="mt-10 flex flex-col gap-5">
+        <div className="mt-6 flex flex-col">
           {PROVIDER_USES.items.map(item => (
-            <InView key={item.id} amount={0.2}>
+            <InView key={item.id} className="use-screen" amount={0.2}>
               <Mesh variant={item.mesh as 1 | 2 | 3} className="use-panel" pulse={false}>
                 <div className="use-copy">
                   <ul className="use-chips">{item.chips.map(chip => <li key={chip}>{chip}</li>)}</ul>

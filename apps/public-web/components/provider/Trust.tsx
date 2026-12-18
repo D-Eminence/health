@@ -7,7 +7,7 @@ import { WordReveal } from '@/components/motion/WordReveal'
 /** Patients stay in control: the approval screen, then the four controls behind it. */
 export function Trust() {
   return (
-    <section className="border-t border-line bg-white py-16 sm:py-24" aria-label="Patients stay in control">
+    <section className="trust-screen screen-section border-t border-line bg-white py-16 sm:py-20" aria-label="Patients stay in control">
       <div className="page-wrap grid gap-12 lg:grid-cols-2 lg:items-start lg:gap-16">
         <div className="flex flex-col gap-4">
           <WordReveal as="h2" className="t-h2" parts={[PROVIDER_TRUST.title]} />

@@ -1691,3 +1691,45 @@ h1.hero-title { overflow-wrap: break-word; }
 .health-footer { padding: 0; }
 .health-footer-wrap { margin-inline: 0; border-radius: 0 !important; padding-inline: calc(var(--rail) + 24px); }
 @media (min-width: 768px) { .health-footer-wrap { padding-inline: calc(var(--rail) + 44px); } }
+
+/* ===== One screen at a time (owner, 2026-12-19) =====
+   Each section, product block and facility panel fills the screen below the
+   navigation, with its content centred; scrolling settles gently on each one. */
+:root { --nav-h: 80px; --screen: calc(100svh - var(--nav-h)); }
+@media (min-width: 640px) { :root { --nav-h: 96px; } }
+html:has(.provider-hero) { scroll-snap-type: y proximity; scroll-padding-top: var(--nav-h); }
+.provider-hero, .product-block, .use-screen, .trust-screen, .screen-section { scroll-snap-align: start; scroll-snap-stop: normal; }
+
+/* Hero: words at the top, the dashboard fills what is left of the screen and is cut by its foot. */
+.provider-hero { display: flex; min-height: var(--screen); flex-direction: column; }
+.provider-hero .hero-wide-mesh { display: flex; min-height: 220px; flex: 1; flex-direction: column; }
+.provider-hero .hero-wide { flex: 1; aspect-ratio: auto; min-height: 0; }
+.provider-hero .hero-wide .snippet-inner { height: 100%; }
+
+/* Product blocks: one per screen */
+.product-block { min-height: var(--screen); align-content: center; padding-block: 24px; }
+@media (min-width: 1024px) { .product-block { padding-block: 32px; } }
+
+/* Facility panels: one per screen */
+.use-screen { display: flex; min-height: var(--screen); flex-direction: column; justify-content: center; padding-block: 12px; }
+.use-screen > .use-panel, .use-screen > * > .use-panel { flex: 1; }
+.use-screen .use-panel { display: grid; align-content: space-between; }
+@media (min-width: 1024px) { .use-screen .use-panel { align-content: stretch; align-items: end; } }
+
+/* Whole sections that fit in one screen */
+.screen-section { display: flex; min-height: var(--screen); flex-direction: column; justify-content: center; }
+@media (prefers-reduced-motion: reduce) { html:has(.provider-hero) { scroll-snap-type: none; } }
+.screen-section > .closing-rails { display: flex; flex: 1; }
+.screen-section .closing-panel { display: flex; flex: 1; align-items: center; justify-content: center; }
+/* No side lines down the page (owner, 2026-12-19). */
+main#main::before, main#main::after { content: none; }
+@media (min-width: 1024px) {
+  .product-block { grid-template-columns: 1.4fr 1fr; }
+  .product-block .scene { aspect-ratio: auto; height: calc(var(--screen) - 120px); max-height: 640px; min-height: 440px; }
+  .product-block .scene .scene-a { width: min(100%, 440px); }
+}
+/* Facility screens grow to fill their screen-sized panel */
+.use-screen .use-shot { aspect-ratio: auto; height: calc(var(--screen) * .46); }
+.use-screen .use-shot .snippet-image { width: 100%; height: auto; }
+@media (min-width: 1024px) { .use-screen .use-panel { grid-template-columns: .8fr 1.2fr; } .use-screen .use-shot { height: calc(var(--screen) - 150px); max-height: 620px; } }
+@media (max-width: 1023px) { .use-screen .use-shot .snippet-image { width: 170%; max-width: none; } }
