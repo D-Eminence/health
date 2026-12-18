@@ -7,8 +7,8 @@ import { WordReveal } from '@/components/motion/WordReveal'
 /** The last word: one panel on the blue mesh, one line, two actions. */
 export function ClosingPanel() {
   return (
-    <section aria-label="Get started" className="bg-white pb-6">
-      <div className="page-wrap">
+    <section aria-label="Get started" className="screen-section bg-white py-6">
+      <div className="closing-rails">
       <Mesh variant={2} className="closing-panel">
         <div className="flex flex-col items-center gap-4 px-5 text-center">
           <WordReveal as="h2" className="t-h2 closing-title" parts={[PROVIDER_CLOSING.title]} />

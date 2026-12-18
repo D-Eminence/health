@@ -50,7 +50,7 @@ export function PricingSection({ headingAs = 'h1' }: { headingAs?: 'h1' | 'h2' }
   }, new Map<PublicPrice['product_slug'], PublicPrice[]>())
 
   return (
-    <Section id="pricing" tone="plain" labelledBy="pricing-title" className="border-t border-line">
+    <Section id="pricing" tone="plain" labelledBy="pricing-title" className="screen-section border-t border-line">
       <div className="page-wrap">
         <div className="mx-auto flex max-w-[640px] flex-col items-center gap-3 text-center">
           <HeadingTag id="pricing-title" className="t-h2">{PRICING.title}</HeadingTag>
