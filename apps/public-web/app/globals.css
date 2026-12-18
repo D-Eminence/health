@@ -1687,3 +1687,7 @@ h1.hero-title { overflow-wrap: break-word; }
 .health-footer-column a { white-space: nowrap; }
 @media (min-width: 768px) { .health-footer-navigation { grid-template-columns: auto auto auto auto; justify-content: space-between; } }
 .closing-rails { margin-inline: var(--rail); }
+/* Footer runs the full width of the screen (owner, 2026-12-19); its content lines up with the page rails. */
+.health-footer { padding: 0; }
+.health-footer-wrap { margin-inline: 0; border-radius: 0 !important; padding-inline: calc(var(--rail) + 24px); }
+@media (min-width: 768px) { .health-footer-wrap { padding-inline: calc(var(--rail) + 44px); } }
