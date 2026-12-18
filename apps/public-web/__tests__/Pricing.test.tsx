@@ -19,9 +19,9 @@ describe('PricingSection', () => {
     render(<PricingSection />)
 
     expect(await screen.findByText('Contact sales')).toBeDefined()
-    expect(screen.getByText('Health ID EHR')).toBeDefined()
+    expect(screen.getByText('EHR System')).toBeDefined()
     expect(screen.queryByText('₦50,000')).toBeNull()
-    expect(screen.getByRole('link', { name: 'Setup Your Facility' }).getAttribute('href'))
+    expect(screen.getByRole('link', { name: 'Set up your facility' }).getAttribute('href'))
       .toBe('/provider/apply?product=ehr')
   })
 
@@ -45,7 +45,7 @@ describe('PricingSection', () => {
     ])
     render(<PricingSection />)
     expect((await screen.findByRole('link', { name: 'Book a demo' })).getAttribute('href')).toBe('#demo')
-    expect(screen.getByRole('link', { name: 'Setup Your Facility' }).getAttribute('href'))
+    expect(screen.getByRole('link', { name: 'Set up your facility' }).getAttribute('href'))
       .toBe('/provider/apply?product=pharmacy')
   })
 })

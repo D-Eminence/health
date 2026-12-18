@@ -88,7 +88,7 @@ describe('the public site’s staff links', () => {
     ['pharmacy', 'https://pharmacy.healthidentitydirectory.com/provider/enroll?product=pharmacy'],
     [null, 'https://ehr.healthidentitydirectory.com/provider/enroll'],
     ['api', 'https://ehr.healthidentitydirectory.com/provider/enroll'],
-  ])('“Setup Your Facility” for %s opens %s at once', async (product, href) => {
+  ])('“Set up your facility” for %s opens %s at once', async (product, href) => {
     await deployedAs('production')
     if (product) navigation.params = new URLSearchParams({ product })
     const replace = vi.fn()

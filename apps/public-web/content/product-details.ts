@@ -121,7 +121,7 @@ export const PRODUCT_DETAILS: readonly ProductDetail[] = [
     eyebrow: "Clinical operations",
     title: "Move your clinical operations beyond paper and fragmented records.",
     sub: "Give authorised teams one connected workspace to manage patient records, clinical workflows, and care from one place.",
-    cta: "Setup Your Facility",
+    cta: "Set up your facility",
     dash: "Clinical dashboard",
     metrics: [
       { label: "Encounters", value: "18", footLabel: "Completed", footValue: "9", tone: "neutral" },
@@ -174,7 +174,7 @@ export const PRODUCT_DETAILS: readonly ProductDetail[] = [
     eyebrow: "Diagnostics",
     title: "One connected workspace for your entire laboratory.",
     sub: "Manage laboratory tests and verified results for authorised care workflows. From test requests and sample collection to result verification and patient records, run your laboratory in one secure, connected system.",
-    cta: "Setup Your Facility",
+    cta: "Set up your facility",
     dash: "Laboratory dashboard",
     metrics: [
       { label: "Tests today", value: "84", footLabel: "Completed", footValue: "51", tone: "neutral" },
@@ -229,7 +229,7 @@ export const PRODUCT_DETAILS: readonly ProductDetail[] = [
     eyebrow: "Prescription dispensing",
     title: "Manage your pharmacy. Keep every medication connected.",
     sub: "Receive prescription work items, record dispensing and reversals, and keep medication activity connected to the patient under authorised care workflows.",
-    cta: "Setup Your Facility",
+    cta: "Set up your facility",
     dash: "Pharmacy dashboard",
     metrics: [
       { label: "Prescriptions today", value: "46", footLabel: "Dispensed", footValue: "31", tone: "neutral" },
@@ -349,7 +349,7 @@ export const PRODUCT_DETAILS: readonly ProductDetail[] = [
     eyebrow: "Legacy digitisation",
     title: "Don’t leave decades of patient history in filing cabinets.",
     sub: "Create OCR jobs for clinical documents, review extracted information, confirm the patient and publish validated information under applicable access controls.",
-    cta: "Setup Your Facility",
+    cta: "Set up your facility",
     dash: "Migration dashboard",
     metrics: [
       { label: "OCR jobs", value: "12", footLabel: "Processed", footValue: "8", tone: "neutral" },

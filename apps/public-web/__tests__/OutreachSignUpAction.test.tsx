@@ -72,7 +72,7 @@ describe('the outreach product page’s main action', () => {
 
     expect(screen.queryByText(/book a demo/i)).toBeNull()
     expect(screen.queryByTestId('demo-dialog')).toBeNull()
-    expect(screen.queryByText('Setup Your Facility')).toBeNull()
+    expect(screen.queryByText('Set up your facility')).toBeNull()
     expect(screen.queryByText('Run an outreach campaign')).toBeNull()
     for (const link of screen.getAllByRole('link', { hidden: true })) {
       expect(link.getAttribute('href')).not.toBe('#demo')

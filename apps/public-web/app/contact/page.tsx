@@ -7,6 +7,7 @@ import { BackToTop } from '@/components/shared/BackToTop'
 import { HeroDemoButton } from '@/components/shared/HeroDemoButton'
 import { CONTACT_PAGE } from '@/content/pages'
 import { DEMO_INBOX } from '@/lib/demo-request'
+import { CopyEmail } from '@/components/shared/CopyEmail'
 
 export const metadata: Metadata = {
   title: CONTACT_PAGE.title,
@@ -55,12 +56,7 @@ export default function ContactPage() {
                 <p className="text-[15px]/relaxed text-muted">
                   Prefer to write to us? Email the team directly.
                 </p>
-                <a
-                  href={`mailto:${DEMO_INBOX}`}
-                  className="mt-auto font-semibold text-brand hover:text-brand-dark"
-                >
-                  {DEMO_INBOX}
-                </a>
+                <CopyEmail email={DEMO_INBOX} className="mt-auto" />
               </Card>
             </div>
 

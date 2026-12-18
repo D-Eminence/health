@@ -13,7 +13,7 @@ export const APPLICATION_PRODUCTS = [
 
 export type ApplicationProductCode = (typeof APPLICATION_PRODUCTS)[number]['code']
 
-export const PROVIDER_SETUP_CTA = 'Setup Your Facility'
+export const PROVIDER_SETUP_CTA = 'Set up your facility'
 
 export function isApplicationProduct(value: string): value is ApplicationProductCode {
   return APPLICATION_PRODUCTS.some(product => product.code === value)

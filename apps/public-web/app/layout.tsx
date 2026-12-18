@@ -23,8 +23,9 @@ import { WebAnalytics } from './WebAnalytics'
  * `Forum` is the display face from the approved design, used for the About
  * page's approach labels. `Inter` sets the product illustrations: the sample
  * dashboards' headings and figures, and the Preview tag in the patient
- * access-request example. The site's running text uses --font-sans from
- * @hid/ui. Every consumer reads the CSS variables rather than a hard-coded
+ * access-request example. The site's running text is Inter too: globals.css points
+ * --font-sans at it (and --font-display at Forum), since @hid/ui's tokens name a face
+ * this site does not load. Every consumer reads the CSS variables rather than a hard-coded
  * family name. While a face loads, the page shows Arial adjusted to that
  * face's metrics (as next/font/google chose for both), which keeps the layout
  * shift small when the face swaps in.
@@ -42,11 +43,8 @@ const forum = localFont({
 // Declaring it at exactly 400, 500 and 600, rather than as a 400-600 range,
 // keeps how other weights resolve: a 550 or 650 rule renders at 600, as before.
 const inter = localFont({
-  src: [
-    { path: './fonts/inter/inter-latin-wght-normal.woff2', weight: '400', style: 'normal' },
-    { path: './fonts/inter/inter-latin-wght-normal.woff2', weight: '500', style: 'normal' },
-    { path: './fonts/inter/inter-latin-wght-normal.woff2', weight: '600', style: 'normal' },
-  ],
+  // One variable file covers every weight the site sets (400 to 700).
+  src: [{ path: './fonts/inter/inter-latin-wght-normal.woff2', weight: '100 900', style: 'normal' }],
   variable: '--font-inter',
   display: 'swap',
   adjustFontFallback: 'Arial',
