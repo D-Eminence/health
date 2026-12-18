@@ -1733,3 +1733,9 @@ main#main::before, main#main::after { content: none; }
 .use-screen .use-shot .snippet-image { width: 100%; height: auto; }
 @media (min-width: 1024px) { .use-screen .use-panel { grid-template-columns: .8fr 1.2fr; } .use-screen .use-shot { height: calc(var(--screen) - 150px); max-height: 620px; } }
 @media (max-width: 1023px) { .use-screen .use-shot .snippet-image { width: 170%; max-width: none; } }
+/* Flat navigation: no box, it sits on the page */
+.health-site-header nav { border: 0 !important; border-radius: 0 !important; background: transparent !important; }
+.health-site-header { transition: box-shadow .2s ease; }
+.health-site-header[data-scrolled] { box-shadow: 0 1px 0 var(--color-line); }
+:root { --nav-h: 68px; }
+@media (min-width: 640px) { :root { --nav-h: 76px; } }
