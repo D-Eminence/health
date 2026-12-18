@@ -147,7 +147,7 @@ export default function AboutPage() {
         <span className="about-caption">The goal is simple</span><p className="about-vision-brand">One Identity.<br />Connected Records.<br />Better Care.</p>
       </div></Wrap></Section>
 
-      <Section id="about-cta" rhythm="tight"><Wrap><CtaBand title="Build a more connected healthcare operation." lede="Whether you’re moving from paper, replacing fragmented tools, adding a laboratory or pharmacy system, or connecting an existing healthcare product, Health ID gives you a path forward." primary={{ label: 'Setup Your Facility', href: ROUTES.providerApplication }} secondary={{ label: 'Explore Health ID', href: '/products' }} /></Wrap></Section>
+      <Section id="about-cta" rhythm="tight"><Wrap><CtaBand title="Build a more connected healthcare operation." lede="Whether you’re moving from paper, replacing fragmented tools, adding a laboratory or pharmacy system, or connecting an existing healthcare product, Health ID gives you a path forward." primary={{ label: 'Set up your facility', href: ROUTES.providerApplication }} secondary={{ label: 'Explore Health ID', href: '/products' }} /></Wrap></Section>
       </div>
     </main>
     <SiteFooter /><BackToTop /><DemoDialog />

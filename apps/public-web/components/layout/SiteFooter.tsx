@@ -52,6 +52,7 @@ export function SiteFooter(_: SiteFooterProps) {
   return (
     <footer className="health-footer">
       <Wrap className="health-footer-wrap">
+        <p className="health-footer-statement">One Identity. Connected Records. Better Care.</p>
         <div className="health-footer-intro">
           <div className="health-footer-brand">
             <Logo variant="full" />
@@ -78,7 +79,7 @@ export function SiteFooter(_: SiteFooterProps) {
 
         <div className="health-footer-bottom">
           <p>© 2026 Health Identity Directory Technologies Ltd. All rights reserved.</p>
-          <p className="health-footer-tagline">One Identity. Connected Records. Better Care.</p>
+          
           <Link href={ROUTES.chooser}>Change your experience <span aria-hidden="true">↗</span></Link>
         </div>
       </Wrap>

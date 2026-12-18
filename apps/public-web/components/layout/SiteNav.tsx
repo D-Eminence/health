@@ -6,7 +6,6 @@ import { ProductDashboard } from '@/components/shared/ProductDashboard'
 import { findProductDetail } from '@/content/product-details'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { HugeiconsIcon } from '@hugeicons/react'
-import ArrowReloadHorizontalIcon from '@hugeicons/core-free-icons/ArrowReloadHorizontalIcon'
 import ChevronDownIcon from '@hugeicons/core-free-icons/ChevronDownIcon'
 import { EASE_OUT } from '@/lib/ease'
 import { SharedLayoutBg } from '@/components/motion/shared-layout-bg'
@@ -158,6 +157,8 @@ export function SiteNav({ entries, signInHref, signInLabel, action, audience }: 
   }, [menuOpen])
 
   return (
+    <>
+    <AudienceBar audience={audience} />
     <div className="health-site-header sticky top-0 z-50 isolate px-3 pt-3 sm:px-5 sm:pt-5">
       <AnimatePresence initial={false}>
         {megaOpen ? <motion.div
@@ -183,7 +184,6 @@ export function SiteNav({ entries, signInHref, signInLabel, action, audience }: 
       >
         <div className="flex shrink-0 items-center gap-2">
           <Logo />
-          <AudienceSwitch audience={audience} />
         </div>
 
         <div className="ml-auto hidden shrink-0 items-center gap-5 whitespace-nowrap min-[1120px]:flex xl:gap-6">
@@ -320,23 +320,41 @@ export function SiteNav({ entries, signInHref, signInLabel, action, audience }: 
         </AnimatePresence>
       </div>
     </div>
+    </>
   )
 }
 
-function AudienceSwitch({ audience }: { audience: 'patient' | 'provider' }) {
-  const isPatient = audience === 'patient'
-  const destination = isPatient ? '/providers' : '/patients'
-  const label = isPatient ? 'Switch to healthcare providers' : 'Switch to patients'
-
+/**
+ * The audience bar above the navigation: two plain choices, patients and
+ * providers (owner, 2026-12-18). On a phone it splits the top of the screen into
+ * two equal halves; wider, the two sit side by side at the start of the page.
+ * It scrolls away with the page; the navigation below it stays.
+ */
+function AudienceBar({ audience }: { audience: 'patient' | 'provider' }) {
+  const items = [
+    { id: 'patient', label: 'For patients', href: '/patients' },
+    { id: 'provider', label: 'For providers', href: '/providers' },
+  ] as const
   return (
-    <Link
-      href={destination}
-      aria-label={label}
-      title={label}
-      className="group grid h-9 w-9 place-items-center rounded-full border border-line bg-white/60 text-muted transition-colors hover:border-brand hover:bg-brand-tint hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-    >
-      <HugeiconsIcon icon={ArrowReloadHorizontalIcon} size={17} strokeWidth={1.8} aria-hidden />
-    </Link>
+    <div className="health-audience-bar border-b border-line bg-surface-sunk">
+      <ul className="mx-auto grid w-full max-w-[1180px] grid-cols-2 sm:flex sm:gap-6 sm:px-5">
+        {items.map(item => {
+          const current = item.id === audience
+          return (
+            <li key={item.id} className="flex">
+              <Link
+                href={item.href}
+                aria-current={current ? 'page' : undefined}
+                data-current={current}
+                className="health-audience-link"
+              >
+                {item.label}
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
 }
 
@@ -586,7 +604,7 @@ export function ProviderNav({ preserveDemoAction = false, applicationProduct, si
       signInLabel="Sign in"
       action={primaryAction ?? (preserveDemoAction
         ? { label: 'Book a demo', href: '#demo' }
-        : { label: 'Setup Your Facility', href: providerApplicationHref(applicationProduct) })}
+        : { label: 'Set up your facility', href: providerApplicationHref(applicationProduct) })}
       audience="provider"
     />
   )

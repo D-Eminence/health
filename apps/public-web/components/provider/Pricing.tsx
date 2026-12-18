@@ -1,20 +1,20 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Card, Display, Section, SectionHeader, TextLink, Wrap } from '@hid/ui'
+import { Section, TextLink } from '@hid/ui'
 import { HeroDemoButton } from '@/components/shared/HeroDemoButton'
 import { PRICING } from '@/content/provider'
 import { formatPublicPrice, readPublicPrices, type PublicPrice } from '@/lib/commercial-api'
 import { isApplicationProduct, providerApplicationHref, PROVIDER_SETUP_CTA } from '@/lib/provider-application'
 
 const PRODUCT_NAMES: Record<PublicPrice['product_slug'], string> = {
-  identity: 'Health ID Identity',
-  ehr: 'Health ID EHR',
-  laboratory: 'Health ID Laboratory',
-  pharmacy: 'Health ID Pharmacy',
-  migrate: 'Health ID Migrate',
-  outreach: 'Health ID Outreach',
-  api: 'Health ID API',
+  identity: 'Health ID',
+  ehr: 'EHR System',
+  laboratory: 'Laboratory System',
+  pharmacy: 'Pharmacy System',
+  migrate: 'Records Migration',
+  outreach: 'Community Outreach',
+  api: 'API Integration',
 }
 
 function contextLabel(context: string): string {
@@ -26,6 +26,7 @@ function periodLabel(price: PublicPrice): string {
 }
 
 export function PricingSection({ headingAs = 'h1' }: { headingAs?: 'h1' | 'h2' }) {
+  const HeadingTag = headingAs
   const [prices, setPrices] = useState<PublicPrice[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [version, setVersion] = useState(0)
@@ -49,13 +50,15 @@ export function PricingSection({ headingAs = 'h1' }: { headingAs?: 'h1' | 'h2' }
   }, new Map<PublicPrice['product_slug'], PublicPrice[]>())
 
   return (
-    <Section id="pricing" tone="sunk" labelledBy="pricing-title">
-      <Wrap>
-        <SectionHeader eyebrow={PRICING.eyebrow} id="pricing-title" title={PRICING.title}
-          lede={PRICING.lede} as={headingAs} />
+    <Section id="pricing" tone="plain" labelledBy="pricing-title" className="border-t border-line">
+      <div className="page-wrap">
+        <div className="mx-auto flex max-w-[640px] flex-col items-center gap-3 text-center">
+          <HeadingTag id="pricing-title" className="t-h2">{PRICING.title}</HeadingTag>
+          <p className="t-lede">{PRICING.lede}</p>
+        </div>
 
         {error ? (
-          <div role="alert" className="mx-auto mt-9 max-w-xl rounded-(--radius-card) border border-line-strong bg-surface p-6 text-center">
+          <div role="alert" className="price-note">
             <p className="text-sm text-muted">{error}</p>
             <button type="button" onClick={retry} className="mt-3 font-semibold text-brand underline">Try again</button>
           </div>
@@ -71,21 +74,21 @@ export function PricingSection({ headingAs = 'h1' }: { headingAs?: 'h1' | 'h2' }
           <ul className="mx-auto mt-10 grid max-w-[1080px] gap-5 md:grid-cols-2 xl:grid-cols-3">
             {[...(grouped?.entries() ?? [])].map(([slug, rows]) => (
               <li key={slug} className="flex">
-                <Card glass className="flex flex-1 flex-col gap-5 p-7">
-                  <Display as="h3" size="sm">{PRODUCT_NAMES[slug]}</Display>
-                  <ul className="flex flex-col gap-4 border-t border-line pt-4">
+                <div className="price-card">
+                  <h3 className="price-name">{PRODUCT_NAMES[slug]}</h3>
+                  <ul className="price-rows">
                     {rows.map(price => (
                       <li key={price.context} className="flex flex-col gap-1">
-                        <span className="text-xs font-semibold uppercase tracking-wide text-faint">{contextLabel(price.context)}</span>
-                        <span className="text-xl font-semibold text-ink">{formatPublicPrice(price)}</span>
+                        <span className="price-context">{contextLabel(price.context)}</span>
+                        <span className="price-amount">{formatPublicPrice(price)}</span>
                         {periodLabel(price) ? <span className="text-sm text-muted">{periodLabel(price)}</span> : null}
                       </li>
                     ))}
                   </ul>
                   {isApplicationProduct(slug)
-                    ? <HeroDemoButton href={providerApplicationHref(slug)} className="mt-auto w-full">{PROVIDER_SETUP_CTA}</HeroDemoButton>
-                    : <HeroDemoButton className="mt-auto w-full">Book a demo</HeroDemoButton>}
-                </Card>
+                    ? <HeroDemoButton href={providerApplicationHref(slug)} className="mt-auto self-start">{PROVIDER_SETUP_CTA}</HeroDemoButton>
+                    : <HeroDemoButton className="mt-auto self-start">Book a demo</HeroDemoButton>}
+                </div>
               </li>
             ))}
           </ul>
@@ -93,10 +96,9 @@ export function PricingSection({ headingAs = 'h1' }: { headingAs?: 'h1' | 'h2' }
 
         <div className="mx-auto mt-8 flex max-w-[720px] flex-col items-center gap-3 text-center">
           <p className="text-[15px] text-muted">{PRICING.enterprise}</p>
-          <TextLink href="#demo">{PRICING.enterpriseAction} <span aria-hidden="true">&rarr;</span></TextLink>
-          <p className="mt-2 text-[13px]/relaxed text-faint">{PRICING.footnote}</p>
+          <TextLink href="#demo">{PRICING.enterpriseAction}</TextLink>
         </div>
-      </Wrap>
+      </div>
     </Section>
   )
 }

@@ -1,4 +1,5 @@
 import { Card, Section, SectionHeader, Wrap } from '@hid/ui'
+import { CopyEmail } from '@/components/shared/CopyEmail'
 import { ProviderNav } from '@/components/layout/SiteNav'
 import { SiteFooter } from '@/components/layout/SiteFooter'
 import { BackToTop } from '@/components/shared/BackToTop'
@@ -77,7 +78,7 @@ function Notice({ id, notice }: { id: string; notice: LegalNotice }) {
           <h3 id={`${id}-contact`} className="text-[16px] font-semibold text-ink">{notice.contact.title}</h3>
           {first && <p className="mt-3 text-[15px]/relaxed text-muted">{first}</p>}
           <ul className="mt-3 list-disc space-y-1.5 pl-6 text-[15px]/relaxed text-muted">
-            <li>Email: <a href={`mailto:${dpo.email}`} className="font-semibold text-brand">{dpo.email}</a></li>
+            <li>Email: <CopyEmail email={dpo.email} /></li>
             <li>Phone: <a href={`tel:${dpo.phone}`} className="font-semibold text-brand">{dpo.phone}</a></li>
           </ul>
           {rest.map(paragraph => <p key={paragraph} className="mt-3 text-[15px]/relaxed text-muted">{paragraph}</p>)}

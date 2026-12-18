@@ -5,16 +5,17 @@ import { DemoDialog } from '@/components/shared/DemoDialog'
 import { BackToTop } from '@/components/shared/BackToTop'
 import { ProviderHero } from '@/components/provider/Hero'
 import { TrustStrip } from '@/components/provider/TrustStrip'
-import { ProductsSection } from '@/components/provider/Products'
+import { ProductBlocks } from '@/components/provider/ProductBlocks'
+import { UseCases } from '@/components/provider/UseCases'
+import { Trust } from '@/components/provider/Trust'
+import { ClosingPanel } from '@/components/provider/ClosingPanel'
 import { PricingSection } from '@/components/provider/Pricing'
-import { ProviderClosing } from '@/components/provider/Closing'
-import { ROUTES } from '@/content/site'
 import { EarnBand } from '@/components/referral/EarnBand'
 
 export const metadata: Metadata = {
   title: 'For healthcare providers',
   description:
-    'One connected healthcare platform for patient identity, electronic health records, laboratory, pharmacy and outreach, with legacy record migration built in.',
+    "One Health ID that carries each patient's records from your clinic to the lab to the pharmacy. EHR, lab, pharmacy, outreach and records migration in one system.",
 }
 
 /**
@@ -41,17 +42,12 @@ export default function ProvidersPage() {
       <main id="main">
         <ProviderHero />
         <TrustStrip />
-        <ProductsSection />
+        <ProductBlocks />
+        <UseCases />
+        <Trust />
         <PricingSection headingAs="h2" />
         <EarnBand />
-        <ProviderClosing
-          title="Get in touch."
-          lede="Talk with the Health ID team about connecting your healthcare operations."
-          primary="Setup Your Facility"
-          primaryHref={ROUTES.providerApplication}
-          secondary="Contact us"
-          secondaryHref={ROUTES.contact}
-        />
+        <ClosingPanel />
       </main>
       <SiteFooter cta />
       <BackToTop />

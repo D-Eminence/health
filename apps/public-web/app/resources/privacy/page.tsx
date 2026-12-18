@@ -5,6 +5,7 @@ import { SiteFooter } from '@/components/layout/SiteFooter'
 import { DemoDialog } from '@/components/shared/DemoDialog'
 import { BackToTop } from '@/components/shared/BackToTop'
 import { PRIVACY_PAGE } from '@/content/pages'
+import { CopyEmail } from '@/components/shared/CopyEmail'
 import { DEMO_INBOX } from '@/lib/demo-request'
 
 export const metadata: Metadata = {
@@ -47,10 +48,7 @@ export default function PrivacyPage() {
 
             <p className="mx-auto mt-8 max-w-[680px] text-center text-[15px] text-muted">
               {PRIVACY_PAGE.contactNote}{' '}
-              <a href={`mailto:${DEMO_INBOX}`} className="font-semibold text-brand">
-                {DEMO_INBOX}
-              </a>
-              .
+              <CopyEmail email={DEMO_INBOX} />
             </p>
           </Wrap>
         </Section>

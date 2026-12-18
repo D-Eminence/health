@@ -1,48 +1,40 @@
-import { Eyebrow, Wrap } from '@hid/ui'
-import { PROVIDER_HERO } from '@/content/provider'
+import Image from 'next/image'
+import { PROVIDER_HERO, PROVIDER_HERO_VIEW } from '@/content/provider'
 import { HeroDemoButton } from '@/components/shared/HeroDemoButton'
 import { ROUTES } from '@/content/site'
-import { FacilityDashboard } from './FacilityDashboard'
+import { InView } from '@/components/motion/InView'
+import { Mesh } from './Scenes'
+import { WordReveal } from '@/components/motion/WordReveal'
 
 /**
- * The provider hero.
- *
- * No video: the product preview carries this hero. The surrounding surface is
- * intentionally quiet so the first decision remains easy to scan.
- *
- * The wash is static and decorative: it must never move against the dashboard,
- * which is the one thing on this screen worth looking at.
+ * The provider hero (owner's reference, 2026-12-18): the promise centred over the
+ * Health ID mark grid, two actions on a hairline, a dotted rule, then the real EHR
+ * home of the demo hospital set wide between the page rails. The dashboard rises
+ * in once; two parts of it glow softly twice.
  */
 export function ProviderHero() {
   return (
-    <section className="relative isolate overflow-hidden bg-inverse-surface">
-
-      <Wrap className="relative pt-16 pb-0 sm:pt-20">
-        <div className="flex flex-col items-center gap-6 text-center">
-          <Eyebrow tone="inverse">
-            {PROVIDER_HERO.eyebrow}
-          </Eyebrow>
-
-          <h1 className="font-display text-[clamp(2.4375rem,4vw,3rem)] leading-[1.06] font-normal tracking-[-0.03em] text-balance text-white">
-            {PROVIDER_HERO.headline}
-            <br className="hidden sm:block" />{' '}
-            <span className="text-brand">{PROVIDER_HERO.headlineAccent}</span>
-          </h1>
-
-          <p className="max-w-[660px] text-[15px]/[1.45] text-white/72">{PROVIDER_HERO.lede}</p>
-
-          <div className="mt-2 flex flex-wrap items-center justify-center gap-3">
-            <HeroDemoButton href={ROUTES.providerApplication}>{PROVIDER_HERO.primary}</HeroDemoButton>
-          </div>
+    <section className="provider-hero relative isolate overflow-hidden bg-white">
+      <div className="page-wrap flex flex-col items-center gap-5 pt-14 text-center sm:pt-20">
+        <WordReveal as="h1" className="t-h1 hero-title" step={0.06} parts={[PROVIDER_HERO.headline + ' ', { text: PROVIDER_HERO.headlineAccent, className: 'text-metal hero-accent' }]} />
+        <WordReveal className="t-lede max-w-[560px]" step={0.02} delay={0.7} parts={[PROVIDER_HERO.lede]} />
+      </div>
+      <div className="hero-actions-rule">
+        <div className="button-pair">
+          <HeroDemoButton href={ROUTES.providerApplication}>{PROVIDER_HERO.primary}</HeroDemoButton>
+          <HeroDemoButton href="#demo" variant="secondary">{PROVIDER_HERO.secondary}</HeroDemoButton>
         </div>
-      </Wrap>
-
-      {/* The product preview is the hero's concrete proof point. */}
-      <Wrap className="relative mt-14 sm:mt-16">
-        <div className="hero-dashboard hero-product-stage provider-hero-dashboard mx-auto max-w-[1160px]">
-          <FacilityDashboard />
+      </div>
+      <div className="hero-dotted" aria-hidden="true" />
+      <Mesh variant={1} className="hero-wide-mesh">
+      <InView className="hero-wide" amount={0.08}>
+        <div className="snippet-inner">
+          <Image {...PROVIDER_HERO_VIEW.image} sizes="(min-width: 1180px) 1180px, 100vw" priority className="snippet-image" />
+          <span aria-hidden="true" className="snippet-box" style={{ left: '20.4%', top: '23.6%', width: '25.8%', height: '18.4%', '--spot-delay': '1.2s' } as React.CSSProperties} />
+          <span aria-hidden="true" className="snippet-box" style={{ left: '20.4%', top: '81.6%', width: '50.4%', height: '6.8%', '--spot-delay': '1.6s' } as React.CSSProperties} />
         </div>
-      </Wrap>
+      </InView>
+      </Mesh>
     </section>
   )
 }

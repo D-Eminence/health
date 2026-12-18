@@ -3,7 +3,7 @@ import { Suspense } from 'react'
 import { ProviderApplyRedirect } from './ProviderApplyRedirect'
 
 export const metadata: Metadata = {
-  title: 'Setup Your Facility',
+  title: 'Set up your facility',
   description: 'Apply for Health ID EHR, Migrate, Laboratory, or Pharmacy access for your facility.',
 }
 
