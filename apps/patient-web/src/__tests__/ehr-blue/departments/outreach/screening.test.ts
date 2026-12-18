@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   bmiOf, bothChanged, checkScreening, fieldNamedIn, medicineRow, mergeOnto, NOTHING_RECORDED, parseNumber, rebaseInput, screeningForm, type ScreeningForm,
+  withUnfinishedLeftOut,
 } from '../../../../ehr-blue/departments/outreach/screening'
 
 /* The health checks' own rules, as outreach-api 0118 checks them. Fictional values only. */
@@ -56,11 +57,18 @@ describe('checkScreening', () => {
       expect(checkScreening(form(changes)).errors).toEqual({})
     })
 
-  it('takes a blood sugar reading without fasting or random, in its unit (mmol/L until another is chosen) and range, and sends neither without a reading', () => {
-    // Owner, 17 Dec 2026: nothing left empty stops a save. The timing is then not known; the unit is chosen already.
-    expect(checkScreening(form({ glucoseValue: '5.6' }))).toMatchObject({ errors: {}, input: { glucoseValue: 5.6, glucoseUnit: 'mmol/L', glucoseTiming: null } })
-    // A unit left empty by an earlier build: only that part is marked.
-    expect(checkScreening(form({ glucoseValue: '5.6', glucoseUnit: '' })).errors).toEqual({ glucoseUnit: 'Choose the unit of the blood sugar reading.' })
+  it('takes a blood sugar reading without fasting or random, in the unit chosen and its range, and sends neither without a reading', () => {
+    // Owner, 17 Dec 2026: nothing left empty stops a save. The timing is then not known.
+    expect(form({}).glucoseUnit).toBe('')
+    expect(checkScreening(form({ glucoseValue: '5.6', glucoseUnit: 'mmol/L' })))
+      .toMatchObject({ errors: {}, input: { glucoseValue: 5.6, glucoseUnit: 'mmol/L', glucoseTiming: null } })
+    // No unit is preselected (the clinical lead, hid-system#258, 17 Dec 2026): a reading typed without one means nothing
+    // alone (a mg/dL meter's 30 is a severe low, 30 mmol/L a very high), so only that part is marked, and Save leaves it
+    // out (withUnfinishedLeftOut, on every save path).
+    const noUnit = checkScreening(form({ glucoseValue: '30', pulseBpm: '72' }))
+    expect(noUnit.errors).toEqual({ glucoseUnit: 'Choose the unit of the blood sugar reading.' })
+    expect(withUnfinishedLeftOut(noUnit.input, noUnit.errors, null).input)
+      .toMatchObject({ pulseBpm: 72, glucoseValue: null, glucoseUnit: null, glucoseTiming: null })
     expect(checkScreening(form({ glucoseValue: '41', glucoseUnit: 'mmol/L', glucoseTiming: 'random' })).errors.glucoseValue)
       .toBe('Enter a reading from 1.0 to 40.0 mmol/L.')
     expect(checkScreening(form({ glucoseValue: '17', glucoseUnit: 'mg/dL', glucoseTiming: 'random' })).errors.glucoseValue)
@@ -137,13 +145,25 @@ describe('the helpers', () => {
  * their bottom one, and only a true clash is said or kept to check.
  */
 describe('merging two stations’ checks', () => {
-  it('keeps a blood sugar typed with the default unit whole against another station’s mg/dL reading', () => {
+  it('keeps a blood sugar typed in mmol/L whole against another station’s mg/dL reading', () => {
     const theirs = form({ glucoseValue: '100', glucoseUnit: 'mg/dL' })
-    const mine = form({ glucoseValue: '20.0' })
-    expect(mine.glucoseUnit).toBe('mmol/L')
+    const mine = form({ glucoseValue: '20.0', glucoseUnit: 'mmol/L' })
     const merged = mergeOnto(theirs, mine, empty).form
     expect([merged.glucoseValue, merged.glucoseUnit]).toEqual(['20.0', 'mmol/L'])
     expect(bothChanged(theirs, mine, empty)).toEqual(['glucoseValue'])
+  })
+
+  it('never puts a blood sugar typed without its unit over another station’s reading', () => {
+    // The clinical lead, hid-system#258, 17 Dec 2026: with no unit chosen the reading is marked and left out of the
+    // save, so their 100 mg/dL stays as Outreach holds it.
+    const theirs = form({ glucoseValue: '100', glucoseUnit: 'mg/dL' })
+    const mine = form({ glucoseValue: '30' })
+    const merged = mergeOnto(theirs, mine, empty).form
+    const checked = checkScreening(merged)
+    expect(checked.errors).toEqual({ glucoseUnit: 'Choose the unit of the blood sugar reading.' })
+    const theirsSaved = checkScreening(theirs).input
+    expect(withUnfinishedLeftOut(checked.input, checked.errors, theirsSaved).input)
+      .toMatchObject({ glucoseValue: 100, glucoseUnit: 'mg/dL' })
   })
 
   it('keeps a blood pressure pair whole when only one number was changed here', () => {

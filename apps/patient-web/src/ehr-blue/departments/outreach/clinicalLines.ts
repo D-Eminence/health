@@ -32,8 +32,10 @@ import type { OutreachCholesterolUnit, OutreachGlucoseUnit, OutreachMeterLimit, 
  *   years) is in SensitiveTests.tsx, "More results waiting to send" beside a name in sensitiveQueue.ts, the notice's
  *   words in outreachTerms.ts, and the export's genotype in outreachExport.ts.
  *
- * A blood sugar or cholesterol reading is judged in the unit the form preselects (mmol/L) until another is chosen (owner,
- * 17 Dec 2026: nothing left empty stops a save, so a reading never lacks its unit), and without fasting or random.
+ * A cholesterol reading is judged in the unit the form preselects (mmol/L) until another is chosen (owner, 17 Dec 2026:
+ * nothing left empty stops a save, so a reading never lacks its unit). A blood sugar is judged only in the unit chosen for
+ * it: none is preselected (the clinical lead, hid-system#258, 17 Dec 2026), so a reading typed without one gets no
+ * advice. Both are judged without fasting or random.
  *
  * Age is the registration's, in whole years (0 is under 1 year: months are not known). An age not known is taken as an
  * adult's. Sex is the registration's: a line that differs by sex uses the man's (the higher) when sex is not known, so

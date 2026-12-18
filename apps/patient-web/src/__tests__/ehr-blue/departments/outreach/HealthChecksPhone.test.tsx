@@ -105,10 +105,12 @@ describe('M4: what a save came to, beside Save', () => {
     await waitFor(() => expect(saveButton()).toBeTruthy())
     type(/^Pulse/, '72')
     type(/top number/, '120')
+    choose(/^Unit/, 'mmol/L')
     type(/^Reading/, '5.6')
     await press(saveButton())
     await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
-    // One blood pressure number is not saved on its own (the rest is, a reading with no unit included since 17 Dec).
+    // One blood pressure number is not saved on its own; the rest is (a blood sugar with its unit chosen: none is
+    // preselected, hid-system#258, 17 Dec 2026).
     const text = savedExceptText(['blood pressure'])
     expect(text).toBe('Health checks saved, except blood pressure. 1 part was left out. Finish what is marked in red and save again, or leave it.')
     expect(await within(bar()).findByText(text)).toBeTruthy()
