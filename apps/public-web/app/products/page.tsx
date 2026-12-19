@@ -1,11 +1,11 @@
 import type { Metadata } from 'next'
-import { Section, SectionHeader, Wrap } from '@hid/ui'
 import { ProviderNav } from '@/components/layout/SiteNav'
 import { SiteFooter } from '@/components/layout/SiteFooter'
 import { DemoDialog } from '@/components/shared/DemoDialog'
-import { BackToTop } from '@/components/shared/BackToTop'
-import { PRODUCTS } from '@/content/products'
-import { ProductCard } from '@/components/product/ProductCard'
+import { ClosingMesh, PageHero, SceneBlocks } from '@/components/shared/PageParts'
+import { SCENES } from '@/components/provider/Scenes'
+import { PROVIDER_PRODUCTS } from '@/content/provider'
+import { ROUTES } from '@/content/site'
 
 export const metadata: Metadata = {
   title: 'Products',
@@ -13,33 +13,21 @@ export const metadata: Metadata = {
     'The Health ID modules: Identity, EHR, Migrate, Laboratory, Pharmacy, Outreach and the API.',
 }
 
+/** Every product, each acted out in its live scene, each to its own page. */
 export default function ProductsPage() {
   return (
     <>
       <ProviderNav />
       <main id="main">
-        <Section labelledBy="products-title">
-          <Wrap>
-            <SectionHeader
-              eyebrow="Products"
-              id="products-title"
-              title="Every product in the Health ID ecosystem."
-              lede="Each module works on its own and connects to the same patient identity, so a facility can adopt one department at a time."
-              as="h1"
-            />
-
-            <ul className="mt-12 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {PRODUCTS.map(product => (
-                <li key={product.slug} className="flex">
-                  <ProductCard product={product} />
-                </li>
-              ))}
-            </ul>
-          </Wrap>
-        </Section>
+        <PageHero id="products-title" headline="Every Health ID product," accent="on one patient identity."
+          lede="Each one works on its own and connects to the same Health ID, so you can start with one department."
+          primary={{ label: 'Set up your facility', href: ROUTES.providerApplication }} secondary={{ label: 'Book a demo', href: '#demo' }} />
+        <SceneBlocks label="Products" title={PROVIDER_PRODUCTS.title} lede={PROVIDER_PRODUCTS.lede}
+          items={PROVIDER_PRODUCTS.items.map(item => ({ ...item, Scene: SCENES[item.id], link: { label: item.link, href: ROUTES.product(item.slug) } }))} />
+        <ClosingMesh title="Not sure where to start?" body="Tell us what you run today and we will start from there."
+          primary={{ label: 'Book a demo', href: '#demo' }} secondary={{ label: 'Set up your facility', href: ROUTES.providerApplication }} />
       </main>
-      <SiteFooter cta />
-      <BackToTop />
+      <SiteFooter />
       <DemoDialog />
     </>
   )

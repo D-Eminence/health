@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { Section, Wrap } from '@hid/ui'
 import { ProviderNav } from '@/components/layout/SiteNav'
 import { SiteFooter } from '@/components/layout/SiteFooter'
-import { BackToTop } from '@/components/shared/BackToTop'
+import { PageHero } from '@/components/shared/PageParts'
 import { DemoDialog } from '@/components/shared/DemoDialog'
 import { BLOG_PAGE, BLOG_POSTS, formatPublished, readingMinutes, type BlogPost } from '@/content/blog'
 import { ROUTES } from '@/content/site'
@@ -34,18 +34,14 @@ export default function BlogPage() {
     <>
       <ProviderNav />
       <main id="main">
-        <Section labelledBy="blog-title">
+        <PageHero id="blog-title" headline={BLOG_PAGE.title} lede={BLOG_PAGE.lede} />
+        <Section rhythm="tight">
           <Wrap>
             <div className="mx-auto max-w-[760px]">
-              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">{BLOG_PAGE.eyebrow}</p>
-              <h1 id="blog-title" className="mt-4 font-display text-[clamp(2.5rem,5vw,3.5rem)] leading-[1.05] tracking-[-0.02em] text-balance text-ink">
-                {BLOG_PAGE.title}
-              </h1>
-              <p className="mt-4 max-w-[560px] text-base/relaxed text-muted">{BLOG_PAGE.lede}</p>
 
               {latest ? (
                 <>
-                  <article className="mt-14 border-t border-line-strong pt-10">
+                  <article className="border-t border-line-strong pt-10">
                     <PostMeta post={latest} />
                     <h2 className="mt-3 font-display text-[clamp(1.875rem,3.4vw,2.5rem)] leading-[1.1] tracking-[-0.015em] text-balance text-ink">
                       <Link href={ROUTES.blogPost(latest.slug)} className="hover:text-brand">{latest.title}</Link>
@@ -82,7 +78,6 @@ export default function BlogPage() {
         <EarnBand />
       </main>
       <SiteFooter cta />
-      <BackToTop />
       <DemoDialog />
     </>
   )

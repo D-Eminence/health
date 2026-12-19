@@ -1,4 +1,3 @@
-import Image from 'next/image'
 import Link from 'next/link'
 import type { ProductPage } from '@/content/product-pages'
 import { findProductPage } from '@/content/product-pages'
@@ -7,9 +6,9 @@ import { HeroDemoButton } from '@/components/shared/HeroDemoButton'
 import { HealthIcon, type HealthIconName } from '@/components/shared/HealthIcon'
 import { InView } from '@/components/motion/InView'
 import { WordReveal } from '@/components/motion/WordReveal'
-import { Mesh, SCENES } from '@/components/provider/Scenes'
+import { SCENES } from '@/components/provider/Scenes'
+import { ClosingMesh, PageHero, type PageAction } from '@/components/shared/PageParts'
 
-export interface PageAction { readonly label: string; readonly href: string }
 
 /**
  * A product page in the providers page's language (owner, 2026-12-19): each part fills
@@ -17,36 +16,12 @@ export interface PageAction { readonly label: string; readonly href: string }
  * reveal word by word, at most two compact buttons in one place, 4px corners.
  */
 
-/** The promise centred over the Health ID mark grid, two actions, then the product's real screen (or its live scene). */
+/** The product's promise over the mark grid, then its real screen (or its live scene). */
 export function ProductPageHero({ page, primary, secondary }: { page: ProductPage; primary: PageAction; secondary: PageAction }) {
   const view = page.view
   const Scene = 'scene' in view ? SCENES[view.scene] : null
-  return (
-    <section className="provider-hero relative isolate overflow-hidden bg-white" aria-labelledby="product-title">
-      <div className="page-wrap flex flex-col items-center gap-5 pt-14 text-center sm:pt-20">
-        <WordReveal as="h1" id="product-title" className="t-h1 hero-title" step={0.06} parts={[page.headline + ' ', { text: page.accent, className: 'text-metal hero-accent' }]} />
-        <WordReveal className="t-lede max-w-[560px]" step={0.02} delay={0.7} parts={[page.lede]} />
-      </div>
-      <div className="hero-actions-rule">
-        <div className="button-pair">
-          <HeroDemoButton href={primary.href}>{primary.label}</HeroDemoButton>
-          <HeroDemoButton href={secondary.href} variant="secondary">{secondary.label}</HeroDemoButton>
-        </div>
-      </div>
-      <div className="hero-dotted" aria-hidden="true" />
-      {Scene ? (
-        <div className="hero-scene"><Scene /></div>
-      ) : 'image' in view ? (
-        <Mesh variant={1} className="hero-wide-mesh">
-          <InView className="hero-wide" amount={0.08}>
-            <div className="snippet-inner">
-              <Image src={view.image} alt={view.alt} width={2160} height={1350} sizes="(min-width: 1180px) 1180px, 100vw" priority className="snippet-image" />
-            </div>
-          </InView>
-        </Mesh>
-      ) : null}
-    </section>
-  )
+  return <PageHero id="product-title" headline={page.headline} accent={page.accent} lede={page.lede} primary={primary} secondary={secondary}
+    scene={Scene ? <Scene /> : undefined} image={'image' in view ? { src: view.image, alt: view.alt } : undefined} />
 }
 
 /** Why it matters: the heading on one side, two short lines on the other. */
@@ -116,22 +91,7 @@ export function ProductConnects({ page }: { page: ProductPage }) {
   )
 }
 
-/** The last word: one panel on the blue mesh, one line, two actions. */
+/** The last word for this product. */
 export function ProductClosingPanel({ page, primary, secondary }: { page: ProductPage; primary: PageAction; secondary: PageAction }) {
-  return (
-    <section aria-label="Get started" className="screen-section bg-white py-6">
-      <div className="closing-rails">
-        <Mesh variant={2} className="closing-panel">
-          <div className="flex flex-col items-center gap-4 px-5 text-center">
-            <WordReveal as="h2" className="t-h2 closing-title" parts={[page.closingTitle]} />
-            <p className="closing-text">{page.closingBody}</p>
-            <div className="button-pair mt-3">
-              <HeroDemoButton href={primary.href} className="button-on-dark">{primary.label}</HeroDemoButton>
-              <HeroDemoButton href={secondary.href} variant="secondary">{secondary.label}</HeroDemoButton>
-            </div>
-          </div>
-        </Mesh>
-      </div>
-    </section>
-  )
+  return <ClosingMesh title={page.closingTitle} body={page.closingBody} primary={primary} secondary={secondary} />
 }

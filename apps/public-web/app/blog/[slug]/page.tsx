@@ -4,7 +4,6 @@ import { notFound } from 'next/navigation'
 import { Section, Wrap } from '@hid/ui'
 import { ProviderNav } from '@/components/layout/SiteNav'
 import { SiteFooter } from '@/components/layout/SiteFooter'
-import { BackToTop } from '@/components/shared/BackToTop'
 import { DemoDialog } from '@/components/shared/DemoDialog'
 import { BLOG_POSTS, findBlogPost, formatPublished, readingMinutes, type BlogBlock } from '@/content/blog'
 import { ROUTES } from '@/content/site'
@@ -87,7 +86,7 @@ export default async function BlogPostPage({ params }: PageProps) {
 
             {others.length > 0 && (
               <aside aria-labelledby="more-posts" className="mx-auto mt-20 max-w-[680px] border-t border-line-strong pt-10">
-                <h2 id="more-posts" className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">More from the blog</h2>
+                <h2 id="more-posts" className="font-display text-[1.75rem] leading-[1.15] text-ink">More from the blog</h2>
                 <ul className="mt-6 grid gap-8 sm:grid-cols-2">
                   {others.map(other => (
                     <li key={other.slug}>
@@ -104,7 +103,6 @@ export default async function BlogPostPage({ params }: PageProps) {
         </Section>
       </main>
       <SiteFooter cta />
-      <BackToTop />
       <DemoDialog />
     </>
   )
