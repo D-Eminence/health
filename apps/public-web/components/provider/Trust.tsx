@@ -1,13 +1,19 @@
-import type { CSSProperties } from 'react'
 import { PROVIDER_TRUST } from '@/content/provider'
-import { InView } from '@/components/motion/InView'
 import { WordReveal } from '@/components/motion/WordReveal'
-import { ApproveScene } from '@/components/patient/PatientScenes'
+import { ActivityScene, ApproveScene, EmergencyScene, RoleScene } from '@/components/patient/PatientScenes'
+import { TrustShowcase } from './TrustShowcase'
+
+/** Each control's own scene, in the order of PROVIDER_TRUST.items, with how long it plays once. */
+const TRUST_SCENES = [
+  { scene: <ApproveScene label="Patient" />, seconds: 6.5 },
+  { scene: <ActivityScene />, seconds: 6.5 },
+  { scene: <RoleScene />, seconds: 6.5 },
+  { scene: <EmergencyScene />, seconds: 7.5 },
+] as const
 
 /**
  * Patients stay in control, in the same language as the product pages' steps (owner, 2026-12-19):
- * the live approval (a hospital asks, the patient approves; Approve and Deny equally easy) beside
- * the four controls behind it, numbered, with no icon tiles.
+ * the four controls, numbered, beside a live scene that changes to match the control in view.
  */
 export function Trust() {
   return (
@@ -17,17 +23,7 @@ export function Trust() {
           <WordReveal as="h2" id="trust-title" className="t-h2" parts={[PROVIDER_TRUST.title]} />
           <WordReveal className="t-lede" step={0.02} delay={0.3} parts={[PROVIDER_TRUST.lede]} />
         </div>
-        <InView className="product-steps-grid" amount={0.15} attr="shown">
-          <div className="product-block product-steps-scene"><ApproveScene label="Patient" /></div>
-          <ol className="product-step-list">
-            {PROVIDER_TRUST.items.map((item, index) => (
-              <li key={item.title} className="product-step" style={{ '--i': index } as CSSProperties}>
-                <span className="product-step-n" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
-                <div><h3 className="product-step-title">{item.title}</h3><p className="product-step-body">{item.text}</p></div>
-              </li>
-            ))}
-          </ol>
-        </InView>
+        <TrustShowcase items={PROVIDER_TRUST.items.map((item, index) => ({ title: item.title, text: item.text, ...TRUST_SCENES[index]! }))} />
       </div>
     </section>
   )

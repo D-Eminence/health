@@ -2015,3 +2015,26 @@ html:has(.provider-hero) { scroll-snap-type: none; }
 @media (min-width: 640px) { .health-audience-bar li:first-child .health-audience-link { padding-left: 0; } }
 /* Trust section uses the steps layout; on phones the four controls are one column */
 @media (min-width: 640px) and (max-width: 1023px) { .trust-screen .product-step-list { grid-template-columns: 1fr 1fr; } }
+
+/* ===== Trust: the scene follows the list ===== */
+.trust-stage { animation: fade-in .45s ease both; }
+.trust-step { position: relative; padding: 0 !important; }
+.trust-step-button { display: flex; width: 100%; gap: 14px; padding: 14px 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.trust-step-button > span:last-child { display: flex; flex-direction: column; }
+.trust-step-button:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; border-radius: 4px; }
+.trust-step:not([data-active]) .product-step-title { color: var(--color-muted); }
+.trust-step:not([data-active]) .product-step-body { color: var(--color-faint); }
+.trust-step:not([data-active]) .product-step-n { opacity: .45; }
+.trust-step .product-step-title, .trust-step .product-step-body { transition: color .25s ease; }
+.trust-progress { position: absolute; top: -1px; left: 0; height: 2px; width: 100%; background: var(--metal-blue); transform-origin: left; animation: trust-progress var(--d) linear both; }
+@keyframes trust-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.role-list { display: flex; flex-direction: column; margin: 10px 0 0; padding: 0; list-style: none; }
+.role-list li { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--color-line); padding-block: 9px; }
+.role-who { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; }
+.role-who small { font-size: 11.5px; color: var(--color-muted); }
+.role-rights { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip--muted { background: #f1f3f6; color: #8a94a6; }
+.req-icon--alert { background: #fff1e0; color: #b45309; font-weight: 700; font-size: 15px; }
+.req-done--amber { background: #fff4e5; color: #b45309; }
+.scene--roles .scene-a, .scene--emergency .scene-a { width: min(100%, 400px); }
+@media (prefers-reduced-motion: reduce) { .trust-stage { animation: none; } .trust-step .product-step-title, .trust-step .product-step-body { transition: none; } }
