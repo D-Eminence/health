@@ -1,13 +1,15 @@
 import Image from 'next/image'
 import type { CSSProperties, ReactNode } from 'react'
 import { Typed, typedEnd } from './Typed'
+import { Cursor } from './Cursor'
+import { Stage } from './Stage'
 
 /**
  * Product scenes on the blue mesh. Each recreates a real Health ID screen (demo
  * tenant, sample data, the product's own words and statuses) as live markup, so
  * it can be acted out: typing, a press, a status changing. Every beat is timed
- * from the moment the scene scrolls into view (InView sets data-inview) and the
- * scene then rests in its finished state. Reduced motion shows that state at once.
+ * from the moment the stage starts playing (Stage sets data-inview); the stage loops
+ * so each scene plays again. Reduced motion shows the finished state once.
  */
 
 const PULSE = 'M0 60 H120 l14 -6 l10 6 h26 l8 -34 l10 64 l9 -40 l7 10 h40 l12 -8 l12 8 H420 h120 l14 -6 l10 6 h26 l8 -34 l10 64 l9 -40 l7 10 h40 l12 -8 l12 8 H900'
@@ -38,31 +40,6 @@ export function Glass({ className, children, style }: { className?: string; chil
 
 const at = (seconds: number) => ({ '--at': `${seconds}s` }) as CSSProperties
 
-/**
- * A pointer that glides in, moves to one or two targets and presses each.
- * Points are percentages of the scene; times are seconds after the scene is seen.
- */
-export function Cursor({ label = 'You', from, to, to2, t, t2 }: {
-  label?: string
-  from: readonly [number, number]
-  to: readonly [number, number]
-  to2?: readonly [number, number]
-  t: number
-  t2?: number
-}) {
-  const style = {
-    '--x0': `${from[0]}%`, '--y0': `${from[1]}%`, '--x1': `${to[0]}%`, '--y1': `${to[1]}%`,
-    '--x2': `${(to2 ?? to)[0]}%`, '--y2': `${(to2 ?? to)[1]}%`,
-    '--t0': `${Math.max(0, t - 0.9)}s`, '--t1': `${t - 0.8}s`, '--c1': `${t}s`, '--t2': `${(t2 ?? t) - 0.8}s`, '--c2': `${t2 ?? t}s`,
-  } as CSSProperties
-  return (
-    <span className={`cur${to2 ? ' cur--two' : ''}`} style={style} aria-hidden="true">
-      <span className="cur-press"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M4 2.5 20 12l-7.2 1.6L9.4 21z" fill="#0b1220" stroke="#fff" strokeWidth="1.4" strokeLinejoin="round" /></svg></span>
-      <span className="scene-tag">{label}</span>
-    </span>
-  )
-}
-
 /* ---------- EHR: type a Health ID, press Find, the patient comes up ---------- */
 const HID_TAIL = 'ADA2345'
 export function EhrScene() {
@@ -71,14 +48,15 @@ export function EhrScene() {
   const press = typed + 0.9
   return (
     <Mesh variant={1} className="scene scene--ehr">
+      <Stage seconds={7.5}>
       <Glass className="scene-a flip" style={{ '--flip': `${press + 0.35}s` } as CSSProperties}>
         <div className="flip-inner">
           <div className="flip-face">
             <div className="app-card find-card">
           <p className="app-label">Health ID</p>
           <div className="find-row">
-            <span className="app-input"><span className="app-input-icon" aria-hidden="true">▤</span><span className="mono">HID-<Typed text={HID_TAIL} start={typeStart} speed={0.16} /></span><span className="caret" style={at(typeStart - 0.2)} /></span>
-            <span className="app-btn app-btn--primary press-target" style={{ '--press': `${press}s` } as CSSProperties}><span className="find-icon" aria-hidden="true">⌕</span>Find</span>
+            <span className="app-input" data-cur="1" data-cur-x="0.5"><span className="app-input-icon" aria-hidden="true">▤</span><span className="mono">HID-<Typed text={HID_TAIL} start={typeStart} speed={0.16} /></span><span className="caret" style={at(typeStart - 0.2)} /></span>
+            <span className="app-btn app-btn--primary press-target" data-cur="2" style={{ '--press': `${press}s` } as CSSProperties}><span className="find-icon" aria-hidden="true">⌕</span>Find</span>
           </div>
           <div className="find-row find-row--sub">
             <span className="app-btn">Scan card</span>
@@ -91,7 +69,8 @@ export function EhrScene() {
           </div>
         </div>
       </Glass>
-      <div className="cur-layer at-out" style={at(press + 0.3)}><Cursor from={[92, 96]} to={[44, 24]} to2={[83, 24]} t={typeStart - 0.3} t2={press} /></div>
+      <div className="cur-layer at-out" style={at(press + 0.3)}><Cursor t={typeStart - 0.3} t2={press} /></div>
+      </Stage>
     </Mesh>
   )
 }
@@ -104,6 +83,7 @@ export function LabScene() {
   const track = register + 0.6
   return (
     <Mesh variant={2} className="scene scene--lab">
+      <Stage seconds={11}>
       <Glass className="scene-a">
         <div className="app-card lab-card">
           <p className="app-name">Adaeze Okafor</p>
@@ -119,8 +99,8 @@ export function LabScene() {
           <div className="lab-foot">
             <span className="app-meta">◷ Waiting 18 min</span>
             <span className="btn-swap">
-              <span className="at-out" style={at(pay + 0.25)}><span className="app-btn app-btn--soft press-target" style={{ '--press': `${pay}s` } as CSSProperties}>Take payment</span></span>
-              <span className="at-in" style={at(pay + 0.25)}><span className="app-btn app-btn--soft press-target" style={{ '--press': `${register}s` } as CSSProperties}>Register sample</span></span>
+              <span className="at-out" style={at(pay + 0.25)}><span className="app-btn app-btn--soft press-target" data-cur="1" style={{ '--press': `${pay}s` } as CSSProperties}>Take payment</span></span>
+              <span className="at-in" style={at(pay + 0.25)}><span className="app-btn app-btn--soft press-target" data-cur="2" style={{ '--press': `${register}s` } as CSSProperties}>Register sample</span></span>
             </span>
           </div>
         </div>
@@ -133,7 +113,8 @@ export function LabScene() {
           </span>
         ))}
       </div>
-      <Cursor from={[90, 100]} to={[76, 61]} t={pay} to2={[76, 61]} t2={register} />
+      <Cursor t={pay} t2={register} />
+      </Stage>
     </Mesh>
   )
 }
@@ -144,6 +125,7 @@ export function PharmacyScene() {
   const dispense = land + 1.8
   return (
     <Mesh variant={3} className="scene scene--rx">
+      <Stage seconds={6.5}>
       <Glass className="rx-from at-in" style={at(0.2)}><span className="rx-dot" />Dr Tunde Bello · Consultation</Glass>
       <span className="rx-line" aria-hidden="true" />
       <Glass className="scene-a at-in" style={at(land)}>
@@ -164,38 +146,49 @@ export function PharmacyScene() {
           </div>
         </div>
       </Glass>
+      </Stage>
     </Mesh>
   )
 }
 
 /* ---------- Records Migration: a paper page is scanned and becomes a typed record ---------- */
-const MIGRATE_STEPS = ['Photographed', 'Read', 'Checked', 'Added'] as const
+const MIGRATE_STEPS = [['Photographed', 0.9, 2.1], ['Read', 2.1, 3.7], ['Checked', 3.7, 4.7], ['Added', 4.7, 5.5]] as const
 const RECORD_ROWS = [['Visit', '12 Mar 2024'], ['Diagnosis', 'Malaria'], ['Treatment', 'Antimalarial, 3 days']] as const
 export function MigrateScene() {
+  // Each step loads, then ticks, and the next one starts: the record builds as it goes
   const scan = 0.9
-  const rows = scan + 1.6
+  const rows = 2.1
+  const added = 5.5
   return (
     <Mesh variant={1} className="scene scene--migrate">
+      <Stage seconds={8.5}>
       <div className="migrate-stage">
         <span className="paper at-in" style={at(0.2)} aria-hidden="true">
           <b>Okafor A.</b><i /><i /><i className="short" /><i /><i className="short" />
           <span className="scanline" style={at(scan)} />
         </span>
-        <span className="migrate-arrow at-in" style={at(rows - 0.3)} aria-hidden="true">→</span>
-        <Glass className="migrate-record at-in" style={at(rows - 0.2)}>
+        <span className="migrate-arrow at-in" style={at(rows - 0.2)} aria-hidden="true">→</span>
+        <Glass className="migrate-record at-in" style={at(rows - 0.1)}>
           <div className="app-card">
             <p className="app-name">Adaeze Okafor</p>
             {RECORD_ROWS.map(([label, value], index) => (
-              <p key={label} className="record-row at-in" style={at(rows + 0.3 + index * 0.45)}><span>{label}</span><b>{value}</b></p>
+              <div key={label} className="record-slot">
+                <span className="record-skel at-out" style={at(rows + 0.3 + index * 0.4)} aria-hidden="true"><i /><i /></span>
+                <p className="record-row at-in" style={at(rows + 0.3 + index * 0.4)}><span>{label}</span><b>{value}</b></p>
+              </div>
             ))}
+            <p className="record-added at-in" style={at(added)}>✓ Added to her record</p>
           </div>
         </Glass>
       </div>
-      <ol className="migrate-steps" aria-hidden="true">
-        {MIGRATE_STEPS.map((step, index) => (
-          <li key={step} className="at-on" style={at(scan + index * 0.9)}><span>✓</span>{step}</li>
+      <ol className="migrate-steps migrate-steps--load" aria-hidden="true">
+        {MIGRATE_STEPS.map(([step, start, done]) => (
+          <li key={step} style={{ '--a': `${start}s`, '--b': `${done}s`, '--d': `${done - start}s` } as CSSProperties}>
+            <span className="ms-icon"><i className="ms-spin" /><i className="ms-tick">✓</i></span>{step}
+          </li>
         ))}
       </ol>
+      </Stage>
     </Mesh>
   )
 }
@@ -205,6 +198,7 @@ export function OutreachScene() {
   const link = 1.6
   return (
     <Mesh variant={2} className="scene scene--outreach">
+      <Stage seconds={6.5}>
       <Glass className="scene-a">
         <div className="app-card out-card">
           <div className="out-head">
@@ -215,12 +209,13 @@ export function OutreachScene() {
             </span>
           </div>
           <p className="app-meta">34 years · Female · Ajegunle health week</p>
-          <p className="out-link press-target" style={{ '--press': `${link}s` } as CSSProperties}>Next: link their Health ID</p>
+          <p className="out-link press-target" data-cur="1" data-cur-x="0.4" style={{ '--press': `${link}s` } as CSSProperties}>Next: link their Health ID</p>
           <p className="app-meta">Registered 18 Dec 2026, 21:30</p>
         </div>
       </Glass>
       <Glass className="link-chip at-in" style={at(link + 0.8)}><span className="link-avatar">KB</span><span><b>Linked to their Health ID</b><small>This visit joins Kemi&apos;s record</small></span><span className="link-ok">✓</span></Glass>
-      <Cursor from={[85, 100]} to={[30, 44]} t={link} />
+      <Cursor t={link} />
+      </Stage>
     </Mesh>
   )
 }
@@ -243,6 +238,7 @@ export function ApiScene() {
   const lines = API_LINES.map(line => { const start = clock; clock = typedEnd(line, start, speed) + 0.12; return { line, start } })
   return (
     <Mesh variant="dark" className="scene scene--api" pulse={false}>
+      <Stage seconds={10}>
       <span className="api-stripes" aria-hidden="true" />
       <Glass className="scene-a">
         <figure className="api-card" aria-label="An example Health ID API request">
@@ -252,6 +248,7 @@ export function ApiScene() {
           ))}<span className="caret caret--code" style={at(clock)} /></pre>
         </figure>
       </Glass>
+      </Stage>
     </Mesh>
   )
 }
@@ -260,8 +257,10 @@ export function ApiScene() {
 export function ApprovalScene() {
   return (
     <Mesh variant={3} className="scene scene--approve">
-      <Glass className="scene-a"><Image src="/brand/snippets/reqs.webp" alt="A request to view records waiting for the patient's review in the Health ID app, sample data" width={1074} height={684} sizes="360px" className="glass-shot" /></Glass>
-      <Cursor label="Patient" from={[80, 100]} to={[74, 66]} t={1.4} />
+      <Stage seconds={5.5}>
+      <Glass className="scene-a"><Image src="/brand/snippets/reqs.webp" alt="A request to view records waiting for the patient's review in the Health ID app, sample data" width={1074} height={684} sizes="360px" className="glass-shot" data-cur="1" data-cur-x="0.86" data-cur-y="0.62" /></Glass>
+      <Cursor label="Patient" t={1.4} />
+      </Stage>
     </Mesh>
   )
 }

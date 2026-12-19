@@ -19,7 +19,7 @@ export function ProductBlocks() {
           {PROVIDER_PRODUCTS.items.map(item => {
             const Scene = SCENES[item.id]
             return (
-              <InView as="li" key={item.id} className="product-block" amount={0.25}>
+              <InView as="li" key={item.id} className="product-block" amount={0.15} attr="shown">
                 <Scene />
                 <div className="product-copy">
                   <h3 className="product-name"><HealthIcon name={item.icon as HealthIconName} size={22} />{item.name}</h3>
