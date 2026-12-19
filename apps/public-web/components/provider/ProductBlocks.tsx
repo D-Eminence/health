@@ -5,6 +5,7 @@ import { InView } from '@/components/motion/InView'
 import { HealthIcon, type HealthIconName } from '@/components/shared/HealthIcon'
 import { SCENES } from './Scenes'
 import { WordReveal } from '@/components/motion/WordReveal'
+import { SwipeRail } from '@/components/shared/SwipeRail'
 
 /** Every product, sold one block at a time: the scene, then the name, one line and the way to its page. */
 export function ProductBlocks() {
@@ -15,7 +16,7 @@ export function ProductBlocks() {
           <WordReveal as="h2" className="t-h2" parts={[PROVIDER_PRODUCTS.title]} />
           <WordReveal className="t-lede" step={0.02} delay={0.3} parts={[PROVIDER_PRODUCTS.lede]} />
         </div>
-        <ul className="product-blocks mt-12">
+        <SwipeRail as="ul" className="product-blocks product-rail mt-12" label="Products" labels={PROVIDER_PRODUCTS.items.map(item => item.name)}>
           {PROVIDER_PRODUCTS.items.map(item => {
             const Scene = SCENES[item.id]
             return (
@@ -29,7 +30,7 @@ export function ProductBlocks() {
               </InView>
             )
           })}
-        </ul>
+        </SwipeRail>
       </div>
     </section>
   )

@@ -3,12 +3,19 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 /**
- * On phones the facility panels sit side by side and swipe, one at a time with the next
- * one peeking, instead of four full screens of scrolling. Dots show where you are and jump
- * to a panel. From 1024px the rail is a plain column and the dots are hidden.
+ * On phones and tablets a run of screen-sized panels sits side by side and swipes, one at a
+ * time with the next one peeking, instead of a screen of scrolling each (owner, 2026-12-19).
+ * Dots show where you are and jump to a panel. From 1024px (CSS) the rail is a plain column
+ * and the dots are hidden.
  */
-export function UseRail({ labels, children }: { labels: readonly string[]; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement | null>(null)
+export function SwipeRail({ labels, label, className = '', as: Tag = 'div', children }: {
+  labels: readonly string[]
+  label: string
+  className?: string
+  as?: 'div' | 'ul'
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLDivElement & HTMLUListElement>(null)
   const [active, setActive] = useState(0)
 
   useEffect(() => {
@@ -40,10 +47,10 @@ export function UseRail({ labels, children }: { labels: readonly string[]; child
 
   return (
     <>
-      <div ref={ref} className="use-rail">{children}</div>
-      <div className="use-dots" role="group" aria-label="Facility panels">
+      <Tag ref={ref} className={`swipe-rail ${className}`}>{children}</Tag>
+      <div className="swipe-dots" role="group" aria-label={label}>
         {labels.map((label, index) => (
-          <button key={label} type="button" className="use-dot" aria-label={label} aria-current={index === active ? 'true' : undefined} onClick={() => go(index)} />
+          <button key={label} type="button" className="swipe-dot" aria-label={label} aria-current={index === active ? 'true' : undefined} onClick={() => go(index)} />
         ))}
       </div>
     </>

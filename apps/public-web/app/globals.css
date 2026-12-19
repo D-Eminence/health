@@ -1933,20 +1933,36 @@ html:has(.provider-hero) { scroll-snap-type: none; }
 
 /* Facility panels: a swipe rail on phones and tablets, a column of screens from 1024px */
 .use-rail { display: flex; flex-direction: column; margin-top: 24px; }
-.use-dots { display: none; }
+.swipe-dots { display: none; }
 @media (max-width: 1023px) {
-  .use-rail { flex-direction: row; gap: 12px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; margin-inline: calc(var(--page-pad, 20px) * -1); padding-inline: var(--page-pad, 20px); scroll-padding-inline: var(--page-pad, 20px); }
-  .use-rail::-webkit-scrollbar { display: none; }
+  .swipe-rail { display: flex; flex-direction: row; gap: 12px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; margin-inline: calc(var(--page-pad, 20px) * -1); padding-inline: var(--page-pad, 20px); scroll-padding-inline: var(--page-pad, 20px); }
+  .swipe-rail::-webkit-scrollbar { display: none; }
   .use-rail > .use-screen { flex: 0 0 84%; min-height: 0 !important; padding-block: 0; scroll-snap-align: center !important; }
   .use-rail .use-panel { height: min(600px, calc(var(--screen) - 120px)); }
   .use-screen .use-shot { height: auto !important; flex: 1; min-height: 0; }
-  .use-dots { display: flex; justify-content: center; gap: 4px; margin-top: 14px; }
-  .use-dot { position: relative; width: 28px; height: 28px; border: 0; background: none; cursor: pointer; }
-  .use-dot::after { content: ""; position: absolute; top: 50%; left: 50%; width: 8px; height: 8px; border-radius: 4px; background: var(--color-line-strong); transform: translate(-50%, -50%); transition: width .25s ease, background-color .25s ease; }
-  .use-dot[aria-current="true"]::after { width: 22px; background: var(--color-brand); }
-  .use-dot:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -4px; border-radius: 4px; }
+  .swipe-dots { display: flex; justify-content: center; gap: 4px; margin-top: 14px; }
+  .swipe-dot { position: relative; width: 28px; height: 28px; border: 0; background: none; cursor: pointer; }
+  .swipe-dot::after { content: ""; position: absolute; top: 50%; left: 50%; width: 8px; height: 8px; border-radius: 4px; background: var(--color-line-strong); transform: translate(-50%, -50%); transition: width .25s ease, background-color .25s ease; }
+  .swipe-dot[aria-current="true"]::after { width: 22px; background: var(--color-brand); }
+  .swipe-dot:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -4px; border-radius: 4px; }
 }
-@media (prefers-reduced-motion: reduce) { .use-dot::after { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .swipe-dot::after { transition: none; } }
 .page-wrap { --page-pad: 20px; }
 @media (min-width: 640px) { .page-wrap { --page-pad: 28px; } }
 @media (max-width: 1023px) { .use-rail .use-panel { display: flex; flex-direction: column; gap: 22px; } .use-rail .use-shot { overflow: hidden; } }
+
+/* Products swipe on phones and tablets too: each card is its scene and its words */
+@media (max-width: 1023px) {
+  .product-rail { margin-top: 32px !important; }
+  .product-rail > .product-block { flex: 0 0 84%; min-height: 0 !important; display: flex; flex-direction: column; gap: 18px; padding-block: 0 !important; border: 0 !important; scroll-snap-align: center; }
+  .product-rail > .product-block[data-shown] { animation: none !important; opacity: 1 !important; transform: none !important; }
+  .product-rail > .product-block[data-shown] .product-copy { animation: none !important; opacity: 1 !important; transform: none !important; }
+  .product-rail .product-copy { padding: 0 2px; }
+  .product-rail ~ .swipe-dots { margin-bottom: 8px; }
+}
+@media (max-width: 1023px) {
+  .product-rail .scene--migrate .migrate-arrow { display: none; }
+  .product-rail .scene--migrate .paper { width: 64px; padding: 8px; }
+  .product-rail .scene--migrate .migrate-record { width: auto; flex: 1; min-width: 0; }
+  .product-rail .record-row { flex-direction: column; align-items: flex-start; gap: 1px; }
+}
