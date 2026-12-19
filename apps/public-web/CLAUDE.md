@@ -11,6 +11,8 @@ looks (colours, type, spacing, borders, radii, imagery) but must not change how 
 - The bar is sticky at the top of the page and always opaque. It lies flat on the page with no box (owner, 2026-12-19); a hairline appears under it once the page scrolls.
 - Above the bar, a plain audience bar offers "For patients" and "For providers" (owner, 2026-12-18): two equal halves
   across the top of a phone screen, side by side at the start of the page on wider screens. It scrolls away; the bar stays.
+  Each half carries its small illustration, and the selected half is only subtly marked (owner, 2026-12-19). This bar
+  replaced the separate chooser screen; the home address opens the providers page.
 - Phone: the menu opens full screen and each group expands and collapses on tap.
 - On phones the Search button in the bar opens the search palette; on wider screens the bar shows no Search button (owner, 2026-12-19) and ⌘ K / Ctrl K from anywhere on the page opens it. While search is
   open, Escape closes only the search.
