@@ -16,9 +16,20 @@ import { LogoLoader } from '@/components/shared/LogoLoader'
  * The site is a static export (no server renders a request), so the query is read in the browser and the visitor is
  * sent on from there.
  */
+/** How long the logo has to draw itself in before the visitor is sent on. */
+export const REVEAL_MS = 1200
+
 export function ProviderApplyRedirect() {
   const product = useSearchParams().get('product')
   const target = productSignUpHref(product !== null && isApplicationProduct(product) ? product : null)
-  useEffect(() => { window.location.replace(target) }, [target])
+  // Let the logo finish drawing itself in (about a second) before moving on, so the hand-over
+  // feels smooth rather than a flash (owner, 2026-12-19). With reduced motion there is nothing to
+  // wait for, so it moves on at once.
+  useEffect(() => {
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+    if (reduced) { window.location.replace(target); return }
+    const timer = window.setTimeout(() => window.location.replace(target), REVEAL_MS)
+    return () => window.clearTimeout(timer)
+  }, [target])
   return <LogoLoader label="Opening facility setup…"><a href={target}>Continue to facility setup</a></LogoLoader>
 }

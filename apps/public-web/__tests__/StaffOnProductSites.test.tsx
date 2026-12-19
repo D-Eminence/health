@@ -88,13 +88,17 @@ describe('the public site’s staff links', () => {
     ['pharmacy', 'https://pharmacy.healthidentitydirectory.com/provider/enroll?product=pharmacy'],
     [null, 'https://ehr.healthidentitydirectory.com/provider/enroll'],
     ['api', 'https://ehr.healthidentitydirectory.com/provider/enroll'],
-  ])('“Set up your facility” for %s opens %s at once', async (product, href) => {
+  ])('“Set up your facility” for %s opens %s once the logo has shown', async (product, href) => {
     await deployedAs('production')
     if (product) navigation.params = new URLSearchParams({ product })
     const replace = vi.fn()
     vi.stubGlobal('location', { ...window.location, replace })
-    const { ProviderApplyRedirect } = await import('../app/provider/apply/ProviderApplyRedirect')
+    const { ProviderApplyRedirect, REVEAL_MS } = await import('../app/provider/apply/ProviderApplyRedirect')
+    vi.useFakeTimers()
     render(createElement(ProviderApplyRedirect))
+    expect(replace).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(REVEAL_MS)
+    vi.useRealTimers()
     expect(replace).toHaveBeenCalledWith(href)
     expect(screen.getByRole('link', { name: 'Continue to facility setup' }).getAttribute('href')).toBe(href)
   })
