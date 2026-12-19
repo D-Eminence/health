@@ -9,7 +9,7 @@ import { WordReveal } from '@/components/motion/WordReveal'
 /** Every product, sold one block at a time: the scene, then the name, one line and the way to its page. */
 export function ProductBlocks() {
   return (
-    <section className="border-t border-line bg-white pt-16 sm:pt-24" aria-label="Products">
+    <section id="products" className="scroll-mt-24 border-t border-line bg-white pt-16 sm:pt-24" aria-label="Products">
       <div className="page-wrap">
         <div className="flex max-w-[640px] flex-col gap-4">
           <WordReveal as="h2" className="t-h2" parts={[PROVIDER_PRODUCTS.title]} />

@@ -5,7 +5,6 @@ import { Section, SectionHeader, Wrap } from '@hid/ui'
 import { ProviderNav } from '@/components/layout/SiteNav'
 import { SiteFooter } from '@/components/layout/SiteFooter'
 import { DemoDialog } from '@/components/shared/DemoDialog'
-import { BackToTop } from '@/components/shared/BackToTop'
 import { isApplicationProduct, type ApplicationProductCode } from '@/lib/provider-application'
 import { ProviderCompletionForm } from './ProviderCompletionForm'
 
@@ -34,7 +33,6 @@ export function ProviderCompletionContent() {
         </Section>
       </main>
       <SiteFooter />
-      <BackToTop />
       <DemoDialog />
     </>
   )

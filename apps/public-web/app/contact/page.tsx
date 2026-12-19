@@ -1,10 +1,9 @@
 import type { Metadata } from 'next'
-import { Card, Display, Section, SectionHeader, Wrap } from '@hid/ui'
 import { ProviderNav } from '@/components/layout/SiteNav'
 import { SiteFooter } from '@/components/layout/SiteFooter'
 import { DemoDialog } from '@/components/shared/DemoDialog'
-import { BackToTop } from '@/components/shared/BackToTop'
 import { HeroDemoButton } from '@/components/shared/HeroDemoButton'
+import { PageHero } from '@/components/shared/PageParts'
 import { CONTACT_PAGE } from '@/content/pages'
 import { DEMO_INBOX } from '@/lib/demo-request'
 import { CopyEmail } from '@/components/shared/CopyEmail'
@@ -15,59 +14,34 @@ export const metadata: Metadata = {
 }
 
 /**
- * Contact.
- *
- * Two ways in and one warning: enquiries about a patient's own records belong
- * with the facility that created them, not with this website, and saying so here
- * is cheaper than saying it over email later.
+ * Contact: two ways in and one warning. Enquiries about a patient's own records belong with the
+ * facility that created them, and saying so here is cheaper than saying it over email later.
  */
 export default function ContactPage() {
   return (
     <>
       <ProviderNav />
       <main id="main">
-        <Section labelledBy="contact-title">
-          <Wrap>
-            <SectionHeader
-              eyebrow={CONTACT_PAGE.eyebrow}
-              id="contact-title"
-              title={CONTACT_PAGE.title}
-              lede={CONTACT_PAGE.lede}
-              as="h1"
-            />
-
-            <div className="mx-auto mt-12 grid max-w-[820px] gap-5 sm:grid-cols-2">
-              <Card className="flex flex-col gap-3 p-7">
-                <Display as="h2" size="sm">
-                  {CONTACT_PAGE.demoTitle}
-                </Display>
-                <p className="text-[15px]/relaxed text-muted">
-                  Tell us about your facility and we will arrange a walkthrough.
-                </p>
-                <HeroDemoButton className="mt-auto self-start">
-                  {CONTACT_PAGE.demoTitle}
-                </HeroDemoButton>
-              </Card>
-
-              <Card className="flex flex-col gap-3 p-7">
-                <Display as="h2" size="sm">
-                  {CONTACT_PAGE.emailLabel}
-                </Display>
-                <p className="text-[15px]/relaxed text-muted">
-                  Prefer to write to us? Email the team directly.
-                </p>
-                <CopyEmail email={DEMO_INBOX} className="mt-auto" />
-              </Card>
-            </div>
-
-            <p className="mx-auto mt-8 max-w-[680px] text-center text-[13px]/relaxed text-faint">
-              {CONTACT_PAGE.patientNote}
-            </p>
-          </Wrap>
-        </Section>
+        <PageHero id="contact-title" headline={CONTACT_PAGE.title} lede={CONTACT_PAGE.lede} />
+        <section className="info-section bg-white" aria-label="Ways to reach us">
+          <div className="page-wrap">
+            <ul className="info-cards info-cards--2 mx-auto max-w-[820px]">
+              <li className="info-card">
+                <h2 className="info-card-title">{CONTACT_PAGE.demoTitle}</h2>
+                <p className="info-card-body">Tell us about your facility and we will arrange a walkthrough.</p>
+                <HeroDemoButton className="mt-3 self-start">{CONTACT_PAGE.demoTitle}</HeroDemoButton>
+              </li>
+              <li className="info-card">
+                <h2 className="info-card-title">{CONTACT_PAGE.emailLabel}</h2>
+                <p className="info-card-body">Prefer to write to us? Email the team directly.</p>
+                <CopyEmail email={DEMO_INBOX} className="mt-3" />
+              </li>
+            </ul>
+          </div>
+        </section>
+        <p className="page-note">{CONTACT_PAGE.patientNote}</p>
       </main>
       <SiteFooter cta />
-      <BackToTop />
       <DemoDialog />
     </>
   )
