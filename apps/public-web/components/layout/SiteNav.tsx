@@ -14,7 +14,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { cx } from '@hid/ui'
 import { HeroDemoButton } from '@/components/shared/HeroDemoButton'
 import { PRODUCTS } from '@/content/products'
-import { APP_ENTRY, ROUTES, SOLUTION_AUDIENCES, SOLUTION_IMAGES } from '@/content/site'
+import { APP_ENTRY, AUDIENCES, ROUTES, SOLUTION_AUDIENCES, SOLUTION_IMAGES } from '@/content/site'
 import { providerApplicationHref, type ApplicationProductCode } from '@/lib/provider-application'
 import { GlobalSearch } from './GlobalSearch'
 import { Logo } from './Logo'
@@ -328,10 +328,7 @@ export function SiteNav({ entries, signInHref, signInLabel, action, audience }: 
  * It scrolls away with the page; the navigation below it stays.
  */
 function AudienceBar({ audience }: { audience: 'patient' | 'provider' }) {
-  const items = [
-    { id: 'patient', label: 'For patients', href: '/patients', image: '/brand/audience-patient.webp' },
-    { id: 'provider', label: 'For providers', href: '/providers', image: '/brand/audience-provider.webp' },
-  ] as const
+  const items = AUDIENCES
   return (
     <div className="health-audience-bar border-b border-line bg-surface-sunk">
       <ul className="mx-auto grid w-full max-w-[1180px] grid-cols-2 sm:flex sm:gap-6 sm:px-5">

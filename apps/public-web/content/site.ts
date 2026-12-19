@@ -174,6 +174,12 @@ export function outreachSignUpHref(): string {
   return site ? new URL('provider/enroll', site).href : `${PORTAL_ORIGIN}/provider/start-outreach`
 }
 
+/** The two halves of the audience bar at the top of every page, each with its small illustration (owner, 2026-12-19). */
+export const AUDIENCES = [
+  { id: 'patient', label: 'For patients', href: ROUTES.patients, image: '/brand/audience-patient.webp' },
+  { id: 'provider', label: 'For providers', href: ROUTES.providers, image: '/brand/audience-provider.webp' },
+] as const
+
 /**
  * The organisations shown beneath the provider hero.
  *
