@@ -17,9 +17,12 @@ export function UseRail({ labels, children }: { labels: readonly string[]; child
     const update = () => {
       const panels = Array.from(rail.children) as HTMLElement[]
       const middle = rail.scrollLeft + rail.clientWidth / 2
+      const distance = (panel: HTMLElement) => Math.abs(panel.offsetLeft + panel.offsetWidth / 2 - middle)
       let best = 0
+      let bestDistance = Infinity
       panels.forEach((panel, index) => {
-        if (Math.abs(panel.offsetLeft + panel.offsetWidth / 2 - middle) < Math.abs(panels[best].offsetLeft + panels[best].offsetWidth / 2 - middle)) best = index
+        const d = distance(panel)
+        if (d < bestDistance) { best = index; bestDistance = d }
       })
       setActive(best)
     }
