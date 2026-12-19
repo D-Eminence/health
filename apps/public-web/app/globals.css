@@ -2069,4 +2069,5 @@ html:has(.provider-hero) { scroll-snap-type: none; }
 .logo-loader-fallback { font-size: 13px; opacity: 0; animation: fade-in .4s ease 3s forwards; }
 .logo-loader-fallback a { color: var(--color-brand); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
 @media (prefers-reduced-motion: reduce) { .logo-loader-ink { clip-path: none; animation: none; } .logo-loader-label, .logo-loader-fallback { opacity: 1; animation: none; } }
-.logo-loader-fallback--static { opacity: 1; animation: none; }
+.logo-loader-fallback { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); opacity: 1 !important; animation: none !important; }
+.logo-loader-fallback:focus-within { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
