@@ -31,7 +31,7 @@ export interface BlueAuthLayoutProps {
 export function BlueAuthLayout({ title, titleId, lede, titleAs = 'h1', titleRef, links = true, steps, stepsLabel, headerLink, children }: BlueAuthLayoutProps) {
   return (
     <div className="hid-ehr-blue-auth contents">
-      <AuthLayout brandTo={authHrefs().signIn} brandLabel="Health ID provider sign in" title={title} titleId={titleId}
+      <AuthLayout trust={false} brandTo={authHrefs().signIn} brandLabel="Health ID provider sign in" title={title} titleId={titleId}
         titleAs={titleAs} titleRef={titleRef} titleFocusable={titleAs === 'h1'} lede={lede} steps={steps} stepsLabel={stepsLabel}
         headerLink={headerLink && (/^https?:\/\//.test(headerLink.href) ? headerLink : { to: headerLink.href, label: headerLink.label })}>
         {children}

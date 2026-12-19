@@ -8,7 +8,7 @@ import type { StaffLoginChallenge, StaffSession } from '../../../staff/api'
 import { getEnvironment } from '../../../staff/env'
 import { STAFF_MFA_NOTICE } from '../../../staff/routes/SignIn'
 import { StaffMfaSteps, type StaffMfaLook } from '../../../staff/routes/StaffMfaSteps'
-import { ClinicianSignUpEntry, PageLink } from '../../../staff/clinician/ClinicianSignUpEntry'
+import { PageLink } from '../../../staff/clinician/ClinicianSignUpEntry'
 import {
   CLINICIAN_STATUS_PATH, patientSignInHref, resolveStaffProductHostname, staffRecoveryHref, staffSignInHref,
 } from '../../../productHostname'
@@ -128,6 +128,8 @@ export function BlueSignIn() {
             <label htmlFor="blue-sign-in-password">Password</label>
             <PasswordInput appearance="plain" id="blue-sign-in-password" autoComplete="current-password" value={password} required
               onChange={event => setPassword(event.target.value)} />
+            {/* Under the field it is about, as on the patient sign-in (owner, 2026-12-19: fewer lines under the form). */}
+            <SiteLink className={`${LINK} auth-forgot`} href={recovery}>Forgot your password?</SiteLink>
           </div>
           <TurnstileChallenge onToken={setToken} resetKey={turnstileResetKey} />
           {/* The refusal below the human check, as on the classic page, with the way to check a clinician application when that is why. */}
@@ -138,12 +140,9 @@ export function BlueSignIn() {
             {busy ? 'Signing in…' : 'Sign in'}
           </Button>
         </form>
-        <p className={HINT}>
-          <SiteLink className={LINK} href={recovery}>Forgot your password?</SiteLink>
-          {' '}Need a staff account? Ask your facility administrator.
-        </p>
-        <p className={HINT}>Are you a patient? <SiteLink className={LINK} href={patientSignInHref(window.location.hostname)}>Sign in to Health ID</SiteLink></p>
-        <ClinicianSignUpEntry className={HINT} />
+        {/* One line under the form (owner, 2026-12-19). A clinician who has applied is pointed to their application
+            when sign-in tells them they have no facility yet (above). */}
+        <p className={`${HINT} auth-elsewhere`}>Are you a patient? <SiteLink className={LINK} href={patientSignInHref(window.location.hostname)}>Sign in to Health ID</SiteLink></p>
       </>}
     </BlueAuthLayout>
   )
