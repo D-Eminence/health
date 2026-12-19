@@ -43,7 +43,7 @@ export function JoinScene() {
 }
 
 /* ---------- Approve: a hospital asks; Approve and Deny are equal; the patient approves ---------- */
-export function ApproveScene() {
+export function ApproveScene({ label = 'You' }: { label?: string }) {
   const press = 2.2
   return (
     <Mesh variant={3} className="scene scene--approve-live">
@@ -62,7 +62,7 @@ export function ApproveScene() {
             </div>
           </div>
         </Glass>
-        <Cursor label="You" t={press} />
+        <Cursor label={label} t={press} />
       </Stage>
     </Mesh>
   )
@@ -120,3 +120,62 @@ export function RecordsScene() {
 }
 
 export const PATIENT_SCENES = { join: JoinScene, approve: ApproveScene, activity: ActivityScene, records: RecordsScene } as const
+
+/* ---------- Roles: what each person at the facility can open, by their role ---------- */
+const ROLES = [
+  ['Dr Tunde Bello', 'Doctor', [['Records', true], ['Orders', true], ['Payments', false]]],
+  ['Amaka Eze', 'Lab scientist', [['Lab requests', true], ['Results', true], ['Notes', false]]],
+  ['Musa Bello', 'Cashier', [['Payments', true], ['Records', false], ['Results', false]]],
+] as const
+export function RoleScene() {
+  return (
+    <Mesh variant={2} className="scene scene--roles">
+      <Stage seconds={6.5}>
+        <Glass className="scene-a">
+          <div className="app-card act-card">
+            <p className="app-name">Who can open what</p>
+            <p className="app-meta">Lagos General Hospital · by role</p>
+            <ul className="role-list">
+              {ROLES.map(([name, role, rights], index) => (
+                <li key={name} className="at-in" style={at(0.6 + index * 0.8)}>
+                  <span className="role-who"><b>{name}</b><small>{role}</small></span>
+                  <span className="role-rights">
+                    {rights.map(([right, allowed], r) => (
+                      <span key={right} className={`chip ${allowed ? 'chip--green' : 'chip--muted'} at-in`} style={at(0.9 + index * 0.8 + r * 0.15)}>{allowed ? '✓' : '✕'} {right}</span>
+                    ))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </Glass>
+      </Stage>
+    </Mesh>
+  )
+}
+
+/* ---------- Emergency: the patient cannot approve; a doctor opens emergency access with a reason, and it is recorded ---------- */
+const EMERGENCY_REASON = 'Unconscious on arrival, A&E'
+export function EmergencyScene() {
+  const typeStart = 1
+  const typed = typedEnd(EMERGENCY_REASON, typeStart, 0.05)
+  const press = typed + 0.7
+  return (
+    <Mesh variant={3} className="scene scene--emergency">
+      <Stage seconds={press + 3.4}>
+        <Glass className="scene-a">
+          <div className="app-card req-card">
+            <p className="req-head"><span className="req-icon req-icon--alert" aria-hidden="true">!</span><span><b>Emergency access</b><small>The patient cannot approve right now</small></span></p>
+            <p className="app-label">Reason</p>
+            <span className="app-input app-input--full" data-cur="1" data-cur-x="0.5"><Typed text={EMERGENCY_REASON} start={typeStart} speed={0.05} /><span className="caret" style={at(typeStart - 0.2)} /></span>
+            <div className="req-actions">
+              <span className="at-out" style={at(press + 0.3)}><span className="app-btn app-btn--primary app-btn--block press-target" data-cur="2" style={{ '--press': `${press}s` } as CSSProperties}>Open emergency access</span></span>
+              <span className="req-done req-done--amber at-in" style={at(press + 0.3)}>Opened for 60 minutes · recorded</span>
+            </div>
+          </div>
+        </Glass>
+        <div className="cur-layer at-out" style={at(press + 1.2)}><Cursor label="Doctor" t={typeStart - 0.3} t2={press} /></div>
+      </Stage>
+    </Mesh>
+  )
+}
