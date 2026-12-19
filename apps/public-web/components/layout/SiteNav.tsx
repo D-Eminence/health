@@ -329,8 +329,8 @@ export function SiteNav({ entries, signInHref, signInLabel, action, audience }: 
  */
 function AudienceBar({ audience }: { audience: 'patient' | 'provider' }) {
   const items = [
-    { id: 'patient', label: 'For patients', href: '/patients' },
-    { id: 'provider', label: 'For providers', href: '/providers' },
+    { id: 'patient', label: 'For patients', href: '/patients', image: '/brand/audience-patient.webp' },
+    { id: 'provider', label: 'For providers', href: '/providers', image: '/brand/audience-provider.webp' },
   ] as const
   return (
     <div className="health-audience-bar border-b border-line bg-surface-sunk">
@@ -345,6 +345,8 @@ function AudienceBar({ audience }: { audience: 'patient' | 'provider' }) {
                 data-current={current}
                 className="health-audience-link"
               >
+                {/* The chooser page's illustrations, now in the bar (owner, 2026-12-19); decorative, the label names the link. */}
+                <Image src={item.image} alt="" width={28} height={28} className="health-audience-art" aria-hidden="true" />
                 {item.label}
               </Link>
             </li>

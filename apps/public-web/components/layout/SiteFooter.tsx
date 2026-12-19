@@ -79,8 +79,7 @@ export function SiteFooter(_: SiteFooterProps) {
 
         <div className="health-footer-bottom">
           <p>© 2026 Health Identity Directory Technologies Ltd. All rights reserved.</p>
-          
-          <Link href={ROUTES.chooser}>Change your experience <span aria-hidden="true">↗</span></Link>
+
         </div>
       </Wrap>
     </footer>

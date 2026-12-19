@@ -6,6 +6,7 @@
  */
 
 export const ROUTES = {
+  /** The home address; it opens the providers page (the chooser screen was removed, owner 2026-12-19). */
   chooser: '/',
   providers: '/providers',
   patients: '/patients',
@@ -172,40 +173,6 @@ export function outreachSignUpHref(): string {
   const site = productSiteHref('outreach')
   return site ? new URL('provider/enroll', site).href : `${PORTAL_ORIGIN}/provider/start-outreach`
 }
-
-export interface Audience {
-  readonly id: 'patient' | 'provider'
-  readonly title: string
-  readonly body: string
-  readonly href: string
-  readonly image: string
-  readonly imageAlt: string
-}
-
-export const AUDIENCES: readonly Audience[] = [
-  {
-    id: 'patient',
-    title: 'Patient',
-    body: 'Create your Health ID and view the care records available to your account.',
-    href: ROUTES.patients,
-    image: '/brand/chooser-patient.png',
-    imageAlt: 'A person holding a phone showing their Health ID record',
-  },
-  {
-    id: 'provider',
-    title: 'Healthcare provider',
-    body: 'Identify patients, access their medical history with consent, and create a unified electronic health record (EHR) for patients at your facility.',
-    href: ROUTES.providers,
-    image: '/brand/chooser-provider.png',
-    imageAlt: 'A hospital building',
-  },
-]
-
-export const CHOOSER = {
-  title: 'How would you like to access Health ID?',
-  lede: 'Your experience with Health ID depends on your role. Please select the option that best describes you.',
-  footnote: 'You can change this later from the footer.',
-} as const
 
 /**
  * The organisations shown beneath the provider hero.

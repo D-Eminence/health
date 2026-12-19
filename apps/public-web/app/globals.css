@@ -1996,3 +1996,13 @@ html:has(.provider-hero) { scroll-snap-type: none; }
   .use-rail > .use-screen + .use-screen, .product-rail > .product-block + .product-block { margin-left: 24px !important; }
   .provider-hero { padding-bottom: 0; }
 }
+
+/* Audience bar with the illustrations (owner, 2026-12-19): the selected half is only a little
+   lighter and darker-worded than the other; nothing competes with the page below. */
+.health-audience-link { gap: 8px; min-height: 44px; border-bottom: 0 !important; border-image: none !important; margin-bottom: 0; color: var(--color-muted); }
+.health-audience-art { width: 26px; height: 26px; flex: none; object-fit: contain; filter: grayscale(1); opacity: .55; transition: filter 160ms ease, opacity 160ms ease; }
+.health-audience-link:hover .health-audience-art { filter: none; opacity: .85; }
+.health-audience-link[data-current="true"] { background: var(--color-surface); color: var(--color-ink); }
+.health-audience-link[data-current="true"] .health-audience-art { filter: none; opacity: 1; }
+@media (min-width: 640px) { .health-audience-link { min-height: 40px; padding: 0 14px; } }
+@media (prefers-reduced-motion: reduce) { .health-audience-art { transition: none; } }
