@@ -1741,3 +1741,14 @@ main#main::before, main#main::after { content: none; }
 @media (min-width: 640px) { :root { --nav-h: 76px; } }
 /* The pointer's name sits to its left, so it stays inside the scene */
 .cur .scene-tag { position: absolute; top: 20px; right: calc(100% - 6px); margin: 0; white-space: nowrap; }
+/* EHR: pressing Find flips the search box over to the patient's card, same size */
+.flip { perspective: 1200px; }
+.flip-inner { display: grid; transform-style: preserve-3d; }
+.flip-face { grid-area: 1 / 1; backface-visibility: hidden; -webkit-backface-visibility: hidden; display: flex; flex-direction: column; justify-content: center; }
+.flip-face > .app-card { height: 100%; display: flex; flex-direction: column; justify-content: center; }
+.flip-back { transform: rotateY(180deg); align-items: center; }
+.flip-card { width: 100%; height: auto; border-radius: 14px; }
+[data-inview="true"] .flip-inner { animation: card-flip .8s cubic-bezier(.45, 0, .2, 1) var(--flip) both; }
+@keyframes card-flip { from { transform: rotateY(0); } to { transform: rotateY(180deg); } }
+.cur-layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+@media (prefers-reduced-motion: reduce) { .flip-inner { animation: none !important; transform: rotateY(180deg); } }

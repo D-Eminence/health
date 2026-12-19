@@ -71,8 +71,10 @@ export function EhrScene() {
   const press = typed + 0.9
   return (
     <Mesh variant={1} className="scene scene--ehr">
-      <Glass className="scene-a">
-        <div className="app-card find-card">
+      <Glass className="scene-a flip" style={{ '--flip': `${press + 0.35}s` } as CSSProperties}>
+        <div className="flip-inner">
+          <div className="flip-face">
+            <div className="app-card find-card">
           <p className="app-label">Health ID</p>
           <div className="find-row">
             <span className="app-input"><span className="app-input-icon" aria-hidden="true">▤</span><span className="mono">HID-<Typed text={HID_TAIL} start={typeStart} speed={0.16} /></span><span className="caret" style={at(typeStart - 0.2)} /></span>
@@ -83,11 +85,13 @@ export function EhrScene() {
             <span className="app-hint">or type their Health ID</span>
           </div>
         </div>
+          </div>
+          <div className="flip-face flip-back">
+            <Image src="/brand/snippets/card.webp" alt="" aria-hidden width={1074} height={681} sizes="380px" className="flip-card" />
+          </div>
+        </div>
       </Glass>
-      <Glass className="scene-b at-in" style={at(press + 0.5)}>
-        <Image src="/brand/snippets/card.webp" alt="" aria-hidden width={1074} height={681} sizes="300px" className="glass-shot" />
-      </Glass>
-      <Cursor from={[92, 96]} to={[44, 24]} to2={[83, 24]} t={typeStart - 0.3} t2={press} />
+      <div className="cur-layer at-out" style={at(press + 0.3)}><Cursor from={[92, 96]} to={[44, 24]} to2={[83, 24]} t={typeStart - 0.3} t2={press} /></div>
     </Mesh>
   )
 }
