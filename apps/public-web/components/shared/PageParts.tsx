@@ -6,6 +6,7 @@ import { HealthIcon, type HealthIconName } from '@/components/shared/HealthIcon'
 import { InView } from '@/components/motion/InView'
 import { WordReveal } from '@/components/motion/WordReveal'
 import { Mesh } from '@/components/provider/Scenes'
+import { SwipeRail } from '@/components/shared/SwipeRail'
 
 export interface PageAction { readonly label: string; readonly href: string }
 
@@ -70,7 +71,7 @@ export function SceneBlocks({ title, lede, items, label, id }: {
           <WordReveal as="h2" className="t-h2" parts={[title]} />
           {lede ? <WordReveal className="t-lede" step={0.02} delay={0.3} parts={[lede]} /> : null}
         </div>
-        <ul className="product-blocks mt-12">
+        <SwipeRail as="ul" className="product-blocks product-rail mt-12" label={label} labels={items.map(item => item.name)}>
           {items.map(({ id: key, name, icon, text, Scene, link, anchor }) => (
             <InView as="li" key={key} id={anchor} className="product-block scroll-mt-24" amount={0.15} attr="shown">
               <Scene />
@@ -81,7 +82,7 @@ export function SceneBlocks({ title, lede, items, label, id }: {
               </div>
             </InView>
           ))}
-        </ul>
+        </SwipeRail>
       </div>
     </section>
   )
