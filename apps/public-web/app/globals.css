@@ -2038,3 +2038,11 @@ html:has(.provider-hero) { scroll-snap-type: none; }
 .req-done--amber { background: #fff4e5; color: #b45309; }
 .scene--roles .scene-a, .scene--emergency .scene-a { width: min(100%, 400px); }
 @media (prefers-reduced-motion: reduce) { .trust-stage { animation: none; } .trust-step .product-step-title, .trust-step .product-step-body { transition: none; } }
+/* Trust: list-and-scene on wide screens, swipe cards on phones and tablets */
+.trust-rail { display: none !important; }
+@media (max-width: 1023px) {
+  .trust-wide { display: none; }
+  .trust-rail { display: flex !important; }
+  .trust-rail .product-name { gap: 10px; align-items: baseline; }
+  .trust-rail .product-name .product-step-n { width: auto; padding-top: 0; font-size: 13px; }
+}
