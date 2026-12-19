@@ -1930,3 +1930,23 @@ html:has(.provider-hero) { scroll-snap-type: none; }
   .use-screen .use-shot .snippet-image { flex: 1; min-height: 0; width: 100%; max-width: none; height: auto; object-fit: cover; object-position: left top; }
   .use-screen .use-copy { padding-bottom: 56px; }
 }
+
+/* Facility panels: a swipe rail on phones and tablets, a column of screens from 1024px */
+.use-rail { display: flex; flex-direction: column; margin-top: 24px; }
+.use-dots { display: none; }
+@media (max-width: 1023px) {
+  .use-rail { flex-direction: row; gap: 12px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; margin-inline: calc(var(--page-pad, 20px) * -1); padding-inline: var(--page-pad, 20px); scroll-padding-inline: var(--page-pad, 20px); }
+  .use-rail::-webkit-scrollbar { display: none; }
+  .use-rail > .use-screen { flex: 0 0 84%; min-height: 0 !important; padding-block: 0; scroll-snap-align: center !important; }
+  .use-rail .use-panel { height: min(600px, calc(var(--screen) - 120px)); }
+  .use-screen .use-shot { height: auto !important; flex: 1; min-height: 0; }
+  .use-dots { display: flex; justify-content: center; gap: 4px; margin-top: 14px; }
+  .use-dot { position: relative; width: 28px; height: 28px; border: 0; background: none; cursor: pointer; }
+  .use-dot::after { content: ""; position: absolute; top: 50%; left: 50%; width: 8px; height: 8px; border-radius: 4px; background: var(--color-line-strong); transform: translate(-50%, -50%); transition: width .25s ease, background-color .25s ease; }
+  .use-dot[aria-current="true"]::after { width: 22px; background: var(--color-brand); }
+  .use-dot:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -4px; border-radius: 4px; }
+}
+@media (prefers-reduced-motion: reduce) { .use-dot::after { transition: none; } }
+.page-wrap { --page-pad: 20px; }
+@media (min-width: 640px) { .page-wrap { --page-pad: 28px; } }
+@media (max-width: 1023px) { .use-rail .use-panel { display: flex; flex-direction: column; gap: 22px; } .use-rail .use-shot { overflow: hidden; } }

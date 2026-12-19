@@ -4,6 +4,7 @@ import { InView } from '@/components/motion/InView'
 import { HeroDemoButton } from '@/components/shared/HeroDemoButton'
 import { Mesh } from './Scenes'
 import { WordReveal } from '@/components/motion/WordReveal'
+import { UseRail } from './UseRail'
 
 /** One panel per kind of facility: what they use, one line, one action, and the real screen they would work in. */
 export function UseCases() {
@@ -11,7 +12,7 @@ export function UseCases() {
     <section className="bg-white py-16 sm:py-24" aria-label="Who it is for">
       <div className="page-wrap">
         <WordReveal as="h2" className="t-h2 max-w-[640px]" parts={[PROVIDER_USES.title]} />
-        <div className="mt-6 flex flex-col">
+        <UseRail labels={PROVIDER_USES.items.map(item => item.title)}>
           {PROVIDER_USES.items.map(item => (
             <InView key={item.id} className="use-screen" amount={0.2}>
               <Mesh variant={item.mesh as 1 | 2 | 3} className="use-panel" pulse={false}>
@@ -33,7 +34,7 @@ export function UseCases() {
               </Mesh>
             </InView>
           ))}
-        </div>
+        </UseRail>
       </div>
     </section>
   )
