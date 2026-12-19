@@ -2,7 +2,6 @@ import type { Metadata } from 'next'
 import { ProviderNav } from '@/components/layout/SiteNav'
 import { SiteFooter } from '@/components/layout/SiteFooter'
 import { DemoDialog } from '@/components/shared/DemoDialog'
-import { BackToTop } from '@/components/shared/BackToTop'
 import { ProviderHero } from '@/components/provider/Hero'
 import { TrustStrip } from '@/components/provider/TrustStrip'
 import { ProductBlocks } from '@/components/provider/ProductBlocks'
@@ -50,7 +49,6 @@ export default function ProvidersPage() {
         <ClosingPanel />
       </main>
       <SiteFooter cta />
-      <BackToTop />
       <DemoDialog />
     </>
   )

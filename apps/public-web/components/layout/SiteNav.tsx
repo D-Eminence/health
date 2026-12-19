@@ -159,7 +159,7 @@ export function SiteNav({ entries, signInHref, signInLabel, action, audience }: 
   return (
     <>
     <AudienceBar audience={audience} />
-    <div className="health-site-header sticky top-0 z-50 isolate px-3 pt-3 sm:px-5 sm:pt-5">
+    <div className="health-site-header sticky top-0 z-50 isolate bg-surface px-3 sm:px-5" data-scrolled={scrolled || undefined}>
       <AnimatePresence initial={false}>
         {megaOpen ? <motion.div
           key="desktop-navigation-backdrop"
@@ -176,17 +176,14 @@ export function SiteNav({ entries, signInHref, signInLabel, action, audience }: 
         <nav
         aria-label="Primary"
         className={cx(
-          'relative max-[1120px]:z-50 mx-auto flex w-full max-w-[1180px] items-center gap-4 rounded-(--radius-card) border-[0.5px] px-4 py-2.5 transition-[background-color,border-color] duration-150 motion-reduce:transition-none sm:px-5',
-          openMenu !== null || scrolled
-            ? 'border-line-strong bg-surface'
-            : 'border-line bg-surface',
+          'relative max-[1120px]:z-50 mx-auto flex w-full max-w-[1180px] items-center gap-4 py-3 sm:py-4',
         )}
       >
         <div className="flex shrink-0 items-center gap-2">
           <Logo />
         </div>
 
-        <div className="ml-auto hidden shrink-0 items-center gap-5 whitespace-nowrap min-[1120px]:flex xl:gap-6">
+        <div className="ml-auto hidden shrink-0 items-center gap-9 whitespace-nowrap min-[1120px]:flex xl:gap-11">
           {entries.map(entry =>
             entry.type === 'menu' ? (
               entry.presentation === 'mega' ? <MegaNavMenu
@@ -220,8 +217,8 @@ export function SiteNav({ entries, signInHref, signInLabel, action, audience }: 
           )}
         </div>
 
-        <div className="ml-auto flex shrink-0 items-center gap-2.5 whitespace-nowrap min-[1120px]:ml-6 xl:ml-7">
-          <GlobalSearch />
+        <div className="ml-auto flex shrink-0 items-center gap-2.5 whitespace-nowrap min-[1120px]:ml-10 min-[1120px]:gap-7 xl:ml-12">
+          <div className="min-[1120px]:hidden"><GlobalSearch /></div>
           <a
             href={signInHref}
             className="hidden min-h-11 shrink-0 items-center whitespace-nowrap text-sm font-semibold text-ink hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand min-[1120px]:inline-flex"
