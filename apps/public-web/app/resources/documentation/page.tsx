@@ -22,7 +22,7 @@ export default function DocumentationPage() {
       <ProviderNav />
       <main id="main">
         <PageHero id="documentation-title" headline={DOCUMENTATION_PAGE.title} lede={DOCUMENTATION_PAGE.lede}
-          primary={{ label: 'Browse the products', href: ROUTES.products }} secondary={{ label: DOCUMENTATION_PAGE.cta, href: ROUTES.contact }} />
+          primary={{ label: 'Browse the products', href: ROUTES.products }} secondary={{ label: 'Contact us', href: ROUTES.contact }} />
         <InfoCards items={DOCUMENTATION_PAGE.sections} />
       </main>
       <SiteFooter cta />

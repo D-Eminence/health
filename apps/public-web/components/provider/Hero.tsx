@@ -21,8 +21,8 @@ export function ProviderHero() {
       </div>
       <div className="hero-actions-rule">
         <div className="button-pair">
-          <HeroDemoButton href={ROUTES.providerApplication}>{PROVIDER_HERO.primary}</HeroDemoButton>
           <HeroDemoButton href="#demo" variant="secondary">{PROVIDER_HERO.secondary}</HeroDemoButton>
+          <HeroDemoButton href={ROUTES.providerApplication}>{PROVIDER_HERO.primary}</HeroDemoButton>
         </div>
       </div>
       <div className="hero-dotted" aria-hidden="true" />

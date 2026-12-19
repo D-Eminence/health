@@ -11,7 +11,7 @@ export const PATIENT_HERO = {
   headlineAccent: 'should arrive before you do.',
   lede: 'Health ID gives you a persistent identity and a place to review records shared through participating care teams.',
   primary: 'Get your Health ID',
-  secondary: 'I already have a Health ID',
+  secondary: 'I have a Health ID',
   footnote: 'Your records remain subject to the relevant access controls.',
 } as const
 
@@ -119,7 +119,7 @@ export const PATIENT_CTA = {
   title: 'Start building the health history that stays with you.',
   body: 'Create your Health ID and keep your medical information connected as your care continues, wherever you receive it.',
   action: 'Get your Health ID',
-  secondary: 'I already have a Health ID',
+  secondary: 'I have a Health ID',
   footnote: 'Your records remain subject to the relevant access controls.',
 } as const
 
