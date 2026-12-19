@@ -1966,3 +1966,21 @@ html:has(.provider-hero) { scroll-snap-type: none; }
   .product-rail .scene--migrate .migrate-record { width: auto; flex: 1; min-width: 0; }
   .product-rail .record-row { flex-direction: column; align-items: flex-start; gap: 1px; }
 }
+
+/* ===== Swipe rails, revised (owner, 2026-12-19): one whole card at a time, nothing cut, no dots, light to scroll ===== */
+@media (max-width: 1023px) {
+  .swipe-rail { gap: 0 !important; margin-inline: 0 !important; padding-inline: 0 !important; scroll-padding-inline: 0 !important; overscroll-behavior-x: contain; touch-action: pan-x pan-y; }
+  .swipe-rail:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 4px; }
+  .use-rail > .use-screen, .product-rail > .product-block { flex: 0 0 100% !important; scroll-snap-align: start !important; scroll-snap-stop: always; }
+  .use-rail > .use-screen + .use-screen, .product-rail > .product-block + .product-block { margin-left: 16px; }
+  .swipe-dots { display: none !important; }
+  /* Facility card: its own height, with the screen given a fixed share, so nothing is cut */
+  .use-rail .use-panel { height: auto !important; }
+  .use-rail .use-shot { flex: none !important; height: 300px !important; }
+  /* Lighter while scrolling on phones: no live blur behind glass, no clip-path reveal */
+  .glass, .hero-window { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(255,255,255,.2); }
+  .use-screen[data-inview="false"] .use-panel { clip-path: none; opacity: 0; }
+  .use-screen[data-inview="true"] .use-panel { animation: fade-in .6s ease both; }
+}
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@media (max-width: 1023px) { .use-rail > .use-screen, .product-rail > .product-block { min-width: 0; max-width: 100%; overflow: hidden; } .use-rail .browser-address { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }

@@ -16,7 +16,7 @@ export function ProductBlocks() {
           <WordReveal as="h2" className="t-h2" parts={[PROVIDER_PRODUCTS.title]} />
           <WordReveal className="t-lede" step={0.02} delay={0.3} parts={[PROVIDER_PRODUCTS.lede]} />
         </div>
-        <SwipeRail as="ul" className="product-blocks product-rail mt-12" label="Products" labels={PROVIDER_PRODUCTS.items.map(item => item.name)}>
+        <SwipeRail as="ul" className="product-blocks product-rail mt-12" label="Products">
           {PROVIDER_PRODUCTS.items.map(item => {
             const Scene = SCENES[item.id]
             return (
