@@ -3,16 +3,17 @@
 import { useEffect, useRef, useState, type ElementType, type ReactNode } from 'react'
 
 /**
- * Marks its element `data-inview="true"` the first time it scrolls into view,
- * so CSS can play a short, calm entrance once. Motion itself lives in CSS and
- * is switched off there for reduced motion; without IntersectionObserver the
- * element is simply shown.
+ * Marks its element `data-inview="true"` (or `data-<attr>`) the first time it
+ * scrolls into view, so CSS can play a short, calm entrance once. Motion itself
+ * lives in CSS and is switched off there for reduced motion; without
+ * IntersectionObserver the element is simply shown.
  */
-export function InView({ as: Tag = 'div', className, children, amount = 0.25 }: {
+export function InView({ as: Tag = 'div', className, children, amount = 0.25, attr = 'inview' }: {
   as?: ElementType
   className?: string
   children: ReactNode
   amount?: number
+  attr?: string
 }) {
   const ref = useRef<HTMLElement | null>(null)
   const [seen, setSeen] = useState(false)
@@ -31,5 +32,5 @@ export function InView({ as: Tag = 'div', className, children, amount = 0.25 }: 
     return () => observer.disconnect()
   }, [amount])
 
-  return <Tag ref={ref} className={className} data-inview={seen}>{children}</Tag>
+  return <Tag ref={ref} className={className} {...{ [`data-${attr}`]: seen }}>{children}</Tag>
 }

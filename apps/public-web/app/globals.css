@@ -1752,3 +1752,43 @@ main#main::before, main#main::after { content: none; }
 @keyframes card-flip { from { transform: rotateY(0); } to { transform: rotateY(180deg); } }
 .cur-layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
 @media (prefers-reduced-motion: reduce) { .flip-inner { animation: none !important; transform: rotateY(180deg); } }
+
+/* ===== Scenes: fixed, equal sizes; the stage inside loops without moving the page ===== */
+html:has(.provider-hero) { scroll-snap-type: none; }
+.provider-hero, .product-block, .use-screen, .trust-screen, .screen-section { scroll-snap-align: none; }
+.product-block .scene, .scene--approve { aspect-ratio: auto !important; height: 400px !important; min-height: 0 !important; max-height: none !important; contain: layout paint; }
+@media (min-width: 640px) { .product-block .scene, .scene--approve { height: 460px !important; } }
+@media (min-width: 1024px) { .product-block .scene, .scene--approve { height: 540px !important; } }
+.mesh > .stage { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: inherit; align-items: inherit; justify-content: inherit; gap: inherit; padding: inherit; transition: opacity .45s ease; }
+.stage[data-fading] { opacity: 0; }
+.stage > .api-stripes { position: absolute; }
+.stage > :not(.cur):not(.cur-layer):not(.api-stripes) { position: relative; z-index: 1; }
+
+/* ===== Products slide up into place as they arrive ===== */
+.product-block[data-shown="false"] { opacity: 0; transform: translate3d(0, 72px, 0); }
+.product-block[data-shown="true"] { animation: block-up 1.1s cubic-bezier(.16, 1, .3, 1) both; }
+.product-block[data-shown="true"] .product-copy { animation: block-up 1.1s cubic-bezier(.16, 1, .3, 1) .18s both; }
+@keyframes block-up { from { opacity: 0; transform: translate3d(0, 72px, 0); } to { opacity: 1; transform: none; } }
+
+/* ===== Facility cards reveal: the panel opens out, the words rise, the screen slides up ===== */
+.use-screen[data-inview="false"] .use-panel { clip-path: inset(14% 7% 0 7% round 4px); opacity: .3; }
+.use-screen[data-inview="true"] .use-panel { animation: card-open 1.2s cubic-bezier(.16, 1, .3, 1) both; }
+.use-screen[data-inview="false"] .use-copy { opacity: 0; transform: translate3d(0, 28px, 0); }
+.use-screen[data-inview="true"] .use-copy { animation: block-up .9s cubic-bezier(.16, 1, .3, 1) .35s both; }
+.use-screen[data-inview="true"] .use-shot { animation: shot-up 1.1s cubic-bezier(.16, 1, .3, 1) .5s both; }
+@keyframes card-open { from { clip-path: inset(14% 7% 0 7% round 4px); opacity: .3; } to { clip-path: inset(0 0 0 0 round 4px); opacity: 1; } }
+@keyframes shot-up { from { opacity: 0; transform: translate3d(0, 80px, 0); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .product-block[data-shown], .product-block[data-shown] .product-copy, .use-screen[data-inview] .use-panel, .use-screen[data-inview] .use-copy, .use-screen[data-inview] .use-shot { opacity: 1 !important; transform: none !important; clip-path: none !important; animation: none !important; }
+  .stage { transition: none; }
+}
+.cur .scene-tag { padding: 2px 7px; font-size: 10px; }
+.migrate-record { width: min(72%, 270px); }
+.record-row b { white-space: nowrap; overflow-wrap: normal; }
+@media (max-width: 639px) { .scene--api .api-card-code { font-size: 9.6px; } .scene--api .scene-a { width: 100%; } }
+@media (min-width: 1024px) {
+  .product-block { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+  .product-block:nth-child(even) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+  .product-block .scene--api .scene-a { width: min(100%, 540px); }
+}

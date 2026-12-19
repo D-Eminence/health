@@ -1,5 +1,4 @@
 import { PROVIDER_TRUST } from '@/content/provider'
-import { InView } from '@/components/motion/InView'
 import { HealthIcon, type HealthIconName } from '@/components/shared/HealthIcon'
 import { ApprovalScene } from './Scenes'
 import { WordReveal } from '@/components/motion/WordReveal'
@@ -12,7 +11,7 @@ export function Trust() {
         <div className="flex flex-col gap-4">
           <WordReveal as="h2" className="t-h2" parts={[PROVIDER_TRUST.title]} />
           <WordReveal className="t-lede" step={0.02} delay={0.3} parts={[PROVIDER_TRUST.lede]} />
-          <InView className="mt-6" amount={0.3}><ApprovalScene /></InView>
+          <div className="mt-6"><ApprovalScene /></div>
         </div>
         <ul className="trust-list">
           {PROVIDER_TRUST.items.map(item => (
