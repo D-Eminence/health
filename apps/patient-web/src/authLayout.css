@@ -500,3 +500,102 @@
 .auth-print-foot { display: flex; justify-content: space-between; margin-top: 12px; color: rgb(255 255 255 / 60%); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; }
 
 @media (prefers-reduced-motion: reduce) { .auth-dots, .auth-print, .auth-printer-led { animation: none; } }
+
+/* ==========================================================================
+   The website's design for sign-in, sign-up and recovery (owner, 2026-12-19): white pages, the Health ID
+   mark grid behind the top, Forum headings and Inter text, 4px corners, fine lines instead of shadows, the
+   metallic blue main action on the right, and on wide screens the blue mesh panel with the card printing out.
+   Overrides the earlier paper/Orbitron skin above by coming later; dark mode keeps the same shapes.
+   ========================================================================== */
+@font-face { font-family: 'HID Forum'; src: url('./assets/fonts/forum-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'HID Inter'; src: url('./assets/fonts/inter-latin-wght-normal.woff2') format('woff2'); font-weight: 100 900; font-style: normal; font-display: swap; }
+
+.auth-skin {
+  --site-bg: #ffffff;
+  --site-ink: #0b1220;
+  --site-muted: #5b6577;
+  --site-line: #e4e8ef;
+  --site-line-control: #c3cad6;
+  --site-tint: #f5f7fa;
+  --site-metal: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 55%, #1e40af 100%);
+  --color-hero: var(--site-bg);
+  --color-hero-paper: var(--site-bg);
+  --color-hero-ink: var(--site-ink);
+  --color-hero-ink-2: var(--site-muted);
+  --color-hero-line: var(--site-line);
+  --color-hero-tint: var(--site-tint);
+  --color-line-strong: var(--site-line-control);
+  --color-line-control: var(--site-line-control);
+  --color-brand: #1d4ed8;
+  --shadow-focus: 0 0 0 3px rgb(29 78 216 / 0.2);
+  background: var(--site-bg);
+  color: var(--site-ink);
+  font-family: 'HID Inter', 'Inter', ui-sans-serif, system-ui, sans-serif;
+}
+:root[data-theme='dark'] .auth-skin {
+  --site-bg: #0b0f17;
+  --site-ink: #eef2f8;
+  --site-muted: #9aa4b5;
+  --site-line: #1f2633;
+  --site-line-control: #343d4d;
+  --site-tint: #121826;
+  --color-brand: #6ea0ff;
+}
+
+/* The mark grid behind the top of the page, fading out, as on the website's hero */
+.auth-skin .auth-dots { position: absolute; inset: 0 0 auto; height: 520px; background: url('./assets/brand/hero-pattern-tile.png') top center / 184px auto repeat; -webkit-mask-image: linear-gradient(180deg, #000 0%, transparent 100%); mask-image: linear-gradient(180deg, #000 0%, transparent 100%); animation: none; }
+.auth-skin .auth-dots::after { display: none; }
+:root[data-theme='dark'] .auth-skin .auth-dots { opacity: .08; filter: invert(1); }
+
+/* Wide screens: the left column is the blue mesh panel */
+.auth-skin .auth-aside { margin: 16px 0 16px 16px; border-radius: 4px; background: #0a1f4d url('./assets/brand/blue-1.webp') center / cover no-repeat; color: #fff; }
+.auth-skin .auth-aside .auth-brand { filter: brightness(0) invert(1); }
+.auth-skin .auth-aside-overline { color: rgb(255 255 255 / 75%); letter-spacing: .02em; text-transform: none; font-weight: 500; }
+.auth-skin .auth-aside-headline { font-family: 'HID Forum', 'Forum', Georgia, serif; font-weight: 400; font-size: clamp(34px, 3.2vw, 48px); letter-spacing: 0; line-height: 1.1; color: #fff; }
+.auth-skin .auth-printer-slot { border-radius: 4px; background: rgb(255 255 255 / 92%); color: #0b1220; }
+.auth-skin .auth-print-card { border-radius: 0 0 4px 4px; }
+.auth-skin .auth-print-id { font-family: 'HID Inter', 'Inter', sans-serif; font-weight: 600; letter-spacing: .08em; }
+
+/* Top bar: flat, 4px controls */
+.auth-skin .auth-bar-link { height: 40px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--site-line-control); font-size: 14px; }
+.auth-skin .auth-theme { border-radius: 4px !important; }
+
+/* The form card: white, a fine line, 4px corners, no glow */
+.auth-skin .auth-card { border-radius: 4px; background: var(--site-bg); box-shadow: inset 0 0 0 1px var(--site-line); -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-theme='dark'] .auth-skin .auth-card { box-shadow: inset 0 0 0 1px var(--site-line); }
+.auth-skin .auth-title { font-family: 'HID Forum', 'Forum', Georgia, serif; font-weight: 400; font-size: clamp(30px, 7vw, 38px); letter-spacing: 0; line-height: 1.1; color: var(--site-ink); }
+.auth-skin .auth-lede { font-size: 15px; color: var(--site-muted); }
+
+/* Steps: quiet numbered text; the current one is dark, done ones ticked */
+.auth-skin .auth-steps li { border-radius: 4px; background: transparent; padding: 3px 8px 3px 0; color: var(--site-muted); }
+.auth-skin .auth-step-dot { border-radius: 4px; background: var(--site-tint); color: var(--site-muted); }
+.auth-skin .auth-steps li[aria-current] { background: transparent; color: var(--site-ink); font-weight: 600; }
+.auth-skin .auth-steps li[aria-current] .auth-step-dot { background: var(--site-metal); color: #fff; }
+
+/* Fields: 44px, 4px corners, a clear line */
+.auth-skin .auth-panel :is(.patient-form, .staff-form, .admin-auth-form) :is(input:not([type='checkbox']):not([type='radio']), select) { height: 44px; border-radius: 4px; background: var(--site-bg); box-shadow: inset 0 0 0 1px var(--site-line-control); }
+.auth-skin .auth-panel :is(.patient-form, .staff-form, .admin-auth-form) :is(input, select):focus { box-shadow: inset 0 0 0 1px var(--color-brand), var(--shadow-focus); }
+.auth-skin .auth-panel .patient-code-boxes input:not([type='checkbox']):not([type='radio']) { border-radius: 4px; background: var(--site-bg); box-shadow: inset 0 0 0 1px var(--site-line-control); }
+
+/* The main action: the website's metallic blue, compact, on the right */
+.auth-skin .auth-panel :is(.patient-form, .patient-success) .patient-primary-button,
+.auth-skin .auth-panel .staff-form button[type='submit'],
+.auth-skin .auth-panel .auth-primary,
+.auth-skin .auth-panel .admin-auth-form .admin-primary {
+  width: auto; min-width: 128px; min-height: 44px; align-self: flex-end; margin-left: auto; padding: 0 22px;
+  border-radius: 4px; background: var(--site-metal); font-size: 15px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 25%), 0 6px 18px -10px rgb(29 78 216 / 70%);
+}
+.auth-skin .auth-panel :is(.patient-form, .patient-success) .patient-primary-button:hover:not(:disabled),
+.auth-skin .auth-panel .staff-form button[type='submit']:hover:not(:disabled) { background: var(--site-metal); filter: brightness(1.06); transform: none; }
+:root[data-theme='dark'] .auth-skin .auth-panel .patient-primary-button { background: var(--site-metal); }
+.auth-skin .auth-panel .patient-secondary-button,
+.auth-skin .auth-panel :is(.patient-form, .staff-form) button:not([type='submit']):not(.patient-primary-button) { border-radius: 4px; }
+.auth-skin .auth-panel :is(.patient-inline-error, .patient-inline-success, .staff-notice) { border-radius: 4px; }
+.auth-skin .auth-panel a { text-underline-offset: 3px; }
+/* The shared Button inside these forms follows the same rules: 4px everywhere, the main one metallic, compact, on the right */
+.auth-skin .auth-panel :is(button, a[role='button']) { border-radius: 4px !important; }
+.auth-skin .auth-panel form button.bg-primary-gradient {
+  width: auto; min-width: 128px; height: 44px; align-self: flex-end; margin-left: auto; padding: 0 22px;
+  background: var(--site-metal); box-shadow: inset 0 1px 0 rgb(255 255 255 / 25%), 0 6px 18px -10px rgb(29 78 216 / 70%);
+}
