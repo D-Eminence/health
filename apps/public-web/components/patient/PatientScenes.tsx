@@ -43,7 +43,7 @@ export function JoinScene() {
 }
 
 /* ---------- Approve: a hospital asks; Approve and Deny are equal; the patient approves ---------- */
-export function ApproveScene() {
+export function ApproveScene({ label = 'You' }: { label?: string }) {
   const press = 2.2
   return (
     <Mesh variant={3} className="scene scene--approve-live">
@@ -62,7 +62,7 @@ export function ApproveScene() {
             </div>
           </div>
         </Glass>
-        <Cursor label="You" t={press} />
+        <Cursor label={label} t={press} />
       </Stage>
     </Mesh>
   )

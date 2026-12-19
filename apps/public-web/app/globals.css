@@ -2013,3 +2013,5 @@ html:has(.provider-hero) { scroll-snap-type: none; }
 .health-audience-link[data-current="true"] { font-weight: 600; }
 /* Wider screens: the bar starts exactly where the logo starts */
 @media (min-width: 640px) { .health-audience-bar li:first-child .health-audience-link { padding-left: 0; } }
+/* Trust section uses the steps layout; on phones the four controls are one column */
+@media (min-width: 640px) and (max-width: 1023px) { .trust-screen .product-step-list { grid-template-columns: 1fr 1fr; } }
