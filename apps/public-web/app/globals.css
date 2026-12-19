@@ -1792,3 +1792,20 @@ html:has(.provider-hero) { scroll-snap-type: none; }
   .product-block:nth-child(even) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
   .product-block .scene--api .scene-a { width: min(100%, 540px); }
 }
+/* Migration steps load one after another: waiting, a spinner while it works, then a tick */
+.migrate-steps--load li { opacity: .45; transition: none; }
+.migrate-steps--load .ms-icon { position: relative; display: grid; width: 16px; height: 16px; place-items: center; border-radius: 50%; background: transparent; border: 1.5px solid rgba(255,255,255,.45); }
+.ms-spin, .ms-tick { position: absolute; inset: -1.5px; display: grid; place-items: center; border-radius: 50%; font-style: normal; font-size: 9px; }
+.ms-spin { border: 2px solid rgba(255,255,255,.3); border-top-color: #fff; opacity: 0; }
+.ms-tick { background: var(--metal-blue); color: #fff; transform: scale(0); }
+[data-inview="true"] .migrate-steps--load li { animation: step-on .3s ease var(--a) both; }
+[data-inview="true"] .ms-spin { animation: ms-window var(--d) linear var(--a), spin .8s linear infinite; }
+[data-inview="true"] .ms-tick { animation: tick-pop .4s cubic-bezier(.34, 1.4, .64, 1) var(--b) both; }
+@keyframes ms-window { 0%, 100% { opacity: 1; } }
+.record-added { margin-top: 10px; border-radius: 4px; background: #e8f6ee; padding: 6px 8px; font-size: 11.5px; font-weight: 600; color: #12805c; }
+@media (prefers-reduced-motion: reduce) { .migrate-steps--load li { opacity: 1 !important; animation: none !important; } .ms-tick { transform: none !important; animation: none !important; } .ms-spin { display: none; } }
+.record-slot { position: relative; }
+.record-skel { position: absolute; inset: 9px 0 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--color-line); padding-top: 8px; margin-top: 0; }
+.record-skel i { height: 9px; border-radius: 3px; background: linear-gradient(90deg, #eef1f5 0%, #f7f9fb 50%, #eef1f5 100%) 0 0 / 200% 100%; animation: skel 1.2s linear infinite; }
+.record-skel i:first-child { width: 34%; } .record-skel i:last-child { width: 42%; }
+@keyframes skel { to { background-position: -200% 0; } }

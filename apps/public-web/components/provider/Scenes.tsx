@@ -152,32 +152,40 @@ export function PharmacyScene() {
 }
 
 /* ---------- Records Migration: a paper page is scanned and becomes a typed record ---------- */
-const MIGRATE_STEPS = ['Photographed', 'Read', 'Checked', 'Added'] as const
+const MIGRATE_STEPS = [['Photographed', 0.9, 2.1], ['Read', 2.1, 3.7], ['Checked', 3.7, 4.7], ['Added', 4.7, 5.5]] as const
 const RECORD_ROWS = [['Visit', '12 Mar 2024'], ['Diagnosis', 'Malaria'], ['Treatment', 'Antimalarial, 3 days']] as const
 export function MigrateScene() {
+  // Each step loads, then ticks, and the next one starts: the record builds as it goes
   const scan = 0.9
-  const rows = scan + 1.6
+  const rows = 2.1
+  const added = 5.5
   return (
     <Mesh variant={1} className="scene scene--migrate">
-      <Stage seconds={7.5}>
+      <Stage seconds={8.5}>
       <div className="migrate-stage">
         <span className="paper at-in" style={at(0.2)} aria-hidden="true">
           <b>Okafor A.</b><i /><i /><i className="short" /><i /><i className="short" />
           <span className="scanline" style={at(scan)} />
         </span>
-        <span className="migrate-arrow at-in" style={at(rows - 0.3)} aria-hidden="true">→</span>
-        <Glass className="migrate-record at-in" style={at(rows - 0.2)}>
+        <span className="migrate-arrow at-in" style={at(rows - 0.2)} aria-hidden="true">→</span>
+        <Glass className="migrate-record at-in" style={at(rows - 0.1)}>
           <div className="app-card">
             <p className="app-name">Adaeze Okafor</p>
             {RECORD_ROWS.map(([label, value], index) => (
-              <p key={label} className="record-row at-in" style={at(rows + 0.3 + index * 0.45)}><span>{label}</span><b>{value}</b></p>
+              <div key={label} className="record-slot">
+                <span className="record-skel at-out" style={at(rows + 0.3 + index * 0.4)} aria-hidden="true"><i /><i /></span>
+                <p className="record-row at-in" style={at(rows + 0.3 + index * 0.4)}><span>{label}</span><b>{value}</b></p>
+              </div>
             ))}
+            <p className="record-added at-in" style={at(added)}>✓ Added to her record</p>
           </div>
         </Glass>
       </div>
-      <ol className="migrate-steps" aria-hidden="true">
-        {MIGRATE_STEPS.map((step, index) => (
-          <li key={step} className="at-on" style={at(scan + index * 0.9)}><span>✓</span>{step}</li>
+      <ol className="migrate-steps migrate-steps--load" aria-hidden="true">
+        {MIGRATE_STEPS.map(([step, start, done]) => (
+          <li key={step} style={{ '--a': `${start}s`, '--b': `${done}s`, '--d': `${done - start}s` } as CSSProperties}>
+            <span className="ms-icon"><i className="ms-spin" /><i className="ms-tick">✓</i></span>{step}
+          </li>
         ))}
       </ol>
       </Stage>
