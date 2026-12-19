@@ -37,8 +37,8 @@ export function PageHero({ headline, accent, lede, primary, secondary, image, sc
       {primary || secondary ? (
         <div className="hero-actions-rule">
           <div className="button-pair">
-            {primary ? <HeroDemoButton href={primary.href}>{primary.label}</HeroDemoButton> : null}
             {secondary ? <HeroDemoButton href={secondary.href} variant="secondary">{secondary.label}</HeroDemoButton> : null}
+            {primary ? <HeroDemoButton href={primary.href}>{primary.label}</HeroDemoButton> : null}
           </div>
         </div>
       ) : null}
@@ -98,8 +98,8 @@ export function ClosingMesh({ title, body, primary, secondary }: { title: string
             <WordReveal as="h2" className="t-h2 closing-title" parts={[title]} />
             <p className="closing-text">{body}</p>
             <div className="button-pair mt-3">
-              <HeroDemoButton href={primary.href} className="button-on-dark">{primary.label}</HeroDemoButton>
               {secondary ? <HeroDemoButton href={secondary.href} variant="secondary">{secondary.label}</HeroDemoButton> : null}
+              <HeroDemoButton href={primary.href} className="button-on-dark">{primary.label}</HeroDemoButton>
             </div>
           </div>
         </Mesh>

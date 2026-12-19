@@ -14,8 +14,8 @@ export function ClosingPanel() {
           <WordReveal as="h2" className="t-h2 closing-title" parts={[PROVIDER_CLOSING.title]} />
           <p className="closing-text">{PROVIDER_CLOSING.lede}</p>
           <div className="button-pair mt-3">
-            <HeroDemoButton href={ROUTES.providerApplication} className="button-on-dark">{PROVIDER_CLOSING.primary}</HeroDemoButton>
             <HeroDemoButton href="#demo" variant="secondary">{PROVIDER_CLOSING.secondary}</HeroDemoButton>
+            <HeroDemoButton href={ROUTES.providerApplication} className="button-on-dark">{PROVIDER_CLOSING.primary}</HeroDemoButton>
           </div>
         </div>
       </Mesh>

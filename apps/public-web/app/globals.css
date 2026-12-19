@@ -2046,3 +2046,9 @@ html:has(.provider-hero) { scroll-snap-type: none; }
   .trust-rail .product-name { gap: 10px; align-items: baseline; }
   .trust-rail .product-name .product-step-n { width: auto; padding-top: 0; font-size: 13px; }
 }
+/* The main action sits on the right (owner, 2026-12-19). In the markup the secondary comes first,
+   so reading and tab order match what you see; when the pair has to stack, the main action goes on top. */
+.button-pair { flex-wrap: wrap-reverse; }
+/* On the blue closing panel the secondary action is an outline, so the main action (solid white, on the right) leads */
+.closing-panel .hero-demo-button[data-variant="secondary"] { border: 1px solid rgba(255,255,255,.55) !important; background: transparent !important; color: #fff !important; box-shadow: none !important; }
+.closing-panel .hero-demo-button[data-variant="secondary"]:hover { background: rgba(255,255,255,.1) !important; }
