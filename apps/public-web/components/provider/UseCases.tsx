@@ -16,7 +16,6 @@ export function UseCases() {
             <InView key={item.id} className="use-screen" amount={0.2}>
               <Mesh variant={item.mesh as 1 | 2 | 3} className="use-panel" pulse={false}>
                 <div className="use-copy">
-                  <ul className="use-chips">{item.chips.map(chip => <li key={chip}>{chip}</li>)}</ul>
                   <h3 className="use-title">{item.title}</h3>
                   <p className="use-text">{item.text}</p>
                   <HeroDemoButton href="#demo" variant="secondary" className="use-button">{PROVIDER_USES.action}</HeroDemoButton>

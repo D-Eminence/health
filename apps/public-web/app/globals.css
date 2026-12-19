@@ -1739,3 +1739,5 @@ main#main::before, main#main::after { content: none; }
 .health-site-header[data-scrolled] { box-shadow: 0 1px 0 var(--color-line); }
 :root { --nav-h: 68px; }
 @media (min-width: 640px) { :root { --nav-h: 76px; } }
+/* The pointer's name sits to its left, so it stays inside the scene */
+.cur .scene-tag { position: absolute; top: 20px; right: calc(100% - 6px); margin: 0; white-space: nowrap; }
