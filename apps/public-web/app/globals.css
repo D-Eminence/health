@@ -1984,3 +1984,15 @@ html:has(.provider-hero) { scroll-snap-type: none; }
 }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @media (max-width: 1023px) { .use-rail > .use-screen, .product-rail > .product-block { min-width: 0; max-width: 100%; overflow: hidden; } .use-rail .browser-address { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+
+/* ===== Phones and tablets: equal, roomier spacing between sections (owner, 2026-12-19) =====
+   Every section after the hero has the same space above and below its content, and every
+   heading sits the same distance from what follows it. Full-screen sections are a desktop idea. */
+@media (max-width: 1023px) {
+  :root { --section-space: 88px; --heading-space: 36px; }
+  main#main > section:not(.provider-hero), main#main > div > section { min-height: 0 !important; padding-top: var(--section-space) !important; padding-bottom: var(--section-space) !important; }
+  main#main > section + section { margin-top: 0 !important; }
+  .swipe-rail, .product-blocks, .use-rail { margin-top: var(--heading-space) !important; }
+  .use-rail > .use-screen + .use-screen, .product-rail > .product-block + .product-block { margin-left: 24px !important; }
+  .provider-hero { padding-bottom: 0; }
+}
