@@ -608,3 +608,7 @@
   .auth-skin .auth-panel form button.bg-primary-gradient { width: 100%; align-self: stretch; margin-left: 0; }
 }
 .auth-skin .auth-panel :is(input, select, textarea) { border-radius: 4px !important; }
+/* Fewer lines under the form (owner, 2026-12-19): "Forgot your password?" sits under its field, on the right; one line below */
+.auth-skin .auth-forgot { align-self: flex-end; margin-top: 8px; font-size: 13px; }
+.auth-skin .auth-field-label:has(.auth-forgot) { display: flex; flex-direction: column; }
+.auth-skin .auth-elsewhere { margin: 0; text-align: center; line-height: 1.5; }

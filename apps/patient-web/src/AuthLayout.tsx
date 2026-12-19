@@ -34,6 +34,8 @@ interface AuthLayoutProps {
   readonly stepsLabel?: string
   /** The panel's own label, when the title is not the panel's heading. */
   readonly panelLabelledBy?: string
+  /** The patient promise under the card; staff pages leave it out, it speaks to patients (owner, 2026-12-19). */
+  readonly trust?: boolean
   readonly children: ReactNode
 }
 
@@ -54,7 +56,7 @@ function BarLink({ to, className, children, 'aria-label': label }: {
  */
 export function AuthLayout({
   brandTo, brandLabel = 'Health ID', headerLink, title, titleId, titleAs = 'h1', titleRef, titleFocusable,
-  lede, steps, stepsLabel, panelLabelledBy, children,
+  lede, steps, stepsLabel, panelLabelledBy, trust = true, children,
 }: AuthLayoutProps) {
   const Title = titleAs
   const current = steps?.findIndex(step => step.current) ?? -1
@@ -97,7 +99,7 @@ export function AuthLayout({
             </div>
             {/* Emergency access is on at launch, so who sees the records is the patient's choice except in an emergency,
                 which they are told of (owner's words, 3 Nov 2026). */}
-            <p className="auth-trust"><Lock aria-hidden="true" size={14} />{TRUST_LINE}</p>
+            {trust ? <p className="auth-trust"><Lock aria-hidden="true" size={14} />{TRUST_LINE}</p> : null}
           </div>
         </div>
       </div>

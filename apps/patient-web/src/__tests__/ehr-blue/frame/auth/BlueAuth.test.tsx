@@ -108,13 +108,14 @@ describe('BlueSignIn', () => {
   it.each([
     'ehr.healthidentitydirectory.com', 'lab.healthidentitydirectory.com', 'pharmacy.healthidentitydirectory.com',
     'outreach.healthidentitydirectory.com', 'migrate.healthidentitydirectory.com',
-  ])('on %s asks for the work email as the classic page does, with no example address, and says who gives accounts', hostname => {
+  ])('on %s asks for the work email as the classic page does, with no example address, and the way to recover a password under the password field (owner, 2026-12-19: fewer lines under the form)', hostname => {
     vi.stubGlobal('location', { ...window.location, hostname, replace: vi.fn() })
     try {
       open('/provider/sign-in', <BlueSignIn />)
       expect(screen.getByRole('textbox', { name: 'Work email' }).hasAttribute('placeholder')).toBe(false)
       const recover = screen.getByRole('link', { name: 'Forgot your password?' })
-      expect(recover.parentElement!.textContent).toBe('Forgot your password? Need a staff account? Ask your facility administrator.')
+      expect(recover.closest('.auth-field-label')?.querySelector('#blue-sign-in-password')).toBeTruthy()
+      expect(document.body.textContent).not.toMatch(/Need a staff account/)
     } finally { vi.unstubAllGlobals() }
   })
 
