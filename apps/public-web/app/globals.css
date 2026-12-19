@@ -2006,3 +2006,10 @@ html:has(.provider-hero) { scroll-snap-type: none; }
 .health-audience-link[data-current="true"] .health-audience-art { filter: none; opacity: 1; }
 @media (min-width: 640px) { .health-audience-link { min-height: 40px; padding: 0 14px; } }
 @media (prefers-reduced-motion: reduce) { .health-audience-art { transition: none; } }
+/* The half that is not selected steps right back: lighter words, a faint grey illustration */
+.health-audience-link:not([data-current="true"]) { font-weight: 500; color: var(--color-faint); }
+.health-audience-link:not([data-current="true"]) .health-audience-art { opacity: .35; }
+.health-audience-link:not([data-current="true"]):hover { color: var(--color-muted); }
+.health-audience-link[data-current="true"] { font-weight: 600; }
+/* Wider screens: the bar starts exactly where the logo starts */
+@media (min-width: 640px) { .health-audience-bar li:first-child .health-audience-link { padding-left: 0; } }

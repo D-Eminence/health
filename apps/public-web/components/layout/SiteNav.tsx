@@ -330,8 +330,9 @@ export function SiteNav({ entries, signInHref, signInLabel, action, audience }: 
 function AudienceBar({ audience }: { audience: 'patient' | 'provider' }) {
   const items = AUDIENCES
   return (
-    <div className="health-audience-bar border-b border-line bg-surface-sunk">
-      <ul className="mx-auto grid w-full max-w-[1180px] grid-cols-2 sm:flex sm:gap-6 sm:px-5">
+    <div className="health-audience-bar border-b border-line bg-surface-sunk sm:px-5">
+      {/* Same rails as the navigation bar below, so the first illustration lines up with the logo. */}
+      <ul className="mx-auto grid w-full max-w-[1180px] grid-cols-2 sm:flex sm:gap-2">
         {items.map(item => {
           const current = item.id === audience
           return (
