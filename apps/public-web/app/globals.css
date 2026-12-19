@@ -1922,3 +1922,11 @@ html:has(.provider-hero) { scroll-snap-type: none; }
 .about-page .about-step-n { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; font-weight: 600; background: var(--metal-text); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .about-vision-brand { margin-top: 4px; font-family: var(--font-display); font-size: clamp(1.25rem, 2.4vw, 1.75rem); color: #fff; }
 .about-page .about-or { display: none; }
+/* Facility panels on wide screens: a bigger screen that fills the panel to its foot, shown larger and cut at the right, so no empty white */
+@media (min-width: 1024px) {
+  .use-screen .use-panel { grid-template-columns: .75fr 1.25fr; align-items: end; padding-top: 40px; }
+  .use-screen .use-shot { height: calc(var(--screen) - 96px) !important; max-height: 720px; aspect-ratio: auto; align-self: end; }
+  .use-screen .use-shot .browser { display: flex; flex-direction: column; }
+  .use-screen .use-shot .snippet-image { flex: 1; min-height: 0; width: 100%; max-width: none; height: auto; object-fit: cover; object-position: left top; }
+  .use-screen .use-copy { padding-bottom: 56px; }
+}
