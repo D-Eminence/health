@@ -575,7 +575,7 @@
 /* Fields: 44px, 4px corners, a clear line */
 .auth-skin .auth-panel :is(.patient-form, .staff-form, .admin-auth-form) :is(input:not([type='checkbox']):not([type='radio']), select) { height: 44px; border-radius: 4px; background: var(--site-bg); box-shadow: inset 0 0 0 1px var(--site-line-control); }
 .auth-skin .auth-panel :is(.patient-form, .staff-form, .admin-auth-form) :is(input, select):focus { box-shadow: inset 0 0 0 1px var(--color-brand), var(--shadow-focus); }
-.auth-skin .auth-panel .patient-code-boxes input:not([type='checkbox']):not([type='radio']) { border-radius: 4px; background: var(--site-bg); box-shadow: inset 0 0 0 1px var(--site-line-control); }
+.auth-skin .auth-panel .patient-code-boxes input:not([type='checkbox']):not([type='radio']) { border-radius: 4px; background: var(--color-hero); box-shadow: inset 0 0 0 1px var(--color-line-strong); }
 
 /* The main action: the website's metallic blue, compact, on the right */
 .auth-skin .auth-panel :is(.patient-form, .patient-success) .patient-primary-button,
