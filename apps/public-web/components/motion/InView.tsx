@@ -8,8 +8,9 @@ import { useEffect, useRef, useState, type ElementType, type ReactNode } from 'r
  * lives in CSS and is switched off there for reduced motion; without
  * IntersectionObserver the element is simply shown.
  */
-export function InView({ as: Tag = 'div', className, children, amount = 0.25, attr = 'inview' }: {
+export function InView({ as: Tag = 'div', id, className, children, amount = 0.25, attr = 'inview' }: {
   as?: ElementType
+  id?: string
   className?: string
   children: ReactNode
   amount?: number
@@ -32,5 +33,5 @@ export function InView({ as: Tag = 'div', className, children, amount = 0.25, at
     return () => observer.disconnect()
   }, [amount])
 
-  return <Tag ref={ref} className={className} {...{ [`data-${attr}`]: seen }}>{children}</Tag>
+  return <Tag ref={ref} id={id} className={className} {...{ [`data-${attr}`]: seen }}>{children}</Tag>
 }

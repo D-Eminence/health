@@ -9,8 +9,9 @@ type Part = string | { readonly text: string; readonly className?: string }
  * The full text is always in the document for screen readers and search; reduced
  * motion shows it at once.
  */
-export function WordReveal({ as = 'p', className, parts, step = 0.045, delay = 0 }: {
+export function WordReveal({ as = 'p', id, className, parts, step = 0.045, delay = 0 }: {
   as?: ElementType
+  id?: string
   className?: string
   parts: readonly Part[]
   step?: number
@@ -18,7 +19,7 @@ export function WordReveal({ as = 'p', className, parts, step = 0.045, delay = 0
 }) {
   let index = 0
   return (
-    <InView as={as} className={`word-reveal${className ? ` ${className}` : ''}`} amount={0.3}>
+    <InView as={as} id={id} className={`word-reveal${className ? ` ${className}` : ''}`} amount={0.3}>
       {parts.map((part, partIndex) => {
         const text = typeof part === 'string' ? part : part.text
         const words = text.split(/(\s+)/)

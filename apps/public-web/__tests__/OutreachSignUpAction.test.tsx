@@ -91,8 +91,10 @@ describe('the api product page', () => {
 
     const main = screen.getByRole('main')
     expect(within(main).getByRole('link', { name: 'Book a demo', hidden: true }).getAttribute('href')).toBe('#demo')
-    expect(within(main).getByRole('link', { name: 'Explore integration options', hidden: true }).getAttribute('href')).toBe('#demo')
-    expect(within(main).getByRole('link', { name: 'Connect your stack', hidden: true }).getAttribute('href')).toBe('#demo')
+    // The hero, the steps and the closing each offer the main action.
+    const connect = within(main).getAllByRole('link', { name: 'Connect your stack', hidden: true })
+    expect(connect.length).toBeGreaterThanOrEqual(3)
+    for (const link of connect) expect(link.getAttribute('href')).toBe('#demo')
     expect(screen.queryByText(OUTREACH_SIGN_UP_CTA)).toBeNull()
     expect(screen.getByTestId('demo-dialog')).toBeTruthy()
   })
