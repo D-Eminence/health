@@ -71,7 +71,7 @@ export function SceneBlocks({ title, lede, items, label, id }: {
           <WordReveal as="h2" className="t-h2" parts={[title]} />
           {lede ? <WordReveal className="t-lede" step={0.02} delay={0.3} parts={[lede]} /> : null}
         </div>
-        <SwipeRail as="ul" className="product-blocks product-rail mt-12" label={label} labels={items.map(item => item.name)}>
+        <SwipeRail as="ul" className="product-blocks product-rail mt-12" label={label}>
           {items.map(({ id: key, name, icon, text, Scene, link, anchor }) => (
             <InView as="li" key={key} id={anchor} className="product-block scroll-mt-24" amount={0.15} attr="shown">
               <Scene />

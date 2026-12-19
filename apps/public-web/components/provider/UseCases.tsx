@@ -12,7 +12,7 @@ export function UseCases() {
     <section className="bg-white py-16 sm:py-24" aria-label="Who it is for">
       <div className="page-wrap">
         <WordReveal as="h2" className="t-h2 max-w-[640px]" parts={[PROVIDER_USES.title]} />
-        <SwipeRail className="use-rail" label="Facility panels" labels={PROVIDER_USES.items.map(item => item.title)}>
+        <SwipeRail className="use-rail" label="Facility panels">
           {PROVIDER_USES.items.map(item => (
             <InView key={item.id} className="use-screen" amount={0.2}>
               <Mesh variant={item.mesh as 1 | 2 | 3} className="use-panel" pulse={false}>
