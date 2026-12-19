@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { productSignUpHref } from '@/content/site'
 import { isApplicationProduct } from '@/lib/provider-application'
+import { LogoLoader } from '@/components/shared/LogoLoader'
 
 /**
  * Facility setup lives on each product's own site (owner, 2026-11-02: each product its own sign-up), where enrollment
@@ -19,5 +20,5 @@ export function ProviderApplyRedirect() {
   const product = useSearchParams().get('product')
   const target = productSignUpHref(product !== null && isApplicationProduct(product) ? product : null)
   useEffect(() => { window.location.replace(target) }, [target])
-  return <main id="main"><p role="status">Opening facility setup…</p><p><a href={target}>Continue to facility setup</a></p></main>
+  return <LogoLoader label="Opening facility setup…"><a href={target}>Continue to facility setup</a></LogoLoader>
 }
