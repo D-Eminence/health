@@ -2071,3 +2071,26 @@ html:has(.provider-hero) { scroll-snap-type: none; }
 @media (prefers-reduced-motion: reduce) { .logo-loader-ink { clip-path: none; animation: none; } .logo-loader-label, .logo-loader-fallback { opacity: 1; animation: none; } }
 .logo-loader-fallback { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); opacity: 1 !important; animation: none !important; }
 .logo-loader-fallback:focus-within { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
+
+/* ===== Mega menus, in the site's language (owner, 2026-12-22) =====
+   No label above the list, no icon tiles, no arrows, descriptions in full; the picture is the real screen
+   on the blue mesh; 4px corners and fine lines. The interaction is unchanged. */
+.health-mega-menu { top: calc(var(--nav-h, 76px) + 4px); grid-template-columns: minmax(380px, 40%) minmax(0, 60%); min-height: 420px; border: 1px solid var(--color-line); border-radius: 4px !important; box-shadow: 0 18px 40px -18px rgba(11, 18, 32, .22); }
+.health-mega-menu-list { display: flex; flex-direction: column; padding: 14px 12px; }
+.health-mega-menu-row { display: block !important; min-height: 0; border-radius: 4px !important; padding: 12px 14px; color: var(--color-muted); }
+.health-mega-menu-row b { display: block; color: var(--color-ink); font-size: 15px; font-weight: 600; }
+.health-mega-menu-row small { max-width: none; margin-top: 3px; color: var(--color-muted); font-size: 13px; line-height: 1.45; }
+.health-mega-menu-row[data-active="true"] small { color: var(--color-ink); opacity: .75; }
+.health-mega-menu-list > a { margin-top: auto !important; padding-top: 10px; }
+.health-mega-menu-preview { position: relative; display: block; min-height: 420px; background: #0a1f4d url('/brand/mesh/blue-1.webp') center / cover no-repeat; }
+.health-mega-menu-preview::after { display: none; }
+.health-menu-preview-art { position: absolute; inset: 0; }
+.health-menu-screen { position: absolute; inset: 36px 0 0 36px; }
+.health-menu-screen-frame { height: 100%; overflow: hidden; border: 1px solid rgba(255,255,255,.35); border-right: 0; border-bottom: 0; border-radius: 4px 0 0 0; background: #fff; box-shadow: 0 24px 60px -24px rgba(0, 8, 30, .6); }
+.health-menu-screen-bar { display: flex; gap: 5px; height: 26px; align-items: center; padding: 0 12px; border-bottom: 1px solid #eef1f5; background: #fafbfc; }
+.health-menu-screen-bar i { width: 8px; height: 8px; border-radius: 50%; background: #dfe3ea; }
+.health-menu-screen-image { display: block; width: 150%; max-width: none; height: auto; }
+.health-mega-menu { position: absolute !important; top: calc(100% + 6px) !important; height: auto; max-height: calc(100svh - 140px); }
+.health-mega-menu-list { min-width: 0; overflow-y: auto; }
+.health-mega-menu-row, .health-mega-menu-row span, .health-mega-menu-row small { white-space: normal !important; min-width: 0; }
+.health-mega-menu[data-menu-kind="products"] .health-mega-menu-row { padding-block: 9px; }
