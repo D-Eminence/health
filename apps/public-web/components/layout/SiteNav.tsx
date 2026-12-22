@@ -2,19 +2,18 @@
 
 import Link from 'next/link'
 import Image from 'next/image'
-import { ProductDashboard } from '@/components/shared/ProductDashboard'
-import { findProductDetail } from '@/content/product-details'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { HugeiconsIcon } from '@hugeicons/react'
 import ChevronDownIcon from '@hugeicons/core-free-icons/ChevronDownIcon'
 import { EASE_OUT } from '@/lib/ease'
 import { SharedLayoutBg } from '@/components/motion/shared-layout-bg'
-import { HealthIcon, type HealthIconName } from '@/components/shared/HealthIcon'
+import { HealthIcon } from '@/components/shared/HealthIcon'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { cx } from '@hid/ui'
 import { HeroDemoButton } from '@/components/shared/HeroDemoButton'
 import { PRODUCTS } from '@/content/products'
-import { APP_ENTRY, AUDIENCES, ROUTES, SOLUTION_AUDIENCES, SOLUTION_IMAGES } from '@/content/site'
+import { APP_ENTRY, AUDIENCES, ROUTES, SOLUTION_AUDIENCES } from '@/content/site'
+import { findProductPage } from '@/content/product-pages'
 import { providerApplicationHref, type ApplicationProductCode } from '@/lib/provider-application'
 import { GlobalSearch } from './GlobalSearch'
 import { Logo } from './Logo'
@@ -273,13 +272,12 @@ export function SiteNav({ entries, signInHref, signInLabel, action, audience }: 
                   <div id={mobileGroupId(menuId, entry.label)} aria-hidden={mobileOpenGroup !== entry.label} inert={mobileOpenGroup !== entry.label} className={cx('grid transition-[grid-template-rows,opacity] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none', mobileOpenGroup === entry.label ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
                     <div className="overflow-hidden"><div className="border-t border-line">
                       {entry.items.map(item => entry.presentation === 'mega' ? (
-                        <Link key={item.href} href={item.href} onClick={() => setMenuOpen(false)} className="group flex min-h-16 items-center gap-3 border-b border-line px-1 text-[14px] font-medium text-ink transition-colors hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand motion-reduce:transition-none">
-                          <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-brand-tint text-brand"><HealthIcon name={destinationIcon(menuAddress(item))} size={18} /></span>
-                          <span className="min-w-0 flex-1">{item.label}</span>
-                          <HealthIcon name="arrow" size={16} className="pr-1 text-brand transition-transform duration-150 group-hover:translate-x-1 motion-reduce:transition-none" />
+                        <Link key={item.href} href={item.href} onClick={() => setMenuOpen(false)} className="flex min-h-16 flex-col justify-center border-b border-line px-1 py-3 text-[15px] font-semibold text-ink transition-colors hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand motion-reduce:transition-none">
+                          <span>{item.label}</span>
+                          {item.description ? <span className="mt-1 text-[13px]/snug font-normal text-muted">{item.description}</span> : null}
                         </Link>
                       ) : <Link key={item.href} href={item.href} onClick={() => setMenuOpen(false)} className="flex min-h-12 flex-col justify-center border-b border-line px-1 py-2 text-[14px] font-medium text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand"><span>{item.label}</span>{item.description ? <span className="mt-0.5 text-[12px]/snug font-normal text-faint">{item.description}</span> : null}</Link>)}
-                      {entry.all ? <Link href={entry.all.href} onClick={() => setMenuOpen(false)} className="mt-2 flex min-h-12 items-center justify-between rounded-lg bg-brand-tint px-3 text-[14px] font-semibold text-brand hover:bg-brand/10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand">{entry.all.label}<HealthIcon name="arrow" size={16} /></Link> : null}
+                      {entry.all ? <Link href={entry.all.href} onClick={() => setMenuOpen(false)} className="flex min-h-12 items-center px-1 text-[14px] font-semibold text-brand hover:text-brand-dark focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand">{entry.all.label}</Link> : null}
                     </div></div>
                   </div>
                 </li>
@@ -288,7 +286,7 @@ export function SiteNav({ entries, signInHref, signInLabel, action, audience }: 
                   <Link
                     href={entry.href}
                     onClick={() => setMenuOpen(false)}
-                    className="flex min-h-11 items-center rounded-(--radius-card) px-3 py-2.5 text-[15px] font-medium text-ink hover:bg-surface-tint focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand"
+                    className="flex min-h-14 items-center border-b border-line px-0 py-3 text-[15px] font-semibold text-ink hover:text-brand focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand"
                   >
                     {entry.label}
                   </Link>
@@ -374,7 +372,8 @@ function MegaNavMenu({
   if (!active) return null
 
   return (
-    <div className="relative">
+    // Not positioned itself: the panel hangs from the navigation bar, centred under it, whatever its height above.
+    <div>
       <button
         type="button"
         aria-expanded={open}
@@ -395,8 +394,7 @@ function MegaNavMenu({
           transition={{ duration: 0.2, ease: EASE_OUT }}
           inert={!open} id={panelId} aria-label={`${entry.label} destinations`} data-menu-kind={entry.label === 'Products' ? 'products' : 'solutions'} className="health-mega-menu">
           <div className="health-mega-menu-list">
-            <p className="px-3 pb-2 font-mono text-[11px] font-semibold tracking-[0.1em] text-faint uppercase">{entry.label}</p>
-            <SharedLayoutBg as="ul" inset={0} pillClassName="!rounded-xl !bg-brand-tint">
+            <SharedLayoutBg as="ul" inset={0} pillClassName="!rounded-[4px] !bg-surface-sunk">
               {entry.items.map(item => {
                 const selected = item.href === active.href
                 return <li key={item.href}>
@@ -408,9 +406,8 @@ function MegaNavMenu({
                     data-active={selected}
                     className="health-mega-menu-row"
                   >
-                    <span className="health-menu-icon"><HealthIcon name={destinationIcon(menuAddress(item))} size={21} /></span>
                     <span>
-                      <span className="flex items-center gap-2"><b>{item.label}</b><HealthIcon name="arrow" size={15} className="health-mega-menu-arrow" /></span>
+                      <b>{item.label}</b>
                       {item.description ? <small>{item.description}</small> : null}
                     </span>
                   </Link>
@@ -424,10 +421,6 @@ function MegaNavMenu({
               initial={{ opacity: 0 }} animate={{ opacity: 1 }}
               transition={{ duration: reduce ? 0 : 0.18 }}
             ><DestinationPreview item={active} /></motion.div>
-            <div className="health-mega-menu-caption">
-              <p>{active.preview?.caption ?? active.label}</p>
-              <Link href={active.href} onClick={onClose} className="inline-flex items-center gap-1">Explore {active.label} <HealthIcon name="arrow" size={15} /></Link>
-            </div>
           </div>
         </motion.section>
       ) : null}
@@ -525,12 +518,13 @@ const PRODUCT_MENU: NavMenuEntry = {
   label: 'Products',
   presentation: 'mega',
   items: PRODUCTS.map(product => ({
-    label: product.name,
+    // The name each product page uses (EHR System, Laboratory System…), so the menu and the page agree.
+    label: findProductPage(product.slug)?.name ?? product.name,
     href: ROUTES.product(product.slug),
-    description: product.summary,
+    get description() { return PRODUCT_PREVIEWS[product.slug]?.description ?? product.summary },
     mark: product.mark,
     product: product.slug,
-    get preview() { return PRODUCT_PREVIEWS[product.slug] ?? PRODUCT_PREVIEWS.identity },
+    get preview() { return (PRODUCT_PREVIEWS[product.slug] ?? PRODUCT_PREVIEWS.identity)!.preview },
   })),
   all: { label: 'View all products', href: ROUTES.products },
 }
@@ -548,22 +542,34 @@ const SOLUTIONS_MENU: NavMenuEntry = {
   all: { label: 'How each setting works', href: ROUTES.solutions },
 }
 
-const PRODUCT_PREVIEWS: Record<string, NonNullable<NavMenuItem['preview']>> = {
-  identity: { src: '/brand/access-pin-provider.png', alt: 'Patient using Health ID at a hospital', caption: 'One secure patient identity across connected care settings.' },
-  ehr: { src: '/brand/provider-access-dashboard.png', alt: 'Health ID clinical workspace', caption: 'Clinical records and workflows that follow the patient.' },
-  migrate: { src: '/brand/patient-health-record.png', alt: 'Health ID digital record on a phone', caption: 'Historical records, structured for the next care moment.' },
-  laboratory: { src: '/brand/patient-health-record.jpeg', alt: 'Health information screen', caption: 'Orders and verified results connected to one record.' },
-  pharmacy: { src: '/brand/share-health-record.png', alt: 'Health ID record sharing interface', caption: 'Prescriptions, dispensing and medication history in one workflow.' },
-  outreach: { src: '/brand/connected-care-checkin.png', alt: 'Patient using Health ID at a healthcare facility', caption: 'Registration and healthcare delivery for community programmes.' },
-  api: { src: '/brand/provider-access-dashboard.png', alt: 'Health ID integration dashboard', caption: 'Connect approved patient information to existing systems.' },
+/*
+ * The menus' pictures are the real Health ID screens with sample data, on the blue mesh, as on the pages
+ * (owner, 2026-12-19). Descriptions say what the page says, in the same words.
+ */
+const SCREEN = {
+  home: { src: '/brand/snippets/dash-home.webp', alt: 'Health ID EHR home for a demo hospital, sample data' },
+  lab: { src: '/brand/snippets/dash-lab.webp', alt: 'Health ID lab work list for a demo hospital, sample data' },
+  pharmacy: { src: '/brand/snippets/dash-pharm.webp', alt: 'Health ID pharmacy prescriptions for a demo hospital, sample data' },
+  outreach: { src: '/brand/snippets/dash-outreach.webp', alt: 'Health ID outreach registrations for a demo campaign, sample data' },
+  patient: { src: '/brand/snippets/dash-patient.webp', alt: 'Health ID patient home for a sample patient, sample data' },
+} as const
+
+const PRODUCT_PREVIEWS: Record<string, { readonly description?: string; readonly preview: NonNullable<NavMenuItem['preview']> }> = {
+  identity: { preview: { ...SCREEN.patient, caption: '' } },
+  ehr: { description: 'Every patient\'s record in one place, from the front desk to the doctor.', preview: { ...SCREEN.home, caption: '' } },
+  migrate: { description: 'Your paper files, turned into records you can search.', preview: { ...SCREEN.home, caption: '' } },
+  laboratory: { description: 'Every sample tracked, every result sent to the right patient.', preview: { ...SCREEN.lab, caption: '' } },
+  pharmacy: { description: 'Typed prescriptions, and a record of every medicine you give.', preview: { ...SCREEN.pharmacy, caption: '' } },
+  outreach: { description: 'Register people in the field, and link each one to their Health ID.', preview: { ...SCREEN.outreach, caption: '' } },
+  api: { description: 'Keep your software, and connect it to Health ID.', preview: { ...SCREEN.home, caption: '' } },
 }
 
 const SOLUTION_PREVIEWS: Record<string, { readonly description: string; readonly preview: NonNullable<NavMenuItem['preview']> }> = {
-  hospitals: { description: 'One connected patient record across departments and branches.', preview: { ...SOLUTION_IMAGES.hospitals, caption: 'Coordinate care across every department.' } },
-  clinics: { description: 'Start with everyday clinical workflows and add modules as needed.', preview: { ...SOLUTION_IMAGES.clinics, caption: 'A familiar workflow, connected to each patient.' } },
-  'diagnostic-centres': { description: 'Connect laboratory and diagnostic results directly to patient records.', preview: { ...SOLUTION_IMAGES['diagnostic-centres'], caption: 'Verified results return to the right record.' } },
-  pharmacies: { description: 'Manage prescriptions, dispensing and medication history.', preview: { ...SOLUTION_IMAGES.pharmacies, caption: 'Dispensing that stays connected to the prescription.' } },
-  'public-health-programmes': { description: 'Support outreach, registration and population-level care delivery.', preview: { ...SOLUTION_IMAGES['public-health-programmes'], caption: 'Reach communities without creating another register.' } },
+  hospitals: { description: 'One patient record across every department and branch.', preview: { ...SCREEN.home, caption: '' } },
+  clinics: { description: 'Start at the front desk and add the lab and pharmacy when you are ready.', preview: { ...SCREEN.home, caption: '' } },
+  'diagnostic-centres': { description: "Receive orders, track every sample, and send checked results straight to the patient's record.", preview: { ...SCREEN.lab, caption: '' } },
+  pharmacies: { description: 'Typed prescriptions, payment status beside each one, and a dispensing record for every medicine.', preview: { ...SCREEN.pharmacy, caption: '' } },
+  'public-health-programmes': { description: 'Register communities in the field and link each person to their Health ID.', preview: { ...SCREEN.outreach, caption: '' } },
 }
 
 const _RESOURCES_MENU: NavMenuEntry = {
@@ -624,23 +630,15 @@ export function PatientNav() {
 }
 
 /** What a menu item is, by this site's own address for it: a product's page, even where its link is another site. */
-function menuAddress(item: NavMenuItem): string {
-  return item.product ? `/products/${item.product}` : item.href
-}
-
-function destinationIcon(href: string): HealthIconName {
-  if (href.includes('patients')) return 'shield'
-  if (href.includes('laboratory') || href.includes('diagnostic')) return 'laboratory'
-  if (href.includes('pharmacy') || href.includes('pharmacies')) return 'medicine'
-  if (href.includes('migrate')) return 'database'
-  if (href.includes('outreach') || href.includes('public-health')) return 'location'
-  if (href.includes('/api')) return 'code'
-  return 'hospital'
-}
-
+/** The destination's real screen in a browser frame on the blue mesh, cut by the panel's foot. */
 function DestinationPreview({ item }: { item: NavMenuItem }) {
-  const address = menuAddress(item)
-  const product = address.startsWith('/products/') ? findProductDetail(address.split('/').pop() ?? '') : undefined
-  if (product) return <div className="health-menu-dashboard"><ProductDashboard product={product} /></div>
-  return item.preview ? <Image src={item.preview.src} alt={item.preview.alt} fill sizes="700px" className="object-cover" style={{ objectPosition: item.preview.position ?? 'center' }} /> : <HealthIcon name={destinationIcon(menuAddress(item))} size={64} />
+  if (!item.preview) return null
+  return (
+    <div className="health-menu-screen">
+      <div className="health-menu-screen-frame">
+        <div className="health-menu-screen-bar" aria-hidden="true"><i /><i /><i /></div>
+        <Image src={item.preview.src} alt={item.preview.alt} width={2160} height={1350} sizes="720px" className="health-menu-screen-image" />
+      </div>
+    </div>
+  )
 }
