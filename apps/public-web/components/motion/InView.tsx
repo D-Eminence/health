@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState, type ElementType, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ElementType, type ReactNode } from 'react'
 
 /**
  * Marks its element `data-inview="true"` (or `data-<attr>`) the first time it
@@ -8,10 +8,11 @@ import { useEffect, useRef, useState, type ElementType, type ReactNode } from 'r
  * lives in CSS and is switched off there for reduced motion; without
  * IntersectionObserver the element is simply shown.
  */
-export function InView({ as: Tag = 'div', id, className, children, amount = 0.25, attr = 'inview' }: {
+export function InView({ as: Tag = 'div', id, className, style, children, amount = 0.25, attr = 'inview' }: {
   as?: ElementType
   id?: string
   className?: string
+  style?: CSSProperties
   children: ReactNode
   amount?: number
   attr?: string
@@ -33,5 +34,5 @@ export function InView({ as: Tag = 'div', id, className, children, amount = 0.25
     return () => observer.disconnect()
   }, [amount])
 
-  return <Tag ref={ref} id={id} className={className} {...{ [`data-${attr}`]: seen }}>{children}</Tag>
+  return <Tag ref={ref} id={id} className={className} style={style} {...{ [`data-${attr}`]: seen }}>{children}</Tag>
 }

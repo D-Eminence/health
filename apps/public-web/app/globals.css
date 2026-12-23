@@ -2150,3 +2150,13 @@ html:has(.provider-hero) { scroll-snap-type: none; }
 
 .fly-board-image { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
 .fly-board[data-landed="true"] { border-radius: 2px; border-color: transparent; }
+
+/* ===== Facility panels stack as you scroll (owner, 2026-12-23) =====
+   On wide screens each panel holds near the top while the next one slides up over it; the one being
+   covered settles back a little. Phones keep the swipe, one card at a time. */
+@media (min-width: 1024px) {
+  .use-rail { gap: 28px; padding-bottom: 8vh; }
+  .use-rail > .use-screen { position: sticky; top: calc(var(--nav-h) + 20px + var(--i) * 14px); min-height: 0 !important; padding: 0 !important; }
+  .use-rail > .use-screen .use-panel { height: calc(var(--screen) - 64px); min-height: 520px; max-height: 760px; box-shadow: 0 -24px 60px -30px rgba(10, 31, 77, .45); transform-origin: 50% 0; }
+}
+@media (min-width: 1024px) and (prefers-reduced-motion: reduce) { .use-rail > .use-screen { position: static; } .use-rail > .use-screen .use-panel { transform: none !important; filter: none !important; } }
