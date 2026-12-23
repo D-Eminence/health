@@ -4,14 +4,15 @@ import { useEffect, useRef } from 'react'
 import { HeroDemoButton } from '@/components/shared/HeroDemoButton'
 import { PROVIDER_HERO, PROVIDER_MONITOR } from '@/content/provider'
 import { ROUTES } from '@/content/site'
-import { HeroDashboard } from './HeroDashboard'
+import Image from 'next/image'
+import { Mesh } from './Scenes'
 
 /**
  * The providers hero (owner, 2026-12-23), in Health ID colours on white: the promise, two actions,
- * and a large dashboard that, as the visitor scrolls, shrinks, tilts and flies down into a desktop
+ * and our real dashboard in its blue mesh panel that, as the visitor scrolls, shrinks, tilts and flies down into a desktop
  * monitor in the next section, then scrolls on with it as one object.
  *
- * One dashboard element is used throughout. It is laid out once at 1380 × 860 and placed with a
+ * One dashboard element is used throughout. It is laid out once at 1380 × 862.5 and placed with a
  * single matrix3d: its four corners travel from the hero's slot to the four measured corners of the
  * monitor's screen. Progress comes straight from the scroll position (so it reverses), only
  * transform and opacity change, and everything is measured again on resize. With reduced motion
@@ -19,7 +20,7 @@ import { HeroDashboard } from './HeroDashboard'
  */
 
 const W = 1380
-const H = 860
+const H = 862.5
 /** How far the visitor scrolls for the whole flight, in pixels. */
 const FLIGHT = 1200
 const FLIGHT_PHONE = 760
@@ -73,13 +74,16 @@ export function HeroFlight() {
     const root = stage.current, hole = slot.current, el = board.current, glass = screen.current, monitor = frame.current, text = copy.current
     if (!root || !hole || !el || !glass || !monitor || !text) return
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
-    let start: Point[] = [], end: Point[] = [], flight = FLIGHT, raf = 0
+    let start: Point[] = [], end: Point[] = [], flight = FLIGHT, raf = 0, cut = 0
 
     const measure = () => {
       const base = root.getBoundingClientRect()
       const at = (x: number, y: number): Point => [x - base.left, y - base.top]
       const s = hole.getBoundingClientRect()
       start = [at(s.left, s.top), at(s.right, s.top), at(s.right, s.bottom), at(s.left, s.bottom)]
+      // At the start the dashboard is cut by the mesh panel's foot, as it always was; in its own pixels.
+      const panel = hole.parentElement!.getBoundingClientRect()
+      cut = Math.max(0, (s.bottom - panel.bottom) / (s.width / W))
       // The screen's corners, as projected by its 3D tilt: one marker sits in each corner.
       end = Array.from(glass.querySelectorAll<HTMLElement>('[data-corner]')).map(marker => {
         const r = marker.getBoundingClientRect()
@@ -103,6 +107,9 @@ export function HeroFlight() {
       const ease = t * t * (3 - 2 * t) * 0.35 + t * 0.65
       const q = [0, 1, 2, 3].map(i => lerp(start[i]!, end[i]!, ease)) as [Point, Point, Point, Point]
       el.style.transform = quadMatrix(...q)
+      // The cut opens over the first part of the flight, so the dashboard lifts whole out of its panel.
+      const open = 1 - clamp(p / 0.14)
+      el.style.clipPath = open > 0 ? `inset(0 0 ${(cut * open).toFixed(1)}px 0)` : 'none'
       // The monitor gathers round it from two thirds of the way (800 → 960 px), the words from 800 to 1200 px.
       monitor.style.opacity = String(clamp((p - 2 / 3) / (0.8 - 2 / 3)))
       text.style.setProperty('--reveal', String(clamp((p - 2 / 3) / (1 / 3))))
@@ -139,9 +146,11 @@ export function HeroFlight() {
             <HeroDemoButton href={ROUTES.providerApplication}>{PROVIDER_HERO.primary}</HeroDemoButton>
           </div>
         </div>
-        <div className="fly-glow" aria-hidden="true" />
-        {/* Where the dashboard starts: its size and place in the hero. */}
-        <div ref={slot} className="fly-slot" aria-hidden="true" />
+        {/* The blue mesh panel the dashboard has always sat in (owner, 2026-12-23); the dashboard starts at its top,
+            cut by the panel's foot, and lifts out of it as the page scrolls. */}
+        <Mesh variant={1} className="fly-mesh">
+          <div ref={slot} className="fly-slot" aria-hidden="true" />
+        </Mesh>
       </section>
 
       <section className="fly-landing" aria-labelledby="landing-title">
@@ -166,8 +175,9 @@ export function HeroFlight() {
         </div>
       </section>
 
-      <div ref={board} className="fly-board" role="img" aria-label="The Health ID EHR home for a demo hospital, with patients seen today, lab tests, prescriptions and payments, sample data">
-        <HeroDashboard />
+      {/* Our real dashboard: the EHR home of the demo hospital (sample data). */}
+      <div ref={board} className="fly-board">
+        <Image src="/brand/snippets/dash-home.webp" alt="The Health ID EHR home for a demo hospital: lab tests, prescriptions to dispense and work that needs attention, sample data" width={2160} height={1350} sizes="1380px" priority className="fly-board-image" />
       </div>
     </div>
   )

@@ -2106,15 +2106,15 @@ html:has(.provider-hero) { scroll-snap-type: none; }
 .fly-title .text-metal { display: block; }
 .fly-lede { max-width: 560px; font-size: 17px; line-height: 1.6; color: var(--color-muted); }
 .fly-hero .button-pair { margin-top: 8px; }
-/* The dome of light: white at its top, through pale blue and the brand blues, to deep navy at its edge */
-.fly-glow { position: absolute; left: 50%; bottom: 0; z-index: -1; width: max(1600px, 130vw); height: 62%; transform: translateX(-50%); border-radius: 50% 50% 0 0 / 100% 100% 0 0; background:
-  radial-gradient(ellipse 60% 80% at 50% 100%, rgba(10,31,77,.95) 0%, rgba(29,78,216,.9) 38%, rgba(59,130,246,.55) 62%, rgba(147,197,253,.25) 82%, rgba(255,255,255,0) 100%); }
-.fly-glow::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: url('/brand/mesh/blue-1.webp') center bottom / cover no-repeat; mix-blend-mode: soft-light; opacity: .7; }
-.fly-slot { width: min(1380px, calc(100vw - 60px)); aspect-ratio: 1380 / 860; margin-top: 56px;
-  /* Only the top of the dashboard shows above the fold; the hero (and its glow) ends part way down it */
-  margin-bottom: calc(min(1380px, calc(100vw - 60px)) * -0.36); }
+.fly-hero { min-height: var(--screen); }
+.fly-hero-copy { padding-bottom: 8px; }
+/* The mesh panel fills the rest of the first screen; the dashboard slot sits at its top, wider than it is tall */
+.fly-mesh { position: relative; display: flex; width: calc(100% - 2 * var(--rail)); flex: 1; min-height: 240px; margin: 28px var(--rail) 0; padding: 40px 40px 0; border-radius: 4px 4px 0 0 !important; overflow: visible; }
 
-.fly-landing { position: relative; display: flex; min-height: 100svh; align-items: center; background: #fff; padding: calc(min(1380px, calc(100vw - 60px)) * 0.36 + 40px) 0 80px; }
+.fly-mesh > .fly-slot { position: absolute; top: 40px; left: 40px; right: 40px; aspect-ratio: 1380 / 862.5; }
+@media (max-width: 767px) { .fly-mesh { padding: 18px 14px 0; min-height: 220px; } .fly-mesh > .fly-slot { top: 18px; left: 14px; right: 14px; } }
+
+.fly-landing { position: relative; display: flex; min-height: 100svh; align-items: center; background: #fff; padding: 80px 0; }
 .fly-landing-grid { --reveal: 0; display: grid; width: 100%; max-width: 1280px; margin: 0 auto; padding: 0 28px; grid-template-columns: 1fr 1.6fr 1fr; gap: 48px; align-items: center; }
 .fly-landing-copy { opacity: var(--reveal); transform: translate3d(0, calc((1 - var(--reveal)) * 24px), 0); }
 .fly-landing-title { font-family: var(--font-display); font-size: clamp(2rem, 3vw, 2.75rem); font-weight: 400; line-height: 1.1; color: var(--color-ink); }
@@ -2135,7 +2135,7 @@ html:has(.provider-hero) { scroll-snap-type: none; }
 .fly-foot { width: 38%; height: 12px; border-radius: 4px; background: linear-gradient(180deg, #e9ecf1, #b3bac6); box-shadow: 0 12px 24px -12px rgba(11,18,32,.4); }
 
 /* The one dashboard, placed by matrix3d from its top left corner; above the glow and never clipped */
-.fly-board { position: absolute; left: 0; top: 0; z-index: 3; width: 1380px; height: 860px; transform-origin: 0 0; will-change: transform; pointer-events: none; }
+.fly-board { position: absolute; left: 0; top: 0; z-index: 3; width: 1380px; height: 862.5px; overflow: hidden; border: 1px solid rgba(255,255,255,.35); border-radius: 6px 6px 0 0; background: #fff; box-shadow: 0 -10px 40px -20px rgba(2,10,40,.6); transform-origin: 0 0; will-change: transform; pointer-events: none; }
 .fly-board[data-landed="true"] { will-change: auto; }
 
 @media (max-width: 1023px) {
@@ -2143,46 +2143,10 @@ html:has(.provider-hero) { scroll-snap-type: none; }
   .fly-monitor-wrap { order: 2; width: min(560px, 100%); margin: 0 auto; }
   .fly-landing-left { order: 1; } .fly-landing-right { order: 3; }
   .fly-monitor { transform: rotateY(-10deg) rotateX(4deg); }
-  .fly-slot { width: calc(100vw - 32px); margin-top: 40px; }
-  .fly-hero { min-height: 0; padding-bottom: 40px; }
-  .fly-glow { height: 34%; }
+  .fly-hero { min-height: 0; }
+  .fly-mesh { flex: none; height: 300px; }
 }
 @media (prefers-reduced-motion: reduce) { .fly-landing-grid { --reveal: 1 !important; } .fly-monitor { opacity: 1 !important; } }
 
-/* ---- The dashboard itself (design size 1380 × 860) ---- */
-.hd { display: flex; width: 1380px; height: 860px; overflow: hidden; border-radius: 6px; background: #fff; box-shadow: 0 1px 0 rgba(255,255,255,.6) inset, 0 50px 120px -40px rgba(10,31,77,.55), 0 0 0 1px rgba(11,18,32,.06); font-family: var(--font-sans); color: #0b1220; }
-.hd-rail { display: flex; width: 76px; flex: none; flex-direction: column; align-items: center; gap: 14px; padding: 22px 0; border-right: 1px solid #eef1f5; background: #fafbfc; }
-.hd-logo { width: 34px; height: 34px; margin-bottom: 14px; background: url('/brand/logo-icon.png') center / contain no-repeat; }
-.hd-rail-icon { display: grid; width: 44px; height: 44px; place-items: center; border-radius: 4px; color: #8a94a6; }
-.hd-rail-icon.is-on { background: #eaf1ff; color: #1d4ed8; }
-.hd-main { display: flex; min-width: 0; flex: 1; flex-direction: column; }
-.hd-top { display: flex; height: 72px; align-items: center; gap: 28px; padding: 0 32px; border-bottom: 1px solid #eef1f5; }
-.hd-tabs { display: flex; gap: 6px; }
-.hd-tabs span { padding: 9px 16px; border-radius: 4px; font-size: 15px; font-weight: 500; color: #5b6577; }
-.hd-tabs .is-on { background: #0b1220; color: #fff; }
-.hd-search { display: flex; flex: 1; max-width: 420px; height: 42px; align-items: center; gap: 10px; margin-left: auto; padding: 0 14px; border: 1px solid #e4e8ef; border-radius: 4px; font-size: 14px; color: #8a94a6; }
-.hd-avatar { display: grid; width: 40px; height: 40px; place-items: center; border-radius: 50%; background: linear-gradient(180deg, #3b82f6, #1d4ed8); font-size: 14px; font-weight: 600; color: #fff; }
-.hd-body { display: flex; flex: 1; flex-direction: column; gap: 22px; padding: 28px 32px; background: #fbfcfd; }
-.hd-welcome { display: flex; align-items: flex-end; justify-content: space-between; }
-.hd-hello { font-family: var(--font-display); font-size: 34px; line-height: 1.1; }
-.hd-sub { margin-top: 6px; font-size: 14px; color: #8a94a6; }
-.hd-periods { display: flex; padding: 4px; border: 1px solid #e4e8ef; border-radius: 4px; background: #fff; }
-.hd-periods span { padding: 7px 16px; border-radius: 3px; font-size: 14px; font-weight: 500; color: #5b6577; }
-.hd-periods .is-on { background: #eaf1ff; color: #1d4ed8; }
-.hd-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
-.hd-stat { padding: 20px 22px; border: 1px solid #eef1f5; border-radius: 4px; background: #fff; }
-.hd-stat-label { font-size: 14px; color: #5b6577; }
-.hd-stat-value { margin-top: 8px; font-size: 32px; font-weight: 600; letter-spacing: -.01em; }
-.hd-stat-note { margin-top: 6px; font-size: 13px; color: #8a94a6; }
-.hd-stat-note.is-up { color: #12805c; }
-.hd-grid { display: grid; flex: 1; min-height: 0; grid-template-columns: 1.55fr 1fr; gap: 16px; }
-.hd-card { padding: 20px 22px; border: 1px solid #eef1f5; border-radius: 4px; background: #fff; }
-.hd-card-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 14px; font-size: 15px; }
-.hd-card-head span { font-size: 13px; color: #8a94a6; }
-.hd-axis { display: flex; justify-content: space-between; margin-top: 8px; font-size: 12px; color: #8a94a6; }
-.hd-queue ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.hd-queue li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid #f1f3f6; }
-.hd-initials { display: grid; width: 36px; height: 36px; flex: none; place-items: center; border-radius: 50%; background: #eaf1ff; font-size: 13px; font-weight: 600; color: #1d4ed8; }
-.hd-who { display: flex; min-width: 0; flex: 1; flex-direction: column; }
-.hd-who b { font-size: 14px; } .hd-who small { font-size: 12.5px; color: #8a94a6; }
-.hd-state { font-size: 12.5px; color: #5b6577; }
+.fly-board-image { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
+.fly-board[data-landed="true"] { border-radius: 2px; border-color: transparent; }
