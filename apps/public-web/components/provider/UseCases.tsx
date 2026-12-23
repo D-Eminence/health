@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import Image from 'next/image'
 import { PROVIDER_USES } from '@/content/provider'
 import { InView } from '@/components/motion/InView'
@@ -5,6 +6,7 @@ import { HeroDemoButton } from '@/components/shared/HeroDemoButton'
 import { Mesh } from './Scenes'
 import { WordReveal } from '@/components/motion/WordReveal'
 import { SwipeRail } from '@/components/shared/SwipeRail'
+import { StackSettle } from './StackSettle'
 
 /** One panel per kind of facility: what they use, one line, one action, and the real screen they would work in. */
 export function UseCases() {
@@ -13,8 +15,8 @@ export function UseCases() {
       <div className="page-wrap">
         <WordReveal as="h2" className="t-h2 max-w-[640px]" parts={[PROVIDER_USES.title]} />
         <SwipeRail className="use-rail" label="Facility panels">
-          {PROVIDER_USES.items.map(item => (
-            <InView key={item.id} className="use-screen" amount={0.2}>
+          {PROVIDER_USES.items.map((item, index) => (
+            <InView key={item.id} className="use-screen" amount={0.2} style={{ '--i': index } as CSSProperties}>
               <Mesh variant={item.mesh as 1 | 2 | 3} className="use-panel" pulse={false}>
                 <div className="use-copy">
                   <h3 className="use-title">{item.title}</h3>
@@ -35,6 +37,7 @@ export function UseCases() {
             </InView>
           ))}
         </SwipeRail>
+        <StackSettle selector=".use-rail > .use-screen" />
       </div>
     </section>
   )
