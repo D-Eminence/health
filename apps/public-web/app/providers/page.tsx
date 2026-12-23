@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { ProviderNav } from '@/components/layout/SiteNav'
 import { SiteFooter } from '@/components/layout/SiteFooter'
 import { DemoDialog } from '@/components/shared/DemoDialog'
-import { ProviderHero } from '@/components/provider/Hero'
+import { HeroFlight } from '@/components/provider/HeroFlight'
 import { TrustStrip } from '@/components/provider/TrustStrip'
 import { ProductBlocks } from '@/components/provider/ProductBlocks'
 import { UseCases } from '@/components/provider/UseCases'
@@ -39,7 +39,7 @@ export default function ProvidersPage() {
     <>
       <ProviderNav />
       <main id="main">
-        <ProviderHero />
+        <HeroFlight />
         <TrustStrip />
         <ProductBlocks />
         <UseCases />

@@ -17,6 +17,13 @@ export const PROVIDER_HERO = {
   secondary: 'Book a demo',
 } as const
 
+/** The section the hero's dashboard lands in, inside a desktop monitor (owner, 2026-12-23). */
+export const PROVIDER_MONITOR = {
+  title: 'Your whole facility, on one screen.',
+  text: 'The front desk, consultations, the lab and the pharmacy work from the same patient record. Start with one department and add the rest when you are ready.',
+  link: 'See every product',
+} as const
+
 /** The hero's product view: the real EHR home of the demo hospital (sample data). */
 export const PROVIDER_HERO_VIEW = {
   address: 'ehr.healthidentitydirectory.com',
