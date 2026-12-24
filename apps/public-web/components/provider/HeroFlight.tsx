@@ -10,7 +10,7 @@ import { Mesh } from './Scenes'
 /**
  * The providers hero (owner, 2026-12-23), in Health ID colours on white: the promise, two actions,
  * and our real dashboard in its blue mesh panel that, as the visitor scrolls, shrinks, tilts and flies down into a desktop
- * monitor in the next section, then scrolls on with it as one object.
+ * monitor at the side of the next section, then scrolls on with it as one object.
  *
  * One dashboard element is used throughout. It is laid out once at 1380 × 862.5 and placed with a
  * single matrix3d: its four corners travel from the hero's slot to the four measured corners of the
@@ -155,22 +155,18 @@ export function HeroFlight() {
 
       <section className="fly-landing" aria-labelledby="landing-title">
         <div ref={copy} className="fly-landing-grid">
-          <div className="fly-landing-copy fly-landing-left">
+          <div className="fly-landing-copy">
             <h2 id="landing-title" className="fly-landing-title">{PROVIDER_MONITOR.title}</h2>
-          </div>
-          <div className="fly-monitor-wrap">
-            <div ref={frame} className="fly-monitor">
-              <div className="fly-monitor-body">
-                <div ref={screen} className="fly-screen">
-                  <i data-corner="tl" /><i data-corner="tr" /><i data-corner="br" /><i data-corner="bl" />
-                </div>
-              </div>
-              <div className="fly-stand" aria-hidden="true"><span className="fly-neck" /><span className="fly-foot" /></div>
-            </div>
-          </div>
-          <div className="fly-landing-copy fly-landing-right">
             <p className="fly-landing-text">{PROVIDER_MONITOR.text}</p>
             <a className="fly-landing-link" href="#products">{PROVIDER_MONITOR.link}</a>
+          </div>
+          {/* A Studio Display on a shelf (owner's mockup, 2026-12-24), set to the side. The four markers sit on the
+              photo's screen corners, so the dashboard lands exactly in the glass. */}
+          <div ref={frame} className="fly-monitor">
+            <Image src="/brand/studio-display.webp" alt="" width={1600} height={1108} sizes="(max-width: 1023px) 100vw, 60vw" className="fly-monitor-photo" />
+            <div ref={screen} className="fly-screen" aria-hidden="true">
+              <i data-corner="tl" /><i data-corner="tr" /><i data-corner="br" /><i data-corner="bl" />
+            </div>
           </div>
         </div>
       </section>
