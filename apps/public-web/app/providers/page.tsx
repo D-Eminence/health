@@ -6,7 +6,6 @@ import { HeroFlight } from '@/components/provider/HeroFlight'
 import { TrustStrip } from '@/components/provider/TrustStrip'
 import { ProductBlocks } from '@/components/provider/ProductBlocks'
 import { UseCases } from '@/components/provider/UseCases'
-import { Trust } from '@/components/provider/Trust'
 import { ClosingPanel } from '@/components/provider/ClosingPanel'
 import { PricingSection } from '@/components/provider/Pricing'
 import { EarnBand } from '@/components/referral/EarnBand'
@@ -43,7 +42,6 @@ export default function ProvidersPage() {
         <TrustStrip />
         <ProductBlocks />
         <UseCases />
-        <Trust />
         <PricingSection headingAs="h2" />
         <EarnBand />
         <ClosingPanel />
