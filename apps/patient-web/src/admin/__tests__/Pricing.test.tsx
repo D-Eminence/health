@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
-import type { AdminActor, CommercialPrice, CommercialProduct, PricingCatalog } from '../api'
+import type { AdminActor, CommercialPrice, CommercialProduct, PriceProposal, PricingCatalog } from '../api'
 import { PricingPage } from '../Pages'
 import { StepUpProvider } from '../StepUp'
 import { ToastProvider } from '../../kasuwa/toast'
@@ -12,7 +12,7 @@ import { ToastProvider } from '../../kasuwa/toast'
  * an Idempotency-Key, a reason and step-up (platform.pricing.product and
  * platform.pricing.price); a quote price has no amount (PricePricingCommandDto).
  */
-const mocks = vi.hoisted(() => ({ api: { pricing: vi.fn(), command: vi.fn(), stepUp: vi.fn() }, keys: 0 }))
+const mocks = vi.hoisted(() => ({ api: { pricing: vi.fn(), priceProposals: vi.fn(), command: vi.fn(), stepUp: vi.fn() }, keys: 0 }))
 vi.mock('../api', () => ({ adminApi: mocks.api, newIdempotencyKey: () => `key-${++mocks.keys}` }))
 
 const product = (overrides: Partial<CommercialProduct> = {}): CommercialProduct => ({ slug: 'ehr', name: 'Health ID EHR',
@@ -33,7 +33,10 @@ function open(permissions: string[]) {
 /** The form inside the disclosure whose summary reads `title`. */
 const form = (title: string) => within(screen.getByText(title).closest('details')!)
 
-beforeEach(() => { vi.resetAllMocks(); mocks.keys = 0 })
+beforeEach(() => {
+  vi.resetAllMocks(); mocks.keys = 0
+  mocks.api.priceProposals.mockRejectedValue(new HidApiError(404, 'Not found', { code: 'NOT_FOUND' }))
+})
 
 describe('pricing catalogue', () => {
   it('shows a quote price as available on request, never with a made-up amount', async () => {
@@ -129,3 +132,67 @@ describe('pricing catalogue', () => {
     expect(mocks.api.pricing).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('price proposals (GROWTH_DASHBOARD_SPEC.md §4)', () => {
+  const PROPOSE = ['platform.pricing.propose']
+  const proposal = (overrides: Partial<PriceProposal> = {}): PriceProposal => ({ id: 'prop-1', productSlug: 'ehr', context: 'core',
+    currency: 'NGN', billingPeriod: null, unit: null, priceVersion: 5, reason: 'Launch price for January',
+    current: { visibility: 'contact_sales', amountMinor: null, active: true },
+    proposed: { visibility: 'fixed', amountMinor: 1250000, active: true },
+    proposedBy: { accountId: 'growth-1', name: 'Hikmah O.' }, proposedAt: '2026-12-26T09:00:00Z', status: 'pending',
+    decidedBy: null, decidedAt: null, decisionNote: null, version: 1, ...overrides })
+
+  it('offers no proposal form while the backend does not serve proposals, and says so', async () => {
+    mocks.api.pricing.mockResolvedValueOnce(catalog())
+    open(PROPOSE)
+    expect(await screen.findByText(/Proposing a price change isn’t connected yet/)).toBeTruthy()
+    expect(screen.queryByText('Propose a change')).toBeNull()
+    expect(screen.queryByText('Edit price')).toBeNull()
+  })
+
+  it('sends a proposal with the price version it was based on, and leaves the price as it is', async () => {
+    mocks.api.pricing.mockResolvedValue(catalog())
+    mocks.api.priceProposals.mockReset().mockResolvedValueOnce({ items: [] }).mockResolvedValueOnce({ items: [proposal({ proposedBy: { accountId: 'admin-1', name: 'Ada' } })] })
+    mocks.api.command.mockResolvedValueOnce(proposal())
+    open(PROPOSE)
+    await screen.findByText('No price changes are waiting.')
+    const editor = form('Propose a change')
+    fireEvent.change(editor.getByLabelText('Visibility'), { target: { value: 'fixed' } })
+    fireEvent.change(editor.getByLabelText('Amount in minor NGN units'), { target: { value: '1250000' } })
+    fireEvent.change(editor.getByLabelText('Why this change'), { target: { value: 'Launch price for January' } })
+    fireEvent.click(editor.getByRole('button', { name: 'Send for approval' }))
+    expect(await screen.findByText('Sent for approval. The price stays as it is until someone approves it.')).toBeTruthy()
+    expect(mocks.api.command).toHaveBeenCalledWith('/api/v1/admin/pricing/proposals', { productSlug: 'ehr', context: 'core',
+      priceVersion: 5, visibility: 'fixed', amountMinor: 1250000, active: true, reason: 'Launch price for January' },
+    { idempotencyKey: 'key-1' })
+    expect(await screen.findByText('Proposed: Fixed · 1,250,000 minor NGN units · Active')).toBeTruthy()
+    // The proposer can withdraw their own proposal, never approve it.
+    expect(screen.getByText('Withdraw')).toBeTruthy()
+    expect(screen.queryByText('Approve')).toBeNull()
+  })
+
+  it('lets a pricing manager approve someone else’s proposal with its version', async () => {
+    mocks.api.pricing.mockResolvedValue(catalog())
+    mocks.api.priceProposals.mockReset().mockResolvedValueOnce({ items: [proposal()] }).mockResolvedValueOnce({ items: [] })
+    mocks.api.command.mockResolvedValueOnce({ version: 2 })
+    open(MANAGE)
+    await screen.findByText('Now: Contact sales · No amount · Active')
+    const approve = form('Approve')
+    fireEvent.click(approve.getByRole('button', { name: 'Approve proposal' }))
+    expect(await screen.findByText('Approved. The new price is live on the public website.')).toBeTruthy()
+    expect(mocks.api.command).toHaveBeenCalledWith('/api/v1/admin/pricing/proposals/prop-1/approve', { note: null },
+      { version: 1, idempotencyKey: 'key-1' })
+  })
+
+  it('needs a reason to reject', async () => {
+    mocks.api.pricing.mockResolvedValue(catalog())
+    mocks.api.priceProposals.mockReset().mockResolvedValue({ items: [proposal()] })
+    open(MANAGE)
+    await screen.findByText('Now: Contact sales · No amount · Active')
+    const reject = form('Reject')
+    expect((reject.getByRole('button', { name: 'Reject proposal' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.change(reject.getByLabelText('Why you are rejecting it'), { target: { value: 'Too high for clinics' } })
+    expect((reject.getByRole('button', { name: 'Reject proposal' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+})
+

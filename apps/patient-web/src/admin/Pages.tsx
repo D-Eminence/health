@@ -7,7 +7,10 @@ import {
   type DemoRequest,
   type DemoStatus,
   type PlatformControl,
+  type PriceProposal,
+  type PriceTerms,
 } from './api'
+import { isHidApiError } from '@hid/http'
 import { Card } from '../kasuwa/ui'
 import {
   ActionForm, ConfirmAction, Subject, LoadMore, Page, Pager, Refresh, ResourceView, Status, Table, date, has, label, pageNumber, useCursorPages,
@@ -132,11 +135,130 @@ function PriceEditor({ price, onEdit, onSaved }: { price: CommercialPrice; onEdi
   </form></details>
 }
 
+/** A price's terms in words: "₦12,500.00 a month · Active". Amounts are minor units, shown as such where there is no unit. */
+function terms(value: PriceTerms, currency: string) {
+  const amount = value.amountMinor === null ? 'No amount' : `${new Intl.NumberFormat('en-NG').format(value.amountMinor)} minor ${currency} units`
+  return `${label(value.visibility)} · ${amount} · ${value.active ? 'Active' : 'Inactive'}`
+}
+
+/**
+ * Price proposals (GROWTH_DASHBOARD_SPEC.md §4): the growth role proposes, another administrator with pricing.manage
+ * approves or rejects. 404 means the backend does not serve them yet; then nobody is offered a form that cannot save.
+ */
+type ProposalsState = { state: 'served'; items: PriceProposal[] } | { state: 'not-served' } | { state: 'none' }
+function proposalsRead(signal?: AbortSignal): Promise<ProposalsState> {
+  return adminApi.priceProposals(signal).then(list => ({ state: 'served' as const, items: list.items }))
+    .catch((error: unknown) => {
+      if (isHidApiError(error) && error.status === 404) return { state: 'not-served' as const }
+      throw error
+    })
+}
+
+function ProposeEditor({ price, onSent }: { price: CommercialPrice; onSent: () => void }) {
+  const [visibility, setVisibility] = useState<CommercialPrice['visibility']>(price.visibility)
+  const [amount, setAmount] = useState(price.amount_minor === null ? '' : String(price.amount_minor))
+  const [active, setActive] = useState(price.active)
+  const [reason, setReason] = useState('')
+  const governed = useGovernedSubmit()
+  const { busy, error } = governed
+  const needsAmount = visibility === 'fixed' || visibility === 'starting_from'
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy || reason.trim().length < 8) return
+    const amountMinor = needsAmount ? Number(amount) : null
+    if (needsAmount && (!/^(0|[1-9]\d*)$/.test(amount) || !Number.isSafeInteger(amountMinor))) {
+      governed.setError('Enter a valid whole number of minor currency units.'); return
+    }
+    const done = await governed.submit(idempotencyKey => adminApi.command('/api/v1/admin/pricing/proposals',
+      { productSlug: price.product_slug, context: price.context, priceVersion: price.version, visibility, amountMinor,
+        active, reason: reason.trim() }, { idempotencyKey }), 'The proposal could not be sent.')
+    if (done !== null) onSent()
+  }
+
+  return <details className="admin-action"><summary>Propose a change</summary><form className="admin-action-form" onSubmit={event => void submit(event)}>
+    <label>Visibility<select value={visibility} onChange={event => setVisibility(event.target.value as CommercialPrice['visibility'])}>
+      {['fixed', 'starting_from', 'contact_sales', 'custom_quote', 'hidden'].map(value => <option key={value} value={value}>{label(value)}</option>)}
+    </select></label>
+    {needsAmount && <label>Amount in minor {price.currency} units<input type="number" min="0" step="1" required
+      value={amount} onChange={event => setAmount(event.target.value)} /></label>}
+    <label className="admin-checkbox"><input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} /> Active</label>
+    <label>Why this change<textarea minLength={8} maxLength={500} required rows={3}
+      value={reason} onChange={event => setReason(event.target.value)} /></label>
+    <button className="admin-primary" type="submit" disabled={busy || reason.trim().length < 8}>{busy ? 'Sending…' : 'Send for approval'}</button>
+    {error && <p role="alert" className="admin-error">{error}</p>}
+  </form></details>
+}
+
+function ProposalDecision({ proposal, action, onDone }: { proposal: PriceProposal; action: 'approve' | 'reject' | 'withdraw'; onDone: (text: string) => void }) {
+  const [note, setNote] = useState('')
+  const governed = useGovernedSubmit()
+  const { busy, error } = governed
+  const noteNeeded = action === 'reject'
+  const title = action === 'approve' ? 'Approve' : action === 'reject' ? 'Reject' : 'Withdraw'
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy || (noteNeeded && note.trim().length < 8)) return
+    const done = await governed.submit(idempotencyKey => adminApi.command(
+      `/api/v1/admin/pricing/proposals/${encodeURIComponent(proposal.id)}/${action}`,
+      action === 'withdraw' ? {} : { note: note.trim() || null }, { version: proposal.version, idempotencyKey }),
+    `The proposal could not be ${action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : 'withdrawn'}.`, undefined,
+    `${action} the price proposal for ${label(proposal.productSlug)}`)
+    if (done !== null) onDone(action === 'approve' ? 'Approved. The new price is live on the public website.'
+      : action === 'reject' ? 'Rejected. The price has not changed.' : 'Withdrawn. The price has not changed.')
+  }
+  return <details className="admin-action"><summary>{title}</summary><form className="admin-action-form" onSubmit={event => void submit(event)}>
+    {action === 'approve' && <p className="admin-note">The public website shows the new price as soon as you approve.</p>}
+    {action !== 'withdraw' && <label>{noteNeeded ? 'Why you are rejecting it' : 'Note (optional)'}<textarea minLength={noteNeeded ? 8 : 0} maxLength={500}
+      required={noteNeeded} rows={2} value={note} onChange={event => setNote(event.target.value)} /></label>}
+    <button className={action === 'approve' ? 'admin-primary' : 'admin-secondary'} type="submit"
+      disabled={busy || (noteNeeded && note.trim().length < 8)}>{busy ? 'Saving…' : `${title} proposal`}</button>
+    {error && <p role="alert" className="admin-error">{error}</p>}
+  </form></details>
+}
+
+function ProposalList({ items, actor, reload, productName }: { items: PriceProposal[]; actor: AdminActor; reload: () => void; productName: (slug: string) => string }) {
+  const [notice, setNotice] = useState<string | null>(null)
+  const canDecide = has(actor, 'platform.pricing.manage')
+  const done = (text: string) => { setNotice(text); reload() }
+  return <section className="admin-panel" aria-labelledby="admin-price-proposals">
+    <div className="admin-panel-head"><div><h2 id="admin-price-proposals">Waiting for approval</h2>
+      <p>{items.length === 0 ? 'No price changes are waiting.' : 'Price changes proposed by the growth team. Someone other than the person who proposed it approves.'}</p></div></div>
+    {notice && <p role="status" className="admin-success">{notice}</p>}
+    {items.length > 0 && <div className="admin-price-list">{items.map(proposal => {
+      const own = proposal.proposedBy.accountId === actor.accountId
+      return <div className="admin-price" key={proposal.id}>
+        <div><strong>{productName(proposal.productSlug)} · {label(proposal.context)}</strong>
+          <span>Now: {terms(proposal.current, proposal.currency)}</span>
+          <span>Proposed: {terms(proposal.proposed, proposal.currency)}</span>
+          <small>{proposal.reason} · {proposal.proposedBy.name ?? 'Someone'}, {date(proposal.proposedAt)}</small></div>
+        <div>
+          {canDecide && !own && <><ProposalDecision proposal={proposal} action="approve" onDone={done} />
+            <ProposalDecision proposal={proposal} action="reject" onDone={done} /></>}
+          {own && <ProposalDecision proposal={proposal} action="withdraw" onDone={done} />}
+        </div>
+      </div>
+    })}</div>}
+  </section>
+}
+
 export function PricingPage({ actor }: { actor: AdminActor }) {
   const resource = useResource(adminApi.pricing, 'The pricing catalog could not be loaded.')
   const canManage = has(actor, 'platform.pricing.manage')
+  const canPropose = has(actor, 'platform.pricing.propose') && !canManage
+  const loadProposals = useCallback((signal?: AbortSignal): Promise<ProposalsState> => canManage || canPropose
+    ? proposalsRead(signal) : Promise.resolve({ state: 'none' as const }), [canManage, canPropose])
+  const proposals = useResource(loadProposals, 'Price proposals could not be loaded.')
+  const proposing = canPropose && proposals.data?.state === 'served'
+  const [sent, setSent] = useState<string | null>(null)
+  const reload = () => { resource.reload(); proposals.reload() }
   return <Page eyebrow="Commercial" title="Pricing" description="The current catalog controls what the public website may display. Quote prices have no fabricated amount."
-    action={<Refresh onClick={resource.reload} disabled={resource.loading} />}>
+    action={<Refresh onClick={reload} disabled={resource.loading} />}>
+    {canPropose && proposals.data?.state === 'not-served' && <p className="admin-note">Proposing a price change isn’t connected yet. You can see every price here; for now a founder changes them.</p>}
+    {proposals.error && <p role="alert" className="admin-error">{proposals.error}</p>}
+    {proposals.data?.state === 'served' && <ProposalList items={proposals.data.items} actor={actor} reload={reload}
+      productName={slug => resource.data?.products.find(product => product.slug === slug)?.name ?? label(slug)} />}
+    {sent && <p role="status" className="admin-success">{sent}</p>}
     <ResourceView resource={resource} empty={catalog => catalog.products.length === 0}>{catalog => <div className="admin-stack">
       {catalog.products.map(product => <section className="admin-panel" key={product.slug}>
         <div className="admin-panel-head"><div><h2>{product.name}</h2><p>{product.slug}</p></div><Status value={product.status} /></div>
@@ -159,6 +281,8 @@ export function PricingPage({ actor }: { actor: AdminActor }) {
                 <small>{price.amount_minor === null ? 'Amount available on request' : `${new Intl.NumberFormat('en-NG').format(price.amount_minor)} minor ${price.currency} units`}
                   {price.billing_period ? ` · ${label(price.billing_period)}` : ''}{price.unit ? ` · ${price.unit}` : ''}</small></div>
               {canManage && <div><PriceEdit price={price} reload={resource.reload} /></div>}
+              {proposing && <div><ProposeEditor key={price.version} price={price}
+                onSent={() => { setSent('Sent for approval. The price stays as it is until someone approves it.'); proposals.reload() }} /></div>}
             </div>)}</div>}
       </section>)}
     </div>}</ResourceView>

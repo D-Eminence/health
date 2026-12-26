@@ -341,3 +341,10 @@ patient this facility can't see).
 
 A 429 shows the site's usual plain "too many tries" words (`plainErrorText`). Access requests, the Access PIN and
 emergency access by Health ID keep their answers.
+
+## Growth dashboard and price proposals (proposed, 26 Dec 2026)
+
+The admin's new Growth page (platform figures, the facility and patient funnels, where people came from) and the
+price proposals on Pricing need a growth role, three reads and four proposal routes. Full shapes and rules:
+[docs/GROWTH_DASHBOARD_SPEC.md](docs/GROWTH_DASHBOARD_SPEC.md). Until they are served, each part says "Not set up yet"
+and shows no number, and no proposal form is offered.

@@ -13,7 +13,7 @@ export const PORTAL_ROUTE_WORDS: readonly string[] = [
   'corrections', 'create-unverified', 'current', 'dashboard', 'deactivate', 'decline', 'defer', 'demos', 'dental',
   'deny', 'diagnoses', 'dispensings', 'documents', 'download', 'email-code', 'emergency', 'emergency-contacts',
   'emergency-department', 'emergency-records', 'encounters', 'end', 'end-of-day', 'enroll', 'entered-in-error',
-  'executions', 'extractions', 'facilities', 'facility', 'facility-search', 'fallback', 'g', 'gu', 'hand-over',
+  'executions', 'extractions', 'facilities', 'facility', 'facility-search', 'fallback', 'g', 'growth', 'gu', 'hand-over',
   'health-id', 'help', 'history', 'hmo-covers', 'hmo-receivables', 'hr', 'i', 'icu', 'imported-attachments',
   'imported-history', 'imported-records', 'in-person-check', 'inpatient', 'institutions', 'insurance', 'integrations',
   'invitation', 'join', 'journey', 'lab-requests', 'lab-work-item', 'laboratory', 'lines', 'link-existing', 'login',
