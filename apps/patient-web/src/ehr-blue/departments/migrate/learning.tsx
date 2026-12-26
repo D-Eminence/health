@@ -80,10 +80,19 @@ export function ItemReason({ index, decision, onChange }: {
 }
 
 const MEDICINE_LABELS: Readonly<Record<keyof MedicineFields, string>> = {
-  name: 'Medicine name', strength: 'Strength', dose: 'Dose', frequency: 'How often',
+  name: 'Medicine name', strength: 'Strength', frequency: 'How often',
 }
-const MEDICINE_HINTS: Readonly<Record<keyof MedicineFields, string | undefined>> = {
-  name: undefined, strength: 'For example 5 mg.', dose: 'For example 1 tablet. Leave it blank if the paper doesn’t say.', frequency: 'For example once a day.',
+/** What a field is for when the reader read nothing for it. */
+const MEDICINE_EXAMPLES: Readonly<Record<keyof MedicineFields, string>> = {
+  name: 'Type the medicine’s name.', strength: 'For example 500 mg or 2 tablets.', frequency: 'For example once a day.',
+}
+
+/**
+ * Under each field, what the reader read for it, so the value it started from stays in sight while it is changed; where
+ * it read nothing, that is said, with an example. The amount written is the strength: there is no separate dose.
+ */
+export function medicineFieldHint(field: keyof MedicineFields, read: string): string {
+  return read ? `Read as: ${read}` : `Nothing was read for this. ${MEDICINE_EXAMPLES[field]}`
 }
 
 /** A medicine's Change, field by field, each starting as read; what is saved to past medicines is exactly these. */
@@ -96,7 +105,7 @@ export function MedicineChange({ item, index, decision, problem, onChange }: {
     {MEDICINE_FIELDS.map(field => {
       const id = itemMedicineId(index, field)
       return <EhrField key={field} label={field === 'name' ? <>{MEDICINE_LABELS[field]}<span aria-hidden="true"> *</span></> : MEDICINE_LABELS[field]}
-        controlId={id} hint={MEDICINE_HINTS[field]} error={problemText(problem, id)}>
+        controlId={id} hint={medicineFieldHint(field, read[field])} error={problemText(problem, id)}>
         <EhrInput value={decision.medicine?.[field] ?? read[field]} maxLength={field === 'name' ? 500 : 240} autoComplete="off"
           onChange={event => onChange({ ...decision, medicine: { ...decision.medicine, [field]: event.target.value } })} />
       </EhrField>
