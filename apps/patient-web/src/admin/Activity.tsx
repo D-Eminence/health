@@ -53,7 +53,7 @@ export function PeriodSwitch({ value, onChange }: { value: ActivityDays; onChang
 }
 
 /** A section with a visible heading and a one-line description, labelled by its heading. */
-function Section({ id, title, description, children }: { id: string; title: string; description: string; children: ReactNode }) {
+export function Section({ id, title, description, children }: { id: string; title: string; description: string; children: ReactNode }) {
   return <section aria-labelledby={id} className="flex flex-col gap-3">
     <div>
       <h2 id={id} className="m-0 text-title-3 text-ink">{title}</h2>
