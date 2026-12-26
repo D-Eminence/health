@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { AREA_MAX_HEIGHT, AREA_MAX_WIDTH, areaCrop, linkIsPdf, linkMediaType, pageHref } from '../../../../ehr-blue/departments/migrate/pageArea'
+import { AREA_MAX_HEIGHT, AREA_MAX_WIDTH, areaCrop, linkIsDrawable, linkIsPdf, linkMediaType, pageHref } from '../../../../ehr-blue/departments/migrate/pageArea'
 import { itemHandwritten, parseBox, parsePaperReading, type PaperReading } from '../../../../ehr-blue/departments/migrate/paperReading'
 import { handwrittenPage, paperReading } from './paperReadingPayload'
 
@@ -18,6 +18,12 @@ describe('the link to the page', () => {
     expect(linkIsPdf(link('image/png'))).toBe(false)
     expect(linkIsPdf(link())).toBe(false)
     expect(linkMediaType(link())).toBe('')
+  })
+
+  it('draws areas from a PNG only: a JPEG or TIFF may be turned by its camera setting', () => {
+    expect(linkIsDrawable(link('image/png'))).toBe(true)
+    expect(linkIsDrawable(link('IMAGE/PNG'))).toBe(true)
+    for (const type of ['image/jpeg', 'image/tiff', 'application/pdf', undefined]) expect(linkIsDrawable(link(type))).toBe(false)
   })
 
   it('opens a PDF at its page, and anything else as it is', () => {

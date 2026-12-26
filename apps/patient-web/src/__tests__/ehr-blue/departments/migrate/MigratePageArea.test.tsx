@@ -97,7 +97,7 @@ const card = (itemId: string) => within(document.querySelector(`[data-item-id="$
 
 describe('the page area beside each item', () => {
   it('draws a picture’s area beside each item on its one page, and offers the file for an item on another page', async () => {
-    api.documentDownload.mockResolvedValue(signed('image/jpeg'))
+    api.documentDownload.mockResolvedValue(signed('image/png'))
     await openReading()
     const area = await card(AMLODIPINE).findByRole('img', { name: 'Page 1: the part of the page this item was read from, outlined' })
     expect(area.tagName).toBe('CANVAS')
@@ -140,11 +140,20 @@ describe('the page area beside each item', () => {
   })
 
   it('a picture the browser can’t show is offered as a file to open', async () => {
-    api.documentDownload.mockResolvedValue(signed('image/tiff'))
+    api.documentDownload.mockResolvedValue(signed('image/png'))
     pictures.fails = true
     await openReading()
     expect(await card(AMLODIPINE).findByRole('button', { name: 'Open the file' })).toBeTruthy()
     expect(card(AMLODIPINE).queryByRole('img')).toBeNull()
+  })
+
+  it.each(['image/jpeg', 'image/tiff'])('draws no area from a %s (it may be turned by its camera setting) and offers the file', async (type) => {
+    api.documentDownload.mockResolvedValue(signed(type))
+    await openReading()
+    expect(await card(AMLODIPINE).findByRole('button', { name: 'Open the file' })).toBeTruthy()
+    expect(card(AMLODIPINE).queryByRole('img')).toBeNull()
+    expect(pictures.made).toBe(0)
+    expect(drawn).toEqual([])
   })
 
   it('when the page can’t be fetched, says so once and can try again', async () => {
@@ -181,7 +190,7 @@ describe('the page area beside each item', () => {
   })
 
   it('draws no area for a page whose picture was found turned by its camera setting', async () => {
-    api.documentDownload.mockResolvedValue(signed('image/jpeg'))
+    api.documentDownload.mockResolvedValue(signed('image/png'))
     const payload = paperReading()
     await openReading({ ...payload, reading: { ...payload.reading, imageRereadSkipped: [{ page: 1, reason: 'image_orientation_unsupported' }] } })
     expect(await card(AMLODIPINE).findByRole('button', { name: 'Open the file' })).toBeTruthy()

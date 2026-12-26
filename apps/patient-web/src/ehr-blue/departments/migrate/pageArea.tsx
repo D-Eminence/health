@@ -13,8 +13,11 @@ import type { PaperBox, PaperItem } from './paperReading'
  * download answers a signed storage link for this account, checked by EHR as any download is (hid-system ehr-api
  * document.service.ts createDownload; it is served with Cache-Control private, no-store). In the browser only:
  *
- * - A picture (PNG, JPEG, or a TIFF where the browser shows one) is loaded once per check into the page's memory and each
- *   item's area is drawn from it onto a canvas, outlined. Nothing is kept in the browser's storage, uploaded or sent on.
+ * - A PNG picture is loaded once per check into the page's memory and each item's area is drawn from it onto a canvas,
+ *   outlined. Nothing is kept in the browser's storage, uploaded or sent on.
+ * - A JPEG or TIFF is not drawn: it can carry a camera orientation setting that the browser applies and the reading's
+ *   areas may not, and the reading does not yet say how each page was turned, so an area could point at the wrong part of
+ *   the page. Each item offers "Open the file" instead.
  * - A PDF is not drawn here (the app has no PDF renderer): each item offers "Open page N", which opens the file at that
  *   page in a tab of its own, as "Open file" does.
  * - A source deleted after 7 days (hid-system 0112) says so once, calmly, and nothing else is asked of it.
@@ -29,6 +32,14 @@ export function linkMediaType(url: URL): string {
 /** A PDF is opened at its page; anything else is tried as a picture (a type the browser can't show falls back to opening). */
 export function linkIsPdf(url: URL): boolean {
   return linkMediaType(url) === 'application/pdf'
+}
+
+/**
+ * Whether the areas may be drawn from the picture at a link: a PNG only. A JPEG or TIFF may be turned by its camera
+ * setting when the browser shows it, which the reading's areas may not follow, so it is opened instead.
+ */
+export function linkIsDrawable(url: URL): boolean {
+  return linkMediaType(url) === 'image/png'
 }
 
 /** What a link opens for a page: a PDF at that page (#page=N, which browsers' PDF viewers follow), anything else as it is. */
@@ -80,7 +91,7 @@ export type PageView =
   /** A picture, loaded into the page's memory only. */
   | { readonly state: 'picture'; readonly picture: HTMLImageElement }
   | { readonly state: 'pdf' }
-  /** A file the browser can't show here (a TIFF in most browsers): it can still be opened in a tab of its own. */
+  /** A file not drawn here (a JPEG or TIFF, or a picture the browser can't show): it can still be opened in a tab of its own. */
   | { readonly state: 'file' }
   | { readonly state: 'deleted' }
   | { readonly state: 'failed' }
@@ -134,6 +145,7 @@ export function usePageView(facilityId: string, documentId: string | null | unde
         if (!current()) return
         if (!url) { settle({ state: 'deleted' }); return }
         if (linkIsPdf(url)) { settle({ state: 'pdf' }); return }
+        if (!linkIsDrawable(url)) { settle({ state: 'file' }); return }
         const picture = await loadPicture(url)
         settle(picture ? { state: 'picture', picture } : { state: 'file' })
       } catch { settle({ state: 'failed' }) }
