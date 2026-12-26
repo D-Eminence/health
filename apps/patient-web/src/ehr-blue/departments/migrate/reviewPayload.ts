@@ -35,7 +35,8 @@ import { PAPER_READING_CONTRACT, cleanReading, isUnreadable, itemHeadlineText, i
  *     (MAX_IMPORTED_MEDICATIONS, line 43) in reading order, each its own record: page (1-10,000), the reading itemId
  *     (unique), medicationText (1-500), strengthText, doseText and frequencyText (up to 240) and historicalContext
  *     (1-2,000, required; medicineFields 52-76). Never with the single-medicine fields beside it (line 112). The itemId
- *     must be a medicine read on that page (ocr.service.ts:659-691, assertMedicinesWereRead).
+ *     must be a medicine read on that page (ocr.service.ts:659-691, assertMedicinesWereRead). This page sends no
+ *     doseText (MedicineFields).
  *   - DOCUMENT_ONLY: no check; any object.
  *   Each check picks only its own keys (the publication sends what it returns), so the items kept are also stored in
  *   acceptedFields as `items`, as a record of the check, without changing what is published.
@@ -53,12 +54,16 @@ export interface ItemDecision {
   /** Migrate learning only: a medicine's Change, field by field; a field not typed yet is as read (medicineAsRead). */
   readonly medicine?: Partial<MedicineFields>
 }
-/** A medicine as the structured Change form holds it, in the words of past medicines' own fields. */
-export interface MedicineFields { readonly name: string; readonly strength: string; readonly dose: string; readonly frequency: string }
-export const MEDICINE_FIELDS = ['name', 'strength', 'dose', 'frequency'] as const
+/**
+ * A medicine as the structured Change form holds it: the reader's own fields (hid-system ocr-worker reading/contract.ts,
+ * medicine fields name, strength and frequency). The reader keeps the amount written ("500 mg", "2 tablets") in its
+ * strength and reads no dose apart from it, so the amount is changed in one place, Strength, and no dose is sent.
+ */
+export interface MedicineFields { readonly name: string; readonly strength: string; readonly frequency: string }
+export const MEDICINE_FIELDS = ['name', 'strength', 'frequency'] as const
 /** Each field of a medicine as past medicines takes it (PHARMACY medications[]), for corrections. */
 const MEDICINE_FIELD_NAMES: Readonly<Record<keyof MedicineFields, string>> = {
-  name: 'medicationText', strength: 'strengthText', dose: 'doseText', frequency: 'frequencyText',
+  name: 'medicationText', strength: 'strengthText', frequency: 'frequencyText',
 }
 export type Decisions = Readonly<Record<string, ItemDecision>>
 
@@ -249,10 +254,14 @@ export const itemMedicineId = (index: number, field: keyof MedicineFields) => `o
 export const MISSED_FIELD = 'ocr-missed'
 export const REJECTION_REASON_FIELD = 'ocr-review-rejection-reason'
 
-/** A medicine as read, as the structured Change form starts it. */
+/**
+ * A medicine as read, field by field, as the structured Change form starts it and as each correction's oldValue: each
+ * is the reader's own field (name, strength, frequency) without the reader's marks, or '' where it read none. Never the
+ * plain summary or another field, so a correction says what the reader read for that field and nothing else.
+ */
 export function medicineAsRead(item: PaperItem): MedicineFields {
   const f = item.fields
-  return { name: itemName(item), strength: clean(f.strength), dose: clean(f.dose), frequency: clean(f.frequency) }
+  return { name: clean(f.name), strength: clean(f.strength), frequency: clean(f.frequency) }
 }
 
 /**
@@ -292,7 +301,7 @@ export interface ReviewChoices {
 export type ReviewInput = OcrValidationInput & ReviewSignals
 
 /** The field class (Session B's corrections[].fields) each changed field is counted under. */
-const MEDICINE_FIELD_CLASSES: Readonly<Record<keyof MedicineFields, FieldClass>> = { name: 'name', strength: 'strength', dose: 'dose', frequency: 'frequency' }
+const MEDICINE_FIELD_CLASSES: Readonly<Record<keyof MedicineFields, FieldClass>> = { name: 'name', strength: 'strength', frequency: 'frequency' }
 const LAB_FIELD_CLASSES = { test: 'name', result: 'value' } as const satisfies Readonly<Record<string, FieldClass>>
 
 /** The report date's field, under Save as when it is Past lab results. */
@@ -369,7 +378,7 @@ function medication(entry: CheckedItem) {
   if (entry.med?.changed) {
     return optional({
       itemId: item.id, page: item.page, medicationText: entry.med.name, strengthText: upTo(entry.med.strength, 240),
-      doseText: upTo(entry.med.dose, 240), frequencyText: upTo(entry.med.frequency, 240), historicalContext: context.slice(0, 2_000),
+      frequencyText: upTo(entry.med.frequency, 240), historicalContext: context.slice(0, 2_000),
     })
   }
   // A changed medicine is the words staff typed; the reading's strength and frequency are not sent beside them.
@@ -427,7 +436,7 @@ function checkValidation(choices: ReviewChoices): { readonly input: ReviewInput 
       const typed = Object.fromEntries(MEDICINE_FIELDS.map(field => [field, (decision.medicine?.[field] ?? read[field]).trim()])) as unknown as MedicineFields
       if (!typed.name) { itemProblem(itemMedicineId(index, 'name'), 'Enter the medicine’s name, or choose Keep or Remove.'); continue }
       if (typed.name.length > 500) { itemProblem(itemMedicineId(index, 'name'), 'Shorten this to 500 characters or fewer.'); continue }
-      const tooLong = (['strength', 'dose', 'frequency'] as const).find(field => typed[field].length > 240)
+      const tooLong = (['strength', 'frequency'] as const).find(field => typed[field].length > 240)
       if (tooLong) { itemProblem(itemMedicineId(index, tooLong), 'Shorten this to 240 characters or fewer.'); continue }
       const changed = MEDICINE_FIELDS.some(field => typed[field] !== read[field])
       const final = changed ? MEDICINE_FIELDS.map(field => typed[field]).filter(Boolean).join(' ') : readingLine(item)

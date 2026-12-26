@@ -196,7 +196,8 @@ describe('PaperReadingView', () => {
 describe('pages that may not be fully read', () => {
   it('reads the pages and left-out count the worker writes', () => {
     const reading = parsed(handwrittenPage())
-    expect(reading.pages).toEqual([{ page: 1, flagged: true, flagReasons: ['handwriting', 'many_dropped', 'possible_missed_item'] }])
+    expect(reading.pages).toEqual([{ page: 1, flagged: true, flagReasons: ['handwriting', 'many_dropped', 'possible_missed_item'],
+      lines: [1, 2, 3, 4, 5, 6].map(n => ({ id: `p1-l${n}`, box: { left: 0.1, top: 0.1, width: 0.5, height: 0.05 }, handwritten: true })) }])
     expect(reading.droppedUngrounded).toBe(1)
     expect(reading.items).toHaveLength(1)
     expect(parsed().pages.map(page => page.flagged)).toEqual([false, false])

@@ -16,6 +16,24 @@ export const PAPER_READING_CONTRACT = 'hid-paper-reading-v2'
 export type PaperItemKind = 'medicine' | 'diagnosis' | 'allergy' | 'lab_result' | 'vital' | 'note'
 export type PaperReadingStatus = 'read' | 'ai_off' | 'ai_declined' | 'ai_failed' | 'no_text'
 
+/**
+ * An area of a page, each side a fraction of the page's width or height from its top left (the contract's boxSchema,
+ * from the text reader's geometry). Used only to show that part of the page beside an item while it is checked.
+ */
+export interface PaperBox {
+  readonly left: number
+  readonly top: number
+  readonly width: number
+  readonly height: number
+}
+
+/** A line of a page as the review needs it: where it is, and whether it was read from handwriting. Its text is not kept. */
+export interface PaperLine {
+  readonly id: string
+  readonly box: PaperBox | null
+  readonly handwritten: boolean
+}
+
 export interface PaperItem {
   readonly id: string
   readonly kind: PaperItemKind
@@ -23,6 +41,10 @@ export interface PaperItem {
   readonly plain: string
   readonly dateAsWritten: string | null
   readonly page: number
+  /** Where the item is on its page, or null when the payload gives no usable area. */
+  readonly box: PaperBox | null
+  /** The lines of its page the item was read from. */
+  readonly lineIds: readonly string[]
   readonly confidence: 'clear' | 'check_carefully'
   readonly checkReason: string | null
   readonly fields: Readonly<Record<string, unknown>>
@@ -40,6 +62,8 @@ export interface PaperPage {
   readonly page: number
   readonly flagged: boolean
   readonly flagReasons: readonly string[]
+  /** The page's lines, for where each item is and whether it was handwritten; [] when the payload gives none. */
+  readonly lines: readonly PaperLine[]
 }
 
 export interface PaperReading {
@@ -49,6 +73,12 @@ export interface PaperReading {
   readonly pages: readonly PaperPage[]
   /** How many things the reader suggested were left out because they could not be found on the page. */
   readonly droppedUngrounded: number
+  /**
+   * Pages whose picture the worker found turned by its camera setting (a JPEG's EXIF orientation that is not 1, its
+   * imageRereadSkipped reason 'image_orientation_unsupported'): the areas were measured on the picture as stored, not as
+   * a browser turns it, so no area is drawn for them.
+   */
+  readonly turnedPages: readonly number[]
 }
 
 /** The groups, in the order the page shows them. */
@@ -120,13 +150,37 @@ export function claimsPaperReading(payload: unknown): boolean {
   return isRecord(payload) && payload.contract === PAPER_READING_CONTRACT
 }
 
+/**
+ * An area as the contract writes it: four fractions of the page, with some width and height, inside the page (a
+ * rounding hair over its edge is allowed). Anything else is no area, so nothing is shown for it rather than a wrong part.
+ */
+export function parseBox(value: unknown): PaperBox | null {
+  if (!isRecord(value)) return null
+  const { left, top, width, height } = value
+  const sides = [left, top, width, height]
+  if (!sides.every(side => typeof side === 'number' && Number.isFinite(side) && side >= 0 && side <= 1)) return null
+  const box = { left: left as number, top: top as number, width: width as number, height: height as number }
+  if (box.width <= 0 || box.height <= 0 || box.left + box.width > 1.001 || box.top + box.height > 1.001) return null
+  return box
+}
+
+/**
+ * A page's lines, as far as the review uses them (id, area, handwritten). They only place items on the page and never
+ * hold an item back, so a line that is not whole is left out rather than the reading refused.
+ */
+function parseLines(value: unknown): PaperLine[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap(line => isRecord(line) && typeof line.id === 'string'
+    ? [{ id: line.id, box: parseBox(line.box), handwritten: line.handwritten === true }] : [])
+}
+
 function parsePage(value: unknown): PaperPage | null {
   if (!isRecord(value)) return null
   const { page, flagged, flagReasons } = value
   if (typeof page !== 'number' || !Number.isInteger(page) || page < 1 || typeof flagged !== 'boolean') return null
   if (!Array.isArray(flagReasons) || flagReasons.some(reason => typeof reason !== 'string')) return null
   // A page with any reason is treated as flagged, whatever its flag says: a warning is never lost.
-  return { page, flagged: flagged || flagReasons.length > 0, flagReasons: flagReasons as string[] }
+  return { page, flagged: flagged || flagReasons.length > 0, flagReasons: flagReasons as string[], lines: parseLines(value.lines) }
 }
 
 function parseItem(value: unknown): PaperItem | null {
@@ -148,8 +202,10 @@ function parseItem(value: unknown): PaperItem | null {
     if (prescriber === undefined || date === undefined) return null
     prescription = { prescriberAsWritten: prescriber, dateAsWritten: date }
   }
+  // Where the item is only places it on the page: an area or line list that is not whole is none, never a refusal.
+  const lineIds = Array.isArray(value.lineIds) ? value.lineIds.filter((line): line is string => typeof line === 'string') : []
   return {
-    id, kind: kind as PaperItemKind, asWritten, plain, dateAsWritten, page, confidence, checkReason,
+    id, kind: kind as PaperItemKind, asWritten, plain, dateAsWritten, page, box: parseBox(value.box), lineIds, confidence, checkReason,
     fields: isRecord(value.fields) ? value.fields : {}, prescription,
   }
 }
@@ -190,7 +246,14 @@ export function parsePaperReading(payload: unknown): PaperReading | null {
     status: reading.status as PaperReadingStatus,
     pages: parsedPages,
     droppedUngrounded,
+    turnedPages: turnedPages(reading.imageRereadSkipped),
   }
+}
+
+function turnedPages(skipped: unknown): number[] {
+  if (!Array.isArray(skipped)) return []
+  return skipped.flatMap(entry => isRecord(entry) && entry.reason === 'image_orientation_unsupported'
+    && typeof entry.page === 'number' && Number.isInteger(entry.page) ? [entry.page] : [])
 }
 
 function text(value: unknown): string {
@@ -221,6 +284,16 @@ export function orderItems(items: readonly PaperItem[]): PaperItem[] {
     .sort((a, b) => (a.item.confidence === b.item.confidence ? 0 : a.item.confidence === 'check_carefully' ? -1 : 1)
       || a.item.page - b.item.page || a.index - b.index)
     .map(({ item }) => item)
+}
+
+/**
+ * Whether an item was read from handwriting: any line it was read from, on its page, is marked handwritten by the text
+ * reader. False when its lines are not known.
+ */
+export function itemHandwritten(reading: Pick<PaperReading, 'pages'>, item: Pick<PaperItem, 'page' | 'lineIds'>): boolean {
+  if (item.lineIds.length === 0) return false
+  const cited = new Set(item.lineIds)
+  return reading.pages.some(page => page.page === item.page && page.lines.some(line => line.handwritten && cited.has(line.id)))
 }
 
 /** The pages the worker flagged as perhaps not fully read, in page order. */

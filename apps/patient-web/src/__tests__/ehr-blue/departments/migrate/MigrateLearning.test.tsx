@@ -183,8 +183,12 @@ describe('Migrate learning, served', () => {
     expect(screen.queryByLabelText('What the paper says')).toBeNull()
     expect((screen.getByLabelText(/Medicine name/) as HTMLInputElement).value).toBe('Metformin')
     expect((screen.getByLabelText(/^Strength/) as HTMLInputElement).value).toBe('500 mg')
-    expect((screen.getByLabelText(/^Dose/) as HTMLInputElement).value).toBe('')
+    // The amount written is the strength: there is no separate dose to fill in.
+    expect(screen.queryByLabelText(/^Dose/)).toBeNull()
     expect((screen.getByLabelText(/^How often/) as HTMLInputElement).value).toBe('twice a day')
+    // What was read stays in sight under each field while it is changed.
+    expect(screen.getByText('Read as: 500 mg')).toBeTruthy()
+    expect(screen.getByText('Read as: twice a day')).toBeTruthy()
     fireEvent.change(screen.getByLabelText(/Medicine name/), { target: { value: '' } })
     await save()
     await waitFor(() => expect(focused()).toBe(document.getElementById('ocr-review-not-saved')))
@@ -192,13 +196,14 @@ describe('Migrate learning, served', () => {
     expect(screen.getByLabelText(/Medicine name/).getAttribute('aria-invalid')).toBe('true')
     fireEvent.change(screen.getByLabelText(/Medicine name/), { target: { value: 'Metformin' } })
     fireEvent.change(screen.getByLabelText(/^Strength/), { target: { value: '850 mg' } })
+    expect(screen.getByLabelText(/^Strength/).getAttribute('aria-describedby')).toContain(screen.getByText('Read as: 500 mg').id)
     fireEvent.change(screen.getByLabelText('Save as'), { target: { value: 'PHARMACY' } })
     await press(form().getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(api.validateOcrJob).toHaveBeenCalled())
     const sent = api.validateOcrJob.mock.calls[0]![2] as { acceptedFields: { medications: Array<Record<string, unknown>> }; corrections: unknown[] }
     expect(sent.acceptedFields.medications.find(entry => entry.itemId === METFORMIN)).toMatchObject({ medicationText: 'Metformin',
       strengthText: '850 mg', frequencyText: 'twice a day' })
-    expect(sent.corrections).toEqual([expect.objectContaining({ field: 'strengthText', newValue: '850 mg', fields: ['strength'] })])
+    expect(sent.corrections).toEqual([expect.objectContaining({ field: 'strengthText', oldValue: '500 mg', newValue: '850 mg', fields: ['strength'] })])
     expect(sent.corrections[0]).not.toHaveProperty('changeReason')
   })
 

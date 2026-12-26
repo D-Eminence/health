@@ -13,7 +13,8 @@ import { DeptNotice } from '../parts/DeptNotice'
 import { SERVICE_AUTH_UNAVAILABLE, errorText } from '../parts/errors'
 import { birthDateText, dateText } from '../parts/format'
 import { FLAG_WORDS } from '../laboratory/labText'
-import { ItemCheck, ItemLineText, UnreadableLines, isUnreadable, itemLine, parsePaperReading, type PaperItem } from './paperReading'
+import { ItemCheck, ItemLineText, UnreadableLines, isUnreadable, itemHandwritten, itemLine, parsePaperReading, type PaperItem } from './paperReading'
+import { ItemPageArea, PageViewNotice, usePageView, type PageView } from './pageArea'
 import { READING_DELETED, readingDeleted } from './readingDeleted'
 import {
   SAVE_AS_WORDS, buildRejection, buildValidation, initialDecisions, notSavedLines, validationProblems, itemCardId, itemResultId, keptText, itemTestId, itemTextId, labResult, labTest,
@@ -154,9 +155,11 @@ function sameWords(words: string): string {
  * One item read from the paper, on one line as it is written, with Keep, Change and Remove; a Check mark and Why? when
  * to check. When what Keep saves is not the line as written, it is shown under it, so nothing is saved unseen.
  */
-function ReviewItemCard({ item, index, decision, problem, onChange, learning = false, onSeen }: {
+function ReviewItemCard({ item, index, decision, problem, onChange, learning = false, onSeen, page }: {
   readonly item: PaperItem; readonly index: number; readonly decision: ItemDecision; readonly problem: FieldProblem | null
   readonly onChange: (decision: ItemDecision) => void
+  /** The page beside the item: where it was read, whether by hand, and how to open its page (pageArea.tsx). */
+  readonly page: { readonly view: PageView | null; readonly handwritten: boolean; readonly turned: boolean; readonly onOpen: (page: number) => void }
   /** Migrate learning, only while the backend serves it: reasons, the medicine form, and saying the card was seen. */
   readonly learning?: boolean; readonly onSeen?: (itemId: string, element: HTMLElement | null) => (() => void) | undefined
 }) {
@@ -187,6 +190,7 @@ function ReviewItemCard({ item, index, decision, problem, onChange, learning = f
         <span className={stateSeen ? 'hid-ehr-dept-muted' : 'hid-ehr-sr-only'}>{state}</span>
       </div>
       {showSaved && <span className="hid-ehr-dept-muted">{`Keep saves: ${saved}`}</span>}
+      <ItemPageArea item={item} handwritten={page.handwritten} view={page.view} nameId={nameId} turned={page.turned} onOpen={page.onOpen} />
       {cardError && <p id={`${cardId}-error`} className="hid-ehr-error">{cardError}</p>}
       {decision.choice === 'change' && (learning && item.kind === 'medicine'
         ? <MedicineChange item={item} index={index} decision={decision} problem={problem} onChange={onChange} />
@@ -297,6 +301,11 @@ export function ReviewForm({ facilityId, job, extractions, disposition, permissi
   const clearProblem = useCallback(() => setProblem(null), [])
   const { visits, retry, more } = useVisits(facilityId, job.patientId, validating && saveAs === 'EHR')
   const noteVisits = visitsForNote(visits?.items ?? [], facilityId)
+  // The page beside each item, asked for once while there are items to check and the account may read the document.
+  const canSeePage = permissions.includes('ehr.document.read') || permissions.includes('ehr.document.read-own')
+  const pageWanted = validating && canSeePage && items.some(item => !isUnreadable(item) && item.box !== null)
+  const pageView = usePageView(facilityId, job.documentId, pageWanted)
+  const openPage = (at: number) => { void pageView.open(at) }
 
   function chooseExtraction(id: string) {
     const next = extractions.find(item => item.id === id)
@@ -367,11 +376,13 @@ export function ReviewForm({ facilityId, job, extractions, disposition, permissi
       ? <>
         <p className="hid-ehr-dept-muted">Look at each item against the paper. Keep it, change it, or remove it.</p>
         {undecided > 0 && <p className="hid-ehr-dept-muted" role="note">{`${undecided} ${undecided === 1 ? 'item needs' : 'items need'} your choice before you can save.`}</p>}
+        <PageViewNotice view={pageView.view} onRetry={pageView.retry} openError={pageView.openError} />
         <ul className="hid-ehr-dept-migrate-check">
           {/* Each card keeps its place among all the items read, the place buildValidation names it by. */}
           {items.map((item, index) => isUnreadable(item) ? null : <ReviewItemCard key={`${selected?.id}-${item.id}`} item={item} index={index}
             decision={decisions[item.id] ?? { choice: null, text: readingLine(item) }} problem={problem}
             onChange={decision => { setDecisions(current => ({ ...current, [item.id]: decision })); setProblem(null) }}
+            page={{ view: pageView.view, handwritten: !!reading && itemHandwritten(reading, item), turned: !!reading?.turnedPages.includes(item.page), onOpen: openPage }}
             {...(learning ? { learning, onSeen: seen.watch } : {})} />)}
         </ul>
       </>

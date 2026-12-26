@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { isUnreadable, parsePaperReading, type PaperReading } from '../../../../ehr-blue/departments/migrate/paperReading'
 import {
-  MISSED_FIELD, buildRejection, buildValidation, initialDecisions, itemMedicineId, missedTotal, readingLine, reviewItems, type Decisions,
+  MISSED_FIELD, buildRejection, buildValidation, initialDecisions, itemMedicineId, medicineAsRead, missedTotal, readingLine, reviewItems, type Decisions, type ItemDecision,
   type ReviewChoices, type ReviewLearning, type SaveAs,
 } from '../../../../ehr-blue/departments/migrate/reviewPayload'
 import { SERVED_FLAG, saysReviewLearning } from '../../../../readingLearningContract'
@@ -117,19 +117,62 @@ describe('Migrate learning once served', () => {
 
   it('changes a medicine field by field: past medicines get each field, each changed field is its own correction, and the reason is said once', () => {
     const sent = input(buildValidation(choices('PHARMACY', { learning: LEARNING, decisions: decided({
-      [METFORMIN]: { choice: 'change', text: '', changeReason: 'misread', medicine: { strength: '850 mg', dose: ' 1 tablet ' } },
+      [METFORMIN]: { choice: 'change', text: '', changeReason: 'misread', medicine: { strength: ' 850 mg ', frequency: 'three times a day' } },
     }) })))
     const medications = sent.acceptedFields.medications as Array<Record<string, unknown>>
+    // No dose is sent: the amount written is the strength.
     expect(medications.find(entry => entry.itemId === METFORMIN)).toEqual({ itemId: METFORMIN, page: 1, medicationText: 'Metformin',
-      strengthText: '850 mg', doseText: '1 tablet', frequencyText: 'twice a day', historicalContext: expect.stringContaining('From a paper record, page 1') })
+      strengthText: '850 mg', frequencyText: 'three times a day', historicalContext: expect.stringContaining('From a paper record, page 1') })
     expect(sent.corrections).toEqual([
       { itemId: METFORMIN, kind: 'medicine', page: 1, field: 'strengthText', oldValue: '500 mg', newValue: '850 mg', fields: ['strength'], changeReason: 'misread' },
-      { itemId: METFORMIN, kind: 'medicine', page: 1, field: 'doseText', oldValue: '', newValue: '1 tablet', fields: ['dose'] },
+      { itemId: METFORMIN, kind: 'medicine', page: 1, field: 'frequencyText', oldValue: 'twice a day', newValue: 'three times a day', fields: ['frequency'] },
     ])
     const accepted = sent.acceptedFields.items as Array<{ itemId: string; reading: string }>
-    expect(accepted.find(item => item.itemId === METFORMIN)?.reading).toBe('Metformin 850 mg 1 tablet twice a day')
+    expect(accepted.find(item => item.itemId === METFORMIN)?.reading).toBe('Metformin 850 mg three times a day')
     // A medicine kept as read is sent as today.
     expect(medications.find(entry => entry.itemId === AMLODIPINE)).toMatchObject({ medicationText: 'Amlodipine', strengthText: '5 mg', frequencyText: 'once a day' })
+  })
+
+  it('each correction’s old value is what the reader read for that field: its name, strength or frequency, never the summary', () => {
+    // The reader's summary says more than the name ("Metformin 500 mg twice a day, by mouth"); its own fields say each part.
+    const payload = paperReading()
+    payload.items = payload.items.map(item => item.id === METFORMIN
+      ? { ...item, plain: 'Metformin 500 mg by mouth twice a day', fields: { ...item.fields, name: 'Metformin?', strength: '500 mg', frequency: null } }
+      : item) as typeof payload.items
+    const summarised = parsePaperReading(payload) as PaperReading
+    const metformin = summarised.items.find(item => item.id === METFORMIN)!
+    // The form starts from each field as read, with the reader's marks taken off, and '' where nothing was read.
+    expect(medicineAsRead(metformin)).toEqual({ name: 'Metformin', strength: '500 mg', frequency: '' })
+    const decisions: Record<string, ItemDecision> = { ...initialDecisions(reviewItems(summarised)),
+      [METFORMIN]: { choice: 'change', text: '', medicine: { strength: '1 g', frequency: 'once a day' } } }
+    for (const item of reviewItems(summarised)) if (!decisions[item.id]!.choice) decisions[item.id] = { ...decisions[item.id]!, choice: 'keep' }
+    const sent = input(buildValidation({ ...choices('PHARMACY'), reading: summarised, decisions, learning: LEARNING }))
+    expect(sent.corrections).toEqual([
+      { itemId: METFORMIN, kind: 'medicine', page: 1, field: 'strengthText', oldValue: '500 mg', newValue: '1 g', fields: ['strength'] },
+      { itemId: METFORMIN, kind: 'medicine', page: 1, field: 'frequencyText', oldValue: '', newValue: 'once a day', fields: ['frequency'] },
+    ])
+    // The name was not touched, so it is sent as read, never the summary with the old strength in it.
+    expect((sent.acceptedFields.medications as Array<Record<string, unknown>>).find(entry => entry.itemId === METFORMIN))
+      .toMatchObject({ medicationText: 'Metformin', strengthText: '1 g', frequencyText: 'once a day' })
+    expect(JSON.stringify(sent)).not.toContain('doseText')
+  })
+
+  it('a medicine whose name was not read starts with an empty name, which must be typed before it is saved', () => {
+    const payload = paperReading()
+    payload.items = payload.items.map(item => item.id === METFORMIN ? { ...item, fields: { ...item.fields, name: null } } : item) as typeof payload.items
+    const unnamed = parsePaperReading(payload) as PaperReading
+    const at = reviewItems(unnamed).findIndex(item => item.id === METFORMIN)
+    expect(medicineAsRead(reviewItems(unnamed)[at]!).name).toBe('')
+    const decisions: Record<string, ItemDecision> = { ...initialDecisions(reviewItems(unnamed)),
+      [METFORMIN]: { choice: 'change', text: '', medicine: { strength: '850 mg' } } }
+    for (const item of reviewItems(unnamed)) if (!decisions[item.id]!.choice) decisions[item.id] = { ...decisions[item.id]!, choice: 'keep' }
+    const base = { ...choices('PHARMACY'), reading: unnamed, learning: LEARNING }
+    expect(buildValidation({ ...base, decisions })).toEqual({ problem: { field: itemMedicineId(at, 'name'), message: 'Enter the medicine’s name, or choose Keep or Remove.' } })
+    const named = input(buildValidation({ ...base, decisions: { ...decisions, [METFORMIN]: { ...decisions[METFORMIN]!, medicine: { name: 'Metformin', strength: '850 mg' } } } }))
+    expect(named.corrections).toEqual([
+      { itemId: METFORMIN, kind: 'medicine', page: 1, field: 'medicationText', oldValue: '', newValue: 'Metformin', fields: ['name'] },
+      { itemId: METFORMIN, kind: 'medicine', page: 1, field: 'strengthText', oldValue: '500 mg', newValue: '850 mg', fields: ['strength'] },
+    ])
   })
 
   it('a lab result’s Change names its test as the name and its result as the value', () => {
