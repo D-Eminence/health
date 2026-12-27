@@ -339,11 +339,12 @@ function AudienceBar({ audience }: { audience: 'patient' | 'provider' }) {
                 href={item.href}
                 aria-current={current ? 'page' : undefined}
                 data-current={current}
+                data-audience={item.id}
                 className="health-audience-link"
               >
                 {/* The chooser page's illustrations, now in the bar (owner, 2026-12-19); decorative, the label names the link. */}
                 <Image src={item.image} alt="" width={28} height={28} className="health-audience-art" aria-hidden="true" />
-                {item.label}
+                <span data-audience-words>{item.label}</span>
               </Link>
             </li>
           )

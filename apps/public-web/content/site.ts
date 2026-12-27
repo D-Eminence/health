@@ -176,9 +176,14 @@ export function outreachSignUpHref(): string {
 
 /** The two halves of the audience bar at the top of every page, each with its small illustration (owner, 2026-12-19). */
 export const AUDIENCES = [
-  { id: 'patient', label: 'For patients', href: ROUTES.patients, image: '/brand/audience-patient.webp' },
-  { id: 'provider', label: 'For providers', href: ROUTES.providers, image: '/brand/audience-provider.webp' },
+  { id: 'patient', label: 'For patients', href: ROUTES.patients, image: '/brand/audience-patient.webp',
+    chooserImage: '/brand/chooser-patient.png', line: 'Get your Health ID and keep your records with you.' },
+  { id: 'provider', label: 'For providers', href: ROUTES.providers, image: '/brand/audience-provider.webp',
+    chooserImage: '/brand/chooser-provider.png', line: 'Find patients and their records, with their consent.' },
 ] as const
+
+/** The first-visit chooser (owner, 2026-12-27): its heading, read by screen readers. */
+export const AUDIENCE_CHOOSER = { title: 'Who are you?' } as const
 
 /**
  * The organisations shown beneath the provider hero.
