@@ -12,8 +12,8 @@ import {
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import {
   attachSensitive, deliverSensitive, incompleteNamed, indexedDbSensitiveStore, keepSensitiveTests, memorySensitiveStore, rebaseSensitive, removeSensitiveEntriesFor,
-  moreResultsText, rebaseSensitiveSave, sameTestResult, sensitiveEntriesLeftFor, sensitiveKeptFor, sensitiveWaitingText, SENSITIVE_INVALID, SENSITIVE_ORPHANED,
-  SENSITIVE_PREGNANCY_NOT_APPLICABLE,
+  moreResultsText, rebaseSensitiveSave, sameTestResult, sensitiveEntriesLeftFor, sensitiveInputOf, sensitiveKeptFor, sensitiveWaitingText, SENSITIVE_INVALID,
+  SENSITIVE_ORPHANED, SENSITIVE_PAUSED, SENSITIVE_PREGNANCY_NOT_APPLICABLE, testSwitchedOff,
   setOutreachSensitiveStore, type SensitiveStore,
 } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { SENSITIVE_TEST_OFF } from '../../../../ehr-blue/departments/outreach/screening'
@@ -158,6 +158,25 @@ describe('sensitive results kept on the phone', () => {
     expect((await store.list())[0]).toMatchObject({ state: 'refused', refusal: SENSITIVE_TEST_OFF })
     expect(reports.sent()).not.toMatch(/syphilis|reactive|Demo Tester/i)
     reports.stop()
+  })
+
+  it('keeps a paused group’s refusal in fixed words: on paper, and nobody waiting for a follow-up is lost', async () => {
+    const { entry } = await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, tests: [test('syphilis', { result: 'reactive' })],
+      idempotencyKey: 'key-1', baseVersion: null, base: {}, attempted: false })
+    api.saveOutreachSensitiveTests.mockRejectedValue(new HidApiError(423, 'x', { code: 'OUTREACH_ORGANISER_SUSPENDED' }))
+    expect(await deliverSensitive(store, entry)).toEqual({ kind: 'refused', refusal: SENSITIVE_PAUSED })
+  })
+
+  it('reads which test is switched off only from its own refusal', () => {
+    expect(testSwitchedOff(new HidApiError(409, 'x', { code: 'OUTREACH_SENSITIVE_TEST_OFF', details: { test: 'hiv' } }))).toBe('hiv')
+    for (const other of [new HidApiError(409, 'x', { code: 'OUTREACH_SENSITIVE_TEST_OFF' }), new HidApiError(409, 'x', { code: 'OUTREACH_SENSITIVE_TEST_OFF', details: [] }),
+      new HidApiError(409, 'x', { code: 'VERSION_CONFLICT', details: { test: 'hiv' } }), new Error('x')]) expect(testSwitchedOff(other)).toBeNull()
+  })
+
+  it('takes from a saved result only what a save carries, so nothing Outreach only answers is kept or sent', () => {
+    const saved = { ...test('hiv', { result: 'reactive' }), version: 3, recordedAt: '2026-12-17T09:40:00.000Z', recordedByMembershipId: 'membership-demo-2',
+      updatedAt: '2026-12-17T09:40:00.000Z', followUpNeeded: true, followUpMissing: ['referredTo' as const] }
+    expect(sensitiveInputOf(saved)).toEqual(test('hiv', { result: 'reactive' }))
   })
 
   it('with no signal, still waits; sent now with signal', async () => {

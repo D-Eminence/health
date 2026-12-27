@@ -13,7 +13,7 @@ import {
   RAPID_TEST, SENSITIVE_CLASH, SENSITIVE_HINTS, SENSITIVE_KEPT, SENSITIVE_KEPT_AFTER_REGISTRATION, SENSITIVE_KEPT_PAGE, SENSITIVE_KEPT_UNAVAILABLE,
   SENSITIVE_NEEDS_SIGNAL, SENSITIVE_NOTHING, SENSITIVE_SAVED, SENSITIVE_SENT, SENSITIVE_TEST_OFF, SENSITIVE_UNCHANGED, SENSITIVE_WAITING, SENSITIVE_WHO_SEES,
   SENSITIVE_WHO_SEES_KEPT, sensitiveHints, SENSITIVE_COUNSELLOR_NEEDED, SENSITIVE_MINOR_CONSENT,
-  SENSITIVE_MINOR_REFER, SENSITIVE_INVALID, sensitiveSavedOverText, pregnancyTestOffered,
+  SENSITIVE_MINOR_REFER, SENSITIVE_INVALID, sensitiveSavedOverText, pregnancyTestOffered, testOffText,
 } from '../../../../ehr-blue/departments/outreach/SensitiveTests'
 import { memorySensitiveStore, setOutreachSensitiveStore, type SensitiveStore } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { SAFEGUARDING_TEXT, SENSITIVE_TEST_NOTICE_VERSION, sensitiveTestNotice } from '../../../../outreachTerms'
@@ -481,6 +481,93 @@ describe('Sensitive tests', () => {
     expect(within(region()).getByText(/Non-reactive\. Tested by Demo Tester\. Tested and counselled by Demo Counsellor\./)).toBeTruthy()
     expect(within(region()).queryByRole('button', { name: 'Save results' })).toBeNull()
     expect(within(region()).queryByRole('combobox')).toBeNull()
+  })
+
+  /** A reactive result saved with its follow-up unfinished, as an Outreach with "Follow-up needed" answers it (hid-system#447). */
+  const unfinished = (test: string, values: Record<string, unknown> = {}) => row(test, { result: 'reactive', followUpNeeded: true,
+    followUpMissing: ['resultGivenInPerson', 'posttestCounselled', 'referredTo'], ...values })
+
+  it('marks a saved result “Follow-up not recorded” with what is missing, where Outreach says so, and never blocks the save', async () => {
+    session.permissions = [READ, WRITE]
+    offering(['syphilis', 'hbsag'])
+    api.outreachSensitiveTests.mockResolvedValue(savedSensitive(2, [unfinished('syphilis', { followUpMissing: ['posttestCounselled', 'referredTo'], resultGivenInPerson: true }),
+      row('hbsag', { followUpNeeded: false, followUpMissing: [] })]))
+    renderChecks()
+    await waitFor(() => expect(resultBox('Syphilis rapid test').value).toBe('reactive'))
+    expect(within(test('Syphilis rapid test')).getByText('Follow-up not recorded')).toBeTruthy()
+    expect(within(test('Syphilis rapid test')).getByText('Still to record: post-test counselling, where they were referred.')).toBeTruthy()
+    expect(within(test('Hepatitis B rapid test (HBsAg)')).queryByText('Follow-up not recorded')).toBeNull()
+    // Another result still saves with the follow-up left as it is.
+    api.saveOutreachSensitiveTests.mockResolvedValue(savedSensitive(3, [unfinished('syphilis'), row('hbsag', { result: 'invalid', followUpNeeded: false, followUpMissing: [] })]))
+    result('Hepatitis B rapid test (HBsAg)', 'invalid')
+    await press(saveResults())
+    expect(within(region()).getByText(SENSITIVE_SAVED)).toBeTruthy()
+    expect(api.saveOutreachSensitiveTests.mock.calls[0]![2].map((entry: { test: string }) => entry.test)).toEqual(['hbsag'])
+  })
+
+  it('says nothing of a follow-up with an Outreach that doesn’t (before hid-system#447)', async () => {
+    session.permissions = [READ, WRITE]
+    offering(['syphilis'])
+    api.outreachSensitiveTests.mockResolvedValue(savedSensitive(2, [row('syphilis', { result: 'reactive' })]))
+    renderChecks()
+    await waitFor(() => expect(resultBox('Syphilis rapid test').value).toBe('reactive'))
+    expect(within(region()).queryByText('Follow-up not recorded')).toBeNull()
+  })
+
+  it('recording a follow-up later keeps who tested, who tested and counselled and who agreed as saved (Outreach replaces the whole result)', async () => {
+    session.permissions = [READ, WRITE]
+    offering(['hiv'])
+    const before = unfinished('hiv', { consentMethod: 'guardian', guardianName: 'Demo Guardian', testerTrained: false })
+    api.outreachSensitiveTests.mockResolvedValue(savedSensitive(1, [before]))
+    api.saveOutreachSensitiveTests.mockResolvedValue(savedSensitive(2, [before]))
+    renderChecks()
+    await waitFor(() => expect(resultBox('HIV rapid test').value).toBe('reactive'))
+    await tickIn('HIV rapid test', 'Post-test counselling given')
+    await press(saveResults())
+    const body = api.saveOutreachSensitiveTests.mock.calls[0]![2]
+    expect(body).toEqual([expect.objectContaining({ test: 'hiv', posttestCounselled: true, testerName: 'Demo Tester', counsellorName: 'Demo Counsellor',
+      consented: true, consentMethod: 'guardian', guardianName: 'Demo Guardian', consentNoticeVersion: SENSITIVE_TEST_NOTICE_VERSION, hivPretestCounselled: true })])
+    // Never what Outreach only answers: it refuses a save that carries it.
+    for (const key of ['followUpNeeded', 'followUpMissing', 'recordedAt', 'updatedAt', 'version']) expect(body[0]).not.toHaveProperty(key)
+  })
+
+  it('a new result is this save’s own: the earlier tester, counsellor and agreement don’t go with it', async () => {
+    session.permissions = [READ, WRITE]
+    offering(['hiv'])
+    api.outreachSensitiveTests.mockResolvedValue(savedSensitive(1, [unfinished('hiv')]))
+    api.saveOutreachSensitiveTests.mockResolvedValue(savedSensitive(2, [row('hiv', {})]))
+    renderChecks()
+    await waitFor(() => expect(resultBox('HIV rapid test').value).toBe('reactive'))
+    result('HIV rapid test', 'non_reactive')
+    await press(saveResults())
+    expect(api.saveOutreachSensitiveTests.mock.calls[0]![2]).toEqual([expect.objectContaining({ test: 'hiv', result: 'non_reactive', testerName: null,
+      counsellorName: null, consented: false, consentMethod: null, consentNoticeVersion: null })])
+  })
+
+  it('still takes the follow-up of a positive pregnancy test recorded at an age the test is no longer offered at', async () => {
+    session.permissions = [READ, WRITE]
+    offering(['pregnancy', 'hiv'])
+    api.outreachSensitiveTests.mockResolvedValue(savedSensitive(1, [unfinished('pregnancy', { result: 'positive' })]))
+    renderChecks({ ageYears: 56 })
+    await waitFor(() => expect(within(test('Urine pregnancy test')).getByRole('checkbox', { name: 'Post-test counselling given' })).toBeTruthy())
+  })
+
+  it('leaves out a test switched off while the page was open, so the others still save', async () => {
+    session.permissions = [READ, WRITE]
+    offering(['syphilis', 'hbsag'])
+    api.saveOutreachSensitiveTests.mockRejectedValueOnce(new HidApiError(409, 'x', { code: 'OUTREACH_SENSITIVE_TEST_OFF', details: { test: 'syphilis' } }))
+      .mockResolvedValueOnce(savedSensitive(1, [row('hbsag', {})]))
+    renderChecks()
+    await waitFor(() => expect(test('Syphilis rapid test')).toBeTruthy())
+    result('Syphilis rapid test', 'reactive')
+    result('Hepatitis B rapid test (HBsAg)', 'non_reactive')
+    await press(saveResults())
+    // It was never saved, so nobody is said to be on a list; what was typed stays to be copied.
+    expect(within(region()).getByText(testOffText('Syphilis rapid test', true, false))).toBeTruthy()
+    expect(resultBox('Syphilis rapid test').value).toBe('reactive')
+    await press(saveResults())
+    expect(api.saveOutreachSensitiveTests.mock.calls[1]![2].map((entry: { test: string }) => entry.test)).toEqual(['hbsag'])
+    expect(within(region()).getByText(SENSITIVE_SAVED)).toBeTruthy()
   })
 
   it('needs signal: says to record the result on paper, and keeps nothing on this device or in error reports', async () => {

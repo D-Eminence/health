@@ -1,0 +1,423 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HidApiError } from '@hid/http'
+import { renderDept } from '../harness'
+import { AUTO_REFRESH_MS, Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
+import {
+  FOLLOW_UP_LEAVE, FOLLOW_UPS_BUSY, FOLLOW_UPS_CHANGED, FOLLOW_UPS_FAILED, FOLLOW_UPS_NEED_SIGNAL, FOLLOW_UPS_NOT_ALLOWED, FOLLOW_UPS_NOT_SERVED, FOLLOW_UPS_UNAVAILABLE,
+} from '../../../../ehr-blue/departments/outreach/OutreachFollowUps'
+import {
+  FOLLOW_UP_DONE, FOLLOW_UP_NEEDS_SIGNAL, FOLLOW_UP_NOTHING_LEFT, FOLLOW_UP_OFF, FOLLOW_UP_PART_SAVED, SENSITIVE_KEPT, SENSITIVE_PAUSED,
+  SENSITIVE_UNCHANGED, testOffText,
+} from '../../../../ehr-blue/departments/outreach/SensitiveTests'
+import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
+import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
+import { memorySensitiveStore, setOutreachSensitiveStore, type SensitiveStore } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
+import { listenForReports } from '../../../reports'
+
+/*
+ * "Follow-up needed" (hid-system#447, docs/INTERFACE_CONTRACT.md 48.8.1): the people whose reactive or positive result is
+ * saved with its follow-up not recorded yet. Read only when a person opens it or asks again, kept in the page's memory
+ * only, never saying which test, the result or how many; the person's own page records it. Fictional data only.
+ */
+
+const GROUP_ID = '0e7c0000-0000-4000-8000-000000000001'
+const session = vi.hoisted(() => ({ permissions: [] as string[] }))
+vi.mock('../../../../staff/App', async () => {
+  const { fakeFacility, staffContext } = await import('../harness')
+  return {
+    useStaff: () => staffContext(fakeFacility(session.permissions, { id: '0e7c0000-0000-4000-8000-000000000001', name: 'Ajegunle Health Volunteers', roles: ['outreach_volunteer'] })),
+  }
+})
+
+const api = vi.hoisted(() => ({
+  outreachCampaigns: vi.fn(), outreachCampaignMembers: vi.fn(), outreachCasesPage: vi.fn(), outreachScreening: vi.fn(), outreachCampaignGovernance: vi.fn(),
+  outreachFollowUps: vi.fn(), outreachSensitiveTests: vi.fn(), saveOutreachSensitiveTests: vi.fn(),
+}))
+vi.mock('../../../../staff/api', () => ({ staffApi: api }))
+
+const READ = 'outreach.sensitive-test.read'
+const WRITE = 'outreach.sensitive-test.write'
+const REGISTRATIONS = ['outreach.campaign.read', 'outreach.registration.read', 'outreach.registration.write']
+const campaign = (id: string, name: string) => ({ id, name, status: 'active', services: ['registration'], startsAt: '2026-12-01T00:00:00.000Z', rowVersion: 1 })
+const CAMPAIGNS = [campaign('campaign-1', 'Demo health week'), campaign('campaign-2', 'Demo market day')]
+const ONE = 'c0a5e000-0000-4000-8000-000000000001'
+const TWO = 'c0a5e000-0000-4000-8000-000000000002'
+const registration = { id: ONE, campaignId: 'campaign-1', status: 'identity_resolution_pending', fullName: 'Patient One', ageYears: 34, sex: 'female',
+  temporaryPatientId: 'tmp_one', createdAt: '2026-12-17T09:00:00.000Z', rowVersion: 1 }
+/** Two people as Outreach lists them: the second is not among the registrations loaded on the page. */
+const waitingOne = { caseId: ONE, fullName: 'Patient One', ageYears: 34, phone: '+2348000000001', campaignId: 'campaign-1',
+  waitingSince: '2026-12-17T09:40:00.000Z', missing: ['resultGivenInPerson', 'posttestCounselled', 'referredTo'] }
+const waitingTwo = { caseId: TWO, fullName: 'Patient Two', ageYears: null, phone: null, campaignId: null, waitingSince: '2026-12-18T09:40:00.000Z', missing: ['referredTo'] }
+/** One result as Outreach holds it, recorded by someone else on the day, its follow-up still to be recorded. */
+const row = (test: string, values: Record<string, unknown> = {}) => ({
+  test, result: 'reactive', consented: true, consentMethod: 'guardian', guardianName: 'Demo Guardian', hivPretestCounselled: test === 'hiv' ? true : null,
+  repeatedAfterInvalid: false, resultGivenInPerson: null, posttestCounselled: null, referredTo: null, testerName: 'Demo Tester', counsellorName: 'Demo Counsellor',
+  testerTrained: false, consentNoticeVersion: 'sensitive-2026-12-17', version: 1, recordedAt: '2026-12-17T09:40:00.000Z', recordedByMembershipId: 'membership-demo-2',
+  updatedAt: '2026-12-17T09:40:00.000Z', followUpNeeded: true, followUpMissing: ['resultGivenInPerson', 'posttestCounselled', 'referredTo'], ...values,
+})
+const DONE = { resultGivenInPerson: true, posttestCounselled: true, referredTo: 'Demo clinic', followUpNeeded: false, followUpMissing: [] }
+const plain = (test: string) => row(test, { result: 'non_reactive', followUpNeeded: false, followUpMissing: [] })
+const held = (version: number, tests: ReturnType<typeof row>[], offered: string[] = tests.map(entry => entry.test)) =>
+  ({ sensitiveTests: { caseId: ONE, version, tests }, offers: { sensitiveTests: offered } })
+const saved = (version: number, tests: ReturnType<typeof row>[]) => ({ sensitiveTests: { caseId: ONE, version, tests } })
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  sessionStorage.clear()
+  localStorage.clear()
+  forgetOutreachServed()
+  setOutreachQueueStore(memoryQueueStore())
+  setOutreachChecksStore(memoryChecksStore())
+  setOutreachSensitiveStore(memorySensitiveStore())
+  session.permissions = [...REGISTRATIONS, READ, WRITE]
+  api.outreachCampaigns.mockResolvedValue(CAMPAIGNS)
+  api.outreachCampaignMembers.mockResolvedValue([])
+  api.outreachCampaignGovernance.mockRejectedValue(new HidApiError(404, 'x', { code: 'NOT_FOUND' }))
+  api.outreachCasesPage.mockResolvedValue({ items: [registration], nextCursor: null })
+  api.outreachScreening.mockRejectedValue(new HidApiError(404, 'x', { code: 'API_ROUTE_NOT_FOUND' }))
+  api.outreachFollowUps.mockReset().mockResolvedValue({ items: [waitingOne, waitingTwo], total: 2 })
+  api.outreachSensitiveTests.mockReset().mockResolvedValue(held(1, [row('syphilis'), plain('hbsag')]))
+  api.saveOutreachSensitiveTests.mockReset()
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  setOutreachQueueStore(null)
+  setOutreachChecksStore(null)
+  setOutreachSensitiveStore(null)
+})
+
+async function press(button: HTMLElement) {
+  button.focus()
+  await act(async () => { fireEvent.click(button) })
+}
+const heading = () => screen.getByRole('heading', { level: 1 }).textContent
+const way = () => screen.getByRole('button', { name: /^Follow-up needed/ })
+const list = () => screen.getByRole('list', { name: 'People waiting for a follow-up' })
+const person = (name: string) => within(list()).getByRole('button', { name: new RegExp(`^${name}`) })
+const region = () => screen.getByRole('region', { name: 'Sensitive tests' })
+async function openPage() {
+  renderDept(<Outreach />)
+  await screen.findByRole('list', { name: 'Registrations' })
+}
+async function openList() {
+  await openPage()
+  await press(way())
+  await waitFor(() => expect(heading()).toBe('Follow-up needed'))
+}
+async function openPerson(name = 'Patient One') {
+  await openList()
+  await press(person(name))
+  await waitFor(() => expect(heading()).toBe(name))
+}
+const tick = (name: string) => act(() => { fireEvent.click(within(region()).getByRole('checkbox', { name })) })
+const refer = (value: string) => fireEvent.change(within(region()).getByRole('textbox', { name: /Referred to/ }), { target: { value } })
+const save = () => press(within(region()).getByRole('button', { name: 'Save follow-up' }))
+
+describe('the way in to “Follow-up needed”', () => {
+  it('is not there without outreach.sensitive-test.read, and nothing is asked', async () => {
+    session.permissions = [...REGISTRATIONS, WRITE]
+    await openPage()
+    expect(screen.queryByRole('button', { name: /Follow-up needed/ })).toBeNull()
+    expect(api.outreachFollowUps).not.toHaveBeenCalled()
+  })
+
+  it('reads the list only once it is opened, never on the page’s own timer', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await openPage()
+    expect(way()).toBeTruthy()
+    await act(async () => { await vi.advanceTimersByTimeAsync(AUTO_REFRESH_MS * 2) })
+    expect(api.outreachCasesPage.mock.calls.length).toBeGreaterThan(1)
+    expect(api.outreachFollowUps).not.toHaveBeenCalled()
+    await press(way())
+    expect(api.outreachFollowUps).toHaveBeenCalledTimes(1)
+    expect(api.outreachFollowUps.mock.calls[0]!.slice(0, 2)).toEqual([GROUP_ID, {}])
+    await act(async () => { await vi.advanceTimersByTimeAsync(AUTO_REFRESH_MS * 3) })
+    expect(api.outreachFollowUps).toHaveBeenCalledTimes(1)
+    await press(screen.getByRole('button', { name: 'Refresh' }))
+    expect(api.outreachFollowUps).toHaveBeenCalledTimes(2)
+  })
+
+  it('goes once Outreach has answered 404 (an Outreach before it), and says so plainly', async () => {
+    api.outreachFollowUps.mockRejectedValue(new HidApiError(404, 'x', { code: 'API_ROUTE_NOT_FOUND' }))
+    await openList()
+    expect(await screen.findByText(FOLLOW_UPS_NOT_SERVED)).toBeTruthy()
+    await press(screen.getByRole('button', { name: 'Back to list' }))
+    await screen.findByRole('list', { name: 'Registrations' })
+    expect(screen.queryByRole('button', { name: /Follow-up needed/ })).toBeNull()
+  })
+})
+
+describe('the list', () => {
+  it('says who waits, since when and what is missing: never a test, a result, how many, or a phone number', async () => {
+    await openList()
+    expect(screen.getByText('2 people are waiting.')).toBeTruthy()
+    const [first, second] = within(list()).getAllByRole('button')
+    expect(first!.textContent).toContain('Patient One34 years · Demo health week')
+    expect(first!.textContent).toContain('Follow-up not recordedStill to record: result given to them in person, post-test counselling, where they were referred.')
+    expect(first!.textContent).toMatch(/Waiting since 17 Dec 2026/)
+    expect(second!.textContent).toContain('Patient TwoAge not recorded')
+    expect(second!.textContent).toContain('Still to record: where they were referred.')
+    expect(document.body.textContent).not.toMatch(/HIV|hepatitis|syphilis|pregnan|genotype|reactive|positive|0800|2348/i)
+  })
+
+  it('never puts “Follow-up not recorded” on a card or beside a name in the registrations', async () => {
+    api.outreachCasesPage.mockResolvedValue({ items: [{ ...registration, followUpNeeded: true }], nextCursor: null })
+    await openPage()
+    expect(within(screen.getByRole('list', { name: 'Registrations' })).queryByText(/follow-up/i)).toBeNull()
+  })
+
+  it('shows one campaign’s people when asked, and lets everyone else’s go while it is read', async () => {
+    await openList()
+    let answer: (page: unknown) => void = () => undefined
+    api.outreachFollowUps.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+    await act(async () => { fireEvent.change(screen.getByRole('combobox', { name: 'Campaign' }), { target: { value: 'campaign-1' } }) })
+    expect(api.outreachFollowUps.mock.calls[1]![1]).toEqual({ campaignId: 'campaign-1' })
+    expect(screen.queryByText('Patient Two')).toBeNull()
+    await act(async () => { answer({ items: [waitingOne], total: 1 }) })
+    expect(screen.getByText('1 person is waiting.')).toBeTruthy()
+    // Finished campaigns are listed too: a follow-up outlives its campaign.
+    expect(within(screen.getByRole('combobox', { name: 'Campaign' })).getAllByRole('option').map(option => option.textContent)).toEqual(['Everyone', 'Demo health week', 'Demo market day'])
+  })
+
+  it('adds the next page under the first, each person once, and stops when there is no more', async () => {
+    api.outreachFollowUps.mockResolvedValueOnce({ items: [waitingOne], total: 2, nextCursor: 'cursor-1' }).mockResolvedValueOnce({ items: [waitingOne, waitingTwo], total: 2 })
+    await openList()
+    await press(screen.getByRole('button', { name: 'Show more' }))
+    expect(api.outreachFollowUps.mock.calls[1]![1]).toEqual({ before: 'cursor-1' })
+    expect(within(list()).getAllByRole('button')).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+  })
+
+  it('keeps what it shows when the next page can’t be read', async () => {
+    api.outreachFollowUps.mockResolvedValueOnce({ items: [waitingOne], total: 2, nextCursor: 'cursor-1' })
+      .mockRejectedValueOnce(new HidApiError(400, 'x', { code: 'OUTREACH_LIST_CURSOR_INVALID' }))
+    await openList()
+    await press(screen.getByRole('button', { name: 'Show more' }))
+    expect(screen.getAllByText(FOLLOW_UPS_CHANGED).length).toBeGreaterThan(0)
+    expect(person('Patient One')).toBeTruthy()
+  })
+
+  it('says no one is waiting', async () => {
+    api.outreachFollowUps.mockResolvedValue({ items: [], total: 0 })
+    await openList()
+    expect(screen.getByText('No one is waiting')).toBeTruthy()
+  })
+
+  it.each([
+    ['many people are opening it', new HidApiError(503, 'x', { code: 'OUTREACH_FOLLOW_UPS_BUSY' }), FOLLOW_UPS_BUSY],
+    // What the website is really sent for it: the gateway replaces the body of every 503 from Outreach.
+    ['the gateway answers a 503 in its own words', new HidApiError(503, 'x', { code: 'UPSTREAM_UNAVAILABLE' }), FOLLOW_UPS_UNAVAILABLE],
+    ['there is no signal', new HidApiError(0, 'x', { code: 'NETWORK_ERROR' }), FOLLOW_UPS_NEED_SIGNAL],
+    ['the role may not read it', new HidApiError(403, 'x', { code: 'PERMISSION_DENIED' }), FOLLOW_UPS_NOT_ALLOWED],
+    ['anything else goes wrong', new HidApiError(500, 'Patient One is reactive', { code: 'INTERNAL' }), FOLLOW_UPS_FAILED],
+  ])('when %s, says so in plain words and leaves trying again to the person', async (_why, refusal, words) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    api.outreachFollowUps.mockRejectedValueOnce(refusal)
+    await openList()
+    expect(screen.getByText(words)).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Patient One is reactive')
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    expect(api.outreachFollowUps).toHaveBeenCalledTimes(1)
+    await press(screen.getByRole('button', { name: 'Try again' }))
+    expect(person('Patient One')).toBeTruthy()
+  })
+
+  it('keeps no one on the device or in error reports, and lets the list go once it is left', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    const openDb = globalThis.indexedDB ? vi.spyOn(globalThis.indexedDB, 'open') : null
+    const reports = listenForReports()
+    await openList()
+    await press(person('Patient Two'))
+    await press(screen.getAllByRole('button', { name: 'Back to Follow-up needed' })[0]!)
+    // Back from a person: the list as it was, not read again.
+    expect(within(list()).getAllByRole('button')).toHaveLength(2)
+    expect(api.outreachFollowUps).toHaveBeenCalledTimes(1)
+    await press(screen.getByRole('button', { name: 'Back to list' }))
+    await screen.findByRole('list', { name: 'Registrations' })
+    api.outreachFollowUps.mockReturnValueOnce(new Promise(() => undefined))
+    await press(way())
+    // Opened again: read again, with nobody shown from before.
+    expect(api.outreachFollowUps).toHaveBeenCalledTimes(2)
+    expect(document.body.textContent).not.toMatch(/Patient (One|Two)/)
+    const stored = [...setItem.mock.calls.map(call => call.join(' ')), JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }), JSON.stringify(window.history.state)].join('\n')
+    expect(stored).not.toMatch(/Patient (One|Two)|c0a5e000|follow-?up/i)
+    expect(openDb?.mock.calls ?? []).toEqual([])
+    expect(reports.sent()).not.toMatch(/Patient (One|Two)|c0a5e000/)
+    reports.stop()
+  })
+})
+
+describe('a person opened from the list', () => {
+  it('shows how to reach them and only what is to be recorded, for someone not among the registrations loaded too', async () => {
+    api.outreachSensitiveTests.mockResolvedValue(held(4, [row('hiv', { followUpMissing: ['referredTo'], resultGivenInPerson: true, posttestCounselled: true }), plain('hbsag')], ['hiv', 'hbsag', 'syphilis']))
+    await openPerson('Patient Two')
+    expect(api.outreachSensitiveTests.mock.calls[0]!.slice(0, 2)).toEqual([GROUP_ID, TWO])
+    await waitFor(() => expect(within(region()).getByRole('group', { name: 'HIV rapid test' })).toBeTruthy())
+    expect(within(region()).getAllByRole('group')).toHaveLength(1)
+    expect(within(region()).getByText('Follow-up not recorded')).toBeTruthy()
+    expect(within(region()).getByText('Still to record: where they were referred.')).toBeTruthy()
+    // Nothing asked when the test was done is asked again, and no other result is offered as a way off the list.
+    expect(within(region()).queryByText('Read this to them first')).toBeNull()
+    expect(within(region()).queryByRole('combobox')).toBeNull()
+    expect(within(region()).queryByText(/Not done/)).toBeNull()
+    expect(within(region()).queryByRole('textbox', { name: /Tested by/ })).toBeNull()
+  })
+
+  it('shows their phone number as one to call', async () => {
+    await openPerson()
+    expect(screen.getByRole('link', { name: /0800 000 0001/ }).getAttribute('href')).toBe('tel:+2348000000001')
+  })
+
+  it('saves the follow-up with who tested, counselled and agreed as they were, and takes them off the list with no new read', async () => {
+    api.saveOutreachSensitiveTests.mockResolvedValue(saved(2, [row('syphilis', DONE), plain('hbsag')]))
+    await openPerson()
+    await waitFor(() => expect(within(region()).getByRole('group', { name: 'Syphilis rapid test' })).toBeTruthy())
+    tick('Result given to them in person')
+    tick('Post-test counselling given')
+    refer(' Demo  clinic ')
+    await save()
+    const [facility, caseId, body, how] = api.saveOutreachSensitiveTests.mock.calls[0]!
+    expect([facility, caseId, how.version]).toEqual([GROUP_ID, ONE, 1])
+    // Exactly what a save may carry: Outreach refuses followUpNeeded, followUpMissing, version and the rest.
+    expect(body).toEqual([{
+      test: 'syphilis', result: 'reactive', consented: true, consentMethod: 'guardian', guardianName: 'Demo Guardian', hivPretestCounselled: null, repeatedAfterInvalid: false,
+      resultGivenInPerson: true, posttestCounselled: true, referredTo: 'Demo clinic', testerName: 'Demo Tester', counsellorName: 'Demo Counsellor',
+      consentNoticeVersion: 'sensitive-2026-12-17',
+    }])
+    expect(within(region()).getByText(FOLLOW_UP_DONE)).toBeTruthy()
+    expect(within(region()).queryByText('Follow-up not recorded')).toBeNull()
+    // Still on the page, so a slip can be put right at once.
+    expect((within(region()).getByRole('textbox', { name: /Referred to/ }) as HTMLInputElement).value).toBe('Demo clinic')
+    await press(screen.getAllByRole('button', { name: 'Back to Follow-up needed' })[0]!)
+    expect(within(list()).getAllByRole('button').map(button => button.textContent)).toEqual([expect.stringContaining('Patient Two')])
+    expect(screen.getByText('1 person is waiting.')).toBeTruthy()
+    expect(api.outreachFollowUps).toHaveBeenCalledTimes(1)
+  })
+
+  it('saves part of it, and keeps them on the list with what is left', async () => {
+    api.saveOutreachSensitiveTests.mockResolvedValue(saved(2, [row('syphilis', { resultGivenInPerson: true, followUpMissing: ['posttestCounselled', 'referredTo'] })]))
+    await openPerson()
+    await waitFor(() => expect(within(region()).getByRole('group', { name: 'Syphilis rapid test' })).toBeTruthy())
+    tick('Result given to them in person')
+    await save()
+    expect(api.saveOutreachSensitiveTests.mock.calls[0]![2]).toEqual([expect.objectContaining({ resultGivenInPerson: true, posttestCounselled: false, referredTo: null })])
+    expect(within(region()).getByText(FOLLOW_UP_PART_SAVED)).toBeTruthy()
+    await press(screen.getAllByRole('button', { name: 'Back to Follow-up needed' })[0]!)
+    expect(person('Patient One').textContent).toContain('Still to record: post-test counselling, where they were referred.')
+  })
+
+  it('keeps them on the list, to be kept on paper, while the test is switched off here', async () => {
+    api.outreachSensitiveTests.mockResolvedValue(held(1, [row('syphilis')], ['hbsag']))
+    await openPerson()
+    expect(await within(region()).findByText(FOLLOW_UP_OFF)).toBeTruthy()
+    expect(within(region()).queryByRole('button', { name: /^Save/ })).toBeNull()
+    expect(region().textContent).not.toMatch(/Not done/)
+    await press(screen.getAllByRole('button', { name: 'Back to Follow-up needed' })[0]!)
+    expect(person('Patient One')).toBeTruthy()
+  })
+
+  it('never lets a test switched off meanwhile stop another’s follow-up being saved', async () => {
+    api.outreachSensitiveTests.mockResolvedValue(held(1, [row('hiv'), row('syphilis')]))
+    api.saveOutreachSensitiveTests.mockRejectedValueOnce(new HidApiError(409, 'x', { code: 'OUTREACH_SENSITIVE_TEST_OFF', details: { test: 'hiv' } }))
+      .mockResolvedValueOnce(saved(2, [row('hiv'), row('syphilis', DONE)]))
+    await openPerson()
+    const block = (name: string) => within(within(region()).getByRole('group', { name }))
+    await waitFor(() => expect(block('HIV rapid test')).toBeTruthy())
+    for (const name of ['HIV rapid test', 'Syphilis rapid test']) {
+      act(() => { fireEvent.click(block(name).getByRole('checkbox', { name: 'Post-test counselling given' })) })
+    }
+    await save()
+    expect(within(region()).getByText(testOffText('HIV rapid test', true, true))).toBeTruthy()
+    // What was typed for it is still there to copy.
+    expect((block('HIV rapid test').getByRole('checkbox', { name: 'Post-test counselling given' }) as HTMLInputElement).checked).toBe(true)
+    await save()
+    expect(api.saveOutreachSensitiveTests.mock.calls[1]![2].map((entry: { test: string }) => entry.test)).toEqual(['syphilis'])
+    expect(api.saveOutreachSensitiveTests.mock.calls[1]![3].idempotencyKey).not.toBe(api.saveOutreachSensitiveTests.mock.calls[0]![3].idempotencyKey)
+    // HIV still waits, so they stay on the list.
+    expect(within(region()).getByText(FOLLOW_UP_PART_SAVED)).toBeTruthy()
+  })
+
+  it('says to keep it on paper when the group is paused, and that they stay on the list', async () => {
+    api.saveOutreachSensitiveTests.mockRejectedValue(new HidApiError(423, 'x', { code: 'OUTREACH_ORGANISER_SUSPENDED' }))
+    await openPerson()
+    await waitFor(() => expect(within(region()).getByRole('group', { name: 'Syphilis rapid test' })).toBeTruthy())
+    tick('Post-test counselling given')
+    await save()
+    expect(within(region()).getByText(SENSITIVE_PAUSED)).toBeTruthy()
+    expect(SENSITIVE_PAUSED).toMatch(/Keep it on paper.*stays on the “Follow-up needed” list/)
+  })
+
+  it('says nothing is left when someone else recorded it meanwhile, and takes them off the list', async () => {
+    api.outreachSensitiveTests.mockResolvedValue(held(2, [row('syphilis', DONE)]))
+    await openPerson()
+    expect(await within(region()).findByText(FOLLOW_UP_NOTHING_LEFT)).toBeTruthy()
+    await press(screen.getAllByRole('button', { name: 'Back to Follow-up needed' })[0]!)
+    expect(within(list()).queryByRole('button', { name: /^Patient One/ })).toBeNull()
+  })
+
+  it('keeps them on the list while a test this page doesn’t know still needs its follow-up', async () => {
+    api.outreachSensitiveTests.mockResolvedValue(held(2, [row('syphilis', DONE), row('a_later_test', { followUpMissing: ['referredTo'] })]))
+    await openPerson()
+    await waitFor(() => expect(region()).toBeTruthy())
+    await press(screen.getAllByRole('button', { name: 'Back to Follow-up needed' })[0]!)
+    expect(person('Patient One').textContent).toContain('Still to record: where they were referred.')
+  })
+
+  it('is read only without outreach.sensitive-test.write', async () => {
+    session.permissions = [...REGISTRATIONS, READ]
+    await openPerson()
+    expect(await within(region()).findByText('Follow-up not recorded')).toBeTruthy()
+    expect(within(region()).queryByRole('button', { name: /^Save/ })).toBeNull()
+    expect(within(region()).queryByText(/Hepatitis B/)).toBeNull()
+  })
+
+  it('with no signal, says to keep it on paper rather than guess which results wait', async () => {
+    api.outreachSensitiveTests.mockRejectedValueOnce(new HidApiError(0, 'x', { code: 'NETWORK_ERROR' }))
+    await openPerson()
+    expect(await within(region()).findByText(FOLLOW_UP_NEEDS_SIGNAL)).toBeTruthy()
+    await press(within(region()).getByRole('button', { name: 'Try again' }))
+    expect(within(region()).getByRole('group', { name: 'Syphilis rapid test' })).toBeTruthy()
+  })
+
+  it('asks before a follow-up not saved is left, and not once it is saved', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    api.saveOutreachSensitiveTests.mockResolvedValue(saved(2, [row('syphilis', DONE)]))
+    await openPerson()
+    await waitFor(() => expect(within(region()).getByRole('group', { name: 'Syphilis rapid test' })).toBeTruthy())
+    await save()
+    expect(within(region()).getByText(SENSITIVE_UNCHANGED)).toBeTruthy()
+    tick('Post-test counselling given')
+    await press(screen.getAllByRole('button', { name: 'Back to Follow-up needed' })[0]!)
+    expect(confirm).toHaveBeenCalledWith(FOLLOW_UP_LEAVE)
+    expect(heading()).toBe('Patient One')
+    // The phone's own Back asks the same.
+    await act(async () => { window.history.back(); await new Promise(resolve => setTimeout(resolve, 50)) })
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(heading()).toBe('Patient One')
+    await save()
+    await press(screen.getAllByRole('button', { name: 'Back to Follow-up needed' })[0]!)
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(heading()).toBe('Follow-up needed')
+  })
+
+  it('on Health ID Outreach’s own site keeps a save with no signal on the phone, without what the list said', async () => {
+    vi.stubGlobal('location', { ...window.location, hostname: 'outreach.healthidentitydirectory.com', pathname: window.location.pathname, search: window.location.search })
+    try {
+      const store: SensitiveStore = { ...memorySensitiveStore(), durable: true }
+      setOutreachSensitiveStore(store)
+      api.saveOutreachSensitiveTests.mockRejectedValue(new HidApiError(0, 'x', { code: 'NETWORK_ERROR' }))
+      await openPerson()
+      await waitFor(() => expect(within(region()).getByRole('group', { name: 'Syphilis rapid test' })).toBeTruthy())
+      tick('Post-test counselling given')
+      await save()
+      expect(within(region()).getByText(SENSITIVE_KEPT)).toBeTruthy()
+      const [kept] = await store.list()
+      expect(kept).toMatchObject({ target: { caseId: ONE }, baseVersion: 1, tests: [{ test: 'syphilis', posttestCounselled: true, testerName: 'Demo Tester' }] })
+      expect(JSON.stringify(kept)).not.toMatch(/followUp|recordedAt|membership-demo-2|Patient One/)
+      // What waits on the phone is no longer said to be missing.
+      expect(within(region()).getByText('Still to record: result given to them in person, where they were referred.')).toBeTruthy()
+    } finally { vi.unstubAllGlobals() }
+  })
+})

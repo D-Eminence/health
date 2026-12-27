@@ -14,6 +14,8 @@ import type { OutreachCase } from '../../../staff/api'
  *   that starts with no signal shows the fields Outreach took. Never the sensitive tests: which tests Outreach offers
  *   is kept apart (HealthChecks.tsx's sensitiveOfferedFor, codes only, and "No signal" mode's facts on Health ID
  *   Outreach's own site), and their results only in sensitiveQueue.ts until sent.
+ * - "Follow-up needed" (hid-system#447): offered until its route answers 404 (not served), which then holds for the
+ *   session. Only that is remembered here, never who is on the list.
  *
  * Each is true once seen (served), false while only answers without it have been seen, and undefined while nothing
  * has been seen. Copy only: Outreach decides what it takes.
@@ -26,6 +28,7 @@ let emailHealthId: Known
 let unverifiedHealthId: Known
 let unverifiedRefused = false
 let screeningFields: readonly string[] | undefined
+let followUpsRefused = false
 
 /** Learns what Outreach serves from registrations as it answered them (the list, or one just saved). */
 export function noteOutreachRegistrations(items: readonly OutreachCase[] | null | undefined): void {
@@ -47,6 +50,11 @@ export function noteUnverifiedHealthIdNotServed(): void {
   unverifiedHealthId = false
 }
 
+/** Outreach answered 404 to "Follow-up needed" (an Outreach before it): not offered again this session. */
+export function noteFollowUpsNotServed(): void {
+  followUpsRefused = true
+}
+
 /** Which ways of making a Health ID at outreach are served, as far as is known this session. */
 export type HealthIdRoutes = 'both' | 'email' | 'none'
 
@@ -59,6 +67,8 @@ export interface OutreachServed {
   readonly healthIdRoutes: HealthIdRoutes
   /** The health check fields added since 0118 that Outreach offers: undefined until a screening read named them. */
   readonly screeningFields: readonly string[] | undefined
+  /** "Follow-up needed" may be offered: false once its route answered 404. */
+  readonly followUps: boolean
 }
 
 /** What is known this session. */
@@ -68,6 +78,7 @@ export function outreachServed(): OutreachServed {
     emailHealthId,
     healthIdRoutes: emailHealthId ? (unverifiedHealthId ? 'both' : 'email') : 'none',
     screeningFields,
+    followUps: !followUpsRefused,
   }
 }
 
@@ -78,4 +89,5 @@ export function forgetOutreachServed(): void {
   unverifiedHealthId = undefined
   unverifiedRefused = false
   screeningFields = undefined
+  followUpsRefused = false
 }

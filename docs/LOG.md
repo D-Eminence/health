@@ -3284,3 +3284,27 @@ team builds the data side from `docs/GROWTH_DASHBOARD_SPEC.md`.
   reason); the proposer can Withdraw and never approve their own. Not offered while the backend answers 404.
 - **Spec**: `docs/GROWTH_DASHBOARD_SPEC.md`; `BACKEND-NEEDS.md` points to it.
 - **Tests**: new `admin/__tests__/Growth.test.tsx`; price proposal cases in `Pricing.test.tsx`. Fixture data only.
+
+## 2026-12-27: Outreach "Follow-up needed"
+
+Branch `feature/outreach-follow-up-needed`. Website half of hid-system#447 (`docs/INTERFACE_CONTRACT.md` 48.8.1). Since
+nothing left empty stops a save (owner, 17 Dec 2026), a reactive or positive result can be saved before the person was
+given it, counselled or referred. This list keeps such a result from being forgotten.
+
+- **The list** (`departments/outreach/OutreachFollowUps.tsx`): a button on the Outreach page for a role with
+  `outreach.sensitive-test.read`, gone once the route has answered 404. Longest waiting first, everyone's or one campaign's, with
+  the name, age, campaign, what is still to be recorded and since when. Never the test, the result, how many, or the phone number
+  (shown on the person's page only). Read when opened or refreshed, never on a timer or after a save, and never tried
+  again by itself. In the page's memory only, let go when it is left.
+- **A person from the list**: their phone number and only the results whose follow-up is to be recorded, without the questions
+  asked when a test is done. A save takes them off the list, or leaves what is still missing, with no new read.
+- **"Follow-up not recorded"** (`SensitiveTests.tsx`): on a saved result, with what is missing. Only here and on the list.
+- **Fixed: a later save wiped who tested, who tested and counselled and who agreed.** Outreach replaces the whole result, and the
+  form starts those empty, so recording a follow-up days later blanked them. They now go back as saved while the result
+  is unchanged; a new result carries only what its own save says.
+- **A test switched off while the page is open** is left out of the next save, so it never stops the others. A stored result whose
+  test is switched off says to keep its follow-up on paper.
+- **Gateway**: it answers Outreach's 503 `OUTREACH_FOLLOW_UPS_BUSY` as `UPSTREAM_UNAVAILABLE`, so the list goes by the status and
+  says both may be the reason.
+- **Tests**: new `OutreachFollowUps.test.tsx` and `outreachFollowUpsWire.test.ts`; cases in `HealthChecksAdded.test.tsx` and
+  `sensitiveQueue.test.ts`. Fictional data only.

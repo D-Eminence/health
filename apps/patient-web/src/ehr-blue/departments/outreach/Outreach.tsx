@@ -5,7 +5,7 @@ import { isHidApiError } from '@hid/http'
 import { ChevronRight, CircleCheck, Megaphone, Plus, RotateCcw, Search, UserPlus, Users } from 'lucide-react'
 import { PageState } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, cx, FilterTabs, Input } from '../../../kasuwa/ui'
-import { staffApi, type OutreachCampaign, type OutreachCase, type OutreachOrganiserStatus } from '../../../staff/api'
+import { staffApi, type OutreachCampaign, type OutreachCase, type OutreachFollowUp, type OutreachOrganiserStatus } from '../../../staff/api'
 import { useStaff } from '../../../staff/App'
 import { useFocusById } from '../../../staff/focus'
 import { focusLost } from '../../../pageFocus'
@@ -16,6 +16,7 @@ import { dateText, matchesSearch } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
 import { OutreachCampaignNew } from './OutreachCampaignNew'
 import { CampaignMembersRead, OutreachCampaignView } from './OutreachCampaignView'
+import { FollowUpsLink, OutreachFollowUpPerson, OutreachFollowUpsPage, useFollowUpList } from './OutreachFollowUps'
 import { OutreachCaseView } from './OutreachCaseView'
 import { CaseCard, ShowMore, useOutreachCases, type CasesRead } from './OutreachCaseList'
 import { OutreachNumbers, useOutreachTotals, type OutreachTotals } from './outreachNumbers'
@@ -82,6 +83,9 @@ type View =
   | { kind: 'checks'; localCommandId: string; temporaryPatientId: string; name: string; ageYears?: number; sex?: string }
   /** Health checks kept on this device that can't be sent where they are, read only. */
   | { kind: 'kept'; entryId: string }
+  /** "Follow-up needed", and a person opened from it, as the list answered them (OutreachFollowUps.tsx). */
+  | { kind: 'followUps' }
+  | { kind: 'followUp'; item: OutreachFollowUp }
 
 type FocusRequest = { id?: string; ifLost: boolean }
 
@@ -254,6 +258,10 @@ export function Outreach() {
   const view: View = place.facilityId === facilityId ? place.view : { kind: 'list' }
   const viewRef = useRef(view)
   viewRef.current = view
+
+  // "Follow-up needed" (hid-system#447): read only when it is opened or asked for again, and let go once it is left.
+  const canReadSensitive = permissions.includes('outreach.sensitive-test.read')
+  const followUps = useFollowUpList(facilityId, view.kind === 'followUps' || view.kind === 'followUp')
 
   // Focus moves with the view, in the commit that shows it: to the new view's heading, or back to the record opened.
   const root = useRef<HTMLDivElement>(null)
@@ -529,6 +537,13 @@ export function Outreach() {
         setMovedNote({ facilityId, localCommandId: to.localCommandId, text: checksMovedText(to.input.fullName) })
         back()
       }} />
+  } else if (view.kind === 'followUps' && canReadSensitive) {
+    content = <OutreachFollowUpsPage list={followUps} campaigns={campaigns.value ?? []} onBack={() => back('outreach-follow-ups-open')}
+      onOpen={(item, returnFocus) => open({ kind: 'followUp', item }, undefined, returnFocus)} />
+  } else if (view.kind === 'followUp' && canReadSensitive) {
+    content = <OutreachFollowUpPerson key={view.item.caseId} facilityId={facilityId} accountId={actorId} item={view.item} campaign={campaignOf(view.item.campaignId ?? undefined)}
+      canWrite={permissions.includes('outreach.sensitive-test.write')} keepOnDevice={keepsOnDevice && sensitiveKeptOnThisSite()}
+      onFollowUp={missing => followUps.settle(view.item.caseId, missing)} onBack={() => back()} leaveRef={leaveRef} />
   } else if (view.kind === 'newCampaign' && canManage) {
     content = <OutreachCampaignNew facilityId={facilityId} onBack={() => back('outreach-new-campaign')} leaveRef={leaveRef}
       onUnsure={() => void campaigns.refresh()}
@@ -591,6 +606,7 @@ export function Outreach() {
         waitingOnPhone={keepsOnDevice && (group || waitingHere > 0) ? waitingHere : undefined}
         checksWaitingOnPhone={keepsOnDevice ? checksWaiting : undefined} checksByCase={checksByCase} sensitiveByCase={sensitiveByCase} checksOnPhone={keepsOnDevice ? queue.checks.length : 0}
         bottom={organiser ? <OutreachTeam facilityId={facilityId} /> : undefined}
+        onFollowUps={canReadSensitive && served.followUps ? () => { open({ kind: 'followUps' }, undefined, 'outreach-follow-ups-open'); followUps.read('') } : undefined}
         onNewCampaign={canManage ? () => open({ kind: 'newCampaign' }, undefined, 'outreach-new-campaign') : undefined}
         onOpenCase={item => open({ kind: 'case', id: item.id, snapshot: item, created: false }, undefined, `outreach-case-${item.id}-open`)}
         onOpenCampaign={campaign => open({ kind: 'campaign', id: campaign.id, snapshot: campaign }, undefined, `outreach-campaign-${campaign.id}-open`)}
@@ -670,7 +686,7 @@ function useAutoRefresh(cases: CasesRead, searchFoundNothing: boolean) {
  * The list view: "New registration" as the one main action, then the registrations as cards (who, status, and the next
  * step on each), filtered by what still needs doing, then the campaigns (read only).
  */
-function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cases, totals, campaigns, refreshMembers, group, top, bottom, campaignOf, onNew, onNewCampaign,
+function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cases, totals, campaigns, refreshMembers, group, top, bottom, campaignOf, onNew, onNewCampaign, onFollowUps,
   onOpenCase, onOpenCampaign, waitingOnPhone, checksWaitingOnPhone, checksByCase, sensitiveByCase, checksOnPhone = 0, tab: chosenTab, onTab, sections, section,
   onSection, offline = false }: {
   /** A read of the lists failed for want of a network: the No-signal line shows at the top, in place of its refresh error. */
@@ -714,6 +730,8 @@ function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cas
   readonly onNew: () => void
   /** Opens "New campaign", where Outreach serves campaign management to this membership. */
   readonly onNewCampaign?: () => void
+  /** Opens "Follow-up needed", for a membership that may read sensitive results where Outreach serves it. */
+  readonly onFollowUps?: () => void
   readonly onOpenCase: (item: OutreachCase) => void
   readonly onOpenCampaign: (campaign: OutreachCampaign) => void
 }) {
@@ -781,6 +799,7 @@ function OutreachList({ canReadCases, canReadCampaigns, canWrite, canExport, cas
         {canReadCampaigns && campaignsRefreshError ? <Alert intent="error" title="Couldn’t refresh campaigns">{campaigns.error}</Alert> : null}
         {switcher ? <SectionSwitcher sections={sections} section={section} onSection={onSection} /> : null}
         {top}
+        {onFollowUps ? <FollowUpsLink onOpen={onFollowUps} className={canReadCases ? hiddenOnPhone('registrations') : undefined} /> : null}
         {canReadCases ? (
           <section aria-labelledby="outreach-cases-heading" className={cx('flex flex-col gap-3', hiddenOnPhone('registrations'))}>
             <h2 id="outreach-cases-heading" className="m-0 text-title-2 text-ink">Registrations</h2>

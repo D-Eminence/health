@@ -410,6 +410,20 @@ export function sameTestResult(a: Partial<OutreachSensitiveTestInput> | null | u
   if (!a || !b) return !a && !b
   return COMPARED.every(key => plain(a, key) === plain(b, key))
 }
+/**
+ * A result Health ID holds as only what a save carries: never who recorded it, its version, or whether its follow-up is
+ * still needed (hid-system#447), none of which is kept on the device.
+ */
+export function sensitiveInputOf(row: OutreachSensitiveTest): OutreachSensitiveTestInput {
+  const {
+    test, result, consented, consentMethod, guardianName, hivPretestCounselled, repeatedAfterInvalid, resultGivenInPerson, posttestCounselled, referredTo,
+    testerName, counsellorName, testerTrained, consentNoticeVersion,
+  } = row
+  return {
+    test, result, consented, consentMethod, guardianName, hivPretestCounselled, repeatedAfterInvalid, resultGivenInPerson, posttestCounselled, referredTo,
+    testerName, counsellorName, ...(testerTrained === undefined ? {} : { testerTrained }), consentNoticeVersion,
+  }
+}
 /** What a result says for the person: the result and its follow-up, not who tested, counselled or agreed. */
 const OUTCOME = ['result', 'hivPretestCounselled', 'repeatedAfterInvalid', 'resultGivenInPerson', 'posttestCounselled', 'referredTo'] as const
 /**
@@ -480,6 +494,8 @@ export const SENSITIVE_ROUTE_NOT_SERVED: ReadonlySet<string> = new Set(['NOT_FOU
 export const SENSITIVE_INVALID = 'Health ID couldn’t accept these results. Check them and try again.'
 export const SENSITIVE_NOT_ALLOWED = 'Health ID didn’t let you record these results. Ask your clinical lead.'
 export const SENSITIVE_REDACTED = 'This person’s details were deleted, so results can’t be saved for them.'
+/** An outreach group Health ID has paused reads its results and saves none (423): nobody waiting for a follow-up is lost. */
+export const SENSITIVE_PAUSED = 'This outreach group is paused, so nothing can be saved right now. Keep it on paper. Anyone waiting for a follow-up stays on the “Follow-up needed” list.'
 export const SENSITIVE_NOT_FOUND = 'This registration can’t be found. It may have been deleted. Go back to the list.'
 /** outreach-api 0171 refuses a pregnancy result only for a registration recorded as male. */
 export const SENSITIVE_PREGNANCY_NOT_APPLICABLE = 'A pregnancy test can’t be recorded for someone registered as male.'
@@ -496,11 +512,19 @@ export function incompleteNamed(caught: unknown): { readonly field: string; read
   return { field, test: typeof details.test === 'string' ? details.test : null }
 }
 
+/** The test a refusal says is switched off at the facility (409 OUTREACH_SENSITIVE_TEST_OFF's `details.test`), or null. */
+export function testSwitchedOff(caught: unknown): string | null {
+  if (!isHidApiError(caught) || caught.code !== 'OUTREACH_SENSITIVE_TEST_OFF') return null
+  const details = caught.details && typeof caught.details === 'object' && !Array.isArray(caught.details) ? caught.details as Record<string, unknown> : {}
+  return typeof details.test === 'string' ? details.test : null
+}
+
 /** Health ID's refusal of results, in fixed words (never its own text, which could carry a value); null for any other answer. */
 export function sensitiveRefusal(caught: unknown): string | null {
   if (!isHidApiError(caught)) return null
   switch (caught.code) {
     case 'OUTREACH_SENSITIVE_TEST_OFF': return SENSITIVE_TEST_OFF
+    case 'OUTREACH_ORGANISER_SUSPENDED': return SENSITIVE_PAUSED
     case 'OUTREACH_PREGNANCY_TEST_NOT_APPLICABLE': return SENSITIVE_PREGNANCY_NOT_APPLICABLE
     case 'OUTREACH_REGISTRATION_REDACTED': return SENSITIVE_REDACTED
     case 'OUTREACH_REGISTRATION_NOT_FOUND': return SENSITIVE_NOT_FOUND
