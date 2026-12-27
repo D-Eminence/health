@@ -28,16 +28,19 @@ export const WHAT: Readonly<Record<AccessLogAction, string>> = {
   card_ended: 'Ended a card link',
 }
 
+/** What happened, without naming where a card went: a card that was never emailed is not said to be sent. */
+export const accessLogDid = (event: AccessLogEvent) => event.notSent ? 'Tried to send your card by email, but it wasn’t sent' : WHAT[event.action]
+
 /**
  * What happened, in words. A card link's events (step 8) name the masked address it was sent to, worded "using the link
  * sent to a•••" (owner answer 4): whoever has the link can open it, so an open is never said to be that person's.
  */
 export function accessLogWhat(event: AccessLogEvent): string {
   const hint = event.recipientHint ?? (event.actorKind === 'card_recipient' ? event.actorName : null)
-  if (!hint) return WHAT[event.action]
+  if (!hint) return accessLogDid(event)
   switch (event.action) {
     case 'card_opened': return `Opened your shared card using the link sent to ${hint}`
-    case 'card_shared': return `Sent your card using the link sent to ${hint}`
+    case 'card_shared': return event.notSent ? `Tried to send your card to ${hint}, but it wasn’t sent` : `Sent your card using the link sent to ${hint}`
     case 'card_ended': return `Ended the card link sent to ${hint}`
     default: return WHAT[event.action]
   }

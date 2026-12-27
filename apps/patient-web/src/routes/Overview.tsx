@@ -19,7 +19,7 @@ import { HealthIdCard } from './HealthIdCard'
 import { completionOf, servedOrNull, useProfileSources } from './profileSources'
 import type { ProfileCompletion } from './profileCompletion'
 import { contactsToCount } from './AccountSafety'
-import { WHAT, accessLogActor, eventSentence } from './AccessLog'
+import { accessLogActor, accessLogDid, eventSentence } from './AccessLog'
 import { notificationTitle } from './notificationTitles'
 import { ninVerifiedOf } from './NinVerificationCard'
 import { neverSaved } from './HealthInformation'
@@ -80,7 +80,7 @@ function activityText(event: AccessLogEvent): string {
   // The patient giving or ending access reads as on the Access & sharing activity list (AccessLog.tsx eventSentence).
   const sentence = eventSentence(event)
   if (sentence) return sentence
-  const what = WHAT[event.action]
+  const what = accessLogDid(event)
   if (event.actorKind !== 'patient') return `${accessLogActor(event)}: ${what.toLowerCase()}`
   const facility = event.facilityName ?? 'a facility'
   if (event.action === 'access_granted') return `You gave ${facility} access`

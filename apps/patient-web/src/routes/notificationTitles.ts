@@ -136,13 +136,15 @@ export function notificationTitle(item: PatientNotification): string {
 
 /**
  * Where a notice about access can be acted on (RN-10): an access request is answered in Access & sharing, and the
- * access given, orders sent, invitations and record openings are seen there. Other notices need nothing done.
+ * access given, orders sent, invitations and record openings are seen there, and card links on its Who has access part,
+ * where one can be ended. Other notices need nothing done.
  */
 export function notificationAction(item: PatientNotification): { to: string; label: string } | null {
   switch (item.resourceType) {
     case 'access-request': return { to: '/access', label: 'Review request' }
     case 'consent-grant': case 'order-route': case 'share-invitation': case 'record-access':
       return { to: '/access', label: 'Open Access & sharing' }
+    case 'card-share': return { to: '/access?tab=granted', label: 'Open Access & sharing' }
     // hid-system APPT-1: seen in My appointments, where the portal has it (Novu); hid-system main sends no such notice.
     case 'appointment': return { to: '/appointments', label: 'Open My appointments' }
     default: return null

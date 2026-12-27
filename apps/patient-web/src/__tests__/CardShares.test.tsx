@@ -3,12 +3,13 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router-dom'
 import type { PatientNotification } from '../api'
 import type { CardShare } from '../cardShares'
-import { forgetCardSharesServed } from '../cardShares'
+import { forgetCardSharesServed, learnCardSharesServed } from '../cardShares'
 import { parseAccessLog } from '../accessLog'
 import { ShareCard } from '../routes/ShareCard'
 import { SharedCardLinksCard } from '../routes/SharedCardLinks'
+import { recentActivity } from '../routes/Overview'
 import { AccessPage } from '../routes/Portal'
-import { NOTIFICATION_SUBJECTS, notificationTitle } from '../routes/notificationTitles'
+import { NOTIFICATION_SUBJECTS, notificationAction, notificationTitle } from '../routes/notificationTitles'
 import { WHAT, accessLogActor, accessLogWhat } from '../routes/AccessLog'
 import { json, press, problem, renderPortal, shownText, type Handler, type Sent } from './portalHarness'
 
@@ -69,6 +70,12 @@ describe('the send flow', () => {
     const { sent } = sendPage(listing())
     expect(await screen.findByText('Access and sharing page')).toBeTruthy()
     expect(sent).toEqual([])
+  })
+
+  it('is not offered where the backend has said it does not serve card links, even when this read fails', async () => {
+    learnCardSharesServed(false)
+    sendPage(() => problem(503, 'UPSTREAM_UNAVAILABLE', 'x'))
+    expect(await screen.findByText('Access and sharing page')).toBeTruthy()
   })
 
   it('is not offered where the backend answers 404', async () => {
@@ -160,6 +167,40 @@ describe('the send flow', () => {
     expect(await screen.findByText('We aren’t sure the email arrived. You can end this link and send a new one tomorrow.')).toBeTruthy()
   })
 
+  // hid-system 0118: an address that is blocked or past its daily limit is never emailed, and its link is recorded already
+  // ended (endedReason not_sent). Nobody can open it, so nothing may say it is on its way, or was sent.
+  const notSent = (replayed: boolean): Handler => (path, method) => {
+    if (path === LIST && method === 'GET') return json(listOf([]))
+    return json({ share: share({ status: 'ended', endedAt: '2026-11-04T09:04:00.000Z', endedReason: 'not_sent', recipientEmail: null, label: null, delivery: 'not_sent',
+      openCount: 0, lastOpenedAt: null }), delivery: 'not_sent', replacedId: null, replayed }, replayed ? 200 : 201)
+  }
+  it.each([['a send', false], ['the same send again', true]])('says plainly when the card was not sent at all: %s', async (_name, replayed) => {
+    await fillAndCheck(notSent(replayed))
+    await press(screen.getByRole('button', { name: 'Send my card' }))
+    await waitFor(() => expect(focused()).toBe(screen.getByRole('heading', { name: 'Your card wasn’t sent' })))
+    expect(screen.getByText('We couldn’t email dr.bello@example.com, so nobody can open your card. Check the address, use a different one, or try again tomorrow.')).toBeTruthy()
+    expect(shownText(document.body)).not.toMatch(/on its way|already sent|It works until|aren’t sure the email arrived|a card link was sent|They see it in the email/)
+    await press(screen.getByRole('button', { name: 'Try another address' }))
+    expect((await screen.findByLabelText<HTMLInputElement>('Their email address')).value).toBe('')
+  })
+
+  it('offers Sign in again when the sign-in is too old, coming back to this page', async () => {
+    await fillAndCheck((path, method) => path === LIST && method === 'GET' ? json(listOf([])) : problem(403, 'PATIENT_RECENT_AUTH_REQUIRED', 'x'))
+    expect(screen.queryByRole('button', { name: 'Sign in again' })).toBeNull()
+    await press(screen.getByRole('button', { name: 'Send my card' }))
+    expect(await screen.findByRole('button', { name: 'Sign in again' })).toBeTruthy()
+    // Gone once the patient moves on, as the refusal is.
+    await press(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.queryByRole('button', { name: 'Sign in again' })).toBeNull()
+  })
+
+  it('offers no Sign in again for any other refusal', async () => {
+    await fillAndCheck((path, method) => path === LIST && method === 'GET' ? json(listOf([])) : problem(429, 'CARD_SHARE_CREATE_LIMITED', 'x'))
+    await press(screen.getByRole('button', { name: 'Send my card' }))
+    await screen.findByRole('alert')
+    expect(screen.queryByRole('button', { name: 'Sign in again' })).toBeNull()
+  })
+
   it('uses a new Idempotency-Key for each send, so sending again to the same address makes a new link (review F4)', async () => {
     let made = 0
     const { headers } = await fillAndCheck((path, method) => {
@@ -246,6 +287,30 @@ describe('your card, shared by email', () => {
     expect(screen.queryByRole('heading', { name: 'Your card, shared by email' })).toBeNull()
   })
 
+  it('shows nothing where the backend has said it does not serve card links, even when this read fails', async () => {
+    learnCardSharesServed(false)
+    // A 403 is not tried again by itself (a server fault is), so the failed read has settled by the time this looks.
+    const { sent } = links(() => problem(403, 'PERMISSION_DENIED', 'x'))
+    await waitFor(() => expect(sent).toHaveLength(1))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+    expect(shownText(document.body)).toBe('')
+  })
+
+  it('says the list could not be read, but offers no send, while it is not known whether card links are served', async () => {
+    links(() => problem(503, 'UPSTREAM_UNAVAILABLE', 'x'))
+    expect(await screen.findByText(/We couldn’t load your shared links/)).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Send my card' })).toBeNull()
+  })
+
+  it('says a link that was never emailed was not sent, not when it was sent or until when it works', async () => {
+    links([share({ status: 'ended', endedAt: '2026-11-04T09:04:00.000Z', endedReason: 'not_sent', recipientEmail: null, label: null, delivery: 'not_sent', openCount: 0, lastOpenedAt: null })])
+    const row = await screen.findByRole('listitem')
+    expect(row.textContent).toContain('Not sent')
+    expect(row.textContent).toContain('We couldn’t email this one, so nobody can open it.')
+    expect(row.textContent).not.toMatch(/Until|Sent \d|Not opened yet|Ended/)
+    expect(within(row).queryByRole('button')).toBeNull()
+  })
+
   it('lists each link: who (and the label), what, until when, opens and its state', async () => {
     links([share(), share({ id: 'cs-2', recipientEmail: null, label: null, recipientHint: 'a•••@example.org', scope: 'card', status: 'ended',
       endedAt: '2026-11-03T10:00:00.000Z', endedReason: 'too_many_wrong_codes', openCount: 0, lastOpenedAt: null }),
@@ -312,6 +377,12 @@ describe('the inbox and Activity', () => {
   const notice = (code: string, metadata: Record<string, unknown>): PatientNotification => ({ id: 'n', notificationCode: code, resourceType: 'card-share',
     resourceId: 'cs-1', metadata, readAt: null, createdAt: '2026-11-04T10:00:00.000Z' })
 
+  it('leads from each card notice to the list where the link can be ended', () => {
+    for (const code of ['SHARED_CARD_OPENED', 'SHARED_CARD_LOCKED', 'SHARED_CARD_ENDED', 'SHARED_CARD_STOPPED']) {
+      expect(notificationAction(notice(code, {}))).toEqual({ to: '/access?tab=granted', label: 'Open Access & sharing' })
+    }
+  })
+
   it('names opens, locks and a link ended for wrong codes by the address hint, and never more', () => {
     expect(notificationTitle(notice('SHARED_CARD_OPENED', { recipientHint: 'd•••@gmail.com', reference: 'K7P2-QX9M' })))
       .toBe('Someone opened your card using the link sent to d•••@gmail.com')
@@ -340,6 +411,30 @@ describe('the inbox and Activity', () => {
       ['You', 'Ended the card link sent to d•••@gmail.com'],
     ])
     expect(WHAT.viewed).toBe('Viewed your record')
+  })
+
+  // The answer's own shape (hid-system 0118, identity.patient_self_access_log): the masked address is each card event's
+  // `actorName`, whoever did it, and a send that was never emailed carries `reason: 'not_sent'`.
+  it('names where a card went from the event as the backend sends it, and never says an unsent card was sent', () => {
+    const at = '2026-11-04T10:00:00Z', facilityName = null, actorName = 'd•••@gmail.com'
+    const page = parseAccessLog({ events: [
+      { id: 'e1', at, action: 'card_shared', actorKind: 'patient', actorName, facilityName },
+      { id: 'e2', at, action: 'card_ended', actorKind: 'system', actorName, facilityName, reason: 'expired' },
+      { id: 'e3', at, action: 'card_shared', actorKind: 'patient', actorName, facilityName, reason: 'not_sent' },
+      { id: 'e4', at, action: 'card_shared', actorKind: 'patient', actorName: null, facilityName, reason: 'not_sent' },
+      { id: 'e5', at, action: 'viewed', actorKind: 'clinician', actorName: 'Dr Demo', facilityName: 'Demo Hospital' },
+    ], nextBefore: null })
+    expect(page.events.map(event => [accessLogActor(event), accessLogWhat(event)])).toEqual([
+      ['You', 'Sent your card using the link sent to d•••@gmail.com'],
+      ['Health ID', 'Ended the card link sent to d•••@gmail.com'],
+      ['You', 'Tried to send your card to d•••@gmail.com, but it wasn’t sent'],
+      ['You', 'Tried to send your card by email, but it wasn’t sent'],
+      ['Dr Demo at Demo Hospital', 'Viewed your record'],
+    ])
+    expect(page.events[4]).not.toHaveProperty('recipientHint')
+    // The overview's recent activity, which names no address.
+    expect(recentActivity({ events: [page.events[0]!, page.events[2]!], nextBefore: null }, []).map(row => row.text).sort())
+      .toEqual(['You sent your card by email', 'You tried to send your card by email, but it wasn’t sent'])
   })
 })
 
@@ -394,7 +489,8 @@ describe('the patient\'s preview of what a card link shows', () => {
     expect(await screen.findByText('This is what someone you send your card to sees.')).toBeTruthy()
   })
 
-  it.each([['/identity/me', 'Couldn’t load your card'], ['/ehr/me/records', 'Couldn’t load your records']])(
+  it.each([['/identity/me', 'Couldn’t load your card'], ['/ehr/me/records', 'Couldn’t load your records'],
+    ['/ehr/me/health-profile', 'Couldn’t load your health information']])(
     'says so when %s cannot be read, and loads it on Try again', async (failing, words) => {
       const { CardLinkPreview } = await import('../routes/CardReceiver')
       const { profile } = await import('./portalHarness')
@@ -407,6 +503,8 @@ describe('the patient\'s preview of what a card link shows', () => {
         return problem(404, 'NOT_FOUND', path)
       }, {}, { at: '/card/preview', parityB3: true })
       expect(await screen.findByText(words)).toBeTruthy()
+      // Not read is never said as none.
+      expect(shownText(document.body)).not.toMatch(/haven’t entered any|No visits yet/)
       reachable = true
       fireEvent.click(screen.getByRole('button', { name: /Try again/ }))
       expect(await screen.findByRole('heading', { name: 'Visits' })).toBeTruthy()

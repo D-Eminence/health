@@ -10,7 +10,7 @@ import { ItemName } from '../ItemName'
 import { useOnNotificationChange } from '../notificationBadge'
 import { cardSharesEnabled } from '../cardSharesFlag'
 import {
-  cardShareProblem, cardShareScopeLabel, learnCardSharesServed, saysCardSharesNotServed,
+  cardShareNeverSent, cardShareProblem, cardShareScopeLabel, learnCardSharesServed, saysCardSharesNotServed, useCardSharesServed,
   type CardShare, type CardShareEndedReason, type CardShareList,
 } from '../cardShares'
 import { usePatientResource } from './usePatientResource'
@@ -41,9 +41,11 @@ export function useCardShareList() {
 const ENDED_WORDS: Readonly<Record<CardShareEndedReason, string>> = {
   patient_ended: 'you ended it', replaced: 'replaced by a new link', expired: 'expired', account_deleted: 'account deleted',
   patient_inactive: 'account not active', address_blocked: 'they stopped these emails', too_many_wrong_codes: 'too many wrong codes',
+  not_sent: 'not sent',
 }
 
 function stateOf(item: CardShare): { words: string; tone: Tone } {
+  if (cardShareNeverSent(item)) return { words: 'Not sent', tone: 'warn' }
   switch (item.status) {
     case 'active': return { words: 'Active', tone: 'success' }
     case 'locked': return { words: 'Paused for now', tone: 'warn' }
@@ -62,11 +64,13 @@ const live = (item: CardShare) => item.status === 'active' || item.status === 'l
  * "Your card, shared by email" on Who has access, modelled on the invitations card: each link with who it went to, what
  * it shows, until when, how often it was opened and its state, and End now for one still open. Ending asks once, and
  * says that whoever is looking now is stopped within a minute (the open page checks every 30 seconds) and that the
- * person is not told. Not shown while switched off or not served.
+ * person is not told. Not shown while switched off, or once the backend has said it does not serve card links (a later
+ * read that fails says nothing new). A failed read before any answer is said, as a link may be open, without offering a send.
  */
 export function SharedCardLinksCard() {
   const { api } = useSession()
   const links = useCardShareList()
+  const served = useCardSharesServed()
   const [ending, setEnding] = useState<CardShare | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -77,7 +81,7 @@ export function SharedCardLinksCard() {
   // An open, a lock or an ending (each writes a notice): the list is read again by itself.
   useOnNotificationChange(() => { if (links.data) void links.reload() })
 
-  if (!cardSharesEnabled() || (links.data === null && !links.error)) return null
+  if (!cardSharesEnabled() || (links.data === null && (!links.error || served === false))) return null
 
   const end = async () => {
     if (!ending || busy) return
@@ -104,7 +108,7 @@ export function SharedCardLinksCard() {
         <h2 ref={heading} id="card-links-heading" tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">Your card, shared by email</h2>
         <p className="m-0 text-[13px] text-ink-3">Each person needs a code we email them to open it.</p>
       </div>
-      <Button to="/access/share/card" size="sm" icon={Mail}>Send my card</Button>
+      {served === true && <Button to="/access/share/card" size="sm" icon={Mail}>Send my card</Button>}
     </div>
     {(links.error || error) && <div className="flex flex-col gap-3 px-5 pt-4">
       {links.error && <LoadProblem what="your shared links" error={`We couldn’t load your shared links. ${links.error}`} buttonRef={retryFocus.button}
@@ -120,9 +124,14 @@ export function SharedCardLinksCard() {
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <p className="m-0 text-sm font-semibold [overflow-wrap:anywhere] text-ink">{cardShareRecipient(item)}</p>
-              <p className="m-0 mt-0.5 text-[13px] text-ink-3">{cardShareScopeLabel(item.scope)} · Read only · Until {formatDate(item.expiresAt)}</p>
-              <p className="m-0 text-[13px] text-ink-3">Sent {formatDateTime(item.createdAt)} · {item.openCount > 0
-                ? `Opened ${item.openCount} ${item.openCount === 1 ? 'time' : 'times'}${item.lastOpenedAt ? `, last at ${formatTimeOrDateTime(item.lastOpenedAt)}` : ''}` : 'Not opened yet'}</p>
+              {cardShareNeverSent(item) ? <>
+                <p className="m-0 mt-0.5 text-[13px] text-ink-3">{cardShareScopeLabel(item.scope)} · Tried {formatDateTime(item.createdAt)}</p>
+                <p className="m-0 text-[13px] text-warn-ink">We couldn’t email this one, so nobody can open it.</p>
+              </> : <>
+                <p className="m-0 mt-0.5 text-[13px] text-ink-3">{cardShareScopeLabel(item.scope)} · Read only · Until {formatDate(item.expiresAt)}</p>
+                <p className="m-0 text-[13px] text-ink-3">Sent {formatDateTime(item.createdAt)} · {item.openCount > 0
+                  ? `Opened ${item.openCount} ${item.openCount === 1 ? 'time' : 'times'}${item.lastOpenedAt ? `, last at ${formatTimeOrDateTime(item.lastOpenedAt)}` : ''}` : 'Not opened yet'}</p>
+              </>}
               <p className="m-0 text-[12px] text-ink-3">Reference {item.reference}</p>
               {live(item) && (item.delivery === 'not_sent' || item.delivery === 'failed') &&
                 <p className="m-0 mt-1 text-[13px] text-warn-ink">We couldn’t email this one. Try again tomorrow.</p>}

@@ -1395,7 +1395,8 @@ function labRoute(method, path, { body } = {}) {
 
 // ------------------------------------------------------------ card links --
 // Step 8 (hid-system 0118, proposed; switched off until legal signs off): only with `cardShares` on. Fictional data. Any
-// six digits open the card except 000000, which is refused as a wrong code. Links sent here live in memory only.
+// six digits open the card except 000000, which is refused as a wrong code. Links sent here live in memory only. An address
+// starting `blocked@` is never emailed: its link is recorded already ended (`not_sent`), as the backend does.
 const cardShares = []
 const CARD_VIEW = {
   viewId: 'view-demo', card: { fullName: 'Adaeze Okafor', healthId: 'HID-ADA2345', ninVerified: true },
@@ -1412,8 +1413,9 @@ function cardShareRoute(method, path, request) {
   }
   if (path === '/identity/me/card-shares' && method === 'POST') {
     const email = typeof body.email === 'string' ? body.email.trim() : 'dr.bello@example.test'
+    const blocked = /^blocked@/i.test(email)
     let replacedId = null
-    for (const old of cardShares) {
+    for (const old of blocked ? [] : cardShares) {
       if (old.status === 'active' && old.recipientEmail?.toLowerCase() === email.toLowerCase()) {
         Object.assign(old, { status: 'ended', endedAt: iso(), endedReason: 'replaced', recipientEmail: null, label: null }); replacedId = old.id
       }
@@ -1422,9 +1424,10 @@ function cardShareRoute(method, path, request) {
     const share = { id: `cs-${cardShares.length + 1}`, reference: `K7P${cardShares.length + 2}-QX9M`, recipientEmail: email, label: body.label ?? null,
       recipientHint: cardHint(email), scope: body.scope === 'card' ? 'card' : 'card_and_records', duration, createdAt: iso(),
       expiresAt: iso(duration === '7d' ? 7 * DAY : DAY), status: 'active', endedAt: null, endedReason: null, lockedUntil: null, delivery: 'sent',
-      openCount: 0, lastOpenedAt: null }
+      openCount: 0, lastOpenedAt: null,
+      ...(blocked ? { recipientEmail: null, label: null, status: 'ended', endedAt: iso(), endedReason: 'not_sent', delivery: 'not_sent' } : {}) }
     cardShares.unshift(share)
-    return [201, { share, delivery: 'sent', replacedId, replayed: false }]
+    return [201, { share, delivery: share.delivery, replacedId, replayed: false }]
   }
   const end = path.match(/^\/identity\/me\/card-shares\/([^/]+)\/end$/)
   if (end && method === 'POST') {

@@ -9,7 +9,7 @@ import { useDocumentTitle } from '../authSteps'
 import { cardSharesEnabled } from '../cardSharesFlag'
 import { browserCardReceiverApi, type CardReceiverApi } from '../cardReceiverApi'
 import {
-  cardShareScopeLabel, isCardToken, isStopToken, receiverProblem, viewEndingOf,
+  cardShareScopeLabel, isCardToken, isStopToken, receiverProblem, useCardSharesServed, viewEndingOf,
   type CardRecords, type CardView, type ViewEnding,
 } from '../cardShares'
 import { ImportedHistory } from '../ImportedHistory'
@@ -581,10 +581,11 @@ function PreviewProblem({ error, retry, reload }: { error: string; retry: Return
 export function CardLinkPreview() {
   useDocumentTitle('Preview of your card · Health ID')
   const links = useCardShareList()
+  const served = useCardSharesServed()
   const retry = useRetryOnce(previewHeading)
   if (links.data) return <LinkPreview />
   if (links.loading) return PREVIEW_LOADING
-  return links.error ? <PreviewProblem error={links.error} retry={retry} reload={links.reload} /> : <SharedCardPreview />
+  return links.error && served !== false ? <PreviewProblem error={links.error} retry={retry} reload={links.reload} /> : <SharedCardPreview />
 }
 
 function LinkPreview() {
@@ -594,17 +595,20 @@ function LinkPreview() {
   const records = usePatientResource(api.records)
   const profileRetry = useRetryOnce(previewHeading)
   const recordsRetry = useRetryOnce(previewHeading)
+  const healthRetry = useRetryOnce(previewHeading)
   const { profile, health } = sources
+  // Not read yet is not "They haven't entered any": the records wait for it, and a failed read is said, as theirs is.
+  const healthPending = health.data == null && health.loading
   const [now] = useState(() => Date.now())
   const own = records.data && !records.error ? records.data : null
   const saved = health.data && !health.error ? health.data : null
-  const cardRecords = useMemo<CardRecords | null>(() => own ? {
+  const cardRecords = useMemo<CardRecords | null>(() => own && !healthPending ? {
     encounters: (own.encounters ?? []).filter(visit => visit.status === 'completed'),
     notes: (own.notes ?? []).filter(note => note.status === 'signed' || note.status === 'amended'),
     importedRecords: own.importedRecords ?? [], importedHealthProfile: own.importedHealthProfile ?? null, healthProfileAbsent: [],
     healthProfile: saved ? Object.fromEntries(HEALTH_FIELDS.map(field => [field, saved[field] ?? null])) as unknown as CardRecords['healthProfile'] : null,
     patientEntries: (own.patientEntries ?? []).slice(0, 50), patientEntriesMore: (own.patientEntries ?? []).length > 50, limit: own.limit,
-  } : null, [own, saved])
+  } : null, [own, saved, healthPending])
   if (profile.error) return <PreviewProblem error={profile.error} retry={profileRetry} reload={profile.reload} />
   if (!card) return PREVIEW_LOADING
   const view: CardView = {
@@ -615,7 +619,9 @@ function LinkPreview() {
   }
   return <CardShareView view={view} records={cardRecords}
     recordsProblem={records.error && !records.loading ? <LoadProblem what="your records" error={records.error} buttonRef={recordsRetry.button}
-      onRetry={() => recordsRetry.retry(records.reload)} name={<ItemName>loading your records</ItemName>} /> : undefined}
+      onRetry={() => recordsRetry.retry(records.reload)} name={<ItemName>loading your records</ItemName>} />
+      : health.error && !health.loading ? <LoadProblem what="your health information" error={health.error} buttonRef={healthRetry.button}
+        onRetry={() => healthRetry.retry(health.reload)} name={<ItemName>loading your health information</ItemName>} /> : undefined}
     banner={<div className="border-b border-brand-line bg-brand-soft"><div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[13px] text-brand-ink">
       <span><strong className="font-semibold">Preview.</strong> This is what someone you send your card to sees.</span>
       <Link to="/access/share/card" className="font-semibold text-brand-ink no-underline hover:underline">Back to Send my card</Link></div></div>} />

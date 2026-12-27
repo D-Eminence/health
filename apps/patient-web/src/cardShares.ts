@@ -17,8 +17,9 @@ export type CardShareScope = 'card' | 'card_and_records'
 export type CardShareDuration = '24h' | '7d' | '30d'
 export type CardShareStatus = 'active' | 'locked' | 'ended' | 'expired'
 export type CardShareDelivery = 'sent' | 'not_sent' | 'pending' | 'failed'
+/** `not_sent`: never emailed (the address is blocked or past its daily limit), so recorded already ended; nobody has it. */
 export type CardShareEndedReason = 'patient_ended' | 'replaced' | 'expired' | 'account_deleted' | 'patient_inactive' | 'address_blocked'
-  | 'too_many_wrong_codes'
+  | 'too_many_wrong_codes' | 'not_sent'
 
 /** One card link as the patient's list shows it. The address and label are null once it has ended (erased). */
 export interface CardShare {
@@ -98,7 +99,10 @@ const count = (value: unknown) => typeof value === 'number' && Number.isInteger(
 
 const STATUSES = ['active', 'locked', 'ended', 'expired'] as const
 const DELIVERIES = ['sent', 'not_sent', 'pending', 'failed'] as const
-const REASONS = ['patient_ended', 'replaced', 'expired', 'account_deleted', 'patient_inactive', 'address_blocked', 'too_many_wrong_codes'] as const
+const REASONS = ['patient_ended', 'replaced', 'expired', 'account_deleted', 'patient_inactive', 'address_blocked', 'too_many_wrong_codes', 'not_sent'] as const
+
+/** A link that was never emailed: it has ended, and nobody could ever open it. */
+export const cardShareNeverSent = (item: CardShare) => item.status === 'ended' && item.endedReason === 'not_sent'
 
 /** One link, or null when it is missing what the list needs: a row is never shown half. */
 export function parseCardShare(value: unknown): CardShare | null {

@@ -2928,6 +2928,18 @@ the backend serves card links and nothing of it is shown.
   `/access/share/card` has its own Guide instead of the one for sharing with a healthcare provider.
 - **Tests first** (`CardReceiver.test.tsx`, `CardShares.test.tsx`): each page on 404, on a failed read and served.
 
+A second look at the merge found five more things in the card link pages, each fixed with a test that failed first:
+
+- **A card that was never emailed is not said to be sent.** For an address that is blocked or past its daily limit, the backend
+  answers a link that has already ended (`endedReason: 'not_sent'`). The done step said "Your card link is on its way"; it now
+  says "Your card wasn’t sent", and the list and Activity say the same. The mock does this for an address starting `blocked@`.
+- **Activity names the masked address** from `actorName`, where the backend puts it for every card event.
+- **"Your card, shared by email" stays hidden** once the backend has said it does not serve card links, even when a later read
+  fails. A failed read before any answer is said, with Try again, but offers no send.
+- **An old sign-in** on Send my card now has the Sign in again button main gives the other sharing pages, and each card notice
+  leads to the list where the link can be ended.
+- **The preview** says when the health information could not be read, instead of "They haven’t entered any."
+
 ## 2026-11-04: patient shell and shared parts, launch fixes
 
 The launch audit's findings about the shell every signed-in product shares (patient portal, provider EHR, platform admin) and the Kasuwa parts every page uses. Tests came first and were committed failing; each fix was then checked in Chromium at 320, 360, 390 and 1366px against the mock gateway, and the admin and EHR shells were checked the same way.

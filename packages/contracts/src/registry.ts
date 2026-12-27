@@ -1013,7 +1013,8 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'CARD_SHARE_OWN_EMAIL, CARD_SHARE_DURATION_INVALID, CARD_SHARE_SCOPE_INVALID, CARD_SHARE_LABEL_INVALID; 403 '
     + 'PATIENT_RECENT_AUTH_REQUIRED, PATIENT_RECENT_RECOVERY_HOLD; 409 IDEMPOTENCY_KEY_REUSED, CARD_SHARE_LIVE_LIMIT (20); 429 '
     + 'CARD_SHARE_CREATE_LIMITED (5 a day), CARD_SHARE_ADDRESS_LIMITED (2 a day to one address). A blocked or capped address, and a failed '
-    + 'send, all answer delivery not_sent alike.')),
+    + 'send, all answer delivery not_sent alike; a link not emailed because its address is blocked or capped is already ended '
+    + '(status ended, endedReason not_sent, address erased), replaces nothing and is never said to be sent.')),
   proposed(r('identity.myCardShareEnd','identity','/api/v1/identity/me/card-shares/:shareId/end',P,false,undefined,
     `${CARD_SHARES} Patient sessions only, CSRF, no body: 200 { share }, the same when it has already ended. Ends any open view at once. `
     + '404 CARD_SHARE_NOT_FOUND. The person it was sent to is not told.')),

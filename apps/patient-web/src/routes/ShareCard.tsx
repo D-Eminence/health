@@ -11,9 +11,10 @@ import { describedBy, useDocumentTitle, useStepFocus } from '../authSteps'
 import { cardSharesEnabled } from '../cardSharesFlag'
 import { PERSON_NAME, inviteEmailProblem } from '../shareRecords'
 import {
-  CARD_SHARE_DURATIONS, CARD_SHARE_SCOPES, cardShareDurationLabel, cardShareProblem, emailTypoSuggestion,
+  CARD_SHARE_DURATIONS, CARD_SHARE_SCOPES, cardShareDurationLabel, cardShareNeverSent, cardShareProblem, emailTypoSuggestion, useCardSharesServed,
   type CardShareCreated, type CardShareScope,
 } from '../cardShares'
+import { SignInAgainButton, needsRecentSignIn } from './RecentSignIn'
 import { useCardShareList } from './SharedCardLinks'
 
 /**
@@ -48,8 +49,9 @@ function useIdempotencyKey() {
 export function ShareCard() {
   useDocumentTitle('Send my card · Health ID')
   const links = useCardShareList()
+  const served = useCardSharesServed()
   if (!cardSharesEnabled()) return <Navigate to="/access" replace />
-  if (links.data === null && !links.loading && !links.error) return <Navigate to="/access" replace />
+  if (links.data === null && !links.loading && (!links.error || served === false)) return <Navigate to="/access" replace />
   return <FormPage title="Send my card" back={{ to: '/access', label: `Back to ${WORDS.accessPage}` }}>
     <PageState what="your shared links" loading={links.data === null && links.loading} error={links.data ? null : links.error} hasData={false} onRetry={() => void links.reload()} rows={2}>
       {links.data ? <SendFlow live={links.data.items.filter(item => item.status === 'active' || item.status === 'locked').map(item => item.recipientEmail?.toLowerCase() ?? '')}
@@ -90,6 +92,8 @@ function SendFlow({ live, onSent }: { live: string[]; onSent: () => void }) {
   const [labelProblem, setLabelProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The refusal is of an old sign-in: the alert then offers the way through.
+  const [signInAgain, setSignInAgain] = useState(false)
   const [sent, setSent] = useState<(CardShareCreated & { email: string }) | null>(null)
   const stepFocus = useStepFocus()
   const errorFocus = useStepFocus()
@@ -97,7 +101,7 @@ function SendFlow({ live, onSent }: { live: string[]; onSent: () => void }) {
   const idempotency = useIdempotencyKey()
   const go = (next: Step) => {
     if (next === 'who') idempotency.forget()
-    setStep(next); setError(null); stepFocus.focus()
+    setStep(next); setError(null); setSignInAgain(false); stepFocus.focus()
   }
   // The first step's heading takes focus as the flow opens, as each later step's does.
   const { focus: focusStep } = stepFocus
@@ -118,7 +122,7 @@ function SendFlow({ live, onSent }: { live: string[]; onSent: () => void }) {
     event.preventDefault()
     if (busy) return
     const body = { email: address, ...(who ? { label: who } : {}), scope, duration }
-    setBusy(true); setError(null)
+    setBusy(true); setError(null); setSignInAgain(false)
     try {
       const answer = await api.createCardShare(body, idempotency.key(body))
       idempotency.forget()
@@ -127,6 +131,7 @@ function SendFlow({ live, onSent }: { live: string[]; onSent: () => void }) {
       go('done')
     } catch (cause) {
       setError(cardShareProblem(cause, 'Your card could not be sent. Please try again.'))
+      setSignInAgain(needsRecentSignIn(cause))
       errorFocus.focus()
     } finally { setBusy(false) }
   }
@@ -137,7 +142,10 @@ function SendFlow({ live, onSent }: { live: string[]; onSent: () => void }) {
     <h2 ref={stepFocus.target} tabIndex={-1} className="m-0 text-title-2 text-ink outline-none">{text}</h2>
     {hint && <p className="m-0 text-[13px] text-ink-3">{hint}</p>}
   </div>
-  const alert = error && <div ref={errorFocus.target} tabIndex={-1} className="outline-none"><Alert intent="error" size="sm">{error}</Alert></div>
+  const alert = error && <div className="flex flex-col items-start gap-2">
+    <div ref={errorFocus.target} tabIndex={-1} className="w-full outline-none"><Alert intent="error" size="sm">{error}</Alert></div>
+    {signInAgain && <SignInAgainButton back="/access/share/card" />}
+  </div>
   const frame = (name: string, body: ReactNode, footer: ReactNode) => <Card key={name} as="div" className="overflow-visible!">
     <div className="flex flex-col gap-5 p-5">{body}</div>
     <div data-form-actions="" className="flex flex-col gap-2 rounded-b-xl border-t border-line bg-surface px-5 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end [&>*]:w-full sm:[&>*]:w-auto max-sm:sticky max-sm:bottom-[calc(64px+env(safe-area-inset-bottom))] max-sm:z-[var(--z-sticky)] max-sm:[:root:has(.hid-chat-launcher)_&]:pr-[60px]">{footer}</div>
@@ -214,6 +222,16 @@ function SendFlow({ live, onSent }: { live: string[]; onSent: () => void }) {
     </form>, <><Button disabled={busy} onClick={() => go('who')} icon={ArrowLeft}>Back</Button>
       <Button type="submit" form="card-check" variant="primary" icon={Mail} loading={busy} disabled={busy}>{busy ? 'Sending…' : 'Send my card'}</Button></>)
   }
+
+  // Never emailed (hid-system 0118: the address is blocked or past its daily limit, and it is not said which): nobody has
+  // the link, so nothing here says it was sent, works or replaced another.
+  if (step === 'done' && sent && cardShareNeverSent(sent.share)) return frame('done', <div className="flex flex-col items-center gap-3 py-4 text-center">
+    <span className="inline-flex size-14 items-center justify-center rounded-full bg-warn-soft text-warn-ink"><TriangleAlert className="size-7" aria-hidden /></span>
+    {heading('Your card wasn’t sent')}
+    <p className="m-0 max-w-md text-sm [overflow-wrap:anywhere] text-ink-2">We couldn’t email {sent.email}, so nobody can open your card. Check the address, use a different one, or try again tomorrow.</p>
+    <p className="m-0 text-[13px] text-ink-3">We’ve also emailed you about this, so you’ll know if anyone else tries.</p>
+  </div>, <><Button to="/access?tab=granted">See your shared links</Button>
+    <Button variant="primary" onClick={startAgain}>Try another address</Button></>)
 
   if (step === 'done' && sent) return frame('done', <div className="flex flex-col items-center gap-3 py-4 text-center">
     <span className="inline-flex size-14 items-center justify-center rounded-full bg-success-soft text-success-ink"><CircleCheck className="size-7" aria-hidden /></span>
