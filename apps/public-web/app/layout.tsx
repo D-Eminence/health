@@ -9,6 +9,7 @@ import './globals.css'
 import { ErrorReporting } from './ErrorReporting'
 import { SupportWidget } from './SupportWidget'
 import { WebAnalytics } from './WebAnalytics'
+import { AudienceChooser, CHOOSER_SCRIPT } from '@/components/layout/AudienceChooser'
 
 /**
  * Typefaces are self-hosted through next/font: the files are served from this
@@ -71,13 +72,20 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   // happened to need the gateway first.
   getEnvironment()
 
+  // suppressHydrationWarning: the head script may add data-chooser to <html> before React hydrates (AudienceChooser.tsx).
   return (
-    <html lang="en" data-scroll-behavior="smooth" className={`${forum.variable} ${inter.variable}`}>
+    <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning className={`${forum.variable} ${inter.variable}`}>
+      <head>
+        {/* Decides before the first paint whether the first-visit chooser shows (AudienceChooser.tsx). */}
+        <script dangerouslySetInnerHTML={{ __html: CHOOSER_SCRIPT }} />
+      </head>
       <body className="bg-surface font-sans text-ink antialiased">
         {/* Error reports, only when the build carries a DSN (docs/STAGING_DEPLOYMENT.md). */}
         <ErrorReporting />
         {/* Cloudflare Web Analytics: production, the website's own host and pages only (lib/web-analytics.ts). */}
         <WebAnalytics pages={MEASURED_PAGES} />
+        {/* Everything but the chooser: made inert while the chooser is open. */}
+        <div id="site-root" className="contents">
         <SupportWidget />
         <a
           href="#main"
@@ -88,6 +96,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <FeedbackProvider>
           <GlobalSearchProvider>{children}</GlobalSearchProvider>
         </FeedbackProvider>
+        </div>
+        <AudienceChooser />
       </body>
     </html>
   )
