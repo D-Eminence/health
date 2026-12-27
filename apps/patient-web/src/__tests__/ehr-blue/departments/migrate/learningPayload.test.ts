@@ -120,7 +120,7 @@ describe('Migrate learning once served', () => {
       [METFORMIN]: { choice: 'change', text: '', changeReason: 'misread', medicine: { strength: ' 850 mg ', frequency: 'three times a day' } },
     }) })))
     const medications = sent.acceptedFields.medications as Array<Record<string, unknown>>
-    // No dose is sent: the amount written is the strength.
+    // No dose is sent: the reader gives one amount, sent as written.
     expect(medications.find(entry => entry.itemId === METFORMIN)).toEqual({ itemId: METFORMIN, page: 1, medicationText: 'Metformin',
       strengthText: '850 mg', frequencyText: 'three times a day', historicalContext: expect.stringContaining('From a paper record, page 1') })
     expect(sent.corrections).toEqual([
@@ -173,6 +173,69 @@ describe('Migrate learning once served', () => {
       { itemId: METFORMIN, kind: 'medicine', page: 1, field: 'medicationText', oldValue: '', newValue: 'Metformin', fields: ['name'] },
       { itemId: METFORMIN, kind: 'medicine', page: 1, field: 'strengthText', oldValue: '500 mg', newValue: '850 mg', fields: ['strength'] },
     ])
+  })
+
+  /** One medicine as the reader really writes it: a full plain-English sentence, and each field in the paper's own words. */
+  const asRead = (asWritten: string, plain: string, fields: Record<string, unknown>) => {
+    const payload = paperReading()
+    payload.items = payload.items.map(item => item.id === METFORMIN ? { ...item, asWritten, plain,
+      fields: { name: null, strength: null, form: null, route: null, frequency: null, duration: null, status: 'unknown', ...fields } } : item) as typeof payload.items
+    return parsePaperReading(payload) as PaperReading
+  }
+  /** What Change saves for it: the line in the clinical note, the item accepted, and its entry in past medicines. */
+  const changedTo = (reading: PaperReading, medicine?: ItemDecision['medicine']) => {
+    const decisions: Record<string, ItemDecision> = { ...initialDecisions(reviewItems(reading)), [METFORMIN]: { choice: 'change', text: '', ...(medicine ? { medicine } : {}) } }
+    for (const item of reviewItems(reading)) if (!decisions[item.id]!.choice) decisions[item.id] = { ...decisions[item.id]!, choice: 'keep' }
+    const save = (saveAs: SaveAs) => input(buildValidation({ ...choices(saveAs), encounterId: EXTRACTION, reading, decisions, learning: LEARNING }))
+    const note = save('EHR'), past = save('PHARMACY')
+    return {
+      note: (note.acceptedFields.content as string).split('\n').filter(line => /metformin|warfarin|ceftriaxone|chloramphenicol/i.test(line)),
+      reading: (note.acceptedFields.items as Array<{ itemId: string; reading: string }>).find(item => item.itemId === METFORMIN)!.reading,
+      medicine: (past.acceptedFields.medications as Array<Record<string, string>>).find(entry => entry.itemId === METFORMIN)!,
+      corrections: note.corrections as Array<Record<string, unknown>>,
+    }
+  }
+
+  it('Change with nothing altered saves the fields on the form, never the reader’s sentence, which the form does not show', () => {
+    const saved = changedTo(asRead('Metformin 500mg bd', 'Metformin 500 mg by mouth twice a day', { name: 'Metformin', strength: '500mg', frequency: 'bd' }))
+    expect(saved.note).toEqual(['- Metformin 500mg bd (page 1)'])
+    expect(saved.reading).toBe('Metformin 500mg bd')
+    expect(saved.medicine).toMatchObject({ medicationText: 'Metformin', strengthText: '500mg', frequencyText: 'bd' })
+    // Nothing was altered, so nothing is a correction.
+    expect(saved.corrections).toEqual([])
+  })
+
+  it('a changed amount keeps “stopped”, so a stopped medicine never reads as a current one', () => {
+    const warfarin = asRead('Warfarin 5mg od (stopped)', 'Warfarin 5 mg once a day, stopped', { name: 'Warfarin', strength: '5mg', frequency: 'od', status: 'stopped' })
+    const saved = changedTo(warfarin, { strength: '3mg' })
+    expect(saved.note).toEqual(['- Warfarin 3mg od (stopped) (page 1)'])
+    expect(saved.reading).toBe('Warfarin 3mg od (stopped)')
+    expect(saved.medicine.historicalContext).toContain('Status: Stopped')
+    expect(saved.corrections).toEqual([expect.objectContaining({ field: 'strengthText', oldValue: '5mg', newValue: '3mg' })])
+    expect(changedTo(warfarin).note).toEqual(['- Warfarin 5mg od (stopped) (page 1)'])
+  })
+
+  it('a changed amount keeps the route and how long it was for', () => {
+    const saved = changedTo(asRead('IV Ceftriaxone 1g bd x5/7', 'Ceftriaxone 1 g into a vein twice a day for 5 days',
+      { name: 'Ceftriaxone', strength: '1g', route: 'IV', frequency: 'bd', duration: 'x5/7', status: 'new' }), { strength: '2g' })
+    expect(saved.note).toEqual(['- Ceftriaxone 2g IV bd x5/7 (page 1)'])
+    expect(saved.reading).toBe('Ceftriaxone 2g IV bd x5/7')
+    expect(saved.medicine).toMatchObject({ medicationText: 'Ceftriaxone', strengthText: '2g', frequencyText: 'bd' })
+    expect(saved.medicine.historicalContext).toContain('Route: IV')
+    expect(saved.medicine.historicalContext).toContain('For x5/7')
+  })
+
+  it('a changed medicine keeps its form (eye drops), once only when the name already says it', () => {
+    const drops = asRead('Chloramphenicol eye drops 1 drop qds', 'Chloramphenicol eye drops, 1 drop four times a day',
+      { name: 'Chloramphenicol', strength: '1 drop', form: 'eye drops', frequency: 'qds' })
+    expect(changedTo(drops, { strength: '2 drops' }).reading).toBe('Chloramphenicol eye drops 2 drops qds')
+    expect(changedTo(drops, { name: 'Chloramphenicol eye drops' }).reading).toBe('Chloramphenicol eye drops 1 drop qds')
+  })
+
+  it('quotes a stop written on the paper when the reader could not settle the medicine’s status', () => {
+    const saved = changedTo(asRead('Warfarin 5mg od d/c', 'Warfarin 5 mg once a day', { name: 'Warfarin', strength: '5mg', frequency: 'od' }), { strength: '3mg' })
+    expect(saved.reading).toBe('Warfarin 3mg od (the paper says “d/c”)')
+    expect(saved.medicine.historicalContext).toContain('The paper says “d/c”')
   })
 
   it('a lab result’s Change names its test as the name and its result as the value', () => {

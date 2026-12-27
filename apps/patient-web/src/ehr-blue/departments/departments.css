@@ -1783,6 +1783,13 @@
   gap: 8px 12px;
 }
 
+/* What a medicine's Change shows but can't change (its route, how long, a status of stopped), close under its boxes. */
+.hid-ehr .hid-ehr-dept-migrate-carried,
+.hid-ehr .hid-ehr-dept-migrate-carried .hid-ehr-dept-facts {
+  display: grid;
+  gap: 4px;
+}
+
 /* Migrate learning: the facility's Reading quality, plain-word tiles each with its breakdown by reason. */
 .hid-ehr .hid-ehr-dept-quality {
   display: grid;

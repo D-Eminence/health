@@ -74,8 +74,8 @@ async function press(button: HTMLElement) {
 }
 
 /** Opens Patient One's document's reading, its extraction carrying the backend's flag or not. */
-async function openReading(served: boolean) {
-  api.ocrExtractions.mockResolvedValue({ items: [{ ...extraction, ...(served ? { reviewLearning: true } : {}) }] })
+async function openReading(served: boolean, structuredPayload: unknown = extraction.structuredPayload) {
+  api.ocrExtractions.mockResolvedValue({ items: [{ ...extraction, structuredPayload, ...(served ? { reviewLearning: true } : {}) }] })
   api.findOcrJob.mockResolvedValue({ job: awaiting })
   renderDept(<Migrate />)
   fireEvent.change(screen.getByLabelText(/^Document ID/), { target: { value: DOCUMENT } })
@@ -136,6 +136,26 @@ const pressedWords = (name: string) => reasons(name).getAllByRole('button').filt
   .map(button => button.textContent)
 
 describe('Migrate learning, served', () => {
+  it('a medicine’s Change shows, to read only, what stays with it, and the very line that is saved', async () => {
+    const payload = paperReading()
+    payload.items = payload.items.map(item => item.id === METFORMIN ? { ...item, asWritten: 'IV Ceftriaxone 1g bd x5/7 (stopped)',
+      plain: 'Ceftriaxone 1 g into a vein twice a day for 5 days, stopped',
+      fields: { name: 'Ceftriaxone', strength: '1g', form: null, route: 'IV', frequency: 'bd', duration: 'x5/7', status: 'stopped' } } : item) as typeof payload.items
+    await openReading(true, payload)
+    await keepAll()
+    await press(within(card(METFORMIN)).getByRole('button', { name: 'Change' }))
+    const facts = Array.from(card(METFORMIN).querySelectorAll('dl > div')).map(row => row.textContent)
+    expect(facts).toEqual(['RouteIV', 'How longx5/7', 'StatusStopped'])
+    expect(within(card(METFORMIN)).getAllByRole('textbox')).toHaveLength(3)
+    expect(within(card(METFORMIN)).getByText('Change saves: Ceftriaxone 1g IV bd x5/7 (stopped)')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Amount written'), { target: { value: '2g' } })
+    expect(within(card(METFORMIN)).getByText('Change saves: Ceftriaxone 2g IV bd x5/7 (stopped)')).toBeTruthy()
+    await save()
+    await waitFor(() => expect(api.validateOcrJob).toHaveBeenCalled())
+    const sent = api.validateOcrJob.mock.calls[0]![2] as { acceptedFields: { items: Array<{ itemId: string; reading: string }> } }
+    expect(sent.acceptedFields.items.find(item => item.itemId === METFORMIN)!.reading).toBe('Ceftriaxone 2g IV bd x5/7 (stopped)')
+  })
+
   it('offers why an item is removed as optional one-tap choices; saving works without one, and sends no reason', async () => {
     await openReading(true)
     expect(reviewLearningServed()).toBe(true)
@@ -182,9 +202,11 @@ describe('Migrate learning, served', () => {
     expect(reasons('Why change it?').getAllByRole('button').map(button => button.textContent)).toEqual(['AI misread the paper', 'Paper out of date'])
     expect(screen.queryByLabelText('What the paper says')).toBeNull()
     expect((screen.getByLabelText(/Medicine name/) as HTMLInputElement).value).toBe('Metformin')
-    expect((screen.getByLabelText(/^Strength/) as HTMLInputElement).value).toBe('500 mg')
-    // The amount written is the strength: there is no separate dose to fill in.
-    expect(screen.queryByLabelText(/^Dose/)).toBeNull()
+    expect((screen.getByLabelText('Amount written') as HTMLInputElement).value).toBe('500 mg')
+    // One amount, copied as written: there is no separate dose to fill in, and nothing calls it a strength.
+    expect(screen.queryByLabelText(/^(Dose|Strength)/)).toBeNull()
+    expect(document.getElementById(screen.getByLabelText('Amount written').getAttribute('aria-describedby')!)!.textContent)
+      .toBe('Read as: 500 mgExactly as on the paper, for example 500 mg, 2 tablets or 5 ml. If the paper gives two, write both: 5 mg, 2 tablets.')
     expect((screen.getByLabelText(/^How often/) as HTMLInputElement).value).toBe('twice a day')
     // What was read stays in sight under each field while it is changed.
     expect(screen.getByText('Read as: 500 mg')).toBeTruthy()
@@ -195,8 +217,8 @@ describe('Migrate learning, served', () => {
     expect(document.getElementById('ocr-review-not-saved')!.textContent).toMatch(/^Error: Not saved yet\.“Metf.rmin 500 bd”: Enter the medicine’s name, or choose Keep or Remove\.$/)
     expect(screen.getByLabelText(/Medicine name/).getAttribute('aria-invalid')).toBe('true')
     fireEvent.change(screen.getByLabelText(/Medicine name/), { target: { value: 'Metformin' } })
-    fireEvent.change(screen.getByLabelText(/^Strength/), { target: { value: '850 mg' } })
-    expect(screen.getByLabelText(/^Strength/).getAttribute('aria-describedby')).toContain(screen.getByText('Read as: 500 mg').id)
+    fireEvent.change(screen.getByLabelText('Amount written'), { target: { value: '850 mg' } })
+    expect(screen.getByLabelText('Amount written').getAttribute('aria-describedby')).toContain(screen.getByText('Read as: 500 mg').parentElement!.id)
     fireEvent.change(screen.getByLabelText('Save as'), { target: { value: 'PHARMACY' } })
     await press(form().getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(api.validateOcrJob).toHaveBeenCalled())

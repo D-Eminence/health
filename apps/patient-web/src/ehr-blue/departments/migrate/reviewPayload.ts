@@ -56,8 +56,11 @@ export interface ItemDecision {
 }
 /**
  * A medicine as the structured Change form holds it: the reader's own fields (hid-system ocr-worker reading/contract.ts,
- * medicine fields name, strength and frequency). The reader keeps the amount written ("500 mg", "2 tablets") in its
- * strength and reads no dose apart from it, so the amount is changed in one place, Strength, and no dose is sent.
+ * medicine fields name, strength and frequency). The reader gives one amount, as written ("500 mg", "2 tablets", "5 ml"),
+ * in its field named strength. It may be what one tablet holds or how much the person takes: the reader does not say
+ * which, so neither does the form. It is changed in one place, "Amount written", still sent as strengthText, and no
+ * doseText is sent. It is never converted, multiplied or split, and must never fill in a prescription or a dispensing
+ * form as a strength or a dose: a prescriber enters those.
  */
 export interface MedicineFields { readonly name: string; readonly strength: string; readonly frequency: string }
 export const MEDICINE_FIELDS = ['name', 'strength', 'frequency'] as const
@@ -265,6 +268,40 @@ export function medicineAsRead(item: PaperItem): MedicineFields {
 }
 
 /**
+ * What else the reader read for a medicine that its Change form shows but can't change, each as written, or '' where it
+ * read none: its form ("eye drops"), its route ("IV"), how long it was for ("x5/7") and, when it is not a current
+ * medicine, its status ("Stopped"). They stay with the medicine whatever field is changed (medicineLine).
+ */
+export interface MedicineCarried { readonly form: string; readonly route: string; readonly duration: string; readonly status: string }
+
+/** A stop written on the paper, for when the reader could not settle the status: it is quoted, never interpreted. */
+const STOP_WRITTEN = /(?<![\p{L}\p{N}])(?:stopped|discontinued|withheld|d\/c)(?![\p{L}\p{N}])/iu
+
+export function medicineCarried(item: PaperItem): MedicineCarried {
+  const f = item.fields
+  const written = STOP_WRITTEN.exec(itemHeadlineText(item))?.[0]
+  return { form: clean(f.form), route: clean(f.route), duration: clean(f.duration),
+    status: itemNotActive(item) ?? (written ? `The paper says “${written}”` : '') }
+}
+
+/** Whether a name already says a part, as whole words ("Chloramphenicol eye drops" says "eye drops"). */
+function nameSays(name: string, part: string): boolean {
+  return ` ${name.toLowerCase().replace(/\s+/g, ' ')} `.includes(` ${part.toLowerCase().replace(/\s+/g, ' ')} `)
+}
+
+/**
+ * The line a medicine changed on the form is saved as, which the form shows: the name, amount and how often as they
+ * stand in their boxes, with the form, route, duration and status the reader read. Made of those fields alone, never of
+ * the reader's own sentence, which could still say the old amount.
+ */
+export function medicineLine(item: PaperItem, fields: MedicineFields): string {
+  const { form, route, duration, status } = medicineCarried(item)
+  const [name, strength, frequency] = MEDICINE_FIELDS.map(field => fields[field].trim()) as [string, string, string]
+  const line = [name, nameSays(name, form) ? '' : form, strength, nameSays(name, route) ? '' : route, frequency, duration].filter(Boolean).join(' ')
+  return status ? `${line} (${status[0]!.toLowerCase()}${status.slice(1)})` : line
+}
+
+/**
  * What Migrate learning has beyond each item's choice: the items the reviewer had on screen (counted in memory only) and
  * the one optional "The reading missed…" box, as typed (blank: nothing said). Given only while the backend serves it;
  * without it, buildValidation sends exactly what it sends today.
@@ -316,8 +353,8 @@ interface CheckedItem {
   readonly item: PaperItem; readonly index: number; readonly decision: ItemDecision; readonly line: string; readonly final: string
   /** A lab result's test and result as saved: as read, or as typed on Change. */
   readonly lab?: { readonly test: string; readonly result: string; readonly changed: boolean }
-  /** Migrate learning: a medicine changed on the structured form, as typed. */
-  readonly med?: MedicineFields & { readonly changed: boolean }
+  /** Migrate learning: a medicine as its structured Change form stood, changed or not. */
+  readonly med?: MedicineFields
 }
 
 function optional<T extends object>(value: T): T {
@@ -366,16 +403,20 @@ function medication(entry: CheckedItem) {
   const changed = entry.decision.choice === 'change' && entry.final !== entry.line
   // A status staff confirmed as not active ("Stopped") goes with the record, kept or changed, as it shows on the card.
   const notActive = itemNotActive(item)
+  // Migrate learning: with the Change form open, the form, route and any stop written on the paper, which it shows, go too.
+  const carried = entry.med && medicineCarried(item)
   const context = [
     `From a paper record, page ${item.page}. Read as: ${itemHeadlineText(item)}`,
-    notActive && `Status: ${notActive}`,
+    notActive ? `Status: ${notActive}` : carried?.status,
+    carried?.form && `Form: ${carried.form}`,
+    carried?.route && `Route: ${carried.route}`,
     clean(f.duration) && `For ${clean(f.duration)}`,
     item.prescription?.prescriberAsWritten?.trim() && `Prescribed by ${item.prescription.prescriberAsWritten.trim()}`,
     item.prescription?.dateAsWritten?.trim() && `Prescribed on ${item.prescription.dateAsWritten.trim()}`,
     item.dateAsWritten?.trim() && `Dated ${item.dateAsWritten.trim()}`,
   ].filter(Boolean).join('. ')
-  // Migrate learning: a medicine changed field by field is sent as each field typed.
-  if (entry.med?.changed) {
+  // Migrate learning: with the Change form open, each field is sent as it stands there, altered or not.
+  if (entry.med) {
     return optional({
       itemId: item.id, page: item.page, medicationText: entry.med.name, strengthText: upTo(entry.med.strength, 240),
       frequencyText: upTo(entry.med.frequency, 240), historicalContext: context.slice(0, 2_000),
@@ -438,9 +479,8 @@ function checkValidation(choices: ReviewChoices): { readonly input: ReviewInput 
       if (typed.name.length > 500) { itemProblem(itemMedicineId(index, 'name'), 'Shorten this to 500 characters or fewer.'); continue }
       const tooLong = (['strength', 'frequency'] as const).find(field => typed[field].length > 240)
       if (tooLong) { itemProblem(itemMedicineId(index, tooLong), 'Shorten this to 240 characters or fewer.'); continue }
-      const changed = MEDICINE_FIELDS.some(field => typed[field] !== read[field])
-      const final = changed ? MEDICINE_FIELDS.map(field => typed[field]).filter(Boolean).join(' ') : readingLine(item)
-      checked.push({ item, index, decision, line: readingLine(item), final, med: { ...typed, changed } })
+      // What is saved is what the form shows, even with nothing altered: never the reader's sentence, which it doesn't.
+      checked.push({ item, index, decision, line: readingLine(item), final: medicineLine(item, typed), med: typed })
       continue
     }
     if (item.kind === 'lab_result') {
