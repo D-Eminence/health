@@ -351,6 +351,7 @@ describe('the patient\'s preview of what a card link shows', () => {
     const { sent } = renderPortal(<CardLinkPreview />, path => {
       if (path === '/identity/me') return json({ ...profile, hasPhoto: true })
       if (path === '/identity/me/photo') return new Response(new Uint8Array([137, 80, 78, 71]), { status: 200, headers: { 'content-type': 'image/png' } })
+      if (path === '/identity/me/card-shares') return json(listOf([]))
       if (path === '/ehr/me/records') return json({ encounters: [{ id: 'e1', facilityId: 'f', encounterType: 'outpatient', status: 'completed', startedAt: '2026-10-20T09:00:00Z', endedAt: null }],
         notes: [], limit: 50 })
       return problem(404, 'NOT_FOUND', path)
@@ -365,6 +366,53 @@ describe('the patient\'s preview of what a card link shows', () => {
     await new Promise(resolve => setTimeout(resolve, 50))
     expect(document.querySelector('img[src="blob:own-photo"]')).toBeNull()
   })
+
+  it('is not shown where the backend does not serve card links: the page goes to Access and sharing, as before', async () => {
+    const { CardLinkPreview } = await import('../routes/CardReceiver')
+    const { profile } = await import('./portalHarness')
+    renderPortal(<Routes><Route path="/card/preview" element={<CardLinkPreview />} /><Route path="/access" element={<p>Access and sharing</p>} /></Routes>,
+      path => path === '/identity/me' ? json(profile) : problem(404, 'NOT_FOUND', path), {}, { at: '/card/preview', parityB3: true })
+    expect(await screen.findByText('Access and sharing')).toBeTruthy()
+    expect(screen.queryByText('This is what someone you send your card to sees.')).toBeNull()
+  })
+
+  it('says so when it cannot tell, shows no preview, and opens on Try again', async () => {
+    const { CardLinkPreview } = await import('../routes/CardReceiver')
+    const { profile } = await import('./portalHarness')
+    let reachable = false
+    renderPortal(<CardLinkPreview />, path => {
+      if (path === '/identity/me') return json(profile)
+      if (path === '/identity/me/card-shares') return reachable ? json(listOf([])) : problem(503, 'UPSTREAM_UNAVAILABLE', 'x')
+      if (path === '/ehr/me/records') return json({ encounters: [], notes: [], limit: 50 })
+      return problem(404, 'NOT_FOUND', path)
+    }, {}, { at: '/card/preview', parityB3: true })
+    const retry = await screen.findByRole('button', { name: /Try again/ })
+    expect(screen.queryByText('This is what someone you send your card to sees.')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Back to Access & sharing' }).getAttribute('href')).toBe('/access')
+    reachable = true
+    fireEvent.click(retry)
+    expect(await screen.findByText('This is what someone you send your card to sees.')).toBeTruthy()
+  })
+
+  it.each([['/identity/me', 'Couldn’t load your card'], ['/ehr/me/records', 'Couldn’t load your records']])(
+    'says so when %s cannot be read, and loads it on Try again', async (failing, words) => {
+      const { CardLinkPreview } = await import('../routes/CardReceiver')
+      const { profile } = await import('./portalHarness')
+      let reachable = false
+      renderPortal(<CardLinkPreview />, path => {
+        if (path === failing && !reachable) return problem(503, 'UPSTREAM_UNAVAILABLE', 'x')
+        if (path === '/identity/me') return json(profile)
+        if (path === '/identity/me/card-shares') return json(listOf([]))
+        if (path === '/ehr/me/records') return json({ encounters: [], notes: [], limit: 50 })
+        return problem(404, 'NOT_FOUND', path)
+      }, {}, { at: '/card/preview', parityB3: true })
+      expect(await screen.findByText(words)).toBeTruthy()
+      reachable = true
+      fireEvent.click(screen.getByRole('button', { name: /Try again/ }))
+      expect(await screen.findByRole('heading', { name: 'Visits' })).toBeTruthy()
+      expect(screen.queryByText(words)).toBeNull()
+      expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }))
+    })
 })
 
 describe('the Guide on the send flow', () => {

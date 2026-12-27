@@ -182,7 +182,7 @@ export function useMyCard(): CardData | null {
 }
 
 /** The card from the profile sources a page already reads, so it asks for nothing twice. */
-function useCardOf({ profile, health }: ReturnType<typeof useProfileSources>): CardData | null {
+export function useCardOf({ profile, health }: ReturnType<typeof useProfileSources>): CardData | null {
   const shown = profile.data && !profile.error ? profile.data : null
   const photo = usePatientPhoto(shown?.hasPhoto === true)
   const saved = health.error ? null : health.data

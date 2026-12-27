@@ -2914,6 +2914,20 @@ taking the backend's contract as the one in force:
 Still the backend's to decide: a contract test there that posts the website's exact body; and whether `card-share-v1`
 stays the name of the check step's wording.
 
+### Card link: every page waits for the backend, after merging main (27 Dec 2026)
+
+With the switch on, two pages were shown without asking the backend first. Both now wait, so this can be released before
+the backend serves card links and nothing of it is shown.
+
+- **`/card/preview`** reads the patient's list (`GET identity/me/card-shares`) before it shows the preview. A 404 goes to
+  Access and sharing, as it does while the switch is off. A list, profile or records that cannot be read says so, with Try
+  again, as main's preview does (HCS-18).
+- **`/card/privacy`** asks `GET card-share/availability` first: 204 shows the notice, 404 the dormant page, and anything else
+  "We couldn’t reach Health ID" with Try again.
+- **With the merge:** dates come from `@hid/ui/display`, `stop` and `privacy` are in `PORTAL_ROUTE_WORDS`, and
+  `/access/share/card` has its own Guide instead of the one for sharing with a healthcare provider.
+- **Tests first** (`CardReceiver.test.tsx`, `CardShares.test.tsx`): each page on 404, on a failed read and served.
+
 ## 2026-11-04: patient shell and shared parts, launch fixes
 
 The launch audit's findings about the shell every signed-in product shares (patient portal, provider EHR, platform admin) and the Kasuwa parts every page uses. Tests came first and were committed failing; each fix was then checked in Chromium at 320, 360, 390 and 1366px against the mock gateway, and the admin and EHR shells were checked the same way.

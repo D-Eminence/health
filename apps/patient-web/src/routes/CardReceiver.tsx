@@ -16,7 +16,11 @@ import { ImportedHistory } from '../ImportedHistory'
 import { IMPORTED_HEALTH_FIELDS } from '../importedRecords'
 import { HEALTH_FIELDS } from '../profileParity'
 import { visitClassLabel, visitStatusLabel } from '../plainLabels'
-import { Face, SharedCardPage, useMyCard } from './SharedCard'
+import { Face, SharedCardPage, SharedCardPreview, useCardOf } from './SharedCard'
+import { useCardShareList } from './SharedCardLinks'
+import { LoadProblem } from './profileParts'
+import { foundTarget, useRetryOnce } from './actionFocus'
+import { ItemName } from '../ItemName'
 import { useSession } from '../session'
 import { usePatientResource } from './usePatientResource'
 import { useProfileSources } from './profileSources'
@@ -345,8 +349,10 @@ const None = ({ children }: { children: ReactNode }) => <p className="m-0 px-5 p
  * footer names the address it was sent to, so a printout or screenshot says whose view it was. No photo: the backend
  * shares none (review F5), so the face shows initials, here and in the patient's preview alike.
  */
-export function CardShareView({ view, records, recordsFailed = false, headingRef, banner, footer }: {
+export function CardShareView({ view, records, recordsFailed = false, recordsProblem, headingRef, banner, footer }: {
   view: CardView; records: CardRecords | null; recordsFailed?: boolean
+  /** The patient's preview: their records could not be read, said with its own Try again. */
+  recordsProblem?: ReactNode
   headingRef?: React.Ref<HTMLHeadingElement>; banner?: ReactNode; footer?: ReactNode
 }) {
   const first = view.sharedBy
@@ -376,7 +382,8 @@ export function CardShareView({ view, records, recordsFailed = false, headingRef
         </dl>
       </div>
       <div className="flex min-w-0 flex-col gap-4">
-        {withRecords && (recordsFailed ? <Alert intent="error" size="sm">We couldn’t load the records. Close the card and open the link again.</Alert>
+        {withRecords && (recordsProblem ? recordsProblem
+          : recordsFailed ? <Alert intent="error" size="sm">We couldn’t load the records. Close the card and open the link again.</Alert>
           : !records ? <p role="status" className="m-0 text-sm text-ink-3">Loading records…</p>
           : <CardRecordSections records={records} />)}
         <p className="m-0 flex gap-1.5 text-[12px] text-ink-3"><Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
@@ -503,15 +510,38 @@ function StopPage({ api: given }: { api?: CardReceiverApi }) {
 
 /**
  * /card/privacy: the short notice for the person a card is sent to (critique fix 20, owner answer 13), linked from the
- * emails and the card page. The retention periods and processors are the owner's answers of 4 Nov 2026.
+ * emails and the card page. The retention periods and processors are the owner's answers of 4 Nov 2026. Like the pages
+ * beside it, it waits for the backend: where availability answers 404 card links are not served, and it is the dormant
+ * page.
  */
-export function CardPrivacyPage() {
-  useDocumentTitle('How we use your email address · Health ID')
+export function CardPrivacyPage({ api }: { api?: CardReceiverApi }) {
   if (!cardSharesEnabled()) return <SharedCardPage />
+  return <PrivacyPage api={api} />
+}
+
+function PrivacyPage({ api: given }: { api?: CardReceiverApi }) {
+  useDocumentTitle('How we use your email address · Health ID')
+  const api = useMemo(() => given ?? browserCardReceiverApi(), [given])
+  const [phase, setPhase] = useState<'checking' | 'dormant' | 'unreachable' | 'notice'>('checking')
+  const [attempt, setAttempt] = useState(0)
+  const heading = useHeadingFocus(phase)
+  useEffect(() => {
+    const controller = new AbortController()
+    setPhase('checking')
+    api.availability(controller.signal).then(() => setPhase('notice'), (error: unknown) => {
+      if (!controller.signal.aborted) setPhase(isHidApiError(error) && error.status === 404 ? 'dormant' : 'unreachable')
+    })
+    return () => controller.abort()
+  }, [api, attempt])
+  if (phase === 'dormant') return <SharedCardPage />
+  if (phase === 'checking') return <Shell><p role="status" className="m-0 text-sm text-ink-3">Opening…</p></Shell>
+  if (phase === 'unreachable') return <Shell><Panel heading="We couldn’t reach Health ID" headingRef={heading}>
+    <p className="m-0 text-sm text-ink-2">Check your connection and try again.</p>
+    <Button variant="primary" onClick={() => setAttempt(value => value + 1)}>Try again</Button></Panel></Shell>
   const part = (title: string, body: ReactNode) => <section className="flex flex-col gap-1.5"><h2 className="m-0 text-title-3 text-ink">{title}</h2>
     <div className="flex flex-col gap-2 text-sm text-ink-2 [&_p]:m-0">{body}</div></section>
   return <Shell><Card as="div" className="flex flex-col gap-5 p-5">
-    <h1 className="m-0 text-title-2 text-ink">How we use your email address</h1>
+    <h1 ref={heading} tabIndex={-1} className="m-0 text-title-2 text-ink outline-none">How we use your email address</h1>
     <p className="m-0 text-sm text-ink-2">This is for people who were sent a Health ID card by email. You don’t need a Health ID account.</p>
     {part('Why we have it', <p>Someone with a Health ID typed your address to share their card with you. We use it to send you the link, to send the codes that open it, and to stop the link being misused.</p>)}
     {part('What we keep, and for how long', <>
@@ -531,15 +561,40 @@ export function CardPrivacyPage() {
 
 // ----------------------------------------------------------------- preview --
 
+const PREVIEW_LOADING = <main className="p-6 text-sm text-ink-3"><p role="status" className="m-0">Loading your card…</p></main>
+const previewHeading = foundTarget(() => document.querySelector<HTMLElement>('main h1'))
+
+/** The preview when a read it needs failed: what failed, Try again, and the way back (as CardPreview says it). */
+function PreviewProblem({ error, retry, reload }: { error: string; retry: ReturnType<typeof useRetryOnce>; reload: () => Promise<void> }) {
+  return <main className="flex min-h-svh items-center justify-center bg-canvas p-4"><div className="flex w-full max-w-md flex-col gap-4">
+    <h1 className="m-0 text-title-2 text-ink">Preview of your card</h1>
+    <LoadProblem what="your card" error={error} buttonRef={retry.button} onRetry={() => retry.retry(reload)} name={<ItemName>loading your card</ItemName>} />
+    <p className="m-0 text-[13px]"><Link to="/access" className="font-semibold text-brand-ink no-underline hover:underline">Back to Access & sharing</Link></p></div></main>
+}
+
 /**
  * /card/preview while card links are on: the patient sees what someone they send their card to sees, with their own card,
- * records and health information, as a card-and-records link shows them. Nothing is sent to anyone.
+ * records and health information, as a card-and-records link shows them. Nothing is sent to anyone. It waits for the
+ * backend to answer the patient's list, as the send flow does: where card links are not served (404) there is nothing
+ * to preview, and the page does what it does while they are off (SharedCardPreview).
  */
 export function CardLinkPreview() {
+  useDocumentTitle('Preview of your card · Health ID')
+  const links = useCardShareList()
+  const retry = useRetryOnce(previewHeading)
+  if (links.data) return <LinkPreview />
+  if (links.loading) return PREVIEW_LOADING
+  return links.error ? <PreviewProblem error={links.error} retry={retry} reload={links.reload} /> : <SharedCardPreview />
+}
+
+function LinkPreview() {
   const { api } = useSession()
-  const card = useMyCard()
+  const sources = useProfileSources()
+  const card = useCardOf(sources)
   const records = usePatientResource(api.records)
-  const { health } = useProfileSources()
+  const profileRetry = useRetryOnce(previewHeading)
+  const recordsRetry = useRetryOnce(previewHeading)
+  const { profile, health } = sources
   const [now] = useState(() => Date.now())
   const own = records.data && !records.error ? records.data : null
   const saved = health.data && !health.error ? health.data : null
@@ -550,7 +605,8 @@ export function CardLinkPreview() {
     healthProfile: saved ? Object.fromEntries(HEALTH_FIELDS.map(field => [field, saved[field] ?? null])) as unknown as CardRecords['healthProfile'] : null,
     patientEntries: (own.patientEntries ?? []).slice(0, 50), patientEntriesMore: (own.patientEntries ?? []).length > 50, limit: own.limit,
   } : null, [own, saved])
-  if (!card) return <div className="p-6 text-sm text-ink-3" role="status">Loading your card…</div>
+  if (profile.error) return <PreviewProblem error={profile.error} retry={profileRetry} reload={profile.reload} />
+  if (!card) return PREVIEW_LOADING
   const view: CardView = {
     viewId: 'preview', scope: 'card_and_records', reference: '', recipientHint: 'the person you send it to',
     card: { fullName: card.name, healthId: card.hid, ninVerified: card.verified },
@@ -558,6 +614,8 @@ export function CardLinkPreview() {
     expiresAt: new Date(now + 24 * 3600_000).toISOString(), viewExpiresAt: new Date(now + 30 * 60_000).toISOString(),
   }
   return <CardShareView view={view} records={cardRecords}
+    recordsProblem={records.error && !records.loading ? <LoadProblem what="your records" error={records.error} buttonRef={recordsRetry.button}
+      onRetry={() => recordsRetry.retry(records.reload)} name={<ItemName>loading your records</ItemName>} /> : undefined}
     banner={<div className="border-b border-brand-line bg-brand-soft"><div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[13px] text-brand-ink">
       <span><strong className="font-semibold">Preview.</strong> This is what someone you send your card to sees.</span>
       <Link to="/access/share/card" className="font-semibold text-brand-ink no-underline hover:underline">Back to Send my card</Link></div></div>} />

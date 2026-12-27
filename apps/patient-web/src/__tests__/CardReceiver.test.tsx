@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createCardReceiverApi, type CardReceiverApi } from '../cardReceiverApi'
 import { CardPrivacyPage, CardReceiverPage, CardStopPage } from '../routes/CardReceiver'
 import { enterCode } from './codeBoxes'
@@ -429,10 +429,42 @@ describe('Stop these emails', () => {
 })
 
 describe('the privacy notice', () => {
-  it('says why the address is used, how long it is kept, and how to ask', () => {
-    render(<CardPrivacyPage />)
+  const openNotice = (handler: Handler) => {
+    const { api, seen } = receiverApi(handler)
+    render(<CardPrivacyPage api={api} />)
+    return seen
+  }
+
+  it('is dormant while switched off, and sends nothing', async () => {
+    flag.on = false
+    const seen = openNotice(served())
+    expect(screen.getByRole('heading', { level: 1, name: 'This link can’t be opened' })).toBeTruthy()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(seen).toEqual([])
+    expect(document.title).toBe('Link can’t be opened · Health ID')
+  })
+
+  it('stays dormant where the backend does not serve card links', async () => {
+    const seen = openNotice(() => problem(404, 'NOT_FOUND', 'Cannot GET'))
+    expect(screen.queryByRole('heading', { name: 'How we use your email address' })).toBeNull()
+    expect(await screen.findByRole('heading', { level: 1, name: 'This link can’t be opened' })).toBeTruthy()
+    expect(document.body.textContent).not.toContain('How we use your email address')
+    expect(seen.map(item => `${item.method} ${item.path}`)).toEqual(['GET /card-share/availability'])
+  })
+
+  it('says so when Health ID cannot be reached, and opens on Try again', async () => {
+    let reachable = false
+    openNotice(served({ 'GET /card-share/availability': () => reachable ? new Response(null, { status: 204 }) : problem(503, 'UPSTREAM_UNAVAILABLE', 'x') }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'We couldn’t reach Health ID' })).toBeTruthy()
+    reachable = true
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'How we use your email address' })).toBeTruthy()
+  })
+
+  it('says why the address is used, how long it is kept, and how to ask', async () => {
+    openNotice(served())
+    expect(await screen.findByRole('heading', { level: 1, name: 'How we use your email address' })).toBeTruthy()
     const main = screen.getByRole('main')
-    expect(within(main).getByRole('heading', { level: 1, name: 'How we use your email address' })).toBeTruthy()
     for (const words of ['30 days', '12 months', 'support@healthidentitydirectory.com', 'Stop these emails', 'Cloudflare', 'Amazon SES', 'Brevo', 'Sentry']) {
       expect(main.textContent, words).toContain(words)
     }
