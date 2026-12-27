@@ -1,11 +1,14 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Migrate } from '../../../../ehr-blue/departments/migrate/Migrate'
-import { PAGE_DELETED_WORDS, PAGE_FAILED_WORDS } from '../../../../ehr-blue/departments/migrate/pageArea'
+import {
+  AREA_HINT, AREA_UNUSABLE_WORDS, NO_POSITION_WORDS, PAGE_DELETED_WORDS, PAGE_FAILED_WORDS, PAGE_LOADING_WORDS, PAGE_WAIT_MS, TAB_BLOCKED_WORDS,
+} from '../../../../ehr-blue/departments/migrate/pageArea'
 import { forgetReviewLearningServed } from '../../../../readingLearningServed'
-import { SOURCE_DELETED } from '../../../../documentSource'
+import { SOURCE_DELETED, SOURCE_DELETED_WORDS } from '../../../../documentSource'
 import { renderDept } from '../harness'
 import { handwrittenPage, paperReading } from './paperReadingPayload'
+import { chunk, exif, pngPage } from './pngPages'
 
 /**
  * Check and save shows the part of the page each item was read from, beside it, from the same signed link "Open file"
@@ -45,7 +48,8 @@ const AMLODIPINE = 'it-00000000000000a1'
 const ALLERGY = 'it-00000000000000c1'
 const signed = (type: string) => ({ url: `https://documents.example.test/scan?X-Amz-Signature=abc&response-content-type=${encodeURIComponent(type)}`, expiresInSeconds: 60 })
 
-/** A picture the test loads at once, of a size it chooses, or fails to load (a TIFF the browser can't show). */
+/** The page in storage: its bytes, whether the browser may read them (CORS), and how the picture then loads. */
+const stored = { bytes: pngPage(), readable: true, reads: 0 }
 const pictures = { made: 0, width: 1000, height: 1400, fails: false }
 class FakeImage {
   naturalWidth = 0; naturalHeight = 0; decoding = ''; referrerPolicy = ''
@@ -59,23 +63,37 @@ class FakeImage {
   }
 }
 const drawn: unknown[][] = []
+/** The new tab a press opens, or null when the browser stops it. */
+function fakeTab() {
+  const tab = { closed: false, opener: {} as unknown, document: document.implementation.createHTMLDocument(''),
+    location: { replace: vi.fn() }, close: vi.fn(() => { tab.closed = true }) }
+  return tab
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
   forgetReviewLearningServed()
   Object.assign(pictures, { made: 0, width: 1000, height: 1400, fails: false })
   staffSession.generation = 1
+  Object.assign(stored, { bytes: pngPage(), readable: true, reads: 0 })
   drawn.length = 0
   session.permissions = [...OCR, 'ehr.document.read']
   api.ocrValidations.mockResolvedValue({ items: [] })
   api.ocrPublications.mockResolvedValue({ items: [] })
   vi.stubGlobal('Image', FakeImage)
+  vi.stubGlobal('fetch', vi.fn(async () => {
+    stored.reads += 1
+    if (!stored.readable) throw new TypeError('Failed to fetch')
+    return new Response(stored.bytes)
+  }))
+  URL.createObjectURL = vi.fn(() => 'blob:fictional')
+  URL.revokeObjectURL = vi.fn()
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ({
     clearRect: () => {}, strokeRect: () => {}, lineWidth: 0, strokeStyle: '',
     drawImage: (...args: unknown[]) => { drawn.push(args) },
   }) as unknown as CanvasRenderingContext2D)
 })
-afterEach(() => { vi.unstubAllGlobals() })
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
 async function press(button: HTMLElement) {
   button.focus()
@@ -107,6 +125,8 @@ describe('the page area beside each item', () => {
     expect(pictures.made).toBe(1)
     await waitFor(() => expect(drawn.length).toBeGreaterThanOrEqual(2))
     expect(drawn[0]!.slice(1, 5)).toEqual([65, 98, 570, 154])
+    // The file can be opened beside a drawn area too: an area of several lines can be too small to read.
+    expect(card(AMLODIPINE).getByRole('button', { name: 'Open the file' })).toBeTruthy()
     // The allergy is on page 2, past the picture's one page: it is opened, not drawn.
     expect(card(ALLERGY).queryByRole('img')).toBeNull()
     expect(card(ALLERGY).getByRole('button', { name: 'Open the file' })).toBeTruthy()
@@ -115,7 +135,8 @@ describe('the page area beside each item', () => {
 
   it('offers "Open page N" for a PDF, without loading it, and opens a fresh link at that page', async () => {
     api.documentDownload.mockResolvedValue(signed('application/pdf'))
-    const opened = vi.fn()
+    const tab = fakeTab()
+    const opened = vi.fn(() => tab)
     vi.stubGlobal('open', opened)
     await openReading()
     const open = await card(ALLERGY).findByRole('button', { name: 'Open page 2' })
@@ -124,9 +145,58 @@ describe('the page area beside each item', () => {
     // The button is described by its item's line, so "Open page 2" is heard with what it is for.
     expect(document.getElementById(open.getAttribute('aria-describedby')!)!.textContent).toMatch(/penicillin/i)
     await press(open)
-    await waitFor(() => expect(opened).toHaveBeenCalled())
     expect(api.documentDownload).toHaveBeenCalledTimes(2)
-    expect(opened).toHaveBeenCalledWith(`${signed('application/pdf').url}#page=2`, '_blank', 'noopener,noreferrer')
+    expect(opened).toHaveBeenCalledWith('', '_blank')
+    expect(tab.opener).toBeNull()
+    expect(tab.location.replace).toHaveBeenCalledWith(`${signed('application/pdf').url}#page=2`)
+  })
+
+  it('opens the tab in the press itself, and pressing again while it opens does nothing', async () => {
+    api.documentDownload.mockResolvedValueOnce(signed('application/pdf'))
+    const tab = fakeTab()
+    const opened = vi.fn(() => tab)
+    vi.stubGlobal('open', opened)
+    await openReading()
+    const open = await card(ALLERGY).findByRole('button', { name: 'Open page 2' })
+    let answer: (value: unknown) => void = () => {}
+    api.documentDownload.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    fireEvent.click(open)
+    // Before any answer: a browser opens a tab only in the press.
+    expect(opened).toHaveBeenCalledTimes(1)
+    expect(tab.document.body.textContent).toMatch(/^Opening the page…/)
+    expect(open.getAttribute('aria-busy')).toBe('true')
+    fireEvent.click(open); fireEvent.click(open)
+    expect(opened).toHaveBeenCalledTimes(1)
+    expect(api.documentDownload).toHaveBeenCalledTimes(2)
+    await act(async () => { answer(signed('application/pdf')) })
+    expect(tab.location.replace).toHaveBeenCalledTimes(1)
+    expect(open.getAttribute('aria-busy')).toBeNull()
+  })
+
+  it('says under the button pressed when the browser stops the tab, and asks for no download', async () => {
+    api.documentDownload.mockResolvedValue(signed('image/jpeg'))
+    vi.stubGlobal('open', vi.fn(() => null))
+    await openReading()
+    await press(await card(ALLERGY).findByRole('button', { name: 'Open the file' }))
+    expect(card(ALLERGY).getByRole('alert').textContent).toBe(TAB_BLOCKED_WORDS)
+    expect(card(AMLODIPINE).queryByRole('alert')).toBeNull()
+    expect(api.documentDownload).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes the waiting tab and says why under the button when the file can’t be opened', async () => {
+    api.documentDownload.mockResolvedValueOnce(signed('image/jpeg')).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(SOURCE_DELETED)
+    const tabs = [fakeTab(), fakeTab()]
+    let at = 0
+    vi.stubGlobal('open', vi.fn(() => tabs[at++]))
+    await openReading()
+    const open = await card(ALLERGY).findByRole('button', { name: 'Open the file' })
+    await press(open)
+    expect(card(ALLERGY).getByRole('alert').textContent).toMatch(/couldn’t be opened/)
+    expect(tabs[0]!.close).toHaveBeenCalled()
+    await press(open)
+    expect(card(ALLERGY).getByRole('alert').textContent).toBe(`${SOURCE_DELETED_WORDS}.`)
+    expect(tabs[1]!.close).toHaveBeenCalled()
+    expect(tabs[1]!.location.replace).not.toHaveBeenCalled()
   })
 
   it('says once, calmly, when the source was deleted after 7 days, and offers nothing per item', async () => {
@@ -144,6 +214,7 @@ describe('the page area beside each item', () => {
     pictures.fails = true
     await openReading()
     expect(await card(AMLODIPINE).findByRole('button', { name: 'Open the file' })).toBeTruthy()
+    expect(await card(AMLODIPINE).findByText(AREA_UNUSABLE_WORDS)).toBeTruthy()
     expect(card(AMLODIPINE).queryByRole('img')).toBeNull()
   })
 
@@ -187,6 +258,98 @@ describe('the page area beside each item', () => {
     api.documentDownload.mockResolvedValue(signed('image/png'))
     await openReading(handwrittenPage())
     expect(await card('it-00000000000000a3').findByText('Handwritten')).toBeTruthy()
+  })
+
+  it.each([['its eXIf', { before: chunk('eXIf', exif(6)) }], ['an eXIf after the picture data', { after: chunk('eXIf', exif(3)) }]])(
+    'draws nothing on a PNG its camera setting turns (%s): the outline would land on another line', async (_where, chunks) => {
+      api.documentDownload.mockResolvedValue(signed('image/png'))
+      stored.bytes = pngPage(1000, 1400, chunks)
+      await openReading()
+      expect(await card(AMLODIPINE).findByText(AREA_UNUSABLE_WORDS)).toBeTruthy()
+      expect(card(AMLODIPINE).getByRole('button', { name: 'Open the file' })).toBeTruthy()
+      expect(card(AMLODIPINE).queryByRole('img')).toBeNull()
+      expect(pictures.made).toBe(0)
+      expect(drawn).toEqual([])
+    })
+
+  it('draws nothing when the browser shows the picture at another size than it is stored', async () => {
+    api.documentDownload.mockResolvedValue(signed('image/png'))
+    Object.assign(pictures, { width: 1400, height: 1000 })
+    await openReading()
+    expect(await card(AMLODIPINE).findByText(AREA_UNUSABLE_WORDS)).toBeTruthy()
+    expect(drawn).toEqual([])
+  })
+
+  it('draws nothing when the storage doesn’t let the page read the picture: it isn’t known to be upright', async () => {
+    api.documentDownload.mockResolvedValue(signed('image/png'))
+    stored.readable = false
+    await openReading()
+    expect(await card(AMLODIPINE).findByRole('button', { name: 'Open the file' })).toBeTruthy()
+    expect(card(AMLODIPINE).queryByRole('img')).toBeNull()
+    expect(card(AMLODIPINE).queryByText(AREA_HINT, { exact: false })).toBeNull()
+    expect(pictures.made).toBe(0)
+  })
+
+  it('shows no item until what goes beside it is known, then keeps each area its size while the picture loads', async () => {
+    let link: (value: unknown) => void = () => {}, rest: () => void = () => {}
+    api.documentDownload.mockReturnValue(new Promise(resolve => { link = resolve }))
+    const page = pngPage()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream({ start(controller) {
+      controller.enqueue(page.slice(0, 40)); rest = () => { controller.enqueue(page.slice(40)); controller.close() }
+    } }))))
+    const form = await openReading()
+    expect(form.getByRole('status').textContent).toBe(PAGE_LOADING_WORDS)
+    expect(form.queryByRole('button', { name: 'Keep' })).toBeNull()
+    await act(async () => { link(signed('image/png')) })
+    expect(form.getAllByRole('button', { name: 'Keep' }).length).toBeGreaterThan(0)
+    const canvas = document.querySelector<HTMLCanvasElement>(`[data-item-id="${AMLODIPINE}"] canvas`)!
+    const size = [canvas.width, canvas.height, canvas.style.maxWidth]
+    expect(size).toEqual([570, 154, ''])
+    expect(card(AMLODIPINE).queryByRole('img')).toBeNull()
+    await act(async () => { rest() })
+    expect(await card(AMLODIPINE).findByRole('img')).toBe(canvas)
+    expect([canvas.width, canvas.height, canvas.style.maxWidth]).toEqual(size)
+  })
+
+  it('shows the items without the page when it takes too long, and what comes later changes nothing', async () => {
+    let link: (value: unknown) => void = () => {}
+    api.documentDownload.mockReturnValue(new Promise(resolve => { link = resolve }))
+    const form = await openReading()
+    const wait = PAGE_WAIT_MS + 1_000
+    expect(await form.findByText(PAGE_FAILED_WORDS, { exact: false }, { timeout: wait })).toBeTruthy()
+    expect(form.getAllByRole('button', { name: 'Keep' }).length).toBeGreaterThan(0)
+    await act(async () => { link(signed('image/png')) })
+    expect(form.queryByRole('img')).toBeNull()
+    expect(stored.reads).toBe(0)
+  }, 15_000)
+
+  it('says an item with no position on the page has none, and offers the file', async () => {
+    api.documentDownload.mockResolvedValue(signed('image/png'))
+    const payload = paperReading()
+    payload.items = payload.items.map(item => item.id === AMLODIPINE ? { ...item, box: { left: 0, top: 0, width: 1, height: 1 } } : item) as typeof payload.items
+    await openReading(payload)
+    expect(await card(AMLODIPINE).findByText(NO_POSITION_WORDS, { exact: false })).toBeTruthy()
+    expect(card(AMLODIPINE).getByRole('button', { name: 'Open the file' })).toBeTruthy()
+    expect(card(AMLODIPINE).queryByRole('img')).toBeNull()
+  })
+
+  it('with no item placed on the page, offers the file and downloads nothing until it is pressed', async () => {
+    const payload = paperReading()
+    payload.items = payload.items.map(item => ({ ...item, box: { left: 0, top: 0, width: 1, height: 1 } })) as typeof payload.items
+    await openReading(payload)
+    expect(card(AMLODIPINE).getByRole('button', { name: 'Open the file' })).toBeTruthy()
+    expect(api.documentDownload).not.toHaveBeenCalled()
+  })
+
+  it('draws each area once: typing in the form, or choosing, draws nothing again', async () => {
+    api.documentDownload.mockResolvedValue(signed('image/png'))
+    await openReading()
+    await card(AMLODIPINE).findByRole('img')
+    const before = drawn.length
+    await press(card(AMLODIPINE).getByRole('button', { name: 'Change' }))
+    const box = card(AMLODIPINE).getByLabelText('What the paper says')
+    for (const typed of ['A', 'Am', 'Aml', 'Amlo', 'Amlod']) fireEvent.change(box, { target: { value: typed } })
+    expect(drawn.length).toBe(before)
   })
 
   it('draws no area for a page whose picture was found turned by its camera setting', async () => {

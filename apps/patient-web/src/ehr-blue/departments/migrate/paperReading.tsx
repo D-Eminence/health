@@ -41,7 +41,7 @@ export interface PaperItem {
   readonly plain: string
   readonly dateAsWritten: string | null
   readonly page: number
-  /** Where the item is on its page, or null when the payload gives no usable area. */
+  /** Where the item is on its page, or null when the payload gives no usable area or the whole page (no position). */
   readonly box: PaperBox | null
   /** The lines of its page the item was read from. */
   readonly lineIds: readonly string[]
@@ -165,6 +165,15 @@ export function parseBox(value: unknown): PaperBox | null {
 }
 
 /**
+ * An item's area, or null when the reader placed it nowhere: the worker then sends the whole page (hid-system ocr-worker
+ * reading/items.ts, 'no_position'), which says nothing of where to look.
+ */
+function parsePosition(value: unknown): PaperBox | null {
+  const box = parseBox(value)
+  return box && box.left <= 0.001 && box.top <= 0.001 && box.width >= 0.999 && box.height >= 0.999 ? null : box
+}
+
+/**
  * A page's lines, as far as the review uses them (id, area, handwritten). They only place items on the page and never
  * hold an item back, so a line that is not whole is left out rather than the reading refused.
  */
@@ -205,7 +214,7 @@ function parseItem(value: unknown): PaperItem | null {
   // Where the item is only places it on the page: an area or line list that is not whole is none, never a refusal.
   const lineIds = Array.isArray(value.lineIds) ? value.lineIds.filter((line): line is string => typeof line === 'string') : []
   return {
-    id, kind: kind as PaperItemKind, asWritten, plain, dateAsWritten, page, box: parseBox(value.box), lineIds, confidence, checkReason,
+    id, kind: kind as PaperItemKind, asWritten, plain, dateAsWritten, page, box: parsePosition(value.box), lineIds, confidence, checkReason,
     fields: isRecord(value.fields) ? value.fields : {}, prescription,
   }
 }

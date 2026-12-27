@@ -934,6 +934,15 @@
   min-width: 0;
 }
 
+/* Everything after "Loading the page…": out of the layout's way, and not shown while the check waits (ocrSteps.tsx). */
+.hid-ehr .hid-ehr-dept-migrate-check-rest {
+  display: contents;
+}
+
+.hid-ehr .hid-ehr-dept-migrate-check-rest[hidden] {
+  display: none;
+}
+
 /* The part of the page an item was read from (pageArea.tsx), under its line: never wider than the card. */
 .hid-ehr .hid-ehr-dept-migrate-area {
   display: grid;
@@ -958,8 +967,27 @@
   margin: 0;
 }
 
+/* The canvas's own width and height give the frame its shape before the picture arrives, so nothing moves when it does. */
+.hid-ehr .hid-ehr-dept-migrate-area-frame {
+  position: relative;
+  width: 100%;
+}
+
+.hid-ehr .hid-ehr-dept-migrate-area-state {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 0 8px;
+  color: var(--ehr-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 .hid-ehr .hid-ehr-dept-migrate-area-picture {
   display: block;
+  box-sizing: border-box;
   width: 100%;
   height: auto;
   border: 1px solid var(--ehr-line-strong);

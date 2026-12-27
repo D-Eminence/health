@@ -97,3 +97,58 @@ export async function uploadPresignedObject(options: PresignedUploadOptions): Pr
       code: 'UPLOAD_FAILED', retryable: false,
     })
 }
+
+export interface SignedObjectOptions {
+  readonly url: string
+  /** Called once, with the first `headBytes` bytes or more, before the rest has arrived. Its refusal stops the read. */
+  readonly headBytes: number
+  readonly onHead: (head: Uint8Array) => void
+  /** See SignedStorageUrlOptions: true only in a local environment. */
+  readonly allowLocalHttp?: boolean
+  readonly signal?: AbortSignal
+  readonly fetchImpl?: typeof fetch
+}
+
+/** What a stored object that can't be read says: nothing about links, storage or signing. */
+const READ_FAILED = 'We couldn’t open this document. Please try again.'
+
+/**
+ * The bytes of a stored object at its signed link, read into memory: no Health ID cookies, nothing kept by the browser,
+ * no referrer, no redirect followed. The storage must allow the page's origin to read it (the bucket's CORS); where it
+ * doesn't, the browser gives no bytes and this refuses, as for any other failure.
+ */
+export async function readSignedObject(options: SignedObjectOptions): Promise<Uint8Array<ArrayBuffer>> {
+  const url = assertSignedStorageUrl(options.url, { allowLocalHttp: options.allowLocalHttp, message: READ_FAILED })
+  const refused = (code: string, status = 0, cause?: unknown) => new HidApiError(status, READ_FAILED, { code, retryable: false, cause })
+  const parts: Uint8Array[] = []
+  let size = 0
+  let headGiven = false
+  const joined = () => {
+    const bytes = new Uint8Array(size)
+    let at = 0
+    for (const part of parts) { bytes.set(part, at); at += part.length }
+    return bytes
+  }
+  try {
+    const response = await (options.fetchImpl ?? globalThis.fetch)(url.toString(), {
+      method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer', signal: options.signal,
+    })
+    if (!response.ok || !response.body) throw refused('STORAGE_READ_FAILED', response.status)
+    const reader = response.body.getReader()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      parts.push(value)
+      size += value.length
+      if (!headGiven && size >= options.headBytes) {
+        headGiven = true
+        try { options.onHead(joined()) } catch (error) { void reader.cancel().catch(() => {}); throw error }
+      }
+    }
+  } catch (cause) {
+    if (cause instanceof HidApiError) throw cause
+    throw refused(options.signal?.aborted ? 'REQUEST_CANCELLED' : 'NETWORK_ERROR', 0, cause)
+  }
+  if (!headGiven) throw refused('STORAGE_READ_FAILED')
+  return joined()
+}

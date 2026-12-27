@@ -81,6 +81,14 @@ describe('where an item is on its page', () => {
     expect(reading.items[0]).toMatchObject({ box: null, lineIds: [] })
   })
 
+  it('takes the whole page as no position: it is what the worker sends when it could not place an item', () => {
+    const payload = paperReading()
+    payload.items = payload.items.map((item, at) => at === 0 ? { ...item, box: { left: 0, top: 0, width: 1, height: 1 } } : item) as typeof payload.items
+    const reading = parsePaperReading(payload) as PaperReading
+    expect(reading.items[0]).toMatchObject({ box: null, lineIds: ['p1-l3'] })
+    expect(reading.items[1]!.box).not.toBeNull()
+  })
+
   it('says an item was handwritten when a line it was read from is', () => {
     const handwritten = parsePaperReading(handwrittenPage()) as PaperReading
     expect(itemHandwritten(handwritten, handwritten.items[0]!)).toBe(true)

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { assertSignedStorageUrl, plainErrorText } from '@hid/http'
+import { assertSignedStorageUrl, plainErrorText, readSignedObject } from '@hid/http'
 import { EhrButton } from '@hid/ui/ehr'
 import { staffApi } from '../../../staff/api'
 import { getEnvironment } from '../../../staff/env'
 import { staffSessionGeneration, untilStaffSessionReady } from '../../../staff/session'
 import { SOURCE_DELETED_WORDS, isSourceDeleted } from '../../../documentSource'
 import type { PaperBox, PaperItem } from './paperReading'
+import { PNG_HEAD_BYTES, pngIsUpright, pngSize } from './pngUpright'
 
 /*
  * The part of the page an item was read from, shown beside the item while it is checked, so the reviewer compares the
@@ -13,14 +14,23 @@ import type { PaperBox, PaperItem } from './paperReading'
  * download answers a signed storage link for this account, checked by EHR as any download is (hid-system ehr-api
  * document.service.ts createDownload; it is served with Cache-Control private, no-store). In the browser only:
  *
- * - A PNG picture is loaded once per check into the page's memory and each item's area is drawn from it onto a canvas,
- *   outlined. Nothing is kept in the browser's storage, uploaded or sent on.
+ * - A PNG picture is read once per check into the page's memory and each item's area is drawn from it onto a canvas,
+ *   outlined. Nothing is kept in the browser's storage, uploaded or sent on. It is drawn only when it is KNOWN to stand
+ *   as it was read (pngUpright.ts), so its bytes must be readable here: where the document storage's CORS doesn't allow
+ *   that, no area is drawn and each item offers "Open the file" instead.
  * - A JPEG or TIFF is not drawn: it can carry a camera orientation setting that the browser applies and the reading's
  *   areas may not, and the reading does not yet say how each page was turned, so an area could point at the wrong part of
  *   the page. Each item offers "Open the file" instead.
  * - A PDF is not drawn here (the app has no PDF renderer): each item offers "Open page N", which opens the file at that
  *   page in a tab of its own, as "Open file" does.
  * - A source deleted after 7 days (hid-system 0112) says so once, calmly, and nothing else is asked of it.
+ *
+ * No button moves under a finger. The check waits, for PAGE_WAIT_MS at most, until it is known what will be beside each
+ * item: which kind of file it is and, for a PNG, its size from its first bytes. Only then is it shown, with the space of
+ * every area already the size it will be drawn at, so the picture arriving later moves nothing.
+ *
+ * Asking for the page records "Downloaded a document" in the facility's audit log, truthfully: the file was handed to
+ * this account. So it is asked for once per document while the check is open, never again for another of its readings.
  */
 
 /** The link's media type as the signer set it (the response-content-type of an S3 link), in lower case, or ''. */
@@ -87,19 +97,32 @@ export function areaCrop(box: PaperBox, pictureWidth: number, pictureHeight: num
 
 /** The page as the check shows it, once asked for. */
 export type PageView =
+  /** Not known yet what will be beside each item: the check waits. */
   | { readonly state: 'loading' }
-  /** A picture, loaded into the page's memory only. */
-  | { readonly state: 'picture'; readonly picture: HTMLImageElement }
+  /**
+   * A PNG of a known size, so each item's area has its place. Its picture, in the page's memory only, comes after: null
+   * while it loads, 'unusable' when the browser can't show it or it isn't known to stand as it was read.
+   */
+  | { readonly state: 'picture'; readonly width: number; readonly height: number; readonly picture: HTMLImageElement | null | 'unusable' }
   | { readonly state: 'pdf' }
-  /** A file not drawn here (a JPEG or TIFF, or a picture the browser can't show): it can still be opened in a tab of its own. */
+  /** A file not drawn here (a JPEG or TIFF, or one the page can't read): it can still be opened in a tab of its own. */
   | { readonly state: 'file' }
   | { readonly state: 'deleted' }
   | { readonly state: 'failed' }
+
+/** The longest the check waits to know what the page is; then it is shown without it, with Try again. */
+export const PAGE_WAIT_MS = 6_000
 
 /** What the check says, once, about the page: null when the areas show beside the items. */
 export const PAGE_FAILED_WORDS = 'The page couldn’t be shown here. Compare each item with the paper.'
 export const PAGE_DELETED_WORDS = `${SOURCE_DELETED_WORDS}. Compare each item with the paper.`
 export const PAGE_LOADING_WORDS = 'Loading the page…'
+/** In an area's place when the picture can't be used after all. */
+export const AREA_UNUSABLE_WORDS = 'Can’t be shown here'
+/** Under the button when the browser stops the new tab, before anything is asked for. */
+export const TAB_BLOCKED_WORDS = 'Your browser stopped the new tab. Allow pop-ups for this site, then try again.'
+/** For an item the reader placed on no part of its page. */
+export const NO_POSITION_WORDS = 'The reader couldn’t say where on the page.'
 /** Said under each area: the area is a guide to where to look on the paper, not the record. */
 export const AREA_HINT = 'Where this was read on the page.'
 
@@ -111,16 +134,41 @@ async function documentLink(facilityId: string, documentId: string): Promise<URL
     code: 'INVALID_DOWNLOAD_URL', message: 'The page couldn’t be shown.' })
 }
 
-/** The picture at a link, loaded by the browser as any image is (no CORS read, no referrer), or null when it can't show it. */
-function loadPicture(url: URL): Promise<HTMLImageElement | null> {
-  return new Promise(resolve => {
-    const picture = new Image()
-    picture.decoding = 'async'
-    picture.referrerPolicy = 'no-referrer'
-    picture.onload = () => resolve(picture.naturalWidth > 0 && picture.naturalHeight > 0 ? picture : null)
-    picture.onerror = () => resolve(null)
-    picture.src = url.href
-  })
+/** A PNG's bytes as a picture, or 'unusable' when the browser can't show it or it isn't known to stand as it was read. */
+async function uprightPicture(bytes: Uint8Array<ArrayBuffer>, width: number, height: number): Promise<HTMLImageElement | 'unusable'> {
+  if (!pngIsUpright(bytes)) return 'unusable'
+  const address = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }))
+  try {
+    return await new Promise(resolve => {
+      const picture = new Image()
+      picture.decoding = 'async'
+      // The browser's own size must be the stored one too: a picture it turned on its side is never drawn.
+      picture.onload = () => resolve(picture.naturalWidth === width && picture.naturalHeight === height ? picture : 'unusable')
+      picture.onerror = () => resolve('unusable')
+      picture.src = address
+    })
+  } finally { URL.revokeObjectURL(address) }
+}
+
+/** The new tab while its link is asked for: a line saying what is coming, on a page of our own. */
+function openWaitingTab(): Window | null {
+  let tab: Window | null = null
+  try { tab = window.open('', '_blank') } catch { tab = null }
+  if (!tab) return null
+  try {
+    tab.opener = null
+    tab.document.title = 'Opening the page'
+    const line = tab.document.createElement('p')
+    // Some phones save a PDF instead of showing it, and this line then stays.
+    line.textContent = 'Opening the page… If it doesn’t show here, look in your downloads.'
+    line.setAttribute('style', 'margin:48px auto;max-width:28rem;padding:0 16px;font:500 17px/1.5 system-ui,-apple-system,sans-serif;text-align:center')
+    tab.document.body.replaceChildren(line)
+  } catch { /* A tab this page may not write to still gets the file. */ }
+  return tab
+}
+
+function closeTab(tab: Window) {
+  try { if (!tab.closed) tab.close() } catch { /* already gone */ }
 }
 
 /**
@@ -130,67 +178,99 @@ function loadPicture(url: URL): Promise<HTMLImageElement | null> {
 export function usePageView(facilityId: string, documentId: string | null | undefined, wanted: boolean) {
   const [view, setView] = useState<PageView | null>(null)
   const [reads, setReads] = useState(0)
-  const [openError, setOpenError] = useState('')
+  // Once asked for, the page stays: choosing another reading of the same document doesn't download it again.
+  const [asked, setAsked] = useState(wanted)
+  if (wanted && !asked) setAsked(true)
   useEffect(() => {
-    if (!wanted || !documentId) { setView(null); return }
+    if (!asked || !documentId) { setView(null); return }
     let active = true
+    const stop = new AbortController()
     const sentIn = staffSessionGeneration()
     const current = () => active && staffSessionGeneration() === sentIn
-    const settle = (next: PageView) => { if (current()) setView(next) }
+    const settle = (next: PageView) => {
+      if (!current()) return
+      clearTimeout(waiting)
+      setView(next)
+    }
+    // Too long, or an answer for a session that has changed: the check is shown without the page.
+    const waiting = setTimeout(() => { active = false; stop.abort(); setView({ state: 'failed' }) }, PAGE_WAIT_MS)
     setView({ state: 'loading' })
     void (async () => {
+      let url: URL | null
+      try { url = await documentLink(facilityId, documentId) } catch { settle({ state: 'failed' }); return }
+      // A link that arrives after the check closed or the session changed is not used at all.
+      if (!current()) return
+      if (!url) { settle({ state: 'deleted' }); return }
+      if (linkIsPdf(url)) { settle({ state: 'pdf' }); return }
+      if (!linkIsDrawable(url)) { settle({ state: 'file' }); return }
+      let size: { readonly width: number; readonly height: number } | null = null
       try {
-        const url = await documentLink(facilityId, documentId)
-        // A link that arrives after the check closed or the session changed is not used at all.
-        if (!current()) return
-        if (!url) { settle({ state: 'deleted' }); return }
-        if (linkIsPdf(url)) { settle({ state: 'pdf' }); return }
-        if (!linkIsDrawable(url)) { settle({ state: 'file' }); return }
-        const picture = await loadPicture(url)
-        settle(picture ? { state: 'picture', picture } : { state: 'file' })
-      } catch { settle({ state: 'failed' }) }
+        const bytes = await readSignedObject({
+          url: url.href, headBytes: PNG_HEAD_BYTES, signal: stop.signal, allowLocalHttp: getEnvironment().name === 'local',
+          onHead: head => {
+            size = pngSize(head)
+            if (!size) throw new Error('not a PNG')
+            settle({ state: 'picture', ...size, picture: null })
+          },
+        })
+        const { width, height } = size!
+        const picture = await uprightPicture(bytes, width, height)
+        settle({ state: 'picture', width, height, picture })
+      } catch { settle(size ? { state: 'picture', ...(size as { width: number; height: number }), picture: 'unusable' } : { state: 'file' }) }
     })()
-    return () => { active = false }
-  }, [facilityId, documentId, wanted, reads])
-  const open = useCallback(async (page: number) => {
-    if (!documentId) return
-    setOpenError('')
+    return () => { active = false; clearTimeout(waiting); stop.abort() }
+  }, [facilityId, documentId, asked, reads])
+  /** Opens the file at a page, from the press itself. Answers what to say under the button, or '' once it opened. */
+  const open = useCallback(async (page: number): Promise<string> => {
+    if (!documentId) return ''
+    // The tab opens in the press, as a browser opens one only then, and gets its link after (print/printPaper.ts does
+    // the same). A stopped tab is known at once, before a download is asked for and recorded.
+    const tab = openWaitingTab()
+    if (!tab) return TAB_BLOCKED_WORDS
+    const leave = () => closeTab(tab)
+    window.addEventListener('pagehide', leave)
     const sentIn = staffSessionGeneration()
     try {
       // A link lasts a minute, so each opening asks for its own.
       const url = await documentLink(facilityId, documentId)
-      if (!url) { setView({ state: 'deleted' }); return }
+      if (!url) { closeTab(tab); return `${SOURCE_DELETED_WORDS}.` }
       await untilStaffSessionReady(sentIn)
-      window.open(pageHref(url, page), '_blank', 'noopener,noreferrer')
-    } catch (caught) { setOpenError(plainErrorText(caught, 'The page couldn’t be opened.', { audience: 'facility' })) }
+      if (!tab.closed) tab.location.replace(pageHref(url, page))
+      return ''
+    } catch (caught) {
+      closeTab(tab)
+      return plainErrorText(caught, 'The page couldn’t be opened.', { audience: 'facility' })
+    } finally { window.removeEventListener('pagehide', leave) }
   }, [facilityId, documentId])
-  return { view, retry: () => setReads(value => value + 1), open, openError }
+  return {
+    view, open,
+    /** Whether the check is still to wait: what will be beside each item isn't known yet. */
+    waiting: asked && !!documentId && (view === null || view.state === 'loading'),
+    retry: () => { setView({ state: 'loading' }); setReads(value => value + 1) },
+  }
 }
 
-/** The once-only line above the items about the page: loading, deleted, or not shown here. Nothing once areas show. */
-export function PageViewNotice({ view, onRetry, openError }: {
-  readonly view: PageView | null; readonly onRetry: () => void; readonly openError: string
+/** The once-only line above the items about the page: deleted, or not shown here. Nothing once areas show. */
+export function PageViewNotice({ view, onRetry }: { readonly view: PageView | null; readonly onRetry: () => void }) {
+  if (view?.state === 'deleted') return <p className="hid-ehr-dept-muted" role="note">{PAGE_DELETED_WORDS}</p>
+  if (view?.state === 'failed') return <p className="hid-ehr-dept-muted" role="note">
+    {PAGE_FAILED_WORDS} <EhrButton size="sm" variant="secondary" onClick={onRetry}>Try again</EhrButton>
+  </p>
+  return null
+}
+
+/** An item's area drawn from the picture, scaled to fit, with the item's own area outlined. Its size never waits for the picture. */
+function AreaPicture({ picture, crop, label }: {
+  readonly picture: HTMLImageElement | null | 'unusable'; readonly crop: AreaCrop; readonly label: string
 }) {
-  if (!view && !openError) return null
-  return <>
-    {view?.state === 'loading' && <p className="hid-ehr-dept-muted" role="status">{PAGE_LOADING_WORDS}</p>}
-    {view?.state === 'deleted' && <p className="hid-ehr-dept-muted" role="note">{PAGE_DELETED_WORDS}</p>}
-    {view?.state === 'failed' && <p className="hid-ehr-dept-muted" role="note">
-      {PAGE_FAILED_WORDS} <EhrButton size="sm" variant="secondary" onClick={onRetry}>Try again</EhrButton>
-    </p>}
-    {openError && <p className="hid-ehr-error" role="alert">{openError}</p>}
-  </>
-}
-
-/** An item's area drawn from the picture, scaled to fit, with the item's own area outlined. */
-function AreaPicture({ picture, crop, label }: { readonly picture: HTMLImageElement; readonly crop: AreaCrop; readonly label: string }) {
   const canvas = useRef<HTMLCanvasElement>(null)
+  const ready = picture !== null && picture !== 'unusable'
   useEffect(() => {
-    const context = canvas.current?.getContext('2d')
+    const context = ready ? canvas.current?.getContext('2d') : null
     if (!context) return
     const scale = crop.width / crop.sw
     context.clearRect(0, 0, crop.width, crop.height)
-    context.drawImage(picture, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, crop.width, crop.height)
+    context.drawImage(picture as HTMLImageElement, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, crop.width, crop.height)
     context.lineWidth = 2
     context.strokeStyle = '#b54708' // --ehr-warning-600: the caution colour, readable on white paper
     // The outline sits just outside the item's area, inside the canvas, so it never covers the writing.
@@ -198,39 +278,71 @@ function AreaPicture({ picture, crop, label }: { readonly picture: HTMLImageElem
     const right = Math.min(crop.width - 1, (crop.outline.x + crop.outline.w) * scale + 2)
     const bottom = Math.min(crop.height - 1, (crop.outline.y + crop.outline.h) * scale + 2)
     context.strokeRect(left, top, right - left, bottom - top)
-  }, [picture, crop])
-  return <canvas ref={canvas} className="hid-ehr-dept-migrate-area-picture" role="img" aria-label={label} width={crop.width} height={crop.height}
-    style={{ maxWidth: `${crop.width}px` }} />
+  }, [picture, ready, crop])
+  return <div className="hid-ehr-dept-migrate-area-frame" style={{ maxWidth: `${crop.width}px` }}>
+    <canvas ref={canvas} className="hid-ehr-dept-migrate-area-picture" width={crop.width} height={crop.height}
+      {...(ready ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })} />
+    {!ready && <span className="hid-ehr-dept-migrate-area-state">{picture === null ? PAGE_LOADING_WORDS : AREA_UNUSABLE_WORDS}</span>}
+  </div>
+}
+
+/** Opens the file in a tab of its own: busy until it has, so more presses do nothing, and any refusal is said under it. */
+function OpenPage({ label, hint, nameId, onOpen }: {
+  readonly label: string; readonly hint: string; readonly nameId: string; readonly onOpen: () => Promise<string>
+}) {
+  const [refused, setRefused] = useState('')
+  async function open() {
+    setRefused('')
+    setRefused(await onOpen())
+  }
+  return <>
+    <div className="hid-ehr-dept-migrate-area-open">
+      {/* The button marks itself busy until the promise settles. */}
+      <EhrButton size="sm" variant="secondary" aria-describedby={nameId} onClick={open}>{label}</EhrButton>
+      <span className="hid-ehr-hint">{hint}</span>
+    </div>
+    {refused && <p className="hid-ehr-error" role="alert">{refused}</p>}
+  </>
 }
 
 /**
- * Beside an item: the part of the page it was read from, or "Open page N" for a PDF (or "Open the file" for a picture
- * the browser can't show, or an item past the picture's one page), and "Handwritten" when its lines were. Nothing for a
- * page that is loading, deleted or failed: that is said once above the items (PageViewNotice).
+ * Beside an item: "Handwritten" when its lines were; the part of the page it was read from; and the file to open in a tab
+ * of its own, at its page for a PDF. An item with no part of the page to draw (a JPEG, another page than the picture's
+ * one, or an item the reader placed nowhere) has only the file. Nothing to open for a page that was deleted or couldn't
+ * be fetched: that is said once above the items (PageViewNotice).
  */
-export function ItemPageArea({ item, handwritten, view, nameId, turned = false, onOpen }: {
+export function ItemPageArea({ item, handwritten, view, nameId, turned = false, canOpen = false, onOpen }: {
   readonly item: PaperItem; readonly handwritten: boolean; readonly view: PageView | null; readonly nameId: string
   /** The page's picture is turned by its camera setting (PaperReading.turnedPages): its area is not drawn. */
   readonly turned?: boolean
-  readonly onOpen: (page: number) => void
+  /** The file can be opened though the page was not asked for: the reader placed no item on it. */
+  readonly canOpen?: boolean
+  /** Opens the file at a page; answers what to say under the button, or ''. */
+  readonly onOpen: (page: number) => Promise<string>
 }) {
-  // A picture is one page: an item on another page, or on a turned picture, is opened rather than drawn. Worked out once
-  // per picture and area, so typing elsewhere on the form doesn't draw it again.
-  const crop = useMemo(() => view?.state === 'picture' && item.box && item.page === 1 && !turned
-    ? areaCrop(item.box, view.picture.naturalWidth, view.picture.naturalHeight) : null, [view, item.box, item.page, turned])
+  // A picture is one page: an item on another page, or on a turned picture, is opened rather than drawn. Worked out from
+  // the numbers alone, so the picture arriving, or typing on the form, neither moves an area nor draws it again.
+  const { left, top, width: across, height: down } = item.box ?? { left: 0, top: 0, width: 0, height: 0 }
+  const shown = view?.state === 'picture' && item.page === 1 && !turned ? view : null
+  const pictureWidth = shown?.width ?? 0, pictureHeight = shown?.height ?? 0
+  const crop = useMemo(() => areaCrop({ left, top, width: across, height: down }, pictureWidth, pictureHeight),
+    [left, top, across, down, pictureWidth, pictureHeight])
   const opens = view?.state === 'pdf' ? `Open page ${item.page}`
-    : (view?.state === 'file' || (view?.state === 'picture' && !crop)) ? 'Open the file' : null
-  if (!handwritten && !crop && !opens) return null
+    : view?.state === 'file' || view?.state === 'picture' || (!view && canOpen) ? 'Open the file' : null
+  if (!handwritten && !opens) return null
   const where = `Page ${item.page}`
+  const hint = [
+    !crop && opens === 'Open the file' && `${where}.`,
+    !item.box && NO_POSITION_WORDS,
+    'It opens in a new tab.',
+  ].filter(Boolean).join(' ')
   return <div className="hid-ehr-dept-migrate-area">
     {handwritten && <span className="hid-ehr-dept-migrate-area-tag">Handwritten</span>}
-    {crop && view?.state === 'picture' && <figure className="hid-ehr-dept-migrate-area-figure">
-      <AreaPicture picture={view.picture} crop={crop} label={`${where}: the part of the page this item was read from, outlined`} />
-      <figcaption className="hid-ehr-hint">{`${AREA_HINT} ${where}.`}</figcaption>
+    {crop && shown && <figure className="hid-ehr-dept-migrate-area-figure">
+      <AreaPicture picture={shown.picture} crop={crop} label={`${where}: the part of the page this item was read from, outlined`} />
+      {/* Hidden, not taken away, when there is no picture for it to be about: it keeps its lines, so nothing moves. */}
+      <figcaption className="hid-ehr-hint" style={shown.picture === 'unusable' ? { visibility: 'hidden' } : undefined}>{`${AREA_HINT} ${where}.`}</figcaption>
     </figure>}
-    {opens && <div className="hid-ehr-dept-migrate-area-open">
-      <EhrButton size="sm" variant="secondary" aria-describedby={nameId} onClick={() => onOpen(item.page)}>{opens}</EhrButton>
-      <span className="hid-ehr-hint">{opens === 'Open the file' ? `${where}. It opens in a new tab.` : 'It opens in a new tab.'}</span>
-    </div>}
+    {opens && <OpenPage label={opens} hint={hint} nameId={nameId} onOpen={() => onOpen(item.page)} />}
   </div>
 }

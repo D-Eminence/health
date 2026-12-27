@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { isHidApiError } from '@hid/http'
 import { EhrBadge, EhrButton, EhrField, EhrInput, EhrSelect, EhrTextarea, type EhrBadgeTone } from '@hid/ui/ehr'
 import {
@@ -14,7 +14,7 @@ import { SERVICE_AUTH_UNAVAILABLE, errorText } from '../parts/errors'
 import { birthDateText, dateText } from '../parts/format'
 import { FLAG_WORDS } from '../laboratory/labText'
 import { ItemCheck, ItemLineText, UnreadableLines, isUnreadable, itemHandwritten, itemLine, parsePaperReading, type PaperItem } from './paperReading'
-import { ItemPageArea, PageViewNotice, usePageView, type PageView } from './pageArea'
+import { ItemPageArea, PAGE_LOADING_WORDS, PageViewNotice, usePageView, type PageView } from './pageArea'
 import { READING_DELETED, readingDeleted } from './readingDeleted'
 import {
   SAVE_AS_WORDS, buildRejection, buildValidation, initialDecisions, notSavedLines, validationProblems, itemCardId, itemResultId, keptText, itemTestId, itemTextId, labResult, labTest,
@@ -132,6 +132,10 @@ const SAVE_AS_HINTS: Readonly<Record<SaveAs, string>> = {
   PHARMACY: 'Only the medicines you keep are added to the patient’s past medicines. Everything else stays with the document.',
 }
 
+/** While the check waits to know what goes beside each item; and the items, which take focus once a retry is answered. */
+const PAGE_WAIT_ID = 'ocr-review-page-wait'
+const ITEMS_ID = 'ocr-review-items'
+
 /** The summary over Save that takes focus when a check cannot be saved yet (NotSavedSummary). */
 export const NOT_SAVED_ID = 'ocr-review-not-saved'
 /** Over Save, when a check was not saved: "Not saved yet." and every thing still to fix. It takes focus. */
@@ -159,7 +163,7 @@ function ReviewItemCard({ item, index, decision, problem, onChange, learning = f
   readonly item: PaperItem; readonly index: number; readonly decision: ItemDecision; readonly problem: FieldProblem | null
   readonly onChange: (decision: ItemDecision) => void
   /** The page beside the item: where it was read, whether by hand, and how to open its page (pageArea.tsx). */
-  readonly page: { readonly view: PageView | null; readonly handwritten: boolean; readonly turned: boolean; readonly onOpen: (page: number) => void }
+  readonly page: { readonly view: PageView | null; readonly handwritten: boolean; readonly turned: boolean; readonly canOpen: boolean; readonly onOpen: (page: number) => Promise<string> }
   /** Migrate learning, only while the backend serves it: reasons, the medicine form, and saying the card was seen. */
   readonly learning?: boolean; readonly onSeen?: (itemId: string, element: HTMLElement | null) => (() => void) | undefined
 }) {
@@ -190,7 +194,7 @@ function ReviewItemCard({ item, index, decision, problem, onChange, learning = f
         <span className={stateSeen ? 'hid-ehr-dept-muted' : 'hid-ehr-sr-only'}>{state}</span>
       </div>
       {showSaved && <span className="hid-ehr-dept-muted">{`Keep saves: ${saved}`}</span>}
-      <ItemPageArea item={item} handwritten={page.handwritten} view={page.view} nameId={nameId} turned={page.turned} onOpen={page.onOpen} />
+      <ItemPageArea item={item} handwritten={page.handwritten} view={page.view} nameId={nameId} turned={page.turned} canOpen={page.canOpen} onOpen={page.onOpen} />
       {cardError && <p id={`${cardId}-error`} className="hid-ehr-error">{cardError}</p>}
       {decision.choice === 'change' && (learning && item.kind === 'medicine'
         ? <MedicineChange item={item} index={index} decision={decision} problem={problem} onChange={onChange} />
@@ -274,9 +278,10 @@ export function ReviewForm({ facilityId, job, extractions, disposition, permissi
   const ordered = [...extractions].sort((a, b) => a.version - b.version)
   const [extractionId, setExtractionId] = useState(newestOf(extractions)?.id ?? '')
   const selected = extractions.find(item => item.id === extractionId) ?? newestOf(extractions)
-  const reading = readingOf(selected)
+  // Parsed once per reading, not on every key typed: the items' areas are drawn from it.
+  const reading = useMemo(() => readingOf(selected), [selected])
   const deleted = !!selected && readingDeleted(selected)
-  const items = reviewItems(reading)
+  const items = useMemo(() => reviewItems(reading), [reading])
   const canAttachNote = !!job.patientId && permissions.includes('ehr.encounter.read')
   const offered = offeredDomains(reading, canAttachNote)
   const [decisions, setDecisions] = useState<Record<string, ItemDecision>>(() => initialDecisions(items))
@@ -305,7 +310,17 @@ export function ReviewForm({ facilityId, job, extractions, disposition, permissi
   const canSeePage = permissions.includes('ehr.document.read') || permissions.includes('ehr.document.read-own')
   const pageWanted = validating && canSeePage && items.some(item => !isUnreadable(item) && item.box !== null)
   const pageView = usePageView(facilityId, job.documentId, pageWanted)
-  const openPage = (at: number) => { void pageView.open(at) }
+  // An item the reader placed nowhere still has its lines: the file can be opened for it, with nothing asked for before.
+  const canOpenFile = canSeePage && !!job.documentId
+
+  // Try again hides the check while the page is asked for; focus waits on the line that says so, then goes to the items.
+  const retried = useRef(false)
+  const retryPage = () => { retried.current = true; pageView.retry(); focus(PAGE_WAIT_ID) }
+  useLayoutEffect(() => {
+    if (pageView.waiting || !retried.current) return
+    retried.current = false
+    focus(ITEMS_ID, true)
+  }, [pageView.waiting, focus])
 
   function chooseExtraction(id: string) {
     const next = extractions.find(item => item.id === id)
@@ -372,17 +387,21 @@ export function ReviewForm({ facilityId, job, extractions, disposition, permissi
         {ordered.map((item, at) => <option key={item.id} value={item.id}>{`Reading ${at + 1} of ${ordered.length}${at === ordered.length - 1 ? ' (newest)' : ''}`}</option>)}
       </EhrSelect>
     </EhrField>}
+    {pageView.waiting && <p id={PAGE_WAIT_ID} tabIndex={-1} className="hid-ehr-dept-muted" role="status">{PAGE_LOADING_WORDS}</p>}
+    {/* Hidden, never taken away, while what goes beside each item isn't known: nothing typed is lost, and no button moves once shown. */}
+    <div className="hid-ehr-dept-migrate-check-rest" hidden={pageView.waiting}>
     {items.length > unreadable
       ? <>
         <p className="hid-ehr-dept-muted">Look at each item against the paper. Keep it, change it, or remove it.</p>
         {undecided > 0 && <p className="hid-ehr-dept-muted" role="note">{`${undecided} ${undecided === 1 ? 'item needs' : 'items need'} your choice before you can save.`}</p>}
-        <PageViewNotice view={pageView.view} onRetry={pageView.retry} openError={pageView.openError} />
-        <ul className="hid-ehr-dept-migrate-check">
+        <PageViewNotice view={pageView.view} onRetry={retryPage} />
+        <ul id={ITEMS_ID} tabIndex={-1} aria-label="Items read from the paper" className="hid-ehr-dept-migrate-check">
           {/* Each card keeps its place among all the items read, the place buildValidation names it by. */}
           {items.map((item, index) => isUnreadable(item) ? null : <ReviewItemCard key={`${selected?.id}-${item.id}`} item={item} index={index}
             decision={decisions[item.id] ?? { choice: null, text: readingLine(item) }} problem={problem}
             onChange={decision => { setDecisions(current => ({ ...current, [item.id]: decision })); setProblem(null) }}
-            page={{ view: pageView.view, handwritten: !!reading && itemHandwritten(reading, item), turned: !!reading?.turnedPages.includes(item.page), onOpen: openPage }}
+            page={{ view: pageView.view, handwritten: !!reading && itemHandwritten(reading, item), turned: !!reading?.turnedPages.includes(item.page),
+              canOpen: canOpenFile && item.lineIds.length > 0, onOpen: pageView.open }}
             {...(learning ? { learning, onSeen: seen.watch } : {})} />)}
         </ul>
       </>
@@ -430,6 +449,7 @@ export function ReviewForm({ facilityId, job, extractions, disposition, permissi
           </>)}
     {reasonField}
     {actions}
+    </div>
   </form>
 }
 
