@@ -7,7 +7,7 @@
 import { CSRF, EXPECTED_404, configure, notServed, respond, workspaceFor } from './routes.mjs'
 
 const params = new URLSearchParams(window.location.search)
-configure({ facility: params.get('facility') === 'classic' ? 'classic' : 'blue' })
+configure({ facility: params.get('facility') === 'classic' ? 'classic' : params.get('facility') === 'outreach' ? 'outreach' : 'blue' })
 // ?product=lab|pharmacy|outreach shows the provider workspace as that product alone (ehr-blue/frame/product.ts).
 const PRODUCTS = ['ehr', 'lab', 'pharmacy', 'outreach']
 const product = PRODUCTS.includes(params.get('product') ?? '') ? params.get('product') : 'ehr'
@@ -61,7 +61,8 @@ window.fetch = async (input, init = {}) => {
       body = text ? JSON.parse(text) : undefined
     } catch { body = undefined }
   }
-  const hit = respond(method, path, workspace, { body, query: url.searchParams })
+  const requestHeaders = new Headers(init.headers ?? (input instanceof Request ? input.headers : undefined))
+  const hit = respond(method, path, workspace, { body, query: url.searchParams, headers: requestHeaders })
   if (hit && workspace === 'patient' && method === 'GET' && path === '/identity/me' && hit.body) hit.body = { ...hit.body, hasPhoto: previewPhoto !== null }
   if (!hit) {
     const key = `${method} ${path}`

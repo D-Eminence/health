@@ -1,9 +1,13 @@
-import { useCallback, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { isHidApiError } from '@hid/http'
-import { adminApi, type AdminActor, type CursorPage, type PlatformOverview } from './api'
+import { adminApi, type ActivityDays, type AdminActor, type CursorPage, type OperationsHealth, type PlatformActivity, type PlatformOverview } from './api'
+import { CareSection, MigrateAskSection, PeopleSection, PeriodSwitch, RecentSignupsSection, RecentUploadsSection,
+  SystemHealthSection, WebVisitsSection, type Optional } from './Activity'
+import { SYSTEM_HEALTH_PATH, healthAttention } from './SystemHealth'
+import { ACTIONABLE_REFUSALS } from './problems'
 import { canOpen, navigationItemFor } from './navigation'
 import { has, useResource, type Resource } from './ui'
-import { Blocks, Building2, ChevronRight, CircleCheck, ClipboardCheck, FileCheck2, Megaphone, RefreshCw, ScanFace, Stethoscope, TriangleAlert, Users } from 'lucide-react'
+import { Activity, Blocks, Building2, CalendarClock, ChevronRight, CircleCheck, ClipboardCheck, DatabaseBackup, FileCheck2, Megaphone, RefreshCw, ScanFace, ShieldAlert, Stethoscope, TriangleAlert, Users } from 'lucide-react'
 import { Alert, Badge, Button, Card, IconChip, ListRow, PageHeader, SectionHeader, StatCard, StatGroup, type Icon, type Tone } from '../kasuwa/ui'
 import { LoadingRows } from '../kasuwa/parts'
 import { unreviewedWrongPatientReports } from './WrongPatientReports'
@@ -38,12 +42,6 @@ const UNAVAILABLE = { unavailable: true } as const
 type Unavailable = typeof UNAVAILABLE
 const isUnavailable = (value: unknown): value is Unavailable => value === UNAVAILABLE
 
-/**
- * Refusals the administrator can act on, shown in the plain words of `problems.ts`: a session that ended or needs
- * signing in again, and platform-wide pauses. Every other failure reads as the screen's own plain sentence.
- */
-const ACTIONABLE = new Set(['AUTHENTICATION_REQUIRED', 'PLATFORM_SESSION_EXPIRED', 'PLATFORM_SESSION_REVOKED',
-  'PLATFORM_SESSION_REQUIRED', 'CSRF_VALIDATION_FAILED', 'PLATFORM_PORTAL_DISABLED', 'PLATFORM_MAINTENANCE'])
 
 /**
  * Owner rule: the overview never shows a reference id, a problem code or the server's own text. A refusal of the
@@ -51,16 +49,64 @@ const ACTIONABLE = new Set(['AUTHENTICATION_REQUIRED', 'PLATFORM_SESSION_EXPIRED
  * a plain Error, which `useResource` shows as the screen's own sentence.
  */
 function plainFailure(error: unknown): never {
-  if (isHidApiError(error) && (ACTIONABLE.has(error.code) || error.status === 401 || error.status === 429)) throw error
+  if (isHidApiError(error) && (ACTIONABLE_REFUSALS.has(error.code) || error.status === 401 || error.status === 429)) throw error
   throw new Error('overview read failed')
 }
 function overviewRead<T>(load: Promise<T>): Promise<T | Unavailable> {
-  return load.catch((error: unknown) => isHidApiError(error) && error.status === 403 && !ACTIONABLE.has(error.code)
+  return load.catch((error: unknown) => isHidApiError(error) && error.status === 403 && !ACTIONABLE_REFUSALS.has(error.code)
     ? UNAVAILABLE : plainFailure(error))
 }
+/**
+ * The activity figures are new (contract of 11 Nov 2026): an Identity build without them answers 404, and the overview
+ * then shows only the totals and waiting work, as before. A refusal of the area itself leaves it out the same way.
+ */
+const NOT_SERVED = { notServed: true } as const
+type NotServed = typeof NOT_SERVED
+const isNotServed = (value: unknown): value is NotServed => value === NOT_SERVED
+function activityRead<T>(load: Promise<T>): Promise<T | NotServed> {
+  return load.catch((error: unknown) => isHidApiError(error) && (error.status === 404 || (error.status === 403 && !ACTIONABLE_REFUSALS.has(error.code)))
+    ? NOT_SERVED : plainFailure(error))
+}
+/** The health snapshot answers 503 `not_configured` until it is set up (404 before it is deployed). */
+const NOT_SET_UP = { notSetUp: true } as const
+type NotSetUp = typeof NOT_SET_UP
+function operationsRead<T>(load: Promise<T>): Promise<T | NotSetUp | NotServed> {
+  return load.catch((error: unknown) => {
+    if (!isHidApiError(error)) return plainFailure(error)
+    if ((error.status === 503 && error.code.toLowerCase() === 'not_configured') || error.status === 404) return NOT_SET_UP
+    if (error.status === 403 && !ACTIONABLE_REFUSALS.has(error.code)) return NOT_SERVED
+    return plainFailure(error)
+  })
+}
+function optional<T>(resource: Resource<T | NotSetUp | NotServed | null>): Optional<T> {
+  if (resource.error) return { state: 'failed' }
+  if (resource.data === null) return { state: 'loading' }
+  if (resource.data === NOT_SET_UP || isNotServed(resource.data)) return { state: 'not-set-up' }
+  return { state: 'ready', value: resource.data as T }
+}
+
 const plain = (what: string) => `Couldn’t check ${what} just now. Select Try again in a minute.`
 
-interface Waiting { key: string; title: string; to: string; icon: Icon; tone: Tone; count: number; badge: string; detail: string }
+const HEALTH_ICONS = { alarms: Activity, 'security-scan': ShieldAlert, 'security-approvals': CalendarClock, backups: DatabaseBackup } as const
+
+/**
+ * The health snapshot under "Waiting for attention", as `waiting` gives each area: a row for each thing that needs
+ * someone (an alarm firing, a security scan that found weaknesses, was missed or incomplete, approvals expiring, a
+ * failed backup), each linking to the System health page; its failure when it could not be read (so the section never
+ * says "All clear" beside a read that failed); loading while it is read first. Nothing while it is not set up.
+ */
+function healthWaiting(resource: Resource<OperationsHealth | NotSetUp | NotServed | null>):
+  { rows: Waiting[]; failed: string | null; loading: boolean } {
+  if (resource.error) return { rows: [], failed: `System health: ${resource.error}`, loading: false }
+  const data = resource.data
+  if (data === null) return { rows: [], failed: null, loading: resource.loading }
+  if (data === NOT_SET_UP || isNotServed(data)) return { rows: [], failed: null, loading: false }
+  return { rows: healthAttention(data as OperationsHealth).map(row => ({ ...row, to: SYSTEM_HEALTH_PATH, icon: HEALTH_ICONS[row.key as keyof typeof HEALTH_ICONS] ?? Activity, count: 1 })),
+    failed: null, loading: false }
+}
+
+/** One row of waiting work. `to` is the page it links to; a row without one links nowhere. */
+interface Waiting { key: string; title: string; to?: string; icon: Icon; tone: Tone; count: number; badge: string; detail: string }
 
 /** One kind of waiting work: a row while there is some (or its read failed), else nothing. */
 function waiting<T>(resource: Resource<T | null | Unavailable>, row: Omit<Waiting, 'count' | 'badge' | 'detail'>, read: (value: T) => { count: number; badge: string; detail: string }):
@@ -87,6 +133,18 @@ export function OverviewPage({ actor }: { actor: AdminActor }) {
   const mayApplications = has(actor, 'platform.identity-review.read')
   const mayDemos = has(actor, 'platform.demo.read')
   const mayIntegrations = has(actor, 'platform.integration.read')
+  // Super admin only: the activity figures and the system's health (the security scan included).
+  const mayActivity = has(actor, 'platform.dashboard.read')
+
+  const [days, setDays] = useState<ActivityDays>(30)
+  const activity = useResource(useCallback((signal?: AbortSignal) => mayActivity ? activityRead(adminApi.activity(days, signal)) : nothing(), [mayActivity, days]),
+    'The activity figures couldn’t be loaded just now. Select Try again in a minute.')
+  const health = useResource(useCallback((signal?: AbortSignal) => mayActivity ? operationsRead(adminApi.operationsHealth(signal)) : nothing(), [mayActivity]),
+    plain('the system'))
+  // A new period keeps the last figures on screen (dimmed) until the new ones arrive, so the page does not jump.
+  const [shown, setShown] = useState<PlatformActivity | null>(null)
+  useEffect(() => { if (activity.data && !isNotServed(activity.data)) setShown(activity.data) }, [activity.data])
+  const activityServed = mayActivity && !isNotServed(activity.data)
 
   const approvals = useResource(useCallback((signal?: AbortSignal) => mayApprovals ? overviewRead(adminApi.approvals('pending', {}, signal)) : nothing(), [mayApprovals]),
     plain('for approvals'))
@@ -117,17 +175,22 @@ export function OverviewPage({ actor }: { actor: AdminActor }) {
       return { count: failed, badge: `${number(failed)} failing`, detail: 'Their last test failed' }
     }),
   ]
-  const rows = reads.flatMap(read => read.row ? [read.row] : [])
-  const failures = reads.flatMap(read => read.failed ? [read.failed] : [])
+  // Only for whoever may read it: otherwise it is never read, and says nothing here.
+  const system = mayActivity ? healthWaiting(health) : { rows: [], failed: null, loading: false }
+  const rows = [...system.rows, ...reads.flatMap(read => read.row ? [read.row] : [])]
+  const failures = [...system.failed ? [system.failed] : [], ...reads.flatMap(read => read.failed ? [read.failed] : [])]
   const unavailable = reads.flatMap(read => read.unavailable ? [read.unavailable] : [])
-  const stillLoading = reads.some(read => read.loading)
-  const anyArea = mayApprovals || mayWrongPatient || mayApplications || mayDemos || mayIntegrations
-  const reloadAll = () => { totals.reload(); approvals.reload(); wrongPatient.reload(); applications.reload(); demos.reload(); integrations.reload() }
+  const stillLoading = system.loading || reads.some(read => read.loading)
+  const anyArea = mayApprovals || mayWrongPatient || mayApplications || mayDemos || mayIntegrations || mayActivity
+  const reloadAll = () => {
+    totals.reload(); if (mayActivity) { activity.reload(); health.reload() }
+    approvals.reload(); wrongPatient.reload(); applications.reload(); demos.reload(); integrations.reload()
+  }
 
   let attention: ReactNode
   if (rows.length > 0) attention = <ul className="m-0 list-none divide-y divide-line p-0">{rows.map(row => <li key={row.key}>
     <ListRow to={row.to} leading={<IconChip size="sm" icon={row.icon} tone={row.tone} />} title={row.title} subtitle={row.detail}
-      trailing={<span className="flex items-center gap-2"><Badge size="sm" solid tone={row.tone}>{row.badge}</Badge><ChevronRight className="size-4 text-ink-3" aria-hidden /></span>} />
+      trailing={<span className="flex items-center gap-2"><Badge size="sm" solid tone={row.tone}>{row.badge}</Badge>{row.to && <ChevronRight className="size-4 text-ink-3" aria-hidden />}</span>} />
   </li>)}</ul>
   else if (stillLoading) attention = <LoadingRows rows={2} label="Loading waiting work" />
   else if (failures.length === 0) attention = <p className="m-0 flex items-center gap-2 px-5 py-4 text-sm text-ink-2" role="status">
@@ -135,8 +198,8 @@ export function OverviewPage({ actor }: { actor: AdminActor }) {
 
   const t = totals.data
   return <div className="flex flex-col gap-8">
-    <PageHeader title="Overview" description="Platform totals and the work waiting for you."
-      actions={<Button icon={RefreshCw} onClick={reloadAll} disabled={totals.loading}>Refresh</Button>} />
+    <PageHeader title="Overview" description={activityServed ? 'Platform totals, pilot activity and the work waiting for you.' : 'Platform totals and the work waiting for you.'}
+      actions={<>{activityServed && <PeriodSwitch value={days} onChange={setDays} />}<Button icon={RefreshCw} onClick={reloadAll} disabled={totals.loading}>Refresh</Button></>} />
     {totals.error && <Alert intent="error" title="Couldn’t load the totals" action={<Button size="sm" onClick={totals.reload}>Try again</Button>}>{totals.error}</Alert>}
     <section aria-labelledby="admin-totals-title" className="flex flex-col gap-3">
       <h2 id="admin-totals-title" className="sr-only">Platform totals</h2>
@@ -149,6 +212,19 @@ export function OverviewPage({ actor }: { actor: AdminActor }) {
           hint={t?.pendingIdentityReviews ? 'Waiting for a check' : 'Nothing to review'} />
       </StatGroup>
     </section>
+    {activityServed && activity.error && <Alert intent="error" title="Couldn’t load the activity figures"
+      action={<Button size="sm" onClick={activity.reload}>Try again</Button>}>{activity.error}</Alert>}
+    {activityServed && !activity.error && shown && <div className={activity.loading ? 'flex flex-col gap-8 opacity-60 transition-opacity' : 'flex flex-col gap-8'}
+      aria-busy={activity.loading || undefined}>
+      <PeopleSection activity={shown} />
+      <CareSection activity={shown} />
+      <MigrateAskSection activity={shown} />
+      <SystemHealthSection health={optional(health)} />
+      <WebVisitsSection activity={shown} />
+      <RecentSignupsSection activity={shown} />
+      <RecentUploadsSection activity={shown} />
+    </div>}
+    {activityServed && !activity.error && !shown && activity.loading && <LoadingRows rows={3} label="Loading activity" />}
     {anyArea && <section aria-labelledby="admin-attention-title" className="flex flex-col gap-3">
       <SectionHeader id="admin-attention-title" title="Waiting for attention" count={rows.length || null} />
       {failures.map(message => <Alert key={message} intent="error" size="sm" action={<Button size="sm" onClick={reloadAll}>Try again</Button>}>{message}</Alert>)}

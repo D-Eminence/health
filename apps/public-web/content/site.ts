@@ -6,6 +6,7 @@
  */
 
 export const ROUTES = {
+  /** The home address; it opens the providers page (the chooser screen was removed, owner 2026-12-19). */
   chooser: '/',
   providers: '/providers',
   patients: '/patients',
@@ -158,39 +159,31 @@ export function productSignInHref(slug: string): string {
   return site ? new URL('provider/sign-in', site).href : APP_ENTRY.staffSignIn
 }
 
-export interface Audience {
-  readonly id: 'patient' | 'provider'
-  readonly title: string
-  readonly body: string
-  readonly href: string
-  readonly image: string
-  readonly imageAlt: string
+/** The outreach product's main way in: an organiser signs up to run outreach (health#221). */
+export const OUTREACH_SIGN_UP_CTA = 'Start running outreach'
+
+/**
+ * Where an outreach organiser signs up: /provider/enroll on the outreach product site of this build's deployment, the
+ * address that site gives the organiser sign-up (health#221, productHostname.ts outreachSignUpHref), and absolute for
+ * the same reason as productSignInHref. In local development, where there is no product site, the local portal's
+ * organiser sign-up (/provider/start-outreach). Outreach is not a facility product, so this is never facility sign-up
+ * (productSignUpHref, /provider/apply).
+ */
+export function outreachSignUpHref(): string {
+  const site = productSiteHref('outreach')
+  return site ? new URL('provider/enroll', site).href : `${PORTAL_ORIGIN}/provider/start-outreach`
 }
 
-export const AUDIENCES: readonly Audience[] = [
-  {
-    id: 'patient',
-    title: 'Patient',
-    body: 'Create your Health ID and view the care records available to your account.',
-    href: ROUTES.patients,
-    image: '/brand/chooser-patient.png',
-    imageAlt: 'A person holding a phone showing their Health ID record',
-  },
-  {
-    id: 'provider',
-    title: 'Healthcare provider',
-    body: 'Identify patients, access their medical history with consent, and create a unified electronic health record (EHR) for patients at your facility.',
-    href: ROUTES.providers,
-    image: '/brand/chooser-provider.png',
-    imageAlt: 'A hospital building',
-  },
-]
+/** The two halves of the audience bar at the top of every page, each with its small illustration (owner, 2026-12-19). */
+export const AUDIENCES = [
+  { id: 'patient', label: 'For patients', href: ROUTES.patients, image: '/brand/audience-patient.webp',
+    chooserImage: '/brand/chooser-patient.png', line: 'Get your Health ID and keep your records with you.' },
+  { id: 'provider', label: 'For providers', href: ROUTES.providers, image: '/brand/audience-provider.webp',
+    chooserImage: '/brand/chooser-provider.png', line: 'Find patients and their records, with their consent.' },
+] as const
 
-export const CHOOSER = {
-  title: 'How would you like to access Health ID?',
-  lede: 'Your experience with Health ID depends on your role. Please select the option that best describes you.',
-  footnote: 'You can change this later from the footer.',
-} as const
+/** The first-visit chooser (owner, 2026-12-27): its heading, read by screen readers. */
+export const AUDIENCE_CHOOSER = { title: 'Who are you?' } as const
 
 /**
  * The organisations shown beneath the provider hero.

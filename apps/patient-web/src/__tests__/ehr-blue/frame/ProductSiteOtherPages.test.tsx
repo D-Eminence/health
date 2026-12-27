@@ -158,6 +158,12 @@ const SITES: readonly (readonly [string, string, string, string])[] = [
 const EHR_PAGES = ['identity.registration.write', 'ehr.encounter.read']
 
 describe('a product site opens only its own pages and those every product keeps', () => {
+  // A page the product does not open goes to /provider, which opens the product's own page, as before website release C
+  // (owner's decision of 24 November 2026, "Migrate works as before", over parity report 3.3-53's Home on every site).
+  it.each(SITES)('%s: /provider opened by the browser lands on the product’s own page', async (site, own, home, heading) => {
+    expect(await settle(site, [own], '/provider')).toEqual({ where: home, heading })
+  })
+
   it.each(SITES)('%s: Patient registration, typed, opens the product’s Home and asks nothing', async (site, own, home, heading) => {
     expect(await settle(site, [own, ...EHR_PAGES], '/provider/registration')).toEqual({ where: home, heading })
     expect(registrationAsked()).toBe(false)
@@ -226,13 +232,25 @@ describe('what a product opens without listing it still opens', () => {
       .toEqual({ where: '/provider/requests', heading: 'Access requests (stand-in)' })
   })
 
+  it.each(SITES)('%s: Help, where the Guide’s All guides leads, for any role', async (site, own) => {
+    expect(await settle(site, [own], '/provider/help')).toEqual({ where: '/provider/help', heading: 'Help' })
+    expect(screen.getByRole('heading', { level: 2, name: 'Guides for your role' })).toBeTruthy()
+  })
+
+  it.each(SITES)('%s: the Guide’s All guides opens Help', async (site, own, home, heading) => {
+    expect(await settle(site, [own], home)).toEqual({ where: home, heading })
+    fireEvent.click(screen.getByRole('button', { name: 'Guide' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'All guides' }))
+    expect(await landed()).toEqual({ where: '/provider/help', heading: 'Help' })
+  })
+
   it('lab.: Patients', async () => {
     expect(await settle('lab.healthidentitydirectory.com', ['lab.work-item.read', 'identity.patient.read'], '/provider/patients'))
       .toEqual({ where: '/provider/patients', heading: 'Patients (stand-in)' })
   })
 
-  // Point of care (the Till and Payment setup) shows at the demo facilities only until Health ID serves it
-  // (commerce/served.ts), so a Till that leads to Payment setup is a demo facility's.
+  // Point of care (the Till and Payment setup) shows at the demo facilities, and elsewhere only once billing answers
+  // there (commerce/served.ts), so a Till that leads to Payment setup is a demo facility's here.
   const TILL_SITES: readonly (readonly [string, string, string])[] = [
     ['lab.healthidentitydirectory.com', 'lab.work-item.read', DEMO_LABORATORY],
     ['pharmacy.healthidentitydirectory.com', 'pharmacy.work-item.read', DEMO_PHARMACY],
@@ -244,11 +262,12 @@ describe('what a product opens without listing it still opens', () => {
       .toEqual({ where: '/provider/payment-setup', heading: 'Payment setup (stand-in)' })
   })
 
-  it.each(SITES.slice(0, 2))('%s, at a real facility: Payment setup stays at its address and says it is the demo’s, without mounting', async (site, own) => {
-    // Not sent to the product’s Home: the frame’s demo-only words, in place of the page.
+  it.each(SITES.slice(0, 2))('%s, at a real facility: Payment setup stays at its address and says billing is being checked, without mounting', async (site, own) => {
+    // Not sent to the product’s Home: why it is not shown yet, in place of the page, never the demo's words.
     expect(await settle(site, [own, 'billing.settings.manage'], '/provider/payment-setup'))
       .toEqual({ where: '/provider/payment-setup', heading: 'Payment setup' })
-    expect(screen.getByText('Payment setup is part of the Health ID demo only')).toBeDefined()
+    expect(screen.getByText(/^Checking whether Payment setup is open at /)).toBeDefined()
+    expect(screen.queryByText(/part of the Health ID demo/)).toBeNull()
     expect(screen.queryByText('Payment setup (stand-in)')).toBeNull()
   })
 

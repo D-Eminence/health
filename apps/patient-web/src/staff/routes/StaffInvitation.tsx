@@ -1,3 +1,4 @@
+import { formatDateTime } from '@hid/ui/display'
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { isHidApiError } from '@hid/http'
@@ -6,7 +7,7 @@ import './providerSetup.css'
 import { AuthLayout } from '../../AuthLayout'
 import { useDocumentTitle } from '../../authSteps'
 import { Turnstile } from '../../Turnstile'
-import { STAFF_JOIN_PATH, STAFF_SIGN_IN_PATH, staffHostForRole, staffPagesOrigin } from '../../productHostname'
+import { STAFF_JOIN_PATH, STAFF_SIGN_IN_PATH, staffHostForInvitation, staffPagesOrigin } from '../../productHostname'
 import { getEnvironment } from '../env'
 import { OpenStaffPage, sameStaffPageOn, staffSignInAddress } from '../../staffSignIn'
 import { staffApi, staffInvitationApi, type StaffInvitationOpened, type StaffInvitationProof } from '../api'
@@ -58,10 +59,7 @@ function SupportLink() {
 
 /** "12 Oct 2026, 14:05". */
 function when(value: string | null | undefined): string | null {
-  if (!value) return null
-  const parsed = new Date(value)
-  return Number.isNaN(parsed.getTime()) ? null
-    : new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeStyle: 'short' }).format(parsed)
+  return formatDateTime(value) || null
 }
 
 function FocusedHeading({ id, children }: { id: string; children: ReactNode }) {
@@ -70,9 +68,9 @@ function FocusedHeading({ id, children }: { id: string; children: ReactNode }) {
   return <h2 id={id} ref={heading} tabIndex={-1} className="hid-mfa-heading">{children}</h2>
 }
 
-/** A link to sign in on the role's site: its own host in production and staging, this portal elsewhere. */
+/** A link to sign in on the invitation's site (staffSiteForInvitation): its host in production and staging, this portal elsewhere. */
 function SignInOnSite({ role, children }: { role: string; children: ReactNode }) {
-  const host = staffHostForRole(role, window.location.hostname)
+  const host = staffHostForInvitation(role, window.location.hostname)
   return host ? <a className="patient-primary-button" href={`https://${host}${STAFF_SIGN_IN_PATH}`}>{children}</a>
     : <Link className="patient-primary-button" to={STAFF_SIGN_IN_PATH}>{children}</Link>
 }
@@ -236,7 +234,7 @@ function SignedInHere({ link, busy, onSignOut }: { link: InvitationLink | null; 
 
 /** "You can now sign in at ehr.healthidentitydirectory.com with … and your new password." */
 function doneSentence(role: string, email: string): string {
-  const host = staffHostForRole(role, window.location.hostname)
+  const host = staffHostForInvitation(role, window.location.hostname)
   return `You can now sign in ${host ? `at ${host}` : 'to the Provider Portal'} with ${email} and your new password.`
 }
 
@@ -250,7 +248,7 @@ function Opened({ opened, link, busy, password, confirm, onPassword, onConfirm, 
   const expires = when(opened.expiresAt)
   const intro = <p className="patient-field-hint">{inviter} invited you to join <strong>{opened.facilityName}</strong> as
     {' '}{roleInSentence(opened.roleCode)}.{expires ? ` The invitation expires on ${expires}.` : ''}</p>
-  const host = staffHostForRole(opened.roleCode, window.location.hostname)
+  const host = staffHostForInvitation(opened.roleCode, window.location.hostname)
   const site = host ?? 'the Provider Portal'
 
   if (opened.linkRequired) return <section className="patient-form" aria-labelledby="staff-invitation-opened-title">

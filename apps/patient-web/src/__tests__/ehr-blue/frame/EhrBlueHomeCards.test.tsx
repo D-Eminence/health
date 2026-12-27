@@ -6,7 +6,7 @@ import { HidApiError } from '@hid/http'
 import { staffApi } from '../../../staff/api'
 import type * as StaffApi from '../../../staff/api'
 import { AttentionProvider, useReloadAccessRequests } from '../../../ehr-blue/frame/attention'
-import { AttentionLines, TodayCard } from '../../../ehr-blue/home/liveCards'
+import { AttentionLines, TodayCard, WORKSPACES, WorkspacesCard } from '../../../ehr-blue/home/liveCards'
 import { RoleDashboard } from '../../../ehr-blue/home/RoleDashboard'
 import { RoleViewProvider } from '../../../ehr-blue/frame/roleView'
 import { SAID_REFUSED } from '../../said'
@@ -123,5 +123,13 @@ describe('A role\'s sample dashboard', () => {
     expect(screen.getByRole('button', { name: 'Customize shortcuts' })).toBeDefined()
     expect(screen.getByRole('button', { name: 'Back to my dashboard' })).toBeDefined()
     expect(screen.queryByText(/dashboard, as the design shows it/)).toBeNull()
+  })
+})
+
+describe('Workspaces: the clinical record in today’s words', () => {
+  it('says consultations, never encounters or visits', () => {
+    inRouter(<WorkspacesCard permissions={['ehr.encounter.read']} products={undefined} opens={() => true} />)
+    expect(screen.getByText('Document consultations, observations, diagnoses, prescriptions and lab requests.')).toBeDefined()
+    for (const workspace of WORKSPACES) expect(workspace.detail).not.toMatch(/encounter|visit/i)
   })
 })

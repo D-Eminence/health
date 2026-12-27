@@ -1,7 +1,7 @@
 import { EhrButton, EhrCard, EhrPageHeading } from '@hid/ui/ehr'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChartGate, useChart, type Chart } from '../parts/chart'
+import { ChartGate, EMERGENCY_NO_VITALS, useChart, type Chart } from '../parts/chart'
 import type { KeyValue } from '../parts/KeyValueList'
 import { ListHeading } from '../parts/Notices'
 import type { RecordRow } from '../parts/RecordTable'
@@ -21,7 +21,7 @@ export function TriageList() {
   return (
     <>
       <ListHeading title={TITLE} />
-      <ChartGate>{open => <TriageRecords chart={open} />}</ChartGate>
+      <ChartGate emergencyNotice={EMERGENCY_NO_VITALS}>{open => <TriageRecords chart={open} />}</ChartGate>
     </>
   )
 }
@@ -82,7 +82,10 @@ function VitalsTable({ chart }: { chart: Chart }) {
     noRecords="No vitals for this encounter." />
 }
 
-/** A row's readings, each with its unit and, outside the adult range, its flag (also the encounter page's Vitals card). */
+/**
+ * A row's readings, each with its unit and, outside the adult range, its flag. A reading entered in error (EHR-C8b) is
+ * not struck through: its row says so in classic's words (its "Entered in error" status and RETRACTED_TEXT).
+ */
 export function Readings({ values }: { values: VitalValues }) {
   return (
     <span className="hid-ehr-clinical-readings">

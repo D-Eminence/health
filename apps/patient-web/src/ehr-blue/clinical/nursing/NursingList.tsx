@@ -1,7 +1,7 @@
 import { EhrButton, EhrCard, EhrPageHeading } from '@hid/ui/ehr'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChartGate, useChart, type Chart } from '../parts/chart'
+import { ChartGate, EMERGENCY_NO_OBSERVATIONS, useChart, type Chart } from '../parts/chart'
 import { encounterTitle } from '../consult/encounters'
 import { formatWhen } from '../parts/format'
 import { ListHeading } from '../parts/Notices'
@@ -18,7 +18,7 @@ export function NursingList() {
   return (
     <>
       <ListHeading title={TITLE} />
-      <ChartGate>{open => <NursingRecords chart={open} />}</ChartGate>
+      <ChartGate emergencyNotice={EMERGENCY_NO_OBSERVATIONS}>{open => <NursingRecords chart={open} />}</ChartGate>
     </>
   )
 }

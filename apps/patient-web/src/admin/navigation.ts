@@ -54,6 +54,12 @@ export const NAVIGATION: readonly NavigationSection[] = [
     { path: '/admin/self-service-facilities', title: 'New facility sign-ups', served: onNovuBackend,
       visible: can('platform.identity-review.read'),
       description: 'Facilities that signed themselves up, for support to check within one working day.' },
+    // Open sign-up on outreach. (owner decisions of 11 November 2026; Q38: no check before a group's campaigns go live).
+    // Reading the list needs platform.facility.read; pausing a group, and rescuing a campaign, platform.facility.manage and
+    // platform.facility.unlock. An Identity without it answers 404, which the page says.
+    { path: '/admin/outreach-organisers', title: 'Outreach organisers', served: onNovuBackend,
+      visible: can('platform.facility.read'),
+      description: 'Volunteer and community groups that signed up to run outreach, for support to pause if something is wrong.' },
     { path: '/admin/facilities', title: 'Facilities', visible: can('platform.facility.read'),
       description: 'Facility status, organization and membership counts.' },
     // P4c: finding an order between facilities needs the lookup's permission; closing one platform.facility.manage.
@@ -91,6 +97,9 @@ export const NAVIGATION: readonly NavigationSection[] = [
       description: 'Your authenticator, recovery codes and sessions.' },
   ] },
   { title: 'Operations', items: [
+    // Monitoring plan (3 Dec 2026): super admin only, as the overview's activity figures; read from AWS and our database.
+    { path: '/admin/system-health', title: 'System health', visible: can('platform.dashboard.read'),
+      description: 'Alarms, services, errors, messages, scheduled jobs, backups, releases, the security scan and spending.' },
     { path: '/admin/operations', title: 'Service health', visible: can('platform.operations.read'),
       description: 'Service checks and event delivery.' },
     { path: '/admin/integrations', title: 'Integrations', visible: can('platform.integration.read'),
@@ -99,6 +108,9 @@ export const NAVIGATION: readonly NavigationSection[] = [
       description: 'Maintenance and portal switches.' },
   ] },
   { title: 'Commercial', items: [
+    // GROWTH_DASHBOARD_SPEC.md: the growth and marketing role's page; each part says itself when the backend does not serve it yet.
+    { path: '/admin/growth', title: 'Growth', visible: can('platform.growth.read'),
+      description: 'Platform figures, the sales funnel and where people come from.' },
     { path: '/admin/pricing', title: 'Pricing', visible: can('platform.pricing.read'),
       description: 'The catalog the public website may display.' },
     { path: '/admin/demos', title: 'Demo requests', visible: can('platform.demo.read'),

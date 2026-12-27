@@ -1,3 +1,4 @@
+import { lagosDay } from '@hid/ui/display'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { HEALTH_ID_PREFIX, isBlankHealthIdInput, isCompleteHealthId, normalizeHealthIdInput } from '@hid/contracts'
 import { isHidApiError } from '@hid/http'
@@ -21,10 +22,9 @@ const HID_PROBLEM = 'Check the Health ID: it starts with HID-, then 6 to 32 lett
 /** How often Incoming is read again while the page is in view (SPEC-FINAL §13.3). */
 export const INCOMING_REFRESH_MS = 120_000
 
+/** Today in Lagos (YYYY-MM-DD), whatever the device's zone (Q181 A). */
 function today(): string {
-  const now = new Date()
-  const pad = (part: number) => String(part).padStart(2, '0')
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  return lagosDay()
 }
 
 /** How an order was accepted: a date of birth alone does not name the order (P4c review). */
@@ -98,7 +98,9 @@ export function patientCard(patient: { fullName: string; sex: string | null; dat
 export function IncomingOrders({ service, facilityId, facilityName, membershipId, onAccepted, onEnded, probe = false, watch = false,
   onFound, onAnswer, closedRouteId = null, cannotCompleteBeside = 'panel' }: {
   service: ReceivingService; facilityId: string; facilityName: string; membershipId?: string; onAccepted: () => void
-  onEnded?: (routeId: string) => void; probe?: boolean; watch?: boolean; onFound?: () => void; onAnswer?: (answer: unknown) => void
+  onEnded?: (routeId: string) => void; probe?: boolean; watch?: boolean; onFound?: () => void
+  /** Each answer, with the Health ID it was asked for (none: every order). */
+  onAnswer?: (answer: unknown, healthId?: string) => void
   closedRouteId?: string | null; cannotCompleteBeside?: CannotCompleteBeside
 }) {
   const [answer, setAnswer] = useState<IncomingOrderRoutes | null>(null)
@@ -130,7 +132,7 @@ export function IncomingOrders({ service, facilityId, facilityName, membershipId
       if (request !== sequence.current) return
       // What it says of this facility (item 4) is the facility's, whoever's orders were asked for.
       if (membershipId) rememberReceiving({ id: facilityId, membershipId }, service, read)
-      answered.current?.(read)
+      answered.current?.(read, forHealthId || undefined)
       setAnswer({ items: Array.isArray(read?.items) ? read.items : [], crossFacilityOrders: read?.crossFacilityOrders === true,
         crossFacilityWork: read?.crossFacilityWork !== false, ...receivingAnswer(read) })
       setError(''); setMissing(false)

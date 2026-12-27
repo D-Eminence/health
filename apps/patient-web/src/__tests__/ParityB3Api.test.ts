@@ -161,9 +161,40 @@ describe('what is typed and shown', () => {
   it('masks an email and a phone number, keeping a known country code', () => {
     expect(maskEmail('ada.example@example.com')).toBe('a•••@example.com')
     expect(maskEmail('not-an-email')).toBe('•••')
-    expect(maskPhone('+2348031234567')).toBe('+234 •••• 4567')
+    expect(maskPhone('+2348031234567')).toBe('0••• ••• 4567')
     expect(maskPhone('+14155550123')).toBe('+1 •••• 0123')
-    expect(maskPhone('08031234567')).toBe('•••• 4567')
+    expect(maskPhone('08031234567')).toBe('0••• ••• 4567')
     expect(maskPhone('123')).toBe('••••')
+  })
+
+  it('masks a Nigerian landline as it is shown, keeping its last four digits (Q183 B)', () => {
+    expect(maskPhone('+23412345678')).toBe('0• ••• 5678')
+    expect(maskPhone('012345678')).toBe('0• ••• 5678')
+    expect(maskPhone('+234 (0)9 234 5678')).toBe('0• ••• 5678')
+    expect(maskPhone('+23442123456')).toBe('0•• ••3 456')
+    expect(maskPhone('+23412345678')).not.toContain('+234')
+  })
+
+  it('keeps the country code of a foreign number written with the "+" inside its brackets', () => {
+    expect(maskPhone('(+44) (0) 20 7946 0000')).toBe('+44 •••• 0000')
+    expect(maskPhone('+44 (0) 20 7946 0000')).toBe('+44 •••• 0000')
+  })
+})
+
+describe('the Patient ID review fields, shown only once served (BACKEND-NEEDS.md §3, §4)', () => {
+  it('reads the medical history only when the answer carries every one of its keys', async () => {
+    const { parseHealthProfile } = await import('../profileParity')
+    const base = { bloodGroup: null, genotype: null, allergies: null, currentMedications: null, chronicConditions: null, medicalNotes: null, rowVersion: 1, updatedAt: null }
+    expect(parseHealthProfile(base).history).toBeUndefined()
+    expect(parseHealthProfile({ ...base, surgicalHistory: 'Appendix, 2010' }).history).toBeUndefined()
+    expect(parseHealthProfile({ ...base, currentCondition: null, pastMedicalHistory: null, surgicalHistory: 'Appendix, 2010', familyHistory: '', immunizations: null }).history)
+      .toEqual({ currentCondition: null, pastMedicalHistory: null, surgicalHistory: 'Appendix, 2010', familyHistory: null, immunizations: null })
+  })
+  it('reads the NHIA number and home address each only when its key is there', async () => {
+    const { parseProfileDetails } = await import('../profileParity')
+    const today = parseProfileDetails({ hospitalCurrentlyUsing: null, hmoName: null, rowVersion: 1 })
+    expect('nhiaNumber' in today || 'residentialAddress' in today).toBe(false)
+    expect(parseProfileDetails({ hospitalCurrentlyUsing: null, hmoName: null, nhiaNumber: 'NHIA/123456', residentialAddress: null, rowVersion: 1 }))
+      .toEqual({ hospitalCurrentlyUsing: null, hmoName: null, nhiaNumber: 'NHIA/123456', residentialAddress: null, rowVersion: 1 })
   })
 })

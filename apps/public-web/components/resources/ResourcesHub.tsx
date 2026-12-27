@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useMemo, useState } from 'react'
-import { Card, Display, SearchField, Section, SectionHeader, Wrap } from '@hid/ui'
+import { Card, Display, SearchField, Section, Wrap } from '@hid/ui'
 import { HealthIcon } from '@/components/shared/HealthIcon'
 import {
   ABOUT_PAGE,
@@ -166,17 +166,9 @@ export function ResourcesHub() {
 
   return (
     <>
-      <Section labelledBy="resources-title">
+      <Section rhythm="tight" labelledBy="resources-title">
         <Wrap>
-          <SectionHeader
-            eyebrow="Resources"
-            id="resources-title"
-            title="Everything you need to understand Health ID."
-            lede="Explore the connected healthcare ecosystem, individual products, implementation material, and the controls that protect patient information."
-            as="h1"
-          />
-
-          <div className="mx-auto mt-12 max-w-[920px] rounded-(--radius-card) border-[0.5px] border-line bg-surface p-4 sm:p-5">
+          <div className="mx-auto max-w-[920px] rounded-(--radius-card) border-[0.5px] border-line bg-surface p-4 sm:p-5">
             <form role="search" onSubmit={event => event.preventDefault()}>
               <label className="sr-only" htmlFor="resource-search">
                 Search Health ID resources
@@ -253,7 +245,7 @@ export function ResourcesHub() {
                     >
                       {group.category}
                     </h3>
-                    <span className="font-mono text-[11px] tracking-[0.1em] text-faint uppercase">
+                    <span className="text-[13px] text-faint">
                       {resourceCountLabel(group.items.length)}
                     </span>
                   </div>
@@ -265,15 +257,12 @@ export function ResourcesHub() {
                           className="group flex w-full rounded-(--radius-panel) focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand"
                         >
                           <Card className="flex h-full w-full flex-col gap-3 bg-white p-6 transition-colors duration-150 group-hover:border-brand">
-                            <span className="font-mono text-[11px] font-medium tracking-[0.12em] text-brand uppercase">
-                              {resource.kind}
-                            </span>
                             <h4 className="text-[18px]/[1.25] font-semibold tracking-[-0.02em] text-ink">
                               {resource.title}
                             </h4>
                             <p className="text-[15px]/relaxed text-muted">{resource.description}</p>
                             <span className="mt-auto pt-2 text-[15px] font-semibold text-brand">
-                              Open resource <span aria-hidden="true">&rarr;</span>
+                              Open resource
                             </span>
                           </Card>
                         </Link>

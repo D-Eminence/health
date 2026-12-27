@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import type { AccessRequest } from '../api'
 import { AccessPage } from '../routes/Portal'
 import {
@@ -29,8 +29,8 @@ describe('plain labels', () => {
     const now = new Date(2026, 10, 2, 10, 0)
     expect(consultationLabel({ startedAt: new Date(2026, 10, 2, 8, 30).toISOString() }, now)).toBe('Consultation · today')
     expect(consultationLabel({ startedAt: new Date(2026, 10, 1, 8, 30).toISOString() }, now)).toBe('Consultation · yesterday')
-    expect(consultationLabel({ startedAt: new Date(2026, 8, 21, 9, 0).toISOString() }, now)).toMatch(/^Consultation · 21 Sept?$/)
-    expect(consultationLabel({ startedAt: new Date(2025, 8, 21, 9, 0).toISOString() }, now)).toMatch(/^Consultation · 21 Sept? 2025$/)
+    expect(consultationLabel({ startedAt: new Date(2026, 8, 21, 9, 0).toISOString() }, now)).toBe('Consultation · 21 Sep 2026')
+    expect(consultationLabel({ startedAt: new Date(2025, 8, 21, 9, 0).toISOString() }, now)).toBe('Consultation · 21 Sep 2025')
     expect(consultationLabel({ startedAt: 'not a date' }, now)).toBe('Consultation')
     expect(dayLabel('2026-11-02', now)).toBe('today')
   })
@@ -95,13 +95,16 @@ describe('the patient’s Access page', () => {
     expect(screen.getAllByRole('button', { name: /^Approve the request from Ikeja Clinic, Can view and add records, / })).toHaveLength(1)
 
     await press(screen.getByRole('button', { name: /^Who has access/ }))
-    expect(screen.getByText(/^Can view and add records · until /)).toBeTruthy()
-    expect(screen.getByText(/^Can view records · until /)).toBeTruthy()
-    expect(screen.getByText(/^Access to records · until /)).toBeTruthy()
+    // Each access sits under its facility's heading; what it allows is a line of its own, above when it runs.
+    const access = (facility: string) => within(screen.getByRole('heading', { level: 3, name: facility }).parentElement!
+      .nextElementSibling as HTMLElement).getByRole('listitem')
+    expect(within(access('Lagos General')).getByText('Can view and add records')).toBeTruthy()
+    expect(within(access('Ikeja Clinic')).getByText('Can view records')).toBeTruthy()
+    expect(within(access('Kano Hospital')).getByText('Access to records')).toBeTruthy()
     expect(screen.queryByText(/^Write\b/)).toBeNull()
     expect(screen.queryByText(/^Read\b/)).toBeNull()
     expect(screen.queryByText(/admin.override/i)).toBeNull()
-    expect(screen.getAllByRole('button', { name: /^End access for Lagos General, Can view and add records, / })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: /^End access for A staff member at Lagos General, Can view and add records, / })).toHaveLength(1)
 
   })
 })

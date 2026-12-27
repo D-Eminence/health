@@ -61,7 +61,8 @@ describe('ProviderCompletionForm', () => {
       administratorEmail: 'admin@example.org', turnstileToken: 'local-turnstile-disabled',
     }))
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'Email code' }),
+    // The code field shows only once the code request has answered, not as soon as it is sent.
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Email code' }),
       { target: { value: '123456' } })
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
     await waitFor(() => expect(verify).toHaveBeenCalledWith('challenge-1', '123456'))

@@ -1,3 +1,4 @@
+import { ageInYears } from '@hid/ui/display'
 import type { LabAccession, LabExecution, LabResult, LabWorkItem } from '../../../staff/api'
 import { patientLabel } from '../parts/routedWork'
 
@@ -34,17 +35,34 @@ export interface WalkInBasics {
  * (several tests asked for together), and the statuses of its tests and results so the work list can say the stage.
  */
 interface LabRequestFields {
+  /**
+   * Why the test was asked for: the clinical information written on the EHR request (by a doctor, a clinician or the lab:
+   * each may write a lab request), which Lab keeps on the work item (lab.work_items.clinical_indication). Proposed for the
+   * work list (hid-system#162); today's Lab does not send it.
+   */
+  readonly clinicalIndication?: string | null
   readonly walkIn?: WalkInBasics | null
   readonly request?: { readonly id: string; readonly number: string } | null
   readonly executionStatuses?: readonly LabExecution['status'][]
   readonly resultStatuses?: readonly LabResult['status'][]
   readonly releasedAt?: string | null
+  /**
+   * Lab's own answer to "is there work left on this request": false once every test it asks for has a released result
+   * that is not marked entered in error. Proposed only; today's Lab neither computes nor sends it (its list is ordered
+   * by when the work was accepted).
+   */
+  readonly openWork?: boolean
 }
 const fields = (item: object) => item as LabRequestFields
 
 export const walkInOf = (item: LabWorkItem): WalkInBasics | null => fields(item).walkIn ?? null
 export const requestOf = (item: LabWorkItem) => fields(item).request ?? null
 export const releasedAtOf = (item: LabWorkItem) => fields(item).releasedAt ?? null
+/** The request's clinical information, or null when Lab sent none. */
+export const clinicalIndicationOf = (item: LabWorkItem): string | null => {
+  const written = fields(item).clinicalIndication
+  return typeof written === 'string' && written.trim() ? written.trim() : null
+}
 
 /** The facts a stage is decided from. */
 export interface StageFacts {
@@ -54,6 +72,10 @@ export interface StageFacts {
   readonly results: readonly LabResult['status'][]
   /** Lab's own status of the work item, when there is one. */
   readonly status?: string
+  /** Lab's openWork, when it sends it: false means every test has its released result. */
+  readonly open?: boolean
+  /** Whether the tests' statuses were known (read on the record, or sent on the work item): false on today's work list. */
+  readonly testsKnown?: boolean
 }
 
 const FINISHED_WORK: ReadonlySet<string> = new Set(['completed', 'resulted', 'released', 'reported'])
@@ -66,6 +88,7 @@ export function stageFrom(facts: StageFacts): LabStage {
   if (facts.executions.includes('in_progress')) return 'testing'
   if (results.length > 0 && results.every(status => status === 'released')) return 'done'
   if (facts.status && FINISHED_WORK.has(facts.status.toLowerCase())) return 'done'
+  if (facts.open === false) return 'done'
   if (!facts.accessioned) return 'collect'
   if (facts.specimens.some(status => status === 'collected' || status === 'received')) return 'testing'
   return 'collect'
@@ -76,10 +99,18 @@ export function factsOfItem(item: LabWorkItem): StageFacts {
   return {
     accessioned: Boolean(item.accessionId), specimens: item.specimenStatuses ?? [],
     executions: fields(item).executionStatuses ?? [], results: fields(item).resultStatuses ?? [], status: item.status,
+    open: fields(item).openWork, testsKnown: Array.isArray(fields(item).executionStatuses),
   }
 }
 
 export const stageOf = (item: LabWorkItem): LabStage => stageFrom(factsOfItem(item))
+
+/**
+ * Whether the work list says this item's stage past the sample: its tests' or results' statuses, or Lab's openWork
+ * (proposed, POINT_OF_CARE_SPEC §4; today's list sends none of them, so it can't tell which results are released).
+ */
+export const listSaysStage = (item: LabWorkItem): boolean => Array.isArray(fields(item).executionStatuses)
+  || Array.isArray(fields(item).resultStatuses) || typeof fields(item).openWork === 'boolean'
 
 /** An accession's facts, as the record page reads it: its samples and each received sample's tests and results. */
 export function factsOfRecord(accession: LabAccession | null, executions: readonly LabExecution[], status?: string): StageFacts {
@@ -94,11 +125,15 @@ export function factsOfRecord(accession: LabAccession | null, executions: readon
 export function nextAction(stage: LabStage, facts: StageFacts, paymentFirst: boolean): string {
   switch (stage) {
     // Nothing can be collected until the sample is registered (its accession made): the card names the step it opens on.
-    case 'collect': return paymentFirst ? 'Take payment' : facts.accessioned ? 'Collect sample' : 'Register sample'
+    // Every sample rejected: there is nothing to collect, and the request says what to do instead.
+    case 'collect': return facts.accessioned && facts.specimens.length > 0 && facts.specimens.every(status => status === 'rejected')
+      ? 'See rejected sample' : paymentFirst ? 'Take payment' : facts.accessioned ? 'Collect sample' : 'Register sample'
     case 'testing':
       if (facts.executions.includes('in_progress')) return 'Finish test'
       if (facts.specimens.includes('collected')) return 'Receive sample'
-      return 'Start test'
+      // The work list doesn't say whether a received sample's test has started, finished or has its result: the card
+      // opens the request, which reads them, instead of naming a step that may be done.
+      return facts.testsKnown === false ? 'Continue' : 'Start test'
     case 'enter': return 'Enter results'
     case 'check': return 'Check & release'
     case 'done': return 'Give result'
@@ -121,12 +156,7 @@ export interface LabPerson {
 
 function yearsSince(dateOfBirth: string | null | undefined): number | null {
   if (!dateOfBirth) return null
-  const born = new Date(dateOfBirth)
-  if (Number.isNaN(born.getTime())) return null
-  const now = new Date()
-  let age = now.getFullYear() - born.getFullYear()
-  if (now < new Date(now.getFullYear(), born.getMonth(), born.getDate())) age -= 1
-  return age
+  return ageInYears(dateOfBirth)
 }
 
 const sexWord = (sex: string | null | undefined) => sex ? sex.replace(/^./, letter => letter.toUpperCase()) : null
@@ -142,7 +172,9 @@ export function personOf(item: LabWorkItem): LabPerson {
   return {
     name: patient?.fullName ?? patientLabel(item), age: years === null ? null : `${years} y`, sex: sexWord(patient?.sex), phone: null,
     dateOfBirth: patient?.dateOfBirth ?? null, healthId: null,
-    hidText: patient?.healthIdLast4 ? `Health ID ending ${patient.healthIdLast4}` : 'Health ID not sent',
+    // Routed work's Health ID comes from the sending facility; own work carries no patient details until the backend sends them.
+    hidText: patient?.healthIdLast4 ? `Health ID ending ${patient.healthIdLast4}`
+      : item.orderRoute ? 'Health ID not sent' : 'Health ID not shown',
   }
 }
 

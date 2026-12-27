@@ -1,3 +1,4 @@
+import { formatDate, formatDateTime } from '@hid/ui/display'
 import { StaffPatientChat } from './StaffPatientChat'
 import { usesNovuBackend } from '../../backendContract'
 import { ImportedPatientHistory } from './ImportedPatientHistory'
@@ -19,6 +20,7 @@ import { RevisionList, skipsVersions } from '../labRevisions'
 import { routedChangeWarning, routedElsewhere, sendRefusal, withdrawRefusal } from '../orderRoutes'
 import { learnWrongPatientServed, useWrongPatientServed } from '../../wrongPatientServed'
 import { learnLateCorrectionFrom, useLateCorrectionServed } from '../../lateCorrectionServed'
+import { SOURCE_DELETED_WORDS, isSourceDeleted, sourceDeleted } from '../../documentSource'
 import { DEFAULT_DOCUMENT_TYPE, documentTypeLabel, documentTypeOf, documentTypeRefusalText, documentTypesHere, isDocumentType,
   learnDocumentTypesFrom, useDocumentTypesServed, type DocumentType } from '../../documentTypes'
 import { choiceProblem, NO_DESTINATION, OrderDestinationFields, OrderRoutePanel, savedNotSent, SendToFacility, type DestinationChoice,
@@ -780,7 +782,7 @@ function VitalPanel({ facilityId, patientId, encounterId, vital, canCorrect, dis
     {corrected && !latest && !loadError && <p role="status">Loading the correction…</p>}
     {latest && <><Detail label={`Corrected (correction ${latest.correctionNo})`} value={vitalSummary(latest.replacementValues)} />
       <Detail label="Reason" value={latest.reason} />
-      <Detail label="Corrected at" value={latest.createdAt ? new Date(latest.createdAt).toLocaleString() : ''} /></>}
+      <Detail label="Corrected at" value={formatDateTime(latest.createdAt)} /></>}
     {loadError && <p className="staff-error" role="alert">These vitals were corrected, but the correction could not be loaded, so the values below are as first recorded and may not be current. {loadError}</p>}
     {corrected && <Detail label="Originally recorded" value={vitalSummary(vital)} />}
     {canCorrect && current && !retracted && <>
@@ -860,7 +862,7 @@ function NotePanel({ facilityId, patientId, encounterId, note, canWrite, verify,
       {!loading && !loadError && revisions?.length === 0 && <p>No note content is available.</p>}
       {!loading && !loadError && revisions?.map(item => <div className="staff-list-item" key={item.id}>
         <strong>Revision {item.revisionNo}</strong><p className="staff-note-content">{item.content}</p>
-        <p>Recorded {new Date(item.createdAt).toLocaleString()} · {item.changeReason}</p>
+        <p>Recorded {formatDateTime(item.createdAt)} · {item.changeReason}</p>
       </div>)}
       {/* The forms stay while the revisions are read again, so the one just used keeps focus;
           the content is hidden then, so the status form, which signs it, is unavailable. */}
@@ -927,7 +929,7 @@ function ReleasedResults({ facilityId, requestId, purpose = 'direct-care' }: { f
       <div role="status">{loading && <p>Loading released results…</p>}</div>
       {error && <p className="staff-error" role="alert">{error}</p>}
       {released && (released.results.length === 0 ? <p>No result released yet.</p> : <>
-        <p>{released.test.name} · {released.test.codeSystem} {released.test.code} · accepted by Lab {new Date(released.acceptedAt).toLocaleString()}</p>
+        <p>{released.test.name} · {released.test.codeSystem} {released.test.code} · accepted by Lab {formatDateTime(released.acceptedAt)}</p>
         {released.results.map((result, index) => <div className="staff-stack" key={result.id}>
           <div className="staff-row"><strong>Result {index + 1}</strong>
             <Badge tone={result.status === 'entered_in_error' ? 'danger' : 'success'}>{result.status === 'entered_in_error' ? 'Entered in error' : 'Released'}</Badge></div>
@@ -1016,6 +1018,8 @@ function Documents({ patientId, encounterId, facilityId, canWrite, canOcr, verif
     try {
       await verify()
       const result = await staffApi.documentDownload(facilityId, id)
+      // A source page deleted after 24 hours (hid-system 0110) has no file to open: said in its own sentence.
+      if (isSourceDeleted(result)) { setError(SOURCE_DELETED_WORDS); return }
       // Only a signed storage link opens: never javascript:, data: or plain http to
       // another host, whatever a faulty backend or proxy sends.
       assertSignedStorageUrl(result.url, { allowLocalHttp: getEnvironment().name === 'local',
@@ -1025,7 +1029,7 @@ function Documents({ patientId, encounterId, facilityId, canWrite, canOcr, verif
     }
     catch (caught) { setError(plainErrorText(caught, 'Document could not be opened.', { audience: 'facility' })) }
   }
-  return <div className="staff-two-col"><Card className="staff-card"><h2>Documents</h2>{loading && <p role="status">Loading documents…</p>}{!loading && items.length === 0 && <p>No documents for this encounter.</p>}<div className="staff-list">{items.map(item => <div className="staff-list-item" key={item.id}><strong>{item.fileName}</strong><p>{typeOf(item)}{item.mediaType} · {fileSize(item.sizeBytes)}{item.status === 'initiated' ? '' : ` · scan: ${item.scanStatus}`}</p>{item.status === 'initiated' && <p className="staff-muted">Upload not completed; only the person who started it can finish it. Upload the file again.</p>}<Button tone="secondary" size="sm" onClick={() => void download(item.id)} disabled={item.scanStatus !== 'clean'}>Open file</Button>{canOcr && item.scanStatus === 'clean' && <Link to="/provider/ocr" state={{ ocrDocumentId: item.id, ocrPatientId: patientId, actorId, facilityId }} className="staff-text-link">Extract with OCR</Link>}</div>)}</div></Card>{canUpload && <Card className="staff-card"><h2>Upload a document</h2><p>Files are scanned before download becomes available.</p><form className="staff-form" onSubmit={event => void upload(event)}>{offersType && <Field label="Document type" htmlFor="clinical-document-type" error={problems.error('clinical-document-type')}><Select id="clinical-document-type" name="documentType" defaultValue={DEFAULT_DOCUMENT_TYPE} {...problems.control('clinical-document-type')}>{types.map(type => <option key={type} value={type}>{documentTypeLabel(type)}</option>)}</Select></Field>}<Field label={offersType ? 'File' : 'Clinical document'} htmlFor="clinical-document" error={problems.error('clinical-document')}><Input id="clinical-document" name="document" type="file" accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff" required {...problems.control('clinical-document')} /></Field><Button type="submit" aria-disabled={busy || undefined} className={BUSY}>{busy ? 'Uploading…' : 'Upload document'}</Button></form><div role="status">{notice && <p className="staff-success">{notice}</p>}</div></Card>}{error && <p role="alert" className="staff-error">{error}</p>}</div>
+  return <div className="staff-two-col"><Card className="staff-card"><h2>Documents</h2>{loading && <p role="status">Loading documents…</p>}{!loading && items.length === 0 && <p>No documents for this encounter.</p>}<div className="staff-list">{items.map(item => <div className="staff-list-item" key={item.id}><strong>{item.fileName}</strong><p>{typeOf(item)}{item.mediaType} · {fileSize(item.sizeBytes)}{item.status === 'initiated' ? '' : ` · scan: ${item.scanStatus}`}</p>{item.status === 'initiated' && <p className="staff-muted">Upload not completed; only the person who started it can finish it. Upload the file again.</p>}{sourceDeleted(item) ? <p className="staff-muted">{SOURCE_DELETED_WORDS}</p> : <Button tone="secondary" size="sm" onClick={() => void download(item.id)} disabled={item.scanStatus !== 'clean'}>Open file</Button>}{canOcr && !sourceDeleted(item) && item.scanStatus === 'clean' && <Link to="/provider/ocr" state={{ ocrDocumentId: item.id, ocrPatientId: patientId, actorId, facilityId }} className="staff-text-link">Extract with OCR</Link>}</div>)}</div></Card>{canUpload && <Card className="staff-card"><h2>Upload a document</h2><p>Files are scanned before download becomes available.</p><form className="staff-form" onSubmit={event => void upload(event)}>{offersType && <Field label="Document type" htmlFor="clinical-document-type" error={problems.error('clinical-document-type')}><Select id="clinical-document-type" name="documentType" defaultValue={DEFAULT_DOCUMENT_TYPE} {...problems.control('clinical-document-type')}>{types.map(type => <option key={type} value={type}>{documentTypeLabel(type)}</option>)}</Select></Field>}<Field label={offersType ? 'File' : 'Clinical document'} htmlFor="clinical-document" error={problems.error('clinical-document')}><Input id="clinical-document" name="document" type="file" accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff" required {...problems.control('clinical-document')} /></Field><Button type="submit" aria-disabled={busy || undefined} className={BUSY}>{busy ? 'Uploading…' : 'Upload document'}</Button></form><div role="status">{notice && <p className="staff-success">{notice}</p>}</div></Card>}{error && <p role="alert" className="staff-error">{error}</p>}</div>
 }
 
 // What EHR's emergency summary sends of each section at most (patient-records.service.ts
@@ -1056,7 +1060,6 @@ function diagnosisRank(item: EmergencyRecords['diagnoses'][number]) {
 }
 
 const DAY_MS = 86_400_000
-const CALENDAR_DAY = new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeZone: 'UTC' })
 
 /**
  * A prescription's start or end day. EHR keeps it as a date (ehr.prescriptions
@@ -1069,7 +1072,7 @@ const CALENDAR_DAY = new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', tim
 function calendarDay(value: string) {
   const plain = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
   const instant = plain ? Date.UTC(Number(plain[1]), Number(plain[2]) - 1, Number(plain[3])) : Date.parse(value)
-  return Number.isNaN(instant) ? value : CALENDAR_DAY.format(new Date(Math.round(instant / DAY_MS) * DAY_MS))
+  return Number.isNaN(instant) ? value : formatDate(new Date(Math.round(instant / DAY_MS) * DAY_MS).toISOString().slice(0, 10), value)
 }
 
 /** The entries in `rank` order; EHR's own order, newest first, within a rank. */
@@ -1130,7 +1133,7 @@ function EmergencySummary({ facilityId, patientId, patientName, permissions, ver
   // section is shown only to a role that may read that record: display, kept as
   // defence in depth, not access control, which is EHR's.
   const may = (permission: string) => permissions.includes(permission)
-  const date = (value: string | null) => value ? new Date(value).toLocaleString() : ''
+  const date = (value: string | null) => formatDateTime(value)
   // Each section's own limit and whether EHR cut it short, where EHR reports them.
   const sectionProps = (key: keyof typeof EMERGENCY_CAPS) => ({
     cap: summary?.limits?.[key] ?? EMERGENCY_CAPS[key],
@@ -1391,8 +1394,9 @@ export function Clinical() {
   }, [visibleRecords])
 
   // What the current grant permits, from the server (POST /identity/consent-status).
-  // A patient PIN or a read-only request authorizes reading only; changes stay
-  // hidden until the server reports write access, and whenever the check fails.
+  // A read-only request authorizes reading only (an Access PIN gives 24 hours of
+  // read and write since hid-system 0122); changes stay hidden until the server
+  // reports write access, and whenever the check fails.
   const accessScope = JSON.stringify([facility?.id, patientId])
   const [writeAccess, setWriteAccess] = useState<{ scope: string; allowed: boolean; failed: boolean } | null>(null)
   useEffect(() => {
@@ -1830,10 +1834,10 @@ export function Clinical() {
     <div className="staff-two-col staff-encounter-grid"><Card className="staff-card"><h2>Encounters</h2>{loading && <p role="status">Loading encounters…</p>}
       <Notice notice={encounterNotice} scope={encounterScope} />
       <Pager label="Encounter pages" position={encounterPosition} busy={loading} onShow={cursors => void loadEncounters({ cursors, paging: true })} />
-      {selected && !scopedEncounters.some(item => item.id === selected.id) && <p className="staff-muted">The encounter being documented, {selected.encounterType.replace('_', ' ')} started {new Date(selected.startedAt).toLocaleString()}, is on another page.</p>}
-      {!loading && scopedEncounters.length === 0 && <p>No encounters are available for this patient and facility.</p>}<div className="staff-list">{scopedEncounters.map(item => <button type="button" key={item.id} className={`staff-list-item staff-select-row${item.id === encounterId ? ' selected' : ''}`} aria-current={item.id === encounterId ? 'true' : undefined} onClick={() => setSelection(item)}><strong>{item.encounterType.replace('_', ' ')} · {item.status.replace('_', ' ')}</strong><p>{new Date(item.startedAt).toLocaleString()}</p><p>{item.chiefComplaint || 'No chief complaint provided'}</p></button>)}</div>
+      {selected && !scopedEncounters.some(item => item.id === selected.id) && <p className="staff-muted">The encounter being documented, {selected.encounterType.replace('_', ' ')} started {formatDateTime(selected.startedAt)}, is on another page.</p>}
+      {!loading && scopedEncounters.length === 0 && <p>No encounters are available for this patient and facility.</p>}<div className="staff-list">{scopedEncounters.map(item => <button type="button" key={item.id} className={`staff-list-item staff-select-row${item.id === encounterId ? ' selected' : ''}`} aria-current={item.id === encounterId ? 'true' : undefined} onClick={() => setSelection(item)}><strong>{item.encounterType.replace('_', ' ')} · {item.status.replace('_', ' ')}</strong><p>{formatDateTime(item.startedAt)}</p><p>{item.chiefComplaint || 'No chief complaint provided'}</p></button>)}</div>
 </Card>{permissions.includes('ehr.encounter.write') && canMutate && <EncounterForm onCreated={createEncounter} disabled={!facility} />}</div>
-    {selected && <section className="staff-section" aria-labelledby="clinical-documentation-title"><div className="staff-page-head"><p className="staff-eyebrow">Selected encounter</p><h2 id="clinical-documentation-title" tabIndex={-1}>Care documentation</h2><p>{new Date(selected.startedAt).toLocaleString()} · {selected.status.replace('_', ' ')}</p></div>
+    {selected && <section className="staff-section" aria-labelledby="clinical-documentation-title"><div className="staff-page-head"><p className="staff-eyebrow">Selected encounter</p><h2 id="clinical-documentation-title" tabIndex={-1}>Care documentation</h2><p>{formatDateTime(selected.startedAt)} · {selected.status.replace('_', ' ')}</p></div>
       {canMutate && permissions.includes('ehr.encounter.write') && (encounterTransitions[selected.status]?.length ?? 0) > 0 &&
         <Card className="staff-card"><StatusActionForm key={`${selected.id}-${selected.rowVersion}`} id={`encounter-${selected.id}`} title="Encounter status"
           choices={encounterTransitions[selected.status]!} warning={encounterClosesRecords()} disabled={loading} onChange={changeEncounterStatus} /></Card>}
@@ -1848,7 +1852,7 @@ export function Clinical() {
         {activeTab === 'vitals' ? <VitalPanel key={`${record.id}-${String(record.rowVersion)}`} facilityId={facility.id} patientId={patientId!} encounterId={selected.id}
           vital={record} canCorrect={canMutate && permissions.includes('ehr.vital.write')} disabled={recordsLoading}
           onCorrect={(values, reason, key) => correctVital(record, values, reason, key)} /> : <p>{recordDetail(activeTab, record)}</p>}
-        <Detail label="Recorded" value={record.createdAt ? new Date(record.createdAt).toLocaleString() : ''} />
+        <Detail label="Recorded" value={formatDateTime(record.createdAt)} />
         {activeTab === 'clinical-notes' && <NotePanel facilityId={facility.id} patientId={patientId!} encounterId={selected.id}
           note={record} canWrite={canMutate && permissions.includes('ehr.note.write')} verify={verify}
           onStatus={(status, reason) => changeRecordStatus(record, 'clinical-notes', status, reason)}

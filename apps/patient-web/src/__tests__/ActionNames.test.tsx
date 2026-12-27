@@ -44,7 +44,7 @@ describe('per-item action names', () => {
     expect(names(/^Deny the request from Lagos General, Can view records, /)).toHaveLength(1)
     await press(screen.getByRole('button', { name: /^Who has access/ }))
     expect(distinct(names(/^End access /))).toBe(true)
-    expect(names(/^End access for Lagos General/)).toHaveLength(2)
+    expect(names(/^End access for A staff member at Lagos General/)).toHaveLength(2)
   })
 
   it('names the notification each Mark as read is for', async () => {
@@ -53,7 +53,7 @@ describe('per-item action names', () => {
       { id: 'n-2', notificationCode: 'ACCESS_REQUEST_RECEIVED', resourceType: 'access-request', resourceId: null, metadata: {}, readAt: null, createdAt: '2026-10-08T14:30:00Z' },
     ]))
     await screen.findAllByRole('listitem')
-    const marks = names(/^Mark as read: A hospital or clinic asked to see your health records/)
+    const marks = names(/^Mark as read: A healthcare facility asked to see your health records/)
     expect(marks).toHaveLength(2)
     expect(distinct(marks)).toBe(true)
   })

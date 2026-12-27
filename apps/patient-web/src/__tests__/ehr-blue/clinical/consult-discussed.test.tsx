@@ -67,7 +67,7 @@ function chart(overrides: Partial<Chart> = {}, permissions: readonly string[] = 
     facilityId: FACILITY_ID, facilityName: FACILITY_NAME, patient: activePatient() as never, patientId: PATIENT_ID, facts: {} as never,
     purpose: 'direct-care', canWrite: true, writeNotice: null,
     can: (...wanted: string[]) => wanted.every(permission => permissions.includes(permission)),
-    verify: vi.fn(async () => {}), endAccess: vi.fn(),
+    verify: vi.fn(async () => {}), passOn: vi.fn(() => ''), checked: vi.fn(async () => {}), endAccess: vi.fn(),
     ...overrides,
   }
 }
