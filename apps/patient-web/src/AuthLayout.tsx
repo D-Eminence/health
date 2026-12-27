@@ -39,6 +39,11 @@ interface AuthLayoutProps {
    * line about who sees their records and the Health ID card beside the form.
    */
   readonly audience?: 'patient' | 'partner'
+  /**
+   * The patient promise under the card; staff pages leave it out, it speaks to patients (owner, 2026-12-19). Off for
+   * partners too, whatever the page passes.
+   */
+  readonly trust?: boolean
   readonly children: ReactNode
 }
 
@@ -59,7 +64,7 @@ function BarLink({ to, className, children, 'aria-label': label }: {
  */
 export function AuthLayout({
   brandTo, brandLabel = 'Health ID', headerLink, title, titleId, titleAs = 'h1', titleRef, titleFocusable,
-  lede, steps, stepsLabel, panelLabelledBy, audience = 'patient', children,
+  lede, steps, stepsLabel, panelLabelledBy, audience = 'patient', trust = true, children,
 }: AuthLayoutProps) {
   const forPatients = audience === 'patient'
   const Title = titleAs
@@ -108,7 +113,7 @@ export function AuthLayout({
             </div>
             {/* Emergency access is on at launch, so who sees the records is the patient's choice except in an emergency,
                 which they are told of (owner's words, 3 Nov 2026). */}
-            {forPatients && <p className="auth-trust"><Lock aria-hidden="true" size={14} />{TRUST_LINE}</p>}
+            {trust && forPatients ? <p className="auth-trust"><Lock aria-hidden="true" size={14} />{TRUST_LINE}</p> : null}
           </div>
         </div>
       </div>
@@ -117,7 +122,7 @@ export function AuthLayout({
 }
 
 /** The line under every sign-in, sign-up and recovery form (owner, 3 Nov 2026). */
-const TRUST_LINE = 'You choose who can see your records. In an emergency, a hospital can open them, and we tell you.'
+const TRUST_LINE = 'You choose who can see your records. In an emergency, a healthcare facility can open them, and we tell you.'
 
 /**
  * What an account includes, listing only what the portal shows today (owner, 3 Nov 2026): Records shows visits and

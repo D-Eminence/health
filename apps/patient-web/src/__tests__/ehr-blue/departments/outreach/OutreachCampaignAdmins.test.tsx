@@ -148,6 +148,7 @@ describe('creating a campaign', () => {
     const form = await openForm()
     fireEvent.click(within(form).getByLabelText(/^Registration/))
     fireEvent.change(within(form).getByLabelText(/^Start date/), { target: { value: '2026-11-20' } })
+    fireEvent.click(within(form).getByLabelText(/^Ends on a date/))
     fireEvent.change(within(form).getByLabelText(/^End date/), { target: { value: '2026-11-19' } })
     await press(within(form).getByRole('button', { name: 'Create campaign' }))
     expect(form.textContent).toContain('Complete this field.')
@@ -168,6 +169,7 @@ describe('creating a campaign', () => {
     fireEvent.change(within(form).getByLabelText(/^Campaign name/), { target: { value: '  Demo market outreach ' } })
     fireEvent.click(within(form).getByLabelText(/^Vaccination/))
     fireEvent.change(within(form).getByLabelText(/^Start date/), { target: { value: '2026-11-20' } })
+    fireEvent.click(within(form).getByLabelText(/^Ends on a date/))
     fireEvent.change(within(form).getByLabelText(/^End date/), { target: { value: '2026-11-20' } })
     const reads = api.outreachCampaigns.mock.calls.length
     await press(within(form).getByRole('button', { name: 'Create campaign' }))
@@ -177,6 +179,32 @@ describe('creating a campaign', () => {
     expect(document.activeElement).toBe(heading())
     expect(screen.getByText('Campaign created')).toBeTruthy()
     expect(api.outreachCampaigns.mock.calls.length).toBeGreaterThan(reads)
+  })
+
+  // Phone round 2 (m7): no end is a choice of its own, not a date left blank.
+  it('has no end date unless one is chosen, and then asks for the date', async () => {
+    const created = { ...campaign('campaign-9', 'Demo market outreach', 'planned', '2026-11-19T23:00:00.000Z'), rowVersion: 1 }
+    api.createOutreachCampaign.mockResolvedValue(created)
+    renderDept(<Outreach />)
+    const form = await openForm()
+    const none = within(form).getByLabelText(/^No end date/) as HTMLInputElement
+    expect(none.checked).toBe(true)
+    expect(within(form).queryByLabelText(/^End date/)).toBeNull()
+    fireEvent.change(within(form).getByLabelText(/^Campaign name/), { target: { value: 'Demo market outreach' } })
+    fireEvent.change(within(form).getByLabelText(/^Start date/), { target: { value: '2026-11-20' } })
+    fireEvent.click(within(form).getByLabelText(/^Ends on a date/))
+    expect(none.checked).toBe(false)
+    const ends = within(form).getByLabelText(/^End date/)
+    await press(within(form).getByRole('button', { name: 'Create campaign' }))
+    expect(document.activeElement).toBe(ends)
+    expect(ends.getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById(ends.getAttribute('aria-describedby')!)?.textContent).toBe('Complete this field.')
+    expect(api.createOutreachCampaign).not.toHaveBeenCalled()
+    fireEvent.click(none)
+    expect(within(form).queryByLabelText(/^End date/)).toBeNull()
+    await press(within(form).getByRole('button', { name: 'Create campaign' }))
+    expect(api.createOutreachCampaign.mock.calls).toEqual([[DEMO_HOSPITAL_ID, { name: 'Demo market outreach',
+      services: ['registration'], startsAt: '2026-11-19T23:00:00.000Z' }]])
   })
 
   it.each([

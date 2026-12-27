@@ -1,16 +1,18 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MutableRefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MutableRefObject } from 'react'
 import { isHidApiError, isStoppedRequest } from '@hid/http'
 import { EhrInput, EhrSelect, EhrTextarea } from '@hid/ui/ehr'
-import { ArrowLeft } from 'lucide-react'
 import { FormActions, FormPage, Step } from '../../../kasuwa/parts'
 import { Alert, Button } from '../../../kasuwa/ui'
+import { Modal } from '../../../kasuwa/interactive'
 import { staffApi, type OutreachCampaign, type OutreachCase, type OutreachCaseInput, type OutreachConsentLanguage, type OutreachConsentMethod } from '../../../staff/api'
 import { CONSENT_LANGUAGES, CONSENT_METHODS, OUTREACH_NOTES_LIMIT, REGISTRATION_NOTICE_VERSION, registrationNotice } from '../../../outreachTerms'
 import { isOutreachProblem, outreachProblemText } from '../../../outreachProblems'
 import { waitReason, waitsForNetwork, waitsForSignIn, type PendingRegistration, type WaitReason } from './offlineQueue'
 import { useFocusById } from '../../../staff/focus'
-import { keepNewRegistration, keptNewRegistration, type NewRegistrationDraft } from './tabMemory'
+import { keepNewRegistration, newRegistrationToContinue, type NewRegistrationDraft, type NewRegistrationPlace } from './tabMemory'
+import { useLeaveGuard, type LeaveGuard } from './outreachHistory'
 import { errorText } from '../parts/errors'
+import { SENSITIVE_NOT_HERE } from './screening'
 import {
   AGE_RANGE, AT_LEAST_THREE, campaignRefusedText, COMPLETE_FIELD, controlProps, CREATE_FAILED, ErrorBox, OutreachField, outreachPhoneAccepted,
   PHONE_FORMAT, PHONE_HINT, RETRY_NOTE, type CampaignsUnread, type FieldErrors,
@@ -72,11 +74,46 @@ function consentMethodFor(ageText: string, current: OutreachConsentMethod | '', 
  * Said at the top of the form when the registration this tab kept (tabMemory.ts) is put back after a reload: the person
  * may have gone meanwhile, so the volunteer checks it is them before saving.
  */
-export const NEW_REGISTRATION_KEPT = 'The registration you were typing is back. Check it is still the same person, then save. To start again, press Cancel.'
+export const NEW_REGISTRATION_KEPT = 'The registration you were typing is back. Check it is still the same person, then save. To start again, press Cancel, then Discard.'
+/** Said in "Discard this registration?" about where a registration kept for later waits, by where it is kept. */
+const KEPT_FOR_LATER: Readonly<Record<NewRegistrationPlace, string>> = {
+  tab: 'Keep it for later to finish it from the list. It is kept in this tab for up to an hour.',
+  memory: 'Keep it for later to finish it from the list. It is kept until this page is closed or reloaded, for up to an hour.',
+}
+/** Said too in "Discard this registration?" at a hospital when keeping this one for later puts aside one kept before. */
+export const KEPT_REPLACES = 'Only one is kept: keeping this one deletes the registration you kept before.'
 /** The form's fields kept for a reload, by their names. The language and how the person agreed are kept beside them. */
 const KEPT_FIELDS = ['guardianName', 'fullName', 'sex', 'ageYears', 'phone', 'area', 'campaignId', 'operationalNotes'] as const
 /** The fields only a volunteer types: with none of these, and nothing else changed, nothing is kept. */
 const TYPED_FIELDS = ['guardianName', 'fullName', 'ageYears', 'phone', 'area', 'operationalNotes'] as const
+
+/** The form's controls that are not boxes to type in or choose from: "Next" passes over them. */
+const NOT_A_BOX = ['hidden', 'radio', 'checkbox', 'submit', 'button', 'reset', 'image', 'file']
+
+/**
+ * "Next" on a phone's keyboard (a one-line box with enterKeyHint="next") goes to the form's next box that can take focus,
+ * as its name says: one not disabled (by itself or its fieldset) and shown. Without this, iPhone Safari sends it as
+ * Enter, which would send a half-typed registration and stop at its errors. Touch screens only: on a computer's keyboard
+ * Enter sends the form, as it does everywhere else.
+ */
+function nextOnEnter(event: KeyboardEvent<HTMLFormElement>) {
+  const from = event.target
+  if (event.key !== 'Enter' || event.nativeEvent.isComposing || !(from instanceof HTMLInputElement) || from.getAttribute('enterkeyhint') !== 'next') return
+  if (typeof window.matchMedia !== 'function' || !window.matchMedia('(pointer: coarse)').matches) return
+  const boxes = [...event.currentTarget.elements].filter((element): element is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement =>
+    (element instanceof HTMLSelectElement || element instanceof HTMLTextAreaElement || (element instanceof HTMLInputElement && !NOT_A_BOX.includes(element.type)))
+    && !element.matches(':disabled'))
+  const at = boxes.indexOf(from)
+  if (at < 0) return
+  // A box that is not shown takes no focus: the one after it is tried. With none after it, Enter is left to the form.
+  for (const next of boxes.slice(at + 1)) {
+    next.focus()
+    if (document.activeElement === next) {
+      event.preventDefault()
+      return
+    }
+  }
+}
 
 /**
  * The registration kept for this tab, as the form can use it: a language or a way of agreeing it does not offer (an
@@ -100,15 +137,18 @@ const FIELD_ID: Record<CaseField, string> = {
 }
 
 /**
- * At an outreach group (open sign-up on outreach.): the group's name for the notice, and the device's queue, which keeps
- * each registration from before it is first sent until Health ID takes it, so a reload while it is saving loses nothing.
- * A hospital's outreach team has neither.
+ * The device's queue (offlineQueue.ts), at an outreach group and at a hospital's outreach team alike (owner, 14 Dec 2026:
+ * "outreach ... suppose to work 100% offline"): it keeps each registration from before it is first sent until Health ID
+ * takes it, so a reload while it is saving loses nothing, and one that can't be sent (no signal, or Health ID unavailable
+ * just now) waits there and is sent again with the same command.
  */
-export interface OutreachGroupForm {
-  readonly name: string
+export interface OutreachDeviceQueue {
   readonly queue: (entry: Pick<PendingRegistration, 'localCommandId' | 'temporaryPatientId' | 'input'>) => Promise<void>
-  /** Takes a registration off this device: Health ID took it, or refused it while the person is still here to correct it. */
-  readonly dequeue: (localCommandId: string) => Promise<void>
+  /**
+   * Takes a registration off this device: Health ID took it (`created`, the case it made: health checks kept for it go
+   * to that case), or refused it while the person is still here to correct it (health checks kept for it stay here).
+   */
+  readonly dequeue: (localCommandId: string, created?: OutreachCase) => Promise<void>
   /** Claims a registration for sending (offlineQueue.ts claimSend): null while another sender has it. */
   readonly claim: (localCommandId: string) => Promise<(() => void) | null>
   /** A registration was kept on this device, and why it could not be sent: the form is cleared for the next person. */
@@ -119,6 +159,11 @@ export interface OutreachGroupForm {
     /** Their age as entered: under 18, the sign-up shown meanwhile says a parent or guardian must agree. */
     readonly ageYears: number
   }) => void
+}
+
+/** At an outreach group (open sign-up on outreach.): the device's queue, and the group's name for the notice. */
+export interface OutreachGroupForm extends OutreachDeviceQueue {
+  readonly name: string
 }
 
 /** Why no campaign is listed, at an outreach group, when it isn't that the person is in none. */
@@ -134,13 +179,15 @@ const GROUP_CAMPAIGNS_UNREAD: Readonly<Record<CampaignsUnread, string>> = {
  * before sending (CreateRegistrationCaseDto), and the same command for the same case. The case is then opened, with
  * its next step: linking it to a verified Health ID patient.
  */
-export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, campaignsUnread, attempt, group, healthChecksServed = false, offline = false, onBack, onSending, onCreated }: {
+export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, campaignsUnread, attempt, group, keep, healthChecksServed = false, offline = false, resume = false, onBack, onSending, onCreated, leaveRef }: {
   readonly facilityId: string
   /**
    * The signed-in account. With it, at an outreach group, what is typed is kept for this tab, account and facility
    * (tabMemory.ts), so a reload or a tab the phone closed in the background loses nothing: it is back when New
-   * registration is opened again, until it is saved, cancelled or an hour passes, and signing out removes it. Without
-   * it, or at a hospital (whose outreach keeps nothing in the browser), nothing is kept.
+   * registration is opened again, until it is saved, discarded or an hour passes, and signing out removes it. At a
+   * hospital, the half-typed form is not kept for the tab: only when the volunteer chooses "Keep it for later" as they
+   * leave it, and then in the page's memory only (its saved registrations wait on this device through `keep`). Without
+   * it, nothing is kept.
    */
   readonly accountId?: string
   /** Whether the membership reads campaigns, so a case may name one. */
@@ -152,10 +199,18 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   readonly attempt: MutableRefObject<CaseAttempt>
   /**
    * At an outreach group: the person's agreement comes first (the notice, its language, how they agreed, and a guardian
-   * for anyone under 18), a campaign is required, notes keep no health check results (those go in Health checks), and a registration that could
-   * not be sent waits on this device. Absent at a hospital, where the form is today's.
+   * for anyone under 18), a campaign is required, notes keep no health check results (those go in Health checks) and never a sensitive
+   * test result (HIV, hepatitis, syphilis, pregnancy: only in Sensitive tests), and a registration that could
+   * not be sent waits on this device. Absent at a hospital, where the form is today's (its registrations wait on this
+   * device through `keep`).
    */
   readonly group?: OutreachGroupForm
+  /**
+   * At a hospital's outreach team: the device's queue, as at an outreach group (a registration is kept on this device
+   * before it is first sent, and waits there when it can't be), with the hospital's own form. Ignored with `group`, which
+   * carries its own.
+   */
+  readonly keep?: OutreachDeviceQueue
   /**
    * Outreach serves 0118 (its registrations carry `hasScreening`): only then the area field and notes of
    * OUTREACH_NOTES_LIMIT characters; before it, no area and the earlier 280.
@@ -166,21 +221,42 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
    * registration is kept on this device at once, with its command, and sent once the session is read again.
    */
   readonly offline?: boolean
+  /**
+   * Opened by "Continue the registration you started" (ContinueRegistration): the registration kept for later goes back
+   * on the form. At an outreach group it always does, as before (a reload loses nothing); at a hospital only this way,
+   * so a plain New registration, for the next person, starts empty and leaves the one kept for later as it is.
+   */
+  readonly resume?: boolean
   readonly onBack: () => void
+  /** Where the page asks, as the phone's Back is pressed, whether the form may be left (outreachHistory.ts). */
+  readonly leaveRef?: MutableRefObject<LeaveGuard | null>
   /** A case is being sent: what the last one said no longer applies. */
   readonly onSending: () => void
   readonly onCreated: (created: OutreachCase) => void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // Where a registration is kept on this device: the group's queue, or the hospital outreach team's.
+  const device: OutreachDeviceQueue | undefined = group ?? keep
   /** The campaign that refused the last case sent: the person can be saved without it. */
   const [refusedBy, setRefusedBy] = useState<{ readonly name: string | undefined } | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const [problems, setProblems] = useState<FieldErrors<CaseField>>({ errors: {}, seq: 0 })
   // A registration this tab kept, typed before a reload (or before the phone closed the tab in the background), read once
   // as the form opens: everything typed comes back, with the language and how the person agreed.
-  const keeper = group ? accountId : undefined
-  const [keptDraft] = useState(() => keeper ? restoredDraft(keptNewRegistration(keeper, facilityId)) : null)
+  const keeper = accountId
+  const where: NewRegistrationPlace = group ? 'tab' : 'memory'
+  // Whether this form holds the registration kept for later, so leaving it empty, saving it or discarding it deletes
+  // that: always at an outreach group; at a hospital once continued, or once this one is kept for later instead.
+  const owns = useRef(where === 'tab' || resume)
+  const [continued] = useState(() => keeper && owns.current ? newRegistrationToContinue(keeper, facilityId, where) : null)
+  const [keptDraft] = useState(() => restoredDraft(continued?.draft ?? null))
+  // One the No-signal page kept in this tab, continued at a hospital with signal: from now on in the page's memory only.
+  useEffect(() => {
+    if (!keeper || !continued || continued.from === where) return
+    keepNewRegistration(keeper, facilityId, continued.draft, Date.now(), where)
+    keepNewRegistration(keeper, facilityId, null, Date.now(), continued.from)
+  }, [])
   const keptAge = (keptDraft?.fields.ageYears ?? '').trim()
   const [keptNote, setKeptNote] = useState(keptDraft ? NEW_REGISTRATION_KEPT : '')
   // The fields kept and not yet put back on the form: a campaign waits for the campaigns to be listed, the area for
@@ -221,15 +297,20 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
     }
   })
 
-  /**
-   * Keeps what is typed for this tab (tabMemory.ts), as it changes, so a reload or a tab the phone closed loses nothing;
-   * nothing typed keeps nothing. Not while a registration is being saved: once it is kept on this device or sent, what
-   * this tab kept is removed, and it is kept again only if the form still holds it after the answer (Health ID sent it
-   * back to correct, or this device could not keep it and it was not sent).
-   */
-  function keepTyped() {
+  /** Keeps `draft` where this form keeps one (tabMemory.ts); null forgets what was kept. */
+  function keepDraft(draft: NewRegistrationDraft | null) {
+    if (!keeper || !draft && !owns.current) return
+    keepNewRegistration(keeper, facilityId, draft, Date.now(), where)
+    if (!draft) return
+    owns.current = true
+    // Only one is kept: at a hospital, one its No-signal page kept in this tab goes once another is kept for later.
+    if (where === 'memory') keepNewRegistration(keeper, facilityId, null, Date.now(), 'tab')
+  }
+
+  /** What is on the form now, as kept for later; null when nothing was typed or chosen. */
+  function typedDraft(): NewRegistrationDraft | null {
     const element = formRef.current
-    if (!keeper || busy || !element) return
+    if (!element) return null
     const form = new FormData(element)
     const fields: Record<string, string> = {}
     for (const name of KEPT_FIELDS) {
@@ -238,7 +319,19 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
     }
     const typed = TYPED_FIELDS.some(name => fields[name]?.trim()) || (fields.sex !== undefined && fields.sex !== 'unknown')
       || language !== 'en' || chosenMethod.current !== 'verbal_read_aloud'
-    keepNewRegistration(keeper, facilityId, typed ? { fields, language, chosenMethod: chosenMethod.current } : null)
+    return typed ? { fields, language, chosenMethod: chosenMethod.current } : null
+  }
+
+  /**
+   * Keeps what is typed for this tab (tabMemory.ts), as it changes, so a reload or a tab the phone closed loses nothing;
+   * nothing typed keeps nothing. Not while a registration is being saved: once it is kept on this device or sent, what
+   * this tab kept is removed, and it is kept again only if the form still holds it after the answer (Health ID sent it
+   * back to correct, or this device could not keep it and it was not sent). At a hospital nothing is kept as it is
+   * typed: only "Keep it for later" keeps it, in the page's memory.
+   */
+  function keepTyped() {
+    if (!keeper || where !== 'tab' || busy || !formRef.current) return
+    keepDraft(typedDraft())
   }
   // The language and how they agreed are kept as they change, and the form again once a save has its answer.
   useEffect(() => { if (!busy) keepTyped() }, [language, shownMethod, busy])
@@ -261,7 +354,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
     element.reset()
     resetConsent()
     unplaced.current = {}
-    if (keeper) keepNewRegistration(keeper, facilityId, null)
+    keepDraft(null)
   }
 
   function createCase(event: FormEvent<HTMLFormElement>) {
@@ -332,7 +425,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
       if (!campaignId) errors.campaign = campaigns.length ? 'Choose the campaign this person is being registered in.'
         : campaignsUnread ? GROUP_CAMPAIGNS_UNREAD[campaignsUnread] : 'You can register people only once your organiser adds you to a running campaign. Ask them, then press Refresh on the list.'
       if (operationalNotes !== undefined && operationalNotes.length > groupNotesLimit) {
-        errors.notes = `Keep notes to ${groupNotesLimit} characters. Record health check results in Health checks, not in the notes.`
+        errors.notes = `Keep notes to ${groupNotesLimit} characters. Record health check results in Health checks, not in the notes. ${SENSITIVE_NOT_HERE}`
       }
     }
     const first = FIELD_ORDER.find(field => errors[field])
@@ -354,12 +447,12 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
     setBusy(true)
     // "No signal" mode (OfflineOutreach.tsx): kept on this device with its command, and no request is made. It is sent
     // with the same command once the session is confirmed again, so it is registered once.
-    if (group && offline) {
+    if (device && offline) {
       try {
-        await group.queue({ ...command, input })
+        await device.queue({ ...command, input })
         attempt.current = null
         clearForm(element)
-        group.onQueued({ fullName, localCommandId: command.localCommandId, reason: 'connection', ageYears })
+        device.onQueued({ fullName, localCommandId: command.localCommandId, reason: 'connection', ageYears })
       } catch {
         setError(KEEP_FAILED)
       } finally {
@@ -367,21 +460,22 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
       }
       return
     }
-    // At an outreach group, the registration is kept on this device before it is sent, so a reload or a closed tab while
-    // it is saving loses nothing: it is under "Saved on this device" and sent again with the same command (registered
-    // once). Claimed first, so no other sender in this tab, or another tab, sends it at the same time.
-    const release = group ? await group.claim(command.localCommandId) : null
+    // At an outreach group, and at a hospital's outreach team, the registration is kept on this device before it is sent,
+    // so a reload or a closed tab while it is saving loses nothing: it is under "Saved on this device" and sent again with
+    // the same command (registered once). Claimed first, so no other sender in this tab, or another tab, sends it at the
+    // same time.
+    const release = device ? await device.claim(command.localCommandId) : null
     let kept = false
-    if (group && release) {
-      try { await group.queue({ ...command, input }); kept = true } catch { /* the device could not keep it: sent all the same */ }
+    if (device && release) {
+      try { await device.queue({ ...command, input }); kept = true } catch { /* the device could not keep it: sent all the same */ }
     }
     // Kept on this device, with its command: a reload now finds it under "Saved on this device", so what this tab kept of
     // the form goes, or the same person could be saved twice. Kept again if Health ID sends it back to correct.
-    if (kept && keeper) keepNewRegistration(keeper, facilityId, null)
+    if (kept) keepDraft(null)
     try {
       const created = await staffApi.createOutreachCase(facilityId, input, command)
       // Taken by Health ID (or the registration it already made for this command): off this device before it is listed.
-      if (kept) await group?.dequeue(command.localCommandId).catch(() => undefined)
+      if (kept) await device?.dequeue(command.localCommandId, created).catch(() => undefined)
       attempt.current = null
       clearForm(element)
       release?.()
@@ -392,18 +486,18 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
       // the send): kept on this device with its command, and sent again when it can be. The same command is sent, so it
       // is registered once.
       const session = kept && (waitsForSignIn(caught) || isStoppedRequest(caught))
-      if (group && (waitsForNetwork(caught) || session)) {
+      if (device && (waitsForNetwork(caught) || session)) {
         try {
-          if (!kept) await group.queue({ ...command, input })
+          if (!kept) await device.queue({ ...command, input })
           attempt.current = null
           clearForm(element)
-          group.onQueued({ fullName, localCommandId: command.localCommandId, reason: session ? 'session' : waitReason(caught), ageYears })
+          device.onQueued({ fullName, localCommandId: command.localCommandId, reason: session ? 'session' : waitReason(caught), ageYears })
           return
         } catch { /* the device could not keep it: said as the refusal below */ }
       }
       // Health ID's answer (a refusal to correct here, with everything typed still on the form): not left waiting on the
       // device, where it would be sent again as it is.
-      if (kept) await group?.dequeue(command.localCommandId).catch(() => undefined)
+      if (kept) await device?.dequeue(command.localCommandId).catch(() => undefined)
       if (area !== undefined && isOutreachProblem(caught, 'OUTREACH_AREA_INVALID')) {
         // Said on the area field, with focus there (or an alert, when focus is in it already), as the form's own checks are.
         const here = document.activeElement?.id === FIELD_ID.area
@@ -434,18 +528,39 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   const field = (key: CaseField) => ({ error: fieldError(key), alert: problems.alert === key, seq: problems.seq })
 
   // Unavailable while the case is sent, so its answer (a refusal to correct, or the case made) is not lost. Leaving the
-  // form (Cancel or Back to list) means the volunteer is done with it: what this tab kept of it goes too.
-  const back = () => {
+  // form (Cancel, Back to list, the phone's Back) with nothing typed leaves at once; with something typed it asks first
+  // (phone round 2, M3; one slip of the thumb on Cancel, next to Save, wiped the form, consent answers included):
+  // "Keep it for later" keeps it, to continue from the list, and "Discard" deletes it. "Keep typing", or closing the
+  // question, stays on the form.
+  // Asked, and whether keeping it would delete one kept before (at a hospital, from a form not continued).
+  const [discardAsked, setDiscardAsked] = useState<false | { readonly replaces: boolean }>(false)
+  const leaving = useRef<(() => void) | null>(null)
+  const leave = (go: () => void) => {
     if (busy) return
-    if (keeper) keepNewRegistration(keeper, facilityId, null)
-    onBack()
+    if (!typedDraft()) {
+      keepDraft(null)
+      go()
+      return
+    }
+    leaving.current = go
+    setDiscardAsked({ replaces: !owns.current && !!keeper && newRegistrationToContinue(keeper, facilityId, where) !== null })
   }
+  const answerDiscard = (keepIt: boolean | null) => {
+    const go = leaving.current
+    leaving.current = null
+    setDiscardAsked(false)
+    if (keepIt === null || !go) return
+    keepDraft(keepIt ? typedDraft() : null)
+    go()
+  }
+  const back = () => leave(onBack)
+  useLeaveGuard(leaveRef, leave)
   return (
     <FormPage title="New registration"
       description={group ? 'Register someone you meet at your event, once they agree. They can link their own Health ID to it later.'
         : 'Register someone you meet in the field. They get a temporary record now, and you link it to their Health ID later.'}
-      actions={<Button variant="ghost" icon={ArrowLeft} className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} onClick={back}>Back to list</Button>}>
-      <form ref={formRef} className="flex flex-col gap-4" noValidate onSubmit={createCase}
+      back={{ label: 'Back to list', onClick: back, unavailable: busy }}>
+      <form ref={formRef} className="flex flex-col gap-4" noValidate onSubmit={createCase} onKeyDown={nextOnEnter}
         onChange={event => {
           // Typed over or chosen again: a kept value not yet put back no longer applies.
           const name = (event.target as { name?: unknown }).name
@@ -459,7 +574,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
           methodError={fieldError('method')} methodAlert={problems.alert === 'method'} guardian={field('guardian')} /> : null}
         <Step n={group ? 2 : 1} title="Who they are" hint={group ? 'As they say it.' : 'As they say it. You can correct it when you link their Health ID.'}>
           <OutreachField id={FIELD_ID.name} label="Full name" required {...field('name')}>
-            <EhrInput name="fullName" maxLength={200} required autoComplete="off" {...controlProps(FIELD_ID.name, fieldError('name'))} />
+            <EhrInput name="fullName" maxLength={200} required autoComplete="off" autoCapitalize="words" autoCorrect="off" spellCheck={false} enterKeyHint="next" {...controlProps(FIELD_ID.name, fieldError('name'))} />
           </OutreachField>
           <div className="grid gap-4 @md:grid-cols-2">
             <OutreachField id="outreach-case-sex" label="Sex" required>
@@ -471,7 +586,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
               </EhrSelect>
             </OutreachField>
             <OutreachField id={FIELD_ID.age} label="Age in years" required hint="A best guess is fine. Under 1 year: enter 0." {...field('age')}>
-              <EhrInput name="ageYears" type="number" inputMode="numeric" min="0" max="130" required {...controlProps(FIELD_ID.age, fieldError('age'), true)}
+              <EhrInput name="ageYears" type="number" inputMode="numeric" min="0" max="130" required enterKeyHint="next" {...controlProps(FIELD_ID.age, fieldError('age'), true)}
                 onBlur={group ? event => {
                   // Decided once the age is typed, not on each keystroke: "35" passes through "3" on the way.
                   const ageText = event.target.value.trim()
@@ -481,13 +596,13 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
             </OutreachField>
           </div>
         </Step>
-        <Step n={group ? 3 : 2} title="How to reach them" hint="Optional. Used to follow up.">
-          <OutreachField id={FIELD_ID.phone} label="Phone number (optional)" hint={PHONE_HINT} {...field('phone')}>
-            <EhrInput name="phone" type="tel" inputMode="tel" minLength={3} maxLength={32} autoComplete="off" {...controlProps(FIELD_ID.phone, fieldError('phone'), true)} />
+        <Step n={group ? 3 : 2} title="How to reach them" hint="Used to follow up.">
+          <OutreachField id={FIELD_ID.phone} label="Phone number" hint={PHONE_HINT} {...field('phone')}>
+            <EhrInput name="phone" type="tel" inputMode="tel" minLength={3} maxLength={32} autoComplete="off" enterKeyHint="next" {...controlProps(FIELD_ID.phone, fieldError('phone'), true)} />
           </OutreachField>
           {healthChecksServed ? (
-            <OutreachField id={FIELD_ID.area} label="Area, town or LGA (optional)" hint="Where they live, so the team can follow up nearby." {...field('area')}>
-              <EhrInput name="area" maxLength={AREA_LIMIT} autoComplete="off" {...controlProps(FIELD_ID.area, fieldError('area'), true)} />
+            <OutreachField id={FIELD_ID.area} label="Area, town or LGA" hint="Where they live, so the team can follow up nearby." {...field('area')}>
+              <EhrInput name="area" maxLength={AREA_LIMIT} autoComplete="off" autoCorrect="off" enterKeyHint="next" {...controlProps(FIELD_ID.area, fieldError('area'), true)} />
             </OutreachField>
           ) : null}
         </Step>
@@ -502,7 +617,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
               </EhrSelect>
             </OutreachField>
           ) : showCampaign && (
-            <OutreachField id={CAMPAIGN_FIELD} label="Campaign (optional)"
+            <OutreachField id={CAMPAIGN_FIELD} label="Campaign"
               hint={campaigns.length ? 'Only active registration campaigns you belong to are listed.'
                 : campaignsUnread === 'loading' ? 'Campaigns are still loading. You can save without one.'
                   : campaignsUnread ? 'Campaigns couldn’t be loaded. You can save without one.' : 'You aren’t in an active registration campaign. You can save without one.'}>
@@ -512,9 +627,9 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
               </EhrSelect>
             </OutreachField>
           )}
-          <OutreachField id={FIELD_ID.notes} label="Notes for the team (optional)" {...field('notes')}
-            hint={group ? `Where you met them, what they need next.${healthChecksServed ? ' Health check results go in Health checks once the registration is sent, not here.' : ''} ${notesLength} of ${groupNotesLimit} characters.`
-              : 'Where you met them, what they need next. Not a clinical note.'}>
+          <OutreachField id={FIELD_ID.notes} label="Notes for the team" {...field('notes')}
+            hint={group ? `Where you met them, what they need next.${healthChecksServed ? ' Health check results go in Health checks once the registration is sent, not here.' : ''} ${SENSITIVE_NOT_HERE} ${notesLength} of ${groupNotesLimit} characters.`
+              : `Where you met them, what they need next. Not a clinical note. ${SENSITIVE_NOT_HERE}`}>
             <EhrTextarea name="operationalNotes" rows={3} minLength={3} maxLength={notesLimit} {...controlProps(FIELD_ID.notes, fieldError('notes'), true)}
               onChange={group ? event => setNotesLength(event.target.value.length) : undefined} />
           </OutreachField>
@@ -529,11 +644,46 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
         <ErrorBox message={error} />
         {error ? <small className="hid-ehr-dept-outreach-note">{RETRY_NOTE}</small> : null}
         <FormActions>
-          <Button className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} onClick={back}>Cancel</Button>
+          <Button variant="ghost" className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} onClick={back}>Cancel</Button>
           <Button id={SAVE_ID} type="submit" variant="primary" size="lg" className="hid-ehr-dept-outreach-unavailable" aria-busy={busy || undefined} aria-disabled={busy || undefined}>{busy ? 'Saving…' : 'Save registration'}</Button>
         </FormActions>
       </form>
+      <Modal open={discardAsked !== false} onClose={() => answerDiscard(null)} title="Discard this registration?" size="sm"
+        footer={<>
+          <Button size="lg" onClick={() => answerDiscard(null)}>Keep typing</Button>
+          <Button variant="destructive" size="lg" onClick={() => answerDiscard(false)}>Discard</Button>
+          <Button variant="primary" size="lg" onClick={() => answerDiscard(true)}>Keep it for later</Button>
+        </>}>
+        <div className="flex flex-col gap-3">
+          <p className="m-0 text-body text-ink">What you typed for this person isn’t saved. If you discard it, it is deleted.</p>
+          <p className="m-0 text-body text-ink">{KEPT_FOR_LATER[where]}</p>
+          {discardAsked && discardAsked.replaces ? <p className="m-0 text-body text-ink">{KEPT_REPLACES}</p> : null}
+        </div>
+      </Modal>
     </FormPage>
+  )
+}
+
+/**
+ * On the Outreach list, while a New registration kept for later (or kept for a reload, at an outreach group) is still
+ * within its time: the way back to it (phone round 2, M3); open the form with `resume`. At an outreach group New
+ * registration puts it back on the form by itself too; at a hospital only this does.
+ */
+export function ContinueRegistration({ accountId, facilityId, where, onContinue }: {
+  readonly accountId: string | undefined
+  readonly facilityId: string
+  /** Where the form keeps it: this tab at an outreach group, the page's memory at a hospital (as OutreachNew). */
+  readonly where: NewRegistrationPlace
+  readonly onContinue: () => void
+}) {
+  if (!accountId || !newRegistrationToContinue(accountId, facilityId, where)) return null
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border border-notice-line bg-notice px-4 py-3.5 @xl:flex-row @xl:items-center">
+      <p className="m-0 flex-1 text-sm text-ink">You started a registration and haven’t saved it yet.</p>
+      <Button id="outreach-continue-registration" size="lg" className="w-full !h-auto min-h-12 py-2 !whitespace-normal @xl:w-auto" onClick={onContinue}>
+        Continue the registration you started
+      </Button>
+    </div>
   )
 }
 
@@ -572,7 +722,7 @@ function ConsentStep({ group, language, method, minor, onLanguage, onMethod, met
         <legend className="hid-ehr-label">How they agreed<span aria-hidden="true"> *</span></legend>
         {CONSENT_METHODS.map(option => {
           const closed = minor && option.value !== 'guardian'
-          return <label key={option.value} className="flex items-start gap-2 py-1" htmlFor={`outreach-consent-method-${option.value}`}>
+          return <label key={option.value} className="flex items-start gap-2 py-1 pointer-coarse:min-h-12" htmlFor={`outreach-consent-method-${option.value}`}>
             <input id={`outreach-consent-method-${option.value}`} type="radio" name="consentMethod" value={option.value} disabled={closed}
               checked={method === option.value} onChange={() => onMethod(option.value)} />
             <span>{option.label}<span className="block text-caption text-ink-3">{closed ? 'Not for anyone under 18.' : option.hint}</span></span>
@@ -581,7 +731,7 @@ function ConsentStep({ group, language, method, minor, onLanguage, onMethod, met
         {methodError ? <p id="outreach-consent-method-error" className="hid-ehr-error">{methodAlert ? <span role="alert">{methodError}</span> : methodError}</p> : null}
       </fieldset>
       <OutreachField id="outreach-consent-guardian" label="Parent or guardian’s name" hint="Required for anyone under 18." {...guardian}>
-        <EhrInput name="guardianName" maxLength={GUARDIAN_NAME_LIMIT} autoComplete="off" {...controlProps('outreach-consent-guardian', guardian.error, true)} />
+        <EhrInput name="guardianName" maxLength={GUARDIAN_NAME_LIMIT} autoComplete="off" autoCapitalize="words" autoCorrect="off" spellCheck={false} enterKeyHint="next" {...controlProps('outreach-consent-guardian', guardian.error, true)} />
       </OutreachField>
       <p className="m-0 text-caption text-ink-3">If they say no, don’t register them.</p>
     </Step>

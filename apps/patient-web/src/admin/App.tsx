@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { Activity, Blocks, HeartPulse, Building2, HeartHandshake, CircleDollarSign, ClipboardCheck, FileCheck2, LayoutDashboard, Lock, Megaphone, PhoneOff, Route as RouteIcon, ScanFace, ScrollText, ShieldCheck, ShieldX, SlidersHorizontal, Stethoscope, TriangleAlert, UserPlus, Users, Compass, Handshake, Store, Receipt, Coins, Wallet, Tags, FileSignature, FileSpreadsheet, History, Settings2 } from 'lucide-react'
+import { Activity, Blocks, HeartPulse, Building2, HeartHandshake, CircleDollarSign, ClipboardCheck, FileCheck2, LayoutDashboard, Lock, Megaphone, PhoneOff, Route as RouteIcon, ScanFace, ScrollText, ShieldCheck, ShieldX, SlidersHorizontal, Stethoscope, TriangleAlert, UserPlus, Users, Compass, TrendingUp, Handshake, Store, Receipt, Coins, Wallet, Tags, FileSignature, FileSpreadsheet, History, Settings2 } from 'lucide-react'
 import { AppShell, type NavItem } from '../kasuwa/AppShell'
 import { Alert, Badge, Button, EmptyState, type Icon } from '../kasuwa/ui'
 import { ToastProvider } from '../kasuwa/toast'
@@ -18,6 +18,7 @@ import { FacilitiesPage, FacilityDetailPage } from './Facilities'
 import { IntegrationsPage } from './Integrations'
 import { ApplicationsPage } from './Organizations'
 import { ControlsPage, DemosPage, OperationsPage, PricingPage, ReviewsPage } from './Pages'
+import { GrowthPage } from './Growth'
 import { SystemHealthPage } from './SystemHealth'
 import { PrincipalsPage } from './Principals'
 import { SelfServiceFacilitiesPage } from './SelfServiceFacilities'
@@ -335,6 +336,7 @@ export function App() {
               <Route path="operations" element={<Area path="/admin/operations" actor={actor}><OperationsPage /></Area>} />
               <Route path="integrations" element={<Area path="/admin/integrations" actor={actor}><IntegrationsPage actor={actor} /></Area>} />
               <Route path="controls" element={<Area path="/admin/controls" actor={actor}><ControlsPage actor={actor} /></Area>} />
+              <Route path="growth" element={<Area path="/admin/growth" actor={actor}><GrowthPage actor={actor} /></Area>} />
               <Route path="pricing" element={<Area path="/admin/pricing" actor={actor}><PricingPage actor={actor} /></Area>} />
               <Route path="demos" element={<Area path="/admin/demos" actor={actor}><DemosPage actor={actor} /></Area>} />
               <Route path="partners" element={<Navigate to="/admin/partners/overview" replace />} />
@@ -368,7 +370,7 @@ const ADMIN_ICONS: Readonly<Record<string, Icon>> = {
   '/admin/principals': Users, '/admin/emergency-contacts': PhoneOff, '/admin/approvals': ClipboardCheck,
   '/admin/reviews': ScanFace, '/admin/clinicians': Stethoscope, '/admin/audit': ScrollText, '/admin/security': Lock,
   '/admin/system-health': HeartPulse, '/admin/operations': Activity, '/admin/integrations': Blocks, '/admin/controls': SlidersHorizontal,
-  '/admin/pricing': CircleDollarSign, '/admin/demos': Megaphone,
+  '/admin/growth': TrendingUp, '/admin/pricing': CircleDollarSign, '/admin/demos': Megaphone,
   '/admin/partners/overview': Handshake, '/admin/partners/members': Users, '/admin/partners/facilities': Store,
   '/admin/partners/sales': Receipt, '/admin/partners/commissions': Coins, '/admin/partners/payments': Wallet,
   '/admin/partners/catalogue': Tags, '/admin/partners/agreements': FileSignature, '/admin/partners/reports': FileSpreadsheet,

@@ -11,7 +11,7 @@ export const PATIENT_HERO = {
   headlineAccent: 'should arrive before you do.',
   lede: 'Health ID gives you a persistent identity and a place to review records shared through participating care teams.',
   primary: 'Get your Health ID',
-  secondary: 'I already have a Health ID',
+  secondary: 'I have a Health ID',
   footnote: 'Your records remain subject to the relevant access controls.',
 } as const
 
@@ -119,6 +119,34 @@ export const PATIENT_CTA = {
   title: 'Start building the health history that stays with you.',
   body: 'Create your Health ID and keep your medical information connected as your care continues, wherever you receive it.',
   action: 'Get your Health ID',
-  secondary: 'I already have a Health ID',
+  secondary: 'I have a Health ID',
   footnote: 'Your records remain subject to the relevant access controls.',
+} as const
+
+/* ---------- The patient page in the providers page's language (owner, 2026-12-19) ---------- */
+
+export const PATIENT_PAGE_HERO = {
+  headline: 'Your medical history,',
+  accent: 'wherever you get care.',
+  lede: 'One Health ID for every hospital, lab and pharmacy you visit. Your records open only when you say yes.',
+  image: { src: '/brand/snippets/dash-patient.webp', alt: 'The Health ID patient home for a sample patient, Adaeze Okafor, sample data' },
+} as const
+
+export const PATIENT_BLOCKS = {
+  title: 'How Health ID works for you.',
+  items: [
+    { id: 'join', name: 'Get your Health ID', icon: 'person',
+      text: 'Sign up in a few minutes. You get a Health ID and a card you can show at any participating hospital.' },
+    { id: 'approve', name: 'You say who sees your records', icon: 'shield',
+      text: 'When a hospital asks to see your records, you get a request. Approve it or say no. Nothing is shared until you approve.' },
+    { id: 'activity', name: 'See who looked', icon: 'activity',
+      text: 'Every time someone opens your records, it is recorded. See who, when, and why.' },
+    { id: 'records', name: 'Your history comes with you', icon: 'file',
+      text: 'Visits, lab results and prescriptions from participating providers stay in one place, under your Health ID.' },
+  ],
+} as const
+
+export const PATIENT_PAGE_CLOSING = {
+  title: 'Start your Health ID today.',
+  body: 'Keep your medical history in one place, and decide who sees it.',
 } as const

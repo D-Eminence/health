@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type MutableRefObject, type ReactNode } from 'react'
 import { EhrBadge, EhrSelect, EhrTextarea } from '@hid/ui/ehr'
 import { isHidApiError } from '@hid/http'
 import { RotateCcw, UserSearch, Users } from 'lucide-react'
@@ -14,6 +14,7 @@ import { useFacilityRead } from '../parts/useFacilityRead'
 import { CaseCard, ShowMore, useOutreachCases } from './OutreachCaseList'
 import { healthIdUnavailable, noConnection } from './offlineQueue'
 import { OutreachNumbers, useOutreachTotals } from './outreachNumbers'
+import { useLeaveGuard, type LeaveGuard } from './outreachHistory'
 import {
   CAMPAIGN_ROLES, CAMPAIGN_STALE, CAMPAIGN_STATUS_FAILED, campaignErrorText, campaignFacts, campaignOpenNow, campaignStarted, campaignStatusLabel,
   COMPLETE_FIELD, controlProps, EMPTY_REFRESH, ErrorBox, MEMBER_ADD_FAILED, memberRoleLabel, MEMBERS_NOT_LOADED, NO_ACTIONS, NO_CASES, NO_MEMBERS, OutreachField, REASON_LENGTH,
@@ -54,7 +55,7 @@ type ActionField = 'reason' | 'person'
  * has started), close it (for good, after a confirmation) and add people to it, each with what Outreach asks for; its
  * other members and staff are told that only its admins change it. Elsewhere it is read only, as before.
  */
-export function OutreachCampaignView({ facilityId, campaign, members, manage, group = false, created = false, exportAction, registrations, onBack, onChanged }: {
+export function OutreachCampaignView({ facilityId, campaign, members, manage, group = false, created = false, exportAction, registrations, onBack, onChanged, leaveRef }: {
   readonly facilityId: string
   readonly campaign: OutreachCampaign
   readonly members: MembersRead | undefined
@@ -76,6 +77,8 @@ export function OutreachCampaignView({ facilityId, campaign, members, manage, gr
     readonly onOpen: (item: OutreachCase) => void
   }
   readonly onBack: () => void
+  /** Where the page asks, as the phone's Back is pressed, whether the view may be left (outreachHistory.ts). */
+  readonly leaveRef?: MutableRefObject<LeaveGuard | null>
   /** Reads the campaigns again. */
   readonly onChanged: () => Promise<void>
 }) {
@@ -85,6 +88,9 @@ export function OutreachCampaignView({ facilityId, campaign, members, manage, gr
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
+  // Back holds while a change is sent, so its answer is not lost (the arrow says so, aria-disabled).
+  const leave = (go: () => void) => { if (!(manage && busy)) go() }
+  useLeaveGuard(leaveRef, leave)
   const [problems, setProblems] = useState<FieldErrors<ActionField>>({ errors: {}, seq: 0 })
   const focus = useFocusById()
   const { ask, sheet } = useConfirm()
@@ -348,7 +354,7 @@ export function OutreachCampaignView({ facilityId, campaign, members, manage, gr
   const items = members?.items ?? null
   const loading = !members || (members.loading && !items)
   return (
-    <DeptPage title={campaign.name} onBack={onBack} backUnavailable={manage ? busy : undefined} secondaryActions={exportAction}>
+    <DeptPage title={campaign.name} onBack={() => leave(onBack)} backUnavailable={manage ? busy : undefined} secondaryActions={exportAction}>
       <DeptContextLine status={campaignStatusLabel(campaign.status)}
         items={[servicesText(campaign.services), `Starts ${dateText(campaign.startsAt)}`]} />
       {/* Mounted throughout, so what was done is announced. */}
@@ -359,6 +365,8 @@ export function OutreachCampaignView({ facilityId, campaign, members, manage, gr
       {done ? <div id={ids.done} tabIndex={-1} className="outline-none"><Alert intent="success" title="Saved" live={false}>{done}</Alert></div> : null}
       {/* A refusal whose form is gone (the campaign, read again, no longer offers it) is said here instead. */}
       {error && !shown ? <ErrorBox message={error} /> : null}
+      {/* Its registrations first: on a phone they are what the team opens a campaign for. */}
+      {registrations ? <CampaignRegistrations facilityId={facilityId} campaign={campaign} {...registrations} /> : null}
       <DeptRecordLayout
         main={<DeptSection title="Saved record"><DeptFacts facts={campaignFacts(campaign)} /></DeptSection>}
         aside={actions}
@@ -381,7 +389,6 @@ export function OutreachCampaignView({ facilityId, campaign, members, manage, gr
           </ul>
         </PageState>
       </DeptSection>
-      {registrations ? <CampaignRegistrations facilityId={facilityId} campaign={campaign} {...registrations} /> : null}
       {sheet}
     </DeptPage>
   )
@@ -413,7 +420,7 @@ function CampaignRegistrations({ facilityId, campaign, canLink, group, onOpen }:
         <div className="flex flex-col gap-3">
           <OutreachNumbers cases={cases.value} more={cases.more.available} totals={totals} label={`Numbers for ${campaign.name}`} />
           <ul aria-label={`Registrations in ${campaign.name}`} className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
-            {rows.map(item => <CaseCard key={item.id} item={item} campaign={campaign} canLink={canLink} group={group} onOpen={() => onOpen(item)} />)}
+            {rows.map(item => <CaseCard key={item.id} item={item} campaign={undefined} canLink={canLink} group={group} onOpen={() => onOpen(item)} />)}
           </ul>
           <ShowMore more={cases.more} shown={rows.length} />
         </div>

@@ -131,6 +131,9 @@ export const NAVIGATION: readonly NavigationSection[] = [
     partnerArea('settings', 'Partner Hub settings', 'The hub’s name, support email and agreement.'),
   ] },
   { title: 'Commercial', items: [
+    // GROWTH_DASHBOARD_SPEC.md: the growth and marketing role's page; each part says itself when the backend does not serve it yet.
+    { path: '/admin/growth', title: 'Growth', visible: can('platform.growth.read'),
+      description: 'Platform figures, the sales funnel and where people come from.' },
     { path: '/admin/pricing', title: 'Pricing', visible: can('platform.pricing.read'),
       description: 'The catalog the public website may display.' },
     { path: '/admin/demos', title: 'Demo requests', visible: can('platform.demo.read'),

@@ -180,7 +180,7 @@ export function StartOutreachGroup() {
               onChange={event => setDetails(previous => ({ ...previous, phone: event.target.value }))}
               {...controlProps('start-group-phone', problems.phone, true)} />
           </OutreachField>
-          <OutreachField id="start-group-registration" label="CAC or IT number (optional)" error={problems.registrationNumber}
+          <OutreachField id="start-group-registration" label="CAC or IT number" error={problems.registrationNumber}
             hint="If your group is registered. You can leave this empty.">
             <EhrInput maxLength={22} autoComplete="off" spellCheck={false} value={details.registrationNumber ?? ''}
               onChange={event => setDetails(previous => ({ ...previous, registrationNumber: event.target.value }))}

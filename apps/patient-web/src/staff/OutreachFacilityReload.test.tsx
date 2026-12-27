@@ -113,7 +113,7 @@ describe('the outreach group chosen in this tab, after a reload', () => {
     const prompt = await screen.findByRole('alertdialog', { name: 'Sign out?' })
     expect(within(prompt).getByText(/You have health checks that aren’t saved/)).toBeTruthy()
     expect(sessionStorage.getItem('hid-outreach:health-checks:staff-1:x:case-1')).not.toBeNull()
-    fireEvent.click(within(prompt).getByRole('button', { name: 'Sign out and delete them' }))
+    fireEvent.click(within(prompt).getByRole('button', { name: /^Sign out and delete / }))
     await waitFor(() => expect(Object.keys(sessionStorage).filter(key => key.startsWith('hid-outreach:'))).toEqual([]))
     expect(sessionStorage.getItem('unrelated')).toBe('kept')
   })

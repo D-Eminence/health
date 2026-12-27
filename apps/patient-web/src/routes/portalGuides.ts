@@ -8,9 +8,9 @@ const PORTAL_GUIDES: Readonly<Record<string, PageGuide>> = {
   '/': {
     purpose: 'Home shows your Health ID card, anything waiting for you, your records at a glance and recent activity.',
     steps: [
-      'Show your card at a hospital or clinic: it has your Health ID, blood group, genotype and allergies.',
-      'If a hospital asked to see your records, select Review the request.',
-      'Select Share records to let a doctor or hospital see your records.',
+      'Show your card at any healthcare facility: it has your Health ID, blood group, genotype and allergies.',
+      'If a healthcare facility asked to see your records, select Review the request.',
+      'Select Share records to let a healthcare provider or facility see your records.',
       'Select a line under Latest from your providers to read that record.',
     ],
     tips: ['Records, Access and Profile are in the menu (at the bottom on a phone).'],
@@ -25,16 +25,16 @@ const PORTAL_GUIDES: Readonly<Record<string, PageGuide>> = {
     tips: ['Only you can see this page. Every view of your records by a provider is recorded.'],
   },
   '/access/share': {
-    purpose: 'Share your records with a doctor, nurse or hospital.',
+    purpose: 'Share your records with a healthcare provider or facility.',
     steps: [
-      'Who: search the clinician or hospital by name (at least 3 characters), or invite them by email.',
+      'Who: search the healthcare provider or facility by name (at least 3 characters), or invite them by email.',
       'Access: choose what they can see and for how long.',
       'Check: read it through, then share.',
     ],
     tips: ['You can end their access at any time on Access & sharing.'],
   },
   '/access': {
-    purpose: 'Who can see your records. No facility sees them until you say yes, and you can take access back at any time.',
+    purpose: 'Who can see your records. No healthcare facility or person can see them without your approval. You can withdraw approval at any time.',
     steps: [
       'Requests: select a request to see who is asking, why and for how long, then Approve or Deny.',
       'Who has access: see who can see your records now, and end their access.',
@@ -47,7 +47,7 @@ const PORTAL_GUIDES: Readonly<Record<string, PageGuide>> = {
     steps: [
       'Add a photo to your card.',
       'Select About you, Insurance & hospital or Health information to check and update them.',
-      'Set an Access PIN so a hospital can open your record when you’re with them.',
+      'Set an Access PIN so a healthcare facility can open your records when you’re with them.',
     ],
   },
   '/notifications': {

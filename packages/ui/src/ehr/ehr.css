@@ -661,6 +661,11 @@
   line-height: 1.5;
 }
 
+/* A dropdown never runs past its card, whatever its longest option (a long campaign name on a 360px phone). */
+.hid-ehr select.hid-ehr-control {
+  max-width: 100%;
+}
+
 .hid-ehr .hid-ehr-control::placeholder {
   color: #757575;
   opacity: 1;

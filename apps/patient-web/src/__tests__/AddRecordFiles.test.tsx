@@ -82,7 +82,7 @@ describe('"Add a record" with patientEntries but no patientEntryFiles', () => {
     const { sent } = portal(() => ({ ...RECORDS, patientEntries: [] }))
     expect(await screen.findByText('No records yet')).toBeTruthy()
     // The page does not promise a photo.
-    expect(screen.getByText(/You can add your own too, from any hospital\./)).toBeTruthy()
+    expect(screen.getByText(/You can add your own too, from any healthcare facility\./)).toBeTruthy()
     expect(screen.queryByText(/photo of the paper/)).toBeNull()
     // Nor does the + menu's "Add a record".
     const item = await plusMenuAddItem()
@@ -109,7 +109,7 @@ describe('"Add a record" with patientEntries and patientEntryFiles: true', () =>
   it('offers the photo and file pickers, and says so on the page', async () => {
     portal(() => ({ ...RECORDS, patientEntries: [], patientEntryFiles: true }))
     expect(await screen.findByText('No records yet')).toBeTruthy()
-    expect(screen.getByText(/You can add your own too, from any hospital, with a photo of the paper\./)).toBeTruthy()
+    expect(screen.getByText(/You can add your own too, from any healthcare facility, with a photo of the paper\./)).toBeTruthy()
     expect(await plusMenuAddItem()).toContain('A visit, result or medicine, with a photo')
     await press(screen.getAllByRole('button', { name: 'Add a record' })[0]!)
     const drawer = screen.getByRole('dialog', { name: 'Add a record' })

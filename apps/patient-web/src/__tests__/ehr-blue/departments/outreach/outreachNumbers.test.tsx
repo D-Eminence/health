@@ -29,8 +29,24 @@ describe('today’s numbers', () => {
     expect(numbers.textContent).toContain('Registered1')
     expect(numbers.textContent).toContain('Health checks done1')
     expect(numbers.textContent).toContain('Health IDs made1')
-    expect(numbers.textContent).toContain('Waiting on this phone2')
+    expect(numbers.textContent).toContain('Waiting on this device2')
     expect(numbers.textContent).toContain('Counted from the 1 registrations loaded.')
+  })
+
+  it('on a phone keeps the counts a strip of three and puts what waits on this device on full-width lines under it', () => {
+    render(<OutreachNumbers cases={[row('a', { hasScreening: true, healthId: 'HID-AB12CD' })]} more={false} waitingOnPhone={2}
+      checksWaitingOnPhone={1} label="Registration numbers" />)
+    const numbers = screen.getByRole('region', { name: 'Registration numbers' })
+    expect(numbers.querySelector('dl')!.className).toContain('grid-cols-3')
+    const tile = (title: string) => screen.getByText(title).closest('div')!
+    for (const title of ['Registered', 'Health checks done', 'Health IDs made']) expect(tile(title).className).not.toContain('col-span-3')
+    for (const title of ['Waiting on this device', 'Health checks waiting on this device']) {
+      // The whole row on a phone, its name beside its number; one tile of four on a wider screen, as before.
+      expect(tile(title).className).toContain('col-span-3')
+      expect(tile(title).className).toContain('flex-row')
+      expect(tile(title).className).toContain('@xl:col-span-1')
+      expect(tile(title).className).toContain('@xl:flex-col')
+    }
   })
 
   it('shows nothing before the registrations are read', () => {

@@ -54,9 +54,12 @@ const older: ExportCase = {
 afterEach(() => { pdf.constructed.length = 0 })
 
 /** The health check results' columns, in order, after "Health check done". */
-const HEALTH_CHECK_HEADINGS = ['Blood pressure', 'Pulse', 'Temperature (°C)', 'Weight (kg)', 'Height (cm)', 'Blood sugar', 'Malaria test',
-  'Hearing left', 'Hearing right', 'Genotype', 'Blood group', 'Main complaint', 'Seen by clinician', 'Clinician’s name', 'Outcome or advice',
+const HEALTH_CHECK_HEADINGS = ['Blood pressure', 'Pulse', 'Breathing rate (a minute)', 'Oxygen level (SpO2 %)', 'Temperature (°C)', 'Weight (kg)',
+  'Height (cm)', 'Blood sugar', 'Cholesterol', 'Haemoglobin (g/dL)', 'PCV (%)', 'Urine protein', 'Urine glucose', 'Malaria test',
+  'Hearing left', 'Hearing right', 'Blood group', 'Main complaint', 'Seen by clinician', 'Clinician’s name', 'Outcome or advice',
   'Medicines given', 'Referred', 'Referred to']
+
+const ADDED_SINCE_0118 = ['Breathing rate (a minute)', 'Oxygen level (SpO2 %)', 'Cholesterol', 'Haemoglobin (g/dL)', 'PCV (%)', 'Urine protein', 'Urine glucose']
 
 describe('the columns', () => {
   it('writes the core columns in words, the first registered first and numbered, with no internal id or code', () => {
@@ -223,7 +226,9 @@ describe('Word', () => {
     const few = wordLayout({ headings: ['Full name', 'Notes'], rows: [['Adébáyọ̀', 'Line one']] })
     expect(few.page).toEqual({ width: 16838, height: 11906 })
     const wordsWide = (word: string) => [...word].length * 95 + 160
-    const headings = ['Full name', ...HEALTH_CHECK_HEADINGS, 'Phone number', 'Campaign', 'Registered on', 'Registered by', 'Status', 'Health ID',
+    // 0118's checks only: with every column (the checks added since too) a table can need more than Word's widest page
+    // (22 inches), and wordLayout then shares that page out in proportion.
+    const headings = ['Full name', ...HEALTH_CHECK_HEADINGS.filter(heading => !ADDED_SINCE_0118.includes(heading)), 'Phone number', 'Campaign', 'Registered on', 'Registered by', 'Status', 'Health ID',
       'Area or address', 'Age (years)', 'Sex', 'Notes for the team']
     const row = headings.map(heading => (heading.startsWith('Hearing') ? 'Didn’t pass (needs a full hearing test)' : `${heading} value`))
     const wide = wordLayout({ headings, rows: [row] })
@@ -337,6 +342,8 @@ describe('health check results', () => {
         glucoseTiming: 'fasting', malariaRdt: 'negative', hearingLeft: 'pass', hearingRight: 'refer', mainComplaint: 'Headache for 3 days',
         seenByClinician: true, clinicianName: 'Demo Nurse', outcome: 'Genotype: AS. Blood group: O+. Drink more water.',
         medicinesGiven: [{ name: 'Paracetamol', dose: '500 mg' }, { name: 'ORS', dose: null }], referred: true, referredTo: 'Demo General Hospital',
+        respiratoryRate: 18, spo2Percent: 97, cholesterolValue: 5.2, cholesterolUnit: 'mmol/L', haemoglobinGDl: 12.5, pcvPercent: 38,
+        urineProtein: 'plus1', urineGlucose: 'not_done',
       }),
     }
     const table = rowsFor([checked, { ...older, hasScreening: false }], context)
@@ -347,15 +354,52 @@ describe('health check results', () => {
     expect(row).toMatchObject({
       'Health check done': 'Yes', 'Blood pressure': '120/80', Pulse: '72', 'Temperature (°C)': '36.8', 'Weight (kg)': '64.5', 'Height (cm)': '165',
       'Blood sugar': '5.4 mmol/L, fasting', 'Malaria test': 'Negative', 'Hearing left': 'Passed', 'Hearing right': 'Didn’t pass (needs a full hearing test)',
-      Genotype: 'AS', 'Blood group': 'O+', 'Main complaint': 'Headache for 3 days', 'Seen by clinician': 'Yes', 'Clinician’s name': 'Demo Nurse',
+      'Blood group': 'O+', 'Main complaint': 'Headache for 3 days', 'Seen by clinician': 'Yes', 'Clinician’s name': 'Demo Nurse',
+      // A genotype written at the start before 0171 is left out (the clinical lead's final check of #399: protected now).
       'Outcome or advice': 'Drink more water.', 'Medicines given': 'Paracetamol (500 mg); ORS', Referred: 'Yes', 'Referred to': 'Demo General Hospital',
+      'Breathing rate (a minute)': '18', 'Oxygen level (SpO2 %)': '97', Cholesterol: '5.2 mmol/L', 'Haemoglobin (g/dL)': '12.5', 'PCV (%)': '38',
+      'Urine protein': '+', 'Urine glucose': 'Not done',
     })
+    expect(table.headings).not.toContain('Genotype')
+    expect(table.rows.flat().join(' ')).not.toContain('Genotype')
+    // Without a blood group after it, a leading "Genotype: X." goes too; the rest of the advice stays as typed.
+    const later = rowsFor([{ ...checked, screening: screening({ outcome: 'Genotype: SS. Told to see the clinic.' }) }], context)
+    expect(later.rows[0]![later.headings.indexOf('Outcome or advice')]).toBe('Told to see the clinic.')
     // The registration with no health checks has none of them: empty cells, never "null".
     expect(HEALTH_CHECK_HEADINGS.map(heading => table.rows[0]![table.headings.indexOf(heading)])).toEqual(HEALTH_CHECK_HEADINGS.map(() => ''))
     expect(JSON.stringify(table)).not.toMatch(/undefined|null|not_done|"refer"|"pass"|"negative"/)
   })
 
-  it('keeps genotype and blood group out of "Outcome or advice", and leaves out what was not recorded', () => {
+  it('leaves out the checks added since 0118 when an older Outreach sent none of them', () => {
+    const table = rowsFor([{ ...basic, hasScreening: true, screening: screening({ pulseBpm: 72 }) }], context)
+    for (const heading of ADDED_SINCE_0118) {
+      expect(table.headings).not.toContain(heading)
+    }
+  })
+
+  it('never writes a sensitive test result, even one a registration or its screening carries', () => {
+    const carrying = {
+      ...basic, hasScreening: true, hivRdt: 'reactive',
+      sensitiveTests: { version: 1, tests: [{ test: 'hiv', result: 'reactive', testerName: 'Demo Tester' }, { test: 'genotype', result: 'SS', testerName: 'Demo Tester' }] },
+      screening: { ...screening({ pulseBpm: 72 }), hivRdt: 'reactive', antiHcvRdt: 'reactive', syphilisRdt: 'reactive', testerName: 'Demo Tester' },
+    } as unknown as ExportCase
+    const table = rowsFor([carrying], context)
+    const written = JSON.stringify(table)
+    expect(written).not.toMatch(/eactive|HIV|hepatitis|syphilis|pregnan|genotype|"SS"|Demo Tester/i)
+    expect(written).toContain('72')
+  })
+
+  it('writes a meter’s LO or HI in words, for blood sugar, cholesterol and haemoglobin', () => {
+    const table = rowsFor([{ ...basic, hasScreening: true, screening: screening({
+      glucoseMeterLimit: 'above', glucoseTiming: 'random', cholesterolMeterLimit: 'below', haemoglobinMeterLimit: 'below',
+    }) }], context)
+    const cells = Object.fromEntries(table.headings.map((heading, index) => [heading, table.rows[0]![index]]))
+    expect(cells).toMatchObject({
+      'Blood sugar': 'HI (above the meter’s range), random', Cholesterol: 'LO (below the meter’s range)', 'Haemoglobin (g/dL)': 'LO (below the meter’s range)',
+    })
+  })
+
+  it('keeps blood group out of "Outcome or advice", and leaves out what was not recorded', () => {
     const only = (outcome: string) => rowsFor([{ ...basic, hasScreening: true, screening: screening({ outcome, malariaRdt: 'not_done', seenByClinician: false }) }], context)
     const bloodOnly = only('Blood group: B−. ')
     expect(bloodOnly.headings).not.toContain('Genotype')

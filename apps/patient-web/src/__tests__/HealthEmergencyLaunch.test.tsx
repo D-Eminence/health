@@ -329,13 +329,13 @@ describe('HE-14: the 1,000-character limit', () => {
   it('is said on each text, and a save too long to send marks and focuses the longest answer', async () => {
     renderPortal(<ProfilePage />, gateway(() => json(nothing)), {}, { parityB3: true })
     const shown = within(await openSection('Health information'))
-    for (const name of ['Allergies', 'Current medications', 'Long-term conditions', 'Notes for my doctors']) {
+    for (const name of ['Allergies', 'Current medications', 'Long-term conditions', 'Notes for my healthcare providers']) {
       expect(described(shown.getByRole('textbox', { name }))).toContain('Up to 1,000 characters.')
     }
     const yoruba = 'ẹ̀'.repeat(500)
     // Current medications is the longest in bytes (2,500); each other answer is 2,497.
     fireEvent.change(shown.getByRole('textbox', { name: 'Current medications' }), { target: { value: yoruba } })
-    for (const name of ['Allergies', 'Long-term conditions', 'Notes for my doctors']) {
+    for (const name of ['Allergies', 'Long-term conditions', 'Notes for my healthcare providers']) {
       fireEvent.change(shown.getByRole('textbox', { name }), { target: { value: `${'ẹ̀'.repeat(499)}ab` } })
     }
     await press(shown.getByRole('button', { name: 'Save health information' }))

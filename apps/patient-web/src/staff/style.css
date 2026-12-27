@@ -25,6 +25,15 @@ body { margin: 0; }
 .staff-sign-out-prompt ul { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.5; }
 .staff-sign-out-prompt h2 { margin: 0; font-size: 18px; font-weight: 600; }
 .staff-sign-out-prompt p { margin: 0; font-size: 14px; line-height: 1.5; }
+.staff-sign-out-answers .staff-sign-out-delete { margin-left: auto; border-color: color-mix(in srgb, var(--color-danger) 45%, transparent); color: var(--color-danger-ink); }
+.staff-sign-out-answers .staff-sign-out-delete:hover { border-color: var(--color-danger); background: var(--color-danger-soft); color: var(--color-danger-ink); }
+@media (max-width: 639px) {
+  .staff-sign-out-answers { flex-direction: column; align-items: stretch; }
+  .staff-sign-out-answers > button { width: 100%; height: auto; min-height: 48px; padding-block: 8px; white-space: normal; }
+  /* Apart from the safe answers: a hairline and a gap above it. */
+  .staff-sign-out-answers .staff-sign-out-delete { position: relative; margin: 8px 0 0; }
+  .staff-sign-out-answers .staff-sign-out-delete::before { content: ''; position: absolute; top: -10px; right: 0; left: 0; border-top: 1px solid var(--color-line); }
+}
 .staff-topbar { height: 62px; display: flex; align-items: center; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--color-line); padding: 0 clamp(16px, 2vw, 28px); background: var(--color-surface); position: sticky; top: 0; z-index: var(--z-sticky); }
 .staff-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--color-ink); text-decoration: none; white-space: nowrap; }
 .staff-brand img { display: block; width: auto; height: 29px; }

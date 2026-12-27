@@ -2,7 +2,7 @@ import { useId, useRef, useState } from 'react'
 import { reportHandled } from '@hid/observability'
 import { Download } from 'lucide-react'
 import { Modal } from '../../../kasuwa/interactive'
-import { Alert, Button } from '../../../kasuwa/ui'
+import { Alert, Button, cx } from '../../../kasuwa/ui'
 import { staffApi, type OutreachCampaign, type OutreachCase } from '../../../staff/api'
 import { saveFile } from '../../../download'
 import { browserSideFailure } from '../../../probeFailure'
@@ -29,7 +29,13 @@ export function onScreenOnly(count: number) {
  * (or Escape) also works while the file is being made: the reads stop and nothing is saved. Focus goes back to the button either way.
  * With nothing to export, the button says why and opens nothing.
  */
-export function OutreachExport({ cases, campaign, campaignOf }: {
+export function OutreachExport({ cases, campaign, campaignOf, checksOnPhone = 0, className, buttonClassName }: {
+  /** Added to the wrapper of the button and what is said beside it (the list's phone layout: the full width of its cell). */
+  readonly className?: string
+  /** Added to the Export button itself. */
+  readonly buttonClassName?: string
+  /** People whose health checks are kept on this device, not on Health ID yet: not in the file, and said so. */
+  readonly checksOnPhone?: number
   /** The registrations as read; null while they are not read. */
   readonly cases: readonly OutreachCase[] | null
   /** On a campaign's page: only its registrations are exported, and the file is named after it. */
@@ -140,8 +146,8 @@ export function OutreachExport({ cases, campaign, campaignOf }: {
 
   return (
     <>
-      <span className="inline-flex flex-wrap items-center gap-2">
-        <Button icon={Download} aria-disabled={reason ? true : undefined} aria-describedby={reason ? `${id}-reason` : undefined}
+      <span className={cx('inline-flex flex-wrap items-center gap-2', className)}>
+        <Button icon={Download} className={buttonClassName} aria-disabled={reason ? true : undefined} aria-describedby={reason ? `${id}-reason` : undefined}
           aria-haspopup="dialog"
           onClick={() => { if (!reason) { setError(''); setOpen(true) } }}>Export</Button>
         {reason ? <span id={`${id}-reason`} className="text-caption text-ink-3">{reason}</span> : null}
@@ -155,11 +161,12 @@ export function OutreachExport({ cases, campaign, campaignOf }: {
         </>}>
         <div className="flex flex-col gap-4">
           <p className="m-0 text-body text-ink">{what}</p>
+          {checksOnPhone > 0 ? <p className="m-0 text-body text-ink">{`Health checks for ${checksOnPhone} ${checksOnPhone === 1 ? 'person' : 'people'} are still on this device and aren’t in this export.`}</p> : null}
           <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
             <legend className="mb-2 p-0 font-medium text-ink">File type</legend>
             {EXPORT_FORMATS.map(option => (
-              <label key={option.value} className="flex cursor-pointer items-start gap-2.5 text-ink">
-                <input type="radio" name={`${id}-format`} value={option.value} className="mt-1 size-4 shrink-0" checked={format === option.value}
+              <label key={option.value} className="flex cursor-pointer items-start gap-2.5 text-ink pointer-coarse:min-h-12 pointer-coarse:py-1">
+                <input type="radio" name={`${id}-format`} value={option.value} className="mt-1 size-4 shrink-0 pointer-coarse:size-5" checked={format === option.value}
                   aria-describedby={`${id}-${option.value}-hint`} disabled={busy} onChange={() => setFormat(option.value)} />
                 <span className="flex flex-col">
                   <span className="font-medium">{option.label}</span>

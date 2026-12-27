@@ -174,7 +174,7 @@ describe('removing the Access PIN (PPS-07)', () => {
     const { sent } = withPin(() => json({ revoked: true }))
     await press(await screen.findByRole('button', { name: 'Remove PIN' }))
     const sheet = within(await screen.findByRole('dialog', { name: REMOVE_QUESTION }))
-    expect(sheet.getByText('Hospitals you gave this PIN to won’t be able to use it to open your records.')).toBeTruthy()
+    expect(sheet.getByText('Healthcare facilities you gave this PIN to won’t be able to use it to open your records.')).toBeTruthy()
     expect(deletes(sent)).toEqual([])
     await press(sheet.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('dialog')).toBeNull()

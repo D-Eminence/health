@@ -1,7 +1,7 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent, type MutableRefObject } from 'react'
 import { isHidApiError } from '@hid/http'
 import { EhrInput, EhrTextarea } from '@hid/ui/ehr'
-import { ArrowRight, CircleCheck, Link2, Printer, UserPlus } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CircleCheck, Link2, Printer, UserPlus } from 'lucide-react'
 import { FormActions } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader } from '../../../kasuwa/ui'
 import { useConfirm } from '../../clinical/parts/confirm'
@@ -23,6 +23,7 @@ import { HealthChecks, leaveHealthChecks } from './HealthChecks'
 import { CreateHealthId, healthIdMadeByEmail, type HealthIdHold, type MadeHere } from './CreateHealthId'
 import { OutreachSlip, useSlipPrint } from './OutreachSlip'
 import { keptClaimCode } from './tabMemory'
+import { useLeaveGuard, type LeaveGuard } from './outreachHistory'
 
 type LinkField = 'patient' | 'reason'
 
@@ -54,13 +55,20 @@ function personName(patient: PatientSummary) {
  * step is today's one action (link a verified existing patient, for a membership that may write registrations); once
  * linked, a done state with the way on.
  */
-export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite = canLink, group = false, created, listError, onBack, onNew, onChanged, onFocusHeading }: {
+export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite = canLink, group = false, keepOffline = group, created, listError, onBack, backLabel = 'Back to list',
+  onNew, onChanged, onFocusHeading, leaveRef }: {
   readonly facilityId: string
   /**
    * At an outreach group, which can't link anyone to a Health ID (Identity and Outreach refuse it): no "Link existing
    * patient" and no link preview, and a plain sentence that the person links their own Health ID later.
    */
   readonly group?: boolean
+  /**
+   * Health checks saved with no signal, or while Health ID is unavailable, are kept on this device and sent when they can
+   * be (HealthChecks.tsx): at an outreach group, and at a hospital's outreach team whose page runs the device's queue.
+   * Defaults to `group`.
+   */
+  readonly keepOffline?: boolean
   readonly item: OutreachCase
   readonly campaign: OutreachCampaign | undefined
   readonly canLink: boolean
@@ -71,6 +79,10 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   /** The registration case list's last read failed: what is shown may be out of date. */
   readonly listError: string
   readonly onBack: () => void
+  /** What the way back is called, at the top-left and at the end: where `onBack` goes ("Back to campaign" from a campaign). */
+  readonly backLabel?: string
+  /** Where the page asks, as the phone's Back is pressed, whether the view may be left (outreachHistory.ts). */
+  readonly leaveRef?: MutableRefObject<LeaveGuard | null>
   /** Opens "New registration", when the membership may write registrations. */
   readonly onNew?: () => void
   /** Reads the cases again. */
@@ -210,6 +222,7 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   // Held (said with aria-disabled on every way out): a send in flight, a Health ID being made, or a claim code not noted.
   const held = busy || healthIdHold !== null
   const back = () => leave(onBack)
+  useLeaveGuard(leaveRef, leave)
   const registerAnother = onNew ? () => leave(onNew) : undefined
   const facts = caseFacts(item, campaign)
   // The Health ID made at outreach (0119): just now in this view, or as the registration says. The registration stays
@@ -230,11 +243,12 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
           <p className="m-0 max-w-md text-body text-ink-2">{linked
             ? 'This registration is now joined to the verified Health ID patient. Their care continues under their Health ID.'
             : `This registration is ${statusLabel(item.status).toLowerCase()}. No further step is needed here.`}</p>
-          <FormActions sticky={false} align="start" className="mt-2">
-            {registerAnother ? <Button variant="primary" icon={UserPlus} className="hid-ehr-dept-outreach-unavailable" aria-disabled={held || undefined}
-              onClick={registerAnother}>Register another person</Button> : null}
-            <Button className="hid-ehr-dept-outreach-unavailable" aria-disabled={held || undefined} onClick={back}>Back to list</Button>
-          </FormActions>
+          {registerAnother ? (
+            <FormActions sticky={false} align="start" className="mt-2">
+              <Button variant="primary" icon={UserPlus} className="hid-ehr-dept-outreach-unavailable" aria-disabled={held || undefined}
+                onClick={registerAnother}>Register another person</Button>
+            </FormActions>
+          ) : null}
         </div>
       </Card>
     )
@@ -286,10 +300,10 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   }
 
   return (
-    <DeptPage title={caseName(item)} secondaryActions={<Button icon={Printer} onClick={printSlip}>Print slip</Button>} primaryAction={(
-      // Unavailable while the link is sent, so its answer is not lost.
-      <Button className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || healthIdHold !== null || undefined} onClick={back}>Back to list</Button>
-    )}>
+    // One way back at the top-left, before the name (phone round 2, m2), and again at the end of the page, both named for
+    // where they go. Both hold while the link is sent, a Health ID is made, or a claim code is not yet noted, so nothing is lost.
+    <DeptPage title={caseName(item)} secondaryActions={<Button icon={Printer} onClick={printSlip}>Print slip</Button>} onBack={back} backLabel={backLabel}
+      backUnavailable={held}>
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-2">
           <Badge tone={linked || (pending && healthIdMade) ? 'success' : caseTone(item.status)}>
@@ -320,7 +334,8 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
         <div className="grid gap-4 @3xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] @3xl:items-start">
           <div className="flex min-w-0 flex-col gap-4">
             {nextStep}
-            <HealthChecks facilityId={facilityId} caseId={item.id} canWrite={canWrite} ageYears={item.ageYears} onSaved={() => { void onChanged() }} />
+            <HealthChecks facilityId={facilityId} caseId={item.id} canWrite={canWrite} ageYears={item.ageYears} sex={item.sex} onSaved={() => { void onChanged() }}
+              keepOffline={keepOffline} personName={caseName(item)} />
             {/* While the registration waits for a Health ID: the person can make their own now, on their phone. */}
             {/* Where Outreach can make the Health ID (its registrations carry healthId), that comes first, and the person's own
                 sign-up is the fallback; elsewhere the sign-up is the way, while the registration waits for a Health ID. */}
@@ -341,6 +356,7 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
         </div>
         {registerAnother && pending && !linked ? <Button variant="link" iconRight={ArrowRight} className="hid-ehr-dept-outreach-unavailable self-start"
           aria-disabled={held || undefined} onClick={registerAnother}>Register another person</Button> : null}
+        <Button icon={ArrowLeft} className="hid-ehr-dept-outreach-unavailable self-start" aria-disabled={held || undefined} onClick={back}>{backLabel}</Button>
       </div>
       {sheet}
       {slipArea}

@@ -124,7 +124,7 @@ const DESTINATION_LABELS: Record<EmergencyContactChannel, string> = { sms: 'phon
  * and the time; main's the first name, the facility and the time. Neither gives medical details or the reason.
  */
 const NOVU_ALERT = 'If a health worker opens your records in an emergency, verified contacts are told who, where and when. Never your medical details.'
-const MAIN_ALERT = 'If a hospital opens your records in an emergency, verified contacts are told your first name, where and when. Never your medical details.'
+const MAIN_ALERT = 'If a healthcare facility opens your records in an emergency, verified contacts are told your first name, where and when. Never your medical details.'
 
 /** hid-system main does not serve availability (404): its card stays as it was, with both channels. */
 const MAIN_OFFER: EmergencyContactsAvailability = { delivery: true, channels: ['sms', 'email'] }
