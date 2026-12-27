@@ -10,7 +10,7 @@ import { HEALTH } from './healthFixtures'
 
 const mocks = vi.hoisted(() => ({
   overview: vi.fn(), approvals: vi.fn(), applications: vi.fn(), demos: vi.fn(), integrations: vi.fn(),
-  activity: vi.fn(), operationsHealth: vi.fn(),
+  activity: vi.fn(), operationsHealth: vi.fn(), securityFindings: vi.fn(),
 }))
 vi.mock('../api', async () => ({ ...await vi.importActual<typeof ApiModule>('../api'), adminApi: mocks }))
 
@@ -172,6 +172,7 @@ describe('platform overview', () => {
     await screen.findByText('1,200')
     expect(mocks.activity).not.toHaveBeenCalled()
     expect(mocks.operationsHealth).not.toHaveBeenCalled()
+    expect(mocks.securityFindings).not.toHaveBeenCalled()
   })
 })
 
@@ -377,6 +378,17 @@ describe('system health on the overview (super admin only)', () => {
     mocks.operationsHealth.mockResolvedValue(parseOperationsHealth({ ...HEALTH, backups: { state: 'ok', data: { lastJobAt: null, lastState: 'FAILED' } } }))
     open(SUPER)
     expect((await findRow('Database backup')).getAttribute('href')).toBe('/admin/system-health')
+  })
+
+  it('never reads the security scan findings, even when the scan found some: only the System health page lists them', async () => {
+    mocks.operationsHealth.mockResolvedValue(parseOperationsHealth({ ...HEALTH,
+      securityScan: { state: 'ok', data: { ...HEALTH.securityScan.data, status: 'findings', findingsCritical: 1, findingsHigh: 2 } } }))
+    open(SUPER)
+    expect((await findRow('Security scan')).textContent).toContain('1 critical and 2 high')
+    await waitFor(() => expect(mocks.activity).toHaveBeenCalled())
+    expect(mocks.securityFindings).not.toHaveBeenCalled()
+    expect(screen.queryByRole('region', { name: 'Security scan findings' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'See the findings' })).toBeNull()
   })
 
   it('says it could not check, in plain words, when the read fails, and never "All clear" beside it', async () => {

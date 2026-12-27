@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { createContext, runInContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
-import { offlineShellHere } from '../productHostname'
+import { offlineShellAtStart, offlineShellHere, offlineShellSite } from '../productHostname'
 
 /**
  * Outreach's offline app shell (public/sw-outreach.js), which the portal's worker (public/sw.js) adds on Health ID
@@ -39,7 +39,11 @@ const js = (body = 'export {}') => basic(new Response(body, { headers: { 'conten
 
 class FakeCache {
   readonly entries = new Map<string, Response>()
-  private key(request: string | { url: string }) { return new URL(typeof request === 'string' ? request : request.url, ORIGIN).href }
+  // Keyed by path and query, as one site's cache is (a run on the EHR's site keeps its own origin's addresses).
+  private key(request: string | { url: string }) {
+    const url = new URL(typeof request === 'string' ? request : request.url, ORIGIN)
+    return `${ORIGIN}${url.pathname}${url.search}`
+  }
   async match(request: string | { url: string }) { return this.entries.get(this.key(request))?.clone() }
   async put(request: string | { url: string }, response: Response) { this.entries.set(this.key(request), response) }
   async delete(request: string | { url: string }) { return this.entries.delete(this.key(request)) }
@@ -62,9 +66,10 @@ function worker(answers: Record<string, Answer[]> = {}, hostname = new URL(ORIGI
   const listeners = new Map<string, (event: Record<string, unknown>) => void>()
   const caches = new Map<string, FakeCache>(Object.entries(existing))
   const timers: Run['timers'] = []
+  const site = `https://${hostname}`
   const network = vi.fn(async (input: string | { url: string }) => {
-    const url = new URL(typeof input === 'string' ? input : input.url, ORIGIN)
-    const next = url.origin === ORIGIN ? answers[url.pathname]?.shift() : undefined
+    const url = new URL(typeof input === 'string' ? input : input.url, site)
+    const next = url.origin === site ? answers[url.pathname]?.shift() : undefined
     if (next === undefined || next instanceof Error) throw next ?? new TypeError('Failed to fetch')
     return next
   })
@@ -117,17 +122,24 @@ async function lifecycle(run: Run, type: 'install' | 'activate') {
 const flush = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve() }
 
 describe('where the offline app shell runs', () => {
-  it('names the same hosts as the portal, and only Outreach\'s own sites', () => {
+  it('names the same hosts as the portal: Outreach\'s own sites and the hospital EHR\'s, and no other', () => {
     const hosts = /OFFLINE_SHELL_HOSTS = Object\.freeze\((\[[^\]]*\])\)/.exec(pushScript)?.[1]
     const listed = JSON.parse((hosts ?? '[]').replace(/'/g, '"')) as string[]
-    expect(listed).toEqual(['outreach.healthidentitydirectory.com', 'outreach.staging.healthidentitydirectory.com'])
+    expect(listed).toEqual(['outreach.healthidentitydirectory.com', 'outreach.staging.healthidentitydirectory.com', 'ehr.healthidentitydirectory.com',
+      'ehr.staging.healthidentitydirectory.com'])
     for (const host of listed) expect(offlineShellHere(host)).toBe(true)
-    for (const host of ['ehr.healthidentitydirectory.com', 'lab.healthidentitydirectory.com', 'pharmacy.healthidentitydirectory.com',
-      'app.healthidentitydirectory.com', 'migrate.staging.healthidentitydirectory.com', 'localhost']) expect(offlineShellHere(host)).toBe(false)
+    // The shell's own list of the EHR's sites is the same as the portal's.
+    const ehrHosts = /EHR_HOSTS = Object\.freeze\((\[[^\]]*\])\)/.exec(shellScript)?.[1]
+    expect(JSON.parse((ehrHosts ?? '[]').replace(/'/g, '"'))).toEqual(listed.filter(host => offlineShellSite(host) === 'ehr'))
+    for (const host of ['lab.healthidentitydirectory.com', 'pharmacy.healthidentitydirectory.com', 'app.healthidentitydirectory.com',
+      'migrate.staging.healthidentitydirectory.com', 'admin.healthidentitydirectory.com', 'localhost']) expect(offlineShellHere(host)).toBe(false)
+    // Only Outreach's own site starts it as the page loads; the EHR's from its Outreach page.
+    expect(offlineShellAtStart('outreach.healthidentitydirectory.com')).toBe(true)
+    expect(offlineShellAtStart('ehr.healthidentitydirectory.com')).toBe(false)
   })
 
   it('handles no request at all on any other site', () => {
-    const run = worker({}, 'ehr.healthidentitydirectory.com')
+    const run = worker({}, 'lab.healthidentitydirectory.com')
     expect([...run.listeners.keys()].sort()).toEqual(['notificationclick', 'push'])
   })
 
@@ -327,5 +339,81 @@ describe('the page\'s message', () => {
     await message(run, { type: 'hid-outreach-keep', assets: [CHUNK] }, 'https://evil.example/')
     await message(run, { type: 'something-else', assets: [CHUNK] })
     expect(run.network).not.toHaveBeenCalled()
+  })
+})
+
+/*
+ * On the hospital EHR's site (owner, 14 December 2026: "yes make hospital EHR open offline too"), for a hospital
+ * outreach team member: the same shell, but with signal the EHR is always the network's own answer, however slow; the
+ * app page kept (its workspace's, /provider/clinical) is used only when there is no connection at all.
+ */
+describe('on the hospital EHR\'s site', () => {
+  const EHR = 'https://ehr.healthidentitydirectory.com'
+  const ehrWorker = (answers: Record<string, Answer[]> = {}) => worker(answers, new URL(EHR).hostname)
+
+  it('listens for the worker\'s start, requests and the page\'s message, besides push', () => {
+    expect([...ehrWorker().listeners.keys()].sort()).toEqual(['activate', 'fetch', 'install', 'message', 'notificationclick', 'push'])
+  })
+
+  it('as it starts, keeps the EHR\'s own app page and the files it names, and nothing else', async () => {
+    const run = ehrWorker({ '/provider/clinical': [html(shellHtml())], [ENTRY]: [js()], [STYLE]: [basic(new Response('body{}', { headers: { 'content-type': 'text/css' } }))] })
+    await lifecycle(run, 'install')
+    expect(run.cache().paths()).toEqual([ENTRY, STYLE, '/provider/clinical'].sort())
+    expect(run.network.mock.calls.map(([input]) => String(input))).not.toContain('/provider/outreach')
+  })
+
+  it('online, however slow: the network\'s own answer, never the page kept, and no time limit is set', async () => {
+    const run = ehrWorker()
+    await run.cache().put('/provider/clinical', new Response(shellHtml('/assets/index-OldOld12.js'), { headers: { 'content-type': 'text/html' } }))
+    let answerNetwork: (response: Response) => void = () => undefined
+    run.network.mockImplementationOnce(() => new Promise<Response>(resolve => { answerNetwork = resolve }))
+    const sent = request(run, '/provider/clinical/patients', { mode: 'navigate', origin: EHR })
+    await flush()
+    expect(run.timers).toEqual([])
+    const fresh = html(shellHtml())
+    answerNetwork(fresh)
+    expect(await sent.answer).toBe(fresh)
+    await sent.settled()
+    expect(await (await run.cache().match('/provider/clinical'))!.text()).toBe(shellHtml())
+  })
+
+  it('with no signal: the app page kept, whatever EHR page was opened', async () => {
+    const run = ehrWorker()
+    await run.cache().put('/provider/clinical', new Response(shellHtml(), { headers: { 'content-type': 'text/html' } }))
+    for (const path of ['/provider/clinical', '/provider/clinical/patients', '/', '/provider']) {
+      const sent = request(run, path, { mode: 'navigate', origin: EHR })
+      expect(await (await sent.answer)!.text()).toBe(shellHtml())
+      await sent.settled()
+    }
+  })
+
+  it('with no signal and nothing kept: the browser\'s own page, as before', async () => {
+    const run = ehrWorker()
+    const sent = request(run, '/provider/clinical', { mode: 'navigate', origin: EHR })
+    await expect(sent.answer).rejects.toThrow()
+    await sent.settled()
+    expect(run.cache().paths()).toEqual([])
+  })
+
+  it('leaves every API request, patient reads included, to the browser and keeps nothing of them', async () => {
+    const run = ehrWorker({ '/api/v1/ehr/patients/p-1': [js('{}')] })
+    for (const [path, options] of [['/api/v1/ehr/patients/p-1', {}], ['/api/v1/ehr/patients/p-1/print', { mode: 'navigate' }],
+      ['/api/v1/outreach/registration-cases', { method: 'POST' }]] as const) {
+      const sent = request(run, path, { ...options, origin: EHR })
+      expect(sent.answer).toBeUndefined()
+      await sent.settled()
+    }
+    expect(run.network).not.toHaveBeenCalled()
+    expect(run.caches.size).toBe(0)
+  })
+
+  it('never keeps a page that is not the app\'s own (a landing page, an error, a move elsewhere)', async () => {
+    const run = ehrWorker({ '/': [html(shellHtml())], '/provider/clinical': [html(LANDING), html(shellHtml(), 500), basic(Response.redirect(`${EHR}/provider/sign-in`, 302))] })
+    for (const path of ['/', '/provider/clinical', '/provider/clinical', '/provider/clinical']) {
+      const sent = request(run, path, { mode: 'navigate', origin: EHR })
+      await sent.answer?.catch(() => undefined)
+      await sent.settled()
+    }
+    expect(run.cache().paths()).toEqual([])
   })
 })

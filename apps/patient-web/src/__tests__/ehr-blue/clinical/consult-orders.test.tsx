@@ -1573,6 +1573,40 @@ describe('Sending to another facility, and what it reported', () => {
     expect(routes.routes).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'lab_request', LAB)
     expect(screen.getByRole('button', { name: 'Hide details' }).getAttribute('aria-expanded')).toBe('true')
   })
+
+  describe('a text result typed one value per line', () => {
+    const counted = 'Haemoglobin 12.1 g/dL\nWBC 6.2 x10^9/L'
+    const attestation = { textVersion: 'v1', attestedByName: 'Demo Clinician', attestedAt: '2026-10-20T10:00:00.000Z', receivingFacilityName: 'Demo Laboratory' }
+    const textResult = { resultId: 'res-1', resultVersion: 1, kind: 'released', test: { codeSystem: 'LOINC', code: '58410-2', name: 'Full blood count' },
+      resultType: 'text', numericValue: null, textValue: counted, unit: null, referenceRange: null, abnormalFlag: 'normal', revisionKind: 'original',
+      correctionReason: null, occurredAt: '2026-10-22T10:00:00.000Z' }
+
+    it('comes back one line per break', async () => {
+      const done = { effectiveState: 'completed', acceptedAt: '2026-10-21T10:00:00.000Z', completedAt: '2026-10-22T10:00:00.000Z' }
+      setLists([], [labRequest({ status: 'active', rowVersion: 2, orderRoute: route(done) })], { crossFacilityOrders: true })
+      routes.routes.mockResolvedValue({ items: [{ ...route(done), attestation, events: [], results: [textResult] }] })
+      await openOrder('laboratory', LAB)
+      fireEvent.click(screen.getByRole('button', { name: 'Show details and results' }))
+      const line = await screen.findByText(text => text.startsWith('Full blood count: Released by Demo Laboratory on ') && text.endsWith(`: ${counted}`),
+        { normalizer: text => text })
+      expect(line.tagName).toBe('LI')
+      expect(line.closest('ul')!.className).toMatch(/\bwhitespace-pre-line\b/)
+    })
+
+    it('shows a withdrawn one, when asked for, one line per break', async () => {
+      const ended = { effectiveState: 'completed', acceptedAt: '2026-10-21T10:00:00.000Z', completedAt: '2026-10-22T10:00:00.000Z',
+        endedAt: '2026-10-23T10:00:00.000Z', endedKind: 'wrong_patient' }
+      setLists([], [labRequest({ status: 'completed', rowVersion: 4, orderRoute: route(ended) })], { crossFacilityOrders: true, wrongPatientReports: true })
+      routes.routes.mockResolvedValue({ items: [{ ...route(ended), attestation, events: [], results: [textResult,
+        { ...textResult, kind: 'entered_in_error', resultType: null, textValue: null, abnormalFlag: null, revisionKind: null, occurredAt: '2026-10-23T10:00:00.000Z' }] }] })
+      await openOrder('laboratory', LAB)
+      fireEvent.click(screen.getByRole('button', { name: 'Show details and results' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Show the withdrawn value' }))
+      const value = screen.getByText(text => text.endsWith(`: ${counted}`), { normalizer: text => text })
+      expect(value.tagName).toBe('SPAN')
+      expect(value.className).toMatch(/\bwhitespace-pre-line\b/)
+    })
+  })
 })
 
 /**

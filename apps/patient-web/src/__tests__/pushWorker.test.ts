@@ -153,19 +153,20 @@ describe('the push worker', () => {
     expect(script).not.toMatch(/addEventListener\s*\(\s*['"`](?:fetch|install|activate|message|sync|periodicsync)['"`]/)
     expect(script).not.toMatch(/\bonfetch\b|\bcaches\b|\bindexedDB\b|\bfetch\s*\(|\blocalStorage\b|\bsessionStorage\b|\.data\b/)
     expect(script).not.toMatch(/skipWaiting|clients\.claim/)
-    // Its one import is Outreach's offline app shell, behind Outreach's own hosts (outreachShellWorker.test.ts).
+    // Its one import is Outreach's offline app shell, behind Outreach's own hosts and the EHR's (outreachShellWorker.test.ts).
     expect([...script.matchAll(/\bimportScripts\b[^\n]*/g)].map(match => match[0])).toEqual(["importScripts('/sw-outreach.js') } catch { /* the app then works online only, as before */ }"])
   })
 
-  it.each(['app.healthidentitydirectory.com', 'ehr.healthidentitydirectory.com', 'lab.healthidentitydirectory.com',
+  it.each(['app.healthidentitydirectory.com', 'lab.healthidentitydirectory.com',
     'pharmacy.healthidentitydirectory.com', 'migrate.healthidentitydirectory.com', 'admin.healthidentitydirectory.com',
-    'ehr.staging.healthidentitydirectory.com', 'staging.healthidentitydirectory.com', 'localhost'])('on %s, imports nothing: the push worker alone', hostname => {
+    'lab.staging.healthidentitydirectory.com', 'staging.healthidentitydirectory.com', 'localhost'])('on %s, imports nothing: the push worker alone', hostname => {
     const run = worker([], hostname)
     expect(run.sandbox.importScripts).not.toHaveBeenCalled()
     expect([...run.added].sort()).toEqual(['notificationclick', 'push'])
   })
 
-  it.each(['outreach.healthidentitydirectory.com', 'outreach.staging.healthidentitydirectory.com'])('on %s, adds the offline app shell and still shows the same notification', async hostname => {
+  it.each(['outreach.healthidentitydirectory.com', 'outreach.staging.healthidentitydirectory.com', 'ehr.healthidentitydirectory.com',
+    'ehr.staging.healthidentitydirectory.com'])('on %s, adds the offline app shell and still shows the same notification', async hostname => {
     const run = worker([], hostname)
     expect(run.sandbox.importScripts).toHaveBeenCalledTimes(1)
     expect(run.sandbox.importScripts).toHaveBeenCalledWith('/sw-outreach.js')

@@ -185,6 +185,20 @@ describe('results that came back from another laboratory', () => {
   })
 })
 
+describe('a text result typed one value per line', () => {
+  const counted = 'Haemoglobin 12.1 g/dL\nWBC 6.2 x10^9/L'
+
+  it('comes back one line per break', async () => {
+    routes.routes.mockResolvedValue({ items: [{ ...summary(), attestation: attestation('Dr Ade Okon', 'Yaba Diagnostics'), events: [],
+      results: [result({ test: { codeSystem: 'LOINC', code: '58410-2', name: 'Full blood count' }, resultType: 'text', numericValue: null,
+        textValue: counted, unit: null, referenceRange: null, abnormalFlag: 'normal' })] }] })
+    await openDetails()
+    await waitFor(() => expect(lines()).toHaveLength(1))
+    expect(lines()).toEqual([`Full blood count: Released by Yaba Diagnostics on 22 Oct 2026: ${counted}`])
+    expect(document.querySelector('.staff-order-route .staff-order-notes')?.className).toBe('staff-order-notes staff-multiline')
+  })
+})
+
 /**
  * Item 3 (owner decision D19; SPEC-FINAL §8.2, §9.2): an order the laboratory ended as accepted for someone who was not the
  * patient. The row says what the laboratory reports, with a red notice; each result it had released reads "another
@@ -240,6 +254,24 @@ describe('an order the laboratory reports it accepted for the wrong person', () 
     expect(lines()[1]).toMatch(/Released by Yaba Diagnostics on 22 Oct 2026: 9\.8 g\/dL/)
     fireEvent.click(screen.getAllByRole('button', { name: 'Hide the withdrawn value' })[0]!)
     expect(panel.textContent).not.toMatch(/10\.4/)
+  })
+
+  it('shows a withdrawn text result, when asked for, one line per break', async () => {
+    const counted = 'Haemoglobin 12.1 g/dL\nWBC 6.2 x10^9/L'
+    serveRecord(wrong())
+    routes.routes.mockResolvedValue({ items: [{ ...wrong(), attestation: attestation('Dr Ade Okon', 'Yaba Diagnostics'), events: [],
+      results: [
+        result({ resultType: 'text', numericValue: null, textValue: counted, unit: null, referenceRange: null, abnormalFlag: 'normal' }),
+        result({ kind: 'entered_in_error', resultType: null, numericValue: null, unit: null, referenceRange: null, abnormalFlag: null,
+          revisionKind: null, occurredAt: '2026-10-24T09:00:00.000Z' }),
+      ] }] })
+    render(<MemoryRouter><Clinical /></MemoryRouter>)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Lab requests' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Show details and results' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Show the withdrawn value' }))
+    const value = document.querySelector('.staff-order-route .staff-withdrawn-value') as HTMLElement
+    expect(value.textContent).toBe(` Released by Yaba Diagnostics on 22 Oct 2026: ${counted}`)
+    expect(value.className).toBe('staff-withdrawn-value staff-multiline')
   })
 
   it('says nothing came back from an order ended before anything was released', async () => {

@@ -5,6 +5,9 @@ import { staffApi, type OutreachCampaign, type OutreachCase, type OutreachCasesP
 import { useFocusById } from '../../../staff/focus'
 import { dateText } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
+import { CHECKS_BADGE } from './screening'
+import type { PendingHealthChecks } from './offlineQueue'
+import { moreResultsText, type PendingSensitiveTests } from './sensitiveQueue'
 import { ageText, caseBadgeText, caseBadgeTone, caseName, CASES_NOT_LOADED, caseWaiting, nextStepText, sexText } from './outreachParts'
 
 /*
@@ -34,6 +37,8 @@ export interface CasesRead {
   readonly value: OutreachCase[] | null
   readonly loading: boolean
   readonly error: string
+  /** What the last read of the first page failed with (null when it did not): whether it was for want of a network. */
+  readonly caught: unknown
   /** Reads the first page again; the pages added are let go. */
   readonly refresh: () => Promise<void>
   readonly more: MoreCases
@@ -95,6 +100,7 @@ export function useOutreachCases(facilityId: string | undefined, enabled: boolea
     value,
     loading: first.loading,
     error: first.error,
+    caught: first.caught,
     refresh,
     more: { available: current.cursor !== null, loading: current.loading, error: current.error, load },
     firstPage: base,
@@ -160,8 +166,15 @@ export function ShowMore({ more, shown, searching = false }: {
 }
 
 /** One registration as a card: who (large), age and sex, its status in words, and its next step. One button opens it. */
-export function CaseCard({ item, campaign, canLink, group, onOpen }: {
+export function CaseCard({ item, campaign, canLink, group, onOpen, checksKept, sensitiveKept }: {
   readonly item: OutreachCase
+  /**
+   * Sensitive results for this registration kept on this device (sensitiveQueue.ts): beside the name only "More results
+   * waiting to send", with no count (the clinical lead's final check of #399).
+   */
+  readonly sensitiveKept?: Pick<PendingSensitiveTests, 'state' | 'refusal'>
+  /** Health checks for this registration kept on this device, not on Health ID yet: their badge. */
+  readonly checksKept?: PendingHealthChecks['state']
   readonly campaign: OutreachCampaign | undefined
   readonly canLink: boolean
   readonly group: boolean
@@ -171,13 +184,17 @@ export function CaseCard({ item, campaign, canLink, group, onOpen }: {
   return (
     <li className="flex min-w-0 overflow-hidden rounded-2xl bg-surface shadow-[var(--shadow-card)] ring-1 ring-line">
       <button type="button" id={`outreach-case-${item.id}-open`} onClick={onOpen}
-        className="flex w-full cursor-pointer flex-col gap-1.5 border-0 bg-transparent p-4 text-left text-ink transition-colors hover:bg-subtle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring-color)] sm:p-5">
+        className="flex w-full cursor-pointer flex-col gap-1.5 border-0 bg-transparent p-4 text-left text-ink transition-colors hover:bg-subtle active:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring-color)] sm:p-5">
         <span className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
           <span className="min-w-0 flex-[1_1_10rem] text-[18px] font-semibold leading-tight break-words">{caseName(item)}</span>
           <Badge size="sm" tone={caseBadgeTone(item)}>{caseBadgeText(item)}</Badge>
         </span>
         <span className="text-[14px] text-ink-2">{ageText(item)} · {sexText(item)}{campaign ? ` · ${campaign.name}` : ''}</span>
-        {item.hasScreening ? <span className="self-start"><Badge size="sm" tone="success">Health checks recorded</Badge></span> : null}
+        {sensitiveKept ? <span className="text-[13px] text-ink-2">{moreResultsText(sensitiveKept)}</span> : null}
+        {item.hasScreening || checksKept ? <span className="flex flex-wrap gap-2 self-start">
+          {item.hasScreening ? <Badge size="sm" tone="success">Health checks recorded</Badge> : null}
+          {checksKept ? <Badge size="sm" tone={CHECKS_BADGE[checksKept].tone}>{`Health checks: ${CHECKS_BADGE[checksKept].label.toLowerCase()}`}</Badge> : null}
+        </span> : null}
         <span className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-[13px]">
           <span className={waiting ? 'inline-flex items-center gap-1 font-medium text-brand-ink' : 'text-ink-3'}>
             {nextStepText(item, canLink, group)}{waiting && canLink ? <ArrowRight className="size-3.5" aria-hidden /> : null}

@@ -321,7 +321,7 @@ function WithdrawnResults({ lines }: { lines: readonly WithdrawnLine[] }) {
                     else next.add(line.key)
                     return next
                   })}>{open ? 'Hide the withdrawn value' : 'Show the withdrawn value'}</EhrButton>
-                {open ? <span id={valueId}> {line.value}</span> : null}
+                {open ? <span id={valueId} className="whitespace-pre-line"> {line.value}</span> : null}
               </>
             ) : null}
           </li>
@@ -460,7 +460,7 @@ export function RouteCard({ titleId, kind, route, context, canWithdraw, onWithdr
                 <p>{attestedText(view.attestation.attestedByName, view.attestation.attestedAt, context.patient,
                   view.attestation.receivingFacilityName ?? viewFacility)}</p>
                 {withdrawn && withdrawn.length > 0 ? <WithdrawnResults lines={withdrawn} />
-                  : returns.length > 0 ? <ul className="hid-ehr-clinical-orders-notes">{returns.map((line, at) => <li key={at}>{line}</li>)}</ul>
+                  : returns.length > 0 ? <ul className={lab ? 'hid-ehr-clinical-orders-notes whitespace-pre-line' : 'hid-ehr-clinical-orders-notes'}>{returns.map((line, at) => <li key={at}>{line}</li>)}</ul>
                     : view.effectiveState === 'accepted' ? <p className="hid-ehr-clinical-orders-muted">Nothing has come back from {viewFacility} yet.</p> : null}
               </div>
             )

@@ -287,9 +287,9 @@ export function caseFacts(item: OutreachCase, campaign: OutreachCampaign | undef
   ]
 }
 
+/** A campaign's saved record, on its own page: its name is the page's heading, so it is not said again here. */
 export function campaignFacts(campaign: OutreachCampaign): DeptFact[] {
   return [
-    { label: 'Name', value: campaign.name },
     { label: 'Status', value: campaignStatusLabel(campaign.status) },
     { label: 'Services', value: servicesText(campaign.services, 'None listed') },
     { label: 'Starts', value: dateText(campaign.startsAt) },

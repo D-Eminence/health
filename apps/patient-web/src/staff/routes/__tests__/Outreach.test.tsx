@@ -100,6 +100,13 @@ describe('Outreach registration case fields', () => {
     // Sex always holds a value; Unknown is the default.
     expect((within(form).getByLabelText(/^Sex/) as HTMLSelectElement).value).toBe('unknown')
   })
+
+  it('never says “optional”: a field with no mark is optional (owner, 17 Dec 2026)', async () => {
+    render(<Outreach />)
+    const form = (await screen.findByRole('heading', { name: 'New registration case' })).closest('.staff-card') as HTMLElement
+    expect(Array.from(form.querySelectorAll('label')).map(label => label.textContent)).toContain('Phone')
+    expect(form.textContent).not.toMatch(/optional/i)
+  })
 })
 
 async function press(button: HTMLElement) {

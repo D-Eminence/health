@@ -1159,6 +1159,24 @@ describe('Laboratory result access denied', () => {
     expect(within(panel).queryByRole('button', { name: 'Start execution' })).toBeNull()
   })
 
+  it('shows a text result typed one value per line, one line per break, and a number as before', async () => {
+    const counted = 'Haemoglobin 12.1 g/dL\nWBC 6.2 x10^9/L'
+    api.labExecutions.mockResolvedValueOnce({ items: [execution({ result: unverifiedResult({ revisions: [revision({
+      resultType: 'text', numericValue: null, textValue: counted, unit: null, referenceRange: null, abnormalFlag: 'normal',
+    })] }) })] })
+    const panel = await openExecutionPanel(permissions)
+    const shown = await within(panel).findByText(text => text === `${counted} · normal`, { normalizer: text => text, ignore: 'script, style, textarea' })
+    expect(shown.tagName).toBe('P')
+    expect(shown.className).toBe('staff-multiline')
+  })
+
+  it('shows a number on the execution as before', async () => {
+    api.labExecutions.mockResolvedValueOnce({ items: [execution({ result: unverifiedResult() })] })
+    const panel = await openExecutionPanel(permissions)
+    const shown = await within(panel).findByText(/ · low$/, { ignore: 'script, style, textarea' })
+    expect(shown.className).toBe('')
+  })
+
   it('removes a text result already on screen when a refresh is refused', async () => {
     const finding = 'Gram-positive cocci in clusters'
     api.labExecutions.mockResolvedValueOnce({ items: [execution({ result: unverifiedResult({ revisions: [revision({

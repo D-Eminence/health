@@ -1,5 +1,12 @@
 import { isHidApiError } from '@hid/http'
 
+/**
+ * A 429 the service did not send: the gateway allows each network address a few questions a minute (hid-system
+ * gateway, zone hid_chat), so many people on one shared Wi-Fi share that allowance. Mobile data has its
+ * own address. The service's own limits keep their own words (by their codes).
+ */
+export const CHAT_BUSY_NETWORK = 'Lots of people are asking questions on this network. Switch to your mobile data and try again, or wait a minute.'
+
 /** What a failed question or deletion says, from hid-system's codes (ADR-068, "Patient record chat"). */
 export interface ChatFailure {
   message: string
@@ -44,6 +51,7 @@ export function askFailure(reason: unknown, historyLimit: number): ChatFailure {
       return { message: 'The reply took too long. Please try again.' }
     default:
   }
+  if (reason.status === 429) return { message: CHAT_BUSY_NETWORK }
   if (reason.status === 401) return { message: 'Your session ended. Please sign in again.' }
   if (reason.status === 403) return { message: 'You do not have access to record chat.' }
   return { message: 'Record chat is unavailable. Please try again later.' }
@@ -144,7 +152,7 @@ export function novuAskFailure(reason: unknown): { message: string; askAgain?: b
   if (reason.status === 401) return { message: 'Your session ended. Please sign in again.' }
   if (reason.status === 403) return { message: 'You cannot ask about these records from this account.' }
   if (reason.status === 409) return { message: 'Your records changed while we were answering. Please ask your question again.', askAgain: true }
-  if (reason.status === 429) return { message: 'You have asked several questions in a short time. Please wait a few minutes, then ask again.' }
+  if (reason.status === 429) return { message: CHAT_BUSY_NETWORK }
   return { message: 'Asking about your records is not working right now. Please try again in a few minutes.' }
 }
 

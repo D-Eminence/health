@@ -82,10 +82,11 @@ describe('registration numbers on Outreach', () => {
     expect(numbers()).toContain('Registered138')
     expect(numbers()).toContain('Health checks done69')
 
-    // The list's read fails too: nothing goes down, and the numbers are not read again.
+    // The list's read fails too: nothing goes down, and the numbers are not read again. With no network, the page says
+    // No signal at its top (phone round 2, M10) in place of its refresh error.
     list = async () => { throw new TypeError('Failed to fetch') }
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })) })
-    await screen.findByText('Couldn’t refresh registrations')
+    await screen.findByText('No signal. You can keep registering. Your work stays on this device.')
     expect(totalsReads()).toHaveLength(2)
     expect(numbers()).toContain('Registered138')
 

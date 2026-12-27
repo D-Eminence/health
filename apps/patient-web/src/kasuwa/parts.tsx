@@ -13,14 +13,14 @@
 import { ageInYears, formatDate } from '@hid/ui/display'
 import type { ComponentProps, ReactNode, Ref } from 'react'
 import { ArrowDown, ArrowUp, CircleAlert, RotateCcw, TriangleAlert } from 'lucide-react'
-import { Alert, Badge, Button, Card, EmptyState, PageHeader, cx, type Icon, type Tone } from './ui'
+import { Alert, Badge, Button, Card, EmptyState, PageHeader, cx, type BackAction, type Icon, type Tone } from './ui'
 import { Modal } from './interactive'
 import type { IllustrationName } from './illustrations'
 
 export function FormPage({ title, description, back, actions, children, titleRef, wide = false }: {
   title: ReactNode; description?: ReactNode
-  /** Back as an arrow before the title; `label` names where it goes: "Back to patients". */
-  back?: { to: string; label: string }; actions?: ReactNode; children: ReactNode
+  /** Back as an arrow before the title; `label` names where it goes: "Back to patients". An address, or a step of the page's own. */
+  back?: { to: string; label: string } | BackAction; actions?: ReactNode; children: ReactNode
   titleRef?: React.Ref<HTMLHeadingElement>; wide?: boolean
 }) {
   return <div data-layout="column" className={cx('mx-auto flex w-full flex-col gap-6', wide ? 'max-w-3xl' : 'max-w-2xl')}>
@@ -42,20 +42,20 @@ export function Step({ n, title, hint, children, done, bodyClassName }: { n: num
 /**
  * A form's buttons (Fitts, thumb reach, Jakob): children in the order [secondary…, primary].
  * - From 640px: one row on the form's right edge, the primary last (rightmost), where the eye ends and people expect it.
- * - Phones: full-width buttons stacked with the primary last (at the bottom, in thumb reach), held at the bottom of the
- *   screen above the 64px tab bar (and the safe area) on the page's surface under a hairline, so it is always in reach.
+ * - Phones, in the page: full-width buttons stacked with the primary last (at the bottom, in thumb reach).
+ * - Phones, `sticky` (the default): held at the bottom of the screen on the page's surface under a hairline, so it is
+ *   always in reach, as one row (the secondary buttons at their own width on the left, the primary filling the rest) so
+ *   it covers as little of the form as it can. Pinned in a phone's short landscape too. Where it sits (above the bottom
+ *   menu, or at the foot of the screen while the menu steps aside for a form) is in index.css ("A form's buttons on a
+ *   phone"), with the rules for the bottom menu it depends on.
  * `sticky={false}` for a form that is short or sits inside a card that ends with it.
  */
 export function FormActions({ children, sticky = true, className, align = 'end' }: {
   children: ReactNode; sticky?: boolean; className?: string; align?: 'end' | 'start'
 }) {
-  return <div data-form-actions="" className={cx('flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center',
+  return <div data-form-actions={sticky ? 'sticky' : ''} className={cx('flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center',
     align === 'end' ? 'sm:justify-end' : 'sm:justify-start',
     '[&>*]:w-full sm:[&>*]:w-auto sm:[&>*]:max-w-full',
-    sticky && 'max-sm:sticky max-sm:bottom-[calc(64px+env(safe-area-inset-bottom))] max-sm:z-[var(--z-sticky)] max-sm:-mx-4 max-sm:border-t max-sm:border-line max-sm:bg-surface max-sm:px-4 max-sm:py-3',
-    // Where the Support chat launcher is on the page, it sits above the bottom menu too, at the bar's right end (48px,
-    // 16 to 20px in): the buttons end 8px or more before it, so a tap there is the button's.
-    sticky && 'max-sm:[:root:has(.hid-chat-launcher)_&]:pr-[76px]',
     className)}>
     {children}
   </div>
@@ -169,13 +169,18 @@ export function Flag({ level, text }: { level: FlagLevel; text?: string }) {
   return <span className={cx('inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-semibold', f.tone)}><f.icon className="size-3" aria-hidden />{text ?? f.text}</span>
 }
 
-/** A measurement with its unit, always; its flag when it is out of range. Decimals keep a leading zero. */
-export function Value({ value, unit, flag, label }: { value: number | string | null | undefined; unit?: string | null; flag?: FlagLevel | null; label?: string }) {
+/**
+ * A measurement with its unit, always; its flag when it is out of range. Decimals keep a leading zero. `lines` keeps the
+ * line breaks of a value typed as text (a full blood count written one value per line), one line per break.
+ */
+export function Value({ value, unit, flag, label, lines }: {
+  value: number | string | null | undefined; unit?: string | null; flag?: FlagLevel | null; label?: string; lines?: boolean
+}) {
   if (value === null || value === undefined || value === '') return <span className="text-ink-3">Not recorded</span>
   const shown = typeof value === 'number' ? (Math.abs(value) < 1 && value !== 0 ? value.toFixed(value.toString().split('.')[1]?.length ?? 1).replace(/^(-?)\./, '$10.') : String(value)) : value
   return <span className="inline-flex flex-wrap items-baseline gap-1.5">
     {label ? <span className="text-ink-3">{label}</span> : null}
-    <span className="font-semibold text-ink tabular">{shown}</span>{unit ? <span className="text-ink-2">{unit}</span> : null}
+    <span className={cx('font-semibold text-ink tabular', lines && 'whitespace-pre-line')}>{shown}</span>{unit ? <span className="text-ink-2">{unit}</span> : null}
     {flag ? <Flag level={flag} /> : null}
   </span>
 }

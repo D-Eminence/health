@@ -31,7 +31,7 @@ function Revisions({ revisions }: { revisions: readonly LabResultRevision[] }) {
               <EhrBadge tone={revision.releaseStatus === 'released' ? 'positive' : 'caution'}>{revision.releaseStatus.replaceAll('_', ' ')}</EhrBadge>
               {revision.verificationStatus === 'entered_in_error' ? <EhrBadge tone="critical">Entered in error</EhrBadge> : null}
             </div>
-            <p>{revisionValue(revision)} · {revision.abnormalFlag.replaceAll('_', ' ')}</p>
+            <p className={revision.resultType === 'text' ? 'whitespace-pre-line' : undefined}>{revisionValue(revision)} · {revision.abnormalFlag.replaceAll('_', ' ')}</p>
             <p>Entered {dateText(revision.enteredAt)} · {revision.verificationStatus.replaceAll('_', ' ')}</p>
             {revision.releasedAt ? <p>Released {dateText(revision.releasedAt)}</p> : null}
             {revision.referenceRange ? <p>Reference range: {revision.referenceRange}</p> : null}

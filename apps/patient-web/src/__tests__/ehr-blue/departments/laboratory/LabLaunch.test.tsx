@@ -416,6 +416,35 @@ describe('lab launch: results (warn before saving, reasons Lab keeps, correct be
       expect(screen.queryByText('A correction is waiting to be checked')).toBeNull()
     })
 
+    it('shows and prints a text result typed one value per line, one line per break, and a number as before', async () => {
+      const counted = 'Haemoglobin 12.1 g/dL\nWBC 6.2 x10^9/L'
+      const released = { verificationStatus: 'verified' as const, releaseStatus: 'released' as const, releasedAt: '2026-10-09T12:00:00.000Z' }
+      as([...PROCESSING, 'lab.result.share'])
+      api.labWorkItems.mockResolvedValue({ items: [received()] })
+      api.labAccession.mockResolvedValue(accession([specimen('received')]))
+      api.labExecutions.mockResolvedValue({ items: [
+        execution({ result: draftResult({ status: 'released', verificationStatus: 'verified', currentReleasedVersion: 1, revisions: [
+          revision({ ...released, resultType: 'text', numericValue: null, textValue: counted, unit: null, referenceRange: null, abnormalFlag: 'normal' })] }) }),
+        execution({ id: 'execution-2', test: { codeSystem: 'LOINC', code: '6690-2', name: 'White cell count' },
+          result: draftResult({ id: 'result-2', executionId: 'execution-2', status: 'released', verificationStatus: 'verified', currentReleasedVersion: 1,
+            revisions: [revision({ ...released, numericValue: 6.2, unit: 'x10^9/L', referenceRange: '4.0-11.0', abnormalFlag: 'normal' })] }) }),
+      ] })
+      const printing = vi.spyOn(window, 'print').mockImplementation(() => {})
+      renderDept(<Results />, { route: `${RESULTS}/work-item-1` })
+      await screen.findByRole('heading', { level: 1, name: 'Haemoglobin' })
+      const textOf = () => screen.getAllByText(text => text === counted, { normalizer: text => text })
+      const [shown] = await waitFor(() => { const found = textOf(); expect(found).toHaveLength(1); return found })
+      expect(shown!.className).toMatch(/\bwhitespace-pre-line\b/)
+      expect(screen.getByText('6.2').className).not.toMatch(/whitespace-pre/)
+      fireEvent.click(screen.getByRole('button', { name: 'Print' }))
+      const slip = await waitFor(() => { const found = document.querySelector('[data-lab-print="slip"]'); expect(found).not.toBeNull(); return found as HTMLElement })
+      const printed = within(slip).getByText(text => text === counted, { normalizer: text => text })
+      expect(printed.tagName).toBe('TD')
+      expect(printed.className).toMatch(/\bwhitespace-pre-line\b/)
+      expect(within(slip).getByText('6.2 x10^9/L').className).not.toMatch(/whitespace-pre/)
+      printing.mockRestore()
+    })
+
     it('warns and offers no Print while a correction of the released result waits to be checked', async () => {
       await openResult(correctionOfReleased())
       expect(await screen.findByText('A correction is waiting to be checked')).toBeTruthy()

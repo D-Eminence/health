@@ -1,13 +1,22 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
-import { CHECK_WEIGHT_HEIGHT, HealthChecks, leaveHealthChecks, SEE_CLINICIAN, SCREENING_CLASH, SCREENING_MERGED, SCREENING_NO_SIGNAL, SCREENING_RELOAD_OFFLINE, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_KEPT, SCREENING_NOT_FOUND, SCREENING_OFFLINE,
+import { CHECK_WEIGHT_HEIGHT, HealthChecks, leaveHealthChecks, REFER_TODAY, savedOverText, SEE_CLINICIAN, SCREENING_CLASH, SCREENING_MERGED, SCREENING_NO_SIGNAL, SCREENING_RELOAD_OFFLINE, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_KEPT, SCREENING_NOT_FOUND, SCREENING_OFFLINE,
   SCREENING_REDACTED, SCREENING_RELOADED } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
-import { memoryQueueStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
-import { REGISTRATION_NOTICE_VERSION, registrationNotice, registrationNotice20261114, registrationNotice20261101 } from '../../../../outreachTerms'
+import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore, type HealthChecksStore, type PendingHealthChecks } from '../../../../ehr-blue/departments/outreach/offlineQueue'
+import { claimChecks, forgetOutreachSendOrder, outreachQueueStore, sendWaitingOutreachEntriesFor } from '../../../../ehr-blue/departments/outreach/offlineQueue'
+import { CHECKS_GONE, CHECKS_UNREADABLE, KEEP_WAIT_TRIES, SCREENING_BUSY, SCREENING_EARLIER_UNAVAILABLE, SCREENING_QUEUED_UNAVAILABLE } from '../../../../ehr-blue/departments/outreach/HealthChecks'
+import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { CLASH_NEEDS_SIGNAL, checksClashText, forgetLastReadChecks, lastLoadedText, queuedAfterText, SCREENING_EARLIER_UNKNOWN, SCREENING_QUEUED, SCREENING_QUEUED_PAGE,
+  SCREENING_SAVED } from '../../../../ehr-blue/departments/outreach/HealthChecks'
+import { formOfInput, keptForm } from '../../../../ehr-blue/departments/outreach/screening'
+import { FINDING_TEXT } from '../../../../ehr-blue/departments/outreach/clinicalLines'
+import { listenForReports, withoutRandom } from '../../../reports'
+import { REGISTRATION_NOTICE_VERSION, registrationNotice, registrationNotice20261114, registrationNotice20261114b, registrationNotice20261101 } from '../../../../outreachTerms'
 
 /*
  * "Health checks" on a registration (outreach-api 0118): hidden while Outreach does not serve the route, the whole
@@ -221,12 +230,15 @@ describe('Health checks', () => {
     expect(within(region()).getByText('Enter at least one health check before saving.')).toBeTruthy()
     type(/Blood pressure, top number/, '120')
     type(/^Temperature/, '36.55')
-    type(/^Reading/, '5')
+    type(/^Reading/, '5.65')
     await press(saveButton())
     expect(within(region()).getByText('Enter both blood pressure numbers, or neither.')).toBeTruthy()
     expect(within(region()).getByText('Enter a temperature from 30.0 to 45.0 °C, with one decimal place at most.')).toBeTruthy()
+    expect(within(region()).getByText('Enter the reading as a number, with one decimal place at most.')).toBeTruthy()
+    // Nothing left empty is marked (owner, 17 Dec 2026): not fasting or random. A blood sugar typed without its unit is
+    // marked, as one blood pressure number is: alone it means nothing (the clinical lead, hid-system#258, 17 Dec 2026).
+    expect(within(region()).queryByText('Choose fasting or random.')).toBeNull()
     expect(within(region()).getByText('Choose the unit of the blood sugar reading.')).toBeTruthy()
-    expect(within(region()).getByText('Choose fasting or random.')).toBeTruthy()
     await waitFor(() => expect(document.activeElement).toBe(box(/Blood pressure, bottom number/)))
     expect(api.saveOutreachScreening).not.toHaveBeenCalled()
   })
@@ -276,34 +288,75 @@ describe('Health checks', () => {
   })
 
   it.each([[412, 'VERSION_CONFLICT'], [409, 'OUTREACH_SCREENING_EXISTS'], [428, 'IF_MATCH_REQUIRED']])(
-    'on %s %s sends nothing over the other save, keeps the typing, and reloads only when asked', async (status, code) => {
-      api.outreachScreening.mockResolvedValueOnce({ screening: saved(1, { pulseBpm: 70, malariaRdt: 'negative' }) })
-        .mockResolvedValueOnce({ screening: saved(2, { pulseBpm: 90, malariaRdt: 'positive' }) })
+    'on %s %s reads their checks and saves only this volunteer’s changes on top, with a new key, saying so (owner, 17 Dec 2026)', async (status, code) => {
+      api.outreachScreening.mockResolvedValueOnce({ screening: saved(1, { pulseBpm: 70, malariaRdt: 'negative', temperatureC: 36.5 }) })
+        .mockResolvedValueOnce({ screening: saved(2, { pulseBpm: 90, malariaRdt: 'positive', temperatureC: 36.5 }) })
       api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(status, 'x', { code }))
-        .mockResolvedValueOnce({ screening: saved(3, { pulseBpm: 95, malariaRdt: 'positive' }) })
+        .mockResolvedValueOnce({ screening: saved(3, { pulseBpm: 75, malariaRdt: 'positive', temperatureC: 37.0 }) })
       renderChecks()
       await waitFor(() => expect(box(/^Pulse/).value).toBe('70'))
       type(/^Pulse/, '75')
-      await press(saveButton())
-      expect(await within(region()).findByText(SCREENING_RELOADED)).toBeTruthy()
-      expect(SCREENING_RELOADED).toBe('Someone else saved checks for this person while you were typing. Press Show their checks: your typing stays.')
-      // Every field is sent back, so one station never erases another's entries.
-      expect(api.saveOutreachScreening.mock.calls[0]![2]).toEqual({ ...NULLS, pulseBpm: 75, malariaRdt: 'negative' })
-      expect(api.saveOutreachScreening.mock.calls[0]![3].version).toBe(1)
-      expect(box(/^Pulse/).value).toBe('75')
-      expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1)
-      await press(within(region()).getByRole('button', { name: 'Show their checks' }))
-      // Their checks are read; this volunteer's own change (the pulse) is kept on top, marked, and nothing typed is lost.
-      expect(await within(region()).findByText(SCREENING_MERGED)).toBeTruthy()
-      expect(box(/^Pulse/).value).toBe('75')
-      expect(within(region()).queryByText(SCREENING_RELOADED)).toBeNull()
+      type(/^Temperature/, '37.0')
       await press(saveButton())
       await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(2))
-      // Their malaria result is kept, with this volunteer's pulse, on their version.
-      expect(api.saveOutreachScreening.mock.calls[1]![2]).toEqual({ ...NULLS, pulseBpm: 75, malariaRdt: 'positive' })
+      // Every field is sent, so one station never erases another's entries.
+      expect(api.saveOutreachScreening.mock.calls[0]![2]).toEqual({ ...NULLS, pulseBpm: 75, malariaRdt: 'negative', temperatureC: 37 })
+      expect(api.saveOutreachScreening.mock.calls[0]![3].version).toBe(1)
+      // Their malaria result is kept, with this volunteer's pulse and temperature, on their version, with a new key.
+      expect(api.saveOutreachScreening.mock.calls[1]![2]).toEqual({ ...NULLS, pulseBpm: 75, malariaRdt: 'positive', temperatureC: 37 })
       expect(api.saveOutreachScreening.mock.calls[1]![3].version).toBe(2)
       expect(api.saveOutreachScreening.mock.calls[1]![3].idempotencyKey).not.toBe(api.saveOutreachScreening.mock.calls[0]![3].idempotencyKey)
+      // Both changed the pulse: this volunteer's was kept, and the page says which.
+      expect(await within(region()).findByText(savedOverText(['pulse']))).toBeTruthy()
+      expect(savedOverText(['pulse'])).toBe('Someone else saved health checks for this person too. Your changes are saved on top of theirs. You both changed pulse: yours replaced theirs.')
+      expect(box(/^Pulse/).value).toBe('75')
+      expect(within(region()).queryByText(SCREENING_RELOADED)).toBeNull()
     })
+
+  it('after a clash, keeps a blood sugar typed in mmol/L whole against their mg/dL reading, and says so', async () => {
+    api.outreachScreening.mockResolvedValueOnce({ screening: null })
+      .mockResolvedValueOnce({ screening: saved(1, { glucoseValue: 100, glucoseUnit: 'mg/dL' }) })
+    api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(409, 'x', { code: 'OUTREACH_SCREENING_EXISTS' }))
+      .mockResolvedValueOnce({ screening: saved(2, { glucoseValue: 20, glucoseUnit: 'mmol/L' }) })
+    renderChecks()
+    await waitFor(() => expect(saveButton()).toBeTruthy())
+    choose(/^Unit/, 'mmol/L')
+    type(/^Reading/, '20.0')
+    await press(saveButton())
+    await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(2))
+    // 20 mmol/L (a high sugar), never 20 mg/dL (a severe low): the reading goes with its own unit.
+    expect(api.saveOutreachScreening.mock.calls[1]![2]).toEqual({ ...NULLS, glucoseValue: 20, glucoseUnit: 'mmol/L' })
+    expect(await within(region()).findByText(savedOverText(['blood sugar']))).toBeTruthy()
+  })
+
+  it('after a clash, keeps a blood pressure whole when only its top number was changed here', async () => {
+    api.outreachScreening.mockResolvedValueOnce({ screening: saved(1, { bpSystolic: 120, bpDiastolic: 80 }) })
+      .mockResolvedValueOnce({ screening: saved(2, { bpSystolic: 160, bpDiastolic: 100 }) })
+    api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(412, 'x', { code: 'VERSION_CONFLICT' }))
+      .mockResolvedValueOnce({ screening: saved(3, { bpSystolic: 140, bpDiastolic: 80 }) })
+    renderChecks()
+    await waitFor(() => expect(box(/Blood pressure, top number/).value).toBe('120'))
+    type(/Blood pressure, top number/, '140')
+    await press(saveButton())
+    await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(2))
+    expect(api.saveOutreachScreening.mock.calls[1]![2]).toEqual({ ...NULLS, bpSystolic: 140, bpDiastolic: 80 })
+    expect(await within(region()).findByText(savedOverText(['blood pressure']))).toBeTruthy()
+  })
+
+  it('after a clash, does not say a pulse both stations changed to the same value was replaced', async () => {
+    api.outreachScreening.mockResolvedValueOnce({ screening: saved(1, { pulseBpm: 70 }) })
+      .mockResolvedValueOnce({ screening: saved(2, { pulseBpm: 80, malariaRdt: 'negative' }) })
+    api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(412, 'x', { code: 'VERSION_CONFLICT' }))
+      .mockResolvedValueOnce({ screening: saved(3, { pulseBpm: 80, malariaRdt: 'negative', temperatureC: 37 }) })
+    renderChecks()
+    await waitFor(() => expect(box(/^Pulse/).value).toBe('70'))
+    type(/^Pulse/, '80')
+    type(/^Temperature/, '37.0')
+    await press(saveButton())
+    await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(2))
+    expect(api.saveOutreachScreening.mock.calls[1]![2]).toEqual({ ...NULLS, pulseBpm: 80, malariaRdt: 'negative', temperatureC: 37 })
+    expect(await within(region()).findByText(savedOverText([]))).toBeTruthy()
+  })
 
   it('after a clash, a failed read of their checks keeps the typing and the way to try again', async () => {
     api.outreachScreening.mockResolvedValueOnce({ screening: saved(1, { pulseBpm: 70, malariaRdt: 'negative' }) })
@@ -315,8 +368,7 @@ describe('Health checks', () => {
     await waitFor(() => expect(box(/^Pulse/).value).toBe('70'))
     type(/^Pulse/, '75')
     await press(saveButton())
-    expect(await within(region()).findByText(SCREENING_RELOADED)).toBeTruthy()
-    await press(within(region()).getByRole('button', { name: 'Show their checks' }))
+    // Their checks are read at once; with no signal for that, it says so, and the way to read them again stays.
     expect(await within(region()).findByText(SCREENING_RELOAD_OFFLINE)).toBeTruthy()
     // Nothing replaced: the typing and the form are still here, and leaving still asks.
     expect(box(/^Pulse/).value).toBe('75')
@@ -333,6 +385,21 @@ describe('Health checks', () => {
     await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(2))
     expect(api.saveOutreachScreening.mock.calls[1]![2]).toEqual({ ...NULLS, pulseBpm: 75, malariaRdt: 'positive' })
     expect(api.saveOutreachScreening.mock.calls[1]![3].version).toBe(2)
+  })
+
+  it('after clashing again and again, keeps the typing and the way to see their checks', async () => {
+    api.outreachScreening.mockResolvedValueOnce({ screening: saved(1, { pulseBpm: 70 }) })
+      .mockResolvedValue({ screening: saved(2, { pulseBpm: 90 }) })
+    api.saveOutreachScreening.mockRejectedValue(new HidApiError(412, 'x', { code: 'VERSION_CONFLICT' }))
+    renderChecks()
+    await waitFor(() => expect(box(/^Pulse/).value).toBe('70'))
+    type(/^Pulse/, '75')
+    await press(saveButton())
+    expect(await within(region()).findByText(SCREENING_RELOADED)).toBeTruthy()
+    expect(SCREENING_RELOADED).toBe('Someone else saved checks for this person while you were typing. Press Show their checks: your typing stays.')
+    expect(api.saveOutreachScreening).toHaveBeenCalledTimes(3)
+    expect(box(/^Pulse/).value).toBe('75')
+    expect(within(region()).getByRole('button', { name: 'Show their checks' })).toBeTruthy()
   })
 
   it('after a clash, keeps the other station’s medicines: this station saved a medicine earlier, then only typed a pulse', async () => {
@@ -353,13 +420,11 @@ describe('Health checks', () => {
     // Meanwhile another station adds an antimalarial (version 2). This station types a pulse only.
     type(/^Pulse/, '88')
     await press(saveButton())
-    expect(await within(region()).findByText(SCREENING_RELOADED)).toBeTruthy()
-    await press(within(region()).getByRole('button', { name: 'Show their checks' }))
-    await waitFor(() => expect(box(/^Medicine 2/).value).toBe('Artemether-lumefantrine'))
-    expect(box(/^Pulse/).value).toBe('88')
-    await press(saveButton())
     await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(3))
     expect(api.saveOutreachScreening.mock.calls[2]![2]).toEqual({ ...NULLS, pulseBpm: 88, medicinesGiven: [paracetamol, antimalarial] })
+    expect(api.saveOutreachScreening.mock.calls[2]![3].version).toBe(2)
+    expect(await within(region()).findByText(savedOverText([]))).toBeTruthy()
+    await waitFor(() => expect(box(/^Medicine 2/).value).toBe('Artemether-lumefantrine'))
   })
 
   it('after a clash, keeps the medicines both stations added', async () => {
@@ -372,10 +437,6 @@ describe('Health checks', () => {
     await waitFor(() => expect(box(/^Medicine 1/).value).toBe('Paracetamol'))
     await press(within(region()).getByRole('button', { name: 'Add a medicine' }))
     type(/^Medicine 2/, 'ORS')
-    await press(saveButton())
-    expect(await within(region()).findByText(SCREENING_RELOADED)).toBeTruthy()
-    await press(within(region()).getByRole('button', { name: 'Show their checks' }))
-    await waitFor(() => expect(box(/^Medicine 3/).value).toBe('ORS'))
     await press(saveButton())
     await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(2))
     expect(api.saveOutreachScreening.mock.calls[1]![2].medicinesGiven).toEqual([paracetamol, { name: 'Artemether-lumefantrine', dose: null }, { name: 'ORS', dose: null }])
@@ -497,7 +558,7 @@ describe('Health checks', () => {
     ['a blood pressure of 182/117', (t: typeof type) => { t(/top number/, '182'); t(/bottom number/, '117') }],
     ['a pulse of 130', (t: typeof type) => t(/^Pulse/, '130')],
     ['a temperature of 38.6', (t: typeof type) => t(/^Temperature/, '38.6')],
-    ['a blood sugar of 2.8 mmol/L', (t: typeof type) => { t(/^Reading/, '2.8'); choose(/^Unit/, 'mmol/L') }],
+    ['a blood sugar of 3.2 mmol/L', (t: typeof type) => { t(/^Reading/, '3.2'); choose(/^Unit/, 'mmol/L') }],
     ['a blood sugar of 250 mg/dL', (t: typeof type) => { t(/^Reading/, '250'); choose(/^Unit/, 'mg/dL') }],
   ])('asks for a clinician to see the person after %s, and not for usual readings', async (_name, enter) => {
     renderChecks()
@@ -510,6 +571,32 @@ describe('Health checks', () => {
     enter(type)
     expect(within(region()).getByText(SEE_CLINICIAN)).toBeTruthy()
     expect(SEE_CLINICIAN).toBe('This reading is outside the usual range. Make sure a clinician sees this person before they leave.')
+  })
+
+  it('refers today for a typed blood sugar under 3.0 mmol/L or of 20.0 mmol/L or more, with the meter’s LO or HI advice (final check of #399)', async () => {
+    renderChecks()
+    await waitFor(() => expect(saveButton()).toBeTruthy())
+    // No unit is chosen until the volunteer chooses one: a reading typed alone gets no advice, so a mg/dL meter's severe
+    // low (20 to 40 mg/dL) is never judged as a very high mmol/L reading (the clinical lead, hid-system#258, 17 Dec 2026).
+    expect((within(region()).getByRole('combobox', { name: /^Unit/ }) as HTMLSelectElement).value).toBe('')
+    type(/^Reading/, '30')
+    expect(within(region()).queryByText(REFER_TODAY)).toBeNull()
+    expect(within(region()).queryByText(FINDING_TEXT.glucoseHigh)).toBeNull()
+    expect(within(region()).queryByText(FINDING_TEXT.glucoseLow)).toBeNull()
+    choose(/^Unit/, 'mg/dL')
+    expect(within(region()).getByText(REFER_TODAY)).toBeTruthy()
+    expect(within(region()).getByText(FINDING_TEXT.glucoseLow)).toBeTruthy()
+    expect(within(region()).queryByText(FINDING_TEXT.glucoseHigh)).toBeNull()
+    choose(/^Unit/, 'mmol/L')
+    type(/^Reading/, '2.8')
+    expect(within(region()).getByText(REFER_TODAY)).toBeTruthy()
+    expect(within(region()).getByText(FINDING_TEXT.glucoseLow)).toBeTruthy()
+    expect(within(region()).queryByText(SEE_CLINICIAN)).toBeNull()
+    type(/^Reading/, '20.0')
+    expect(within(region()).getByText(FINDING_TEXT.glucoseHigh)).toBeTruthy()
+    choose(/^Unit/, 'mg/dL')
+    type(/^Reading/, '360')
+    expect(within(region()).getByText(FINDING_TEXT.glucoseHigh)).toBeTruthy()
   })
 
   it('never asks for a clinician while a usual reading is being typed, nor for 70 mg/dL', async () => {
@@ -813,11 +900,16 @@ describe('the registration’s area and the list', () => {
     expect(screen.getByRole('button', { name: /Ada Obi/ }).textContent).not.toContain('Health checks recorded')
   })
 
-  it('reads the one-line notice the owner chose (Q76), and keeps the 2026-11-14 notice for the record', () => {
+  it('reads the owner’s one-line notice (Q76) with the sentence that covers the sensitive tests (17 Dec 2026), and keeps earlier notices for the record', () => {
     expect(registrationNotice('Ajegunle Health Volunteers')).toEqual([
+      'Ajegunle Health Volunteers will write down your details and today\'s health check results, to care for you and follow up and assign a Health ID for you. Only this team and Health ID can see them. Today\'s checks can include tests such as HIV, hepatitis, syphilis, pregnancy and genotype, and their results are written down too.',
+    ])
+    expect(REGISTRATION_NOTICE_VERSION).toBe('outreach-notice-2026-12-17')
+    // Outreach takes any version of this shape (outreach-api RegistrationConsentDto): no backend change.
+    expect(REGISTRATION_NOTICE_VERSION).toMatch(/^[a-z0-9][a-z0-9.-]{2,63}$/)
+    expect(registrationNotice20261114b('Ajegunle Health Volunteers')).toEqual([
       'Ajegunle Health Volunteers will write down your details and today\'s health check results, to care for you and follow up and assign a Health ID for you. Only this team and Health ID can see them.',
     ])
-    expect(REGISTRATION_NOTICE_VERSION).toBe('outreach-notice-2026-11-14b')
     const notice = registrationNotice20261114('Ajegunle Health Volunteers')
     expect(notice).toEqual([
       'Ajegunle Health Volunteers is registering people at this event on Health ID Outreach.',
@@ -833,69 +925,474 @@ describe('the registration’s area and the list', () => {
 })
 
 describe('Health checks saved anyway (owner, 14 Nov 2026: "without input info like this they should be able continue")', () => {
-  it('saves the rest when a blood sugar has no unit or timing, says what was not saved, and keeps it to finish', async () => {
-    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { bpSystolic: 120, bpDiastolic: 80 }) })
+  it('saves a blood sugar reading without fasting or random, in the unit chosen for it, with no red note', async () => {
+    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { glucoseValue: 5.6, glucoseUnit: 'mmol/L' }) })
     renderChecks()
     await waitFor(() => expect(saveButton()).toBeTruthy())
-    type(/Blood pressure, top number/, '120')
-    type(/Blood pressure, bottom number/, '80')
+    // The blood sugar unit starts at "Not recorded": none is preselected (the clinical lead, hid-system#258, 17 Dec 2026).
+    const unit = within(region()).getByRole('combobox', { name: /^Unit/ })
+    expect(within(unit).getAllByRole('option').map(option => option.textContent)).toEqual(['Not recorded', 'mmol/L', 'mg/dL'])
+    expect((unit as HTMLSelectElement).value).toBe('')
+    choose(/^Unit/, 'mmol/L')
     type(/^Reading/, '5.6')
     await press(saveButton())
     await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
-    const body = api.saveOutreachScreening.mock.calls[0]![2]
-    expect(body).toMatchObject({ bpSystolic: 120, bpDiastolic: 80, glucoseValue: null, glucoseUnit: null, glucoseTiming: null })
+    expect(api.saveOutreachScreening.mock.calls[0]![2]).toMatchObject({ glucoseValue: 5.6, glucoseUnit: 'mmol/L', glucoseTiming: null })
+    expect(await within(region()).findByText('Health checks saved.')).toBeTruthy()
+    expect(within(region()).queryByText('Choose fasting or random.')).toBeNull()
+  })
+
+  it('saves “referred” yes without where to', async () => {
+    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { referred: true }) })
+    renderChecks()
+    await waitFor(() => expect(saveButton()).toBeTruthy())
+    choose(/^Referred$/, 'yes')
+    await press(saveButton())
+    await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
+    expect(api.saveOutreachScreening.mock.calls[0]![2]).toMatchObject({ referred: true, referredTo: null })
+    expect(await within(region()).findByText('Health checks saved.')).toBeTruthy()
+  })
+
+  it('saves the rest when only one blood pressure number is typed, says what was not saved, and keeps it to finish', async () => {
+    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { pulseBpm: 72 }) })
+    renderChecks()
+    await waitFor(() => expect(saveButton()).toBeTruthy())
+    type(/^Pulse/, '72')
+    type(/Blood pressure, top number/, '120')
+    await press(saveButton())
+    await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
+    expect(api.saveOutreachScreening.mock.calls[0]![2]).toMatchObject({ pulseBpm: 72, bpSystolic: null, bpDiastolic: null })
+    await waitFor(() => expect(within(region()).getByText(/Health checks saved, except blood pressure/)).toBeTruthy())
+    expect(box(/Blood pressure, top number/).value).toBe('120')
+    expect(within(region()).getByText('Enter both blood pressure numbers, or neither.')).toBeTruthy()
+  })
+
+  it('saves the rest when a blood sugar is typed without its unit, says what was not saved, and keeps it to finish', async () => {
+    // A mg/dL meter's severe low typed with no unit chosen: never saved or judged as mmol/L (the clinical lead,
+    // hid-system#258, 17 Dec 2026). The rest is saved, as with one blood pressure number.
+    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { pulseBpm: 72 }) })
+    renderChecks()
+    await waitFor(() => expect(saveButton()).toBeTruthy())
+    type(/^Pulse/, '72')
+    type(/^Reading/, '30')
+    await press(saveButton())
+    await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
+    expect(api.saveOutreachScreening.mock.calls[0]![2]).toMatchObject({ pulseBpm: 72, glucoseValue: null, glucoseUnit: null })
     await waitFor(() => expect(within(region()).getByText(/Health checks saved, except blood sugar/)).toBeTruthy())
-    expect(box(/^Reading/).value).toBe('5.6')
+    expect(box(/^Reading/).value).toBe('30')
     expect(within(region()).getByText('Choose the unit of the blood sugar reading.')).toBeTruthy()
+    expect(within(region()).queryByText(FINDING_TEXT.glucoseHigh)).toBeNull()
   })
 
   it('takes a red note away as soon as its field, or one saved with it, is changed', async () => {
     renderChecks()
     await waitFor(() => expect(saveButton()).toBeTruthy())
-    type(/^Reading/, '5.6')
+    type(/Blood pressure, top number/, '120')
     await press(saveButton())
-    expect(within(region()).getByText('Choose the unit of the blood sugar reading.')).toBeTruthy()
-    choose(/^Unit/, 'mmol/L')
-    await waitFor(() => expect(within(region()).queryByText('Choose the unit of the blood sugar reading.')).toBeNull())
-    expect(within(region()).queryByText('Choose fasting or random.')).toBeNull()
+    expect(within(region()).getByText('Enter both blood pressure numbers, or neither.')).toBeTruthy()
+    type(/Blood pressure, bottom number/, '80')
+    await waitFor(() => expect(within(region()).queryByText('Enter both blood pressure numbers, or neither.')).toBeNull())
   })
 
   it('keeps what was saved before for a part left unfinished, so nothing saved is lost', async () => {
-    api.outreachScreening.mockResolvedValue({ screening: saved(1, { glucoseValue: 6.1, glucoseUnit: 'mmol/L', glucoseTiming: 'random' }) })
-    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(2, { glucoseValue: 6.1, glucoseUnit: 'mmol/L', glucoseTiming: 'random', pulseBpm: 72 }) })
+    api.outreachScreening.mockResolvedValue({ screening: saved(1, { bpSystolic: 120, bpDiastolic: 80 }) })
+    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(2, { bpSystolic: 120, bpDiastolic: 80, pulseBpm: 72 }) })
     renderChecks()
-    await waitFor(() => expect(box(/^Reading/).value).toBe('6.1'))
+    await waitFor(() => expect(box(/Blood pressure, top number/).value).toBe('120'))
     type(/^Pulse/, '72')
-    choose(/^Unit/, '')
+    type(/Blood pressure, bottom number/, '')
     await press(saveButton())
     await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
-    expect(api.saveOutreachScreening.mock.calls[0]![2]).toMatchObject({ pulseBpm: 72, glucoseValue: 6.1, glucoseUnit: 'mmol/L', glucoseTiming: 'random' })
+    expect(api.saveOutreachScreening.mock.calls[0]![2]).toMatchObject({ pulseBpm: 72, bpSystolic: 120, bpDiastolic: 80 })
   })
 })
 
-describe('Genotype and blood group (owner, 14 Nov 2026), kept at the start of Outcome or advice', () => {
-  it('saves them as "Genotype: AS. Blood group: O+." before the advice, and reads them back into their boxes', async () => {
-    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { outcome: 'Genotype: AS. Blood group: O+. Drink water.' }) })
+describe('Blood group (owner, 14 Nov 2026), kept at the start of Outcome or advice; genotype is a sensitive test since 0171', () => {
+  it('saves "Blood group: O+." before the advice, reads it back into its box, and has no genotype choice', async () => {
+    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { outcome: 'Blood group: O+. Drink water.' }) })
     renderChecks()
     await waitFor(() => expect(saveButton()).toBeTruthy())
-    choose(/^Genotype/, 'AS')
+    expect(within(region()).queryByRole('combobox', { name: /^Genotype/ })).toBeNull()
     choose(/^Blood group/, 'O+')
     fireEvent.change(within(region()).getByRole('textbox', { name: /Outcome or advice/ }), { target: { value: 'Drink water.' } })
     await press(saveButton())
     await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
-    expect(api.saveOutreachScreening.mock.calls[0]![2].outcome).toBe('Genotype: AS. Blood group: O+. Drink water.')
-    await waitFor(() => expect((within(region()).getByRole('combobox', { name: /^Genotype/ }) as HTMLSelectElement).value).toBe('AS'))
-    expect((within(region()).getByRole('combobox', { name: /^Blood group/ }) as HTMLSelectElement).value).toBe('O+')
+    expect(api.saveOutreachScreening.mock.calls[0]![2].outcome).toBe('Blood group: O+. Drink water.')
+    await waitFor(() => expect((within(region()).getByRole('combobox', { name: /^Blood group/ }) as HTMLSelectElement).value).toBe('O+'))
     expect((within(region()).getByRole('textbox', { name: /Outcome or advice/ }) as HTMLTextAreaElement).value).toBe('Drink water.')
   })
 
-  it('saves a genotype alone, with no other health check', async () => {
-    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { outcome: 'Genotype: SS.' }) })
+  it('keeps a genotype written before this release in Outcome or advice as text, and writes it back as it was', async () => {
+    api.outreachScreening.mockResolvedValue({ screening: saved(1, { outcome: 'Genotype: AS. Blood group: O+. Drink water.' }) })
+    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(2, { outcome: 'Genotype: AS. Blood group: O+. Drink water.', pulseBpm: 70 }) })
     renderChecks()
-    await waitFor(() => expect(saveButton()).toBeTruthy())
-    choose(/^Genotype/, 'SS')
+    await waitFor(() => expect((within(region()).getByRole('combobox', { name: /^Blood group/ }) as HTMLSelectElement).value).toBe('O+'))
+    expect((within(region()).getByRole('textbox', { name: /Outcome or advice/ }) as HTMLTextAreaElement).value).toBe('Genotype: AS. Drink water.')
+    type(/^Pulse/, '70')
     await press(saveButton())
     await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
-    expect(api.saveOutreachScreening.mock.calls[0]![2].outcome).toBe('Genotype: SS.')
+    expect(api.saveOutreachScreening.mock.calls[0]![2].outcome).toBe('Genotype: AS. Blood group: O+. Drink water.')
+  })
+})
+
+/*
+ * Health checks with no signal at an outreach group (owner, 14 Dec 2026: "outreach. suppose to work 100% offline"): a save
+ * with no signal is kept on this device and sent when there is signal, with the same key; opened with no signal, the
+ * checks last loaded on this device, or an empty form checked against Health ID before it is sent; checks for a
+ * registration still on this device; and checks someone else's beat, shown to check. With signal, nothing changes.
+ * Fictional data only.
+ */
+describe('Health checks with no signal, at an outreach group', () => {
+  const ACCOUNT = 'staff-demo-1'
+  let checksStore: HealthChecksStore
+  /** A store that outlives a reload, as IndexedDB does; `durable: false` for a browser that keeps them in memory only. */
+  function useChecksStore(durable = true) {
+    const memory = memoryChecksStore()
+    checksStore = { ...memory, durable }
+    setOutreachChecksStore(checksStore)
+  }
+  beforeEach(() => {
+    forgetLastReadChecks()
+    useChecksStore()
+  })
+  function renderGroupChecks(extra: Partial<Parameters<typeof HealthChecks>[0]> = {}) {
+    return renderDept(<HealthChecks facilityId={GROUP_ID} caseId={CASE_ID} canWrite keepOffline personName="Kemi Balogun" {...extra} />)
+  }
+  const keptDraft = () => Object.keys(sessionStorage).filter(key => key.includes('health-checks:'))
+  const entryOf = (overrides: Partial<PendingHealthChecks>): PendingHealthChecks => ({
+    entryId: 'e0000000-0000-4000-8000-000000000001', accountId: ACCOUNT, facilityId: GROUP_ID, target: { caseId: CASE_ID }, personName: 'Kemi Balogun',
+    input: { ...NULLS, pulseBpm: 75 }, idempotencyKey: 'k-kept', baseVersion: 1, base: { ...NULLS, pulseBpm: 70 },
+    form: keptForm(formOfInput({ ...NULLS, pulseBpm: 75 })), attempted: false, savedAt: new Date().toISOString(), state: 'waiting', ...overrides,
+  })
+
+  it('says it all in the house style', () => {
+    expect(SCREENING_QUEUED).toBe('No signal. These health checks are saved on this device and are sent when you have signal. Nothing is saved twice.')
+    expect(SCREENING_QUEUED_PAGE).toBe('No signal. These health checks are saved on this page only: this browser can’t keep them after a reload. Stay on this page until they are sent.')
+    expect(queuedAfterText('Kemi Balogun')).toBe('Saved on this device. They are sent after Kemi Balogun’s registration, when you have signal.')
+    expect(lastLoadedText('14 Dec 2026, 10:12')).toBe('No signal. These are the health checks last loaded on this device, at 14 Dec 2026, 10:12. Anything you save is kept on this device and sent when you have signal.')
+    expect(SCREENING_EARLIER_UNKNOWN).toBe('No signal, so earlier health checks for this person can’t be shown. Record today’s checks: they are kept on this device and sent when you have signal. Earlier checks show here once you have signal.')
+    expect(checksClashText('Kemi Balogun')).toBe('Someone else saved health checks for Kemi Balogun before yours were sent. Open them to check, then save. Nothing was saved over theirs.')
+  })
+
+  it('keeps a save with no signal on this device, exactly as sent, and stops asking before leaving', async () => {
+    api.outreachScreening.mockResolvedValue({ screening: saved(1, { pulseBpm: 70 }) })
+    api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
+    renderGroupChecks()
+    await waitFor(() => expect(box(/^Pulse/).value).toBe('70'))
+    type(/^Pulse/, '75')
+    await waitFor(() => expect(keptDraft()).toHaveLength(1))
+    await press(saveButton())
+    expect(await within(region()).findByText(SCREENING_QUEUED)).toBeTruthy()
+    const [entry] = await checksStore.list()
+    const [, caseId, body, write] = api.saveOutreachScreening.mock.calls[0]!
+    expect(caseId).toBe(CASE_ID)
+    expect(entry).toMatchObject({ accountId: ACCOUNT, facilityId: GROUP_ID, target: { caseId: CASE_ID }, personName: 'Kemi Balogun', input: body,
+      idempotencyKey: write.idempotencyKey, baseVersion: 1, base: { ...NULLS, pulseBpm: 70 }, attempted: true, state: 'waiting' })
+    expect(entry!.input).toEqual({ ...NULLS, pulseBpm: 75 })
+    expect(within(region()).getByText('Waiting to send')).toBeTruthy()
+    expect(box(/^Pulse/).value).toBe('75')
+    // Kept on this device: no tab copy, and no question before leaving or reloading.
+    await waitFor(() => expect(keptDraft()).toEqual([]))
+    const leaving = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(leaving)
+    expect(leaving.defaultPrevented).toBe(false)
+    expect(leaveHealthChecks()).toBe(true)
+  })
+
+  it('says a browser that can’t keep them after a reload keeps them on this page only, and still asks before leaving', async () => {
+    useChecksStore(false)
+    api.saveOutreachScreening.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    renderGroupChecks()
+    await waitFor(() => expect(saveButton()).toBeTruthy())
+    type(/^Pulse/, '80')
+    await press(saveButton())
+    expect(await within(region()).findByText(SCREENING_QUEUED_PAGE)).toBeTruthy()
+    expect(await checksStore.list()).toHaveLength(1)
+    const leaving = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(leaving)
+    expect(leaving.defaultPrevented).toBe(true)
+  })
+
+  it.each([[503, 'SERVICE_UNAVAILABLE'], [408, 'UNKNOWN'], [429, 'RATE_LIMITED']])(
+    'with signal and Health ID unavailable (%s %s), keeps the save on this device as registrations are, with the same key, and says so', async (status, code) => {
+      api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(status, 'x', { code }))
+      renderGroupChecks()
+      await waitFor(() => expect(saveButton()).toBeTruthy())
+      type(/^Pulse/, '80')
+      await press(saveButton())
+      expect(await within(region()).findByText(SCREENING_QUEUED_UNAVAILABLE)).toBeTruthy()
+      const [entry] = await checksStore.list()
+      // It may have landed: sent again with the same key (saved once).
+      expect(entry).toMatchObject({ input: { ...NULLS, pulseBpm: 80 }, idempotencyKey: api.saveOutreachScreening.mock.calls[0]![3].idempotencyKey,
+        attempted: true, state: 'waiting' })
+      expect(SCREENING_QUEUED_UNAVAILABLE).toBe('Health ID isn’t available right now. These health checks are saved on this device and are sent automatically. Nothing is saved twice.')
+    })
+
+  it('without keepOffline (a page that runs no device queue), with Health ID unavailable, is told as before and nothing is kept on this device', async () => {
+    api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(503, 'x', { code: 'SERVICE_UNAVAILABLE' }))
+    renderDept(<HealthChecks facilityId={GROUP_ID} caseId={CASE_ID} canWrite />)
+    await waitFor(() => expect(saveButton()).toBeTruthy())
+    type(/^Pulse/, '80')
+    await press(saveButton())
+    await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
+    expect(within(region()).queryByText(SCREENING_QUEUED_UNAVAILABLE)).toBeNull()
+    expect(await checksStore.list()).toEqual([])
+  })
+
+  it('opened while Health ID is unavailable, at an outreach group, records today’s checks on this device as with no signal', async () => {
+    api.outreachScreening.mockRejectedValueOnce(new HidApiError(503, 'x', { code: 'SERVICE_UNAVAILABLE' }))
+    renderGroupChecks()
+    expect(await within(region()).findByText(SCREENING_EARLIER_UNAVAILABLE)).toBeTruthy()
+    type(/^Pulse/, '88')
+    await press(saveButton())
+    expect(await within(region()).findByText(SCREENING_QUEUED_UNAVAILABLE)).toBeTruthy()
+    expect((await checksStore.list())[0]).toMatchObject({ baseVersion: 'unknown', base: null, input: { ...NULLS, pulseBpm: 88 } })
+    expect(api.saveOutreachScreening).not.toHaveBeenCalled()
+  })
+
+  it('opened again with no signal, shows the checks last loaded on this device, and keeps a save on their version', async () => {
+    api.outreachScreening.mockResolvedValueOnce({ screening: saved(2, { pulseBpm: 70, malariaRdt: 'negative' }) })
+    renderGroupChecks()
+    await waitFor(() => expect(box(/^Pulse/).value).toBe('70'))
+    cleanup()
+    api.outreachScreening.mockRejectedValueOnce(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
+    renderGroupChecks()
+    expect(await within(region()).findByText(/^No signal. These are the health checks last loaded on this device, at /)).toBeTruthy()
+    expect(box(/^Pulse/).value).toBe('70')
+    expect((within(region()).getByRole('combobox', { name: /Malaria rapid test/ }) as HTMLSelectElement).value).toBe('negative')
+    type(/^Temperature/, '37.1')
+    await press(saveButton())
+    expect(await within(region()).findByText(SCREENING_QUEUED)).toBeTruthy()
+    expect(api.saveOutreachScreening).not.toHaveBeenCalled()
+    expect((await checksStore.list())[0]).toMatchObject({ baseVersion: 2, attempted: false,
+      input: { ...NULLS, pulseBpm: 70, malariaRdt: 'negative', temperatureC: 37.1 }, base: { ...NULLS, pulseBpm: 70, malariaRdt: 'negative' } })
+  })
+
+  it('opened with no signal and nothing loaded before, shows an empty form, kept to check against Health ID before it is sent', async () => {
+    api.outreachScreening.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    renderGroupChecks()
+    expect(await within(region()).findByText(SCREENING_EARLIER_UNKNOWN)).toBeTruthy()
+    expect(box(/^Pulse/).value).toBe('')
+    type(/^Pulse/, '88')
+    await press(saveButton())
+    expect(await within(region()).findByText(SCREENING_QUEUED)).toBeTruthy()
+    expect((await checksStore.list())[0]).toMatchObject({ baseVersion: 'unknown', base: null, input: { ...NULLS, pulseBpm: 88 } })
+    expect(api.saveOutreachScreening).not.toHaveBeenCalled()
+  })
+
+  it('without keepOffline, keeps the online-only health checks (hospital outreach teams keep them on the phone: OutreachHospitalOffline.test.tsx)', async () => {
+    api.outreachScreening.mockRejectedValueOnce(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
+    renderDept(<HealthChecks facilityId={GROUP_ID} caseId={CASE_ID} canWrite />)
+    expect(await screen.findByText(SCREENING_NO_SIGNAL)).toBeTruthy()
+    expect(await checksStore.list()).toEqual([])
+  })
+
+  it('opened with signal, sends what waits on this device at once, and shows it saved', async () => {
+    await checksStore.change(() => ({ put: [entryOf({})], result: undefined }))
+    api.outreachScreening.mockResolvedValue({ screening: saved(1, { pulseBpm: 70 }) })
+    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(2, { pulseBpm: 75 }) })
+    const onSaved = vi.fn()
+    renderGroupChecks({ onSaved })
+    expect(await within(region()).findByText(SCREENING_SAVED)).toBeTruthy()
+    expect(api.saveOutreachScreening.mock.calls[0]!.slice(1)).toEqual([CASE_ID, { ...NULLS, pulseBpm: 75 }, { idempotencyKey: 'k-kept', version: 1 }])
+    expect(box(/^Pulse/).value).toBe('75')
+    expect(await checksStore.list()).toEqual([])
+    expect(onSaved).toHaveBeenCalledTimes(1)
+  })
+
+  it('opened with no signal, shows what waits on this device on top of what it was typed on', async () => {
+    await checksStore.change(() => ({ put: [entryOf({})], result: undefined }))
+    api.outreachScreening.mockRejectedValue(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
+    renderGroupChecks()
+    expect(await within(region()).findByText(SCREENING_QUEUED)).toBeTruthy()
+    expect(box(/^Pulse/).value).toBe('75')
+    expect(within(region()).getByText('Waiting to send')).toBeTruthy()
+    expect(api.saveOutreachScreening).not.toHaveBeenCalled()
+  })
+
+  it('checks someone else’s beat to Health ID: shown with no signal as needing a check; with signal, merged to check and save, then taken off', async () => {
+    const mine = { ...NULLS, pulseBpm: 75, medicinesGiven: [{ name: 'ORS', dose: null }] }
+    await checksStore.change(() => ({ put: [entryOf({ state: 'clash', input: mine, form: keptForm(formOfInput(mine)) })], result: undefined }))
+    api.outreachScreening.mockRejectedValueOnce(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
+    renderGroupChecks()
+    expect(await within(region()).findByText(`${checksClashText('Kemi Balogun')} ${CLASH_NEEDS_SIGNAL}`)).toBeTruthy()
+    expect(within(region()).getByText('Needs checking')).toBeTruthy()
+    cleanup()
+
+    api.outreachScreening.mockResolvedValue({ screening: saved(2, { pulseBpm: 70, malariaRdt: 'positive', medicinesGiven: [{ name: 'ACT', dose: null }] }) })
+    renderGroupChecks()
+    expect(await within(region()).findByText(SCREENING_MERGED)).toBeTruthy()
+    expect(box(/^Pulse/).value).toBe('75')
+    expect((within(region()).getByRole('combobox', { name: /Malaria rapid test/ }) as HTMLSelectElement).value).toBe('positive')
+    expect(box(/^Medicine 1/).value).toBe('ACT')
+    expect(box(/^Medicine 2/).value).toBe('ORS')
+    // Nothing was sent by itself.
+    expect(api.saveOutreachScreening).not.toHaveBeenCalled()
+    api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(3, {}) })
+    await press(saveButton())
+    await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1))
+    expect(api.saveOutreachScreening.mock.calls[0]![2]).toEqual({ ...NULLS, pulseBpm: 75, malariaRdt: 'positive',
+      medicinesGiven: [{ name: 'ACT', dose: null }, { name: 'ORS', dose: null }] })
+    expect(api.saveOutreachScreening.mock.calls[0]![3].version).toBe(2)
+    await waitFor(async () => expect(await checksStore.list()).toEqual([]))
+  })
+
+  it('records checks for a registration still on this device: nothing is read or sent, and they go after the registration', async () => {
+    renderDept(<HealthChecks facilityId={GROUP_ID} canWrite keepOffline personName="Ada Bello"
+      pending={{ localCommandId: 'c0000000-0000-4000-8000-000000000007', temporaryPatientId: 'tmp_7' }} />)
+    await waitFor(() => expect(saveButton()).toBeTruthy())
+    type(/^Pulse/, '66')
+    await waitFor(() => expect(keptDraft()).toEqual([`hid-outreach:health-checks:${ACCOUNT}:${GROUP_ID}:pending-c0000000-0000-4000-8000-000000000007`]))
+    await press(saveButton())
+    expect(await within(region()).findByText(queuedAfterText('Ada Bello'))).toBeTruthy()
+    expect(api.outreachScreening).not.toHaveBeenCalled()
+    expect(api.saveOutreachScreening).not.toHaveBeenCalled()
+    expect((await checksStore.list())[0]).toMatchObject({ target: { localCommandId: 'c0000000-0000-4000-8000-000000000007', temporaryPatientId: 'tmp_7' },
+      baseVersion: null, base: null, attempted: false, input: { ...NULLS, pulseBpm: 66 }, personName: 'Ada Bello' })
+    await waitFor(() => expect(keptDraft()).toEqual([]))
+  })
+
+  describe('for a registration still on this device', () => {
+    const REGISTRATION = { localCommandId: 'c0000000-0000-4000-8000-000000000008', temporaryPatientId: 'tmp_8' }
+    async function registered() {
+      const queue = await outreachQueueStore()
+      await queue.put({ ...REGISTRATION, accountId: ACCOUNT, facilityId: GROUP_ID, savedAt: new Date().toISOString(), state: 'waiting',
+        input: { campaignId: 'campaign-1', fullName: 'Ada Bello', sex: 'female', ageYears: 30 } })
+    }
+    function renderPending() {
+      return renderDept(<HealthChecks facilityId={GROUP_ID} canWrite keepOffline personName="Ada Bello" pending={REGISTRATION} />)
+    }
+    const submit = () => within(region()).getByRole('button', { name: /Save health checks|Sending…|Saving…/ })
+    beforeEach(() => {
+      forgetOutreachSendOrder()
+      // What this page saw sent is forgotten with the rest of the tab's outreach work.
+      forgetOutreachTab()
+    })
+
+    it('after the page’s queue sent them, a correction goes on the version Health ID answered, never as someone else’s (reviewer probe 2)', async () => {
+      await registered()
+      renderPending()
+      await waitFor(() => expect(saveButton()).toBeTruthy())
+      type(/^Pulse/, '66')
+      await press(saveButton())
+      expect(await within(region()).findByText(queuedAfterText('Ada Bello'))).toBeTruthy()
+      // Signal: the registration, then its health checks, sent by the page's queue.
+      api.createOutreachCase.mockResolvedValue({ id: 'case-new-8', status: 'identity_resolution_pending', rowVersion: 1 })
+      api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(1, { pulseBpm: 66 }) })
+      await act(async () => { await sendWaitingOutreachEntriesFor(ACCOUNT) })
+      expect(await within(region()).findByText(SCREENING_SAVED)).toBeTruthy()
+      expect(await checksStore.list()).toEqual([])
+      // A correction, still with no read: kept for the case made, read against Health ID first.
+      type(/^Pulse/, '68')
+      await press(saveButton())
+      await waitFor(async () => expect(await checksStore.list()).toHaveLength(1))
+      expect((await checksStore.list())[0]).toMatchObject({ target: { caseId: 'case-new-8' }, baseVersion: 'unknown', base: { ...NULLS, pulseBpm: 66 } })
+      api.outreachScreening.mockResolvedValueOnce({ screening: { ...saved(1, { pulseBpm: 66 }), caseId: 'case-new-8' } })
+      api.saveOutreachScreening.mockResolvedValueOnce({ screening: saved(2, { pulseBpm: 68 }) })
+      await act(async () => { await sendWaitingOutreachEntriesFor(ACCOUNT) })
+      expect(api.saveOutreachScreening.mock.calls[1]!.slice(1, 3)).toEqual(['case-new-8', { ...NULLS, pulseBpm: 68 }])
+      expect(api.saveOutreachScreening.mock.calls[1]![3].version).toBe(1)
+      expect(await checksStore.list()).toEqual([])
+    })
+
+    it('says saved only when this page sent them: unreadable and gone otherwise are said as such, and nothing is cleared while unreadable', async () => {
+      await registered()
+      const kept = entryOf({ target: REGISTRATION, baseVersion: null, base: null, personName: 'Ada Bello' })
+      await checksStore.change(() => ({ put: [kept], result: undefined }))
+      renderPending()
+      expect(await within(region()).findByText(queuedAfterText('Ada Bello'))).toBeTruthy()
+      // A sender of this tab has them, and lets go while they can't be read.
+      const release = await claimChecks(kept.entryId)
+      await waitFor(() => expect(submit().textContent).toBe('Sending…'))
+      const readable = checksStore
+      setOutreachChecksStore({ ...readable, list: () => Promise.reject(new Error('IndexedDB request failed')) })
+      await act(async () => { release!() })
+      expect(await within(region()).findByText(CHECKS_UNREADABLE)).toBeTruthy()
+      expect(within(region()).getByText('Waiting to send')).toBeTruthy()
+      // Removed meanwhile (not sent): said so, never as saved.
+      setOutreachChecksStore(readable)
+      await readable.change(all => ({ remove: all.map(entry => entry.entryId), result: undefined }))
+      const again = await claimChecks(kept.entryId)
+      await act(async () => { again!() })
+      expect(await within(region()).findByText(CHECKS_GONE)).toBeTruthy()
+      expect(within(region()).queryByText(SCREENING_SAVED)).toBeNull()
+      expect(box(/^Pulse/).value).toBe('75')
+    })
+
+    it('waits for a sender only so long, and never keeps anything once the section has gone or the account signed out', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        await registered()
+        const kept = entryOf({ target: REGISTRATION, baseVersion: null, base: null, personName: 'Ada Bello' })
+        await checksStore.change(() => ({ put: [kept], result: undefined }))
+        const { unmount } = renderPending()
+        expect(await within(region()).findByText(queuedAfterText('Ada Bello'))).toBeTruthy()
+        // Another tab is sending them, for longer than the save waits.
+        const lock = `hid-outreach:lock:hid-outreach-send:hc:${kept.entryId}`
+        const anotherTab = () => localStorage.setItem(lock, JSON.stringify({ tab: 'another-tab', until: Date.now() + 10 * 60_000 }))
+        anotherTab()
+        type(/^Pulse/, '91')
+        await press(submit())
+        await waitFor(() => expect(submit().textContent).toBe('Sending…'))
+        await act(async () => { await vi.advanceTimersByTimeAsync((KEEP_WAIT_TRIES + 1) * 1000) })
+        expect(await within(region()).findByText(SCREENING_BUSY)).toBeTruthy()
+        expect(submit().textContent).toBe('Save health checks')
+        expect((await checksStore.list())[0]!.input).toEqual(kept.input)
+        // Saved again, and the account signs out while it waits: nothing is written back once the other tab lets go.
+        await press(submit())
+        await waitFor(() => expect(submit().textContent).toBe('Sending…'))
+        forgetOutreachTab()
+        localStorage.removeItem(lock)
+        await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+        expect((await checksStore.list())[0]!.input).toEqual(kept.input)
+        // Saved again, and the section goes while it waits.
+        anotherTab()
+        type(/^Pulse/, '92')
+        await press(submit())
+        await waitFor(() => expect(submit().textContent).toBe('Sending…'))
+        unmount()
+        localStorage.removeItem(lock)
+        await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+        expect((await checksStore.list())[0]!.input).toEqual(kept.input)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
+  it('reads the checks once, however often the page around them renders again', async () => {
+    function Page() {
+      const [count, setCount] = useState(0)
+      return <><button type="button" onClick={() => setCount(count + 1)}>Render again</button>
+        <HealthChecks facilityId={GROUP_ID} caseId={CASE_ID} canWrite keepOffline personName={`Kemi Balogun ${count}`} onSaved={() => undefined} /></>
+    }
+    renderDept(<Page />)
+    await waitFor(() => expect(saveButton()).toBeTruthy())
+    for (let index = 0; index < 3; index += 1) await press(screen.getByRole('button', { name: 'Render again' }))
+    expect(api.outreachScreening).toHaveBeenCalledTimes(1)
+  })
+
+  it('puts no reading in localStorage, the address, a report or the console while keeping and failing', async () => {
+    const reports = listenForReports()
+    const consoles = (['log', 'info', 'warn', 'error', 'debug'] as const).map(method => vi.spyOn(console, method))
+    try {
+      api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
+      renderGroupChecks()
+      await waitFor(() => expect(saveButton()).toBeTruthy())
+      type(/^Pulse/, '173')
+      fireEvent.change(within(region()).getByRole('textbox', { name: /Main complaint/ }), { target: { value: 'Dizzy-4417' } })
+      await press(saveButton())
+      expect(await within(region()).findByText(SCREENING_QUEUED)).toBeTruthy()
+      const logged = consoles.flatMap(spy => spy.mock.calls.map(call => JSON.stringify(call))).join('\n')
+      for (const reading of ['173', 'Dizzy-4417']) {
+        expect(withoutRandom(JSON.stringify({ ...localStorage }))).not.toContain(reading)
+        expect(window.location.href).not.toContain(reading)
+        expect(reports.sentPlain()).not.toContain(reading)
+        expect(logged).not.toContain(reading)
+      }
+    } finally {
+      for (const spy of consoles) spy.mockRestore()
+      reports.stop()
+    }
   })
 })

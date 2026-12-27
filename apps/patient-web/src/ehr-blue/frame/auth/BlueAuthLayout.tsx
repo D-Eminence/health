@@ -31,7 +31,7 @@ export interface BlueAuthLayoutProps {
 export function BlueAuthLayout({ title, titleId, lede, titleAs = 'h1', titleRef, links = true, steps, stepsLabel, headerLink, children }: BlueAuthLayoutProps) {
   return (
     <div className="hid-ehr-blue-auth contents">
-      <AuthLayout brandTo={authHrefs().signIn} brandLabel="Health ID provider sign in" title={title} titleId={titleId}
+      <AuthLayout trust={false} brandTo={authHrefs().signIn} brandLabel="Health ID provider sign in" title={title} titleId={titleId}
         titleAs={titleAs} titleRef={titleRef} titleFocusable={titleAs === 'h1'} lede={lede} steps={steps} stepsLabel={stepsLabel}
         headerLink={headerLink && (/^https?:\/\//.test(headerLink.href) ? headerLink : { to: headerLink.href, label: headerLink.label })}>
         {children}
@@ -49,8 +49,8 @@ export function siteName(product: Product = productOf(window.location.hostname, 
 
 export const NOTE = 'm-0 text-sm text-ink-2'
 export const HINT = 'm-0 text-[13px] text-ink-3'
-/** A text link with a 44px target. */
-export const LINK = 'inline-flex min-h-11 items-center font-medium text-brand-ink'
+/** A text link with a 44px target, 48px on a touch screen. */
+export const LINK = 'inline-flex min-h-11 items-center font-medium text-brand-ink pointer-coarse:min-h-12'
 
 /** A page of this portal, or of another Health ID site where this host's rules send the person (productHostname.ts). */
 export function SiteLink({ href, className, children }: { readonly href: string; readonly className?: string; readonly children: ReactNode }) {

@@ -4,7 +4,7 @@ import { EXPORT_PAGE_SIZE, readAllCases } from './outreachExport'
 
 /**
  * Registration numbers (owner, 14 Nov 2026: the frontend-only part of the campaign dashboard in the Outreach backend handover):
- * counted on this phone from every registration it has read (not only today's), so they need nothing new from Outreach. A count Outreach
+ * counted on this device from every registration it has read (not only today's), so they need nothing new from Outreach. A count Outreach
  * does not send yet (health checks before 0118, Health IDs before 0119) is left out, never shown as 0.
  */
 export interface OutreachNumbersCount {
@@ -96,36 +96,48 @@ function covers(totals: OutreachNumbersCount, loaded: OutreachNumbersCount): boo
   })
 }
 
-export function OutreachNumbers({ cases, more, totals = null, waitingOnPhone, label }: {
+export function OutreachNumbers({ cases, more, totals = null, waitingOnPhone, checksWaitingOnPhone, label }: {
   /** The registrations read so far; nothing is shown until they are read. */
   readonly cases: readonly OutreachCase[] | null
   /** Older registrations are left to read ("Show more"): the counts say they cover only those read, unless `totals` are known. */
   readonly more: boolean
   /** Every registration counted (useOutreachTotals), when read. */
   readonly totals?: OutreachTotals | null
-  /** Registrations kept on this phone, waiting for signal (an outreach group's queue). */
+  /** Registrations kept on this device, waiting for signal (an outreach group's queue). */
   readonly waitingOnPhone?: number
+  /** People whose health checks are kept on this device, waiting for signal: shown only when there are any. */
+  readonly checksWaitingOnPhone?: number
   readonly label: string
 }) {
-  if (!cases || cases.length === 0 && !waitingOnPhone) return null
+  if (!cases || cases.length === 0 && !waitingOnPhone && !checksWaitingOnPhone) return null
   const loaded = outreachNumbers(cases)
   // The totals, while older registrations are left to read; never a number below what the list itself shows.
   const whole = more && totals && covers(totals.counted, loaded) ? totals : null
   const counted = whole ? whole.counted : loaded
-  const tiles: Array<readonly [string, number]> = [['Registered', counted.registered]]
-  if (counted.healthChecks !== undefined) tiles.push(['Health checks done', counted.healthChecks])
-  if (counted.healthIds !== undefined) tiles.push(['Health IDs made', counted.healthIds])
-  if (waitingOnPhone !== undefined) tiles.push(['Waiting on this phone', waitingOnPhone])
+  // [title, value, kept on this device]: what waits on this device is a line of its own on a phone, under the strip.
+  const tiles: Array<readonly [string, number, boolean]> = [['Registered', counted.registered, false]]
+  if (counted.healthChecks !== undefined) tiles.push(['Health checks done', counted.healthChecks, false])
+  if (counted.healthIds !== undefined) tiles.push(['Health IDs made', counted.healthIds, false])
+  if (waitingOnPhone !== undefined) tiles.push(['Waiting on this device', waitingOnPhone, true])
+  if (checksWaitingOnPhone) tiles.push(['Health checks waiting on this device', checksWaitingOnPhone, true])
   const line = whole
     ? (whole.capped || whole.latestOnly ? `Counted from the newest ${counted.registered.toLocaleString('en-GB')} registrations.` : '')
     : more ? `Counted from the ${counted.registered} registrations loaded. Press “Show more” below to count older ones.` : ''
   return (
     <section aria-label={label} className="flex flex-col gap-2">
-      <dl className="m-0 grid grid-cols-2 gap-3 @xl:grid-cols-4">
-        {tiles.map(([title, value]) => (
-          <div key={title} className="flex flex-col gap-0.5 rounded-2xl bg-surface px-4 py-3 ring-1 ring-line">
-            <dt className="text-[13px] text-ink-3">{title}</dt>
-            <dd className="m-0 text-[24px] font-semibold leading-tight text-ink tabular">{value}</dd>
+      {/*
+        * On a phone the counts are a strip of three, smaller, so the numbers take little of the screen, and what waits on
+        * this device is a full-width line under it (its name beside its number), never a lone tile on a row of its own;
+        * four tiles a row on a wider one, as before.
+        */}
+      <dl className="m-0 grid grid-cols-3 gap-2 @xl:grid-cols-4 @xl:gap-3">
+        {tiles.map(([title, value, onDevice]) => (
+          <div key={title} data-on-device={onDevice || undefined}
+            className={`flex min-w-0 gap-0.5 rounded-2xl bg-surface px-3 py-2 ring-1 ring-line @xl:px-4 @xl:py-3 ${onDevice
+              ? 'col-span-3 flex-row items-baseline justify-between gap-3 @xl:col-span-1 @xl:flex-col @xl:items-stretch @xl:justify-start @xl:gap-0.5'
+              : 'flex-col'}`}>
+            <dt className="text-[12px] text-ink-3 break-words @xl:text-[13px]">{title}</dt>
+            <dd className="m-0 text-[20px] font-semibold leading-tight text-ink tabular @xl:text-[24px]">{value}</dd>
           </div>
         ))}
       </dl>

@@ -71,7 +71,7 @@ export function paperRecordsLineForRequest(request: { purpose?: string | null; s
  * PIN_ALLOWS is said to everyone; PIN_COVERS adds the paper records rule for an adult. Both are built from the same
  * sentences, so the adult and under-18 cards cannot drift apart.
  */
-const PIN_GIVES = 'A hospital you give your PIN to can see and add to your records for 24 hours each time they use it.'
+const PIN_GIVES = 'A healthcare facility you give your PIN to can see and add to your records for 24 hours each time they use it.'
 const PIN_END = 'You can end their access at any time in Access & sharing, and change your PIN to stop them using it again.'
 export const PIN_ALLOWS = `${PIN_GIVES} ${PIN_END}`
 export const PIN_COVERS = `${PIN_GIVES} While that access lasts, they can also add your old paper records to your Health ID. ${PIN_END}`

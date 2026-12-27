@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { BadgeCheck, Camera, CircleAlert, Share2, Trash2, UserRound } from 'lucide-react'
+import { BadgeCheck, Camera, CircleAlert, QrCode as QrIcon, RotateCcw, Share2, Trash2, UserRound } from 'lucide-react'
 import logoSrc from '../../../public-web/public/brand/logo.png'
 import markSrc from '../../../public-web/public/brand/logo-icon.png'
 import { isHidApiError, plainErrorText } from '@hid/http'
@@ -15,6 +15,7 @@ import { useSession } from '../session'
 import { HealthIdCode } from './HealthIdCode'
 import { useActionFocus } from './actionFocus'
 import { initialsOf, useObjectUrl, usePatientPhoto } from './ProfilePhoto'
+import { QrCode } from '../mfa/OtpauthQr'
 
 /**
  * The patient's Health ID as the card they would carry: a bank-card shape (ISO ID-1, 85.6 × 54 mm) in the brand blue, the
@@ -119,8 +120,12 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
   const [allergiesOpen, setAllergiesOpen] = useState(false)
   const [adviceHost, setAdviceHost] = useState<HTMLDivElement | null>(null)
 
+  // The back of the card (Patient ID review): a QR code that holds only the Health ID, for a healthcare provider's
+  // "Scan card" in Find a patient. Scanning opens nothing by itself: the provider still asks for approval or a PIN.
+  const [back, setBack] = useState(false)
+
   return <div className={cx('flex flex-col gap-3', className)}>
-    <CardFace name={profile.fullName} hid={<HealthIdCode code={profile.hid} adviceIn={adviceHost} />} verified={verified} facts={facts} allergies={allergyList} factsUnavailable={healthUnavailable}
+    {back ? <CardBack name={profile.fullName} hid={profile.hid} /> : <CardFace name={profile.fullName} hid={<HealthIdCode code={profile.hid} adviceIn={adviceHost} />} verified={verified} facts={facts} allergies={allergyList} factsUnavailable={healthUnavailable}
       onAllergies={() => setAllergiesOpen(true)} medallion={editable ? <label className="group/photo absolute inset-0 cursor-pointer rounded-full">
         <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-full bg-[#071a3d] ring-[.5cqw] ring-white/25 group-focus-within/photo:ring-white">{face}</span>
         {/* Seen as a control: a pill that says what it does; the whole medallion (well over 44px) is its target. */}
@@ -128,7 +133,9 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
           <Camera className="size-[3.2cqw]" />{photo.url ? 'Change photo' : 'Add photo'}</span>
         <input ref={picker} type="file" accept="image/jpeg,image/png" className="sr-only" disabled={busy !== null}
           aria-label={photo.url ? 'Change the photo on your card' : 'Add a photo to your card'} onChange={event => void choose(event)} />
-      </label> : undefined} face={face} />
+      </label> : undefined} face={face} />}
+    <Button size="sm" variant="ghost" icon={back ? RotateCcw : QrIcon} className="self-center" aria-pressed={back}
+      onClick={() => setBack(value => !value)}>{back ? 'Show the front' : 'Show QR code'}</Button>
 
     {/* Under the card, where it has room and covers nothing: the advice to copy the Health ID by hand (R2-HCS-23). */}
     <div ref={setAdviceHost} className="empty:hidden [&_.patient-hid-note]:m-0 [&_.patient-hid-note]:text-[13px] [&_.patient-hid-note]:text-ink-2" />
@@ -269,6 +276,32 @@ export function CardFace({ name, hid, verified, facts, allergies, factsUnavailab
               : <CircleAlert className="mt-[.15cqw] size-[2.9cqw] shrink-0 text-amber-200" aria-label="NIN not verified" />)}</p>
           {/* "Health ID copied." sits under the code, out of the holder's flow, so the name never moves when it shows (R1-HCS-05). */}
           <div className="mt-[1.8cqw] text-[4.9cqw] leading-none font-medium tracking-[.16em] whitespace-nowrap text-[#eef3fb] [filter:drop-shadow(0_1px_0_rgba(0,0,0,.45))] [&_.patient-hid]:gap-0 [&_.patient-hid-code]:p-0 [&_.patient-hid-code]:text-[4.9cqw] [&_.patient-hid-code]:leading-none [&_.patient-hid-code]:font-medium [&_.patient-hid-code]:tracking-[.16em] [&_.patient-hid-code]:whitespace-nowrap [&_.patient-hid-code]:text-[#eef3fb] [&_.patient-hid]:relative [&_.patient-hid-note]:absolute [&_.patient-hid-note]:top-full [&_.patient-hid-note]:left-0 [&_.patient-hid-note]:mt-[1.2cqw] [&_.patient-hid-note]:text-[3cqw] [&_.patient-hid-note]:tracking-normal [&_.patient-hid-note]:text-white/80">{hid}</div>
+        </div>
+      </div>
+    </section>
+  </div>
+}
+
+/**
+ * The back of the card: a QR code holding only the Health ID (no link, no record, nothing else), on a white panel so any
+ * camera reads it, with what it does said beside it. A healthcare provider scans it with "Scan card" in Find a patient;
+ * the records still open only once the patient approves, or gives their Access PIN.
+ */
+export function CardBack({ name, hid }: { name: string; hid: string }) {
+  return <div className="@container mx-auto w-full max-w-[480px]">
+    <section aria-label={`${name}’s Health ID card, back`}
+      className="relative isolate aspect-[1.586/1] w-full overflow-hidden rounded-[4.6cqw] text-white [background:linear-gradient(135deg,#1570ef_0%,#0d3f99_36%,#071a3d_68%,#02050b_100%)] shadow-[0_28px_50px_-26px_rgba(2,5,11,.85),0_2px_6px_rgba(16,24,40,.14)]">
+      <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-white/15 ring-inset" />
+      {/* The magnetic stripe, where a card has it. */}
+      <span aria-hidden="true" className="absolute inset-x-0 top-[7cqw] h-[10cqw] bg-[#02050b]" />
+      <div className="absolute right-[7.5cqw] bottom-[7cqw] left-[7.5cqw] flex items-end gap-[5cqw]">
+        <div className="shrink-0 rounded-[2.4cqw] bg-white p-[1.2cqw]">
+          <QrCode text={hid} label={`QR code of the Health ID ${hid}`} className="block size-[30cqw]" />
+        </div>
+        <div className="flex min-w-0 flex-col gap-[1.6cqw] pb-[.6cqw]">
+          <p className="m-0 text-[4.2cqw] leading-tight font-semibold">Scan the QR code to access details</p>
+          <p className="m-0 text-[3.1cqw] leading-snug text-white/85">For healthcare providers on Health ID. Records open only after the patient approves.</p>
+          <p className="m-0 text-[3.6cqw] leading-none font-medium tracking-[.14em] whitespace-nowrap text-[#eef3fb]">{hid}</p>
         </div>
       </div>
     </section>
