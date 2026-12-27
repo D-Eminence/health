@@ -4,7 +4,7 @@ import { findEndpoint } from '../registry'
 import { BrowserRouteError, assertRegisteredBrowserRequest } from '../browser-routes'
 
 /**
- * "Add a record" (BACKEND-NEEDS.md §1; hid-system 0116, PR #163): the entry, its list a page at a time, the removal, and
+ * "Add a record" (BACKEND-NEEDS.md §1; hid-system 0116, PR #380): the entry, its list a page at a time, the removal, and
  * the staff chart's read of them; each photo or file's upload link and confirm stay proposed (step 7). For the patient
  * portal only, apart from the staff read: the registered browser client refuses a path that is not here.
  */
@@ -87,7 +87,7 @@ describe('a record the patient adds themselves', () => {
 
   it('says where it is served, that it is on by default, and that switched off looks exactly as not built', () => {
     const note = findEndpoint('ehr.myPatientEntries')?.note
-    expect(note).toContain('hid-system 0116 (PR #163, claude/patient-entries-0116)')
+    expect(note).toContain('hid-system 0116 (PR #380, feature/patient-entries-0116)')
     expect(note).toContain('on by default')
     expect(note).toContain('PATIENT_ENTRIES_ENABLED=false')
     expect(note).toContain('every patient-entry route answers 404 NOT_FOUND')

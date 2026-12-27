@@ -239,8 +239,11 @@ const STAFF_ROUTE = `${STAFF_P4B_NOVU} Staff session with X-Facility-ID (healthc
 const FACILITY_SETTINGS_ROUTE = 'hid-system 0111 (claude/ehr-e-lab-one-person-release); not served by hid-system main (404, '
   + 'which the Facility profile takes as "show nothing"). Staff session with X-Facility-ID (healthcare-operations) and '
   + 'organization.manage there; CSRF on POST.'
-/** Records patients add themselves (Akos step 6, owner decision 25): text only. */
-const PATIENT_ENTRIES_0116 = 'hid-system 0116 (PR #163, claude/patient-entries-0116); not served by hid-system main (404 NOT_FOUND, '
+/**
+ * Records patients add themselves (Akos step 6, owner decision 25): text only. "0116" is the number the backend's branch
+ * gave its migration; hid-system has since used 0116 for another one (outreach retention), so it is renumbered on release.
+ */
+const PATIENT_ENTRIES_0116 = 'hid-system 0116 (PR #380, feature/patient-entries-0116); not served by hid-system main (404 NOT_FOUND, '
   + 'which the portal reads as not served). Served on by default (the owner\'s decision of 4 Nov 2026, after legal approval); '
   + 'PATIENT_ENTRIES_ENABLED=false for ehr-api switches it off, and then every patient-entry route answers 404 NOT_FOUND.'
 const STAFF_INVITATIONS_CLOSED = '423 STAFF_INVITATIONS_UNAVAILABLE while invitations are switched off.'
@@ -994,7 +997,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     'PROPOSED by the patient-portal redesign (BACKEND-NEEDS.md §2); no backend serves it. Public: the link in the email a provider '
     + 'receives when a patient shares. Answers { card, sharedBy, recipientEmail, level, duration, expiresAt, records } while the share '
     + 'is active, 404 once it has ended or been revoked. Every read is audited to the patient\'s access log as the recipient.')),
-  // A record the patient adds themselves ("Add a record", BACKEND-NEEDS.md §1): text only since hid-system 0116 (PR #163),
+  // A record the patient adds themselves ("Add a record", BACKEND-NEEDS.md §1): text only since hid-system 0116 (PR #380),
   // on by default since the owner's decision of 4 Nov 2026 after legal approval. The first page is listed in
   // ehr.myRecords' own answer, under `patientEntries`; the pages after it come from ehr.myPatientEntries' GET. Switched off
   // (PATIENT_ENTRIES_ENABLED=false), and on a backend before 0116, every route answers 404 NOT_FOUND, which the portal reads

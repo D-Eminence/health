@@ -3325,3 +3325,17 @@ team builds the data side from `docs/GROWTH_DASHBOARD_SPEC.md`.
   reason); the proposer can Withdraw and never approve their own. Not offered while the backend answers 404.
 - **Spec**: `docs/GROWTH_DASHBOARD_SPEC.md`; `BACKEND-NEEDS.md` points to it.
 - **Tests**: new `admin/__tests__/Growth.test.tsx`; price proposal cases in `Pricing.test.tsx`. Fixture data only.
+
+## 2026-12-27: records patients add themselves, brought up to date with main
+
+Branch `feature/patient-entries-website` (PR #363; the entry above headed "2026-11-04: records patients add themselves").
+Merged main at f4e76402. Nothing is switched on: the website still goes by what the backend answers.
+
+- **Main's own version kept** where both had one: the separate signal for photos and files (`patientEntryFiles: true` in
+  the records answer, `usePatientEntryFilesServed`), so this branch's `photos` prop is gone; the kind "Scan or X-ray"
+  (`imaging`); the "any healthcare facility" wording; the empty states; dates through `@hid/ui/display`.
+- **Still added by this branch**: the chats' source kind `patient_entry`, the limits and refusals as the backend counts
+  and sends them, Show older, the staff chart's read-only list, the registry entries and the mock gateway's samples.
+- **Backend.** hid-system PR #380 (was #163) and PR #381 (photos and files) are not merged, and their migrations need new
+  numbers: 0116 and 0117 are now other ones. PR #380 does not take the kind `imaging` yet (`BACKEND-NEEDS.md` section 1).
+  The website has to be live before, or with, the ehr-api that serves these records.

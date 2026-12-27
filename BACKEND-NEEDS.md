@@ -5,14 +5,15 @@ listed here instead. The UI calls the proposed endpoint and says plainly when it
 
 ## 1. Patient-added records: text served by hid-system 0116, photos and files proposed
 
-**Where this stands (4 Nov 2026).** hid-system 0116 (PR #163, `claude/patient-entries-0116`) serves the records as
+**Where this stands (27 Dec 2026).** hid-system 0116 (PR #380, `feature/patient-entries-0116`; not merged, and its
+migration needs a new number, as hid-system has since used 0116 for outreach retention) serves the records as
 text only: the Save, the list (its first page in the records answer, the pages after it from
 `GET /api/v1/ehr/me/patient-entries?before=`), the removal, both chats (source kind `patient_entry`, origin `patient`)
 and the staff chart's read-only list (`GET /api/v1/ehr/patients/:patientId/patient-entries`). The owner switched it
 on after legal approval: on by default, `PATIENT_ENTRIES_ENABLED=false` for ehr-api switches it off, and then every
 route answers `404 NOT_FOUND` and the records answer has exactly its old keys, which the website reads as "not served".
-There is no website switch. hid-system main does not serve it yet. Photos and files (steps 2 to 4 below) are still
-proposed (step 7); 0116 answers a Save that lists files `422 PATIENT_ENTRY_FILES_NOT_READY`, and the website shows no
+There is no website switch. hid-system main does not serve it yet. Photos and files (steps 2 to 4 below) are step 7's
+(PR #381, not merged); 0116 answers a Save that lists files `422 PATIENT_ENTRY_FILES_NOT_READY`, and the website shows no
 photo step until a records answer says they are taken (`patientEntryFiles: true`, "Served or not" below), which 0116
 alone never does. Where 0116's contract and this section differ, 0116's holds; the differences are marked "0116" below.
 
@@ -48,6 +49,10 @@ reused when that Save is retried. The body is at most 8000 bytes of JSON:
   "notes": "Positive, given ACT"
 }
 ```
+
+**0116 does not take `imaging` yet** ("Scan or X-ray" on screen, which the website offers since PR #390): PR #380
+lists the other six kinds only and would answer `400 VALIDATION_FAILED` on `kind`. It needs to take it before it goes
+live.
 
 `title` 2–160 characters; `facilityName` up to 160 characters or null, free text that gives that facility no access;
 `occurredOn` from 1900-01-01 to today in Lagos; `notes` ("Anything else to note?") up to 1000 characters or null
