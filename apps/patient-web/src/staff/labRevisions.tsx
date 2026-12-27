@@ -1,8 +1,9 @@
+import { formatDateTime } from '@hid/ui/display'
 import { Badge } from '@hid/ui'
 import type { LabResultRevision } from './api'
 
 function dateText(value: string | null | undefined) {
-  return value ? new Date(value).toLocaleString() : 'Not available'
+  return formatDateTime(value, 'Not available')
 }
 
 /** A revision's value as entered: a number with its unit, or text. */
@@ -44,7 +45,7 @@ export function RevisionList({ revisions }: { revisions: readonly LabResultRevis
   return <div className="staff-list">{revisions.map(revision => { const same = sameScientistCheck(revision); return <div className="staff-list-item" key={revision.version}>
     <div className="staff-row"><strong>Version {revision.version}</strong><Badge tone={revision.releaseStatus === 'released' ? 'success' : 'warning'}>{revision.releaseStatus.replaceAll('_', ' ')}</Badge>
       {revision.verificationStatus === 'entered_in_error' && <Badge tone="danger">Entered in error</Badge>}</div>
-    <p>{revisionValue(revision)} · {revision.abnormalFlag.replaceAll('_', ' ')}</p>
+    <p className={revision.resultType === 'text' ? 'staff-multiline' : undefined}>{revisionValue(revision)} · {revision.abnormalFlag.replaceAll('_', ' ')}</p>
     <p>Entered {dateText(revision.enteredAt)} · {revision.verificationStatus.replaceAll('_', ' ')}</p>
     {revision.releasedAt && <p>Released {dateText(revision.releasedAt)}</p>}
     {revision.referenceRange && <p>Reference range: {revision.referenceRange}</p>}

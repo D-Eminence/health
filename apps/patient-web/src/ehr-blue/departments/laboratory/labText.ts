@@ -1,5 +1,6 @@
+import { formatDateTime } from '@hid/ui/display'
 import { isHidApiError } from '@hid/http'
-import type { LabAbnormalFlag, LabResultRevision } from '../../../staff/api'
+import type { LabAbnormalFlag, LabResult, LabResultRevision } from '../../../staff/api'
 import type { FlagLevel } from '../../../kasuwa/parts'
 
 /*
@@ -56,6 +57,17 @@ export function revisionText(revision: LabResultRevision): string {
   return revision.resultType === 'numeric' ? String(revision.numericValue ?? '') : revision.textValue ?? ''
 }
 
+/**
+ * Lab keeps a check, release or correction reason only of 3 to 500 characters (hid-system 0020:84, 0021:32 and 43); a
+ * shorter one fails there as a fault (a 500), so it is refused here first, at its field.
+ */
+export const REASON_MIN = 3
+export const REASON_SHORT = 'Write at least 3 characters.'
+
+/** A correction waiting to be checked: until it is released, everyone outside the lab still sees the earlier result. */
+export const correctionWaiting = (result: LabResult | null | undefined) => Boolean(result
+  && result.currentReleasedVersion != null && result.currentReleasedVersion !== result.currentVersion)
+
 export type LabResultsHiddenReason = 'denied' | 'unverified' | 'signedOut'
 
 /**
@@ -95,7 +107,72 @@ export function normalizePhone(text: string): string {
 
 /** A date and time for a label or slip: "31 Oct 2026, 14:05". */
 export function stampText(iso: string | null | undefined): string {
-  const date = iso ? new Date(iso) : new Date()
-  if (Number.isNaN(date.getTime())) return iso ?? ''
-  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(date)
+  return formatDateTime(iso || new Date(), iso ?? '')
 }
+
+/*
+ * The classic Laboratory page's words for each step on a request (staff/routes/Operations.tsx AccessionForm,
+ * SpecimenAction, ExecutionCard, ExecutionPanel, ResultEntry and ResultGovernance), word for word: the blue steps send the
+ * same requests and say the same thing when they are done or refused (parity rows 10, 12, 12a, 3.3-67, 3.3-68). Only the
+ * word classic used for a result not yet verified is said as "not yet verified" (house rule: never that word on screen).
+ */
+
+/** Registering the sample (classic: create a specimen accession). The reason starts empty, as on classic. */
+export const ACCESSION_WORDS = {
+  type: 'Specimen type',
+  reason: 'Reason',
+  missing: 'Enter a specimen type and clinical reason.',
+  button: 'Create accession',
+  /** Classic's busy words on Create accession (Operations.tsx AccessionForm, parity 12). */
+  creating: 'Creating…',
+  failed: 'Accession could not be created.',
+} as const
+
+/** What classic says once an accession is created. */
+export function accessionCreatedText(accessionNumber: string): string {
+  return `Accession ${accessionNumber} created.`
+}
+
+/**
+ * A specimen's custody steps (classic SpecimenAction): collect or receive it, or reject it. Lab rejects only a sample
+ * already taken (hid-system 0019:184-185), so the blue steps offer Reject only once it is collected (labSteps.tsx).
+ */
+export const SPECIMEN_WORDS = {
+  collect: 'Mark collected',
+  receive: 'Mark received',
+  reject: 'Reject specimen',
+  /** Classic's busy words on its "Record step" (Operations.tsx SpecimenTransitionForm, parity 12), on each step's button. */
+  saving: 'Saving…',
+  notes: 'Notes or condition',
+  rejectReason: 'Rejection reason',
+  rejectMissing: 'Enter a rejection reason.',
+  collected: 'Specimen marked collected.',
+  received: 'Specimen marked received.',
+  rejected: 'Specimen rejected.',
+  failed: 'Specimen could not be updated. Refresh and try again.',
+} as const
+
+/** Starting and finishing a test (classic: an analytical execution). */
+export const EXECUTION_WORDS = {
+  started: 'Analytical execution started.',
+  startFailed: 'Execution could not be started. Refresh the specimen first.',
+  completed: 'Analytical execution was completed.',
+  completeFailed: 'Execution could not be completed. Refresh before retrying.',
+} as const
+
+/** Entering or correcting a result. */
+export const RESULT_WORDS = {
+  entered: 'A result was recorded, not yet verified.',
+  corrected: 'A new result revision was recorded, not yet verified.',
+  failed: 'Result could not be recorded. Refresh before retrying.',
+  /** The save step's button and its confirm (classic's "Record unverified result" and "Record new revision", parity 3.3-68). */
+  record: 'Record result, not yet verified',
+  correct: 'Record new revision',
+} as const
+
+/** Verifying or releasing a result (classic ResultGovernance). */
+export const DECISION_WORDS = {
+  failed: 'Decision could not be recorded. Refresh before retrying.',
+  verified: 'This exact result version was verified.',
+  released: 'This exact verified result version was released.',
+} as const

@@ -1,3 +1,4 @@
+import { formatTime } from '@hid/ui/display'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { isHidApiError, plainErrorText, retryAfterSeconds } from '@hid/http'
@@ -22,12 +23,14 @@ import { Alert, Button, buttonClass } from '../kasuwa/ui'
 import { LoadingRows } from '../kasuwa/parts'
 import { RegistrationClosed } from './enrollment/RegistrationClosed'
 import { routesOf, type OwnershipRoutes } from './enrollment/availability'
-import { NIN_CHECK_UNAVAILABLE, STEP_UNAVAILABLE, refusedWith, registrationClosed, temporarilyUnavailable } from './enrollment/problems'
+import { BUSY_NETWORK, NIN_CHECK_UNAVAILABLE, STEP_UNAVAILABLE, enrollmentRateLimited, refusedWith, registrationClosed, temporarilyUnavailable } from './enrollment/problems'
+import { useOneRequest } from './enrollment/oneRequest'
 import { ONLINE_NOT_FOR_RECORD, ONLINE_OFF, RouteChoice } from './enrollment/RouteChoice'
 import { HolderCodeStep } from './enrollment/HolderCodeStep'
 import { FacilityStep } from './enrollment/FacilityStep'
 import { AlreadyRegistered, RegistrationCompleted, RegistrationEnded } from './enrollment/Outcomes'
 import { PatientSignup } from './enrollment/Signup'
+import { NIN_NOT_VERIFIED_TEXT, NIN_STILL_CHECKING, ninCheckProblem, useNinHold, useStillChecking } from '../ninCheck'
 import { signupEmailOf } from './enrollment/signupHandoff'
 
 /**
@@ -43,8 +46,11 @@ type Stage = 'nin' | 'holder' | 'holder_code' | 'facility' | 'contact' | 'otp' |
   | 'already_registered' | 'registration_ended' | 'registration_completed'
 /** Where a registration waits for its holder proof (its cookie is live). */
 const HOLDER_STAGES: readonly Stage[] = ['holder', 'holder_code', 'facility']
-/** Where the steps are listed: not at an ending. */
-const STEP_STAGES: readonly Stage[] = ['nin', ...HOLDER_STAGES, 'contact', 'otp', 'password', 'complete']
+/**
+ * Where the steps are listed: not at an ending, the Health ID shown included (SO-15), where none would be marked done
+ * or current, as the sign-up without a NIN shows none once it is done.
+ */
+const STEP_STAGES: readonly Stage[] = ['nin', ...HOLDER_STAGES, 'contact', 'otp', 'password']
 /**
  * Where a Google sign-up is offered (build-flag gated): before a start, or once
  * the NIN holder is proved. While it is being proved a Google account would be
@@ -58,10 +64,15 @@ const NO_FACILITY: EnrollmentFacilityRoute = { available: false }
 
 /** 422 OTP_INVALID at the holder code: wrong, expired, used, or its five attempts spent. */
 const HOLDER_CODE_REFUSED = 'That code is wrong or has expired. Check the latest text message, or ask for a new code.'
+const CONTACT_CODE_REFUSED = 'That code is wrong or has expired. Check the latest message, or ask for a new code.'
 /** Plain words for the refusals enrollment knows: never Identity's own text (owner's rule, 1 Nov 2026). */
 const ENROLLMENT_REFUSALS: Readonly<Record<string, string>> = {
-  OTP_INVALID_OR_EXPIRED: 'That code is wrong or has expired. Check the latest message, or ask for a new code.',
-  NIN_NOT_VERIFIED: 'We couldn’t verify that NIN. Check the number and try again.',
+  OTP_INVALID_OR_EXPIRED: CONTACT_CODE_REFUSED,
+  // 422 OTP_INVALID at the contact code (/contact/verify): wrong, expired, or its failure budget spent (SO-19).
+  // The holder code's own OTP_INVALID is said before this (holderRefusal).
+  OTP_INVALID: CONTACT_CODE_REFUSED,
+  // 422 NIN_NOT_VERIFIED (owner Q117): QoreID has no record of the NIN. Said by ninCheckProblem first; kept here too.
+  NIN_NOT_VERIFIED: NIN_NOT_VERIFIED_TEXT,
   CONTACT_ALREADY_REGISTERED: 'This email address or phone number is already used by a Health ID. Use another one, or sign in.',
   NIN_HOLDER_ROUTE_UNAVAILABLE: 'We can’t send a code to the phone on your NIN record. Register at a participating facility instead.',
   ASSISTED_REGISTRATION_UNAVAILABLE: 'Registration at a facility isn’t available right now.',
@@ -70,6 +81,9 @@ const ENROLLMENT_REFUSALS: Readonly<Record<string, string>> = {
   PASSWORD_INVALID: 'This password can’t be used. Choose a password of at least 12 characters that isn’t easy to guess.',
   ENROLLMENT_PROFILE_REQUIRED: 'Fill in this detail to continue.',
   ENROLLMENT_PROFILE_FIELD_VERIFIED: 'This detail comes from your NIN record and can’t be changed here.',
+  // 429: the network's count of sign-ups, starts and codes is spent for 15 minutes (problems.ts). Activation's own
+  // 429 counts the registration's tries instead and is said before this (submitPassword).
+  ENROLLMENT_RATE_LIMITED: BUSY_NETWORK,
 }
 const ENROLLMENT_STATUSES: Readonly<Partial<Record<number, string>>> = {
   400: 'Check what you entered and try again.',
@@ -138,7 +152,7 @@ const HOLDER_PROOF_REQUIRED = 'We could not confirm that this NIN is yours, so t
 const googleTiedUntil = (ends: number | null, named: boolean) => `You continued with Google for this registration, so a different NIN can be used here only ${ends === null
   ? 'once that Google sign-up ends, 30 minutes after you continued'
   // Rounded up to the minute shown: a press during the minute named would still be refused.
-  : `after ${new Date(Math.ceil(ends / 60_000) * 60_000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}. ${named
+  : `after ${formatTime(Math.ceil(ends / 60_000) * 60_000)}`}. ${named
   ? 'If the name is not yours, stop here and come back then.' : 'If you meant to use a different NIN, stop here and come back then.'}`
 /**
  * Within this of each other, two expiries are of one registration: Identity fixes the expiry at the first
@@ -157,8 +171,8 @@ const ENDS_ENROLLMENT = 'Signing out also ends an enrollment in progress on this
  * focus included. Since hid-system #84 (ADR-062) the answer also names the
  * routes that prove the NIN holder, `{ open, online, facility }`, and `open`
  * stays the only gate (Health-id alignment row 14); with no route on, every
- * start answers 503 PATIENT_REGISTRATION_NOT_OPEN. The notice is Identity's own
- * wording for that 503.
+ * start answers 503 PATIENT_REGISTRATION_NOT_OPEN. The notice says that 503 in the
+ * website's own words, as a pause (RegistrationClosed.tsx).
  */
 type Registration = 'open' | 'closed' | 'unknown'
 /**
@@ -235,7 +249,12 @@ export function Enrollment() {
   const googleHeading = useRef<HTMLSpanElement>(null)
   // A Google sign-up refused because that Google email already has a Health ID (googleAccountExists.tsx).
   const [accountExists, setAccountExists] = useState<ExistingAccount | null>(null)
-  const [busy, setBusy] = useState(false)
+  const { busy, hold, release } = useOneRequest()
+  // The NIN start checks the NIN with QoreID, which can take up to half a minute: the page says it is still checking
+  // after a few seconds, and keeps Continue off while Identity holds the NIN (ninCheck.ts).
+  const [ninChecking, setNinChecking] = useState(false)
+  const stillChecking = useStillChecking(ninChecking)
+  const ninHold = useNinHold()
   const [checking, setChecking] = useState(true)
   const [checkError, setCheckError] = useState(false)
   const [checkKey, setCheckKey] = useState(0)
@@ -560,7 +579,7 @@ export function Enrollment() {
   /** Texts a code, or a new one, to the phone on the NIN record (POST .../holder, no body). */
   const sendHolderCode = async () => {
     if (busy) return
-    setBusy(true); clearError()
+    if (!hold()) return; clearError()
     try {
       const sent = await api.enrollmentHolderCode()
       setHolderChallenge(sent.challengeId)
@@ -568,7 +587,7 @@ export function Enrollment() {
       beginResendWait(sent.resendAfterSeconds)
       setCode(''); setStage('holder_code')
     } catch (reason) { await holderRefusal(reason) }
-    finally { setBusy(false); stepFocus.focus() }
+    finally { release(); stepFocus.focus() }
   }
 
   const submitHolderCode = async (event: FormEvent) => {
@@ -576,20 +595,20 @@ export function Enrollment() {
     // Sent with Enter in the code field: a refusal about the code is an alert, since focus stays there.
     const fromField = sentFromField(event)
     if (busy || !holderChallenge || !/^\d{6}$/.test(code)) return
-    setBusy(true); clearError()
+    if (!hold()) return; clearError()
     try {
       const proved = await api.enrollmentHolderVerify(holderChallenge, code)
       const fields = profileFieldsOf(proved?.requiredProfileFields)
       if (fields) setProfileFields(fields)
       setCode(''); forgetHolder(); setStage('contact')
     } catch (reason) { await holderRefusal(reason, fromField) }
-    finally { setBusy(false); stepFocus.focus() }
+    finally { release(); stepFocus.focus() }
   }
 
   /** The desk code this device shows at the facility (POST .../facility-code): only when asked. */
   const getDeskCode = async () => {
     if (busy) return
-    setBusy(true); clearError()
+    if (!hold()) return; clearError()
     try { applyProgress(await api.enrollmentFacilityCode()) }
     catch (reason) {
       if (refusedWith(reason, 409, 'ASSISTED_REGISTRATION_UNAVAILABLE')) {
@@ -600,13 +619,13 @@ export function Enrollment() {
         try { applyProgress(await api.enrollmentCurrent()) } catch (again) { await holderRefusal(again) }
       } else await holderRefusal(reason)
     }
-    finally { setBusy(false); stepFocus.focus() }
+    finally { release(); stepFocus.focus() }
   }
 
   /** "I have been checked": GET .../current says whether the facility recorded the check (ADR-063). */
   const checkedAtFacility = async () => {
     if (busy) return
-    setBusy(true); clearError()
+    if (!hold()) return; clearError()
     try {
       const progress = await api.enrollmentCurrent()
       applyProgress(progress)
@@ -619,7 +638,7 @@ export function Enrollment() {
       if (enrollmentEnded(reason)) endAfterFacility()
       else await holderRefusal(reason)
     }
-    finally { setBusy(false); stepFocus.focus() }
+    finally { release(); stepFocus.focus() }
   }
 
   /** "Use a different NIN": the next start is a new registration, with a new key. */
@@ -645,33 +664,33 @@ export function Enrollment() {
    */
   const differentNin = async () => {
     if (busy) return
-    setBusy(true); clearError()
+    if (!hold()) return; clearError()
     let progress: EnrollmentProgress
     try { progress = await api.enrollmentCurrent() }
     catch (reason) {
       // A registration that is gone leaves nothing to keep (back to the NIN step); a sign-in is said as usual.
       if (enrollmentEnded(reason) || requiresSignOut(reason)) displayError(reason)
       else sayError(DIFFERENT_NIN_UNCHECKED)
-      setBusy(false); stepFocus.focus()
+      release(); stepFocus.focus()
       return
     }
     if (progress.stage === 'active') {
       applyProgress(progress); setPassword(''); forgetProfile(); setStepHint(null)
-      setBusy(false); stepFocus.focus()
+      release(); stepFocus.focus()
       return
     }
     const googleEnds = progress.googleOnboardingRequired === true ? Date.parse(progress.googleOnboardingExpiresAt ?? '') : NaN
     if (progress.googleOnboardingRequired === true && !(Number.isFinite(googleEnds) && googleEnds <= Date.now())) {
       const named = applyProgress(progress) !== null
       sayError(googleTiedUntil(Number.isFinite(googleEnds) ? googleEnds : null, named))
-      setBusy(false); stepFocus.focus()
+      release(); stepFocus.focus()
       return
     }
     forgetRegistration()
     // A registration left that asked for Google: the NIN step neither waits for Google nor says it is
     // confirmed, and the next start carries no Google sign-up (its cookie ended with it).
     if (googleRequired || progress.googleOnboardingRequired === true) { setGoogleRequired(false); setGooglePending(false) }
-    setBusy(false); stepFocus.focus()
+    release(); stepFocus.focus()
   }
   /** "Start again" after a registration ended at the facility stage: the kept key resumes it if it is still open. */
   const againAtNin = () => {
@@ -682,9 +701,9 @@ export function Enrollment() {
   const submitNin = async (event: FormEvent) => {
     event.preventDefault()
     const fromField = stepFocus.onTarget()
-    if (!/^\d{11}$/.test(nin) || !turnstileToken || busy) return
+    if (!/^\d{11}$/.test(nin) || !turnstileToken || busy || ninHold.held) return
     if (googleRequired && !googlePending) { setError('Reconnect Google before continuing.'); setFieldError(false); return }
-    setBusy(true); clearError()
+    if (!hold()) return; setNinChecking(true); clearError()
     const key = startKeys.current.get(nin) ?? crypto.randomUUID()
     startKeys.current.set(nin, key)
     try {
@@ -696,19 +715,28 @@ export function Enrollment() {
         // As an availability read would now say: the closed notice, and no NIN step.
         setNin(''); setRegistration('closed')
       } else if (refusedWith(reason, 409, 'IDEMPOTENCY_KEY_REUSED')) showCompleted()
-      else if (temporarilyUnavailable(reason)) {
+      else if (ninCheckProblem(reason)) {
+        // The NIN check's own answers (ninCheck.ts). The key kept for this NIN makes Continue again pick up the check
+        // already made; details refused, or a NIN QoreID has no record of, are changed first, so the next start is a
+        // new request.
+        const problem = ninCheckProblem(reason)!
+        const aboutDetails = problem.outcome === 'details' || problem.outcome === 'not_verified'
+        setError(problem.text); setFieldError(aboutDetails); setErrorAlert(!aboutDetails || fromField)
+        if (problem.outcome === 'held') ninHold.hold(problem.heldUntil)
+        if (aboutDetails) startKeys.current.delete(nin)
+      } else if (temporarilyUnavailable(reason)) {
         // Identity's own text for a lookup it could not complete, said for any outage: the step is kept.
         setError(NIN_CHECK_UNAVAILABLE); setFieldError(false); setErrorAlert(true)
       } else displayError(reason, fromField)
     }
-    finally { setTurnstileToken(null); setResetKey(value => value + 1); setBusy(false); stepFocus.focus() }
+    finally { setTurnstileToken(null); setResetKey(value => value + 1); release(); setNinChecking(false); stepFocus.focus() }
   }
 
   const submitContact = async (event: FormEvent) => {
     event.preventDefault()
     const fromField = stepFocus.onTarget()
     if (busy || !contact.trim()) return
-    setBusy(true); clearError()
+    if (!hold()) return; clearError()
     try {
       const result = await api.enrollmentContact(channel, contact.trim())
       setChallengeId(result.challengeId)
@@ -716,14 +744,14 @@ export function Enrollment() {
       // Kept, so 'Request another code' comes back to it filled in (PA-10).
       setStage('otp')
     } catch (reason) { displayError(reason, fromField, ['CONTACT_ALREADY_REGISTERED']) }
-    finally { setBusy(false); stepFocus.focus() }
+    finally { release(); stepFocus.focus() }
   }
 
   const submitCode = async (event: FormEvent) => {
     event.preventDefault()
     const fromField = stepFocus.onTarget()
     if (busy || !challengeId || !/^\d{6}$/.test(code)) return
-    setBusy(true); clearError()
+    if (!hold()) return; clearError()
     try {
       const result = await api.enrollmentVerify(challengeId, code)
       const fields = profileFieldsOf(result?.requiredProfileFields)
@@ -734,7 +762,7 @@ export function Enrollment() {
       if (isHidApiError(reason) && reason.code === 'OTP_INVALID') setStepHint('code')
       displayError(reason, fromField)
     }
-    finally { setBusy(false); stepFocus.focus() }
+    finally { release(); stepFocus.focus() }
   }
 
   const submitPassword = async (event: FormEvent) => {
@@ -754,7 +782,7 @@ export function Enrollment() {
       ...(profileFields.includes('dateOfBirth') ? { dateOfBirth } : {}),
       ...(profileFields.includes('gender') && gender !== '' ? { gender } : {}),
     }
-    setBusy(true); clearError(); setProfileError(null)
+    if (!hold()) return; clearError(); setProfileError(null)
     try {
       const result = await api.enrollmentActivate(password, profile)
       // Taken up before the Health ID is shown, as sign-in takes up its session; never a refusal of the activation.
@@ -801,15 +829,19 @@ export function Enrollment() {
           return
         }
       }
-      if (isHidApiError(reason) && reason.status === 429) setStepHint('activation')
+      if (isHidApiError(reason) && reason.status === 429) {
+        setStepHint('activation')
+        // Activation's limit counts this registration's own tries, not the network's: mobile data would not help.
+        if (enrollmentRateLimited(reason)) { setError(plainErrorText(reason, STEP_FAILED)); setFieldError(false); setErrorAlert(true); return }
+      }
       displayError(reason, fromField)
     }
-    finally { setBusy(false); stepFocus.focus() }
+    finally { release(); stepFocus.focus() }
   }
 
   const onGoogle = async (idToken: string) => {
     if (!googleTurnstileToken) return
-    setBusy(true); clearError()
+    if (!hold()) return; clearError()
     try {
       const result = await api.googleExchange(idToken, googleTurnstileToken, 'enroll')
       if ('actor' in result) { acceptGoogleSession(result); navigate('/', { replace: true }); return }
@@ -824,7 +856,7 @@ export function Enrollment() {
       if (existing) setAccountExists(existing)
       else { displayError(reason); setFieldError(false); setErrorAlert(true) }
     }
-    finally { setGoogleTurnstileToken(null); setGoogleResetKey(value => value + 1); setBusy(false); stepFocus.focus() }
+    finally { setGoogleTurnstileToken(null); setGoogleResetKey(value => value + 1); release(); stepFocus.focus() }
   }
 
   // No step is offered while the check runs, after it failed, or while a sign-in blocks enrollment.
@@ -871,9 +903,12 @@ export function Enrollment() {
       disabledReason={googleTurnstileToken ? undefined : 'Complete the security check to continue with Google.'} />
     {stage === 'nin' && <Button variant="link" className="self-start" disabled={busy} onClick={chooseNin}>Verify your NIN without Google</Button>}
   </section>
+  // The NIN sign-up's steps and description only once it is the sign-up shown (SO-07): while the page still finds out
+  // which one Identity serves, or cannot, a sign-up without a NIN may replace it. None at an ending (SO-15).
+  const stepsShown = ready && !closed && STEP_STAGES.includes(stage) && !(stage === 'nin' && registration === 'unknown')
   return <AuthLayout brandTo="/" title="Get your Health ID." titleId="enroll-title"
-    lede="Verify who you are, confirm a contact, and choose a password."
-    steps={!closed && STEP_STAGES.includes(stage) ? steps.map(([label, stages]) => ({ label, current: stages.includes(stage) })) : undefined}
+    lede={stepsShown ? 'Verify who you are, confirm a contact, and choose a password.' : undefined}
+    steps={stepsShown ? steps.map(([label, stages]) => ({ label, current: stages.includes(stage) })) : undefined}
     stepsLabel="Enrollment steps">
     <div className="flex flex-col gap-5">
       {checking || (signOutRequired && sessionUnread) ? <LoadingRows rows={1} label="Checking for an enrollment in progress" /> : null}
@@ -907,9 +942,11 @@ export function Enrollment() {
         <p className="m-0 flex items-center gap-3 text-[13px] text-ink-3 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or use your NIN</p>
       </section>}
       {import.meta.env.VITE_HID_GOOGLE_CLIENT_ID && googleOffered && stage === 'nin' && googleChosen && googleSection}
-      {ready && stage === 'nin' && registration === 'open' && !googleChosen && <NinStep {...stepProps} nin={nin} onNin={setNin} onSubmit={event => void submitNin(event)}
+      {ready && stage === 'nin' && registration === 'open' && !googleChosen && <NinStep {...stepProps} nin={nin} onNin={value => { setNin(value); ninHold.hold(null) }} onSubmit={event => void submitNin(event)}
         turnstile={<Turnstile action="patient-enrollment" onTokenChange={setTurnstileToken} resetKey={resetKey} />}
-        blocked={!turnstileToken || (googleRequired && !googlePending)} routes={routes} />}
+        checkNeeded={!turnstileToken} blocked={!turnstileToken || (googleRequired && !googlePending) || ninHold.held} routes={routes} />}
+      {/* Kept mounted, so the line is a change of a live region, not a new one. */}
+      <p role="status" className="m-0 text-sm text-ink-2 empty:hidden">{stillChecking && stage === 'nin' ? NIN_STILL_CHECKING : null}</p>
       {ready && stage === 'holder' && <RouteChoice focusTarget={stepFocus.target} busy={busy} online={onlineOpen} onlineNote={onlineNote}
         facility={facility.available} onSend={() => void sendHolderCode()} onFacility={() => { clearError(); setStage('facility'); stepFocus.focus() }}
         onDifferentNin={startAgain} />}

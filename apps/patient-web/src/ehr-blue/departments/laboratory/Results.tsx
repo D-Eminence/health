@@ -1,3 +1,4 @@
+import { formatPhone } from '@hid/ui/display'
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronRight, FileText, Printer, RotateCcw, Search } from 'lucide-react'
@@ -6,7 +7,8 @@ import { Alert, Button, Card, CardHeader, EmptyState, Input, PageHeader } from '
 import { staffApi, type LabExecution, type LabResultRevision, type LabWorkItem } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
 import { SAME_SCIENTIST, sameScientistCheck } from '../../../staff/labRevisions'
-import { pointOfCareOpen } from '../commerce/served'
+import { LAB_WORK, refusedWorkText } from '../../../staff/refusedWork'
+import { labCounterOpen } from '../commerce/served'
 import { useDeptAccess } from '../parts/access'
 import { matchesSearch } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
@@ -14,9 +16,9 @@ import { outsideOf } from '../pharmacy/pocFields'
 import { personBanner, subjectOf } from './LabRequest'
 import { useLabRecord } from './labRecord'
 import { ResultSlip, usePrint, type SlipLine } from './labPrint'
-import { flagLevel, LAB_RESULTS_HIDDEN, revisionText, stampText } from './labText'
+import { correctionWaiting, flagLevel, LAB_RESULTS_HIDDEN, revisionText, stampText } from './labText'
 import { ShareResult } from './ShareResult'
-import { ageSex, personOf, releasedAtOf, requestOf, stageOf } from './stage'
+import { ageSex, listSaysStage, personOf, releasedAtOf, requestOf, stageOf } from './stage'
 
 const RESULTS_HREF = '/provider/laboratory/results'
 
@@ -37,7 +39,7 @@ function releasedOf(execution: LabExecution): LabResultRevision | null {
  * (laboratory/results/:id) to print for the patient, send to them by SMS or email, or send to the referring doctor.
  */
 export function Results() {
-  const { facilityId, permissions } = useDeptAccess()
+  const { facilityId, permissions, facility } = useDeptAccess()
   const canRead = permissions.includes('lab.work-item.read')
   const read = useFacilityRead(facilityId, canRead, useCallback((id: string) => staffApi.labWorkItems(id), []))
   const location = useLocation()
@@ -46,6 +48,8 @@ export function Results() {
   const [search, setSearch] = useState('')
   const id = openId(location.pathname)
   const items = (read.value?.items ?? []).filter(item => stageOf(item) === 'done')
+  // Today's work list sends no stage past the sample, so it can't say which results are released: then this list says so, not "none".
+  const listsResults = (read.value?.items ?? []).some(listSaysStage)
   const chosen = id ? read.value?.items.find(item => item.id === id) ?? null : null
   const last = useRef(id)
   useLayoutEffect(() => {
@@ -57,7 +61,7 @@ export function Results() {
   useLayoutEffect(() => { if (stale) navigate(RESULTS_HREF, { replace: true }) }, [stale, navigate])
 
   if (!facilityId || !canRead) return <div className="flex flex-col gap-5"><PageHeader title="Results" />
-    <EmptyState icon={FileText} title="You can’t see lab results here" description="Your role needs permission to see lab work." /></div>
+    <EmptyState icon={FileText} title="You can’t see lab results here" description={refusedWorkText(facility, permissions, LAB_WORK)} /></div>
   const shown = items.filter(item => {
     const person = personOf(item)
     return matchesSearch(search, [person.name, person.phone, person.healthId, item.testName, item.accessionNumber, requestOf(item)?.number])
@@ -71,8 +75,9 @@ export function Results() {
       <Input icon={Search} type="search" aria-label="Search results" placeholder="Name, phone, test or number" value={search}
         onChange={event => setSearch(event.target.value)} className="@3xl:max-w-md" />
       <PageState loading={read.loading} error={read.error || null} hasData={read.value !== null} onRetry={() => void read.refresh()} what="results" rows={4}
-        empty={shown.length === 0 ? { icon: FileText, title: search.trim() ? 'Nothing matches' : 'No results released yet',
-          description: search.trim() ? 'Check the spelling.' : 'Results show here once they are checked and released.' } : null}>
+        empty={shown.length === 0 ? { icon: FileText, title: search.trim() ? 'Nothing matches' : listsResults ? 'No results released yet' : 'Results aren’t listed here yet',
+          description: search.trim() ? 'Check the spelling.' : listsResults ? 'Results show here once they are checked and released.'
+            : 'Open a request from the Work list to see its result and give it to the patient.' } : null}>
         <ul aria-label="Released results" className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
           {shown.map(item => {
             const person = personOf(item)
@@ -82,7 +87,7 @@ export function Results() {
                 className="flex min-h-11 items-center gap-3 rounded-xl bg-surface p-4 text-ink no-underline shadow-[var(--shadow-card)] ring-1 ring-line hover:bg-subtle">
                 <span className="min-w-0 flex-1">
                   <span className="block text-title-3 text-ink break-words">{person.name}</span>
-                  <span className="block text-caption text-ink-2">{[ageSex(person), person.phone].filter(Boolean).join(' · ')}</span>
+                  <span className="block text-caption text-ink-2">{[ageSex(person), formatPhone(person.phone)].filter(Boolean).join(' · ')}</span>
                   <span className="mt-1 block text-[15px] font-medium text-ink break-words">{item.testName ?? 'Lab test'}</span>
                   {released ? <span className="block text-caption text-ink-3">Released {stampText(released)}</span> : null}
                 </span>
@@ -104,12 +109,16 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
   const outside = outsideOf(item)
   const record = useLabRecord(facilityId, item.accessionId, permissions.includes('lab.accession.read'), permissions.includes('lab.execution.read'))
   const released = record.executions.flatMap(execution => { const revision = releasedOf(execution); return revision ? [{ execution, revision }] : [] })
+  // A correction waiting to be checked: the released value shown is the one being corrected, so it is not given out.
+  const correcting = record.executions.filter(execution => correctionWaiting(execution.result))
+  const givable = released.length > 0 && correcting.length === 0
   const { print, area } = usePrint()
   // Sharing a result is a point-of-care route Health ID does not serve yet: offered only where it may answer (commerce/served.ts).
-  const canShare = pointOfCareOpen(facilityId) && permissions.includes('lab.result.share') && Boolean(item.accessionId)
+  const canShare = labCounterOpen(facilityId) && permissions.includes('lab.result.share') && Boolean(item.accessionId)
   const test = item.testName ?? 'Lab test'
   const lines: SlipLine[] = released.map(({ execution, revision }) => ({
-    key: execution.id, test: execution.test.name, value: revisionText(revision), unit: revision.unit, range: revision.referenceRange, flag: revision.abnormalFlag,
+    key: execution.id, test: execution.test.name, value: revisionText(revision), text: revision.resultType === 'text', unit: revision.unit,
+    range: revision.referenceRange, flag: revision.abnormalFlag,
   }))
   const slip = <ResultSlip facility={facility?.name ?? 'Laboratory'} name={person.name} ageSex={ageSex(person)} hid={person.hidText}
     requestNumber={record.accession?.accessionNumber ?? item.accessionNumber ?? requestOf(item)?.number ?? ''}
@@ -119,8 +128,11 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
     title={<span id="lab-record-title" tabIndex={-1} className="outline-none">{test}</span>}>
     {personBanner(person)}
     <Card>
-      <CardHeader as="h2" title="Result" actions={released.length > 0 ? <Button icon={Printer} onClick={() => print('slip', slip)}>Print</Button> : undefined} />
+      <CardHeader as="h2" title="Result" actions={givable ? <Button icon={Printer} onClick={() => print('slip', slip)}>Print</Button> : undefined} />
       <div className="flex flex-col gap-4 p-5">
+        {correcting.length > 0 ? <Alert intent="warning" title="A correction is waiting to be checked">
+          {correcting.map(execution => execution.test.name).join(', ')}: the result below is being corrected. Don’t print or give it out until the
+          correction is checked and released.</Alert> : null}
         {record.error ? <Alert intent="error" title="Couldn’t load the result" action={<Button size="sm" icon={RotateCcw} onClick={record.reload}>Try again</Button>}>{record.error}</Alert> : null}
         {record.hidden ? <Alert intent="warning" action={<Button size="sm" icon={RotateCcw} onClick={record.reload}>Refresh</Button>}>{LAB_RESULTS_HIDDEN[record.hidden]}</Alert> : null}
         {record.loading && released.length === 0 ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading…</p> : null}
@@ -128,16 +140,16 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
         {released.length > 0 ? <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
           {released.map(({ execution, revision }) => <li key={execution.id} className="flex flex-col gap-0.5 py-3 first:pt-0 last:pb-0">
             <span className="text-[15px] font-medium text-ink">{execution.test.name}</span>
-            <span className="text-[19px]"><Value value={revisionText(revision)} unit={revision.unit} flag={flagLevel(revision.abnormalFlag)} /></span>
-            <span className="text-caption text-ink-3">{[revision.referenceRange ? `Normal range ${revision.referenceRange}` : null,
+            <span className="text-[19px]"><Value value={revisionText(revision)} unit={revision.unit} flag={flagLevel(revision.abnormalFlag)} lines={revision.resultType === 'text'} /></span>
+            <span className="text-caption text-ink-3">{[revision.referenceRange ? `Reference range ${revision.referenceRange}` : null,
               revision.releasedAt ? `Released ${stampText(revision.releasedAt)}` : null].filter(Boolean).join(' · ')}</span>
             {sameScientistCheck(revision) ? <span className="text-caption text-ink-2">{SAME_SCIENTIST}</span> : null}
           </li>)}
         </ul> : null}
       </div>
     </Card>
-    {canShare && released.length > 0 ? <Card>
-      <CardHeader as="h2" title="Give the result" description="A link to this result only. The patient also sees it on their Health ID, if they have one." />
+    {canShare && givable ? <Card>
+      <CardHeader as="h2" title="Give the result" description="A link to this result only." />
       <div className="flex flex-col gap-4 p-5">
         <div className="flex flex-col gap-2">
           <h3 className="m-0 text-[15px] font-semibold text-ink">To {person.name}</h3>

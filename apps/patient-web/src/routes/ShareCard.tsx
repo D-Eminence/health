@@ -1,3 +1,4 @@
+import { formatDateTime } from '@hid/ui/display'
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, CircleCheck, Clock, Eye, Lock, Mail, TriangleAlert } from 'lucide-react'
@@ -43,8 +44,6 @@ function useIdempotencyKey() {
   const forget = useCallback(() => { held.current = null }, [])
   return { key, forget }
 }
-
-const until = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' }).format(new Date(iso))
 
 export function ShareCard() {
   useDocumentTitle('Send my card · Health ID')
@@ -219,9 +218,9 @@ function SendFlow({ live, onSent }: { live: string[]; onSent: () => void }) {
   if (step === 'done' && sent) return frame('done', <div className="flex flex-col items-center gap-3 py-4 text-center">
     <span className="inline-flex size-14 items-center justify-center rounded-full bg-success-soft text-success-ink"><CircleCheck className="size-7" aria-hidden /></span>
     {sent.replayed ? <>{heading('Your card was already sent')}
-      <p className="m-0 max-w-md text-sm text-ink-2">We’d already sent this link to {sent.email}. Nothing new was sent. It works until {until(sent.share.expiresAt)}, or until you end it.</p></>
+      <p className="m-0 max-w-md text-sm text-ink-2">We’d already sent this link to {sent.email}. Nothing new was sent. It works until {formatDateTime(sent.share.expiresAt)}, or until you end it.</p></>
       : <>{heading('Your card link is on its way')}
-      <p className="m-0 max-w-md text-sm text-ink-2">Your card link is on its way to {sent.email}. It works until {until(sent.share.expiresAt)}, or until you end it. You’ll be told each time it’s opened.</p></>}
+      <p className="m-0 max-w-md text-sm text-ink-2">Your card link is on its way to {sent.email}. It works until {formatDateTime(sent.share.expiresAt)}, or until you end it. You’ll be told each time it’s opened.</p></>}
     {sent.replacedId && <p className="m-0 text-[13px] text-ink-3">The link you sent to this address before has ended.</p>}
     {(sent.delivery === 'not_sent' || sent.delivery === 'failed') && <p className="m-0 text-[13px] text-warn-ink">We aren’t sure the email arrived. You can end this link and send a new one tomorrow.</p>}
     <p className="m-0 text-[13px] text-ink-3">We’ve also emailed you to say a card link was sent, so you’ll know if anyone else sends one.</p>

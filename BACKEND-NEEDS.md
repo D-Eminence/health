@@ -30,7 +30,7 @@ reused when that Save is retried. The body is at most 8000 bytes of JSON:
 
 ```json
 {
-  "kind": "visit | test | medicine | diagnosis | vaccination | other",
+  "kind": "visit | test | imaging | medicine | diagnosis | vaccination | other",
   "title": "Malaria test",
   "facilityName": "Lagos General Hospital",
   "occurredOn": "2026-10-20",
@@ -125,7 +125,7 @@ the UI says "This record has already been removed." and reads the records again.
 
 **What the UI says of a refusal.** Its own fixed words, chosen by the status and `code` alone. It never shows the
 server's `detail`, `title` or any other text from an answer to any of these routes. The Save: `404 NOT_FOUND`,
-"This isn't set up for your account. Contact support. What you entered is still here."; `413`, or the UI's own
+"Adding your own records isn't available yet. What you entered is still here."; `413`, or the UI's own
 `PATIENT_ENTRY_TOO_LARGE` (a body over 8000 bytes, refused before it is sent), "It's too long to send. Shorten the
 notes, then save again. What you entered is still here."; anything else, "Your record couldn't be saved. Please try
 again." A file's upload link, PUT and confirm: `429 PATIENT_DOCUMENT_DAILY_LIMIT`,
@@ -144,17 +144,39 @@ writes, at any share level.
 "Patient provided file; machine extracted, not clinician verified", and each entry's kind, title, place, date and notes
 as patient-reported.
 
-**Served or not.** The records answer carrying `patientEntries` (a list, empty or not), or a Save answering 201, means
+**Served or not.** Two separate signals, both kept in memory only, for the page's life
+(`apps/patient-web/src/patientEntriesServed.ts`); nothing is kept in the browser.
+
+*Entries.* The records answer carrying `patientEntries` (a list, empty or not), or a Save answering 201, means
 served. A records answer without the key (today's), or a Save's 404 `NOT_FOUND` (an unrouted path), means not served,
-but only while nothing has said otherwise; a `patientEntries` that is not a list is left out and says neither. The UI
-keeps this in memory only (`apps/patient-web/src/patientEntriesServed.ts`). Without the key the Records page sends
-exactly today's requests and looks exactly as today. Until served, the drawer's Save gets that 404 and says "This
-isn't set up for your account"; no file leaves the device until the Save and that file's upload link have both been
-answered. While patient uploads are off (before NDPA sign-off or migration 0110), the records answer leaves out
-`patientEntries`, and every patient-entry route answers exactly as if it were not built (`404 NOT_FOUND`): off must
-look the same as not built, never a code of its own (a `404 PATIENT_ENTRIES_DISABLED`, say, would only read "Your
-record couldn't be saved. Please try again."). The backend must not send `patientEntries` until uploads are cleared
-under the NDPA, because that one served signal turns on both the entries list and uploads.
+but only while nothing has said otherwise; a `patientEntries` that is not a list is left out and says neither. Once
+served, it stays served. Served turns on "Added by you" on the Records page and the "Add a record" drawer with its text
+fields (kind, name, place, date, notes). Without the key the Records page sends exactly today's requests and looks
+exactly as today. Until served, the drawer's Save gets that 404 and says "Adding your own records isn't available yet.
+What you entered is still here."
+
+*Photos and files* (the coordinator's decision, 4 Nov 2026). Uploads are offered only once a records answer
+(`GET /api/v1/ehr/me/records`) has carried the top-level key `patientEntryFiles` with the value `true`, exactly. Any
+other value (`false`, `"true"`, `1`) or no key says nothing; nothing turns it off again for the page's life, and a
+Save's 201 says nothing of it. So:
+
+- `patientEntries` with no `patientEntryFiles: true`: text entries work and are listed. The drawer shows no "Take a
+  photo" or "Upload a file", no file can be picked, and Save sends the entry alone: no upload link is asked for, no PUT
+  and no confirm are sent.
+- `patientEntries` and `patientEntryFiles: true`: the drawer also offers the photo and file pickers, and each picked
+  file goes up after the Save as steps 2 to 4 describe.
+- `patientEntryFiles: true` without `patientEntries`: the flag is remembered, but nothing is offered, since the drawer
+  only opens once entries are served.
+
+No file leaves the device until the Save and that file's upload link have both been answered.
+
+*Switched off.* While patient entries are off (before migration 0110), the records answer leaves out `patientEntries`,
+and every patient-entry route answers exactly as if it were not built (`404 NOT_FOUND`). While patient uploads are off
+(before NDPA sign-off), the records answer leaves out `patientEntryFiles` (or sends `false`), and the upload-link and
+confirm routes (steps 2 and 4) answer `404 NOT_FOUND`; the Save, the list and the removal may already be served. Off
+must look the same as not built, never a code of its own (a `404 PATIENT_ENTRIES_DISABLED`, say, would only read "Your
+record couldn't be saved. Please try again."). The backend must not send `patientEntryFiles: true` until uploads are
+cleared under the NDPA. It may send `patientEntries` before then: that turns on text entries only.
 
 Registered as `ehr.myPatientEntries` (POST), `ehr.myPatientEntryUploadIntent`, `ehr.myPatientEntryDocumentComplete`
 and `ehr.myPatientEntryWithdraw` (status `proposed`) in `packages/contracts/src/registry.ts`; the list is part of
@@ -267,6 +289,56 @@ where it was asked for. The website never shows a server's own words.
 - The 30-day choice and its day-7 reminder (not offered in v1). The E8 email itself. The ops alerts.
 - `docs/email/share-card.html` still shows the old card-face email; replacing it with E5 is W0's.
 
+## 3. Patient ID review: medical history in Health information (proposed)
+
+The review of 28 Nov 2026 asks patients to record their surgery history, family medical history, immunisation history,
+past medical history and current illness or diagnosis. They are five more free texts on the patient's health profile,
+like `allergies`: each `string | null`, trimmed, at most 1000 characters, null for empty.
+
+- `GET` and `PUT /api/v1/ehr/me/health-profile` carry `currentCondition`, `pastMedicalHistory`, `surgicalHistory`,
+  `familyHistory` and `immunizations` beside the six fields there today, under the same `rowVersion` /
+  `expectedVersion`. The whole body still stays under the 8000-byte edge limit (the UI checks this before sending).
+- `GET /api/v1/ehr/patients/:id/reported-health-profile` carries the same five for a clinician with access, shown under
+  "Reported by the patient".
+
+**How the UI knows it is served.** The portal shows the "Medical history" fields only when the GET answer has all five
+keys (null or text). Until then nothing is shown and nothing is sent, so today's backend is unaffected.
+
+## 4. Patient ID review: NHIA number and home address (proposed)
+
+`GET` and `PUT /api/v1/identity/me/profile-details` carry two more optional fields beside `hospitalCurrentlyUsing` and
+`hmoName`, under the same `rowVersion`:
+
+- `nhiaNumber`: `string | null`, at most 30 characters, letters, digits, spaces, `/` and `-`
+  (`^[A-Za-z0-9][A-Za-z0-9 /-]{3,29}$`). Validated again by the server (422 with a field error).
+- `residentialAddress`: `string | null`, at most 300 characters. **Sensitive.** It is not on the card, not in shared
+  emails, not in search results and not in the reported-health answer. A clinician sees it only on the emergency
+  summary (break-glass, which is audited and the patient told), or under an approved access grant. It is listed in the
+  audit log's "what was viewed".
+
+**How the UI knows it is served.** Each field shows in "Address, insurance & hospital" only when the GET answer has its
+key. Until then it is neither shown nor sent.
+
+## 5. Patient ID review: longer PIN access for in-patients (decision and backend)
+
+Today an Access PIN gives a facility 24 hours each time it is used. The review points out that this fits out-patients
+only: a patient on admission is seen and tested every day, so 24 hours runs out mid-stay. Proposal for the backend to
+decide and build:
+
+- A PIN access can be opened as **in-patient**, by a clinician who records the admission, and lasts until discharge
+  is recorded (or a maximum, e.g. 30 days, renewable), instead of 24 hours.
+- The patient is told when an in-patient access starts, sees it under "Who has access" with "On admission", and can
+  end it at any time as today.
+- Until this is decided, the portal keeps saying 24 hours, which is what the backend does.
+
+## 6. Patient ID review: changing the Access PIN after a while
+
+The review asks that patients can change their PIN whenever they like. The backend's rule stays (a recent sign-in,
+`PATIENT_RECENT_AUTH_REQUIRED`), but the portal no longer sends them away: it asks for their password in place
+("Confirm it's you") and signs in again with `POST auth/patient/login` (or Google), then saves the PIN. No new
+endpoint is needed. If the backend later adds a lighter "confirm password" endpoint that refreshes the sign-in time
+without a new session, the sheet can call that instead.
+
 ## Lab and pharmacy queues need the patient's name and date of birth for sample matching
 
 The Laboratory and Pharmacy queues show who each piece of work is for, so staff can match a sample or a medicine to
@@ -284,7 +356,8 @@ which no one can match to a sample tube or a person at the counter.
 2. Pharmacy work items: also send the prescription's `priority` (as lab work items do), so urgent and stat prescriptions
    can be sorted first and badged. The lab queue already does this.
 
-Until then the queue shows the masked reference, and the confirm sheet says "Health ID not sent".
+Until then the queue shows the masked reference, and the confirm sheet says "Health ID not shown" ("Health ID not sent"
+only on work another facility sent without it).
 
 ## Pharmacy items need an optional drug image/cover URL, and the fields a fast pick needs
 
@@ -325,3 +398,32 @@ view that ends in a done state. These are not in the API (`/api/v1/outreach/regi
    but `staff/api.ts` has no calls for them and campaign governance isn't decided, so campaigns stay read only.
 6. **Member names**: `GET …/campaigns/:id/members` returns membership IDs only; the campaign view can only show
    "Membership abc12345". Send the member's display name.
+
+## Find a patient: telling "no such patient" apart (Q100: decided B, backend built, not live yet)
+
+The owner chose option B on 18 Nov 2026: a Health ID no patient has answers "No such patient" distinctly. The
+backend change is built in hid-system (branch `claude/ecstatic-ramanujan-q4i1eo-akos-w1b`, no migration) and is not
+live until that backend is released:
+
+- `POST /api/v1/identity/patient-lookup` answers **404 `PATIENT_NOT_FOUND`**, "No patient has this Health ID.", only
+  when no patient record of any status has the Health ID.
+- A patient that exists but is not available here keeps today's answer (404 `NOT_FOUND`, or 403).
+- 30 lookups that open no patient in 10 minutes answer **429 `PATIENT_LOOKUP_LIMITED`** for 10 minutes ("Too many
+  Health IDs could not be opened. Wait 10 minutes, then try again.").
+
+The page shows "No patient has the Health ID ..." with Register a new patient (for roles that register) on
+`PATIENT_NOT_FOUND`, and keeps showing any other 404 as a refused lookup with the ways in. Until the backend is
+released, live answers stay 404 `NOT_FOUND` and the page behaves as before.
+
+The mock gateway answers `HID-NEWPATNT` with 404 `PATIENT_NOT_FOUND` and `HID-FARAWAY` with 404 `NOT_FOUND` (a
+patient this facility can't see).
+
+A 429 shows the site's usual plain "too many tries" words (`plainErrorText`). Access requests, the Access PIN and
+emergency access by Health ID keep their answers.
+
+## Growth dashboard and price proposals (proposed, 26 Dec 2026)
+
+The admin's new Growth page (platform figures, the facility and patient funnels, where people came from) and the
+price proposals on Pricing need a growth role, three reads and four proposal routes. Full shapes and rules:
+[docs/GROWTH_DASHBOARD_SPEC.md](docs/GROWTH_DASHBOARD_SPEC.md). Until they are served, each part says "Not set up yet"
+and shows no number, and no proposal form is offered.

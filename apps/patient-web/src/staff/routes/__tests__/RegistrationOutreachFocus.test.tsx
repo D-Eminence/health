@@ -4,6 +4,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Outreach } from '../Operations'
 import { Registration } from '../Registration'
 
+/** The desk's contact for the patient and whether they have a Health ID (hid-system 0114): fictional. */
+function fillDesk() {
+  fireEvent.change(screen.getByLabelText(/^Phone/), { target: { value: '0803 123 4567' } })
+  fireEvent.change(screen.getByLabelText(/^Address/), { target: { value: '3 Example Street' } })
+  fireEvent.change(screen.getByLabelText(/^City or town/), { target: { value: 'Ikeja' } })
+  fireEvent.change(screen.getByLabelText(/^State/), { target: { value: 'LA' } })
+  fireEvent.change(screen.getByLabelText(/^Local government area/), { target: { value: 'Ikeja' } })
+  fireEvent.change(screen.getByLabelText(/^Does the patient already have a Health ID/), { target: { value: 'no' } })
+}
+
+
 /**
  * NEW-PEHR-ACTION-FOCUS on registration and outreach. Verifying a NIN disabled
  * the whole form, button included, so focus fell to the page; a case decision
@@ -59,6 +70,7 @@ describe('registration', () => {
     fireEvent.change(screen.getByLabelText(/First name/), { target: { value: 'Amina' } })
     fireEvent.change(screen.getByLabelText(/Last name/), { target: { value: 'Example' } })
     fireEvent.change(screen.getByLabelText(/Date of birth/), { target: { value: '1990-01-02' } })
+    fillDesk()
     const status = region('registration-status')
     const button = screen.getByRole('button', { name: 'Check NIN' })
     await press(button)
@@ -101,7 +113,7 @@ describe('outreach', () => {
     const card = title.closest<HTMLElement>('.staff-list-item')!
     const status = region('outreach-case-status-case-1')
     fireEvent.click(within(card).getByText('Link verified existing patient'))
-    fireEvent.change(within(card).getByRole('textbox', { name: /Canonical patient ID/ }), { target: { value: patientId } })
+    fireEvent.change(within(card).getByRole('textbox', { name: /^Patient ID/ }), { target: { value: patientId } })
     fireEvent.change(within(card).getByRole('textbox', { name: /Resolution reason/ }), { target: { value: 'Matched by phone and date of birth' } })
     await press(within(card).getByRole('button', { name: 'Link existing patient' }))
     await waitFor(() => expect(document.activeElement).toBe(title))

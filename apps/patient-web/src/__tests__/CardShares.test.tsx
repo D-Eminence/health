@@ -367,6 +367,14 @@ describe('the patient\'s preview of what a card link shows', () => {
   })
 })
 
+describe('the Guide on the send flow', () => {
+  it('explains sending the card, not the search for a healthcare provider', async () => {
+    const { portalGuideFor } = await import('../routes/portalGuides')
+    expect(portalGuideFor('/access/share/card')?.purpose).toBe('Send your Health ID card to anyone by email. They don’t need a Health ID.')
+    expect(portalGuideFor('/access/share')?.purpose).toBe('Share your records with a healthcare provider or facility.')
+  })
+})
+
 describe('signing in again on the way to the send flow', () => {
   it('returns to /access/share/card, and never to the page a link opens', async () => {
     const { PORTAL_RETURN_PATHS } = await import('../sso/handOff')

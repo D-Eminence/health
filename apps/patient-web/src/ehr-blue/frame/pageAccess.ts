@@ -7,7 +7,8 @@ import type { EhrBluePage } from './types'
 
 /**
  * Whether a page shows at this session's facility at all: its own visible(), and a sample only at a demo facility
- * (samplesShownAt). Where it does not, its address gives the frame's demo-only words (DeniedPage), not the page.
+ * (samplesShownAt). Where it does not, its address gives the page's `whyHidden` (or, to a session without its
+ * permission, PageUnavailable) where it has one, else the frame's demo-only words (DeniedPage), not the page.
  */
 export function pageShownHere(page: EhrBluePage, session: StaffSession): boolean {
   return (page.visible?.(session) ?? true) && (page.status !== 'sample' || samplesShownAt(session))
@@ -21,8 +22,35 @@ export function pageShownHere(page: EhrBluePage, session: StaffSession): boolean
 export function pageAllowed(page: EhrBluePage, session: StaffSession | null, viewing: DemoRole | null = null): boolean {
   if (!session || !pageShownHere(page, session)) return false
   if (page.status === 'sample') return samplePageOpen(page, designRolesOf(session, viewing))
+  return holdsPagePermission(page, session)
+}
+
+/** Whether this session holds a page's permission (one of pagePermissions), or the page asks for none. */
+export function holdsPagePermission(page: Pick<EhrBluePage, 'permission' | 'orPermissions'>, session: StaffSession): boolean {
   const permissions = session.actor.facility?.permissions ?? []
-  return !page.permission || permissions.includes(page.permission)
+  return !page.permission || pagePermissions(page).some(code => permissions.includes(code))
+}
+
+/**
+ * The clinical pages classic opened for every role (staff/routes/Patients.tsx, Clinical.tsx:25-32): their sidebar entry
+ * follows the permission, but their address opens, and each card or method says what this role can't do there, in
+ * classic's per-method words, as the backend refuses each call on its own (parity report 3.3-50). Patients,
+ * Consultation, Triage & Vitals, Nursing observations and Emergency access, by their paths.
+ */
+const OPENS_FOR_EVERY_ROLE: ReadonlySet<string> = new Set(['patients', 'clinical', 'triage', 'nursing', 'emergency'])
+
+/**
+ * Whether a page's address opens for this session even where its permission does not (OPENS_FOR_EVERY_ROLE): a live or
+ * partial page of those five that shows at this facility. The frame then draws the page, not "<page> unavailable";
+ * pageAllowed still decides the sidebar, search and where a site lands.
+ */
+export function pageOpensForEveryRole(page: EhrBluePage, session: StaffSession | null): boolean {
+  return session !== null && page.status !== 'sample' && OPENS_FOR_EVERY_ROLE.has(basePath(page.path)) && pageShownHere(page, session)
+}
+
+/** The facility permissions any one of which opens a page: its `permission`, then its `orPermissions`. None: no permission of its own. */
+export function pagePermissions(page: Pick<EhrBluePage, 'permission' | 'orPermissions'>): readonly string[] {
+  return page.permission ? [page.permission, ...(page.orPermissions ?? [])] : []
 }
 
 /**

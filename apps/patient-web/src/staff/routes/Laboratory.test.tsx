@@ -1,3 +1,4 @@
+import { formatDateTime } from '@hid/ui/display'
 import { Profiler } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -40,7 +41,7 @@ vi.mock('../api', () => ({ staffApi: api }))
 
 const FACILITY = 'facility-1'
 const PATIENT = 'a0000000-0000-4000-8000-0000004f9c2e'
-const MASKED_PATIENT = '••••4f9c2e'
+const MASKED_PATIENT = '(name not shown)'
 const ACCESS_DENIED = 'Access denied. You are not authorized to view lab results for this patient. Results stay hidden until access is granted again.'
 const UNVERIFIED = 'Lab results are hidden because access to them could not be verified right now. Refresh to check again.'
 const SIGNED_OUT = 'Lab results are hidden because your session has ended. Sign in again to view them.'
@@ -325,13 +326,13 @@ describe('Laboratory work-item list', () => {
 
     const first = (await screen.findByText('Haemoglobin')).closest('.staff-list-item') as HTMLElement
     expect(within(first).getByText('accepted')).toBeTruthy()
-    expect(within(first).getByText(new RegExp(`^Patient ${MASKED_PATIENT} · Accepted `))).toBeTruthy()
+    expect(within(first).getByText(new RegExp(`^Patient \\(name not shown\\) · Accepted `))).toBeTruthy()
     expect(within(first).getByRole('button', { name: 'Prepare accession' })).toBeTruthy()
 
     const second = screen.getByText('Serum ferritin').closest('.staff-list-item') as HTMLElement
     expect(within(second).getByText('Accessioned')).toBeTruthy()
     expect(within(second).getByText('Accession ACC-2026-000124')).toBeTruthy()
-    expect(within(second).getByText(/^Patient ••••71d3a8 · /)).toBeTruthy()
+    expect(within(second).getByText(/^Patient \(name not shown\) · /)).toBeTruthy()
     expect(within(second).getByRole('button', { name: 'Open accession' })).toBeTruthy()
 
     expect(screen.getByText('Lab test')).toBeTruthy()
@@ -992,7 +993,7 @@ describe('Laboratory result history', () => {
     fireEvent.click(await within(panel).findByRole('button', { name: 'View result history' }))
 
     expect(await within(panel).findByText('Version 2')).toBeTruthy()
-    expect(within(revisionEntry(1)).getByText(`Released ${new Date(releasedAt).toLocaleString()}`)).toBeTruthy()
+    expect(within(revisionEntry(1)).getByText(`Released ${formatDateTime(releasedAt)}`)).toBeTruthy()
     expect(within(revisionEntry(2)).queryByText(/^Released /)).toBeNull()
   })
 
@@ -1156,6 +1157,24 @@ describe('Laboratory result access denied', () => {
     expect(screen.queryByText('Lab specimen was not found')).toBeNull()
     expectNoResultValues()
     expect(within(panel).queryByRole('button', { name: 'Start execution' })).toBeNull()
+  })
+
+  it('shows a text result typed one value per line, one line per break, and a number as before', async () => {
+    const counted = 'Haemoglobin 12.1 g/dL\nWBC 6.2 x10^9/L'
+    api.labExecutions.mockResolvedValueOnce({ items: [execution({ result: unverifiedResult({ revisions: [revision({
+      resultType: 'text', numericValue: null, textValue: counted, unit: null, referenceRange: null, abnormalFlag: 'normal',
+    })] }) })] })
+    const panel = await openExecutionPanel(permissions)
+    const shown = await within(panel).findByText(text => text === `${counted} · normal`, { normalizer: text => text, ignore: 'script, style, textarea' })
+    expect(shown.tagName).toBe('P')
+    expect(shown.className).toBe('staff-multiline')
+  })
+
+  it('shows a number on the execution as before', async () => {
+    api.labExecutions.mockResolvedValueOnce({ items: [execution({ result: unverifiedResult() })] })
+    const panel = await openExecutionPanel(permissions)
+    const shown = await within(panel).findByText(/ · low$/, { ignore: 'script, style, textarea' })
+    expect(shown.className).toBe('')
   })
 
   it('removes a text result already on screen when a refresh is refused', async () => {

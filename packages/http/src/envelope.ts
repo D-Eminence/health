@@ -62,6 +62,12 @@ export interface ParsedErrorEnvelope {
   readonly retryAt: string | null
   /** The actions a refused review lacks, as their codes (D17); null when the problem has none. */
   readonly required: readonly string[] | null
+  /** The problem's `retryAfterSeconds` member: how long until the refused command may be tried again; else null. */
+  readonly retryInSeconds: number | null
+  /** The problem's `withdrawnReason` member, as a code (ORD-2, ORD-4); else null. */
+  readonly withdrawnReason: string | null
+  /** The problem's `field` member: the one request field a refusal names, as its DTO name (BILL-1); else null. */
+  readonly field: string | null
 }
 
 /**
@@ -121,6 +127,32 @@ function readRequired(value: unknown): readonly string[] | null {
 }
 
 /**
+ * The problem's `retryAfterSeconds` member (hid-system 0137: 409 NIN_CHECK_IN_PROGRESS, 409 NIN_CHECK_HELD and 504
+ * QOREID_TIMEOUT carry it): a whole number of seconds from 0 to 7 days. Anything else is not one, so no other value can
+ * reach a page.
+ */
+function readRetryAfterSeconds(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 604_800 ? value : null
+}
+
+/**
+ * The problem's `withdrawnReason` member (hid-system ORD-2 and ORD-4: `changed` or `sent_elsewhere`): a lowercase code,
+ * so no free text can reach a page through it.
+ */
+function readWithdrawnReason(value: unknown): string | null {
+  return typeof value === 'string' && /^[a-z][a-z_]{0,63}$/.test(value) ? value : null
+}
+
+/**
+ * The problem's `field` member (hid-system BILL-1: 400 VALIDATION_FAILED names the one field it refused, such as
+ * `billLineId`): a request field's name, a letter then up to 39 letters and digits. Anything else is not one, so no
+ * submitted value can reach a page through it.
+ */
+function readField(value: unknown): string | null {
+  return typeof value === 'string' && /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(value) ? value : null
+}
+
+/**
  * Reads the backend's error envelope out of a failed response.
  *
  * Only fields the backend actually documents are trusted. Anything absent
@@ -159,6 +191,9 @@ export function parseErrorEnvelope(
     attemptsLeft: readAttemptsLeft(record?.attemptsLeft),
     retryAt: readRetryAfter(record?.retryAfter),
     required: readRequired(record?.required),
+    retryInSeconds: readRetryAfterSeconds(record?.retryAfterSeconds),
+    withdrawnReason: readWithdrawnReason(record?.withdrawnReason),
+    field: readField(record?.field),
   }
 }
 

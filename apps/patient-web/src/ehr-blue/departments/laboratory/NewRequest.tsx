@@ -1,3 +1,4 @@
+import { ageInYears, formatPhone } from '@hid/ui/display'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Camera, Check, CircleCheck, Droplet, FlaskConical, IdCard, Plus, Printer, Search, Trash2, UserPlus, X } from 'lucide-react'
@@ -6,6 +7,7 @@ import { ConfirmSheet, FormActions, FormPage, PatientBanner, Step } from '../../
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Textarea, cx } from '../../../kasuwa/ui'
 import { isAllowedPatientLookup, staffApi, type LabAccession } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
+import { LAB_WORK, refusedWorkText, type RefusedWork } from '../../../staff/refusedWork'
 import {
   commerce, type CatalogueItem, type LabWalkInPatient, type ListPage, type OutsideOrder, type WalkInAnswer, type WalkInLabRequest, type WorkItemBill,
 } from '../commerce/api'
@@ -18,10 +20,14 @@ import { errorText } from '../parts/errors'
 import { MadeHealthIdPanel, NewHealthIdForm } from '../pharmacy/newHealthId'
 import { PaidLine, PaymentStep, usePaymentSettings } from '../pharmacy/pointOfCare'
 import { billOwing, paysFirst, summaryOf } from '../pharmacy/pocFields'
+// One Idempotency-Key per request as typed (a resend reuses it); `next()` gives the next request its own.
+import { useAttemptKey } from '../pharmacy/walkIn'
 import { Labels, usePrint, type SampleLabel } from './labPrint'
 import { normalizeHealthId, normalizePhone, stampText } from './labText'
 
 const WORK = '/provider/laboratory/work'
+/** Taking a lab request at the counter, as the refusal names it: the lab's work, in plain words (staff/refusedWork.ts). */
+const LAB_REQUESTS: RefusedWork = { ...LAB_WORK, work: 'taking lab requests' }
 const SEARCH_ID = 'lab-new-search'
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE = /^\+\d{10,15}$/
@@ -55,15 +61,6 @@ function outsideOf(doctor: Doctor): OutsideOrder | null {
   } : null
 }
 
-/** One Idempotency-Key per request as typed: sending the same again (after a lost answer, a refusal) reuses it. */
-function useAttemptKey() {
-  const attempt = useRef<{ signature: string; key: string } | null>(null)
-  return (signature: string) => {
-    if (attempt.current?.signature !== signature) attempt.current = { signature, key: crypto.randomUUID() }
-    return attempt.current.key
-  }
-}
-
 /** A step: open while it is being done, folded to one line with Change once done, not shown before it is reached. */
 function StepCard({ anchor, n, title, hint, current, done, summary, onChange, children }: {
   readonly anchor: string; readonly n: number; readonly title: string; readonly hint?: string; readonly current: boolean; readonly done: boolean
@@ -87,9 +84,9 @@ function StepCard({ anchor, n, title, hint, current, done, summary, onChange, ch
  * offered after, never before. A 404 says it isn't set up: nothing is pretended saved.
  */
 export function NewRequest() {
-  const { facilityId, permissions } = useDeptAccess()
+  const { facilityId, permissions, facility } = useDeptAccess()
   if (!facilityId || !permissions.includes('lab.walk-in.create')) return <FormPage title="New request" back={{ to: WORK, label: 'Back to the work list' }}>
-    <EmptyState icon={FlaskConical} title="You can’t make lab requests here" description="Your role needs permission to take lab requests." />
+    <EmptyState icon={FlaskConical} title="You can’t make lab requests here" description={refusedWorkText(facility, permissions, LAB_REQUESTS)} />
   </FormPage>
   return <RequestForm key={facilityId} facilityId={facilityId} permissions={permissions} />
 }
@@ -170,6 +167,7 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
     setSendError(result.error)
   }
   function again() {
+    keyFor.next()
     setStep(1); setTests([]); setPriority('routine'); setBasics(EMPTY_BASICS); photoUpload.release(doctor.photo); setDoctor(EMPTY_DOCTOR)
     setCreated(null); setCleared(null); setPayLater(false); setCollected(null); setCollectLater(false); setSendError(''); setOff(false)
     focus(SEARCH_ID)
@@ -208,18 +206,18 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
         <span className="text-[15px] text-ink-2">Total</span>
         <span className="text-[24px] font-semibold text-ink tabular" aria-live="polite">{naira(total)}</span>
       </div>
-      <FormActions><Button variant="primary" size="lg" iconRight={ArrowRight} onClick={doneTests}>Continue</Button></FormActions>
+      <FormActions sticky={false}><Button variant="primary" size="lg" iconRight={ArrowRight} onClick={doneTests}>Continue</Button></FormActions>
     </StepCard>
 
     <StepCard anchor="lab-new-step-2" n={2} title="Patient" hint="Name, age, sex and phone: for the label, the ranges and the result."
       current={step === 2 && !created} done={step > 2} onChange={created ? undefined : () => go(2)}
-      summary={<>{patient.name} · {basics.age} y · {basics.sex === 'male' ? 'Male' : 'Female'} · {patient.phone}{basics.healthId ? ` · ${basics.healthId}` : ''}</>}>
+      summary={<>{patient.name} · {basics.age} y · {basics.sex === 'male' ? 'Male' : 'Female'} · {formatPhone(patient.phone)}{basics.healthId ? ` · ${basics.healthId}` : ''}</>}>
       <form className="flex flex-col gap-4" noValidate onSubmit={doneBasics}>
         <FindByHealthId facilityId={facilityId} canLook={permissions.includes('identity.patient.read')} linked={basics.healthId}
           onFound={found => { setBasics(current => ({ ...current, ...found })); setBasicsErrors({}) }}
           onUnlink={() => setBasics(current => ({ ...current, healthId: null }))} />
         <BasicsFields basics={basics} errors={basicsErrors} onChange={next => { setBasics(next); setBasicsErrors({}) }} />
-        <FormActions><Button type="submit" variant="primary" size="lg" iconRight={ArrowRight}>Continue</Button></FormActions>
+        <FormActions sticky={false}><Button type="submit" variant="primary" size="lg" iconRight={ArrowRight}>Continue</Button></FormActions>
       </form>
     </StepCard>
 
@@ -228,7 +226,7 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
       summary={doctorUsed(doctor) ? [doctor.name, doctor.facility, doctor.email].filter(Boolean).join(' · ') : 'None'}>
       <DoctorFields doctor={doctor} emailError={doctorEmailError} photoUpload={photoUpload} nameMissing={doctorUsed(doctor) && !doctor.name.trim()}
         onChange={next => { setDoctor(next); setDoctorEmailError('') }} />
-      <FormActions>
+      <FormActions sticky={false}>
         {!doctorUsed(doctor) ? <Button onClick={() => go(4)}>Skip</Button> : null}
         <Button variant="primary" size="lg" iconRight={ArrowRight} onClick={doneDoctor}>Continue</Button>
       </FormActions>
@@ -238,7 +236,7 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
       summary={<>Request made · Bill <span className="tabular">{created?.bill.number}</span> · <strong className="tabular">{naira(created?.bill.totalKobo ?? total)}</strong></>}>
       {banner}
       <dl className="m-0 grid gap-x-4 gap-y-2 text-[15px] @md:grid-cols-[9rem_minmax(0,1fr)]">
-        <dt className="text-ink-3">Phone</dt><dd className="m-0 text-ink tabular">{patient.phone}</dd>
+        <dt className="text-ink-3">Phone</dt><dd className="m-0 text-ink tabular">{formatPhone(patient.phone)}</dd>
         <dt className="text-ink-3">Referred by</dt><dd className="m-0 text-ink break-words">{doctorUsed(doctor) ? [doctor.name, doctor.facility].filter(Boolean).join(', ') : 'Asked for by the patient'}</dd>
         <dt className="text-ink-3">Priority</dt><dd className="m-0 text-ink">{priority === 'urgent' ? 'Urgent' : 'Routine'}</dd>
       </dl>
@@ -253,7 +251,7 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
       </div>
       {off ? <div id="lab-new-off" tabIndex={-1} className="outline-none"><NotSwitchedOn message={NOT_SET_UP_UNSAVED} /></div> : null}
       {sendError ? <Alert intent="error" title="The request wasn’t made">{sendError} Check it and try again: the same request won’t be made twice.</Alert> : null}
-      {!off ? <FormActions>
+      {!off ? <FormActions sticky={false}>
         <Button onClick={() => go(3)}>Back</Button>
         <Button variant="primary" size="lg" loading={sending} onClick={() => void send()}>
           {sending ? 'Making the request…' : settings?.wherePaid === 'cashier' ? 'Make request and send to cashier' : settings ? 'Make request and take payment' : 'Make request'}</Button>
@@ -283,7 +281,7 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
         </div>
       </div>
     </Card> : null}
-    {finished && created && !basics.healthId ? <OfferHealthId facilityId={facilityId} billId={created.bill.id} name={patient.name} /> : null}
+    {finished && created && !basics.healthId ? <OfferHealthId facilityId={facilityId} billId={created.bill.id} /> : null}
   </FormPage>
 }
 
@@ -396,10 +394,7 @@ function FindByHealthId({ facilityId, canLook, linked, onFound, onUnlink }: {
       const lookup = await staffApi.lookupPatient(facilityId, value)
       if (isAllowedPatientLookup(lookup)) {
         const person = lookup.patient
-        const born = person.dateOfBirth ? new Date(person.dateOfBirth) : null
-        const now = new Date()
-        let years = born && !Number.isNaN(born.getTime()) ? now.getFullYear() - born.getFullYear() : null
-        if (years !== null && born && now < new Date(now.getFullYear(), born.getMonth(), born.getDate())) years -= 1
+        const years = ageInYears(person.dateOfBirth)
         const name = person.fullName ?? [person.firstName, person.lastName].filter(Boolean).join(' ')
         setSaid('Details filled in. Check them and add the phone.')
         onFound({ healthId: person.hid || value, ...(name ? { name } : {}), ...(years !== null ? { age: String(years) } : {}),
@@ -583,7 +578,7 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
  * After the request, never before: a Health ID for someone who has none (the facility registration flow), then the
  * request's bill and its work joined to it (POST bills/:billId/patient).
  */
-function OfferHealthId({ facilityId, billId, name }: { readonly facilityId: string; readonly billId: string; readonly name: string }) {
+function OfferHealthId({ facilityId, billId }: { readonly facilityId: string; readonly billId: string }) {
   const [open, setOpen] = useState(false)
   const [made, setMade] = useState<{ hid: string; name: string; email: string | null } | null>(null)
   const [joined, setJoined] = useState<'yes' | 'off' | string | null>(null)
@@ -599,7 +594,7 @@ function OfferHealthId({ facilityId, billId, name }: { readonly facilityId: stri
         <span aria-hidden="true" className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand-ink"><UserPlus className="size-5" /></span>
         <div className="min-w-0">
           <h2 className="m-0 text-title-3 text-ink">Give them a Health ID</h2>
-          <p className="m-0 text-[14px] text-ink-2">Optional. {name}’s results then also show on their Health ID, at any facility.</p>
+          <p className="m-0 text-[14px] text-ink-2">Optional. This request and its results are then kept with their Health ID record.</p>
         </div>
       </div>
       {made ? <>

@@ -95,7 +95,7 @@ describe('solutions content', () => {
 })
 
 describe('privacy notice', () => {
-  // "Setup Your Facility" is facility self sign-up on production (Novu, P4): finishing it makes the administrator's staff
+  // "Set up your facility" is facility self sign-up on production (Novu, P4): finishing it makes the administrator's staff
   // account at once, and support reviews the facility afterwards (P4b leftover 4).
   it('says what facility sign-up creates, never that it creates no staff account', () => {
     const point = PRIVACY_PAGE.points.find(item => item.title === 'Organization applications')

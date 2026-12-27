@@ -1,3 +1,4 @@
+import { formatDate, formatDateTime, formatTimeOrDateTime } from '@hid/ui/display'
 import { useCallback, useRef, useState } from 'react'
 import { Mail } from 'lucide-react'
 import { isHidApiError } from '@hid/http'
@@ -36,10 +37,6 @@ export function useCardShareList() {
   }, [api, on])
   return usePatientResource<CardShareList | null>(load, 'card-shares')
 }
-
-const dateOnly = (value: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' }).format(new Date(value))
-const dateTime = (value: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' }).format(new Date(value))
-const timeOnly = (value: string) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' }).format(new Date(value))
 
 const ENDED_WORDS: Readonly<Record<CardShareEndedReason, string>> = {
   patient_ended: 'you ended it', replaced: 'replaced by a new link', expired: 'expired', account_deleted: 'account deleted',
@@ -123,13 +120,13 @@ export function SharedCardLinksCard() {
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <p className="m-0 text-sm font-semibold [overflow-wrap:anywhere] text-ink">{cardShareRecipient(item)}</p>
-              <p className="m-0 mt-0.5 text-[13px] text-ink-3">{cardShareScopeLabel(item.scope)} · Read only · Until {dateOnly(item.expiresAt)}</p>
-              <p className="m-0 text-[13px] text-ink-3">Sent {dateTime(item.createdAt)} · {item.openCount > 0
-                ? `Opened ${item.openCount} ${item.openCount === 1 ? 'time' : 'times'}${item.lastOpenedAt ? `, last at ${timeOnly(item.lastOpenedAt)}` : ''}` : 'Not opened yet'}</p>
+              <p className="m-0 mt-0.5 text-[13px] text-ink-3">{cardShareScopeLabel(item.scope)} · Read only · Until {formatDate(item.expiresAt)}</p>
+              <p className="m-0 text-[13px] text-ink-3">Sent {formatDateTime(item.createdAt)} · {item.openCount > 0
+                ? `Opened ${item.openCount} ${item.openCount === 1 ? 'time' : 'times'}${item.lastOpenedAt ? `, last at ${formatTimeOrDateTime(item.lastOpenedAt)}` : ''}` : 'Not opened yet'}</p>
               <p className="m-0 text-[12px] text-ink-3">Reference {item.reference}</p>
               {live(item) && (item.delivery === 'not_sent' || item.delivery === 'failed') &&
                 <p className="m-0 mt-1 text-[13px] text-warn-ink">We couldn’t email this one. Try again tomorrow.</p>}
-              {item.status === 'locked' && item.lockedUntil && <p className="m-0 mt-1 text-[13px] text-warn-ink">Too many wrong codes were entered. It opens again at {timeOnly(item.lockedUntil)}.</p>}
+              {item.status === 'locked' && item.lockedUntil && <p className="m-0 mt-1 text-[13px] text-warn-ink">Too many wrong codes were entered. It opens again at {formatTimeOrDateTime(item.lockedUntil)}.</p>}
             </div>
             <Badge size="sm" tone={state.tone}>{state.words}</Badge>
           </div>

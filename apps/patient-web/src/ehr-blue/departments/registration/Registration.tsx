@@ -1,21 +1,33 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import {
-  staffApi, type RegistrationCapabilities, type RegistrationCase, type RegistrationEnrollment, type ResolveNinInput,
+  staffApi, type RegistrationCapabilities, type RegistrationCase, type RegistrationCaseListItem, type RegistrationEnrollment,
+  type ResolveNinInput,
 } from '../../../staff/api'
 import { useStaff } from '../../../staff/App'
 import { refusedWorkText } from '../../../staff/refusedWork'
 import { focusLost } from '../../../pageFocus'
 import { useDeptAccess } from '../parts/access'
 import { DeptUnavailable } from '../parts/DeptPage'
-import { RegistrationList } from './RegistrationList'
+import { listRowId, RegistrationList, visitRowId } from './RegistrationList'
+import { useRegistrationCases } from './registrationCases'
 import { RegistrationNew } from './RegistrationNew'
+import { NEW_TITLE, REGISTERED_WITHOUT_NIN, SENT_FOR_REVIEW, WITHOUT_NIN_PHONE_REQUIRED, WITHOUT_NIN_RELOAD, withoutNinErrorText } from './registrationText'
+import { offersWithoutNin, withoutNinInput, withoutNinProblems, type WithoutNinField, type WithoutNinForm } from './withoutNin'
+import { HidApiError } from '@hid/http'
+import { Drawer } from '../../../kasuwa/interactive'
 import { RegistrationRecord } from './RegistrationRecord'
-import { FIELD, START_HEADING, type Availability, type CaseLoading, type ReviewAction, type ShownError, type VisitCase } from './registrationModel'
+import { NIN_ALREADY_LINKED, NIN_LINKED, ninForLink, verifyNinRefusal } from './verifyNinLater'
+import {
+  DESK_PREFIX, FIELD, START_HEADING, type Availability, type CaseLoading, type ListedFacts, type ReviewAction, type ShownError, type VisitCase,
+} from './registrationModel'
 import { useCommandKey, useFormProblems } from './registrationParts'
+import { deskFormFrom, deskProblems, deskValues } from '../../collected/deskFields'
+import { deskControlId } from '../../collected/DeskFields'
+import { ninCheckProblem, useNinHold, useStillChecking } from '../../../ninCheck'
 import {
   APPROVE_PERMISSION, APPROVED, CAPABILITY_FAILED, CANDIDATE_REFUSED, CASE_CREATED, CASE_CREATED_RELOAD, CASE_ID_REFUSED,
-  CASE_LOAD_FAILED, COMPLETED, ENROLL_FAILED, ENROLL_REFUSED, ENROLLED, LINKED, NAME_DATE_REFUSED, NIN_REFUSED, REGISTRATION_WORK,
-  REVIEW_FAILED, REVIEW_REASON_REFUSED, safeError, UNAVAILABLE_TITLE, UUID, VERIFY_FAILED, WRITE_PERMISSION,
+  CASE_LOAD_FAILED, COMPLETED, ENROLL_REFUSED, ENROLLED, enrollErrorText, LINKED, NAME_DATE_REFUSED, NIN_DETAILS_FIELD, NIN_NUMBER_FIELD, NIN_REFUSED,
+  REGISTRATION_WORK, REVIEW_REASON_REFUSED, reviewErrorText, safeError, UNAVAILABLE_TITLE, UUID, VERIFY_FAILED, WRITE_PERMISSION,
 } from './registrationText'
 import './registration.css'
 
@@ -26,11 +38,22 @@ import './registration.css'
  * words. Where this file names a line, it is a line of that page.
  */
 
+/** The control id of a field of "Register without a NIN": its own fields, or the desk's (DESK_PREFIX). */
+function withoutControlId(field: WithoutNinField): string {
+  switch (field) {
+    case 'firstName': return FIELD.withoutFirst
+    case 'lastName': return FIELD.withoutLast
+    case 'dateOfBirth': return FIELD.withoutDob
+    case 'noNinReason': return FIELD.reason
+    default: return deskControlId(DESK_PREFIX, field)
+  }
+}
+
 /** Where the page is. In memory only: nothing about a case goes in the address or the history. */
 type View = { kind: 'list' } | { kind: 'new' } | { kind: 'case'; caseId: string }
 
 /**
- * The refusal without a facility or the write permission (Registration.tsx 215): also the frame's at the address. Its
+ * The refusal without a facility or the write permission (Registration.tsx 214): also the frame's at the address. Its
  * sentence follows who reads it, as the Laboratory's and Pharmacy's do: a self-signed-up facility's administrator is
  * never told to ask themselves.
  */
@@ -68,6 +91,11 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
   // Registration.tsx 55: one case read at a time, and which control asked for it.
   const [caseLoading, setCaseLoading] = useState<CaseLoading>(null)
   const [busy, setBusy] = useState(false)
+  // The NIN check under way: it can take up to half a minute, so the form says it is still checking (ninCheck.ts).
+  const [resolving, setResolving] = useState(false)
+  const stillChecking = useStillChecking(resolving)
+  // A NIN Identity holds after a check that could not finish: Verify stays off until the time it named.
+  const ninHold = useNinHold()
   const [message, setMessage] = useState('')
   const [error, setError] = useState<ShownError | null>(null)
   // A value refused before sending is reported at its field (PEHR-04). Each form keeps its own refusals: submitting
@@ -76,6 +104,7 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
   const caseProblems = useFormProblems()
   const reviewProblems = useFormProblems()
   const enrollProblems = useFormProblems()
+  const withoutProblems = useFormProblems()
   const { clear: clearReview } = reviewProblems
   const { clear: clearEnroll } = enrollProblems
   // Registration.tsx 72, 230: the resolve key is renewed by any change to the form, so an unchanged retry reuses it.
@@ -85,6 +114,26 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
   const pendingNames = useRef(new Map<string, string>())
   const reviewKey = useCommandKey()
   const enrollmentKey = useCommandKey()
+  // Register without a NIN (hid-system 0130): one key per set of details, so an unchanged retry replays its answer.
+  const withoutKey = useCommandKey()
+  // Verify NIN later (hid-system 0138, ID-6): one key per patient and NIN, kept for a retry of the same NIN and new for
+  // another; its own hold and its own "still checking", apart from the new registration's NIN check.
+  const verifyProblems = useFormProblems()
+  const { clear: clearVerify } = verifyProblems
+  const verifyKey = useCommandKey()
+  const verifyHold = useNinHold()
+  const { hold: holdVerify } = verifyHold
+  // Identity holds a NIN, not the page: each time it named is kept for that patient and NIN only, so another NIN or
+  // another patient is never held by it, and the same NIN typed again is held again, with the words that said why.
+  const verifyHolds = useRef(new Map<string, { readonly until: number; readonly text: string }>())
+  const [verifying, setVerifying] = useState(false)
+  const verifyStillChecking = useStillChecking(verifying)
+  // The patients a NIN was added to on this visit. Identity reads a case's NIN status from the case's own check, so a
+  // refresh of the case would read Not Verified again; the page keeps what it was told until it is left.
+  const [ninAdded, setNinAdded] = useState<ReadonlySet<string>>(() => new Set())
+  const addNin = useCallback((patientId: string) => {
+    setNinAdded(previous => (previous.has(patientId) ? previous : new Set([...previous, patientId])))
+  }, [])
 
   const [view, setView] = useState<View>({ kind: 'list' })
   const shown = view.kind === 'case' ? visits.find(visit => visit.item.caseId === view.caseId) ?? null : null
@@ -97,12 +146,16 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
   // step that removes its own form (a decision, an enrollment), to the case's heading only if focus was lost
   // (Registration.tsx 185, 209). A request made while the workspace is locked waits until it opens.
   const root = useRef<HTMLDivElement>(null)
+  // The new registration drawer's own title: another drawer (a route drawer under it) has a title of its own.
+  const drawerTitle = useRef<HTMLHeadingElement>(null)
   const [focusRequest, setFocusRequest] = useState<{ readonly id?: string; readonly ifLost: boolean } | null>(null)
   useLayoutEffect(() => {
     if (!focusRequest || lock != null) return
     setFocusRequest(null)
     if (focusRequest.ifLost && !focusLost()) return
-    const target = (focusRequest.id ? document.getElementById(focusRequest.id) : null) ?? root.current?.querySelector<HTMLElement>('h1') ?? null
+    // The new form sits in a drawer over the list: its heading is the drawer's own title.
+    const heading = viewKind.current === 'new' ? drawerTitle.current : root.current?.querySelector<HTMLElement>('h1')
+    const target = (focusRequest.id ? document.getElementById(focusRequest.id) : null) ?? heading ?? null
     if (!target) return
     if (target.tagName === 'H1' && !target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1')
     target.focus()
@@ -115,6 +168,7 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
     setFocusRequest({ id: focusId, ifLost: false })
   }, [])
   const { clear: clearNin } = ninProblems
+  const { clear: clearWithout } = withoutProblems
   /**
    * A view the user chose: what the last step said belongs to the view it was said on, and a case's review and
    * enrollment forms start afresh (Registration.tsx 69-71, where the case shown changes, not in an effect after it).
@@ -124,23 +178,37 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
     setMessage('')
     setError(null)
     clearNin()
+    clearWithout()
     clearReview()
     clearEnroll()
+    clearVerify()
+    holdVerify(null)
     show(next, focusId)
-  }, [clearNin, clearReview, clearEnroll, show])
+  }, [clearNin, clearWithout, clearReview, clearEnroll, clearVerify, holdVerify, show])
+
+  // The registration list (SX-10): "My registrations", and "All registrations" for approvers.
+  const cases = useRegistrationCases(facilityId, canApprove)
+  const { patch: patchListed, reload: reloadListed, filter: listFilter } = cases
+  // A row that could not be opened is no longer said once another list or filter is chosen.
+  useEffect(() => { setError(previous => (previous?.at === 'list' ? null : previous)) }, [listFilter])
 
   /**
-   * Keeps a case as Identity last answered it, first in the list when it is new to this visit. `name` is the patient's
-   * name as typed to start it here (a case reopened by its reference has none); a known case keeps the name it has.
+   * Keeps a case as Identity last answered it, first in the list when it is new to this visit, and its row in the
+   * registration list says the same. `name` is the patient's name as typed to start it here, or as the list gives it
+   * (a case reopened by its reference has none); a known case keeps the name it has. `listed`: what the list said of a
+   * case opened from it, which is then not one started on this visit.
    */
-  const remember = useCallback((item: RegistrationCase, name: string | null = null) => {
+  const remember = useCallback((item: RegistrationCase, name: string | null = null, listed?: ListedFacts) => {
     nextSeq.current += 1
     const seq = nextSeq.current
     const at = new Date().toISOString()
     setVisits(previous => previous.some(visit => visit.item.caseId === item.caseId)
-      ? previous.map(visit => (visit.item.caseId === item.caseId ? { ...visit, item, name: visit.name ?? name } : visit))
-      : [{ seq, item, enrollment: null, name, started: name !== null, at }, ...previous])
-  }, [])
+      ? previous.map(visit => (visit.item.caseId === item.caseId
+        ? { ...visit, item, name: visit.name ?? name, ...(listed && !visit.listed ? { listed } : {}) }
+        : visit))
+      : [{ seq, item, enrollment: null, name, started: name !== null && !listed, at, ...(listed ? { listed } : {}) }, ...previous])
+    patchListed(item)
+  }, [patchListed])
   const rememberEnrollment = useCallback((caseId: string, enrollment: RegistrationEnrollment) => {
     setVisits(previous => previous.map(visit => (visit.item.caseId === caseId ? { ...visit, enrollment } : visit)))
   }, [])
@@ -172,14 +240,14 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
     } finally { if (live.current) { setCapabilityLoading(false); setCapabilityAnswered(true) } }
   }
 
-  // Registration.tsx 110-127: a case by its ID, from "Find registration case" (which opens it, as the design opens a
+  // Registration.tsx 110-127: a case by its ID, from "Continue a registration" (which opens it, as the design opens a
   // saved record) or the case's own "Refresh current case" (which keeps focus where it is).
   async function loadCase(caseId: string, from: 'find' | 'refresh') {
     const normalized = caseId.trim()
     setMessage('')
     setError(null); caseProblems.clear()
     if (!UUID.test(normalized)) { caseProblems.refuse([[FIELD.caseId, CASE_ID_REFUSED]]); return }
-    if (shown?.item.caseId !== normalized) { clearReview(); clearEnroll() }
+    if (shown?.item.caseId !== normalized) { clearReview(); clearEnroll(); clearVerify(); holdVerify(null) }
     const asked = viewSeq.current
     setCaseLoading(from)
     try {
@@ -195,10 +263,27 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
     } finally { if (live.current) setCaseLoading(null) }
   }
 
+  // SX-10: a row of the registration list opens its registration as GET :caseId reads it (with its possible matches),
+  // by the name the list gives. Its ID never goes in "Continue a registration", the address or the history.
+  async function openListed(item: RegistrationCaseListItem) {
+    setMessage('')
+    setError(null); caseProblems.clear()
+    const asked = viewSeq.current
+    setCaseLoading({ caseId: item.caseId })
+    try {
+      const value = await staffApi.registrationCase(facilityId, item.caseId)
+      if (!live.current) return
+      remember(value, item.fullName, { createdAt: item.createdAt, createdByMe: item.createdByMe })
+      if (viewSeq.current === asked) { clearReview(); clearEnroll(); show({ kind: 'case', caseId: value.caseId }) }
+    } catch (caught) {
+      if (live.current && viewSeq.current === asked) setError({ text: safeError(caught, CASE_LOAD_FAILED), at: 'list' })
+    } finally { if (live.current) setCaseLoading(null) }
+  }
+
   // Registration.tsx 129-161: NIN verification.
   async function resolve(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!capabilities?.nin.enabled || busy) return
+    if (!capabilities?.nin.enabled || busy || ninHold.held) return
     const form = event.currentTarget
     const data = new FormData(form)
     const nin = String(data.get('nin') ?? '').trim()
@@ -215,11 +300,14 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
     if (!dateOfBirth) refused.push([FIELD.dob, NAME_DATE_REFUSED])
     if (!firstName) refused.push([FIELD.first, NAME_DATE_REFUSED])
     if (!lastName) refused.push([FIELD.last, NAME_DATE_REFUSED])
+    // hid-system 0114: the desk's contact and the stated Health ID, each refused at its field, after today's.
+    const desk = deskFormFrom(data)
+    for (const [field, problem] of deskProblems(desk)) refused.push([deskControlId(DESK_PREFIX, field), problem])
     if (refused.length) { ninProblems.refuse(refused); return }
-    setBusy(true)
+    setBusy(true); setResolving(true)
     try {
       const result = await staffApi.resolveNin(facilityId,
-        { nin, firstName, lastName, dateOfBirth, ...(gender ? { gender } : {}) }, resolveKey.current)
+        { nin, firstName, lastName, dateOfBirth, ...(gender ? { gender } : {}), ...deskValues(desk) }, resolveKey.current)
       if (!live.current) return
       // The NIN is cleared from the form after a successful response, and the next verification gets a new key.
       form.reset()
@@ -227,6 +315,8 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
       setCaseIdInput(result.caseId)
       clearReview(); clearEnroll()
       setMessage(CASE_CREATED)
+      // The new registration is the newest in the list: its first page is read again while the case opens.
+      reloadListed()
       try {
         const detail = await staffApi.registrationCase(facilityId, result.caseId)
         if (!live.current) return
@@ -237,11 +327,79 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
         if (!live.current) return
         pendingNames.current.set(result.caseId, `${firstName} ${lastName}`)
         setMessage(CASE_CREATED_RELOAD)
-        // Its ID is in "Find registration case", ready to load.
+        // Its ID is in "Continue a registration", ready to load.
         show({ kind: 'list' }, FIELD.caseId)
       }
     } catch (caught) {
-      if (live.current) setError({ text: safeError(caught, VERIFY_FAILED), at: 'resolve' })
+      if (!live.current) return
+      // The NIN check's own answers (ninCheck.ts). A retry of the unchanged form sends the same key; a change renews it.
+      const problem = ninCheckProblem(caught)
+      setError({ text: problem?.text ?? safeError(caught, VERIFY_FAILED), at: 'resolve' })
+      if (problem?.outcome === 'held') ninHold.hold(problem.heldUntil)
+      if (problem?.outcome === 'details') {
+        resolveKey.current = crypto.randomUUID()
+        ninProblems.refuse([[FIELD.dob, NIN_DETAILS_FIELD], [FIELD.first, NIN_DETAILS_FIELD], [FIELD.last, NIN_DETAILS_FIELD]])
+      }
+      // A NIN QoreID has no record of (owner Q117): the number is marked, and is changed before a new request.
+      if (problem?.outcome === 'not_verified') {
+        resolveKey.current = crypto.randomUUID()
+        ninProblems.refuse([[FIELD.nin, NIN_NUMBER_FIELD]])
+      }
+    } finally { if (live.current) { setBusy(false); setResolving(false) } }
+  }
+
+  /**
+   * hid-system 0130 (owner Q106): register the patient without a NIN, whenever Identity takes one. Registered at once when
+   * nobody already registered could be the same person, otherwise sent for an approver's review; either way the case
+   * opens, as after a NIN check.
+   */
+  async function registerWithoutNin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!offersWithoutNin(capabilities) || busy) return
+    const formElement = event.currentTarget
+    const data = new FormData(formElement)
+    const text = (name: string) => String(data.get(name) ?? '')
+    const form: WithoutNinForm = {
+      firstName: text('firstName'), lastName: text('lastName'), dateOfBirth: text('dateOfBirth'), gender: text('gender'),
+      noNinReason: text('noNinReason'), desk: deskFormFrom(data),
+    }
+    setError(null); setMessage(''); withoutProblems.clear()
+    const problems = withoutNinProblems(form)
+    if (problems.length) { withoutProblems.refuse(problems.map(([field, problem]) => [withoutControlId(field), problem])); return }
+    const input = withoutNinInput(form)
+    const key = withoutKey.forInput(JSON.stringify([facilityId, input]))
+    const name = `${input.firstName} ${input.lastName}`
+    setBusy(true)
+    try {
+      const result = await staffApi.registerWithoutNin(facilityId, input, key)
+      if (!live.current) return
+      formElement.reset()
+      withoutKey.clear()
+      setCaseIdInput(result.caseId)
+      clearReview(); clearEnroll()
+      const said = result.outcome === 'registered' ? REGISTERED_WITHOUT_NIN : SENT_FOR_REVIEW
+      setMessage(said)
+      reloadListed()
+      try {
+        const detail = await staffApi.registrationCase(facilityId, result.caseId)
+        if (!live.current) return
+        remember(detail, name)
+        show({ kind: 'case', caseId: detail.caseId })
+      } catch {
+        if (!live.current) return
+        pendingNames.current.set(result.caseId, name)
+        setMessage(`${said} ${WITHOUT_NIN_RELOAD}`)
+        show({ kind: 'list' }, FIELD.caseId)
+      }
+    } catch (caught) {
+      if (!live.current) return
+      setError({ text: withoutNinErrorText(caught), at: 'without' })
+      const code = caught instanceof HidApiError ? caught.code : ''
+      // Identity's refusals that belong to one field are marked there too.
+      if (code === 'PHONE_REQUIRED') withoutProblems.refuse([[deskControlId(DESK_PREFIX, 'phone'), WITHOUT_NIN_PHONE_REQUIRED]])
+      if (code === 'NOT_A_CHILD') withoutProblems.refuse([[FIELD.reason, withoutNinErrorText(caught)]])
+      // The same key was used for other details: the next request gets a new one.
+      if (code === 'IDEMPOTENCY_KEY_REUSED') withoutKey.clear()
     } finally { if (live.current) setBusy(false) }
   }
 
@@ -269,12 +427,14 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
         ? await staffApi.approveNewRegistration(facilityId, registration, reason, key)
         : await staffApi.linkExistingRegistration(facilityId, registration, patientId, reason, key)
       if (!live.current) return
-      remember(result)
+      // The answer is laid over the case as it was read: a decision on a registration without a NIN answers without its
+      // possible matches (identity-api ReviewedWithoutNin), which the record still shows.
+      remember({ ...registration, ...result })
       setMessage(action === 'approve' ? APPROVED : LINKED)
       setFocusRequest({ ifLost: true })
       reviewKey.clear()
     } catch (caught) {
-      if (live.current) setError({ text: safeError(caught, REVIEW_FAILED), at: action })
+      if (live.current) setError({ text: reviewErrorText(caught), at: action })
     } finally { if (live.current) setBusy(false) }
   }
 
@@ -305,8 +465,73 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
       setMessage(ENROLLED)
       setFocusRequest({ ifLost: true })
     } catch (caught) {
-      if (live.current) setError({ text: safeError(caught, ENROLL_FAILED), at: 'enroll' })
+      if (live.current) setError({ text: enrollErrorText(caught), at: 'enroll' })
     } finally { if (live.current) setBusy(false) }
+  }
+
+  /** The hold Identity named for this patient and NIN, while it lasts; null for any other. */
+  function verifyHeld(patientId: string, nin: string | null) {
+    if (nin === null) return null
+    const signature = JSON.stringify([facilityId, patientId, nin])
+    const held = verifyHolds.current.get(signature)
+    if (held && held.until > Date.now()) return held
+    verifyHolds.current.delete(signature)
+    return null
+  }
+
+  /** As the NIN is typed: a NIN on hold keeps the button off, and says why; any other turns it on again. */
+  function verifyInput(event: FormEvent<HTMLFormElement>) {
+    const patientId = shown?.item.patient?.patientId
+    if (!patientId || busy) return
+    const held = verifyHeld(patientId, ninForLink(String(new FormData(event.currentTarget).get('nin') ?? '')))
+    if (held) { holdVerify(held.until); setError({ text: held.text, at: 'verifyNin' }); return }
+    // Another NIN: the button is on again, and the words about the held one go with its hold.
+    if (verifyHold.held) { holdVerify(null); setError(null) }
+  }
+
+  /**
+   * hid-system 0138 (ID-6, "Verify NIN later"): the NIN on the patient's slip, checked with QoreID and added to the
+   * registered patient's record. The number is cleared from the form as it is sent and never shown again. A retry is
+   * the user's own: a time Identity names only keeps the button off until then.
+   */
+  async function verifyNin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const patientId = shown?.item.patient?.patientId
+    if (!patientId || busy || verifyHold.held) return
+    const form = event.currentTarget
+    const nin = ninForLink(String(new FormData(form).get('nin') ?? ''))
+    setError(null); setMessage(''); clearVerify()
+    if (nin === null) { verifyProblems.refuse([[FIELD.verifyNin, NIN_REFUSED]]); return }
+    const signature = JSON.stringify([facilityId, patientId, nin])
+    form.reset()
+    // Still on hold (typed before the hold, or pasted): nothing is sent, and the words say why again.
+    const held = verifyHeld(patientId, nin)
+    if (held) { setError({ text: held.text, at: 'verifyNin' }); holdVerify(held.until); return }
+    const key = verifyKey.forInput(signature)
+    setBusy(true); setVerifying(true)
+    try {
+      const result = await staffApi.linkPatientNin(facilityId, patientId, nin, key)
+      if (!live.current) return
+      verifyKey.clear()
+      addNin(patientId)
+      // Identity's own message is never shown: the page says it in its own words, by outcome.
+      setMessage(result.outcome === 'already_linked' ? NIN_ALREADY_LINKED : NIN_LINKED)
+      // The form goes with the button that opened it: focus goes to the record's heading if it was in the form.
+      setFocusRequest({ ifLost: true })
+    } catch (caught) {
+      if (!live.current) return
+      const refused = verifyNinRefusal(caught)
+      setError({ text: refused.text, at: 'verifyNin' })
+      if (refused.field) verifyProblems.refuse([[FIELD.verifyNin, refused.field]])
+      if (refused.holdUntil !== null) {
+        verifyHolds.current.set(signature, { until: refused.holdUntil, text: refused.text })
+        holdVerify(refused.holdUntil)
+      }
+      if (refused.newKey) verifyKey.clear()
+      if (refused.verified) { addNin(patientId); setFocusRequest({ ifLost: true }) }
+      // NIN checks may have been switched off: whether to offer the form at all is read again.
+      if (refused.recheck && !capabilityLoading) void refreshCapabilities()
+    } finally { if (live.current) { setBusy(false); setVerifying(false) } }
   }
 
   const availability: Availability = {
@@ -314,28 +539,52 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
     refresh: () => { if (!capabilityLoading) void refreshCapabilities() },
   }
 
+  // Back to the list, focus goes to the case's row: in the registration list where it shows the case, else under "Find
+  // registration case".
+  const backTo = (visit: VisitCase) => {
+    const row = cases.list.kind === 'ready' ? cases.list.items.findIndex(item => item.caseId === visit.item.caseId) : -1
+    return row >= 0 ? listRowId(row) : visitRowId(visit.seq)
+  }
+
+  const list = (
+    <RegistrationList availability={availability} cases={cases} caseIdInput={caseIdInput} onCaseIdInput={setCaseIdInput} caseLoading={caseLoading}
+      busy={busy} problems={caseProblems} error={error?.at === 'find' ? error.text : ''} listError={error?.at === 'list' ? error.text : ''}
+      message={message} visits={visits}
+      onFind={() => { if (!caseLoading && !busy) void loadCase(caseIdInput, 'find') }}
+      onNew={() => go({ kind: 'new' })}
+      onOpen={visit => go({ kind: 'case', caseId: visit.item.caseId })}
+      onOpenListed={item => void openListed(item)} />
+  )
   let content
   if (view.kind === 'new') {
+    // The new registration opens in a side drawer over the list (owner, 18 Nov 2026); the case it makes opens as a page.
     content = (
-      <RegistrationNew availability={availability} busy={busy} problems={ninProblems} error={error?.at === 'resolve' ? error.text : ''}
-        onInput={() => { resolveKey.current = crypto.randomUUID() }} onSubmit={event => void resolve(event)} onBack={() => go({ kind: 'list' })} />
+      <>
+        {list}
+        <Drawer open size="lg" title={NEW_TITLE} titleRef={drawerTitle} onClose={() => { if (!busy) go({ kind: 'list' }) }}>
+          <div className="hid-route-drawer">
+            <RegistrationNew inDrawer availability={availability} busy={busy} problems={ninProblems} error={error?.at === 'resolve' ? error.text : ''}
+              stillChecking={stillChecking} held={ninHold.held}
+              onInput={() => { resolveKey.current = crypto.randomUUID(); ninHold.hold(null) }} onSubmit={event => void resolve(event)} onBack={() => go({ kind: 'list' })}
+              without={{ problems: withoutProblems, error: error?.at === 'without' ? error.text : '', onInput: () => {},
+                onSubmit: event => void registerWithoutNin(event) }} />
+          </div>
+        </Drawer>
+      </>
     )
   } else if (view.kind === 'case' && shown) {
     content = (
       <RegistrationRecord key={shown.item.caseId} visit={shown} canApprove={canApprove} busy={busy} caseLoading={caseLoading}
         message={message} error={error} reviewProblems={reviewProblems} enrollProblems={enrollProblems}
-        onBack={() => go({ kind: 'list' }, `registration-visit-${shown.seq}-open`)}
+        verify={{ availability, added: shown.item.patient ? ninAdded.has(shown.item.patient.patientId) : false, problems: verifyProblems,
+          held: verifyHold.held, stillChecking: verifyStillChecking, onInput: verifyInput, onSubmit: event => void verifyNin(event) }}
+        onBack={() => go({ kind: 'list' }, backTo(shown))}
+        onNew={() => go({ kind: 'new' })}
         onRefresh={() => { if (!caseLoading && !busy) void loadCase(shown.item.caseId, 'refresh') }}
         onReview={(event, action) => void review(event, action)} onEnroll={event => void enroll(event)} />
     )
   } else {
-    content = (
-      <RegistrationList availability={availability} caseIdInput={caseIdInput} onCaseIdInput={setCaseIdInput} caseLoading={caseLoading}
-        busy={busy} problems={caseProblems} error={error?.at === 'find' ? error.text : ''} message={message} visits={visits}
-        onFind={() => { if (!caseLoading && !busy) void loadCase(caseIdInput, 'find') }}
-        onNew={() => go({ kind: 'new' })}
-        onOpen={visit => go({ kind: 'case', caseId: visit.item.caseId })} />
-    )
+    content = list
   }
 
   return (

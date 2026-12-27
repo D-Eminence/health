@@ -4,7 +4,7 @@ import { fallbackMessageForStatus, HidApiError, PLAIN } from '@hid/http'
 import type { PharmacyWorkItem } from '../../../../staff/api'
 import { Pharmacy } from '../../../../ehr-blue/departments/pharmacy/Pharmacy'
 import { MODULE_NOT_IN_SERVICE } from '../../../../ehr-blue/departments/parts/errors'
-import { pharmacyPage } from '../../../../ehr-blue/departments/pharmacy/page'
+import { FIELDS_REFUSED } from '../../../../staff/fieldProblem'
 import { DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 import { SAID_TRY_SHORTLY, SAID_UNAVAILABLE } from '../../../said'
 import {
@@ -48,15 +48,17 @@ const DISPENSING_VERSION_CONFLICT = 'Reversal must bind to the exact dispensing 
 const REASON = 'Full course dispensed at counter'
 /** What a failed dispensing or reversal says, as today's portal does: never the server's words. */
 const ACTION_FAILED = 'Pharmacy action could not be recorded.'
-/** The design's line under a failure that pressing the same button again can mend. */
+/** The blue design's line under a failure, dropped for classic's words (parity row 11b): never shown. */
 const RETRY_LINE = 'Fix what’s marked, or try again with the same button. Nothing is saved until it says so.'
-/** The refusals pressing again can't mend, each said in the page's own words with what to do instead. */
-const ROLE_CANNOT_DISPENSE = 'Your role at this facility doesn’t include dispensing medicines. Ask your facility administrator.'
-const ROLE_CANNOT_REVERSE = 'Your role at this facility doesn’t include reversing a dispensing. Ask your facility administrator.'
-const ALREADY_DISPENSED = 'This prescription is already recorded as dispensed. Go back to Prescriptions and refresh the list before you '
-  + 'hand anything over.'
-const CHANGED_SINCE_OPENED = 'This prescription changed after you opened it, and it may already be dispensed. Go back to Prescriptions, '
-  + 'refresh the list and open it again before you hand anything over.'
+/** Classic's words for a prescription changed meanwhile (errorText: the words every page shares for a conflict). */
+const CHANGED = PLAIN.changed
+/**
+ * Classic's words for a dispensing or reversal refused for the role (errorText: the words every page shares for no access
+ * at a facility), never a sentence of the blue page's own (parity row 11b).
+ */
+const NO_ACCESS = PLAIN.noAccessFacility
+/** The blue page's own sentences for three failures, dropped for classic's words (parity row 11b): never shown. */
+const BLUE_ONLY = [/Your role at this facility doesn’t include/, /already recorded as dispensed/, /took too long to answer/]
 /** A cream prescribed with no dose and no unit, as classic and the EHR allow; accepted after Amoxicillin. */
 const CREAM: PharmacyWorkItem = { ...accepted, id: 'f6a7b8c9-work-item-6', acceptedAt: '2026-10-08T10:00:00.000Z',
   medication: { display: 'Hydrocortisone 1% cream' }, doseQuantity: null, doseUnit: null, routeCode: 'topical',
@@ -103,12 +105,10 @@ function dispenseWith(values: { quantity?: string; unit?: string; reason?: strin
   return form
 }
 
-/** Opens Reverse dispensing, gives its reason and sends it (the confirm sheet then asks). */
+/** Gives Reverse dispensing its reason and sends it (the confirm sheet then asks). */
 function reverse(reason: string) {
-  const toggle = within(otherActions()).queryByRole('button', { name: 'Reverse dispensing', expanded: false })
-  if (toggle) fireEvent.click(toggle)
   const form = screen.getByRole('form', { name: 'Reverse dispensing' })
-  fireEvent.change(within(form).getByRole('textbox', { name: 'Reason' }), { target: { value: reason } })
+  fireEvent.change(within(form).getByRole('textbox', { name: 'Reversal reason' }), { target: { value: reason } })
   fireEvent.click(within(form).getByRole('button', { name: 'Reverse dispensing' }))
   return form
 }
@@ -202,21 +202,24 @@ describe('the dispensing reason', () => {
     await waitFor(() => expect(recorded()).toBe('Dispensing recorded.'))
   })
 
+  // Classic's words (Operations.tsx PharmacyAction, errorText): the words every page shares for the status, else
+  // "Pharmacy action could not be recorded.", with no retry line (parity row 11b).
   it.each([
     ['the server’s own words', serverError(500, 'INTERNAL_ERROR', 'Dispensing store write failed on replica 3'),
-      ['Dispensing store write failed', 'INTERNAL_ERROR']],
+      ['Dispensing store write failed', 'INTERNAL_ERROR'], PLAIN.unavailable],
     ['the fields a 400 refused', serverError(400, 'VALIDATION_FAILED', 'Request validation failed',
       [{ field: 'quantityUnit', messages: ['quantityUnit must be shorter than or equal to 80 characters'] }]),
-    ['Request validation failed', 'VALIDATION_FAILED', 'Quantity unit', 'quantityUnit']],
-    ['a raw error’s words', new Error('Failed to fetch'), ['Failed to fetch']],
-    ['no message at all', { status: 0 }, []],
-  ])('says “Pharmacy action could not be recorded.” for a failure with %s, never the server’s words', async (_case, caught, unsaid) => {
+    ['Request validation failed', 'VALIDATION_FAILED', 'Quantity unit', 'quantityUnit'], FIELDS_REFUSED],
+    ['too many tries', serverError(429, 'RATE_LIMITED', 'Rate limit exceeded for bucket pharmacy'), ['Rate limit exceeded', 'RATE_LIMITED'], PLAIN.tooMany],
+    ['a raw error’s words', new Error('Failed to fetch'), ['Failed to fetch'], ACTION_FAILED],
+    ['no message at all', { status: 0 }, [], ACTION_FAILED],
+  ])('says classic’s words for a failure with %s, never the server’s words', async (_case, caught, unsaid, text) => {
     api.dispense.mockRejectedValueOnce(caught)
     await openRecord(AMOXICILLIN)
     const form = dispenseWith({ quantity: '21', reason: REASON })
     await confirmPatient('Dispense')
-    expect((await within(form).findByRole('alert')).textContent).toBe(ACTION_FAILED)
-    expect(within(form).getByText(RETRY_LINE)).toBeTruthy()
+    expect((await within(form).findByRole('alert')).textContent).toBe(text)
+    expect(within(form).queryByText(RETRY_LINE)).toBeNull()
     for (const words of unsaid) expect(document.body.textContent).not.toContain(words)
   })
 })
@@ -231,8 +234,8 @@ describe('Dispense', () => {
     // Nothing is sent before the patient is confirmed.
     const sheet = await screen.findByRole('dialog', { name: 'Confirm the patient' })
     expect(api.dispense).not.toHaveBeenCalled()
-    expect(within(sheet).getByRole('region', { name: 'Patient: Patient ••••6f8a10' })).toBeTruthy()
-    expect(within(sheet).getByText(`Dispense 21 capsule of ${AMOXICILLIN} to Patient ••••6f8a10?`)).toBeTruthy()
+    expect(within(sheet).getByRole('region', { name: 'Patient: Patient (name not shown)' })).toBeTruthy()
+    expect(within(sheet).getByText(`Dispense 21 capsule of ${AMOXICILLIN} to Patient (name not shown)?`)).toBeTruthy()
     expect(within(sheet).getByText('If this was a mistake, you can reverse the dispensing afterwards.')).toBeTruthy()
     await confirmPatient('Dispense')
     expect(api.dispense).toHaveBeenCalledTimes(1)
@@ -253,7 +256,7 @@ describe('Dispense', () => {
     const handed = done.nextElementSibling as HTMLElement
     // The quantity and its unit are drawn apart (kasuwa Value), then what and to whom.
     expect([within(handed).getByText('21').textContent, within(handed).getByText('capsule').textContent]).toEqual(['21', 'capsule'])
-    expect(handed.textContent).toMatch(new RegExp(`of ${AMOXICILLIN} handed to Patient ••••6f8a10\\.$`))
+    expect(handed.textContent).toMatch(new RegExp(`of ${AMOXICILLIN} handed to Patient \\(name not shown\\)\\.$`))
     expect(screen.queryByRole('form')).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
     await waitFor(() => expect(document.activeElement).toBe(done))
@@ -362,11 +365,12 @@ describe('Dispense', () => {
   })
 
   it.each([
-    [403, 'PHARMACY_ACCESS_DENIED', ACCESS_DENIED, ROLE_CANNOT_DISPENSE],
+    // Classic's words (Operations.tsx PharmacyAction, errorText), not the blue page's own (parity row 11b).
+    [403, 'PHARMACY_ACCESS_DENIED', ACCESS_DENIED, NO_ACCESS],
     [409, 'PHARMACY_WORK_ITEM_ALREADY_DISPENSED', 'A full dispensing is already recorded for this work item; partial dispensing is not supported',
-      ALREADY_DISPENSED],
-    [412, 'PHARMACY_WORK_ITEM_VERSION_CONFLICT', WORK_ITEM_VERSION_CONFLICT, CHANGED_SINCE_OPENED],
-  ])('says a %i refusal in plain words with what to do instead, never “try again with the same button”, and keeps the form', async (status, code, detail, text) => {
+      ACTION_FAILED],
+    [412, 'PHARMACY_WORK_ITEM_VERSION_CONFLICT', WORK_ITEM_VERSION_CONFLICT, CHANGED],
+  ])('says a %i refusal in plain words, with no retry line, and keeps the form', async (status, code, detail, text) => {
     api.dispense.mockRejectedValueOnce(serverError(status, code, detail))
     await openRecord(AMOXICILLIN)
     const form = dispenseWith({ quantity: '21', reason: REASON })
@@ -374,7 +378,6 @@ describe('Dispense', () => {
     expect((await within(form).findByRole('alert')).textContent).toBe(text)
     expect(document.body.textContent).not.toContain(detail)
     expect(document.body.textContent).not.toContain(code)
-    // Pressing again can't mend these, so the retry line would mislead.
     expect(within(form).queryByText(RETRY_LINE)).toBeNull()
     expect(recorded()).toBe('')
     expect(recordStatus()).toBe('To dispense')
@@ -385,25 +388,23 @@ describe('Dispense', () => {
 
   it.each([
     ['work paused between facilities', serverError(423, 'CROSS_FACILITY_ORDERS_UNAVAILABLE', 'Paused'),
-      'Health ID has paused work on orders from other facilities. Try again later.', true],
+      'Health ID has paused work on orders from other facilities. Try again later.'],
     ['a closed order', serverError(409, 'ORDER_ROUTE_CLOSED', 'Closed'),
-      'This order from another facility is closed: it was cancelled, or its time for work has ended, so nothing more can be recorded on it. Refresh the list.', false],
-    ['a workspace not in service', serverError(404, 'API_ROUTE_NOT_FOUND', 'Route not found'), MODULE_NOT_IN_SERVICE, false],
-    ['a fault between services', serverError(503, 'PHARMACY_SERVICE_AUTH_UNAVAILABLE', 'Upstream workload identity refused'), SAID_TRY_SHORTLY, true],
-    // The HTTP client's own failures, built as it builds them, said in the page's words.
-    ['no connection', new HidApiError(0, PLAIN.network, { code: 'NETWORK_ERROR' }),
-      'We couldn’t reach Health ID. Check your internet connection and try again.', true],
-    ['no answer in time', new HidApiError(408, fallbackMessageForStatus(408), { code: 'REQUEST_TIMEOUT' }),
-      'Health ID took too long to answer, so this may already be recorded. Go back to Prescriptions and refresh the list to check before you try again.', false],
-    ['an ended session', serverError(401, 'AUTHENTICATION_REQUIRED', 'Session revoked by policy'),
-      'Your session has ended. Sign in again to continue.', false],
-  ])('says a failure with %s plainly, with the retry line only where pressing again can help', async (_case, caught, text, retry) => {
+      'This order from another facility is closed: it was cancelled, or its time for work has ended, so nothing more can be recorded on it. Refresh the list.'],
+    ['a workspace not in service', serverError(404, 'API_ROUTE_NOT_FOUND', 'Route not found'), MODULE_NOT_IN_SERVICE],
+    ['a fault between services', serverError(503, 'PHARMACY_SERVICE_AUTH_UNAVAILABLE', 'Upstream workload identity refused'), SAID_TRY_SHORTLY],
+    // The HTTP client's own failures, built as it builds them: classic's words for no connection.
+    ['no connection', new HidApiError(0, PLAIN.network, { code: 'NETWORK_ERROR' }), PLAIN.network],
+    // Classic's words for no answer in time (parity row 11b).
+    ['no answer in time', new HidApiError(408, fallbackMessageForStatus(408), { code: 'REQUEST_TIMEOUT' }), PLAIN.timeout],
+    ['an ended session', serverError(401, 'AUTHENTICATION_REQUIRED', 'Session revoked by policy'), PLAIN.signedOut],
+  ])('says a failure with %s plainly, with no retry line', async (_case, caught, text) => {
     api.dispense.mockRejectedValueOnce(caught)
     await openRecord(AMOXICILLIN)
     const form = dispenseWith({ quantity: '21', reason: REASON })
     await confirmPatient('Dispense')
     expect((await within(form).findByRole('alert')).textContent).toBe(text)
-    expect(within(form).queryByText(RETRY_LINE) !== null).toBe(retry)
+    expect(within(form).queryByText(RETRY_LINE)).toBeNull()
     // Never the server's words or the code, nor the client's sentence for the status where the page has its own.
     if (caught.detail !== null) expect(document.body.textContent).not.toContain(caught.detail)
     if (caught.message !== text) expect(document.body.textContent).not.toContain(caught.message)
@@ -417,7 +418,7 @@ describe('Dispense', () => {
     dispenseWith({ quantity: '21', reason: REASON })
     await confirmPatient('Dispense')
     const said = await screen.findByRole('alert')
-    expect(said.textContent).toBe('Not dispensableThis prescription is no longer active as Pharmacy accepted it, or it could not be checked. '
+    expect(said.textContent).toBe('Not dispensableThis prescription is no longer active as Pharmacy received it, or it could not be checked. '
       + 'A new prescription and handoff are needed.')
     expect(recordStatus()).toBe('Not dispensable')
     expect(screen.queryByRole('form')).toBeNull()
@@ -443,10 +444,10 @@ describe('Dispense', () => {
     await confirmPatient('Dispense')
     await screen.findByRole('alert')
     fireEvent.click(back())
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh work' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: AMOXICILLIN })).toBeNull())
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' }).getAttribute('aria-busy')).toBeNull())
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh work' }).getAttribute('aria-busy')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh work' }))
     await screen.findByRole('button', { name: AMOXICILLIN })
     expect(within(row(AMOXICILLIN)).getByText('To dispense')).toBeTruthy()
   })
@@ -460,11 +461,11 @@ describe('Dispense', () => {
     await openRecord(AMOXICILLIN)
     const form = dispenseWith({ quantity: '21', reason: REASON })
     await confirmPatient('Dispense')
-    expect((await within(form).findByRole('alert')).textContent).toBe(CHANGED_SINCE_OPENED)
+    expect((await within(form).findByRole('alert')).textContent).toBe(CHANGED)
     expect(within(form).queryByText(RETRY_LINE)).toBeNull()
     // The picking view has no refresh of its own: back to the queue, read it again, and open the prescription again.
     fireEvent.click(back())
-    const refresh = screen.getByRole('button', { name: 'Refresh' })
+    const refresh = screen.getByRole('button', { name: 'Refresh work' })
     fireEvent.click(refresh)
     await waitFor(() => expect(refresh.getAttribute('aria-busy')).toBeNull())
     expect(api.pharmacyWorkItems).toHaveBeenCalledTimes(2)
@@ -484,7 +485,7 @@ describe('Dispense', () => {
     await confirmPatient('Dispense')
     await waitFor(() => expect(recorded()).toBe('Dispensing recorded.'))
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toContain('Couldn’t refresh prescriptions')
+    expect(alert.textContent).not.toContain('Couldn’t refresh prescriptions')
     expect(alert.textContent).toContain(`${SAID_UNAVAILABLE} What is shown may be out of date.`)
     expect(document.body.textContent).not.toContain('Pharmacy work is temporarily unavailable.')
     expect(document.body.textContent).not.toContain('PHARMACY_SERVICE_UNAVAILABLE')
@@ -498,7 +499,7 @@ describe('Dispense', () => {
       .mockResolvedValueOnce({ items: [nowDispensed] })
     renderDept(<><Pharmacy /><Where /></>, { route: PRESCRIPTIONS })
     await screen.findByRole('button', { name: AMOXICILLIN })
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh work' }))
     fireEvent.click(screen.getByRole('button', { name: AMOXICILLIN }))
     dispenseWith({ quantity: '21', reason: REASON })
     await confirmPatient('Dispense')
@@ -522,13 +523,13 @@ describe('Dispense', () => {
 describe('Reverse dispensing', () => {
   beforeEach(() => { working([READ, DISPENSING_READ, REVERSE]) })
 
-  it('is offered only on a dispensing still in effect, under Other actions', async () => {
+  it('is offered only on a dispensing still in effect, under Other actions, as classic’s form with no button to open it', async () => {
     await openRecord(METFORMIN)
-    const toggle = within(otherActions()).getByRole('button', { name: 'Reverse dispensing', expanded: false })
-    fireEvent.click(toggle)
-    expect(toggle.getAttribute('aria-controls')).toBe(screen.getByRole('form', { name: 'Reverse dispensing' }).id)
-    fireEvent.click(toggle)
-    expect(screen.queryByRole('form')).toBeNull()
+    // Classic's inline form (Operations.tsx PharmacyAction; parity 3.3-70): its reason and its one button, nothing to open first.
+    const form = within(otherActions()).getByRole('form', { name: 'Reverse dispensing' })
+    expect(within(form).getByRole('textbox', { name: 'Reversal reason' })).toBeTruthy()
+    expect(within(otherActions()).getAllByRole('button').map(button => button.textContent)).toEqual(['Reverse dispensing'])
+    expect(within(otherActions()).queryByRole('button', { expanded: false })).toBeNull()
     fireEvent.click(back())
     for (const name of [AMOXICILLIN, SALBUTAMOL]) {
       fireEvent.click(screen.getByRole('button', { name }))
@@ -545,14 +546,17 @@ describe('Reverse dispensing', () => {
     await openRecord(METFORMIN)
     const form = reverse('  Medication returned unopened by the patient  ')
     const sheet = await screen.findByRole('dialog', { name: 'Confirm the patient' })
-    expect(within(sheet).getByText(`Reverse the dispensing of ${METFORMIN} for Patient ••••a9b3c4?`)).toBeTruthy()
+    expect(within(sheet).getByText(`Reverse the dispensing of ${METFORMIN} for Patient (name not shown)?`)).toBeTruthy()
+    // A reversal corrects the record only: no stock goes back unless the pharmacist counts it back.
+    expect(within(sheet).getByText(/The stock count does not change: if the medicine came back to the shelf, correct the count on the Stock page\./)).toBeTruthy()
     expect(api.dispensing).not.toHaveBeenCalled()
     await confirmPatient('Reverse dispensing')
     await waitFor(() => expect(api.reverseDispensing).toHaveBeenCalledTimes(1))
     expect(api.dispensing).toHaveBeenCalledWith(DEMO_PHARMACY_ID, 'dispensing-2')
     expect(api.reverseDispensing).toHaveBeenCalledWith(DEMO_PHARMACY_ID, 'dispensing-2', 5, 'Medication returned unopened by the patient')
     expect(api.dispensing.mock.invocationCallOrder[0]).toBeLessThan(api.reverseDispensing.mock.invocationCallOrder[0] ?? -1)
-    expect(within(form).getByRole('button', { name: 'Saving…' }).getAttribute('aria-busy')).toBe('true')
+    // Classic's busy word (Operations.tsx PharmacyAction; parity row 3.3-70).
+    expect(within(form).getByRole('button', { name: 'Recording…' }).getAttribute('aria-busy')).toBe('true')
     await act(async () => { reversing.resolve({ id: 'reversal-1' }) })
     await waitFor(() => expect(recorded()).toBe('Dispensing reversal recorded.'))
     await waitFor(() => expect(recordStatus()).toBe('Reversed'))
@@ -578,11 +582,10 @@ describe('Reverse dispensing', () => {
     await openRecord(METFORMIN)
     const form = reverse(reason)
     await confirmPatient('Reverse dispensing')
-    expect((await within(form).findByRole('alert')).textContent).toBe(ACTION_FAILED)
+    expect((await within(form).findByRole('alert')).textContent).toBe(CHANGED)
     expect(document.body.textContent).not.toContain(DISPENSING_VERSION_CONFLICT)
     expect(document.body.textContent).not.toContain('PHARMACY_DISPENSING_VERSION_CONFLICT')
-    // Here the same button does mend it, so the retry line stays.
-    expect(within(form).getByText(RETRY_LINE)).toBeTruthy()
+    expect(within(form).queryByText(RETRY_LINE)).toBeNull()
     fireEvent.click(within(form).getByRole('button', { name: 'Reverse dispensing' }))
     await confirmPatient('Reverse dispensing')
     await waitFor(() => expect(recorded()).toBe('Dispensing reversal recorded.'))
@@ -593,15 +596,17 @@ describe('Reverse dispensing', () => {
   it('refuses a reason under 8 characters at its field and reads nothing', async () => {
     await openRecord(METFORMIN)
     const form = reverse('   Recall   ')
-    expect(refusal(within(form).getByRole('textbox', { name: 'Reason' }))).toBe('Enter a reason of at least 8 characters.')
+    expect(refusal(within(form).getByRole('textbox', { name: 'Reversal reason' }))).toBe('Enter a reason of at least 8 characters.')
+    // Classic's field (Operations.tsx PharmacyAction): "Reversal reason", with no hint of the blue page's own (parity row 3.3-70).
+    expect(within(form).queryByText('Why the dispensing is being reversed, for the record.')).toBeNull()
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(api.dispensing).not.toHaveBeenCalled()
     expect(api.reverseDispensing).not.toHaveBeenCalled()
   })
 
   it.each([
-    [403, 'PHARMACY_ACCESS_DENIED', ACCESS_DENIED, ROLE_CANNOT_REVERSE],
-    [404, 'PHARMACY_DISPENSING_NOT_FOUND', 'Dispensing was not found', ACTION_FAILED],
+    [403, 'PHARMACY_ACCESS_DENIED', ACCESS_DENIED, NO_ACCESS],
+    [404, 'PHARMACY_DISPENSING_NOT_FOUND', 'Dispensing was not found', PLAIN.notFound],
   ])('does not reverse when the dispensing can’t be read (%i)', async (status, code, detail, text) => {
     api.dispensing.mockRejectedValueOnce(serverError(status, code, detail))
     await openRecord(METFORMIN)
@@ -635,7 +640,7 @@ describe('Reverse dispensing', () => {
     await within(otherActions()).findByRole('button', { name: 'Reverse dispensing' })
     const reversal = reverse('Dispensed against the wrong prescription')
     await confirmPatient('Reverse dispensing')
-    expect((await within(reversal).findByRole('alert')).textContent).toBe(ROLE_CANNOT_REVERSE)
+    expect((await within(reversal).findByRole('alert')).textContent).toBe(NO_ACCESS)
     expect(within(reversal).queryByText(RETRY_LINE)).toBeNull()
     expect(recorded()).toBe('')
     expect(api.reverseDispensing).toHaveBeenCalledWith(DEMO_PHARMACY_ID, 'dispensing-9', 1, 'Dispensed against the wrong prescription')
@@ -645,17 +650,17 @@ describe('Reverse dispensing', () => {
     working(ALL)
     api.pharmacyWorkItems.mockResolvedValue({ items: [accepted, dispensed] })
     await openRecord(METFORMIN)
-    fireEvent.click(within(otherActions()).getByRole('button', { name: 'Reverse dispensing', expanded: false }))
     expect(screen.getAllByRole('form').map(form => form.getAttribute('aria-label'))).toEqual(['Reverse dispensing'])
   })
 })
 
 /**
- * A dispensing or reversal refused for the role says Pharmacy's own refusal (pharmacy/page.tsx PharmacyUnavailable),
- * with the work refused in it: everyone is told to ask the facility administrator, except the administrator of a facility
- * that signed itself up, who is that administrator. Never the server's words, and never the retry line.
+ * A dispensing or reversal refused for the role says what classic's PharmacyAction says (errorText with "Pharmacy action
+ * could not be recorded."): the words every page shares for no access at a facility, for every member, the administrator
+ * of a facility that signed itself up included. Never the server's words, the blue page's own sentence, or the retry line
+ * (parity row 11b).
  */
-describe('a refusal for the role, in the words of Pharmacy’s own refusal', () => {
+describe('a refusal for the role, in classic’s words', () => {
   const MANAGES_STAFF = 'workforce.manage'
   afterEach(() => { vi.unstubAllEnvs() })
 
@@ -682,59 +687,33 @@ describe('a refusal for the role, in the words of Pharmacy’s own refusal', () 
     return form
   }
 
-  async function said(form: HTMLElement, text: string) {
-    expect((await within(form).findByRole('alert')).textContent).toBe(text)
+  async function said(form: HTMLElement) {
+    expect((await within(form).findByRole('alert')).textContent).toBe(NO_ACCESS)
     expect(within(form).queryByText(RETRY_LINE)).toBeNull()
     expect(document.body.textContent).not.toContain(ACCESS_DENIED)
     expect(document.body.textContent).not.toMatch(/PHARMACY_ACCESS_DENIED|permission|pharmacy\.\w|workforce/)
+    for (const words of BLUE_ONLY) expect(document.body.textContent).not.toMatch(words)
   }
 
-  it.each([
-    ['dispensing', refusedDispensing, 'dispensing medicines'],
-    ['a reversal', refusedReversal, 'reversing a dispensing'],
-  ])('tells the administrator of a pharmacy Health ID support has checked the step that is theirs when %s is refused', async (_case, refused, work) => {
-    selfSignedUp('reviewed', 'pharmacy', [...ALL, MANAGES_STAFF])
-    const form = await refused()
-    await said(form, `Your role at this facility doesn’t include ${work}. Add a pharmacist on the Staff page.`)
-    expect(document.body.textContent).not.toMatch(/Ask your facility administrator/)
-  })
-
-  it('gives the administrator of a facility that will not get Pharmacy no step, rather than asking themselves', async () => {
-    selfSignedUp('reviewed', 'other', [...ALL, MANAGES_STAFF])
-    await said(await refusedDispensing(), 'Your role at this facility doesn’t include dispensing medicines.')
-    expect(document.body.textContent).not.toMatch(/Ask your facility administrator|Add a pharmacist/)
-  })
-
-  it('says Pharmacy opens after the check while Health ID support checks a facility that will get it', async () => {
-    selfSignedUp('pending', 'pharmacy', [...ALL, MANAGES_STAFF])
-    await said(await refusedReversal(), 'Pharmacy opens once Health ID support has checked your facility.')
-  })
-
-  it.each([
+  const members: [string, () => void][] = [
+    ['the administrator of a checked pharmacy', () => selfSignedUp('reviewed', 'pharmacy', [...ALL, MANAGES_STAFF])],
+    ['the administrator of a facility that will not get Pharmacy', () => selfSignedUp('reviewed', 'other', [...ALL, MANAGES_STAFF])],
+    ['the administrator while Health ID support checks the facility', () => selfSignedUp('pending', 'pharmacy', [...ALL, MANAGES_STAFF])],
     ['anyone else at a checked pharmacy', () => selfSignedUp('reviewed', 'pharmacy', ALL, ['pharmacist'])],
     ['the administrator of a facility Health ID support manages', () => {
       vi.stubEnv('VITE_HID_BACKEND_CONTRACT', 'novu-v1')
       working([...ALL, MANAGES_STAFF])
     }],
-    ['a facility administrator on today’s backend, which has no self sign-up', () => {
+    ['a facility administrator on today’s backend', () => {
       session.facility = fakeFacility([...ALL, MANAGES_STAFF], { id: DEMO_PHARMACY_ID, name: 'Demo Pharmacy', roles: ['org_admin'],
         selfService: { review: 'reviewed', organizationType: 'pharmacy' } })
     }],
-  ])('still tells %s to ask the facility administrator', async (_case, member) => {
-    member()
-    await said(await refusedDispensing(), ROLE_CANNOT_DISPENSE)
-  })
-
-  it.each([
-    ['the administrator of a checked pharmacy', () => selfSignedUp('reviewed', 'pharmacy', [...ALL, MANAGES_STAFF])],
-    ['anyone else there', () => selfSignedUp('reviewed', 'pharmacy', ALL, ['pharmacist'])],
-  ])('says word for word what Pharmacy’s own refusal says to %s, with the work refused', async (_case, member) => {
-    member()
-    const page = renderDept(<>{pharmacyPage.refusal}</>)
-    const refusalText = screen.getByText(/^Your role at this facility doesn’t include pharmacy work\./).textContent ?? ''
-    page.unmount()
-    await said(await refusedDispensing(), refusalText.replace('pharmacy work', 'dispensing medicines'))
-  })
+  ]
+  it.each(members.flatMap(([who, member]) => [[who, 'a dispensing', member, refusedDispensing], [who, 'a reversal', member, refusedReversal]] as const))(
+    'says classic’s words to %s when %s is refused', async (_who, _work, member, refused) => {
+      member()
+      await said(await refused())
+    })
 })
 
 describe('while a dispensing or reversal is sent', () => {
@@ -752,7 +731,7 @@ describe('while a dispensing or reversal is sent', () => {
     expect(screen.getByRole('heading', { level: 1, name: AMOXICILLIN })).toBeTruthy()
     expect(document.activeElement).toBe(way)
     await act(async () => { recording.reject(serverError(403, 'PHARMACY_ACCESS_DENIED', ACCESS_DENIED)) })
-    expect((await within(screen.getByRole('form', { name: 'Dispense' })).findByRole('alert')).textContent).toBe(ROLE_CANNOT_DISPENSE)
+    expect((await within(screen.getByRole('form', { name: 'Dispense' })).findByRole('alert')).textContent).toBe(NO_ACCESS)
     expect(way.getAttribute('aria-disabled')).toBeNull()
     fireEvent.click(way)
     expect(await screen.findByRole('heading', { level: 1, name: 'Prescriptions' })).toBeTruthy()

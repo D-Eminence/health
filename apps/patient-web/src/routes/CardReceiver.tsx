@@ -1,3 +1,4 @@
+import { formatDate } from '@hid/ui/display'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Clock, Eye, FileText, Lock, Mail, NotebookPen, Stethoscope, UserRound } from 'lucide-react'
 import { isHidApiError } from '@hid/http'
@@ -332,11 +333,6 @@ const IMPORTED_LABELS: Readonly<Record<(typeof IMPORTED_HEALTH_FIELDS)[number], 
 const ENTRY_KINDS: Readonly<Record<string, string>> = {
   visit: 'Visit', test: 'Test result', medicine: 'Medicine', diagnosis: 'Diagnosis', vaccination: 'Vaccination', other: 'Other',
 }
-const day = (iso: string | null | undefined) => {
-  if (!iso) return ''
-  const parsed = new Date(iso)
-  return Number.isNaN(parsed.getTime()) ? '' : new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' }).format(parsed)
-}
 
 function Section({ title, icon, children }: { title: string; icon: Icon; children: ReactNode }) {
   return <Card><CardHeader as="h2" title={title} icon={icon} iconTone="brand" />{children}</Card>
@@ -358,7 +354,7 @@ export function CardShareView({ view, records, recordsFailed = false, headingRef
   const withRecords = view.scope === 'card_and_records'
   const facts: Array<[string, string, Icon]> = [
     ['Shared by', first, UserRound], ['Access', 'Read only', Lock], ['Shows', cardShareScopeLabel(view.scope), Eye],
-    ['Until', day(view.expiresAt), Clock], ['Each open', `${first} is told`, Mail],
+    ['Until', formatDate(view.expiresAt), Clock], ['Each open', `${first} is told`, Mail],
   ]
   return <div className="min-h-svh bg-canvas">
     <header className="border-b border-line bg-surface">
@@ -399,11 +395,11 @@ function CardRecordSections({ records }: { records: CardRecords }) {
     <Section title="Visits" icon={Stethoscope}>{records.encounters.length === 0 ? <None>No visits yet.</None>
       : <ul className="m-0 list-none divide-y divide-line p-0">{records.encounters.map(visit => <li key={visit.id} className="px-5 py-3">
         <p className="m-0 text-sm font-medium text-ink">{visitClassLabel(visit.encounterType)}</p>
-        <p className="m-0 text-[13px] text-ink-3">{[visitStatusLabel(visit.status), day(visit.startedAt)].filter(Boolean).join(' · ')}</p></li>)}</ul>}</Section>
+        <p className="m-0 text-[13px] text-ink-3">{[visitStatusLabel(visit.status), formatDate(visit.startedAt)].filter(Boolean).join(' · ')}</p></li>)}</ul>}</Section>
     <Section title="Clinical notes" icon={NotebookPen}>{records.notes.length === 0 ? <None>No signed notes yet.</None>
       : <ul className="m-0 list-none divide-y divide-line p-0">{records.notes.map(note => <li key={note.id} className="px-5 py-3">
         <p className="m-0 text-sm font-medium text-ink">{note.title || 'Note'}</p>
-        <p className="m-0 text-[13px] text-ink-3">{day(note.signedAt)}</p>
+        <p className="m-0 text-[13px] text-ink-3">{formatDate(note.signedAt)}</p>
         <p className="m-0 mt-1 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere] text-ink-2">{note.content}</p></li>)}</ul>}</Section>
     {records.importedRecords.length > 0 && <Card className="p-5"><ImportedHistory records={records.importedRecords} limit={records.limit} /></Card>}
     <Section title="Health information they entered" icon={UserRound}>{!health ? <None>They haven’t entered any.</None>
@@ -420,7 +416,7 @@ function CardRecordSections({ records }: { records: CardRecords }) {
       {records.patientEntries.length === 0 ? <None>They haven’t added any.</None>
         : <ul className="m-0 list-none divide-y divide-line p-0">{records.patientEntries.map(entry => <li key={entry.id} className="px-5 py-3">
           <p className="m-0 text-sm font-medium [overflow-wrap:anywhere] text-ink">{entry.title}</p>
-          <p className="m-0 text-[13px] text-ink-3">{[ENTRY_KINDS[entry.kind] ?? 'Other', entry.facilityName, day(entry.occurredOn)].filter(Boolean).join(' · ')}</p>
+          <p className="m-0 text-[13px] text-ink-3">{[ENTRY_KINDS[entry.kind] ?? 'Other', entry.facilityName, formatDate(entry.occurredOn)].filter(Boolean).join(' · ')}</p>
           {entry.notes && <p className="m-0 mt-1 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere] text-ink-2">{entry.notes}</p>}
           {entry.documents.length > 0 && <ul className="m-0 mt-1 list-none p-0">{entry.documents.map(document => <li key={document.id}
             className="text-[13px] [overflow-wrap:anywhere] text-ink-3">{document.fileName}</li>)}</ul>}

@@ -106,18 +106,17 @@ async function vitalsCard() {
 }
 
 describe('Consultation record: Vitals card', () => {
-  it('shows each vital with its values and units, its status and when it was recorded, reading the vitals once', async () => {
+  it('row 3: titles each vital as classic ("Vitals recorded"), with classic’s one-line summary and when it was recorded, no status badge, reading the vitals once', async () => {
     const card = await openEncounter()
-    const link = await card.findByRole('link', { name: `Vitals · ${formatWhen(VITAL.createdAt)}` })
+    const link = await card.findByRole('link', { name: 'Vitals recorded' })
     expect(link.getAttribute('href')).toBe(`/provider/triage/${ENCOUNTER_ID}~vital-1`)
     const row = link.closest('li') as HTMLElement
-    expect(within(row).getByText('120/80')).toBeTruthy()
-    expect(within(row).getByText('mmHg')).toBeTruthy()
-    expect(within(row).getByText('bpm')).toBeTruthy()
-    expect(within(row).getByText('36.6')).toBeTruthy()
-    expect(within(row).getByText('97.5')).toBeTruthy()
-    expect(within(row).getByText('Final')).toBeTruthy()
+    // Classic's vitalSummary (staff/routes/Clinical.tsx:403-413), values without padded decimals (QA, 1 Dec 2026).
+    expect(within(row).getByText('BP 120/80 mmHg · 36.6 °C · 80 bpm · SpO₂ 97.5%')).toBeTruthy()
+    // Classic's row has a badge only for vitals entered in error (Clinical.tsx:779).
+    expect(within(row).queryByText('Final')).toBeNull()
     expect(within(row).getByText(`Recorded: ${formatWhen(VITAL.createdAt)}`)).toBeTruthy()
+    expect(card.queryByRole('link', { name: `Vitals · ${formatWhen(VITAL.createdAt)}` })).toBeNull()
     // The card shows the encounter page's own vitals list: no second read, and no correction read for an uncorrected vital.
     expect(vitalsReads()).toEqual([[FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'vitals']])
     expect(api.vitalCorrections).not.toHaveBeenCalled()
@@ -125,6 +124,40 @@ describe('Consultation record: Vitals card', () => {
       expect(href).not.toContain(PATIENT_HID)
       expect(href).not.toContain(PATIENT_ID)
     }
+  })
+
+  it('QA 1 Dec 2026: shows each value without padded decimals, keeps real decimals, and carries the High/Low flags and the BMI', async () => {
+    vitals = [{
+      ...VITAL, systolicMmhg: '150.00', diastolicMmhg: '95.00', temperatureC: '37.50', pulseBpm: '45.00',
+      oxygenSaturationPercent: '97.00', weightKg: '70.000', heightCm: '165.00',
+    }]
+    const card = await openEncounter()
+    const row = (await card.findByRole('link', { name: 'Vitals recorded' })).closest('li') as HTMLElement
+    const line = within(row).getByText(/^BP 150\/95 mmHg/)
+    // As the vitals entry flags them (ranges.ts): blood pressure High, pulse Low; BMI 70 / 1.65² from the same reading.
+    expect(line.textContent).toBe('BP 150/95 mmHg High · 37.5 °C · 45 bpm Low · SpO₂ 97% · 70 kg · 165 cm · BMI 25.7 kg/m²')
+    expect(within(line).getByText('High')).toBeTruthy()
+    expect(within(line).getByText('Low')).toBeTruthy()
+    expect(row.textContent).not.toMatch(/\d\.0+\b/)
+  })
+
+  it('flags SpO₂ below 90% Critical, and a temperature and a respiratory rate above the range High', async () => {
+    vitals = [{ ...VITAL, temperatureC: '39.50', respiratoryRate: '30.00', oxygenSaturationPercent: '88.00' }]
+    const card = await openEncounter()
+    const row = (await card.findByRole('link', { name: 'Vitals recorded' })).closest('li') as HTMLElement
+    const line = within(row).getByText(/^BP 120\/80 mmHg/)
+    // As the vitals entry flags them (ranges.ts): 39.5 °C is at or above 38, 30 breaths/min above 20, 88% below 90.
+    expect(line.textContent).toBe('BP 120/80 mmHg · 39.5 °C High · 80 bpm · 30 breaths/min High · SpO₂ 88% Critical')
+    expect(within(line).getAllByText('High')).toHaveLength(2)
+    expect(within(line).getByText('Critical')).toBeTruthy()
+  })
+
+  it('keeps a real decimal of a weight and works the BMI out from it', async () => {
+    vitals = [{ ...VITAL, systolicMmhg: undefined, diastolicMmhg: undefined, temperatureC: undefined, pulseBpm: undefined,
+      oxygenSaturationPercent: undefined, weightKg: '70.500', heightCm: '165.00' }]
+    const card = await openEncounter()
+    const row = (await card.findByRole('link', { name: 'Vitals recorded' })).closest('li') as HTMLElement
+    expect(within(row).getByText('70.5 kg · 165 cm · BMI 25.9 kg/m²')).toBeTruthy()
   })
 
   it('says, in the card, while the vitals are read and when they can’t be', async () => {
@@ -138,35 +171,48 @@ describe('Consultation record: Vitals card', () => {
     // The card's own error box (History says it too), not an empty card.
     expect(card.getByRole('alert').textContent).not.toBe('')
     expect(card.queryByText('Loading records…')).toBeNull()
-    expect(card.queryByText('No vitals for this consultation.')).toBeNull()
+    expect(card.queryByText('No vitals for this encounter.')).toBeNull()
   })
 
-  it('sits between Notes and Diagnoses, as today’s tabs do', async () => {
+  it('comes first, before the note, so the doctor sees the readings before writing (owner, 18 Nov 2026)', async () => {
     staff.permissions = [...READS, 'ehr.note.read', 'ehr.diagnosis.read']
     await openEncounter()
     const titles = screen.getAllByRole('heading', { level: 2 }).map(heading => heading.textContent)
-    expect(titles.slice(titles.indexOf('Notes'), titles.indexOf('Notes') + 3)).toEqual(['Notes', 'Vitals', 'Diagnoses'])
+    expect(titles.indexOf('Vitals')).toBeGreaterThanOrEqual(0)
+    expect(titles.indexOf('Vitals')).toBeLessThan(titles.indexOf('Note'))
+    expect(titles.slice(titles.indexOf('Notes'), titles.indexOf('Notes') + 2)).toEqual(['Notes', 'Diagnoses'])
   })
 
   it('says today’s sentence when the visit has no vitals', async () => {
     vitals = []
     const card = await openEncounter()
-    expect(await card.findByText('No vitals for this consultation.')).toBeTruthy()
+    expect(await card.findByText('No vitals for this encounter.')).toBeTruthy()
   })
 
   it('shows a corrected vital’s current correction, its reason and time, and what was first recorded', async () => {
     vitals = [CORRECTED]
     const card = await openEncounter()
-    const corrected = await card.findByText(/^Corrected \(correction 1\):/)
-    expect(within(corrected).getByText('118/76')).toBeTruthy()
-    expect(within(corrected).getByText('92')).toBeTruthy()
+    expect(await card.findByText('Corrected (correction 1): BP 118/76 mmHg · 92 bpm')).toBeTruthy()
     expect(card.getByText('Reason: Repeat reading')).toBeTruthy()
     expect(card.getByText(`Corrected at: ${formatWhen(CORRECTION.createdAt)}`)).toBeTruthy()
-    const original = card.getByText(/^Originally recorded:/)
-    expect(within(original).getByText('120/80')).toBeTruthy()
-    expect(card.getAllByText('120/80')).toHaveLength(1)
+    expect(card.getByText('Originally recorded: BP 120/80 mmHg · 36.6 °C · 80 bpm · SpO₂ 97.5%')).toBeTruthy()
+    expect(card.getAllByText(/BP 120\/80 mmHg/)).toHaveLength(1)
     // Today's read of the corrections, no access re-check of its own.
     expect(api.vitalCorrections).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'vital-1')
+  })
+
+  it('QA 1 Dec 2026: flags the corrected and the first values, without padded decimals, with the BMI of each', async () => {
+    vitals = [{ ...CORRECTED, pulseBpm: '45.00', weightKg: '70.000', heightCm: '165.00' }]
+    api.vitalCorrections.mockResolvedValue([{
+      ...CORRECTION, replacementValues: { systolicMmhg: '160.00', diastolicMmhg: '90.00', pulseBpm: '130.00', weightKg: '70.500', heightCm: '165.00' },
+    }])
+    const card = await openEncounter()
+    const corrected = await card.findByText(/^Corrected \(correction 1\):/)
+    expect(corrected.textContent).toBe('Corrected (correction 1): BP 160/90 mmHg High · 130 bpm High · 70.5 kg · 165 cm · BMI 25.9 kg/m²')
+    expect(within(corrected).getAllByText('High')).toHaveLength(2)
+    const original = card.getByText(/^Originally recorded:/)
+    expect(original.textContent).toBe('Originally recorded: BP 120/80 mmHg · 36.6 °C · 45 bpm Low · SpO₂ 97.5% · 70 kg · 165 cm · BMI 25.7 kg/m²')
+    expect(within(original).getByText('Low')).toBeTruthy()
   })
 
   it('says it is loading the correction, and never shows the first values as current meanwhile', async () => {
@@ -177,8 +223,8 @@ describe('Consultation record: Vitals card', () => {
     expect(await card.findByText(LOADING_CORRECTION)).toBeTruthy()
     expect(card.queryByText(/^Corrected \(correction 1\):/)).toBeNull()
     // The first values show only as what was first recorded, never as the current ones.
-    expect(card.getAllByText('120/80')).toHaveLength(1)
-    expect(within(card.getByText(/^Originally recorded:/)).getByText('120/80')).toBeTruthy()
+    expect(card.getAllByText(/BP 120\/80 mmHg/)).toHaveLength(1)
+    expect(card.getByText(/^Originally recorded: BP 120\/80 mmHg/)).toBeTruthy()
     await act(async () => answer([CORRECTION]))
     expect(card.queryByText(LOADING_CORRECTION)).toBeNull()
     expect(card.getByText(/^Corrected \(correction 1\):/)).toBeTruthy()
@@ -190,7 +236,7 @@ describe('Consultation record: Vitals card', () => {
     const card = await openEncounter()
     const alert = await card.findByRole('alert')
     expect(alert.textContent?.startsWith(`${CORRECTION_UNREAD} `)).toBe(true)
-    expect(within(card.getByText(/^Originally recorded:/)).getByText('120/80')).toBeTruthy()
+    expect(card.getByText(/^Originally recorded: BP 120\/80 mmHg/)).toBeTruthy()
     expect(card.queryByText(/^Corrected \(correction 1\):/)).toBeNull()
   })
 
@@ -215,11 +261,12 @@ describe('Consultation record: Vitals card', () => {
     const pager = await card.findByRole('navigation', { name: 'Record pages' })
     expect(within(pager).getByText('Page 1')).toBeTruthy()
     fireEvent.click(within(pager).getByRole('button', { name: 'Next page' }))
-    const link = await card.findByRole('link', { name: `Vitals · ${formatWhen(later.createdAt)}` })
+    expect(await card.findByText(/· 88 bpm/)).toBeTruthy()
+    const link = card.getByRole('link', { name: 'Vitals recorded' })
     expect(link.getAttribute('href')).toBe(`/provider/triage/${ENCOUNTER_ID}~vital-2`)
     expect(api.records).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'vitals', { cursor: 'vitals-2', fresh: false })
     expect(within(pager).getByText('Page 2')).toBeTruthy()
-    expect(card.queryByRole('link', { name: `Vitals · ${formatWhen(VITAL.createdAt)}` })).toBeNull()
+    expect(card.queryByText(/· 80 bpm/)).toBeNull()
     // History lists the page the card shows, with no pager of its own for it.
     const history = within(screen.getByRole('heading', { level: 2, name: 'History' }).closest('section') as HTMLElement)
     expect(history.getByRole('link', { name: `Vitals · ${formatWhen(later.createdAt)}` })).toBeTruthy()
@@ -245,6 +292,8 @@ describe('Consultation record: Vitals card', () => {
     card = await openEncounter()
     expect((await card.findByRole('link', { name: 'Record vitals' })).getAttribute('href')).toBe('/provider/triage/new')
     cleanup()
+    // The write check is asked once per open patient (chart.tsx): a read-only grant is a patient opened again.
+    staff.activePatient = activePatient()
     api.consentStatus.mockResolvedValue({ patientId: PATIENT_ID, facilityId: FACILITY_ID, purpose: 'direct-care', readAllowed: true, writeAllowed: false })
     card = await openEncounter()
     await screen.findByText('You can view this record but not change it.')

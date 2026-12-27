@@ -45,7 +45,7 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllEnvs(); forgetLateCorrectionServed() })
 
-const TITLE = 'Tests and prescriptions sent elsewhere'
+const TITLE = 'Medical information shared'
 /** Access & sharing, on its "Who has access" tab, where the orders sent elsewhere are listed. */
 async function whoHasAccess(answer: Handler) {
   const view = renderPortal(<AccessPage />, answer)
@@ -66,8 +66,8 @@ describe('orders sent to other facilities, on Access and consent', () => {
     expect(within(item).getByText('What Yaba Diagnostics will receive')).toBeTruthy()
     const fields = [...item.querySelectorAll('dt')].map(term => `${term.textContent}: ${term.nextElementSibling?.textContent}`)
     expect(fields).toEqual([
-      'Test: Haemoglobin, LOINC 718-7', 'Priority: urgent', 'Sample type: Venous blood',
-      'Your doctor’s note: Tired for two weeks', 'Requested on: 20 Oct 2026',
+      'Test: Haemoglobin, LOINC 718-7', 'Priority: Urgent', 'Sample type: Venous blood',
+      'Your healthcare provider’s note: Tired for two weeks', 'Requested on: 20 Oct 2026',
       'Requested by: Dr Ade Okon, licence MDCN MDCN/12345',
       'You: your name, sex, date of birth and the last 4 characters of your Health ID, once it accepts',
     ])
@@ -84,6 +84,7 @@ describe('orders sent to other facilities, on Access and consent', () => {
       return handler(path, method)
     })
     fireEvent.click(await screen.findByRole('button', { name: /^Stop it/ }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Stop it' }))
     expect(await screen.findByText('Stopped. Yaba Diagnostics can no longer accept it, and General Hospital has been told.')).toBeTruthy()
     expect(await screen.findByText('Haemoglobin from General Hospital to Yaba Diagnostics: you stopped it')).toBeTruthy()
     expect(requests.filter(request => request.method === 'POST')).toEqual([
@@ -95,6 +96,7 @@ describe('orders sent to other facilities, on Access and consent', () => {
     stopped = problem(409, 'ORDER_ROUTE_NOT_PENDING', 'Not pending')
     await whoHasAccess(handler)
     fireEvent.click(await screen.findByRole('button', { name: /^Stop it/ }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Stop it' }))
     expect(await screen.findByText('It can’t be stopped now. Yaba Diagnostics has accepted it, or it has already ended. The list below is up to date.')).toBeTruthy()
   })
 
@@ -116,7 +118,7 @@ describe('orders sent to other facilities, on Access and consent', () => {
     expect(screen.getAllByText('What Yaba Diagnostics received')).toHaveLength(2)
     const prescription = screen.getByText(/^Amoxicillin 500 mg capsules from/).closest('li')!
     expect([...prescription.querySelectorAll('dt')].map(term => `${term.textContent}: ${term.nextElementSibling?.textContent}`)).toEqual([
-      'Medicine: Amoxicillin 500 mg capsules', 'Dose: 500 mg', 'How to take it: oral', 'How often: Three times daily',
+      'Medicine: Amoxicillin 500 mg capsules', 'Dose: 500 mg', 'How to take it: By mouth', 'How often: Three times daily',
       'Instructions: Take with food', 'Starts: 20 Oct 2026', 'Ends: 27 Oct 2026', 'Prescribed on: 20 Oct 2026', 'Prescribed by: Dr Ade Okon',
       'You: your name, sex, date of birth and the last 4 characters of your Health ID'])
     expect(screen.queryByRole('button', { name: /^Stop it/ })).toBeNull()
@@ -136,7 +138,7 @@ describe('orders sent to other facilities, on Access and consent', () => {
         attestedByName: null, enteredInError: true }),
       sent({ id: 'f0000000-0000-4000-8000-000000000004', reference: '4E5F6A7B' })] }
     await whoHasAccess(handler)
-    const withdrawn = (await screen.findByText('A test request from General Hospital to Yaba Diagnostics: withdrawn because your doctor changed the order')).closest('li')!
+    const withdrawn = (await screen.findByText('A test request from General Hospital to Yaba Diagnostics: withdrawn because your healthcare provider changed the order')).closest('li')!
     expect(within(withdrawn).getByText(/^Sent on 20 Oct 2026 · Reference 9C1B2D3E$/)).toBeTruthy()
     expect(within(withdrawn).getByText('General Hospital marked this order as a mistake, so its details are no longer shown.')).toBeTruthy()
     expect(within(withdrawn).getByText('If you have questions about it, contact General Hospital.')).toBeTruthy()
@@ -193,7 +195,7 @@ describe('an order the receiving facility reports it accepted for someone else',
         + 'It had received your name, sex, date of birth, the last 4 characters of your Health ID and the details above. It can no '
         + 'longer see them through this order.',
       'If you did give a sample at Yaba Diagnostics for this test, tell General Hospital.',
-      'If you still need this test, contact General Hospital. Your doctor can send a new order.',
+      'If you still need this test, contact General Hospital. Your healthcare provider can send a new order.',
       'If you didn’t give anyone your Health ID or date of birth and think someone used them, contact Health ID support.'])
     expect(order.textContent).not.toMatch(/marked as not yours|To stop it|haven’t been to/)
     expect(within(order).queryByRole('button', { name: /^Stop it/ })).toBeNull()
@@ -216,7 +218,7 @@ describe('an order the receiving facility reports it accepted for someone else',
         + 'longer see them through this order.',
       'It recorded the medicine as given to that other person. That record has been cancelled.',
       'If you did collect this medicine at Yaba Diagnostics, or someone collected it for you, tell General Hospital before you get another prescription.',
-      'If you still need this medicine, contact General Hospital. Your doctor can send a new order.',
+      'If you still need this medicine, contact General Hospital. Your healthcare provider can send a new order.',
       'If you didn’t give anyone your Health ID or date of birth and think someone used them, contact Health ID support.'])
   })
 
@@ -279,7 +281,7 @@ describe('notices about orders sent to other facilities', () => {
       'Your prescription to Yaba Diagnostics was withdrawn',
       'Yaba Diagnostics accepted your test request',
       'Yaba Diagnostics couldn’t take your prescription',
-      'Yaba Diagnostics couldn’t confirm it was you, so it can’t take your test request. Ask your doctor to send it again',
+      'Yaba Diagnostics couldn’t confirm it was you, so it can’t take your test request. Ask your healthcare provider to send it again',
       'Your test request or prescription at Yaba Diagnostics was cancelled',
     ])
     expect(within(items[0]!).getByText(/^Test or prescription · /)).toBeTruthy()
@@ -311,7 +313,7 @@ describe('a late report, and until when the receiving facility can correct it (D
       'A result it recorded on this order belongs to that other person. It is marked as not yours and no longer shows in your '
         + 'health record. Both places keep it, marked, in their own records.',
       'If you did give a sample at Yaba Diagnostics for this test, tell General Hospital and Health ID support.',
-      'If you still need this test, contact General Hospital. Your doctor can send a new order.',
+      'If you still need this test, contact General Hospital. Your healthcare provider can send a new order.',
       'If you didn’t give anyone your Health ID or date of birth and think someone used them, contact Health ID support.'])
     expect(order.textContent).not.toMatch(/haven’t been to|so it ended it on/)
   })
@@ -331,7 +333,7 @@ describe('a late report, and until when the receiving facility can correct it (D
       'It recorded the medicine as given to that other person. That record has been cancelled.',
       'If you did collect this medicine at Yaba Diagnostics, or someone collected it for you, tell General Hospital and Health ID '
         + 'support before you get another prescription.',
-      'If you still need this medicine, contact General Hospital. Your doctor can send a new order.',
+      'If you still need this medicine, contact General Hospital. Your healthcare provider can send a new order.',
       'If you have questions about it, contact General Hospital.'])
     expect(order.textContent).not.toMatch(/details above/)
     expect(order.querySelector('dl')).toBeNull()
@@ -406,7 +408,7 @@ describe('a late report, and until when the receiving facility can correct it (D
 describe('an order the receiving facility couldn’t complete (D18)', () => {
   const unable = { effectiveState: 'cancelled', acceptedAt: '2026-10-21T10:00:00.000Z', endedAt: '2026-10-23T10:00:00.000Z',
     endedKind: 'receiving_unable', actions: [], correctableUntil: '2027-04-19T10:00:00.000Z', wrongPatient: null }
-  const AGAIN = 'If you still need this test, contact General Hospital. Your doctor can send a new order.'
+  const AGAIN = 'If you still need this test, contact General Hospital. Your healthcare provider can send a new order.'
 
   it('says the facility couldn’t complete it and to contact the clinic, never why, and keeps the “haven’t been” line', async () => {
     routes = { items: [sent(unable as Partial<PatientOrderRoute>)] }
@@ -426,7 +428,7 @@ describe('an order the receiving facility couldn’t complete (D18)', () => {
     await whoHasAccess(handler)
     const item = (await screen.findByText(/^Amoxicillin 500 mg capsules from General Hospital to Yaba Diagnostics: Yaba Diagnostics couldn’t complete it$/))
       .closest('li') as HTMLElement
-    expect(within(item).getByText('If you still need this medicine, contact General Hospital. Your doctor can send a new order.')).toBeTruthy()
+    expect(within(item).getByText('If you still need this medicine, contact General Hospital. Your healthcare provider can send a new order.')).toBeTruthy()
   })
 
   it('after a later report, reads “ended at” the facility, and says to contact the clinic exactly once', async () => {

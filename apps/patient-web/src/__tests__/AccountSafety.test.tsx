@@ -132,7 +132,7 @@ describe('patient emergency contacts', () => {
     expect(within(items[1]!).getByText('Verified · will be told in an emergency')).toBeTruthy()
     expect(within(items[2]!).getByText('Verified · alerts off')).toBeTruthy()
     // What hid-system main's alert carries: the first name, the facility and the time.
-    expect(screen.getByText('If a hospital opens your records in an emergency, verified contacts are told your first name, where and when. Never your medical details.')).toBeTruthy()
+    expect(screen.getByText('If a healthcare facility opens your records in an emergency, verified contacts are told your first name, where and when. Never your medical details.')).toBeTruthy()
     expect(screen.queryByText(/last four characters of your Health ID/)).toBeNull()
   })
 
@@ -230,7 +230,7 @@ describe('patient access revocation', () => {
     })
     // Who has access: its own tab since the redesign.
     fireEvent.click(await screen.findByRole('button', { name: /^Who has access/ }))
-    expect(await screen.findByText(/^Emergency access · until /)).toBeTruthy()
+    expect(await screen.findByText('Emergency access')).toBeTruthy()
     expect(screen.getByText(/you can’t end it here/)).toBeTruthy()
     const revokeButtons = screen.getAllByRole('button', { name: /^End access for / })
     expect(revokeButtons).toHaveLength(1)
@@ -260,7 +260,7 @@ describe('patient access revocation', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^Who has access/ }))
     const explanation = await screen.findByText(/^Used in an emergency\./)
     // Time-limited (it ends by itself), and not the patient's to end; every view is recorded, as the page says.
-    expect(explanation.textContent).toBe('Used in an emergency. It ends by itself, and you can’t end it here.')
+    expect(explanation.textContent).toMatch(/^Used in an emergency\. It ends by itself on 8 Oct 2026, \d{1,2}:\d{2}, and you can’t end it here\.$/)
     expect(screen.queryByText(/reviewed/)).toBeNull()
     expect(screen.queryByRole('button', { name: /^End access/ })).toBeNull()
   })

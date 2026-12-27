@@ -114,7 +114,7 @@ describe('while switched off', () => {
   it('is today\'s dormant page, sends nothing and leaves the address as it is', async () => {
     flag.on = false
     const { seen } = open(`/card#${TOKEN}`, served())
-    expect(screen.getByRole('heading', { level: 1, name: 'This isn’t available yet' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: 'This link can’t be opened' })).toBeTruthy()
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(seen).toEqual([])
     expect(document.body.textContent).not.toContain(TOKEN)
@@ -122,7 +122,7 @@ describe('while switched off', () => {
 
   it('stays dormant where the backend answers availability 404, and sends nothing else', async () => {
     const { seen } = open(`/card#${TOKEN}`, () => problem(404, 'NOT_FOUND', 'Cannot GET'))
-    expect(await screen.findByRole('heading', { level: 1, name: 'This isn’t available yet' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 1, name: 'This link can’t be opened' })).toBeTruthy()
     expect(seen.map(item => `${item.method} ${item.path}`)).toEqual(['GET /card-share/availability'])
     expect(tokenAnywhere(seen)).toEqual([])
   })
@@ -422,7 +422,7 @@ describe('Stop these emails', () => {
   it('is dormant while switched off', async () => {
     flag.on = false
     const { seen } = open(`/card/stop#${STOP_TOKEN}`, served(), 'stop')
-    expect(screen.getByRole('heading', { level: 1, name: 'This isn’t available yet' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: 'This link can’t be opened' })).toBeTruthy()
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(seen).toEqual([])
   })

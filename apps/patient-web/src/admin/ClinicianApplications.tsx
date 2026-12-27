@@ -1,3 +1,4 @@
+import { formatDate } from '@hid/ui/display'
 import { useCallback, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { FilterTabs } from '../kasuwa/ui'
 import { Link, useParams } from 'react-router-dom'
@@ -124,14 +125,12 @@ function permissionLabel(code: string): string {
   return code
 }
 
-const DAY = new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeZone: 'UTC' })
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
 
 /** A calendar date (`YYYY-MM-DD`, as the licence expiry is) without a time or a time-zone shift. */
 function day(value: string | null | undefined) {
   if (!value || !ISO_DAY.test(value)) return date(value)
-  const parsed = new Date(`${value}T00:00:00Z`)
-  return Number.isNaN(parsed.getTime()) ? 'Not available' : DAY.format(parsed)
+  return formatDate(value, 'Not available')
 }
 
 function shiftDay(value: string, years: number, days = 0): string {
@@ -220,7 +219,7 @@ export function ClinicianApplicationsPage({ actor }: { actor: AdminActor }) {
 export function ClinicianApplicationPage({ actor }: { actor: AdminActor }) {
   const { applicationId = '' } = useParams()
   if (!APPLICATION_ID.test(applicationId)) {
-    return <Page eyebrow="Clinician application" title="Application not found" description="This link does not contain a valid application ID.">
+    return <Page eyebrow="Clinician application" title="Application not found" description="This link does not contain a valid application ID." back={{ to: '/admin/clinicians', label: 'Back to clinician applications' }}>
       <p><Link to="/admin/clinicians">← All clinician applications</Link></p>
     </Page>
   }
@@ -242,7 +241,7 @@ function ApplicationReview({ applicationId, actor }: { applicationId: string; ac
   // Every outcome reloads the application: its state, version and the caller's hints come from the server.
   const outcome = (next: Outcome) => { setNotice(next); reload() }
 
-  return <Page eyebrow="Clinician application" title={resource.data?.applicant.fullName ?? 'Clinician application'}
+  return <Page eyebrow="Clinician application" back={{ to: '/admin/clinicians', label: 'Back to clinician applications' }} title={resource.data?.applicant.fullName ?? 'Clinician application'}
     description="Check the licence, the person and their employment before step 1. A different Super Admin approves in step 2."
     action={<Refresh onClick={reload} disabled={resource.loading} />}>
     <p><Link to="/admin/clinicians">← All clinician applications</Link></p>

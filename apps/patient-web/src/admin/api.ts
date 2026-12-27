@@ -73,10 +73,125 @@ export interface AuditFilters {
   /** The audited target, for example `facility`; `resourceId` needs it. */
   resourceType?: string; resourceId?: string
 }
+/**
+ * An outreach group on support's list (open sign-up on outreach., owner decisions of 11 November 2026, and decision Q38:
+ * Health ID does not check a group before its campaigns go live): the group, its organiser with the phone they gave,
+ * whether it is paused, and what it has done. Its label is "Active", or "Paused".
+ */
+export interface OutreachOrganiser {
+  organizationId: string
+  facilityId: string
+  /** The group's row version: pausing it sends it back as If-Match. */
+  version: number
+  displayName: string | null
+  groupName: string
+  kind: 'individual' | 'group' | string
+  registrationNumber: string | null
+  organiserName: string | null
+  organiserEmail: string | null
+  phone: string | null
+  status: 'active' | 'suspended' | string
+  label?: string
+  suspendedAt: string | null
+  createdAt: string | null
+  termsVersion: string | null
+  suspensionReason?: string | null
+  campaigns: number
+  activeCampaigns: number
+  members: number
+  pendingInvitations: number
+}
+
+/** The answer to a pause: the group's new version and status, and how many roles were taken away. */
+export interface OutreachOrganiserChanged {
+  organizationId: string
+  version: number
+  status: string
+  label?: string
+  revokedRoles?: number
+}
+
+/**
+ * A registration at an outreach group as support's lookup shows it: where and when, never the person's name, phone or
+ * notes. Support finds it from the group and the temporary ID or phone number the person gives.
+ */
+export interface OutreachRegistrationFound {
+  caseId: string
+  groupName: string
+  campaignName: string | null
+  temporaryPatientId: string
+  createdAt: string
+  /** Already deleted: nothing more to do. */
+  redacted?: boolean
+}
+
+/** What a lookup matches on: the group, and the temporary ID or the phone number the person gives. */
+export type OutreachRegistrationLookup = { organizationId: string } & ({ temporaryPatientId: string } | { phone: string })
+
 export interface PlatformControl extends Versioned { controlKey: string; enabled: boolean; reason: string; updatedAt: string }
 export interface CommercialProduct extends Versioned { slug: string; name: string; status: 'active' | 'coming_soon' | 'draft' | 'retired' }
 export interface CommercialPrice extends Versioned { product_slug: string; context: string; visibility: 'fixed' | 'starting_from' | 'contact_sales' | 'custom_quote' | 'hidden'; amount_minor: number | null; currency: string; billing_period: string | null; unit: string | null; active: boolean }
 export interface PricingCatalog { products: CommercialProduct[]; prices: CommercialPrice[] }
+/**
+ * Price proposals (docs/GROWTH_DASHBOARD_SPEC.md §4, not served yet): the growth role proposes a change to one
+ * price; a different administrator with `platform.pricing.manage` approves (which applies it) or rejects it.
+ */
+export type PriceProposalStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn' | 'superseded'
+export interface PriceTerms {
+  visibility: CommercialPrice['visibility']; amountMinor: number | null; active: boolean
+}
+export interface PriceProposal extends Versioned {
+  id: string; productSlug: string; context: string; currency: string; billingPeriod: string | null; unit: string | null
+  current: PriceTerms; proposed: PriceTerms; priceVersion: number; reason: string
+  proposedBy: NamedAccount; proposedAt: string; status: PriceProposalStatus | string
+  decidedBy: NamedAccount | null; decidedAt: string | null; decisionNote: string | null
+}
+export interface PriceProposalList { items: PriceProposal[] }
+/** What the growth role sends to propose a change to one price. */
+export interface PriceProposalInput extends PriceTerms { productSlug: string; context: string; priceVersion: number; reason: string }
+
+/** Who the Growth page is about: facilities (our customers) or patients. */
+export type GrowthAudience = 'facility' | 'patient'
+/** Products a facility is onboarded to, as the growth summary counts them. */
+export type GrowthProduct = 'ehr' | 'pharmacy' | 'laboratory' | 'migrate' | 'outreach' | string
+/**
+ * `GET /admin/growth/summary?days=` (GROWTH_DASHBOARD_SPEC.md §1, `platform.growth.read`): totals only, no person. null means
+ * the backend cannot measure that figure yet, which the page says instead of showing 0.
+ */
+export interface GrowthSummary {
+  days: ActivityDays; generatedAt: string
+  patients: { total: number; newInPeriod: number | null; prevNewInPeriod: number | null }
+  staff: { activeMemberships: number; newInPeriod: number | null }
+  facilities: Array<{ product: GrowthProduct; onboarded: number; newInPeriod: number | null; prevNewInPeriod: number | null }>
+}
+/** The steps of each funnel, in order (GROWTH_DASHBOARD_SPEC.md §2). */
+export const FUNNEL_STEPS: Readonly<Record<GrowthAudience, ReadonlyArray<{ key: string; title: string }>>> = {
+  facility: [
+    { key: 'visits', title: 'Visited the website' },
+    { key: 'started', title: 'Started sign-up or asked for a demo' },
+    { key: 'submitted', title: 'Sent their application' },
+    { key: 'verified', title: 'Email and CAC checked' },
+    { key: 'approved', title: 'Approved' },
+    { key: 'activated', title: 'Registered their first patient' },
+  ],
+  patient: [
+    { key: 'visits', title: 'Visited the website' },
+    { key: 'started', title: 'Started creating a Health ID' },
+    { key: 'created', title: 'Created their Health ID' },
+    { key: 'verified', title: 'Verified their identity' },
+    { key: 'activated', title: 'Shared records with a facility' },
+  ],
+}
+/** `GET /admin/growth/funnel?days=&audience=`: how many reached each step, for those who started in the period. */
+export interface GrowthFunnel {
+  days: ActivityDays; generatedAt: string; audience: GrowthAudience
+  steps: Array<{ key: string; count: number | null }>
+}
+/** `GET /admin/growth/sources?days=&audience=`: where those people came from, first touch. */
+export interface GrowthSources {
+  days: ActivityDays; generatedAt: string; audience: GrowthAudience
+  sources: Array<{ source: string; medium: string | null; campaign: string | null; visits: number | null; started: number; activated: number }>
+}
 export type DemoStatus = 'new' | 'contacted' | 'qualified' | 'closed'
 /**
  * A demo request as `GET /admin/demo-requests` returns it (hid-system demo-requests.service.ts
@@ -339,31 +454,462 @@ export type ActivityDays = 7 | 30 | 90
  * Counts are for the period unless named otherwise; null means the backend cannot measure it yet. Names, emails and
  * Health IDs arrive already shortened ("Ada O.", "a***@gmail.com", "HID-7K…M9"): full values never leave the database.
  */
-export interface PlatformActivity {
+export interface PlatformActivityBase {
   days: ActivityDays
   generatedAt: string
   people: {
     accounts: number; verifiedPct: number | null; profilesCompletePct: number | null; activeInPeriod: number
     sharedWithFacility: number; accessPins: number; newInPeriod: number; prevNewInPeriod: number
   }
-  care: { healthRecords: number; visits: number; labRequests: number; prescriptions: number; emergencyAccess: number; outreachSignups: number }
-  migrateAsk: { pagesRead: number; recordsMoved: number; questionsAnswered: number | null; answersWithSourcesPct: number | null }
+  care: {
+    healthRecords: number | null; visits: number | null; labRequests: number | null; prescriptions: number | null
+    emergencyAccess: number; outreachSignups: number
+  }
+  migrateAsk: { pagesRead: number | null; recordsMoved: number | null; questionsAnswered: number | null; answersWithSourcesPct: number | null }
   daily: Array<{ date: string; signups: number; activeAccounts: number }>
   recentSignups: Array<{ name: string; email: string; healthId: string; profilePct: number; status: 'verified' | 'pending' | 'suspended'; createdAt: string }>
   /** `document` is the kind of file only (hid-system#216): no part of its name leaves the database. */
   recentUploads: Array<{ document: UploadKind; patient: string; facility: string; sizeBytes: number; scan: 'clean' | 'pending' | 'refused'; createdAt: string }>
 }
+/** The activity answer with what the monitoring plan of 3 Dec 2026 adds (ActivityAdditions, below). */
+export type PlatformActivity = PlatformActivityBase & ActivityAdditions
 /** What `recentUploads[].document` can be. */
 export type UploadKind = 'PDF' | 'Image' | 'Word' | 'Document'
-/** `GET /admin/operations/health`; 503 `not_configured` until the service checks are set up. */
-export interface OperationsHealth {
-  services: Array<{ name: string; availabilityPct: number | null; p50Ms: number | null; p95Ms: number | null }>
-  messagesDelivered: number | null; documentsScanned: number | null; source: string
+/**
+ * `GET /admin/operations/health` (super admin only, `platform.dashboard.read`; monitoring plan of 3 Dec 2026): one
+ * snapshot of the platform's health, read by the backend from AWS (CloudWatch alarms and metrics, ECS, AWS Backup,
+ * Budgets, the release receipts in S3, the daily rescan's SSM status) and from Health ID's own database, cached for 60
+ * seconds. Counts and states only: never a row, an id or a correlation id. Each section is on its own `ok` with its
+ * data, or `unavailable` with a fixed reason code, so one source that cannot be read leaves the others on screen.
+ * parseOperationsHealth keeps only the fields named here. 503 `not_configured` or 404 until the backend serves it.
+ */
+export type HealthSection<T> = { state: 'ok'; data: T } | { state: 'unavailable'; reason: string }
+/** The data a health section carries when it answered. */
+type SectionData<S> = S extends HealthSection<infer T> ? T : never
+export type AlarmGroup = 'services' | 'database' | 'messages' | 'events' | 'jobs' | 'ocr' | 'documents' | 'edge' | 'other'
+export interface HealthAlarms { firingCount: number; okCount: number; firing: Array<{ name: string; group: AlarmGroup; since: string | null }> }
+export interface HealthServices { items: Array<{ name: string; running: number; desired: number }> }
+export interface HealthErrors {
+  windowHours: number; byService: Array<{ service: string; serverErrors: number }>; gatewayErrorRatePct: number | null
 }
-/** `GET /admin/operations/errors`; 503 `not_configured` until error reporting is connected. */
-export interface OperationsErrors {
-  unresolvedIssues: number; errorFreeSessionsPct: number | null; crashFreeUsersPct: number | null
-  top: Array<{ title: string; count: number; service: string; lastSeen: string }>
+export interface HealthMessages { failed24h: number; byCode: Array<{ code: string; count: number }> }
+/**
+ * Handled failures the services logged as `hid.abnormality` in the window (24 hours), by fixed code: the breakdown of
+ * the one abnormalities alarm. The same code is logged at most once a minute per running task, so a count is minutes
+ * with that failure, not single failures.
+ */
+export interface HealthAbnormalities { windowHours: number; total: number; byCode: Array<{ code: string; count: number }> }
+export interface HealthEvents { pending: number; retrying: number; failedTerminal: number }
+/** `off`: the job is switched off (its feature is off, or its service runs no tasks), so it has no alarm to read. */
+export type JobState = 'ok' | 'late' | 'failing' | 'off'
+export interface HealthJobs { items: Array<{ name: string; lastCompletedAt: string | null; state: JobState }> }
+export interface HealthDatabase { cpuPct: number | null; freeStorageGiB: number | null; connections: number | null }
+export type BackupState = 'COMPLETED' | 'FAILED' | 'RUNNING' | 'NONE'
+export interface HealthBackups { lastJobAt: string | null; lastState: BackupState }
+/** `pending` is null when the scanner has not reported how many files wait (not known yet, never zero). */
+export interface HealthDocumentScanning { pending: number | null; threatsFound: number; needsPerson: number }
+export type ReleaseStatus = 'deployed' | 'failed' | 'rolled_back' | 'in_progress'
+export interface ReleaseState { releaseId: string; status: ReleaseStatus; at: string | null }
+export interface HealthRelease { backend: ReleaseState | null; website: ReleaseState | null }
+export type SecurityScanStatus = 'clean' | 'findings' | 'incomplete' | 'missed'
+export interface SecurityScan {
+  status: SecurityScanStatus; generatedAt: string | null; scannedCount: number | null; notScannedCount: number | null
+  grypeDbBuilt: string | null; approvalsExpireAt: string | null; findingsHigh: number | null; findingsCritical: number | null
+}
+export interface HealthCost { monthToDateUsd: number | null; budgetUsd: number | null; forecastUsd: number | null }
+/**
+ * `GET /admin/operations/security-findings` (super admin only, `platform.dashboard.read`; owner decision of 7 Dec 2026):
+ * the rows behind the security scan card, from the private report the daily image rescan saves in AWS. Its own route,
+ * so the shared health snapshot stays counts only and the overview never reads a row. At most 500 rows, Critical first;
+ * `stale` when the daily scan has not reported for more than 36 hours. Nothing beyond the fields named here is kept.
+ */
+export type SecurityFindingSeverity = 'Critical' | 'High'
+export type SecurityFindingFixState = 'fixed' | 'not-fixed' | 'wont-fix' | 'unknown'
+export interface SecurityFinding {
+  service: string; id: string; severity: SecurityFindingSeverity; package: string | null; packageType: string | null
+  installed: string | null; fixedIn: string[]; fixState: SecurityFindingFixState
+  /** A fixed code for why the finding is listed; the page says it in words, and an unknown code in general words. */
+  reasonCode: string
+  /** An advisory on a known https site, or null. */
+  advisoryUrl: string | null
+}
+export interface SecurityFindingsReport {
+  generatedAt: string; status: 'clean' | 'findings' | 'incomplete'; stale: boolean
+  grypeDbBuilt: string | null; approvalsExpireAt: string | null
+  counts: { scanned: number; notScanned: number; high: number; critical: number }
+  services: Array<{ service: string; scanned: boolean; notScannedCode: string | null; revision: string | null }>
+  findings: SecurityFinding[]
+  truncated: boolean; totalFindings: number
+}
+export interface OperationsHealth {
+  generatedAt: string | null
+  alarms: HealthSection<HealthAlarms>
+  services: HealthSection<HealthServices>
+  errors: HealthSection<HealthErrors>
+  messages: HealthSection<HealthMessages>
+  abnormalities: HealthSection<HealthAbnormalities>
+  events: HealthSection<HealthEvents>
+  jobs: HealthSection<HealthJobs>
+  database: HealthSection<HealthDatabase>
+  backups: HealthSection<HealthBackups>
+  documentScanning: HealthSection<HealthDocumentScanning>
+  release: HealthSection<HealthRelease>
+  securityScan: HealthSection<SecurityScan>
+  cost: HealthSection<HealthCost>
+}
+/** The reason a section that is there but cannot be read is given: the card says it could not be read. */
+export const UNREADABLE = 'UNREADABLE'
+
+type Json = Record<string, unknown>
+const record = (value: unknown): Json | null => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Json : null
+/** A count: a whole number, not negative. Anything else is not one. */
+const count = (value: unknown): number | null => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
+const figure = (value: unknown): number | null => typeof value === 'number' && Number.isFinite(value) ? value : null
+const when = (value: unknown): string | null => typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : null
+/** A name as the backend sends it: plain text, short; anything else is not shown. */
+const PLAIN_TEXT = /^[\p{L}\p{N}\p{P}\p{Zs}]+$/u
+const shortText = (value: unknown, max = 120): string | null => typeof value === 'string' && value.length <= max && PLAIN_TEXT.test(value) ? value : null
+const oneOf = <T extends string>(values: readonly T[], value: unknown): T | null => (values as readonly unknown[]).includes(value) ? value as T : null
+/** A fixed code (a reason, a safe_code): capitals, digits and underscores only. */
+const CODE = /^[A-Z][A-Z0-9_]{0,63}$/
+const code = (value: unknown): string | null => typeof value === 'string' && CODE.test(value) ? value : null
+/** A message failure or abnormality code, bounded as identity-api bounds it (FAILURE_CODE there). */
+export const FAILURE_CODE = /^[A-Z][A-Z0-9_]{1,79}$/
+const failureCode = (value: unknown): string | null => typeof value === 'string' && FAILURE_CODE.test(value) ? value : null
+/** Codes and their counts, as the messages and abnormalities sections list them; a row that is not one is left out. */
+const codeCounts = (value: unknown) => items(value, item => {
+  const name = failureCode(item.code)
+  const times = count(item.count)
+  return name && times !== null ? { code: name, count: times } : null
+})
+function items<T>(value: unknown, read: (item: Json) => T | null): T[] | null {
+  if (!Array.isArray(value)) return null
+  return value.flatMap(item => { const json = record(item); const read_ = json ? read(json) : null; return read_ === null ? [] : [read_] })
+}
+
+const ALARM_GROUPS: readonly AlarmGroup[] = ['services', 'database', 'messages', 'events', 'jobs', 'ocr', 'documents', 'edge', 'other']
+const JOB_STATES: readonly JobState[] = ['ok', 'late', 'failing', 'off']
+const BACKUP_STATES: readonly BackupState[] = ['COMPLETED', 'FAILED', 'RUNNING', 'NONE']
+const RELEASE_STATUSES: readonly ReleaseStatus[] = ['deployed', 'failed', 'rolled_back', 'in_progress']
+const SCAN_STATUSES: readonly SecurityScanStatus[] = ['clean', 'findings', 'incomplete', 'missed']
+
+function release(value: unknown): ReleaseState | null {
+  const json = record(value)
+  const id = json ? shortText(json.releaseId, 80) : null
+  const status = json ? oneOf(RELEASE_STATUSES, json.status) : null
+  return json && id && status ? { releaseId: id, status, at: when(json.at) } : null
+}
+
+/** Each section's reader: its data, or null when it is not what the contract says (the card says it could not be read). */
+const SECTION_READERS: { [K in Exclude<keyof OperationsHealth, 'generatedAt'>]: (data: Json) => SectionData<OperationsHealth[K]> | null } = {
+  alarms: data => {
+    const firing = items(data.firing, item => {
+      const name = shortText(item.name, 255)
+      return name ? { name, group: oneOf(ALARM_GROUPS, item.group) ?? 'other', since: when(item.since) } : null
+    })
+    const firingCount = count(data.firingCount)
+    const okCount = count(data.okCount)
+    return firing && firingCount !== null && okCount !== null ? { firingCount, okCount, firing } : null
+  },
+  services: data => {
+    const list = items(data.items, item => {
+      const name = shortText(item.name, 80)
+      const running = count(item.running)
+      const desired = count(item.desired)
+      return name && running !== null && desired !== null ? { name, running, desired } : null
+    })
+    return list ? { items: list } : null
+  },
+  errors: data => {
+    const byService = items(data.byService, item => {
+      const service = shortText(item.service, 80)
+      const serverErrors = count(item.serverErrors)
+      return service && serverErrors !== null ? { service, serverErrors } : null
+    })
+    const windowHours = count(data.windowHours)
+    return byService && windowHours !== null ? { windowHours, byService, gatewayErrorRatePct: figure(data.gatewayErrorRatePct) } : null
+  },
+  messages: data => {
+    const byCode = codeCounts(data.byCode)
+    const failed24h = count(data.failed24h)
+    return byCode && failed24h !== null ? { failed24h, byCode } : null
+  },
+  abnormalities: data => {
+    const byCode = codeCounts(data.byCode)
+    const windowHours = count(data.windowHours)
+    const total = count(data.total)
+    return byCode && windowHours !== null && total !== null ? { windowHours, total, byCode } : null
+  },
+  events: data => {
+    const pending = count(data.pending)
+    const retrying = count(data.retrying)
+    const failedTerminal = count(data.failedTerminal)
+    return pending !== null && retrying !== null && failedTerminal !== null ? { pending, retrying, failedTerminal } : null
+  },
+  jobs: data => {
+    const list = items(data.items, item => {
+      const name = shortText(item.name, 80)
+      const state = oneOf(JOB_STATES, item.state)
+      return name && state ? { name, state, lastCompletedAt: when(item.lastCompletedAt) } : null
+    })
+    return list ? { items: list } : null
+  },
+  database: data => ({ cpuPct: figure(data.cpuPct), freeStorageGiB: figure(data.freeStorageGiB), connections: count(data.connections) }),
+  backups: data => {
+    const lastState = oneOf(BACKUP_STATES, data.lastState)
+    return lastState ? { lastState, lastJobAt: when(data.lastJobAt) } : null
+  },
+  documentScanning: data => {
+    // pending may be null (the scanner has not reported it): the other figures still show.
+    const pending = data.pending === null ? null : count(data.pending)
+    const threatsFound = count(data.threatsFound)
+    const needsPerson = count(data.needsPerson)
+    return (pending !== null || data.pending === null) && threatsFound !== null && needsPerson !== null ? { pending, threatsFound, needsPerson } : null
+  },
+  release: data => {
+    const backend = release(data.backend)
+    const website = release(data.website)
+    return backend || website ? { backend, website } : null
+  },
+  securityScan: data => {
+    const status = oneOf(SCAN_STATUSES, data.status)
+    return status ? {
+      status, generatedAt: when(data.generatedAt), scannedCount: count(data.scannedCount), notScannedCount: count(data.notScannedCount),
+      grypeDbBuilt: when(data.grypeDbBuilt), approvalsExpireAt: when(data.approvalsExpireAt), findingsHigh: count(data.findingsHigh),
+      findingsCritical: count(data.findingsCritical),
+    } : null
+  },
+  cost: data => ({ monthToDateUsd: figure(data.monthToDateUsd), budgetUsd: figure(data.budgetUsd), forecastUsd: figure(data.forecastUsd) }),
+}
+
+function section<T>(value: unknown, read: (data: Json) => T | null): HealthSection<T> {
+  const json = record(value)
+  if (json?.state === 'unavailable') return { state: 'unavailable', reason: code(json.reason) ?? UNREADABLE }
+  const data = json?.state === 'ok' ? record(json.data) : null
+  const parsed = data ? read(data) : null
+  return parsed === null ? { state: 'unavailable', reason: UNREADABLE } : { state: 'ok', data: parsed }
+}
+
+/**
+ * The health snapshot, keeping only the contract's fields: a section that is missing or not the contract's shape reads
+ * as unavailable (UNREADABLE), never as zero. An answer that is not an object at all is an error (the page says it
+ * could not check).
+ */
+export function parseOperationsHealth(value: unknown): OperationsHealth {
+  const json = record(value)
+  if (!json) throw new Error('The health snapshot could not be read.')
+  const read = <K extends keyof typeof SECTION_READERS>(key: K) =>
+    section(json[key], SECTION_READERS[key] as (data: Json) => SectionData<OperationsHealth[K]> | null) as OperationsHealth[K]
+  return {
+    generatedAt: when(json.generatedAt),
+    alarms: read('alarms'), services: read('services'), errors: read('errors'), messages: read('messages'),
+    abnormalities: read('abnormalities'), events: read('events'),
+    jobs: read('jobs'), database: read('database'), backups: read('backups'), documentScanning: read('documentScanning'),
+    release: read('release'), securityScan: read('securityScan'), cost: read('cost'),
+  }
+}
+
+const REPORT_STATUSES: readonly SecurityFindingsReport['status'][] = ['clean', 'findings', 'incomplete']
+const SEVERITIES: readonly SecurityFindingSeverity[] = ['Critical', 'High']
+const FIX_STATES: readonly SecurityFindingFixState[] = ['fixed', 'not-fixed', 'wont-fix', 'unknown']
+/** The 14 images the daily rescan judges, as identity-api lists them: the 12 release components, the migration image and the token helper. */
+const RESCAN_TARGETS: readonly string[] = ['identity-api', 'ehr-api', 'lab-api', 'pharmacy-api', 'ocr-api', 'ocr-worker', 'outreach-api',
+  'notification-api', 'notification-worker', 'event-dispatcher', 'gateway', 'support-api', 'database-migration', 'workload-token-agent']
+const rescanTarget = (value: unknown): string | null => oneOf(RESCAN_TARGETS, value)
+/** A weakness id: a CVE, a GitHub advisory, or another advisory database's id (DLA-1234-1, ALPINE-...). */
+const WEAKNESS_ID = /^(CVE-\d{4}-\d{4,7}|GHSA(-[23456789cfghjmpqrvwx]{4}){3}|[A-Z][A-Z0-9]{1,15}-[A-Za-z0-9.:_-]{1,48})$/
+const REVISION = /^[0-9a-f]{12}$/
+/** Report text that names AWS resources is never kept, whatever else it says. */
+const AWS_TEXT = /arn:|rescan-reports|s3:\/\/|amazonaws\.com/i
+/** Control and bidirectional formatting characters are never report text, as identity-api checks it (NOT_PLAIN there). */
+// eslint-disable-next-line no-control-regex -- the characters refused are the control characters themselves
+const NOT_PLAIN = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/
+/**
+ * A package name or version as the report sends it. Any printable text is one, as on the server: Debian versions
+ * (2.41-12+deb13u1, 1.0~rc2) and package names (libstdc++6) carry + and ~, which are not punctuation.
+ */
+const reportText = (value: unknown, max: number): string | null =>
+  typeof value === 'string' && value.length > 0 && value.length <= max && value.trim() === value && !NOT_PLAIN.test(value)
+    && !AWS_TEXT.test(value) ? value : null
+/** The advisory sites a finding may link to: https on these hosts, under these paths, as the daily rescan allows. */
+const ADVISORY_SITES: Readonly<Record<string, string>> = {
+  'nvd.nist.gov': '/', 'github.com': '/advisories/', 'security-tracker.debian.org': '/', 'ubuntu.com': '/security/',
+  'security.alpinelinux.org': '/', 'osv.dev': '/',
+}
+function advisoryUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 512) return null
+  let url: URL
+  try { url = new URL(value) } catch { return null }
+  const prefix = Object.hasOwn(ADVISORY_SITES, url.hostname) ? ADVISORY_SITES[url.hostname] ?? null : null
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || prefix === null || !url.pathname.startsWith(prefix)) return null
+  return url.href
+}
+/** Every row read, or null when any row is not one: security rows are never silently left out. */
+function everyRow<T>(value: unknown, read: (item: Json) => T | null): T[] | null {
+  if (!Array.isArray(value)) return null
+  const rows: T[] = []
+  for (const item of value) {
+    const json = record(item)
+    const row = json ? read(json) : null
+    if (row === null) return null
+    rows.push(row)
+  }
+  return rows
+}
+
+function securityFinding(item: Json): SecurityFinding | null {
+  const service = rescanTarget(item.service)
+  const id = typeof item.id === 'string' && WEAKNESS_ID.test(item.id) ? item.id : null
+  const severity = oneOf(SEVERITIES, item.severity)
+  if (!service || !id || !severity) return null
+  const fixedIn = Array.isArray(item.fixedIn) ? item.fixedIn.flatMap(version => { const text = reportText(version, 128); return text ? [text] : [] }).slice(0, 10) : []
+  return { service, id, severity, package: reportText(item.package, 214), packageType: reportText(item.packageType, 32),
+    installed: reportText(item.installed, 128), fixedIn, fixState: oneOf(FIX_STATES, item.fixState) ?? 'unknown',
+    reasonCode: code(item.reasonCode) ?? 'UNKNOWN', advisoryUrl: advisoryUrl(item.advisoryUrl) }
+}
+
+function securityFindings(data: Json): SecurityFindingsReport | null {
+  const status = oneOf(REPORT_STATUSES, data.status)
+  const generatedAt = when(data.generatedAt)
+  const counts = record(data.counts)
+  const scanned = count(counts?.scanned), notScanned = count(counts?.notScanned), high = count(counts?.high), critical = count(counts?.critical)
+  const services = everyRow(data.services, item => {
+    const service = rescanTarget(item.service)
+    return service && typeof item.scanned === 'boolean' ? { service, scanned: item.scanned, notScannedCode: code(item.notScannedCode),
+      revision: typeof item.revision === 'string' && REVISION.test(item.revision) ? item.revision : null } : null
+  })
+  const findings = everyRow(data.findings, securityFinding)
+  const totalFindings = count(data.totalFindings)
+  if (!status || !generatedAt || scanned === null || notScanned === null || high === null || critical === null || !services || !findings
+    || totalFindings === null || typeof data.stale !== 'boolean' || typeof data.truncated !== 'boolean') return null
+  return { generatedAt, status, stale: data.stale, grypeDbBuilt: when(data.grypeDbBuilt), approvalsExpireAt: when(data.approvalsExpireAt),
+    counts: { scanned, notScanned, high, critical }, services, findings, truncated: data.truncated, totalFindings }
+}
+
+/**
+ * The security scan findings, keeping only the contract's fields: an answer that is not the contract's shape, or any
+ * row with a severity, weakness id or service that is not one, reads as unavailable (UNREADABLE), never as fewer rows.
+ * Text that names an AWS resource is dropped, and an advisory link is kept only on a known https site.
+ */
+export function parseSecurityFindings(value: unknown): HealthSection<SecurityFindingsReport> {
+  return section(value, securityFindings)
+}
+
+/** A day's count, as the activity series send them. */
+export interface DayCount { day: string; count: number }
+export interface DailyTotal { total: number; byDay: DayCount[] }
+/**
+ * The public website's visits (healthidentitydirectory.com only, from Cloudflare Web Analytics): counts by day, country,
+ * page and referring site. No visitor, IP address or cookie: the beacon keeps none.
+ */
+export interface WebVisits {
+  visits: number; pageViews: number
+  byDay: Array<{ day: string; visits: number; pageViews: number }>
+  countries: Array<{ country: string; visits: number }>
+  topPages: Array<{ path: string; pageViews: number }>
+  referrers: Array<{ host: string; visits: number }>
+  /** Visits with no referring site (typed in, a bookmark, an app): not a row of referrers. */
+  directVisits: number
+}
+/** The fields the monitoring plan (3 Dec 2026) adds to the activity answer, each absent from an Identity before it. */
+export interface ActivityAdditions {
+  signups?: DailyTotal
+  registrationsCompleted?: DailyTotal
+  appointmentsBooked?: DailyTotal
+  activeAccounts?: { daily: DayCount[] }
+  webVisits?: HealthSection<WebVisits>
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+const dayCounts = (value: unknown) => items(value, item => {
+  const times = count(item.count)
+  return typeof item.day === 'string' && DAY.test(item.day) && times !== null ? { day: item.day, count: times } : null
+})
+function dailyTotal(value: unknown): DailyTotal | undefined {
+  const json = record(value)
+  const total = json ? count(json.total) : null
+  const byDay = json ? dayCounts(json.byDay) ?? [] : null
+  return json && total !== null && byDay ? { total, byDay } : undefined
+}
+const UUID_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const HEX_SEGMENT = /^[0-9a-f]{16,}$/i
+const SIX_DIGITS = /\d{6,}/
+/**
+ * Whether a path segment looks like an id or a token: a UUID, long hex, six digits or more in a row, or a long run of
+ * base64 (20 characters or more that are not words joined by hyphens, as a readable slug is, or that mix capitals and
+ * digits). Anything that is not plain URL text counts too.
+ */
+function idLike(segment: string): boolean {
+  if (segment === ':id' || UUID_SEGMENT.test(segment) || HEX_SEGMENT.test(segment) || SIX_DIGITS.test(segment)) return true
+  if (!/^[A-Za-z0-9._~-]+$/.test(segment)) return true
+  if (segment.length < 20) return false
+  return !segment.includes('-') || (/[A-Z]/.test(segment) && /\d/.test(segment))
+}
+/** A public page's path as the dashboard shows it: no query or hash, and every id-like segment as `:id`. */
+export function publicPagePath(path: string): string | null {
+  if (typeof path !== 'string' || !path.startsWith('/') || path.length > 300) return null
+  const clean = path.split(/[?#]/, 1)[0] ?? '/'
+  return `/${clean.split('/').filter(Boolean).map(segment => idLike(segment) ? ':id' : segment).join('/')}`
+}
+const HOST = /^[a-z0-9.-]{1,253}$/i
+const COUNTRY = /^[A-Z]{2}$/
+function webVisits(value: unknown): HealthSection<WebVisits> | undefined {
+  if (value === undefined) return undefined
+  return section(value, data => {
+    const visits = count(data.visits)
+    const pageViews = count(data.pageViews)
+    const byDay = items(data.byDay, item => {
+      const v = count(item.visits)
+      const p = count(item.pageViews)
+      return typeof item.day === 'string' && DAY.test(item.day) && v !== null && p !== null ? { day: item.day, visits: v, pageViews: p } : null
+    })
+    const countries = items(data.countries, item => {
+      const v = count(item.visits)
+      return typeof item.country === 'string' && COUNTRY.test(item.country) && v !== null ? { country: item.country, visits: v } : null
+    })
+    // Two rows for one page once its ids are hidden are added together.
+    const pages = new Map<string, number>()
+    for (const item of items(data.topPages, page => {
+      const path = typeof page.path === 'string' ? publicPagePath(page.path) : null
+      const views = count(page.pageViews)
+      return path && views !== null ? { path, pageViews: views } : null
+    }) ?? []) pages.set(item.path, (pages.get(item.path) ?? 0) + item.pageViews)
+    const referrers = items(data.referrers, item => {
+      const v = count(item.visits)
+      return typeof item.host === 'string' && HOST.test(item.host) && v !== null ? { host: item.host.toLowerCase(), visits: v } : null
+    })
+    const directVisits = count(data.directVisits)
+    if (visits === null || pageViews === null || !byDay || !countries || !referrers || directVisits === null) return null
+    const topPages = [...pages].map(([path, views]) => ({ path, pageViews: views })).sort((a, b) => b.pageViews - a.pageViews)
+    return { visits, pageViews, byDay, countries, topPages, referrers, directVisits }
+  })
+}
+
+const measuredFigures = (json: Json, keys: readonly string[]) => Object.fromEntries(keys.map(key => [key, count(json[key])]))
+
+/**
+ * The activity answer as the backend sends it, with the monitoring plan's additions read to their contract: a field
+ * that is not its shape is left out (the page then shows what it showed before), never shown half-read.
+ */
+export function parseActivity(value: unknown): PlatformActivity {
+  const json = record(value)
+  if (!json) throw new Error('The activity figures could not be read.')
+  const base = { ...json } as unknown as PlatformActivity & Json
+  for (const key of ['signups', 'registrationsCompleted', 'appointmentsBooked', 'activeAccounts', 'webVisits']) delete base[key]
+  // The figures the backend may not measure yet: anything that is not a count reads as null (not measured), never 0.
+  const care = record(json.care)
+  if (care) base.care = { ...care, ...measuredFigures(care, ['healthRecords', 'visits', 'labRequests', 'prescriptions']) } as PlatformActivity['care']
+  const migrateAsk = record(json.migrateAsk)
+  if (migrateAsk) base.migrateAsk = { ...migrateAsk, ...measuredFigures(migrateAsk, ['pagesRead', 'recordsMoved']) } as PlatformActivity['migrateAsk']
+  const activeDaily = dayCounts(record(json.activeAccounts)?.daily)
+  const additions: ActivityAdditions = {
+    ...(dailyTotal(json.signups) ? { signups: dailyTotal(json.signups) } : {}),
+    ...(dailyTotal(json.registrationsCompleted) ? { registrationsCompleted: dailyTotal(json.registrationsCompleted) } : {}),
+    ...(dailyTotal(json.appointmentsBooked) ? { appointmentsBooked: dailyTotal(json.appointmentsBooked) } : {}),
+    ...(activeDaily ? { activeAccounts: { daily: activeDaily } } : {}),
+    ...(webVisits(json.webVisits) ? { webVisits: webVisits(json.webVisits) } : {}),
+  }
+  return { ...base, ...additions }
 }
 export interface DeliveryFailure {
   eventId: string | null; eventType: string | null; producer: string | null; attemptCount: number | null
@@ -494,6 +1040,9 @@ function gateway() {
   return client
 }
 
+/** How long an audited principal export may take, from the request to the last byte of the file. */
+export const PRINCIPAL_EXPORT_TIMEOUT_MS = 60_000
+
 /** Platform sign-in steps whose 401 is an answer to the submitted credential. */
 const SIGN_IN_PATHS = ['/api/v1/auth/admin/login', '/api/v1/auth/admin/mfa/', '/api/v1/auth/admin/refresh',
   '/api/v1/auth/login', '/api/v1/auth/refresh']
@@ -515,6 +1064,7 @@ async function request<T>(path: string, options: Partial<RequestSpec> = {}): Pro
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.retry ? { retry: options.retry } : {}),
       ...(options.responseType ? { responseType: options.responseType } : {}),
+      ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
       ...(options.refreshOnUnauthorized ? { refreshOnUnauthorized: options.refreshOnUnauthorized } : {}),
       auth: options.auth ?? 'required',
     })
@@ -661,6 +1211,19 @@ async function wrongPatientRead<T>(read: Promise<T>, message: string): Promise<T
   }
 }
 
+/** An Identity without open sign-up on outreach. has no such route: its 404 is said as that, never as a missing group. */
+async function outreachRead<T>(read: Promise<T>): Promise<T> {
+  try {
+    return await read
+  } catch (error) {
+    if (isHidApiError(error) && error.status === 404 && (error.code === 'NOT_FOUND' || error.code === 'API_ROUTE_NOT_FOUND')) {
+      throw new HidApiError(404, 'Outreach groups are not available from this Identity yet.',
+        { code: 'OUTREACH_ORGANISERS_UNAVAILABLE', requestId: error.requestId, retryable: false })
+    }
+    throw error
+  }
+}
+
 /**
  * An Identity without orders between facilities (hid-system main, or Novu before P4c) has no such route: its 404 names
  * no code of its own. It is said as that, never as a missing facility or order.
@@ -781,9 +1344,10 @@ export const adminApi = {
   },
   async exportPrincipals(input: { reason: string; query?: string; status?: string }, signal?: AbortSignal): Promise<PrincipalExport> {
     // Every export is audited, so a failed export is never repeated automatically. Its terms and the
-    // audited reason go in the body, out of URLs and access logs (hid-system A24).
+    // audited reason go in the body, out of URLs and access logs (hid-system A24). The deadline covers the whole file,
+    // not only its headers, so an export has longer than an ordinary call to arrive.
     const result = await request<DownloadResult>('/api/v1/admin/principals/export', { method: 'POST', responseType: 'download',
-      retry: NO_RETRY, signal, body: { reason: input.reason,
+      retry: NO_RETRY, timeoutMs: PRINCIPAL_EXPORT_TIMEOUT_MS, signal, body: { reason: input.reason,
         ...(input.query !== undefined ? { query: input.query } : {}), ...(input.status !== undefined ? { status: input.status } : {}) } })
     const header = (name: string) => result.headers.get(name)
     const count = header('X-HID-Export-Row-Count')
@@ -793,11 +1357,15 @@ export const adminApi = {
       truncated: truncated === null ? null : truncated === 'true' }
   },
   overview(signal?: AbortSignal) { return request<PlatformOverview>('/api/v1/admin/overview', { signal }) },
-  activity(days: ActivityDays, signal?: AbortSignal) {
-    return request<PlatformActivity>('/api/v1/admin/overview/activity', { signal, query: { days } })
+  async activity(days: ActivityDays, signal?: AbortSignal) {
+    return parseActivity(await request<unknown>('/api/v1/admin/overview/activity', { signal, query: { days } }))
   },
-  operationsHealth(signal?: AbortSignal) { return request<OperationsHealth>('/api/v1/admin/operations/health', { signal }) },
-  operationsErrors(signal?: AbortSignal) { return request<OperationsErrors>('/api/v1/admin/operations/errors', { signal }) },
+  async operationsHealth(signal?: AbortSignal) {
+    return parseOperationsHealth(await request<unknown>('/api/v1/admin/operations/health', { signal }))
+  },
+  async securityFindings(signal?: AbortSignal) {
+    return parseSecurityFindings(await request<unknown>('/api/v1/admin/operations/security-findings', { signal }))
+  },
   controls(signal?: AbortSignal) { return request<PlatformControl[]>('/api/v1/admin/controls', { signal }) },
   facilities(filters: { page?: number; pageSize?: number; status?: string; query?: string } = {}, signal?: AbortSignal) {
     return request<Page<Facility>>('/api/v1/admin/facilities', { signal, query: { page: filters.page ?? 1,
@@ -852,6 +1420,19 @@ export const adminApi = {
   services(signal?: AbortSignal) { return request<{ checkedAt: string; services: ServiceState[] }>('/api/v1/admin/operations/services', { signal }) },
   events(signal?: AbortSignal) { return request<{ state: string; code: string | null; metrics: Record<string, number | boolean> | null; failures: DeliveryFailure[] }>('/api/v1/admin/operations/events', { signal }) },
   pricing(signal?: AbortSignal) { return request<PricingCatalog>('/api/v1/admin/pricing', { signal }) },
+  /** Waiting price proposals (GROWTH_DASHBOARD_SPEC.md §4); 404 until the backend serves them. */
+  priceProposals(signal?: AbortSignal) {
+    return request<PriceProposalList>('/api/v1/admin/pricing/proposals', { signal, query: { status: 'pending' } })
+  },
+  growthSummary(days: ActivityDays, signal?: AbortSignal) {
+    return request<GrowthSummary>('/api/v1/admin/growth/summary', { signal, query: { days } })
+  },
+  growthFunnel(days: ActivityDays, audience: GrowthAudience, signal?: AbortSignal) {
+    return request<GrowthFunnel>('/api/v1/admin/growth/funnel', { signal, query: { days, audience } })
+  },
+  growthSources(days: ActivityDays, audience: GrowthAudience, signal?: AbortSignal) {
+    return request<GrowthSources>('/api/v1/admin/growth/sources', { signal, query: { days, audience } })
+  },
   /** Newest first, one page per call; pass the previous page's `nextCursor` with the same filters. */
   demos(filters: { status?: DemoStatus; productCode?: string } = {}, page: { cursor?: string; limit?: number } = {},
     signal?: AbortSignal) {
@@ -1057,6 +1638,52 @@ export const adminApi = {
     idempotencyKey: string) {
     return adminApi.command<ClinicianRejected>(at('/api/v1/admin/clinician-applications', application.applicationId, 'reject'),
       { decisionCode, reason }, { version: application.version, idempotencyKey })
+  },
+  /**
+   * Support's "Outreach organisers" (open sign-up on outreach.): the groups that are running (`active`, the default here),
+   * paused, or all. An Identity without the route answers 404, said as OUTREACH_ORGANISERS_UNAVAILABLE.
+   */
+  outreachOrganisers(status: 'active' | 'suspended' | 'all', signal?: AbortSignal) {
+    return outreachRead(request<{ organisers: OutreachOrganiser[] }>('/api/v1/admin/outreach-organisers', { signal, query: { status } }))
+  },
+  /**
+   * Pauses the group: nobody in it can register people or change campaigns. Identity needs the version the list gave
+   * (If-Match), else it answers 428 OUTREACH_ADMIN_VERSION_REQUIRED.
+   */
+  suspendOutreachOrganiser(organiser: Pick<OutreachOrganiser, 'organizationId' | 'version'>, reason: string) {
+    return outreachRead(adminApi.command<OutreachOrganiserChanged>(
+      at('/api/v1/admin/outreach-organisers', organiser.organizationId, 'suspend'), { reason }, { version: organiser.version }))
+  },
+  /**
+   * Closes a campaign whose only admin has gone, for good. Identity needs the campaign's version (If-Match), which the
+   * campaign's page shows with its reference, under "For Health ID support".
+   */
+  closeOutreachCampaign(campaign: { campaignId: string; version: number }, reason: string) {
+    return outreachRead(adminApi.command<{ campaignId: string; status: string; alreadyClosed?: boolean }>(
+      at('/api/v1/admin/outreach-campaigns', campaign.campaignId, 'close'), { reason }, { version: campaign.version }))
+  },
+  /**
+   * Finds a registration at an outreach group when the person asks for their details to be deleted sooner: by the group
+   * and the temporary ID or phone number they give. Identity answers only where and when (never their details) and
+   * records the search in the audit log without the phone number. A POST, so the phone number stays out of addresses
+   * and their logs.
+   */
+  searchOutreachRegistrations(lookup: OutreachRegistrationLookup, signal?: AbortSignal) {
+    return outreachRead(request<{ registrations: OutreachRegistrationFound[] }>('/api/v1/admin/outreach-registrations/search',
+      { method: 'POST', body: lookup, signal }))
+  },
+  /**
+   * Deletes one person's details from an outreach registration now, at their request, instead of at the yearly sweep
+   * (identity.admin_redact_outreach_registration). The reason (8 to 500 characters) is kept in the audit log.
+   */
+  redactOutreachRegistration(caseId: string, reason: string) {
+    return outreachRead(adminApi.command<{ caseId: string; outcome: 'redacted' }>(
+      at('/api/v1/admin/outreach-registrations', caseId, 'redact'), { reason }))
+  },
+  /** Makes an active member of the group a campaign's admin, when its only admin has gone. */
+  appointOutreachCampaignAdmin(campaignId: string, membershipId: string, reason: string) {
+    return outreachRead(adminApi.command<{ campaignId: string; membershipId: string; role: string }>(
+      at('/api/v1/admin/outreach-campaigns', campaignId, 'admins'), { membershipId, reason }))
   },
   /**
    * A governed admin command. Pass the submission's idempotency key so a retry

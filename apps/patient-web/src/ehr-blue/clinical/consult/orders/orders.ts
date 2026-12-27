@@ -5,7 +5,7 @@ import { learnLateCorrectionFrom } from '../../../../lateCorrectionServed'
 import { learnWrongPatientServed } from '../../../../wrongPatientServed'
 import { priorityLabel } from '../../../../staff/orderRoutes'
 import type { Chart } from '../../parts/chart'
-import { readOrderRoute } from './words'
+import { readOrderRoute, rowVersion } from './words'
 
 /** The two kinds of order raised from an encounter, as the design's workspaces name them. */
 export type OrderKind = 'pharmacy' | 'laboratory'
@@ -19,7 +19,7 @@ export interface KindInfo {
   readonly title: string
   /** Today's word for one order. */
   readonly what: string
-  /** Today's empty list sentence (Clinical.tsx:1808). */
+  /** Classic's empty list sentence (staff/routes/Clinical.tsx:1853: "No {tab label} for this encounter."), with "consultation" for "encounter" (the word on blue screens). */
   readonly empty: string
 }
 
@@ -44,9 +44,42 @@ export function text(value: unknown): string {
   return typeof value === 'string' ? value : typeof value === 'number' ? String(value) : ''
 }
 
+/**
+ * This hospital's own laboratory or pharmacy, named by its facility, never by an id: "Demo Hospital laboratory", or
+ * "Demo Laboratory" as it is for a facility named so. The EHR's reads name no department, so the facility's name is the
+ * one there is.
+ */
+export function ownDepartment(kind: OrderKind, facilityName: string): string {
+  const name = facilityName.trim()
+  const department = kind === 'laboratory' ? 'laboratory' : 'pharmacy'
+  if (!name) return `this hospital’s ${department}`
+  // A facility already named for it ("Demo Laboratory") is not said twice ("Demo Laboratory laboratory").
+  return name.toLowerCase().endsWith(department) ? name : `${name} ${department}`
+}
+
+/**
+ * An order's status as its badge says it, or undefined for the status's own words: an active lab request has been
+ * ordered, so it says "Ordered" (QA of 1 Dec, item 5), never "Active". A prescription's "Active" is its course of
+ * treatment, and stays.
+ */
+export function orderStatusLabel(kind: OrderKind, status: string): string | undefined {
+  return kind === 'laboratory' && status === 'active' ? 'Ordered' : undefined
+}
+
 /** "Routine", "As soon as possible": today's priority words. */
 export function priorityText(value: unknown): string {
   return priorityLabel(text(value)) ?? ''
+}
+
+/**
+ * Classic's detail line under an order in the encounter's list (staff/routes/Clinical.tsx recordDetail :427-428): a
+ * prescription's frequency, a lab request's test code and priority (in words), "TC-0001 · Routine". The test code is
+ * the clinical code classic shows; the house rule that keeps codes off facility screens is about permission, error,
+ * media and scan codes, not a test's code. The status is the row's badge.
+ */
+export function orderDetail(kind: OrderKind, record: ClinicalRecord): string {
+  const parts = kind === 'pharmacy' ? [text(record.frequency)] : [text(record.testCode), priorityText(record.priority)]
+  return parts.map(part => part.trim()).filter(Boolean).join(' · ')
 }
 
 /** What today's page learns from a records answer: the served receiving-side reports, and whether orders may be sent elsewhere. */
@@ -120,11 +153,34 @@ export interface CreateWarning {
   readonly listChanged: boolean
 }
 
+/**
+ * This facility's Lab or Pharmacy took the order: the version it holds and, when its answer says, when it accepted it.
+ * Read from the answer to Send to Lab, Send to Pharmacy, or an active create or activation Lab accepted (Lab's and
+ * Pharmacy's work item: sourceEhrOrderVersion or sourceEhrPrescriptionVersion, acceptedAt). Held in the page's memory
+ * only: the EHR's read of an order does not say whether this facility's Lab or Pharmacy holds it.
+ */
+export interface Sent {
+  readonly to: 'lab' | 'pharmacy'
+  readonly version: number
+  readonly acceptedAt: string | null
+}
+
+/** What a send's answer says was taken, or null when neither it nor the send names a version. */
+export function sentFrom(to: Sent['to'], answer: unknown, sentVersion: number | null): Sent | null {
+  const item = typeof answer === 'object' && answer !== null ? answer as Record<string, unknown> : {}
+  const version = rowVersion(item[to === 'lab' ? 'sourceEhrOrderVersion' : 'sourceEhrPrescriptionVersion']) ?? sentVersion
+  if (version === null) return null
+  const accepted = typeof item.acceptedAt === 'string' && !Number.isNaN(Date.parse(item.acceptedAt)) ? item.acceptedAt : null
+  return { to, version, acceptedAt: accepted }
+}
+
 /** A message one order page leaves for the next (after a create): held in memory only, never in the URL or router state. */
 export interface Flash {
   readonly orderId: string
   readonly success?: string
   readonly warning?: CreateWarning
+  /** The created request Lab accepted, so its page offers no Send to Lab. */
+  readonly sent?: Sent | null
 }
 
 export const FlashContext = createContext<{ flash: Flash | null; setFlash: (flash: Flash | null) => void }>({

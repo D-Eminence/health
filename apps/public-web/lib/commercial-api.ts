@@ -92,7 +92,7 @@ export function formatPublicPrice(price: PublicPrice): string {
   if (price.visibility === 'custom_quote') return 'Custom quote'
   if (price.amount_minor === null) return 'Contact sales'
   const amount = new Intl.NumberFormat('en-NG', {
-    style: 'currency', currency: price.currency, maximumFractionDigits: 2,
+    style: 'currency', currency: price.currency, minimumFractionDigits: price.amount_minor % 100 === 0 ? 0 : 2, maximumFractionDigits: price.amount_minor % 100 === 0 ? 0 : 2,
   }).format(price.amount_minor / 100)
   return price.visibility === 'starting_from' ? `From ${amount}` : amount
 }

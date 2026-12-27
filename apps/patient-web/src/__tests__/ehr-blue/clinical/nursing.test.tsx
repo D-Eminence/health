@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NursingWorkspace, nursingStatus } from '../../../ehr-blue/clinical/nursing/NursingWorkspace'
 import { ENCOUNTER_ID, FACILITY_ID, PATIENT_HID, PATIENT_ID, PATIENT_NAME, activePatient, allowedLookup, labelled, patientBanner, renderPage } from './harness'
 import { consultationLabel } from '../../../plainLabels'
-import { observationName } from '../../../ehr-blue/clinical/nursing/observations'
+import { OLD_VITALS_NOTE, OLD_VITALS_NOTE_LATE, observationName, oldVitalsLine } from '../../../ehr-blue/clinical/nursing/observations'
 import { formatWhen } from '../../../ehr-blue/clinical/parts/format'
 import { SAID_CHANGED, SAID_FIELDS_REFUSED, SAID_REFUSED, SAID_UNAVAILABLE } from '../../said'
 
@@ -207,7 +207,7 @@ describe('Nursing observations list', () => {
   it('gives an emergency patient the read-only gate, and asks for a patient when none is open', () => {
     staff.activePatient = activePatient('emergency')
     const view = open()
-    expect(screen.getByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(screen.getByText('Emergency access is read-only: you can’t record observations.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Create record' })).toBeNull()
     expect(api.records).not.toHaveBeenCalled()
     view.unmount()
@@ -220,6 +220,51 @@ describe('Nursing observations list', () => {
     open()
     fireEvent.click(await screen.findByRole('button', { name: 'Create record' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'New nursing observations' })).toBeTruthy()
+  })
+})
+
+describe('Nursing observations under emergency access (QA 1 Dec, item 7): read-only, said where the page would be', () => {
+  const SENTENCE = 'Emergency access is read-only: you can’t record observations.'
+  /** A role that may open the emergency summary: before item 7 it was taken there without a word. */
+  const MAY_OPEN_SUMMARY = [...ALL, 'identity.break-glass.write']
+
+  function saysReadOnly() {
+    const notice = screen.getByText(SENTENCE).closest('[role]') as HTMLElement
+    expect(within(notice).getByRole('link', { name: 'Open read-only emergency summary →' }).getAttribute('href')).toBe('/provider/emergency/summary')
+    // The page stays where it was opened: nobody is moved to the summary without a word.
+    expect(screen.queryByTestId('elsewhere')).toBeNull()
+    expect(within(patientBanner()).getByText('Emergency access · Read only')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/permission/i)
+  }
+
+  it.each([
+    ['the list', '', 'Nursing observations'],
+    ['New observation', '/new', 'New nursing observations'],
+    ['an observation', RECORD, null],
+  ])('%s says it for a role that may open the summary, offering and reading nothing', (_page, rest, heading) => {
+    staff.permissions = [...MAY_OPEN_SUMMARY]
+    staff.activePatient = activePatient('emergency')
+    open(rest)
+    saysReadOnly()
+    if (heading) expect(screen.getByRole('heading', { level: 1, name: heading })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Create record' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save record' })).toBeNull()
+    expect(document.querySelector('form')).toBeNull()
+    expect(api.encounters).not.toHaveBeenCalled()
+    expect(api.encounter).not.toHaveBeenCalled()
+    expect(api.records).not.toHaveBeenCalled()
+    expect(api.noteRevisions).not.toHaveBeenCalled()
+  })
+
+  it('New observation says it for a role that may not open the summary too, with no form and nothing saved', () => {
+    staff.activePatient = activePatient('emergency')
+    open('/new')
+    saysReadOnly()
+    expect(screen.getByRole('heading', { level: 1, name: 'New nursing observations' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Save record' })).toBeNull()
+    expect(document.querySelector('form')).toBeNull()
+    expect(api.encounters).not.toHaveBeenCalled()
+    expect(api.createRecord).not.toHaveBeenCalled()
   })
 })
 
@@ -323,6 +368,8 @@ describe('New nursing observations', () => {
     expect(await screen.findByText(READ_ONLY)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Save record' })).toBeNull()
     view.unmount()
+    // The write check is asked once per open patient (chart.tsx): another grant is a patient opened again.
+    staff.activePatient = activePatient()
     api.consentStatus.mockResolvedValue({ patientId: PATIENT_ID, facilityId: FACILITY_ID, purpose: 'direct-care', readAllowed: true, writeAllowed: true })
     staff.permissions = ['ehr.vital.read', 'ehr.note.read']
     open('/new')
@@ -362,6 +409,65 @@ describe('Nursing observation record', () => {
     expect(api.lookupPatient.mock.invocationCallOrder[0]!).toBeLessThan(api.encounter.mock.invocationCallOrder[0]!)
     expect(within(patientBanner()).getByText(PATIENT_NAME)).toBeTruthy()
     expect(within(patientBanner()).getByText(new RegExp(PATIENT_HID))).toBeTruthy()
+  })
+
+  it('item 5: says under an old "Vitals" observation’s text, and each of its revisions, that it is a note, not in the vitals chart', async () => {
+    revisions = [FIRST, { ...FIRST, id: 'revision-2', revisionNo: 2, content: 'Corrected fictional reading', changeReason: 'Typo' }]
+    await openRecord()
+    const note = (await within(saved()).findByText('Corrected fictional reading')).closest('dd')!
+    expect(note.textContent).toBe(`Corrected fictional reading${OLD_VITALS_NOTE}`)
+    expect(within(note).getByText(OLD_VITALS_NOTE)).toBeTruthy()
+    expect(OLD_VITALS_NOTE).toBe('Saved as a note before 1 November. These readings are not in the vitals chart.')
+    const versions = screen.getByRole('heading', { level: 2, name: 'Earlier versions' }).closest('section')!
+    for (const version of Array.from(versions.querySelectorAll('details'))) {
+      expect(within(version).getByText(OLD_VITALS_NOTE).closest('dd')).toBe(within(version).getAllByRole('definition')[0])
+    }
+    expect(screen.getAllByText(OLD_VITALS_NOTE)).toHaveLength(3)
+  })
+
+  it('item 5: says the owner’s line, word for word, under an old "Vitals" observation saved on 31 October', async () => {
+    // 22:30 on 31 October in Lagos, 21:30 UTC: the category's last evening.
+    const last = { ...NOTE, createdAt: '2026-10-31T21:30:00.000Z' }
+    notes = [last]
+    revisions = [{ ...FIRST, createdAt: last.createdAt }]
+    open(RECORD)
+    expect(await screen.findByRole('heading', { level: 1, name: observationName(last) })).toBeTruthy()
+    const note = (await within(saved()).findByText('Fictional vitals observation')).closest('dd')!
+    expect(note.textContent).toBe('Fictional vitals observationSaved as a note before 1 November. These readings are not in the vitals chart.')
+    expect(screen.queryByText(OLD_VITALS_NOTE_LATE)).toBeNull()
+  })
+
+  it('item 5: names no save date under an old "Vitals" observation saved on 3 November, which should not exist', async () => {
+    const late = { ...NOTE, createdAt: '2026-11-03T10:00:00.000Z' }
+    notes = [late]
+    revisions = [FIRST, { ...FIRST, id: 'revision-2', revisionNo: 2, content: 'Corrected fictional reading', changeReason: 'Typo', createdAt: late.createdAt }]
+    open(RECORD)
+    expect(await screen.findByRole('heading', { level: 1, name: observationName(late) })).toBeTruthy()
+    const note = (await within(saved()).findByText('Corrected fictional reading')).closest('dd')!
+    expect(note.textContent).toBe('Corrected fictional readingSaved as a note under the old Vitals category. These readings are not in the vitals chart.')
+    expect(OLD_VITALS_NOTE_LATE).not.toMatch(/November|before|\d/)
+    // The note's own time decides, under every version too: never the owner's dated line.
+    expect(screen.getAllByText(OLD_VITALS_NOTE_LATE)).toHaveLength(3)
+    expect(screen.queryByText(OLD_VITALS_NOTE)).toBeNull()
+  })
+
+  it('item 5: reads the note’s own time for the line: created, else signed; the owner’s line with no time', () => {
+    const vitals = { noteType: 'Nursing observation', title: 'Vitals' }
+    expect(oldVitalsLine({ ...vitals, createdAt: '2026-10-31T22:59:59.999Z' })).toBe(OLD_VITALS_NOTE)
+    expect(oldVitalsLine({ ...vitals, createdAt: '2026-10-31T23:00:00.000Z' })).toBe(OLD_VITALS_NOTE_LATE)
+    expect(oldVitalsLine({ ...vitals, signedAt: '2026-11-03T10:00:00.000Z' })).toBe(OLD_VITALS_NOTE_LATE)
+    expect(oldVitalsLine({ ...vitals, createdAt: '2026-10-20T10:00:00.000Z', signedAt: '2026-11-03T10:00:00.000Z' })).toBe(OLD_VITALS_NOTE)
+    expect(oldVitalsLine(vitals)).toBe(OLD_VITALS_NOTE)
+    expect(oldVitalsLine({ ...vitals, createdAt: null, signedAt: null })).toBe(OLD_VITALS_NOTE)
+    expect(oldVitalsLine({ ...vitals, createdAt: 'not a date' })).toBe(OLD_VITALS_NOTE)
+    expect(oldVitalsLine({ ...vitals, title: 'Handover', createdAt: '2026-11-03T10:00:00.000Z' })).toBeNull()
+  })
+
+  it('item 5: shows no such line under an observation of any other category', async () => {
+    notes = [{ ...NOTE, title: 'Handover' }, CONSULTATION]
+    await openRecord()
+    expect(await within(saved()).findByText('Fictional vitals observation')).toBeTruthy()
+    expect(screen.queryByText(OLD_VITALS_NOTE)).toBeNull()
   })
 
   it('says a consultation note is not found here', async () => {
@@ -511,6 +617,8 @@ describe('Nursing observation record', () => {
     expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull()
     view.unmount()
     api.noteRevisions.mockImplementation(async () => revisions)
+    // The write check is asked once per open patient (chart.tsx): a read-only grant is a patient opened again.
+    staff.activePatient = activePatient()
     api.consentStatus.mockResolvedValue({ patientId: PATIENT_ID, facilityId: FACILITY_ID, purpose: 'direct-care', readAllowed: true, writeAllowed: false })
     view = open(RECORD)
     expect(await screen.findByText(READ_ONLY)).toBeTruthy()
@@ -744,7 +852,7 @@ describe('Nursing observation record', () => {
   it('gives an emergency patient the read-only gate', () => {
     staff.activePatient = activePatient('emergency')
     open(RECORD)
-    expect(screen.getByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(screen.getByText('Emergency access is read-only: you can’t record observations.')).toBeTruthy()
     expect(api.encounter).not.toHaveBeenCalled()
     expect(api.records).not.toHaveBeenCalled()
   })
@@ -849,7 +957,8 @@ describe('Nursing observation record', () => {
       ['Pharmacy · Paracetamol 500 mg', `/provider/clinical/${ENCOUNTER_ID}/orders/pharmacy/${PRESCRIPTION_ID}`],
     ])
     const rows = within(history()).getAllByRole('listitem')
-    expect(rows.map(row => row.lastElementChild?.textContent)).toEqual(['In progress', 'Final', 'Active', 'Draft'])
+    // An active lab request reads "Ordered", as the consultation's Orders card says it (QA of 1 Dec, item 5).
+    expect(rows.map(row => row.lastElementChild?.textContent)).toEqual(['In progress', 'Final', 'Ordered', 'Draft'])
     expect(within(history()).queryByText(/c3333333/)).toBeNull()
     // Each kind is read once, as the encounter page reads it: the record's own read is the only notes read.
     expect(api.records).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'vitals')
