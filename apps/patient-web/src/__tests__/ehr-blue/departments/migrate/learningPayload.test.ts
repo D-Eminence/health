@@ -176,15 +176,18 @@ describe('Migrate learning once served', () => {
   })
 
   /** One medicine as the reader really writes it: a full plain-English sentence, and each field in the paper's own words. */
-  const asRead = (asWritten: string, plain: string, fields: Record<string, unknown>) => {
+  const asRead = (asWritten: string, plain: string, fields: Record<string, unknown>, checkReasons: readonly string[] = []) => {
     const payload = paperReading()
-    payload.items = payload.items.map(item => item.id === METFORMIN ? { ...item, asWritten, plain,
+    payload.items = payload.items.map(item => item.id === METFORMIN ? { ...item, asWritten, plain, checkReasons,
       fields: { name: null, strength: null, form: null, route: null, frequency: null, duration: null, status: 'unknown', ...fields } } : item) as typeof payload.items
     return parsePaperReading(payload) as PaperReading
   }
   /** What Change saves for it: the line in the clinical note, the item accepted, and its entry in past medicines. */
-  const changedTo = (reading: PaperReading, medicine?: ItemDecision['medicine']) => {
-    const decisions: Record<string, ItemDecision> = { ...initialDecisions(reviewItems(reading)), [METFORMIN]: { choice: 'change', text: '', ...(medicine ? { medicine } : {}) } }
+  const changedTo = (reading: PaperReading, medicine?: ItemDecision['medicine']) => savedAs(reading, { choice: 'change', text: '', ...(medicine ? { medicine } : {}) })
+  /** The same for Keep. */
+  const keptAs = (reading: PaperReading) => savedAs(reading, { choice: 'keep', text: '' })
+  const savedAs = (reading: PaperReading, decision: ItemDecision) => {
+    const decisions: Record<string, ItemDecision> = { ...initialDecisions(reviewItems(reading)), [METFORMIN]: decision }
     for (const item of reviewItems(reading)) if (!decisions[item.id]!.choice) decisions[item.id] = { ...decisions[item.id]!, choice: 'keep' }
     const save = (saveAs: SaveAs) => input(buildValidation({ ...choices(saveAs), encounterId: EXTRACTION, reading, decisions, learning: LEARNING }))
     const note = save('EHR'), past = save('PHARMACY')
@@ -236,6 +239,81 @@ describe('Migrate learning once served', () => {
     const saved = changedTo(asRead('Warfarin 5mg od d/c', 'Warfarin 5 mg once a day', { name: 'Warfarin', strength: '5mg', frequency: 'od' }), { strength: '3mg' })
     expect(saved.reading).toBe('Warfarin 3mg od (the paper says “d/c”)')
     expect(saved.medicine.historicalContext).toContain('The paper says “d/c”')
+  })
+
+  /** Every word the reader leaves a medicine's status unknown for (hid-system hard-page.ts STATUS_WORDS), as papers write them. */
+  const STOP_WORDS = ['stop', 'stops', 'stopped', 'Stopping', 'stp', 'hold', 'holding', 'held', 'withhold', 'withholding', 'withheld', 'omit', 'omitted',
+    'discontinue', 'discontinued', 'Discont.', 'disc', 'd/c', 'D/C', 'dc', 'DC', 'cease', 'ceased', 'ceasing', 'suspend', 'suspended', 'cancel', 'cancels',
+    'canceled', 'cancelled', 'canceling', 'cancelling', 'canx', 'withdraw', 'withdrawn', 'withdrawing', 'withdrew', 'off', 'halt', 'halted', 'switch',
+    'switched', 'change', 'changed', 'convert', 'converted']
+
+  it.each(STOP_WORDS)('a stop written “%s” that the reader could not settle stays, in the note, the items and past medicines', word => {
+    const fields = { name: 'Ceftriaxone', strength: '1g', route: 'IV', frequency: 'bd' }
+    const quoted = `the paper says “${word}”`
+    const after = asRead(`IV Ceftriaxone 1g bd - ${word}`, `IV Ceftriaxone 1g bd (twice a day) - ${word}`, fields, ['status_cue_on_line'])
+    const changed = changedTo(after, { strength: '2g' })
+    expect(changed.note).toEqual([`- Ceftriaxone 2g IV bd (${quoted}) (page 1)`])
+    expect(changed.reading).toBe(`Ceftriaxone 2g IV bd (${quoted})`)
+    expect(changed.medicine.historicalContext).toContain(`The paper says “${word}”`)
+    // Before the medicine, with the reader's own doubt: the same, with or without the reader's code.
+    expect(changedTo(asRead(`${word}? IV Ceftriaxone 1g bd`, '', fields), { strength: '2g' }).reading).toBe(`Ceftriaxone 2g IV bd (the paper says “${word} …”)`)
+    // Kept, with a sentence that leaves the stop out.
+    const kept = keptAs(asRead(`IV Ceftriaxone 1g bd - ${word}`, 'Ceftriaxone 1 g into a vein twice a day', fields, ['status_cue_on_line']))
+    expect(kept.note).toEqual([`- Ceftriaxone 1 g into a vein twice a day 1g bd (${quoted}) (page 1)`])
+    expect(kept.medicine.historicalContext).toContain(`The paper says “${word}”`)
+  })
+
+  it.each([
+    ['Warfarin 5mg od, not discontinued', 'current', 'not discontinued'],
+    ['Restart Warfarin 5mg od, was stopped', 'new', 'Restart …, was stopped'],
+    ['Warfarin 5 mg od stop after 5/7', 'unknown', 'stop after 5/7'],
+    ['Stop aspirin, start Warfarin 5mg od', 'new', 'Stop aspirin, start …'],
+    ['Hold Warfarin (5mg) od if INR > 4', 'unknown', 'Hold … if INR > 4'],
+    ['Restart Warfarin 5mg 2 tabs od, was stopped', 'new', 'Restart … 2 tabs …, was stopped'],
+  ])('quotes “%s” whole but for the medicine’s own fields, so it never says the opposite', (asWritten, status, quote) => {
+    const saved = changedTo(asRead(asWritten, asWritten, { name: 'Warfarin', strength: '5mg', frequency: 'od', status }), { strength: '3mg' })
+    // The amount staff corrected is not quoted back beside the new one.
+    expect(saved.reading).toBe(`Warfarin 3mg od (the paper says “${quote}”)`)
+    expect(saved.medicine.historicalContext).toContain(`The paper says “${quote}”`)
+  })
+
+  it('says both when the reader had two readings of what to do, never one as if it were settled', () => {
+    const fields = { name: 'Ceftriaxone', strength: '1g', route: 'IV', frequency: 'bd' }
+    const start = asRead('Start? (or Stop?) IV Ceftriaxone 1g? (or 2g?) bd', 'Start? (or Stop?) IV Ceftriaxone 1g? (or 2g?) bd', fields, ['status_cue_on_line'])
+    expect(changedTo(start).reading).toBe('Ceftriaxone 1g IV bd (the paper says “Start (or Stop) …”)')
+    expect(keptAs(start).reading).toMatch(/\(the paper says “Start \(or Stop\) …”\)$/)
+    const signature = asRead('DC? (or Dr?) Ceftriaxone', '', { name: 'Ceftriaxone' }, ['status_cue_on_line'])
+    expect(changedTo(signature).reading).toBe('Ceftriaxone (the paper says “DC (or Dr) …”)')
+  })
+
+  it('says a medicine may not be current when only the reader’s code says so, and nothing when nothing does', () => {
+    const fields = { name: 'Warfarin', strength: '5mg', frequency: 'od' }
+    const unseen = asRead('Warfarin 5mg od', 'Warfarin 5 mg once a day', fields, ['status_cue_on_line'])
+    expect(changedTo(unseen, { strength: '3mg' }).reading).toBe('Warfarin 3mg od (may not be current)')
+    expect(keptAs(unseen).reading).toBe('Warfarin 5 mg once a day 5mg od (may not be current)')
+    expect(changedTo(asRead('Warfarin 5mg od nil further', 'Warfarin 5 mg once a day', fields, ['status_cue_on_line'])).reading)
+      .toBe('Warfarin 5mg od (may not be current: the paper also says “nil further”)')
+    const plain = asRead('Warfarin 5mg od', 'Warfarin 5 mg once a day', fields, ['status_not_written'])
+    expect(changedTo(plain, { strength: '3mg' }).reading).toBe('Warfarin 3mg od')
+    expect(keptAs(plain).reading).toBe('Warfarin 5 mg once a day 5mg od')
+    // Crossed out on the paper: not a stop.
+    expect(changedTo(asRead('Warfarin 5mg od (crossed out: stop)', '', fields, ['crossed_out'])).reading).toBe('Warfarin 5mg od')
+  })
+
+  it('Keep doesn’t repeat a stop its line already says', () => {
+    const fields = { name: 'Warfarin', strength: '5mg', frequency: 'od' }
+    expect(keptAs(asRead('Warfarin 5mg od - stop', 'Warfarin 5mg od (once a day) - stop', fields, ['status_cue_on_line'])).reading)
+      .toBe('Warfarin 5mg od (once a day) - stop 5mg od')
+    expect(keptAs(asRead('Warfarin 5mg od stopped', 'Warfarin 5 mg once a day', { ...fields, status: 'stopped' })).reading).toBe('Warfarin 5 mg once a day 5mg od (stopped)')
+  })
+
+  it('names the form once when the amount already does, however each is written', () => {
+    const amlodipine = (form: string) => asRead('Amlodipine 5mg 2 tabs od', '', { name: 'Metformin', strength: '5mg', form, frequency: 'od' })
+    expect(changedTo(amlodipine('tabs'), { strength: '5 mg, 2 tablets' }).reading).toBe('Metformin 5 mg, 2 tablets od')
+    expect(changedTo(amlodipine('Tablet'), { strength: '5 mg, 2 tabs' }).reading).toBe('Metformin 5 mg, 2 tabs od')
+    expect(changedTo(amlodipine('capsules'), { strength: '1 cap' }).reading).toBe('Metformin 1 cap od')
+    expect(changedTo(amlodipine('tabs'), { strength: '5 mg' }).reading).toBe('Metformin tabs 5 mg od')
+    expect(changedTo(amlodipine('tabs'), { strength: '5 mg, 2 tablets' }).medicine.historicalContext).toContain('Form: tabs')
   })
 
   it('a lab result’s Change names its test as the name and its result as the value', () => {

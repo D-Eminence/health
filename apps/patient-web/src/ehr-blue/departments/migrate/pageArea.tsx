@@ -113,6 +113,9 @@ export type PageView =
 /** The longest the check waits to know what the page is; then it is shown without it, with Try again. */
 export const PAGE_WAIT_MS = 6_000
 
+/** The longest an area waits for the rest of its picture, once its size is known; then it says it can't be shown. */
+export const PICTURE_WAIT_MS = 60_000
+
 /** What the check says, once, about the page: null when the areas show beside the items. */
 export const PAGE_FAILED_WORDS = 'The page couldn’t be shown here. Compare each item with the paper.'
 export const PAGE_DELETED_WORDS = `${SOURCE_DELETED_WORDS}. Compare each item with the paper.`
@@ -192,8 +195,9 @@ export function usePageView(facilityId: string, documentId: string | null | unde
       clearTimeout(waiting)
       setView(next)
     }
+    const giveUpAfter = (time: number, next: PageView) => setTimeout(() => { active = false; stop.abort(); setView(next) }, time)
     // Too long, or an answer for a session that has changed: the check is shown without the page.
-    const waiting = setTimeout(() => { active = false; stop.abort(); setView({ state: 'failed' }) }, PAGE_WAIT_MS)
+    let waiting = giveUpAfter(PAGE_WAIT_MS, { state: 'failed' })
     setView({ state: 'loading' })
     void (async () => {
       let url: URL | null
@@ -210,7 +214,9 @@ export function usePageView(facilityId: string, documentId: string | null | unde
           onHead: head => {
             size = pngSize(head)
             if (!size) throw new Error('not a PNG')
+            if (!current()) return
             settle({ state: 'picture', ...size, picture: null })
+            waiting = giveUpAfter(PICTURE_WAIT_MS, { state: 'picture', ...size, picture: 'unusable' })
           },
         })
         const { width, height } = size!

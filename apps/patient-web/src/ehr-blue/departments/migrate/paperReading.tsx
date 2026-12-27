@@ -47,6 +47,8 @@ export interface PaperItem {
   readonly lineIds: readonly string[]
   readonly confidence: 'clear' | 'check_carefully'
   readonly checkReason: string | null
+  /** The reader's codes for why (the contract's checkReasons), never shown as they are; [] when the payload gives none. */
+  readonly checkReasons: readonly string[]
   readonly fields: Readonly<Record<string, unknown>>
   readonly prescription: { readonly prescriberAsWritten: string | null; readonly dateAsWritten: string | null } | null
 }
@@ -192,6 +194,11 @@ function parsePage(value: unknown): PaperPage | null {
   return { page, flagged: flagged || flagReasons.length > 0, flagReasons: flagReasons as string[], lines: parseLines(value.lines) }
 }
 
+/** The texts of a list that never holds an item back: anything else in it is left out. */
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((each): each is string => typeof each === 'string') : []
+}
+
 function parseItem(value: unknown): PaperItem | null {
   if (!isRecord(value)) return null
   const { id, kind, asWritten, plain, page, confidence } = value
@@ -212,9 +219,10 @@ function parseItem(value: unknown): PaperItem | null {
     prescription = { prescriberAsWritten: prescriber, dateAsWritten: date }
   }
   // Where the item is only places it on the page: an area or line list that is not whole is none, never a refusal.
-  const lineIds = Array.isArray(value.lineIds) ? value.lineIds.filter((line): line is string => typeof line === 'string') : []
+  const lineIds = strings(value.lineIds)
   return {
     id, kind: kind as PaperItemKind, asWritten, plain, dateAsWritten, page, box: parsePosition(value.box), lineIds, confidence, checkReason,
+    checkReasons: strings(value.checkReasons),
     fields: isRecord(value.fields) ? value.fields : {}, prescription,
   }
 }

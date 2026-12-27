@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Migrate } from '../../../../ehr-blue/departments/migrate/Migrate'
 import {
-  AREA_HINT, AREA_UNUSABLE_WORDS, NO_POSITION_WORDS, PAGE_DELETED_WORDS, PAGE_FAILED_WORDS, PAGE_LOADING_WORDS, PAGE_WAIT_MS, TAB_BLOCKED_WORDS,
+  AREA_HINT, AREA_UNUSABLE_WORDS, NO_POSITION_WORDS, PAGE_DELETED_WORDS, PAGE_FAILED_WORDS, PAGE_LOADING_WORDS, PAGE_WAIT_MS, PICTURE_WAIT_MS, TAB_BLOCKED_WORDS,
 } from '../../../../ehr-blue/departments/migrate/pageArea'
 import { forgetReviewLearningServed } from '../../../../readingLearningServed'
 import { SOURCE_DELETED, SOURCE_DELETED_WORDS } from '../../../../documentSource'
@@ -322,6 +322,26 @@ describe('the page area beside each item', () => {
     expect(form.queryByRole('img')).toBeNull()
     expect(stored.reads).toBe(0)
   }, 15_000)
+
+  it('stops waiting for a picture that never finishes: its space says so, nothing else moves, and the file can be opened', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    api.documentDownload.mockResolvedValue(signed('image/png'))
+    let stopped: AbortSignal | null | undefined
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      stopped = init.signal
+      return new Response(new ReadableStream({ start(controller) { controller.enqueue(pngPage().slice(0, 40)) } }))
+    }))
+    await openReading()
+    const canvas = await waitFor(() => document.querySelector<HTMLCanvasElement>(`[data-item-id="${AMLODIPINE}"] canvas`)!)
+    await act(async () => { await vi.advanceTimersByTimeAsync(PAGE_WAIT_MS + 1_000) })
+    expect(card(AMLODIPINE).getByText(PAGE_LOADING_WORDS)).toBeTruthy()
+    await act(async () => { await vi.advanceTimersByTimeAsync(PICTURE_WAIT_MS) })
+    expect(card(AMLODIPINE).getByText(AREA_UNUSABLE_WORDS)).toBeTruthy()
+    expect(card(AMLODIPINE).queryByText(PAGE_LOADING_WORDS)).toBeNull()
+    expect(document.querySelector(`[data-item-id="${AMLODIPINE}"] canvas`)).toBe(canvas)
+    expect(card(AMLODIPINE).getByRole('button', { name: 'Open the file' })).toBeTruthy()
+    expect(stopped!.aborted).toBe(true)
+  })
 
   it('says an item with no position on the page has none, and offers the file', async () => {
     api.documentDownload.mockResolvedValue(signed('image/png'))

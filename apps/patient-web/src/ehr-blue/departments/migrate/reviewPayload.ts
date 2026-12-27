@@ -3,7 +3,7 @@ import {
   MAX_MISSED_ITEMS, MAX_REMOVED_ITEMS, isCode, REJECTION_REASONS, type ChangeReason, type FieldClass, type RejectionReason, type RemovalReason,
   type ReviewSignals,
 } from '../../../readingLearningContract'
-import { PAPER_READING_CONTRACT, cleanReading, isUnreadable, itemHeadlineText, itemLine, itemNotActive, needsCheck, orderItems, type PaperItem, type PaperItemKind, type PaperReading } from './paperReading'
+import { PAPER_READING_CONTRACT, cleanReading, isUnreadable, itemHeadline, itemHeadlineText, itemLine, itemNotActive, needsCheck, orderItems, readingParts, type PaperItem, type PaperItemKind, type PaperReading } from './paperReading'
 
 /*
  * The check of a paper reading, as staff make it on the Document OCR page: each item read is kept, changed or removed,
@@ -147,14 +147,17 @@ export function keptText(item: PaperItem): string {
 
 /**
  * An item's reading as one line of plain words, the value staff keep or change: the name with what matters most for
- * its kind ("Amlodipine 5 mg once a day", "Haemoglobin 11.2 g/dL").
+ * its kind ("Amlodipine 5 mg once a day", "Haemoglobin 11.2 g/dL"). A medicine that may not be current says so.
  */
 export function readingLine(item: PaperItem): string {
   const f = item.fields
   const name = itemName(item)
   const notActive = itemNotActive(item)
   switch (item.kind) {
-    case 'medicine': return words(name, f.strength, f.frequency) + (notActive ? ` (${notActive.toLowerCase()})` : '')
+    case 'medicine': {
+      const line = words(name, f.strength, f.frequency)
+      return line + keptStatus(item, line)
+    }
     case 'lab_result': return words(name, f.value, f.unit)
     case 'diagnosis': return name + (notActive ? ` (${notActive.toLowerCase()})` : '')
     default: return name
@@ -269,24 +272,119 @@ export function medicineAsRead(item: PaperItem): MedicineFields {
 
 /**
  * What else the reader read for a medicine that its Change form shows but can't change, each as written, or '' where it
- * read none: its form ("eye drops"), its route ("IV"), how long it was for ("x5/7") and, when it is not a current
- * medicine, its status ("Stopped"). They stay with the medicine whatever field is changed (medicineLine).
+ * read none: its form ("eye drops"), its route ("IV"), how long it was for ("x5/7") and, when it is not known to be a
+ * current medicine, why ("Stopped", or the paper's own words: medicineStatus). They stay with the medicine whatever field
+ * is changed (medicineLine).
  */
 export interface MedicineCarried { readonly form: string; readonly route: string; readonly duration: string; readonly status: string }
 
-/** A stop written on the paper, for when the reader could not settle the status: it is quoted, never interpreted. */
-const STOP_WRITTEN = /(?<![\p{L}\p{N}])(?:stopped|discontinued|withheld|d\/c)(?![\p{L}\p{N}])/iu
+/**
+ * Words that say an order is stopped, held or changed: the reader's own list (hid-system ocr-worker reading/hard-page.ts
+ * STATUS_WORDS), for which it leaves a medicine's status unknown. Never interpreted here, only quoted as written.
+ */
+const STOP_WORDS = 'stops?|stopped|stopping|stp|hold|holding|held|withhold|withholding|withheld|omit|omitted|discont\\p{L}*|disc|d/c|dc'
+  + '|cease|ceased|ceasing|suspend|suspended|cancel|cancels|cancell?ed|cancell?ing|canx|withdraw|withdrawn|withdrawing|withdrew|off'
+  + '|halt|halted|switch|switched|change|changed|convert|converted'
+/** The reader's other words for what to do with an order (hard-page.ts INSTRUCTION_WORDS). */
+const ORDER_WORDS = 'start|started|commence|commenced|continue|continued|cont|restart|restarted|resume|resumed|reduce|reduced|increase'
+  + '|increased|taper|wean|give|given'
+const STOP_WRITTEN = new RegExp(`(?<!\\p{L})(?:${STOP_WORDS})(?!\\p{L})`, 'iu')
+const ORDER_WRITTEN = new RegExp(`(?<!\\p{L})(?:${STOP_WORDS}|${ORDER_WORDS})(?!\\p{L})`, 'iu')
+/** The reader's code for words on the paper that may change whether a medicine is current. */
+const STATUS_CUE = 'status_cue_on_line'
+
+/**
+ * A medicine's line as written, with no reader's marks, but keeping another possible reading of what to do with it
+ * ("Start (or Stop) IV Ceftriaxone"): left out, the line would say one of the two as if it were settled.
+ */
+function writtenWithOrders(item: PaperItem): string {
+  let words = ''
+  for (const part of readingParts(itemHeadline(item))) {
+    if (part.kind === 'text' || part.kind === 'unsure') words += part.text
+    else if (part.kind === 'paper_mark') words += ' ? '
+    else if (part.kind === 'alternative' && (ORDER_WRITTEN.test(part.text) || ORDER_WRITTEN.test(words.trim().split(' ').at(-1) ?? ''))) words += ` (or ${part.text}) `
+    else words += ' '
+  }
+  return words.replace(/\s+/g, ' ').trim()
+}
+
+/** Finds a field's words in the line as written, whatever its case and spaces ("5 mg" is "5mg"), as whole words. */
+function fieldWritten(value: string): RegExp {
+  const pattern = (value.match(/\p{L}+|\p{N}+|[^\p{L}\p{N}\s]/gu) ?? []).map(word => word.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')).join('\\s*')
+  return new RegExp(`(?<![\\p{L}\\p{N}./])${pattern}(?![\\p{L}\\p{N}/]|\\.\\p{N})`, 'iu')
+}
+
+/**
+ * What the paper says besides the medicine's own name, amount, route and how often, each shown as "…" where it stood
+ * between other words. Everything else on the line is kept, so "not discontinued" or "Restart …, was stopped" is never cut
+ * to its opposite; and the amount as read is left out, as staff may be correcting it. How long it was for may belong to
+ * the stop ("stop after 5 days") and the form to a number ("2 tabs"), so both stay, as does a field that holds a stop.
+ */
+function writtenBeside(item: PaperItem): string {
+  const { name, strength, frequency, route } = item.fields
+  const number = /^\p{N}[\p{N}.,]*/u.exec(clean(strength))?.[0] ?? ''
+  let line = writtenWithOrders(item)
+  const takeOut = (value: string) => {
+    if (!value || STOP_WRITTEN.test(value)) return true
+    const without = line.replace(fieldWritten(value), '…')
+    const found = without !== line
+    line = without
+    return found
+  }
+  if (!takeOut(clean(strength))) takeOut(number)
+  for (const value of [name, frequency, route]) takeOut(clean(value))
+  return line.replace(/\(\s*…\s*\)/g, '…').replace(/…(?:[\s,.;:–—-]*…)+/g, '…').replace(/\s+([,.;:)])/g, '$1').replace(/^[\s…,.;:–—-]+|[\s,;:–—-]+$/g, '')
+}
+
+/**
+ * What to say of a medicine that isn't known to be current: its settled status ("Stopped"), or, where the reader could
+ * not settle it, the paper's own words, quoted. Both a stop on the line and the reader's own code count, so one the list
+ * above doesn't hold, or that is written elsewhere on its line, is still said. '' when nothing says so.
+ */
+function medicineStatus(item: PaperItem): string {
+  const settled = itemNotActive(item)
+  if (settled) return settled
+  const beside = writtenBeside(item)
+  if (STOP_WRITTEN.test(beside)) return `The paper says “${beside}”`
+  if (!item.checkReasons.includes(STATUS_CUE) && !STOP_WRITTEN.test(clean(item.plain))) return ''
+  return /[\p{L}\p{N}?]/u.test(beside) ? `May not be current: the paper also says “${beside}”` : 'May not be current'
+}
+
+/** A status as it ends a line: " (stopped)", " (the paper says “d/c”)". */
+function inBrackets(status: string): string {
+  return status && ` (${status[0]!.toLowerCase()}${status.slice(1)})`
+}
+
+const WORDS = /[\p{L}\p{N}/]+/gu
+
+/** The same for a medicine kept as read, unless its line already says all of it. */
+function keptStatus(item: PaperItem, line: string): string {
+  const status = medicineStatus(item)
+  if (!status || itemNotActive(item)) return inBrackets(status)
+  const said = new Set(line.toLowerCase().match(WORDS) ?? [])
+  const quoted = /“(.*)”/u.exec(status)?.[1]?.toLowerCase().match(WORDS)
+  return (quoted ? quoted.every(word => said.has(word)) : STOP_WRITTEN.test(line)) ? '' : inBrackets(status)
+}
 
 export function medicineCarried(item: PaperItem): MedicineCarried {
   const f = item.fields
-  const written = STOP_WRITTEN.exec(itemHeadlineText(item))?.[0]
-  return { form: clean(f.form), route: clean(f.route), duration: clean(f.duration),
-    status: itemNotActive(item) ?? (written ? `The paper says “${written}”` : '') }
+  return { form: clean(f.form), route: clean(f.route), duration: clean(f.duration), status: medicineStatus(item) }
 }
 
 /** Whether a name already says a part, as whole words ("Chloramphenicol eye drops" says "eye drops"). */
 function nameSays(name: string, part: string): boolean {
   return ` ${name.toLowerCase().replace(/\s+/g, ' ')} `.includes(` ${part.toLowerCase().replace(/\s+/g, ' ')} `)
+}
+
+/** The word for a one-word form, however it is written ("tabs", "tablet"), so an amount can be seen to name it. */
+function formWord(word: string): string {
+  const one = word.toLowerCase().replace(/s$/, '')
+  return one === 'tab' ? 'tablet' : one === 'cap' ? 'capsule' : one
+}
+
+/** Whether an amount already names the form ("5 mg, 2 tablets" for "tabs"). "2 drops" doesn't say "eye drops". */
+function amountSays(amount: string, form: string): boolean {
+  return (amount.match(/\p{L}+/gu) ?? []).some(word => formWord(word) === formWord(form))
 }
 
 /**
@@ -297,8 +395,8 @@ function nameSays(name: string, part: string): boolean {
 export function medicineLine(item: PaperItem, fields: MedicineFields): string {
   const { form, route, duration, status } = medicineCarried(item)
   const [name, strength, frequency] = MEDICINE_FIELDS.map(field => fields[field].trim()) as [string, string, string]
-  const line = [name, nameSays(name, form) ? '' : form, strength, nameSays(name, route) ? '' : route, frequency, duration].filter(Boolean).join(' ')
-  return status ? `${line} (${status[0]!.toLowerCase()}${status.slice(1)})` : line
+  const line = [name, nameSays(name, form) || amountSays(strength, form) ? '' : form, strength, nameSays(name, route) ? '' : route, frequency, duration].filter(Boolean).join(' ')
+  return line + inBrackets(status)
 }
 
 /**
@@ -401,13 +499,13 @@ function medication(entry: CheckedItem) {
   const { item } = entry
   const f = item.fields
   const changed = entry.decision.choice === 'change' && entry.final !== entry.line
-  // A status staff confirmed as not active ("Stopped") goes with the record, kept or changed, as it shows on the card.
+  // A status that isn't current ("Stopped"), or the paper's words that may say so, goes with the record, kept or changed.
   const notActive = itemNotActive(item)
-  // Migrate learning: with the Change form open, the form, route and any stop written on the paper, which it shows, go too.
+  // Migrate learning: with the Change form open, the form and route, which it shows, go too.
   const carried = entry.med && medicineCarried(item)
   const context = [
     `From a paper record, page ${item.page}. Read as: ${itemHeadlineText(item)}`,
-    notActive ? `Status: ${notActive}` : carried?.status,
+    notActive ? `Status: ${notActive}` : medicineStatus(item),
     carried?.form && `Form: ${carried.form}`,
     carried?.route && `Route: ${carried.route}`,
     clean(f.duration) && `For ${clean(f.duration)}`,
