@@ -39,6 +39,13 @@ describe('partner password reset', () => {
   it('is reached from sign-in by Forgot your password?', async () => {
     serve({ [SESSION]: [signedOut()], [REFRESH]: [signedOut()] })
     await openHub('/sign-in')
-    expect((await screen.findByRole('link', { name: 'Forgot your password?' })).getAttribute('href')).toBe('/recover')
+    const link = await screen.findByRole('link', { name: 'Forgot your password?' })
+    expect(link.getAttribute('href')).toBe('/recover')
+    // Under the password field and before the Sign in button, in the link colour, as on the other sites' sign-in.
+    expect(link.className).toContain('text-brand-ink')
+    const password = screen.getByLabelText('Password')
+    const submit = screen.getByRole('button', { name: 'Sign in' })
+    expect(password.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(link.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })

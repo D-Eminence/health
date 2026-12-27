@@ -61,14 +61,15 @@ export function PartnerSignIn({ notice, onSignedIn }: { notice: string | null; o
           <PasswordInput id="partner-password" autoComplete="current-password" required value={password}
             onChange={event => setPassword(event.target.value)} />
         </Field>
+        {/* Under the field it is about, looking like a link, as on app. and the staff sites: 44px to tap. */}
+        <Link to="/recover" className="-my-3 inline-flex min-h-11 items-center self-end text-[13px] font-medium text-brand-ink">Forgot your password?</Link>
         <Turnstile action="partner-login" onTokenChange={setToken} resetKey={resetKey} />
         {error && <p className="m-0 text-[13px] font-medium text-danger-ink" role="alert">{error}</p>}
         <Button type="submit" variant="primary" block loading={busy} disabled={busy || (!!siteKey && !token)}>
           {busy ? 'Signing in…' : 'Sign in'}
         </Button>
       </form>
-      <p className="m-0 text-[13px] text-ink-3"><Link to="/recover">Forgot your password?</Link>{' '}
-        New here? Your invitation email has a link and a code to set up your account.</p>
+      <p className="m-0 text-[13px] text-ink-3">New here? Your invitation email has a link and a code to set up your account.</p>
     </div>
   </AuthLayout>
 }

@@ -109,6 +109,21 @@ describe('Partner Hub admin: who sees it', () => {
     expect(screen.queryByRole('link', { name: 'Partner overview' })).toBeNull()
   })
 
+  it('shows the Partners group and the Growth page to an account that holds both', async () => {
+    const both = [...PARTNER_ADMIN, 'platform.growth.read']
+    const { visibleNavigation } = await import('../navigation')
+    const titles = visibleNavigation(actor(both)).flatMap(section => section.items.map(item => item.title))
+    expect(titles).toContain('Growth')
+    expect(titles).toContain('Partner overview')
+    serve(both)
+    await openAt('/admin/growth')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Growth' })).toBeTruthy()
+    vi.unstubAllGlobals(); document.body.innerHTML = ''; vi.resetModules()
+    serve(both)
+    await openAt('/admin/partners/members')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Partners' })).toBeTruthy()
+  })
+
   it('lets a finance administrator read partners but not add or edit them', async () => {
     serve(PARTNER_FINANCE)
     await openAt(`/admin/partners/members/${AGENT_ID}`)
