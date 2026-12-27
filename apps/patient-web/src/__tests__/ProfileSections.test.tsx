@@ -69,7 +69,7 @@ async function allShown() {
 const click = (element: HTMLElement) => act(async () => { fireEvent.click(element) })
 /** "More", at the end of the profile, which holds Delete account, once it is shown. */
 async function moreOf() {
-  const more = (await screen.findByText('More')).closest('details') as HTMLDetailsElement
+  const more = (await screen.findByText(/^More/, { selector: 'summary' })).closest('details') as HTMLDetailsElement
   await waitFor(() => expect(more.hidden).toBe(false))
   return more
 }
@@ -94,8 +94,8 @@ describe('a section of the profile', () => {
     expect(screen.queryByRole('combobox', { name: 'Blood group' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Add emergency contact' })).toBeNull()
     expect(screen.queryByRole('textbox', { name: NIN })).toBeNull()
-    // The only buttons are the Health ID's (it copies itself) and the headings'.
-    expect(screen.getAllByRole('button')).toEqual([screen.getByRole('button', { name: 'HID-ABC234' }), ...SECTIONS.map(sectionToggle)])
+    // The only buttons are the Health ID's (it copies itself), the card's QR code switch, and the headings'.
+    expect(screen.getAllByRole('button')).toEqual([screen.getByRole('button', { name: 'HID-ABC234' }), screen.getByRole('button', { name: 'Show QR code' }), ...SECTIONS.map(sectionToggle)])
     // The completion is shown in full, first, above every section.
     const completion = await completionCard()
     expect(completion.getAttribute('aria-expanded')).toBeNull()
@@ -154,7 +154,7 @@ describe('a section of the profile', () => {
     expect(pin.id).toBe('access-pin')
     expect((bio.querySelector('#contact-details') as HTMLElement).compareDocumentPosition(pin) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(within(pin).getByText('Not set')).toBeTruthy()
-    expect(document.getElementById('access-pin-hint')?.textContent).toBe('4 to 8 digits. You must have signed in within the last 10 minutes to change it.')
+    expect(document.getElementById('access-pin-hint')?.textContent).toBe('4 to 8 digits. You can change it at any time.')
     // No Settings page: this device's settings, under the sections, offer nothing until one is served (and are hidden then).
     const settings = screen.getByRole('heading', { name: 'Settings' }).closest('section') as HTMLElement
     expect(settings.querySelector('[data-setting]')).toBeNull()
@@ -199,7 +199,7 @@ describe('a section of the profile', () => {
     // Out of the way: More is closed (a browser shows nothing in a closed <details> but its summary).
     const more = await moreOf()
     expect(more.open).toBe(false)
-    expect(more.querySelector('summary')?.textContent).toBe('More')
+    expect(more.querySelector('summary')?.textContent).toBe('More: delete your account')
     await click(more.querySelector('summary') as HTMLElement)
     expect(more.open).toBe(true)
     const order = screen.getAllByRole('heading', { level: 2 })
@@ -207,7 +207,8 @@ describe('a section of the profile', () => {
     expect(more.contains(heading('Delete account'))).toBe(true)
     const card = within(heading('Delete account').closest('section') as HTMLElement)
     expect(card.getByText('This signs you out everywhere and removes your Access PIN, share invites, emergency contacts and the access you gave. Your Health ID and medical records are kept. You have 14 days to change your mind; after that, it can’t be undone.')).toBeTruthy()
-    expect(card.getByText(SAY.signInAgain)).toBeTruthy()
+    expect(card.getByText('You must have signed in within the last 10 minutes to delete your account.')).toBeTruthy()
+    expect(card.queryByText(SAY.signInAgain)).toBeNull()
     expect(card.getByRole('button', { name: 'Continue to delete account' })).toBeTruthy()
   })
 
@@ -330,23 +331,21 @@ describe('a section of the profile', () => {
 })
 
 describe('a link to a section of the profile', () => {
-  it('opens it in the commit that shows it, after its read, with focus on its heading\'s button', async () => {
+  it('opens it at once, while it is still read, with focus on its heading\'s button, which keeps focus once it is read', async () => {
+    // Insurance & hospital holds its place while it is first read (PPS-06), so a link to it lands there at once.
     let answer!: () => void
     const read = new Promise<void>(resolve => { answer = resolve })
-    atProfile('/profile#coverage', gateway({ 'GET /identity/me/profile-details': async () => { await read; return json(details) } }))
-    await screen.findByRole('heading', { name: 'About you' })
-    expect(screen.queryByRole('heading', { name: 'Insurance & hospital' })).toBeNull()
     const shown = focusWhenShown(() => document.querySelector<HTMLElement>('#coverage h2 > button'))
-    // Answered outside act, as a fetch's answer arrives: React renders the section in one task, and runs effects later.
-    environment.IS_REACT_ACT_ENVIRONMENT = false
-    answer()
+    atProfile('/profile#coverage', gateway({ 'GET /identity/me/profile-details': async () => { await read; return json(details) } }))
     const { element, focused } = await shown
     expect(element.getAttribute('aria-expanded')).toBe('true')
     expect(focused).toBe(element)
-    environment.IS_REACT_ACT_ENVIRONMENT = undefined
+    expect(within(content('Insurance & hospital')).getByRole('status', { name: 'Loading your insurance and hospital' })).toBeTruthy()
+    await act(async () => { answer() })
+    expect(await within(content('Insurance & hospital')).findByRole('textbox', { name: HMO })).toBeTruthy()
+    expect(document.activeElement).toBe(element)
     await allShown()
     expect(SECTIONS.filter(isOpen)).toEqual(['Insurance & hospital'])
-    expect(within(content('Insurance & hospital')).getByRole('textbox', { name: HMO })).toBeTruthy()
   })
 
   it.each([
@@ -397,7 +396,7 @@ describe('a link to a section of the profile', () => {
     expect(await health.findByRole('button', { name: 'Add emergency contact' })).toBeTruthy()
     // Main sends no hid-1.0 health details, so there is no section for them.
     expect(screen.getAllByRole('heading', { level: 2 })).toEqual(['Finish your profile', 'About you', 'Insurance & hospital', 'Health information',
-      'Verify your NIN', 'Settings'].map(name => heading(name)))
+      'Verify your NIN', 'Settings', 'Feedback and complaints'].map(name => heading(name)))
     expect(isOpen('Health information')).toBe(true)
     expect(health.queryByRole('combobox', { name: 'Blood group' })).toBeNull()
     // The list taking the place of "Loading your contacts", and the completion appearing above, leave focus where it was.

@@ -3,8 +3,9 @@
  * Health ID rebuild. Same structure, classes and tokens; React Router links instead of Next's. Interactive pieces
  * (Modal, Segmented, Switch, ThemeToggle) live in ./interactive.tsx.
  */
+import { formatDate, lagosClock } from '@hid/ui/display'
 import type { ComponentType, HTMLAttributes, ReactNode, SVGProps } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useInRouterContext, useLocation } from 'react-router-dom'
 import { ArrowLeft, CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react'
 import { Illustration, type IllustrationName } from './illustrations'
 
@@ -64,7 +65,8 @@ const BUTTON_VARIANT = {
   ghost: 'text-ink-2 hover:bg-hover hover:text-ink',
   danger: 'text-danger-ink hover:bg-danger-soft',
   destructive: 'bg-danger-fill text-white shadow-[var(--shadow-xs)] hover:bg-danger-fill-hover',
-  link: 'text-brand-ink hover:underline underline-offset-4 !h-auto !px-0',
+  // A text button ("Send a new code", "Use a different NIN"): its words' size, but never under 24px tall (WCAG 2.5.8).
+  link: 'text-brand-ink hover:underline underline-offset-4 !h-auto min-h-6 !px-0',
 } as const
 // 44px on phones (Fitts, WCAG 2.5.5), a little tighter where a pointer is precise.
 const BUTTON_SIZE = { sm: 'h-9 sm:h-8 px-3 text-[13px] rounded-sm', md: 'h-11 sm:h-10 px-4 text-sm rounded-md', lg: 'h-12 px-5 text-[15px] rounded-lg' } as const
@@ -72,8 +74,12 @@ const ICON_SIZE = { sm: 'size-3.5', md: 'size-4', lg: 'size-[18px]' } as const
 export type ButtonVariant = keyof typeof BUTTON_VARIANT
 export type ButtonSize = keyof typeof BUTTON_SIZE
 
+// On a touch screen every button but a text one is at least 48px tall (Android's minimum, above iOS's 44px; outreach phone
+// review, 17 Dec 2026). A text button sits in a sentence and keeps its line's height.
+const BUTTON_COARSE = 'pointer-coarse:min-h-12'
+
 export function buttonClass({ variant = 'secondary', size = 'md', block, className }: { variant?: ButtonVariant; size?: ButtonSize; block?: boolean; className?: string } = {}) {
-  return cx(BUTTON_BASE, BUTTON_SIZE[size], BUTTON_VARIANT[variant], block && 'w-full', className)
+  return cx(BUTTON_BASE, BUTTON_SIZE[size], variant !== 'link' && BUTTON_COARSE, BUTTON_VARIANT[variant], block && 'w-full', className)
 }
 
 type ButtonProps = {
@@ -119,24 +125,67 @@ export function CardHeader({ title, description, icon, iconTone = 'neutral', act
   </div>
 }
 
+const BACK_BUTTON = 'inline-flex shrink-0 items-center justify-center rounded-full text-ink-2 no-underline transition-colors hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]'
+
 /** The arrow that goes back, at the top-left just before a page title (owner, 2026-10-31): 44px, named for where it goes. */
 export function BackButton({ to, label, className }: { to: string; label: string; className?: string }) {
-  return <Link to={to} aria-label={label} title={label}
-    className={cx('-ml-2.5 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-ink-2 no-underline transition-colors hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring-color)]', className)}>
+  return <Link to={to} aria-label={label} title={label} className={cx(BACK_BUTTON, '-ml-2.5 size-11', className)}>
     <ArrowLeft className="size-5" aria-hidden />
   </Link>
 }
 
+/**
+ * Back as a page's own step rather than an address (a view inside one page, such as Outreach's forms): the same arrow, a
+ * button. `unavailable` holds it while something is sent: it stays focusable, says so (aria-disabled), and does nothing.
+ */
+export interface BackAction { readonly label: string; readonly onClick: () => void; readonly unavailable?: boolean }
+
+/**
+ * 48px on a phone, the least a thumb needs (Outreach phone round 2); 44px, as BackButton, on a wider screen, unless the
+ * pointer is a finger: on any touch screen it stays at least 48px, as every button (BUTTON_COARSE, round 1).
+ */
+const BACK_ACTION_SIZE = '-ml-3 size-12 @xl:-ml-2.5 @xl:size-11 pointer-coarse:min-h-12 pointer-coarse:min-w-12'
+
+function BackActionButton({ back }: { back: BackAction }) {
+  return <button type="button" aria-label={back.label} title={back.label} aria-disabled={back.unavailable || undefined}
+    onClick={() => { if (!back.unavailable) back.onClick() }}
+    className={cx(BACK_BUTTON, BACK_ACTION_SIZE, 'cursor-pointer border-0 bg-transparent', back.unavailable && 'cursor-not-allowed opacity-60')}>
+    <ArrowLeft className="size-5" aria-hidden />
+  </button>
+}
+
+/**
+ * The page this one was opened from, when the router state names a provider address with a label ({ from: { to,
+ * label } }, ehr-blue/clinical/parts/cameFrom.ts). Outside a router, none.
+ */
+function useCameFrom(): { to: string; label: string } | null {
+  const routed = useInRouterContext()
+  return routed ? cameFromState(useLocationState()) : null
+}
+function useLocationState(): unknown {
+  return useLocation().state
+}
+function cameFromState(state: unknown): { to: string; label: string } | null {
+  if (!state || typeof state !== 'object' || !('from' in state)) return null
+  const from = (state as { from?: unknown }).from
+  if (!from || typeof from !== 'object') return null
+  const { to, label } = from as { to?: unknown; label?: unknown }
+  return typeof to === 'string' && to.startsWith('/provider') && !to.startsWith('//') && typeof label === 'string' && label ? { to, label } : null
+}
+
 export function PageHeader({ title, description, actions, eyebrow, titleRef, back }: {
   title: ReactNode; description?: ReactNode; actions?: ReactNode; eyebrow?: ReactNode; titleRef?: React.Ref<HTMLHeadingElement>
-  /** Where Back goes, and its name: "Back to patients". Drawn as an arrow before the title. */
-  back?: { to: string; label: string }
+  /** Where Back goes, and its name: "Back to patients". Drawn as an arrow before the title. Or a step of the page's own. */
+  back?: { to: string; label: string } | BackAction
 }) {
+  // Opened from another page that said where it was (router state `from`), Back to an address returns there by name.
+  const came = useCameFrom()
+  if (back && 'to' in back && came) back = came
   return <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
     <div className="min-w-0 flex-[1_1_20rem]">
       {eyebrow && <div className={cx('mb-2', back && 'pl-[38px]')}>{eyebrow}</div>}
-      <div className="flex items-center gap-1">
-        {back ? <BackButton to={back.to} label={back.label} /> : null}
+      <div data-page-title className="flex items-center gap-1">
+        {back ? 'to' in back ? <BackButton to={back.to} label={back.label} /> : <BackActionButton back={back} /> : null}
         <h1 ref={titleRef} tabIndex={-1} className="m-0 min-w-0 text-title-1 break-words text-ink outline-none">{title}</h1>
       </div>
       {description && <p className={cx('m-0 mt-1 max-w-2xl text-sm text-ink-2', back && 'pl-[38px]')}>{description}</p>}
@@ -213,18 +262,20 @@ function illustrationFor(I: Icon | undefined): IllustrationName {
 /**
  * Nothing to show (owner, 2026-10-31): a grey line drawing, the title in ink, one line in ink-3, the action as a normal
  * button. No box, no dashed border, no circle: it sits in whatever holds it. `illustration` names the drawing; a screen
- * that passes only `icon` gets the drawing that stands for it.
+ * that passes only `icon` gets the drawing that stands for it. A list that is empty for now may say it in one plain
+ * sentence (`description` without a `title`): the drawing, that sentence in ink-2, and the next step when there is one.
+ * Every empty list says it this one way, never as a bare grey line.
  */
 export function EmptyState({ icon, illustration, title, description, action, compact, titleAs: Title = 'p' }: {
-  icon?: Icon; illustration?: IllustrationName; title: ReactNode; description?: ReactNode; action?: ReactNode; compact?: boolean
+  icon?: Icon; illustration?: IllustrationName; title?: ReactNode; description?: ReactNode; action?: ReactNode; compact?: boolean
   /** A whole-page state (no access, not set up) names the page: pass 'h1' so the page keeps its one heading. */
   titleAs?: 'p' | 'h1' | 'h2' | 'h3'
 }) {
   return <div className={cx('flex flex-col items-center justify-center text-center', compact ? 'gap-3 px-4 py-8' : 'gap-4 px-6 py-14')}>
     <Illustration name={illustration ?? illustrationFor(icon)} className={compact ? 'h-20 w-[100px]' : undefined} />
     <div className="min-w-0 max-w-full">
-      <Title className="m-0 text-title-3 break-words text-ink">{title}</Title>
-      {description && <p className="m-0 mx-auto mt-1 max-w-sm text-[13px] text-ink-3">{description}</p>}
+      {title ? <Title className="m-0 text-title-3 break-words text-ink">{title}</Title> : null}
+      {description && <p className={cx('m-0 mx-auto max-w-sm', title ? 'mt-1 text-[13px] text-ink-3' : 'text-sm text-ink-2')}>{description}</p>}
     </div>
     {action ? <div className="mt-1 flex flex-wrap justify-center gap-2">{action}</div> : null}
   </div>
@@ -271,13 +322,13 @@ export function Field({ label, hint, error, children, className, htmlFor, option
   </div>
 }
 
-export function Input({ className, icon: I, prefix, ...rest }: React.InputHTMLAttributes<HTMLInputElement> & { icon?: Icon; prefix?: string }) {
+export function Input({ className, icon: I, prefix, ...rest }: React.ComponentProps<'input'> & { icon?: Icon; prefix?: string }) {
   if (I || prefix) return <div className={cx('relative', className)}>
     {I && <I className="pointer-events-none absolute top-1/2 left-3 size-[18px] -translate-y-1/2 text-ink-3" aria-hidden />}
     {prefix && <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-sm text-ink-3">{prefix}</span>}
-    <input {...rest} className={cx(CONTROL, 'h-10 pr-3', I ? 'pl-10' : 'pl-8')} />
+    <input {...rest} className={cx(CONTROL, 'h-10 pr-3 pointer-coarse:h-12', I ? 'pl-10' : 'pl-8')} />
   </div>
-  return <input {...rest} className={cx(CONTROL, 'h-10 px-3.5', className)} />
+  return <input {...rest} className={cx(CONTROL, 'h-10 px-3.5 pointer-coarse:h-12', className)} />
 }
 
 export function Textarea({ className, ...rest }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
@@ -294,8 +345,8 @@ export function Select({ className, children, controlSize = 'md', ...rest }: Rea
 }
 
 /* ---- Lists ---- */
-export function ListRow({ to, leading, title, subtitle, trailing, className, onClick, disabled, describedBy }: {
-  to?: string; leading?: ReactNode; title: ReactNode; subtitle?: ReactNode; trailing?: ReactNode; className?: string; onClick?: () => void
+export function ListRow({ to, state, leading, title, subtitle, trailing, className, onClick, disabled, describedBy }: {
+  to?: string; state?: unknown; leading?: ReactNode; title: ReactNode; subtitle?: ReactNode; trailing?: ReactNode; className?: string; onClick?: () => void
   /** A button row only: turned off, pointing (`describedBy`, an element id) to why. */
   disabled?: boolean; describedBy?: string
 }) {
@@ -308,7 +359,7 @@ export function ListRow({ to, leading, title, subtitle, trailing, className, onC
     {trailing && <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">{trailing}</div>}
   </>
   const cls = cx('flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3.5', (to || onClick) && 'no-underline transition-colors', (to || onClick) && !disabled && 'hover:bg-subtle', className)
-  if (to) return <Link to={to} className={cls}>{inner}</Link>
+  if (to) return <Link to={to} state={state} className={cls}>{inner}</Link>
   if (onClick) return <button type="button" onClick={onClick} disabled={disabled} aria-describedby={describedBy}
     className={cx(cls, 'w-full border-0 bg-transparent text-left', disabled && 'cursor-not-allowed opacity-60')}>{inner}</button>
   return <div className={cls}>{inner}</div>
@@ -360,16 +411,22 @@ export function FilterTabs<T extends string>({ value, onChange, options, label }
 }) {
   return <nav className="inline-flex max-w-full flex-wrap items-center gap-0.5 self-start rounded-lg bg-tray p-1" aria-label={label}>
     {options.map(o => <button key={o.value} type="button" aria-pressed={value === o.value} onClick={() => onChange(o.value)}
-      className={cx('inline-flex h-10 sm:h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border-0 px-3 text-[13px] font-medium whitespace-nowrap',
+      className={cx('inline-flex h-10 sm:h-8 pointer-coarse:h-12 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border-0 px-3 text-[13px] font-medium whitespace-nowrap',
         value === o.value ? 'bg-surface text-ink shadow-[var(--shadow-xs)] ring-1 ring-line' : 'bg-transparent text-ink-3 hover:text-ink')}>
       {o.label}{o.count != null && <span className={cx('tabular', o.tone === 'danger' && o.count ? 'text-danger-ink' : 'text-ink-3')}>{o.count}</span>}
     </button>)}
   </nav>
 }
 
-/** paytrail's dashboard activity timeline: a dot, who did what, and when. */
-export function Timeline({ items, empty }: { items: ReadonlyArray<{ id: string; who?: ReactNode; text: ReactNode; when: ReactNode; to?: string; tone?: Tone }>; empty: ReactNode }) {
-  if (items.length === 0) return <p className="m-0 px-5 py-6 text-[13px] text-ink-3">{empty}</p>
+/**
+ * paytrail's dashboard activity timeline: a dot, who did what, and when. Nothing yet is the shared empty state: the
+ * drawing (`emptyIcon`'s, an inbox by default), the `empty` sentence, and `emptyAction` when there is a next step.
+ */
+export function Timeline({ items, empty, emptyIcon, emptyAction }: {
+  items: ReadonlyArray<{ id: string; who?: ReactNode; text: ReactNode; when: ReactNode; to?: string; tone?: Tone }>; empty: ReactNode
+  emptyIcon?: Icon; emptyAction?: ReactNode
+}) {
+  if (items.length === 0) return <EmptyState compact icon={emptyIcon} illustration={emptyIcon ? undefined : 'inbox'} description={empty} action={emptyAction} />
   return <ol className="m-0 list-none space-y-4 px-5 py-4">
     {items.map(a => <li key={a.id} className="flex gap-3 text-[13px]">
       <span className={cx('mt-1.5 size-2 shrink-0 rounded-full', a.tone ? TONE_DOT[a.tone] : 'bg-brand-fill/60')} />
@@ -383,7 +440,7 @@ export function Timeline({ items, empty }: { items: ReadonlyArray<{ id: string; 
 
 /** "Good evening" in Lagos time, as paytrail greets. */
 export function greeting(now = new Date()) {
-  const h = Number(now.toLocaleString('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Africa/Lagos' }))
+  const h = lagosClock(now)?.hour ?? 12
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'
 }
 
@@ -398,5 +455,5 @@ export function timeAgo(value: string | null | undefined, now = Date.now()) {
   if (s < 86400) return `${Math.round(s / 3600)} h ago`
   if (s < 172800) return 'yesterday'
   if (s < 604800) return `${Math.round(s / 86400)} days ago`
-  return new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: new Date(t).getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric' })
+  return formatDate(t)
 }

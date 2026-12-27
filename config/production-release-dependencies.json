@@ -3,16 +3,16 @@
   "declared": true,
   "backend_contract": "novu-v1",
   "reviewed_by": "D-Eminence",
-  "review_reference": "The services as deployed now on D-Eminence/hid-system staging-novu-ci-20261005, after the 11 Nov releases: #214 visit-note fix, #212 reader cleanup, #209 record chat, #213 support Health ID check (0109, signed by the owner) with #224, #165 backend error reporting, #181 Outreach campaign fix (0110, signed by the owner). Each service is pinned to the commit its last deploy built. Deploy approvals by the owner, D-Eminence, in chat on 2026-11-05 (\"i approved everything thta needs my approval\").",
+  "review_reference": "Each service pinned to its live source_commit. Backend release backend-50664460485-1-3602a99258a8aab3 (hid-system#439, faster backend release and gateway busybox 1.37.0-r35, no migration), built from 88183f58 and deployed 2026-12-20 18:55 UTC; its deploy redeployed all eleven services and the gateway, so all nine pins move to 88183f58. Re-pin under standing approval Q94 4/5.",
   "backend_commits": {
-    "gateway": "9177d58755ed21ff0fed7f6032c117b924ff7a7d",
-    "identity-api": "9177d58755ed21ff0fed7f6032c117b924ff7a7d",
-    "ehr-api": "13d5b5188d3e998eb02c4bef1ecb9a10ee25d480",
-    "lab-api": "9177d58755ed21ff0fed7f6032c117b924ff7a7d",
-    "pharmacy-api": "9177d58755ed21ff0fed7f6032c117b924ff7a7d",
-    "ocr-api": "9177d58755ed21ff0fed7f6032c117b924ff7a7d",
-    "outreach-api": "13d5b5188d3e998eb02c4bef1ecb9a10ee25d480",
-    "support-api": "9177d58755ed21ff0fed7f6032c117b924ff7a7d",
-    "notification-api": "9177d58755ed21ff0fed7f6032c117b924ff7a7d"
+    "gateway": "88183f58593d44822abb0794801ca95a37d4ed1b",
+    "identity-api": "88183f58593d44822abb0794801ca95a37d4ed1b",
+    "ehr-api": "88183f58593d44822abb0794801ca95a37d4ed1b",
+    "lab-api": "88183f58593d44822abb0794801ca95a37d4ed1b",
+    "pharmacy-api": "88183f58593d44822abb0794801ca95a37d4ed1b",
+    "ocr-api": "88183f58593d44822abb0794801ca95a37d4ed1b",
+    "outreach-api": "88183f58593d44822abb0794801ca95a37d4ed1b",
+    "support-api": "88183f58593d44822abb0794801ca95a37d4ed1b",
+    "notification-api": "88183f58593d44822abb0794801ca95a37d4ed1b"
   }
 }

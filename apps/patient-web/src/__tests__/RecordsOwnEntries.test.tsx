@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { RecordsPage } from '../routes/Portal'
-import { forgetPatientEntriesServed, learnPatientEntryFilesServed, patientEntriesServed } from '../patientEntriesServed'
+import { forgetPatientEntriesServed, patientEntriesServed } from '../patientEntriesServed'
 import { json, press, problem, renderPortal, shownText, type Handler, type Sent } from './portalHarness'
 import { PLAIN_JPEG } from './photoFixtures'
 
@@ -78,7 +78,7 @@ describe('the records the patient added, where the backend does not serve them',
     expect(screen.queryByRole('region', { name: 'Added by you' })).toBeNull()
     expect(screen.queryByText(/Added by you|records you added|Removed from your records/)).toBeNull()
     expect(screen.queryAllByRole('alert')).toEqual([])
-    expect(screen.getByText('Your visits, doctor’s notes and older records, newest first.')).toBeTruthy()
+    expect(screen.getByText('Your visits and doctor’s notes, newest first.')).toBeTruthy()
     // A search, and a tab, read nothing more.
     search('outpatient')
     expect(screen.getByText('1 record matches your search.')).toBeTruthy()
@@ -394,8 +394,7 @@ describe('after "Add a record" saves one', () => {
       .toEqual([`GET ${RECORDS_PATH}`, `POST ${ENTRIES}`, `GET ${RECORDS_PATH}`])
   })
 
-  it('says nothing of the list while that Save’s photos go up, then shows it with them (once photos are served, step 7)', async () => {
-    learnPatientEntryFilesServed(true)
+  it('says nothing of the list while that Save’s photos go up, then shows it with them', async () => {
     vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:https://portal.test/preview')
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
     const items: unknown[] = []
@@ -403,7 +402,8 @@ describe('after "Add a record" saves one', () => {
     let release: (response: Response) => void = () => {}
     vi.stubGlobal('fetch', vi.fn(async () => new Promise<Response>(resolve => { release = resolve })))
     const intents = `${ENTRIES}/${ADDED}/documents/upload-intents`
-    const { sent } = renderPortal(<RecordsPage />, gateway(() => isServed ? served(items) : RECORDS, (path, method, body) => {
+    // Photos are taken (patientEntryFiles: true), on their own switch: the entries are not served until the Save says so.
+    const { sent } = renderPortal(<RecordsPage />, gateway(() => isServed ? served(items) : { ...RECORDS, patientEntryFiles: true }, (path, method, body) => {
       if (path === intents && method === 'POST') return json({ document: { id: 'doc-new', status: 'initiated', scanStatus: 'pending' },
         upload: { method: 'PUT', url: 'https://storage.example.test/bucket/clinical/objects/doc-new?X-Amz-Signature=fictional',
           requiredHeaders: { 'content-type': 'image/jpeg' }, expiresInSeconds: 300 } }, 201)
@@ -456,7 +456,7 @@ describe('the records the patient added, as hid-system 0116 serves them', () => 
 
   it('opens "Add a record" without a photo step, and says nothing of photos, while photos and files are not served', async () => {
     renderPortal(<RecordsPage />, gateway(() => served([], NO_RECORDS)))
-    expect(await screen.findByText('Records from your providers appear here. You can add your own too, from any hospital or clinic.')).toBeTruthy()
+    expect(await screen.findByText('Records from your providers appear here. You can add your own too, from any healthcare facility.')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/photo of the paper/)
     await press(screen.getAllByRole('button', { name: 'Add a record' })[0]!)
     const dialog = await screen.findByRole('dialog', { name: 'Add a record' })

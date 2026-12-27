@@ -1,9 +1,11 @@
+import { ageInYears } from '@hid/ui/display'
+
 /**
  * The paper records rule, word for word as decided (coordinator, Q22, owner 3 Nov 2026 21:10 UTC; widened by the owner
  * on 5 Nov 2026, D-a and D-b): any access the patient gave (an approved request, their Access PIN, or a share of their
  * records) also lets that staff member at that facility bring in their old paper records, for as long as that access
- * lasts. It never outlasts the access (at most 60 minutes for a PIN; as long as the patient approved for a request; as
- * long as a share lasts). Kept in one place so a change of wording is one line. Never said for a patient under 18, as
+ * lasts. It never outlasts the access (24 hours for a PIN, owner 10 Nov 2026; as long as the patient approved for a
+ * request; as long as a share lasts). Kept in one place so a change of wording is one line. Never said for a patient under 18, as
  * paper records are refused for them, nor while their age is unknown.
  */
 
@@ -12,8 +14,67 @@ export function paperRecordsOnApproval(facilityName: string): string {
   return `Approving also lets ${facilityName} add your old paper records to your Health ID while their access lasts.`
 }
 
-/** On the patient's Access PIN. */
-export const PIN_COVERS = 'A hospital you give it to can use it to open your records, and to add your old paper records to your Health ID while that access lasts.'
+/**
+ * A records-processing request: one the patient's request list marks with the purpose healthcare-operations
+ * (hid-system 0104 D5: identity.list_my_access_requests() gives purpose_of_use, which identity-api sends as `purpose`)
+ * and that asks to change records (write_records). Approving it gives the dedicated records-processing grant (hid-system
+ * #229, 0113 D1: healthcare-operations, write_records, at most 24 hours, never a PIN or a share), under which staff add
+ * paper readings as draft notes that a clinician signs later. A backend that sends no purpose never matches.
+ */
+export function isRecordsProcessingRequest(request: { purpose?: string | null; scope: string }): boolean {
+  return request.purpose === 'healthcare-operations' && request.scope === 'write_records'
+}
+
+/** "24 hours", "8 hours", "1 hour", "30 minutes", "1 hour and 30 minutes": a request's length in plain words; null when unknown. */
+export function durationInWords(minutes: number | null | undefined): string | null {
+  if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes <= 0) return null
+  const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  if (hours === 0) return count(rest, 'minute')
+  if (rest === 0) return count(hours, 'hour')
+  return `${count(hours, 'hour')} and ${count(rest, 'minute')}`
+}
+
+/**
+ * On a pending records-processing request (isRecordsProcessingRequest), in place of paperRecordsOnApproval: the wording
+ * given with hid-system #229 for the approval screen of a records-processing request, word for word.
+ */
+export function paperRecordsOnRecordsProcessingApproval(facilityName: string, duration: string): string {
+  return `If you approve, staff at ${facilityName} can add your paper records to your Health ID record for the next ${duration}. Each one is saved as a draft, and you will only see it after a clinician checks and signs it.`
+}
+
+/**
+ * Whether the records-processing grant (hid-system #229, 0113) is deployed in production. Off until it is: production
+ * since 0104 already sends a request's purpose, so a healthcare-operations write_records request can reach a patient
+ * today, but approving it cannot yet keep paper records as drafts that a clinician signs, and the records-processing
+ * sentence would not be true. On since #229 (0113) is live in production. Tests may switch it.
+ */
+export const RECORDS_PROCESSING_GRANT = { live: true }
+
+/**
+ * The paper records line for a pending request in the patient's access-request drawer: the records-processing sentence
+ * for a records-processing request whose length is known, once that grant is live (RECORDS_PROCESSING_GRANT), and
+ * today's line for every other request.
+ */
+export function paperRecordsLineForRequest(request: { purpose?: string | null; scope: string; facilityName: string; requestedDurationMinutes: number | null }): string {
+  const duration = durationInWords(request.requestedDurationMinutes)
+  return RECORDS_PROCESSING_GRANT.live && isRecordsProcessingRequest(request) && duration
+    ? paperRecordsOnRecordsProcessingApproval(request.facilityName, duration)
+    : paperRecordsOnApproval(request.facilityName)
+}
+
+/**
+ * On the patient's Access PIN: what sharing it allows (all of their records, to see and add to, for 24 hours; owner,
+ * 10 Nov 2026) and that they can end it (a PIN grant is the patient's to end on Access & sharing, hid-system 0095). Each use of the PIN
+ * makes a new 24-hour grant and ending one leaves the PIN working, so the card also says to change the PIN.
+ * PIN_ALLOWS is said to everyone; PIN_COVERS adds the paper records rule for an adult. Both are built from the same
+ * sentences, so the adult and under-18 cards cannot drift apart.
+ */
+const PIN_GIVES = 'A healthcare facility you give your PIN to can see and add to your records for 24 hours each time they use it.'
+const PIN_END = 'You can end their access at any time in Access & sharing, and change your PIN to stop them using it again.'
+export const PIN_ALLOWS = `${PIN_GIVES} ${PIN_END}`
+export const PIN_COVERS = `${PIN_GIVES} While that access lasts, they can also add your old paper records to your Health ID. ${PIN_END}`
 
 /**
  * On the patient's share screen, next to Share my records, on the invite form and next to Confirm and share on an
@@ -47,11 +108,10 @@ export const STAFF_ACCESS_COVERS_PAPER = 'This access also lets you bring in the
  */
 export const STAFF_PAPER_NEEDS_ACCESS = 'To bring in this patient’s paper records, ask the patient to approve access, share their records with you, or enter their Access PIN.'
 
-/** Whether a date of birth is 18 or more years ago; false when unknown or unreadable. */
-export function isAdult(dateOfBirth: string | null | undefined, now = new Date()): boolean {
-  if (!dateOfBirth) return false
-  const born = new Date(dateOfBirth)
-  if (Number.isNaN(born.getTime())) return false
-  const eighteenth = new Date(Date.UTC(born.getUTCFullYear() + 18, born.getUTCMonth(), born.getUTCDate()))
-  return now.getTime() >= eighteenth.getTime()
+/**
+ * Whether a date of birth is 18 or more years ago on the Lagos day of `now`; false when unknown or unreadable. The
+ * birthday comes at midnight in Lagos, an hour before midnight UTC (ageInYears, Q181 A).
+ */
+export function isAdult(dateOfBirth: string | null | undefined, now: Date = new Date()): boolean {
+  return (ageInYears(dateOfBirth, now) ?? 0) >= 18
 }

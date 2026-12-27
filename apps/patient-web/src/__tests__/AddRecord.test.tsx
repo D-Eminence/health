@@ -7,7 +7,7 @@ import { AddRecordDrawer } from '../routes/AddRecord'
 import {
   PATIENT_DOCUMENT_DAILY_LIMIT_CODE, PATIENT_DOCUMENT_DAILY_LIMIT_FILES, PATIENT_ENTRY_MAX_FILE_BYTES, PATIENT_ENTRY_MAX_FILES, PATIENT_ENTRY_MEDIA_TYPES,
 } from '../api'
-import { forgetPatientEntriesServed, patientEntriesServed } from '../patientEntriesServed'
+import { forgetPatientEntriesServed, learnPatientEntryFilesServed, patientEntriesServed } from '../patientEntriesServed'
 import { described, json, press, problem, renderPortal, shownText, type Handler, type Sent } from './portalHarness'
 import { NEVER_LEFT, PLAIN_JPEG, contains, gpsTaggedJpeg, metadataPng } from './photoFixtures'
 
@@ -15,10 +15,11 @@ vi.mock('../env', () => ({ getEnvironment: () => ({ name: 'staging' }) }))
 
 /**
  * "Add a record" (BACKEND-NEEDS.md §1, hid-system 0116): the entry is saved with no file bytes in it. hid-system 0116 is
- * text only, so the Records page opens the drawer without its photo step; the tests that pass `photos` are of the photo
- * step as it will be once a backend serves photos and files (step 7): each goes up under the saved entry as staff
- * uploads do (an upload link, a PUT of the very File to it, a confirm). A backend that does not serve the entries (404
- * NOT_FOUND on the Save) keeps its own words, and nothing of a file leaves the device.
+ * text only, so with it alone the drawer has no photo step (the last describe here, and AddRecordFiles.test.tsx); the
+ * other tests are of the drawer once a records answer has said photos and files are taken (patientEntryFilesServed):
+ * each goes up under the saved entry as staff uploads do (an upload link, a PUT of the very File to it, a confirm). A
+ * backend that does not serve the entries (404 NOT_FOUND on the Save) keeps its own words, and nothing of a file leaves
+ * the device.
  */
 
 const ENTRY_ID = '7b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d'
@@ -36,8 +37,6 @@ const pdf = (name = 'discharge.pdf', content = '%PDF-1.7 fictional discharge sum
   new File([bytesOf(content)], name, { type: 'application/pdf', lastModified: 2 })
 
 interface Options {
-  /** The photo step, as it will be once photos and files are served (step 7). On unless a test says otherwise. */
-  photos?: boolean
   save?: (body: unknown) => Response | Promise<Response>
   intent?: (body: { fileName: string }) => Response | undefined
   complete?: (documentId: string) => Response | undefined
@@ -95,17 +94,17 @@ function storage(answer: (put: number) => Response | 'hold' = () => new Response
 }
 
 /** The Records page's use of the drawer: open, closed by its own controls, and opened again with "Add a record". */
-function Host({ onSaved, photos }: { onSaved: () => void; photos: boolean }) {
+function Host({ onSaved }: { onSaved: () => void }) {
   const [open, setOpen] = useState(true)
   return <ToastProvider>
     <button type="button" onClick={() => setOpen(true)}>Add a record</button>
-    <AddRecordDrawer open={open} photos={photos} onClose={() => setOpen(false)} onSaved={onSaved} />
+    <AddRecordDrawer open={open} onClose={() => setOpen(false)} onSaved={onSaved} />
   </ToastProvider>
 }
 
 function renderDrawer(options: Options = {}) {
   const onSaved = vi.fn()
-  const view = renderPortal(<Host onSaved={onSaved} photos={options.photos ?? true} />, gateway(options))
+  const view = renderPortal(<Host onSaved={onSaved} />, gateway(options))
   return { ...view, onSaved }
 }
 
@@ -114,7 +113,7 @@ function Portal() {
   const [onPage, setOnPage] = useState(true)
   return <ToastProvider>
     <button type="button" onClick={() => setOnPage(false)}>Leave the page</button>
-    {onPage && <AddRecordDrawer open photos onClose={() => setOnPage(false)} />}
+    {onPage && <AddRecordDrawer open onClose={() => setOnPage(false)} />}
   </ToastProvider>
 }
 
@@ -155,7 +154,8 @@ const headerOf = (headers: ReturnType<typeof renderPortal>['headers'], path: str
   headers.filter(request => request.path === path && request.method === 'POST')[at]?.headers.get('Idempotency-Key')
 const intentPath = `${ENTRIES}/${ENTRY_ID}/documents/upload-intents`
 
-beforeEach(() => { forgetPatientEntriesServed(); log = []; vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:https://portal.test/${Math.random()}`); vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {}) })
+// Photos and files are on their own switch (patientEntryFilesServed): these tests are of the drawer with them taken.
+beforeEach(() => { forgetPatientEntriesServed(); learnPatientEntryFilesServed(); log = []; vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:https://portal.test/${Math.random()}`); vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {}) })
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('Add a record, before a backend serves it', () => {
@@ -991,7 +991,9 @@ describe('a file the server refuses at its confirm', () => {
 
 /** hid-system 0116, switched on: text only, its limits counted as the backend counts them, and its refusals in plain words. */
 describe('Add a record as hid-system 0116 serves it (text only)', () => {
-  const textOnly = (options: Options = {}) => renderDrawer({ photos: false, ...options })
+  // Its records answer carries no `patientEntryFiles`: photos and files are not taken.
+  beforeEach(() => { forgetPatientEntriesServed() })
+  const textOnly = (options: Options = {}) => renderDrawer(options)
   const notesField = () => screen.getByLabelText(/Anything else to note/) as HTMLTextAreaElement
   const saveButton = () => screen.getByRole('button', { name: 'Save record' })
 

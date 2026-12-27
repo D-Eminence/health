@@ -4,6 +4,7 @@ import {
   errorType,
   parseDsn,
   parseStack,
+  reportHandled,
   routeName,
   startErrorReporting,
   type ErrorReportingOptions,
@@ -433,7 +434,7 @@ describe('startErrorReporting', () => {
     const { start, added } = harness()
     const reporter = start()
     expect(reporter).not.toBeNull()
-    expect(added.sort()).toEqual(['error', 'unhandledrejection'])
+    expect(added.sort()).toEqual(['error', 'error', 'unhandledrejection', 'vite:preloadError'])
     reporter?.stop()
   })
 
@@ -442,11 +443,11 @@ describe('startErrorReporting', () => {
     const first = start()
     const second = start()
     expect(second).toBe(first)
-    expect(added).toHaveLength(2)
+    expect(added).toHaveLength(4)
     first?.stop()
     const third = start()
     expect(third).not.toBe(first)
-    expect(added).toHaveLength(4)
+    expect(added).toHaveLength(8)
     third?.stop()
   })
 
@@ -540,13 +541,178 @@ describe('startErrorReporting', () => {
     reporter?.stop()
   })
 
-  it('sends at most ten reports by default', () => {
+  it('counts handled failures apart, so they never crowd out a crash', () => {
+    const { start, fetch } = harness()
+    const reporter = start({ maxReports: 2, maxHandledReports: 3 })
+    for (let index = 0; index < 10; index += 1) reporter?.reportHandled(`PROBE_${index}_FAILED`, { status: 410 })
+    expect(fetch).toHaveBeenCalledTimes(3)
+    const error = (line: number) => errorWithStack('Error', 'x', `Error: x\n    at f (https://app.example/assets/a.js:${line}:1)`)
+    for (let line = 1; line <= 4; line += 1) reporter?.report(error(line), 'react')
+    expect(fetch).toHaveBeenCalledTimes(5)
+    reporter?.reportHandled('PROBE_99_FAILED')
+    expect(fetch).toHaveBeenCalledTimes(5)
+    reporter?.stop()
+  })
+
+  it('sends at most ten thrown errors and five handled failures per page load by default, and never again', () => {
     const { start, fetch } = harness()
     const reporter = start()
-    for (let line = 1; line <= 15; line += 1) {
-      reporter?.report(errorWithStack('Error', 'x', `Error: x\n    at f (https://app.example/assets/a.js:${line}:1)`), 'react')
+    for (let index = 0; index < 20; index += 1) reporter?.reportHandled(`PROBE_${index}_FAILED`)
+    expect(fetch).toHaveBeenCalledTimes(5)
+    const error = (line: number) => errorWithStack('Error', 'x', `Error: x\n    at f (https://app.example/assets/a.js:${line}:1)`)
+    for (let line = 1; line <= 20; line += 1) reporter?.report(error(line), 'react')
+    expect(fetch).toHaveBeenCalledTimes(15)
+    reporter?.stop()
+  })
+
+  it('marks an error a boundary caught as handled', () => {
+    const { start, fetch } = harness()
+    const reporter = start()
+    reporter?.report(new Error(EMAIL), 'react.boundary', true)
+    expect((sentEvent(fetch).exception as { values: { mechanism: unknown }[] }).values[0]?.mechanism)
+      .toEqual({ type: 'react.boundary', handled: true })
+    reporter?.stop()
+  })
+
+  it('reports a value thrown without a stack once per route, not once per page', () => {
+    let path = '/records'
+    const { start, fetch, target } = harness()
+    const reporter = start({ currentPath: () => path })
+    target.dispatchEvent(rejectionEvent(`failed for ${EMAIL}`))
+    target.dispatchEvent(rejectionEvent('another'))
+    expect(fetch).toHaveBeenCalledTimes(1)
+    path = '/settings'
+    target.dispatchEvent(rejectionEvent('another'))
+    expect(fetch).toHaveBeenCalledTimes(2)
+    reporter?.stop()
+  })
+
+  it('tags the site, and only one of the eight sites', () => {
+    for (const site of ['app', 'ehr', 'lab', 'pharmacy', 'migrate', 'outreach', 'admin', 'public']) {
+      const { start, fetch } = harness()
+      const reporter = start({ site })
+      reporter?.report(new Error('x'), 'react')
+      expect((sentEvent(fetch).tags as Record<string, string>).site).toBe(site)
+      reporter?.stop()
     }
-    expect(fetch).toHaveBeenCalledTimes(10)
+    for (const site of ['', 'APP', 'ehr.healthidentitydirectory.com', EMAIL]) {
+      const { start, fetch } = harness()
+      const reporter = start({ site })
+      reporter?.report(new Error('x'), 'react')
+      expect(sentEvent(fetch).tags).toEqual({ build: 'abc123def456', route: '/provider/patients/:id' })
+      reporter?.stop()
+    }
+  })
+
+  it('keeps only the site\'s route words in a route name when it is given them', () => {
+    let path = '/card/abcdefgh'
+    const { start, fetch } = harness()
+    const reporter = start({ currentPath: () => path, routeWords: ['card', 'preview', 'provider', 'patients'] })
+    reporter?.report(new Error('x'), 'react')
+    expect((sentEvent(fetch).tags as Record<string, string>).route).toBe('/card/:id')
+    path = '/card/preview'
+    reporter?.report(new Error('x'), 'react')
+    expect((sentEvent(fetch, 1).tags as Record<string, string>).route).toBe('/card/preview')
+    reporter?.stop()
+  })
+})
+
+describe('handled failures (reportHandled)', () => {
+  it('sends a synthetic error named by its fixed code, with the status only', () => {
+    const { start, fetch } = harness()
+    const reporter = start({ site: 'ehr' })
+    reporter?.reportHandled('ALLERGY_CHECK_FAILED', { status: 422 })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    const sent = sentEvent(fetch)
+    expect(sent.tags).toEqual({ build: 'abc123def456', route: '/provider/patients/:id', site: 'ehr', code: 'ALLERGY_CHECK_FAILED', status: '422' })
+    expect((sent.exception as { values: unknown[] }).values).toEqual([{ type: 'ALLERGY_CHECK_FAILED', mechanism: { type: 'handled', handled: true } }])
+    reporter?.stop()
+  })
+
+  it('never sends a correlation id, an API route or anything else handed to it beside the status', () => {
+    const { start, fetch } = harness()
+    const reporter = start()
+    const details = { status: 0, correlationId: UUID, apiRoute: '/api/v1/ehr/patients/:id', directive: 'script-src', email: EMAIL }
+    reporter?.reportHandled('OUTREACH_EXPORT_AUDIT_FAILED', details as { status: number })
+    expect(Object.keys(sentEvent(fetch).tags as object).sort()).toEqual(['build', 'code', 'route', 'status'])
+    for (const secret of [UUID, EMAIL, '/api/v1', 'script-src']) expect(sentBody(fetch)).not.toContain(secret)
+    reporter?.stop()
+  })
+
+  it('sends a failure marked once per page load only once, whatever the route or status', () => {
+    let path = '/outreach/new'
+    const { start, fetch } = harness()
+    const reporter = start({ currentPath: () => path })
+    reporter?.reportHandled('ALLERGY_CHECK_NOT_OFFERED', { status: 404 }, { oncePerPageLoad: true })
+    path = '/outreach/queue'
+    reporter?.reportHandled('ALLERGY_CHECK_NOT_OFFERED', { status: 404 }, { oncePerPageLoad: true })
+    reporter?.reportHandled('ALLERGY_CHECK_NOT_OFFERED', { status: 410 }, { oncePerPageLoad: true })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    // Without the mark, another route is another failure.
+    reporter?.reportHandled('OUTREACH_QUEUE_READ_FAILED')
+    path = '/outreach/new'
+    reporter?.reportHandled('OUTREACH_QUEUE_READ_FAILED')
+    expect(fetch).toHaveBeenCalledTimes(3)
+    reporter?.stop()
+  })
+
+  it('sends nothing for a code that is not a fixed code', () => {
+    const { start, fetch } = harness()
+    const reporter = start()
+    for (const code of ['', 'a', 'api_503', `FAILED ${EMAIL}`, HEALTH_ID, 'A'.repeat(65), 'X-1']) reporter?.reportHandled(code)
+    expect(fetch).not.toHaveBeenCalled()
+    reporter?.stop()
+  })
+
+  it('drops a status that is not one', () => {
+    const { start, fetch } = harness()
+    const reporter = start()
+    ;[600, 1.5, -1].forEach((status, index) => reporter?.reportHandled(`CODE_${index}`, { status }))
+    expect(fetch).toHaveBeenCalledTimes(3)
+    for (const call of [0, 1, 2]) expect(Object.keys(sentEvent(fetch, call).tags as object).sort()).toEqual(['build', 'code', 'route'])
+    reporter?.stop()
+  })
+
+  it('keeps status 0 for no answer, and reports each status as its own failure', () => {
+    const { start, fetch } = harness()
+    const reporter = start()
+    reporter?.reportHandled('SHARE_PROBE_FAILED', { status: 0 })
+    reporter?.reportHandled('SHARE_PROBE_FAILED', { status: 0 })
+    expect(sentEvent(fetch).tags).toMatchObject({ status: '0' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    reporter?.reportHandled('SHARE_PROBE_FAILED', { status: 408 })
+    reporter?.reportHandled('ALLERGY_CHECK_FAILED')
+    expect(fetch).toHaveBeenCalledTimes(3)
+    reporter?.stop()
+  })
+
+  it('sends through the reporter started last, and nothing while reporting is off', () => {
+    reportHandled('ALLERGY_CHECK_FAILED', { status: 0 })
+    const { start, fetch } = harness()
+    const reporter = start()
+    reportHandled('ALLERGY_CHECK_FAILED', { status: 0 })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    reporter?.stop()
+    reportHandled('ALLERGY_CHECK_FAILED', { status: 408 })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a chunk that could not be loaded, by a fixed code', () => {
+    const { start, fetch, target } = harness()
+    const reporter = start()
+    target.dispatchEvent(Object.assign(new Event('vite:preloadError'), { payload: new Error(`https://app.example/assets/x.js ${EMAIL}`) }))
+    expect(sentEvent(fetch).exception).toEqual({ values: [{ type: 'CHUNK_LOAD_FAILED', mechanism: { type: 'vite.preload', handled: false } }] })
+    expect(sentBody(fetch)).not.toContain(EMAIL)
+    expect(sentBody(fetch)).not.toContain('app.example')
+    reporter?.stop()
+  })
+
+  it('does not listen for CSP violations: production sends no CSP', () => {
+    const { start, fetch, target, added } = harness()
+    const reporter = start()
+    target.dispatchEvent(Object.assign(new Event('securitypolicyviolation'), { effectiveDirective: 'script-src-elem', blockedURI: 'inline' }))
+    expect(fetch).not.toHaveBeenCalled()
+    expect(added).not.toContain('securitypolicyviolation')
     reporter?.stop()
   })
 

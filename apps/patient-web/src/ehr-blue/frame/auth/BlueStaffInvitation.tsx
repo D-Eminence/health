@@ -1,3 +1,4 @@
+import { formatDateTime } from '@hid/ui/display'
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { isHidApiError } from '@hid/http'
@@ -5,14 +6,14 @@ import { PasswordInput } from '@hid/ui'
 import { Alert, Button, buttonClass } from '../../../kasuwa/ui'
 import { useDocumentTitle } from '../../../authSteps'
 import { Turnstile } from '../../../Turnstile'
-import { STAFF_JOIN_PATH, STAFF_SIGN_IN_PATH, staffHostForRole, staffPagesOrigin } from '../../../productHostname'
+import { STAFF_JOIN_PATH, STAFF_SIGN_IN_PATH, staffHostForInvitation, staffPagesOrigin } from '../../../productHostname'
 import { OpenStaffPage, sameStaffPageOn } from '../../../staffSignIn'
 import { getEnvironment } from '../../../staff/env'
 import { staffApi, staffInvitationApi, type StaffInvitationOpened, type StaffInvitationProof } from '../../../staff/api'
 import { invitationLinkOf, staffJoinAddress, type InvitationLink } from '../../../staff/invitationCapture'
 import { licenceBodyForRole, roleNameInSentence } from '../../../staff/staffAccess'
 import { isRouteMissing, joinProblemText } from '../../../staff/staffProblems'
-import { BlueAuthLayout, NOTE, siteName } from './BlueAuthLayout'
+import { authHrefs, BlueAuthLayout, NOTE, siteName } from './BlueAuthLayout'
 
 /*
  * Joining a facility by invitation, in the redesign's auth look, working as today's page does
@@ -58,10 +59,7 @@ function SupportLink() {
 }
 
 function when(value: string | null | undefined): string | null {
-  if (!value) return null
-  const parsed = new Date(value)
-  return Number.isNaN(parsed.getTime()) ? null
-    : new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeStyle: 'short' }).format(parsed)
+  return formatDateTime(value) || null
 }
 
 function FocusedHeading({ id, children }: { readonly id: string; readonly children: ReactNode }) {
@@ -71,14 +69,15 @@ function FocusedHeading({ id, children }: { readonly id: string; readonly childr
 }
 
 function SignInOnSite({ role, children }: { readonly role: string; readonly children: ReactNode }) {
-  const host = staffHostForRole(role, window.location.hostname)
+  const host = staffHostForInvitation(role, window.location.hostname)
   const className = buttonClass({ variant: 'primary', size: 'lg', block: true })
   return host ? <a className={className} href={`https://${host}${STAFF_SIGN_IN_PATH}`}>{children}</a>
     : <Link className={className} to={STAFF_SIGN_IN_PATH}>{children}</Link>
 }
 
 export function BlueStaffInvitation() {
-  useDocumentTitle(`Accept your invitation · ${siteName()}`)
+  // The classic page's words (staff/routes/StaffInvitation.tsx, parity report 3.3-46), with the site's own name.
+  useDocumentTitle(`Join your facility · ${siteName()}`)
   const location = useLocation()
   const elsewhere = staffPagesOrigin(window.location.hostname)
   return elsewhere ? <OpenStaffPage href={sameStaffPageOn(elsewhere, location)} /> : <InvitationSteps />
@@ -163,14 +162,18 @@ function InvitationSteps() {
   }
 
   return (
-    <BlueAuthLayout title={accepted ? 'You’ve joined.' : 'Accept your invitation'} titleId="blue-invitation-title"
-      lede="Open the invitation your facility sent, then set up your staff account.">
+    // Classic's header link to the staff sign-in (staff/routes/StaffInvitation.tsx:172; parity report 3.3-46). The row of
+    // other ways in and the boxed alerts are the redesign's auth look (README.md).
+    <BlueAuthLayout title={accepted ? 'You’ve joined.' : 'Join your facility.'} titleId="blue-invitation-title"
+      headerLink={{ href: authHrefs().signIn, label: 'Sign in' }}
+      lede="Open the invitation your facility sent you, then set up your Health ID staff account.">
       {error ? <Alert intent="error" size="sm">{error}</Alert> : null}
 
       {unavailable ? (
         <section className="staff-form" aria-labelledby="blue-invitation-unavailable-title">
-          <FocusedHeading id="blue-invitation-unavailable-title">Invitations aren’t available yet</FocusedHeading>
-          <p className={NOTE}>Joining a facility by invitation isn’t available on Health ID yet. Please try again later.</p>
+          {/* Classic's words (staff/routes/StaffInvitation.tsx:177-178; parity report 3.3-46). */}
+          <FocusedHeading id="blue-invitation-unavailable-title">Invitations aren’t available</FocusedHeading>
+          <p className={NOTE}>Joining a facility by invitation isn’t available. Contact the facility that invited you.</p>
         </section>
       ) : null}
 
@@ -246,7 +249,7 @@ function SignedInHere({ link, busy, onSignOut }: {
 }
 
 function doneSentence(role: string, email: string): string {
-  const host = staffHostForRole(role, window.location.hostname)
+  const host = staffHostForInvitation(role, window.location.hostname)
   return `You can now sign in ${host ? `at ${host}` : 'to the Provider Portal'} with ${email} and your new password.`
 }
 
@@ -260,7 +263,7 @@ function Opened({ opened, link, busy, password, confirm, onPassword, onConfirm, 
   const expires = when(opened.expiresAt)
   const intro = <p className={NOTE}>{inviter} invited you to join <strong>{opened.facilityName}</strong> as
     {' '}{roleNameInSentence(opened.roleCode)}.{expires ? ` The invitation expires on ${expires}.` : ''}</p>
-  const host = staffHostForRole(opened.roleCode, window.location.hostname)
+  const host = staffHostForInvitation(opened.roleCode, window.location.hostname)
   const site = host ?? 'the Provider Portal'
 
   if (opened.linkRequired) {

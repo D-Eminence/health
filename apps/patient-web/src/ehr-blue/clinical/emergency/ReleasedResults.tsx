@@ -42,7 +42,7 @@ function Revisions({ revisions }: { revisions: readonly LabResultRevision[] }) {
           </div>
           {revision.resultType === 'numeric'
             ? <Value value={revision.numericValue} unit={revision.unit} flag={FLAGS[revision.abnormalFlag] ?? null} />
-            : <span className="inline-flex flex-wrap items-baseline gap-1.5"><span className="font-semibold text-ink">{revisionValue(revision)}</span>{FLAGS[revision.abnormalFlag] ? <Flag level={FLAGS[revision.abnormalFlag]!} /> : null}</span>}
+            : <span className="inline-flex flex-wrap items-baseline gap-1.5"><span className="font-semibold text-ink whitespace-pre-line">{revisionValue(revision)}</span>{FLAGS[revision.abnormalFlag] ? <Flag level={FLAGS[revision.abnormalFlag]!} /> : null}</span>}
           {revision.referenceRange ? <span>Normal range: {revision.referenceRange}</span> : null}
           <span>Entered {when(revision.enteredAt)}{revision.releasedAt ? ` · released ${when(revision.releasedAt)}` : ''}</span>
           {revision.correctionReason ? <span>Why it changed: {revision.correctionReason}</span> : null}

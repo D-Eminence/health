@@ -45,7 +45,7 @@ const ENCOUNTER = {
   id: ENCOUNTER_ID, patientId: PATIENT_ID, facilityId: FACILITY_ID, encounterType: 'ambulatory', status: 'in_progress',
   startedAt: '2026-10-30T08:00:00.000Z', chiefComplaint: 'Fever for two days', rowVersion: 3,
 }
-// Today's document: no type (a clinical document).
+// Today's document: no type (not named, as classic).
 const LETTER = {
   id: 'doc-1', patientId: PATIENT_ID, encounterId: ENCOUNTER_ID, fileName: 'referral-letter.pdf', mediaType: 'application/pdf',
   sizeBytes: '20480', status: 'available', scanStatus: 'clean', createdAt: '2026-10-30T08:30:00.000Z',
@@ -54,7 +54,7 @@ const LAB = { ...LETTER, id: 'doc-2', fileName: 'full-blood-count.jpg', mediaTyp
 const SHEET = { ...LETTER, id: 'doc-3', fileName: 'prescription.png', mediaType: 'image/png', documentType: 'prescription_sheet', scanStatus: 'pending' }
 // A type a later contract might add: not named.
 const LATER = { ...LETTER, id: 'doc-4', fileName: 'imaging.pdf', documentType: 'imaging_report' }
-const UPLOADED = 'Uploaded. It can be opened once the virus check is done.'
+const UPLOADED = 'Document uploaded. It can be opened once its virus scan is clean.'
 const LAB_REFUSED = 'Lab results can be uploaded only in the EHR, Lab or Migrate.'
 const NO_UPLOAD_HERE = 'Documents can be uploaded only in the EHR, Lab, Pharmacy or Migrate.'
 
@@ -172,7 +172,8 @@ describe('Consultation documents with types: once served', () => {
       await within(await screen.findByRole('heading', { level: 2, name: 'Documents' }).then(heading => heading.closest('section') as HTMLElement)).findByText('referral-letter.pdf')
       expect(screen.queryByRole('heading', { name: 'Upload a document' })).toBeNull()
       expect(typeField()).toBeNull()
-      expect(within(card()).getByRole('status').textContent).toBe(NO_UPLOAD_HERE)
+      // Said in a status of its own (a document being checked has one too, for when the list stops reading itself).
+      expect(within(card()).getAllByRole('status').map(status => status.textContent)).toContain(NO_UPLOAD_HERE)
       // The list still names each type, and opening stays as it is.
       expect(line('full-blood-count.jpg')).toBe('Lab result · JPEG image · 20 KB · Checked')
       expect(within(card()).getByRole('button', { name: 'Open file referral-letter.pdf' })).toBeTruthy()
@@ -189,9 +190,12 @@ describe('Consultation documents with types: once served', () => {
     expect(within(card()).queryByText(NO_UPLOAD_HERE)).toBeNull()
   })
 
-  it('names each listed document’s type: none given is a clinical document, one not known is not named', async () => {
+  it('row 3.3-40: names a listed document’s type only when it has one, as classic’s typeOf (Clinical.tsx:1010-1011)', async () => {
+    api.documents.mockResolvedValue(listed([LETTER, LAB, SHEET, LATER, { ...LETTER, id: 'doc-5', fileName: 'discharge-letter.pdf', documentType: 'clinical_document' }], true))
     await openDocuments()
-    expect(line('referral-letter.pdf')).toBe('Clinical document · PDF document · 20 KB · Checked')
+    expect(line('discharge-letter.pdf')).toBe('Clinical document · PDF document · 20 KB · Checked')
+    // None given is not named (classic names a type only when the document has one), nor is one not known.
+    expect(line('referral-letter.pdf')).toBe('PDF document · 20 KB · Checked')
     expect(line('full-blood-count.jpg')).toBe('Lab result · JPEG image · 20 KB · Checked')
     expect(line('prescription.png')).toBe('Prescription sheet · PNG image · 20 KB · Being checked for viruses')
     expect(line('imaging.pdf')).toBe('PDF document · 20 KB · Checked')
@@ -256,7 +260,7 @@ describe('Consultation documents with types: once served', () => {
     expect(api.uploadDocument.mock.calls[0]).toHaveLength(4)
     expect(api.documents).toHaveBeenCalledTimes(2)
     expect(await within(card()).findByLabelText('Document type')).toBeTruthy()
-    expect(line('referral-letter.pdf')).toBe('Clinical document · PDF document · 20 KB · Checked')
+    expect(line('referral-letter.pdf')).toBe('PDF document · 20 KB · Checked')
   })
 
   it('stays served once learned, even when a later answer says nothing of the types', async () => {
@@ -264,7 +268,7 @@ describe('Consultation documents with types: once served', () => {
     api.documents.mockResolvedValue(listed([LETTER]))
     await openDocuments()
     expect(typeField()).toBeTruthy()
-    expect(line('referral-letter.pdf')).toBe('Clinical document · PDF document · 20 KB · Checked')
+    expect(line('referral-letter.pdf')).toBe('PDF document · 20 KB · Checked')
   })
 
   it('offers no type without document write, nor under a read-only grant', async () => {
@@ -275,6 +279,8 @@ describe('Consultation documents with types: once served', () => {
     expect(screen.queryByRole('heading', { name: 'Upload a document' })).toBeNull()
     unmount()
     staff.permissions = [...ALL]
+    // The write check is asked once per open patient (chart.tsx): a read-only grant is a patient opened again.
+    staff.activePatient = activePatient()
     api.consentStatus.mockResolvedValue({ patientId: PATIENT_ID, facilityId: FACILITY_ID, purpose: 'direct-care', readAllowed: true, writeAllowed: false })
     await openDocuments()
     expect(typeField()).toBeNull()
@@ -285,14 +291,14 @@ describe('Consultation documents with types: once served', () => {
     learnDocumentTypesServed(true)
     staff.activePatient = activePatient('emergency')
     renderPage(<ConsultWorkspace />, 'consult', `/${ENCOUNTER_ID}`)
-    expect(screen.getByText('Emergency access shows the emergency summary only')).toBeTruthy()
+    expect(screen.getByText('Emergency access is read-only: you can’t add notes, diagnoses, orders or documents.')).toBeTruthy()
     expect(screen.queryByLabelText('Document type')).toBeNull()
     expect(api.documents).not.toHaveBeenCalled()
     expect(api.uploadDocument).not.toHaveBeenCalled()
   })
 
   it('hands a clean lab result to today’s OCR page with exactly today’s router state, whatever its type', async () => {
-    staff.permissions = [...ALL, 'ocr.job.read']
+    staff.permissions = [...ALL, 'ocr.job.read', 'ocr.job.write', 'ocr.job.start']
     function OcrPage() {
       const location = useLocation()
       return <p data-testid="ocr-state">{JSON.stringify(location.state)}</p>

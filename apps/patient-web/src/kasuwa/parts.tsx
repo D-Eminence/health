@@ -10,16 +10,17 @@
  * - PatientBanner: name, Health ID, date of birth, age and sex on every clinical screen (wrong-patient prevention).
  * - Value / Flag: a measurement always with its unit, and an abnormal one said in words with an icon, not colour alone.
  */
+import { ageInYears, formatDate } from '@hid/ui/display'
 import type { ComponentProps, ReactNode, Ref } from 'react'
 import { ArrowDown, ArrowUp, CircleAlert, RotateCcw, TriangleAlert } from 'lucide-react'
-import { Alert, Badge, Button, Card, EmptyState, PageHeader, cx, type Icon, type Tone } from './ui'
+import { Alert, Badge, Button, Card, EmptyState, PageHeader, cx, type BackAction, type Icon, type Tone } from './ui'
 import { Modal } from './interactive'
 import type { IllustrationName } from './illustrations'
 
 export function FormPage({ title, description, back, actions, children, titleRef, wide = false }: {
   title: ReactNode; description?: ReactNode
-  /** Back as an arrow before the title; `label` names where it goes: "Back to patients". */
-  back?: { to: string; label: string }; actions?: ReactNode; children: ReactNode
+  /** Back as an arrow before the title; `label` names where it goes: "Back to patients". An address, or a step of the page's own. */
+  back?: { to: string; label: string } | BackAction; actions?: ReactNode; children: ReactNode
   titleRef?: React.Ref<HTMLHeadingElement>; wide?: boolean
 }) {
   return <div data-layout="column" className={cx('mx-auto flex w-full flex-col gap-6', wide ? 'max-w-3xl' : 'max-w-2xl')}>
@@ -41,20 +42,20 @@ export function Step({ n, title, hint, children, done, bodyClassName }: { n: num
 /**
  * A form's buttons (Fitts, thumb reach, Jakob): children in the order [secondary…, primary].
  * - From 640px: one row on the form's right edge, the primary last (rightmost), where the eye ends and people expect it.
- * - Phones: full-width buttons stacked with the primary last (at the bottom, in thumb reach), held at the bottom of the
- *   screen above the 64px tab bar (and the safe area) on the page's surface under a hairline, so it is always in reach.
+ * - Phones, in the page: full-width buttons stacked with the primary last (at the bottom, in thumb reach).
+ * - Phones, `sticky` (the default): held at the bottom of the screen on the page's surface under a hairline, so it is
+ *   always in reach, as one row (the secondary buttons at their own width on the left, the primary filling the rest) so
+ *   it covers as little of the form as it can. Pinned in a phone's short landscape too. Where it sits (above the bottom
+ *   menu, or at the foot of the screen while the menu steps aside for a form) is in index.css ("A form's buttons on a
+ *   phone"), with the rules for the bottom menu it depends on.
  * `sticky={false}` for a form that is short or sits inside a card that ends with it.
  */
 export function FormActions({ children, sticky = true, className, align = 'end' }: {
   children: ReactNode; sticky?: boolean; className?: string; align?: 'end' | 'start'
 }) {
-  return <div data-form-actions="" className={cx('flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center',
+  return <div data-form-actions={sticky ? 'sticky' : ''} className={cx('flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center',
     align === 'end' ? 'sm:justify-end' : 'sm:justify-start',
     '[&>*]:w-full sm:[&>*]:w-auto sm:[&>*]:max-w-full',
-    sticky && 'max-sm:sticky max-sm:bottom-[calc(64px+env(safe-area-inset-bottom))] max-sm:z-[var(--z-sticky)] max-sm:-mx-4 max-sm:border-t max-sm:border-line max-sm:bg-surface max-sm:px-4 max-sm:py-3',
-    // Where the Support chat launcher is on the page, it sits above the bottom menu too, at the bar's right end (48px,
-    // 16 to 20px in): the buttons end 8px or more before it, so a tap there is the button's.
-    sticky && 'max-sm:[:root:has(.hid-chat-launcher)_&]:pr-[76px]',
     className)}>
     {children}
   </div>
@@ -79,17 +80,19 @@ export function LoadingRows({ rows = 3, label = 'Loading' }: { rows?: number; la
 /** The Button, typed to take a ref (React 19 passes it as a prop, and Button spreads it onto its <button>). */
 const RefButton = Button as (props: ComponentProps<typeof Button> & { ref?: Ref<HTMLButtonElement> }) => ReactNode
 
-export function PageState({ loading, error, hasData, onRetry, retryLabel = 'Try again', retryRef, what, empty, children, rows }: {
+export function PageState({ loading, error, hasData, onRetry, retryLabel = 'Try again', retryRef, what, errorTitle, empty, children, rows }: {
   loading: boolean; error: string | null | undefined; hasData: boolean; onRetry?: () => void; retryLabel?: string
   /** The Retry button, for a page that moves focus to it when the read fails again (useRetryFocus's `button`). */
   retryRef?: Ref<HTMLButtonElement>
   /** What is being read, for the error title: "your records". */
   what: string
+  /** The error's title; by default "Couldn’t load {what}". Null: the error alone, as a page whose classic said no title. */
+  errorTitle?: string | null
   empty?: { icon?: Icon; illustration?: IllustrationName; title: string; description?: ReactNode; action?: ReactNode } | null
   children: ReactNode; rows?: number
 }) {
   if (loading && !hasData) return <LoadingRows rows={rows} label={`Loading ${what}`} />
-  if (error) return <Alert intent="error" title={`Couldn’t load ${what}`} action={onRetry ? <RefButton ref={retryRef} size="sm" icon={RotateCcw} onClick={onRetry}>{retryLabel}</RefButton> : undefined}>{error}</Alert>
+  if (error) return <Alert intent="error" title={errorTitle === null ? undefined : errorTitle ?? `Couldn’t load ${what}`} action={onRetry ? <RefButton ref={retryRef} size="sm" icon={RotateCcw} onClick={onRetry}>{retryLabel}</RefButton> : undefined}>{error}</Alert>
   if (empty) return <EmptyState compact icon={empty.icon} illustration={empty.illustration} title={empty.title} description={empty.description} action={empty.action} />
   return <>{children}</>
 }
@@ -116,23 +119,20 @@ export function ConfirmSheet({ open, onClose, title, subject, effect, undo, conf
 
 function ageOf(dateOfBirth: string | null | undefined): number | null {
   if (!dateOfBirth) return null
-  const born = new Date(dateOfBirth)
-  if (Number.isNaN(born.getTime())) return null
-  const now = new Date()
-  let age = now.getFullYear() - born.getFullYear()
-  if (now < new Date(now.getFullYear(), born.getMonth(), born.getDate())) age -= 1
-  return age
+  return ageInYears(dateOfBirth)
 }
-const day = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(iso))
+const day = (iso: string) => formatDate(iso)
 const words = (value: string | null | undefined) => value ? value.replace(/[_-]+/g, ' ').replace(/^./, c => c.toUpperCase()) : ''
 
 /**
  * The patient on every clinical screen: name, Health ID, date of birth with age, and sex, always in the same place and
  * shape, so the person acting never has to remember who is open (working memory; wrong-patient prevention).
  */
-export function PatientBanner({ name, hid, dateOfBirth, sex, status, sticky = false, compact = false }: {
+export function PatientBanner({ name, hid, dateOfBirth, sex, status, sticky = false, compact = false, action }: {
   name: string; hid: string; dateOfBirth?: string | null; sex?: string | null
   status?: { label: string; tone: Tone } | null; sticky?: boolean; compact?: boolean
+  /** One action that belongs with the patient on every page (the record assistant). */
+  action?: ReactNode
 }) {
   const age = ageOf(dateOfBirth)
   const initials = name.split(/\s+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase()
@@ -140,7 +140,7 @@ export function PatientBanner({ name, hid, dateOfBirth, sex, status, sticky = fa
     compact ? 'px-3 py-2' : 'px-4 py-3', sticky && 'sticky top-16 z-[var(--z-sticky)] lg:top-20')}>
     <span aria-hidden="true" className={cx('inline-flex shrink-0 items-center justify-center rounded-full bg-brand-soft font-semibold text-brand-ink', compact ? 'size-8 text-[12px]' : 'size-10 text-sm')}>{initials}</span>
     <div className="min-w-0 flex-[1_1_12rem]">
-      <p className="m-0 truncate text-title-3 text-ink">{name}</p>
+      <p className="m-0 break-words text-title-3 text-ink">{name}</p>
       <p className="m-0 text-caption text-ink-2">
         <span className="font-medium tracking-[.04em] text-ink">{hid}</span>
         {dateOfBirth ? <> · born {day(dateOfBirth)}{age !== null ? ` (${age})` : ''}</> : null}
@@ -148,6 +148,7 @@ export function PatientBanner({ name, hid, dateOfBirth, sex, status, sticky = fa
       </p>
     </div>
     {status ? <Badge size="sm" tone={status.tone}>{status.label}</Badge> : null}
+    {action}
   </section>
 }
 
@@ -159,19 +160,27 @@ const FLAG: Record<FlagLevel, { text: string; icon: Icon; tone: string }> = {
   critical: { text: 'Critical', icon: TriangleAlert, tone: 'text-danger-ink bg-danger-soft' },
 }
 
-/** An abnormal value, said in a word with an icon (never colour alone). */
-export function Flag({ level }: { level: FlagLevel }) {
+/**
+ * An abnormal value, said in a word with an icon (never colour alone). `text` says it in other words with the same icon
+ * and tone, as Lab's "Possibly critical" for a value it has not confirmed as critical.
+ */
+export function Flag({ level, text }: { level: FlagLevel; text?: string }) {
   const f = FLAG[level]
-  return <span className={cx('inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-semibold', f.tone)}><f.icon className="size-3" aria-hidden />{f.text}</span>
+  return <span className={cx('inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-semibold', f.tone)}><f.icon className="size-3" aria-hidden />{text ?? f.text}</span>
 }
 
-/** A measurement with its unit, always; its flag when it is out of range. Decimals keep a leading zero. */
-export function Value({ value, unit, flag, label }: { value: number | string | null | undefined; unit?: string | null; flag?: FlagLevel | null; label?: string }) {
+/**
+ * A measurement with its unit, always; its flag when it is out of range. Decimals keep a leading zero. `lines` keeps the
+ * line breaks of a value typed as text (a full blood count written one value per line), one line per break.
+ */
+export function Value({ value, unit, flag, label, lines }: {
+  value: number | string | null | undefined; unit?: string | null; flag?: FlagLevel | null; label?: string; lines?: boolean
+}) {
   if (value === null || value === undefined || value === '') return <span className="text-ink-3">Not recorded</span>
   const shown = typeof value === 'number' ? (Math.abs(value) < 1 && value !== 0 ? value.toFixed(value.toString().split('.')[1]?.length ?? 1).replace(/^(-?)\./, '$10.') : String(value)) : value
   return <span className="inline-flex flex-wrap items-baseline gap-1.5">
     {label ? <span className="text-ink-3">{label}</span> : null}
-    <span className="font-semibold text-ink tabular">{shown}</span>{unit ? <span className="text-ink-2">{unit}</span> : null}
+    <span className={cx('font-semibold text-ink tabular', lines && 'whitespace-pre-line')}>{shown}</span>{unit ? <span className="text-ink-2">{unit}</span> : null}
     {flag ? <Flag level={flag} /> : null}
   </span>
 }

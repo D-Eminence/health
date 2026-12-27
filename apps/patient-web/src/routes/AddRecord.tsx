@@ -1,5 +1,6 @@
+import { lagosDay } from '@hid/ui/display'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Camera, FileText, FlaskConical, HeartPulse, ImagePlus, Lock, NotebookPen, Pill, Stethoscope, Syringe, Trash2, Upload } from 'lucide-react'
+import { Camera, FileText, FlaskConical, HeartPulse, ImagePlus, Lock, NotebookPen, Pill, ScanLine, Stethoscope, Syringe, Trash2, Upload } from 'lucide-react'
 import { isHidApiError } from '@hid/http'
 import { Drawer } from '../kasuwa/interactive'
 import { useToast } from '../kasuwa/toast'
@@ -9,7 +10,7 @@ import { ButtonR, InputR, TextareaR } from './profileParts'
 import { useActionFocus } from './actionFocus'
 import { FIRST_DAY, NOTES_MAX, PLACE_MAX, TITLE_MAX, cleanOwnRecord, ownRecordLength, titleLongEnough, type OwnRecordInput } from '../patientEntries'
 import { EDGE_BODY_MAX_BYTES, jsonBodyBytes } from '../profileParity'
-import { saysPatientEntriesNotServed } from '../patientEntriesServed'
+import { saysPatientEntriesNotServed, usePatientEntryFilesServed } from '../patientEntriesServed'
 import { fileStartsAsItsType } from '../fileSignature'
 import { withoutPhotoMetadata } from '../photoMetadata'
 import { useSession } from '../session'
@@ -19,8 +20,8 @@ import { useSession } from '../session'
  * pharmacy, and (once photos and files are served, step 7) a photo of the paper or the file they were given.
  *
  * hid-system 0116 serves the record as text only, on by default (the owner's decision of 4 Nov 2026). The photo step is
- * shown only with `photos` (the Records page passes patientEntriesServed.ts usePatientEntryFilesServed(), which nothing
- * sets until step 7), so with 0116 the drawer is the kind, the name, the place, the day and the notes. What is sent is
+ * shown only once photos and files are served (patientEntryFilesServed, below), which 0116 alone never says, so with it
+ * the drawer is the kind, the name, the place, the day and the notes. What is sent is
  * what the backend reads (patientEntries.ts cleanOwnRecord): a pasted tab or other control character as a space, CRLF and
  * CR as a newline, each field trimmed. Its limits are checked as the backend counts them before anything is sent: a name
  * of 2 to 160 characters (an emoji is one), a place of at most 160, a day from 1 January 1900 to today in Lagos, notes of
@@ -49,6 +50,10 @@ import { useSession } from '../session'
  * 0116 switched off) the Save's 404 NOT_FOUND is said plainly ("Adding your own records isn't available yet") and what was
  * entered stays in the drawer.
  *
+ * Photos and files have their own switch (patientEntryFilesServed): until a records answer has carried
+ * `patientEntryFiles: true`, the drawer is for text entries only. It shows no "Take a photo" or "Upload a file", takes
+ * no file, and its Save sends the entry alone, with no upload link asked for and nothing sent to storage.
+ *
  * A refusal is said in this drawer's own fixed words, chosen by its status and code alone; the server's own words (its
  * message or detail) are never shown. The Save: 404 NOT_FOUND as above; 413, or PATIENT_ENTRY_TOO_LARGE (api.addOwnRecord's
  * own, before sending), that it's too long; anything else "Your record couldn't be saved. Please try again." A file's
@@ -72,6 +77,7 @@ import { useSession } from '../session'
 const KINDS: ReadonlyArray<{ value: OwnRecordInput['kind']; label: string; icon: Icon; example: string }> = [
   { value: 'visit', label: 'Visit', icon: Stethoscope, example: 'Check-up at Lagos General' },
   { value: 'test', label: 'Test result', icon: FlaskConical, example: 'Malaria test' },
+  { value: 'imaging', label: 'Scan or X-ray', icon: ScanLine, example: 'Chest X-ray' },
   { value: 'medicine', label: 'Medicine', icon: Pill, example: 'Amoxicillin 500 mg' },
   { value: 'diagnosis', label: 'Diagnosis', icon: HeartPulse, example: 'Hypertension' },
   { value: 'vaccination', label: 'Vaccine', icon: Syringe, example: 'Hepatitis B, dose 2' },
@@ -126,7 +132,7 @@ type Sending = 'sending' | 'sent' | 'failed' | 'limited' | 'refused'
 /** The entry this drawer saved: its photos and files go up under it, and Try again uses it. */
 interface Saved { id: string; title: string }
 
-const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' })
+const today = () => lagosDay()
 const size = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
 const notUploadedWords = (count: number) => `${count} of your photos or files didn’t upload.`
 const DAILY_LIMIT_WORDS = `You can add up to ${DAILY_FILES} photos or files a day. Your record is saved; add the rest tomorrow.`
@@ -178,13 +184,11 @@ function notSavedWords(error: unknown, fields: Partial<Record<FieldName, string>
   return NOT_SAVED
 }
 
-export function AddRecordDrawer({ open, onClose, onSaved, photos = false }: {
-  open: boolean; onClose: () => void; onSaved?: () => void
-  /** The photo step: only once photos and files are served (step 7). hid-system 0116 is text only. */
-  photos?: boolean
-}) {
+export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved?: () => void }) {
   const { api } = useSession()
   const toast = useToast()
+  // Whether photos and files are taken (patientEntryFilesServed): without it, no picker and no upload request.
+  const filesOffered = usePatientEntryFilesServed()
   const [kind, setKind] = useState<OwnRecordInput['kind']>('visit')
   const [title, setTitle] = useState('')
   const [facility, setFacility] = useState('')
@@ -258,7 +262,7 @@ export function AddRecordDrawer({ open, onClose, onSaved, photos = false }: {
    * nothing is sent.
    */
   const add = async (list: FileList | null) => {
-    if (!list || busy || locked || preparingNow.current) return
+    if (!list || !filesOffered || busy || locked || preparingNow.current) return
     // Taken now: the picker is emptied as soon as this returns.
     const chosen = Array.from(list)
     preparingNow.current = true
@@ -382,8 +386,8 @@ export function AddRecordDrawer({ open, onClose, onSaved, photos = false }: {
     entryKey.current = held
     const controller = new AbortController()
     run.current = controller
-    // What goes up is what is picked now: picking and removing wait while it saves.
-    const items = files
+    // What goes up is what is picked now: picking and removing wait while it saves. Nothing, while uploads aren't taken.
+    const items = filesOffered ? files : []
     setBusy(true); setNotSaved(null)
     let id: string
     try {
@@ -464,7 +468,7 @@ export function AddRecordDrawer({ open, onClose, onSaved, photos = false }: {
     : notesLeft >= 0 ? `${notesLeft} ${notesLeft === 1 ? 'character' : 'characters'} left.` : `${-notesLeft} too many.`
   const lockedLook = 'read-only:bg-subtle read-only:text-ink-2'
   return <Drawer open={open} onClose={close} title="Add a record" icon={<IconChip icon={FileText} tone="brand" />}
-    description={photos ? 'A visit, result or medicine from anywhere, with a photo of the paper.' : 'A visit, result or medicine from anywhere.'}
+    description={filesOffered ? 'A visit, result or medicine from anywhere, with a photo of the paper.' : 'A visit, result or medicine from anywhere.'}
     footer={<><ButtonR ref={closeButton} onClick={close} disabled={busy}>{locked ? 'Close' : 'Cancel'}</ButtonR>
       {offersTryAgain && <ButtonR ref={primary} variant="primary" type="submit" form="own-record-form" loading={busy} disabled={busy || preparing}>{(locked && !busy) || retrying ? 'Try again' : 'Save record'}</ButtonR>}</>}>
     <form id="own-record-form" noValidate onSubmit={event => void submit(event)} className="flex flex-col gap-4">
@@ -500,8 +504,8 @@ export function AddRecordDrawer({ open, onClose, onSaved, photos = false }: {
             aria-invalid={fieldProblems.occurredOn ? true : undefined} aria-describedby={fieldProblems.occurredOn ? 'own-record-when-problem' : undefined} />
         </Field>
       </Step>
-      <Step n={3} title={photos ? 'Photos and notes' : 'Notes'} hint="Optional">
-        {photos && <div id="own-record-photos" aria-busy={preparing || undefined}>
+      <Step n={3} title={filesOffered ? 'Photos and notes' : 'Notes'} hint="Optional">
+        {filesOffered && <div id="own-record-photos" aria-busy={preparing || undefined}>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={() => camera.current?.click()} disabled={files.length >= MAX_FILES || busy || locked || preparing}
               className="flex h-20 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface text-[13px] font-medium text-ink hover:border-brand hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-50">

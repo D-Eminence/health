@@ -18,11 +18,15 @@
     "@hid/http": "*",
     "@hid/observability": "*",
     "@hid/ui": "*",
+    "fflate": "0.8.3",
+    "jspdf": "4.2.1",
+    "jspdf-autotable": "5.0.9",
+    "jsqr": "1.4.0",
     "lucide-react": "^1.65.0",
     "qrcode-generator": "2.0.4",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "react-router-dom": "^7.9.0"
+    "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
@@ -30,6 +34,6 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.0.0",
     "tailwindcss": "^4.3.3",
-    "vite": "8.2.4"
+    "vite": "8.2.6"
   }
 }

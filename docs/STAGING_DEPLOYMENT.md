@@ -48,6 +48,67 @@ its `connect-src` must allow the ingest host the DSN names
 (`https://o4512373598519296.ingest.de.sentry.io` for production), or reports are
 blocked.
 
+## Web analytics (website only)
+
+Cloudflare Web Analytics measures the website, healthidentitydirectory.com, and
+nothing else (owner's decision, 3 Dec 2026). The patient portal (app.), the
+clinical sites (ehr., lab., pharmacy., migrate., outreach.) and admin. send it
+nothing. Cloudflare's automatic beacon injection is set to "Enable with JS
+Snippet installation", so Cloudflare no longer adds the beacon to any page; it
+runs only where the public site's own code adds it
+(`apps/public-web/lib/web-analytics.ts`, from `app/WebAnalytics.tsx` in the root
+layout). That code adds Cloudflare's beacon script, once per page load, only when
+all of these hold:
+
+- the browser is on `healthidentitydirectory.com` (or `www.`, which today only
+  redirects). The same pages open as the signed-out front page of the portal and
+  of each product site, so the check is the browser's own hostname, not the build;
+- the build is a production one (`NEXT_PUBLIC_HID_ENVIRONMENT=production`), never
+  staging, local development or tests;
+- the address is one of the website's own pages
+  (`apps/public-web/lib/web-analytics-pages.ts`, checked against `app/` by
+  `__tests__/webAnalytics.test.tsx`). The beacon reports the page's address, so
+  the "page not found" page, which answers any address, including a card, share or
+  invitation link sent to the website by mistake, is never measured. No page of the
+  website carries a private code, token or id in its address; one that would must
+  not be added to that list;
+- the referrer is not another address of ours outside that list. The beacon also
+  reports the referrer, and the site's Referrer-Policy
+  (`strict-origin-when-cross-origin`) sends a same-origin referrer in full: the
+  front page opened in a new tab from the "page not found" page at `/card/<code>`,
+  or reached from it by a full page load, has that whole address as its referrer,
+  so it is not measured either. A referrer from any `healthidentitydirectory.com`
+  host must be one of the website's pages (the other sites send only their origin,
+  `/`); one from another site, or none, is fine.
+
+The script is the one Cloudflare injected before: the same versioned
+`static.cloudflareinsights.com` address, Subresource Integrity hash and public
+site token, configured as the dashboard's manual snippet (token only), so each
+visit goes to `cloudflareinsights.com`. The injected configuration's `"r":1`
+sent visits to the site's own `/cdn-cgi/rum`, which answers 404 once Cloudflare
+no longer injects the beacon. Web Analytics sets no cookie and keeps nothing in the browser's
+storage. It sends Cloudflare the page's address, the referrer and page-load
+timings, and the request carries the IP address and user agent, as any request
+does. Once loaded it also reports moves between the website's pages made
+without a reload; the website's own links lead only to its listed pages. When a
+Content-Security-Policy is added (hand-off D6), the website's `script-src` must
+allow `https://static.cloudflareinsights.com` and its `connect-src`
+`https://cloudflareinsights.com`, or the beacon is blocked.
+
+`config/production-html-insertions.json` still lists the beacon Cloudflare used
+to insert into the HTML, for the website alone: the production release accepts the
+website's live HTML (`public`) when it differs from the build only by that one
+script, which happens only while Cloudflare's automatic injection is still on (the
+release asks for every page with `Cache-Control: no-cache`, so an older cached page
+is not what it reads). On every other site (app., ehr., lab., pharmacy., migrate.,
+outreach., admin.) the live HTML must match the build byte for byte, so any beacon
+there fails the release (`LIVE_HTML_BYTES_DIFFER` with `analytics_beacon: true`
+in its log, or `WORKER_DEEP_LINK_DIFFERS`; `BEACON_INSERTION_APPS` in
+`scripts/deploy-production-workers.py`).
+Turn automatic injection off before the next production release, or every site
+but the website fails that check. Once it is off the entry changes nothing, and it
+can be removed with `BEACON_INSERTION_APPS`.
+
 ## Repeatable builds
 
 Use Node 22.23.2 and Python 3 from a clean committed checkout:
@@ -58,13 +119,22 @@ npm run audit:boundaries
 npm run check
 npm run test:edge
 npm run test:release
-npm audit --audit-level=high
+npm run test:audit-gate
+npm run audit:dependencies
 npm run build:staging
 python scripts/prepare-staging-workers.py --dry-run
 ```
 
 The GitHub Actions `Staging frontend artifacts` workflow runs these commands and
-uploads eight archives plus `manifest.json`. It requires no AWS credentials and
+uploads eight archives plus `manifest.json`. It runs when started by hand
+(workflow_dispatch, on the branch whose head commit you mean to publish) and on
+pushes to `staging-frontend-*` branches. On a pull request into `main` it runs
+only when the pull request changes an input that only the staging build reads:
+`config/staging.json`, `scripts/build-staging.py`,
+`scripts/prepare-staging-workers.py`, `scripts/staging_release.py`,
+`packages/config/src/environment.ts` or the workflow itself. It no longer runs on
+every push to `main`. A change elsewhere that breaks only the staging build (not
+the production one) is found when staging is next built. It requires no AWS credentials and
 does not deploy or alter DNS. Artifacts bind the repository commit, lockfile,
 public configuration, edge implementation and every asset's SHA-256. The release
 publisher must validate these fields and a successful run at that exact commit.
@@ -106,6 +176,41 @@ that a product site's `/` opens its workspace and the portal's `/` the portal,
 also from a link in another site (for example in webmail), where the landing
 page asks once more from the site itself; and that the public site's `/products/<slug>` answers 308 to that product site
 while its `/patients` stays where it is.
+
+## After each website release: live check
+
+Once a website release is live (staging or production), run the read-only live
+check from the repository root:
+
+```sh
+npm run check:live-release                    # production
+npm run check:live-release -- --env staging   # staging
+```
+
+It reads each site (`app`, `ehr`, `migrate`, `lab`, `pharmacy`, `outreach`,
+hosts from `config/<env>.json`) the way a stranger's browser does: the page that
+serves the portal build (`/sign-in`, or `/provider/sign-in` on a product site),
+the scripts it loads and the scripts those load, on that site's own address
+only, and, where an expectation asks for it, the front page's HTML. It makes GET
+requests only, signs in to nothing, sends no cookie and no patient data, never
+reads an API address, and follows a redirect only within the same site. It
+prints a `PASS` or `FAIL` line for each expectation on each site and a summary,
+and exits 0 when all pass, 1 when any fails, and 2 when a site could not be read
+(the output names it).
+
+Before each release, update `EXPECTATIONS` at the top of
+`scripts/check-live-release.mjs`: for each PR in the release, the exact words it
+ships (`expect: 'present'`) and the words it removes (`expect: 'absent'`),
+copied from the source, curly apostrophes included. Words built from a template
+literal are split around each `${...}`, so use a fixed run of words. Words that
+ship switched off prove only that the code shipped; #227's entry shows how the
+switch next to them is read. An expectation for a PR that is not live yet keeps
+`enabled: false` (or is run with `--enable <id>`); flip it when that PR is live.
+When a later release rewords or removes words an earlier expectation checks,
+update or retire that expectation and name the PR that changed them (#240's
+entry, reworded by #315, shows how).
+`--list` shows the list, and `--only <site>` checks one site. To try a change to
+the list, serve a local build and pass `--base-url-override <site>=<url>`.
 
 ## Developer handoff
 

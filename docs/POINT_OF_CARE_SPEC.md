@@ -192,8 +192,10 @@ lab.result.share.
 - `money.ts`: `naira(kobo)` → "₦12,500.00"; `parseNaira(text)` → kobo | null.
 - `BillBadge.tsx`: `<BillBadge bill={WorkItemBill} />` → Paid · Unpaid ₦x · Part paid · Bill follows · Not billed.
 - `TakePayment.tsx`: `<TakePayment bill onPaid onClose open />` a Drawer that records cash (with change), POS (RRN),
-  transfer (reference, shows the account), HMO (pick HMO + approval code) or waiver (reason), only methods the
-  settings allow; then the receipt.
+  transfer (reference, shows the account), HMO (pick HMO + approval code + the bill line it covers) or waiver (reason +
+  the bill line it waives), only methods the settings allow; then the receipt. An HMO cover or a waiver is for one live
+  line (`billLineId`, owner 26 Nov 2026 item 8): at most what is left on that line (its total less its cover and
+  waivers), capped by the bill's due; a waiver waives what is left on its line.
 - `Receipt.tsx`: printable receipt (Print uses window.print with a print stylesheet).
 - `NotSwitchedOn.tsx`: the one honest notice for a 404.
 - Pages: Payments (cashier queue of bills), Price list, End of day, Payment setup.

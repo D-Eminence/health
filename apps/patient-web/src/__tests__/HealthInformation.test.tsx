@@ -55,7 +55,7 @@ describe('Health information', () => {
       ['health-currentMedications', 'Amlodipine 5mg'], ['health-chronicConditions', 'Hypertension'], ['health-medicalNotes', 'Prefers a female doctor'],
     ]))
     expect(shown.getByText(/Filled in from your old Health ID account. Check it, then save to keep it./)).toBeTruthy()
-    expect(shown.getByRole('textbox', { name: 'Notes for my doctors' })).toBeTruthy()
+    expect(shown.getByRole('textbox', { name: 'Notes for my healthcare providers' })).toBeTruthy()
     await press(shown.getByRole('button', { name: 'Save health information' }))
     expect(await shown.findByText('Health information saved.')).toBeTruthy()
     expect(puts(sent)).toEqual([{ path: HEALTH, method: 'PUT', body: { bloodGroup: 'O+', genotype: 'AS', allergies: 'Penicillin\nShellfish',
@@ -100,7 +100,7 @@ describe('Health information', () => {
     const shown = await card()
     await waitFor(() => expect((shown.getByRole('combobox', { name: 'Blood group' }) as HTMLSelectElement).value).toBe('O+'))
     for (const name of ['Blood group', 'Genotype']) fireEvent.change(shown.getByRole('combobox', { name }), { target: { value: '' } })
-    for (const name of ['Allergies', 'Current medications', 'Long-term conditions', 'Notes for my doctors']) {
+    for (const name of ['Allergies', 'Current medications', 'Long-term conditions', 'Notes for my healthcare providers']) {
       fireEvent.change(shown.getByRole('textbox', { name }), { target: { value: '' } })
     }
     await press(shown.getByRole('button', { name: 'Save health information' }))
@@ -118,7 +118,7 @@ describe('Health information', () => {
     const shown = await card()
     // Yoruba with its tone marks: each "ẹ̀" is two characters and five bytes, so 1000 characters are 2,500 bytes.
     const yoruba = 'ẹ̀'.repeat(500)
-    for (const name of ['Allergies', 'Current medications', 'Long-term conditions', 'Notes for my doctors']) {
+    for (const name of ['Allergies', 'Current medications', 'Long-term conditions', 'Notes for my healthcare providers']) {
       fireEvent.change(shown.getByRole('textbox', { name }), { target: { value: yoruba } })
     }
     await press(shown.getByRole('button', { name: 'Save health information' }))
@@ -126,7 +126,7 @@ describe('Health information', () => {
       .toBe('This is too long to save. Shorten the longer answers, then save again.')
     expect(puts(sent)).toEqual([])
     // Shortened to fit, it goes: the same number of characters in plain letters takes 1,000 bytes.
-    for (const name of ['Long-term conditions', 'Notes for my doctors']) {
+    for (const name of ['Long-term conditions', 'Notes for my healthcare providers']) {
       fireEvent.change(shown.getByRole('textbox', { name }), { target: { value: 'x'.repeat(1000) } })
     }
     await press(shown.getByRole('button', { name: 'Save health information' }))
@@ -155,7 +155,7 @@ describe('Health information', () => {
     const options = (name: string) => within(shown.getByRole('combobox', { name })).getAllByRole('option').map(option => option.textContent)
     expect(options('Blood group')).toEqual(['Not stated', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])
     expect(options('Genotype')).toEqual(['Not stated', 'AA', 'AS', 'AC', 'SS', 'SC', 'CC'])
-    for (const name of ['Allergies', 'Current medications', 'Long-term conditions', 'Notes for my doctors']) {
+    for (const name of ['Allergies', 'Current medications', 'Long-term conditions', 'Notes for my healthcare providers']) {
       expect((shown.getByRole('textbox', { name }) as HTMLTextAreaElement).maxLength).toBe(1000)
     }
     const allergies = shown.getByRole('textbox', { name: 'Allergies' }) as HTMLTextAreaElement
@@ -163,7 +163,7 @@ describe('Health information', () => {
     expect(allergies.value).toHaveLength(1000)
   })
 
-  it('says it changed elsewhere on a stale version, and shows the latest', async () => {
+  it('says it changed elsewhere on a stale version, and shows the latest with the patient\'s change kept', async () => {
     let saved: HealthProfile = { ...nothing, rowVersion: 4, updatedAt: '2026-10-27T10:00:00.000Z' }
     renderPortal(<ProfilePage />, (path, method, body) => {
       if (path === HEALTH && method === 'PUT') { saved = { ...saved, genotype: 'AC', rowVersion: 5 }; return problem(409, 'VERSION_CONFLICT', 'Stale') }
@@ -175,7 +175,8 @@ describe('Health information', () => {
     await press(shown.getByRole('button', { name: 'Save health information' }))
     expect((await shown.findByRole('alert')).textContent).toMatch(/was changed somewhere else, so this wasn’t saved/)
     await waitFor(() => expect((shown.getByRole('combobox', { name: 'Genotype' }) as HTMLSelectElement).value).toBe('AC'))
-    expect((shown.getByRole('combobox', { name: 'Blood group' }) as HTMLSelectElement).value).toBe('')
+    // What the patient changed is kept (launch audit HE-07), so they need not enter it again.
+    expect((shown.getByRole('combobox', { name: 'Blood group' }) as HTMLSelectElement).value).toBe('B+')
   })
 
   it('is not shown where EHR does not serve it (404)', async () => {
@@ -196,6 +197,7 @@ describe('Health information', () => {
 describe('the first draft from hid-1.0', () => {
   it('takes a blood group or genotype only when it is one of the choices', () => {
     expect(draftFromImported({ content: { blood_group: 'Rhesus positive', genotype: 'AO', allergies: '  ' }, updatedAt: null }))
-      .toEqual({ bloodGroup: '', genotype: '', allergies: '  ', currentMedications: '', chronicConditions: '', medicalNotes: '' })
+      .toEqual({ bloodGroup: '', genotype: '', allergies: '  ', currentMedications: '', chronicConditions: '', medicalNotes: '',
+        currentCondition: '', pastMedicalHistory: '', surgicalHistory: '', familyHistory: '', immunizations: '' })
   })
 })

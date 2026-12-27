@@ -1,12 +1,12 @@
+import { formatDate } from '@hid/ui/display'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { isHidApiError } from '@hid/http'
 import { Badge, Card } from '@hid/ui'
 import { staffApi } from '../api'
 import { PATIENT_ENTRY_KIND_LABELS, saysListChanged, type PatientEntry } from '../../patientEntries'
 
-const DAY = new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeZone: 'UTC' })
 /** The day the patient entered (YYYY-MM-DD), as that same calendar day wherever the browser is. */
-const day = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) ? DAY.format(new Date(`${value}T00:00:00Z`)) : value
+const day = (value: string) => formatDate(value, value)
 
 const LABEL = 'Added by the patient. Not checked by a health worker.'
 const NOT_LOADED = 'The records the patient added could not be loaded.'

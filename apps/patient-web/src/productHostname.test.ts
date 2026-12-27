@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  START_OUTREACH_GROUP_PATH,
+  startOutreachGroupHere,
+  startOutreachGroupHref,
   isPlatformAdminHostname,
   isPlatformAdminRoute,
   isStaffProductRoute,
@@ -18,9 +21,11 @@ import {
   providerEnrollmentHref,
   STAFF_INVITATION_PATH,
   STAFF_JOIN_PATH,
+  staffHostForInvitation,
   staffHostForRole,
   staffInvitationHref,
   staffPagesOrigin,
+  staffSiteForInvitation,
   staffSiteForOrganizationType,
   staffSiteHostname,
   staffSiteOrigin,
@@ -324,6 +329,52 @@ describe('staff invitations and staff sites (P4b)', () => {
     expect(staffHostForRole(role, 'lab.staging.healthidentitydirectory.com')).toBe(`${site}.staging.healthidentitydirectory.com`)
   })
 
+  // Ola's ask (a): a cashier or billing officer works at a hospital, a lab or a pharmacy, so their invitation keeps the
+  // staff site it was opened on. Every other role keeps its own site, whichever site opened the invitation.
+  it.each([
+    ['cashier', 'ehr.healthidentitydirectory.com', 'ehr.healthidentitydirectory.com'],
+    ['cashier', 'lab.healthidentitydirectory.com', 'lab.healthidentitydirectory.com'],
+    ['cashier', 'pharmacy.healthidentitydirectory.com', 'pharmacy.healthidentitydirectory.com'],
+    ['billing_officer', 'LAB.Staging.healthidentitydirectory.com.', 'lab.staging.healthidentitydirectory.com'],
+    ['billing_officer', 'pharmacy.staging.healthidentitydirectory.com', 'pharmacy.staging.healthidentitydirectory.com'],
+    ['billing_officer', 'ehr.staging.healthidentitydirectory.com', 'ehr.staging.healthidentitydirectory.com'],
+  ])('keeps a %s invitation opened on %s on %s', (role, hostname, host) => {
+    expect(staffHostForInvitation(role, hostname)).toBe(host)
+    // The role's own site is unchanged: the EHR site, which other callers rely on.
+    expect(staffHostForRole(role, hostname)).toMatch(/^ehr\./)
+  })
+
+  it.each([
+    ['cashier', 'staging.healthidentitydirectory.com', 'ehr.staging.healthidentitydirectory.com'],
+    ['cashier', 'app.healthidentitydirectory.com', 'ehr.healthidentitydirectory.com'],
+    ['billing_officer', 'migrate.healthidentitydirectory.com', 'ehr.healthidentitydirectory.com'],
+    ['cashier', 'outreach.staging.healthidentitydirectory.com', 'ehr.staging.healthidentitydirectory.com'],
+    ['billing_officer', 'admin.healthidentitydirectory.com', 'ehr.healthidentitydirectory.com'],
+  ])('sends a %s invitation opened on %s, which is no staff site, to %s', (role, hostname, host) => {
+    expect(staffSiteForInvitation(role, hostname)).toBe('ehr')
+    expect(staffHostForInvitation(role, hostname)).toBe(host)
+  })
+
+  it.each([
+    ['lab', 'ehr.healthidentitydirectory.com', 'lab.healthidentitydirectory.com'],
+    ['lab', 'pharmacy.staging.healthidentitydirectory.com', 'lab.staging.healthidentitydirectory.com'],
+    ['pharmacist', 'lab.healthidentitydirectory.com', 'pharmacy.healthidentitydirectory.com'],
+    ['doctor', 'lab.healthidentitydirectory.com', 'ehr.healthidentitydirectory.com'],
+    ['org_admin', 'pharmacy.healthidentitydirectory.com', 'ehr.healthidentitydirectory.com'],
+    ['receptionist', 'lab.staging.healthidentitydirectory.com', 'ehr.staging.healthidentitydirectory.com'],
+  ])('keeps a %s invitation opened on %s on the role’s own site, %s', (role, hostname, host) => {
+    expect(staffHostForInvitation(role, hostname)).toBe(host)
+    expect(staffHostForInvitation(role, hostname)).toBe(staffHostForRole(role, hostname))
+  })
+
+  it('names no invitation host outside production and staging, and trusts no lookalike host', () => {
+    for (const host of ['localhost', '127.0.0.1', 'preview.pages.dev', 'lab.healthidentitydirectory.com.evil.example']) {
+      expect(staffHostForInvitation('cashier', host)).toBeNull()
+    }
+    expect(staffSiteForInvitation('cashier', 'lab.healthidentitydirectory.com.evil.example')).toBe('ehr')
+    expect(staffSiteForInvitation('cashier', 'localhost')).toBe('ehr')
+  })
+
   it.each([['hospital', 'ehr'], ['clinic', 'ehr'], ['other', 'ehr'], ['laboratory', 'lab'], ['pharmacy', 'pharmacy']])(
     'signs a %s’s administrator in on the %s site', (type, site) => {
       expect(staffSiteForOrganizationType(type)).toBe(site)
@@ -416,5 +467,25 @@ describe('patientSignInHref', () => {
     ['preview.pages.dev', '/sign-in'],
   ])('on %s is %s', (hostname, href) => {
     expect(patientSignInHref(hostname)).toBe(href)
+  })
+})
+
+// Q88 (17 Nov 2026): each other product site keeps only the facilities that fit it, so a group started there could
+// never be opened there. "Start an outreach group" runs on Health ID Outreach, and points there from the other sites.
+describe('startOutreachGroupHref', () => {
+  it.each([
+    ['outreach.healthidentitydirectory.com', true, START_OUTREACH_GROUP_PATH],
+    ['outreach.staging.healthidentitydirectory.com', true, START_OUTREACH_GROUP_PATH],
+    ['ehr.healthidentitydirectory.com', false, 'https://outreach.healthidentitydirectory.com/provider/start-outreach-group'],
+    ['LAB.HEALTHIDENTITYDIRECTORY.COM.', false, 'https://outreach.healthidentitydirectory.com/provider/start-outreach-group'],
+    ['pharmacy.healthidentitydirectory.com', false, 'https://outreach.healthidentitydirectory.com/provider/start-outreach-group'],
+    ['migrate.staging.healthidentitydirectory.com', false,
+      'https://outreach.staging.healthidentitydirectory.com/provider/start-outreach-group'],
+    ['staging.healthidentitydirectory.com', true, START_OUTREACH_GROUP_PATH],
+    ['localhost', true, START_OUTREACH_GROUP_PATH],
+    ['preview.pages.dev', true, START_OUTREACH_GROUP_PATH],
+  ])('on %s: runs here %s, at %s', (hostname, here, href) => {
+    expect(startOutreachGroupHere(hostname)).toBe(here)
+    expect(startOutreachGroupHref(hostname)).toBe(href)
   })
 })

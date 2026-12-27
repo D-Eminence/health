@@ -52,7 +52,7 @@ describe('Added by the patient, on the chart', () => {
     const card = await section()
     expect(within(card).getByText(LABEL)).toBeTruthy()
     expect(titles(card)).toEqual(['Amoxicillin 900 mg', 'Amoxicillin 800 mg'])
-    expect(within(card).getByText('Medicine · Lagos General Hospital · 1 Sept 2026')).toBeTruthy()
+    expect(within(card).getByText('Medicine · Lagos General Hospital · 1 Sep 2026')).toBeTruthy()
     expect(within(card).getByText('Medicine · 1 Aug 2026')).toBeTruthy()
     expect(within(card).getByText('Twice a day.\nFor a week.', { normalizer: text => text })).toBeTruthy()
     // Read-only: nothing to change or remove.

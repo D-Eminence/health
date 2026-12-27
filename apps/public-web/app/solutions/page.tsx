@@ -1,13 +1,13 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import Image from 'next/image'
-import { Reveal } from '@/components/motion/Reveal'
-import { Card, Display, Lede, Section, SectionHeader, TextLink, Wrap } from '@hid/ui'
 import { ProviderNav } from '@/components/layout/SiteNav'
 import { SiteFooter } from '@/components/layout/SiteFooter'
 import { DemoDialog } from '@/components/shared/DemoDialog'
-import { BackToTop } from '@/components/shared/BackToTop'
 import { HealthIcon } from '@/components/shared/HealthIcon'
+import { InView } from '@/components/motion/InView'
+import { WordReveal } from '@/components/motion/WordReveal'
+import { ClosingMesh, PageHero } from '@/components/shared/PageParts'
 import { SOLUTIONS_PAGE } from '@/content/pages'
 import { findProduct } from '@/content/products'
 import { ROUTES, SOLUTION_IMAGES, type SolutionAudienceId } from '@/content/site'
@@ -19,107 +19,50 @@ export const metadata: Metadata = {
 }
 
 /**
- * Solutions.
- *
- * The five settings the navigation offers, each with the workflows that differ
- * between them. Every claim here is drawn from the product catalogue rather than
- * written fresh, and each setting links back to the products that carry it.
+ * Solutions: the five settings the navigation offers, one screen each, with the workflows that
+ * differ between them and the products that carry them. Claims come from the product catalogue.
  */
 export default function SolutionsPage() {
   return (
     <>
       <ProviderNav />
       <main id="main">
-        <Section labelledBy="solutions-title">
-          <Wrap>
-            <SectionHeader
-              eyebrow={SOLUTIONS_PAGE.eyebrow}
-              id="solutions-title"
-              title={SOLUTIONS_PAGE.title}
-              lede={SOLUTIONS_PAGE.lede}
-              as="h1"
-            />
-          </Wrap>
-        </Section>
+        <PageHero id="solutions-title" headline={SOLUTIONS_PAGE.title} lede={SOLUTIONS_PAGE.lede} />
 
-        {SOLUTIONS_PAGE.audiences.map((audience, index) => (
-          <Section
-            key={audience.id}
-            id={audience.id}
-            tone={index % 2 === 0 ? 'plain' : 'sunk'}
-            labelledBy={`${audience.id}-title`}
-          >
-            <Wrap>
-              <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-16">
-                <div className="flex flex-col gap-4">
-                  <Display as="h2" size="md" id={`${audience.id}-title`}>
-                    {audience.title}
-                  </Display>
-                  <Lede align="left">{audience.lede}</Lede>
-                  <Reveal className="solution-audience-image">
-                    <Image
-                      src={SOLUTION_IMAGES[audience.id as SolutionAudienceId].src}
-                      alt={SOLUTION_IMAGES[audience.id as SolutionAudienceId].alt}
-                      fill sizes="(min-width: 1024px) 45vw, 100vw"
-                      className="object-cover"
-                      style={{ objectPosition: SOLUTION_IMAGES[audience.id as SolutionAudienceId].position }}
-                    />
-                  </Reveal>
-                </div>
-
-                <div className="flex flex-col justify-center gap-5">
-                  <ul className="flex flex-col gap-3">
-                    {audience.points.map(point => (
-                      <li key={point} className="flex items-start gap-3 text-[15px]/relaxed text-ink">
-                        <span aria-hidden="true" className="mt-1.5 shrink-0 text-brand"><HealthIcon name="check" size={14} /></span>
-                        {point}
-                      </li>
-                    ))}
-                  </ul>
-
-                  <p className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-5 text-sm">
-                    <span className="font-mono text-[11px] tracking-[0.12em] text-faint uppercase">
-                      Products
-                    </span>
-                    {audience.products.map(slug => {
-                      const product = findProduct(slug)
-                      if (!product) return null
-
-                      return (
-                        <Link
-                          key={slug}
-                          href={ROUTES.product(slug)}
-                          className="font-medium text-brand hover:text-brand-dark"
-                        >
-                          {product.name}
-                        </Link>
-                      )
-                    })}
-                  </p>
-                </div>
+        {SOLUTIONS_PAGE.audiences.map(audience => {
+          const image = SOLUTION_IMAGES[audience.id as SolutionAudienceId]
+          return (
+            <section key={audience.id} id={audience.id} className="screen-section solution-screen bg-white" aria-labelledby={`${audience.id}-title`}>
+              <div className="page-wrap">
+                <InView className="solution-grid" amount={0.15} attr="shown">
+                  <div className="solution-copy">
+                    <WordReveal as="h2" id={`${audience.id}-title`} className="t-h2" parts={[audience.title]} />
+                    <p className="t-lede">{audience.lede}</p>
+                    <ul className="solution-points">
+                      {audience.points.map(point => (
+                        <li key={point}><span aria-hidden="true"><HealthIcon name="check" size={15} /></span>{point}</li>
+                      ))}
+                    </ul>
+                    <p className="solution-links">
+                      {audience.products.map(slug => {
+                        const product = findProduct(slug)
+                        return product ? <Link key={slug} href={ROUTES.product(slug)}>{product.name}</Link> : null
+                      })}
+                    </p>
+                  </div>
+                  <div className="solution-image">
+                    <Image src={image.src} alt={image.alt} fill sizes="(min-width: 1024px) 45vw, 100vw" className="object-cover" style={{ objectPosition: image.position }} />
+                  </div>
+                </InView>
               </div>
-            </Wrap>
-          </Section>
-        ))}
+            </section>
+          )
+        })}
 
-        <Section rhythm="tight" tone="sunk">
-          <Wrap>
-            <Card className="mx-auto flex max-w-[720px] flex-col items-center gap-4 p-8 text-center">
-              <Display as="h2" size="sm">
-                Not sure which module you need?
-              </Display>
-              <p className="text-[15px]/relaxed text-muted">
-                Tell us what you run today and we will start from there.
-              </p>
-              <TextLink href={ROUTES.products}>
-                See every product <span aria-hidden="true">&rarr;</span>
-              </TextLink>
-            </Card>
-          </Wrap>
-        </Section>
+        <ClosingMesh title="Not sure which product you need?" body="Tell us what you run today and we will start from there."
+          primary={{ label: 'Book a demo', href: '#demo' }} secondary={{ label: 'See every product', href: ROUTES.products }} />
       </main>
-      <SiteFooter cta />
-      <BackToTop />
+      <SiteFooter />
       <DemoDialog />
     </>
   )

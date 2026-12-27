@@ -47,6 +47,15 @@ describe('platform admin API', () => {
     expect(Object.fromEntries(requests[4]!.url.searchParams)).toEqual({ limit: '50', beforeSequenceId: '41' })
   })
 
+  it('reads the security scan findings from their own route, without a facility context', async () => {
+    const requests = recordFetch([json({ state: 'unavailable', reason: 'NOT_FOUND' })])
+    const { adminApi } = await import('../api')
+    expect(await adminApi.securityFindings()).toEqual({ state: 'unavailable', reason: 'NOT_FOUND' })
+    expect(requests).toHaveLength(1)
+    expect(`${requests[0]!.method} ${requests[0]!.url.pathname}${requests[0]!.url.search}`).toBe('GET /api/v1/admin/operations/security-findings')
+    expect(requests[0]!.headers.has('x-facility-id')).toBe(false)
+  })
+
   it('sends account commands with version and the submission idempotency key and no facility', async () => {
     const requests = recordFetch()
     const { adminApi } = await import('../api')
@@ -256,6 +265,32 @@ describe('platform admin API', () => {
     await expect(adminApi.exportPrincipals({ reason: 'Quarterly access review' })).rejects.toMatchObject({ status: 503 })
     expect(requests).toHaveLength(3)
     for (const request of requests) expect(request.url.search).toBe('')
+  })
+
+  it('gives the principal export its own deadline over the whole file, and still never repeats it', async () => {
+    vi.useFakeTimers()
+    const bodies: ReadableStreamDefaultController<Uint8Array>[] = []
+    const slowCsv = () => new Response(new ReadableStream<Uint8Array>({ start(controller) {
+      bodies.push(controller)
+      controller.enqueue(new TextEncoder().encode('account_id,email\r\n'))
+    } }), { headers: { 'Content-Type': 'text/csv' } })
+    const requests = recordFetch([slowCsv(), slowCsv()])
+    const { adminApi, PRINCIPAL_EXPORT_TIMEOUT_MS } = await import('../api')
+    const settle = <T>(promise: Promise<T>) => promise.then(value => ({ value }), (error: unknown) => ({ error }))
+
+    // A file that takes longer than an ordinary call's 15 s to arrive is still delivered.
+    const slow = settle(adminApi.exportPrincipals({ reason: 'Quarterly access review' }))
+    await vi.advanceTimersByTimeAsync(20_000)
+    bodies[0]!.enqueue(new TextEncoder().encode('a-1,a@example.test\r\n'))
+    bodies[0]!.close()
+    const delivered = await slow
+    expect('value' in delivered && await delivered.value.blob.text()).toBe('account_id,email\r\na-1,a@example.test\r\n')
+
+    // One that stalls ends at the export's deadline as the timeout, once.
+    const stalled = settle(adminApi.exportPrincipals({ reason: 'Quarterly access review' }))
+    await vi.advanceTimersByTimeAsync(PRINCIPAL_EXPORT_TIMEOUT_MS)
+    expect(await stalled).toMatchObject({ error: { status: 408, code: 'REQUEST_TIMEOUT' } })
+    expect(requests).toHaveLength(2)
   })
 
   // hid-system ADR-066 (branch claude/clinician-self-signup at fa58e2b): the verification queue A1-A5.

@@ -6,8 +6,10 @@ import { KeyValueList, type KeyValue } from './KeyValueList'
 import { StatusBadge } from './StatusBadge'
 
 /** The line under a record's heading: status badge, a short note, "Name · Health ID", "Saved {time}". */
-export function DetailMeta({ status, note, patient, saved, children }: {
+export function DetailMeta({ status, statusLabel, note, patient, saved, children }: {
   status?: string
+  /** The status in the record kind's own words (StatusBadge `label`). */
+  statusLabel?: string
   note?: string
   patient?: string
   saved?: string
@@ -15,7 +17,7 @@ export function DetailMeta({ status, note, patient, saved, children }: {
 }) {
   return (
     <div className="hid-ehr-clinical-meta">
-      {status ? <StatusBadge status={status} /> : null}
+      {status ? <StatusBadge status={status} label={statusLabel} /> : null}
       {note ? <span className="hid-ehr-clinical-sync-note">{note}</span> : null}
       {patient ? <span>{patient}</span> : null}
       {saved ? <span className="hid-ehr-clinical-meta-saved">Saved {formatWhen(saved)}</span> : null}
@@ -59,6 +61,8 @@ export interface HistoryItem {
   readonly label: string
   readonly href?: string
   readonly status?: string
+  /** The status in the record kind's own words (StatusBadge `label`): an active lab request's "Ordered". */
+  readonly statusLabel?: string
   /**
    * A row that opens by an action rather than an address (a document's file): its label is a button drawn as the
    * row's link, disabled while it cannot be opened, busy (aria-busy) and ignoring presses (aria-disabled) while it is
@@ -103,7 +107,7 @@ export function HistoryCard({ items, empty = 'Nothing else for this patient yet.
                 {item.label}
               </button>
             ) : item.href ? <Link className="hid-ehr-clinical-link" to={item.href}>{item.label}</Link> : <span>{item.label}</span>
-            const status = item.status ? <StatusBadge status={item.status} /> : null
+            const status = item.status ? <StatusBadge status={item.status} label={item.statusLabel} /> : null
             return (
               <li key={item.key} className="hid-ehr-clinical-history-row">
                 {detailIds.length > 0 ? (

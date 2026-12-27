@@ -41,7 +41,9 @@ const DEPLOYMENT_PROFILES = Object.freeze({
 // push worker, /sw.js, B6) and `manifest-src 'self'` (/health-id.webmanifest). The Permissions-Policy below governs
 // no push or notification feature, so it stays as it is. Once config/<environment>.json sets `sentry_dsn`, every
 // site's `connect-src` must also allow the Sentry ingest host that DSN names, or error reports are blocked. Production
-// sets it: https://o4512373598519296.ingest.de.sentry.io.
+// sets it: https://o4512373598519296.ingest.de.sentry.io. The website (public, production only) also loads Cloudflare
+// Web Analytics: its `script-src` must allow https://static.cloudflareinsights.com and its `connect-src`
+// https://cloudflareinsights.com (docs/STAGING_DEPLOYMENT.md, Web analytics). No other site loads it.
 const SECURITY_HEADERS = Object.freeze({
   'cross-origin-opener-policy': 'same-origin',
   'referrer-policy': 'strict-origin-when-cross-origin',

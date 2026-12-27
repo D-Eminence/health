@@ -879,7 +879,10 @@ directly in the Google controls. Clinical request/response bodies are not
 intended for logs, public URLs or browser persistence. Provider facility
 selection is held in portal memory and sent as `X-Facility-ID` on scoped calls.
 Choosing a facility in the list only proposes it; Switch facility confirms it.
-The portal keeps nothing about the facility in browser storage. With
+The portal keeps nothing about the facility in browser storage, except the
+outreach group a tab chose, kept in that tab's sessionStorage so a login that
+works at a hospital and at an outreach group lands back on the group after a
+reload, while it is still one of the account's (`tabMemory.ts`, below). With
 hid-system's per-sign-in facility contract (D-Eminence/hid-system#47: ADR-046;
 open, not merged or deployed; hand-off C1; its migration 0080 must be
 renumbered to 0085, since hid-system `main` gave 0080 to hid-system#48, 0081 to
@@ -909,8 +912,405 @@ notifications (B6, below). ESLint enforces each where it is used plainly,
 through a property or by destructuring (`eslint.config.js`:
 `NO_BROWSER_STORAGE`, `NO_INDEXED_DB`, `NO_SERVICE_WORKER`, `NO_CACHE_STORAGE`);
 computed or aliased access is left to review. `NO_SERVICE_WORKER` is lifted for
-exactly two files, `apps/patient-web/src/pushDevice.ts` and
-`apps/patient-web/public/sw.js`; every other rule stays on in both. The portal's pages keep each read's last answer
+exactly three files, `apps/patient-web/src/pushDevice.ts`,
+`apps/patient-web/src/outreachShell.ts` and `apps/patient-web/public/sw.js`;
+every other rule stays on in each. `NO_INDEXED_DB` is lifted
+for exactly one file, `apps/patient-web/src/ehr-blue/departments/outreach/offlineQueue.ts`
+(open sign-up on outreach., plan PR-5): at an outreach group, and at a
+hospital's outreach team for a membership that may register people (owner, 14
+December 2026: "outreach ... suppose to work 100% offline"; the hospital keeps
+its own registration form and its Health ID linking), every new
+registration is kept there before it is first sent, so a reload or a closed tab
+while it is saving loses nothing, and one that could not be sent (no network, a
+timeout, or Health ID briefly unavailable) stays; each is kept in IndexedDB with its command, keyed by its `localCommandId` (also its
+Idempotency-Key, so sending it again registers the person once), for the account
+and facility that saved it, and sent again, oldest first: when the page opens, when
+the network is back, when the page is shown again, after a registration Health ID
+took, and every 30 seconds while any waits and the page is shown (or, after a
+session ended, once the person signs in again). One that Health ID can't take just
+now (a server fault) waits without holding up the others, and is tried after them
+next time; too many requests, or Health ID unavailable twice in a row, ends the
+round, so a struggling Health ID is not sent every waiting registration every 30
+seconds. No connection, a timeout, a send stopped as the session ended, or a
+sign-in needed also ends the round, and none of these marks it refused. One
+registration is sent by one sender at a time: the form, "Send now" and the retries
+in a tab, and the tabs of a browser, each claim it first (Web Locks, or where a
+browser has none a lock in localStorage holding only its random command id, a
+random tab id and an expiry of 60 seconds). A registration the list already holds
+is shown once, as its row. It is taken off the device when Health ID answers the
+form with a refusal the person corrects there. It is deleted as soon as Health
+ID takes it, when the person removes a refused one, when the account that saved
+it signs out on that browser, and after 14 days in any case: the staff app
+sweeps entries older than 14 days as it starts and on every session change,
+whatever page is open, and only opens the database where one already exists.
+Health readings are kept too, under the same rules (owner, 14 December 2026:
+"outreach. suppose to work 100% offline"): at an outreach group and at a
+hospital's outreach team, health
+checks saved with no signal (no network or a timeout), or answered "can't take
+it just now" (a server fault, 408 or 429, as a registration waits for), for a
+registration Health ID holds or one
+still waiting on the device, are kept in IndexedDB, in a database of their own
+(`hid-outreach-offline-checks`, never beside the registrations, so a tab running
+an older build never sends them as a registration and no version upgrade is
+needed), one entry per account, facility and registration, keyed by a random
+entry id. Each holds the exact body to send, its Idempotency-Key and the version
+it was typed on, and is sent in the same rounds and by the same rules as the
+registrations: a registration's checks straight after Health ID takes it (they
+are rewritten to name the case it made before the registration is taken off the
+device), then the rest, oldest first, each claimed first under a lock named only
+`hc:` and its random id. Checks typed with no read, or after a send whose answer
+was lost, are read against Health ID first (a screening equal to what they were
+typed on is taken as their base, so the volunteer's own earlier save is never
+mistaken for someone else's). Checks someone else saved first are put on top
+of theirs group by group (`rebaseInput` in `screening.ts`; the owner, 17
+December 2026: several people save the same registration at once or in turn,
+and no save is lost or blocked): each group of fields this device changed since
+it typed them (a blood pressure's two numbers, a blood sugar's reading, unit,
+timing and meter limit, and so on) goes on top of what Health ID holds whole,
+every other field stays theirs, medicines are merged, and they are sent once more
+on the version read with a new key. Where one side's changes to a group hold the
+other's (their "referred" yes, this device's yes with where to; their reading with
+fasting, this device's same reading with no timing), the fuller one is taken and
+nothing needs checking. Only when someone else changed a field of the same group
+to something else, or each changed a different part of it, do they wait, "Needs
+checking", for the volunteer. Checks whose
+registration is not on the device (Health ID refused it, or it was removed) are
+judged so only from a list of registrations actually read, from the same kind
+of store, and wait again once their registration is found; they can be shown
+read only, to write down, and moved to the person's new registration on the
+device, to be sent after it as a first save with a new key. The registration
+form's own send does what a round does: taken, its checks are rewritten to the
+case before it is removed; refused, it is removed and its checks stay. They are
+deleted once sent, when the account that saved them signs out on that browser
+(the sign-out question lists them, and names those that couldn't be sent), with
+their registration when it is removed, and after 14 days from when they were
+first kept; nothing about them is logged but fixed codes
+(`OUTREACH_CHECKS_STORE_UNAVAILABLE`, `_READ_FAILED`, `_REMOVE_FAILED`,
+`_SWEEP_FAILED`), and no reading is ever put in an address, a log or
+telemetry. A case's checks last read are kept in the page's memory only (never
+storage) to show when it is opened again with no signal, and are forgotten on
+sign-out. Readings are more sensitive than registration details: this change
+needs the DPO's review as well as the owner's sign-off before release.
+
+The health checks outreach-api 0170 added (owner, 17 December 2026; the
+clinical lead's review of that day, "approve with changes": breathing rate,
+oxygen level, haemoglobin or PCV, urine protein and glucose, total cholesterol,
+and a meter's LO or HI for haemoglobin, cholesterol and blood sugar) are
+ordinary health checks: kept on the device and exported like the rest, but drawn
+and sent only where Outreach names them in the screening read's `offers.fields`
+(kept for "No signal" mode as `screeningOffers`, field names only), so an older
+Outreach is never sent a key it refuses and a save that leaves one out leaves
+Outreach's value as it is. The page's two prompts, FLAG (a clinician sees them
+before they leave) and REFER TODAY, are worked out from the registration's age
+and sex and never saved; every line is in
+`apps/patient-web/src/ehr-blue/departments/outreach/clinicalLines.ts`. The
+clinical lead's sign-off (17 December 2026) confirmed the breathing rate line at
+6 to 11 years, and on the same day the meter LO and HI advice: a blood sugar
+meter's LO is a REFER TODAY with emergency advice (sugar by mouth now if awake
+and able to swallow, recheck in 15 minutes, hospital now; drowsy or unable to
+swallow is an emergency), its HI a REFER TODAY (hospital today, sooner if
+vomiting, drowsy or breathing fast); a haemoglobin meter's LO is a REFER TODAY
+and its HI a FLAG (usually an error: repeat it); a cholesterol meter's HI is a
+FLAG (see a clinician) and its LO no prompt.
+
+The clinical lead's final check of health#399 (17 December 2026, "release after
+these small website fixes"), in `clinicalLines.ts`: a typed blood sugar under
+3.0 mmol/L (54 mg/dL) gets the meter LO's REFER TODAY advice and 20.0 mmol/L
+(360 mg/dL) or more the meter HI's, in her words; at age 0 (whole years can't
+tell 6 to 11 months from under 6 months) the haemoglobin meter's LO, a
+haemoglobin under 7.0 g/dL or a PCV under 24 % is REFER TODAY and any other
+haemoglobin or PCV reading gets her FLAG ("Under 1 year: haemoglobin and PCV
+aren't judged automatically. A clinician should look at this reading before
+they leave."); and her "can follow" items: a breathing rate of 8 or under is
+REFER TODAY at any age, with a FLAG under 20 at 1 to 5 years and under 25 under
+1 year beside the fast-breathing lines, and children's PCV lines (WHO: 6 to 59
+months under 33 %, 5 to 11 years under 34 %, 12 to 14 years under 36 %).
+
+Nothing left empty stops a health checks save (the owner, 17 December 2026:
+"Just make sure no field is required not to be able to summit. Cause multiple
+people can be imputing things on the same simultaneously or after the other.
+They should be able to save at any point"). A blood sugar reading or a meter's
+LO or HI saves without fasting or random (the timing then not known; outreach-api
+0170 relaxes 0118's glucose check to match), "referred" yes saves without where
+to (0170 relaxes 0118's referral check the same way), and a cholesterol's unit
+is preselected (mmol/L) with no "Not recorded" choice, so a reading never lacks
+one (no mg/dL cholesterol falls in the mmol/L range). A blood sugar's unit is
+never preselected and starts at "Not recorded" (the clinical lead's blocker,
+hid-system#258, 17 Dec 2026): a mg/dL meter's severe low (20 to 40 mg/dL) falls
+inside the mmol/L range (1.0 to 40.0), so a preselected mmol/L read it as very
+high blood sugar and saved it so: a blood sugar typed without its unit gets no
+advice. A part that means nothing alone (one blood pressure number, a blood
+sugar without its unit) or a value Outreach can't take is still marked, and the
+rest saves without it, as before. A save that meets someone else's (412
+`VERSION_CONFLICT`, 409 `OUTREACH_SCREENING_EXISTS`, 428) reads theirs again at
+once, puts this volunteer's changes on top (by groups of fields saved together,
+as on the device: a group this volunteer changed is taken whole, never mixed, so
+a reading never goes with the other station's unit or a top number with their
+bottom one; a unit, timing, clinician's name or "referred to" with nothing it
+belongs to counts as unchanged; medicines merged) and sends that with a new
+Idempotency-Key, saying "Someone else saved health checks for this person too.
+Your changes are saved on top of theirs." and, for a group both changed
+differently, that this volunteer's replaced theirs (one both changed to the same
+value is not named); only after two more clashes, or with no signal to
+read theirs, does "Show their checks" stay for the volunteer. No label on the
+Outreach screens says "optional": a field with no mark is one.
+
+Sensitive tests (outreach-api 0171: the HIV, hepatitis B, C and A and syphilis
+rapid tests, a urine pregnancy test, and genotype, the owner's "give genotype
+its own protected field") have their own section (`SensitiveTests.tsx`), their
+own route and their own place on the device. On Health ID Outreach's own site
+(outreach. hosts: the outreach group's phones) a save with no signal, or one Health
+ID can't take just now, is kept on the phone automatically and sent when signal
+returns (owner, 17 December 2026: "the save on the device should be auto"; the
+DPO had approved "On the phone, they are kept only until sent, like the other
+checks"). They follow the health checks' queue design (`sensitiveQueue.ts`,
+sent by `offlineQueue.ts`'s rounds): IndexedDB, for the account and facility
+that saved them only, at most 14 days, removed once sent and on sign-out (the
+sign-out question counts them), sent with an Idempotency-Key and If-Match on
+the version they were typed on, checked test by test against someone else's
+save, and "Waiting to send" while they wait. They are kept in a database of
+their own (`hid-outreach-offline-sensitive`; ESLint lifts `NO_INDEXED_DB` for
+`sensitiveQueue.ts` alone for it), never mixed into the health checks' or the
+registrations'. Beside a person's name (their card, a registration waiting on
+the phone) the page says only "More results waiting to send", with no count (the
+clinical lead's final check of health#399: a count beside a name says they had
+an HIV or pregnancy test); the counted line "Sensitive results waiting to send:
+N" is only in the queue panel's list, which names nobody, and in the sign-out
+question; never which tests or their results. Kept results are checked test by
+test against someone else's save: only a test someone else recorded with
+another result or follow-up since needs checking (the same result under another
+tester's name is no clash; on the page it is not said to be replaced). Results are shown only
+when a registration is opened, and only the account that typed them sees
+results kept on the phone again, on that registration. A registration still waiting on the phone can have results
+too: they are sent after it, and results saved again for it after this page sent
+it go to the case Health ID made for it; results left under a registration that
+is no longer on the phone (sent from another page, or deleted) are said "not
+sent", never "waiting to send", until they are deleted. The tests offered (codes only, never a result) are
+kept with "No signal" mode's facts on that site only, for an account that may
+record them. On the hospital EHR's site (ehr. hosts: shared desktops, the
+clinical lead's safeguard) they stay online only: with no signal the section
+says "Needs signal. Record this result on paper for now." No sensitive result
+goes to sessionStorage, localStorage, this tab's drafts, the page's memory of
+what was last read, telemetry or error reports (fixed codes only); only the
+codes of the tests offered are kept with "No signal" mode's facts on outreach
+hosts. Results are left out of exports, the slip, the readings, the totals and
+every note.
+
+Every test is on for every outreach group and hospital or clinic, existing and
+newly signed up, with no switch-on step (owner, 17 December 2026, DPO signed:
+"Auto Switching a test on for all groups signup, no separate switch on should
+ne required"). This supersedes the earlier per-facility switch-on conditions
+(both approvals, a named trained HIV testing counsellor and the referral
+clinics recorded first). The clinical lead signed off on 17 December 2026 ("yes,
+with one blocking condition"), asking that every HIV, syphilis, hepatitis B and
+C result name who tested and counselled with a tick that they are trained. The
+owner decided the same day that trained-tester status is not enforced in the
+app, because the organisation verifies its testers itself ("Remember "trained
+tester" rule should not be enforce. Not trained tester required cause they are
+all with our own verification methods"): there is no "trained" tick, and
+"Tested and counselled by" (`counsellorName`, 1 to 100 characters, may be the
+tester) is an answer like any other; `testerTrained` is never sent. The owner
+then widened it: nothing a person leaves empty stops a save ("They should be
+able to save at any point"): the tester, HIV pre-test counselling, a reactive
+or positive result's follow-up (given in person, post-test counselling, where
+referred), who agreed and the guardian's name are all answers, and the page
+still shows each prompt and all the advice. And: "Remove the consent tick, the
+age tick box at the registration covers it": the agreement given at
+registration covers the sensitive tests, replacing the agreement a test the DPO
+had approved (the DPO is being told). There is no tick a test; "Who agreed"
+stays as an answer, and a result is sent as agreed to (`consented`, with the
+notice's version) when it is answered. The registration notice now says, in one
+plain sentence, that today's checks can include tests such as HIV, hepatitis,
+syphilis, pregnancy and genotype, and their results are written down too
+(version `outreach-notice-2026-12-17`; Outreach takes any version of its shape,
+so no backend change). Only a value Outreach can't take (a name over 100
+characters) is marked. A save that meets someone else's (412, 409
+`OUTREACH_SENSITIVE_TESTS_EXIST`, 428, or the key used) reads theirs and sends
+only the tests this volunteer changed on top, with a new key; a test both
+recorded differently keeps this volunteer's result, and the page names it.
+Under 18 (confirmed) a parent or legal guardian agrees, never a caregiver who
+isn't one, with no "mature minor" exception: "Who agreed" offers only them; with
+no parent or legal guardian there, the page says to refer them to an
+adolescent-friendly testing service. The sensitive-test notice is version
+`outreach-sensitive-notice-2026-12-17c`: the clinical lead's final check of
+health#399 gave its words "Only your outreach team and the nurses and
+clinicians caring for them can see these results." and, where results can be
+kept on the tester's phone (Health ID Outreach's own site), "With no signal,
+they are kept on the tester's phone until they are sent, at most 14 days." A
+pregnancy test is offered at ages 10 to 55 unless the registration says male (a
+registration's sex defaults to not known and can't change, so a female-only
+rule left women out; outreach-api 0171 refuses one only for a male). The
+final check's other advice: a reactive syphilis result in a pregnant woman
+leads with "She is pregnant: treat today or refer to antenatal care today.
+Don't wait for a confirmation test." with no confirmation line, and a woman
+with no pregnancy result gets "If she is pregnant or says she is: ..." the same;
+a reactive HIV result under 2 years says it can be the mother's antibodies and
+to refer today for early infant diagnosis (an HIV PCR test), and elsewhere that
+"a trained HTS provider confirms it" (advice only, never a requirement). The
+export leaves out a "Genotype: X." written at the start of "Outcome or advice"
+before 0171. A
+genotype always says it is a screening result (SS and SC confirmed at the
+clinic, AS and AC by electrophoresis or HPLC), CC says to see a clinician
+(haemoglobin C disease), and at age 0 that under 6 months a result can mislead;
+a hepatitis A IgM result says "See a clinician today (recent hepatitis A
+infection)", never that it needs a confirmation test. The
+database owner keeps an emergency off list per facility
+(`outreach.sensitive_test_settings`): Outreach offers a facility's tests in the
+screening read's `offers.sensitiveTests`, and refuses a result for a test
+switched off there (`OUTREACH_SENSITIVE_TEST_OFF`, said in fixed words). The
+section is drawn only for a membership holding `outreach.sensitive-test.read`
+(`.write` to record). The clinical lead advised limiting who reads these
+results to the tester or counsellor and the clinicians caring for the person,
+and the owner chose all outreach group members (17 December 2026, relaying the
+DPO: "let any outreach groups can now with no tester expilicity requires as we
+already have system examining all outreachs that will be running on our
+platfrom"). outreach-api 0171 grants both permissions to clinicians and nurses
+at hospitals and clinics and to every outreach group member, organisers and
+volunteers (`outreach_volunteer`) alike, with no tester role required. Open
+hid-system#351 (its 0174 pins the volunteer's permissions to 0115's three
+codes) must accept these two codes as well before it lands; its author is
+changing it.
+Receptionists, admins and organisation admins do not hold them. The website no
+longer writes a genotype into "Outcome or advice"; a genotype typed there before
+this release stays there as the text it is (blood group stays at the start of
+"Outcome or advice" as before), and the free-text fields say not to write test
+results like HIV, hepatitis or genotype in them.
+At a hospital's outreach team this works while the EHR workspace is open: a
+save that can't reach Health ID, or that Health ID can't take just now, is kept
+and sent by the open page. The open workspace's session check still locks it
+when it gets no answer, as before; what is kept stays on the device meanwhile
+and is sent once the workspace opens again. Since the owner's decision of 14
+December 2026 ("yes make hospital EHR open offline too"), the hospital EHR site
+also starts without signal for a hospital outreach team member, and for nobody
+else: when the session can't be read for want of a connection, and the last
+session confirmed on that browser, under 24 hours old, was this account's at a
+hospital where it may register people (`outreach.registration.write`), the EHR
+opens Outreach alone in "No signal" mode (below), from whatever EHR page was
+opened. Only no connection at all opens it there (the browser offline, or no
+network: a fetch that failed): a slow session read waits as before, and a read
+that timed out (the HTTP client's 15 seconds per attempt, retried) or Health ID
+unavailable (408, 429, 5xx) says "Session unavailable" with Try again, so the
+EHR with any signal behaves as before. In "No signal" mode the same holds for
+its own signal check: a timed-out read there is signal, and the start-up then
+says "Session unavailable" (Outreach's own site is unchanged: there a timed-out
+read or Health ID unavailable keeps or opens "No signal" mode). Every department, patient record and
+other page of the EHR needs signal and says so; nothing clinical opens or is
+kept. Once Health ID answers, the session is read again and the EHR goes online
+on its Outreach page, which sends what waits, when this account kept something on
+the device there; otherwise on the page that was opened. Anyone else opening the EHR with no signal gets the start-up as
+before ("Session unavailable", or the browser's own offline page where no
+offline app shell runs). A hospital membership that only reads registrations
+opens nothing on the device. The Outreach page says so to hospital staff (the
+"Saved on this device" panel: sent while the EHR is open with signal; once the
+facts are kept on that browser and the offline app shell runs, that with no
+signal the EHR opens Outreach only for 24 hours after the session was last
+checked there, and otherwise, as before, that it can't open again with no
+signal; and a locked workspace keeps what is saved until Try again), and
+its numbers count what waits here only while any does.
+Hospital exposure, beyond an outreach group's: before this change a hospital
+kept nothing in the browser. Now, for every hospital membership that registers
+people, each registration is kept in IndexedDB before it is first sent and one
+that fails stays, with its health readings and up to 2000 characters of free-text
+notes (a hospital's form has no outreach group's "no health results in notes"
+rule). Hospital workstations are often shared. A session that ends without a
+sign-out on that browser (an idle 401 and the session-ended screen, a locked
+workspace left, a staff member walking away, or a sign-out from the staff
+invitation page, which signs out without the sign-out question) leaves what is
+kept in that browser profile for up to 14 days; it is scoped to the account and
+facility that saved it (nobody else's session lists or sends it), but it is on
+the disk. Sign-in lands hospital staff in the EHR, not on Outreach, and only the
+Outreach page and the sign-out question say anything waits, so an unsent hospital
+registration can be swept after 14 days without anyone having seen it. The
+hospital extension therefore needs the DPO's sign-off, as well as the owner's,
+before release, as the readings do. `NO_BROWSER_STORAGE` is lifted for exactly one more file,
+`apps/patient-web/src/ehr-blue/departments/outreach/tabMemory.ts` (the owner's
+"no hassle" rule for field work, 14 November 2026): at an outreach page, what this
+tab must keep across a reload goes in sessionStorage (kept through a reload of the
+tab, gone when the tab closes), keyed by account, and signing out removes it all:
+health checks typed and not saved yet on one registration (until saved; never in
+localStorage), a New registration half typed at an outreach group, by account and
+facility (what was typed, the language and how the person agreed; until it is
+saved, kept on this device or sent, or cancelled, and for an hour at most after it
+was last changed), a Health ID being made with an email code (that a code was sent and
+when, the email typed and the Idempotency-Key in use, never the code), a claim code
+just made with no email or phone, for 15 minutes, so the slip can still print it
+after an accidental reload (the screen does not show it again), the outreach group
+this tab last chose, and the tab's own random id. Its only localStorage value is
+the send lock above. This is a reviewed exception for field work with patchy
+networks; it needs the owner's sign-off before release.
+Outreach with no signal (owner, 13 November 2026): on Health ID
+Outreach's own site, for an outreach group's members, and (owner, 14 December
+2026) on the hospital EHR's site, for a hospital outreach team member who may
+register people there (`offlineStartFor`), and nowhere else, `NO_BROWSER_STORAGE`
+is also lifted for exactly one more file,
+`apps/patient-web/src/ehr-blue/departments/outreach/offlineStart.ts`, which
+keeps in localStorage (one copy for every tab; an older per-tab copy in
+sessionStorage is deleted when seen) the last confirmed session's few facts that
+open Outreach in "No signal" mode when the session can't be read for want of a
+connection: the account id and display name, the outreach group's or hospital's
+id and name, whether Outreach takes the health check fields, and the running or
+coming registration campaigns the volunteer is in, with their dates. Never a
+token, a cookie, an email address, a permission or role list, or anyone
+registered. They are deleted after 24 hours from the session last confirmed, on
+a deliberate sign-out (as soon as the sign-out is decided, before Health ID is
+asked, so a sign-out made with no connection, or from a locked workspace whose
+session can't be confirmed, still deletes them though the sign-out itself fails
+and says so), on "Sign out of this device" in "No signal" mode (below), when
+Health ID answers that the session ended, when another account's session is
+confirmed on that browser, and when the confirmed session no longer includes
+that outreach group or, on the EHR's site, no longer may register people at
+that hospital (`offlineStartFacilityIds`, on any full read of the session).
+"No signal" mode sends nothing: new registrations and health checks go to the
+queues above, and are sent once the session is read again for that same
+account. This is a reviewed exception for field work with patchy
+networks; it needs the owner's sign-off before release.
+
+On the hospital EHR's site, where workstations are often shared, the facts (an
+account id and display name, the hospital's and its campaigns' names) stay in
+that browser profile for up to 24 hours after the session was last confirmed
+when nobody signs out, and whoever opens the EHR in that browser profile with
+no connection gets that account's "No signal" Outreach. What it shows, and
+opens, is that account's registrations waiting on the device: each person's
+personal details as typed (name, sex and age, and where taken a phone number,
+area and notes) and their health-check readings and notes. The person at the computer can
+discard them, and can add registrations and health checks that are kept as that
+account's and are sent as that account once that account's session is read
+again in that browser (by a reload with signal while its session still holds,
+or by that account signing in again). A locked EHR workspace does not prevent
+this: the lock hides the open page, but a reload with no connection opens "No
+signal" mode from the facts. Nothing from Health ID opens (no record, list or
+department). The facts go: on a deliberate sign-out, even with no connection
+(above); on "Sign out of this device", which "No signal" mode offers on the EHR's
+site (it asks first, as the sign-out question does, while something of that
+account's waits on the device, without "Send now" as nothing can be sent: "Stay
+signed in" keeps everything and stays in "No signal" mode, "Sign out and delete
+them" deletes what it listed, as the sign-out question does); 24 hours after the
+session was last confirmed; when Health ID answers that the session ended; when
+another account's session is confirmed there; and when the membership no longer
+may register people at that hospital. With no connection, "Sign out of this
+device" cannot reach Health ID: the browser then keeps only that account's id
+(`hid-outreach-signed-out-offline`, offlineStart.ts) until a session read
+answers, and the next start-up or session check that finds that account's
+session in the browser with signal ends it on Health ID before anything opens,
+without asking anything (another person may be at the computer; anything of that
+account's still on the device stays scoped to it, as after any sign-out). Any
+other answer (no session, another account's, a sign-in) deletes that id. After
+"Sign out of this device" the tab says "Signed out of this device" and that the
+session ends with Health ID the next time the EHR opens there with signal, with
+"Sign in again" (which, with signal, ends that session and opens the sign-in).
+The sign-out reaches the browser's other tabs too, at once (on the channel
+between tabs, and from the storage change itself where a browser has no
+channel): another tab in "No signal" mode whose facts are gone (after "Sign out
+of this device", or a sign-out with signal, a session end or another account's
+sign-in there) closes, so it no longer lists that account's waiting
+registrations or lets anyone add to them, and runs the start-up again, which
+with no connection ends on the same "Signed out of this device" screen. A tab
+whose workspace was open for that account since before the outage closes too:
+with signal its session is ended on Health ID and the sign-in opens; with no
+signal, or no answer, it closes as signed out on this device, never left open or
+merely locked. The same code serves Health ID Outreach's own site, where a
+sign-out in one tab closes "No signal" mode in its other tabs. This
+extension needs the DPO's sign-off as well as the owner's before release. The portal's pages keep each read's last answer
 in memory for the patient signed in (`apps/patient-web/src/resourceCache.ts`),
 so a page opened again shows it at once while it reads again; it goes as that
 patient signs out or another account signs in, and is never written to browser
@@ -926,8 +1326,31 @@ home screen, and 192, 512 and maskable 512 icons for installing it as an app
 continues the identity of an earlier HID app installed on the same host.
 The Notifications page offers "Install the Health ID app" where the browser has offered
 installing (`beforeinstallprompt`, held in memory), and the Home Screen steps on
-iPhone and iPad. Nothing is available offline: an installed app that cannot
-reach the network shows the browser's own offline page. Each app also serves
+iPhone and iPad. Nothing is available offline, except Outreach on Health ID
+Outreach's own site and on the hospital EHR's: an installed app that cannot
+reach the network shows the browser's own offline page. On Outreach's site
+(outreach. in production and staging), the page registers `/sw.js` as it starts
+(`outreachShell.ts`, a chunk of its own), and the worker adds `/sw-outreach.js`,
+the offline app shell: a page opened is the network's own answer whenever it
+comes within 4 seconds, else the app's page last kept; the build's
+content-hashed `/assets/` files are kept as they load and served from that copy.
+On the hospital EHR's site (ehr. in production and staging; owner, 14 December
+2026) the same worker and shell run, but the page registers them only from the
+Outreach page once it has kept the offline facts for a hospital outreach team
+member. Nobody else's visit registers it, but once registered it stays in that
+browser profile for everyone who uses it afterwards (after sign-out, after the
+facts are deleted, after the membership ends: nothing unregisters it, as the
+same `/sw.js` is the push worker's registration), keeping only the build files;
+with no connection at all such a profile then shows the app's start ("Session
+unavailable" without facts) instead of the browser's offline page. There, a page opened is
+always the network's own answer, however slow, and the app's page last kept
+(`/provider/clinical`'s) is used only when there is no connection at all, so the
+EHR with any signal is exactly the release the network serves. Either way it
+keeps nothing else, never an `/api/` answer (no patient data, no clinical
+answer), another site's page or anything typed, in one versioned cache whose
+older versions are deleted as a new worker starts; a new release's page
+replaces the one kept, and the files only the old one used are then deleted.
+The launch build check (`inspectOutreachShell`) refuses a shell that does more. Each app also serves
 `/service-worker.js`, which no
 Health ID page registers: when the browser checks a worker that hid-system's
 earlier apps registered on a host (scope `/`, caches named `hid-…`) for an

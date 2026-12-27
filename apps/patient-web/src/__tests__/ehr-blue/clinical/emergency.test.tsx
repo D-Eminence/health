@@ -7,6 +7,7 @@ import { EmergencyWorkspace, emergencyStatus } from '../../../ehr-blue/clinical/
 import { SAMPLE_NOTICE } from '../../../ehr-blue/clinical/parts/SampleBanner'
 import { SampleCreate, SampleDetail, SampleList } from '../../../ehr-blue/clinical/sample/SampleWorkspace'
 import { SAID_REFUSED } from '../../said'
+import { forgetEdBoardServed, learnEdBoardServed } from '../../../ehr-blue/departments/emergency/edRules'
 import { DEMO_HOSPITAL_ID, FACILITY_ID, FACILITY_NAME, PATIENT_HID, PATIENT_ID, PATIENT_NAME, activePatient, allowedLookup, deniedLookup, labelled, renderPage } from './harness'
 
 /**
@@ -42,12 +43,12 @@ vi.mock('../../../ehr-blue/clinical/sample/SampleWorkspace', () => ({
 }))
 
 const EMERGENCY_PERMISSIONS = ['identity.patient.read', 'identity.consent.write', 'identity.break-glass.write', 'ehr.encounter.read', 'ehr.note.read']
-const ACKNOWLEDGE = 'I understand the patient is told, every opening is recorded, and access ends after 30 minutes.'
+const ACKNOWLEDGE = 'I understand this is recorded with my name and my reason, the patient can see it, and access ends by itself after 30 minutes.'
 const HID_FORMAT = 'Starts with HID-, then 6 to 32 letters and digits. Health IDs never use 0, 1, I or O.'
 const REASON = 'Unconscious after a road traffic collision; needs allergy and medication history before treatment'
 const REASON_TOO_SHORT = 'Say why in at least 8 characters.'
 const WHEN = 'Only when the patient can’t consent and care can’t wait'
-const BEFORE = 'Emergency access lets you see the emergency summary without the patient’s approval. It ends by itself, and every opening is recorded.'
+const BEFORE = 'Emergency access opens part of this patient’s record without their approval. It is recorded with your name, this facility, the time and your reason. The patient can see that it was used, when and why. It ends by itself.'
 const CONTACTS_TOLD = 'While emergency-contact alerts are on, each verified emergency contact the patient has chosen to notify is told your name, this facility and the time. They never see your reason or any medical details.'
 const AFTER = 'You see this facility’s finished visits and signed notes, and the diagnoses, prescriptions, lab tests and documents your role may read. It shows no vital signs and opens no files. You can’t change anything.'
 const FAILED_TITLE = 'Couldn’t open emergency access'
@@ -135,6 +136,7 @@ describe('the Emergency page', () => {
     // No opening is reviewed: the form promises only what is true, that the reason is kept with the record of it.
     expect(card().textContent).toContain('What is happening, and why care can’t wait. It’s kept with the record of this opening.')
     expect(card().textContent).not.toMatch(/review/i)
+    expect(card().textContent).not.toMatch(/emergency summary/i)
     // The sample board sits below the live form.
     const board = screen.getByTestId('sample-list')
     expect(board.textContent).toBe('emergency')
@@ -187,6 +189,31 @@ describe('the Emergency page', () => {
     expect(screen.queryByTestId('sample-list')).toBeNull()
     expect(document.body.textContent).not.toContain(SAMPLE_NOTICE)
     for (const part of [SampleList, SampleCreate, SampleDetail]) expect(vi.mocked(part)).not.toHaveBeenCalled()
+  })
+
+  it('offers the live Emergency department board to the members it is open to, unless it answered that it is not served', () => {
+    const boardLink = () => {
+      const view = open()
+      const link = screen.queryByRole('link', { name: 'Emergency department board' })?.getAttribute('href') ?? null
+      view.unmount()
+      return link
+    }
+    try {
+      forgetEdBoardServed()
+      // No ED code (production before 0169): not offered.
+      expect(boardLink()).toBeNull()
+      staff.permissions = [...EMERGENCY_PERMISSIONS, 'ehr.ed.read', 'ehr.encounter.write']
+      // Not known yet in this page's life: offered, as the sidebar lists the board.
+      expect(boardLink()).toBe('/provider/emergency-department')
+      // The board answered 503 ED_BOARD_NOT_AVAILABLE (switched off) or 404 (an ehr-api before 0168): not offered.
+      learnEdBoardServed(false)
+      expect(boardLink()).toBeNull()
+      forgetEdBoardServed()
+      learnEdBoardServed(true)
+      expect(boardLink()).toBe('/provider/emergency-department')
+    } finally {
+      forgetEdBoardServed()
+    }
   })
 
   it('at a real facility, answers new and a record id with Record not found, and still opens the live summary', () => {

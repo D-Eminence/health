@@ -259,6 +259,89 @@ export function providerEnrollmentHref(hostname: string): string {
   return staffPageHref(hostname, PROVIDER_ENROLLMENT_PATH)
 }
 
+/**
+ * Open sign-up to run outreach (owner decisions of 11 November 2026): on outreach. the main way in, "Start running
+ * outreach", is the organiser sign-up, at the address facility sign-up has on the other sites; this address serves the
+ * same page on any site that is not a product site (staging's portal, a local or preview build).
+ */
+export const OUTREACH_SIGNUP_PATH = '/provider/start-outreach'
+/** The organiser terms an outreach organiser accepts, public and readable before signing up. */
+export const OUTREACH_TERMS_PATH = '/provider/outreach-terms'
+/** Where an outreach invitation's link opens (notification-api: `https://outreach.<deployment>/provider/outreach-invitation#…`). */
+export const OUTREACH_INVITATION_PATH = '/provider/outreach-invitation'
+
+/** Whether this site's facility sign-up address serves the outreach organiser sign-up: outreach.'s, in each deployment. */
+export function outreachSignUpHere(hostname: string): boolean {
+  return resolveStaffProductHostname(hostname)?.key === 'outreach'
+}
+
+/** The sites where Outreach can open with no signal: Health ID Outreach's own, and the hospital EHR's. */
+export type OfflineShellSite = 'outreach' | 'ehr'
+
+/**
+ * Which site this is, of those that keep Outreach's offline app shell (public/sw-outreach.js, outreachShell.ts) and
+ * the facts that open Outreach in "No signal" mode (ehr-blue/departments/outreach/offlineStart.ts): Health ID Outreach's
+ * own site, for an outreach group (owner, 13 November 2026), and the hospital EHR's, for a hospital's outreach team
+ * (owner, 14 December 2026: "yes make hospital EHR open offline too"), in each deployment; null anywhere else.
+ * public/sw.js names the same hosts (OFFLINE_SHELL_HOSTS).
+ */
+export function offlineShellSite(hostname: string): OfflineShellSite | null {
+  const key = resolveStaffProductHostname(hostname)?.key
+  return key === 'outreach' || key === 'ehr' ? key : null
+}
+
+/** Whether this site keeps Outreach's offline app shell and facts at all (offlineShellSite). */
+export function offlineShellHere(hostname: string): boolean {
+  return offlineShellSite(hostname) !== null
+}
+
+/**
+ * Whether the page starts the offline app shell as it loads (main.tsx): on Health ID Outreach's own site only, where
+ * everyone works in Outreach. On the hospital EHR's site most staff never open Outreach, so the shell is started there
+ * only by the Outreach page, once it has kept the facts for a hospital outreach team member (Outreach.tsx).
+ */
+export function offlineShellAtStart(hostname: string): boolean {
+  return offlineShellSite(hostname) === 'outreach'
+}
+
+/**
+ * Where the outreach organiser sign-up is, from this site: outreach.'s own on outreach. and from another product site
+ * (Turnstile accepts the sign-up there only); this build's own page anywhere else. One of a few fixed values.
+ */
+export function outreachSignUpHref(hostname: string): string {
+  if (outreachSignUpHere(hostname)) return PROVIDER_ENROLLMENT_PATH
+  const deployment = deploymentOf(hostname)
+  return deployment && resolveStaffProductHostname(hostname)
+    ? `https://${PRODUCT_SITE_HOSTNAMES[deployment].outreach}${PROVIDER_ENROLLMENT_PATH}` : OUTREACH_SIGNUP_PATH
+}
+
+/** "Start an outreach group" (owner decision 5 of 11 November 2026): the page's address on the site that runs it. */
+export const START_OUTREACH_GROUP_PATH = '/provider/start-outreach-group'
+
+/**
+ * Whether this site runs "Start an outreach group": Health ID Outreach, in each deployment, and any site that is not a
+ * product site (staging's portal, a local or preview build). Each other product site keeps only the memberships that fit
+ * it (owner's answer to Q88, 17 Nov 2026), so a group started there could never be opened there: its organiser
+ * membership fits outreach. alone.
+ */
+export function startOutreachGroupHere(hostname: string): boolean {
+  const product = resolveStaffProductHostname(hostname)
+  return !product || product.key === 'outreach'
+}
+
+/** Where "Start an outreach group" is, from this site: this site's own page where it runs, else outreach.'s in this deployment. */
+export function startOutreachGroupHref(hostname: string): string {
+  const deployment = deploymentOf(hostname)
+  if (startOutreachGroupHere(hostname) || !deployment) return START_OUTREACH_GROUP_PATH
+  return `https://${PRODUCT_SITE_HOSTNAMES[deployment].outreach}${START_OUTREACH_GROUP_PATH}`
+}
+
+/** "Registering a hospital? Use Health ID EHR": the EHR site's facility sign-up in this deployment, else this build's own. */
+export function hospitalSignUpHref(hostname: string): string {
+  const deployment = deploymentOf(hostname)
+  return deployment ? `https://${PRODUCT_SITE_HOSTNAMES[deployment].ehr}${PROVIDER_ENROLLMENT_PATH}` : PROVIDER_ENROLLMENT_PATH
+}
+
 /** The kinds of facility and the products facility sign-up knows (staff/routes/ProviderEnrollment.tsx). */
 export type FacilityTypeCode = 'hospital' | 'clinic' | 'laboratory' | 'pharmacy' | 'other'
 export type FacilityProductCode = 'ehr' | 'laboratory' | 'pharmacy' | 'migrate'
@@ -276,9 +359,10 @@ const HOSPITAL_TYPES: readonly FacilityTypeCode[] = ['hospital', 'clinic', 'othe
  * Each product site signs up its own kind of facility only (owner, 2026-11-02: sign-up, sign-in and password reset on
  * each product site, individually). lab. a laboratory for Health ID Laboratory; pharmacy. a pharmacy for Health ID
  * Pharmacy; ehr. a hospital, clinic or other provider for Health ID EHR; migrate. the same facilities for Health ID
- * Migrate (a hospital moving its records: the public site's Migrate page). Outreach has no product of its own to sign
- * up for (the public site offers a demo, not sign-up); outreach teams work for a hospital or another provider, so
- * outreach. signs up the facilities Health ID EHR is for. A laboratory or a pharmacy signs up on its own site.
+ * Migrate (a hospital moving its records: the public site's Migrate page). On outreach. the sign-up address serves the
+ * outreach organiser sign-up instead (outreachSignUpHere, owner decisions of 11 November 2026), which links to Health ID
+ * EHR's for a hospital; its entry here is kept for the facility sign-up page's own checks. A laboratory or a pharmacy
+ * signs up on its own site.
  */
 const FACILITY_SIGN_UP_SCOPES: Readonly<Record<StaffProductKey, FacilitySignUpScope>> = {
   ehr: { organizationTypes: HOSPITAL_TYPES, products: ['ehr'] },
@@ -406,6 +490,22 @@ export function staffSiteForRole(role: string): StaffSiteKey {
   return role === 'lab' ? 'lab' : role === 'pharmacist' ? 'pharmacy' : 'ehr'
 }
 
+/** The roles every staff site serves: the cashier and the billing officer take payment at a hospital, a lab or a pharmacy. */
+const SITE_WIDE_INVITATION_ROLES: readonly string[] = ['cashier', 'billing_officer']
+
+/**
+ * The staff site an accepted invitation signs in on. A cashier or billing officer keeps the staff site the invitation was
+ * opened on (ehr, lab or pharmacy), since their facility may be a lab or a pharmacy; anywhere else (the patient portal,
+ * migrate, outreach, local) and for every other role, the role's own site (staffSiteForRole).
+ */
+export function staffSiteForInvitation(role: string, hostname: string): StaffSiteKey {
+  if (SITE_WIDE_INVITATION_ROLES.includes(role)) {
+    const here = resolveStaffProductHostname(hostname)?.key
+    if (here === 'ehr' || here === 'lab' || here === 'pharmacy') return here
+  }
+  return staffSiteForRole(role)
+}
+
 /** The staff site a self-signed-up facility's administrator works on, by the facility's type (P4b). */
 export function staffSiteForOrganizationType(organizationType: string): StaffSiteKey {
   return organizationType === 'laboratory' ? 'lab' : organizationType === 'pharmacy' ? 'pharmacy' : 'ehr'
@@ -423,6 +523,11 @@ export function staffSiteHostname(site: StaffSiteKey, hostname: string): string 
 /** The host a facility role signs in on (P4b): ehr, lab or pharmacy, production or staging; null elsewhere. */
 export function staffHostForRole(role: string, hostname: string): string | null {
   return staffSiteHostname(staffSiteForRole(role), hostname)
+}
+
+/** The host an accepted invitation signs in on (staffSiteForInvitation), production or staging; null elsewhere. */
+export function staffHostForInvitation(role: string, hostname: string): string | null {
+  return staffSiteHostname(staffSiteForInvitation(role, hostname), hostname)
 }
 
 /** The staff site `site` of a deployment: one of six fixed origins. */

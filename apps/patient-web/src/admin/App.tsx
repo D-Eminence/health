@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { Activity, Blocks, Building2, CircleDollarSign, ClipboardCheck, FileCheck2, LayoutDashboard, Lock, Megaphone, PhoneOff, Route as RouteIcon, ScanFace, ScrollText, ShieldCheck, ShieldX, SlidersHorizontal, Stethoscope, TriangleAlert, UserPlus, Users, Compass } from 'lucide-react'
+import { Activity, Blocks, HeartPulse, Building2, HeartHandshake, CircleDollarSign, ClipboardCheck, FileCheck2, LayoutDashboard, Lock, Megaphone, PhoneOff, Route as RouteIcon, ScanFace, ScrollText, ShieldCheck, ShieldX, SlidersHorizontal, Stethoscope, TriangleAlert, UserPlus, Users, Compass, TrendingUp } from 'lucide-react'
 import { AppShell, type NavItem } from '../kasuwa/AppShell'
 import { Alert, Badge, Button, EmptyState, type Icon } from '../kasuwa/ui'
 import { ToastProvider } from '../kasuwa/toast'
@@ -18,10 +18,13 @@ import { FacilitiesPage, FacilityDetailPage } from './Facilities'
 import { IntegrationsPage } from './Integrations'
 import { ApplicationsPage } from './Organizations'
 import { ControlsPage, DemosPage, OperationsPage, PricingPage, ReviewsPage } from './Pages'
+import { GrowthPage } from './Growth'
+import { SystemHealthPage } from './SystemHealth'
 import { PrincipalsPage } from './Principals'
 import { SelfServiceFacilitiesPage } from './SelfServiceFacilities'
 import { OrderRoutesPage } from './OrderRoutes'
 import { WrongPatientReportsPage } from './WrongPatientReports'
+import { OutreachOrganisersPage } from './OutreachOrganisers'
 import { failure } from './problems'
 import { SecurityPage } from './SecurityPage'
 import {
@@ -309,6 +312,7 @@ export function App() {
               <Route path="overview" element={<Area path="/admin/overview" actor={actor}><OverviewPage actor={actor} /></Area>} />
               <Route path="applications" element={<Area path="/admin/applications" actor={actor}><ApplicationsPage actor={actor} /></Area>} />
               <Route path="self-service-facilities" element={<Area path="/admin/self-service-facilities" actor={actor}><SelfServiceFacilitiesPage actor={actor} /></Area>} />
+              <Route path="outreach-organisers" element={<Area path="/admin/outreach-organisers" actor={actor}><OutreachOrganisersPage actor={actor} /></Area>} />
               <Route path="facilities" element={<Area path="/admin/facilities" actor={actor}><FacilitiesPage actor={actor} /></Area>} />
               <Route path="facilities/:facilityId" element={<Area path="/admin/facilities" actor={actor}><FacilityDetailPage actor={actor} /></Area>} />
               <Route path="order-routes" element={<Area path="/admin/order-routes" actor={actor}><OrderRoutesPage actor={actor} /></Area>} />
@@ -321,9 +325,11 @@ export function App() {
               <Route path="clinicians/:applicationId" element={<Area path="/admin/clinicians" actor={actor}><ClinicianApplicationPage actor={actor} /></Area>} />
               <Route path="audit" element={<Area path="/admin/audit" actor={actor}><AuditPage /></Area>} />
               <Route path="security" element={<Area path="/admin/security" actor={actor}><SecurityPage onSignOut={() => void signOut()} /></Area>} />
+              <Route path="system-health" element={<Area path="/admin/system-health" actor={actor}><SystemHealthPage /></Area>} />
               <Route path="operations" element={<Area path="/admin/operations" actor={actor}><OperationsPage /></Area>} />
               <Route path="integrations" element={<Area path="/admin/integrations" actor={actor}><IntegrationsPage actor={actor} /></Area>} />
               <Route path="controls" element={<Area path="/admin/controls" actor={actor}><ControlsPage actor={actor} /></Area>} />
+              <Route path="growth" element={<Area path="/admin/growth" actor={actor}><GrowthPage actor={actor} /></Area>} />
               <Route path="pricing" element={<Area path="/admin/pricing" actor={actor}><PricingPage actor={actor} /></Area>} />
               <Route path="demos" element={<Area path="/admin/demos" actor={actor}><DemosPage actor={actor} /></Area>} />
               <Route path="*" element={<NotFound />} />
@@ -337,11 +343,11 @@ export function App() {
 /** Each platform area's icon, by path. */
 const ADMIN_ICONS: Readonly<Record<string, Icon>> = {
   '/admin/overview': LayoutDashboard, '/admin/applications': FileCheck2, '/admin/self-service-facilities': UserPlus,
-  '/admin/facilities': Building2, '/admin/order-routes': RouteIcon, '/admin/wrong-patient-reports': TriangleAlert,
+  '/admin/outreach-organisers': HeartHandshake, '/admin/facilities': Building2, '/admin/order-routes': RouteIcon, '/admin/wrong-patient-reports': TriangleAlert,
   '/admin/principals': Users, '/admin/emergency-contacts': PhoneOff, '/admin/approvals': ClipboardCheck,
   '/admin/reviews': ScanFace, '/admin/clinicians': Stethoscope, '/admin/audit': ScrollText, '/admin/security': Lock,
-  '/admin/operations': Activity, '/admin/integrations': Blocks, '/admin/controls': SlidersHorizontal,
-  '/admin/pricing': CircleDollarSign, '/admin/demos': Megaphone,
+  '/admin/system-health': HeartPulse, '/admin/operations': Activity, '/admin/integrations': Blocks, '/admin/controls': SlidersHorizontal,
+  '/admin/growth': TrendingUp, '/admin/pricing': CircleDollarSign, '/admin/demos': Megaphone,
 }
 
 /** Warn before the idle or absolute expiry the server last reported. */

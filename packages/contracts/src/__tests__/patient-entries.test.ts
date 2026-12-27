@@ -91,9 +91,16 @@ describe('a record the patient adds themselves', () => {
     expect(note).toContain('on by default')
     expect(note).toContain('PATIENT_ENTRIES_ENABLED=false')
     expect(note).toContain('every patient-entry route answers 404 NOT_FOUND')
+    expect(note).toContain('every patient-entry route answers exactly as if it were not built (404 NOT_FOUND)')
     expect(note).not.toMatch(/must not send patientEntries until uploads/)
-    // Text only: photos and files are a later step, so patientEntries no longer says uploads are served.
-    expect(note).toContain('photos and files are not served yet')
+  })
+
+  it('says uploads have their own flag, which 0116 alone never sends and which waits for NDPA clearance', () => {
+    const note = findEndpoint('ehr.myPatientEntries')?.note
+    expect(note).toContain('turns on text entries only')
+    expect(note).toContain('a separate signal, which 0116 alone never sends')
+    expect(note).toContain('offers uploads only once the records answer carries patientEntryFiles: true')
+    expect(note).toContain('must not send patientEntryFiles: true until uploads are cleared under the NDPA')
   })
 
   it('names the Save’s refusals the portal says in its own words', () => {

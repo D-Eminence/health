@@ -3,7 +3,7 @@ import {
   type ImportedAttachmentDownload, type ImportedHealthProfile, type ImportedHistoryPage, type ImportedHistorySharing,
   type ImportedHistorySharingChange, type ImportedMedicalRecord,
 } from './importedRecords'
-import { stagingChatQuestion, parseStagingPatientChat, parseStagingChatHistory } from '@hid/contracts'
+import { stagingChatQuestion, parseNovuPatientChat, parseNovuPatientChatHistory, parseNovuPatientChatSource } from '@hid/contracts'
 import {
   HidApiError, isHidApiError, NO_RETRY, uploadPresignedObject,
   type ApiClient, type DownloadResult, type PresignedUpload, type RequestSpec, type RetryPolicy,
@@ -14,7 +14,7 @@ import { endSessionHref } from './sso/handOff'
 import { portalHandsOff } from './sso/singleSignOn'
 import { ACCESS_LOG_PAGE_SIZE, parseAccessLog, type AccessLogPage } from './accessLog'
 import { getEnvironment } from './env'
-import { learnPatientEntriesServed, saysPatientEntriesNotServed } from './patientEntriesServed'
+import { learnPatientEntriesServed, learnPatientEntryFilesServed, saysPatientEntriesNotServed } from './patientEntriesServed'
 import {
   cleanOwnRecord, parsePatientEntries, parsePatientEntriesPage, patientEntriesCursor,
   type OwnRecordInput, type PatientEntriesPage, type PatientEntry,
@@ -22,9 +22,10 @@ import {
 import { startsAsType } from './fileSignature'
 import {
   EDGE_BODY_MAX_BYTES, jsonBodyBytes, parseEmailChangeStarted, parseHealthProfile, parsePhoneChanged, parseProfileDetails,
-  type EmailChangeStarted, type HealthFields, type HealthProfile, type PhoneChanged, type ProfileDetails,
+  type EmailChangeStarted, type HealthFields, type HealthProfile, type HistoryFields, type PhoneChanged, type ProfileDetails,
 } from './profileParity'
 import { photoBody } from './photoImage'
+import { NIN_CHECK_TIMEOUT_MS } from './ninCheck'
 import {
   parseShareInvitations, parseShareProviders,
   type ShareCreated, type ShareInput, type ShareInvitationConfirmed, type ShareInvitationCreated, type ShareInvitationInput,
@@ -230,13 +231,16 @@ const cancelled = () => new HidApiError(0, 'The upload was cancelled.', { code: 
  * `patientEntriesMore` and `patientEntriesNextBefore`), read in place, and what the answer says of whether they are served
  * (patientEntriesServed.ts): the key `patientEntries`, a list, says served; an answer without it (hid-system main, or 0116
  * switched off) says not served, but only while nothing has said otherwise. A key that is not a list is left out and says
- * neither. The cursor is kept only when `patientEntriesMore` is true and it is one the backend issues.
+ * neither. The cursor is kept only when `patientEntriesMore` is true and it is one the backend issues. Apart from that,
+ * `patientEntryFiles: true` says photos and files are taken too (patientEntryFilesServed); any other value of that key
+ * says nothing.
  */
 function readPatientEntries(records: PatientRecords): void {
   const more = records.patientEntriesMore === true
   const cursor = more ? patientEntriesCursor(records.patientEntriesNextBefore) : null
   delete records.patientEntriesMore
   delete records.patientEntriesNextBefore
+  if (records.patientEntryFiles === true) learnPatientEntryFilesServed()
   if (records.patientEntries === undefined) { learnPatientEntriesServed(false); return }
   const entries = parsePatientEntries(records.patientEntries)
   if (!entries) { delete records.patientEntries; return }
@@ -353,6 +357,12 @@ export interface PatientRecords {
   /** Set, as true, only when there are more and `patientEntriesNextBefore` is the cursor of the next page. */
   patientEntriesMore?: boolean
   patientEntriesNextBefore?: string | null
+  /**
+   * PROPOSED (BACKEND-NEEDS.md §1): `true` when the backend takes the photos and files of those records (their upload
+   * link, PUT and confirm). Only exactly `true` turns uploads on in "Add a record" (patientEntryFilesServed); without it
+   * the patient can still add text entries.
+   */
+  patientEntryFiles?: unknown
   encounters: Array<{ id: string; facilityId: string; encounterType: string; status: string; startedAt: string; endedAt: string | null }>
   notes: Array<{ id: string; encounterId: string; facilityId: string; noteType: string; title: string; status: string; revisionNo: number; content: string; signedAt: string | null }>
   vitals: Array<{ id: string; encounterId: string; facilityId: string; recordedAt: string; heightCm: number | null; weightKg: number | null; temperatureC: number | null; pulseBpm: number | null; respiratoryRate: number | null; systolicMmhg: number | null; diastolicMmhg: number | null; oxygenSaturationPercent: number | null; source: string }>
@@ -466,7 +476,37 @@ export interface AccessRequest {
   approvedAt: string | null
   deniedAt: string | null
   deniedReason: string | null
+  /** The purpose of use (hid-system 0104 D5), when Identity sends it: 'healthcare-operations' is records processing. */
+  purpose?: string
+  /**
+   * Who asked (hid-system 0128, identity-api at 4c843270): the requesting staff member's name and their role at the
+   * request's facility (a role code such as `doctor` or `nurse`). Each null when Identity could not read it; both left
+   * out by an Identity before 0128.
+   */
+  requesterName?: string | null
+  requesterRole?: string | null
 }
+
+/**
+ * One of the patient's own appointments (hid-system APPT-1 route 12, 0156), at any facility: no staff id and no booking
+ * basis. Times are ISO UTC; the page shows them in Lagos time.
+ */
+export interface MyAppointment {
+  appointmentId: string
+  facilityName: string
+  clinicName: string | null
+  departmentCode: string
+  clinicianName: string | null
+  startsAt: string
+  endsAt: string
+  lengthMinutes: number
+  visitType: string
+  reason: string | null
+  status: 'booked' | 'checked_in' | 'cancelled' | 'no_show' | string
+}
+export interface MyAppointmentList { items: MyAppointment[]; nextCursor: string | null }
+/** How many appointments "My appointments" reads at a time. */
+export const MY_APPOINTMENTS_PAGE = 20
 
 export interface PatientNotification {
   id: string
@@ -576,6 +616,9 @@ export function parseImportedNotifications(value: unknown): ImportedNotification
   })
 }
 
+/** The most inbox notifications one read lists (GET identity/me/notifications takes a limit of 1 to 100). */
+export const NOTIFICATIONS_LIMIT = 100
+
 /** The most imported notifications one read lists (Identity takes 1 to 100). */
 export const IMPORTED_NOTIFICATIONS_PAGE = 100
 
@@ -648,12 +691,17 @@ export function createPatientApi(sender: ApiClient) {
       return () => { accepted.delete(listener) }
     },
     // Retained Novu backend: real ready/preparing replies, 10 exchanges/30 days,
-    // source reads and a 500-character question. No main-only notice endpoint.
+    // source reads and a 500-character question. No main-only notice endpoint. From hid-system #167 each source
+    // carries the server's origin label; a service before it sends none and the answer shows as before.
     novuChat: async (question: string, signal?: AbortSignal) =>
-      parseStagingPatientChat(await call<unknown>('POST', 'ehr/me/chat',
+      parseNovuPatientChat(await call<unknown>('POST', 'ehr/me/chat',
         { question: stagingChatQuestion(question) }, { signal, timeoutMs: 65_000 })),
     novuChatHistory: async (signal?: AbortSignal) =>
-      parseStagingChatHistory(await call<unknown>('GET', 'ehr/me/chat/history', undefined, { signal })),
+      parseNovuPatientChatHistory(await call<unknown>('GET', 'ehr/me/chat/history', undefined, { signal })),
+    // The source viewer (hid-system #167): only a source the current answer cites, else 404 CHAT_SOURCE_UNAVAILABLE.
+    novuChatSource: async (kind: string, id: string, signal?: AbortSignal) =>
+      parseNovuPatientChatSource(await call<unknown>('GET',
+        `ehr/me/chat/sources/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`, undefined, { signal }), { kind, id }),
     clearNovuChatHistory: async (signal?: AbortSignal): Promise<{ cleared: true }> => {
       const answer = await call<{ cleared?: unknown }>('DELETE', 'ehr/me/chat/history', undefined, { signal })
       if (answer?.cleared !== true) throw new Error('The conversation could not be cleared.')
@@ -735,7 +783,8 @@ export function createPatientApi(sender: ApiClient) {
      * answer 404 NOT_FOUND and nothing is saved. `idempotencyKey` is one per
      * Save, sent again when that Save is retried, so the server answers a retry with the same entry. A body over the edge
      * limit is refused here, before anything is sent. A 201 says the routes are served; a 404 NOT_FOUND that they are not
-     * (patientEntriesServed.ts). Kept as "added by you", never as a clinician's: the records answer lists it under
+     * (patientEntriesServed.ts). Neither says anything of photos and files, which only the records answer's
+     * `patientEntryFiles: true` turns on. Kept as "added by you", never as a clinician's: the records answer lists it under
      * `patientEntries` once read again.
      */
     addOwnRecord: async (entry: OwnRecordInput, idempotencyKey: string, signal?: AbortSignal): Promise<{ id: string }> => {
@@ -824,9 +873,10 @@ export function createPatientApi(sender: ApiClient) {
     // decision 25, and the open read with the link's secret in its address (identity.sharedCard) is no longer called.
     // ADR-063: public, by name and place only. Empty while the facility route is off.
     participatingFacilities: () => call<ParticipatingFacilities>('GET', 'identity/patient-enrollments/participating-facilities'),
+    // The NIN start checks the NIN with QoreID, which can take longer than the client's usual 15 s (ninCheck.ts).
     enrollmentStart: (nin: string, turnstileToken: string, idempotencyKey: string) =>
       call<EnrollmentProgress>('POST', 'identity/patient-enrollments', { nin, turnstileAction: 'patient-enrollment', turnstileToken },
-        { headers: { 'Idempotency-Key': idempotencyKey } }),
+        { headers: { 'Idempotency-Key': idempotencyKey }, timeoutMs: NIN_CHECK_TIMEOUT_MS }),
     // The sign-up without a NIN: the details and the security check; the answer is verify_contact, with a code
     // sent to the email. A fresh Idempotency-Key per attempt. Its code is sent again with enrollmentContact.
     enrollmentSignup: (details: EnrollmentSignupDetails, turnstileToken: string, idempotencyKey: string) =>
@@ -864,8 +914,11 @@ export function createPatientApi(sender: ApiClient) {
       call<{ completed: true }>('POST', 'auth/otp/complete', { challengeId, verificationToken, newPassword, purpose: 'PASSWORD_RESET' }),
     profile: (signal?: AbortSignal) => call<PatientProfile>('GET', 'identity/me', undefined, { signal }),
     // The date of birth is checked against the NIN record; an account made without a NIN has none on its profile.
-    verifyNin: (nin: string, dateOfBirth: string) =>
-      call<PatientNinVerification>('POST', 'identity/me/verification/nin', { nin, dateOfBirth }),
+    // A QoreID check, as the NIN start's (ninCheck.ts). The key is the same for a retry of the same details; Identity
+    // asks QoreID once per NIN whatever it is (hid-system 0137), and reads it once the route takes one.
+    verifyNin: (nin: string, dateOfBirth: string, idempotencyKey: string) =>
+      call<PatientNinVerification>('POST', 'identity/me/verification/nin', { nin, dateOfBirth },
+        { headers: { 'Idempotency-Key': idempotencyKey }, timeoutMs: NIN_CHECK_TIMEOUT_MS }),
     records: async (signal?: AbortSignal) => {
       const value = await call<PatientRecords>('GET', 'ehr/me/records', undefined, { signal })
       // Only the staging branches' answer carries importedRecords; main's does not (it keeps exactly its keys).
@@ -903,12 +956,21 @@ export function createPatientApi(sender: ApiClient) {
     accessRequests: (signal?: AbortSignal) => call<AccessRequest[]>('GET', 'identity/me/access-requests', undefined, { signal }),
     approveAccess: (id: string) => call<unknown>('POST', `identity/access-requests/${encodeURIComponent(id)}/approve`),
     denyAccess: (id: string, reason: string) => call<unknown>('POST', `identity/access-requests/${encodeURIComponent(id)}/deny`, { reason }),
-    notifications: (signal?: AbortSignal) => call<PatientNotification[]>('GET', 'identity/me/notifications', undefined, { signal }),
+    // The newest NOTIFICATIONS_LIMIT, the most Identity lists (RN-11); the page says when the list is full.
+    notifications: (signal?: AbortSignal) => call<PatientNotification[]>('GET', 'identity/me/notifications', undefined, { signal, query: { limit: String(NOTIFICATIONS_LIMIT) } }),
     // Orders a clinician sent to another facility (Novu, P4c): hid-system main, and a Novu before it, answer 404.
     orderRoutes: (signal?: AbortSignal) => call<{ items: PatientOrderRoute[] }>('GET', 'ehr/me/order-routes', undefined, { signal }),
     // Stop, before the receiving facility accepts it: the patient's only action on an order sent elsewhere.
     stopOrderRoute: (route: Pick<PatientOrderRoute, 'id' | 'version'>) => call<{ route: PatientOrderRoute }>('POST',
       `ehr/me/order-routes/${encodeURIComponent(route.id)}/withdraw`, { expectedVersion: route.version }),
+    // "My appointments" (hid-system APPT-1, 0156; read only): the patient's own appointments at every facility. Before it
+    // ehr-api answers 404, and while it is switched off 503 APPOINTMENTS_NOT_AVAILABLE: the page then says so. The menu
+    // asks for one (`limit` 1) to learn whether it is served (useMyAppointmentsProbe). Sent once (NO_RETRY): the client's
+    // read retry counts a 503 as worth trying again, so with appointments switched off every portal load would send it
+    // three times, each logged as an error in ehr-api. A read that fails for another reason offers Try again.
+    myAppointments: (when: 'upcoming' | 'past', cursor?: string | null, signal?: AbortSignal, limit = MY_APPOINTMENTS_PAGE) =>
+      call<MyAppointmentList>('GET', 'ehr/me/appointments', undefined,
+        { signal, retry: NO_RETRY, query: { when, limit: String(limit), ...(cursor ? { cursor } : {}) } }),
     markNotificationRead: (id: string) => call<{ id: string; readAt: string }>('POST', `identity/me/notifications/${encodeURIComponent(id)}/read`),
     /**
      * The bell's count (hid-system 0093; an Identity before it answers 404): unread inbox items and unread imported
@@ -937,7 +999,7 @@ export function createPatientApi(sender: ApiClient) {
     // patient uses now and their HMO, saved against the version read; a stale one is refused with 409 VERSION_CONFLICT.
     profileDetails: async (signal?: AbortSignal): Promise<ProfileDetails> =>
       parseProfileDetails(await call<unknown>('GET', 'identity/me/profile-details', undefined, { signal })),
-    saveProfileDetails: async (input: { hospitalCurrentlyUsing: string | null; hmoName: string | null; expectedVersion: number }): Promise<ProfileDetails> =>
+    saveProfileDetails: async (input: { hospitalCurrentlyUsing: string | null; hmoName: string | null; nhiaNumber?: string | null; residentialAddress?: string | null; expectedVersion: number }): Promise<ProfileDetails> =>
       parseProfileDetails(await call<unknown>('PUT', 'identity/me/profile-details', input)),
     /**
      * The patient's photo as bytes, to be shown through a blob: URL held in memory only (Identity answers it with
@@ -964,7 +1026,7 @@ export function createPatientApi(sender: ApiClient) {
     // What the patient says about their health, apart from clinicians' records; saved against the version read.
     healthProfile: async (signal?: AbortSignal): Promise<HealthProfile> =>
       parseHealthProfile(await call<unknown>('GET', 'ehr/me/health-profile', undefined, { signal })),
-    saveHealthProfile: async (input: HealthFields & { expectedVersion: number }): Promise<HealthProfile> =>
+    saveHealthProfile: async (input: HealthFields & Partial<HistoryFields> & { expectedVersion: number }): Promise<HealthProfile> =>
       parseHealthProfile(await call<unknown>('PUT', 'ehr/me/health-profile', input)),
     setAccessPin: (pin: string) => call<{ configured: true }>('POST', 'identity/me/access-pin', { pin }),
     revokeAccessPin: () => call<{ revoked: true }>('DELETE', 'identity/me/access-pin'),

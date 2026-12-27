@@ -1,3 +1,4 @@
+import { counterPageListed, counterPriceListListed } from '../commerce/page'
 import { Navigate, useLocation } from 'react-router-dom'
 import { CalendarCheck, ClipboardList, FileText, FlaskConical, Plus, SlidersHorizontal, Tags } from 'lucide-react'
 import type { StaffSession } from '../../../staff/api'
@@ -10,7 +11,8 @@ import { useDeptAccess } from '../parts/access'
 import { EndOfDay } from '../commerce/EndOfDay'
 import { PaymentSetup } from '../commerce/PaymentSetup'
 import { PriceList } from '../commerce/PriceList'
-import { pointOfCareShown } from '../commerce/served'
+import { BillingHidden } from '../commerce/BillingHidden'
+import { labCounterShown, pointOfCareShown } from '../commerce/served'
 import { Laboratory } from './Laboratory'
 import { NewRequest } from './NewRequest'
 import { Results } from './Results'
@@ -21,8 +23,10 @@ import { Results } from './Results'
  * one group; in a hospital, the sidebar's one Laboratory item opens them as tabs.
  */
 const GROUP = 'Laboratory'
-// New request, Tests & prices, Till and Settings call point-of-care routes Health ID does not serve yet: they show at the
-// demo facilities only (commerce/served.ts). The work list and Results are today's lab, at every facility.
+// New request calls the lab's walk-in route, which no Health ID release serves yet: the demo facilities only, and its
+// address says so elsewhere. Tests & prices, Till and Settings are BILL-1's: they show where billing answers, and their
+// addresses say why until then (commerce/served.ts, BillingHidden.tsx). The work list and Results are today's lab, at
+// every facility.
 /**
  * The refusal at the Laboratory's entry, Work list and Results for a role that can't read the lab's work. Screens name
  * no permission (the owner's rule), so today's words, which named the one lacking, give way to plain words, chosen by who
@@ -59,24 +63,27 @@ export const laboratoryPage: EhrBluePage = {
   refusal: <LabUnavailable />,
 }
 
-// Every page here is partial, not live. New request, Tests & prices, Till, Settings and the old New walk-in address call
-// point-of-care addresses Health ID does not serve yet (parity report #20); the work list and Results work on Health ID,
-// but checking, releasing and collecting differ from today's page.
+// Every page here is partial, not live. Tests & prices, Till and Settings are patient billing's (hid-system BILL-1): they
+// show where billing answers (commerce/served.ts). New request and the old New walk-in address call the lab's walk-in
+// route, which no Health ID release serves yet (it comes with the lab stream): the demo facilities only. The work list
+// and Results work on Health ID, but checking, releasing and collecting differ from today's page.
 export const labPages: EhrBluePage[] = [
   { path: 'laboratory/new', group: GROUP, label: 'New request', tabOf: 'laboratory', permission: 'lab.walk-in.create', status: 'partial',
-    icon: icon(Plus), element: <NewRequest />, visible: pointOfCareShown },
+    icon: icon(Plus), element: <NewRequest />, visible: labCounterShown },
   { path: 'laboratory/work/*', group: GROUP, label: 'Work list', tabOf: 'laboratory', permission: 'lab.work-item.read', status: 'partial', keepsState: true,
     icon: icon(ClipboardList), element: <Laboratory />, refusal: <LabUnavailable /> },
   { path: 'laboratory/results/*', group: GROUP, label: 'Results', tabOf: 'laboratory', permission: 'lab.work-item.read', status: 'partial', keepsState: true,
     icon: icon(FileText), element: <Results />, refusal: <LabUnavailable /> },
   { path: 'laboratory/tests', group: GROUP, label: 'Tests & prices', tabOf: 'laboratory', permission: 'billing.catalogue.read', status: 'partial',
     icon: icon(Tags), element: <PriceList kinds={['lab_test']} title="Tests & prices" description="The tests you offer and what each costs: cash and each HMO’s price." />,
-    visible: pointOfCareShown },
-  { path: 'laboratory/till', group: GROUP, label: 'Till / End of day', tabOf: 'laboratory', permission: 'billing.shift.own', status: 'partial',
-    icon: icon(CalendarCheck), element: <EndOfDay />, visible: pointOfCareShown },
-  { path: 'laboratory/settings', group: GROUP, label: 'Payment setup', tabOf: 'laboratory', permission: 'billing.settings.manage', status: 'partial',
-    icon: icon(SlidersHorizontal), element: <PaymentSetup />, visible: pointOfCareShown },
+    visible: pointOfCareShown, whyHidden: <BillingHidden label="Tests & prices" />, listed: counterPriceListListed },
+  // Till and payment setup are the facility's, as Finance lists them: where Finance is in the menu they are not repeated
+  // here (commerce/page.tsx). On the Lab site that is a cashier's menu only: the lab's own staff keep these.
+  { path: 'laboratory/till', group: GROUP, label: 'Till / End of day', tabOf: 'laboratory', permission: 'billing.shift.own', status: 'partial', listed: counterPageListed,
+    icon: icon(CalendarCheck), element: <EndOfDay />, visible: pointOfCareShown, whyHidden: <BillingHidden label="Till / End of day" /> },
+  { path: 'laboratory/settings', group: GROUP, label: 'Payment setup', tabOf: 'laboratory', permission: 'billing.settings.manage', status: 'partial', listed: counterPageListed,
+    icon: icon(SlidersHorizontal), element: <PaymentSetup />, visible: pointOfCareShown, whyHidden: <BillingHidden label="Payment setup" /> },
   // The old New walk-in address: never listed and no tab, it opens New request (where New request shows).
   { path: 'laboratory/new-walk-in', group: GROUP, label: 'New request', permission: 'lab.walk-in.create', status: 'partial', listed: () => false,
-    icon: <FlaskConical aria-hidden strokeWidth={1.8} />, element: <Navigate replace to="/provider/laboratory/new" />, visible: pointOfCareShown },
+    icon: <FlaskConical aria-hidden strokeWidth={1.8} />, element: <Navigate replace to="/provider/laboratory/new" />, visible: labCounterShown },
 ]

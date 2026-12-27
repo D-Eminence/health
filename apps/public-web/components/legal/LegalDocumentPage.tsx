@@ -1,7 +1,8 @@
-import { Card, Section, SectionHeader, Wrap } from '@hid/ui'
+import { Card, Section, Wrap } from '@hid/ui'
+import { PageHero } from '@/components/shared/PageParts'
+import { CopyEmail } from '@/components/shared/CopyEmail'
 import { ProviderNav } from '@/components/layout/SiteNav'
 import { SiteFooter } from '@/components/layout/SiteFooter'
-import { BackToTop } from '@/components/shared/BackToTop'
 import { DemoDialog } from '@/components/shared/DemoDialog'
 import { ROUTES } from '@/content/site'
 import { DATA_PROTECTION_OFFICER, type LegalDocument, type LegalNotice, type LegalSection } from '@/content/legal'
@@ -19,11 +20,11 @@ export function LegalDocumentPage({ document }: { document: LegalDocument }) {
     <>
       <ProviderNav />
       <main id="main">
-        <Section labelledBy={`${document.id}-title`}>
+        <PageHero id={`${document.id}-title`} headline={document.title} lede={document.lede} />
+        <Section rhythm="tight">
           <Wrap>
-            <SectionHeader eyebrow="Health ID" id={`${document.id}-title`} title={document.title} lede={document.lede} as="h1" />
             {document.notice && <Notice id={`${document.id}-notice`} notice={document.notice} />}
-            <ol className="mx-auto mt-12 flex max-w-[760px] flex-col gap-8">
+            <ol className="mx-auto mt-4 flex max-w-[760px] flex-col gap-8">
               {document.sections.map((section, index) => (
                 <li key={section.title} aria-labelledby={`${document.id}-${index + 1}`}>
                   <h2 id={`${document.id}-${index + 1}`} className="text-[18px] font-semibold text-ink">{index + 1}. {section.title}</h2>
@@ -38,7 +39,6 @@ export function LegalDocumentPage({ document }: { document: LegalDocument }) {
         </Section>
       </main>
       <SiteFooter />
-      <BackToTop />
       <DemoDialog />
     </>
   )
@@ -77,7 +77,7 @@ function Notice({ id, notice }: { id: string; notice: LegalNotice }) {
           <h3 id={`${id}-contact`} className="text-[16px] font-semibold text-ink">{notice.contact.title}</h3>
           {first && <p className="mt-3 text-[15px]/relaxed text-muted">{first}</p>}
           <ul className="mt-3 list-disc space-y-1.5 pl-6 text-[15px]/relaxed text-muted">
-            <li>Email: <a href={`mailto:${dpo.email}`} className="font-semibold text-brand">{dpo.email}</a></li>
+            <li>Email: <CopyEmail email={dpo.email} /></li>
             <li>Phone: <a href={`tel:${dpo.phone}`} className="font-semibold text-brand">{dpo.phone}</a></li>
           </ul>
           {rest.map(paragraph => <p key={paragraph} className="mt-3 text-[15px]/relaxed text-muted">{paragraph}</p>)}
