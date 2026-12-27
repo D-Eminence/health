@@ -39,8 +39,8 @@ export type EndpointAuth = { readonly kind: 'public' | 'authenticated' }
  * campaign staff reads (hid-system#222, migration 0111); and Migrate learning's
  * "Reading quality" counts, Session B's per-facility OCR quality summary, on a
  * hid-system branch and not on main yet; and "Discussed with the patient" on
- * held lab results (hid-system #177, migration 0107, draft): callers treat a 404
- * as "not available yet" and show nothing.
+ * held lab results (hid-system #404, migration 0179, not live): callers treat a
+ * 404 as "not available yet" and show nothing.
  */
 export type ContractStatus = 'surface-verified' | 'proposed'
 export interface EndpointDescriptor {
@@ -1303,14 +1303,17 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   r('lab.resultHistory','lab','/api/v1/lab/results/:resultId/history',G,false,one('GET','lab.result.released.read')),
   // hid-system #51: the released results of the Lab work item accepted from one EHR lab request.
   r('lab.releasedResultsForOrder','lab','/api/v1/lab/ehr-orders/:sourceEhrOrderId/released-results',G,false,one('GET','lab.result.released.read')),
-  // "Discussed with the patient" (hid-system #177, migration 0107, draft; 404 until served): a doctor or clinician with
-  // write access marks a released sensitive or critical result as discussed, one result version at a time, or withdraws
-  // the mark with a reason. Direct care only (X-Purpose-Of-Use), facility scoped; both commands need an Idempotency-Key.
+  // "Discussed with the patient" (hid-system #404, migration 0179, not live; it replaces #177. 404 until served, and the
+  // list 503 LAB_SERVICE_UNAVAILABLE before 0179 is applied): a doctor or clinician with write access marks a released
+  // sensitive or critical result as discussed, one result version at a time, or withdraws the mark with a reason. Direct
+  // care only (X-Purpose-Of-Use), facility scoped; both commands need an Idempotency-Key.
   proposed(r('lab.resultDiscussions','lab','/api/v1/lab/patients/:patientId/result-discussions',G,false,
     one('GET','lab.result.released.read'),
-    'Answers { results: [{ resultId, resultVersion, test: { codeSystem, code, name }, releasedAt, gate: { sensitive, '
-    + 'critical }, finishedVisit, discussion: null | { state: discussed | withdrawn, eventNo, at, byMembershipId, '
-    + 'reasonCode }, visibleToPatient }], truncated }: gated results only, newest first, at most 500.')),
+    'Query cursor (the page before\'s nextCursor) and limit (1 to 100, 50 when omitted). Answers { results: [{ resultId, '
+    + 'resultVersion, test: { codeSystem, code, name }, releasedAt, gate: { sensitive, critical }, finishedVisit, '
+    + 'discussion: null | { state: discussed | withdrawn, eventNo, at, actorKind: staff | system, byMembershipId, '
+    + 'bySystem, reasonCode }, visibleToPatient }], nextCursor }: gated results only, newest first. A page may be short or '
+    + 'empty while nextCursor is set: follow it until it is null. A system event (0179\'s owner-signed undo) names no member.')),
   proposed(r('lab.resultDiscussion','lab','/api/v1/lab/patients/:patientId/results/:resultId/discussion',P,false,
     one('POST','lab.result.discuss'),
     'Body { resultVersion }; 201 { resultId, resultVersion, state: discussed, eventNo, discussedAt, visibleToPatient, '

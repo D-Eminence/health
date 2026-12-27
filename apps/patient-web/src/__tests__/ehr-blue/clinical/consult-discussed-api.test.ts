@@ -5,13 +5,14 @@ vi.mock('../../../staff/env', () => ({ getEnvironment: () => ({ apiBaseUrl: 'htt
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules() })
 
 /**
- * "Discussed with the patient"'s three lab-api routes (hid-system #177) on the staff portal's registered HTTP client:
+ * "Discussed with the patient"'s three lab-api routes (hid-system #404) on the staff portal's registered HTTP client:
  * the paths, headers and bodies lab-api reads, and a 404 or 403 on the list read as "not offered". Fictional ids.
  */
 const FACILITY = 'f0000000-0000-4000-8000-000000000001'
 const PATIENT = 'a0000000-0000-4000-8000-000000000001'
 const RESULT = 'b0000000-0000-4000-8000-000000000002'
 const KEY = 'd0000000-0000-4000-8000-000000000003'
+const CURSOR = 'e0000000-0000-4000-8000-000000000004'
 
 function stubFetch(status: number, body: unknown) {
   const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
@@ -19,6 +20,22 @@ function stubFetch(status: number, body: unknown) {
   vi.stubGlobal('fetch', fetch)
   return fetch
 }
+
+/** A fetch that answers each call with the next of `answers`, the last one for every call after it. */
+function stubFetches(...answers: readonly (readonly [number, unknown])[]) {
+  let call = 0
+  const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => {
+    const [status, body] = answers[Math.min(call, answers.length - 1)]!
+    call += 1
+    return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': status < 400 ? 'application/json' : 'application/problem+json' } })
+  })
+  vi.stubGlobal('fetch', fetch)
+  return fetch
+}
+
+const item = (resultId: string) => ({ resultId, resultVersion: 1, test: { codeSystem: null, code: null, name: 'Sample' },
+  releasedAt: '2026-11-03T10:00:00.000Z', gate: { sensitive: true, critical: false }, finishedVisit: true, discussion: null, visibleToPatient: false })
+const queries = (fetch: ReturnType<typeof stubFetches>) => fetch.mock.calls.map(([url]) => Object.fromEntries(new URL(String(url)).searchParams))
 
 async function discussedApi() {
   const { setStaffSessionReady } = await import('../../../staff/session')
@@ -38,7 +55,7 @@ describe('the result-discussion routes', () => {
   it('reads the patient’s held results under direct care at the facility', async () => {
     const fetch = stubFetch(200, { results: [{ resultId: RESULT, resultVersion: 2, test: { codeSystem: null, code: null, name: 'Sample' },
       releasedAt: '2026-11-03T10:00:00.000Z', gate: { sensitive: true, critical: false }, finishedVisit: true, discussion: null,
-      visibleToPatient: false }], truncated: false })
+      visibleToPatient: false }], nextCursor: null })
     const answer = await (await discussedApi()).list(FACILITY, PATIENT)
     expect(answer?.results.get(RESULT)).toMatchObject({ resultVersion: 2, discussion: null, visibleToPatient: false })
     const request = sent(fetch)
@@ -46,6 +63,33 @@ describe('the result-discussion routes', () => {
     expect(request.path).toBe(`/api/v1/lab/patients/${PATIENT}/result-discussions`)
     expect(request.headers.get('X-Facility-ID')).toBe(FACILITY)
     expect(request.headers.get('X-Purpose-Of-Use')).toBe('direct-care')
+    expect(queries(fetch)).toEqual([{ limit: '100' }])
+  })
+
+  it('follows nextCursor to the end of the list, past a page that holds none of the held results', async () => {
+    const next = 'e0000000-0000-4000-8000-000000000005'
+    const fetch = stubFetches([200, { results: [item('result-1')], nextCursor: CURSOR }], [200, { results: [], nextCursor: next }],
+      [200, { results: [item('result-2')], nextCursor: null }])
+    const answer = await (await discussedApi()).list(FACILITY, PATIENT)
+    expect([...answer!.results.keys()]).toEqual(['result-1', 'result-2'])
+    expect(answer!.nextCursor).toBeNull()
+    expect(queries(fetch)).toEqual([{ limit: '100' }, { limit: '100', cursor: CURSOR }, { limit: '100', cursor: next }])
+  })
+
+  it('stops after 40 pages when the list never ends', async () => {
+    const fetch = stubFetches([200, { results: [item('result-1')], nextCursor: CURSOR }])
+    const answer = await (await discussedApi()).list(FACILITY, PATIENT)
+    expect(fetch).toHaveBeenCalledTimes(40)
+    expect(answer!.nextCursor).toBe(CURSOR)
+  })
+
+  it('answers no list when a later page is refused or is not that shape, so nothing is offered from half a list', async () => {
+    stubFetches([200, { results: [item('result-1')], nextCursor: CURSOR }], [403, problem(403, 'PATIENT_ACCESS_DENIED')])
+    await expect((await discussedApi()).list(FACILITY, PATIENT)).resolves.toBeNull()
+    vi.unstubAllGlobals()
+    vi.resetModules()
+    stubFetches([200, { results: [item('result-1')], nextCursor: CURSOR }], [200, { items: [] }])
+    await expect((await discussedApi()).list(FACILITY, PATIENT)).resolves.toBeNull()
   })
 
   it.each([

@@ -6,15 +6,15 @@ import { ConfirmAction } from '../../parts/Detail'
 import { formatDate } from '../../parts/format'
 import { ErrorBox } from '../../parts/Notices'
 import {
-  afterAnswer, DISCUSSED_WORDS as WORDS, discussedProblem, isHeld, mayMarkDiscussed, WITHDRAW_REASON_MAX, WITHDRAW_REASON_MIN,
-  WITHDRAWAL_REASONS, type DiscussionAnswer, type DiscussionItem, type DiscussionList, type WithdrawalReasonCode,
+  afterAnswer, DISCUSSED_WORDS as WORDS, discussedProblem, isHeld, mayMarkDiscussed, reasonLength, WITHDRAW_REASON_MAX,
+  WITHDRAW_REASON_MIN, WITHDRAWAL_REASONS, type DiscussionAnswer, type DiscussionItem, type DiscussionList, type WithdrawalReasonCode,
 } from './discussed'
 import { discussedApi } from './discussedApi'
 
 type Focus = 'mark' | 'withdraw' | 'reasonCode' | 'reason' | null
 
 /**
- * The patient's held results and their marks (hid-system #177), read for a member who may mark only, and again with
+ * The patient's held results and their marks (hid-system #404), read for a member who may mark only, and again with
  * every read of the results (`revision`). Null while unread, and for good when the routes are not served (404), the
  * member may not read them (403) or the read fails: nothing is then shown.
  */
@@ -116,7 +116,7 @@ export function DiscussedWithPatient({ chart, result, item: given, onReadAgain, 
   }
   const askWithdraw = () => {
     if (busy) return
-    const length = reason.trim().length
+    const length = reasonLength(reason)
     const codeProblem = reasonCode ? '' : WORDS.reasonCodeMissing
     const reasonProblem = length < WITHDRAW_REASON_MIN ? WORDS.reasonShort : length > WITHDRAW_REASON_MAX ? WORDS.reasonLong : ''
     setCodeError(codeProblem)
@@ -152,7 +152,7 @@ export function DiscussedWithPatient({ chart, result, item: given, onReadAgain, 
                 </EhrSelect>
               </EhrField>
               <EhrField label={WORDS.reason} error={reasonError || undefined}>
-                <EhrTextarea ref={reasonRef} value={reason} rows={2} maxLength={WITHDRAW_REASON_MAX} onChange={event => setReason(event.target.value)} />
+                <EhrTextarea ref={reasonRef} value={reason} rows={2} onChange={event => setReason(event.target.value)} />
               </EhrField>
               <p>
                 <EhrButton ref={withdrawRef} variant="danger" size="sm" busy={busy} aria-describedby={describedBy} onClick={askWithdraw}>{WORDS.withdrawConfirm}</EhrButton>
@@ -169,14 +169,15 @@ export function DiscussedWithPatient({ chart, result, item: given, onReadAgain, 
         </>
       ) : (
         <>
-          {item.discussion?.state === 'withdrawn' ? <p className="hid-ehr-clinical-orders-muted">{WORDS.withdrawnOn(at, item.discussion.reasonCode)}</p> : null}
+          {item.discussion?.state === 'withdrawn' ? <p className="hid-ehr-clinical-orders-muted">{WORDS.withdrawnOn(at, item.discussion)}</p> : null}
           <p>
             <EhrButton ref={markRef} variant="secondary" size="sm" busy={busy} aria-describedby={describedBy} onClick={() => { if (!busy) setAsking('mark') }}>{WORDS.mark}</EhrButton>
           </p>
         </>
       )}
       {error ? <ErrorBox>{error}</ErrorBox> : null}
-      <ConfirmAction open={asking === 'mark'} label={WORDS.mark} description={WORDS.markBody} onConfirm={mark} onCancel={() => setAsking(null)} />
+      <ConfirmAction open={asking === 'mark'} label={WORDS.mark} description={item.finishedVisit ? WORDS.markBody : WORDS.markBodyVisitOpen}
+        onConfirm={mark} onCancel={() => setAsking(null)} />
       <ConfirmAction open={asking === 'withdraw'} label={WORDS.withdrawConfirm} description={WORDS.withdrawBody} onConfirm={withdraw} onCancel={() => setAsking(null)} />
     </div>
   )

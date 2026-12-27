@@ -126,7 +126,7 @@ describe('c4b5445 route registry', () => {
     expect(() => assertRegisteredBrowserRequest('POST', path)).toThrow(BrowserRouteError)
   })
 
-  it('registers "Discussed with the patient" on held Lab results, proposed until served (hid-system #177)', () => {
+  it('registers "Discussed with the patient" on held Lab results, proposed until served (hid-system #404)', () => {
     expect(findEndpoint('lab.resultDiscussions')).toMatchObject({ path: '/api/v1/lab/patients/:patientId/result-discussions',
       methods: ['GET'], permissions: { GET: ['lab.result.released.read'] }, status: 'proposed' })
     expect(findEndpoint('lab.resultDiscussion')).toMatchObject({ path: '/api/v1/lab/patients/:patientId/results/:resultId/discussion',

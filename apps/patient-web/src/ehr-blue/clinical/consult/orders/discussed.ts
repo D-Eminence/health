@@ -4,18 +4,21 @@ import type { Chart } from '../../parts/chart'
 /*
  * "Discussed with the patient" (owner Q24, 4 Nov): a doctor or clinician with write access marks a released sensitive
  * or critical lab result as discussed, so the patient's chat may then use it, or withdraws that mark with a reason.
- * Session B's server is hid-system #177 (lab-api, migration 0107, draft); the shapes below are read from its code
- * (result-discussions.service.ts, dto/result-discussion.dto.ts):
- *   - GET  /api/v1/lab/patients/:patientId/result-discussions: the patient's gated results, each at its last released
- *     version, with the latest mark on that version (`discussion`);
+ * The server is hid-system #404 (lab-api, migration 0179, not live; it replaces #177); the shapes below are read from
+ * its code (result-discussions.service.ts, dto/result-discussion.dto.ts) and its contract (docs/INTERFACE_CONTRACT.md,
+ * "0179."):
+ *   - GET  /api/v1/lab/patients/:patientId/result-discussions?cursor=&limit=: the patient's gated results, each at its
+ *     last released version, with the latest mark on that version (`discussion`), a page at a time. A page can be short,
+ *     or empty, while `nextCursor` is set: only a null `nextCursor` ends the list;
  *   - POST .../results/:resultId/discussion, body { resultVersion }, with an Idempotency-Key;
  *   - POST .../results/:resultId/discussion/withdrawal, body { resultVersion, reasonCode, reason }, with an
  *     Idempotency-Key.
  * A mark covers one result version: a corrected result released again is held again until it is discussed.
- * Until a backend serves the routes (a 404), or for a member who may not read them (403), nothing at all is shown.
+ * Until a backend serves the routes (a 404, or a 503 before its migration), or for a member who may not read them (403),
+ * nothing at all is shown.
  */
 
-/** The permission to mark or withdraw (doctor and clinician, hid-system 0107). */
+/** The permission to mark or withdraw (doctor and clinician, hid-system 0179). */
 export const DISCUSSED_PERMISSION = 'lab.result.discuss'
 
 /** Why a mark is withdrawn (lab-api WITHDRAWAL_REASON_CODES), each in plain words. */
@@ -32,16 +35,28 @@ export function reasonWords(code: string | null | undefined): string {
   return WITHDRAWAL_REASONS.find(reason => reason.code === code)?.words ?? 'Another reason'
 }
 
-/** The reason's length the server takes, trimmed (lab-api WithdrawResultDiscussionDto). */
+/** The reason's length the server takes, trimmed (lab-api WithdrawResultDiscussionDto), in characters (reasonLength). */
 export const WITHDRAW_REASON_MIN = 8
 export const WITHDRAW_REASON_MAX = 500
+
+/** A reason's length as the server counts it: the trimmed text's code points, so an emoji is one character, not two. */
+export function reasonLength(reason: string): number {
+  return [...reason.trim()].length
+}
 
 /** The latest mark on the result's last released version. */
 export interface Discussion {
   readonly state: 'discussed' | 'withdrawn'
   readonly eventNo: number
   readonly at: string
-  readonly byMembershipId: string
+  /**
+   * Who wrote it: a clinician ('staff', named by membership), or Health ID itself ('system': the owner-signed undo of
+   * 0179, always a withdrawal, which names no member). Its own words (`bySystem`) name a migration, so the screen says
+   * who withdrew the mark in plain words instead.
+   */
+  readonly actorKind: 'staff' | 'system'
+  /** Null for a 'system' event, and for one just made here (the answer names no member). */
+  readonly byMembershipId: string | null
   /** Only for a withdrawal. */
   readonly reasonCode: string | null
 }
@@ -56,9 +71,11 @@ export interface DiscussionItem {
   readonly visibleToPatient: boolean
 }
 
+/** One page of the list, or every page read so far (discussedApi.list). */
 export interface DiscussionList {
   readonly results: ReadonlyMap<string, DiscussionItem>
-  readonly truncated: boolean
+  /** The next page's cursor, whatever this page held; null at the end of the list. */
+  readonly nextCursor: string | null
 }
 
 /** The answer to a mark or a withdrawal. */
@@ -79,9 +96,13 @@ const isVersion = (value: unknown): value is number => typeof value === 'number'
 function readDiscussion(value: unknown): Discussion | null | undefined {
   if (value === null) return null
   if (!isObject(value)) return undefined
-  const { state, eventNo, at, byMembershipId, reasonCode } = value
-  if ((state !== 'discussed' && state !== 'withdrawn') || typeof eventNo !== 'number' || !isText(at) || !isText(byMembershipId)) return undefined
-  return { state, eventNo, at, byMembershipId, reasonCode: state === 'withdrawn' && isText(reasonCode) ? reasonCode : null }
+  const { state, eventNo, at, actorKind, byMembershipId, reasonCode } = value
+  if ((state !== 'discussed' && state !== 'withdrawn') || typeof eventNo !== 'number' || !isText(at)) return undefined
+  const given = { state, eventNo, at, reasonCode: state === 'withdrawn' && isText(reasonCode) ? reasonCode : null } as const
+  if (actorKind === 'staff' && isText(byMembershipId)) return { ...given, actorKind, byMembershipId }
+  // The undo only withdraws: a mark that names no member is not that shape.
+  if (actorKind === 'system' && state === 'withdrawn') return { ...given, actorKind, byMembershipId: null }
+  return undefined
 }
 
 function readItem(value: unknown): DiscussionItem | null {
@@ -95,7 +116,7 @@ function readItem(value: unknown): DiscussionItem | null {
     discussion, visibleToPatient: value.visibleToPatient }
 }
 
-/** The list's answer; null when it is not that shape (nothing is then shown). A malformed row is left out. */
+/** One page of the list; null when it is not that shape (nothing is then shown). A malformed row is left out. */
 export function readDiscussionList(value: unknown): DiscussionList | null {
   if (!isObject(value) || !Array.isArray(value.results)) return null
   const results = new Map<string, DiscussionItem>()
@@ -103,7 +124,7 @@ export function readDiscussionList(value: unknown): DiscussionList | null {
     const item = readItem(row)
     if (item) results.set(item.resultId, item)
   }
-  return { results, truncated: value.truncated === true }
+  return { results, nextCursor: isText(value.nextCursor) ? value.nextCursor : null }
 }
 
 /** A mark's or a withdrawal's answer; null when it is not that shape (the results are then read again). */
@@ -125,7 +146,8 @@ export function readDiscussionAnswer(value: unknown): DiscussionAnswer | null {
 export function afterAnswer(item: DiscussionItem, answer: DiscussionAnswer, reasonCode: string | null): DiscussionItem {
   // The answer names no member; the list read next names the one who made the change.
   return { ...item, visibleToPatient: answer.visibleToPatient,
-    discussion: { state: answer.state, eventNo: answer.eventNo, at: answer.at, byMembershipId: '', reasonCode: answer.state === 'withdrawn' ? reasonCode : null } }
+    discussion: { state: answer.state, eventNo: answer.eventNo, at: answer.at, actorKind: 'staff', byMembershipId: null,
+      reasonCode: answer.state === 'withdrawn' ? reasonCode : null } }
 }
 
 /** Held back from the patient's chat: a sensitive or critical result the patient does not see. */
@@ -144,6 +166,7 @@ export function mayMarkDiscussed(chart: Chart | undefined): boolean {
 export const DISCUSSED_WORDS = {
   mark: 'Discussed with the patient',
   markBody: 'The patient\'s chat can then use this result.',
+  markBodyVisitOpen: 'The patient\'s chat can use this result once the visit is finished.',
   markFailed: 'The result could not be marked as discussed. Try again.',
   withdraw: 'Withdraw',
   withdrawConfirm: 'Withdraw the mark',
@@ -157,7 +180,8 @@ export const DISCUSSED_WORDS = {
   reasonLong: `Keep the reason to ${WITHDRAW_REASON_MAX} characters or fewer.`,
   discussedOn: (date: string) => date ? `Discussed with the patient on ${date}` : 'Discussed with the patient',
   visitOpen: 'The patient\'s chat will use it once the visit is finished.',
-  withdrawnOn: (date: string, code: string | null) => `Mark withdrawn${date ? ` on ${date}` : ''}: ${reasonWords(code).toLowerCase()}.`,
+  withdrawnOn: (date: string, discussion: Pick<Discussion, 'actorKind' | 'reasonCode'>) => `Mark withdrawn${date ? ` on ${date}` : ''}${
+    discussion.actorKind === 'system' ? ' by Health ID, not by a clinician' : `: ${reasonWords(discussion.reasonCode).toLowerCase()}`}.`,
 } as const
 
 /** A refused mark or withdrawal in plain words: never the server's own text or code. */
@@ -166,7 +190,7 @@ export function discussedProblem(caught: unknown, fallback: string): string {
   if (caught.status === 403) {
     return caught.code === 'PATIENT_ACCESS_DENIED'
       ? 'Your access to this patient does not let you change this. Open the patient again, or ask for write access.'
-      : 'You do not have permission to mark results as discussed with the patient.'
+      : 'Your account cannot mark results as discussed with the patient here.'
   }
   if (caught.status === 409) {
     switch (caught.code) {

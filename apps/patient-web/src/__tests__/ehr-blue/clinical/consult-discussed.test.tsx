@@ -5,12 +5,12 @@ import type { LabOrderReleasedResults, LabResult } from '../../../staff/api'
 import type { Chart } from '../../../ehr-blue/clinical/parts/chart'
 import { ReleasedResults } from '../../../ehr-blue/clinical/consult/orders/Results'
 import {
-  DISCUSSED_PERMISSION, WITHDRAWAL_REASONS, discussedProblem, readDiscussionAnswer, readDiscussionList, reasonWords,
+  DISCUSSED_PERMISSION, WITHDRAWAL_REASONS, discussedProblem, readDiscussionAnswer, readDiscussionList, reasonLength, reasonWords,
 } from '../../../ehr-blue/clinical/consult/orders/discussed'
 import { FACILITY_ID, FACILITY_NAME, PATIENT_ID, activePatient } from './harness'
 
 /**
- * "Discussed with the patient" under a consultation's released lab results (owner Q24), over hid-system #177's lab-api
+ * "Discussed with the patient" under a consultation's released lab results (owner Q24), over hid-system #404's lab-api
  * routes (the calls are faked here; consult-discussed-api.test.ts covers the requests). Everything is fictional.
  */
 
@@ -48,15 +48,19 @@ const CORRECTED = {
     enteredAt: '2026-11-03T09:00:00.000Z', releasedAt: '2026-11-03T10:00:00.000Z', correctionReason: version === 2 ? 'Repeat test' : null })),
 }
 
-/** One row of lab-api's list, as hid-system #177 answers it. */
+/** One row of lab-api's list, as hid-system #404 answers it. */
 function row(overrides: Record<string, unknown> = {}) {
   return { resultId: 'result-1', resultVersion: 1, test: { codeSystem: 'LOINC', code: '00000-0', name: 'Sample screening test' },
     releasedAt: '2026-11-03T10:00:00.000Z', gate: { sensitive: true, critical: false }, finishedVisit: true, discussion: null,
     visibleToPatient: false, ...overrides }
 }
-const DISCUSSION = { state: 'discussed', eventNo: 1, at: '2026-11-04T09:30:00.000Z', byMembershipId: 'membership-1', reasonCode: null }
+const DISCUSSION = { state: 'discussed', eventNo: 1, at: '2026-11-04T09:30:00.000Z', actorKind: 'staff', byMembershipId: 'membership-1', bySystem: null,
+  reasonCode: null }
+/** A withdrawal the owner-signed undo wrote (0179): no member, and its own words, which name a migration. */
+const UNDONE = { state: 'withdrawn', eventNo: 2, at: '2026-11-04T09:30:00.000Z', actorKind: 'system', byMembershipId: null,
+  bySystem: 'Withdrawn by the owner-signed undo of 0179', reasonCode: 'other' }
 const DISCUSSED = { discussion: DISCUSSION, visibleToPatient: true }
-const list = (...rows: unknown[]) => readDiscussionList({ results: rows, truncated: false })
+const list = (...rows: unknown[]) => readDiscussionList({ results: rows, nextCursor: null })
 const marked = (resultVersion = 1) => readDiscussionAnswer({ resultId: 'result-1', resultVersion, state: 'discussed', eventNo: 1,
   discussedAt: '2026-11-04T09:30:00.000Z', visibleToPatient: true, replayed: false })
 const withdrawn = (resultVersion = 1) => readDiscussionAnswer({ resultId: 'result-1', resultVersion, state: 'withdrawn', eventNo: 2,
@@ -101,18 +105,29 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
-describe('the shapes of hid-system #177', () => {
+describe('the shapes of hid-system #404', () => {
   it('reads the list’s rows, leaving out a malformed one, and nothing from another shape', () => {
     const read = list(row(), row({ resultId: 'result-2', discussion: { ...DISCUSSION, state: 'withdrawn', reasonCode: 'wrong_patient' } }),
-      row({ resultId: 'result-3', gate: null }), row({ resultId: 'result-4', resultVersion: 0 }), row({ resultId: 'result-5', discussion: { state: 'maybe' } }))
-    expect([...read!.results.keys()]).toEqual(['result-1', 'result-2'])
-    expect(read!.results.get('result-2')!.discussion).toEqual({ state: 'withdrawn', eventNo: 1, at: DISCUSSION.at, byMembershipId: 'membership-1',
-      reasonCode: 'wrong_patient' })
+      row({ resultId: 'result-3', gate: null }), row({ resultId: 'result-4', resultVersion: 0 }), row({ resultId: 'result-5', discussion: { state: 'maybe' } }),
+      row({ resultId: 'result-6', discussion: { ...DISCUSSION, actorKind: 'other' } }), row({ resultId: 'result-7', discussion: { ...DISCUSSION, byMembershipId: null } }),
+      row({ resultId: 'result-8', discussion: { ...UNDONE, state: 'discussed' } }), row({ resultId: 'result-9', discussion: UNDONE }))
+    expect([...read!.results.keys()]).toEqual(['result-1', 'result-2', 'result-9'])
+    expect(read!.results.get('result-2')!.discussion).toEqual({ state: 'withdrawn', eventNo: 1, at: DISCUSSION.at, actorKind: 'staff',
+      byMembershipId: 'membership-1', reasonCode: 'wrong_patient' })
+    expect(read!.results.get('result-9')!.discussion).toEqual({ state: 'withdrawn', eventNo: 2, at: UNDONE.at, actorKind: 'system',
+      byMembershipId: null, reasonCode: 'other' })
+    expect(read!.nextCursor).toBeNull()
+    expect(readDiscussionList({ results: [], nextCursor: 'cursor-1' })).toEqual({ results: new Map(), nextCursor: 'cursor-1' })
     expect(readDiscussionList({ items: [] })).toBeNull()
     expect(readDiscussionList(null)).toBeNull()
     expect(marked()).toMatchObject({ state: 'discussed', at: '2026-11-04T09:30:00.000Z', visibleToPatient: true })
     expect(withdrawn()).toMatchObject({ state: 'withdrawn', at: '2026-11-04T11:00:00.000Z', visibleToPatient: false })
     expect(readDiscussionAnswer({ resultId: 'result-1', resultVersion: 1, state: 'discussed', eventNo: 1, visibleToPatient: true })).toBeNull()
+  })
+
+  it('counts a reason as the server does: the trimmed text, an emoji as one character', () => {
+    expect(reasonLength('  Mistake ')).toBe(7)
+    expect(reasonLength('\u{1F642}'.repeat(8))).toBe(8)
   })
 
   it('says each withdrawal reason code in plain words, never the code', () => {
@@ -127,7 +142,7 @@ describe('the shapes of hid-system #177', () => {
 
   it('says a refusal in plain words: 403, 409 for a stale version, and the rest', () => {
     const refused = (status: number, code: string) => discussedProblem(new HidApiError(status, code, { code }), 'Fallback.')
-    expect(refused(403, 'PERMISSION_DENIED')).toBe('You do not have permission to mark results as discussed with the patient.')
+    expect(refused(403, 'PERMISSION_DENIED')).toBe('Your account cannot mark results as discussed with the patient here.')
     expect(refused(403, 'PATIENT_ACCESS_DENIED')).toBe('Your access to this patient does not let you change this. Open the patient again, or ask for write access.')
     expect(refused(409, 'RESULT_VERSION_CHANGED')).toBe('This result has a newer version. Refresh the results and check it before you try again.')
     expect(refused(409, 'RESULT_NOT_RELEASED')).toBe('This version of the result is not released. Refresh the results.')
@@ -223,6 +238,14 @@ describe('Discussed with the patient', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Withdraw' }))
   })
 
+  it('says, before a mark on a visit still open, that the chat waits for the visit to finish', async () => {
+    await show([result()], list(row({ finishedVisit: false })))
+    fireEvent.click(screen.getByRole('button', { name: MARK }))
+    const dialog = screen.getByRole('alertdialog')
+    expect(within(dialog).getByText('The patient\'s chat can use this result once the visit is finished.')).toBeTruthy()
+    expect(within(dialog).queryByText('The patient\'s chat can then use this result.')).toBeNull()
+  })
+
   it('sends a new Idempotency-Key for each mark asked for', async () => {
     await show([result()], list(row()))
     calls.mark.mockRejectedValue(new Error('network down'))
@@ -254,6 +277,13 @@ describe('Discussed with the patient', () => {
       expect(screen.getByRole('button', { name: MARK })).toBeTruthy()
     })
 
+  it('says Health ID withdrew a mark the undo withdrew, never the server\'s own words, and offers the mark again', async () => {
+    await show([result()], list(row({ discussion: UNDONE })))
+    expect(screen.getByText('Mark withdrawn on 4 Nov 2026 by Health ID, not by a clinician.')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/0179|undo/i)
+    expect(screen.getByRole('button', { name: MARK })).toBeTruthy()
+  })
+
   it('does nothing when the confirm is cancelled', async () => {
     await show([result()], list(row()))
     fireEvent.click(screen.getByRole('button', { name: MARK }))
@@ -263,7 +293,7 @@ describe('Discussed with the patient', () => {
   })
 
   it.each([
-    [new HidApiError(403, 'Forbidden', { code: 'PERMISSION_DENIED' }), 'You do not have permission to mark results as discussed with the patient.'],
+    [new HidApiError(403, 'Forbidden', { code: 'PERMISSION_DENIED' }), 'Your account cannot mark results as discussed with the patient here.'],
     [new HidApiError(409, 'Conflict', { code: 'RESULT_VERSION_CHANGED' }), 'This result has a newer version. Refresh the results and check it before you try again.'],
     [new HidApiError(500, 'Internal', { code: 'LAB_SERVICE_UNAVAILABLE' }), 'The result could not be marked as discussed. Try again.'],
   ])('says a refused mark in plain words and keeps the button, with focus (%s)', async (refusal, words) => {
@@ -330,6 +360,26 @@ describe('Discussed with the patient', () => {
     expect(document.activeElement).toBe(mark)
     expect(screen.getByText('Mark withdrawn on 4 Nov 2026: marked by mistake.')).toBeTruthy()
     expect(screen.queryByText(ON_DATE)).toBeNull()
+  })
+
+  it('counts the withdrawal reason in characters, not UTF-16 units: 7 emoji are too few, 501 letters too many, 500 emoji are sent', async () => {
+    await show([result()], list(row(DISCUSSED)))
+    calls.withdraw.mockResolvedValue(withdrawn())
+    openWithdraw('other', '\u{1F642}'.repeat(7))
+    expect(screen.getByText('Give a reason of at least 8 characters.')).toBeTruthy()
+    const reason = screen.getByLabelText('Reason for withdrawing') as HTMLTextAreaElement
+    // The box itself stops nothing early (a browser's maxlength counts UTF-16 units); the message says the limit.
+    expect(reason.hasAttribute('maxlength')).toBe(false)
+    fireEvent.change(reason, { target: { value: 'a'.repeat(501) } })
+    fireEvent.click(screen.getByRole('button', { name: 'Withdraw the mark' }))
+    expect(screen.getByText('Keep the reason to 500 characters or fewer.')).toBeTruthy()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    fireEvent.change(reason, { target: { value: '\u{1F642}'.repeat(500) } })
+    fireEvent.click(screen.getByRole('button', { name: 'Withdraw the mark' }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Withdraw the mark' }))
+    await waitFor(() => expect(calls.withdraw).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, 'result-1', 1, 'other',
+      '\u{1F642}'.repeat(500), expect.stringMatching(UUID)))
+    expect(await screen.findByRole('button', { name: MARK })).toBeTruthy()
   })
 
   it('closes the withdraw form on Cancel, clearing its errors, with focus back on Withdraw', async () => {

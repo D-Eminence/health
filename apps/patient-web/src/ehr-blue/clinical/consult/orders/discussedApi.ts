@@ -6,10 +6,12 @@ import {
   assertStaffSessionFacility, endsStaffSession, noteStaffSessionRefusal, refusedAsPatient, reportStaffSessionEnded,
   reportStaffSessionRead, staffSessionActor, staffSessionGeneration, staffSessionSignal, untilStaffSessionReady,
 } from '../../../../staff/session'
-import { readDiscussionList, readDiscussionAnswer, type DiscussionAnswer, type DiscussionList, type WithdrawalReasonCode } from './discussed'
+import {
+  readDiscussionAnswer, readDiscussionList, type DiscussionAnswer, type DiscussionItem, type DiscussionList, type WithdrawalReasonCode,
+} from './discussed'
 
 /*
- * The three "Discussed with the patient" routes of lab-api (hid-system #177), on the staff portal's HTTP client: the
+ * The three "Discussed with the patient" routes of lab-api (hid-system #404), on the staff portal's HTTP client: the
  * same registered @hid/http client as staff/api.ts ('staff-web'), so the contract registry and the app boundary guard
  * every request. staff/api.ts keeps its client to itself, so this module makes its own, as the point-of-care screens
  * do (departments/commerce/api.ts), and treats the session as staff/api.ts does: each request waits for the staff
@@ -56,6 +58,11 @@ async function send<T>(spec: RequestSpec & { headers: Record<string, string> }):
 const base = (patientId: string) => `/api/v1/lab/patients/${encodeURIComponent(patientId)}`
 const directCare = (facilityId: string) => ({ 'X-Facility-ID': facilityId, 'X-Purpose-Of-Use': 'direct-care' })
 
+/** The most results one page of the list returns (lab-api RESULT_DISCUSSION_PAGE_MAX). */
+export const DISCUSSION_PAGE_LIMIT = 100
+/** The most pages one read follows, as loadOrder does: each covers 100 or more of the patient's results. */
+export const DISCUSSION_PAGES_MAX = 40
+
 /** Whether a refusal says the routes are not served here (yet): a 404 that names no result (the gateway's own), or a 501. */
 export function notServed(error: unknown): boolean {
   return isHidApiError(error) && (error.status === 501 || (error.status === 404 && error.code !== 'RESULT_NOT_FOUND'))
@@ -63,14 +70,24 @@ export function notServed(error: unknown): boolean {
 
 export const discussedApi = {
   /**
-   * The patient's held results, with their marks. Null when the routes are not served, or the member may not read them
-   * (403): the button is then never shown. Any other failure is thrown.
+   * The patient's held results, with their marks: every page, since a page may hold none of them and still have a next
+   * one. Null when the routes are not served, the member may not read them (403) or a page is not that shape: the
+   * button is then never shown. Any other failure, on any page, is thrown (a 503 before the backend's migration, say).
    */
   async list(facilityId: string, patientId: string): Promise<DiscussionList | null> {
     try {
-      const answer = await send<unknown>({ method: 'GET', path: `${base(patientId)}/result-discussions`,
-        headers: directCare(facilityId), dedupe: false })
-      return readDiscussionList(answer)
+      const results = new Map<string, DiscussionItem>()
+      let nextCursor: string | null = null
+      for (let pages = 0; pages < DISCUSSION_PAGES_MAX; pages += 1) {
+        const page: DiscussionList | null = readDiscussionList(await send<unknown>({ method: 'GET',
+          path: `${base(patientId)}/result-discussions`, query: { limit: DISCUSSION_PAGE_LIMIT, ...(nextCursor ? { cursor: nextCursor } : {}) },
+          headers: directCare(facilityId), dedupe: false }))
+        if (!page) return null
+        for (const [id, item] of page.results) results.set(id, item)
+        nextCursor = page.nextCursor
+        if (!nextCursor) break
+      }
+      return { results, nextCursor }
     } catch (error) {
       if (notServed(error) || (isHidApiError(error) && error.status === 403)) return null
       throw error

@@ -49,7 +49,7 @@ vi.mock('../../../staff/api', async () => ({
   orderRoutesApi: routes,
   isAllowedPatientLookup: (await import('./harness')).isAllowedPatientLookup,
 }))
-// "Discussed with the patient" (hid-system #177): no backend serves its list by default (null, as for a 404).
+// "Discussed with the patient" (hid-system #404): no backend serves its list by default (null, as for a 404).
 const discussed = vi.hoisted(() => ({ list: vi.fn(), mark: vi.fn(), withdraw: vi.fn() }))
 vi.mock('../../../ehr-blue/clinical/consult/orders/discussedApi', () => ({ discussedApi: discussed }))
 vi.mock('../../../staff/App', async () => {
@@ -1253,7 +1253,7 @@ describe('A lab request’s page', () => {
     expect(document.body.textContent).not.toContain('Discussed')
     discussed.list.mockResolvedValue(readDiscussionList({ results: [{ resultId: 'r1', resultVersion: 1, test: answer.test,
       releasedAt: '2026-10-30T11:30:00.000Z', gate: { sensitive: false, critical: true }, finishedVisit: true, discussion: null,
-      visibleToPatient: false }], truncated: false }))
+      visibleToPatient: false }], nextCursor: null }))
     fireEvent.click(screen.getByRole('button', { name: 'Refresh released results' }))
     expect(await screen.findByRole('button', { name: 'Discussed with the patient' })).toBeTruthy()
     expect(discussed.list).toHaveBeenCalledTimes(2)
