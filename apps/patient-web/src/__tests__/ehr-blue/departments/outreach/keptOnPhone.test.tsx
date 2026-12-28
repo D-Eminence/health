@@ -39,7 +39,7 @@ const test = (code: OutreachSensitiveTestInput['test'], values: Partial<Outreach
 /** As the version of the site before this one kept results: one date for them all, no word of what each was typed on. */
 const entry = (n: number, tests: OutreachSensitiveTestInput[], values: Partial<PendingSensitiveTests> = {}): PendingSensitiveTests => ({
   entryId: `e-${n}`, accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: `case-${n}` }, tests, idempotencyKey: `key-${n}`, baseVersion: null, base: {},
-  attempted: false, savedAt: ago(DAY), keptAt: ago(DAY), state: 'waiting', ...values,
+  attempted: false, savedAt: ago(DAY), keptAt: values.savedAt ?? ago(DAY), state: 'waiting', ...values,
 })
 const registration = (n: number, values: Partial<PendingRegistration> = {}): PendingRegistration => ({
   localCommandId: `cmd-${n}`, temporaryPatientId: `tmp-${n}`, accountId: ACCOUNT, facilityId: FACILITY, savedAt: ago(DAY), state: 'waiting',
@@ -99,6 +99,28 @@ describe('each result has 14 days of its own', () => {
     expect(await purgeExpiredOutreachQueue(Date.now() + 13 * DAY)).toBe(0)
     expect(await purgeExpiredOutreachQueue(Date.now() + 15 * DAY)).toBe(1)
     expect(await kept()).toEqual([])
+  })
+
+  it('kept by the version before this one, which wrote only when the first and the last were saved: none is cleared early', async () => {
+    await keep(entry(1, [test('hiv'), test('syphilis')], { savedAt: LONG_AGO(), keptAt: ago(2 * DAY) }))
+    expect(await purgeExpiredOutreachQueue(Date.now())).toBe(0)
+    expect(await kept()).toEqual(['e-1 hiv non_reactive', 'e-1 syphilis non_reactive'])
+    expect(await purgeExpiredOutreachQueue(Date.now() + 13 * DAY)).toBe(1)
+    expect(await kept()).toEqual([])
+  })
+
+  it('cleared, every copy of it goes: the one sent before, and the one this phone knows for its own', async () => {
+    const [old, today] = [ago(QUEUE_MAX_AGE_MS - DAY), ago(DAY)]
+    await keep(entry(1, [test('hiv', { result: 'reactive' }), test('syphilis')], { savedAt: today, keptAt: today, since: { hiv: old, syphilis: today },
+      previous: { tests: [test('hiv', { result: 'invalid' }), test('syphilis', { result: 'reactive' })], idempotencyKey: 'key-0', version: null },
+      own: [test('hiv', { result: 'invalid' }), test('hiv', { result: 'reactive' }), test('syphilis', { result: 'reactive' })],
+      sentAs: [{ row: test('hiv', { result: 'reactive' }) }, { row: test('syphilis') }] }))
+    expect(await purgeExpiredOutreachQueue(Date.now() + 2 * DAY)).toBe(1)
+    const [left] = await store.list()
+    expect(left).toMatchObject({ tests: [{ test: 'syphilis' }], previous: { idempotencyKey: 'key-0', tests: [{ test: 'syphilis' }] }, own: [{ test: 'syphilis' }], sentAs: [{ row: { test: 'syphilis' } }] })
+    expect(JSON.stringify(left)).not.toContain('"hiv"')
+    expect(await purgeExpiredOutreachQueue(Date.now() + 15 * DAY)).toBe(1)
+    expect(await store.list()).toEqual([])
   })
 
   it('saved again unchanged it keeps its day; changed, it has 14 days from then', async () => {
@@ -227,6 +249,49 @@ describe('a paused outreach group, or Outreach switched off for a time', () => {
     await act(async () => { outcome = await result.current.sync() })
     expect(outcome).toMatchObject({ sent: 1, checksSent: 1, sensitiveSent: 1, waiting: 0, checksWaiting: 0, sensitiveWaiting: 0 })
     expect([await queue.list(), await checksStore.list(), await store.list()]).toEqual([[], [], []])
+  })
+})
+
+describe('someone in two outreach groups, one of them paused', () => {
+  const [PAUSED_GROUP, OPEN_GROUP] = ['f-9', FACILITY]
+  it('what waits for the paused one never stops the other’s results, asked twice at most', async () => {
+    for (const n of [1, 2, 3]) await queue.put(registration(n, { facilityId: PAUSED_GROUP }))
+    await keepChecks(checks(4, { facilityId: PAUSED_GROUP }))
+    await keep(entry(5, [test('hiv')], { facilityId: PAUSED_GROUP }), entry(6, [test('hiv', { result: 'reactive' })], { facilityId: OPEN_GROUP }))
+    api.createOutreachCase.mockRejectedValue(PAUSED[0])
+    api.saveOutreachScreening.mockRejectedValue(PAUSED[0])
+    api.saveOutreachSensitiveTests.mockImplementation(async (facility: string, caseId: string, tests: unknown) => {
+      if (facility === PAUSED_GROUP) throw PAUSED[0]
+      return { sensitiveTests: { caseId, version: 1, tests } }
+    })
+    // "Send now" at sign-out.
+    await sendWaitingOutreachEntriesFor(ACCOUNT)
+    expect(sent()).toEqual(['case-6: hiv reactive'])
+    expect(api.createOutreachCase).toHaveBeenCalledTimes(2)
+    expect(api.saveOutreachScreening).not.toHaveBeenCalled()
+    expect(await kept()).toEqual(['e-5 hiv non_reactive'])
+    expect(await queue.list()).toHaveLength(3)
+  })
+})
+
+describe('an answer that names no reason (a release under way, or something between this phone and Health ID)', () => {
+  // As the client reads one with no code of its own.
+  const NAMELESS = [new HidApiError(404, 'x'), new HidApiError(403, 'x'), new HidApiError(404, 'x', { code: 'API_ROUTE_NOT_FOUND' }), new HidApiError(410, 'x')]
+  it.each(NAMELESS)('nothing is said to be refused, or cleared past its 14 days: it goes later (%s)', async refusal => {
+    await queue.put(registration(9, { savedAt: LONG_AGO() }))
+    await keepChecks(checks(2, { savedAt: LONG_AGO() }))
+    await keep(entry(1, [test('hiv', { result: 'reactive' })], { savedAt: LONG_AGO() }))
+    const calls = [api.createOutreachCase, api.saveOutreachScreening, api.saveOutreachSensitiveTests]
+    for (const call of calls) call.mockRejectedValue(refusal)
+    for (let round = 0; round < 3; round += 1) await act(async () => { await sweepOutreachQueue(ACCOUNT) })
+    for (const one of [await queue.list(), await checksStore.list(), await store.list()]) expect(one.map(({ state }) => state)).toEqual(['waiting'])
+    expect(clearedFor(ACCOUNT)).toBeNull()
+    api.createOutreachCase.mockResolvedValue({ id: 'case-9' })
+    api.saveOutreachScreening.mockResolvedValue({ screening: { version: 1 } })
+    api.saveOutreachSensitiveTests.mockResolvedValue({ sensitiveTests: null })
+    await act(async () => { await sweepOutreachQueue(ACCOUNT) })
+    expect([await queue.list(), await checksStore.list(), await store.list()]).toEqual([[], [], []])
+    expect(clearedFor(ACCOUNT)).toBeNull()
   })
 })
 

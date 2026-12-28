@@ -15,7 +15,8 @@ import {
  *    next. On Health ID Outreach's own site that is this phone's store; on the hospital EHR's site it is this page's
  *    memory only, and goes when the page is left.
  * 3. What is there is sent and judged by the queue's own rules (deliverSensitive). The one difference: a result just typed
- *    here goes over someone else's different result, and the page says so (the owner's decision of 17 Dec 2026).
+ *    here goes over someone else's different result, and the page says so (the owner's decision of 17 Dec 2026). Who tested,
+ *    counselled or agreed, entered alone for a result sent before, never puts that result back over another recorded since.
  * 4. A result typed here that Health ID refused comes back out, and is still on the page; the others go without it. One
  *    that corrected a result kept on this phone stays there, stopped: the one it corrected is never sent again.
  */
@@ -52,6 +53,8 @@ export interface SensitiveSaved {
   readonly refused: readonly { readonly test: OutreachSensitiveTestCode; readonly refusal: string | null; readonly caught: unknown }[]
   /** Results typed here that took, or are to take, the place of someone else's different ones. */
   readonly over: readonly OutreachSensitiveTestCode[]
+  /** Results whose names alone were saved, and weren't: someone else has recorded another result since. */
+  readonly passed: readonly OutreachSensitiveTestCode[]
   /** Someone else saved for this person since the page last read. */
   readonly together: boolean
   /** What is still kept for this registration. */
@@ -93,7 +96,8 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
     })
     // Kept from another page since it was looked for: that one is claimed, not this.
     if (entry && entry.entryId !== entryId) { release?.(); release = await claim(entry.entryId) }
-    const typed = new Set<string>(change.tests.map(({ test }) => test))
+    const typed = new Set<string>(change.tests.map(({ test }) => test).filter(test => !change.nameOnly?.has(test)))
+    const passed = new Set<OutreachSensitiveTestCode>()
     let held: OutreachSensitiveTests | null | undefined
     let together = false
     // Recorded before by this same person: never said to be someone else's.
@@ -112,7 +116,8 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
       // Health ID's answers: to one test it named, or to all of them.
       const answers = new Map<string | null, unknown>()
       try {
-        const sent = await deliverSensitive(store, entry, { insist: typed, look: true, onRead, onRefused: caught => { answers.set(refusedTest(caught), caught) } })
+        const sent = await deliverSensitive(store, entry, { insist: typed, look: true, onRead, onRefused: caught => { answers.set(refusedTest(caught), caught) },
+          onPassed: tests => { for (const test of tests) passed.add(test) } })
         if (sent.kind === 'sent') { held = sent.saved; over = sent.over ?? [] }
         outcome = sent.kind === 'sent' ? { kind: 'sent', left: sent.left ?? [] } : sent.kind === 'waiting' ? { kind: 'waiting', why: sent.crowded ? 'crowded' : sent.paused ? 'paused' : 'sending' }
           : sent.kind === 'refused' ? { kind: 'refused', caught: [...answers.values()].at(-1) } : { kind: 'none' }
@@ -146,7 +151,7 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
       const row = heldRow(held, test)
       return !row ? 'none' : own.some(mine => mine.test === test && mine.result === row.result) ? 'own' : 'theirs'
     }
-    return { outcome, refused, over: over.filter(test => !mineBefore.has(test)), together, kept: await kept(outcome.kind === 'waiting' ? entry : null), held, taken, own, recalled: recalled.map(test => ({ test, at: where(test) })) }
+    return { outcome, refused: refused.filter(({ test }) => !passed.has(test)), over: over.filter(test => !mineBefore.has(test)), passed: [...passed], together, kept: await kept(outcome.kind === 'waiting' ? entry : null), held, taken, own, recalled: recalled.map(test => ({ test, at: where(test) })) }
   } finally {
     release?.()
     sensitiveChanged()

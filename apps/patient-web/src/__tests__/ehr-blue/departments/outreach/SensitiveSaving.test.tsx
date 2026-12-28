@@ -7,7 +7,7 @@ import { memoryChecksStore, purgeExpiredOutreachQueue, QUEUE_MAX_AGE_MS, sendSen
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
 import {
   alsoNotSavedText, alreadySentText, keptOffText, keptRemovedText, maybeSentText, notSavedText, overKeptText, SENSITIVE_CLASH, SENSITIVE_KEPT, SENSITIVE_KEPT_CLASH, SENSITIVE_KEPT_CLASH_UNREAD, SENSITIVE_KEPT_CLASH_OWN, SENSITIVE_NEEDS_SIGNAL,
-  earlierSentText, notReplacedText, notTakenOffText, SENSITIVE_EARLIER_UNKNOWN, SENSITIVE_KEPT_PAGE, SENSITIVE_UNREADABLE, SENSITIVE_EXPIRED, SENSITIVE_FAILED, SENSITIVE_GROUP_PAUSED, SENSITIVE_KEPT_PAUSED, SENSITIVE_KEPT_SESSION, SENSITIVE_NAMES_ALONE,
+  earlierSentText, namesPassedText, notReplacedText, notTakenOffText, SENSITIVE_EARLIER_UNKNOWN, SENSITIVE_KEPT_PAGE, SENSITIVE_UNREADABLE, SENSITIVE_EXPIRED, SENSITIVE_FAILED, SENSITIVE_GROUP_PAUSED, SENSITIVE_KEPT_PAUSED, SENSITIVE_KEPT_SESSION, SENSITIVE_NAMES_ALONE,
   notSavedYetText, SENSITIVE_NAMES_NOT_USED, SENSITIVE_NOT_SHOWN, SENSITIVE_OFF_HERE, SENSITIVE_SENT,
   SENSITIVE_SAVED, SENSITIVE_THEIRS_NEEDS_SIGNAL, SENSITIVE_THEIRS_NOT_SHOWN, SENSITIVE_WAITING, sensitiveSavedOverText, shownNowText, testOffText, theirsStaysText,
 } from '../../../../ehr-blue/departments/outreach/SensitiveTests'
@@ -147,7 +147,7 @@ async function openOnHospital(shows: Record<string, string> = { [HIV]: '' }) {
 }
 const keep = (values: Partial<PendingSensitiveTests>) => store.change(() => ({ put: [{
   entryId: 'entry-1', accountId: ACCOUNT, facilityId: GROUP_ID, target: { caseId: CASE_ID }, tests: [], idempotencyKey: 'key-1', baseVersion: 'unknown', base: null,
-  attempted: false, savedAt: new Date().toISOString(), keptAt: new Date().toISOString(), state: 'waiting', ...values,
+  attempted: false, savedAt: new Date().toISOString(), keptAt: values.savedAt ?? new Date().toISOString(), state: 'waiting', ...values,
 } as PendingSensitiveTests], result: undefined }))
 const input = (test: string, result: string, values: Record<string, unknown> = {}) => typedRow(test, result, values) as unknown as PendingSensitiveTests['tests'][number]
 function gate() {
@@ -571,6 +571,59 @@ describe('who tested, who counselled and who agreed', () => {
     await save()
     expect((await store.list())[0]!.tests[0]!.testerName).toBe('Tester B')
     expect(says(SENSITIVE_KEPT)).toBe(true)
+  })
+
+  /** HIV Non-reactive, typed with no signal and sent by the phone, then corrected by someone else, with nothing read here since. */
+  const correctedSince = async () => {
+    await open()
+    choose(HIV, 'non_reactive')
+    health.saves = ['never']
+    await save()
+    await phoneSends()
+    await waitFor(() => expect(box(HIV).value).toBe('non_reactive'))
+    expect(health.row('hiv')!.result).toBe('non_reactive')
+    health.other('hiv', 'reactive', { referredTo: 'Demo Clinic', posttestCounselled: true })
+  }
+
+  it('a name typed alone never puts an old result back over someone else’s newer one: said, and it stays in its box', async () => {
+    await correctedSince()
+    write(/^Tested by/, 'Ada')
+    await save()
+    expect(health.row('hiv')).toMatchObject({ result: 'reactive', testerName: 'Other Tester', referredTo: 'Demo Clinic', posttestCounselled: true })
+    expect(says(namesPassedText([HIV]))).toBe(true)
+    expect([says(SENSITIVE_SAVED), says('yours replaced theirs')]).toEqual([false, false])
+    expect(box(HIV).value).toBe('reactive')
+    expect(field(/^Tested by/).value).toBe('Ada')
+    expect(await store.list()).toEqual([])
+    // The box still belongs to the volunteer: with a result of their own, it goes.
+    choose(SYPHILIS, 'non_reactive')
+    await save()
+    expect(health.row('syphilis')).toMatchObject({ testerName: 'Ada' })
+    expect(health.row('hiv')).toMatchObject({ result: 'reactive', testerName: 'Other Tester' })
+  })
+
+  it('the same with no signal: when the phone sends it later, nothing of it goes, and nothing stays that looks like a result', async () => {
+    await correctedSince()
+    write(/^Tested by/, 'Ada')
+    health.signal = false
+    await save()
+    expect(await kept()).toEqual(['hiv non_reactive'])
+    health.signal = true
+    await phoneSends()
+    await waitFor(() => expect(says(namesPassedText([HIV]))).toBe(true))
+    expect(says(SENSITIVE_SENT)).toBe(false)
+    expect(health.row('hiv')).toMatchObject({ result: 'reactive', testerName: 'Other Tester', referredTo: 'Demo Clinic' })
+    expect(await store.list()).toEqual([])
+    expect(box(HIV).value).toBe('reactive')
+  })
+
+  it('a name typed alone is saved where the result there is still the same', async () => {
+    await correctedSince()
+    health.put([typedRow('hiv', 'non_reactive')], 'membership-demo-2')
+    write(/^Tested by/, 'Ada')
+    await save()
+    expect(health.row('hiv')).toMatchObject({ result: 'non_reactive', testerName: 'Ada' })
+    expect(says('wasn’t added')).toBe(false)
   })
 
   it('typed for a test switched off here, never go on another’s follow-up', async () => {
