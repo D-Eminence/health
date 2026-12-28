@@ -5589,6 +5589,41 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
         expect(screen.queryByRole('alert')).toBeNull()
       })
 
+      /** The page left while the check before the cancellation is out, which then fails; the request, as `now`, opened again. */
+      const leftUnchecked = async (hold: (wait: Promise<never>) => void, refusal: HidApiError, now: () => unknown) => {
+        let fail = () => {}
+        const patient = staff.activePatient
+        await cancel(() => hold(new Promise<never>((_give, refuse) => { fail = () => refuse(refusal) })))
+        cleanup()
+        await act(async () => fail())
+        expect(api.updateRecord).not.toHaveBeenCalled()
+        staff.activePatient = patient
+        setLists([], [now()])
+        await openOrder('laboratory', LAB)
+      }
+      const theRead = (wait: Promise<never>) => { api.records.mockImplementationOnce(() => wait) }
+
+      it('says what the request, opened again, shows by then: the laboratory has it', async () => {
+        await leftUnchecked(theRead, new HidApiError(503, 'Unavailable'), () => received())
+        expect((await screen.findByRole('alert')).textContent).toBe(HAS_IT_NOW)
+      })
+
+      it('says nothing of it where the request, opened again, is cancelled', async () => {
+        await leftUnchecked(theRead, new HidApiError(503, 'Unavailable'), () => cancelled())
+        expect(screen.getByText('Cancelled')).toBeTruthy()
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(document.body.textContent).not.toMatch(/not cancelled|already cancelled/)
+      })
+
+      it.each([
+        ['had no answer', new HidApiError(503, 'Unavailable')],
+        ['was refused', new HidApiError(403, 'Forbidden')],
+      ])('says that it was not cancelled, and nothing of the patient’s access, where the check of that access %s', async (_how, refusal) => {
+        await leftUnchecked(wait => { api.lookupPatient.mockImplementationOnce(() => wait) }, refusal, () => uncopied())
+        expect((await screen.findByRole('alert')).textContent).toBe(`${CANNOT_TELL} Try again.`)
+        expect(screen.getByRole('button', { name: 'Cancel request' })).toBeTruthy()
+      })
+
       it('says it once the request can be read, where it couldn’t be right after it was cancelled', async () => {
         const took = cancelled({ ownProgress: labProgress('received', { receivedAt: AT_1040 }) })
         const read = api.records.getMockImplementation()!

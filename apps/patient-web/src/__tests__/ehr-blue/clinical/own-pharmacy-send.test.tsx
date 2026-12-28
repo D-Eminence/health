@@ -260,14 +260,15 @@ describe('Activate says what became of the send', () => {
 })
 
 describe('Send to pharmacy refused, in plain words', () => {
-  it('says the visit was entered in error and closes the form (409 VISIT_ENTERED_IN_ERROR)', async () => {
+  it('says the visit was entered in error, closes the form and no longer offers the send (409 VISIT_ENTERED_IN_ERROR)', async () => {
     api.ownPharmacySend.mockRejectedValueOnce(new HidApiError(409, 'Encounter was entered in error', { code: 'VISIT_ENTERED_IN_ERROR' }))
     await openPrescription()
     fireEvent.click(sendButton()!)
     fireEvent.submit(sendForm())
     expect(await screen.findByText('This visit was marked entered in error, so nothing more can be sent from it.')).toBeTruthy()
-    // The form closed: only the action's own button is left.
-    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Send to pharmacy' })).toHaveLength(1))
+    // The form and the action's own button are gone: nothing more can be sent from it.
+    expect(sendButton()).toBeNull()
+    expect(screen.queryAllByRole('button', { name: 'Send to pharmacy' })).toEqual([])
     expect(document.body.textContent).not.toContain('could not be completed')
     expect(document.body.textContent).not.toContain('Encounter was entered in error')
   })

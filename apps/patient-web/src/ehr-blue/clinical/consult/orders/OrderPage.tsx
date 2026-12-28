@@ -232,8 +232,9 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   // The page as it is now, for an answer that comes after it has changed.
   const now = useRef({ selected, version: null as number | null, taken: false, visitOver })
   now.current = { selected, version: loaded.status === 'ready' ? rowVersion(loaded.record.rowVersion) : null, taken: sent !== null, visitOver }
-  // Whether the page is still open, for "Cancel request", which goes on without it.
+  // Whether the page is still open, for "Cancel request", which goes on without it, and whether that has been sent.
   const open = useRef(true)
+  const cancelSent = useRef(false)
   useEffect(() => { open.current = true; return () => { open.current = false } }, [])
   const wrongPatientServed = useWrongPatientServed() === true
   const lateCorrectionServed = useLateCorrectionServed() === true
@@ -520,6 +521,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     }
     let saved: Awaited<ReturnType<typeof staffApi.updateRecord>>
     try {
+      cancelSent.current = cancelsRequest
       saved = await staffApi.updateRecord(chart.facilityId, chart.patientId, encounterId, info.record, record.id,
         withAllergyAcknowledgement({ expectedRowVersion, changeReason: why, status: next }, lab ? null : allergyAcknowledgement))
     } catch (caught) {
@@ -553,12 +555,13 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   /** "Cancel request", which never ends without a word: what its form would say is said on the page once the form is closed. */
   const cancelRequest: typeof changeStatus = async (...change) => {
     setCancelling(true)
+    cancelSent.current = false
     try {
       await changeStatus(...change)
     } catch (caught) {
       if (!open.current) {
-        // The page was left: the request says it when it is opened again, where it was surely not cancelled.
-        if (caught instanceof PlainError) leaveNotCancelled(caught.message)
+        // The page was left: the request says it when it is opened again, where the cancellation was never sent.
+        if (!cancelSent.current) leaveNotCancelled(`${CANCEL_NOT_CHECKED} Try again.`)
         return
       }
       const { selected: form, version: shownNow } = now.current
@@ -576,8 +579,10 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     setSelected(null)
     labWarning({ text: words, listChanged: false }, rows)
   }
+  /** Left for the request opened again, by what it shows then: nothing where it is cancelled, and who has it where the laboratory does. */
   const leaveNotCancelled = (words: string) => {
-    leaveForOrder(chart, { encounterId, kind }, { orderId, warning: { text: words, what: 'request', listChanged: false } })
+    const reworded = (read: ClinicalRecord | undefined) => !read || labHasNoCopy(read) ? null : read.status === 'cancelled' ? '' : notCancelledText(read, laboratory)
+    leaveForOrder(chart, { encounterId, kind }, { orderId, warning: { text: words, what: 'request', listChanged: false, reworded } })
   }
 
   /**
