@@ -423,6 +423,17 @@ describe('changing the phone', () => {
     expect(changes(sent)).toEqual([])
   })
 
+  it('says under the phone number that a test account can’t have one', async () => {
+    renderPortal(<ProfilePage />, gateway({ start: () => problem(409, 'QA_PATIENT_PHONE_NOT_ALLOWED', 'refused') }), {}, { parityB3: true })
+    await press((await card()).getByRole('button', { name: 'Change phone number' }))
+    type('Phone number', '+44 7700 900123')
+    type('Current password', 'Secret-pass-1')
+    await press(screen.getByRole('button', { name: 'Save phone number' }))
+    const field = screen.getByRole('textbox', { name: 'Phone number' })
+    await waitFor(() => expect(described(field)).toContain('This is a test (QA) account, so it can’t have a phone number.'))
+    await waitFor(() => expect(document.activeElement).toBe(field))
+  })
+
   it('refuses a number another account holds without saying more', async () => {
     renderPortal(<ProfilePage />, gateway({ start: () => problem(409, 'CONTACT_UNAVAILABLE', 'refused') }), {}, { parityB3: true })
     await press((await card()).getByRole('button', { name: 'Change phone number' }))

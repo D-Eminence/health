@@ -3387,3 +3387,8 @@ before this one then offers an approver only the link. On an Identity before 017
   each place the form is, with the rules as two tables: every way through a decision, and every way back with everyone else who can
   have been there and every email that can be on the form. Made-up people only.
 - **Small ones.** The panel says "Health ID for (name)", true also for someone who had one. Where they had one and there is an account already, the slip says to sign in with the email they signed up with. With the receipt and the slip both on the page, the browser's own Print prints the receipt alone. "Try again" for a sale or a request that wasn't added keeps the keyboard focus on their Health ID.
+
+## 2026-12-28: two refusals that only test (QA) accounts get are said plainly (hid-system#456)
+- **A platform role for a test account** (409 `SEALED_QA_PLATFORM_ROLE_REFUSED`, Users and roles): "This is a test (QA) account, so it can’t have a platform role. Nothing was changed." It was said as if someone else had changed the item.
+- **A phone number for a test account** (409 `QA_PATIENT_PHONE_NOT_ALLOWED`, the patient's own profile): "This is a test (QA) account, so it can’t have a phone number.", under the phone number.
+- The codes only choose the words. Before the backend sends them, both pages say what they said before.
