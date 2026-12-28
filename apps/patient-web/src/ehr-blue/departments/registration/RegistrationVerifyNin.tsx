@@ -5,7 +5,7 @@ import type { Availability } from './registrationModel'
 import { ErrorBox, type FormProblems } from './registrationParts'
 import { CAPABILITY_LOADING, CHECK_AGAIN, CHECKING } from './registrationText'
 import {
-  VERIFY_NIN, VERIFY_NIN_LABEL, VERIFY_NIN_OFF, VERIFY_NIN_SENDING, VERIFY_NIN_TEXT, VERIFY_NIN_UNKNOWN, type VerifyNinOffer,
+  VERIFY_NIN, VERIFY_NIN_LABEL, VERIFY_NIN_OFF, VERIFY_NIN_OFF_HERE, VERIFY_NIN_SENDING, VERIFY_NIN_TEXT, VERIFY_NIN_UNKNOWN, type VerifyNinOffer,
 } from './verifyNinLater'
 
 /*
@@ -54,7 +54,8 @@ export function VerifyNinForm({ id, controlId, busy, held, stillChecking, proble
  */
 export function VerifyNinNotOffered({ offer, availability }: { readonly offer: VerifyNinOffer; readonly availability: Availability }) {
   if (offer === 'loading') return <p className="hid-ehr-dept-muted">{CAPABILITY_LOADING}</p>
-  if (offer === 'off') return <p className="hid-ehr-dept-muted">{VERIFY_NIN_OFF}</p>
+  // Switched off at this facility (nin.enabled false), or on but not answering: each in its own words.
+  if (offer === 'off') return <p className="hid-ehr-dept-muted">{availability.capabilities?.nin.enabled === false ? VERIFY_NIN_OFF_HERE : VERIFY_NIN_OFF}</p>
   if (offer !== 'unknown') return null
   return (
     <div className="hid-ehr-dept-registration-availability-row">

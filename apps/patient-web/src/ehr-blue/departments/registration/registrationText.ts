@@ -86,8 +86,11 @@ export const CHECKING = 'Checking…'
 export const CAPABILITY_LOADING = 'Checking NIN checks are working…'
 export const CAPABILITY_FAILED_TITLE = 'Can’t check NINs right now'
 export const CAPABILITY_FAILED = 'We couldn’t check whether NIN checks are working.'
-/** Whether NIN checks work, in plain words: never the server's own state for them. */
-export const NIN_OFF_TITLE = 'NIN checks are off'
+/**
+ * Whether NIN checks work, in plain words: never the server's own state for them. Said only where registration-capabilities
+ * answers nin.enabled false, which is a setting for this facility (switched off, or not offered here), not an outage.
+ */
+export const NIN_OFF_TITLE = 'NIN checks are off at this facility'
 /**
  * Only where Identity offers no registration without a NIN either (a backend before hid-system 0130). As classic
  * (Registration.tsx 230, 232), the NIN form is not shown then: only this line under NIN_OFF_TITLE, with Check again.
@@ -100,7 +103,7 @@ export const NIN_NOT_ENABLED = 'New registrations can’t start until they’re 
  */
 export const NIN_OFF_WITHOUT_NIN = 'You can still register a new patient without a NIN: choose Create record. Their record will show NIN Not Verified.'
 /** The same, on the new form itself, above the form it points to. */
-export const NIN_OFF_FORM_NOTICE = 'NIN checks are not available right now, so this patient is registered without a NIN. Their record will show NIN Not Verified.'
+export const NIN_OFF_FORM_NOTICE = 'NIN checks are off at this facility, so this patient is registered without a NIN. Their record will show NIN Not Verified.'
 
 // ---- Check their NIN (Registration.tsx 123-160, 232-257) ------------------------------------------------------
 

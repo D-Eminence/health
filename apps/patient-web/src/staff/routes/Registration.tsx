@@ -227,7 +227,7 @@ export function Registration() {
     {/* Only when NIN checks are not working: a working service needs no card. */}
     {capabilityError ? <Alert intent="error" title="Can’t check NINs right now" action={<KButton size="sm" aria-disabled={capabilityLoading || undefined} className={UNAVAILABLE} onClick={() => { if (!capabilityLoading) void refreshCapabilities() }}>{capabilityLoading ? 'Checking…' : 'Try again'}</KButton>}>{capabilityError}</Alert>
       : !capabilities ? <p className="m-0 text-[13px] text-ink-3" role="status">Checking NIN checks are working…</p>
-      : !capabilities.nin.enabled ? <Alert intent="warning" title="NIN checks are off" action={<KButton size="sm" aria-disabled={capabilityLoading || undefined} className={UNAVAILABLE} onClick={() => { if (!capabilityLoading) void refreshCapabilities() }}>{capabilityLoading ? 'Checking…' : 'Check again'}</KButton>}>New registrations can’t start until they’re back on.</Alert> : null}
+      : !capabilities.nin.enabled ? <Alert intent="warning" title="NIN checks are off at this facility" action={<KButton size="sm" aria-disabled={capabilityLoading || undefined} className={UNAVAILABLE} onClick={() => { if (!capabilityLoading) void refreshCapabilities() }}>{capabilityLoading ? 'Checking…' : 'Check again'}</KButton>}>New registrations can’t start until they’re back on.</Alert> : null}
 
         {capabilities?.nin.enabled && !registration && <KCard>
           <CardHeader as="h2" title="1. Check their NIN" description="Type it as it is on their NIN slip. It isn’t kept here." icon={IdCard} iconTone="brand" />
