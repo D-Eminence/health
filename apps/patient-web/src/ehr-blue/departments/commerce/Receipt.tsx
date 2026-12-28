@@ -74,7 +74,7 @@ export function Receipt({ bill, receipt, facilityName, hmos = [], footer, onDone
 
         <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 border-t border-line pt-3 text-[13px]">
           <dt className="text-ink-3">Patient</dt>
-          <dd className="m-0 text-right text-ink">{billName(shown)}</dd>
+          <dd className="m-0 min-w-0 text-right text-ink [overflow-wrap:anywhere]">{billName(shown)}</dd>
           {/* The last four characters only: a receipt never prints a whole Health ID. */}
           {shown.patient?.healthIdLast4 ? <><dt className="text-ink-3">Health ID</dt><dd className="m-0 text-right font-medium tracking-[.04em] text-ink">ending {shown.patient.healthIdLast4}</dd></> : null}
         </dl>

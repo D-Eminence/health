@@ -1,6 +1,6 @@
 import { useRef } from 'react'
-import { plainErrorText } from '@hid/http'
-import type { RegistrationCase, ResolveNinInput } from './api'
+import { HidApiError, plainErrorText } from '@hid/http'
+import { staffApi, type RegistrationCase, type RegistrationCaseList, type ResolveNinInput } from './api'
 import { NIN_DETAILS_CHECK, NIN_HELD_FEW_MINUTES, NIN_IN_PROGRESS, NIN_NOT_VERIFIED_TEXT, NIN_TAKING_LONGER, ninProviderText } from '../ninCheck'
 
 /*
@@ -28,12 +28,73 @@ const REGISTRATION_REFUSALS: Readonly<Record<string, string>> = {
   QOREID_TIMEOUT: NIN_TAKING_LONGER,
   NIN_DETAILS_INVALID: NIN_DETAILS_CHECK,
   NIN_NOT_VERIFIED: NIN_NOT_VERIFIED_TEXT,
+  // One open registration per NIN, wherever it was started: it opens only at its own facility.
+  NIN_REGISTRATION_IN_PROGRESS: 'This person’s registration has already been started, here or at another facility, and isn’t finished. If it was started here, open it with its Registration ID.',
+  REGISTRATION_REVIEW_SECOND_PERSON_REQUIRED: 'Another approver must decide this registration, because you started it.',
 }
 
-/** A registration step's refusal in plain words (plainErrorText), or the step's own `fallback`. Never Identity's text. */
-export function registrationErrorText(error: unknown, fallback: string) {
+/**
+ * A registration step's refusal in plain words (plainErrorText), or the step's own `fallback`. Never Identity's text.
+ * `statuses`: the step's own words for a status, where the shared ones can't be followed on its screen.
+ */
+export function registrationErrorText(error: unknown, fallback: string, statuses?: Readonly<Partial<Record<number, string>>>) {
   // NIN checks off at this facility, or the NIN service not answering: its own words, not "Health ID isn't available".
-  return ninProviderText(error) ?? plainErrorText(error, fallback, { codes: REGISTRATION_REFUSALS, audience: 'facility' })
+  return ninProviderText(error) ?? plainErrorText(error, fallback, { codes: REGISTRATION_REFUSALS, audience: 'facility', ...(statuses ? { statuses } : {}) })
+}
+
+/** The statuses a registration waits for a decision in. */
+export const REGISTRATION_UNDECIDED: ReadonlySet<RegistrationCase['status']> =
+  new Set<RegistrationCase['status']>(['pending_new_identity_approval', 'review_required'])
+/** Said over a decision that was there already: someone else's, or the member's own whose answer was lost. */
+export const REGISTRATION_ALREADY_DECIDED = 'This registration has already been decided. The decision is shown here, and nothing was changed now.'
+
+/** The answers to a decision that can mean the registration is no longer as the screen has it. */
+const MAY_HAVE_CHANGED: ReadonlySet<number> = new Set([403, 409, 412])
+
+/**
+ * After a refused decision. Someone else may have decided the registration meanwhile, or changed it: Identity decides on
+ * the patients who match it now, and lists whoever it finds when an approver opens it (hid-system 0177), here or anywhere
+ * since this screen read it. So the registration is read again, with a NIN or without: what the case says now counts, not
+ * which kind it is. `found` is what it says now, where that is not what the screen has: the screen shows it, a decision
+ * already made as well as someone it had not listed, and nothing is decided until they are looked at. `text` is what to
+ * say, or null for the refusal's own words; `seeThem` ends it where the read gave nobody new (it failed). Identity's code
+ * picks words only. An Identity that lists nobody later (before 0177, or for one without a NIN) changes nothing here: a
+ * refusal keeps its own words, and the screen what it showed, unless it was decided meanwhile.
+ */
+export async function afterRefusedDecision(facilityId: string, shown: RegistrationCase, action: 'approve' | 'link', caught: unknown,
+  seeThem: string): Promise<{ readonly found: RegistrationCase | null; readonly text: string | null }> {
+  if (!(caught instanceof HidApiError) || !MAY_HAVE_CHANGED.has(caught.status)) return { found: null, text: null }
+  let now: RegistrationCase | null = null
+  try { now = await staffApi.registrationCase(facilityId, shown.caseId) } catch { /* said below: nothing was read */ }
+  if (now && !REGISTRATION_UNDECIDED.has(now.status)) return { found: now, text: REGISTRATION_ALREADY_DECIDED }
+  const seen = new Set((shown.candidates ?? []).map(candidate => candidate.patientId))
+  const listed = now?.status === 'review_required'
+    && now.candidates?.some(candidate => !seen.has(candidate.patientId)) === true
+  const found = now && (listed || now.status !== shown.status || now.version !== shown.version) ? now : null
+  // Matches the screen could not show before are not said to be found since.
+  const since = listed && (seen.size > 0 || shown.status !== 'review_required')
+  if (!since && caught.code !== 'REGISTRATION_NEW_MATCH_FOUND') return { found, text: null }
+  return { found, text: `${action === 'link' ? 'They were not linked.' : 'No Health ID was created.'} ${seen.size ? 'Another' : 'A'} possible match has been found since, and must be checked first. ${listed ? 'Everyone found is listed here.' : seeThem}` }
+}
+
+/** How many pages of the list registeredAs reads at most: 1,000 registrations at one stage. */
+const LIST_PAGES = 20
+
+/**
+ * Whose registration this is, as it was registered. Identity leaves that out of a case it is asked for by its ID while it only
+ * waits, and once it is decided (and before hid-system 0177 always), but gives approvers it in the facility's list. That list is
+ * asked for this one's own stage and kind only, newest first, and no further than it: it shows other people. null where it isn't there.
+ */
+export async function registeredAs(facilityId: string, { caseId, status, identityEvidence }: RegistrationCase): Promise<{ readonly fullName: string; readonly dateOfBirth: string | null } | null> {
+  let cursor: string | null = null
+  for (let page = 0; page < LIST_PAGES; page += 1) {
+    const list: RegistrationCaseList = await staffApi.listRegistrationCases(facilityId, { view: 'facility', status, ...(identityEvidence ? { evidence: identityEvidence } : {}), ...(cursor ? { cursor } : {}) })
+    const listed = list.cases.find(item => item.caseId === caseId)
+    if (listed) return listed.fullName.trim() ? listed : null
+    if (!list.nextCursor) return null
+    cursor = list.nextCursor
+  }
+  return null
 }
 
 /** Idempotency keys stay in component memory only and are reused for an unchanged retry. */

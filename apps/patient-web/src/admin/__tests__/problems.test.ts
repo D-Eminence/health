@@ -13,6 +13,12 @@ describe('admin failure messages', () => {
     expect(failure(problem(409, 'LAST_SUPER_ADMIN'), 'fallback')).toMatch(/Super Admin must remain/)
   })
 
+  it('says a test account can’t have a platform role, not that someone else changed the item', () => {
+    // hid-system identity-api admin.service.ts (#456); before it, this refusal had no name of its own.
+    expect(failure(problem(409, 'SEALED_QA_PLATFORM_ROLE_REFUSED'), 'fallback'))
+      .toBe('This is a test (QA) account, so it can’t have a platform role. Nothing was changed.')
+  })
+
   it('keeps the existing status messages for other refusals', () => {
     expect(failure(problem(409, 'VERSION_CONFLICT'), 'fallback')).toBe('This item changed. Reload it and try again.')
     expect(failure(problem(403, 'PERMISSION_DENIED'), 'fallback')).toBe('Your account does not have permission for this action.')

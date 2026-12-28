@@ -1,5 +1,5 @@
 import { ageInYears, formatPhone } from '@hid/ui/display'
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Camera, Check, CircleCheck, Droplet, FlaskConical, IdCard, Plus, Printer, Search, Trash2, UserPlus, X } from 'lucide-react'
 import { Segmented } from '../../../kasuwa/interactive'
@@ -17,11 +17,11 @@ import { useOrderPhotoUpload, type UploadedPhoto } from '../commerce/orderPhoto'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
 import { errorText } from '../parts/errors'
-import { MadeHealthIdPanel, NewHealthIdForm } from '../pharmacy/newHealthId'
+import { MadeHealthIdPanel, NewHealthIdForm, notOnItYet, useAskBeforeNext, useFocusAsAnswered, type SubjectPerson, type Unfinished } from '../pharmacy/newHealthId'
 import { PaidLine, PaymentStep, usePaymentSettings } from '../pharmacy/pointOfCare'
 import { billOwing, paysFirst, summaryOf } from '../pharmacy/pocFields'
 // One Idempotency-Key per request as typed (a resend reuses it); `next()` gives the next request its own.
-import { useAttemptKey } from '../pharmacy/walkIn'
+import { useAttemptKey, type MadeHealthId } from '../pharmacy/walkIn'
 import { Labels, usePrint, type SampleLabel } from './labPrint'
 import { normalizeHealthId, normalizePhone, stampText } from './labText'
 
@@ -166,6 +166,7 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
     if (result.notAvailable) { setOff(true); focus('lab-new-off'); return }
     setSendError(result.error)
   }
+  const { ask, sheet, onUnfinished } = useAskBeforeNext('New request')
   function again() {
     keyFor.next()
     setStep(1); setTests([]); setPriority('routine'); setBasics(EMPTY_BASICS); photoUpload.release(doctor.photo); setDoctor(EMPTY_DOCTOR)
@@ -275,13 +276,15 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
         <h2 id="lab-new-done" tabIndex={-1} className="m-0 text-title-1 text-ink outline-none">{collected ? 'Sample taken. In the work list.' : 'In the work list'}</h2>
         <p className="m-0 text-body text-ink-2">{collected ? 'Next: receive it and run the test.' : 'Waiting for the sample.'} Bill <span className="tabular">{created.bill.number}</span>.</p>
         <div className="mt-2 flex w-full max-w-sm flex-col gap-2">
-          <Button block icon={Plus} onClick={again}>New request</Button>
+          <Button block icon={Plus} onClick={() => ask(again)}>New request</Button>
           <Button variant="primary" size="lg" block iconRight={ArrowRight}
-            onClick={() => navigate(`${WORK}?stage=${collected ? 'testing' : 'collect'}`)}>Open work list</Button>
+            onClick={() => ask(() => navigate(`${WORK}?stage=${collected ? 'testing' : 'collect'}`), 'Open work list')}>Open work list</Button>
         </div>
       </div>
     </Card> : null}
-    {finished && created && !basics.healthId ? <OfferHealthId facilityId={facilityId} billId={created.bill.id} /> : null}
+    {finished && created && !basics.healthId ? <OfferHealthId facilityId={facilityId} billId={created.bill.id} subject={`${patient.name} · Bill ${created.bill.number}`}
+      subjectPerson={patient} onUnfinished={onUnfinished} /> : null}
+    {sheet}
   </FormPage>
 }
 
@@ -576,14 +579,21 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
 // ------------------------------------------------------------- health id --
 /**
  * After the request, never before: a Health ID for someone who has none (the facility registration flow), then the
- * request's bill and its work joined to it (POST bills/:billId/patient).
+ * request's bill and its work joined to it (POST bills/:billId/patient): at once, or only once staff say the request is
+ * theirs (the form's one rule).
  */
-function OfferHealthId({ facilityId, billId }: { readonly facilityId: string; readonly billId: string }) {
+function OfferHealthId({ facilityId, billId, subject, subjectPerson, onUnfinished }: {
+  readonly facilityId: string; readonly billId: string; readonly subject: string; readonly subjectPerson: SubjectPerson
+  readonly onUnfinished: (left: Partial<Unfinished>) => void
+}) {
   const [open, setOpen] = useState(false)
-  const [made, setMade] = useState<{ hid: string; name: string; email: string | null } | null>(null)
+  const [made, setMade] = useState<MadeHealthId | null>(null)
   const [joined, setJoined] = useState<'yes' | 'off' | string | null>(null)
-  const focus = useFocusById()
+  const focus = useFocusAsAnswered()
   const key = useRef(crypto.randomUUID())
+  // Their Health ID is made: until this request is on it, or can't be, leaving it asks first. Told before the screen shows it, so a press finds it.
+  const joining = made !== null && joined !== 'yes' && joined !== 'off'
+  useLayoutEffect(() => { if (made) onUnfinished({ question: joining ? notOnItYet('request') : '' }) }, [made, joining, onUnfinished])
   async function join(hid: string) {
     const result = await commerce.attachPatient(facilityId, billId, hid, key.current)
     setJoined(result.ok ? 'yes' : result.notAvailable ? 'off' : result.error)
@@ -593,7 +603,7 @@ function OfferHealthId({ facilityId, billId }: { readonly facilityId: string; re
       <div className="flex items-start gap-3">
         <span aria-hidden="true" className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand-ink"><UserPlus className="size-5" /></span>
         <div className="min-w-0">
-          <h2 className="m-0 text-title-3 text-ink">Give them a Health ID</h2>
+          <h2 id="lab-offer-title" tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">Give them a Health ID</h2>
           <p className="m-0 text-[14px] text-ink-2">Optional. This request and its results are then kept with their Health ID record.</p>
         </div>
       </div>
@@ -601,10 +611,10 @@ function OfferHealthId({ facilityId, billId }: { readonly facilityId: string; re
         <MadeHealthIdPanel idBase="lab-offer" made={made} />
         {joined === 'yes' ? <p role="status" className="m-0 text-[14px] font-medium text-success-ink">This request is on their Health ID.</p>
           : joined === 'off' ? <NotSwitchedOn compact message="This request couldn’t be put on their Health ID here. Contact support." />
-            : joined ? <Alert intent="error" size="sm" action={<Button size="sm" onClick={() => void join(made.hid)}>Try again</Button>}>{joined}</Alert> : null}
-      </> : open ? <NewHealthIdForm idBase="lab-offer" facilityId={facilityId} place="lab" otcFallback={false}
+            : joined ? <Alert intent="error" size="sm" action={<Button size="sm" onClick={() => { focus('lab-offer-made'); void join(made.hid) }}>Try again</Button>}>{joined}</Alert> : null}
+      </> : open ? <NewHealthIdForm idBase="lab-offer" facilityId={facilityId} place="lab" billId={billId} subject={subject} subjectPerson={subjectPerson} otcFallback={false} onUnfinished={onUnfinished}
         onMade={value => { setMade(value); focus('lab-offer-made'); void join(value.hid) }} />
-        : <Button className="self-start" icon={UserPlus} onClick={() => { setOpen(true); focus('lab-offer-new-first') }}>Make a Health ID</Button>}
+        : <Button className="self-start" icon={UserPlus} onClick={() => { setOpen(true); focus('lab-offer-title') }}>Make a Health ID</Button>}
     </div>
   </Card>
 }

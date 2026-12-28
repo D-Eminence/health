@@ -537,3 +537,331 @@ describe('a registration started here', () => {
     expect(screen.queryByRole('region', { name: 'Opened on this visit' })).toBeNull()
   })
 })
+
+/*
+ * hid-system 0177: a registration with a NIN that may be someone already registered. An approver who did not start it links
+ * a listed patient or creates a new Health ID, with a written reason; the one who started it may only link.
+ */
+describe('a registration with a NIN and a possible match, as an approver reads it', () => {
+  const FOUR = { ...TWO, ninStatus: 'verified', identityEvidence: 'nin', fullName: 'Patient Four', createdByMe: false }
+  const MATCH = { patientId: PATIENT, fullName: 'Patient One', dateOfBirth: '2019-05-07' }
+  /** The case as Identity reads it from 0177 on, while it is under review: it says who started it, and whose it is. */
+  const read = (item: typeof FOUR, candidates: readonly object[] = [MATCH]) => ({ ...detail(item), createdByMe: item.createdByMe, fullName: item.fullName, dateOfBirth: item.dateOfBirth, candidates })
+  const before = (item: typeof FOUR) => ({ ...detail(item), candidates: [MATCH] })
+
+  beforeEach(() => { session.permissions = [WRITE, APPROVE] })
+
+  async function openIt(item: typeof FOUR, candidates?: readonly object[]) {
+    api.listRegistrationCases.mockResolvedValue(page([item]))
+    api.registrationCase.mockResolvedValue(read(item, candidates))
+    renderDept(<PatientRegistration />)
+    fireEvent.click(within(await table()).getByRole('button', { name: 'Patient Four' }))
+    await screen.findByRole('heading', { level: 1, name: 'Registration for Patient Four' })
+    return screen.getByRole('heading', { name: 'Available actions' }).closest('section') as HTMLElement
+  }
+  const saved = () => within(screen.getByRole('heading', { name: 'Saved record' }).closest('section') as HTMLElement)
+
+  it('started by someone else: shows the person next to the match, and creates a new Health ID with a reason', async () => {
+    api.approveNewRegistration.mockResolvedValue({ caseId: OTHER_CASE, status: 'approved_new_identity', version: 2, candidateCount: 1,
+      patient: { patientId: 'a0000000-0000-4000-8000-000000000004', hid: 'HID-ZDEMAAB3' } })
+    const actions = await openIt(FOUR)
+    expect(screen.getByText('This person may already be on Health ID. Link them only if they are the same person. If none of these is them, create a new Health ID.')).toBeTruthy()
+    expect(saved().getByText('Date of birth').nextElementSibling?.textContent).toBe('6 May 2019')
+    expect(saved().getByText('Born 7 May 2019')).toBeTruthy()
+    expect(within(actions).getByRole('button', { name: 'Link to this person' })).toBeTruthy()
+    fireEvent.click(within(actions).getByRole('button', { name: 'Create Health ID' }))
+    const form = screen.getByRole('form', { name: 'Create Health ID' })
+    expect(within(form).getByText('Check each possible match first. A new Health ID can’t be undone.')).toBeTruthy()
+    // Never without a reason.
+    fireEvent.click(within(form).getByRole('button', { name: 'Create Health ID' }))
+    expect(within(form).getByText('Enter a review reason between 8 and 500 characters.')).toBeTruthy()
+    expect(api.approveNewRegistration).not.toHaveBeenCalled()
+    fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'Different person: born a day apart' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Create Health ID' }))
+    await waitFor(() => expect(document.getElementById('registration-status')?.textContent).toBe('New Health ID created.'))
+    expect(api.approveNewRegistration).toHaveBeenCalledTimes(1)
+    expect(api.approveNewRegistration).toHaveBeenCalledWith(DEMO_HOSPITAL_ID, expect.objectContaining({ caseId: OTHER_CASE, version: 1 }),
+      'Different person: born a day apart', expect.any(String))
+    expect(saved().getByText('Health ID').nextElementSibling?.textContent).toBe('HID-ZDEMAAB3')
+  })
+
+  it('started by this approver: offers the link only, and says another approver must create it', async () => {
+    const actions = await openIt({ ...FOUR, createdByMe: true })
+    expect(screen.getByText(/another approver at this facility must create their Health ID, because you started this registration\.$/)).toBeTruthy()
+    expect(within(actions).getByRole('button', { name: 'Link to this person' })).toBeTruthy()
+    expect(within(actions).queryByRole('button', { name: 'Create Health ID' })).toBeNull()
+  })
+
+  async function openById(says: object) {
+    api.listRegistrationCases.mockResolvedValue(page([]))
+    api.registrationCase.mockResolvedValue({ ...before(FOUR), ...says })
+    renderDept(<PatientRegistration />)
+    const field = await screen.findByRole('textbox', { name: 'Registration ID' })
+    fireEvent.change(field, { target: { value: OTHER_CASE } })
+    fireEvent.click(within(field.closest('form') as HTMLElement).getByRole('button', { name: 'Open' }))
+  }
+
+  it('opened by its Registration ID: the case says whose it is and who started it, so it is decided there too', async () => {
+    await openById({ createdByMe: false, fullName: 'Patient Four', dateOfBirth: '2019-05-06' })
+    await screen.findByRole('heading', { level: 1, name: 'Registration for Patient Four' })
+    expect(saved().getByText('Date of birth').nextElementSibling?.textContent).toBe('6 May 2019')
+    expect(screen.getByRole('button', { name: 'Create Health ID' })).toBeTruthy()
+  })
+
+  it('opened by its Registration ID by the one who started it: the link only', async () => {
+    await openById({ createdByMe: true, fullName: 'Patient Four', dateOfBirth: null })
+    await screen.findByRole('heading', { level: 1, name: 'Registration for Patient Four' })
+    expect(screen.getByText(/because you started this registration\.$/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Create Health ID' })).toBeNull()
+  })
+
+  it.each([['by its Registration ID', false], ['from the list, which says who started it', true]])('opened %s on an Identity whose case doesn’t say: the link only, in the words it had', async (_how, listed) => {
+    if (listed) {
+      api.listRegistrationCases.mockResolvedValue(page([FOUR]))
+      api.registrationCase.mockResolvedValue(before(FOUR))
+      renderDept(<PatientRegistration />)
+      fireEvent.click(within(await table()).getByRole('button', { name: 'Patient Four' }))
+      await screen.findByRole('heading', { level: 1, name: 'Registration for Patient Four' })
+    } else {
+      await openById({})
+      await screen.findByRole('heading', { level: 1, name: 'Earlier registration' })
+    }
+    expect(screen.getByText('This person may already be on Health ID. Pick the right one to link them.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Link to this person' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Create Health ID' })).toBeNull()
+  })
+
+  it('with the matches not shown: never offers a new Health ID', async () => {
+    const actions = await openIt(FOUR, [])
+    expect(screen.getByText('Can’t show the matches')).toBeTruthy()
+    expect(within(actions).queryByRole('button', { name: 'Create Health ID' })).toBeNull()
+  })
+
+  it('for staff who do not approve registrations: offers no decision', async () => {
+    session.permissions = [WRITE]
+    const actions = await openIt(FOUR)
+    expect(within(actions).queryByRole('button', { name: 'Create Health ID' })).toBeNull()
+    expect(within(actions).queryByRole('button', { name: 'Link to this person' })).toBeNull()
+    expect(screen.getByText('This person may already be on Health ID. Ask an approver at this facility to open this registration: they link it to the right person, or create a new Health ID.')).toBeTruthy()
+  })
+
+  it.each([
+    ['REGISTRATION_REVIEW_SECOND_PERSON_REQUIRED', 403, 'Another approver must decide this registration, because you started it.'],
+    ['REGISTRATION_CASE_ALREADY_DECIDED', 409, 'This registration has already been decided. Refresh it to see the decision.'],
+    ['VERSION_CONFLICT', 412, 'This was changed somewhere else. Refresh the page and try again.'],
+  ])('says a %s refusal in plain words', async (code, status, words) => {
+    api.approveNewRegistration.mockRejectedValue(new HidApiError(status, 'Identity’s own text', { code }))
+    const actions = await openIt(FOUR)
+    fireEvent.click(within(actions).getByRole('button', { name: 'Create Health ID' }))
+    const form = screen.getByRole('form', { name: 'Create Health ID' })
+    fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'Different person: born a day apart' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Create Health ID' }))
+    expect((await within(form).findByRole('alert')).textContent).toContain(words)
+    expect(document.body.textContent).not.toContain('Identity’s own text')
+  })
+
+  /*
+   * hid-system 0177: when an approver opens an undecided registration, Identity looks again for people who match it and lists
+   * them, which puts it under review; and it refuses a new Health ID while someone who matches is not listed yet.
+   */
+  const ALONE = { ...FOUR, status: 'pending_new_identity_approval', candidateCount: 0 }
+  /** Nobody listed: the case says nothing of the person, or of who started it. */
+  const alone = { ...detail(ALONE as typeof FOUR), candidates: [] }
+  const SINCE = { patientId: 'a0000000-0000-4000-8000-000000000009', fullName: 'Patient Nine', dateOfBirth: '2019-05-06' }
+  const now = (createdByMe: boolean, candidates: readonly object[] = [SINCE], version = 2) =>
+    read({ ...FOUR, createdByMe, version, candidateCount: candidates.length }, candidates)
+  const APPROVED = { caseId: OTHER_CASE, status: 'approved_new_identity', version: 3, candidateCount: 1,
+    patient: { patientId: 'a0000000-0000-4000-8000-000000000004', hid: 'HID-ZDEMAAB3' } }
+  const refusal = (status: number, code: string) => new HidApiError(status, 'Identity’s own text', { code })
+  const available = () => screen.getByRole('heading', { name: 'Available actions' }).closest('section') as HTMLElement
+  const refused = () => screen.findByRole('alert')
+  const formIn = (name: string) => screen.queryByRole('form', { name })
+
+  async function openFromList(item: typeof FOUR, reads: readonly object[]) {
+    api.listRegistrationCases.mockResolvedValue(page([item]))
+    for (const value of reads) api.registrationCase.mockResolvedValueOnce(value)
+    renderDept(<PatientRegistration />)
+    fireEvent.click(within(await table()).getByRole('button', { name: 'Patient Four' }))
+    await screen.findByRole('heading', { level: 1, name: 'Registration for Patient Four' })
+  }
+  function createWith(reason: string) {
+    if (!formIn('Create Health ID')) fireEvent.click(within(available()).getByRole('button', { name: 'Create Health ID' }))
+    const form = screen.getByRole('form', { name: 'Create Health ID' })
+    fireEvent.change(within(form).getByRole('textbox'), { target: { value: reason } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Create Health ID' }))
+  }
+
+  it.each([['from the list, which had nobody', true], ['by its Registration ID', false]])('opened %s: shows who is found on opening, and offers the link and a new Health ID', async (_how, listed) => {
+    api.approveNewRegistration.mockResolvedValue(APPROVED)
+    if (listed) await openFromList(ALONE as typeof FOUR, [now(false)])
+    else {
+      await openById({ ...now(false) })
+      await screen.findByRole('heading', { level: 1, name: 'Registration for Patient Four' })
+    }
+    expect(screen.getByText('This person may already be on Health ID. Link them only if they are the same person. If none of these is them, create a new Health ID.')).toBeTruthy()
+    expect(screen.queryByText(/^No match found/)).toBeNull()
+    expect(saved().getByText('Patient Nine')).toBeTruthy()
+    expect(saved().getByText('Possible matches').nextElementSibling?.textContent).toBe('1 possible existing patient.')
+    expect(within(available()).getByRole('button', { name: 'Link to this person' })).toBeTruthy()
+    createWith('Different person: seen with their card')
+    await waitFor(() => expect(document.getElementById('registration-status')?.textContent).toBe('New Health ID created.'))
+    // The version of the answer that listed them, not the list's.
+    expect(api.approveNewRegistration.mock.calls[0]?.[1]).toMatchObject({ caseId: OTHER_CASE, version: 2 })
+  })
+
+  it('put under review by opening it, for the approver who started it: the link only', async () => {
+    await openFromList({ ...ALONE, createdByMe: true } as typeof FOUR, [now(true)])
+    expect(saved().getByText('Patient Nine')).toBeTruthy()
+    expect(screen.getByText(/because you started this registration\.$/)).toBeTruthy()
+    expect(within(available()).getByRole('button', { name: 'Link to this person' })).toBeTruthy()
+    expect(within(available()).queryByRole('button', { name: 'Create Health ID' })).toBeNull()
+  })
+
+  it('refused because someone else matches now: reads it again, shows them, and asks for the decision again', async () => {
+    await openFromList(ALONE as typeof FOUR, [alone, now(false)])
+    expect(screen.getByText('No match found. You can give them a new Health ID.')).toBeTruthy()
+    api.approveNewRegistration.mockRejectedValueOnce(refusal(409, 'REGISTRATION_NEW_MATCH_FOUND')).mockResolvedValueOnce(APPROVED)
+    createWith('Nobody was found')
+    expect((await refused()).textContent).toContain('No Health ID was created. A possible match has been found since, and must be checked first. Everyone found is listed here.')
+    expect(document.body.textContent).not.toMatch(/Identity’s own text|REGISTRATION_NEW_MATCH_FOUND/)
+    expect(api.registrationCase).toHaveBeenCalledTimes(2)
+    expect(saved().getByText('Patient Nine')).toBeTruthy()
+    expect(screen.queryByText(/^No match found/)).toBeNull()
+    // The form went, with the reason written before anyone was listed: pressing the same button again creates nothing.
+    expect(formIn('Create Health ID')).toBeNull()
+    expect(document.activeElement?.tagName).toBe('H1')
+    expect(within(available()).getByRole('button', { name: 'Link to this person' })).toBeTruthy()
+    fireEvent.click(within(available()).getByRole('button', { name: 'Create Health ID' }))
+    expect((within(screen.getByRole('form', { name: 'Create Health ID' })).getByRole('textbox') as HTMLTextAreaElement).value).toBe('')
+    createWith('Different person: seen with their card')
+    await waitFor(() => expect(document.getElementById('registration-status')?.textContent).toBe('New Health ID created.'))
+    expect(api.approveNewRegistration.mock.calls.map(call => call[1].version)).toEqual([1, 2])
+    expect(api.approveNewRegistration.mock.calls[1]?.[3]).not.toBe(api.approveNewRegistration.mock.calls[0]?.[3])
+  })
+
+  it.each([
+    ['REGISTRATION_NEW_MATCH_FOUND', 409],
+    // Another approver opened it meanwhile, which listed them.
+    ['REGISTRATION_REVIEW_SECOND_PERSON_REQUIRED', 403],
+  ])('a %s refusal, for the approver who started it: shows them, and leaves a new Health ID to another approver', async (code, status) => {
+    await openFromList({ ...ALONE, createdByMe: true } as typeof FOUR, [alone, now(true)])
+    api.approveNewRegistration.mockRejectedValue(refusal(status, code))
+    createWith('Nobody was found')
+    expect((await refused()).textContent).toContain('No Health ID was created. A possible match has been found since, and must be checked first.')
+    expect(saved().getByText('Patient Nine')).toBeTruthy()
+    expect(screen.getByText(/another approver at this facility must create their Health ID, because you started this registration\.$/)).toBeTruthy()
+    expect(within(available()).getByRole('button', { name: 'Link to this person' })).toBeTruthy()
+    expect(within(available()).queryByRole('button', { name: 'Create Health ID' })).toBeNull()
+  })
+
+  it.each([['REGISTRATION_NEW_MATCH_FOUND', 409], ['VERSION_CONFLICT', 412]])('under review already, a %s refusal shows the new match beside the first', async (code, status) => {
+    await openFromList(FOUR, [now(false, [MATCH], 1), now(false, [SINCE, MATCH])])
+    api.approveNewRegistration.mockRejectedValue(refusal(status, code))
+    createWith('Different person: born a day apart')
+    expect((await refused()).textContent).toContain('No Health ID was created. Another possible match has been found since, and must be checked first. Everyone found is listed here.')
+    expect(saved().getByText('Patient Nine')).toBeTruthy()
+    expect(saved().getByText('Patient One')).toBeTruthy()
+    expect(formIn('Create Health ID')).toBeNull()
+  })
+
+  it('a link refused because the registration changed shows the new match too', async () => {
+    await openFromList(FOUR, [now(false, [MATCH], 1), now(false, [SINCE, MATCH])])
+    api.linkExistingRegistration.mockRejectedValue(refusal(412, 'VERSION_CONFLICT'))
+    fireEvent.click(within(available()).getByRole('button', { name: 'Link to this person' }))
+    const form = screen.getByRole('form', { name: 'Link to this person' })
+    fireEvent.change(within(form).getByRole('combobox'), { target: { value: PATIENT } })
+    fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'The same person' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Link to this person' }))
+    expect((await refused()).textContent).toContain('They were not linked. Another possible match has been found since, and must be checked first.')
+    expect(saved().getByText('Patient Nine')).toBeTruthy()
+    expect(formIn('Link to this person')).toBeNull()
+  })
+
+  it('says to refresh where the registration can’t be read again, and Refresh then shows them', async () => {
+    await openFromList(ALONE as typeof FOUR, [alone])
+    api.approveNewRegistration.mockRejectedValue(refusal(409, 'REGISTRATION_NEW_MATCH_FOUND'))
+    api.registrationCase.mockRejectedValueOnce(refusal(503, 'UNAVAILABLE'))
+    createWith('Nobody was found')
+    expect((await refused()).textContent).toContain('No Health ID was created. A possible match has been found since, and must be checked first. Refresh to see them.')
+    api.registrationCase.mockResolvedValue(now(false))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(await saved().findByText('Patient Nine')).toBeTruthy()
+    // What was typed when nobody was listed is not sent now by one press.
+    expect(formIn('Create Health ID')).toBeNull()
+  })
+
+  it.each([
+    ['nobody listed', ALONE as typeof FOUR, alone],
+    ['a possible match', { ...FOUR, createdByMe: false }, now(false, [MATCH], 1)],
+  ])('refused for another reason, with %s: says what it said, and stays as it was, form and all', async (_with, item, same) => {
+    await openFromList(item, [same, same])
+    api.approveNewRegistration.mockRejectedValue(refusal(409, 'CONFLICT'))
+    createWith('Different person: born a day apart')
+    expect((await refused()).textContent).toContain('This was changed somewhere else. Refresh the page and try again.')
+    const form = formIn('Create Health ID') as HTMLElement
+    expect(within(form).getByRole('alert')).toBeTruthy()
+    expect((within(form).getByRole('textbox') as HTMLTextAreaElement).value).toBe('Different person: born a day apart')
+    expect(document.body.textContent).not.toContain('has been found since')
+    expect(api.registrationCase).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([['CONFLICT', 409], ['VERSION_CONFLICT', 412]])('someone else decided it first (%s): shows what they decided, and offers no decision', async (code, status) => {
+    await openFromList(FOUR, [now(false, [MATCH], 1), { ...APPROVED, ninStatus: 'verified', identityEvidence: 'nin', candidates: [] }])
+    api.approveNewRegistration.mockRejectedValue(refusal(status, code))
+    createWith('Different person: born a day apart')
+    expect((await refused()).textContent).toBe('That didn’t workThis registration has already been decided. The decision is shown here, and nothing was changed now.')
+    expect(saved().getByText('Status').nextElementSibling?.textContent).toBe('New Health ID')
+    expect(saved().getByText('Health ID').nextElementSibling?.textContent).toBe('HID-ZDEMAAB3')
+    expect(formIn('Create Health ID')).toBeNull()
+    expect(within(available()).queryByRole('button', { name: /^(Create Health ID|Link to this person)$/ })).toBeNull()
+    expect(document.activeElement?.tagName).toBe('H1')
+    // Its row says the same.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to list' }))
+    expect(within(rowOf(await table(), 'Patient Four')).getByText('HID-ZDEMAAB3')).toBeTruthy()
+  })
+
+  it('someone else decided one without a NIN first: shows that too', async () => {
+    const item = { ...FOUR, identityEvidence: 'none', ninStatus: 'not_verified' }
+    await openFromList(item, [read(item), { ...APPROVED, identityEvidence: 'none', ninStatus: 'not_verified', candidates: [] }])
+    api.linkExistingRegistration.mockRejectedValue(refusal(409, 'REGISTRATION_CASE_ALREADY_DECIDED'))
+    fireEvent.click(within(available()).getByRole('button', { name: 'Link to this person' }))
+    const form = screen.getByRole('form', { name: 'Link to this person' })
+    fireEvent.change(within(form).getByRole('combobox'), { target: { value: PATIENT } })
+    fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'The same person' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Link to this person' }))
+    expect((await refused()).textContent).toContain('This registration has already been decided. The decision is shown here')
+    expect(saved().getByText('Health ID').nextElementSibling?.textContent).toBe('HID-ZDEMAAB3')
+  })
+
+  it('changed by someone else, with nobody new to show: the next decision is made on what it says now', async () => {
+    await openFromList(FOUR, [now(false, [MATCH], 1), now(false, [MATCH], 2)])
+    api.approveNewRegistration.mockRejectedValueOnce(refusal(412, 'VERSION_CONFLICT')).mockResolvedValueOnce(APPROVED)
+    createWith('Different person: born a day apart')
+    expect((await refused()).textContent).toContain('This was changed somewhere else.')
+    createWith('Different person: seen with their card')
+    await waitFor(() => expect(document.getElementById('registration-status')?.textContent).toBe('New Health ID created.'))
+    expect(api.approveNewRegistration.mock.calls.map(call => call[1].version)).toEqual([1, 2])
+  })
+
+  it('opened again from the ones opened on this visit: reads it again before anything is offered, and says when it can’t', async () => {
+    await openById(alone)
+    await screen.findByRole('heading', { level: 1, name: 'Earlier registration' })
+    expect(screen.getByText('No match found. You can give them a new Health ID.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to list' }))
+    const again = async () => within(await screen.findByRole('region', { name: 'Opened on this visit' })).getByRole('button', { name: /^Open/ })
+    api.registrationCase.mockRejectedValueOnce(refusal(503, 'UNAVAILABLE'))
+    fireEvent.click(await again())
+    expect((await refused()).textContent).toContain('Health ID isn’t available right now.')
+    expect(screen.getByRole('heading', { level: 1, name: 'Patient registration' })).toBeTruthy()
+    const reading = deferred<unknown>()
+    api.registrationCase.mockReturnValueOnce(reading.promise)
+    fireEvent.click(await again())
+    expect((await again()).textContent).toBe('Opening…')
+    expect(screen.queryByRole('alert')).toBeNull()
+    await act(async () => { reading.resolve(now(false)) })
+    await screen.findByRole('heading', { name: 'Available actions' })
+    expect(saved().getByText('Patient Nine')).toBeTruthy()
+    expect(screen.queryByText(/^No match found/)).toBeNull()
+    expect(within(available()).getByRole('button', { name: 'Link to this person' })).toBeTruthy()
+  })
+})
