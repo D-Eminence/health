@@ -328,8 +328,8 @@ describe('the rules before sending', () => {
 
 /*
  * Deciding a registration without a NIN (0130 identity.review_patient_without_nin): an approver other than the person who
- * started it gives a new Health ID or links a listed patient. The NIN case's rule ("a new Health ID cannot be given once a
- * possible match has been found") is not this one's, and would push an approver to put two people on one record.
+ * started it gives a new Health ID or links a listed patient. Told that a new one cannot be given, an approver would be
+ * pushed to put two people on one record.
  */
 describe('a registration without a NIN, as an approver reads it', () => {
   const NO_NIN_REVIEW = { caseId: CASE, status: 'review_required', version: 3, candidateCount: 1, identityEvidence: 'none',

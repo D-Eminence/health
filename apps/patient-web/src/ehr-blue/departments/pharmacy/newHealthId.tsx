@@ -11,15 +11,17 @@ import { PrintHeader } from '../../frame/PrintHeader'
 import { DESK_FIELDS, DESK_HINTS, DESK_LABELS, deskFieldShown, deskProblems, deskValues, emptyDeskForm, type DeskForm } from '../../collected/deskFields'
 import { NIGERIA_STATES } from '../../collected/places'
 import type { MadeHealthId } from './walkIn'
+import { SITE_PRODUCT_NAMES } from '../../../productSites'
 import '../commerce/commerce.css'
 import { printReceipt } from '../../../print/printPaper'
 
 /*
  * A walk-in with no Health ID gets a real one (POINT_OF_CARE_SPEC §4), made through the facility registration the
  * Registration page uses: the NIN check (`nin/resolve`) opens a case; no match → approve a new Health ID; a possible
- * match → staff say "This is them" (link) or "Someone new" (approve); then `enroll` sends it to their email. Each step
- * carries its own Idempotency-Key, reused for an unchanged retry, so nothing is made twice. Nothing is kept outside
- * this screen's memory.
+ * match → staff say "This is them" (link); then `enroll` sends it to their email. That it is someone new is for another
+ * approver to say (hid-system 0177), as the person on this form always started the case: they get its Registration ID to
+ * pass on. Each step carries its own Idempotency-Key, reused for an unchanged retry, so nothing is made twice. Nothing is
+ * kept outside this screen's memory.
  */
 
 /** The NIN check's fields, and the desk's contact and stated Health ID it now requires (hid-system 0114, DeskForm). */
@@ -124,7 +126,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, otcFallback, onMade
     }
   }
 
-  /** "Someone new" (or no match): a new Health ID; "This is them": the one they have. Then it is sent. */
+  /** No match: a new Health ID; "This is them": the one they have. Then it is sent. */
   async function decide(registration: RegistrationCase, patientId: string | null) {
     const key = reviewKey.forInput(JSON.stringify([facilityId, registration.caseId, registration.version, patientId]))
     const decided = patientId === null
@@ -162,6 +164,15 @@ export function NewHealthIdForm({ idBase, facilityId, place, otcFallback, onMade
     }, 'We couldn’t make their Health ID. Check the details and try again: nothing is made twice.')
   }
 
+  /** "Check again": sends the Health ID once another approver has decided. Nothing is decided here. */
+  async function checkAgain(caseId: string) {
+    const registration = await staffApi.registrationCase(facilityId, caseId)
+    if (REGISTRATION_COMPLETED.has(registration.status)) { await enroll(registration); return }
+    if (registration.status !== 'review_required') { setProblem('Health ID can’t make one for them. Send them to the registration desk.'); return }
+    setPhase({ kind: 'match', registration })
+    setProblem('Nobody has decided yet.')
+  }
+
   if (phase.kind === 'match') {
     const registration = phase.registration
     return <div className="flex flex-col gap-4">
@@ -178,12 +189,17 @@ export function NewHealthIdForm({ idBase, facilityId, place, otcFallback, onMade
             onClick={() => void run(() => decide(registration, candidate.patientId), 'We couldn’t link them. Try again: nothing is made twice.')}>This is them</Button>
         </li>)}
       </ul> : <Alert intent="warning" title="Can’t show the matches">Ask the registration desk to check them.</Alert>}
+      <Alert intent="info" title="Someone else? Another approver must decide">
+        You started this registration, so another approver here must create their Health ID. They can open it from the list in
+        Patient registration, on {SITE_PRODUCT_NAMES.ehr}, under {name}.
+        <span className="mt-1 block">Registration ID: <span className="break-all">{registration.caseId}</span></span>
+      </Alert>
       {problem ? <Alert intent="error" title="Not done">{problem}</Alert> : null}
       <FormActions sticky={false}>
-        <Button onClick={() => { setPhase({ kind: 'form' }); focus(id('firstName')) }}>Back</Button>
+        <Button onClick={() => { if (busy) return; setProblem(''); setPhase({ kind: 'form' }); focus(id('firstName')) }}>Back</Button>
         <Button aria-busy={busy || undefined} aria-disabled={busy || undefined}
-          onClick={() => void run(() => decide(registration, null), 'We couldn’t make their Health ID. Try again: nothing is made twice.')}>
-          {busy ? 'Making their Health ID…' : 'Someone new'}</Button>
+          onClick={() => void run(() => checkAgain(registration.caseId), 'We couldn’t check. Try again.')}>
+          {busy ? 'Checking…' : 'Check again'}</Button>
       </FormActions>
     </div>
   }

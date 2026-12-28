@@ -219,14 +219,28 @@ export const REFERENCE_LABEL = 'Registration ID'
 export const REFERENCE_HINT = 'Note this down to reopen this registration on a later visit.'
 /** Registration.tsx 276. */
 export const REVIEW_NOTICE = 'This person may already be on Health ID. Pick the right one to link them.'
-/** Why the design's "Register reviewed duplicate as distinct person" is off. */
-export const NO_OVERRIDE = 'A new Health ID cannot be given once a possible match has been found.'
+/**
+ * hid-system 0177: a registration with a NIN under review, for an approver who did not start it: a link, or a new Health
+ * ID. Two people decide it, as for one without a NIN.
+ */
+export const NIN_REVIEW_NOTICE = 'This person may already be on Health ID. Link them only if they are the same person. If none of these is them, create a new Health ID.'
+/** The same, for the approver who started it: they may link, but not say that this is someone new. */
+export const NIN_REVIEW_OWN_NOTICE = 'This person may already be on Health ID. Pick the right one to link them. If none of these is them, another approver at this facility must create their Health ID, because you started this registration.'
+/** The same, opened by its Registration ID, which shows neither the person's name nor who started it. */
+export const NIN_REVIEW_UNKNOWN_NOTICE = 'This person may already be on Health ID. Pick the right one to link them. If none of these is them, open this registration from the list to create a new Health ID.'
+/** In the form that creates it: Identity has no way to take a Health ID back, or to put two together, yet. */
+export const NEW_AFTER_REVIEW = 'Check each possible match first. A new Health ID can’t be undone.'
+/** Why the design's "Register reviewed duplicate as distinct person" is off here: it is done on the registration itself. */
+export const NO_OVERRIDE = 'When a possible match is found, an approver who did not start the registration can create a new Health ID from it.'
 /** Registration.tsx 279: classic's "Can’t show the matches" alert, its title and its line. */
 export const CANDIDATES_UNAVAILABLE_TITLE = 'Can’t show the matches'
 export const CANDIDATES_UNAVAILABLE = 'Refresh to try again.'
 /** Registration.tsx 278, 280. */
-export const candidateLine = (dateOfBirth: string | null) => `Born ${dateOfBirth ?? 'unknown'}`
-export const candidateOption = (fullName: string, dateOfBirth: string | null) => `${fullName} · ${dateOfBirth ?? 'date unknown'}`
+export const candidateLine = (dateOfBirth: string | null) => `Born ${birthDateText(dateOfBirth) || 'unknown'}`
+export const candidateOption = (fullName: string, dateOfBirth: string | null) => `${fullName} · ${birthDateText(dateOfBirth) || 'date unknown'}`
+/** The person being registered, as the list gives it, next to the possible matches it is compared with. */
+export const BORN_FACT = 'Date of birth'
+export const NOT_GIVEN = 'Not given'
 /** Registration.tsx 284: by whether this member may give the Health ID. */
 export const noCandidateNotice = (canApprove: boolean) =>
   `No match found. ${canApprove ? 'You can give them a new Health ID.' : 'Someone with approval rights must give them a new Health ID.'}`

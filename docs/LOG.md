@@ -3284,3 +3284,19 @@ team builds the data side from `docs/GROWTH_DASHBOARD_SPEC.md`.
   reason); the proposer can Withdraw and never approve their own. Not offered while the backend answers 404.
 - **Spec**: `docs/GROWTH_DASHBOARD_SPEC.md`; `BACKEND-NEEDS.md` points to it.
 - **Tests**: new `admin/__tests__/Growth.test.tsx`; price proposal cases in `Pricing.test.tsx`. Fixture data only.
+
+## 2026-12-28: Registration: a second approver may create a Health ID after a possible match
+
+Branch `feature/create-health-id-second-approver`, for hid-system migration 0177 (hid-system#453). Release only after that
+backend: until then Identity refuses this decision.
+
+- **Hospital registration** (`registration/RegistrationRecord.tsx`): with a NIN and one or more possible matches, an
+  approver who did not start the registration may link a match, as before, or create a new Health ID, with a written
+  reason. The person's date of birth, as the list gives it, is shown next to the matches. The approver who started it may
+  only link, and is told that another approver must create it. Opened by its Registration ID, which shows neither the
+  person's name nor who started it, the page says to open it from the list. With the matches not shown, nothing is offered.
+- **Pharmacy and lab** (`pharmacy/newHealthId.tsx`): the person on this form always started the registration, so
+  "Someone new" is gone. The form says that another approver must decide, gives the Registration ID, and "Check again" sends
+  the Health ID once it is made.
+- Possible matches' dates of birth read as "2 Jan 1990", like every other date.
+- **Tests:** `RegistrationCases.test.tsx`, `NewHealthIdDesk.test.tsx`. Made-up people only.

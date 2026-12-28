@@ -35,13 +35,15 @@ export interface VisitCase {
   readonly started: boolean
   /** When it was started or reopened here (an ISO time). */
   readonly at: string
-  /** What the list (SX-10) said of the case when it was opened from there: when it was started, and whether by this member. */
+  /** What the list (SX-10) said of the case when it was opened from there: when it was started, whether by this member, and the person's date of birth. */
   readonly listed?: ListedFacts
 }
 
 export interface ListedFacts {
   readonly createdAt: string
   readonly createdByMe: boolean
+  /** YYYY-MM-DD, to compare the person with the possible matches; the case itself does not say it. */
+  readonly dateOfBirth: string | null
 }
 
 /** When the case was started (here, or as the list says), or else when it was reopened here by its reference. */
@@ -54,6 +56,14 @@ export function visitWhen(visit: VisitCase): { readonly started: boolean; readon
 /** Whether this member started the case: on this visit, or as the list says (by createdByMe, never by a name). */
 export function startedByMe(visit: VisitCase): boolean {
   return visit.started || visit.listed?.createdByMe === true
+}
+
+/**
+ * Whether someone else is known to have started the case, as the list says: only then is a NIN registration under review
+ * offered a new Health ID (hid-system 0177). One reopened by its reference says neither who started it nor their name.
+ */
+export function startedByAnother(visit: VisitCase): boolean {
+  return !visit.started && visit.listed?.createdByMe === false
 }
 
 /** What NIN verification's availability is, as today's "Verification availability" card reads it (Registration.tsx 49-51). */

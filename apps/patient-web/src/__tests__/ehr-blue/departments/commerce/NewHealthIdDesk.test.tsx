@@ -116,3 +116,56 @@ describe('NIN checks off at the facility (QA inventory, class A)', () => {
     expect(screen.queryByText('NIN checks are off at this facility.')).toBeNull()
   })
 })
+
+/*
+ * hid-system 0177: whoever fills in this form started the registration, so with a possible match only another approver may
+ * say that this is someone new. The form never asks for that: it gives the Registration ID to pass on.
+ */
+describe('a possible match at the pharmacy or the lab', () => {
+  const review = { caseId: CASE, status: 'review_required', version: 1, candidateCount: 1,
+    candidates: [{ patientId: PATIENT, fullName: 'Patient One', dateOfBirth: '1990-01-03' }] }
+
+  async function toMatch(onMade = vi.fn()) {
+    api.resolveNin.mockResolvedValue(review)
+    api.registrationCase.mockResolvedValue(review)
+    await openForm(onMade)
+    type(/^Phone/, '0803 123 4567')
+    type(/^Address/, '3 Example Street')
+    type(/^City or town/, 'Ikeja')
+    type(/^State/, 'LA')
+    type(/^Local government area/, 'Ikeja')
+    type(/^Does the patient already have a Health ID/, 'no')
+    fireEvent.click(screen.getByRole('button', { name: 'Create Health ID' }))
+    await screen.findByRole('heading', { name: 'They may already have a Health ID' })
+    return onMade
+  }
+
+  it('says another approver must decide, with the Registration ID, and offers no new Health ID', async () => {
+    await toMatch()
+    const note = screen.getByText('Someone else? Another approver must decide').closest('[data-intent]') as HTMLElement
+    expect(note.textContent).toContain('They can open it from the list in Patient registration, on Health ID EHR, under Ada Example.')
+    expect(note.textContent).toContain(`Registration ID: ${CASE}`)
+    expect(screen.queryByRole('button', { name: 'Someone new' })).toBeNull()
+    expect(api.approveNewRegistration).not.toHaveBeenCalled()
+  })
+
+  it('still links the person who is listed', async () => {
+    api.linkExistingRegistration.mockResolvedValue({ ...review, status: 'linked_existing', version: 2, patient: { patientId: PATIENT, hid: 'HID-ZDEMAA' } })
+    const onMade = await toMatch()
+    fireEvent.click(screen.getByRole('button', { name: 'This is them: Patient One' }))
+    await waitFor(() => expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: 'ada@example.test' }))
+  })
+
+  it('checks again: nobody has decided, then sends the Health ID the other approver made', async () => {
+    const onMade = await toMatch()
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    expect(await screen.findByText('Nobody has decided yet.')).toBeTruthy()
+    expect(onMade).not.toHaveBeenCalled()
+    const made = { caseId: CASE, status: 'approved_new_identity', version: 2, candidateCount: 1, patient: { patientId: PATIENT, hid: 'HID-ZDEMAA' } }
+    api.registrationCase.mockResolvedValue(made)
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    await waitFor(() => expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: 'ada@example.test' }))
+    expect(api.enrollRegistration.mock.calls[0]?.[1]).toEqual(made)
+    expect(api.approveNewRegistration).not.toHaveBeenCalled()
+  })
+})

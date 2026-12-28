@@ -418,7 +418,7 @@ describe('the new record form', () => {
     expect(screen.getByText('Type it as it is on their NIN slip. It isn’t kept here.')).toBeTruthy()
     const distinct = screen.getByRole('button', { name: 'Register reviewed duplicate as distinct person' }) as HTMLButtonElement
     expect(distinct.disabled).toBe(true)
-    expect(described(distinct)).toBe('A new Health ID cannot be given once a possible match has been found.')
+    expect(described(distinct)).toBe('When a possible match is found, an approver who did not start the registration can create a new Health ID from it.')
     expect(screen.getByRole('button', { name: 'Check NIN' })).toBeTruthy()
   })
 
@@ -775,13 +775,13 @@ describe('the case record', () => {
     expect(facts.getByText('Possible matches').nextElementSibling?.textContent).toBe('2 possible existing patients.')
     expect(facts.queryByText('Health ID')).toBeNull()
     expect(facts.getByText('Patient One')).toBeTruthy()
-    expect(facts.getByText('Born 1990-01-02')).toBeTruthy()
+    expect(facts.getByText('Born 2 Jan 1990')).toBeTruthy()
     expect(facts.getByText('Born unknown')).toBeTruthy()
     expect(facts.queryByText(new RegExp(PATIENT))).toBeNull()
     const more = facts.getByText('More details').closest('details') as HTMLElement
     expect(within(more).getByText('Registration ID').nextElementSibling?.textContent).toBe(CASE)
     expect(within(more).getByText('Note this down to reopen this registration on a later visit.')).toBeTruthy()
-    expect(screen.getByText('This person may already be on Health ID. Pick the right one to link them.')).toBeTruthy()
+    expect(screen.getByText('This person may already be on Health ID. Pick the right one to link them. If none of these is them, open this registration from the list to create a new Health ID.')).toBeTruthy()
     expect(screen.queryByText(/Version/)).toBeNull()
     const correct = within(actions()).getByRole('button', { name: 'Correct demographics' }) as HTMLButtonElement
     expect(correct.disabled).toBe(true)
@@ -890,7 +890,7 @@ describe('the case record', () => {
     expect(screen.queryByRole('combobox', { name: 'Which person is it?' })).toBeNull()
     fireEvent.click(within(actions()).getByRole('button', { name: 'Link to this person' }))
     const candidate = screen.getByRole('combobox', { name: 'Which person is it?' })
-    expect(within(candidate).getAllByRole('option').map(option => option.textContent)).toEqual(['Choose', 'Patient One · 1990-01-02'])
+    expect(within(candidate).getAllByRole('option').map(option => option.textContent)).toEqual(['Choose', 'Patient One · 2 Jan 1990'])
     const reason = screen.getByRole('textbox', { name: 'Why (for the record)' })
     fireEvent.click(within(screen.getByRole('form', { name: 'Link to this person' })).getByRole('button', { name: 'Link to this person' }))
     await waitFor(() => expectRefused(candidate, 'Select a candidate returned by this registration case.'))

@@ -275,7 +275,7 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
     try {
       const value = await staffApi.registrationCase(facilityId, item.caseId)
       if (!live.current) return
-      remember(value, item.fullName, { createdAt: item.createdAt, createdByMe: item.createdByMe })
+      remember(value, item.fullName, { createdAt: item.createdAt, createdByMe: item.createdByMe, dateOfBirth: item.dateOfBirth })
       if (viewSeq.current === asked) { clearReview(); clearEnroll(); show({ kind: 'case', caseId: value.caseId }) }
     } catch (caught) {
       if (live.current && viewSeq.current === asked) setError({ text: safeError(caught, CASE_LOAD_FAILED), at: 'list' })
