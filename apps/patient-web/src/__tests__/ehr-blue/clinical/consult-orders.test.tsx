@@ -4960,6 +4960,20 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
       expect(document.body.textContent).not.toMatch(/has this request|may not have it/)
     })
 
+    it.each([
+      ['had a copy before the press', { ownProgress: labProgress('received', { receivedAt: AT_1040 }) }],
+      ['could not be asked before the press', { ownProgress: { status: 'unknown', receivedAt: null, collectedAt: null, lastResultAt: null } }],
+    ])('says only that the laboratory couldn’t be reached, never that the request may not have been sent, where the laboratory %s and has one now', async (_when, before) => {
+      await sendUnclear(() => setLists([], [received()], { crossFacilityOrders: true }), new HidApiError(0, 'No answer'), before)
+      if (screen.queryByRole('alert')) {
+        expect(screen.getByRole('alert').textContent).toBe('We couldn’t reach the laboratory. Send it again.')
+        closeForm()
+      }
+      expect(screen.getByText('We couldn’t reach the laboratory. Send it again.').closest('.hid-ehr-clinical-orders-tone-caution')).not.toBeNull()
+      expect(savedValue('Laboratory progress').lead).toMatch(/^Sent to .* at /)
+      expect(document.body.textContent).not.toContain('may not have been sent')
+    })
+
     /** Activates or resumes `before`: the EHR answers it active at version 4 with `labHandoff`, and what is read next is `after`. */
     const startAndRead = async (before: ReturnType<typeof labRequest>, button: string, after: () => void, labHandoff: unknown = { state: 'failed', status: 502, code: null }) => {
       staff.permissions = [...READ_WRITE, 'lab.work-item.accept']

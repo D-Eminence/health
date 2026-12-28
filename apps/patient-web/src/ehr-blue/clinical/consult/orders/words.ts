@@ -133,7 +133,7 @@ export const named = (laboratory: string) => `${laboratory.charAt(0).toUpperCase
 /** What a request that changed before Lab accepted it says of Lab: left out once the order, read since, says otherwise. */
 export const LAB_MAY_HOLD_LATER = ', and Lab may hold that later version'
 /** What a warning says of a laboratory that may not have the request: left out where the order shows that it has a copy. */
-export const LAB_MAY_LACK_IT = /, so the Laboratory (?:may|does) not have it/
+export const LAB_MAY_LACK_IT = /, so the (?:Laboratory (?:may|does) not have it|request may not have been sent)/
 
 /**
  * Clinical.tsx `labHandoffOutcome`. Given `laboratory` (orders.ts ownDepartment), an accepted send names where it went,
