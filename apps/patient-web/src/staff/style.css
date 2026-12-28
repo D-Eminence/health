@@ -14,6 +14,8 @@ body { margin: 0; }
 .staff-session-ended h1 { margin: 0; font-size: 22px; font-weight: 600; }
 .staff-session-ended h1:focus { outline: none; }
 .staff-session-ended p { margin: 0; color: var(--color-muted); font-size: 14px; line-height: 1.5; }
+.staff-session-ended .staff-session-unsent { color: var(--color-ink); font-weight: 500; }
+.staff-session-ended .staff-session-unsent:empty { position: absolute; }
 .staff-app { min-height: 100svh; background: var(--color-page); }
 /* Outreach with no signal: a calm line above the open workspace (staff/App.tsx NoSignalBanner). */
 .staff-no-signal { margin: 0; padding: 8px 16px; background: var(--color-surface-tint); border-bottom: 1px solid var(--color-line); color: var(--color-ink); font-size: 14px; line-height: 1.4; text-align: center; position: sticky; top: 0; z-index: var(--z-dropdown); }

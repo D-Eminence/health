@@ -11,7 +11,7 @@ import {
   FOLLOW_UP_CLASH, FOLLOW_UP_DONE, FOLLOW_UP_KEPT_CLASH, FOLLOW_UP_NEEDS_SIGNAL, FOLLOW_UP_NOTHING_LEFT, FOLLOW_UP_OTHERS_NOT_SENT, FOLLOW_UP_OTHERS_WAITING,
   FOLLOW_UP_NOT_SENT, FOLLOW_UP_PART_SAVED, FOLLOW_UP_PAUSED, FOLLOW_UP_UNDONE, resultChangedText, savedTogetherText, theirReferralText,
 } from '../../../../ehr-blue/departments/outreach/FollowUpTests'
-import {
+import { SENSITIVE_UNREADABLE,
   FOLLOW_UP_OFF, FOLLOW_UP_STAYS, SENSITIVE_HINTS, SENSITIVE_KEPT, SENSITIVE_NOT_OPENED, SENSITIVE_SENT, SENSITIVE_UNCHANGED, testOffText,
 } from '../../../../ehr-blue/departments/outreach/SensitiveTests'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
@@ -832,6 +832,26 @@ describe('a person opened from the list', () => {
       expect(outreach.holds('syphilis').posttestCounselled).toBe(false)
       expect(await store.list()).toEqual([])
       expect(within(region()).getByText(FOLLOW_UP_PART_SAVED)).toBeTruthy()
+    })
+
+    it('while this phone’s storage can’t be read, says so, never that a kept follow-up was sent', async () => {
+      const outreach = outreachHolding(row('syphilis', { resultGivenInPerson: true, referredTo: 'Demo clinic' }))
+      await opened()
+      outreach.lose('never')
+      tick('Post-test counselling given')
+      await save()
+      expect(within(region()).getByText(SENSITIVE_KEPT)).toBeTruthy()
+      const reads = vi.spyOn(store, 'list').mockRejectedValue(new Error('storage'))
+      await act(async () => { sensitiveChanged(); await Promise.resolve() })
+      await waitFor(() => expect(within(region()).getByText(SENSITIVE_UNREADABLE)).toBeTruthy())
+      expect(within(region()).queryByText(SENSITIVE_SENT)).toBeNull()
+      expect((within(region()).getByRole('checkbox', { name: 'Post-test counselling given' }) as HTMLInputElement).checked).toBe(true)
+      reads.mockRestore()
+      outreach.lose(null)
+      await phoneSends()
+      await waitFor(() => expect(within(region()).getByText(SENSITIVE_SENT)).toBeTruthy())
+      expect(within(region()).queryByText(SENSITIVE_UNREADABLE)).toBeNull()
+      expect(outreach.holds('syphilis').posttestCounselled).toBe(true)
     })
 
     it('a tick taken back while there is still no signal is kept as taken back', async () => {

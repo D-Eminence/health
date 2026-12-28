@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { EhrButton, EhrInput } from '@hid/ui/ehr'
 import { CloudOff, UserPlus } from 'lucide-react'
 import { Alert, Badge, Button, Card, CardHeader } from '../../../kasuwa/ui'
@@ -253,6 +253,11 @@ export function removeText(checks: boolean, more: boolean): string {
   return `Remove from this device${its ? `, with their ${its}` : ''}`
 }
 
+/** Asked before a registration takes what else was recorded with it. */
+export function removeAskText(name: string, checks: boolean, more: boolean): string {
+  return `${name}’s ${[checks ? 'health checks' : '', more ? 'other results' : ''].filter(Boolean).join(' and ')} on this device will be deleted too. This can’t be undone. Write them down first if you need them.`
+}
+
 /** The registration that health checks kept on this device are waiting for, when it is still on it. */
 const waitingFor = (entry: PendingHealthChecks) => ('localCommandId' in entry.target ? entry.target.localCommandId : null)
 
@@ -287,7 +292,7 @@ export function openFromListText(name: string): string {
  * first) can be shown, read only, to write down or move to the person's new registration (`onShowChecks`).
  */
 export function OutreachQueuePanel({ entries, durable, syncing, offline = false, hospital = false, opensOffline = false, onSync, onDiscard, checks = [], onAddChecks, onOpenChecks,
-  canOpenChecks, onShowChecks, onDiscardChecks, sensitive = [] }: {
+  canOpenChecks, onShowChecks, onDiscardChecks, sensitive = [], showResults }: {
   readonly entries: readonly PendingRegistration[]
   readonly durable: boolean
   readonly syncing: boolean
@@ -320,10 +325,16 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
   readonly onDiscardChecks?: (entryId: string) => void
   /**
    * Sensitive results kept on this device (Health ID Outreach's own site), never values: under a registration's name only
-   * "More results waiting to send"; counted only in their own list, which names nobody (the clinical lead's final check of #399).
+   * "More results waiting to send"; counted only in their own list, which names nobody (the clinical lead's final check of
+   * #399). Under one that was not accepted they can be shown, when asked for (clinical check of 28 December 2026).
    */
   readonly sensitive?: readonly PendingSensitiveTests[]
+  /** Them, read only (SensitiveTests.tsx KeptResults). */
+  readonly showResults?: (entry: PendingSensitiveTests) => ReactNode
 }) {
+  // Of the registrations not accepted: the one whose other results are shown, and the one asked about before it goes.
+  const [shown, setShown] = useState('')
+  const [asked, setAsked] = useState('')
   if (entries.length === 0 && checks.length === 0 && sensitive.length === 0) return null
   const queued = new Set(entries.map(entry => entry.localCommandId))
   const under = (entry: PendingRegistration) => checks.find(item => waitingFor(item) === entry.localCommandId)
@@ -346,6 +357,8 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
             <ul aria-label="Registrations saved on this device" className="m-0 list-none divide-y divide-line p-0">
               {entries.map(entry => {
                 const itsChecks = under(entry)
+                const itsResults = sensitiveUnder(entry)
+                const [isShown, isAsked] = [shown === entry.localCommandId, asked === entry.localCommandId]
                 return (
                   <li key={entry.localCommandId} className="flex flex-col gap-1 py-2.5">
                     <span className="flex flex-wrap items-center justify-between gap-2">
@@ -355,14 +368,25 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
                     <span className="text-[13px] text-ink-3">Saved {dateText(entry.savedAt)}</span>
                     {itsChecks ? <span className="text-[13px] text-ink-2">{entry.state === 'refused' ? CHECKS_NOT_SENT_REFUSED
                       : `Health checks: ${CHECKS_BADGE[itsChecks.state].label.toLowerCase()}`}</span> : null}
-                    {sensitiveUnder(entry) ? <span className="text-[13px] text-ink-2">{entry.state === 'refused' ? MORE_RESULTS_NOT_SENT_REFUSED : moreResultsText(sensitiveUnder(entry)!)}</span> : null}
+                    {itsResults ? <span className="text-[13px] text-ink-2">{entry.state === 'refused' ? MORE_RESULTS_NOT_SENT_REFUSED : moreResultsText(itsResults)}</span> : null}
                     {entry.state === 'refused' ? <>
                       <p role="alert" className="m-0 text-[13px] text-ink-2">{entry.refusal}</p>
                       <span className="flex flex-wrap gap-2">
                         {itsChecks && onShowChecks ? <Button size="sm" onClick={() => onShowChecks(itsChecks)}>Show health checks</Button> : null}
-                        <Button size="sm" onClick={() => onDiscard(entry.localCommandId)}>
-                          {removeText(Boolean(itsChecks), Boolean(sensitiveUnder(entry)))}</Button>
+                        {itsResults && showResults ? <Button size="sm" aria-expanded={isShown} onClick={() => setShown(isShown ? '' : entry.localCommandId)}>
+                          {isShown ? 'Hide other results' : 'Show other results'}</Button> : null}
+                        <Button size="sm" className="max-w-full !h-auto min-h-8 !shrink py-1.5 text-left !whitespace-normal" {...(itsChecks || itsResults ? { 'aria-expanded': isAsked } : {})}
+                          onClick={() => { if (itsChecks || itsResults) setAsked(isAsked ? '' : entry.localCommandId); else onDiscard(entry.localCommandId) }}>
+                          {removeText(Boolean(itsChecks), Boolean(itsResults))}</Button>
                       </span>
+                      {itsResults && isShown ? showResults?.(itsResults) : null}
+                      {(itsChecks || itsResults) && isAsked ? <div className="flex flex-col items-start gap-2">
+                        <Alert intent="warning">{removeAskText(entry.input.fullName, Boolean(itsChecks), Boolean(itsResults))}</Alert>
+                        <span className="flex flex-wrap gap-2">
+                          <Button size="sm" onClick={() => { setAsked(''); onDiscard(entry.localCommandId) }}>Yes, remove them</Button>
+                          <Button size="sm" onClick={() => setAsked('')}>Keep them</Button>
+                        </span>
+                      </div> : null}
                     </> : null}
                     {onAddChecks && entry.state === 'waiting' ? <Button size="sm" className="self-start" onClick={() => onAddChecks(entry)}>
                       {itsChecks ? 'Open health checks' : 'Add health checks'}</Button> : null}

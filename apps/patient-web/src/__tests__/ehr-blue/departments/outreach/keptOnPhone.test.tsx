@@ -6,7 +6,7 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('../../../../staff/api', () => ({ staffApi: api }))
 import {
-  forgetOutreachSendOrder, memoryChecksStore, memoryQueueStore, purgeExpiredOutreachQueue, QUEUE_MAX_AGE_MS, sendWaitingOutreachEntriesFor, setOutreachChecksStore,
+  forgetOutreachSendOrder, memoryChecksStore, memoryQueueStore, purgeExpiredOutreachQueue, QUEUE_MAX_AGE_MS, sendHealthChecksNow, sendWaitingOutreachEntriesFor, setOutreachChecksStore,
   setOutreachQueueStore, sweepOutreachQueue, useOutreachQueue, type HealthChecksStore, type OutreachQueueStore, type PendingHealthChecks, type PendingRegistration,
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import {
@@ -230,6 +230,63 @@ describe('a paused outreach group, or Outreach switched off for a time', () => {
   })
 })
 
+describe('when this phone’s storage fails for a moment', () => {
+  const FAILED = new DOMException('Connection to Indexed Database server lost', 'UnknownError')
+  /** The write that fails, counted from the first; the others work. */
+  const writeFails = (which: number) => {
+    const change = store.change.bind(store)
+    let writes = 0
+    vi.spyOn(store, 'change').mockImplementation(update => { writes += 1; return writes === which ? Promise.reject(FAILED) : change(update) })
+  }
+
+  // The first write is before it is sent; the second takes it off the phone once it was, and is tried again at once.
+  it.each([[1, ['e-1 hiv reactive']], [2, []]] as const)('a result past its 14 days is cleared only once Health ID has answered about it (write %s fails)', async (which, after) => {
+    await keep(entry(1, [test('hiv', { result: 'reactive' })], { savedAt: LONG_AGO(), keptAt: LONG_AGO() }))
+    writeFails(which)
+    await act(async () => { await sweepOutreachQueue(ACCOUNT) })
+    expect(await kept()).toEqual(after)
+    expect(clearedFor(ACCOUNT)).toBeNull()
+    await act(async () => { await sweepOutreachQueue(ACCOUNT) })
+    expect(await kept()).toEqual([])
+    expect(clearedFor(ACCOUNT)).toBeNull()
+    expect(new Set(sent())).toEqual(new Set(['case-1: hiv reactive']))
+  })
+
+  it('a registration Health ID took is never said to be refused: it goes again, registered once', async () => {
+    await queue.put(registration(1))
+    api.createOutreachCase.mockResolvedValue({ id: 'case-1' })
+    vi.spyOn(queue, 'remove').mockRejectedValueOnce(FAILED)
+    await act(async () => { await sendWaitingOutreachEntriesFor(ACCOUNT) })
+    expect((await queue.list()).map(one => one.state)).toEqual(['waiting'])
+    await act(async () => { await sendWaitingOutreachEntriesFor(ACCOUNT) })
+    expect(await queue.list()).toEqual([])
+    // The same registration both times: Health ID answers the second as it did the first.
+    expect(new Set(api.createOutreachCase.mock.calls.map(call => JSON.stringify(call))).size).toBe(1)
+  })
+
+  it('health checks that never went are not said to be refused: they go again', async () => {
+    await keepChecks(checks(1))
+    api.saveOutreachScreening.mockResolvedValue({ screening: { version: 1 } })
+    vi.spyOn(checksStore, 'change').mockRejectedValueOnce(FAILED)
+    await act(async () => { await sendWaitingOutreachEntriesFor(ACCOUNT) })
+    expect((await checksStore.list()).map(one => one.state)).toEqual(['waiting'])
+    await act(async () => { await sendWaitingOutreachEntriesFor(ACCOUNT) })
+    expect(await checksStore.list()).toEqual([])
+  })
+})
+
+describe('health checks opened while the outreach group is paused', () => {
+  it.each(PAUSED)('are never said to be refused, and go once it is open again (%#)', async (answer) => {
+    await keepChecks(checks(1))
+    api.saveOutreachScreening.mockRejectedValue(answer)
+    expect(await sendHealthChecksNow('h-1')).toEqual({ kind: 'unsent', reason: 'unavailable' })
+    expect((await checksStore.list()).map(one => one.state)).toEqual(['waiting'])
+    api.saveOutreachScreening.mockReset().mockResolvedValue({ screening: { version: 1 } })
+    await act(async () => { await sendWaitingOutreachEntriesFor(ACCOUNT) })
+    expect(await checksStore.list()).toEqual([])
+  })
+})
+
 describe('what today’s version of the site kept', () => {
   it('is all still there after the update, and each is sent once', async () => {
     const pending = registration(9)
@@ -256,6 +313,94 @@ describe('what today’s version of the site kept', () => {
   })
 })
 
+/**
+ * A phone's clock can be wrong: one whose battery ran out starts days or years back, and is put right once it has signal.
+ * What was saved meanwhile is dated long ago, though it was saved a moment before.
+ */
+describe('a phone whose clock was wrong', () => {
+  const clock = (ms: number) => { vi.setSystemTime(ms) }
+  const NOW = Date.parse('2026-12-28T09:00:00.000Z')
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); clock(NOW) })
+  afterEach(() => { vi.useRealTimers() })
+  const save = (...tests: OutreachSensitiveTestInput[]) => changeSensitive(store, {
+    accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, tests, base: null, baseVersion: 'unknown' })
+  /** The group is paused, so nothing leaves the phone: only its age can clear it. */
+  const look = () => act(async () => { await sweepOutreachQueue(ACCOUNT) })
+  beforeEach(() => {
+    api.saveOutreachSensitiveTests.mockRejectedValue(PAUSED[0])
+    // As a phone's own storage says of itself.
+    store = { ...store, durable: true }
+    queue = { ...queue, durable: true }
+    setOutreachSensitiveStore(store)
+    setOutreachQueueStore(queue)
+  })
+
+  it.each([['days back', NOW - 20 * DAY], ['years back', Date.parse('2015-01-01T00:00:00.000Z')]])('%s: a result saved then has 14 days from when it is put right', async (_when, wrong) => {
+    await look()
+    clock(wrong)
+    await save(test('hiv', { result: 'reactive' }))
+    await look()
+    expect(await kept()).toHaveLength(1)
+    clock(NOW + 60_000)
+    await look()
+    expect(await kept()).toHaveLength(1)
+    expect(clearedFor(ACCOUNT)).toBeNull()
+    clock(NOW + 13 * DAY)
+    await look()
+    expect(await kept()).toHaveLength(1)
+    clock(NOW + 15 * DAY)
+    await look()
+    expect(await kept()).toEqual([])
+    expect(clearedFor(ACCOUNT)).toEqual({ ...NOTHING_CLEARED, sensitive: 1 })
+  })
+
+  it('a date before anything could be kept is never taken as its age, on a phone looked at for the first time', async () => {
+    await keep(entry(1, [test('hiv')], { savedAt: '2015-01-01T00:00:00.000Z', keptAt: '2015-01-01T00:00:00.000Z' }))
+    await look()
+    expect(await kept()).toHaveLength(1)
+    clock(NOW + 15 * DAY)
+    await look()
+    expect(await kept()).toEqual([])
+  })
+
+  it('ahead: once it is put right, a result saved then doesn’t stay for good', async () => {
+    clock(NOW + 400 * DAY)
+    await save(test('hiv'))
+    for (const day of [0, 7, 15]) { clock(NOW + day * DAY); await look() }
+    expect(await kept()).toHaveLength(1)
+    clock(NOW + 30 * DAY)
+    await look()
+    expect(await kept()).toEqual([])
+  })
+
+  it('one saved with the clock right keeps its own 14 days, whatever the clock did since', async () => {
+    await save(test('hiv'))
+    clock(NOW - 300 * DAY)
+    await look()
+    clock(NOW + 13 * DAY)
+    await look()
+    expect(await kept()).toHaveLength(1)
+    clock(NOW + 14 * DAY + 60_000)
+    await look()
+    expect(await kept()).toEqual([])
+  })
+
+  it('a registration too', async () => {
+    await look()
+    api.createOutreachCase.mockRejectedValue(PAUSED[0])
+    clock(NOW - 20 * DAY)
+    const { result } = openQueue()
+    const { accountId: _account, facilityId: _facility, savedAt: _saved, state: _state, ...typed } = registration(1)
+    await act(async () => { await result.current.add(typed) })
+    clock(NOW + 60_000)
+    await look()
+    expect(await queue.list()).toHaveLength(1)
+    clock(NOW + 15 * DAY)
+    await look()
+    expect(await queue.list()).toEqual([])
+  })
+})
+
 describe('what the page says of these results', () => {
   const round = { sent: 0, waiting: 0, refused: 0 }
   it.each([
@@ -266,6 +411,22 @@ describe('what the page says of these results', () => {
     [{ ...round, sensitiveNotSent: 1 }, 'Sensitive results for 1 person couldn’t be sent: see below.'],
     [round, 'Nothing was waiting to be sent.'],
   ])('“Send now” (%#)', (result, text) => { expect(queueSyncText(result)).toBe(text) })
+
+  it('“Send now” says too that one of a person’s results needs checking, and once only', async () => {
+    await keep(entry(1, [test('hiv', { result: 'reactive' }), test('syphilis')]))
+    api.outreachSensitiveTests.mockResolvedValue({ sensitiveTests: { caseId: 'case-1', version: 4, tests: [test('hiv', { testerName: 'Other Tester' })] } })
+    api.saveOutreachSensitiveTests.mockRejectedValueOnce(new HidApiError(409, 'x', { code: 'OUTREACH_SENSITIVE_TESTS_EXIST' }))
+    online.value = false
+    const { result } = openQueue()
+    await waitFor(() => expect(result.current.sensitive).toHaveLength(1))
+    online.value = true
+    let outcome: Awaited<ReturnType<typeof result.current.sync>> = null
+    await act(async () => { outcome = await result.current.sync() })
+    expect(outcome).toMatchObject({ sensitiveSent: 1, sensitiveNotSent: 1, sensitiveWaiting: 0 })
+    expect(queueSyncText(outcome!)).toBe('Sent sensitive results for 1 person. Sensitive results for 1 person couldn’t be sent: see below.')
+    await act(async () => { outcome = await result.current.sync() })
+    expect(outcome).toMatchObject({ sensitiveSent: 0, sensitiveNotSent: 0 })
+  })
 
   it('removing a registration says that its results go too', () => {
     expect(removeText(false, false)).toBe('Remove from this device')

@@ -173,9 +173,11 @@ async function answerNavigation(network) {
 function onNavigate(event) {
   const front = FRONT_PAGES.includes(new URL(event.request.url).pathname)
   const network = fetch(event.request)
+  // Copied as it comes, before the page is handed it: once it has been, it can't be read again, and nothing was kept.
+  const copied = front ? null : network.then(response => response.clone())
   const answer = answerNavigation(network)
   event.respondWith(answer.then(chosen => chosen.response))
-  event.waitUntil(Promise.all([network, answer])
+  event.waitUntil(Promise.all([copied, answer])
     .then(([response, chosen]) => (front ? false : keepShell(response, chosen.served)))
     .catch(() => false))
 }

@@ -13,6 +13,7 @@ import { NO_SIGNAL_DEVICE_TEXT, NoSignalBanner } from './noSignal'
 import { ContinueRegistration, OutreachNew, type CaseAttempt, type OutreachGroupForm } from './OutreachNew'
 import { checksMovedText, KeptHealthChecksPage, PendingHealthChecksPage } from './HealthChecks'
 import type { PendingRegistration } from './offlineQueue'
+import { showKeptResults } from './SensitiveTests'
 import { keptChecksProps, OutreachClearedNote, OutreachQueuePanel, queuedText } from './outreachGroup'
 import { campaignOpenNow } from './outreachParts'
 
@@ -126,7 +127,7 @@ export function OfflineOutreach({ snapshot, onSignal, onSignOut }: {
               {note && !note.moved && noted && addChecks ? <Button className="self-start" onClick={() => addChecks(noted)}>Add health checks</Button> : null}
               <OutreachQueuePanel entries={queue.entries} durable={queue.durable && queue.checksDurable} syncing={false} offline onSync={() => undefined}
                 onDiscard={id => void queue.discard(id)} checks={queue.checks} onAddChecks={addChecks} onDiscardChecks={id => void queue.discardChecks(id)}
-                onShowChecks={entry => setView({ kept: entry.entryId })} sensitive={queue.sensitive} />
+                onShowChecks={entry => setView({ kept: entry.entryId })} sensitive={queue.sensitive} showResults={showKeptResults} />
               {queue.entries.length === 0 && queue.checks.length === 0 && queue.sensitive.length === 0 ? <p className="m-0 text-body text-ink-2">Nothing is waiting on this device.</p> : null}
               <section aria-labelledby="outreach-offline-needs-heading">
                 <Card>

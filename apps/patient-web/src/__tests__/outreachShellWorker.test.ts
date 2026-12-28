@@ -31,7 +31,7 @@ type Answer = Response | Promise<Response> | Error
 function basic(response: Response): Response {
   const clone = response.clone.bind(response)
   Object.defineProperty(response, 'type', { value: 'basic' })
-  Object.defineProperty(response, 'clone', { value: () => basic(clone()) })
+  Object.defineProperty(response, 'clone', { value: () => basic(clone()), configurable: true })
   return response
 }
 const html = (body: string, status = 200) => basic(new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8' } }))
@@ -105,7 +105,8 @@ function request(run: Run, path: string, { mode = 'cors', method = 'GET', origin
   let answer: Promise<Response> | undefined
   const event = {
     request: { url: new URL(path, origin).href, method, mode },
-    respondWith: (response: Promise<Response>) => { answer = Promise.resolve(response) },
+    // As a browser does: what the page is handed is being read by then, so the worker can't copy it any more.
+    respondWith: (response: Promise<Response>) => { answer = response.then(given => Object.defineProperty(given, 'clone', { value: () => { throw new TypeError('Response body is already used') } })) },
     waitUntil: (work: Promise<unknown>) => { waits.push(work) },
   }
   run.listeners.get('fetch')?.(event)
