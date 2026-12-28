@@ -1,6 +1,6 @@
 import { isHidApiError, PlainError, plainErrorText } from '@hid/http'
 import { EhrBackButton, EhrButton, EhrCard, EhrPageHeading } from '@hid/ui/ehr'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   orderRoutesApi, staffApi, type ClinicalRecord, type OrderDestination, type OrderRouteSummary, type OrderRouteWithdrawReason,
@@ -25,7 +25,7 @@ import { decimalText, formatWhen } from '../../parts/format'
 import type { KeyValue } from '../../parts/KeyValueList'
 import { codeText, MoreDetails } from '../../parts/MoreDetails'
 import { Value } from '../../../../kasuwa/parts'
-import { Announced, ErrorBox, Loading, NoActions, RecordNotFound } from '../../parts/Notices'
+import { ErrorBox, Loading, NoActions, RecordNotFound } from '../../parts/Notices'
 import { RecordForm, type FieldErrors, type FormValues, type SubmitOutcome } from '../../parts/RecordForm'
 import { useClinical, useWorkspaceHref } from '../../parts/Workspace'
 import { RELOAD_FAILED } from '../encounters'
@@ -347,15 +347,16 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     if (active === button || active === null || active === document.body) setFocusIds([ACTIONS_ID, TITLE_ID])
   }
 
-  // What a change said, drawn on every state of the page below the loading one.
   const shown = asRead(pageError, loaded.status === 'ready' ? loaded.record : undefined)
+  // What the create page or a change said, under one key on every state of the page: the live region is there, empty,
+  // while the order loads, and is filled in where it stands. One that arrives with its words may not be announced.
   const said = (
-    <>
-      <Announced>
-        {success ? <p className="hid-ehr-clinical-status">{success}</p> : null}
+    <Fragment key="said">
+      <div role="status">
+        {success && !loading ? <p className="hid-ehr-clinical-status">{success}</p> : null}
         {shown.success ? <p className="hid-ehr-clinical-status">{shown.success}</p> : null}
-        {note ? <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution"><p>{note}</p></div> : null}
-      </Announced>
+        {note && !loading ? <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution"><p>{note}</p></div> : null}
+      </div>
       {shown.error ? (
         <ErrorBox>
           <p key={pageError.said ?? 0} id={ERROR_ID}>{shown.error}</p>
@@ -363,10 +364,10 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
           {pageError.again ? <p><EhrButton variant="secondary" size="sm" onClick={tryAgain}>Try again</EhrButton></p> : null}
         </ErrorBox>
       ) : null}
-    </>
+    </Fragment>
   )
 
-  if (loaded.status === 'loading') return <Loading label="Loading records…" />
+  if (loaded.status === 'loading') return <><Loading label="Loading records…" />{said}</>
   if (loaded.status === 'error') return <><RecordHeadingOnly title={info.title} back={back} />{said}{loaded.text ? <ErrorBox>{loaded.text}</ErrorBox> : null}</>
   // The page's heading first, then what the create said, as on the other states.
   if (loaded.status === 'missing') return <><RecordNotFound backHref={back} />{said}</>

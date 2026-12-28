@@ -1174,6 +1174,11 @@
   overflow-wrap: anywhere;
 }
 
+/* A line that isn't said now and keeps its space, so that saying it moves nothing below. */
+.hid-ehr .hid-ehr-clinical-orders-unsaid {
+  visibility: hidden;
+}
+
 .hid-ehr .hid-ehr-clinical-orders-notice.hid-ehr-clinical-orders-danger {
   background: var(--color-danger-soft);
 }
