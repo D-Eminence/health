@@ -668,12 +668,21 @@ interface Draft {
   readonly edited: ReadonlySet<SharedField>
   /** What each of those showed when it was first touched. */
   readonly was: Partial<Shared>
+  /** Those the page put back in their boxes itself: they go with a new result, and on no other until they are typed again. */
+  readonly back?: ReadonlySet<SharedField>
 }
 const NOTHING_TYPED: Draft = { tests: {}, shared: {}, edited: new Set(), was: {} }
-/** The draft without these tests, and without the section's own fields once no test is left that they go with. */
-function settled(draft: Draft, codes: ReadonlySet<string>, sharedToo: boolean): Draft {
+/**
+ * The draft without these tests, and without the section's own fields once no test is left that they go with. Those in
+ * `stay` went with nothing: they stay in their boxes, as put back there by the page.
+ */
+function settled(draft: Draft, codes: ReadonlySet<string>, sharedToo: boolean, stay: readonly SharedField[] = []): Draft {
   const tests = Object.fromEntries(Object.entries(draft.tests).filter(([code]) => !codes.has(code)))
-  return sharedToo && !Object.values(tests).some(typed => typed.form.result) ? { ...NOTHING_TYPED, tests } : { ...draft, tests }
+  const left = Object.values(tests)
+  if (!sharedToo || left.some(typed => typed.form.result)) return { ...draft, tests, ...(stay.length && !left.length ? { back: new Set([...(draft.back ?? []), ...stay]) } : {}) }
+  if (!stay.length) return { ...NOTHING_TYPED, tests }
+  const only = (of: Partial<Shared>) => Object.fromEntries(stay.map(field => [field, of[field] ?? ''])) as Partial<Shared>
+  return { tests, shared: only(draft.shared), edited: new Set(stay), was: only(draft.was), back: new Set(stay) }
 }
 /**
  * The draft, where a test was ticked with no result chosen and none known, over the result Health ID is now known to hold
@@ -923,7 +932,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     if (fields.length) setDraft(current => {
       const free = Object.keys(current.tests).length ? [] : fields.filter(field => !current.edited.has(field))
       const all = (of: (field: SharedField) => string) => Object.fromEntries(free.map(field => [field, of(field)])) as Partial<Shared>
-      return free.length ? { ...current, shared: { ...current.shared, ...all(field => said[field]!) }, edited: new Set([...current.edited, ...free]), was: { ...current.was, ...all(() => '') } } : current
+      return free.length ? { ...current, shared: { ...current.shared, ...all(field => said[field]!) }, edited: new Set([...current.edited, ...free]), was: { ...current.was, ...all(() => '') }, back: new Set([...(current.back ?? []), ...free]) } : current
     })
   }, [])
 
@@ -1091,7 +1100,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
   function updateShared<K extends SharedField>(field: K, value: Shared[K]) {
     const beside = PAIRED.has(field) ? { consentMethod: shared.consentMethod, guardianName: shared.guardianName } : {}
     setDraft(current => ({ ...current, shared: { ...beside, ...current.shared, [field]: value }, edited: new Set([...current.edited, field]),
-      was: { ...beside, [field]: shared[field], ...current.was } }))
+      was: { ...beside, [field]: shared[field], ...current.was }, ...(current.back ? { back: new Set([...current.back].filter(other => other !== field)) } : {}) }))
     clearError(field)
   }
   function updateTest<K extends keyof TestForm>(code: OutreachSensitiveTestCode, field: K, value: TestForm[K]) {
@@ -1099,7 +1108,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     const row = heldRow(saved, code)
     // Its own copy on screen, or nothing read: what that was typed on is kept with it, or isn't known.
     // Sent by the phone just now, and not read since: this corrects that one, or puts it back, as one typed before it went.
-    const sent = !copyOf(code) && justSent.some(({ test }) => test === code) ? sentHere.current.get(code) : undefined
+    const sent = !copyOf(code) && [...justSent, ...added.current.map(one => one.row)].some(({ test }) => test === code) ? sentHere.current.get(code) : undefined
     const seen = sent ? sent.row : copyOf(code) || read.kind !== 'ready' || read.offline ? undefined : row ? sensitiveInputOf(row) : null
     const on = copyOf(code) ?? heldOf(code) ?? null
     setDraft(current => ({
@@ -1164,7 +1173,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
    * answer too, with no result typed for it to go with.
    */
   function renamed(but: Codes, first: boolean): { readonly rows: OutreachSensitiveTestInput[]; readonly used: ReadonlySet<SharedField> } {
-    const edited = new Set([...draft.edited].filter(field => first || Boolean(draft.was[field])))
+    const edited = new Set([...draft.edited].filter(field => !draft.back?.has(field) && (first || Boolean(draft.was[field]))))
     const used = new Set<SharedField>()
     const rows = shown.filter(code => !but.has(code) && !offHere(code) && stopOf(kept, code) !== 'clash').flatMap(code => {
       const [copy, held] = [copyOf(code), heldOf(code)]
@@ -1225,7 +1234,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     // An answer goes on what was touched, but one that corrects another result kept here only where it showed.
     const mine = has && correcting(draft.edited, draft.was, has)
     return { code, typed, ...(copy ? { copy } : {}), ...(held ? { held } : {}),
-      ...(mine ? { edited: new Set([...draft.edited].filter(field => !draft.was[field] || mine.has(field))) } : {}),
+      ...(mine ? { edited: new Set([...draft.edited].filter(field => !draft.back?.has(field) && (!draft.was[field] || mine.has(field)))) } : {}),
       ...(copy ? { own: { ...NO_NAMES, ...typedShared(copy, kept?.base?.[code]) } } : from !== undefined && seen ? { own: { ...NO_NAMES, ...typedShared(seen, from) }, sent: seen } : {}) }
   }
 
@@ -1268,7 +1277,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
         const typed = draft.tests[test]
         if (typed) return typed.seen !== undefined ? [[test, typed.seen] as const] : []
         // Only its names corrected, once the phone has sent it: on what Health ID holds.
-        const row = copyOf(test) || justSent.some(one => one.test === test) ? undefined : heldRow(saved, test)
+        const row = copyOf(test) || justSent.some(one => one.test === test) ? undefined : added.current.find(one => one.row.test === test)?.row ?? heldRow(saved, test)
         return row ? [[test, sensitiveInputOf(row)] as const] : []
       })
       // Typed on the very version Health ID was last read to hold: sent on it at once. Anything else is read and judged first.
@@ -1338,13 +1347,16 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     // Health ID answered: whatever was sent before is settled there. Until then it may still hold any of it.
     const answered = new Set<string>([...(outcome.kind === 'sent' ? [...body, ...back].map(({ test }) => test) : []), ...recalled.filter(({ at }) => at !== 'unknown').map(({ test }) => test)])
     ours.current = [...[...ours.current, ...mine, ...(left ? ownRows(left) : [])].filter(row => !answered.has(row.test)), ...body.filter(({ test }) => old.includes(test))]
+    // Said and shown below, or gone with what was saved over them.
+    added.current = added.current.filter(({ row }) => !answered.has(row.test))
     if (keeps && phone) holdOwn(left)
     if (held !== undefined) showRead(held, undefined)
     const refusedHere = new Set<string>(refused.map(({ test }) => test))
     const notAdded = [...passed, ...newer]
     const settledHere = body.filter(({ test }) => stored && !refusedHere.has(test) && !notAdded.includes(test))
     // What couldn't be added goes from the form, where theirs is shown now; a name stays in its box.
-    setDraft(current => settled(current, new Set<string>([...same, ...notAdded, ...settledHere.map(({ test }) => test).filter(test => !old.includes(test)), ...back.filter(({ to }) => stored || !to).map(({ test }) => test)]), settledHere.length > 0 && notAdded.length === 0))
+    setDraft(current => settled(current, new Set<string>([...same, ...notAdded, ...settledHere.map(({ test }) => test).filter(test => !old.includes(test)), ...back.filter(({ to }) => stored || !to).map(({ test }) => test)]), settledHere.length > 0 && notAdded.length === 0,
+      [...(notAdded.length ? draft.edited : draft.back ?? [])].filter(field => draft.shared[field] && !settledHere.some(row => row[field] === draft.shared[field]))))
 
     const at = (where: Recalled) => labelsOf(recalled.filter(one => one.at === where).map(({ test }) => test))
     const removed = keeps ? [...labelsOf(taken), ...at('none'), ...at('theirs')] : []

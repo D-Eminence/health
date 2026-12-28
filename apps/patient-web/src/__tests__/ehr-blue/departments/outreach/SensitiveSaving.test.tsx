@@ -3,12 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
 import { forgetLastReadChecks, HealthChecks, leaveHealthChecks } from '../../../../ehr-blue/departments/outreach/HealthChecks'
-import { memoryChecksStore, purgeExpiredOutreachQueue, QUEUE_MAX_AGE_MS, sendSensitiveNow, setOutreachChecksStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
+import { memoryChecksStore, purgeExpiredOutreachQueue, QUEUE_MAX_AGE_MS, sendSensitiveNow, sendWaitingOutreachEntriesFor, setOutreachChecksStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
 import {
   alsoNotSavedText, alreadySentText, keptOffText, keptRemovedText, maybeSentText, notSavedText, overKeptText, SENSITIVE_CLASH, SENSITIVE_KEPT, SENSITIVE_KEPT_CLASH, SENSITIVE_KEPT_CLASH_UNREAD, SENSITIVE_KEPT_CLASH_OWN, SENSITIVE_NEEDS_SIGNAL,
   earlierSentText, namesPassedText, newerHereText, notReplacedText, notTakenOffText, SENSITIVE_EARLIER_UNKNOWN, SENSITIVE_KEPT_PAGE, SENSITIVE_UNREADABLE, SENSITIVE_EXPIRED, SENSITIVE_FAILED, SENSITIVE_GROUP_PAUSED, SENSITIVE_KEPT_PAUSED, SENSITIVE_KEPT_SESSION, SENSITIVE_NAMES_ALONE,
-  notSavedYetText, SENSITIVE_NAMES_NOT_USED, SENSITIVE_NOT_SHOWN, SENSITIVE_OFF_HERE, SENSITIVE_SENT,
+  notSavedYetText, SENSITIVE_COUNSELLOR_LABEL, SENSITIVE_NAMES_NOT_USED, SENSITIVE_NOT_SHOWN, SENSITIVE_OFF_HERE, SENSITIVE_SENT,
   SENSITIVE_SAVED, SENSITIVE_THEIRS_NEEDS_SIGNAL, SENSITIVE_THEIRS_NOT_SHOWN, SENSITIVE_WAITING, sensitiveSavedOverText, shownNowText, testOffText, theirsStaysText,
 } from '../../../../ehr-blue/departments/outreach/SensitiveTests'
 import {
@@ -706,6 +706,141 @@ describe('who tested, who counselled and who agreed', () => {
     choose(HIV, 'reactive')
     await save()
     expect(health.row('hiv')!.result).toBe('reactive')
+  })
+
+  /** On the phone with its storage full, or on the hospital EHR's site: this page alone holds what it sends. */
+  const openAlone = async (site: string, shows: Record<string, string>) => {
+    if (site !== 'a full phone') return openOnHospital(shows)
+    await open(shows)
+    vi.spyOn(store, 'change').mockRejectedValue(new DOMException('x', 'QuotaExceededError'))
+    return undefined
+  }
+  it.each([
+    ['the hospital site', 'never'], ['the hospital site', 'lost'], ['the hospital site', new HidApiError(503, 'x', { code: 'UPSTREAM_UNAVAILABLE' })], ['a full phone', 'never'], ['a full phone', 'lost'],
+  ] as const)('a slip with no answer, put right with a tick beside it, is never what is saved (%s, %s)', async (site, fate) => {
+    health.other('hiv', 'reactive')
+    await openAlone(site, { [HIV]: 'reactive' })
+    choose(HIV, 'non_reactive')
+    choose(SYPHILIS, 'non_reactive')
+    health.saves = [fate]
+    await save()
+    choose(HIV, 'reactive')
+    tick(HIV, 'Post-test counselling given')
+    await save()
+    expect(health.row('hiv')).toMatchObject({ result: 'reactive', posttestCounselled: true })
+    expect(health.row('syphilis')).toMatchObject({ result: 'non_reactive' })
+    expect([says(newerHereText([HIV])), says(namesPassedText([HIV]))]).toEqual([false, false])
+    expect(box(HIV).value).toBe('reactive')
+  })
+
+  it.each(['the phone', 'the hospital site'])('a place added while an answer was lost never takes away one that was there (%s)', async site => {
+    health.other('hiv', 'reactive', { referredTo: 'Clinic A' })
+    await (site === 'the phone' ? open : openOnHospital)({ [HIV]: 'reactive' })
+    write(/^Referred to/, 'Clinic A; Clinic B')
+    health.saves = ['lost']
+    await save()
+    health.put([typedRow('hiv', 'reactive', { referredTo: 'Clinic A; Clinic B; Clinic X' })], 'membership-demo-2')
+    write(/^Referred to/, 'Clinic A; Clinic B; Clinic D')
+    await save()
+    expect(String(health.row('hiv')!.referredTo).split('; ').sort()).toEqual(['Clinic A', 'Clinic B', 'Clinic D', 'Clinic X'])
+  })
+
+  it('a referral someone else has cleared stays cleared with a tick alone, and only a place typed now is added', async () => {
+    health.other('hiv', 'reactive', { referredTo: 'Clinic A' })
+    health.other('syphilis', 'reactive', { referredTo: 'Clinic A' })
+    await open({ [HIV]: 'reactive', [SYPHILIS]: 'reactive' })
+    health.other('hiv', 'reactive', { referredTo: null })
+    health.other('syphilis', 'reactive', { referredTo: null })
+    tick(HIV, 'Post-test counselling given')
+    tick(SYPHILIS, 'Post-test counselling given')
+    fireEvent.change(within(group(SYPHILIS)).getByRole('textbox', { name: /^Referred to/ }), { target: { value: 'Clinic A; Clinic B' } })
+    await save()
+    expect(health.row('hiv')).toMatchObject({ referredTo: null, posttestCounselled: true })
+    expect(health.row('syphilis')).toMatchObject({ referredTo: 'Clinic B', posttestCounselled: true })
+  })
+
+  /** This volunteer's own HIV result, then "Ada" typed alone and sent by the phone, with this page's read just after it lost. */
+  const nameSentUnread = async (result: string) => {
+    await open()
+    choose(HIV, result)
+    health.saves = ['never']
+    await save()
+    await phoneSends()
+    await waitFor(() => expect(box(HIV).value).toBe(result))
+    write(/^Tested by/, 'Ada')
+    health.signal = false
+    await save()
+    health.signal = true
+    // The phone sends it straight away or reads first; the page's own read just after it never arrives.
+    const answer = api.outreachSensitiveTests.getMockImplementation()!
+    api.outreachSensitiveTests.mockImplementation(async (...asked: unknown[]) => { if (health.row('hiv')!.testerName === 'Ada') throw NO_SIGNAL; return answer(...asked) })
+    await phoneSends()
+    await act(async () => { await new Promise(resolve => { setTimeout(resolve, 50) }) })
+    api.outreachSensitiveTests.mockImplementation(answer)
+    expect(health.row('hiv')).toMatchObject({ result, testerName: 'Ada' })
+  }
+  it.each(['a tick', 'a counsellor', 'another result'])('a name the phone has just sent stays with %s saved before it is read again', async what => {
+    await nameSentUnread('reactive')
+    if (what === 'a tick') tick(HIV, 'Post-test counselling given')
+    else if (what === 'a counsellor') fireEvent.change(within(region()).getByRole('textbox', { name: new RegExp(`^${SENSITIVE_COUNSELLOR_LABEL}`) }), { target: { value: 'Bola' } })
+    else choose(HIV, 'invalid')
+    await save()
+    expect(health.row('hiv')).toMatchObject({ testerName: 'Ada', ...(what === 'a tick' ? { posttestCounselled: true } : what === 'a counsellor' ? { counsellorName: 'Bola' } : { result: 'invalid' }) })
+  })
+
+  it('a result this volunteer changed since is never said to be someone else’s once the signal is back', async () => {
+    await nameSentUnread('non_reactive')
+    choose(HIV, 'reactive')
+    await save()
+    expect(says(SENSITIVE_SAVED)).toBe(true)
+    const reads = api.outreachSensitiveTests.mock.calls.length
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    await phoneSends()
+    await act(async () => { await new Promise(resolve => { setTimeout(resolve, 50) }) })
+    expect(api.outreachSensitiveTests.mock.calls.length).toBeGreaterThanOrEqual(reads)
+    expect(says(namesPassedText([HIV]))).toBe(false)
+    expect([field(/^Tested by/).value, unsavedTestResults()]).toEqual(['', false])
+    expect(health.row('hiv')).toMatchObject({ result: 'reactive', testerName: 'Ada' })
+  })
+
+  it.each(['by the page', 'by the phone'])('a name put back in its box (sent %s) never goes on someone else’s other result with a tick, and stays for the next one', async how => {
+    health.other('syphilis', 'reactive', { testerName: null })
+    await open({ [HIV]: '', [SYPHILIS]: 'reactive' })
+    choose(HIV, 'non_reactive')
+    health.saves = ['never']
+    await save()
+    await phoneSends()
+    await waitFor(() => expect(health.row('hiv')).toMatchObject({ result: 'non_reactive' }))
+    await waitFor(() => expect(box(HIV).value).toBe('non_reactive'))
+    health.other('hiv', 'reactive')
+    write(/^Tested by/, 'Ada')
+    if (how === 'by the phone') health.signal = false
+    await save()
+    health.signal = true
+    if (how === 'by the phone') await phoneSends()
+    await waitFor(() => expect(says(namesPassedText([HIV]))).toBe(true))
+    expect(field(/^Tested by/).value).toBe('Ada')
+    tick(SYPHILIS, 'Post-test counselling given')
+    await save()
+    expect(health.row('syphilis')).toMatchObject({ testerName: null, posttestCounselled: true })
+    expect(field(/^Tested by/).value).toBe('Ada')
+    choose(HBSAG, 'non_reactive')
+    await save()
+    expect(health.row('hbsag')).toMatchObject({ testerName: 'Ada' })
+    expect(health.row('hiv')).toMatchObject({ testerName: 'Other Tester' })
+  })
+
+  it('the phone’s own round tells the page that a name wasn’t added, though nothing else was sent', async () => {
+    await correctedSince()
+    write(/^Tested by/, 'Ada')
+    health.signal = false
+    await save()
+    expect(says('will be sent when there is signal')).toBe(true)
+    health.signal = true
+    await act(async () => { await sendWaitingOutreachEntriesFor(ACCOUNT) })
+    await waitFor(() => expect(says(namesPassedText([HIV]))).toBe(true))
+    expect(says('will be sent when there is signal')).toBe(false)
+    expect([await store.list(), field(/^Tested by/).value]).toEqual([[], 'Ada'])
   })
 
   it('a clinic put right twice, with both answers lost, leaves only the last one', async () => {

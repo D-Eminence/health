@@ -391,7 +391,9 @@ export function Outreach() {
     noteOutreachRegistrations([created])
     if (facilityId) setCreatedNote({ facilityId, text: `${createdText(created)} It was sent from this device.` })
     void refreshCases()
-  }, [facilityId, refreshCases]), { onChecksSent: useCallback(() => { void refreshCases() }, [refreshCases]) })
+  }, [facilityId, refreshCases]), { onChecksSent: useCallback(() => { void refreshCases() }, [refreshCases]),
+    // Said on the list too where the phone sent by itself: the person's own page may be closed by then.
+    onPassed: result => { if (facilityId) setSendNote({ facilityId, result }) } })
   const syncQueue = queue.sync
 
   const onCreated = useCallback((created: OutreachCase) => {

@@ -81,13 +81,15 @@ const CLAIM_TRIES = 24
 const CLAIM_WAIT_MS = 125
 
 /** Saves, sends and answers what it came to. Throws only when it can't be written at all: nothing was then changed or sent. */
-export async function saveSensitive(store: SensitiveStore, { send, known, ours = [], here = false, followUp, ...change }: SensitiveSave): Promise<SensitiveSaved> {
+export async function saveSensitive(store: SensitiveStore, { send, known, ours = [], here = false, followUp: added, ...change }: SensitiveSave): Promise<SensitiveSaved> {
   // What is kept now; as last known (`last`) where it can't be read just now, never said to be gone.
   const kept = async (last: PendingSensitiveTests | null) => {
     const now = await sensitiveKeptIn(store, change.accountId, change.facilityId, change.target)
     return now === 'unreadable' ? last : now
   }
   const was = await kept(null)
+  // Changed back to what is on record, after another result this page sent had no answer: a result of its own, whatever else was ticked.
+  const followUp = added && new Set([...added].filter(code => !here || !was?.tests.some(({ test, result }) => test === code && result !== change.tests.find(row => row.test === code)?.result)))
   const entryId = was?.entryId ?? crypto.randomUUID()
   const claim = here ? async () => () => undefined : claimSensitive
   let release = await claim(entryId)

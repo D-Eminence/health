@@ -322,6 +322,19 @@ describe('a new release', () => {
     expect(await withNoSignal(run)).toEqual({ page: shellHtml(), whole: true })
   })
 
+  it('with none kept yet, a page kept late never loses the files of its own that came first', async () => {
+    const run = worker({ '/provider/outreach': [html(shellHtml())], [STYLE]: [css()] })
+    // The first visit, on weak signal, kept all but one of its files, so no page: Outreach's own code is one of them.
+    const before = String(Date.now() - 20 * 60 * 1000)
+    for (const path of [ENTRY, CHUNK]) await run.cache().put(path, new Response('new', { headers: { 'content-type': 'text/javascript', 'x-hid-kept-at': before } }))
+    const page = request(run, '/provider/outreach', { mode: 'navigate' })
+    expect(await (await page.answer)!.text()).toBe(shellHtml())
+    await page.settled()
+    await message(run, opened([ENTRY, STYLE, CHUNK]))
+    expect(run.cache().paths()).toEqual([ENTRY, CHUNK, STYLE, '/provider/outreach'].sort())
+    expect(await withNoSignal(run)).toEqual({ page: shellHtml(), whole: true })
+  })
+
   it('whose page came on weak signal without its files: the old one still opens with no signal', async () => {
     const run = await openedNew({})
     expect(await withNoSignal(run)).toEqual({ page: OLD, whole: true })
