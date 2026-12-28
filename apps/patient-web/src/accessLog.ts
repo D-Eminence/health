@@ -4,9 +4,11 @@
  * already record each read and write. Only the patient's own events; refused attempts and record contents are never
  * sent. `nextBefore` is an opaque cursor for the next, older page, null after the last.
  */
-export const ACCESS_LOG_ACTIONS = ['viewed', 'changed', 'access_granted', 'access_ended', 'emergency_access'] as const
+export const ACCESS_LOG_ACTIONS = ['viewed', 'changed', 'access_granted', 'access_ended', 'emergency_access',
+  // Step 8 (hid-system 0118): the card sent by email, opened with a code, and the patient's sends and endings of it.
+  'card_opened', 'card_shared', 'card_ended'] as const
 export type AccessLogAction = typeof ACCESS_LOG_ACTIONS[number]
-export const ACCESS_LOG_ACTORS = ['clinician', 'facility', 'patient', 'support', 'system'] as const
+export const ACCESS_LOG_ACTORS = ['clinician', 'facility', 'patient', 'support', 'system', 'card_recipient'] as const
 export type AccessLogActor = typeof ACCESS_LOG_ACTORS[number]
 
 export interface AccessLogEvent {
@@ -16,6 +18,10 @@ export interface AccessLogEvent {
   readonly actorKind: AccessLogActor
   readonly actorName: string | null
   readonly facilityName: string | null
+  /** A card link's masked address (step 8), for its events only; null for every other event. The backend sends it as `actorName`. */
+  readonly recipientHint?: string | null
+  /** A card the patient tried to send that was never emailed (the backend's `reason: 'not_sent'`). */
+  readonly notSent?: true
 }
 
 export interface AccessLogPage {
@@ -27,6 +33,7 @@ export interface AccessLogPage {
 export const ACCESS_LOG_PAGE_SIZE = 50
 
 const NAME_LIMIT = 200
+const CARD_ACTIONS: ReadonlySet<AccessLogAction> = new Set(['card_opened', 'card_shared', 'card_ended'])
 const isOneOf = <T extends string>(values: readonly T[], value: unknown): value is T =>
   typeof value === 'string' && (values as readonly string[]).includes(value)
 /** A name as sent, trimmed, or null: never anything but a short plain string. */
@@ -48,8 +55,12 @@ export function parseAccessLog(value: unknown): AccessLogPage {
     const item = entry as Record<string, unknown>
     if (typeof item.id !== 'string' || item.id === '' || typeof item.at !== 'string' || Number.isNaN(Date.parse(item.at))) continue
     if (!isOneOf(ACCESS_LOG_ACTIONS, item.action) || !isOneOf(ACCESS_LOG_ACTORS, item.actorKind)) continue
+    // hid-system 0118 names a card link's masked address as the event's `actorName`, whoever did it (the patient's own
+    // sends and endings too): it is where the link went, never who acted.
+    const hint = CARD_ACTIONS.has(item.action) ? name(item.recipientHint) ?? name(item.actorName) : null
     events.push({ id: item.id, at: item.at, action: item.action, actorKind: item.actorKind,
-      actorName: name(item.actorName), facilityName: name(item.facilityName) })
+      actorName: name(item.actorName), facilityName: name(item.facilityName), ...(hint ? { recipientHint: hint } : {}),
+      ...(item.action === 'card_shared' && item.reason === 'not_sent' ? { notSent: true as const } : {}) })
   }
   const next = page.nextBefore
   return { events, nextBefore: typeof next === 'string' && next !== '' && next.length <= 512 ? next : null }

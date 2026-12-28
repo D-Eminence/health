@@ -65,6 +65,9 @@ const NOT_ON_MAIN = [
   'identity.facilitySettings', 'identity.facilityOnePersonLab',
   // Single sign-on on auth. (ADR-070, proposed): the product's sign-out answering the provider's end-session address.
   'auth.ssoLogout',
+  // Step 8 (hid-system 0118, switched off until legal signs off): the card sent by email and opened with a one-time code.
+  'identity.myCardShares', 'identity.myCardShareEnd', 'identity.cardShareAvailability', 'identity.cardShareCode',
+  'identity.cardShareVerify', 'identity.cardShareView', 'identity.cardShareEndView', 'identity.cardShareStop', 'ehr.cardShareRecords',
   // Open sign-up on outreach. (owner decisions of 11 November 2026): the sign-up, "Start an outreach group", the team's
   // invitations and accepting one, and support's queue and tools.
   'enrollment.outreachOrganiserAvailability', 'enrollment.outreachOrganiserStart', 'enrollment.outreachOrganiserVerify',

@@ -38,6 +38,8 @@ export const NOTIFICATION_SUBJECTS: Readonly<Record<string, string>> = {
   'share-invitation': 'Invitation to share',
   // hid-1.0 parity B5 (hid-system 0096): the patient's own account deletion.
   'account-deletion': 'Account',
+  // Step 8 (hid-system 0118): the card the patient sent by email.
+  'card-share': 'Shared card',
   // hid-system APPT-1 (0156): an appointment booked, moved, cancelled, or the reminder.
   appointment: 'Appointment',
 }
@@ -105,6 +107,27 @@ export function notificationTitle(item: PatientNotification): string {
   if (item.notificationCode === 'RECORDS_OPENED') {
     return `${metadataName(item.metadata, 'facilityName') ?? 'A healthcare facility'} opened your health records`
   }
+  // Step 8 (hid-system 0118): the card sent by email was opened, or locked by wrong codes, or ended by them. Each names
+  // the masked address it was sent to (metadata recipientHint), never more, and says "someone": whoever has the link
+  // can ask for a code (critique fix 10).
+  const cardHint = metadataName(item.metadata, 'recipientHint')
+  if (item.notificationCode === 'SHARED_CARD_OPENED') {
+    return cardHint ? `Someone opened your card using the link sent to ${cardHint}` : 'Someone opened your card using a link you sent'
+  }
+  if (item.notificationCode === 'SHARED_CARD_LOCKED') {
+    return `Too many wrong codes were entered for your card link${cardHint ? ` to ${cardHint}` : ''}. It’s paused for an hour.`
+  }
+  // The backend's codes (INTERFACE_CONTRACT §33): SHARED_CARD_ENDED, whose reason is too_many_wrong_codes when the second
+  // lock ended it, and SHARED_CARD_STOPPED when the address asked us to stop card emails.
+  if (item.notificationCode === 'SHARED_CARD_ENDED') {
+    return item.metadata?.reason === 'too_many_wrong_codes'
+      ? `We ended your card link${cardHint ? ` to ${cardHint}` : ''} because of too many wrong codes. Send a new one if you still want to share.`
+      : `Your card link${cardHint ? ` to ${cardHint}` : ''} has ended.`
+  }
+  if (item.notificationCode === 'SHARED_CARD_STOPPED') {
+    return cardHint ? `The person at ${cardHint} asked us to stop card emails, so your card link to them has ended.`
+      : 'Someone asked us to stop card emails to their address, so your card link to them has ended.'
+  }
   if (item.notificationCode === 'SHARE_INVITATION_ACCEPTED') {
     return `A health worker at ${metadataName(item.metadata, 'facilityName') ?? 'a healthcare facility'} accepted your invitation. Confirm it in Access & sharing`
   }
@@ -113,13 +136,15 @@ export function notificationTitle(item: PatientNotification): string {
 
 /**
  * Where a notice about access can be acted on (RN-10): an access request is answered in Access & sharing, and the
- * access given, orders sent, invitations and record openings are seen there. Other notices need nothing done.
+ * access given, orders sent, invitations and record openings are seen there, and card links on its Who has access part,
+ * where one can be ended. Other notices need nothing done.
  */
 export function notificationAction(item: PatientNotification): { to: string; label: string } | null {
   switch (item.resourceType) {
     case 'access-request': return { to: '/access', label: 'Review request' }
     case 'consent-grant': case 'order-route': case 'share-invitation': case 'record-access':
       return { to: '/access', label: 'Open Access & sharing' }
+    case 'card-share': return { to: '/access?tab=granted', label: 'Open Access & sharing' }
     // hid-system APPT-1: seen in My appointments, where the portal has it (Novu); hid-system main sends no such notice.
     case 'appointment': return { to: '/appointments', label: 'Open My appointments' }
     default: return null
