@@ -1133,6 +1133,43 @@ describe('somebody else in the form', () => {
     expect(screen.queryByText(NOTE)).toBeNull()
   })
 
+  it.each(PLACES.flatMap(([where, , , , open]) => (['new', 'live'] as const).map(answers => [answers, where, open] as const)))(
+    'the NIN of one that was started, typed back over the next one’s: the form is for the first one again, with nothing of the next one’s (%s answers), on %s', async (answers, _where, open) => {
+    const decidedByOther = identity(answers, ['Ada'])
+    await open()
+    await start('Ada'); await heading('They may already have a Health ID'); await press('Back')
+    // The next one, of the same name and date of birth: filled in, not started.
+    type(/^NIN/, TWINS); await fill('Ada twin')
+    expect(box(/^Email/).value).toBe('ada.twin@example.test')
+    type(/^NIN/, '00000000000')
+    expect(values()).toEqual(EMPTY)
+    expect(screen.getByText(NOTE)).toBeTruthy()
+    decidedByOther('Ada', 'Y')
+    await press(/^Go back to it/); await heading('Their Health ID is HID-ZDEMYY')
+    expect(box(/^Email/).value).toBe('ada@example.test')
+    await press('Use HID-ZDEMYY without sending'); await settled(); await press(/^No, leave/); await settled()
+    await press(/^Go back to it/); await heading('Their Health ID is HID-ZDEMYY')
+    expect(box(/^Email/).value).toBe('ada@example.test')
+  })
+
+  it.each(PLACES.flatMap(([where, , , , open]) => (['new', 'live'] as const).map(answers => [answers, where, open] as const)))(
+    'the first one typed back whole over someone born on another day, and “Go back to it” pressed straight from the last box: their own email is in it (%s answers), on %s', async (answers, _where, open) => {
+    const decidedByOther = identity(answers, ['Ada'])
+    await open()
+    await start('Ada'); await heading('They may already have a Health ID'); await press('Back')
+    type(/^NIN/, TWINS); type(/^Date of birth/, '1965-05-06'); fireEvent.blur(box(/^Date of birth/))
+    expect(values()).toEqual(EMPTY)
+    type(/^NIN/, TWINS); type(/^Email/, 'ada.twin@example.test'); type(/^Phone/, '0803 765 4321')
+    type(/^NIN/, '00000000000'); type(/^Date of birth/, '1990-01-02')
+    decidedByOther('Ada', 'Y')
+    const back = screen.getAllByRole('button', { name: /^Go back to it/ })[0]!
+    fireEvent.pointerDown(back); fireEvent.mouseDown(back); fireEvent.blur(box(/^Date of birth/))
+    fireEvent.pointerUp(back); fireEvent.mouseUp(back)
+    await act(async () => { fireEvent.click(back) })
+    await heading('Their Health ID is HID-ZDEMYY')
+    expect(box(/^Email/).value).toBe('ada@example.test')
+  })
+
   it.each([['got no answer', 504], ['was refused, as one is started for that NIN already', 409]] as const)(
     'a Create that %s: that NIN is somebody’s too, so another whole one is another person', async (_how, status) => {
     identity('live', ['Ada', 'Ada twin'])

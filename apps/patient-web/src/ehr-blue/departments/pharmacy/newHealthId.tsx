@@ -455,7 +455,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
    * The form with these details, without what was given for somebody else: another person where two of the three have changed,
    * their name, date of birth and NIN. One alone is most often a slip put right, and a NIN is shown as dots. But once a
    * registration was started with the NIN, that is somebody's: another whole one is another person, as two people can share a
-   * name and a date of birth. They are held against the details the rest was given with until it is emptied: pressing Create
+   * name and a date of birth, and so is that one typed back over another. They are held against the details the rest was given with until it is emptied: pressing Create
    * halfway, refused or not, doesn't make the rest the next person's. A NIN that is still the one from before goes too.
    */
   function whoIsIt(next: Draft, decided: boolean): Draft {
@@ -465,7 +465,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     const changed = [before.name !== '' && now.name !== '' && !sameName(before.name, now.name),
       before.born !== '' && now.born !== '' && before.born !== now.born, before.nin !== '' && now.nin !== '' && before.nin !== now.nin]
     const justTyped = now.nin !== '' && now.nin !== before.latest
-    if (changed.filter(Boolean).length > 1 || (justTyped && someones.current.has(before.latest))) {
+    if (changed.filter(Boolean).length > 1 || (justTyped && before.latest !== '' && [before.latest, now.nin].some(one => someones.current.has(one)))) {
       givenFor.current = null
       setSomeoneElse(true)
       return { ...next, ...THEIR_OWN, gender: '', nin: justTyped || (changed[2] && !someones.current.has(now.nin)) ? next.nin : '' }
