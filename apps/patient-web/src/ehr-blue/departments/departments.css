@@ -274,10 +274,13 @@
   flex: 1 1 100%;
 }
 
+/* One longer than a phone is wide wraps inside itself; the others keep to one line. */
 .hid-ehr .hid-ehr-dept-action-stack > .hid-ehr-button {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  height: auto;
   min-height: 44px;
-  padding-inline: 16px;
+  padding: 6px 16px;
+  white-space: normal;
 }
 
 .hid-ehr .hid-ehr-dept-action-stack > .hid-ehr-button[aria-expanded='true'] {
