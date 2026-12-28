@@ -210,6 +210,88 @@ describe('a wrong result whose save got no answer, set back to what it was', () 
     expect([box(HIV).value, unsavedTestResults()]).toEqual(['non_reactive', true])
   })
 
+  it('refused beside a result that was saved, who tested and who agreed went with that one alone', async () => {
+    health.other('hiv', 'non_reactive')
+    await open({ [HIV]: 'non_reactive' })
+    choose(HBSAG, 'non_reactive')
+    health.saves = ['never']
+    await save()
+    await phoneSends()
+    expect(health.row('hbsag')!.result).toBe('non_reactive')
+    vi.spyOn(store, 'change').mockRejectedValue(new DOMException('x', 'QuotaExceededError'))
+    choose(HIV, 'reactive')
+    health.saves = ['lost']
+    await save()
+    choose(HIV, 'non_reactive')
+    choose(SYPHILIS, 'non_reactive')
+    write(TESTED, 'Ada Demo')
+    agree('self')
+    health.offered = ['hbsag', 'syphilis']
+    await save()
+    expect(health.row('syphilis')).toMatchObject({ result: 'non_reactive', testerName: 'Ada Demo', consentMethod: 'self' })
+    expect([field(TESTED).value, agreed().value]).toEqual(['', ''])
+    await save()
+    expect(health.row('hbsag')).toMatchObject({ result: 'non_reactive', testerName: null, consented: false, consentMethod: null })
+    expect(says(testOffText(HIV))).toBe(true)
+    expect([box(HIV).value, unsavedTestResults()]).toEqual(['non_reactive', true])
+  })
+
+  it.each(SITES)('refused beside a result that was saved, it goes with the next Save (%s)', async site => {
+    const PREGNANCY = 'Urine pregnancy test'
+    health.offered = ['pregnancy', 'syphilis']
+    health.other('pregnancy', 'negative')
+    if (site === 'a phone whose storage is full') vi.spyOn(store, 'change').mockRejectedValue(new DOMException('x', 'QuotaExceededError'))
+    await (site === 'the hospital site' ? openOnHospital : open)({ [PREGNANCY]: 'negative' })
+    choose(PREGNANCY, 'positive')
+    health.saves = ['lost']
+    await save()
+    choose(PREGNANCY, 'negative')
+    choose(SYPHILIS, 'non_reactive')
+    // Registered as male just then.
+    health.saves = [new HidApiError(422, 'x', { code: 'OUTREACH_PREGNANCY_TEST_NOT_APPLICABLE' })]
+    await save()
+    expect([health.row('pregnancy')!.result, health.row('syphilis')!.result]).toEqual(['positive', 'non_reactive'])
+    expect([box(PREGNANCY).value, unsavedTestResults()]).toEqual(['negative', true])
+    await save()
+    expect([health.row('pregnancy')!.result, unsavedTestResults()]).toEqual(['negative', false])
+    expect(says(SENSITIVE_SAVED)).toBe(true)
+  })
+
+  it.each([['right already', 'never', 'non_reactive'], ['someone else’s by then', 'lost', 'invalid']] as const)('never said to be refused where only the test beside it was: %s', async (_when, fate, shown) => {
+    health.other('hiv', 'non_reactive')
+    await openOnHospital({ [HIV]: 'non_reactive' })
+    choose(HIV, 'reactive')
+    health.saves = [fate]
+    await save()
+    if (fate === 'lost') health.other('hiv', 'invalid')
+    choose(HIV, 'non_reactive')
+    choose(SYPHILIS, 'non_reactive')
+    health.offered = ['hiv', 'hbsag']
+    await save()
+    expect(says(testOffText(SYPHILIS))).toBe(true)
+    expect(says(SENSITIVE_TEST_OFF)).toBe(false)
+    expect([box(HIV).value, health.row('hiv')!.result]).toEqual([shown, shown])
+  })
+
+  it('back to “Not recorded”, a tick made since is still saved with the result on record', async () => {
+    await open()
+    choose(SYPHILIS, 'non_reactive')
+    health.saves = ['never']
+    await save()
+    const full = vi.spyOn(store, 'change').mockRejectedValue(new DOMException('x', 'QuotaExceededError'))
+    choose(HIV, 'reactive')
+    health.saves = ['lost']
+    await save()
+    choose(HIV, '')
+    tick(HIV, 'Pre-test counselling given')
+    full.mockRestore()
+    await phoneSends()
+    await waitFor(() => expect(box(HIV).value).toBe('reactive'))
+    expect(unsavedTestResults()).toBe(true)
+    await save()
+    expect(health.row('hiv')).toMatchObject({ result: 'reactive', hivPretestCounselled: true })
+  })
+
   it('back to “Not recorded”, what the phone reads later never puts the wrong one back in its box unsaid', async () => {
     await open()
     choose(SYPHILIS, 'non_reactive')

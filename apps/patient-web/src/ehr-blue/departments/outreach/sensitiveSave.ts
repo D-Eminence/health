@@ -154,8 +154,8 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
       }
       const now = await kept(entry)
       if (outcome.kind === 'waiting') over = now?.over ?? []
-      // One put back as it was, held by this page alone: refused, it stays typed there too.
-      const putBack = here ? (change.back ?? []).flatMap(({ to }) => (to ? [to] : [])) : []
+      // One put back as it was, held by this page alone and still to be sent when Health ID refused: it stays typed there too.
+      const putBack = here ? (change.back ?? []).flatMap(({ to }) => (to && now?.tests.some(({ test }) => test === to.test) ? [to] : [])) : []
       refused = [...change.tests, ...putBack].flatMap(({ test }) => {
         const why = stopOf(now, test)
         if (dropped.has(test)) return []
