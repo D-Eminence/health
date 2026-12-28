@@ -100,7 +100,9 @@ export function RegistrationRecord({ visit, canApprove, busy, caseLoading, messa
 }) {
   const registration = visit.item
   const { enrollment } = visit
-  const [open, setOpen] = useState<OpenForm | null>(null)
+  // The form opened, on the case as it then was: a case that has changed since (a possible match found, 0177) is looked at
+  // again before anything typed for it is sent.
+  const [open, setOpen] = useState<{ readonly form: OpenForm; readonly version: number } | null>(null)
   const next = useNextSteps()
   const patientsHref = usePatientsHref()
   // The patient's Health ID once the case has one, or the account just made gives one.
@@ -151,7 +153,7 @@ export function RegistrationRecord({ visit, canApprove, busy, caseLoading, messa
   const enrollNeedsNin = canApprove && completed && !enrollment && !ninChecked
   const verifyNinLine = ninOffer === 'off' || ninOffer === 'unknown' || ninOffer === 'loading'
   const approveLabel = decidesWithoutNin ? GIVE_NEW_HID : APPROVE
-  const shownForm = open && offered[open] ? open : null
+  const shownForm = open && open.version === registration.version && offered[open.form] ? open.form : null
   // A refusal is said in the form that sent it while that form is open, and otherwise at the top of the record.
   const errorHere = error && error.at !== 'find' && error.at !== 'list' && error.at !== 'resolve' && error.at !== 'without' && error.at !== shownForm ? error.text : ''
   const reviewNotice = waitsForApprover ? SENT_FOR_REVIEW_NOTICE
@@ -179,7 +181,7 @@ export function RegistrationRecord({ visit, canApprove, busy, caseLoading, messa
     // Unavailable, not closed, while a step runs: closing would take away the button the user is on.
     <EhrButton variant="secondary" className="hid-ehr-dept-registration-unavailable" aria-expanded={shownForm === form}
       aria-controls={shownForm === form ? `registration-${form}-form` : undefined} aria-disabled={busy || undefined}
-      onClick={() => { if (!busy) setOpen(current => (current === form ? null : form)) }}>{label}</EhrButton>
+      onClick={() => { if (!busy) setOpen(shownForm === form ? null : { form, version: registration.version }) }}>{label}</EhrButton>
   )
 
   return (

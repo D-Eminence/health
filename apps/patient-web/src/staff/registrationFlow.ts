@@ -1,6 +1,6 @@
 import { useRef } from 'react'
-import { plainErrorText } from '@hid/http'
-import type { RegistrationCase, ResolveNinInput } from './api'
+import { HidApiError, plainErrorText } from '@hid/http'
+import { staffApi, type RegistrationCase, type ResolveNinInput } from './api'
 import { NIN_DETAILS_CHECK, NIN_HELD_FEW_MINUTES, NIN_IN_PROGRESS, NIN_NOT_VERIFIED_TEXT, NIN_TAKING_LONGER, ninProviderText } from '../ninCheck'
 
 /*
@@ -29,12 +29,37 @@ const REGISTRATION_REFUSALS: Readonly<Record<string, string>> = {
   NIN_DETAILS_INVALID: NIN_DETAILS_CHECK,
   NIN_NOT_VERIFIED: NIN_NOT_VERIFIED_TEXT,
   NIN_REGISTRATION_IN_PROGRESS: 'This person’s registration has already been started and isn’t finished. Open it with its Registration ID.',
+  REGISTRATION_REVIEW_SECOND_PERSON_REQUIRED: 'Another approver must decide this registration, because you started it.',
 }
 
 /** A registration step's refusal in plain words (plainErrorText), or the step's own `fallback`. Never Identity's text. */
 export function registrationErrorText(error: unknown, fallback: string) {
   // NIN checks off at this facility, or the NIN service not answering: its own words, not "Health ID isn't available".
   return ninProviderText(error) ?? plainErrorText(error, fallback, { codes: REGISTRATION_REFUSALS, audience: 'facility' })
+}
+
+/** The answers to a decision that can mean the registration is no longer as the screen has it. */
+const MAY_HAVE_CHANGED: ReadonlySet<number> = new Set([403, 409, 412])
+
+/**
+ * After a refused decision on a registration with a NIN (hid-system 0177). Identity decides on the patients who match it
+ * now, and lists whoever it finds when an approver opens it: here, or anywhere since this screen read it. So the
+ * registration is read again. `found` is what it says now, where it lists someone the screen had not shown: the screen
+ * shows that, and nothing is decided until they are looked at. `text` is what to say, or null for the refusal's own words;
+ * `seeThem` ends it where the read gave nobody new (it failed). Identity's code picks words only. An Identity before 0177
+ * never lists anyone later: there a refusal keeps its own words, and the screen what it showed.
+ */
+export async function afterRefusedDecision(facilityId: string, shown: RegistrationCase, action: 'approve' | 'link', caught: unknown,
+  seeThem: string): Promise<{ readonly found: RegistrationCase | null; readonly text: string | null }> {
+  if (!(caught instanceof HidApiError) || !MAY_HAVE_CHANGED.has(caught.status) || shown.identityEvidence === 'none') return { found: null, text: null }
+  let now: RegistrationCase | null = null
+  try { now = await staffApi.registrationCase(facilityId, shown.caseId) } catch { /* said below: nothing was read */ }
+  const seen = new Set((shown.candidates ?? []).map(candidate => candidate.patientId))
+  const found = now?.status === 'review_required' && now.candidates?.some(candidate => !seen.has(candidate.patientId)) ? now : null
+  // Matches the screen could not show before are not said to be found since.
+  const since = found !== null && (seen.size > 0 || shown.status !== 'review_required')
+  if (!since && caught.code !== 'REGISTRATION_NEW_MATCH_FOUND') return { found, text: null }
+  return { found, text: `${action === 'link' ? 'They were not linked.' : 'No Health ID was created.'} ${seen.size ? 'Another' : 'A'} possible match has been found since, and must be checked first. ${found ? 'Everyone found is listed here.' : seeThem}` }
 }
 
 /** Idempotency keys stay in component memory only and are reused for an unchanged retry. */

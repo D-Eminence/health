@@ -2866,6 +2866,8 @@ export const staffApi = {
       },
       headers: facilityHeaders(facilityId, 'healthcare-operations'), signal, dedupe: false,
     })),
+  // From hid-system 0177 on, an approver's read of an undecided registration with a NIN looks again for people who match
+  // it: it can answer with more matches, under review and at the next version, than the list or an earlier read said.
   registrationCase: (facilityId: string, caseId: string) =>
     client.get<RegistrationCase>(`/api/v1/identity/registration-cases/${encodeURIComponent(caseId)}`,
       { headers: facilityHeaders(facilityId, 'healthcare-operations') }),

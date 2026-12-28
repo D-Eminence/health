@@ -258,9 +258,10 @@ export const REVIEW_REASON_REFUSED = 'Enter a review reason between 8 and 500 ch
 export const APPROVED = 'New Health ID created.'
 export const LINKED = 'Linked to the existing patient.'
 export const REVIEW_FAILED = 'That didn’t save. Refresh and try again.'
+/** Where a possible match was found since, and the case could not be read again to list them (afterRefusedDecision). */
+export const REFRESH_TO_SEE_THEM = 'Refresh to see them.'
 /** identity-api registration-without-nin.service.ts translateReview, by code: plain words, never Identity's own text. */
 const REVIEW_REFUSALS: Readonly<Record<string, string>> = {
-  REGISTRATION_REVIEW_SECOND_PERSON_REQUIRED: 'Another approver must decide this registration, because you started it.',
   REGISTRATION_CASE_ALREADY_DECIDED: 'This registration has already been decided. Refresh it to see the decision.',
 }
 

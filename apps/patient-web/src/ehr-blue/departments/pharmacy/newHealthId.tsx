@@ -5,7 +5,7 @@ import { FormActions } from '../../../kasuwa/parts'
 import { Alert, Button, Field, Input, Select } from '../../../kasuwa/ui'
 import { staffApi, type RegistrationCapabilities, type RegistrationCase, type ResolveNinInput } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
-import { REGISTRATION_COMPLETED, REGISTRATION_GENDERS, registrationErrorText, useCommandKey } from '../../../staff/registrationFlow'
+import { afterRefusedDecision, REGISTRATION_COMPLETED, REGISTRATION_GENDERS, registrationErrorText, useCommandKey } from '../../../staff/registrationFlow'
 import { useDeptAccess } from '../parts/access'
 import { birthDateText } from '../parts/format'
 import { PrintHeader } from '../../frame/PrintHeader'
@@ -20,7 +20,8 @@ import { printReceipt } from '../../../print/printPaper'
  * Registration page uses: the NIN check (`nin/resolve`) opens a case; no match → approve a new Health ID; a possible
  * match → staff say "This is them" (link); then `enroll` sends it to their email. That it is someone new is for an approver
  * who did not start the case to say (hid-system 0177): they open it here by its Registration ID, as a pharmacy or a lab of
- * its own has no other page for it. An Identity before 0177 doesn't say who started it, and keeps "Someone new" as it was.
+ * its own has no other page for it. Opening a case can itself find a possible match (0177), and so can deciding it: then it
+ * is read again and they are shown first. An Identity before 0177 doesn't say who started it, and keeps "Someone new" as it was.
  * Each step carries its own Idempotency-Key, reused for an unchanged retry, so nothing is made twice. Nothing is kept
  * outside this screen's memory.
  */
@@ -150,9 +151,19 @@ export function NewHealthIdForm({ idBase, facilityId, place, otcFallback, onMade
   async function decide(registration: RegistrationCase, patientId: string | null, who: Who) {
     const key = reviewKey.forInput(JSON.stringify([facilityId, registration.caseId, registration.version, patientId]))
     const reason = registration.createdByMe === false ? DECIDED[place][patientId === null ? 'new' : 'link'] : REASON[place]
-    const decided = patientId === null
-      ? await staffApi.approveNewRegistration(facilityId, registration, reason, key)
-      : await staffApi.linkExistingRegistration(facilityId, registration, patientId, reason, key)
+    let decided: RegistrationCase
+    try {
+      decided = patientId === null
+        ? await staffApi.approveNewRegistration(facilityId, registration, reason, key)
+        : await staffApi.linkExistingRegistration(facilityId, registration, patientId, reason, key)
+    } catch (caught) {
+      // Someone else may match since it was read (hid-system 0177): it is read again, and they are shown before any decision.
+      const { found, text } = await afterRefusedDecision(facilityId, registration, patientId === null ? 'approve' : 'link', caught, 'Try again to see them.')
+      if (found) compare(found, who)
+      if (text === null) throw caught
+      setProblem(text)
+      return
+    }
     await sendOrAsk(decided, who)
   }
 
@@ -166,11 +177,15 @@ export function NewHealthIdForm({ idBase, facilityId, place, otcFallback, onMade
     setTyped(who); setPhase({ kind: 'finish', registration, who }); focus(`${idBase}-new-finish`)
   }
 
+  /** Who they may be: compared with the possible matches the case lists. */
+  function compare(registration: RegistrationCase, who: Who) {
+    setPhase({ kind: 'match', registration, who }); setWaiting({ registration, who }); focus(`${idBase}-new-match`)
+  }
+
   /** On to what this case needs next. */
   async function follow(registration: RegistrationCase, who: Who) {
-    if (registration.status === 'review_required') {
-      setPhase({ kind: 'match', registration, who }); setWaiting({ registration, who }); focus(`${idBase}-new-match`)
-    } else if (REGISTRATION_COMPLETED.has(registration.status)) await sendOrAsk(registration, who)
+    if (registration.status === 'review_required') compare(registration, who)
+    else if (REGISTRATION_COMPLETED.has(registration.status)) await sendOrAsk(registration, who)
     else if (registration.status !== 'pending_new_identity_approval') setProblem('Health ID can’t make one for them. Send them to the registration desk.')
     else if (who.name && who.email) await decide(registration, null, who)
     else ask(registration, who)

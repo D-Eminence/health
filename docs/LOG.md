@@ -3287,8 +3287,9 @@ team builds the data side from `docs/GROWTH_DASHBOARD_SPEC.md`.
 
 ## 2026-12-28: Registration: a second approver may create a Health ID after a possible match
 
-Branch `feature/create-health-id-second-approver`, for hid-system migration 0177 (hid-system#453). Release only after that
-backend: until then Identity refuses this decision.
+Branch `feature/create-health-id-second-approver`, for hid-system migration 0177 (hid-system#453, final at a3d503d1). Release
+before that backend or with it, never after: from 0177 on, opening a registration can put it under review, and the page
+before this one then offers an approver only the link. On an Identity before 0177 the page is as it was.
 
 - **Hospital registration** (`registration/RegistrationRecord.tsx`): with a NIN and one or more possible matches, an
   approver who did not start the registration may link a match, as before, or create a new Health ID, with a written
@@ -3296,8 +3297,21 @@ backend: until then Identity refuses this decision.
   only link, and is told that another approver must create it; staff who don't approve are told to ask an approver. Opened
   by its Registration ID, the case says the person's name, date of birth and who started it while it is under review.
   With the matches not shown, nothing is offered.
+- **Decided on who matches now.** When an approver opens an undecided registration with a NIN, Identity looks again for
+  people who match it, lists them all and puts it under review, also when nobody was listed before. The page shows what
+  that answer says, not what the list said: the matches, the link, and "Create Health ID" for an approver who did not start it.
+- **A match found since** (`staff/registrationFlow.ts` `afterRefusedDecision`, both pages): Identity refuses a new Health ID
+  while someone who matches is not listed (409), and any decision on a registration that someone else's opening changed (412,
+  or 403 for the approver who started it). After any 403, 409 or 412 to a decision the page reads the registration again. If
+  it lists someone not shown before, the page shows them and says that no Health ID was created (or that they were not
+  linked) and that a possible match has been found since and must be checked first. Otherwise the refusal keeps the words it
+  had. The code `REGISTRATION_NEW_MATCH_FOUND` picks words only. If that read fails, the page says how to see them: Refresh, or
+  try again.
+- **A form goes with the version it was opened on** (`RegistrationRecord.tsx`): once more matches are listed, the open
+  form closes with the reason typed in it, so a second press of the same button decides nothing. Focus goes to the heading.
 - **An Identity before 0177** doesn't say in the case who started it (`createdByMe`): the page then offers the link only,
-  in the words it had, wherever the case was opened from.
+  in the words it had, wherever the case was opened from. Reading a case never lists anyone new there, so a refused decision
+  says what it said; the one difference is that one more read.
 - **Pharmacy and lab** (`pharmacy/newHealthId.tsx`): whoever fills in this form started the registration. The form says
   that another approver must decide and gives the Registration ID; "Check again" sends the Health ID once it is made. That
   approver opens the registration in the same place ("Open a registration"), as a pharmacy or a lab of its own has no

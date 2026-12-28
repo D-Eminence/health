@@ -5,6 +5,7 @@ import {
 } from '../../../staff/api'
 import { useStaff } from '../../../staff/App'
 import { refusedWorkText } from '../../../staff/refusedWork'
+import { afterRefusedDecision } from '../../../staff/registrationFlow'
 import { focusLost } from '../../../pageFocus'
 import { useDeptAccess } from '../parts/access'
 import { DeptUnavailable } from '../parts/DeptPage'
@@ -27,7 +28,7 @@ import { ninCheckProblem, useNinHold, useStillChecking } from '../../../ninCheck
 import {
   APPROVE_PERMISSION, APPROVED, CAPABILITY_FAILED, CANDIDATE_REFUSED, CASE_CREATED, CASE_CREATED_RELOAD, CASE_ID_REFUSED,
   CASE_LOAD_FAILED, COMPLETED, ENROLL_REFUSED, ENROLLED, enrollErrorText, LINKED, NAME_DATE_REFUSED, NIN_DETAILS_FIELD, NIN_NUMBER_FIELD, NIN_REFUSED,
-  REGISTRATION_WORK, REVIEW_REASON_REFUSED, reviewErrorText, safeError, UNAVAILABLE_TITLE, UUID, VERIFY_FAILED, WRITE_PERMISSION,
+  REFRESH_TO_SEE_THEM, REGISTRATION_WORK, REVIEW_REASON_REFUSED, reviewErrorText, safeError, UNAVAILABLE_TITLE, UUID, VERIFY_FAILED, WRITE_PERMISSION,
 } from './registrationText'
 import './registration.css'
 
@@ -436,7 +437,12 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
       setFocusRequest({ ifLost: true })
       reviewKey.clear()
     } catch (caught) {
-      if (live.current) setError({ text: reviewErrorText(caught), at: action })
+      // Someone else may match since the case was read (hid-system 0177): it is read again, and shows them. The form that
+      // sent the decision goes with the version it was opened on, so nothing is decided before they are looked at.
+      const { found, text } = await afterRefusedDecision(facilityId, registration, action, caught, REFRESH_TO_SEE_THEM)
+      if (!live.current) return
+      if (found) { remember(found); setFocusRequest({ ifLost: true }) }
+      setError({ text: text ?? reviewErrorText(caught), at: action })
     } finally { if (live.current) setBusy(false) }
   }
 
