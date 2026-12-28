@@ -3305,6 +3305,11 @@ given it, counselled or referred. This list keeps such a result from being forgo
 - **Lost answers and other people's saves.** A follow-up whose answer was lost is checked against what Health ID holds before it is
   sent again. When two people recorded a follow-up for the same person both are kept; only where both said where they were
   referred does this one replace the other, and the page says so. A person whose results the role may no longer read leaves the page with the list.
+- **What this phone sent is compared with what it was typed on** (`SentAs.seen`), so what someone else recorded beside it is never
+  wiped by saving again, a place this phone put beside theirs stays, and their correction of it stands. What another page of the
+  same phone kept goes with what is saved here.
+- **Leaving asks** while something typed isn't saved, also a tick taken back that Health ID may hold already. "Keep it on paper"
+  is said only where it isn't saved.
 - **A stored result whose test is switched off** says to keep its follow-up on paper; they stay on the list.
 - **Kept results**: this branch has the separate fix `feature/outreach-kept-results` (2026-12-28 below).
 - **Gateway**: it answers Outreach's 503 `OUTREACH_FOLLOW_UPS_BUSY` as `UPSTREAM_UNAVAILABLE`, so the list goes by the status and
