@@ -12,15 +12,16 @@ import { dateText } from '../parts/format'
 import { healthIdUnavailable, noConnection, sendSensitiveNow } from './offlineQueue'
 import { ErrorBox, OutreachField } from './outreachParts'
 import {
-  FOLLOW_UP_OFF, FOLLOW_UP_RESULTS, followUpMissing, FollowUpNote, heldTests, pregnancyTestOffered, ResultAdvice, resultWords, savedRows, sensitiveKeptText,
-  SENSITIVE_FAILED, SENSITIVE_NOT_LOADED, SENSITIVE_NOT_OPENED, SENSITIVE_SENT, SENSITIVE_TESTS, SENSITIVE_UNCHANGED, SENSITIVE_WAITING, SENSITIVE_WHO_SEES, SENSITIVE_WHO_SEES_KEPT,
-  squeeze, testOffText,
+  FOLLOW_UP_OFF, FOLLOW_UP_RESULTS, followUpMissing, FollowUpNote, pregnancyTestOffered, ResultAdvice, resultWords, savedRows, sensitiveKeptText,
+  SENSITIVE_FAILED, SENSITIVE_KEPT_CROWDED, SENSITIVE_NOT_LOADED, SENSITIVE_NOT_OPENED, SENSITIVE_SENT, SENSITIVE_TESTS, SENSITIVE_UNCHANGED, SENSITIVE_WAITING, SENSITIVE_WHO_SEES,
+  SENSITIVE_WHO_SEES_KEPT, squeeze, testOffText,
 } from './SensitiveTests'
 import {
-  heldHasAll, keepSensitiveTests, onSensitiveChange, removeSensitiveTestsFor, sameTestResult, sensitiveInputOf, sensitiveKeptFor, sensitiveRefusal,
-  SENSITIVE_CLASH_CODES, SENSITIVE_NOT_ALLOWED, SENSITIVE_NOT_FOUND, SENSITIVE_REDACTED, stopOf, testSwitchedOff,
-  type PendingSensitiveTests,
+  heldHasAll, heldRows, memorySensitiveStore, onSensitiveChange, outreachSensitiveStore, ownRows, removeSensitiveTests, sensitiveInputOf, sensitiveKeptFor, sensitiveKeptIn,
+  sensitiveRefusal, SENSITIVE_NOT_ALLOWED, SENSITIVE_NOT_FOUND, stopOf, testSwitchedOff,
+  type LayOver, type PendingSensitiveTests, type SensitiveStore,
 } from './sensitiveQueue'
+import { saveSensitive, type SensitiveSave, type SensitiveSaved } from './sensitiveSave'
 
 /*
  * The follow-up of one person's sensitive results, opened from "Follow-up needed" (OutreachFollowUps.tsx; hid-system#447):
@@ -36,10 +37,11 @@ import {
  * - A save with no answer may have been stored. Until one is answered, what it said is said again by the next, also where
  *   it was put back as it was: a tick taken back is sent as taken back, never left out as "no change".
  *
- * On Health ID Outreach's own site a save with no signal is kept on this phone, as every sensitive result's is
- * (sensitiveQueue.ts). A copy already kept for this person is sent first. What it adds to a follow-up drawn here is laid
- * over it; anything else in it (another test, or another result) is never shown as saved, sent, replaced or removed from
- * here: the page says to open their registration.
+ * It is saved as every sensitive result is (sensitiveSave.ts): on Health ID Outreach's own site it is written to this
+ * phone first and kept there with no signal; on the hospital EHR's, this page holds it while it is sent. What this phone
+ * keeps for them already is sent first. What that adds to a follow-up drawn here is laid over it; any other test kept goes
+ * by the phone's own rules, and another result kept for one drawn here stays where it is, never sent, replaced or removed
+ * from here: the page says to open their registration.
  */
 
 /** Where a follow-up stands: whether any of it is still to be recorded, and what. */
@@ -57,7 +59,7 @@ export function followUpOf(row: OutreachSensitiveTest): FollowUpStanding {
 }
 /** All of a person's results', a test this page has no words for too: they are off the list only once none needs any. */
 export function followUpOfAll(saved: OutreachSensitiveTests | null | undefined): FollowUpStanding {
-  const each = heldTests(saved).map(followUpOf).filter(standing => standing.needed)
+  const each = heldRows(saved).map(followUpOf).filter(standing => standing.needed)
   return each.length ? { needed: true, missing: followUpMissing(each.flatMap(standing => standing.missing)) } : RECORDED
 }
 
@@ -143,20 +145,28 @@ const sentAs = (copy: PendingSensitiveTests, tests: readonly OutreachSensitiveTe
   test, changes: changesFrom(partsOf(copy.base?.[test.test]), partsOf(test)),
 }))
 
+/** This phone's own copy of a result, not sent yet, and the result it was typed on. */
+interface Copy {
+  readonly mine: OutreachSensitiveTestInput
+  readonly on: OutreachSensitiveTestInput | null | undefined
+}
 /**
- * The result to send: as Health ID holds it now, with only these changes to its follow-up. `kept`: this phone's own copy of
- * the same result, not sent yet, which fills in who tested, counselled and agreed only where Health ID holds none.
+ * The result to send: as Health ID holds it now, with only these changes to its follow-up. This phone's own copy of the
+ * same result says who tested and counselled where it was corrected here, or where Health ID holds none, and who agreed
+ * where Health ID holds none.
  */
-function followUpEntry(held: OutreachSensitiveTest, changes: Changes, kept: OutreachSensitiveTestInput | undefined): OutreachSensitiveTestInput {
+function followUpEntry(held: OutreachSensitiveTest, changes: Changes, copy: Copy | undefined): OutreachSensitiveTestInput {
   const { testerTrained, ...entry } = sensitiveInputOf(held)
+  const kept = copy?.mine
+  const name = (key: 'testerName' | 'counsellorName') => (kept?.[key] && kept[key] !== (copy?.on?.[key] ?? null) ? kept[key] : held[key] || kept?.[key] || null)
   return {
     ...entry,
     ...(testerTrained ? { testerTrained: true } : {}),
     ...(held.consented !== true && kept?.consented
       ? { consented: true, consentMethod: kept.consentMethod, guardianName: kept.guardianName, consentNoticeVersion: kept.consentNoticeVersion } : {}),
     hivPretestCounselled: kept?.hivPretestCounselled === true ? true : entry.hivPretestCounselled,
-    testerName: held.testerName || kept?.testerName || null,
-    counsellorName: held.counsellorName || kept?.counsellorName || null,
+    testerName: name('testerName'),
+    counsellorName: name('counsellorName'),
     ...(changes.resultGivenInPerson === undefined ? {} : { resultGivenInPerson: changes.resultGivenInPerson }),
     ...(changes.posttestCounselled === undefined ? {} : { posttestCounselled: changes.posttestCounselled }),
     ...(changes.referredTo === undefined ? {} : { referredTo: changes.referredTo || null }),
@@ -165,42 +175,33 @@ function followUpEntry(held: OutreachSensitiveTest, changes: Changes, kept: Outr
 
 /** This phone's kept copy of the very result Health ID holds. */
 const copyOf = (kept: PendingSensitiveTests | null, row: OutreachSensitiveTest) => kept?.tests.find(test => test.test === row.test && test.result === row.result)
-/** What this phone's kept copy adds to the follow-ups Health ID holds: only for the same result, and only what it changed. */
+/** What this phone's kept copy adds to the follow-ups Health ID holds: only for the same result, and only what it changed (or puts back). */
 function keptChanges(kept: PendingSensitiveTests | null, rows: readonly OutreachSensitiveTest[]): ByTest {
   return Object.fromEntries(rows.flatMap(row => {
     const copy = copyOf(kept, row)
     if (!copy || !FOLLOW_UP_RESULTS.has(row.result)) return []
     const before = partsOf(kept!.base?.[row.test])
     const changes = changesFrom(before, partsOf(copy))
-    return Object.keys(changes).length ? [[row.test, { changes, over: before.referredTo }]] : []
+    return Object.keys(changes).length || kept!.undo?.includes(row.test) ? [[row.test, { changes, over: before.referredTo }]] : []
   }))
 }
 
-/** One result being saved: the row it is laid over, what is said of its follow-up, and this phone's copy of it. */
+/** One result's follow-up on its way: the row it is laid over, what is said of it, and this phone's copy of it. */
 interface Saving {
-  readonly row: OutreachSensitiveTest
-  readonly changes: Changes
-  readonly copy: OutreachSensitiveTestInput | undefined
+  row: OutreachSensitiveTest
+  changes: Changes
+  readonly copy: Copy | undefined
 }
-/** A save on its way. Someone else's save first puts another body, over what they saved, in its place. */
+/** A save on its way, as it is laid over what Health ID holds by then. */
 interface Job {
-  saving: readonly Saving[]
-  on: OutreachSensitiveTests | null
-  key: string
-  /** Someone else saved for this person too. */
-  together: boolean
-  /** Results someone else changed: their follow-up isn't sent. */
-  readonly moved: Set<OutreachSensitiveTestCode>
+  readonly saving: Map<OutreachSensitiveTestCode, Saving>
   /** Where this page's referral took the place of theirs. */
   readonly replaced: Set<OutreachSensitiveTestCode>
   /** Where this page cleared the referral, and theirs, just written, stays. */
   readonly uncleared: Set<OutreachSensitiveTestCode>
 }
-const bodyOf = (saving: readonly Saving[]) => saving.map(({ row, changes, copy }) => followUpEntry(row, changes, copy))
 const labelsOf = (codes: Iterable<OutreachSensitiveTestCode>) => [...codes].map(code => SENSITIVE_TESTS[code].label)
 
-/** How many times a save is laid over someone else's and sent again, before it is left for the person to check. */
-const ROUNDS = 2
 /** The registration is gone, or its details were deleted: nothing more can be recorded for them. */
 const GONE: ReadonlySet<string> = new Set(['OUTREACH_REGISTRATION_NOT_FOUND', 'OUTREACH_REGISTRATION_REDACTED'])
 
@@ -260,10 +261,10 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
   }, [])
   // A read this page made by itself, let go when a save begins: its answer would be from before it.
   const reading = useRef<AbortController | null>(null)
-  // The save last sent and its key: the same follow-up sent again after a lost answer is saved once.
-  const attempt = useRef<{ readonly signature: string; readonly key: string } | null>(null)
-  // What was sent with no answer, or by this phone while this page was open.
+  // What was sent with no answer that is kept nowhere any more, or by this phone while this page was open.
   const unanswered = useRef<readonly Sent[]>([])
+  // Where a save is held while it is sent when none is kept on this phone: this page's memory.
+  const pageStore = useRef<SensitiveStore | null>(null)
   const focus = useFocusById()
   const id = (field: string) => `outreach-follow-up-${caseId}-${field}`
   const errorId = id('error')
@@ -383,150 +384,124 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
     if (busy || read.kind !== 'ready' || !canWrite) return
     setFormError('')
     setNotice(null)
-    const fail = (text: string) => { setFormError(text); focus(errorId) }
     const open = blocks.filter(canChange)
     reading.current?.abort()
     setBusy(true)
     own.current += 1
     try {
+      const target = { caseId }
+      const account = accountId ?? ''
+      const page = pageStore.current ??= memorySensitiveStore()
+      const phone = keeps ? await outreachSensitiveStore() : null
       // This phone's copy as it stands now: the phone may be sending it, or have sent it, since it was read here.
       const before = keptRef.current
-      let copy = before && accountId ? await sensitiveKeptFor(accountId, facilityId, { caseId }) : null
-      let taken: ReadonlySet<string> = new Set()
-      // Put back as it was: this phone's copy goes, so it isn't sent later. One that may be at Health ID already stays
-      // until it is put right there.
-      const undone = open.filter(row => laid[row.test] && Object.keys(changesFrom(partsOf(row), asSaid(row, typed[row.test]))).length === 0).map(row => row.test)
-      if (undone.length && accountId) ({ left: copy, taken } = await removeSensitiveTestsFor(accountId, facilityId, { caseId }, new Set(undone), { unsentOnly: true }))
+      const copy = phone ? await sensitiveKeptIn(phone, account, facilityId, target) : null
+      if (before) unanswered.current = [...unanswered.current, ...sentAs(before, before.tests.filter(test => !copy?.tests.some(other => other.test === test.test)))]
       holdKept(copy)
-      setLaid(current => without(current, taken))
-      if (before) unanswered.current = [...unanswered.current, ...sentAs(before, before.tests.filter(test => !taken.has(test.test) && !copy?.tests.some(other => other.test === test.test)))]
-      const sent = [...unanswered.current, ...(copy ? sentAs(copy, [...(copy.attempted ? copy.tests : []), ...(copy.previous?.tests ?? [])]) : [])]
-      const saving = open.flatMap((row): Saving[] => {
+      const held = await sensitiveKeptIn(page, account, facilityId, target)
+      const sent = [...unanswered.current, ...[copy, held].flatMap(entry => (entry ? sentAs(entry, ownRows(entry)) : []))]
+
+      const job: Job = { saving: new Map(), replaced: new Set(), uncleared: new Set() }
+      const back: { test: OutreachSensitiveTestCode; to: OutreachSensitiveTestInput }[] = []
+      for (const row of open) {
         const now = asSaid(row, typed[row.test])
         const changes = Object.fromEntries(PARTS.filter(part => now[part] !== partsOf(row)[part]
           || sent.some(({ test, changes: said }) => test.test === row.test && said[part] !== undefined && said[part] !== now[part])).map(part => [part, now[part]])) as Changes
-        return Object.keys(changes).length ? [{ row, changes, copy: copyOf(copy, row) }] : []
-      })
-      if (saving.length === 0) {
+        const kept = copyOf(copy, row) ?? copyOf(held, row)
+        if (Object.keys(changes).length) job.saving.set(row.test, { row, changes, copy: kept && { mine: kept, on: (copyOf(copy, row) ? copy : held)?.base?.[row.test] } })
+        // Put back as it was: what is kept of it goes, or is put right where it may be already.
+        if (kept && (laid[row.test] || !copyOf(copy, row)) && Object.keys(changesFrom(partsOf(row), now)).length === 0) back.push({ test: row.test, to: sensitiveInputOf(row) })
+        // Theirs is shown beside each of these.
+        if (changes.referredTo && theirReferral(row, typed[row.test])) job.replaced.add(row.test)
+      }
+      const body = [...job.saving.values()].filter(({ row }) => !back.some(({ test }) => test === row.test))
+      if (body.length === 0 && back.length === 0) {
         const refused = blocks.find(row => off.has(row.test) && Object.keys(changesFrom(partsOf(row), asSaid(row, typed[row.test]))).length > 0)
-        if (taken.size) setNotice({ text: FOLLOW_UP_UNDONE })
-        else fail(refused ? testOffText(SENSITIVE_TESTS[refused.test].label, false, true) : SENSITIVE_UNCHANGED)
+        setFormError(refused ? testOffText(SENSITIVE_TESTS[refused.test].label, true) : SENSITIVE_UNCHANGED)
+        focus(errorId)
         return
       }
-      const signature = JSON.stringify([bodyOf(saving), saved?.version ?? null])
-      if (attempt.current?.signature !== signature) attempt.current = { signature, key: crypto.randomUUID() }
-      // Theirs is shown beside each of these.
-      const replaced = new Set(saving.filter(({ row, changes }) => changes.referredTo && theirReferral(row, typed[row.test])).map(({ row }) => row.test))
-      const job: Job = { saving, on: saved, key: attempt.current.key, together: replaced.size > 0, moved: new Set(), replaced, uncleared: new Set() }
-      try {
-        await send(job, sent)
-      } catch (caught) {
-        const offTest = job.saving.find(({ row }) => row.test === testSwitchedOff(caught))?.row.test
-        const lost = noConnection(caught) || healthIdUnavailable(caught)
-        if (!lost) attempt.current = null
-        if (offTest) {
-          // Left out from now on, so it never stops the others being saved; what was typed for it stays on screen to copy.
-          setOff(current => new Set([...current, offTest]))
-          fail(testOffText(SENSITIVE_TESTS[offTest].label, job.saving.length > 1, true))
-        } else if (lost && keeps && accountId && !job.saving.some(({ row, copy: same }) => !same && copy?.tests.some(test => test.test === row.test))) {
-          await keep(job, healthIdUnavailable(caught) ? 'unavailable' : 'connection')
-        } else if (isHidApiError(caught) && GONE.has(caught.code)) {
-          latest.current.onGone(caught.code === 'OUTREACH_REGISTRATION_REDACTED' ? SENSITIVE_REDACTED : SENSITIVE_NOT_FOUND)
-        } else {
-          if (lost) remember(job)
-          fail(isHidApiError(caught) && SENSITIVE_CLASH_CODES.has(caught.code) ? FOLLOW_UP_CLASH
-            : noConnection(caught) ? FOLLOW_UP_NOT_SENT : healthIdUnavailable(caught) ? FOLLOW_UP_UNAVAILABLE
-              : sensitiveRefusal(caught) ?? (isHidApiError(caught) && caught.status === 403 ? SENSITIVE_NOT_ALLOWED : SENSITIVE_FAILED))
-        }
+      const change: SensitiveSave = {
+        accountId: account, facilityId, target, tests: body.map(({ row, changes, copy: kept }) => followUpEntry(row, changes, kept)),
+        base: Object.fromEntries(body.map(({ row }) => [row.test, sensitiveInputOf(row)])), baseVersion: saved?.version ?? null, back,
+        own: unanswered.current.map(({ test }) => test).filter(({ test }) => job.saving.has(test)), send: true, known: saved, lay: layOver(job, sent),
       }
+      // Another result for one of these is on this phone, not sent yet: it stays there, and this page alone holds the follow-up.
+      const apart = body.some(({ row }) => copy?.tests.some(test => test.test === row.test && test.result !== row.result))
+      let store = phone && !apart ? phone : page
+      // This phone can't keep it just now (its storage is full, say): held by this page alone, and sent all the same.
+      const result = await saveSensitive(store, change).catch(() => { store = page; return saveSensitive(page, change) })
+      await sayResult(result, job, store === page ? null : store)
+    } catch {
+      setFormError(SENSITIVE_FAILED)
+      focus(errorId)
     } finally {
       setBusy(false)
       done()
     }
   }
 
-  /** A save with no answer: it may have been stored, so what it said is said again until a save is answered. */
-  const remember = ({ saving }: Job) => { unanswered.current = [...unanswered.current, ...saving.map(({ row, changes, copy }) => ({ test: followUpEntry(row, changes, copy), changes }))] }
-
-  /** Sends the follow-up, laid over someone else's save when theirs came first. `sent`: what this page or phone may have saved already. */
-  async function send(job: Job, sent: readonly Sent[]) {
-    const settled = new Set<string>(job.saving.map(({ row }) => row.test))
-    let answer: OutreachSensitiveTests | null = null
-    for (let round = 0; ; round += 1) {
-      try {
-        answer = (await staffApi.saveOutreachSensitiveTests(facilityId, caseId, bodyOf(job.saving), { idempotencyKey: job.key, version: job.on?.version ?? null }))?.sensitiveTests ?? null
-        break
-      } catch (caught) {
-        if (!(isHidApiError(caught) && SENSITIVE_CLASH_CODES.has(caught.code))) throw caught
-        attempt.current = null
-        const answered = await staffApi.outreachSensitiveTests(facilityId, caseId)
-        const held = answered?.sensitiveTests ?? null
-        show(held, answered?.offers)
-        if (round >= ROUNDS) throw caught
-        const now = savedRows(held)
-        const before = savedRows(job.on)
-        const ours = (row: OutreachSensitiveTest) => sent.some(({ test }) => test.test === row.test && sameTestResult(row, test))
-        job.together ||= now.some(row => !sameTestResult(row, before.find(other => other.test === row.test)) && !ours(row))
-        job.saving = job.saving.flatMap(({ row, changes, copy }) => {
-          const theirs = now.find(other => other.test === row.test)
-          // Someone changed the result itself: this page never puts one back.
-          if (!theirs || theirs.result !== row.result) { job.moved.add(row.test); return [] }
-          const { referredTo } = partsOf(theirs)
-          const written = referredTo !== '' && referredTo !== partsOf(row).referredTo && !sent.some(({ test }) => test.test === row.test && partsOf(test).referredTo === referredTo)
-          const { referredTo: said, ...ticks } = changes
-          if (written && said && said !== referredTo) job.replaced.add(row.test)
-          // A referral only cleared here is not one said here: theirs stays.
-          if (written && said === '') job.uncleared.add(row.test)
-          const next = { row: theirs, changes: written && said === '' ? ticks : changes, copy }
-          return sameTestResult(theirs, followUpEntry(theirs, next.changes, copy)) ? [] : [next]
-        })
-        job.on = held
-        job.key = crypto.randomUUID()
-        if (job.saving.length === 0) { answer = held; break }
-      }
+  /** Lays the follow-up over what Health ID holds by the time it is sent. `sent`: what this page or phone may have saved already. */
+  function layOver({ saving, replaced, uncleared }: Job, sent: readonly Sent[]): LayOver {
+    return (code, theirs) => {
+      const mine = saving.get(code)
+      if (!mine) return undefined
+      // Someone changed the result itself: this page never puts one back.
+      if (!theirs || theirs.result !== mine.row.result) return null
+      const { referredTo } = partsOf(theirs)
+      const written = referredTo !== '' && referredTo !== partsOf(mine.row).referredTo && !sent.some(({ test }) => test.test === code && partsOf(test).referredTo === referredTo)
+      const { referredTo: said, ...ticks } = mine.changes
+      if (written && said && said !== referredTo) replaced.add(code)
+      // A referral only cleared here is not one said here: theirs stays.
+      if (written && said === '') { uncleared.add(code); mine.changes = ticks }
+      mine.row = theirs
+      return followUpEntry(theirs, mine.changes, mine.copy)
     }
-    attempt.current = null
-    unanswered.current = unanswered.current.filter(({ test }) => !settled.has(test.test))
-    const sentHere = new Set([...settled].filter(code => !job.moved.has(code as OutreachSensitiveTestCode)))
-    if (accountId && keptRef.current) holdKept((await removeSensitiveTestsFor(accountId, facilityId, { caseId }, sentHere)).left)
-    setLaid(current => without(current, settled))
-    setTyped(current => without(current, settled))
-    show(answer)
-    if (sentHere.size > 0) {
-      const text = followUpOfAll(answer).needed ? FOLLOW_UP_PART_SAVED : FOLLOW_UP_DONE
-      setNotice({ text: job.together ? `${text} ${savedTogetherText(labelsOf(job.replaced), labelsOf(job.uncleared))}` : text })
-    }
-    sayMoved(job)
   }
 
-  /** The results someone else changed meanwhile, whose follow-up went nowhere. */
-  function sayMoved({ moved }: Job) {
-    if (moved.size === 0) return
-    setTyped(current => without(current, moved))
-    setLaid(current => without(current, moved))
-    setFormError(resultChangedText(labelsOf(moved)))
-    focus(errorId)
-  }
+  /** Says what a save came to, and shows what Health ID and this phone hold now. `phone`: where it is kept; null for this page alone. */
+  async function sayResult({ outcome, refused, dropped, together, kept: left, held, taken, own: mine }: SensitiveSaved, { saving, replaced, uncleared }: Job, phone: SensitiveStore | null) {
+    const caught = refused?.caught
+    if (isHidApiError(caught) && GONE.has(caught.code)) { latest.current.onGone(sensitiveRefusal(caught) ?? SENSITIVE_NOT_FOUND); return }
+    const waiting = outcome.kind === 'waiting'
+    const refusedHere = new Set<string>(refused?.tests ?? [])
+    const concerned = [...new Set([...saving.keys(), ...taken])]
+    const over = concerned.filter(code => !refusedHere.has(code) && !dropped.includes(code) && !taken.includes(code))
+    // Answered: whatever was sent of these before is settled there. Until then Health ID may hold any of it.
+    const asked = new Map(rows.map(row => [row.test, row]))
+    unanswered.current = [...unanswered.current, ...mine.map(test => ({ test, changes: changesFrom(partsOf(asked.get(test.test)), partsOf(test)) }))]
+      .filter(({ test }) => waiting || !over.includes(test.test))
+    // What this phone keeps now. Saved by this page alone, its own copy of the same follow-up has been laid over and goes.
+    let entry = phone ? left : keeps ? await sensitiveKeptFor(accountId ?? '', facilityId, { caseId }) : null
+    const spare = new Set<string>(phone || waiting ? [] : over.filter(code => { const row = asked.get(code); return row && copyOf(entry, row) }))
+    if (spare.size) entry = await removeSensitiveTests(await outreachSensitiveStore(), accountId ?? '', facilityId, { caseId }, spare)
+    if (keeps) { keptRef.current = entry; setKept(entry) }
+    if (held !== undefined) show(held)
+    const kept = waiting && phone !== null
+    // Waiting on this phone: as last laid over what Health ID holds.
+    const now: ByTest = kept ? Object.fromEntries(over.map(code => [code, { changes: saving.get(code)!.changes, over: typed[code]?.over ?? partsOf(saving.get(code)!.row).referredTo }])) : {}
+    const settled = new Set<string>([...dropped, ...taken, ...(kept || !waiting ? over : [])])
+    setLaid({ ...keptChanges(entry, savedRows(held === undefined ? saved : held)), ...now })
+    setTyped(current => ({ ...without(current, settled), ...now }))
 
-  /** Keeps the follow-up on this phone (Health ID Outreach's own site), as last sent, to be sent when Health ID can take it. */
-  async function keep(job: Job, why: 'connection' | 'unavailable') {
-    try {
-      const body = bodyOf(job.saving)
-      const { entry, durable } = await keepSensitiveTests({
-        accountId: accountId!, facilityId, target: { caseId }, tests: body, idempotencyKey: job.key, attempted: true, laidOver: true,
-        baseVersion: job.on?.version ?? null, base: Object.fromEntries(job.saving.map(({ row }) => [row.test, sensitiveInputOf(row)])),
-      })
-      holdKept(entry)
-      const now: ByTest = Object.fromEntries(job.saving.map(({ row, changes }) => [row.test, { changes, over: typed[row.test]?.over ?? partsOf(row).referredTo }]))
-      setLaid(current => ({ ...current, ...now }))
-      setTyped(current => ({ ...current, ...now }))
-      setNotice({ text: sensitiveKeptText(why, durable), waiting: true })
-      sayMoved(job)
-    } catch {
-      remember(job)
-      setFormError(why === 'unavailable' ? FOLLOW_UP_UNAVAILABLE : FOLLOW_UP_NOT_SENT)
-      focus(errorId)
-    }
+    const offTest = refused ? blocks.find(({ test }) => test === testSwitchedOff(caught))?.test : undefined
+    // Left out from now on, so it never stops the others being saved; what was typed for it stays on screen to copy.
+    if (offTest) setOff(current => new Set([...current, offTest]))
+    let said = ''
+    if (kept && over.length) {
+      const { why } = outcome
+      said = why === 'crowded' ? SENSITIVE_KEPT_CROWDED : why === 'connection' || why === 'unavailable' ? sensitiveKeptText(why, phone.durable) : SENSITIVE_WAITING
+    } else if (!waiting && over.length) {
+      const text = followUpOfAll(held === undefined ? saved : held).needed ? FOLLOW_UP_PART_SAVED : FOLLOW_UP_DONE
+      said = together || replaced.size > 0 ? `${text} ${savedTogetherText(labelsOf([...replaced].filter(code => over.includes(code))), labelsOf(uncleared))}` : text
+    } else if (taken.length) said = FOLLOW_UP_UNDONE
+    if (said) setNotice({ text: said, ...(kept ? { waiting: true } : {}) })
+    const error = [
+      offTest ? testOffText(SENSITIVE_TESTS[offTest].label, true) : refused ? refused.refusal ?? (isHidApiError(caught) && caught.status === 403 ? SENSITIVE_NOT_ALLOWED : SENSITIVE_FAILED) : '',
+      dropped.length ? resultChangedText(labelsOf(dropped)) : '',
+      waiting && !phone ? (outcome.why === 'crowded' ? FOLLOW_UP_CLASH : outcome.why === 'connection' ? FOLLOW_UP_NOT_SENT : outcome.why === 'unavailable' ? FOLLOW_UP_UNAVAILABLE : SENSITIVE_FAILED) : '',
+    ].filter(Boolean).join(' ')
+    if (error) { setFormError(error); focus(errorId) }
   }
 
   const pregnancy = rows.find(row => row.test === 'pregnancy')?.result

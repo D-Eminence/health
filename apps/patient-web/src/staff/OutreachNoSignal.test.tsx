@@ -464,8 +464,8 @@ describe('signing out while registrations wait on this device', () => {
     await queueWith([{ localCommandId: 'c-1', accountId: 'staff-1' }])
     const sensitive = await import('../ehr-blue/departments/outreach/sensitiveQueue')
     sensitive.setOutreachSensitiveStore(sensitive.memorySensitiveStore())
-    await sensitive.keepSensitiveTests({ accountId: 'staff-1', facilityId: facility.id, target: { caseId: 'case-7' }, idempotencyKey: 'k-1',
-      baseVersion: null, base: null, attempted: false,
+    await sensitive.changeSensitive(await sensitive.outreachSensitiveStore(), { accountId: 'staff-1', facilityId: facility.id, target: { caseId: 'case-7' },
+      baseVersion: null, base: null,
       tests: [{ test: 'hbsag', result: 'non_reactive', consented: true, consentMethod: 'self', guardianName: null, hivPretestCounselled: null,
         repeatedAfterInvalid: false, resultGivenInPerson: null, posttestCounselled: null, referredTo: null, testerName: 'Demo Tester (fictional)',
         counsellorName: 'Demo Tester (fictional)', testerTrained: true, consentNoticeVersion: null }] })

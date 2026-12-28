@@ -467,14 +467,18 @@ describe('a person opened from the list', () => {
       act(() => { fireEvent.click(block(name).getByRole('checkbox', { name: 'Post-test counselling given' })) })
     }
     await save()
-    expect(within(region()).getByText(testOffText('HIV rapid test', true, true))).toBeTruthy()
-    // What was typed for it is still there to copy.
+    expect(within(region()).getByText(testOffText('HIV rapid test', true))).toBeTruthy()
+    // What was typed for it is still there to copy; the other was saved with the same press.
     expect((block('HIV rapid test').getByRole('checkbox', { name: 'Post-test counselling given' }) as HTMLInputElement).checked).toBe(true)
-    await save()
+    expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(2)
     expect(api.saveOutreachSensitiveTests.mock.calls[1]![2].map((entry: { test: string }) => entry.test)).toEqual(['syphilis'])
     expect(api.saveOutreachSensitiveTests.mock.calls[1]![3].idempotencyKey).not.toBe(api.saveOutreachSensitiveTests.mock.calls[0]![3].idempotencyKey)
     // HIV still waits, so they stay on the list.
     expect(within(region()).getByText(FOLLOW_UP_PART_SAVED)).toBeTruthy()
+    // It is never sent again from here.
+    await save()
+    expect(within(region()).getByText(testOffText('HIV rapid test', true))).toBeTruthy()
+    expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(2)
   })
 
   it('says to keep it on paper when the group is paused, and that they stay on the list', async () => {
@@ -741,9 +745,11 @@ describe('a person opened from the list', () => {
     })
     afterEach(() => { vi.unstubAllGlobals() })
     const entry = (test: string, values: Record<string, unknown> = {}) => sensitiveInputOf(row(test, values) as never)
-    const keep = (values: Partial<PendingSensitiveTests>) => store.change(() => ({ put: [{
-      entryId: 'entry-1', accountId: 'staff-demo-1', facilityId: GROUP_ID, target: { caseId: ONE }, tests: [entry('hiv')], idempotencyKey: 'key-1', baseVersion: 1, base: { hiv: null },
-      attempted: false, savedAt: new Date().toISOString(), keptAt: new Date().toISOString(), state: 'clash', ...values,
+    /** Kept on the phone: stopped, each as someone else's first, unless said otherwise. */
+    const keep = ({ tests = [entry('hiv')], state = 'clash', refusal, ...values }: Partial<PendingSensitiveTests>) => store.change(() => ({ put: [{
+      entryId: 'entry-1', accountId: 'staff-demo-1', facilityId: GROUP_ID, target: { caseId: ONE }, tests, idempotencyKey: 'key-1', baseVersion: 1, base: { hiv: null },
+      attempted: false, savedAt: new Date().toISOString(), keptAt: new Date().toISOString(), state, ...(refusal ? { refusal } : {}),
+      ...(state === 'waiting' ? {} : { stopped: Object.fromEntries(tests.map(({ test }) => [test, refusal ? { refusal } : 'clash'])) }), ...values,
     } as PendingSensitiveTests], result: undefined }))
     const ready = () => waitFor(() => expect(within(region()).getByRole('group', { name: 'Syphilis rapid test' })).toBeTruthy())
 
@@ -761,7 +767,7 @@ describe('a person opened from the list', () => {
       expect(within(region()).queryByText(SENSITIVE_SENT)).toBeNull()
     })
 
-    it('leaves another test’s result still waiting to be sent, too', async () => {
+    it('lets another test’s result still waiting to be sent go with it, and never says it was recorded here', async () => {
       await keep({ state: 'waiting' })
       // No signal for the send of what was kept; then there is.
       api.saveOutreachSensitiveTests.mockRejectedValue(new HidApiError(0, 'x', { code: 'NETWORK_ERROR' }))
@@ -771,8 +777,10 @@ describe('a person opened from the list', () => {
       expect(within(region()).getByText(FOLLOW_UP_OTHERS_WAITING)).toBeTruthy()
       tick('Post-test counselling given')
       await save()
-      const [left] = await store.list()
-      expect(left).toMatchObject({ tests: [{ test: 'hiv' }], state: 'waiting' })
+      expect(api.saveOutreachSensitiveTests.mock.lastCall![2].map((test: { test: string }) => test.test).sort()).toEqual(['hiv', 'syphilis'])
+      expect(await store.list()).toEqual([])
+      expect(within(region()).getByText(FOLLOW_UP_DONE)).toBeTruthy()
+      expect(within(region()).queryByText(FOLLOW_UP_OTHERS_WAITING)).toBeNull()
       expect(within(region()).queryByText(SENSITIVE_SENT)).toBeNull()
     })
 
@@ -888,7 +896,7 @@ describe('a person opened from the list', () => {
       api.saveOutreachSensitiveTests.mockImplementationOnce(send).mockImplementationOnce(async () => { throw NO_SIGNAL })
       await save()
       expect(within(region()).getByText(SENSITIVE_KEPT)).toBeTruthy()
-      expect(await store.list()).toMatchObject([{ baseVersion: 2, attempted: true, idempotencyKey: api.saveOutreachSensitiveTests.mock.calls[1]![3].idempotencyKey,
+      expect(await store.list()).toMatchObject([{ sentOn: 2, attempted: true, idempotencyKey: api.saveOutreachSensitiveTests.mock.calls[1]![3].idempotencyKey,
         base: { syphilis: { resultGivenInPerson: true } }, tests: [{ resultGivenInPerson: true, posttestCounselled: true }] }])
       await phoneSends()
       expect(outreach.holds('syphilis')).toMatchObject({ resultGivenInPerson: true, posttestCounselled: true })

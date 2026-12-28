@@ -11,7 +11,7 @@ import { claimStorageLock, onForgetOutreachTab } from './tabMemory'
 import { openDatabase, request } from './offlineDb'
 import { caseMadeFor, forgetSentRegistrations, noteRegistrationSent } from './sentRegistrations'
 import {
-  attachSensitive, deliverSensitive, listSensitiveOrNone, onSensitiveChange, outreachSensitiveStore, purgeSensitive, removeSensitiveEntriesFor,
+  attachSensitive, deliverSensitive, listSensitiveOrNone, onSensitiveChange, outreachSensitiveStore, purgeSensitive, refuseSensitive, removeSensitiveEntriesFor,
   sensitiveChanged, sensitiveFailed, sensitiveSweepStore, settleSensitiveRegistrations, SENSITIVE_INVALID, type PendingSensitiveTests, type SensitiveOutcome, type SensitiveStore,
 } from './sensitiveQueue'
 
@@ -1213,7 +1213,7 @@ async function sendQueuedSensitive(sensitive: SensitiveStore, mine: Mine, round:
         if (roundRule(round, lock, caught)) { round.sensitiveWaiting += 1; continue }
         tried.delete(lock)
         round.unavailableInARow = 0
-        await markSensitiveRefused(sensitive, current)
+        await refuseSensitive(sensitive, current)
         round.sensitiveNotSent += 1
       }
     } finally {
@@ -1221,15 +1221,6 @@ async function sendQueuedSensitive(sensitive: SensitiveStore, mine: Mine, round:
     }
   }
   if (round.sensitiveSent || round.sensitiveNotSent) sensitiveChanged()
-}
-
-/** Health ID's answer that is none of those expected: kept as refused, in fixed words. */
-function markSensitiveRefused(sensitive: SensitiveStore, entry: PendingSensitiveTests): Promise<void> {
-  return sensitive.change(all => {
-    const now = all.find(other => other.entryId === entry.entryId)
-    if (!now || now.idempotencyKey !== entry.idempotencyKey) return { result: undefined }
-    return { put: [{ ...now, state: 'refused' as const, refusal: SENSITIVE_INVALID }], result: undefined }
-  }).catch(() => sensitiveFailed('OUTREACH_SENSITIVE_READ_FAILED'))
 }
 
 /** What sending one registration's sensitive results now came to, for the Sensitive tests section. */
@@ -1251,7 +1242,7 @@ export async function sendSensitiveNow(entryId: string): Promise<SensitiveSendNo
       if (noConnection(caught)) return { kind: 'unsent', reason: 'connection' }
       if (waitsForSignIn(caught) || isStoppedRequest(caught)) return { kind: 'unsent', reason: 'session' }
       if (healthIdUnavailable(caught)) return { kind: 'unsent', reason: 'unavailable' }
-      await markSensitiveRefused(store, entry)
+      await refuseSensitive(store, entry)
       return { kind: 'refused', refusal: SENSITIVE_INVALID }
     }
   } catch {
