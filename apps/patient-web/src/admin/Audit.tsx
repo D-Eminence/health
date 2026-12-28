@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { usesNovuBackend } from '../backendContract'
 import { adminApi, type AuditEvent, type AuditFilters } from './api'
 import { failure } from './problems'
-import { Page, Refresh, ResourceView, Status, Table, date, useResource, useUrlFilters } from './ui'
+import { Page, Refresh, ResourceView, Status, Table, TestBadge, date, useResource, useUrlFilters } from './ui'
 import { ACTION_GROUPS, OUTCOME_CHOICES, adminAuditRow, hasActionOption, purposeText } from './auditWords'
 import { Alert, Button, Field, Input, Select } from '../kasuwa/ui'
 
@@ -152,7 +152,7 @@ export function AuditPage() {
               {purpose ? <small>Purpose: {purpose}</small> : null}</td>
             <td><Status value={row.outcome} text={row.outcomeText} /></td>
             <td>{row.who}</td>
-            <td><Scope event={item} /></td></tr>
+            <td><Scope event={item} /><TestBadge qa={item.qa} /></td></tr>
         })}
       </Table>
       {olderError ? <Alert intent="error" size="sm">{olderError}</Alert> : null}
