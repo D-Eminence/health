@@ -389,12 +389,12 @@ describe('the card', () => {
     expect(await screen.findByText('Clinic letter')).toBeTruthy()
     expect(screen.getByText('letter.pdf')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/still being checked|failed our safety check/)
-    expect(screen.queryByText('We couldn’t show older records.')).toBeNull()
+    expect(screen.queryByText(/We couldn’t show older records/)).toBeNull()
   })
 
   it.each([['one that can’t be read', [{ id: 'ir-1' }]], ['not a list', 'none']])('says so when older records can’t be read: %s', async (_name, importedRecords) => {
     await openCard(served({ 'GET /card-share/records': () => json(records({ importedRecords })) }))
-    expect(await screen.findByText('We couldn’t show older records.')).toBeTruthy()
+    expect(await screen.findByText('We couldn’t show older records. This does not mean there are none.')).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Visits' })).toBeTruthy()
   })
 
@@ -543,7 +543,7 @@ describe('the card', () => {
     await openCard(served({ 'GET /card-share/records': () => json(records({ encounters: value, notes: value, patientEntries: value, importedRecords: value,
       importedHealthProfile: { allergies: 'Penicillin' } })) }))
     for (const part of ['visits', 'clinical notes', 'the records they added', 'older records', 'the health information from their old Health ID account']) {
-      expect(await screen.findByText(`We couldn’t show ${part}.`)).toBeTruthy()
+      expect(await screen.findByText(`We couldn’t show ${part}. This does not mean there ${part.startsWith('the health') ? 'is' : 'are'} none.`)).toBeTruthy()
     }
     for (const none of ['No visits yet.', 'No signed notes yet.', 'They haven’t added any.']) expect(screen.queryByText(none)).toBeNull()
   })

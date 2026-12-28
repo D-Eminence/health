@@ -364,7 +364,7 @@ const IMPORTED_LABELS: Readonly<Record<(typeof IMPORTED_HEALTH_FIELDS)[number], 
   blood_group: 'Blood group', genotype: 'Genotype', allergies: 'Allergies', current_medications: 'Current medications',
   chronic_conditions: 'Long-term conditions', medical_notes: 'Medical notes',
 }
-/** After allergies that weren't stated, so nobody treating the patient from this page takes it for none (clinical wording, approved). */
+/** After allergies that weren't stated and a part that couldn't be read, so nobody treating the patient from this page takes it for none (clinical wording, approved). */
 const NOT_NONE = 'This does not mean there are none.'
 /** Under a list the backend cut at its newest 50. */
 const NEWEST_ONLY = 'Only the newest 50 are shown.'
@@ -373,7 +373,7 @@ function Section({ title, icon, children }: { title: string; icon: Icon; childre
   return <Card><CardHeader as="h2" title={title} icon={icon} iconTone="brand" />{children}</Card>
 }
 const None = ({ children }: { children: ReactNode }) => <p className="m-0 px-5 pb-4 text-[13px] text-ink-3">{children}</p>
-const Unread = ({ children }: { children: string }) => <div className="px-5 pb-4"><Alert intent="error" size="sm">We couldn’t show {children}.</Alert></div>
+const Unread = ({ children }: { children: string }) => <div className="px-5 pb-4"><Alert intent="error" size="sm">We couldn’t show {children}. {NOT_NONE}</Alert></div>
 
 /**
  * Blood group, genotype and allergies in full, under the card, as the patient wrote them: the card itself has room for the
@@ -474,7 +474,7 @@ function CardRecordSections({ records }: { records: CardRecords }) {
         <p className="m-0 text-[13px] text-ink-3">{formatDate(note.signedAt)}</p>
         <p className="m-0 mt-1 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere] text-ink-2">{note.content}</p></li>)}</ul>}
       {records.notesMore && <None>{NEWEST_ONLY}</None>}</Section>
-    {unread('importedRecords') && <Alert intent="error" size="sm">We couldn’t show older records.</Alert>}
+    {unread('importedRecords') && <Alert intent="error" size="sm">We couldn’t show older records. {NOT_NONE}</Alert>}
     {records.importedRecords.length > 0 && <Card className="p-5"><ImportedHistory records={records.importedRecords} limit={records.limit} />
       {records.importedRecordsMore && <p className="m-0 mt-2 text-[13px] text-ink-3">{NEWEST_ONLY}</p>}</Card>}
     <Section title="Health information they entered" icon={UserRound}>{!health && records.healthProfileAbsent.length === 0 ? <None>They haven’t entered any.</None>
@@ -482,7 +482,7 @@ function CardRecordSections({ records }: { records: CardRecords }) {
         <dt className="text-[13px] text-ink-3">{HEALTH_LABELS[field]}</dt>
         <dd className="m-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{health?.[field]
           ?? (records.healthProfileAbsent.includes(field) ? 'Not available' : field === 'allergies' ? `Not stated. ${NOT_NONE}` : 'Not stated')}</dd></div>)}</dl>}</Section>
-    {unread('importedHealthProfile') && <Alert intent="error" size="sm">We couldn’t show the health information from their old Health ID account.</Alert>}
+    {unread('importedHealthProfile') && <Alert intent="error" size="sm">We couldn’t show the health information from their old Health ID account. This does not mean there is none.</Alert>}
     {imported && <Section title="From their old Health ID account" icon={FileText}>
       <dl className="m-0 divide-y divide-line px-5 pb-2">{IMPORTED_HEALTH_FIELDS.filter(field => imported.content[field]).map(field => <div key={field} className="py-2.5">
         <dt className="text-[13px] text-ink-3">{IMPORTED_LABELS[field]}</dt>

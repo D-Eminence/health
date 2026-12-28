@@ -2999,7 +2999,7 @@ hid-system PR #375 (`dd263d74`), whose migration is now 0182 (was 0118) and cont
   patient wrote them and not checked. Allergies are said to be not stated only from a read that worked, and never as none. When
   they can't be loaded, the page and the card say so. With records: what is not shown, which lists hold only the newest 50,
   imported paper records by their own name, and older records whose files carry just a name and a type. A part of the answer
-  that is missing or can't be read is said ("We couldn’t show visits."), never shown as empty (`CardRecords.unread`).
+  that is missing or can't be read is said ("We couldn’t show visits. This does not mean there are none."), never shown as empty (`CardRecords.unread`).
 - **The end of a view.** One answer for every cause, so the page says "This card has closed" and how to open it again. It also
   closes by itself when its time is up, connection or not, and the time is on the page: 30 minutes after it was opened, or when
   the link ends if that is sooner. It counts from the opening, so a device whose clock is wrong closes it at the right moment.
