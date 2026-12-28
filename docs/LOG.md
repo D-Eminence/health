@@ -3412,3 +3412,10 @@ before this one then offers an approver only the link. On an Identity before 017
 - **A platform role for a test account** (409 `SEALED_QA_PLATFORM_ROLE_REFUSED`, Users and roles): "This is a test (QA) account, so it can’t have a platform role. Nothing was changed." It was said as if someone else had changed the item.
 - **A phone number for a test account** (409 `QA_PATIENT_PHONE_NOT_ALLOWED`, the patient's own profile): "This is a test (QA) account, so it can’t have a phone number.", under the phone number.
 - The codes only choose the words. Before the backend sends them, both pages say what they said before.
+
+## 2026-12-28: staff are named as records name them
+
+Branch `feature/staff-registered-names`, for hid-system release 3 (0173, SX-9 `registeredName`). Safe before that backend: it then shows what it showed.
+
+- Where the website looks a name up itself (appointments, emergency, "Accepted by" in the pharmacy), a member of staff who goes by another name than the one they are registered with reads "Chi Fictional (registered as Chidinma Fictional)", as the backend writes it in every record. The rule is in one place, `recordName` in `staff/api.ts`, and is the backend's own (`identity.staff_record_name`).
+- `STAFF_NAME_CHANGE_ENABLED` stays off until this is live.
