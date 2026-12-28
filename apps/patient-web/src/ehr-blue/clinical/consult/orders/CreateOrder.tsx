@@ -7,7 +7,7 @@ import { orderRoutesApi, staffApi, type SavedRecord } from '../../../../staff/ap
 import type { AllergyAcknowledgement } from '../../../../staff/allergies'
 import { AllergyLines, useAllergies, type AllergiesState } from '../../patients/AllergiesCard'
 import { refusalSentences, refusalText, refusedFields } from '../../../../staff/fieldProblem'
-import { sendRefusal } from '../../../../staff/orderRoutes'
+import { sendRefusal, VISIT_IN_ERROR, visitInError } from '../../../../staff/orderRoutes'
 import { choiceProblem, NO_DESTINATION, savedNotSent, type DestinationChoice, type RouteContext } from '../../../../staff/routes/OrderRoutes'
 import {
   ALLERGY_GO_AHEAD_ERROR, NO_WARNING_NOT_SAFE, acknowledgementRefused, readAllergyRefusal, sameMedicine, useAllergyAcknowledgement,
@@ -488,7 +488,7 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
       saved = await staffApi.createRecord(chart.facilityId, chart.patientId, encounterId, 'lab-requests', body, key)
     } catch (caught) {
       const handoff = isHidApiError(caught) && (caught.code === 'LAB_HANDOFF_REFUSED' || caught.code === 'LAB_HANDOFF_UNCONFIRMED')
-      if (!activeLab || (!handoff && refusedFields(caught).length > 0)) throw caught
+      if (!activeLab || visitInError(caught) || (!handoff && refusedFields(caught).length > 0)) throw caught
       // The request may have been saved even so: the consultation's Orders list is read afresh when it opens again.
       markListChanged(chart, encounterId, 'lab-requests')
       if (!handoff) {
@@ -592,6 +592,7 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
       if (toAnother && choice.destination && choice.attestation) await createAndSend(body, key, choice.destination, choice.attestation.version)
       else await create(body, key)
     } catch (caught) {
+      if (handling !== 'draft' && visitInError(caught)) return { formError: VISIT_IN_ERROR }
       // A refused request handling ('status') is marked at its select, as today's markRefused marks the control named
       // status (staff/routes/Clinical.tsx:546-548, :570).
       const handlingRefused = refusedFields(caught).find(item => item.field === 'status')

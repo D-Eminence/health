@@ -8,7 +8,7 @@ import {
 } from '../../../../staff/api'
 import { parsePrescriptionAllergyAcknowledgements, type AllergyAcknowledgement } from '../../../../staff/allergies'
 import { refusalText } from '../../../../staff/fieldProblem'
-import { routedChangeWarning, routedElsewhere, sendRefusal, withdrawRefusal } from '../../../../staff/orderRoutes'
+import { routedChangeWarning, routedElsewhere, sendRefusal, VISIT_IN_ERROR, visitInError, withdrawRefusal } from '../../../../staff/orderRoutes'
 import { sendLabel, type RouteContext } from '../../../../staff/routes/OrderRoutes'
 import { useLateCorrectionServed } from '../../../../lateCorrectionServed'
 import { routeLabel } from '../../../../plainLabels'
@@ -37,8 +37,8 @@ import {
 import { AllergyOverrides, OVERRIDES_NOT_SHOWN, membershipAt } from './AllergyOverrides'
 import { ACK_REFUSED_ERROR, storedMedicine, warnAfterRefusal } from './prescribingAllergies'
 import {
-  handoffRetryable, handoffText, OWN_SEND_FAILED, OWN_SEND_NOT_FOUND, OWN_SEND_UNAVAILABLE, OWN_SEND_VISIT_IN_ERROR, ownSendConsentEnded,
-  ownSendOffered, readPharmacyHandoff,
+  handoffRetryable, handoffText, OWN_SEND_FAILED, OWN_SEND_NOT_FOUND, OWN_SEND_UNAVAILABLE, ownSendConsentEnded, ownSendOffered,
+  readPharmacyHandoff,
 } from './ownPharmacySend'
 import { besideProgress, labHasCopy, labHasNoCopy, notReceivedText, onceReceived, ownProgressText } from './progress'
 import { ReleasedResults } from './Results'
@@ -368,9 +368,10 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const noCopy = lab && labHasNoCopy(record)
   // Where the patient stopped it going to another laboratory, whether they want the test here is theirs to say.
   const patientStopped = route?.effectiveState === 'withdrawn' && route.endedKind === 'patient'
+  const visitOver = pageError.text === VISIT_IN_ERROR
   const notReceived = noCopy && !taken && !outdated
-    ? `${notReceivedText(laboratory)}. ${patientStopped ? 'Ask the patient before you send it.'
-      : sendLab ? 'Press Send to Lab, or contact the laboratory.' : 'Contact the laboratory.'}` : null
+    ? `${notReceivedText(laboratory)}. ${patientStopped && !visitOver ? 'Ask the patient before you send it.'
+      : sendLab && !visitOver ? 'Press Send to Lab, or contact the laboratory.' : 'Contact the laboratory.'}` : null
   // While its form is open, the form says it.
   const openSend = unclearSend && sendLab && selected !== 'lab' ? unclearSend : null
   // While the order is read again after a change, nothing can be changed on the version shown. A read behind the Send to
@@ -409,6 +410,13 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     showPageError(next)
     const settled = Array.isArray(reloaded) && asRead(next, reloaded[0] as ClinicalRecord | undefined).success !== ''
     setFocusIds(settled ? [ACTIONS_ID] : sendable ? [actionId('lab'), TITLE_ID] : [TITLE_ID])
+  }
+
+  /** The visit was marked entered in error: nothing more can be sent from it, so the form closes and the page says so. */
+  const sayVisitInError = () => {
+    setSelected(null)
+    setPageError(VISIT_IN_ERROR)
+    setFocusIds([TITLE_ID])
   }
 
   /**
@@ -469,6 +477,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       // The allergy warning, and a reason the EHR did not accept, are the form's to show: the order is as it was.
       if (readAllergyRefusal(caught, false) || (allergyAcknowledgement && acknowledgementRefused(caught))) throw caught
       if (caught.code === 'IDEMPOTENCY_CONFLICT') throw new PlainError(PHARMACY_ALREADY_HOLDS)
+      if (visitInError(caught)) return sayVisitInError()
       const changed = prescriptionChanged(caught)
       if (!changed) throw caught
       setSelected(null)
@@ -505,11 +514,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       if (caught.code === 'OWN_PHARMACY_SEND_UNAVAILABLE') throw new PlainError(OWN_SEND_UNAVAILABLE)
       // The patient's approval for changes ended after the check above: said in the form, in the chart's words.
       if (caught.code === 'CONSENT_REQUIRED') throw new PlainError(ownSendConsentEnded(patient))
-      // The visit was marked entered in error: nothing more can be sent from it, so the form closes and the page says so.
-      if (caught.code === 'VISIT_ENTERED_IN_ERROR') {
-        setSelected(null)
-        setPageError(OWN_SEND_VISIT_IN_ERROR)
-        setFocusIds([TITLE_ID])
+      if (visitInError(caught)) {
+        sayVisitInError()
         return undefined
       }
       // Not found (404), or changed meanwhile: the prescription is read again, which says what it holds now.
@@ -572,6 +578,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     try {
       answer = await staffApi.sendLabRequestToLab(chart.facilityId, chart.patientId, encounterId, record.id, expectedRowVersion, key)
     } catch (caught) {
+      if (visitInError(caught)) return sayVisitInError()
       const refusal = labSendRefusal(caught)
       if (!refusal.reload) {
         // No clear answer, or Lab holds a version of it: what the page read before may no longer be so. The form says it at
@@ -618,6 +625,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     } catch (caught) {
       // The allergy warning, and a reason the EHR did not accept, are the send form's to show: the order is as it was.
       if (!lab && (readAllergyRefusal(caught, false) || (allergyAcknowledgement && acknowledgementRefused(caught)))) throw caught
+      if (visitInError(caught)) return sayVisitInError()
       const refusal = sendRefusal(caught, info.route, destination.facilityName, patient)
       if (!refusal.reload) throw caught
       setSelected(null)
@@ -859,7 +867,8 @@ function StatusChange({ option, lab, notice, disabled, confirmCancel, onChange, 
         ack.refuseReason()
         return { formError: ACK_REFUSED_ERROR }
       }
-      return { formError: refusalText(caught, 'Status could not be changed.') }
+      // Activate and Resume send it too.
+      return { formError: option.value === 'active' && visitInError(caught) ? VISIT_IN_ERROR : refusalText(caught, 'Status could not be changed.') }
     }
   }
 

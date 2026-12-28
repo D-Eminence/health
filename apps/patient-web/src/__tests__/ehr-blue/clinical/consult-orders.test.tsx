@@ -4571,6 +4571,75 @@ describe('Live, View released results: a released result as classic’s Revision
   })
 })
 
+describe('an order from a visit marked entered in error', () => {
+  const IN_ERROR = 'This visit was marked entered in error, so nothing more can be sent from it.'
+  const refusal = () => new HidApiError(409, 'This visit was marked as entered in error. Nothing new can be added to it or started on it.', { code: 'VISIT_ENTERED_IN_ERROR' })
+  const uncopied = () => labRequest({ status: 'active', rowVersion: 3, orderRoute: null, ownProgress: { status: 'not_received', receivedAt: null, collectedAt: null, lastResultAt: null } })
+  const sendAway = async (button: string, where: string, search: string) => {
+    fireEvent.click(screen.getByRole('button', { name: button }))
+    change(search, 'Demo')
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    fireEvent.click(await screen.findByRole('radio', { name: new RegExp(`^${where}`) }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: /^I confirm/ }))
+    fireEvent.submit(screen.getByRole('checkbox', { name: /^I confirm/ }).closest('form')!)
+  }
+  const startIt = async (kind: 'pharmacy' | 'laboratory', id: string, button: string) => {
+    api.updateRecord.mockRejectedValue(refusal())
+    await openOrder(kind, id)
+    fireEvent.click(screen.getByRole('button', { name: button }))
+    change('Reason for change', 'Needed today (fictional)')
+    submitWith('Reason for change')
+  }
+
+  it.each([
+    ['Send to Lab', async () => {
+      setLists([], [uncopied()], { crossFacilityOrders: true })
+      api.sendLabRequestToLab.mockRejectedValue(refusal())
+      await openOrder('laboratory', LAB)
+      fireEvent.click(screen.getByRole('button', { name: 'Send to Lab' }))
+      fireEvent.click(screen.getAllByRole('button', { name: 'Send to Lab' })[1]!)
+    }],
+    ['a lab request sent to another laboratory', async () => {
+      setLists([], [uncopied()], { crossFacilityOrders: true })
+      routes.send.mockRejectedValue(refusal())
+      await openOrder('laboratory', LAB)
+      await sendAway('Send to another laboratory', 'Demo Laboratory', 'Search for the laboratory')
+    }],
+    ['a prescription sent to another pharmacy', async () => {
+      setLists([prescription({ orderRoute: null })], [], { crossFacilityOrders: true })
+      routes.send.mockRejectedValue(refusal())
+      await openOrder('pharmacy', RX)
+      await sendAway('Send to a pharmacy', 'Demo Pharmacy', 'Search for the pharmacy')
+    }],
+    ['a prescription handed to this hospital’s pharmacy', async () => {
+      setLists([prescription({ status: 'active', rowVersion: 3 })], [])
+      api.acceptPrescription.mockRejectedValue(refusal())
+      await openOrder('pharmacy', RX)
+      fireEvent.click(screen.getByRole('button', { name: 'Send to Pharmacy' }))
+      change('Reason', 'Patient collecting today')
+      submitWith('Reason')
+    }],
+    ['a draft lab request activated', () => startIt('laboratory', LAB, 'Activate and send to Lab')],
+    ['a draft prescription activated', () => startIt('pharmacy', RX, 'Activate')],
+    ['a lab request created and sent', async () => {
+      api.createRecord.mockRejectedValue(refusal())
+      await labForm('active')
+      submitWith('Test code')
+      await confirmPatient(SEND_LAB(), 'Send lab request')
+    }],
+  ])('says so in the same words for each send: %s', async (_what, send) => {
+    vi.stubEnv('VITE_HID_BACKEND_CONTRACT', 'novu-v1')
+    staff.permissions = [...READ_WRITE, 'lab.work-item.accept', 'pharmacy.work-item.accept', 'ehr.order-route.send']
+    await send()
+    const alert = await screen.findByRole('alert')
+    await waitFor(() => expect(alert.textContent).toBe(IN_ERROR))
+    await act(async () => {})
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    // Nothing on the page asks for the send that can't be made, or says that it may have gone.
+    expect(document.body.textContent).not.toMatch(/Press Send to Lab|may have been saved|Nothing new can be added/)
+  })
+})
+
 describe('ORD-3: where each order is in this facility’s own pharmacy or laboratory', () => {
   /** 10:40, 11:05 and 09:30 in Lagos on 30 Oct 2026 (UTC+1): an earlier day, so each time carries its date. */
   const AT_1040 = '2026-10-30T09:40:00.000Z'

@@ -341,6 +341,17 @@ export function paused(error: unknown): boolean {
   return isHidApiError(error) && error.status === 423
 }
 
+/**
+ * What each send of an order says, a prescription's or a lab request's, once its visit was marked entered in error: the
+ * EHR refuses them all (409 VISIT_ENTERED_IN_ERROR, EHR-C8a).
+ */
+export const VISIT_IN_ERROR = 'This visit was marked entered in error, so nothing more can be sent from it.'
+
+/** Whether an order was refused because its visit was marked entered in error. */
+export function visitInError(error: unknown): boolean {
+  return isHidApiError(error) && error.status === 409 && error.code === 'VISIT_ENTERED_IN_ERROR'
+}
+
 /** A failure of the service or the connection, after which the order may or may not have been sent. */
 function unanswered(error: unknown): boolean {
   return !isHidApiError(error) || error.status === 0 || error.status === 408 || error.status >= 500
@@ -359,6 +370,7 @@ export function sendRefusal(error: unknown, kind: OrderRouteKind, facility: stri
   // A refusal made here before sending (the record's version unreadable, patient access ended) says itself, in the
   // page's own plain words (a PlainError). No other error's message is shown: a JavaScript error gets the last line below.
   if (isPlainError(error)) return { text: error.message }
+  if (visitInError(error)) return { text: VISIT_IN_ERROR }
   if (isCode(error, 'ORDER_ROUTE_ATTESTATION_OUTDATED')) return { outdated: true, text: 'The wording changed. Read it again and confirm.' }
   if (isCode(error, 'ORDER_ROUTE_DESTINATION_INELIGIBLE')) return { text: `${facility} can’t receive this order on Health ID at the moment. Choose another ${where}.` }
   if (isCode(error, 'ORDER_ROUTE_DESTINATION_BUSY')) return { text: `${facility} has too many orders waiting to be accepted. Choose another ${where}, or phone them.` }
