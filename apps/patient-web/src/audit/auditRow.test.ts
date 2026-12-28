@@ -320,3 +320,16 @@ describe('searching audit events', () => {
     expect(matches('background service', { ...lookup, actorType: 'workload' })).toBe(true)
   })
 })
+
+describe('a page the paper review screen showed by itself', () => {
+  it('is told apart from a downloaded document by its mark, and says it was tried when it was refused or failed', () => {
+    expect(what('ehr.document.download')).toBe('Downloaded a document')
+    expect(what('ehr.document.download', { pageView: false })).toBe('Downloaded a document')
+    expect(auditRow(event('ehr.document.download', { pageView: true }))).toEqual({
+      what: 'Viewed a document\'s page', who: 'Staff member', outcome: 'success', outcomeText: 'Allowed' })
+    expect(what('ehr.document.download', { pageView: true, outcome: 'denied' })).toBe('Tried to view a document\'s page')
+    expect(what('ehr.document.download', { pageView: true, outcome: 'failure' })).toBe('Tried to view a document\'s page')
+    // The mark means nothing on any other action.
+    expect(what('ehr.document.read', { pageView: true })).toBe(what('ehr.document.read'))
+  })
+})

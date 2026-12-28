@@ -20,10 +20,11 @@ describe('the link to the page', () => {
     expect(linkMediaType(link())).toBe('')
   })
 
-  it('draws areas from a PNG only: a JPEG or TIFF may be turned by its camera setting', () => {
+  it('may draw areas from a PNG or JPEG, whose own bytes then say whether it is turned; anything else is opened', () => {
     expect(linkIsDrawable(link('image/png'))).toBe(true)
     expect(linkIsDrawable(link('IMAGE/PNG'))).toBe(true)
-    for (const type of ['image/jpeg', 'image/tiff', 'application/pdf', undefined]) expect(linkIsDrawable(link(type))).toBe(false)
+    expect(linkIsDrawable(link('image/jpeg'))).toBe(true)
+    for (const type of ['image/tiff', 'application/pdf', undefined]) expect(linkIsDrawable(link(type))).toBe(false)
   })
 
   it('opens a PDF at its page, and anything else as it is', () => {

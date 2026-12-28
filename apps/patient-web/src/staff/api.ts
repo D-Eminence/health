@@ -509,14 +509,26 @@ export function isRequestLogEvent(event: { readonly action: string; readonly res
  * Nothing else of the details is kept.
  */
 function wasSelfCheck(event: FacilityAuditEvent): boolean {
-  if (event.action !== 'lab.result.verify') return false
-  const details = (event as { details?: unknown }).details
-  return typeof details === 'object' && details !== null && (details as { selfCheck?: unknown }).selfCheck === true
+  return event.action === 'lab.result.verify' && auditDetail(event, 'selfCheck') === true
 }
 
 /**
- * The page the facility audit read returns: seven fields per event (and, for a self-checked lab result, that mark), the
- * request log left out, the cursor kept.
+ * Whether an ehr.document.download event was a page the paper review screen showed by itself, with nothing pressed: its
+ * details carry view: 'page' (documentDownload below). Nothing else of the details is kept.
+ */
+function wasPageView(event: FacilityAuditEvent): boolean {
+  return event.action === 'ehr.document.download' && auditDetail(event, 'view') === 'page'
+}
+
+/** One mark from an event's details as the backend sends them, or undefined when there is none. */
+function auditDetail(event: FacilityAuditEvent, mark: string): unknown {
+  const details = (event as { details?: unknown }).details
+  return typeof details === 'object' && details !== null && Object.hasOwn(details, mark) ? (details as Record<string, unknown>)[mark] : undefined
+}
+
+/**
+ * The page the facility audit read returns: seven fields per event (and, for a self-checked lab result or a page the
+ * review screen showed, that mark), the request log left out, the cursor kept.
  */
 export function facilityAuditPageFrom(page: FacilityAuditPage): FacilityAuditPage {
   return {
@@ -530,6 +542,7 @@ export function facilityAuditPageFrom(page: FacilityAuditPage): FacilityAuditPag
       outcome: event.outcome,
       resourceType: event.resourceType,
       ...(wasSelfCheck(event) ? { selfCheck: true as const } : {}),
+      ...(wasPageView(event) ? { pageView: true as const } : {}),
     })),
   }
 }
@@ -545,6 +558,8 @@ export interface FacilityAuditEvent {
   resourceType: string | null
   /** A lab result checked by the person who entered it (One-person lab); absent otherwise. */
   selfCheck?: true
+  /** A document's page the review screen showed by itself, not a file someone opened; absent otherwise. */
+  pageView?: true
 }
 
 export interface FacilityAuditPage {
@@ -3122,10 +3137,12 @@ export const staffApi = {
   // A signed storage link valid for expiresInSeconds (s3-storage.provider.ts createDownload). Since hid-system 0110 a
   // document whose source page was deleted after 7 days answers 410 DOCUMENT_SOURCE_DELETED: that is no failure but
   // an outcome of its own (documentSource.ts), which every caller says in its own sentence. Any other refusal is thrown.
-  async documentDownload(facilityId: string, documentId: string): Promise<DocumentDownload> {
+  // `view: 'page'` is for a page the review screen shows by itself, with nothing pressed: the backend keeps it in the audit
+  // event's details, and the audit page then says the page was viewed. A backend that doesn't know it ignores it.
+  async documentDownload(facilityId: string, documentId: string, asked: { readonly view?: 'page' } = {}): Promise<DocumentDownload> {
     try {
       return await client.get<DocumentLink>(`/api/v1/ehr/documents/${encodeURIComponent(documentId)}/download`,
-        { headers: facilityHeaders(facilityId) })
+        { ...(asked.view ? { query: { view: asked.view } } : {}), headers: facilityHeaders(facilityId) })
     } catch (caught) {
       if (isSourceDeletedRefusal(caught)) return SOURCE_DELETED
       throw caught

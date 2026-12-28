@@ -15,6 +15,8 @@ export interface AuditEventFacts {
   readonly resourceType: string | null
   /** A lab.result.verify that was a One-person lab self-check (its details say so; staff/api.ts keeps only that). */
   readonly selfCheck?: boolean
+  /** An ehr.document.download that was a page the review screen showed by itself (likewise: only that mark is kept). */
+  readonly pageView?: boolean
 }
 
 export interface AuditRow {
@@ -143,6 +145,12 @@ function listedWhat(code: string, label: string, event: AuditEventFacts) {
  */
 const SELF_CHECKED = 'Result checked by the person who entered it'
 
+/**
+ * A document's page the paper review screen showed beside its items by itself: the same code as opening or downloading
+ * the file (ehr.document.download), told apart by the mark in its details, since nobody pressed anything to download it.
+ */
+const PAGE_VIEWED = 'Viewed a document\'s page'
+
 /* The spec's fallback for a code it does not list ("CODES NOT IN THE TABLE", rule 3): never the code itself. */
 const FALLBACK_VERBS: Readonly<Record<string, string>> = {
   list: 'Viewed the list of', read: 'Viewed', view: 'Viewed', search: 'Searched for', find: 'Searched for', lookup: 'Searched for',
@@ -256,7 +264,7 @@ export function auditRow(event: AuditEventFacts): AuditRow | null {
     else if (stated && (outcome === null || outcome === 'success')) outcome = stated
     what = listedCode === 'lab.result.verify' && event.selfCheck === true
       ? outcome === 'denied' || outcome === 'failure' ? attempt(SELF_CHECKED, outcome, false) : SELF_CHECKED
-      : listedWhat(listedCode, listed, { ...event, outcome: outcome ?? 'success' })
+      : listedWhat(listedCode, listedCode === 'ehr.document.download' && event.pageView === true ? PAGE_VIEWED : listed, { ...event, outcome: outcome ?? 'success' })
     if (replay) what = `${what} (repeated)`
   } else if (event.actorType === 'legacy' || !code.includes('.')) {
     // An undotted code is the previous system's (lower-case words joined by '_'), unless it fits no such pattern: then

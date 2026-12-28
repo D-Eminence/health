@@ -6,6 +6,7 @@ import { getEnvironment } from '../../../staff/env'
 import { staffSessionGeneration, untilStaffSessionReady } from '../../../staff/session'
 import { SOURCE_DELETED_WORDS, isSourceDeleted } from '../../../documentSource'
 import type { PaperBox, PaperItem } from './paperReading'
+import { JPEG_HEAD_BYTES, jpegReader, type PictureSize } from './jpegUpright'
 import { PNG_HEAD_BYTES, pngIsUpright, pngSize } from './pngUpright'
 
 /*
@@ -14,24 +15,53 @@ import { PNG_HEAD_BYTES, pngIsUpright, pngSize } from './pngUpright'
  * download answers a signed storage link for this account, checked by EHR as any download is (hid-system ehr-api
  * document.service.ts createDownload; it is served with Cache-Control private, no-store). In the browser only:
  *
- * - A PNG picture is read once per check into the page's memory and each item's area is drawn from it onto a canvas,
- *   outlined. Nothing is kept in the browser's storage, uploaded or sent on. It is drawn only when it is KNOWN to stand
- *   as it was read (pngUpright.ts), so its bytes must be readable here: where the document storage's CORS doesn't allow
- *   that, no area is drawn and each item offers "Open the file" instead.
- * - A JPEG or TIFF is not drawn: it can carry a camera orientation setting that the browser applies and the reading's
- *   areas may not, and the reading does not yet say how each page was turned, so an area could point at the wrong part of
- *   the page. Each item offers "Open the file" instead.
+ * - A PNG or JPEG picture is read once per check into the page's memory and each item's area is drawn from it onto a
+ *   canvas, outlined. Nothing is kept in the browser's storage, uploaded or sent on. It is drawn only when it is KNOWN to
+ *   stand as it was read (pngUpright.ts, jpegUpright.ts), so its bytes must be readable here: where the document
+ *   storage's CORS doesn't allow that, no area is drawn and each item offers "Open the file" instead.
+ * - A picture its camera setting turns is not drawn, nor turned back here: how the reading's areas sit on a turned page is
+ *   not known, so an area could point at the wrong part of it. Nor is a TIFF. Each item offers "Open the file" instead.
  * - A PDF is not drawn here (the app has no PDF renderer): each item offers "Open page N", which opens the file at that
  *   page in a tab of its own, as "Open file" does.
  * - A source deleted after 7 days (hid-system 0112) says so once, calmly, and nothing else is asked of it.
  *
  * No button moves under a finger. The check waits, for PAGE_WAIT_MS at most, until it is known what will be beside each
- * item: which kind of file it is and, for a PNG, its size from its first bytes. Only then is it shown, with the space of
- * every area already the size it will be drawn at, so the picture arriving later moves nothing.
+ * item: which kind of file it is and, for a picture, its size from its first bytes (a JPEG's comes after its camera's
+ * notes). Only then is it shown, with the space of every area already the size it will be drawn at, so the picture
+ * arriving later moves nothing.
  *
- * Asking for the page records "Downloaded a document" in the facility's audit log, truthfully: the file was handed to
- * this account. So it is asked for once per document while the check is open, never again for another of its readings.
+ * Asking for the page is recorded in the facility's audit log, truthfully: the file was handed to this account. The check
+ * asks for it by itself, with view=page, so the audit page says "Viewed a document's page" (audit/auditRow.ts); it is
+ * asked for once per document while the check is open, never again for another of its readings. Pressing "Open the file"
+ * or "Open page N" asks again, without it, and is recorded as "Downloaded a document", as anywhere else.
  */
+
+/** How a kind of picture is read here, as its bytes arrive. */
+interface PictureReader {
+  readonly headBytes: number
+  /** Its size as stored from the bytes so far; 'more' while they are too few; null when it is not to be drawn. */
+  readonly head: (bytes: Uint8Array) => PictureSize | 'more' | null
+  /** Once whole: whether it is known to stand as stored. */
+  readonly upright: (bytes: Uint8Array) => boolean
+}
+
+/**
+ * The largest JPEG drawn. The browser needs about four bytes of memory a pixel to draw from it, and a few phones store
+ * photos of 100 million pixels or more. An A4 page scanned at 600 dots an inch is 35 million.
+ */
+export const JPEG_MAX_PIXELS = 50_000_000
+
+/** The kinds of picture an area may be drawn from, by the link's media type. */
+const PICTURES: ReadonlyMap<string, () => PictureReader> = new Map([
+  ['image/png', () => ({ headBytes: PNG_HEAD_BYTES, head: pngSize, upright: pngIsUpright })],
+  ['image/jpeg', () => {
+    const jpeg = jpegReader()
+    return { headBytes: JPEG_HEAD_BYTES, upright: jpeg.rest, head: bytes => {
+      const size = jpeg.head(bytes)
+      return size && size !== 'more' && size.width * size.height > JPEG_MAX_PIXELS ? null : size
+    } }
+  }],
+])
 
 /** The link's media type as the signer set it (the response-content-type of an S3 link), in lower case, or ''. */
 export function linkMediaType(url: URL): string {
@@ -45,11 +75,11 @@ export function linkIsPdf(url: URL): boolean {
 }
 
 /**
- * Whether the areas may be drawn from the picture at a link: a PNG only. A JPEG or TIFF may be turned by its camera
- * setting when the browser shows it, which the reading's areas may not follow, so it is opened instead.
+ * Whether the areas may be drawn from the picture at a link: a PNG or JPEG, once its own bytes say it stands as it was
+ * stored. A TIFF is opened instead.
  */
 export function linkIsDrawable(url: URL): boolean {
-  return linkMediaType(url) === 'image/png'
+  return PICTURES.has(linkMediaType(url))
 }
 
 /** What a link opens for a page: a PDF at that page (#page=N, which browsers' PDF viewers follow), anything else as it is. */
@@ -100,12 +130,12 @@ export type PageView =
   /** Not known yet what will be beside each item: the check waits. */
   | { readonly state: 'loading' }
   /**
-   * A PNG of a known size, so each item's area has its place. Its picture, in the page's memory only, comes after: null
+   * A PNG or JPEG of a known size, so each item's area has its place. Its picture, in the page's memory only, comes after: null
    * while it loads, 'unusable' when the browser can't show it or it isn't known to stand as it was read.
    */
   | { readonly state: 'picture'; readonly width: number; readonly height: number; readonly picture: HTMLImageElement | null | 'unusable' }
   | { readonly state: 'pdf' }
-  /** A file not drawn here (a JPEG or TIFF, or one the page can't read): it can still be opened in a tab of its own. */
+  /** A file not drawn here (a TIFF, a turned JPEG, or one the page can't read): it can still be opened in a tab of its own. */
   | { readonly state: 'file' }
   | { readonly state: 'deleted' }
   | { readonly state: 'failed' }
@@ -129,18 +159,17 @@ export const NO_POSITION_WORDS = 'The reader couldn’t say where on the page.'
 /** Said under each area: the area is a guide to where to look on the paper, not the record. */
 export const AREA_HINT = 'Where this was read on the page.'
 
-/** A fresh signed link to the document, or null when its source was deleted after 7 days. */
-async function documentLink(facilityId: string, documentId: string): Promise<URL | null> {
-  const result = await staffApi.documentDownload(facilityId, documentId)
+/** A fresh signed link to the document, or null when its source was deleted after 7 days. `view` marks one nobody pressed for. */
+async function documentLink(facilityId: string, documentId: string, ...asked: [] | [{ readonly view: 'page' }]): Promise<URL | null> {
+  const result = await staffApi.documentDownload(facilityId, documentId, ...asked)
   if (isSourceDeleted(result)) return null
   return assertSignedStorageUrl(result.url, { allowLocalHttp: getEnvironment().name === 'local',
     code: 'INVALID_DOWNLOAD_URL', message: 'The page couldn’t be shown.' })
 }
 
-/** A PNG's bytes as a picture, or 'unusable' when the browser can't show it or it isn't known to stand as it was read. */
-async function uprightPicture(bytes: Uint8Array<ArrayBuffer>, width: number, height: number): Promise<HTMLImageElement | 'unusable'> {
-  if (!pngIsUpright(bytes)) return 'unusable'
-  const address = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }))
+/** A picture's bytes as the browser shows them, or 'unusable' when it can't, or shows them at another size than stored. */
+async function shownPicture(bytes: Uint8Array<ArrayBuffer>, type: string, { width, height }: PictureSize): Promise<HTMLImageElement | 'unusable'> {
+  const address = URL.createObjectURL(new Blob([bytes], { type }))
   try {
     return await new Promise(resolve => {
       const picture = new Image()
@@ -195,34 +224,41 @@ export function usePageView(facilityId: string, documentId: string | null | unde
       clearTimeout(waiting)
       setView(next)
     }
-    const giveUpAfter = (time: number, next: PageView) => setTimeout(() => { active = false; stop.abort(); setView(next) }, time)
     // Too long, or an answer for a session that has changed: the check is shown without the page.
-    let waiting = giveUpAfter(PAGE_WAIT_MS, { state: 'failed' })
+    let late: PageView = { state: 'failed' }
+    const giveUpAfter = (time: number) => setTimeout(() => { active = false; stop.abort(); setView(late) }, time)
+    let waiting = giveUpAfter(PAGE_WAIT_MS)
     setView({ state: 'loading' })
     void (async () => {
       let url: URL | null
-      try { url = await documentLink(facilityId, documentId) } catch { settle({ state: 'failed' }); return }
+      try { url = await documentLink(facilityId, documentId, { view: 'page' }) } catch { settle({ state: 'failed' }); return }
       // A link that arrives after the check closed or the session changed is not used at all.
       if (!current()) return
       if (!url) { settle({ state: 'deleted' }); return }
       if (linkIsPdf(url)) { settle({ state: 'pdf' }); return }
       if (!linkIsDrawable(url)) { settle({ state: 'file' }); return }
-      let size: { readonly width: number; readonly height: number } | null = null
+      const type = linkMediaType(url), reader = PICTURES.get(type)!()
+      // The file is there: one whose size comes too late can still be opened.
+      late = { state: 'file' }
+      let size: PictureSize | null = null
       try {
         const bytes = await readSignedObject({
-          url: url.href, headBytes: PNG_HEAD_BYTES, signal: stop.signal, allowLocalHttp: getEnvironment().name === 'local',
+          url: url.href, headBytes: reader.headBytes, signal: stop.signal, allowLocalHttp: getEnvironment().name === 'local',
           onHead: head => {
-            size = pngSize(head)
-            if (!size) throw new Error('not a PNG')
-            if (!current()) return
-            settle({ state: 'picture', ...size, picture: null })
-            waiting = giveUpAfter(PICTURE_WAIT_MS, { state: 'picture', ...size, picture: 'unusable' })
+            const found = reader.head(head)
+            if (found === 'more') return false
+            if (!found) throw new Error('not a picture to draw on')
+            size = found
+            if (!current()) return true
+            settle({ state: 'picture', ...found, picture: null })
+            late = { state: 'picture', ...found, picture: 'unusable' }
+            waiting = giveUpAfter(PICTURE_WAIT_MS)
+            return true
           },
         })
-        const { width, height } = size!
-        const picture = await uprightPicture(bytes, width, height)
-        settle({ state: 'picture', width, height, picture })
-      } catch { settle(size ? { state: 'picture', ...(size as { width: number; height: number }), picture: 'unusable' } : { state: 'file' }) }
+        const picture = reader.upright(bytes) ? await shownPicture(bytes, type, size!) : 'unusable'
+        settle({ state: 'picture', ...size!, picture })
+      } catch { settle(late) }
     })()
     return () => { active = false; clearTimeout(waiting); stop.abort() }
   }, [facilityId, documentId, asked, reads])
@@ -313,7 +349,7 @@ function OpenPage({ label, hint, nameId, onOpen }: {
 
 /**
  * Beside an item: "Handwritten" when its lines were; the part of the page it was read from; and the file to open in a tab
- * of its own, at its page for a PDF. An item with no part of the page to draw (a JPEG, another page than the picture's
+ * of its own, at its page for a PDF. An item with no part of the page to draw (a turned JPEG, another page than the picture's
  * one, or an item the reader placed nowhere) has only the file. Nothing to open for a page that was deleted or couldn't
  * be fetched: that is said once above the items (PageViewNotice).
  */

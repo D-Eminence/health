@@ -2,12 +2,13 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Migrate } from '../../../../ehr-blue/departments/migrate/Migrate'
 import {
-  AREA_HINT, AREA_UNUSABLE_WORDS, NO_POSITION_WORDS, PAGE_DELETED_WORDS, PAGE_FAILED_WORDS, PAGE_LOADING_WORDS, PAGE_WAIT_MS, PICTURE_WAIT_MS, TAB_BLOCKED_WORDS,
+  AREA_HINT, AREA_UNUSABLE_WORDS, JPEG_MAX_PIXELS, NO_POSITION_WORDS, PAGE_DELETED_WORDS, PAGE_FAILED_WORDS, PAGE_LOADING_WORDS, PAGE_WAIT_MS, PICTURE_WAIT_MS, TAB_BLOCKED_WORDS,
 } from '../../../../ehr-blue/departments/migrate/pageArea'
 import { forgetReviewLearningServed } from '../../../../readingLearningServed'
 import { SOURCE_DELETED, SOURCE_DELETED_WORDS } from '../../../../documentSource'
 import { renderDept } from '../harness'
 import { handwrittenPage, paperReading } from './paperReadingPayload'
+import { jpegPage, segment, scan, turnedBy, xmpSegment } from './jpegPages'
 import { chunk, exif, pngPage } from './pngPages'
 
 /**
@@ -100,15 +101,17 @@ async function press(button: HTMLElement) {
   await act(async () => { fireEvent.click(button) })
 }
 
-async function openReading(payload: unknown = paperReading()) {
+const openReading = async (payload?: unknown) => (await openReadingIn(payload)).form
+
+async function openReadingIn(payload: unknown = paperReading()) {
   api.ocrExtractions.mockResolvedValue({ items: [{ id: 'extraction-1', jobId: awaiting.id, version: 1, provider: 'textract', confidence: 0.92,
     rawText: 'Amlodipine 5mg od', structuredPayload: payload, createdAt: '2026-10-12T09:00:00.000Z' }] })
   api.findOcrJob.mockResolvedValue({ job: awaiting })
-  renderDept(<Migrate />)
+  const { unmount } = renderDept(<Migrate />)
   fireEvent.change(screen.getByLabelText(/^Document ID/), { target: { value: DOCUMENT } })
   await press(screen.getByRole('button', { name: 'Find job' }))
   await screen.findByRole('heading', { name: 'Progress' })
-  return within(await screen.findByRole('form', { name: 'Check and save' }))
+  return { form: within(await screen.findByRole('form', { name: 'Check and save' })), unmount }
 }
 
 const card = (itemId: string) => within(document.querySelector(`[data-item-id="${itemId}"] > [role="group"]`) as HTMLElement)
@@ -120,7 +123,8 @@ describe('the page area beside each item', () => {
     const area = await card(AMLODIPINE).findByRole('img', { name: 'Page 1: the part of the page this item was read from, outlined' })
     expect(area.tagName).toBe('CANVAS')
     expect(api.documentDownload).toHaveBeenCalledTimes(1)
-    expect(api.documentDownload).toHaveBeenCalledWith('98d00002-0000-4000-8000-000000000001', DOCUMENT)
+    // Asked for by the check itself, so the audit log says the page was viewed, not a document downloaded.
+    expect(api.documentDownload.mock.calls).toEqual([['98d00002-0000-4000-8000-000000000001', DOCUMENT, { view: 'page' }]])
     // One picture for the whole check, drawn for each item on page 1 (the fixture's area: 10% in, 10% down, half wide).
     expect(pictures.made).toBe(1)
     await waitFor(() => expect(drawn.length).toBeGreaterThanOrEqual(2))
@@ -145,7 +149,9 @@ describe('the page area beside each item', () => {
     // The button is described by its item's line, so "Open page 2" is heard with what it is for.
     expect(document.getElementById(open.getAttribute('aria-describedby')!)!.textContent).toMatch(/penicillin/i)
     await press(open)
-    expect(api.documentDownload).toHaveBeenCalledTimes(2)
+    // Pressing it asks as "Open file" does anywhere else, with nothing that says the check asked: a document downloaded.
+    expect(api.documentDownload.mock.calls).toEqual([['98d00002-0000-4000-8000-000000000001', DOCUMENT, { view: 'page' }],
+      ['98d00002-0000-4000-8000-000000000001', DOCUMENT]])
     expect(opened).toHaveBeenCalledWith('', '_blank')
     expect(tab.opener).toBeNull()
     expect(tab.location.replace).toHaveBeenCalledWith(`${signed('application/pdf').url}#page=2`)
@@ -218,13 +224,105 @@ describe('the page area beside each item', () => {
     expect(card(AMLODIPINE).queryByRole('img')).toBeNull()
   })
 
-  it.each(['image/jpeg', 'image/tiff'])('draws no area from a %s (it may be turned by its camera setting) and offers the file', async (type) => {
-    api.documentDownload.mockResolvedValue(signed(type))
+  it('draws no area from a TIFF, reads none of it, and offers the file', async () => {
+    api.documentDownload.mockResolvedValue(signed('image/tiff'))
     await openReading()
+    expect(stored.reads).toBe(0)
     expect(await card(AMLODIPINE).findByRole('button', { name: 'Open the file' })).toBeTruthy()
     expect(card(AMLODIPINE).queryByRole('img')).toBeNull()
     expect(pictures.made).toBe(0)
     expect(drawn).toEqual([])
+  })
+
+  it.each([['no camera notes', {}], ['a camera setting of 1', { before: turnedBy(1, 'II') }], ['several scans', { after: scan }]])(
+    'draws a JPEG page’s areas when it is known to stand as it was stored (%s)', async (_what, parts) => {
+      api.documentDownload.mockResolvedValue(signed('image/jpeg'))
+      stored.bytes = jpegPage(parts)
+      await openReading()
+      expect((await card(AMLODIPINE).findByRole('img')).tagName).toBe('CANVAS')
+      expect(URL.createObjectURL).toHaveBeenCalledWith(expect.objectContaining({ type: 'image/jpeg', size: stored.bytes.length }))
+      await waitFor(() => expect(drawn.length).toBeGreaterThanOrEqual(2))
+      expect(drawn[0]!.slice(1, 5)).toEqual([65, 98, 570, 154])
+      expect(card(AMLODIPINE).getByRole('button', { name: 'Open the file' })).toBeTruthy()
+    })
+
+  it.each([['its EXIF', { before: turnedBy(6) }], ['an EXIF that mirrors it', { before: turnedBy(2, 'II') }], ['its XMP', { before: xmpSegment('<x tiff:Orientation="8"/>') }],
+    ['an EXIF that can’t be read', { before: turnedBy(9) }], ['an EXIF after its size', { late: turnedBy(3) }]])(
+    'a JPEG not known to be upright (%s) only offers the file, with no space kept for a picture', async (_where, parts) => {
+      api.documentDownload.mockResolvedValue(signed('image/jpeg'))
+      stored.bytes = jpegPage(parts)
+      await openReading()
+      expect(await card(AMLODIPINE).findByRole('button', { name: 'Open the file' })).toBeTruthy()
+      expect(card(AMLODIPINE).queryByText(AREA_UNUSABLE_WORDS)).toBeNull()
+      expect(document.querySelector('form canvas')).toBeNull()
+      expect(pictures.made).toBe(0)
+      expect(drawn).toEqual([])
+    })
+
+  it('draws nothing on a JPEG found turned, or cut short, only once the rest of it has come, and its space stays', async () => {
+    for (const bytes of [jpegPage({ after: turnedBy(6) }), jpegPage({ end: [] })]) {
+      api.documentDownload.mockResolvedValue(signed('image/jpeg'))
+      stored.bytes = bytes
+      const { unmount } = await openReadingIn()
+      expect(await card(AMLODIPINE).findByText(AREA_UNUSABLE_WORDS)).toBeTruthy()
+      expect(card(AMLODIPINE).getByRole('button', { name: 'Open the file' })).toBeTruthy()
+      unmount()
+    }
+    expect(pictures.made).toBe(0)
+    expect(drawn).toEqual([])
+  })
+
+  it('draws nothing when the browser shows a JPEG at another size than it is stored', async () => {
+    api.documentDownload.mockResolvedValue(signed('image/jpeg'))
+    stored.bytes = jpegPage({ width: 1400, height: 1000 })
+    await openReading()
+    expect(await card(AMLODIPINE).findByText(AREA_UNUSABLE_WORDS)).toBeTruthy()
+    expect(drawn).toEqual([])
+  })
+
+  it('offers the file for a JPEG too large to draw from, without reading the rest of it', async () => {
+    api.documentDownload.mockResolvedValue(signed('image/jpeg'))
+    stored.bytes = jpegPage({ width: 12_000, height: 9_000 })
+    expect(12_000 * 9_000).toBeGreaterThan(JPEG_MAX_PIXELS)
+    await openReading()
+    expect(await card(AMLODIPINE).findByRole('button', { name: 'Open the file' })).toBeTruthy()
+    expect(document.querySelector('form canvas')).toBeNull()
+    expect(pictures.made).toBe(0)
+  })
+
+  it('shows no item until a JPEG’s size has come, however far into the file it is, then moves nothing', async () => {
+    const large = segment(0xe2, Array<number>(65_000).fill(0x20))
+    const page = jpegPage({ before: [...turnedBy(1), ...large, ...large] })
+    let send: (from: number, to: number) => void = () => {}, close: () => void = () => {}
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream({ start(controller) {
+      send = (from, to) => controller.enqueue(page.slice(from, to)); close = () => controller.close()
+    } }))))
+    api.documentDownload.mockResolvedValue(signed('image/jpeg'))
+    const form = await openReading()
+    for (const [from, to] of [[0, 1_000], [1_000, 70_000], [70_000, 130_000]] as const) {
+      await act(async () => { send(from, to); await new Promise(resolve => setTimeout(resolve, 0)) })
+      expect(form.getByRole('status').textContent).toBe(PAGE_LOADING_WORDS)
+      expect(form.queryByRole('button', { name: 'Keep' })).toBeNull()
+    }
+    await act(async () => { send(130_000, page.length - 4); await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(form.getAllByRole('button', { name: 'Keep' }).length).toBeGreaterThan(0)
+    const canvas = document.querySelector<HTMLCanvasElement>(`[data-item-id="${AMLODIPINE}"] canvas`)!
+    expect([canvas.width, canvas.height]).toEqual([570, 154])
+    expect(card(AMLODIPINE).queryByRole('img')).toBeNull()
+    await act(async () => { send(page.length - 4, page.length); close() })
+    expect(await card(AMLODIPINE).findByRole('img')).toBe(canvas)
+    expect([canvas.width, canvas.height]).toEqual([570, 154])
+  })
+
+  it('offers the file beside each item when a picture’s size takes too long to come', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    api.documentDownload.mockResolvedValue(signed('image/jpeg'))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream({ start(controller) { controller.enqueue(jpegPage().slice(0, 40)) } }))))
+    const form = await openReading()
+    expect(form.queryByRole('button', { name: 'Keep' })).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(PAGE_WAIT_MS + 1_000) })
+    expect(card(AMLODIPINE).getByRole('button', { name: 'Open the file' })).toBeTruthy()
+    expect(form.queryByText(PAGE_FAILED_WORDS, { exact: false })).toBeNull()
   })
 
   it('when the page can’t be fetched, says so once and can try again', async () => {
@@ -372,8 +470,9 @@ describe('the page area beside each item', () => {
     expect(drawn.length).toBe(before)
   })
 
-  it('draws no area for a page whose picture was found turned by its camera setting', async () => {
-    api.documentDownload.mockResolvedValue(signed('image/png'))
+  it.each([['image/png', pngPage()], ['image/jpeg', jpegPage()]])('draws no area for a page (%s) whose picture the reading found turned by its camera setting', async (type, bytes) => {
+    api.documentDownload.mockResolvedValue(signed(type))
+    stored.bytes = bytes
     const payload = paperReading()
     await openReading({ ...payload, reading: { ...payload.reading, imageRereadSkipped: [{ page: 1, reason: 'image_orientation_unsupported' }] } })
     expect(await card(AMLODIPINE).findByRole('button', { name: 'Open the file' })).toBeTruthy()

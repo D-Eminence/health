@@ -18,6 +18,22 @@ describe('a stored object read from its signed link', () => {
       redirect: 'error', referrerPolicy: 'no-referrer' }))
   })
 
+  it('asks its caller again with more bytes while it answers false, and holds the object once whatever its length says', async () => {
+    const heads: number[] = []
+    const read = async (response: Response) => [...await readSignedObject({ url: LINK, headBytes: 2, fetchImpl: reading(response),
+      onHead: head => { heads.push(head.length); return head.length >= 9 } })]
+    const whole = [1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4]
+    expect(await read(parts(3, 4, 5, 1))).toEqual(whole)
+    expect(heads).toEqual([3, 7, 12])
+    for (const length of ['13', '2', '999999999999', 'nonsense']) {
+      const response = parts(3, 4, 5, 1)
+      response.headers.set('content-length', length)
+      expect(await read(response)).toEqual(whole)
+    }
+    // All of it came and it was never enough.
+    await expect(readSignedObject({ url: LINK, headBytes: 2, fetchImpl: reading(parts(3, 4)), onHead: () => false })).rejects.toMatchObject({ code: 'STORAGE_READ_FAILED' })
+  })
+
   it('refuses a link that is not one, a refusal, an object too short, one the browser may not read, and one its caller refuses', async () => {
     const read = (fetchImpl: typeof fetch, url = LINK, onHead: (head: Uint8Array) => void = () => {}) => readSignedObject({ url, headBytes: 6, onHead, fetchImpl })
     const never = reading(parts(9))
