@@ -829,19 +829,23 @@ export function withTheirs(test: OutreachSensitiveTestInput, theirs: OutreachSen
   }))
   const [mine, was] = [test.referredTo || '', on?.referredTo || '']
   // As sent before, alone or joined to theirs: only theirs is left of it. The longest first, which can have a shorter one in it.
-  const held = [...sent].sort((a, b) => places(b.row.referredTo).length - places(a.row.referredTo).length).reduce((there, { row, on: added }) => {
-    const [put, before, now] = [row.referredTo || '', places(added?.referredTo), places(there)]
-    if (!put || put === mine || put === was || names(before, places(put)) || !names(now, places(put))) return there
-    return now.filter(place => !places(put).includes(place) || before.includes(place)).join('; ')
+  const held = [...sent].sort((a, b) => places(b.row.referredTo).length - places(a.row.referredTo).length).reduce((there, { row, on: added, as: went }) => {
+    const [put, before, now] = [row.referredTo || '', places(added ? added.referredTo : was), places(there)]
+    // One someone else had taken off by then never went.
+    const its = places(put).filter(place => !went || places(went.referredTo).includes(place))
+    if (!put || put === mine || put === was || names(before, its) || !names(now, its)) return there
+    return now.filter(place => !its.includes(place) || before.includes(place)).join('; ')
   }, theirs.referredTo || '')
   const [typed, theirsNow, before] = [places(mine), places(held), places(was)]
-  const [here, there] = [typed.filter(place => !before.includes(place) || theirsNow.includes(place)), theirsNow.filter(place => !before.includes(place) || typed.includes(place))]
+  // One this phone's own save had left out isn't one they took off.
+  const leftOut = (place: string) => sent.some(({ row }) => !places(row.referredTo).includes(place))
+  const [here, there] = [typed.filter(place => !before.includes(place) || theirsNow.includes(place) || leftOut(place)), theirsNow.filter(place => !before.includes(place) || typed.includes(place))]
   const both = [...there, ...here.filter(place => !there.includes(place))]
   const as = (one: readonly string[]) => one.length === both.length && names(one, both)
-  const referredTo = mine === held || (on && held === was) || !held ? mine : (!mine && !was) || (on && mine === was) || as(theirsNow) ? held : as(typed) ? mine : both.join('; ')
+  const referredTo = mine === held || (on && held === was) ? mine : as(theirsNow) ? held : as(typed) ? mine : both.join('; ')
   if (referredTo.length > REFERRED_MAX) return null
   const named = withTheirNames(test, theirs, seen, sent)
-  return Object.keys(ticks).length || referredTo !== mine ? { ...named, ...ticks, ...(referredTo === mine ? {} : { referredTo }) } : named
+  return Object.keys(ticks).length || referredTo !== mine ? { ...named, ...ticks, ...(referredTo === mine ? {} : { referredTo: referredTo || null }) } : named
 }
 
 /**

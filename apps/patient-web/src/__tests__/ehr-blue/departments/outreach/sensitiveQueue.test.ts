@@ -561,6 +561,9 @@ describe('sensitive results kept on the phone', () => {
     ['A', '', 'A; D', 'D'],
     ['A; B', 'A; B; C', 'B', 'B; C'],
     ['A', 'A', 'A; D', 'A; D'],
+    ['A', 'A', '', null],
+    ['A', 'A; B', '', 'B'],
+    ['A; B', 'A', 'B', null],
   ])('a place either took off stays off: seen %s, typed %s here, %s there now: %s', async (seen, mine, theirs, both) => {
     const row = (referredTo: string) => test('hiv', { result: 'reactive', referredTo: referredTo || null })
     const { entry } = await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' },
@@ -589,14 +592,16 @@ describe('sensitive results kept on the phone', () => {
   })
 
   it('only a name was to go, and someone else has recorded another result since: the list never says that results were sent', async () => {
-    const { result } = renderHook(() => useOutreachQueue(ACCOUNT, FACILITY, () => undefined))
+    const told = vi.fn()
+    const { result } = renderHook(() => useOutreachQueue(ACCOUNT, FACILITY, () => undefined, { onPassed: told }))
     await waitFor(() => expect(result.current.syncing).toBe(false))
     await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, tests: [test('hiv', { testerName: 'Ada' })], nameOnly: new Set(['hiv']),
       idempotencyKey: 'key-1', baseVersion: 'unknown', base: { hiv: test('hiv') }, attempted: false })
     api.outreachSensitiveTests.mockResolvedValue({ sensitiveTests: held(3, [test('hiv', { result: 'reactive', testerName: 'Other Tester' })]) })
-    let round: Awaited<ReturnType<typeof result.current.sync>> = null
-    await act(async () => { round = await result.current.sync() })
-    expect(queueSyncText(round!)).toBe('What you added to 1 person’s sensitive results wasn’t saved: someone else has recorded another result since.')
+    // By itself, as once there is signal: the list is told too.
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    await waitFor(() => expect(told).toHaveBeenCalledTimes(1))
+    expect(queueSyncText(told.mock.calls[0]![0])).toBe('What you added to 1 person’s sensitive results wasn’t saved: someone else has recorded another result since.')
     expect([api.saveOutreachSensitiveTests.mock.calls.length, await store.list()]).toEqual([0, []])
   })
 

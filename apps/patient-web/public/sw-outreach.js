@@ -192,7 +192,8 @@ async function keepFromNetwork(cache, path, its) {
  * those it is known to use; `opened`: Outreach has opened with it.
  */
 async function takePlace(cache, text, used, opened) {
-  const before = Math.min(Date.now() - PRUNE_MARGIN_MS, timeOf(await cache.match(NEXT_PATH)) || Infinity)
+  // With none kept yet, all that is here is this one's: its page came late, on weak signal.
+  const before = await cache.match(SHELL_PATH) ? Math.min(Date.now() - PRUNE_MARGIN_MS, timeOf(await cache.match(NEXT_PATH)) || Infinity) : 0
   const old = []
   const its = new Set(used)
   for (const request of await cache.keys()) {

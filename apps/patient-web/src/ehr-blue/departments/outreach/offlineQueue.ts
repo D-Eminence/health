@@ -1376,7 +1376,7 @@ async function sendQueuedSensitive(sensitive: SensitiveStore, mine: Mine, round:
       release()
     }
   }
-  if (round.sensitiveSent || round.sensitiveNotSent) sensitiveChanged()
+  if (round.sensitiveSent || round.sensitiveNotSent || round.sensitivePassed) sensitiveChanged()
 }
 
 /** What sending one registration's sensitive results now came to, for the Sensitive tests section. */
@@ -1438,7 +1438,9 @@ export async function sendWaitingOutreachEntriesFor(accountId: string): Promise<
  * could not be read): what waits is listed and added to, and never sent from there.
  */
 export function useOutreachQueue(accountId: string | undefined, facilityId: string, onSynced: (created: OutreachCase) => void,
-  { offline = false, onChecksSent }: { readonly offline?: boolean; readonly onChecksSent?: (caseId: string) => void } = {}) {
+  { offline = false, onChecksSent, onPassed }: { readonly offline?: boolean; readonly onChecksSent?: (caseId: string) => void
+    /** Told what any round came to, one that ran by itself too, where something only added to a result wasn't saved. */
+    readonly onPassed?: (result: QueueSyncResult) => void } = {}) {
   const [entries, setEntries] = useState<PendingRegistration[]>([])
   const [checks, setChecks] = useState<PendingHealthChecks[]>([])
   // Sensitive results kept here (sensitiveQueue.ts): beside a name only "More results waiting to send", with no count, never their values.
@@ -1455,6 +1457,8 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
   synced.current = onSynced
   const checksSent = useRef(onChecksSent)
   checksSent.current = onChecksSent
+  const passed = useRef(onPassed)
+  passed.current = onPassed
   const mine = useCallback((entry: { readonly accountId: string; readonly facilityId: string }) => entry.accountId === accountId && entry.facilityId === facilityId,
     [accountId, facilityId])
 
@@ -1532,7 +1536,9 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     const waiting = left.registrations.filter(entry => entry.state === 'waiting').length
     const checksWaiting = left.checks.filter(entry => checksSendable(entry, left.registrations)).length
     const sensitiveWaiting = left.sensitive.filter(entry => sensitiveSendable(entry, left.registrations)).length
-    return { ...counts, waiting, checksWaiting, sensitiveWaiting, reason: waiting || checksWaiting || sensitiveWaiting ? counts.reason : undefined, left: left.registrations, checksLeft: left.checks, sensitiveLeft: left.sensitive }
+    const result: QueueSyncResult = { ...counts, waiting, checksWaiting, sensitiveWaiting, reason: waiting || checksWaiting || sensitiveWaiting ? counts.reason : undefined, left: left.registrations, checksLeft: left.checks, sensitiveLeft: left.sensitive }
+    if (result.sensitivePassed) passed.current?.(result)
+    return result
   }, [accountId, mine, reload, offline])
 
   const add = useCallback(async (entry: Omit<PendingRegistration, 'accountId' | 'facilityId' | 'savedAt' | 'state'>) => {
