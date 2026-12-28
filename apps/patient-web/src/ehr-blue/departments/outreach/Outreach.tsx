@@ -538,12 +538,16 @@ export function Outreach() {
         back()
       }} />
   } else if (view.kind === 'followUps' && canReadSensitive) {
-    content = <OutreachFollowUpsPage list={followUps} campaigns={campaigns.value ?? []} onBack={() => back('outreach-follow-ups-open')}
+    // Outreach shows a campaign's people only to its members: one this membership isn't in is not offered.
+    const mine = (campaigns.value ?? []).filter(campaign => campaign.id === followUps.campaignId
+      || membersOf(campaign.id)?.items?.some(member => member.membershipId === membershipId) !== false)
+    content = <OutreachFollowUpsPage list={followUps} campaigns={mine} onBack={() => back('outreach-follow-ups-open')}
       onOpen={(item, returnFocus) => open({ kind: 'followUp', item }, undefined, returnFocus)} />
   } else if (view.kind === 'followUp' && canReadSensitive) {
     content = <OutreachFollowUpPerson key={view.item.caseId} facilityId={facilityId} accountId={actorId} item={view.item} campaign={campaignOf(view.item.campaignId ?? undefined)}
       canWrite={permissions.includes('outreach.sensitive-test.write')} keepOnDevice={keepsOnDevice && sensitiveKeptOnThisSite()}
-      onFollowUp={missing => followUps.settle(view.item.caseId, missing)} onBack={() => back()} leaveRef={leaveRef} />
+      sex={cases.value?.find(item => item.id === view.item.caseId)?.sex}
+      onStanding={standing => followUps.settle(view.item, standing)} onBack={() => back()} leaveRef={leaveRef} />
   } else if (view.kind === 'newCampaign' && canManage) {
     content = <OutreachCampaignNew facilityId={facilityId} onBack={() => back('outreach-new-campaign')} leaveRef={leaveRef}
       onUnsure={() => void campaigns.refresh()}
@@ -606,7 +610,7 @@ export function Outreach() {
         waitingOnPhone={keepsOnDevice && (group || waitingHere > 0) ? waitingHere : undefined}
         checksWaitingOnPhone={keepsOnDevice ? checksWaiting : undefined} checksByCase={checksByCase} sensitiveByCase={sensitiveByCase} checksOnPhone={keepsOnDevice ? queue.checks.length : 0}
         bottom={organiser ? <OutreachTeam facilityId={facilityId} /> : undefined}
-        onFollowUps={canReadSensitive && served.followUps ? () => { open({ kind: 'followUps' }, undefined, 'outreach-follow-ups-open'); followUps.read('') } : undefined}
+        onFollowUps={canReadSensitive && served.followUps ? () => { open({ kind: 'followUps' }, undefined, 'outreach-follow-ups-open'); void followUps.read('') } : undefined}
         onNewCampaign={canManage ? () => open({ kind: 'newCampaign' }, undefined, 'outreach-new-campaign') : undefined}
         onOpenCase={item => open({ kind: 'case', id: item.id, snapshot: item, created: false }, undefined, `outreach-case-${item.id}-open`)}
         onOpenCampaign={campaign => open({ kind: 'campaign', id: campaign.id, snapshot: campaign }, undefined, `outreach-campaign-${campaign.id}-open`)}

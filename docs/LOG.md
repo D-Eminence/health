@@ -3295,13 +3295,19 @@ given it, counselled or referred. This list keeps such a result from being forgo
   `outreach.sensitive-test.read`, gone once the route has answered 404. Longest waiting first, everyone's or one campaign's, with
   the name, age, campaign, what is still to be recorded and since when. Never the test, the result, how many, or the phone number
   (shown on the person's page only). Read when opened or refreshed, never on a timer or after a save, and never tried
-  again by itself. In the page's memory only, let go when it is left.
-- **A person from the list**: their phone number and only the results whose follow-up is to be recorded, without the questions
-  asked when a test is done. A save takes them off the list, or leaves what is still missing, with no new read.
+  again by itself. In the page's memory only, let go when it is left. It says whom it can show (campaigns you are in, and no
+  campaign) and offers only those campaigns.
+- **A person from the list** (`FollowUpTests.tsx`): their phone number and only the results whose follow-up is to be recorded. It
+  changes the three follow-up fields and nothing else. What was typed is laid over what Health ID holds when it is saved, so two
+  people's follow-ups are both kept, and a result someone else corrected is never put back. A save takes them off the list, or
+  leaves what is still missing, with no new read. Anything else kept on the phone for them stays there, and is said.
 - **"Follow-up not recorded"** (`SensitiveTests.tsx`): on a saved result, with what is missing. Only here and on the list.
 - **Fixed: a later save wiped who tested, who tested and counselled and who agreed.** Outreach replaces the whole result, and the
   form starts those empty, so recording a follow-up days later blanked them. They now go back as saved while the result
-  is unchanged; a new result carries only what its own save says.
+  is unchanged; a new result carries only what its own save says. Results kept on the phone keep their own too: one test's tester or
+  agreement is never put on another.
+- **Fixed: a save took everything kept on the phone for that person with it**, even a result for a test not drawn. Only the tests the
+  save settled go now (`removeSensitiveTestsFor`), and one left behind because its test is switched off is said, to copy to paper.
 - **A test switched off while the page is open** is left out of the next save, so it never stops the others. A stored result whose
   test is switched off says to keep its follow-up on paper.
 - **Gateway**: it answers Outreach's 503 `OUTREACH_FOLLOW_UPS_BUSY` as `UPSTREAM_UNAVAILABLE`, so the list goes by the status and

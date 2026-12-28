@@ -249,17 +249,37 @@ export async function sensitiveKeptFor(accountId: string, facilityId: string, ta
   }
 }
 
-/** Takes one registration's results off this device (saved with signal). Never throws. */
-export async function removeSensitiveFor(accountId: string, facilityId: string, target: SensitiveTarget): Promise<void> {
+/**
+ * Takes the tests a save from the page settled off this device, for one registration: the entry goes only when it holds
+ * no other. A test the page did not send stays, with its state, why it was refused and what Health ID held when it was
+ * typed; the body has changed, so it goes with a new key, on the version it was typed on (someone else's save meanwhile,
+ * this page's own too, is read and judged first). Answers what is still kept, or null. Never throws: what can't be
+ * written stays, and is judged against what Health ID holds before it is sent.
+ */
+export async function removeSensitiveTestsFor(accountId: string, facilityId: string, target: SensitiveTarget, codes: ReadonlySet<string>): Promise<PendingSensitiveTests | null> {
+  let left: PendingSensitiveTests | null = null
   try {
     const store = await outreachSensitiveStore()
-    const made = madeCase(target)
-    await store.change(all => ({ remove: all.filter(entry => sameTarget(entry, accountId, facilityId, target)
-      || (made !== undefined && sameTarget(entry, accountId, facilityId, { caseId: made }))).map(entry => entry.entryId), result: undefined }))
+    left = await store.change(all => {
+      const entry = findFor(all, accountId, facilityId, target)
+      if (!entry) return { result: null }
+      const tests = entry.tests.filter(test => !codes.has(test.test))
+      if (tests.length === entry.tests.length) return { result: entry }
+      if (tests.length === 0) return { remove: [entry.entryId], result: null }
+      const previous = entry.attempted
+        ? { tests: entry.tests, idempotencyKey: entry.idempotencyKey, version: entry.baseVersion === 'unknown' ? null : entry.baseVersion } : entry.previous
+      const next: PendingSensitiveTests = {
+        ...entry, tests, idempotencyKey: crypto.randomUUID(), attempted: false, ...(previous ? { previous } : {}),
+        base: entry.base && Object.fromEntries(Object.entries(entry.base).filter(([code]) => !codes.has(code))),
+      }
+      return { put: [next], result: next }
+    })
   } catch {
     sensitiveFailed('OUTREACH_SENSITIVE_REMOVE_FAILED')
+    left = await sensitiveKeptFor(accountId, facilityId, target)
   }
   sensitiveChanged()
+  return left
 }
 
 /** Removes the account's entries `which` picks, on any facility (signing out, the sweep's helpers). Never throws. */

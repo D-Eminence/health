@@ -4,16 +4,18 @@ import { EhrSelect } from '@hid/ui/ehr'
 import { ArrowLeft, ChevronDown, ChevronRight, CircleCheck, ClipboardList, RotateCcw } from 'lucide-react'
 import { PageState } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader } from '../../../kasuwa/ui'
-import { staffApi, type OutreachCampaign, type OutreachFollowUp, type OutreachFollowUpField } from '../../../staff/api'
+import { staffApi, type OutreachCampaign, type OutreachFollowUp } from '../../../staff/api'
+import { foundTarget, useRetryFocus } from '../../../routes/actionFocus'
 import { useFocusById } from '../../../staff/focus'
 import { DeptPage } from '../parts/DeptPage'
 import { DeptFacts } from '../parts/DeptRecord'
 import { countText, dateText } from '../parts/format'
+import { FollowUpTests, type FollowUpStanding } from './FollowUpTests'
 import { noConnection } from './offlineQueue'
 import { useLeaveGuard, type LeaveGuard } from './outreachHistory'
-import { OutreachField, phoneText } from './outreachParts'
+import { ErrorBox, OutreachField, phoneText } from './outreachParts'
 import { noteFollowUpsNotServed } from './outreachServed'
-import { FOLLOW_UP_NOT_RECORDED, followUpMissing, followUpText, SensitiveTests } from './SensitiveTests'
+import { FOLLOW_UP_NOT_RECORDED, followUpMissing, followUpText } from './SensitiveTests'
 
 /*
  * "Follow-up needed" (hid-system#447): the people whose reactive or positive result is saved with its follow-up not
@@ -30,10 +32,17 @@ import { FOLLOW_UP_NOT_RECORDED, followUpMissing, followUpText, SensitiveTests }
  * - Offered only to a membership that may read sensitive results, and not once Outreach has answered 404 (an Outreach
  *   before it).
  * - A person recorded here leaves the list at once by what the save answered, with no read of the list.
+ * - Outreach lists the people in campaigns this membership is in, and the people in no campaign. The page says so, and
+ *   offers no campaign the membership isn't in: it would answer that no one is waiting when it can't say.
  */
 
 export const FOLLOW_UPS_TITLE = 'Follow-up needed'
 export const FOLLOW_UPS_ABOUT = 'People with something still to be recorded after a test, longest waiting first. Open each one to record it.'
+export const FOLLOW_UPS_SCOPE = 'It shows people in the campaigns you are in, and people in no campaign.'
+export const FOLLOW_UPS_ALL = 'Everyone you can see'
+export const FOLLOW_UPS_NONE = 'Everyone this list can show you has their follow-up recorded.'
+export const FOLLOW_UPS_NONE_HERE = 'No one you can see in this campaign is waiting.'
+export const FOLLOW_UPS_END = 'Everyone waiting is shown.'
 export const FOLLOW_UPS_PRIVATE = 'Keep this list private. Don’t leave it open where other people can see your screen.'
 export const FOLLOW_UPS_BUSY = 'Many people are opening this list right now. Try again in a moment.'
 /**
@@ -46,6 +55,8 @@ export const FOLLOW_UPS_NOT_SERVED = 'This list isn’t available yet.'
 export const FOLLOW_UPS_NOT_ALLOWED = 'Your role can’t open this list. Ask your clinical lead.'
 export const FOLLOW_UPS_CHANGED = 'This list has changed. Press Refresh to read it again.'
 export const FOLLOW_UPS_FAILED = 'This list could not be loaded. Please try again.'
+/** A person whose registration is gone, or whose details were deleted, while they were open. */
+export const FOLLOW_UP_GONE = 'Registration not available'
 export const FOLLOW_UP_LEAVE = 'You have a follow-up that isn’t saved. Leave anyway?'
 
 /** Why the list could not be read, in fixed words. */
@@ -76,11 +87,19 @@ const NOTHING_READ: FollowUpsRead = { campaignId: '', items: null, total: 0, nex
 
 export interface FollowUpList extends FollowUpsRead {
   /** Reads the list from its start, everyone's or one campaign's. */
-  readonly read: (campaignId: string) => void
-  /** Reads the next page: how many were added, or null when none could be. */
-  readonly more: () => Promise<number | null>
-  /** What a person's own page just said is still missing for them (none: they leave the list). */
-  readonly settle: (caseId: string, missing: readonly OutreachFollowUpField[]) => void
+  readonly read: (campaignId: string) => Promise<void>
+  /** Reads the next page: how many were added and whether that was the last, or null when it could not be read. */
+  readonly more: () => Promise<{ readonly added: number; readonly end: boolean } | null>
+  /** Where a person's own page just said their follow-up stands (nothing needed: they leave the list). */
+  readonly settle: (item: OutreachFollowUp, standing: FollowUpStanding) => void
+}
+
+/** The people with this one as they now stand: gone, as they are, or put back when a slip was put right. */
+function settled(items: readonly OutreachFollowUp[], item: OutreachFollowUp, { needed, missing }: FollowUpStanding): readonly OutreachFollowUp[] {
+  const listed = items.some(other => other.caseId === item.caseId)
+  if (!needed) return listed ? items.filter(other => other.caseId !== item.caseId) : items
+  if (listed) return items.map(other => (other.caseId === item.caseId ? { ...other, missing } : other))
+  return [...items, { ...item, missing }].sort((one, other) => one.waitingSince.localeCompare(other.waitingSince))
 }
 
 /** The list for the working facility, kept while `open` (the list, or someone opened from it, is on screen) and then let go. */
@@ -89,6 +108,8 @@ export function useFollowUpList(facilityId: string | undefined, open: boolean): 
   const latest = useRef(state)
   latest.current = state
   const request = useRef<AbortController | null>(null)
+  // Who was settled while a read is on its way: its answer may be from before their save, and never puts them back.
+  const meanwhile = useRef(new Map<string, { readonly item: OutreachFollowUp; readonly standing: FollowUpStanding }>())
   const forget = useCallback(() => {
     request.current?.abort()
     request.current = null
@@ -101,23 +122,34 @@ export function useFollowUpList(facilityId: string | undefined, open: boolean): 
     request.current?.abort()
     const controller = new AbortController()
     request.current = controller
+    meanwhile.current = new Map()
     try {
       const page = await staffApi.outreachFollowUps(facilityId, { ...(campaignId ? { campaignId } : {}), ...(before ? { before } : {}) }, controller.signal)
-      return controller.signal.aborted ? null : page
+      if (controller.signal.aborted) return null
+      let { items, total } = page
+      for (const { item, standing } of meanwhile.current.values()) {
+        if (!items.some(other => other.caseId === item.caseId)) continue
+        items = settled(items, item, standing)
+        if (!standing.needed) total = Math.max(0, total - 1)
+      }
+      return { ...page, items, total }
     } catch (caught) {
       if (controller.signal.aborted) return null
-      if (isHidApiError(caught) && caught.status === 404) noteFollowUpsNotServed()
-      setState(current => ({ ...current, loading: null, problem: { of: before ? 'more' : 'list', text: followUpsProblem(caught) } }))
+      const status = isHidApiError(caught) ? caught.status : 0
+      if (status === 404) noteFollowUpsNotServed()
+      const problem = { of: before ? 'more' : 'list', text: followUpsProblem(caught) } as const
+      // No longer allowed, or no longer served: no one's name stays on screen.
+      if (status === 401 || status === 403 || status === 404) setState({ ...NOTHING_READ, campaignId, problem: { ...problem, of: 'list' } })
+      else setState(current => ({ ...current, loading: null, problem }))
       return null
     }
   }, [facilityId])
 
-  const read = useCallback((campaignId: string) => {
+  const read = useCallback(async (campaignId: string) => {
     // What was read stays on screen while it is read again, but never another campaign's.
     setState(current => ({ ...(current.campaignId === campaignId ? current : NOTHING_READ), campaignId, loading: 'list', problem: null }))
-    void ask(campaignId, undefined).then(page => {
-      if (page) setState({ campaignId, items: page.items, total: page.total, nextCursor: page.nextCursor ?? null, loading: null, problem: null })
-    })
+    const page = await ask(campaignId, undefined)
+    if (page) setState({ campaignId, items: page.items, total: page.total, nextCursor: page.nextCursor ?? null, loading: null, problem: null })
   }, [ask])
 
   const more = useCallback(async () => {
@@ -128,17 +160,21 @@ export function useFollowUpList(facilityId: string | undefined, open: boolean): 
     if (!page) return null
     const held = new Set((latest.current.items ?? []).map(item => item.caseId))
     const added = page.items.filter(item => !held.has(item.caseId))
-    setState(current => ({ ...current, items: [...(current.items ?? []), ...added], total: page.total, loading: null, problem: null,
-      // A cursor that does not move on would offer the same page for ever.
-      nextCursor: page.nextCursor && page.nextCursor !== nextCursor ? page.nextCursor : null }))
-    return added.length
+    // A cursor that does not move on would offer the same page for ever.
+    const next = page.nextCursor && page.nextCursor !== nextCursor ? page.nextCursor : null
+    // Someone recorded while this was read may still be counted in it.
+    const recorded = [...meanwhile.current.values()].some(({ standing }) => !standing.needed)
+    setState(current => ({ ...current, items: [...(current.items ?? []), ...added], total: recorded ? Math.min(page.total, current.total) : page.total,
+      loading: null, problem: null, nextCursor: next }))
+    return { added: added.length, end: next === null }
   }, [ask])
 
-  const settle = useCallback((caseId: string, missing: readonly OutreachFollowUpField[]) => {
+  const settle = useCallback((item: OutreachFollowUp, standing: FollowUpStanding) => {
+    meanwhile.current.set(item.caseId, { item, standing })
     setState(current => {
-      if (!current.items?.some(item => item.caseId === caseId)) return current
-      if (missing.length > 0) return { ...current, items: current.items.map(item => (item.caseId === caseId ? { ...item, missing } : item)) }
-      return { ...current, items: current.items.filter(item => item.caseId !== caseId), total: Math.max(0, current.total - 1) }
+      if (!current.items) return current
+      const items = settled(current.items, item, standing)
+      return { ...current, items, total: Math.max(0, current.total + items.length - current.items.length) }
     })
   }, [])
 
@@ -166,10 +202,14 @@ const personOpenId = (caseId: string) => `outreach-follow-up-${caseId}-open`
 const ageOf = (item: OutreachFollowUp) => (item.ageYears === null || item.ageYears === undefined ? 'Age not recorded' : countText(item.ageYears, 'year'))
 const nameOf = (item: OutreachFollowUp) => item.fullName?.trim() || 'Name not recorded'
 
+const COUNT_LINE_ID = 'outreach-follow-ups-count'
+/** Where focus goes once "Try again" has read the list. */
+const COUNT_LINE = foundTarget(() => document.getElementById(COUNT_LINE_ID))
+
 /** The list: who is waiting, since when, and what is still to be recorded. Never a test, a result, how many, or a phone number. */
 export function OutreachFollowUpsPage({ list, campaigns, onOpen, onBack }: {
   readonly list: FollowUpList
-  /** The campaigns this membership can read, for their names and to look at one campaign's; none when it reads none. */
+  /** The campaigns this membership is in (or may be: their members couldn't be read), to look at one campaign's people. */
   readonly campaigns: readonly OutreachCampaign[]
   /** Opens a person; focus comes back to the button named. */
   readonly onOpen: (item: OutreachFollowUp, returnFocus: string) => void
@@ -177,37 +217,45 @@ export function OutreachFollowUpsPage({ list, campaigns, onOpen, onBack }: {
 }) {
   const focus = useFocusById()
   const [said, setSaid] = useState('')
+  // "Show more" was pressed until no one else was left.
+  const [ended, setEnded] = useState(false)
+  const { button, retry } = useRetryFocus(COUNT_LINE)
   const { items, total, loading, problem, campaignId } = list
-  const refresh = () => { if (!loading) { setSaid(''); list.read(campaignId) } }
+  const read = (of: string) => { setSaid(''); setEnded(false); return list.read(of) }
+  const refresh = () => { if (!loading) void read(campaignId) }
+  const none = items?.length === 0 && !list.nextCursor
   const count = total === 1 ? '1 person is waiting.' : `${total} people are waiting.`
   const more = async () => {
     if (loading) return
     setSaid('')
-    const added = await list.more()
-    if (added !== null) setSaid(added > 0 ? `${countText(added, 'more person', 'more people')} added below.` : 'No one else is waiting.')
+    const answer = await list.more()
+    if (!answer) return
+    if (answer.added > 0) setSaid(`${countText(answer.added, 'more person', 'more people')} added below.`)
+    if (answer.end) { setEnded(true); focus('outreach-follow-ups-end') }
   }
   return (
     <DeptPage title={FOLLOW_UPS_TITLE} description={FOLLOW_UPS_ABOUT} onBack={onBack}
       primaryAction={<Button icon={RotateCcw} aria-busy={loading === 'list' || undefined} aria-disabled={loading !== null || undefined}
         className="hid-ehr-dept-outreach-unavailable" onClick={refresh}>Refresh</Button>}>
       <div className="flex flex-col gap-4">
-        <p className="m-0 text-body text-ink-2">{FOLLOW_UPS_PRIVATE}</p>
-        {campaigns.length > 1 ? (
+        <p className="m-0 text-body text-ink-2">{FOLLOW_UPS_SCOPE} {FOLLOW_UPS_PRIVATE}</p>
+        {campaigns.length > 1 || campaignId ? (
           <div className="@xl:max-w-sm">
             <OutreachField id="outreach-follow-ups-campaign" label="Campaign">
-              <EhrSelect id="outreach-follow-ups-campaign" value={campaignId} onChange={event => { setSaid(''); list.read(event.target.value) }}>
-                <option value="">Everyone</option>
+              <EhrSelect id="outreach-follow-ups-campaign" value={campaignId} onChange={event => void read(event.target.value)}>
+                <option value="">{FOLLOW_UPS_ALL}</option>
                 {campaigns.map(campaign => <option key={campaign.id} value={campaign.id}>{campaign.name}</option>)}
               </EhrSelect>
             </OutreachField>
           </div>
         ) : null}
-        {/* Mounted throughout, so how many wait is announced once read. */}
-        <p role="status" className="m-0 text-body font-medium text-ink">{items !== null && loading !== 'list' && total > 0 ? count : ''}</p>
+        {/* Mounted throughout, so how many wait, or that no one does (drawn below), is announced once read. */}
+        <p role="status" id={COUNT_LINE_ID} tabIndex={-1} className={none ? 'sr-only' : 'm-0 text-body font-medium text-ink outline-none'}>
+          {items === null || loading === 'list' ? '' : none ? 'No one is waiting.' : count}</p>
         {items !== null && problem?.of === 'list' ? <Alert intent="error" title="Couldn’t refresh this list">{problem.text}</Alert> : null}
-        <PageState loading={loading === 'list'} error={items === null && problem ? problem.text : null} hasData={items !== null} onRetry={refresh} what="this list"
-          empty={items?.length === 0 && !list.nextCursor
-            ? { icon: CircleCheck, title: 'No one is waiting', description: 'Every follow-up here has been recorded.' } : null}>
+        <PageState loading={loading === 'list'} error={items === null && problem ? problem.text : null} hasData={items !== null} what="this list"
+          onRetry={() => retry(() => read(campaignId))} retryRef={button}
+          empty={none ? { icon: CircleCheck, title: 'No one is waiting', description: campaignId ? FOLLOW_UPS_NONE_HERE : FOLLOW_UPS_NONE } : null}>
           <ul aria-label="People waiting for a follow-up" className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
             {(items ?? []).map(item => {
               const campaign = campaigns.find(other => other.id === item.campaignId)
@@ -230,11 +278,11 @@ export function OutreachFollowUpsPage({ list, campaigns, onOpen, onBack }: {
           <div className="flex flex-col items-start gap-2">
             {items.length === 0 ? <p className="m-0 text-body text-ink-2">Everyone shown here has been recorded. Show more to see who else is waiting.</p> : null}
             <Button id="outreach-follow-ups-more" icon={ChevronDown} className="hid-ehr-dept-outreach-unavailable" aria-busy={loading === 'more' || undefined}
-              aria-disabled={loading !== null || undefined} onClick={() => void more().then(() => focus('outreach-follow-ups-more'))}>
+              aria-disabled={loading !== null || undefined} onClick={() => void more()}>
               {loading === 'more' ? 'Loading more…' : 'Show more'}</Button>
             {problem?.of === 'more' ? <Alert intent="error" live={false}>{problem.text}</Alert> : null}
           </div>
-        ) : null}
+        ) : ended && !none && items !== null ? <p id="outreach-follow-ups-end" tabIndex={-1} className="m-0 text-body text-ink-2 outline-none">{FOLLOW_UPS_END}</p> : null}
         <p role="status" className="sr-only">{said || (problem?.of === 'more' ? problem.text : '')}</p>
       </div>
     </DeptPage>
@@ -245,25 +293,40 @@ export function OutreachFollowUpsPage({ list, campaigns, onOpen, onBack }: {
  * One person opened from the list: who they are and how to reach them, and the follow-up still to be recorded. Opened by
  * their registration's id, so it works for anyone on the list, not only the registrations loaded on Outreach's page.
  */
-export function OutreachFollowUpPerson({ facilityId, accountId, item, campaign, canWrite, keepOnDevice, onFollowUp, onBack, leaveRef }: {
+export function OutreachFollowUpPerson({ facilityId, accountId, item, sex, campaign, canWrite, keepOnDevice, onStanding, onBack, leaveRef }: {
   readonly facilityId: string
   readonly accountId?: string
   /** The person as the list answered them. */
   readonly item: OutreachFollowUp
+  /** As registered, when Outreach's page holds their registration: the list doesn't say it. */
+  readonly sex?: string
   readonly campaign: OutreachCampaign | undefined
   /** outreach.sensitive-test.write: otherwise the results are read only. */
   readonly canWrite: boolean
   /** Health ID Outreach's own site: a save with no signal is kept on this phone and sent later, as any sensitive result's. */
   readonly keepOnDevice: boolean
-  readonly onFollowUp: (missing: readonly OutreachFollowUpField[]) => void
+  readonly onStanding: (standing: FollowUpStanding) => void
   readonly onBack: () => void
   readonly leaveRef: MutableRefObject<LeaveGuard | null>
 }) {
   const [unsaved, setUnsaved] = useState(false)
-  const leave = (go: () => void) => { if (!unsaved || window.confirm(FOLLOW_UP_LEAVE)) go() }
+  // Their registration is gone, or its details were deleted, since the list was read: they leave it, and this page too.
+  const [gone, setGone] = useState('')
+  const focus = useFocusById()
+  const leave = (go: () => void) => { if (gone || !unsaved || window.confirm(FOLLOW_UP_LEAVE)) go() }
   useLeaveGuard(leaveRef, leave)
   const back = () => leave(onBack)
   const backLabel = 'Back to Follow-up needed'
+  if (gone) {
+    return (
+      <DeptPage title={FOLLOW_UP_GONE} onBack={back} backLabel={backLabel}>
+        <div id="outreach-follow-up-gone" tabIndex={-1} className="flex flex-col gap-4 outline-none">
+          <ErrorBox message={gone} />
+          <Button icon={ArrowLeft} className="self-start" onClick={back}>{backLabel}</Button>
+        </div>
+      </DeptPage>
+    )
+  }
   // A number a phone can call; one Outreach sends masked, or none, is only said.
   const calls = /^\+?\d{7,15}$/.test(item.phone ?? '')
   return (
@@ -278,8 +341,9 @@ export function OutreachFollowUpPerson({ facilityId, accountId, item, campaign, 
             { label: 'Waiting since', value: dateText(item.waitingSince) },
           ]} /></div>
         </Card>
-        <SensitiveTests facilityId={facilityId} caseId={item.caseId} tests={[]} ageYears={item.ageYears ?? undefined} canWrite={canWrite} accountId={accountId}
-          keepOnDevice={keepOnDevice} followUpOnly onFollowUp={onFollowUp} onUnsaved={setUnsaved} />
+        <FollowUpTests facilityId={facilityId} caseId={item.caseId} sex={sex} ageYears={item.ageYears ?? undefined} canWrite={canWrite} accountId={accountId}
+          keepOnDevice={keepOnDevice} onStanding={onStanding} onUnsaved={setUnsaved}
+          onGone={text => { setGone(text); onStanding({ needed: false, missing: [] }); focus('outreach-follow-up-gone') }} />
         <Button icon={ArrowLeft} className="self-start" onClick={back}>{backLabel}</Button>
       </div>
     </DeptPage>

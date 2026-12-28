@@ -11,7 +11,7 @@ import {
   useOutreachQueue,
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import {
-  attachSensitive, deliverSensitive, incompleteNamed, indexedDbSensitiveStore, keepSensitiveTests, memorySensitiveStore, rebaseSensitive, removeSensitiveEntriesFor,
+  attachSensitive, deliverSensitive, incompleteNamed, indexedDbSensitiveStore, keepSensitiveTests, memorySensitiveStore, rebaseSensitive, removeSensitiveEntriesFor, removeSensitiveTestsFor,
   moreResultsText, rebaseSensitiveSave, sameTestResult, sensitiveEntriesLeftFor, sensitiveInputOf, sensitiveKeptFor, sensitiveWaitingText, SENSITIVE_INVALID,
   SENSITIVE_ORPHANED, SENSITIVE_PAUSED, SENSITIVE_PREGNANCY_NOT_APPLICABLE, testSwitchedOff,
   setOutreachSensitiveStore, type SensitiveStore,
@@ -330,6 +330,29 @@ describe('sensitive results kept on the phone', () => {
     const { counsellorName: _name, testerTrained: _trained, ...older } = test('genotype', { result: 'SS' })
     expect(sameTestResult(older, test('genotype', { result: 'SS' }))).toBe(true)
     expect(sameTestResult(test('genotype', { result: 'SS', testerTrained: false }), test('genotype', { result: 'SS' }))).toBe(true)
+  })
+
+  it('takes only the tests a save settled off the phone, and judges the rest before they are sent', async () => {
+    const target = { caseId: 'case-1' }
+    await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target, tests: [test('hiv', { result: 'reactive' }), test('syphilis')],
+      idempotencyKey: 'key-1', baseVersion: 1, base: { hiv: null, syphilis: null }, attempted: true })
+    const [before] = await store.list()
+    const left = await removeSensitiveTestsFor(ACCOUNT, FACILITY, target, new Set(['syphilis', 'genotype']))
+    expect(left).toMatchObject({ entryId: before!.entryId, savedAt: before!.savedAt, state: 'waiting', baseVersion: 1, base: { hiv: null }, attempted: false,
+      // Sent once with no answer: it may be stored, so it is looked for first.
+      previous: { idempotencyKey: 'key-1', version: 1, tests: before!.tests } })
+    expect(left!.tests.map(row => row.test)).toEqual(['hiv'])
+    expect(left!.idempotencyKey).not.toBe('key-1')
+    // Someone else recorded HIV meanwhile: kept to check, never sent over theirs.
+    api.outreachSensitiveTests.mockResolvedValue({ sensitiveTests: held(3, [test('hiv', { result: 'invalid' }), test('syphilis')]) })
+    expect(await deliverSensitive(store, left!)).toEqual({ kind: 'clash' })
+    expect(api.saveOutreachSensitiveTests).not.toHaveBeenCalled()
+    // A test that isn't kept changes nothing; the last one takes the entry with it. Another account's is never touched.
+    expect(await removeSensitiveTestsFor(ACCOUNT, FACILITY, target, new Set(['syphilis']))).toMatchObject({ state: 'clash' })
+    expect(await removeSensitiveTestsFor('staff-demo-2', FACILITY, target, new Set(['hiv']))).toBeNull()
+    expect(await store.list()).toHaveLength(1)
+    expect(await removeSensitiveTestsFor(ACCOUNT, FACILITY, target, new Set(['hiv']))).toBeNull()
+    expect(await store.list()).toEqual([])
   })
 
   it('says results whose registration is no longer on this device are not sent, never waiting', async () => {
