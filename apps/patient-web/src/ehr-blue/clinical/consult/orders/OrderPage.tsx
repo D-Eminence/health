@@ -31,8 +31,8 @@ import { useClinical, useWorkspaceHref } from '../../parts/Workspace'
 import { RELOAD_FAILED } from '../encounters'
 import { heldRecordRead, markListChanged } from '../records'
 import {
-  KINDS, leftForOrder, mayBeSent, orderRights, orderStatusLabel, orderTitle, ownDepartment, patientWord, priorityText, readOrder, routeOf, saidOnce,
-  sentFrom, text, type OrderKind, type OrderWarning, type Sent,
+  KINDS, leaveForOrder, leftForOrder, mayBeSent, orderRights, orderStatusLabel, orderTitle, ownDepartment, patientWord, priorityText, readOrder, routeOf, saidOnce,
+  sentFrom, text, type OrderKind, type OrderRead, type OrderWarning, type Sent,
 } from './orders'
 import { AllergyOverrides, OVERRIDES_NOT_SHOWN, membershipAt } from './AllergyOverrides'
 import { ACK_REFUSED_ERROR, storedMedicine, warnAfterRefusal } from './prescribingAllergies'
@@ -230,8 +230,11 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const chartRef = useRef(chart)
   chartRef.current = chart
   // The page as it is now, for an answer that comes after it has changed.
-  const now = useRef<{ selected: string | null; version: number | null }>({ selected: null, version: null })
-  now.current = { selected, version: loaded.status === 'ready' ? rowVersion(loaded.record.rowVersion) : null }
+  const now = useRef({ selected, version: null as number | null, taken: false, visitOver })
+  now.current = { selected, version: loaded.status === 'ready' ? rowVersion(loaded.record.rowVersion) : null, taken: sent !== null, visitOver }
+  // Whether the page is still open, for "Cancel request", which goes on without it.
+  const open = useRef(true)
+  useEffect(() => { open.current = true; return () => { open.current = false } }, [])
   const wrongPatientServed = useWrongPatientServed() === true
   const lateCorrectionServed = useLateCorrectionServed() === true
   const { print, area: printArea } = usePaperPrint()
@@ -300,6 +303,16 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   /** A read after a change that failed: the page says it, with "Try again" beside it. */
   const sayUnread = (error: PageError) => { setOutdated(true); showPageError(error) }
 
+  /** Shows the order as just read. */
+  const showRead = ({ record, crossFacilityOrders }: OrderRead): readonly ClinicalRecord[] => {
+    // A saved order the consultation's list still holds (no read of it has listed it yet) is shown there as read here.
+    if (record) heldRecordRead(chartRef.current, encounterId, KINDS[kind].record, record)
+    setLoaded(record ? { status: 'ready', record, crossFacilityOrders } : { status: 'missing' })
+    setOutdated(false)
+    setLabSaid(said => said && record && settles(record, said) ? null : said)
+    return record ? [record] : []
+  }
+
   /**
    * The order read again after a change, as today's page re-reads its list: the rows, or 'failed' once `failed` is
    * given the sentence. `behind` an open form, which waits for it itself or stays usable meanwhile, it locks nothing, and
@@ -316,13 +329,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     try {
       const read = await readOrder(chartRef.current, encounterId, kind, orderId, true)
       if (seq !== readSeq.current) return null
-      // A saved order the consultation's list still holds (no read of it has listed it yet) is shown there as read here.
-      if (read.record) heldRecordRead(chartRef.current, encounterId, KINDS[kind].record, read.record)
-      setLoaded(read.record ? { status: 'ready', record: read.record, crossFacilityOrders: read.crossFacilityOrders } : { status: 'missing' })
-      setOutdated(false)
-      const { record } = read
-      setLabSaid(said => said && record && settles(record, said) ? null : said)
-      return record ? [record] : []
+      return showRead(read)
     } catch (caught) {
       if (seq !== readSeq.current) return null
       failed(reloadFailed(caught))
@@ -405,7 +412,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const sendPharmacy = !lab && status === 'active' && chart.canWrite && chart.can('pharmacy.work-item.accept') && !routed && !taken && !visitOver
   /** Whether a lab request, as read, can be sent to Lab from this page. */
   const labCanBeSent = (read: ClinicalRecord | undefined) => read !== undefined && lab && canGoToLab(read) && canWrite && rights.canSendToLab
-  const sendLab = labCanBeSent(record) && !taken && !visitOver
+    && !now.current.visitOver
+  const sendLab = labCanBeSent(record) && !taken
   const results = lab && status !== 'draft' && chart.can('lab.result.released.read') && !routed
   const sendElsewhere = rights.canRoute(kind) && mayBeSent(record) && !visitOver
   // The reasons given on this prescription to go ahead over an allergy warning (7fbb04aa), whatever its status: null
@@ -503,11 +511,12 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     if (toLab) setPageError('')
     await chart.verify()
     if (cancelsRequest) {
-      // A cancellation isn't passed to the laboratory: read again just before, so it goes only where there is no copy.
-      const rows = await reload(() => {}, true)
-      if (!Array.isArray(rows)) throw new PlainError(`${CANCEL_NOT_CHECKED} Try again.`)
-      const read = rows[0] as ClinicalRecord | undefined
-      if (!read || !labHasNoCopy(read) || rowVersion(read.rowVersion) !== expectedRowVersion) return sayNotCancelled(rows)
+      // A cancellation isn't passed to the laboratory: read again just before, so it goes only where there is no copy. Not
+      // by `reload`, whose read ends with the page: once confirmed, it is carried out also where the page is left.
+      dropRead()
+      const read = await readOrder(chart, encounterId, kind, orderId, true).catch(() => { throw new PlainError(`${CANCEL_NOT_CHECKED} Try again.`) })
+      const rows = showRead(read)
+      if (!read.record || !labHasNoCopy(read.record) || rowVersion(read.record.rowVersion) !== expectedRowVersion) return sayNotCancelled(rows)
     }
     let saved: Awaited<ReturnType<typeof staffApi.updateRecord>>
     try {
@@ -547,18 +556,28 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     try {
       await changeStatus(...change)
     } catch (caught) {
-      const { selected: open, version: shownNow } = now.current
-      if (open === `status-${CANCEL_REQUEST.value}` && shownNow === rowVersion(record.rowVersion)) throw caught
-      labWarning({ text: refusalText(caught, STATUS_NOT_CHANGED), listChanged: false }, null, { formOpen: open !== null })
+      if (!open.current) {
+        // The page was left: the request says it when it is opened again, where it was surely not cancelled.
+        if (caught instanceof PlainError) leaveNotCancelled(caught.message)
+        return
+      }
+      const { selected: form, version: shownNow } = now.current
+      if (form === `status-${CANCEL_REQUEST.value}` && shownNow === rowVersion(record.rowVersion)) throw caught
+      labWarning({ text: refusalText(caught, STATUS_NOT_CHANGED), listChanged: false }, null, { formOpen: form !== null })
     } finally {
       setCancelling(false)
     }
   }
 
-  /** "Cancel request" didn't cancel it: the page says why, by the request as read since. */
+  /** "Cancel request" didn't cancel it: the page says why, by the request as read since, or once it is opened again. */
   const sayNotCancelled = (rows: Reload) => {
+    const words = notCancelledText(Array.isArray(rows) ? rows[0] as ClinicalRecord | undefined : undefined, laboratory)
+    if (!open.current) return leaveNotCancelled(words)
     setSelected(null)
-    labWarning({ text: notCancelledText(Array.isArray(rows) ? rows[0] as ClinicalRecord | undefined : undefined, laboratory), listChanged: false }, rows)
+    labWarning({ text: words, listChanged: false }, rows)
+  }
+  const leaveNotCancelled = (words: string) => {
+    leaveForOrder(chart, { encounterId, kind }, { orderId, warning: { text: words, what: 'request', listChanged: false } })
   }
 
   /**
@@ -693,8 +712,12 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     try {
       answer = await staffApi.sendLabRequestToLab(chart.facilityId, chart.patientId, encounterId, record.id, expectedRowVersion, key)
     } catch (caught) {
-      // Pressed twice, and Lab accepted the other: whatever this one came to is over.
-      if (over()) return
+      // Pressed twice, and Lab accepted the other: whatever this one came to is over. Where a read said that the
+      // laboratory has it, and this one was refused as the request has changed since, it is shown as it is now.
+      if (over()) {
+        if (!now.current.taken && !visitInError(caught) && labSendRefusal(caught).reload) void reload(() => {}, true)
+        return
+      }
       if (visitInError(caught)) return sayVisitInError()
       const refusal = labSendRefusal(caught)
       if (refusal.reload) {
