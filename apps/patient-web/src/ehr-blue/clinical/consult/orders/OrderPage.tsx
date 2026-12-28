@@ -25,7 +25,7 @@ import { decimalText, formatWhen } from '../../parts/format'
 import type { KeyValue } from '../../parts/KeyValueList'
 import { codeText, MoreDetails } from '../../parts/MoreDetails'
 import { Value } from '../../../../kasuwa/parts'
-import { ErrorBox, Loading, NoActions, RecordNotFound } from '../../parts/Notices'
+import { Announced, ErrorBox, Loading, NoActions, RecordNotFound } from '../../parts/Notices'
 import { RecordForm, type FieldErrors, type FormValues, type SubmitOutcome } from '../../parts/RecordForm'
 import { useClinical, useWorkspaceHref } from '../../parts/Workspace'
 import { RELOAD_FAILED } from '../encounters'
@@ -145,13 +145,6 @@ function minimum(values: FormValues, length: number): FieldErrors {
 /** "Cancel" alone would sit beside the dialog's own Cancel: the design's label for the same change is used. */
 function statusLabel(option: StatusOption) {
   return option.value === 'cancelled' ? 'Cancel order' : option.label
-}
-
-/** A live region filled in once it is on the page: one that arrives with its words already in it may not be announced. */
-function Announced({ children }: { children: ReactNode }) {
-  const [here, setHere] = useState(false)
-  useEffect(() => setHere(true), [])
-  return <div role="status">{here ? children : null}</div>
 }
 
 /**

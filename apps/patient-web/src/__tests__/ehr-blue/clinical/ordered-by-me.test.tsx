@@ -320,8 +320,10 @@ describe('Ordered by me', () => {
     await screen.findByRole('listitem', { name: 'Full blood count' })
     orders.list.mockRejectedValueOnce(refused(400, 'INVALID_CURSOR', 'Pagination cursor is invalid'))
     orders.list.mockResolvedValueOnce(page([prescription(), order()]))
+    const regions = screen.getAllByRole('status')
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
-    expect(await screen.findByText('Your orders changed. Showing them again from the start.')).toBeDefined()
+    // Said in a status region that was on the page before its words.
+    expect(regions).toContain((await screen.findByText('Your orders changed. Showing them again from the start.')).closest('[role="status"]'))
     expect(call(2)).not.toHaveProperty('cursor')
     expect(within(list()).getAllByRole('listitem')).toHaveLength(2)
     plainWords()

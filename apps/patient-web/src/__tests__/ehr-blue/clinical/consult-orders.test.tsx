@@ -437,10 +437,11 @@ describe('Connected orders past 50 (review item 6: pagers past 50)', () => {
     pagedLists({ prescriptions: { first: RX_PAGES.first }, 'lab-requests': { first: { items: [labRequest()], nextCursor: null } } })
     open(ENCOUNTER_ID)
     const { group, pager } = await pagerOf('Pharmacy')
+    const regions = within(group).getAllByRole('status')
     fireEvent.click(pageButton(pager, 'Next page'))
-    // Said in a status region of its own (the pager's page is one too).
+    // Said in a status region of its own (the pager's page is one too), which was on the page before its words.
     const notice = await within(group).findByText('This list changed since it was opened, so it shows the newest entries again.')
-    expect(notice.getAttribute('role')).toBe('status')
+    expect(regions).toContain(notice.closest('[role="status"]'))
     expect(api.records).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'prescriptions', { cursor: 'rx-page-2', fresh: false })
     expect(api.records).toHaveBeenLastCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'prescriptions', { cursor: undefined, fresh: true })
     const shown = within(screen.getByRole('group', { name: 'Pharmacy' })).getByRole('navigation', { name: 'Record pages' })
