@@ -418,6 +418,16 @@ export function Outreach() {
     && !sendNote.result.sensitivePassed : false
   const sendShown = sendNote !== null && sendNote.facilityId === facilityId
     && queueShape(sendNote.result.left, sendNote.result.checksLeft, sendNote.result.sensitiveLeft) === queueShape(queue.entries, queue.checks, queue.sensitive)
+  // It goes for good, never to come back once the list happens to look as it did: read, and the list has changed since, or
+  // (what was added to a result wasn't saved, and waits nowhere) the person looking after it has moved on.
+  const sendSaid = useRef<typeof sendNote>(null)
+  useEffect(() => {
+    if (!sendNote || sendNote.facilityId !== facilityId) return
+    if (sendShown && view.kind === 'list') sendSaid.current = sendNote
+    else if (sendSaid.current === sendNote && (!sendShown || sendNote.result.sensitivePassed)) setSendNote(null)
+  }, [sendNote, sendShown, facilityId, view.kind])
+  const sendWaits = sendNote ? sendNote.result.waiting + sendNote.result.refused + sendNote.result.checksWaiting + sendNote.result.checksNotSent
+    + sendNote.result.sensitiveWaiting + sendNote.result.sensitiveNotSent > 0 : false
   // Health checks can be recorded for a registration still on this device where Outreach takes them (outreachServed.ts).
   const addChecks = canWrite && healthChecksServed
     ? (entry: Pick<PendingRegistration, 'localCommandId' | 'temporaryPatientId' | 'input'>) => open({ kind: 'checks', localCommandId: entry.localCommandId,
@@ -579,7 +589,7 @@ export function Outreach() {
           {movedShown ? <Alert intent="success" title="Health checks moved">{movedNote.text}</Alert> : null}
           {sendShown && sendNote ? (
             <Alert intent={sendDone ? 'success' : 'warning'}
-              title={sendNote.result.sent + sendNote.result.checksSent + sendNote.result.sensitiveSent > 0 ? (sendDone ? 'Sent' : 'Not all sent') : (sendDone ? 'Nothing to send' : 'Not sent yet')}>
+              title={sendNote.result.sent + sendNote.result.checksSent + sendNote.result.sensitiveSent > 0 ? (sendDone ? 'Sent' : 'Not all sent') : (sendDone ? 'Nothing to send' : sendWaits ? 'Not sent yet' : 'Not saved')}>
               {queueSyncText(sendNote.result)}
             </Alert>
           ) : null}

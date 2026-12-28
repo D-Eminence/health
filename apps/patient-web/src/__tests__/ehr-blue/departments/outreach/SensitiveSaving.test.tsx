@@ -745,6 +745,21 @@ describe('who tested, who counselled and who agreed', () => {
     expect(String(health.row('hiv')!.referredTo).split('; ').sort()).toEqual(['Clinic A', 'Clinic B', 'Clinic D', 'Clinic X'])
   })
 
+  it.each([['the phone', 'Clinic A', null], ['the phone', 'Clinic A; Clinic Y', 'Clinic Y'], ['the hospital site', 'Clinic A', null], ['the hospital site', 'Clinic A; Clinic Y', 'Clinic Y']])(
+    'a place taken off after a lost answer goes, where someone else had cleared the one beside it (%s, put right to “%s”)', async (site, typed, left) => {
+      health.other('hiv', 'reactive', { referredTo: 'Clinic A' })
+      await (site === 'the phone' ? open : openOnHospital)({ [HIV]: 'reactive' })
+      health.other('hiv', 'reactive', { referredTo: null })
+      write(/^Referred to/, 'Clinic A; Clinic X')
+      health.saves = [undefined as unknown as Fate, 'lost']
+      await save()
+      expect(health.row('hiv')!.referredTo).toBe('Clinic X')
+      write(/^Referred to/, typed)
+      await save()
+      expect(health.row('hiv')!.referredTo).toBe(left)
+      expect(field(/^Referred to/).value).toBe(left ?? '')
+    })
+
   it('a referral someone else has cleared stays cleared with a tick alone, and only a place typed now is added', async () => {
     health.other('hiv', 'reactive', { referredTo: 'Clinic A' })
     health.other('syphilis', 'reactive', { referredTo: 'Clinic A' })
@@ -801,6 +816,92 @@ describe('who tested, who counselled and who agreed', () => {
     expect(says(namesPassedText([HIV]))).toBe(false)
     expect([field(/^Tested by/).value, unsavedTestResults()]).toEqual(['', false])
     expect(health.row('hiv')).toMatchObject({ result: 'reactive', testerName: 'Ada' })
+  })
+
+  it('a result chosen over someone else’s goes over it, though a name of this phone’s hasn’t been read since it was sent', async () => {
+    await nameSentUnread('reactive')
+    health.other('hiv', 'non_reactive')
+    choose(SYPHILIS, 'non_reactive')
+    await save()
+    await waitFor(() => expect(box(HIV).value).toBe('non_reactive'))
+    choose(HIV, 'reactive')
+    await save()
+    // Theirs was on screen, and this was chosen over it.
+    expect(health.row('hiv')!.result).toBe('reactive')
+    expect([says(SENSITIVE_SAVED), says(theirsStaysText([HIV]))]).toEqual([true, false])
+  })
+
+  it('a result this volunteer changed with no signal is never said to be someone else’s once the phone has sent it', async () => {
+    await nameSentUnread('non_reactive')
+    health.signal = false
+    choose(HIV, 'reactive')
+    await save()
+    expect(await kept()).toEqual(['hiv reactive'])
+    health.signal = true
+    await phoneSends()
+    await waitFor(() => expect(health.row('hiv')).toMatchObject({ result: 'reactive', testerName: 'Ada' }))
+    await act(async () => { await new Promise(resolve => { setTimeout(resolve, 50) }) })
+    expect(says(namesPassedText([HIV]))).toBe(false)
+    expect([field(/^Tested by/).value, unsavedTestResults()]).toEqual(['', false])
+  })
+
+  /** A guardian's agreement typed alone for a result someone else has changed since: not added, and back in its boxes. */
+  const agreementPutBack = async () => {
+    await correctedSince()
+    fireEvent.change(agreed(), { target: { value: 'guardian' } })
+    write(/legal guardian’s name/, 'Mama Ngozi')
+    await save()
+    expect(says(namesPassedText([HIV]))).toBe(true)
+    expect([agreed().value, field(/legal guardian’s name/).value]).toEqual(['guardian', 'Mama Ngozi'])
+  }
+  it('who agreed, put back and then changed to themselves: once it is saved, nothing is left that leaving asks about', async () => {
+    await agreementPutBack()
+    fireEvent.change(agreed(), { target: { value: 'self' } })
+    choose(HBSAG, 'non_reactive')
+    await save()
+    expect(health.row('hbsag')).toMatchObject({ consentMethod: 'self', guardianName: null })
+    expect([agreed().value, unsavedTestResults()]).toEqual(['', false])
+  })
+  it('a guardian’s agreement put back stays whole while something is ticked on another result, and goes with the next one', async () => {
+    health.other('syphilis', 'reactive', { consentMethod: 'guardian', guardianName: 'Papa Emeka', testerName: 'Ada' })
+    await agreementPutBack()
+    tick(SYPHILIS, 'Post-test counselling given')
+    await save()
+    expect(health.row('syphilis')).toMatchObject({ posttestCounselled: true, guardianName: 'Papa Emeka' })
+    expect([agreed().value, field(/legal guardian’s name/).value, unsavedTestResults()]).toEqual(['guardian', 'Mama Ngozi', true])
+    choose(HBSAG, 'non_reactive')
+    await save()
+    expect(health.row('hbsag')).toMatchObject({ consentMethod: 'guardian', guardianName: 'Mama Ngozi' })
+    expect(unsavedTestResults()).toBe(false)
+  })
+
+  it('a name kept before that couldn’t be added is the one put back, not the one a new result was saved with', async () => {
+    await correctedSince()
+    write(/^Tested by/, 'Ada')
+    health.signal = false
+    await save()
+    health.signal = true
+    write(/^Tested by/, 'Bola')
+    choose(HBSAG, 'non_reactive')
+    await save()
+    expect(health.row('hbsag')).toMatchObject({ testerName: 'Bola' })
+    expect(health.row('hiv')).toMatchObject({ result: 'reactive', testerName: 'Other Tester' })
+    expect(field(/^Tested by/).value).toBe('Ada')
+  })
+
+  it('a name put back stays for the next result, though the one ticked has the same name already', async () => {
+    health.other('syphilis', 'reactive', { testerName: 'Ada' })
+    await correctedSince()
+    write(/^Tested by/, 'Ada')
+    await save()
+    expect(field(/^Tested by/).value).toBe('Ada')
+    tick(SYPHILIS, 'Post-test counselling given')
+    await save()
+    expect([field(/^Tested by/).value, unsavedTestResults()]).toEqual(['Ada', true])
+    choose(HBSAG, 'non_reactive')
+    await save()
+    expect(health.row('hbsag')).toMatchObject({ testerName: 'Ada' })
+    expect(unsavedTestResults()).toBe(false)
   })
 
   it.each(['by the page', 'by the phone'])('a name put back in its box (sent %s) never goes on someone else’s other result with a tick, and stays for the next one', async how => {

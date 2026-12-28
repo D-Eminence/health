@@ -10,6 +10,8 @@ import { CHECKS_MOVE_LATER, CHECKS_REGISTRATION_REFUSED, checksMovedText } from 
 import { CHECKS_NOT_SENT_REFUSED, openFromListText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
 import { clearedFor, noteCleared } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import { clearedText, queueSyncText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
+import { changeSensitive, memorySensitiveStore, sensitiveChanged, setOutreachSensitiveStore } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
+import type { OutreachSensitiveTestInput } from '../../../../staff/api'
 
 /*
  * An outreach group's own Outreach (open sign-up on outreach., owner decisions of 11 November 2026): no Health ID check
@@ -32,7 +34,7 @@ vi.mock('../../../../staff/App', async () => {
 const api = vi.hoisted(() => ({
   outreachCampaigns: vi.fn(), outreachCampaignMembers: vi.fn(), outreachCases: vi.fn(), outreachCasesPage: vi.fn(), outreachScreening: vi.fn(), createOutreachCase: vi.fn(),
   linkExistingOutreachCase: vi.fn(), outreachCampaignGovernance: vi.fn(), outreachCampaignStaff: vi.fn(),
-  outreachInvitations: vi.fn(), createOutreachInvitation: vi.fn(), saveOutreachScreening: vi.fn(),
+  outreachInvitations: vi.fn(), createOutreachInvitation: vi.fn(), saveOutreachScreening: vi.fn(), outreachSensitiveTests: vi.fn(), saveOutreachSensitiveTests: vi.fn(),
 }))
 vi.mock('../../../../staff/api', () => ({ staffApi: api }))
 
@@ -706,6 +708,41 @@ describe('the offline queue', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Saved on this device' })).toBeNull())
     expect(screen.queryByText(said)).toBeNull()
     expect(screen.queryByText(/Not sent yet|Not all sent/)).toBeNull()
+  })
+
+  it('says once that what was only added to someone’s results wasn’t saved, and never again after another person’s are sent', async () => {
+    const store = memorySensitiveStore()
+    setOutreachSensitiveStore(store)
+    const row = (values: Partial<OutreachSensitiveTestInput>): OutreachSensitiveTestInput => ({ test: 'hiv', result: 'non_reactive', consented: false, consentMethod: null, guardianName: null,
+      hivPretestCounselled: false, repeatedAfterInvalid: false, resultGivenInPerson: null, posttestCounselled: null, referredTo: null, testerName: null, counsellorName: null, consentNoticeVersion: null, ...values })
+    const keep = (caseId: string, values: Partial<OutreachSensitiveTestInput>, nameOnly?: ReadonlySet<string>) => changeSensitive(store, { accountId: 'staff-demo-1', facilityId: GROUP_ID, target: { caseId },
+      tests: [row(values)], ...(nameOnly ? { nameOnly } : {}), baseVersion: 'unknown', base: nameOnly ? { hiv: row({}) } : { hiv: null } })
+    const shownAgain = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')); await new Promise(resolve => { setTimeout(resolve, 20) }) })
+    api.outreachSensitiveTests.mockImplementation(async (_facility: string, caseId: string) => ({ sensitiveTests: caseId === 'case-1' ? { caseId, version: 3, tests: [row({ result: 'reactive', testerName: 'Other Tester' })] } : null }))
+    api.saveOutreachSensitiveTests.mockImplementation(async (_facility: string, caseId: string, tests: unknown) => ({ sensitiveTests: { caseId, version: 1, tests } }))
+    try {
+      renderDept(<Outreach />)
+      await screen.findByRole('list', { name: 'Campaigns' })
+      await keep('case-1', { testerName: 'Ada' }, new Set(['hiv']))
+      await shownAgain()
+      const said = 'What you added to 1 person’s sensitive results wasn’t saved: someone else has recorded another result since.'
+      expect(await screen.findByText(said)).toBeTruthy()
+      expect(screen.getByText('Not saved')).toBeTruthy()
+      expect(screen.queryByText('Not sent yet')).toBeNull()
+      // Another person's result, kept with no signal and then sent.
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
+      await keep('case-2', { result: 'reactive' })
+      await act(async () => { sensitiveChanged(); await new Promise(resolve => { setTimeout(resolve, 20) }) })
+      expect(screen.queryByText(said)).toBeNull()
+      Reflect.deleteProperty(navigator, 'onLine')
+      await shownAgain()
+      await waitFor(() => expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Saved on this device' })).toBeNull())
+      expect(await store.list()).toEqual([])
+      expect(screen.queryByText(said)).toBeNull()
+    } finally {
+      setOutreachSensitiveStore(null)
+    }
   })
 
   it('says what “Send now” did in plain words, and to sign in again when that is what sending needs', () => {
