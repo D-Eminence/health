@@ -1206,8 +1206,8 @@ export function changedAfterDispensingOf<T extends object>(answer: T): T {
 
 /**
  * One member of the working facility, past or present, by membership (hid-system SX-9, GET
- * /identity/facility-staff-names). `name` is null for a member whose login was deleted: the screen then says "Former
- * staff member". Names only: no email, role, licence or account id is answered.
+ * /identity/facility-staff-names). `name` is as records name them (`recordName`), and null for a member whose login was
+ * deleted: the screen then says "Former staff member". Names only: no email, role, licence or account id is answered.
  */
 export interface FacilityStaffName { membershipId: string; name: string | null; current: boolean }
 /** SX-9's answer: the facility's own members, current ones first; `complete` is false when more than 500 were left out. */
@@ -1218,6 +1218,17 @@ export const FACILITY_STAFF_NAMES_MAX_IDS = 100
 const namesNotRead = () => new HidApiError(502, 'Staff names could not be read. Please try again.', { code: 'INVALID_RESPONSE', retryable: false })
 
 /**
+ * How a record names a member of staff, by the backend's own rule (identity.staff_record_name, hid-system 0173): by the name
+ * they are registered with, and with the name they go by before it where the two differ, so that who did what stays clear
+ * after someone changes their name. A backend before 0173 sends no registered name.
+ */
+function recordName(name: string, registered: unknown): string {
+  const [shown, own] = [name.trim(), typeof registered === 'string' ? registered.trim() : '']
+  if (!own) return name
+  return shown.normalize('NFC') === own.normalize('NFC') ? own : `${shown} (registered as ${own})`
+}
+
+/**
  * SX-9's answer as INTERFACE_CONTRACT writes it, `{ facilityId, staff, complete }`. An answer that is not that shape is
  * refused as unreadable; a row that is not `{ membershipId, name (a string or null), current }` is left out, so it is
  * never shown as someone else's name.
@@ -1226,8 +1237,8 @@ export function facilityStaffNamesOf(answer: unknown): FacilityStaffNames {
   const record = answer && typeof answer === 'object' ? answer as Record<string, unknown> : null
   if (!record || typeof record.facilityId !== 'string' || !Array.isArray(record.staff) || typeof record.complete !== 'boolean') throw namesNotRead()
   const staff = record.staff.flatMap((row: unknown): FacilityStaffName[] => {
-    const { membershipId, name, current } = (row && typeof row === 'object' ? row : {}) as Record<string, unknown>
-    return filled(membershipId) && (name === null || filled(name)) && typeof current === 'boolean' ? [{ membershipId, name, current }] : []
+    const { membershipId, name, registeredName, current } = (row && typeof row === 'object' ? row : {}) as Record<string, unknown>
+    return filled(membershipId) && (name === null || filled(name)) && typeof current === 'boolean' ? [{ membershipId, name: name && recordName(name, registeredName), current }] : []
   })
   return { facilityId: record.facilityId, staff, complete: record.complete }
 }

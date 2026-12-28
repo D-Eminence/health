@@ -3325,3 +3325,10 @@ Branch `feature/prescribing-same-medicine`. Website only, against the backend li
 - **Interactions.** Above Save it always says that drug interactions are not checked by Health ID.
 - The check sends the medicine in the request's body, never in the address. `RecordForm` can now tell a page when a field is left (`onFieldLeft`).
 - **Not built:** the check when a prescription is activated, and medicines of the same class (ORD-10 phase 2).
+
+## 2026-12-28: staff are named as records name them
+
+Branch `feature/staff-registered-names`, for hid-system release 3 (0173, SX-9 `registeredName`). Safe before that backend: it then shows what it showed.
+
+- Where the website looks a name up itself (appointments, emergency, "Accepted by" in the pharmacy), a member of staff who goes by another name than the one they are registered with reads "Chi Fictional (registered as Chidinma Fictional)", as the backend writes it in every record. The rule is in one place, `recordName` in `staff/api.ts`, and is the backend's own (`identity.staff_record_name`).
+- `STAFF_NAME_CHANGE_ENABLED` stays off until this is live.
