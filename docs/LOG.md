@@ -3362,6 +3362,8 @@ before this one then offers an approver only the link. On an Identity before 017
   - **"New sale" and "New request" ask first** while a registration in the form isn't finished, with its Registration ID, while
     staff haven't said whose the sale or the request is, and while Health ID hasn't answered. So does the lab's "Open work list".
     An answer that comes while they are asked is said there, and leaves the focus there.
+    They ask too while a Health ID that was made isn't on the sale or the request yet; one that was sent already asks nothing. The
+    lab's form for the request before this one no longer changes what is asked about this one.
 - **Whose sale, whose request, and whose email** (Sell, Sales & receipts, the lab's New request): the form sits on one customer's
   sale or one patient's request, and nothing takes a Health ID off it again. Two rules in `newHealthId.tsx` hold for every way to
   a Health ID there. The straight way is Create, and then either nobody matches or staff press "This is them" or "Someone new" on
@@ -3390,8 +3392,16 @@ before this one then offers an approver only the link. On an Identity before 017
   them" or "Someone new", the form shows that Health ID, says that it is not the one they chose and whose it is, and sends
   nothing. It says to ask the approver who decided it first, and sending is then not the main button. Where it is another
   person's Health ID, the screen, the slip and the question about the sale or the request name that person, not the one who was
-  registered; where the matches didn't list them, nobody can see whose it is, so it can't be sent or used there. It is said the same way each time that decision is
-  shown again in the form, by "Go back to it" or by its Registration ID. Sending it is a button of its own, not offered for one made without a NIN.
+  registered; where the matches didn't list them, nobody can see whose it is, so it can't be sent or used there. Sending it is a button of its own, not offered for one made without a NIN.
+- **What was decided is said each time** (`decision()`), whatever way staff come to it: "Go back to it", "Check again", its
+  Registration ID, or the NIN check, which finds a person by the decision on an earlier registration of theirs. A new Health ID
+  is said to be new. A link is said to be to a Health ID that already existed, and whose, by the matches the form showed. It is
+  held against what staff chose there, which is remembered before Identity is asked, as its answer can be lost. If it isn't what
+  they chose, or is for another name or date of birth than was registered, that person is named and the approver is asked first.
+  One opened by its ID in a new form says that whose it is can't be shown there, and to ask the approver first.
+- **Another person, another form.** "No, leave this sale as it is" opens an empty form. Once the NIN, or the name and the date
+  of birth, are somebody else's, the email, phone, address, stated Health ID, consent and sex are asked for again, and the form
+  says so. A name or a date of birth put right on its own keeps them.
 - **Sending it:** while it is sent, the form says so and has the focus. A 409 means that it was sent already, that there is
   an account, or that the registration has changed: the form says that, offers no Try again, and lets the Health ID be used; Back is to the email, to type another. An email Identity doesn't accept (400, 422) is said as that, in the same way, with Back as the main button.
   For someone registered there just now it says "Not sent", as nothing had been sent before. The panel and the slip say "Not
@@ -3406,7 +3416,7 @@ before this one then offers an approver only the link. On an Identity before 017
 - **Tests:** `RegistrationCases.test.tsx`, `Registration.test.tsx`, `NewHealthIdDesk.test.tsx`, and `HealthIdForSale.test.tsx` for
   each place the form is, with the rules as two tables: every way through a decision, and every way back with everyone else who can
   have been there and every email that can be on the form. Made-up people only.
-- **Small ones.** The question whose the sale or the request is comes before the Health ID, with the focus, so a phone shows it. Long names wrap. "Copied." is said for a moment only. The lab's form opens with the focus on its title. The panel says "Health ID for (name)", true also for someone who had one. Where they had one and there is an account already, the slip says to sign in with the email they signed up with. With the receipt and the slip both on the page, the browser's own Print prints the receipt alone. "Try again" for a sale or a request that wasn't added keeps the keyboard focus on their Health ID.
+- **Small ones.** The question whose the sale or the request is comes before the Health ID, with the focus, so a phone shows it. Long names wrap. "Copied." is said for a moment only. The lab's form opens with the focus on its title. The panel says "Health ID for (name)", true also for someone who had one. Where they had one and there is an account already, the slip says to sign in with the email they signed up with. With the receipt and the slip both on the page, the browser's own Print prints the receipt alone. "Try again" for a sale or a request that wasn't added keeps the keyboard focus on their Health ID. "Check again" while NIN checks are off moves it to where the work goes on.
 
 ## 2026-12-28: two refusals that only test (QA) accounts get are said plainly (hid-system#456)
 - **A platform role for a test account** (409 `SEALED_QA_PLATFORM_ROLE_REFUSED`, Users and roles): "This is a test (QA) account, so it can’t have a platform role. Nothing was changed." It was said as if someone else had changed the item.

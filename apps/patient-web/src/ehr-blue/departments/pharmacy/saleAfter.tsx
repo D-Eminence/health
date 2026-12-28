@@ -1,11 +1,10 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { UserPlus } from 'lucide-react'
 import { Alert, Button } from '../../../kasuwa/ui'
 import { useToast } from '../../../kasuwa/toast'
-import { useFocusById } from '../../../staff/focus'
 import { billName, commerce, type Bill } from '../commerce/api'
 import { useDeptAccess } from '../parts/access'
-import { MadeHealthIdPanel, NewHealthIdForm, type Unfinished } from './newHealthId'
+import { MadeHealthIdPanel, NewHealthIdForm, notOnItYet, useFocusAsAnswered, type Unfinished } from './newHealthId'
 import type { MadeHealthId } from './walkIn'
 
 /*
@@ -39,7 +38,7 @@ export function GiveHealthId(props: GiveHealthIdProps) {
 
 interface GiveHealthIdProps {
   readonly idBase: string; readonly facilityId: string; readonly bill: Bill; readonly closeTo: string; readonly onAttached: (bill: Bill) => void
-  readonly onUnfinished?: (unfinished: Unfinished) => void
+  readonly onUnfinished?: (left: Partial<Unfinished>) => void
 }
 
 function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinished }: GiveHealthIdProps) {
@@ -51,7 +50,7 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
   // One key per Health ID put on this sale: a retry after a lost answer sends the same request.
   const key = useRef('')
   const toast = useToast()
-  const focus = useFocusById()
+  const focus = useFocusAsAnswered()
 
   async function attachTo(hid: string) {
     if (attach.kind === 'busy') return
@@ -66,6 +65,10 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
     // The Health ID stands either way; the sale keeps its receipt.
     setAttach(result.notAvailable ? { kind: 'kept' } : { kind: 'error', message: result.error })
   }
+
+  // Their Health ID is made: until this sale is on it, or can't be, another sale in its place asks first.
+  const adding = made !== null && (attach.kind === 'busy' || attach.kind === 'error')
+  useEffect(() => { if (made) onUnfinished?.({ question: adding ? notOnItYet('sale') : '' }) }, [made, adding, onUnfinished])
 
   if (closed || (!made && !canGiveHealthId(bill, permissions))) return null
   if (!open) return <Button icon={UserPlus} onClick={() => { setOpen(true); focus(`${idBase}-hid-title`) }} aria-controls={`${idBase}-hid`}>Give them a Health ID</Button>

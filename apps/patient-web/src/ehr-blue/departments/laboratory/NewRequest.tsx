@@ -17,7 +17,7 @@ import { useOrderPhotoUpload, type UploadedPhoto } from '../commerce/orderPhoto'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
 import { errorText } from '../parts/errors'
-import { MadeHealthIdPanel, NewHealthIdForm, useAskBeforeNext, type SubjectPerson, type Unfinished } from '../pharmacy/newHealthId'
+import { MadeHealthIdPanel, NewHealthIdForm, notOnItYet, useAskBeforeNext, useFocusAsAnswered, type SubjectPerson, type Unfinished } from '../pharmacy/newHealthId'
 import { PaidLine, PaymentStep, usePaymentSettings } from '../pharmacy/pointOfCare'
 import { billOwing, paysFirst, summaryOf } from '../pharmacy/pocFields'
 // One Idempotency-Key per request as typed (a resend reuses it); `next()` gives the next request its own.
@@ -584,13 +584,16 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
  */
 function OfferHealthId({ facilityId, billId, subject, subjectPerson, onUnfinished }: {
   readonly facilityId: string; readonly billId: string; readonly subject: string; readonly subjectPerson: SubjectPerson
-  readonly onUnfinished: (unfinished: Unfinished) => void
+  readonly onUnfinished: (left: Partial<Unfinished>) => void
 }) {
   const [open, setOpen] = useState(false)
   const [made, setMade] = useState<MadeHealthId | null>(null)
   const [joined, setJoined] = useState<'yes' | 'off' | string | null>(null)
-  const focus = useFocusById()
+  const focus = useFocusAsAnswered()
   const key = useRef(crypto.randomUUID())
+  // Their Health ID is made: until this request is on it, or can't be, leaving it asks first.
+  const joining = made !== null && joined !== 'yes' && joined !== 'off'
+  useEffect(() => { if (made) onUnfinished({ question: joining ? notOnItYet('request') : '' }) }, [made, joining, onUnfinished])
   async function join(hid: string) {
     const result = await commerce.attachPatient(facilityId, billId, hid, key.current)
     setJoined(result.ok ? 'yes' : result.notAvailable ? 'off' : result.error)

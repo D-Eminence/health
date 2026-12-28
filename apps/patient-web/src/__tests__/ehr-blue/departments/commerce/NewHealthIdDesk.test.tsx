@@ -104,6 +104,19 @@ describe('NIN checks off at the facility (QA inventory, class A)', () => {
     expect(screen.queryByLabelText(/^NIN/)).toBeNull()
   })
 
+  it.each(['on again', 'still off', 'not known'] as const)('“Check again” (NIN checks are %s) leaves the focus where the work goes on', async now => {
+    const off = { nin: { enabled: false, state: 'unavailable' }, newPatientRegistrationRequiresNin: true }
+    api.registrationCapabilities.mockResolvedValueOnce(off)
+    if (now === 'not known') api.registrationCapabilities.mockRejectedValueOnce(new HidApiError(503, 'x', { code: 'UNAVAILABLE' }))
+    else api.registrationCapabilities.mockResolvedValueOnce(now === 'still off' ? off : { nin: { enabled: true, state: 'test-only' }, newPatientRegistrationRequiresNin: true })
+    renderDept(<NewHealthIdForm idBase="walk-in" facilityId="facility-demo" place="pharmacy" billId="bill-600" subject="Counter sale · Bill B-000600" subjectPerson={{ name: 'Counter sale' }} otcFallback={false} onMade={vi.fn()} />)
+    const check = await screen.findByRole('button', { name: 'Check again' })
+    check.focus()
+    fireEvent.click(check)
+    const next = now === 'on again' ? await screen.findByLabelText(/^First name/) : await screen.findByRole('button', { name: now === 'still off' ? 'Open a registration' : 'Try again' })
+    await waitFor(() => expect(document.activeElement).toBe(next))
+  })
+
   it('says a NIN check refused as switched off in its own words, not as Health ID being unavailable', async () => {
     api.resolveNin.mockRejectedValue(switchedOff())
     await sendFilledForm()
@@ -191,7 +204,7 @@ describe('a possible match at the pharmacy or the lab', () => {
   async function sendFound(onMade: ReturnType<typeof vi.fn>, email = 'ada@example.test') {
     await screen.findByRole('heading', { name: 'Their Health ID is HID-ZDEMAA' })
     expect(screen.getByText('For Ada Example, born 2 Jan 1990')).toBeTruthy()
-    expect(screen.getByText(DECIDED)).toBeTruthy()
+    expect(screen.getByText(`${DECIDED} A new Health ID was made for them.`)).toBeTruthy()
     expect((screen.getByLabelText(/^Email/) as HTMLInputElement).value).toBe(email)
     expect(api.enrollRegistration).not.toHaveBeenCalled()
     fireEvent.click(button('Send their Health ID'))
@@ -558,7 +571,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     api.approveNewRegistration.mockRejectedValue(refusal(status, code))
     await decide('Create Health ID')
     await screen.findByRole('heading', { name: 'Their Health ID is HID-ZDEMAA' })
-    expect(screen.getByText(DECIDED)).toBeTruthy()
+    expect(screen.getByText(`${DECIDED} A new Health ID was made for them.`)).toBeTruthy()
     // It is what this approver chose too, so nothing says otherwise.
     expect(document.body.textContent).not.toMatch(/you chose|not a new Health ID/)
     expect(screen.queryByRole('button', { name: /^(Create Health ID|This is them.*)$/ })).toBeNull()
@@ -662,7 +675,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     ['under review, on an Identity before 0177', { ...before, identityEvidence: 'nin' }, 'They may already have a Health ID', 'Ada Example, born 2 Jan 1990'],
     ['waiting, with nobody found', { ...alone, identityEvidence: 'nin' }, 'They can have a new Health ID', 'For Ada Example, born 2 Jan 1990'],
     ['made new', { ...made, identityEvidence: 'nin' }, 'Their Health ID is HID-ZDEMAA', 'For Ada Example, born 2 Jan 1990'],
-    ['linked', { ...made, status: 'linked_existing', identityEvidence: 'none' }, 'Their Health ID is HID-ZDEMAA', 'For Ada Example, born 2 Jan 1990'],
+    ['linked', { ...made, status: 'linked_existing', identityEvidence: 'none' }, 'Their Health ID is HID-ZDEMAA', 'The registration was for Ada Example, born 2 Jan 1990.'],
     ['found on Health ID already', { ...made, status: 'resolved_existing_identity', identityEvidence: 'nin' }, 'Their Health ID is HID-ZDEMAA', 'For Ada Example, born 2 Jan 1990'],
   ] as const
 
