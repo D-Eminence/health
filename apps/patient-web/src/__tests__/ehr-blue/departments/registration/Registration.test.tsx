@@ -730,6 +730,7 @@ describe('Continue a registration', () => {
 
   it('opens the case loaded, and lists each case found this visit, in memory', async () => {
     api.registrationCase.mockResolvedValueOnce(pending()).mockResolvedValueOnce(approved).mockResolvedValueOnce(pending(OTHER_CASE, 5))
+      .mockResolvedValueOnce(approved)
     const title = await findCase()
     expect(document.activeElement).toBe(title)
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
@@ -753,11 +754,11 @@ describe('Continue a registration', () => {
     expect(rows.map(item => item.querySelector('.hid-ehr-dept-reference')?.textContent?.startsWith('Reopened '))).toEqual([true, true])
     expect(within(rows[0]!).getByText('No possible existing patients reported.')).toBeTruthy()
     expect(within(rows[1]!).getByText('Health ID: HID-ZDEMAAA2')).toBeTruthy()
-    // Opened from the list, a case is shown as it was last read: nothing is read again.
+    // Opened again from here, a case is read again: it may have changed since.
     fireEvent.click(within(rows[1]!).getByRole('button', { name: /^Open/ }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Earlier registration' })).toBeTruthy()
     expect(screen.getByText('Health ID HID-ZDEMAAA2')).toBeTruthy()
-    expect(api.registrationCase).toHaveBeenCalledTimes(3)
+    expect(api.registrationCase).toHaveBeenCalledTimes(4)
   })
 })
 

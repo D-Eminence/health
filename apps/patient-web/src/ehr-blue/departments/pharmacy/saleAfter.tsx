@@ -3,7 +3,7 @@ import { UserPlus } from 'lucide-react'
 import { Alert, Button } from '../../../kasuwa/ui'
 import { useToast } from '../../../kasuwa/toast'
 import { useFocusById } from '../../../staff/focus'
-import { commerce, type Bill } from '../commerce/api'
+import { billName, commerce, type Bill } from '../commerce/api'
 import { MadeHealthIdPanel, NewHealthIdForm } from './newHealthId'
 import type { MadeHealthId } from './walkIn'
 
@@ -28,7 +28,8 @@ type Attach = { kind: 'idle' } | { kind: 'busy' } | { kind: 'done' } | { kind: '
 
 /**
  * "Give them a Health ID": a closed button until asked, then the registration form, then the new Health ID with the
- * sale put on it. `onAttached` hears the bill as it now stands.
+ * sale put on it (someone whose registration was opened by its ID: only once staff say the sale is theirs, in the form).
+ * `onAttached` hears the bill as it now stands.
  */
 export function GiveHealthId({ idBase, facilityId, bill, onAttached }: {
   readonly idBase: string; readonly facilityId: string; readonly bill: Bill; readonly onAttached: (bill: Bill) => void
@@ -64,7 +65,7 @@ export function GiveHealthId({ idBase, facilityId, bill, onAttached }: {
       {attach.kind === 'kept' ? <p role="status" className="m-0 text-[14px] text-ink-2">This sale stays on its receipt only.</p> : null}
       {attach.kind === 'error' ? <Alert intent="error" title="Sale not added to their Health ID"
         action={<Button size="sm" onClick={() => void attachTo(made.hid)}>Try again</Button>}>{attach.message}</Alert> : null}
-    </> : <NewHealthIdForm idBase={idBase} facilityId={facilityId} place="pharmacy" otcFallback={false}
+    </> : <NewHealthIdForm idBase={idBase} facilityId={facilityId} place="pharmacy" subject={`${billName(bill)} · Bill ${bill.number}`} otcFallback={false}
       onMade={next => { setMade(next); focus(`${idBase}-made`); key.current = crypto.randomUUID(); void attachTo(next.hid) }} />}
   </section>
 }

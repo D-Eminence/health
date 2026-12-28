@@ -283,6 +283,23 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
     } finally { if (live.current) setCaseLoading(null) }
   }
 
+  // A registration opened on this visit, opened again: read again too, as a match may have been found since, or a decision
+  // made (hid-system 0177). Nothing is offered on what it said before.
+  async function openVisit(visit: VisitCase) {
+    setMessage('')
+    setError(null); caseProblems.clear()
+    const asked = viewSeq.current
+    setCaseLoading({ caseId: visit.item.caseId })
+    try {
+      const value = await staffApi.registrationCase(facilityId, visit.item.caseId)
+      if (!live.current) return
+      remember(value)
+      if (viewSeq.current === asked) go({ kind: 'case', caseId: value.caseId })
+    } catch (caught) {
+      if (live.current && viewSeq.current === asked) setError({ text: safeError(caught, CASE_LOAD_FAILED), at: 'find' })
+    } finally { if (live.current) setCaseLoading(null) }
+  }
+
   // Registration.tsx 129-161: NIN verification.
   async function resolve(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -437,8 +454,9 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
       setFocusRequest({ ifLost: true })
       reviewKey.clear()
     } catch (caught) {
-      // Someone else may match since the case was read (hid-system 0177): it is read again, and shows them. The form that
-      // sent the decision goes with the version it was opened on, so nothing is decided before they are looked at.
+      // Someone else may have decided it since it was read, or may match it now (hid-system 0177): it is read again, and
+      // shows that. The form that sent the decision goes with the version it was opened on, so nothing is decided before
+      // it is looked at.
       const { found, text } = await afterRefusedDecision(facilityId, registration, action, caught, REFRESH_TO_SEE_THEM)
       if (!live.current) return
       if (found) { remember(found); setFocusRequest({ ifLost: true }) }
@@ -567,7 +585,7 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
       message={message} visits={visits}
       onFind={() => { if (!caseLoading && !busy) void loadCase(caseIdInput, 'find') }}
       onNew={() => go({ kind: 'new' })}
-      onOpen={visit => go({ kind: 'case', caseId: visit.item.caseId })}
+      onOpen={visit => { if (!caseLoading && !busy) void openVisit(visit) }}
       onOpenListed={item => void openListed(item)} />
   )
   let content

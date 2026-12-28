@@ -3304,19 +3304,32 @@ before this one then offers an approver only the link. On an Identity before 017
   while someone who matches is not listed (409), and any decision on a registration that someone else's opening changed (412,
   or 403 for the approver who started it). After any 403, 409 or 412 to a decision the page reads the registration again. If
   it lists someone not shown before, the page shows them and says that no Health ID was created (or that they were not
-  linked) and that a possible match has been found since and must be checked first. Otherwise the refusal keeps the words it
-  had. The code `REGISTRATION_NEW_MATCH_FOUND` picks words only. If that read fails, the page says how to see them: Refresh, or
-  try again.
+  linked) and that a possible match has been found since and must be checked first. If someone else has decided it, with a
+  NIN or without, the page shows what they decided and says so. Otherwise the refusal keeps the words it had. The code
+  `REGISTRATION_NEW_MATCH_FOUND` picks words only. If that read fails, the page says how to see them: Refresh, or try again.
+- **Opened again on the same visit** (`Registration.tsx` `openVisit`): a registration under "Continue a registration" is read
+  again before it is shown, as a row of the list is, so nothing is offered on what it said before.
 - **A form goes with the version it was opened on** (`RegistrationRecord.tsx`): once more matches are listed, the open
   form closes with the reason typed in it, so a second press of the same button decides nothing. Focus goes to the heading.
 - **An Identity before 0177** doesn't say in the case who started it (`createdByMe`): the page then offers the link only,
   in the words it had, wherever the case was opened from. Reading a case never lists anyone new there, so a refused decision
   says what it said; the one difference is that one more read.
 - **Pharmacy and lab** (`pharmacy/newHealthId.tsx`): whoever fills in this form started the registration. The form says
-  that another approver must decide and gives the Registration ID; "Check again" sends the Health ID once it is made. That
-  approver opens the registration in the same place ("Open a registration"), as a pharmacy or a lab of its own has no
-  Registration page: they compare, link or create the Health ID, and send it or leave that to whoever started it. Back keeps a way
-  to the registration left waiting. An Identity before 0177 keeps "Someone new".
-- A NIN whose registration is already started and not finished says so, in both places.
+  that another approver must decide, where they do it at a pharmacy, a lab and a hospital, and to write the Registration ID
+  down; "Check again" sends the Health ID once it is made. That approver opens the registration on any sale or request with
+  no Health ID ("Open a registration", also while NIN checks are off), as a pharmacy or a lab of its own has no Registration
+  page: they compare, link or create the Health ID, and send it or leave that to whoever started it. Back keeps a way to every
+  registration started in the form and left waiting, whatever else is opened there. An Identity before 0177 keeps "Someone new".
+- **Whose sale, whose request** (Sell, Sales & receipts, the lab's New request): the form sits on one customer's sale or one
+  patient's request, and nothing takes a Health ID off it again. So a registration opened by its ID, and not started in that
+  form, never puts it there by itself: the Health ID is shown with its slip, and staff are asked, by name, whether the sale or
+  the request is theirs. "No" goes back to the form with nothing added. One started in the form goes on it at once, as before.
+- **Sending it:** while it is sent, the form says so and has the focus. A 409 means that it was sent already, or that there is
+  an account: the form says that, offers no Try again, and lets the Health ID be used. The panel and the slip say "Not sent"
+  only when that is known. A registration made without a NIN gets no account (0032), so no email is asked for and nothing is
+  sent; the reason is the Registration page's. The form never says to refresh the page, which would lose the sale.
+- A NIN whose registration is already started and not finished says so, in both places, and that it may be at another facility:
+  there is one open registration per NIN across all of them. An ID that no registration here has says that.
 - Possible matches' dates of birth read as "2 Jan 1990", like every other date.
-- **Tests:** `RegistrationCases.test.tsx`, `NewHealthIdDesk.test.tsx`. Made-up people only.
+- **Tests:** `RegistrationCases.test.tsx`, `Registration.test.tsx`, `NewHealthIdDesk.test.tsx`, and `HealthIdForSale.test.tsx` for
+  each place the form is. Made-up people only.

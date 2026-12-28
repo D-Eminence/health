@@ -28,38 +28,52 @@ const REGISTRATION_REFUSALS: Readonly<Record<string, string>> = {
   QOREID_TIMEOUT: NIN_TAKING_LONGER,
   NIN_DETAILS_INVALID: NIN_DETAILS_CHECK,
   NIN_NOT_VERIFIED: NIN_NOT_VERIFIED_TEXT,
-  NIN_REGISTRATION_IN_PROGRESS: 'This person’s registration has already been started and isn’t finished. Open it with its Registration ID.',
+  // One open registration per NIN, wherever it was started: it opens only at its own facility.
+  NIN_REGISTRATION_IN_PROGRESS: 'This person’s registration has already been started, here or at another facility, and isn’t finished. If it was started here, open it with its Registration ID.',
   REGISTRATION_REVIEW_SECOND_PERSON_REQUIRED: 'Another approver must decide this registration, because you started it.',
 }
 
-/** A registration step's refusal in plain words (plainErrorText), or the step's own `fallback`. Never Identity's text. */
-export function registrationErrorText(error: unknown, fallback: string) {
+/**
+ * A registration step's refusal in plain words (plainErrorText), or the step's own `fallback`. Never Identity's text.
+ * `statuses`: the step's own words for a status, where the shared ones can't be followed on its screen.
+ */
+export function registrationErrorText(error: unknown, fallback: string, statuses?: Readonly<Partial<Record<number, string>>>) {
   // NIN checks off at this facility, or the NIN service not answering: its own words, not "Health ID isn't available".
-  return ninProviderText(error) ?? plainErrorText(error, fallback, { codes: REGISTRATION_REFUSALS, audience: 'facility' })
+  return ninProviderText(error) ?? plainErrorText(error, fallback, { codes: REGISTRATION_REFUSALS, audience: 'facility', ...(statuses ? { statuses } : {}) })
 }
+
+/** The statuses a registration waits for a decision in. */
+export const REGISTRATION_UNDECIDED: ReadonlySet<RegistrationCase['status']> =
+  new Set<RegistrationCase['status']>(['pending_new_identity_approval', 'review_required'])
+/** Said over a decision that was there already: someone else's, or the member's own whose answer was lost. */
+export const REGISTRATION_ALREADY_DECIDED = 'This registration has already been decided. The decision is shown here, and nothing was changed now.'
 
 /** The answers to a decision that can mean the registration is no longer as the screen has it. */
 const MAY_HAVE_CHANGED: ReadonlySet<number> = new Set([403, 409, 412])
 
 /**
- * After a refused decision on a registration with a NIN (hid-system 0177). Identity decides on the patients who match it
- * now, and lists whoever it finds when an approver opens it: here, or anywhere since this screen read it. So the
- * registration is read again. `found` is what it says now, where it lists someone the screen had not shown: the screen
- * shows that, and nothing is decided until they are looked at. `text` is what to say, or null for the refusal's own words;
- * `seeThem` ends it where the read gave nobody new (it failed). Identity's code picks words only. An Identity before 0177
- * never lists anyone later: there a refusal keeps its own words, and the screen what it showed.
+ * After a refused decision. Someone else may have decided the registration meanwhile, or changed it: with a NIN, Identity
+ * decides on the patients who match it now, and lists whoever it finds when an approver opens it (hid-system 0177), here
+ * or anywhere since this screen read it. So the registration is read again. `found` is what it says now, where that is not
+ * what the screen has: the screen shows it, a decision already made as well as someone it had not listed, and nothing is
+ * decided until they are looked at. `text` is what to say, or null for the refusal's own words; `seeThem` ends it where
+ * the read gave nobody new (it failed). Identity's code picks words only. An Identity before 0177 never lists anyone
+ * later: there a refusal keeps its own words, and the screen what it showed, unless it was decided meanwhile.
  */
 export async function afterRefusedDecision(facilityId: string, shown: RegistrationCase, action: 'approve' | 'link', caught: unknown,
   seeThem: string): Promise<{ readonly found: RegistrationCase | null; readonly text: string | null }> {
-  if (!(caught instanceof HidApiError) || !MAY_HAVE_CHANGED.has(caught.status) || shown.identityEvidence === 'none') return { found: null, text: null }
+  if (!(caught instanceof HidApiError) || !MAY_HAVE_CHANGED.has(caught.status)) return { found: null, text: null }
   let now: RegistrationCase | null = null
   try { now = await staffApi.registrationCase(facilityId, shown.caseId) } catch { /* said below: nothing was read */ }
+  if (now && !REGISTRATION_UNDECIDED.has(now.status)) return { found: now, text: REGISTRATION_ALREADY_DECIDED }
   const seen = new Set((shown.candidates ?? []).map(candidate => candidate.patientId))
-  const found = now?.status === 'review_required' && now.candidates?.some(candidate => !seen.has(candidate.patientId)) ? now : null
+  const listed = shown.identityEvidence !== 'none' && now?.status === 'review_required'
+    && now.candidates?.some(candidate => !seen.has(candidate.patientId)) === true
+  const found = now && (listed || now.status !== shown.status || now.version !== shown.version) ? now : null
   // Matches the screen could not show before are not said to be found since.
-  const since = found !== null && (seen.size > 0 || shown.status !== 'review_required')
+  const since = listed && (seen.size > 0 || shown.status !== 'review_required')
   if (!since && caught.code !== 'REGISTRATION_NEW_MATCH_FOUND') return { found, text: null }
-  return { found, text: `${action === 'link' ? 'They were not linked.' : 'No Health ID was created.'} ${seen.size ? 'Another' : 'A'} possible match has been found since, and must be checked first. ${found ? 'Everyone found is listed here.' : seeThem}` }
+  return { found, text: `${action === 'link' ? 'They were not linked.' : 'No Health ID was created.'} ${seen.size ? 'Another' : 'A'} possible match has been found since, and must be checked first. ${listed ? 'Everyone found is listed here.' : seeThem}` }
 }
 
 /** Idempotency keys stay in component memory only and are reused for an unchanged retry. */

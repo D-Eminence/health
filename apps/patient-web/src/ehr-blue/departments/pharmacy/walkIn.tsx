@@ -19,7 +19,11 @@ import type { OrderPhotoUpload, UploadedPhoto } from '../commerce/orderPhoto'
 
 // ------------------------------------------------------------------- who --
 /** A Health ID made here for a customer, after a sale (§4): the facility registration flow, then sent to their email. */
-export interface MadeHealthId { readonly hid: string; readonly name: string; readonly email: string | null }
+export interface MadeHealthId {
+  readonly hid: string; readonly name: string; readonly email: string | null
+  /** With no email here: it may have been sent all the same ('maybe-sent'), or never can be, as no NIN was checked ('no-nin'). */
+  readonly sent?: 'maybe-sent' | 'no-nin'
+}
 
 /** "hid-ada 2345", "HIDADA2345" → "HID-ADA2345" (Postel: take it messy, send it clean). */
 export function normalizeHealthId(text: string): string {

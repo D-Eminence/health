@@ -21,7 +21,7 @@ import { MadeHealthIdPanel, NewHealthIdForm } from '../pharmacy/newHealthId'
 import { PaidLine, PaymentStep, usePaymentSettings } from '../pharmacy/pointOfCare'
 import { billOwing, paysFirst, summaryOf } from '../pharmacy/pocFields'
 // One Idempotency-Key per request as typed (a resend reuses it); `next()` gives the next request its own.
-import { useAttemptKey } from '../pharmacy/walkIn'
+import { useAttemptKey, type MadeHealthId } from '../pharmacy/walkIn'
 import { Labels, usePrint, type SampleLabel } from './labPrint'
 import { normalizeHealthId, normalizePhone, stampText } from './labText'
 
@@ -281,7 +281,7 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
         </div>
       </div>
     </Card> : null}
-    {finished && created && !basics.healthId ? <OfferHealthId facilityId={facilityId} billId={created.bill.id} /> : null}
+    {finished && created && !basics.healthId ? <OfferHealthId facilityId={facilityId} billId={created.bill.id} subject={`${patient.name} · Bill ${created.bill.number}`} /> : null}
   </FormPage>
 }
 
@@ -576,11 +576,12 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
 // ------------------------------------------------------------- health id --
 /**
  * After the request, never before: a Health ID for someone who has none (the facility registration flow), then the
- * request's bill and its work joined to it (POST bills/:billId/patient).
+ * request's bill and its work joined to it (POST bills/:billId/patient): for someone whose registration was opened by its
+ * ID, only once staff say the request is theirs (in the form).
  */
-function OfferHealthId({ facilityId, billId }: { readonly facilityId: string; readonly billId: string }) {
+function OfferHealthId({ facilityId, billId, subject }: { readonly facilityId: string; readonly billId: string; readonly subject: string }) {
   const [open, setOpen] = useState(false)
-  const [made, setMade] = useState<{ hid: string; name: string; email: string | null } | null>(null)
+  const [made, setMade] = useState<MadeHealthId | null>(null)
   const [joined, setJoined] = useState<'yes' | 'off' | string | null>(null)
   const focus = useFocusById()
   const key = useRef(crypto.randomUUID())
@@ -602,7 +603,7 @@ function OfferHealthId({ facilityId, billId }: { readonly facilityId: string; re
         {joined === 'yes' ? <p role="status" className="m-0 text-[14px] font-medium text-success-ink">This request is on their Health ID.</p>
           : joined === 'off' ? <NotSwitchedOn compact message="This request couldn’t be put on their Health ID here. Contact support." />
             : joined ? <Alert intent="error" size="sm" action={<Button size="sm" onClick={() => void join(made.hid)}>Try again</Button>}>{joined}</Alert> : null}
-      </> : open ? <NewHealthIdForm idBase="lab-offer" facilityId={facilityId} place="lab" otcFallback={false}
+      </> : open ? <NewHealthIdForm idBase="lab-offer" facilityId={facilityId} place="lab" subject={subject} otcFallback={false}
         onMade={value => { setMade(value); focus('lab-offer-made'); void join(value.hid) }} />
         : <Button className="self-start" icon={UserPlus} onClick={() => { setOpen(true); focus('lab-offer-new-first') }}>Make a Health ID</Button>}
     </div>
