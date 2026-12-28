@@ -55,6 +55,7 @@ import { detailLines } from '../../../prescriptionDetails'
 const TITLE_ID = 'order-title'
 const ERROR_ID = 'order-error'
 const ACTIONS_ID = 'order-actions-title'
+const STATUS_NOT_CHANGED = 'Status could not be changed.'
 /**
  * The test by its name, with its code under More details (owner decision 33.4): "Haemoglobin", then "Code: LOINC 718-7"
  * behind the disclosure. No code, the name alone; no name, the code alone (it is all that says which test).
@@ -210,6 +211,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const [labSaid, setLabSaid] = useState<LabSaid | null>(null)
   // Once Lab has accepted a send, whatever another one comes to is over.
   const labAccepted = useRef(false)
+  // "Cancel request" is on its way, from its read of the request before it to its answer: nothing else starts meanwhile.
+  const [cancelling, setCancelling] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const [resultsOpen, setResultsOpen] = useState(false)
   const [resultsRevision, setResultsRevision] = useState(0)
@@ -529,6 +532,20 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     setFocusIds([ACTIONS_ID])
   }
 
+  /** "Cancel request", which never ends without a word: what its form would say is said on the page once the form is closed. */
+  const cancelRequest: typeof changeStatus = async (...change) => {
+    setCancelling(true)
+    try {
+      await changeStatus(...change)
+    } catch (caught) {
+      const { selected: open, version: shownNow } = now.current
+      if (open === `status-${CANCEL_REQUEST.value}` && shownNow === rowVersion(record.rowVersion)) throw caught
+      labWarning({ text: refusalText(caught, STATUS_NOT_CHANGED), listChanged: false }, null, { formOpen: open !== null })
+    } finally {
+      setCancelling(false)
+    }
+  }
+
   /** "Cancel request" didn't cancel it: the page says why, by the request as read since. */
   const sayNotCancelled = (rows: Reload) => {
     setSelected(null)
@@ -763,7 +780,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const statusForm = (option: StatusOption) => (
     <StatusChange key={`status-${option.value}-${version}`} option={option} lab={lab} notice={warning} disabled={reloading}
       // "Cancel order?" says the form's warning (Pharmacy not told, or the other facility's change), when it has one.
-      confirmCancel={() => confirm(statusLabel(option), option === CANCEL_REQUEST ? LAB_HAS_NO_COPY : warning)} onChange={changeStatus}
+      confirmCancel={() => confirm(statusLabel(option), option === CANCEL_REQUEST ? LAB_HAS_NO_COPY : warning)} onChange={option === CANCEL_REQUEST ? cancelRequest : changeStatus}
       // A prescription's Activate and Resume are checked against the patient's allergies by the EHR (0117).
       warnAboutAllergies={!lab && option.value === 'active' ? warnAboutAllergies : undefined} />
   )
@@ -879,7 +896,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
                 {actions.map(action => {
                   // While the order is read again, a change can't be opened on the version shown (today's
                   // disabled={recordsLoading}): the button stays focusable and says so, and a press does nothing.
-                  const shut = reloading && !action.toggle && !action.print && selected !== action.id
+                  const shut = (reloading || cancelling) && !action.toggle && !action.print && selected !== action.id
                   return (
                     <EhrButton key={action.id} id={actionId(action.id)} variant="secondary"
                       aria-expanded={action.print ? undefined : action.toggle ? resultsOpen : selected === action.id}
@@ -970,7 +987,7 @@ function StatusChange({ option, lab, notice, disabled, confirmCancel, onChange, 
         return { formError: ACK_REFUSED_ERROR }
       }
       // Activate and Resume send it too.
-      return { formError: option.value === 'active' && visitInError(caught) ? VISIT_IN_ERROR : refusalText(caught, 'Status could not be changed.') }
+      return { formError: option.value === 'active' && visitInError(caught) ? VISIT_IN_ERROR : refusalText(caught, STATUS_NOT_CHANGED) }
     }
   }
 

@@ -5371,6 +5371,51 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
         expect(screen.queryByRole('alert')).toBeNull()
       })
 
+      it('locks the other actions until it is done, and leaves its own form as it is', async () => {
+        vi.stubEnv('VITE_HID_BACKEND_CONTRACT', 'novu-v1')
+        staff.permissions = [...READ_WRITE, 'lab.work-item.accept', 'ehr.order-route.send']
+        api.records.mockImplementation(async () => ({ items: [uncopied()], nextCursor: null, crossFacilityOrders: true }))
+        const read = deferred<unknown>()
+        await cancel(() => api.records.mockImplementationOnce(() => read.promise))
+        for (const name of ['Send to Lab', 'Send to another laboratory']) {
+          expect(screen.getByRole('button', { name }).getAttribute('aria-disabled')).toBe('true')
+          fireEvent.click(screen.getByRole('button', { name }))
+          expect(screen.getByRole('button', { name }).getAttribute('aria-expanded')).toBe('false')
+        }
+        expect((screen.getByRole('button', { name: 'Updating…' }) as HTMLButtonElement).disabled).toBe(false)
+        expect(field('Reason for change').value).toBe('No longer needed (fictional)')
+        const answer = deferred<unknown>()
+        api.updateRecord.mockImplementationOnce(() => answer.promise)
+        await act(async () => read.answer({ items: [uncopied()], nextCursor: null, crossFacilityOrders: true }))
+        expect(screen.getByRole('button', { name: 'Send to Lab' }).getAttribute('aria-disabled')).toBe('true')
+        api.records.mockImplementation(async () => ({ items: [cancelled()], nextCursor: null, crossFacilityOrders: true }))
+        await act(async () => answer.answer(cancelled()))
+        expect(await screen.findByText('Lab request status updated.')).toBeTruthy()
+        expect(api.updateRecord).toHaveBeenCalledTimes(1)
+      })
+
+      it('lifts the lock where the check failed, with the reason still in the form', async () => {
+        staff.permissions = [...READ_WRITE, 'lab.work-item.accept']
+        await cancel(() => api.records.mockRejectedValueOnce(new HidApiError(503, 'Unavailable')))
+        expect((await screen.findByRole('alert')).textContent).toBe(`${CANNOT_TELL} Try again.`)
+        expect(screen.getByRole('button', { name: 'Send to Lab' }).getAttribute('aria-disabled')).toBeNull()
+      })
+
+      it.each([
+        ['the check', () => api.records, `${CANNOT_TELL} Try again.`],
+        ['the cancellation', () => api.updateRecord, 'We couldn’t reach Health ID. Check your connection and try again.'],
+      ])('says on the page what its form, closed meanwhile, would have said: %s had no answer', async (_what, call, words) => {
+        let fail = () => {}
+        await cancel(() => call().mockImplementationOnce(() => new Promise((_give, refuse) => { fail = () => refuse(new HidApiError(0, 'No answer')) })))
+        fireEvent.click(screen.getAllByRole('button', { name: 'Cancel request' })[0]!)
+        expect(screen.queryByLabelText(labelled('Reason for change'))).toBeNull()
+        expect(screen.queryByRole('alert')).toBeNull()
+        await act(async () => fail())
+        expect((await screen.findByRole('alert')).textContent).toBe(words)
+        expect(document.body.textContent).not.toContain('status updated')
+        expect(screen.getByRole('button', { name: 'Cancel request' })).toBeTruthy()
+      })
+
       it.each([
         ['the laboratory took it meanwhile', () => setLists([], [received({ rowVersion: 4 })]), HAS_IT_NOW],
         ['it changed meanwhile', () => setLists([], [uncopied({ rowVersion: 4 })]), 'This lab request changed since it was loaded, so it was not cancelled. Check the request.'],
