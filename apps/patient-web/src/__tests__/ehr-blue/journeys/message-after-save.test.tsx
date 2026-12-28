@@ -84,7 +84,7 @@ async function saveLabRequest(handling: 'active' | 'draft') {
   await confirmPatient(handling === 'active' ? 'Send lab request' : 'Save draft')
   return orderPage('laboratory', 'Haemoglobin')
 }
-async function sendLabRequestElsewhere() {
+async function chooseLakeside() {
   await fillLabRequest()
   await waitFor(() => expect([...(field('Request handling') as HTMLSelectElement).options].map(option => option.value)).toContain('route'))
   fireEvent.change(field('Request handling'), { target: { value: 'route' } })
@@ -92,6 +92,9 @@ async function sendLabRequestElsewhere() {
   fireEvent.click(within(screen.getByRole('group', { name: 'Laboratory' })).getByRole('button', { name: 'Search' }))
   fireEvent.click(await screen.findByRole('radio', { name: /^Lakeside Diagnostics \(fictional\)/ }))
   fireEvent.click(screen.getByRole('checkbox', { name: /^I confirm that .* sends this test request to Lakeside Diagnostics \(fictional\)\.$/ }))
+}
+async function sendLabRequestElsewhere() {
+  await chooseLakeside()
   fireEvent.click(screen.getByRole('button', { name: `Create and send to ${LAKESIDE.name}` }))
   await confirmPatient('Send lab request')
   return orderPage('laboratory', 'Haemoglobin')
@@ -132,7 +135,7 @@ describe('what a save says reaches the order it saved, through the whole frame',
   it.each([
     ['refuses', REFUSED],
     ['does not confirm', NOT_CONFIRMED],
-    ['finds it changed', 'Lab request created in the EHR, but it changed again before Lab accepted it, and Lab may hold that later version: check the request, and if it is still needed, use Send to Lab on the request.'],
+    ['finds it changed', 'Lab request created in the EHR, but it changed again before Lab accepted it: check the request, and if it is still needed, use Send to Lab on the request.'],
   ] as const)('a lab request the laboratory %s: the warning, and for good that the laboratory has no copy', SLOW, async (answer, warning) => {
     const health = fakeHealthId({ sendsOpenWork: true })
     health.labAnswers(answer)
@@ -203,8 +206,47 @@ describe('what a save says reaches the order it saved, through the whole frame',
   })
 })
 
-describe('what a save says is for that order, that patient and that visit to the page', () => {
-  it('is still said when the page is left for another and opened again with Back', SLOW, async () => {
+/** Holds every read of the lab requests until let go. */
+function slowLabReads() {
+  const real = globalThis.fetch
+  const waiting: (() => void)[] = []
+  let held = false
+  vi.stubGlobal('fetch', async (...call: Parameters<typeof fetch>) => {
+    const [input, init] = call
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (held && (init?.method ?? 'GET') === 'GET' && new URL(url, 'https://gateway.example.test').pathname.endsWith('/lab-requests')) {
+      await new Promise<void>(resolve => waiting.push(resolve))
+    }
+    return real(...call)
+  })
+  return { hold() { held = true }, waiting: () => waiting.length, letGo() { held = false; waiting.splice(0).forEach(resolve => resolve()) } }
+}
+
+describe('what a save says is said once, for that order and that patient', () => {
+  it('is not used up by a page left while it was still loading: the order opened from the list says it', SLOW, async () => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    health.sendAnswers('refuses')
+    const reads = slowLabReads()
+    await atVisit(health)
+    await chooseLakeside()
+    reads.hold()
+    fireEvent.click(screen.getByRole('button', { name: `Create and send to ${LAKESIDE.name}` }))
+    await confirmPatient('Send lab request')
+    await waitFor(() => expect(address()).toMatch(/orders\/laboratory\/[^/]+$/))
+    await waitFor(() => expect(reads.waiting()).toBeGreaterThan(0))
+    const full = `${LAKESIDE.name} has too many orders waiting to be accepted.`
+    expect(warned(full)).toBe(false)
+    // Closed before anyone could read it.
+    fireEvent.click(screen.getAllByRole('button', { name: /^Close/ })[0]!)
+    await waitFor(() => expect(address()).toBe(`/provider/clinical/${ENCOUNTER_ID}`))
+    await act(async () => { reads.letGo() })
+    const orders = await screen.findByRole('list', { name: 'Orders from this consultation' })
+    fireEvent.click(await within(orders).findByRole('link', { name: /^Laboratory · Haemoglobin/ }))
+    await orderPage('laboratory', 'Haemoglobin')
+    expect(warned(full)).toBe(true)
+  })
+
+  it('is not said again with Back, when it may no longer be true: what the laboratory has is read afresh', SLOW, async () => {
     const health = fakeHealthId({ sendsOpenWork: true })
     health.labAnswers('refuses')
     await atVisit(health)
@@ -214,7 +256,8 @@ describe('what a save says is for that order, that patient and that visit to the
     await waitFor(() => expect(warned(REFUSED)).toBe(false))
     await act(async () => { go(-1) })
     await orderPage('laboratory', 'Haemoglobin')
-    expect(warned(REFUSED)).toBe(true)
+    expect(warned(REFUSED)).toBe(false)
+    expect(screen.getByText(`${NOT_RECEIVED}. Press Send to Lab, or contact the laboratory.`)).toBeTruthy()
   })
 
   it.each([

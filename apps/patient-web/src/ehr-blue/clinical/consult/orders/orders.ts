@@ -187,40 +187,32 @@ export interface Flash {
 export interface OrderPlace { readonly encounterId: string; readonly kind: OrderKind; readonly orderId: string }
 
 /**
- * What the latest save left for its order's page, for each open patient. The frame rebuilds the page at every new
- * address (BlueFrame.tsx), so nothing a page holds in its own state reaches the next one: this is held beside the pages,
- * in this module's memory only (never in the address, the router's state or the browser's storage).
+ * What each save said, until the page of the order it saved has said it: for each open patient, by order. The frame
+ * rebuilds the page at every new address (BlueFrame.tsx), so nothing a page holds in its own state reaches the next one:
+ * this is held beside the pages, in this module's memory only (never in the address, the router's state or the browser's
+ * storage).
  *
  * Keyed on the open patient as the staff session holds it, as chart.tsx's write answers are: closing the patient, or
- * opening another (or the same one again), leaves it behind, and it is shown on the page of the order it names only.
+ * opening another (or the same one again), leaves it behind.
  */
-const left = new WeakMap<ActivePatient, { readonly place: string; readonly said: Flash; openedAt: string | null }>()
+const left = new WeakMap<ActivePatient, Map<string, Flash>>()
 
 const placeOf = (chart: Pick<Chart, 'facilityId' | 'patientId'>, { encounterId, kind, orderId }: OrderPlace) =>
   JSON.stringify([chart.facilityId, chart.patientId, encounterId, kind, orderId])
 
-/** Leaves what a save said for the page of the order it saved, which opens next. It replaces what an earlier save left. */
+/** Leaves what a save said for the page of the order it saved, which opens next. */
 export function leaveForOrder(chart: Chart, place: Omit<OrderPlace, 'orderId'>, said: Flash) {
-  left.set(chart.patient, { place: placeOf(chart, { ...place, orderId: said.orderId }), said, openedAt: null })
+  const messages = left.get(chart.patient) ?? new Map<string, Flash>()
+  messages.set(placeOf(chart, { ...place, orderId: said.orderId }), said)
+  left.set(chart.patient, messages)
 }
 
-/**
- * What the save that led to this order's page said, or null. `visit` is the page's place in the browser's history
- * (useLocation().key): the first page to open keeps the message (keepForVisit), so it is still said when the frame
- * rebuilds that same page (a side drawer closed over it), and not when the order is opened again from a list later.
- */
-export function leftForOrder(chart: Chart, place: OrderPlace, visit: string): Flash | null {
-  const entry = left.get(chart.patient)
-  return entry && entry.place === placeOf(chart, place) && (entry.openedAt === null || entry.openedAt === visit) ? entry.said : null
+/** What the save of this order said, or null once its page has said it (saidOnce). */
+export function leftForOrder(chart: Chart, place: OrderPlace): Flash | null {
+  return left.get(chart.patient)?.get(placeOf(chart, place)) ?? null
 }
 
-/** The page has shown what was left for it: from now on it belongs to this visit to the page. */
-export function keepForVisit(chart: Chart, said: Flash, visit: string) {
-  const entry = left.get(chart.patient)
-  if (entry && entry.said === said) entry.openedAt ??= visit
-}
-
-/** The order changed since, or was read again: what the save said is over, and the page says what is true now. */
-export function forgetLeft(chart: Chart) {
-  left.delete(chart.patient)
+/** The order's page has said it: never again when the order is opened later, when it may no longer be true. */
+export function saidOnce(chart: Chart, place: OrderPlace) {
+  left.get(chart.patient)?.delete(placeOf(chart, place))
 }
