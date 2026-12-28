@@ -8,7 +8,7 @@ import { DeptFacts } from '../parts/DeptRecord'
 import type { PaperItem } from './paperReading'
 import {
   MEDICINE_FIELDS, MISSED_FIELD, REJECTION_REASON_FIELD, itemChangeReasonId, itemMedicineId, itemRemovalReasonId, medicineAsRead,
-  medicineCarried, medicineLine, type ItemDecision, type MedicineCarried, type MedicineFields,
+  medicineCarried, medicineLine, otherWords, type ItemDecision, type MedicineCarried, type MedicineFields,
 } from './reviewPayload'
 
 /*
@@ -93,11 +93,12 @@ const MEDICINE_EXAMPLES: Readonly<Record<keyof MedicineFields, string>> = {
 /**
  * Under each field, what the reader read for it, so the value it started from stays in sight while it is changed; where
  * it read nothing, that is said, with an example. The amount is copied as written, whether it is what one tablet holds
- * or how much the person takes: nothing here works out, converts or splits it.
+ * or how much the person takes: nothing here works out, converts or splits it. Where the reading's own words have another
+ * one (`other`), they are said too: the box holds only the field's.
  */
-function MedicineFieldHint({ field, read }: { readonly field: keyof MedicineFields; readonly read: string }) {
+function MedicineFieldHint({ field, read, other }: { readonly field: keyof MedicineFields; readonly read: string; readonly other: string }) {
   if (!read) return <>{`Nothing was read for this. ${MEDICINE_EXAMPLES[field]}`}</>
-  return <><span>{`Read as: ${read}`}</span>{field === 'strength' && <><br />{MEDICINE_EXAMPLES.strength}</>}</>
+  return <><span>{`Read as: ${read}`}</span>{other && <><br /><strong>{`Also read: “${other}”. Check the paper.`}</strong></>}{field === 'strength' && <><br />{MEDICINE_EXAMPLES.strength}</>}</>
 }
 
 /** What the form shows but can't change (medicineCarried), in the order it shows them. */
@@ -122,7 +123,7 @@ export function MedicineChange({ item, index, decision, problem, onChange }: {
       {MEDICINE_FIELDS.map(field => {
         const id = itemMedicineId(index, field)
         return <EhrField key={field} label={field === 'name' ? <>{MEDICINE_LABELS[field]}<span aria-hidden="true"> *</span></> : MEDICINE_LABELS[field]}
-          controlId={id} hint={<MedicineFieldHint field={field} read={read[field]} />} error={problemText(problem, id)}>
+          controlId={id} hint={<MedicineFieldHint field={field} read={read[field]} other={otherWords(item, field)} />} error={problemText(problem, id)}>
           <EhrInput value={shown[field]} maxLength={field === 'name' ? 500 : 240} autoComplete="off"
             onChange={event => onChange({ ...decision, medicine: { ...decision.medicine, [field]: event.target.value } })} />
         </EhrField>

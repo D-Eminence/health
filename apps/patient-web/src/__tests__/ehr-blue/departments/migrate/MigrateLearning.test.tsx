@@ -224,6 +224,18 @@ describe('Migrate learning, served', () => {
     expect(sent.rejectedFields[0]).not.toHaveProperty('removalReason')
   })
 
+  it('says another amount the reading has, beside the box that starts from the first', async () => {
+    const paper = paperReading() as { items: Array<{ id: string; plain?: string; fields: Record<string, string> }> }
+    const medicine = paper.items.find(item => item.id === METFORMIN)!
+    Object.assign(medicine, { plain: 'Metformin 850 mg twice a day' }); Object.assign(medicine.fields, { strength: '500mg', frequency: 'bd' })
+    await openReading(true, paper)
+    await press(within(card(METFORMIN)).getByRole('button', { name: 'Change' }))
+    const amount = screen.getByLabelText('Amount written') as HTMLInputElement
+    expect(amount.value).toBe('500mg')
+    expect(document.getElementById(amount.getAttribute('aria-describedby')!)!.textContent).toContain('Also read: “Metformin 850 mg twice a day”. Check the paper.')
+    expect(document.getElementById(screen.getByLabelText(/^How often/).getAttribute('aria-describedby')!)!.textContent).not.toContain('Also read')
+  })
+
   it('changes a medicine on its own form; why is optional', async () => {
     await openReading(true)
     await keepAll()

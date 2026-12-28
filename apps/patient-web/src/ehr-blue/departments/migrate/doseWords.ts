@@ -68,10 +68,10 @@ const KNOWN = ([
 ] as ReadonlyArray<readonly [Kind, string, string | ((found: RegExpExecArray) => string)]>)
   .map(([kind, written, key]) => [kind, new RegExp(`(?:${written})${ENDS}`, 'iuy'), key] as const)
 
-/** Words that say nothing of the amount or how often, wherever they stand: joining words, the route, the form, a stop. */
+/** Words that say nothing of the amount or how often, wherever they stand: joining words, the route, the form, food, a stop. */
 const HARMLESS = new Set(('a an the and of by in into under - – — mouth oral orally po iv im sc vein muscle skin intravenous intravenously'
   + ' intramuscular intramuscularly subcutaneous subcutaneously injection injected infusion rectally topically tablet tablets tab tabs capsule'
-  + ` capsules cap caps cream ointment gel syrup suspension solution inhaler stop stopped ${PAPER_MARK}`).split(/ (?!on paper|paper)/))
+  + ` capsules cap caps cream ointment gel syrup suspension solution inhaler with food meal meals stop stopped ${PAPER_MARK}`).split(/ (?!on paper|paper)/))
 
 function numberOf(written: string): number {
   const text = written.toLowerCase().trim()
@@ -145,7 +145,7 @@ const same = (these: readonly string[], those: readonly string[]) => these.lengt
 interface Dose {
   readonly line: string
   /** `other`: the line has its own words for the same thing, so this may be another amount or time. */
-  readonly also: ReadonlyArray<{ readonly text: string; readonly other: boolean }>
+  readonly also: ReadonlyArray<{ readonly own: 'amount' | 'often'; readonly text: string; readonly other: boolean }>
 }
 
 /**
@@ -155,7 +155,7 @@ interface Dose {
 export function doseOf(line: string, name: string, strength: string, frequency: string): Dose {
   const nameAt = name ? line.toLowerCase().indexOf(name.toLowerCase()) : -1
   const inName = (part: Part) => nameAt >= 0 && part.at >= nameAt && part.end <= nameAt + name.length
-  const fields = [{ own: 'amount', text: strength }, { own: 'often', text: frequency }].filter(field => field.text)
+  const fields = ([{ own: 'amount', text: strength }, { own: 'often', text: frequency }] as const).filter(field => field.text)
     .map(field => ({ ...field, parts: partsOf(field.text) }))
   const read = fields.flatMap(field => field.parts)
   const has = (parts: readonly Part[], { kind, key }: Part) => parts.some(part => part.kind === kind && part.key === key)
@@ -176,7 +176,7 @@ export function doseOf(line: string, name: string, strength: string, frequency: 
     const said = parts.length > 0 && parts.every(part => part.kind === 'amount' || part.kind === 'often' ? agrees(part.kind) : has(says, part))
     if (said && !unsure) continue
     if (!unsure && !all.some(part => part.kind === own || parts.some(({ kind }) => kind !== 'word' && kind === part.kind))) added.push(text)
-    else also.push({ text, other: all.some(part => part.kind === own && !inName(part)) })
+    else also.push({ own, text, other: all.some(part => part.kind === own && !inName(part)) })
   }
   return { line: [line, ...added].filter(Boolean).join(' '), also }
 }

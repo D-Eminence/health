@@ -181,6 +181,16 @@ export function alsoRead(item: PaperItem): string {
 }
 
 /**
+ * The reading's own words for a medicine, where they have another amount or how often than its field starts from
+ * ("Metformin 850 mg twice a day" beside "500mg"), or may have; else ''. Shown under that field's box, whose own value says nothing of it.
+ */
+export function otherWords(item: PaperItem, field: keyof MedicineFields): string {
+  const own = field === 'strength' ? 'amount' : field === 'frequency' ? 'often' : null
+  const { line, also } = medicineDose(item)
+  return also.some(one => one.other && one.own === own) ? line : ''
+}
+
+/**
  * An item's reading as one line of plain words, the value staff keep or change: the name with what matters most for
  * its kind ("Amlodipine 5 mg once a day", "Haemoglobin 11.2 g/dL"). A medicine says its amount and how often once
  * (doseWords.ts), and that it may not be current; a lab result says its result once.

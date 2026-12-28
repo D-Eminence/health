@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { itemLine, parsePaperReading, type PaperReading } from '../../../../ehr-blue/departments/migrate/paperReading'
 import {
-  alsoRead, CANDIDATE_TYPES, MAX_MEDICINES, NOTE_TITLE, REPORT_DATE_FIELD, NOTE_TYPE, buildRejection, buildValidation, initialDecisions, itemCardId, itemResultId, itemTestId, itemTextId,
+  alsoRead, otherWords, CANDIDATE_TYPES, MAX_MEDICINES, NOTE_TITLE, REPORT_DATE_FIELD, NOTE_TYPE, buildRejection, buildValidation, initialDecisions, itemCardId, itemResultId, itemTestId, itemTextId,
   keptItemsGo, keptMedicines, keptText, labFlag, offeredDomains, readingLine, reviewItems, notSavedLines, validationProblems, visitsForNote, type Decisions, type ReviewChoices, type SaveAs,
 } from '../../../../ehr-blue/departments/migrate/reviewPayload'
 import type { OcrValidationInput } from '../../../../staff/api'
@@ -640,7 +640,7 @@ describe('a medicine’s line says each amount, and how often, once', () => {
   it.each([
     // The line has its own amount, or how often: what else was read is said beside the box, never left in it.
     ['Metformin 850 mg twice a day', '500mg', 'bd', 'Metformin 850 mg twice a day', '500mg'],
-    ['Metformin 500 mg by mouth twice a day with food', '500mg', 'bd', 'Metformin 500 mg by mouth twice a day with food', '500mg, bd'],
+    ['Metformin 500 mg by mouth twice a day as told on INR', '500mg', 'bd', 'Metformin 500 mg by mouth twice a day as told on INR', '500mg, bd'],
     // It has none: what was read stays in the box, so changing another word never loses it.
     ['Metformin once a day as told on INR', '5mg', 'od', 'Metformin once a day as told on INR (also read: 5mg)', 'od'],
     ['Metformin 500 mg twice a day', '500mg', 'bd', 'Metformin 500 mg twice a day', ''],
@@ -648,6 +648,25 @@ describe('a medicine’s line says each amount, and how often, once', () => {
     const paper = read(plain, strength, frequency)
     expect(initialDecisions(reviewItems(paper))[METFORMIN]!.text).toBe(start)
     expect(alsoRead(paper.items.find(item => item.id === METFORMIN)!)).toBe(also)
+  })
+
+  it.each([
+    // Food says nothing of the amount or how often, so a line that agrees is not said twice.
+    ['Metformin 500 mg twice a day with food', '500mg', 'bd', ''], ['Metformin 500 mg twice a day with meals', '500mg', 'bd', ''],
+    ['Metformin 850 mg twice a day with food', '500mg', 'bd', '500mg'], ['Metformin 500 mg with food', '500mg', 'bd', ''],
+    // These do, or may: said apart.
+    ['Metformin 500 mg with each meal', '500mg', 'bd', '500mg'], ['Metformin 500 mg twice a day without food', '500mg', 'bd', '500mg, bd'],
+    ['Metformin 500 mg twice a day', '500mg', 'bd with food', 'bd with food'], ['Metformin 500 mg twice a day after food', '500mg', 'bd', 'bd'],
+  ])('with food: “%s” (%s, %s)', (plain, strength, frequency, also) => {
+    expect(alsoRead(read(plain, strength, frequency).items.find(item => item.id === METFORMIN)!)).toBe(also)
+  })
+
+  it.each([
+    ['Metformin 850 mg twice a day', '500mg', 'bd', true, false], ['Metformin 500 mg once a day', '500mg', 'bd', false, true],
+    ['Metformin 500 mg twice a day', '500mg', 'bd', false, false], ['Metformin', '500mg', 'bd', false, false],
+  ])('the medicine form says the reading’s other words beside the field they differ from: “%s” (%s, %s)', (plain, strength, frequency, amount, often) => {
+    const item = read(plain, strength, frequency).items.find(entry => entry.id === METFORMIN)!
+    expect([otherWords(item, 'name'), otherWords(item, 'strength'), otherWords(item, 'frequency')]).toEqual(['', amount ? plain : '', often ? plain : ''])
   })
 
   it('a corrected amount is the only one saved, also after a word the check does not know', () => {

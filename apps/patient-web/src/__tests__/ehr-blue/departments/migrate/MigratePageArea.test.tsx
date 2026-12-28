@@ -357,6 +357,8 @@ describe('the page area beside each item', () => {
     api.documentDownload.mockResolvedValue(signed('image/png'))
     await openReading(handwrittenPage())
     expect(await card('it-00000000000000a3').findByText('Handwritten')).toBeTruthy()
+    // Its picture comes after the word: waited for, so it is not counted in the next test.
+    await waitFor(() => expect(drawn.length).toBeGreaterThan(0))
   })
 
   it.each([['its eXIf', { before: chunk('eXIf', exif(6)) }], ['an eXIf after the picture data', { after: chunk('eXIf', exif(3)) }]])(
