@@ -16,6 +16,25 @@ export function exif(orientation: number, order: 'II' | 'MM' = 'MM'): number[] {
   return [...text(order), ...n16(42), ...n32(8), ...n16(1), ...n16(0x0112), ...n16(3), ...n32(1), ...n16(orientation), 0, 0, ...n32(0)]
 }
 
+/**
+ * An EXIF of several directories: the first, the Exif directory it points to (0x8769) and the one chained after it, each
+ * naming an orientation or, given null, none. One left out is not there.
+ */
+export function exifIn({ first = null, exifDirectory, next }: {
+  readonly first?: number | null; readonly exifDirectory?: number | null; readonly next?: number | null
+}, order: 'II' | 'MM' = 'MM'): number[] {
+  const n16 = (value: number) => order === 'II' ? [value & 0xff, value >> 8] : [value >> 8, value & 0xff]
+  const n32 = (value: number) => order === 'II' ? [...n16(value), 0, 0] : [0, 0, ...n16(value)]
+  const named = (orientation: number | null) => orientation === null ? [] : [[...n16(0x0112), ...n16(3), ...n32(1), ...n16(orientation), 0, 0]]
+  const directory = (entries: number[][], after: number) => [...n16(entries.length), ...entries.flat(), ...n32(after)]
+  const firstEntries = named(first).length + (exifDirectory === undefined ? 0 : 1)
+  const exifAt = 8 + 2 + 12 * firstEntries + 4
+  const exifBytes = exifDirectory === undefined ? [] : directory(named(exifDirectory), 0)
+  const pointer = exifDirectory === undefined ? [] : [[...n16(0x8769), ...n16(4), ...n32(1), ...n32(exifAt)]]
+  return [...text(order), ...n16(42), ...n32(8), ...directory([...named(first), ...pointer], next === undefined ? 0 : exifAt + exifBytes.length),
+    ...exifBytes, ...(next === undefined ? [] : directory(named(next), 0))]
+}
+
 export function pngPage(width = 1000, height = 1400, chunks: { before?: readonly number[]; after?: readonly number[] } = {}): Uint8Array<ArrayBuffer> {
   return Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...chunk('IHDR', [...u32(width), ...u32(height), 1, 0, 0, 0, 0]),
     ...(chunks.before ?? []), ...chunk('IDAT', [...deflateSync(new Uint8Array((Math.ceil(width / 8) + 1) * height).fill(0xff))]),

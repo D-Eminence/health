@@ -28,7 +28,8 @@ vi.mock('../../../../staff/api', () => ({ staffApi: api,
   isAllowedPatientLookup: (lookup: { authorization: { decision: string }; patient?: object }) => lookup.authorization.decision === 'allow' && !!lookup.patient }))
 vi.mock('../../../../staff/env', () => ({ getEnvironment: () => ({ name: 'test', apiBaseUrl: 'https://gateway.example.test' }) }))
 const staffSession = vi.hoisted(() => ({ generation: 1 }))
-vi.mock('../../../../staff/session', () => ({ staffSessionGeneration: () => staffSession.generation, untilStaffSessionReady: async () => {} }))
+vi.mock('../../../../staff/session', () => ({ staffSessionGeneration: () => staffSession.generation, untilStaffSessionReady: async () => {},
+  staffSessionReadyOrAwayFor: () => true, nextStaffSessionChange: async () => {} }))
 vi.mock('../../../../staff/App', async () => {
   const { fakeFacility, staffContext } = await import('../harness')
   return {
@@ -151,7 +152,7 @@ describe('the page area beside each item', () => {
     await press(open)
     // Pressing it asks as "Open file" does anywhere else, with nothing that says the check asked: a document downloaded.
     expect(api.documentDownload.mock.calls).toEqual([['98d00002-0000-4000-8000-000000000001', DOCUMENT, { view: 'page' }],
-      ['98d00002-0000-4000-8000-000000000001', DOCUMENT]])
+      ['98d00002-0000-4000-8000-000000000001', DOCUMENT, { opening: expect.any(AbortSignal) }]])
     expect(opened).toHaveBeenCalledWith('', '_blank')
     expect(tab.opener).toBeNull()
     expect(tab.location.replace).toHaveBeenCalledWith(`${signed('application/pdf').url}#page=2`)

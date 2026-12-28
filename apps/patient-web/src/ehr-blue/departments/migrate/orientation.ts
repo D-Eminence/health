@@ -13,9 +13,17 @@ export const letters = (bytes: Uint8Array, from: number, to: number) => {
 }
 
 const ORIENTATION_TAG = 0x0112
-const SHORT = 3
+/** Where an EXIF's first directory says its Exif directory is. Browsers read an orientation there too. */
+const EXIF_DIRECTORY_TAG = 0x8769
+const SHORT = 3, LONG = 4
+/** A camera writes three or four directories. More than these are not read, so the page is not known to be upright. */
+const MOST_DIRECTORIES = 8
 
-/** Whether the EXIF (a TIFF) from `from` up to `to` says no orientation, or 1. False when it can't be read for certain. */
+/**
+ * Whether the EXIF (a TIFF) from `from` up to `to` says no orientation, or 1, in every directory a browser may read: the
+ * first, the Exif directory and those chained after them (a preview's own among them: a page whose preview is turned is
+ * in doubt). False when any of it can't be read for certain.
+ */
 export function exifIsUpright(bytes: Uint8Array, from: number, to: number): boolean {
   const size = to - from
   if (size < 8) return false
@@ -24,14 +32,21 @@ export function exifIsUpright(bytes: Uint8Array, from: number, to: number): bool
   const view = new DataView(bytes.buffer, bytes.byteOffset + from, size)
   const little = order === 'II'
   if (view.getUint16(2, little) !== 42) return false
-  const first = view.getUint32(4, little)
-  if (first < 8 || first + 2 > size) return false
-  const count = view.getUint16(first, little)
-  if (first + 2 + 12 * count > size) return false
-  for (let index = 0; index < count; index += 1) {
-    const entry = first + 2 + 12 * index
-    if (view.getUint16(entry, little) !== ORIENTATION_TAG) continue
-    if (view.getUint16(entry + 2, little) !== SHORT || view.getUint32(entry + 4, little) !== 1 || view.getUint16(entry + 8, little) !== 1) return false
+  // The set grows as it is read: each directory once, however they point to one another.
+  const directories = new Set([view.getUint32(4, little)])
+  for (const directory of directories) {
+    if (directories.size > MOST_DIRECTORIES || directory < 8 || directory + 2 > size) return false
+    const count = view.getUint16(directory, little)
+    const next = directory + 2 + 12 * count
+    if (next + 4 > size) return false
+    for (let entry = directory + 2; entry < next; entry += 12) {
+      const tag = view.getUint16(entry, little)
+      if (tag !== ORIENTATION_TAG && tag !== EXIF_DIRECTORY_TAG) continue
+      if (view.getUint16(entry + 2, little) !== (tag === ORIENTATION_TAG ? SHORT : LONG) || view.getUint32(entry + 4, little) !== 1) return false
+      if (tag === EXIF_DIRECTORY_TAG) directories.add(view.getUint32(entry + 8, little))
+      else if (view.getUint16(entry + 8, little) !== 1) return false
+    }
+    if (view.getUint32(next, little) !== 0) directories.add(view.getUint32(next, little))
   }
   return true
 }

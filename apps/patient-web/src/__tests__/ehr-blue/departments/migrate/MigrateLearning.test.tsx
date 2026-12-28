@@ -122,6 +122,23 @@ describe('Migrate learning, dormant', () => {
     }
   })
 
+  it('without the flag, a medicine’s Change starts with one amount, so correcting it leaves no other', async () => {
+    const payload = paperReading()
+    payload.items = payload.items.map(item => item.id === METFORMIN ? { ...item, asWritten: 'Metformin 500mg bd', plain: 'Metformin 500 mg by mouth twice a day',
+      fields: { ...item.fields, strength: '500mg', frequency: 'bd' } } : item) as typeof payload.items
+    await openReading(false, payload)
+    await keepAll()
+    expect(within(card(METFORMIN)).getByText('Keep saves: Metformin 500 mg by mouth twice a day')).toBeTruthy()
+    await press(within(card(METFORMIN)).getByRole('button', { name: 'Change' }))
+    const box = screen.getByLabelText('What the paper says') as HTMLInputElement
+    expect(box.value).toBe('Metformin 500 mg by mouth twice a day')
+    fireEvent.change(box, { target: { value: box.value.replace('500 mg', '850 mg') } })
+    await save()
+    await waitFor(() => expect(api.validateOcrJob).toHaveBeenCalled())
+    const sent = api.validateOcrJob.mock.calls[0]![2] as { acceptedFields: { items: Array<{ itemId: string; reading: string }> } }
+    expect(sent.acceptedFields.items.find(item => item.itemId === METFORMIN)!.reading).toBe('Metformin 850 mg by mouth twice a day')
+  })
+
   it('without the flag, Reject reading is its reason alone', async () => {
     await openReading(false)
     const details = document.getElementById('ocr-details') as HTMLDetailsElement

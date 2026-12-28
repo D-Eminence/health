@@ -1,4 +1,5 @@
 import type { OcrCandidateType, OcrTargetDomain, OcrValidationInput } from '../../../staff/api'
+import { withDose, withoutRepeats } from './doseWords'
 import {
   MAX_MISSED_ITEMS, MAX_REMOVED_ITEMS, isCode, REJECTION_REASONS, type ChangeReason, type FieldClass, type RejectionReason, type RemovalReason,
   type ReviewSignals,
@@ -134,20 +135,19 @@ export function labResult(item: PaperItem): string {
 
 /** An item's name as saved: the plain reading, or what is written, each with no reader's marks. */
 export function itemName(item: PaperItem): string {
-  return clean(item.plain) || itemHeadlineText(item)
+  const name = clean(item.plain) || itemHeadlineText(item)
+  return item.kind === 'medicine' ? withoutRepeats(name) : name
 }
 
-/**
- * What Keep saves for an item, as the check shows it: a lab result's test and result as they go to past lab results,
- * any other item's readingLine.
- */
+/** What Keep saves for an item, as the check shows it: its readingLine. */
 export function keptText(item: PaperItem): string {
-  return item.kind === 'lab_result' ? `${labTest(item)} ${labResult(item)}` : readingLine(item)
+  return readingLine(item)
 }
 
 /**
  * An item's reading as one line of plain words, the value staff keep or change: the name with what matters most for
- * its kind ("Amlodipine 5 mg once a day", "Haemoglobin 11.2 g/dL"). A medicine that may not be current says so.
+ * its kind ("Amlodipine 5 mg once a day", "Haemoglobin 11.2 g/dL"). A medicine says its amount and how often once
+ * (doseWords.ts), and that it may not be current; a lab result is its test and result as they go to past lab results.
  */
 export function readingLine(item: PaperItem): string {
   const f = item.fields
@@ -155,10 +155,10 @@ export function readingLine(item: PaperItem): string {
   const notActive = itemNotActive(item)
   switch (item.kind) {
     case 'medicine': {
-      const line = words(name, f.strength, f.frequency)
+      const line = withDose(name, clean(f.name), clean(f.strength), clean(f.frequency))
       return line + keptStatus(item, line)
     }
-    case 'lab_result': return words(name, f.value, f.unit)
+    case 'lab_result': return `${labTest(item)} ${labResult(item)}`
     case 'diagnosis': return name + (notActive ? ` (${notActive.toLowerCase()})` : '')
     default: return name
   }

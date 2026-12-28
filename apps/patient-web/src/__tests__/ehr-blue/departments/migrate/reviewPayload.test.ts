@@ -601,6 +601,140 @@ describe('what Keep saves', () => {
   })
 })
 
+/** The reader's plain line may already say the amount and how often, in its own words; its fields say them as written. */
+describe('a medicine’s line says each amount, and how often, once', () => {
+  const read = (plain: string, strength: string | null, frequency: string | null, over: Record<string, unknown> = {}) => {
+    const payload = paperReading()
+    payload.items = payload.items.map(item => item.id === METFORMIN ? { ...item, asWritten: 'Metformin 500mg bd', plain,
+      fields: { ...item.fields, strength, frequency, ...over } } : item) as typeof payload.items
+    return parsePaperReading(payload) as PaperReading
+  }
+  const line = (...parts: Parameters<typeof read>) => readingLine(read(...parts).items.find(item => item.id === METFORMIN)!)
+
+  it('Change starts from the line with one amount, so a corrected amount is the only one saved, wherever it is saved', () => {
+    const paper = read('Metformin 500 mg by mouth twice a day', '500mg', 'bd')
+    const start = initialDecisions(reviewItems(paper))[METFORMIN]!.text
+    expect(start).toBe('Metformin 500 mg by mouth twice a day')
+    const decisions = { ...keepAll(paper), [METFORMIN]: { choice: 'change' as const, text: start.replace('500 mg', '850 mg') } }
+    const save = (saveAs: SaveAs) => built(buildValidation({ ...choices(saveAs, { encounterId: VISIT }), reading: paper, decisions }))
+    const right = 'Metformin 850 mg by mouth twice a day'
+    const note = save('EHR'), past = save('PHARMACY')
+    expect(note.acceptedFields.content).toContain(`- ${right} (page 1)`)
+    expect((note.acceptedFields.items as Array<{ itemId: string; reading: string }>).find(item => item.itemId === METFORMIN)!.reading).toBe(right)
+    expect(note.corrections).toEqual([{ itemId: METFORMIN, kind: 'medicine', page: 1, field: 'reading', oldValue: start, newValue: right }])
+    const medicine = (past.acceptedFields.medications as Array<Record<string, string>>).find(entry => entry.itemId === METFORMIN)!
+    expect(medicine).toMatchObject({ medicationText: right })
+    expect(medicine).not.toHaveProperty('strengthText')
+    // Only the line as it is on the paper still says 500.
+    for (const saved of [note.acceptedFields.content, medicine.medicationText]) expect(saved).not.toContain('500')
+  })
+
+  it('what Keep saves is the same line, shown and saved', () => {
+    const paper = read('Metformin 850 mg twice a day', '500mg', 'bd')
+    const kept = built(buildValidation({ ...choices('EHR', { encounterId: VISIT }), reading: paper, decisions: keepAll(paper) }))
+    const shown = keptText(paper.items.find(item => item.id === METFORMIN)!)
+    expect(shown).toBe('Metformin 850 mg twice a day (also read: 500mg)')
+    expect(kept.acceptedFields.content).toContain(`- ${shown} (page 1)`)
+    expect(initialDecisions(reviewItems(paper))[METFORMIN]!.text).toBe(shown)
+  })
+
+  it.each([
+    ['Metformin 500 mg by mouth twice a day', '500 mg', 'twice a day'],
+    ['Metformin 500mg bd', '500mg', 'BD'],
+    ['Metformin 500 milligrams two times daily', '500mg', 'b.d.'],
+    ['Metformin 1 g three times a day', '1000mg', 'tid'],
+    ['Metformin 1,000 mg 3 times a day', '1000 mg', 'tds'],
+    ['Metformin 100 micrograms once a day', '100mcg', 'od'],
+    ['Metformin 0.5 mg every day', '0.50mg', 'daily'],
+    ['Metformin 2 tablets four times a day', '2 tabs', 'qds'],
+    ['Metformin two tablets at night when needed', '2 tabs', 'nocte prn'],
+    ['Metformin 500 mg every 8 hours', '500mg', '8hrly'],
+    ['Metformin 500 mg 8-hourly', '500mg', 'q8h'],
+    ['Metformin 80/480 mg twice a day', '80mg/480mg', 'bd'],
+    ['Metformin 125 mg per 5 ml twice a day', '125mg/5ml', 'bd'],
+    ['Metformin 125 mg/5 ml twice a day', '125mg', 'bd'],
+    ['Metformin 1.5 tablets twice a day', '1½ tabs', 'bd'],
+    ['Metformin 10 mg/ml, 2 ml twice a day', '10mg/ml', '2 ml bd'],
+    ['Metformin 1-0-1', null, '1-0-1'],
+    ['Metformin 5 to 10 mg in the morning', '5-10mg', 'mane'],
+    ['Metformin 500 mg every other day', '500mg', 'alternate days'],
+    ['Metformin 500 mg twice a day after food', '500', 'bd pc'],
+    ['Metformin 10 units once a week', '10 IU', 'weekly'],
+    ['Metformin 500 mg twice a day with breakfast', '500mg', 'with breakfast'],
+  ])('adds nothing when “%s” already says %s and %s', (plain, strength, frequency) => {
+    expect(line(plain, strength, frequency)).toBe(plain)
+  })
+
+  it.each([
+    ['Metformin', '500mg', 'bd', 'Metformin 500mg bd'],
+    ['Metformin by mouth twice a day', '500mg', 'bd', 'Metformin by mouth twice a day 500mg'],
+    ['Metformin 500 mg by mouth', '500mg', 'bd', 'Metformin 500 mg by mouth bd'],
+    ['Metformin for 5 days', '5', null, 'Metformin for 5 days 5'],
+    ['Metformin', '500mg XR', null, 'Metformin 500mg XR'],
+  ])('adds what “%s” does not say: %s, %s', (plain, strength, frequency, expected) => {
+    expect(line(plain, strength, frequency)).toBe(expected)
+  })
+
+  it.each([
+    ['Metformin 850 mg twice a day', '500mg', 'bd', '500mg'],
+    ['Metformin 500 mg once a day', '500mg', 'tds', 'tds'],
+    ['Metformin 850 mg once a day', '500mg', 'tds', '500mg, tds'],
+    // The same number is not the same amount.
+    ['Metformin 5 ml twice a day', '5mg', 'bd', '5mg'],
+    ['Metformin 5 mg twice a day', '0.5mg', 'bd', '0.5mg'],
+    ['Metformin 500 mg twice a day', '500mcg', 'bd', '500mcg'],
+    ['Metformin 500 twice a day', '500mg', 'bd', '500mg'],
+    ['Metformin 20/120 mg twice a day', '80/480mg', 'bd', '80/480mg'],
+    ['Metformin 80/480 mg twice a day', '480mg', 'bd', '480mg'],
+    ['Metformin 1/2 tablet twice a day', '2 tabs', 'bd', '2 tabs'],
+    ['Metformin 1 tablet twice a day', '1½ tabs', 'bd', '1½ tabs'],
+    ['Metformin 1 tablet twice a day', '1⅓ tabs', 'bd', '⅓ tabs'],
+    ['Metformin 1.2.3 mg twice a day', '3.2.1 mg', 'bd', '3.2.1 mg'],
+    ['Metformin 500 mg twice a day', '5OOmg', 'bd', '5OOmg'],
+    ['Metformin 10 mg twice a day', '5-10mg', 'bd', '5-10mg'],
+    // The volume a syrup's strength is given in is not the amount taken.
+    ['Metformin 125 mg/5 ml twice a day', '5ml', 'bd', '5ml'],
+    // One of two amounts, or a word that matters, is said on its own.
+    ['Metformin 5 mg twice a day', '5 mg, 2 tablets', 'bd', '2 tablets'],
+    ['Metformin 500 mg twice a day', '500mg XR', 'bd', 'XR'],
+    ['Metformin 500 mg twice daily', '500mg', 'daily', 'daily'],
+    ['Metformin 500 mg once a day', '500mg', 'once', 'once'],
+    ['Metformin 500 mg every 12 hours', '500mg', '2 hrly', '2 hrly'],
+  ])('never hides what “%s” does not say, or says otherwise: %s, %s', (plain, strength, frequency, also) => {
+    expect(line(plain, strength, frequency)).toBe(`${plain} (also read: ${also})`)
+  })
+
+  it('leaves out the reader’s own note of the same thing in other words, and no other bracket', () => {
+    expect(line('Metformin 500mg bd (twice a day)', '500mg', 'bd')).toBe('Metformin 500mg bd')
+    expect(line('Metformin (Glucophage) 500mg (with food) bd (three times a day)', '500mg', 'bd')).toBe('Metformin (Glucophage) 500mg (with food) bd (three times a day)')
+    // A number alone may be how many to give out.
+    expect(line('Metformin 20 mg bd (20)', '20mg', 'bd')).toBe('Metformin 20 mg bd (20)')
+  })
+
+  it('says the paper’s own words when two amounts, or their times, are the other way round', () => {
+    expect(line('Metformin 10 mg in the morning, 5 mg at night', '5mg, 10mg', null)).toBe('Metformin 10 mg in the morning, 5 mg at night (also read: 5mg, 10mg)')
+    expect(line('Metformin 10 mg in the morning, 5 mg at night', '10mg, 5mg', 'nocte, mane')).toBe('Metformin 10 mg in the morning, 5 mg at night (also read: nocte, mane)')
+    expect(line('Metformin 10 mg in the morning, 5 mg at night', null, '5mg mane 10mg nocte')).toBe('Metformin 10 mg in the morning, 5 mg at night (also read: 5mg mane 10mg nocte)')
+    expect(line('Metformin 10 mg in the morning, 5 mg at night', '10mg, 5mg', 'mane, nocte')).toBe('Metformin 10 mg in the morning, 5 mg at night')
+    // One amount: the order of how often says nothing.
+    expect(line('Metformin 5 mg twice a day as needed', '5mg', 'prn bd')).toBe('Metformin 5 mg twice a day as needed')
+  })
+
+  it('does not take a number in the medicine’s name for its amount, and keeps its status last', () => {
+    expect(line('Testamol 5 once a day', '5', 'od', { name: 'Testamol 5' })).toBe('Testamol 5 once a day 5')
+    expect(line('Metformin 850 mg twice a day', '500mg', 'bd', { status: 'stopped' })).toBe('Metformin 850 mg twice a day (also read: 500mg) (stopped)')
+  })
+
+  it('a lab result’s value is saved once too, as it is shown', () => {
+    const payload = paperReading()
+    payload.items = payload.items.map(item => item.id === HAEMOGLOBIN ? { ...item, plain: 'Haemoglobin 11.2 g/dL' } : item) as typeof payload.items
+    const paper = parsePaperReading(payload) as PaperReading
+    const note = built(buildValidation({ ...choices('EHR', { encounterId: VISIT }), reading: paper, decisions: keepAll(paper) }))
+    expect(keptText(paper.items.find(item => item.id === HAEMOGLOBIN)!)).toBe('Haemoglobin 11.2 g/dL')
+    expect(note.acceptedFields.content).toContain('- Haemoglobin 11.2 g/dL (page 2)')
+  })
+})
+
 describe('a hard handwritten page: Keep saves the clean reading, with no reader\'s "?"', () => {
   const payload = hardHandwrittenPage()
   const hard = parsePaperReading(payload) as PaperReading

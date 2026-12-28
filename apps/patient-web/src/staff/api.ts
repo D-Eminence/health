@@ -12,7 +12,7 @@ import { createRegisteredBrowserClient } from '@hid/api'
 import { getEnvironment } from './env'
 import {
   assertStaffSessionFacility, endsStaffSession, nextStaffSessionChange, noteStaffSessionRefusal, refusedAsPatient, reportStaffSessionEnded,
-  reportStaffSessionRead, staffMfaRequired, staffSessionActor, staffSessionGeneration, staffSessionReadyFor, staffSessionSignal,
+  reportStaffSessionRead, staffMfaRequired, staffSessionActor, staffSessionGeneration, staffSessionReadyFor, staffSessionReadyOrAwayFor, staffSessionSignal,
   untilStaffSessionReady,
 } from './session'
 import { inRefreshTurn, refreshInTurn, signOutInTurn } from '../sessionRefreshTurn'
@@ -2090,9 +2090,10 @@ function eitherAborted(first: AbortSignal | undefined, second: AbortSignal): Abo
  * still refused with 401 after the client's refresh is reported, naming that
  * session; the provider then asks the server whether it really ended. Sign-in
  * and the session, refresh, sign-out and facility calls under /api/v1/auth/ are
- * left to their callers, which know what a 401 there means.
+ * left to their callers, which know what a 401 there means. `readyFor` says when
+ * the session is ready for a request; only `openingClient` asks it another way.
  */
-function reportingSessionEnd(inner: ApiClient): ApiClient {
+function reportingSessionEnd(inner: ApiClient, readyFor = staffSessionReadyFor): ApiClient {
   const outer: ApiClient = {
     baseUrl: inner.baseUrl,
     async request<T>(spec: RequestSpec): Promise<T> {
@@ -2102,7 +2103,7 @@ function reportingSessionEnd(inner: ApiClient): ApiClient {
       // the session is being checked, could not be confirmed, or the page is away
       // waits, and is never sent if that session ends. Readiness is read again, as
       // it leaves, after every wait. Calls under /api/v1/auth/ are what settles it.
-      if (protectedCall) while (!staffSessionReadyFor(sentIn)) await nextStaffSessionChange()
+      if (protectedCall) while (!readyFor(sentIn)) await nextStaffSessionChange()
       const own: RequestSpec = {
         ...spec,
         // A request whose session has since ended, or sent while none is in use (the
@@ -2121,7 +2122,8 @@ function reportingSessionEnd(inner: ApiClient): ApiClient {
           // being checked, could not be confirmed, or the page is away; nor for a
           // facility found gone meanwhile (see setStaffSessionFacilities).
           beforeAttempt: async () => {
-            await spec.beforeAttempt?.(); await untilStaffSessionReady(sentIn)
+            await spec.beforeAttempt?.()
+            while (!readyFor(sentIn)) await nextStaffSessionChange()
             assertStaffSessionFacility(spec.headers)
           },
         } : {}),
@@ -2143,6 +2145,13 @@ function reportingSessionEnd(inner: ApiClient): ApiClient {
 }
 
 const client = createRegisteredBrowserClient(reportingSessionEnd(transport), 'staff-web')
+
+/**
+ * For the link of a file the person pressed to open in a new tab (documentDownload's `opening`), which hides this page:
+ * its request, its retries and its repeat after a refresh go on while the page is away. Everything else about the session
+ * holds as for any request: it waits while the session is in doubt, and is cancelled once it ends.
+ */
+const openingClient = createRegisteredBrowserClient(reportingSessionEnd(transport, staffSessionReadyOrAwayFor), 'staff-web')
 
 let refreshing: Promise<StaffSession> | null = null
 
@@ -3139,10 +3148,13 @@ export const staffApi = {
   // an outcome of its own (documentSource.ts), which every caller says in its own sentence. Any other refusal is thrown.
   // `view: 'page'` is for a page the review screen shows by itself, with nothing pressed: the backend keeps it in the audit
   // event's details, and the audit page then says the page was viewed. A backend that doesn't know it ignores it.
-  async documentDownload(facilityId: string, documentId: string, asked: { readonly view?: 'page' } = {}): Promise<DocumentDownload> {
+  // `opening` is for a file whose tab the press opened already, hiding this page (openingClient); its signal gives it up.
+  async documentDownload(facilityId: string, documentId: string,
+    asked: { readonly view?: 'page'; readonly opening?: AbortSignal } = {}): Promise<DocumentDownload> {
     try {
-      return await client.get<DocumentLink>(`/api/v1/ehr/documents/${encodeURIComponent(documentId)}/download`,
-        { ...(asked.view ? { query: { view: asked.view } } : {}), headers: facilityHeaders(facilityId) })
+      return await (asked.opening ? openingClient : client).get<DocumentLink>(`/api/v1/ehr/documents/${encodeURIComponent(documentId)}/download`,
+        { ...(asked.view ? { query: { view: asked.view } } : {}), ...(asked.opening ? { signal: asked.opening, dedupe: false } : {}),
+          headers: facilityHeaders(facilityId) })
     } catch (caught) {
       if (isSourceDeletedRefusal(caught)) return SOURCE_DELETED
       throw caught

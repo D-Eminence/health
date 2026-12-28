@@ -8,7 +8,7 @@ import { exifIsUpright, letters, xmpIsUpright } from './orientation'
  * not known. Nothing is decoded.
  *
  * What comes after the picture's end marker is not its own (phones put a second picture or their own notes there), so it
- * is not read. The orientation of the small preview inside an EXIF is the preview's, not the page's, and turns nothing.
+ * is not read.
  */
 
 const SOI = 0xd8, EOI = 0xd9, SOS = 0xda, APP1 = 0xe1, APP13 = 0xed

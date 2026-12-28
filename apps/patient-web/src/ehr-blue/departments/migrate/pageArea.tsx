@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { assertSignedStorageUrl, plainErrorText, readSignedObject } from '@hid/http'
 import { EhrButton } from '@hid/ui/ehr'
 import { staffApi } from '../../../staff/api'
 import { getEnvironment } from '../../../staff/env'
-import { staffSessionGeneration, untilStaffSessionReady } from '../../../staff/session'
+import { nextStaffSessionChange, staffSessionGeneration, staffSessionReadyOrAwayFor } from '../../../staff/session'
 import { SOURCE_DELETED_WORDS, isSourceDeleted } from '../../../documentSource'
 import type { PaperBox, PaperItem } from './paperReading'
 import { JPEG_HEAD_BYTES, jpegReader, type PictureSize } from './jpegUpright'
@@ -34,6 +34,12 @@ import { PNG_HEAD_BYTES, pngIsUpright, pngSize } from './pngUpright'
  * asks for it by itself, with view=page, so the audit page says "Viewed a document's page" (audit/auditRow.ts); it is
  * asked for once per document while the check is open, never again for another of its readings. Pressing "Open the file"
  * or "Open page N" asks again, without it, and is recorded as "Downloaded a document", as anywhere else.
+ *
+ * The tab a press opens hides the portal, whose workspace then locks (staff/App.tsx). The file still opens: its link was
+ * asked for by the press, in this session, so it is asked for, repeated after a sign-in refresh (a 401) or a server error,
+ * and used without waiting for the portal to be seen. It waits while the session is in doubt, and is never used once that
+ * session has ended or changed. A failure closes the tab, so the person is back on the portal with the reason under the
+ * button; so does an opening not done within OPEN_WAIT_MS.
  */
 
 /** How a kind of picture is read here, as its bytes arrive. */
@@ -146,6 +152,12 @@ export const PAGE_WAIT_MS = 6_000
 /** The longest an area waits for the rest of its picture, once its size is known; then it says it can't be shown. */
 export const PICTURE_WAIT_MS = 60_000
 
+/**
+ * The longest a new tab waits for its file, whatever holds it up; then it closes. Well within the minute a page may be
+ * away before its session is asked about again (staff/App.tsx).
+ */
+export const OPEN_WAIT_MS = 30_000
+
 /** What the check says, once, about the page: null when the areas show beside the items. */
 export const PAGE_FAILED_WORDS = 'The page couldn’t be shown here. Compare each item with the paper.'
 export const PAGE_DELETED_WORDS = `${SOURCE_DELETED_WORDS}. Compare each item with the paper.`
@@ -154,14 +166,19 @@ export const PAGE_LOADING_WORDS = 'Loading the page…'
 export const AREA_UNUSABLE_WORDS = 'Can’t be shown here'
 /** Under the button when the browser stops the new tab, before anything is asked for. */
 export const TAB_BLOCKED_WORDS = 'Your browser stopped the new tab. Allow pop-ups for this site, then try again.'
+/** Under the button when the file took longer than OPEN_WAIT_MS. */
+export const OPEN_LATE_WORDS = 'The page took too long to open. Try again.'
 /** For an item the reader placed on no part of its page. */
 export const NO_POSITION_WORDS = 'The reader couldn’t say where on the page.'
 /** Said under each area: the area is a guide to where to look on the paper, not the record. */
 export const AREA_HINT = 'Where this was read on the page.'
 
-/** A fresh signed link to the document, or null when its source was deleted after 7 days. `view` marks one nobody pressed for. */
-async function documentLink(facilityId: string, documentId: string, ...asked: [] | [{ readonly view: 'page' }]): Promise<URL | null> {
-  const result = await staffApi.documentDownload(facilityId, documentId, ...asked)
+/**
+ * A fresh signed link to the document, or null when its source was deleted after 7 days. `view` marks one nobody pressed
+ * for; `opening`, one for the tab a press opened.
+ */
+async function documentLink(facilityId: string, documentId: string, asked: { readonly view: 'page' } | { readonly opening: AbortSignal }): Promise<URL | null> {
+  const result = await staffApi.documentDownload(facilityId, documentId, asked)
   if (isSourceDeleted(result)) return null
   return assertSignedStorageUrl(result.url, { allowLocalHttp: getEnvironment().name === 'local',
     code: 'INVALID_DOWNLOAD_URL', message: 'The page couldn’t be shown.' })
@@ -272,17 +289,27 @@ export function usePageView(facilityId: string, documentId: string | null | unde
     const leave = () => closeTab(tab)
     window.addEventListener('pagehide', leave)
     const sentIn = staffSessionGeneration()
-    try {
-      // A link lasts a minute, so each opening asks for its own.
-      const url = await documentLink(facilityId, documentId)
-      if (!url) { closeTab(tab); return `${SOURCE_DELETED_WORDS}.` }
-      await untilStaffSessionReady(sentIn)
-      if (!tab.closed) tab.location.replace(pageHref(url, page))
-      return ''
-    } catch (caught) {
-      closeTab(tab)
-      return plainErrorText(caught, 'The page couldn’t be opened.', { audience: 'facility' })
-    } finally { window.removeEventListener('pagehide', leave) }
+    const stop = new AbortController()
+    let limit: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<string>(resolve => {
+      limit = setTimeout(() => { stop.abort(); closeTab(tab); resolve(OPEN_LATE_WORDS) }, OPEN_WAIT_MS)
+    })
+    const opened = async (): Promise<string> => {
+      try {
+        // A link lasts a minute, so each opening asks for its own.
+        const url = await documentLink(facilityId, documentId, { opening: stop.signal })
+        if (!url) { closeTab(tab); return `${SOURCE_DELETED_WORDS}.` }
+        // Used only in the session it was asked for in (this throws once that ended), and not while that is in doubt.
+        while (!staffSessionReadyOrAwayFor(sentIn)) await nextStaffSessionChange()
+        if (!stop.signal.aborted && !tab.closed) tab.location.replace(pageHref(url, page))
+        return ''
+      } catch (caught) {
+        closeTab(tab)
+        return plainErrorText(caught, 'The page couldn’t be opened.', { audience: 'facility' })
+      }
+    }
+    try { return await Promise.race([opened(), late]) }
+    finally { clearTimeout(limit); window.removeEventListener('pagehide', leave) }
   }, [facilityId, documentId])
   return {
     view, open,
@@ -333,7 +360,9 @@ function OpenPage({ label, hint, nameId, onOpen }: {
   readonly label: string; readonly hint: string; readonly nameId: string; readonly onOpen: () => Promise<string>
 }) {
   const [refused, setRefused] = useState('')
-  async function open() {
+  async function open(event: MouseEvent) {
+    // The second press of a double press, when the first has opened its file already.
+    if (event.detail > 1) return
     setRefused('')
     setRefused(await onOpen())
   }

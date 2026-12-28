@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { pngIsUpright, pngSize } from '../../../../ehr-blue/departments/migrate/pngUpright'
-import { chunk, exif, pngPage, text } from './pngPages'
+import { chunk, exif, exifIn, pngPage, text } from './pngPages'
 
 /** Whether a PNG page is known to stand as it was read: its own camera orientation, wherever a program writes one. */
 describe('a PNG page known to be upright', () => {
@@ -17,6 +17,13 @@ describe('a PNG page known to be upright', () => {
       expect(pngIsUpright(pngPage(10, 10, { before: turned }))).toBe(false)
       expect(pngIsUpright(pngPage(10, 10, { after: turned }))).toBe(false)
     }
+  })
+
+  it('is not one turned in another directory of its eXIf than the first', () => {
+    const noted = (...parts: Parameters<typeof exifIn>) => pngIsUpright(pngPage(10, 10, { before: chunk('eXIf', exifIn(...parts)) }))
+    expect(noted({ first: 1, exifDirectory: 1, next: 1 })).toBe(true)
+    expect(noted({ exifDirectory: 3 })).toBe(false)
+    expect(noted({ first: 1, next: 3 })).toBe(false)
   })
 
   it('is not one whose eXIf can’t be read for certain, or that is cut short', () => {

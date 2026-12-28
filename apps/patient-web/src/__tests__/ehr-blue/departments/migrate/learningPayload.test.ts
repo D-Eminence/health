@@ -259,7 +259,7 @@ describe('Migrate learning once served', () => {
     expect(changedTo(asRead(`${word}? IV Ceftriaxone 1g bd`, '', fields), { strength: '2g' }).reading).toBe(`Ceftriaxone 2g IV bd (the paper says “${word} …”)`)
     // Kept, with a sentence that leaves the stop out.
     const kept = keptAs(asRead(`IV Ceftriaxone 1g bd - ${word}`, 'Ceftriaxone 1 g into a vein twice a day', fields, ['status_cue_on_line']))
-    expect(kept.note).toEqual([`- Ceftriaxone 1 g into a vein twice a day 1g bd (${quoted}) (page 1)`])
+    expect(kept.note).toEqual([`- Ceftriaxone 1 g into a vein twice a day (${quoted}) (page 1)`])
     expect(kept.medicine.historicalContext).toContain(`The paper says “${word}”`)
   })
 
@@ -290,12 +290,12 @@ describe('Migrate learning once served', () => {
     const fields = { name: 'Warfarin', strength: '5mg', frequency: 'od' }
     const unseen = asRead('Warfarin 5mg od', 'Warfarin 5 mg once a day', fields, ['status_cue_on_line'])
     expect(changedTo(unseen, { strength: '3mg' }).reading).toBe('Warfarin 3mg od (may not be current)')
-    expect(keptAs(unseen).reading).toBe('Warfarin 5 mg once a day 5mg od (may not be current)')
+    expect(keptAs(unseen).reading).toBe('Warfarin 5 mg once a day (may not be current)')
     expect(changedTo(asRead('Warfarin 5mg od nil further', 'Warfarin 5 mg once a day', fields, ['status_cue_on_line'])).reading)
       .toBe('Warfarin 5mg od (may not be current: the paper also says “nil further”)')
     const plain = asRead('Warfarin 5mg od', 'Warfarin 5 mg once a day', fields, ['status_not_written'])
     expect(changedTo(plain, { strength: '3mg' }).reading).toBe('Warfarin 3mg od')
-    expect(keptAs(plain).reading).toBe('Warfarin 5 mg once a day 5mg od')
+    expect(keptAs(plain).reading).toBe('Warfarin 5 mg once a day')
     // Crossed out on the paper: not a stop.
     expect(changedTo(asRead('Warfarin 5mg od (crossed out: stop)', '', fields, ['crossed_out'])).reading).toBe('Warfarin 5mg od')
   })
@@ -303,8 +303,8 @@ describe('Migrate learning once served', () => {
   it('Keep doesn’t repeat a stop its line already says', () => {
     const fields = { name: 'Warfarin', strength: '5mg', frequency: 'od' }
     expect(keptAs(asRead('Warfarin 5mg od - stop', 'Warfarin 5mg od (once a day) - stop', fields, ['status_cue_on_line'])).reading)
-      .toBe('Warfarin 5mg od (once a day) - stop 5mg od')
-    expect(keptAs(asRead('Warfarin 5mg od stopped', 'Warfarin 5 mg once a day', { ...fields, status: 'stopped' })).reading).toBe('Warfarin 5 mg once a day 5mg od (stopped)')
+      .toBe('Warfarin 5mg od - stop')
+    expect(keptAs(asRead('Warfarin 5mg od stopped', 'Warfarin 5 mg once a day', { ...fields, status: 'stopped' })).reading).toBe('Warfarin 5 mg once a day (stopped)')
   })
 
   it('names the form once when the amount already does, however each is written', () => {
