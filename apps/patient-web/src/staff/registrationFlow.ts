@@ -48,6 +48,29 @@ export const REGISTRATION_UNDECIDED: ReadonlySet<RegistrationCase['status']> =
 /** Said over a decision that was there already: someone else's, or the member's own whose answer was lost. */
 export const REGISTRATION_ALREADY_DECIDED = 'This registration has already been decided. The decision is shown here, and nothing was changed now.'
 
+/** Why the person chosen can't be linked (identity-api linkExisting). It stays so, so neither says to try again. */
+const LINK_REFUSED: Readonly<Record<string, string>> = {
+  PATIENT_ALREADY_HAS_NIN: 'They were not linked. This patient’s record already has a different NIN, so this is probably someone else.',
+  PATIENT_NOT_A_REVIEW_CANDIDATE: 'They were not linked. This record is no longer active.',
+}
+function linkRefused(caught: unknown): string | null {
+  return caught instanceof HidApiError && Object.prototype.hasOwnProperty.call(LINK_REFUSED, caught.code) ? LINK_REFUSED[caught.code]! : null
+}
+
+/**
+ * That refusal with what is left to do on the screen, or null for any other: the others listed for `registration`, and a new
+ * Health ID where the screen offers this member one past a match (`offersNew`). A new one is not suggested in place of a
+ * record that is no longer active: they may have another.
+ */
+export function linkRefusedText(caught: unknown, registration: RegistrationCase, patientId: string, offersNew: boolean): string | null {
+  const why = linkRefused(caught)
+  if (why === null) return null
+  const others = registration.candidates?.some(candidate => candidate.patientId !== patientId) === true
+  const makeNew = offersNew && caught instanceof HidApiError && caught.code === 'PATIENT_ALREADY_HAS_NIN'
+  if (others) return `${why} Check the other matches${makeNew ? ', or create a new Health ID' : ''}.`
+  return makeNew ? `${why} You can create a new Health ID.` : why
+}
+
 /** The answers to a decision that can mean the registration is no longer as the screen has it. */
 const MAY_HAVE_CHANGED: ReadonlySet<number> = new Set([403, 409, 412])
 
@@ -59,9 +82,10 @@ const MAY_HAVE_CHANGED: ReadonlySet<number> = new Set([403, 409, 412])
  * already made as well as someone it had not listed, and nothing is decided until they are looked at. `text` is what to
  * say, or null for the refusal's own words; `seeThem` ends it where the read gave nobody new (it failed). Identity's code
  * picks words only. An Identity that lists nobody later (before 0177, or for one without a NIN) changes nothing here: a
- * refusal keeps its own words, and the screen what it showed, unless it was decided meanwhile.
+ * refusal keeps its own words, and the screen what it showed, unless it was decided meanwhile. `linkTo`: the patient chosen,
+ * or null where the decision was a new Health ID. One is offered past a match to who did not start the registration (0177).
  */
-export async function afterRefusedDecision(facilityId: string, shown: RegistrationCase, action: 'approve' | 'link', caught: unknown,
+export async function afterRefusedDecision(facilityId: string, shown: RegistrationCase, linkTo: string | null, caught: unknown,
   seeThem: string): Promise<{ readonly found: RegistrationCase | null; readonly text: string | null }> {
   if (!(caught instanceof HidApiError) || !MAY_HAVE_CHANGED.has(caught.status)) return { found: null, text: null }
   let now: RegistrationCase | null = null
@@ -73,8 +97,12 @@ export async function afterRefusedDecision(facilityId: string, shown: Registrati
   const found = now && (listed || now.status !== shown.status || now.version !== shown.version) ? now : null
   // Matches the screen could not show before are not said to be found since.
   const since = listed && (seen.size > 0 || shown.status !== 'review_required')
-  if (!since && caught.code !== 'REGISTRATION_NEW_MATCH_FOUND') return { found, text: null }
-  return { found, text: `${action === 'link' ? 'They were not linked.' : 'No Health ID was created.'} ${seen.size ? 'Another' : 'A'} possible match has been found since, and must be checked first. ${listed ? 'Everyone found is listed here.' : seeThem}` }
+  if (!since && caught.code !== 'REGISTRATION_NEW_MATCH_FOUND') {
+    const onScreen = found ?? shown
+    return { found, text: linkTo === null ? null : linkRefusedText(caught, onScreen, linkTo, onScreen.createdByMe === false) }
+  }
+  const refused = linkTo === null ? 'No Health ID was created.' : linkRefused(caught) ?? 'They were not linked.'
+  return { found, text: `${refused} ${seen.size ? 'Another' : 'A'} possible match has been found since, and must be checked first. ${listed ? 'Everyone found is listed here.' : seeThem}` }
 }
 
 /** How many pages of the list registeredAs reads at most: 2,000 registrations at one stage. */

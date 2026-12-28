@@ -457,7 +457,7 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
       // Someone else may have decided it since it was read, or may match it now (hid-system 0177): it is read again, and
       // shows that. The form that sent the decision goes with the version it was opened on, so nothing is decided before
       // it is looked at.
-      const { found, text } = await afterRefusedDecision(facilityId, registration, action, caught, REFRESH_TO_SEE_THEM)
+      const { found, text } = await afterRefusedDecision(facilityId, registration, action === 'link' ? patientId : null, caught, REFRESH_TO_SEE_THEM)
       if (!live.current) return
       if (found) { remember(found); setFocusRequest({ ifLost: true }) }
       setError({ text: text ?? reviewErrorText(caught), at: action })

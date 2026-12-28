@@ -414,6 +414,25 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect(button('This is them: Patient Nine')).toBeTruthy()
   })
 
+  // The one chosen can't be linked, however often it is pressed: why, and only what is left to do here.
+  const NOT_THEM = 'They were not linked. This patient’s record already has a different NIN, so this is probably someone else.'
+  const NOT_ACTIVE = 'They were not linked. This record is no longer active.'
+  it.each([
+    ['PATIENT_ALREADY_HAS_NIN', 'with another match', theirs, [SINCE, MATCH], `${NOT_THEM} Check the other matches, or create a new Health ID.`],
+    ['PATIENT_ALREADY_HAS_NIN', 'with nobody else listed', theirs, [MATCH], `${NOT_THEM} You can create a new Health ID.`],
+    ['PATIENT_ALREADY_HAS_NIN', 'started here, with another match', mine, [SINCE, MATCH], `${NOT_THEM} Check the other matches.`],
+    ['PATIENT_ALREADY_HAS_NIN', 'by an Identity that says nothing of who started it', { ...theirs, createdByMe: undefined }, [SINCE, MATCH], `${NOT_THEM} Check the other matches.`],
+    ['PATIENT_NOT_A_REVIEW_CANDIDATE', 'with another match', theirs, [SINCE, MATCH], `${NOT_ACTIVE} Check the other matches.`],
+    ['PATIENT_NOT_A_REVIEW_CANDIDATE', 'with nobody else listed', theirs, [MATCH], NOT_ACTIVE],
+  ])('“This is them” refused with %s, %s: says why, and only what can be done here', async (code, _with, item, candidates, words) => {
+    await openTheirs({ ...item, candidateCount: candidates.length, candidates })
+    api.linkExistingRegistration.mockRejectedValue(refusal(409, code))
+    await decide('This is them: Patient One')
+    expect((await screen.findByText('Not done')).closest('[data-intent]')?.textContent).toBe(`Error: Not done${words}`)
+    expect(screen.queryByRole('button', { name: 'Create Health ID' }) !== null).toBe(item.createdByMe === false)
+    expect(api.linkExistingRegistration).toHaveBeenCalledTimes(1)
+  })
+
   it('opened with nobody found, and refused as their Health ID is sent: shows who was found, and keeps the email typed', async () => {
     api.listRegistrationCases.mockResolvedValue(listed({ ...alone, fullName: 'Ada Example', dateOfBirth: '1990-01-02' }))
     const onMade = await openTheirs(alone)

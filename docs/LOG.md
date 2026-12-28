@@ -3337,6 +3337,10 @@ before this one then offers an approver only the link. On an Identity before 017
   linked) and that a possible match has been found since and must be checked first. That goes for a registration
   without a NIN too, whenever its case lists someone new. If someone else has decided it, with a NIN or without, the page shows what they decided and says so. Otherwise the refusal keeps the words it had. The code
   `REGISTRATION_NEW_MATCH_FOUND` picks words only. If that read fails, the page says how to see them: Refresh, or try again.
+- **A link refused for the person chosen** (`linkRefusedText`, all three pages): Identity's `PATIENT_ALREADY_HAS_NIN` and
+  `PATIENT_NOT_A_REVIEW_CANDIDATE` say why, and neither says to try again. "Check the other matches" is said only while others
+  are listed, and a new Health ID only where that page offers this member one. It isn't suggested in place of a record that is
+  no longer active, as they may have another. Someone found since is said and shown as above. (branch `feature/unfinished-registrations`)
 - **Opened again on the same visit** (`Registration.tsx` `openVisit`): a registration under "Continue a registration" is read
   again before it is shown, as a row of the list is, so nothing is offered on what it said before.
 - **A form goes with the version it was opened on** (`RegistrationRecord.tsx`): once more matches are listed, the open

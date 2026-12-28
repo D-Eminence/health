@@ -8,7 +8,7 @@ import { staffApi, type RegistrationCapabilities, type RegistrationCase, type Re
 import { useStaff } from '../App'
 import { BUSY, UNAVAILABLE, useFocusById } from '../focus'
 import { useFieldProblems } from '../useFieldProblems'
-import { REGISTRATION_COMPLETED, REGISTRATION_GENDERS, registrationErrorText, useCommandKey } from '../registrationFlow'
+import { REGISTRATION_COMPLETED, REGISTRATION_GENDERS, linkRefusedText, registrationErrorText, useCommandKey } from '../registrationFlow'
 import { DESK_FIELDS, DESK_HINTS, DESK_LABELS, deskFormFrom, deskProblems, deskValues } from '../../ehr-blue/collected/deskFields'
 import { NIGERIA_STATES } from '../../ehr-blue/collected/places'
 
@@ -184,7 +184,9 @@ export function Registration() {
       focus('registration-case-title', true)
       reviewKey.clear()
     } catch (caught) {
-      if (currentFacility.current === facilityId) setError(safeError(caught, 'That didn’t save. Refresh and try again.'))
+      // This page offers no new Health ID past a match.
+      const notLinked = action === 'link' ? linkRefusedText(caught, registrationCase, patientId, false) : null
+      if (currentFacility.current === facilityId) setError(notLinked ?? safeError(caught, 'That didn’t save. Refresh and try again.'))
     } finally { if (currentFacility.current === facilityId) setBusy(false) }
   }
 

@@ -683,7 +683,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     } catch (caught) {
       // Someone else may match since it was read (hid-system 0177): it is read again, and they are shown before any decision.
       // Or it has been decided already: what was decided is shown, and nothing is sent or added.
-      const { found, text } = await answerOf(afterRefusedDecision(facilityId, registration, patientId === null ? 'approve' : 'link', caught, 'Try again to see them.'))
+      const { found, text } = await answerOf(afterRefusedDecision(facilityId, registration, patientId, caught, 'Try again to see them.'))
       const now = found ? { ...item, registration: found, who: named(item.who, found) } : null
       if (now && !REGISTRATION_UNDECIDED.has(now.registration.status)) { await follow(now); return }
       if (now?.registration.status === 'review_required') compare(now)
