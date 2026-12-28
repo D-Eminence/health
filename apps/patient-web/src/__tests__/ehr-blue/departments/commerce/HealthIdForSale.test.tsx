@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import type * as Router from 'react-router-dom'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
@@ -36,6 +37,11 @@ const api = vi.hoisted(() => ({
   registrationCapabilities: vi.fn(), resolveNin: vi.fn(), registrationCase: vi.fn(), approveNewRegistration: vi.fn(),
   linkExistingRegistration: vi.fn(), enrollRegistration: vi.fn(), listRegistrationCases: vi.fn(),
 }))
+const nav = vi.hoisted(() => ({ to: vi.fn() }))
+vi.mock('react-router-dom', async importOriginal => {
+  const router = await importOriginal<typeof Router>()
+  return { ...router, useNavigate: () => { const go = router.useNavigate(); return ((...to: [never]) => { nav.to(...to); return go(...to) }) as typeof go } }
+})
 vi.mock('../../../../staff/api', () => ({ staffApi: api, isAllowedPatientLookup: () => false }))
 
 const CASE = 'c0000000-0000-4000-8000-000000000001'
@@ -88,7 +94,7 @@ async function decideAdas(how: 'sent' | 'not sent') {
   await decide('Create Health ID')
   await heading('Their Health ID is HID-ZDEMAA')
   if (how === 'sent') { type(/^Email/, 'ada@example.test'); fireEvent.click(button('Send their Health ID')) } else fireEvent.click(button('Use HID-ZDEMAA without sending'))
-  await screen.findByText('Health ID for Ada Example', { selector: '[tabindex]' })
+  await screen.findByText('Health ID for Ada Example')
 }
 
 /** Each place that form is, up to the form itself. */
@@ -185,6 +191,7 @@ const review = (first: string, answers: Answers, createdByMe: boolean) => ({ cas
 const DECISION = {
   Y: { status: 'linked_existing', version: 2, candidateCount: 2, identityEvidence: 'nin', patient: { patientId: Y.patientId, hid: 'HID-ZDEMYY' } },
   X: { status: 'linked_existing', version: 2, candidateCount: 2, identityEvidence: 'nin', patient: { patientId: X.patientId, hid: 'HID-ZDEMXX' } },
+  unlisted: { status: 'linked_existing', version: 2, candidateCount: 2, identityEvidence: 'nin', patient: { patientId: 'a0000000-0000-4000-8000-00000000000d', hid: 'HID-ZDEMQQ' } },
   new: { status: 'approved_new_identity', version: 2, candidateCount: 2, identityEvidence: 'nin', patient: { patientId: 'a0000000-0000-4000-8000-00000000000c', hid: 'HID-ZDENEW' } },
 }
 const MORE = 'More than one set of details was used here'
@@ -290,10 +297,14 @@ describe('what is emailed, and what goes on the sale, before anything more is pr
     if (differs) expect(document.body.textContent).toContain(differs)
     else expect(document.body.textContent).not.toMatch(/you chose|not a new Health ID/i)
     if (!chosen) fireEvent.click(button(`Use ${hid} without sending`))
-    // The live backend doesn't say whose one opened by its ID is: the registration list does.
-    await heading('Is this sale for Ada Example, born 2 Jan 1990?')
+    // The live backend doesn't say whose one opened by its ID is: the registration list does. Linked to someone else than staff
+    // chose, it is that person's Health ID, on the screen and on the slip.
+    const [name, born] = decided === 'theirs, someone else' ? ['Ada X Example', '3 Jan 1990'] : ['Ada Example', '2 Jan 1990']
+    await heading(`Is this sale for ${name}, born ${born}?`)
+    expect(screen.getByText(`Health ID for ${name}`)).toBeTruthy()
+    expect(document.querySelector('[data-receipt-print="health-id"]')?.textContent).toContain(`Health ID for${name}${hid}`)
     const why = decided !== 'mine' ? 'Their registration had already been decided' : here ? MORE : BY_ID
-    expect(screen.getByText(`${why}, so nothing has been added yet. ${differs ? `${differs} ` : ''}Adding this sale to their Health ID can’t be undone.`)).toBeTruthy()
+    expect(screen.getByText(`${why}, so nothing has been added yet. ${differs ? `${differs} Ask the approver who decided it first. ` : ''}Adding this sale to their Health ID can’t be undone.`)).toBeTruthy()
     expect(button('Print slip')).toBeTruthy()
     expect(added()).toEqual([])
     await act(async () => { fireEvent.click(button(`Yes, add this sale to ${hid}`)) })
@@ -503,6 +514,26 @@ it('an accepted decision that answers with another person than the one pressed i
   await heading('Their Health ID is HID-ZDEMXX')
   await settled()
   expect(screen.getByText(/^This is another person’s Health ID, not the one you chose\./)).toBeTruthy()
+  expect(screen.getByText('For Ada X Example, born 3 Jan 1990. The registration was for Ada Example, born 2 Jan 1990.')).toBeTruthy()
+  expect([sent(), added()]).toEqual([[], []])
+})
+
+it.each(['This is them: Ada Y Example', 'Someone new'])('a colleague linked someone the matches didn’t list (“%s” pressed): nobody can see whose it is, so it can’t be sent or used here', async choice => {
+  ada()
+  const decidedByOther = identity('live', ['Ada'])
+  await PLACES[0]![4]()
+  await start('Ada')
+  decidedByOther('Ada', 'unlisted')
+  await decide(choice)
+  await heading('Their Health ID is HID-ZDEMQQ')
+  await settled()
+  expect(screen.getByText(/^This is (another person’s Health ID, not the one you chose|not a new Health ID)\./).textContent)
+    .toContain('We couldn’t see whose it is, so it can’t be sent or used here. Ask the approver who decided it.')
+  expect(screen.getByText('The registration was for Ada Example, born 2 Jan 1990.')).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/For Ada Example|send it/)
+  expect(screen.queryByLabelText(/^Email/)).toBeNull()
+  expect(screen.queryByRole('button', { name: /send|^Use /i })).toBeNull()
+  await press('Back')
   expect([sent(), added()]).toEqual([[], []])
 })
 
@@ -523,8 +554,14 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
       expect(screen.getByText(DECIDED)).toBeTruthy()
       expect(screen.getByText(/^This is (another person’s|not a new) Health ID.*It is for Ada X Example, born 3 Jan 1990/)).toBeTruthy()
       expect([sent(), added()]).toEqual([[], []])
+      // They are asked first, so nothing here says to go on and send it.
+      expect(screen.getByText('If they confirm it, check the email, then send it.')).toBeTruthy()
+      expect(document.body.textContent).not.toContain('Check their email, then send it to them.')
       fireEvent.click(button('Send their Health ID'))
-      await heading(question)
+      const asked = await heading(`Is this ${work} for Ada X Example, born 3 Jan 1990?`)
+      expect(asked).toBe(document.activeElement)
+      // The question comes before the Health ID, so a small screen shows it.
+      expect(asked.compareDocumentPosition(screen.getByText('Health ID for Ada X Example')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       expect([sent(), added()]).toEqual([['ada@example.test'], []])
       await act(async () => { fireEvent.click(button(`Yes, add this ${work} to HID-ZDEMXX`)) })
       expect(added()).toEqual([[bill, 'HID-ZDEMXX']])
@@ -999,6 +1036,22 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, , , open], next, first)
     expect((await dialog()).textContent).toContain('Health ID hasn’t answered yet. Wait for the answer first.')
   })
 
+  it('and Health ID answers meanwhile: the focus stays in the question, which says what is left', async () => {
+    identity('live', ['Ada'])
+    let answer: (value: unknown) => void = () => {}
+    api.resolveNin.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+    await open()
+    await start('Ada')
+    fireEvent.click(button(next))
+    const asked = await dialog()
+    await waitFor(() => expect(asked.contains(document.activeElement)).toBe(true))
+    await act(async () => { answer(review('Ada', 'live', true)) })
+    await screen.findByText('They may already have a Health ID')
+    expect(asked.contains(document.activeElement)).toBe(true)
+    expect(within(asked).getAllByRole('status').map(status => status.textContent)).toContain(
+      'This registration isn’t finished. Copy its Registration ID or write it down: you need it to open it again.')
+  })
+
   it('once theirs is added, while somebody else’s started here is still waiting', async () => {
     identity('live', ['Ada', 'Bola'])
     await open()
@@ -1020,6 +1073,28 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, , , open], next, first)
     expect(await screen.findByRole('button', { name: first })).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
   })
+})
+
+it('the lab’s “Open work list” asks first too, and goes on at once where nothing is left to do', async () => {
+  ada()
+  identity('live', ['Ada'])
+  await PLACES[3]![4]()
+  await start('Ada')
+  fireEvent.click(button('Open work list'))
+  const asked = await screen.findByRole('dialog', { name: 'Open work list?' })
+  expect(asked.textContent).toContain(`Ada Example, born 2 Jan 1990Registration ID${CASE}`)
+  expect(nav.to).not.toHaveBeenCalled()
+  fireEvent.click(within(asked).getByRole('button', { name: 'Cancel' }))
+  await decide('This is them: Ada Y Example')
+  await screen.findByText('This request is on their Health ID.')
+  fireEvent.click(button('Open work list'))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(nav.to).toHaveBeenCalledTimes(1)
+})
+
+it('the lab’s form opens with the focus on its own title', async () => {
+  await PLACES[3]![4]()
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Give them a Health ID' }))
 })
 
 describe('the next customer', () => {

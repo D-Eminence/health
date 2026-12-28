@@ -546,7 +546,8 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect(document.activeElement).toBe(sending)
     expect(screen.queryByLabelText(/^First name/)).toBeNull()
     sent({ patientId: PATIENT, hid: 'HID-ZDEMAA', contactVerificationRequired: true, replayed: false })
-    expect((await screen.findByText('Health ID for Ada Example'))).toBe(document.activeElement)
+    expect(await screen.findByRole('heading', { name: /^Is this request for Ada Example/ })).toBe(document.activeElement)
+    expect(screen.getByText('Health ID for Ada Example')).toBeTruthy()
   })
 
   // ---- Decided by someone else meanwhile ----
@@ -731,6 +732,8 @@ describe('a possible match at the pharmacy or the lab', () => {
         await act(async () => { fireEvent.click(copy) })
         expect(copy.nextElementSibling?.getAttribute('role')).toBe('status')
         expect(copy.nextElementSibling?.textContent).toBe('Copied.')
+        // Said for a moment only: what is on the clipboard can be another one by then.
+        await waitFor(() => expect(copy.nextElementSibling?.textContent).toBe(''), { timeout: 6000 })
       }
       expect(writeText.mock.calls).toEqual([[CASE], [CASE]])
       writeText.mockRejectedValue(new Error('not allowed'))
@@ -805,6 +808,9 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect((await screen.findByText('Health ID not sent')).closest('[data-intent]')?.textContent)
       .toContain('Nothing was sent now. This email wasn’t accepted. Press Back to check it, or to type another.')
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    // The way on is another email: Back is the main button, with the focus, and Return never gives up on sending.
+    expect(document.activeElement).toBe(button('Back'))
+    expect(button('Back').className).not.toBe(button('Use HID-ZDEMAA without sending').className)
     fireEvent.click(button('Use HID-ZDEMAA without sending'))
     expect(onMade).toHaveBeenLastCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: null, sent: undefined })
     fireEvent.click(button('Back'))

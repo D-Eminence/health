@@ -278,7 +278,7 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
         <div className="mt-2 flex w-full max-w-sm flex-col gap-2">
           <Button block icon={Plus} onClick={() => ask(again)}>New request</Button>
           <Button variant="primary" size="lg" block iconRight={ArrowRight}
-            onClick={() => navigate(`${WORK}?stage=${collected ? 'testing' : 'collect'}`)}>Open work list</Button>
+            onClick={() => ask(() => navigate(`${WORK}?stage=${collected ? 'testing' : 'collect'}`), 'Open work list')}>Open work list</Button>
         </div>
       </div>
     </Card> : null}
@@ -600,7 +600,7 @@ function OfferHealthId({ facilityId, billId, subject, subjectPerson, onUnfinishe
       <div className="flex items-start gap-3">
         <span aria-hidden="true" className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand-ink"><UserPlus className="size-5" /></span>
         <div className="min-w-0">
-          <h2 className="m-0 text-title-3 text-ink">Give them a Health ID</h2>
+          <h2 id="lab-offer-title" tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">Give them a Health ID</h2>
           <p className="m-0 text-[14px] text-ink-2">Optional. This request and its results are then kept with their Health ID record.</p>
         </div>
       </div>
@@ -611,7 +611,7 @@ function OfferHealthId({ facilityId, billId, subject, subjectPerson, onUnfinishe
             : joined ? <Alert intent="error" size="sm" action={<Button size="sm" onClick={() => { focus('lab-offer-made'); void join(made.hid) }}>Try again</Button>}>{joined}</Alert> : null}
       </> : open ? <NewHealthIdForm idBase="lab-offer" facilityId={facilityId} place="lab" billId={billId} subject={subject} subjectPerson={subjectPerson} otcFallback={false} onUnfinished={onUnfinished}
         onMade={value => { setMade(value); focus('lab-offer-made'); void join(value.hid) }} />
-        : <Button className="self-start" icon={UserPlus} onClick={() => { setOpen(true); focus('lab-offer-new-first') }}>Make a Health ID</Button>}
+        : <Button className="self-start" icon={UserPlus} onClick={() => { setOpen(true); focus('lab-offer-title') }}>Make a Health ID</Button>}
     </div>
   </Card>
 }
