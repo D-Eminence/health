@@ -94,6 +94,30 @@ describe('a lab request’s own laboratory progress (ORD-3)', () => {
     expect(labHasNoCopy(order({ ownProgress: laboratory('not_received'), ...fields }))).toBe(false)
   })
 
+  const route = (fields: Record<string, unknown>) => ({ id: 'route-1', effectiveState: 'sent', acceptedAt: null, endedKind: null, receivingFacility: { name: 'Demo Laboratory' }, ...fields })
+
+  // The EHR's own rule for a route in force: waiting, accepted or completed, or ever accepted (staff/orderRoutes.ts routedElsewhere).
+  it.each([
+    ['declined it', { effectiveState: 'declined', endedKind: 'declined' }],
+    ['had not accepted it when the patient stopped it', { effectiveState: 'withdrawn', endedKind: 'patient' }],
+    ['had not accepted it when it was withdrawn', { effectiveState: 'withdrawn', endedKind: 'clinician' }],
+    ['did not accept it in time', { effectiveState: 'expired', endedKind: 'expired' }],
+  ])('says not received where another laboratory %s: nobody has the request', (_what, fields) => {
+    expect(labHasNoCopy(order({ status: 'active', ownProgress: laboratory('not_received'), orderRoute: route(fields) }))).toBe(true)
+    expect(lab(laboratory('not_received'), { orderRoute: route(fields) })).toBe('Not received by the laboratory yet')
+  })
+
+  it.each([
+    ['is still to accept it', { effectiveState: 'sent' }],
+    ['accepted it', { effectiveState: 'accepted', acceptedAt: AT_1040 }],
+    ['has answered it', { effectiveState: 'completed', acceptedAt: AT_1040, endedKind: 'results_released' }],
+    ['accepted it and ended it', { effectiveState: 'cancelled', acceptedAt: AT_1040, endedKind: 'receiving_unable' }],
+    ['accepted it and sent nothing back in time', { effectiveState: 'expired', acceptedAt: AT_1040, endedKind: 'expired' }],
+  ])('says nothing for not_received where another laboratory %s', (_what, fields) => {
+    expect(labHasNoCopy(order({ status: 'active', ownProgress: laboratory('not_received'), orderRoute: route(fields) }))).toBe(false)
+    expect(lab(laboratory('not_received'), { orderRoute: route(fields) })).toBeNull()
+  })
+
   it('keeps "Progress not available right now" when the laboratory could not be asked, and prescriptions as they are', () => {
     expect(lab(laboratory('unknown'), { orderRoute: null })).toBe(PROGRESS_UNAVAILABLE)
     expect(rx(pharmacy('not_received'), { orderRoute: null })).toBeNull()

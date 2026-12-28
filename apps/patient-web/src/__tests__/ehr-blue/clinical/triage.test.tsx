@@ -1042,12 +1042,15 @@ describe('Triage & Vitals record', () => {
     expect(row('Pharmacy · Prescription').getByText('Active')).toBeTruthy()
   })
 
-  it('says in the history that the laboratory has no copy of an active lab request, in the caution tone', async () => {
+  it.each([
+    ['', null],
+    [', also where another laboratory declined it', { id: 'route-1', effectiveState: 'declined', acceptedAt: null, receivingFacility: { id: null, name: 'Demo Laboratory', available: true } }],
+  ])('says in the history that the laboratory has no copy of an active lab request, in the caution tone%s', async (_also, orderRoute) => {
     staff.permissions = [...ALL, 'ehr.lab-request.read', 'ehr.prescription.read']
     const none = { receivedAt: null, collectedAt: null, lastResultAt: null }
     others = {
       'clinical-notes': [],
-      'lab-requests': [{ ...LAB, status: 'active', orderRoute: null, ownProgress: { status: 'not_received', ...none } }],
+      'lab-requests': [{ ...LAB, status: 'active', orderRoute, ownProgress: { status: 'not_received', ...none } }],
       prescriptions: [{ ...PRESCRIPTION, status: 'active', orderRoute: null, ownProgress: { status: 'not_received', ...none } }],
     }
     await openRecord()

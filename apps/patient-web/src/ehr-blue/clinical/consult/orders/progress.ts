@@ -1,5 +1,6 @@
 import { formatTimeOrDateTime } from '@hid/ui/display'
 import type { ClinicalRecord } from '../../../../staff/api'
+import { routedElsewhere } from '../../../../staff/orderRoutes'
 import type { OrderKind } from './orders'
 import { readOrderRoute } from './words'
 
@@ -60,16 +61,19 @@ function at(words: string, value: unknown, now: Date): string {
 
 /**
  * Whether this hospital's own laboratory has no copy of an active lab request: its progress is `not_received`, and the
- * EHR says it has no route to another facility (`orderRoute` null). Without this the request reads "Ordered" and nothing
- * more, as if the test were on its way.
+ * EHR says the request is not with another facility either (staff/orderRoutes.ts routedElsewhere, the EHR's own rule for
+ * a route in force). One that another laboratory declined, that was withdrawn before it was accepted or that was not
+ * accepted in time is with nobody. Without this the request reads "Ordered" and nothing more, as if the test were on its
+ * way.
  *
  * A route the answer leaves out is not "no route": the EHR leaves it out when it could not be read, and the chart
- * summary's rows carry none at all, so a request sent to another laboratory would be said to have reached no one. A
- * draft was never sent, and a laboratory that could not be asked answers `unknown`: neither is said here.
+ * summary's rows may carry none, so a request sent to another laboratory would be said to have reached no one. A draft
+ * was never sent, and a laboratory that could not be asked answers `unknown`: neither is said here.
  */
 export function labHasNoCopy(record: ClinicalRecord | { readonly status?: unknown; readonly ownProgress?: unknown; readonly orderRoute?: unknown }): boolean {
   const progress = record.ownProgress
-  return record.status === 'active' && record.orderRoute === null && typeof progress === 'object' && progress !== null
+  const route = readOrderRoute(record.orderRoute)
+  return record.status === 'active' && route !== undefined && !routedElsewhere(route) && typeof progress === 'object' && progress !== null
     && (progress as Record<string, unknown>).status === 'not_received'
 }
 

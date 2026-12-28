@@ -4649,6 +4649,41 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
       expect(line.compareDocumentPosition(others) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     })
 
+    const ended = (fields: Record<string, unknown>) => ({ orderRoute: route({ endedAt: '2026-10-30T10:00:00.000Z', resendAllowed: true, ...fields }) })
+
+    it.each([
+      ['another laboratory declined it', ended({ effectiveState: 'declined', endedKind: 'declined' }), 'Press Send to Lab, or contact the laboratory.'],
+      ['another laboratory did not accept it in time', ended({ effectiveState: 'expired', endedKind: 'expired' }), 'Press Send to Lab, or contact the laboratory.'],
+      ['it was withdrawn from another laboratory', ended({ effectiveState: 'withdrawn', endedKind: 'clinician' }), 'Press Send to Lab, or contact the laboratory.'],
+      // The patient said no to that laboratory: whether they want the test here is theirs to say.
+      ['the patient stopped it going to another laboratory', ended({ effectiveState: 'withdrawn', endedKind: 'patient' }), 'Ask the patient before you send it.'],
+    ])('says so where %s, with what to do', async (_what, fields, next) => {
+      vi.stubEnv('VITE_HID_BACKEND_CONTRACT', 'novu-v1')
+      staff.permissions = [...READ_WRITE, 'lab.work-item.accept', 'ehr.order-route.send']
+      setLists([], [uncopied(fields)], { crossFacilityOrders: true })
+      await openOrder('laboratory', LAB)
+      expect(screen.getByText(`${notReceived}. ${next}`)).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Send to Lab' })).toBeTruthy()
+      expect(screen.queryByText(WORKING)).toBeNull()
+    })
+
+    it('says to ask the patient who stopped it also to someone who can’t send it', async () => {
+      setLists([], [uncopied(ended({ effectiveState: 'withdrawn', endedKind: 'patient' }))])
+      await openOrder('laboratory', LAB)
+      expect(screen.getByText(`${notReceived}. Ask the patient before you send it.`)).toBeTruthy()
+    })
+
+    it.each([
+      ['waits at another laboratory', route()],
+      ['was accepted by another laboratory, which then could not complete it', route({ effectiveState: 'cancelled', acceptedAt: AT_0930, endedAt: AT_1040, endedKind: 'receiving_unable' })],
+    ])('does not say so where the request %s', async (_what, orderRoute) => {
+      staff.permissions = [...READ_WRITE, 'lab.work-item.accept']
+      setLists([], [uncopied({ orderRoute })])
+      await openOrder('laboratory', LAB)
+      expect(document.body.textContent).not.toContain('Not received by')
+      expect(screen.queryByRole('button', { name: 'Send to Lab' })).toBeNull()
+    })
+
     it('stops saying so once Lab has accepted it, before it is read again, and reads the consultation’s list afresh', async () => {
       staff.permissions = [...READ_WRITE, 'lab.work-item.accept']
       setLists([], [uncopied()])

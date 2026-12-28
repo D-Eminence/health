@@ -201,6 +201,17 @@ describe('The chart summary on the patient page', () => {
     openPatient()
     await summaryShown()
     expect(within(section('Open lab requests')).getByText(`Not received by ${FACILITY_NAME} laboratory yet`).className).toContain('text-warn-ink')
+    cleanup()
+
+    // One that went to another laboratory, which declined it, is with nobody; one that waits there is as it should be.
+    const route = { id: 'route-1', effectiveState: 'declined', acceptedAt: null, receivingFacility: { id: null, name: 'Demo Laboratory', available: true } }
+    for (const [effectiveState, said] of [['declined', true], ['sent', false]] as const) {
+      Object.assign(answer.sections.openLabRequests.items[0]!, { orderRoute: { ...route, effectiveState } })
+      openPatient()
+      await summaryShown()
+      expect(section('Open lab requests').textContent?.includes('Not received by')).toBe(said)
+      cleanup()
+    }
   })
 
   it('says an open lab request whose progress the laboratory could not give is Ordered, with its progress not available', async () => {

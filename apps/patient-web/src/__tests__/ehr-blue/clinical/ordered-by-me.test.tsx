@@ -385,11 +385,16 @@ describe('Ordered by me', () => {
       order({ ownProgress, orderRoute: null, display: 'Haemoglobin' }),
       order({ ownProgress, orderId: `${LAB_ORDER.slice(0, -1)}0`, display: 'Malaria smear' }),
       order({ ownProgress, orderId: `${LAB_ORDER.slice(0, -2)}00`, display: 'Urine test', status: 'draft', orderRoute: null }),
+      order({ ownProgress, orderId: `${LAB_ORDER.slice(0, -2)}01`, display: 'Blood group', orderRoute: { id: 'route-1', effectiveState: 'declined', acceptedAt: null, receivingFacility: { name: 'Demo Laboratory' } } }),
+      order({ ownProgress, orderId: `${LAB_ORDER.slice(0, -2)}02`, display: 'Urea', orderRoute: { id: 'route-2', effectiveState: 'sent', acceptedAt: null, receivingFacility: { name: 'Demo Laboratory' } } }),
     ]))
     open()
-    const row = within(await screen.findByRole('listitem', { name: 'Haemoglobin' }))
-    expect(row.getByText(/^Not received by .* laboratory yet$/).className).toBe('hid-ehr-mine-caution')
-    for (const name of ['Malaria smear', 'Urine test']) expect(within(screen.getByRole('listitem', { name })).queryByText(/Not received/)).toBeNull()
+    expect(await screen.findByRole('listitem', { name: 'Haemoglobin' })).toBeTruthy()
+    // One another laboratory declined is with nobody either.
+    for (const name of ['Haemoglobin', 'Blood group']) {
+      expect(within(screen.getByRole('listitem', { name })).getByText(/^Not received by .* laboratory yet$/).className).toBe('hid-ehr-mine-caution')
+    }
+    for (const name of ['Malaria smear', 'Urine test', 'Urea']) expect(within(screen.getByRole('listitem', { name })).queryByText(/Not received/)).toBeNull()
   })
 
   it.each([

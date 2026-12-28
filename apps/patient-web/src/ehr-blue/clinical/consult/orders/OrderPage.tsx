@@ -372,8 +372,11 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   // save said and when (progress.ts labHasNoCopy); once Lab has answered that it took it, no more.
   const laboratory = ownDepartment('laboratory', chart.facilityName)
   const noCopy = lab && labHasNoCopy(record)
+  // Where the patient stopped it going to another laboratory, whether they want the test here is theirs to say.
+  const patientStopped = route?.effectiveState === 'withdrawn' && route.endedKind === 'patient'
   const notReceived = noCopy && !taken && !outdated
-    ? `${notReceivedText(laboratory)}. ${sendLab ? 'Press Send to Lab, or contact the laboratory.' : 'Contact the laboratory.'}` : null
+    ? `${notReceivedText(laboratory)}. ${patientStopped ? 'Ask the patient before you send it.'
+      : sendLab ? 'Press Send to Lab, or contact the laboratory.' : 'Contact the laboratory.'}` : null
   // While its form is open, the form says it.
   const openSend = unclearSend && sendLab && selected !== 'lab' ? unclearSend : null
   // While the order is read again after a change, nothing can be changed on the version shown. A read behind the Send to
