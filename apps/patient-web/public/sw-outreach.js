@@ -157,6 +157,7 @@ async function firstOfAnother(cache, copy, text) {
  * The phone is full: gives back all but the release kept, and keeps no more for now. What a phone types with no signal
  * needs that room more. Until Outreach has opened with the release kept, its files are those kept before another came: before
  * the first known to be that one's, else before the margin in which the worker before this one may have kept some of them.
+ * With no other known to have come, all here is the kept one's own.
  */
 async function giveBack(cache) {
   const copy = await cache.match(SHELL_PATH)
@@ -164,9 +165,11 @@ async function giveBack(cache) {
   const listed = filesOf(copy)
   let since = 0
   if (copy && !listed.length) {
-    const came = timeOf(await cache.match(NEXT_PATH)) || Date.now()
+    const next = await cache.match(NEXT_PATH)
+    const came = timeOf(next) || Date.now()
     const first = await firstOfAnother(cache, copy, text)
-    since = first < came ? first : timeOf(copy) < came - PRUNE_MARGIN_MS ? came - PRUNE_MARGIN_MS : came
+    const another = Boolean(next) || (given !== '' && given !== text)
+    since = first < came ? first : !another ? Infinity : timeOf(copy) < came - PRUNE_MARGIN_MS ? came - PRUNE_MARGIN_MS : came
   }
   const its = new Set([...listed, ...namedAssets(text)])
   const noMore = () => cache.put(FULL_PATH, kept('', 'text/plain'))

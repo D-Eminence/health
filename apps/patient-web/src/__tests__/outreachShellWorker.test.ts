@@ -497,6 +497,25 @@ describe('a new release', () => {
       expect(run.cache().paths()).toEqual([...WHOLE, '/assets/Export-OldExp12.js'].sort())
     })
 
+    it.each([['its page came with this worker', true], ['the worker before this one kept it', false]])('with no other release, never loses what the one kept loads later, on a first opening long after its page (%s)', async (_, now) => {
+      const run = worker(now ? { '/provider/outreach': [html(shellHtml())], [ENTRY]: [js()], [STYLE]: [css()] } : {})
+      if (now) await lifecycle(run, 'install')
+      // Signing in took a while: the page and what it names were kept 12 minutes ago.
+      for (const [path, body, type] of [[ENTRY, 'new', 'text/javascript'], [STYLE, 'new', 'text/css'], ['/provider/outreach', shellHtml(), 'text/html']] as const) await run.cache().put(path, from(12, body, type))
+      run.network.mockImplementation(async (input: string | { url: string }) => {
+        const path = new URL(typeof input === 'string' ? input : input.url, ORIGIN).pathname
+        return path === '/provider/outreach' ? html(shellHtml()) : js()
+      })
+      const own = [CHUNK, '/assets/NoSignal-NewLat12.js', '/assets/Export-NewExp12.js']
+      run.cache().room = run.cache().entries.size + own.length
+      const lost = () => [...B, ...own].filter(path => !run.cache().paths().includes(path))
+      for (const path of [...own, PICTURE]) { const sent = request(run, path); await sent.answer; await sent.settled() }
+      expect(lost()).toEqual([])
+      await message(run, opened([ENTRY, STYLE, ...own, PICTURE]))
+      expect(lost()).toEqual([])
+      expect(run.cache().paths()).not.toContain(PICTURE)
+    })
+
     it('a release opened for the first time in the last minutes keeps all of its files', async () => {
       const run = await fromLive([], 1)
       await run.cache().delete(FULL)
