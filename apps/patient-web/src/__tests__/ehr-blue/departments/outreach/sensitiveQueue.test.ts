@@ -693,6 +693,20 @@ describe('sensitive results kept on the phone', () => {
     expect((await store.list())[0]!.tests.map(row => row.test).sort()).toEqual(['hiv', 'syphilis'])
   })
 
+  it('results typed for a registration, joined to a later tick on the same result kept for its case, have that tick too', async () => {
+    const registration = { accountId: ACCOUNT, facilityId: FACILITY, localCommandId: 'cmd-1' }
+    const nurse = test('hiv', { result: 'non_reactive', hivPretestCounselled: false })
+    await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { localCommandId: 'cmd-1', temporaryPatientId: 'tmp-1' }, tests: [nurse], idempotencyKey: 'key-1', baseVersion: null, base: { hiv: null }, attempted: false })
+    await store.change(all => ({ put: all.map(entry => ({ ...entry, keptAt: '2026-12-17T09:00:00.000Z' })), result: undefined }))
+    await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, tests: [{ ...nurse, hivPretestCounselled: true }], nameOnly: new Set(['hiv']), idempotencyKey: 'key-2', baseVersion: 1, base: { hiv: nurse }, attempted: false })
+    await attachSensitive(store, registration, 'case-1')
+    const [joined, ...more] = await store.list()
+    expect(more).toEqual([])
+    // Still a result of this volunteer's own.
+    expect(joined!.nameOnly ?? []).toEqual([])
+    expect(joined!.tests).toEqual([expect.objectContaining({ test: 'hiv', result: 'non_reactive', hivPretestCounselled: true })])
+  })
+
   it('says a person’s details were deleted, where opening the registration could show nothing', () => {
     const entry = { tests: [test('hiv')], state: 'refused' as const, refusal: SENSITIVE_REDACTED }
     expect(moreResultsText(entry)).toBe('More results not sent (this person’s details were deleted)')

@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
@@ -22,12 +23,12 @@ import type { OutreachSensitiveTestInput } from '../../../../staff/api'
  */
 
 const GROUP_ID = '0e7c0000-0000-4000-8000-000000000001'
-const session = vi.hoisted(() => ({ roles: ['outreach_organiser'] as string[] }))
+const session = vi.hoisted(() => ({ roles: ['outreach_organiser'] as string[], group: '0e7c0000-0000-4000-8000-000000000001' }))
 vi.mock('../../../../staff/App', async () => {
   const { fakeFacility, staffContext } = await import('../harness')
   return {
     useStaff: () => staffContext(fakeFacility(['outreach.campaign.read', 'outreach.campaign.write', 'outreach.registration.read',
-      'outreach.registration.write'], { id: '0e7c0000-0000-4000-8000-000000000001', name: 'Ajegunle Health Volunteers', roles: session.roles })),
+      'outreach.registration.write'], { id: session.group, name: 'Ajegunle Health Volunteers', roles: session.roles })),
   }
 })
 
@@ -54,6 +55,7 @@ beforeEach(() => {
   // Today's Outreach serves no health checks (0118): the section is not shown.
   api.outreachScreening.mockRejectedValue(new HidApiError(404, 'Not found', { code: 'API_ROUTE_NOT_FOUND' }))
   session.roles = ['outreach_organiser']
+  session.group = GROUP_ID
   setOutreachQueueStore(memoryQueueStore())
   api.outreachCampaigns.mockResolvedValue([CAMPAIGN])
   api.outreachCases.mockResolvedValue([])
@@ -710,7 +712,8 @@ describe('the offline queue', () => {
     expect(screen.queryByText(/Not sent yet|Not all sent/)).toBeNull()
   })
 
-  it('says once that what was only added to someone’s results wasn’t saved, and never again after another person’s are sent', async () => {
+  /** Person 1's result was changed by someone else since a name was added to it here with no signal; person 2 has none yet. */
+  const nameOvertaken = async () => {
     const store = memorySensitiveStore()
     setOutreachSensitiveStore(store)
     const row = (values: Partial<OutreachSensitiveTestInput>): OutreachSensitiveTestInput => ({ test: 'hiv', result: 'non_reactive', consented: false, consentMethod: null, guardianName: null,
@@ -720,12 +723,19 @@ describe('the offline queue', () => {
     const shownAgain = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')); await new Promise(resolve => { setTimeout(resolve, 20) }) })
     api.outreachSensitiveTests.mockImplementation(async (_facility: string, caseId: string) => ({ sensitiveTests: caseId === 'case-1' ? { caseId, version: 3, tests: [row({ result: 'reactive', testerName: 'Other Tester' })] } : null }))
     api.saveOutreachSensitiveTests.mockImplementation(async (_facility: string, caseId: string, tests: unknown) => ({ sensitiveTests: { caseId, version: 1, tests } }))
+    return { store, keep, shownAgain, addName: () => keep('case-1', { testerName: 'Ada' }, new Set(['hiv'])) }
+  }
+  const NAME_NOT_SAVED = 'What you added to 1 person’s sensitive results wasn’t saved: someone else has recorded another result since.'
+  const settling = () => act(async () => { await new Promise(resolve => { setTimeout(resolve, 20) }) })
+
+  it('says once that what was only added to someone’s results wasn’t saved, and never again after another person’s are sent', async () => {
+    const { store, keep, shownAgain, addName } = await nameOvertaken()
     try {
       renderDept(<Outreach />)
       await screen.findByRole('list', { name: 'Campaigns' })
-      await keep('case-1', { testerName: 'Ada' }, new Set(['hiv']))
+      await addName()
       await shownAgain()
-      const said = 'What you added to 1 person’s sensitive results wasn’t saved: someone else has recorded another result since.'
+      const said = NAME_NOT_SAVED
       expect(await screen.findByText(said)).toBeTruthy()
       expect(screen.getByText('Not saved')).toBeTruthy()
       expect(screen.queryByText('Not sent yet')).toBeNull()
@@ -740,6 +750,66 @@ describe('the offline queue', () => {
       await waitFor(() => expect(screen.queryByRole('region', { name: 'Saved on this device' })).toBeNull())
       expect(await store.list()).toEqual([])
       expect(screen.queryByText(said)).toBeNull()
+    } finally {
+      setOutreachSensitiveStore(null)
+    }
+  })
+
+  it.each(['the list', 'another view'])('still says so where another person’s results waited beside it and went in the next round (%s open)', async (where) => {
+    const { store, keep, shownAgain, addName } = await nameOvertaken()
+    api.saveOutreachSensitiveTests.mockRejectedValueOnce(new HidApiError(0, 'x', { code: 'NETWORK_ERROR' }))
+    try {
+      renderDept(<Outreach />)
+      await screen.findByRole('list', { name: 'Campaigns' })
+      if (where === 'another view') await press((await screen.findAllByRole('button', { name: 'New registration' }))[0]!)
+      await addName()
+      await keep('case-2', { result: 'reactive' })
+      await shownAgain()
+      expect((await store.list()).map(entry => 'caseId' in entry.target && entry.target.caseId)).toEqual(['case-2'])
+      if (where === 'the list') expect(screen.getByText('Not sent yet')).toBeTruthy()
+      await shownAgain()
+      await waitFor(async () => expect(await store.list()).toEqual([]))
+      await settling()
+      if (where === 'another view') {
+        expect(screen.queryByText(NAME_NOT_SAVED)).toBeNull()
+        await press(screen.getByRole('button', { name: 'Cancel' }))
+        await screen.findByRole('list', { name: 'Campaigns' })
+      }
+      expect(screen.getByText(NAME_NOT_SAVED)).toBeTruthy()
+      expect(screen.getByText('Not saved')).toBeTruthy()
+      expect(screen.queryByText('Not sent yet')).toBeNull()
+      // Read: gone once the person looking after it has moved on.
+      await press((await screen.findAllByRole('button', { name: 'New registration' }))[0]!)
+      await press(screen.getByRole('button', { name: 'Cancel' }))
+      await screen.findByRole('list', { name: 'Campaigns' })
+      expect(screen.queryByText(NAME_NOT_SAVED)).toBeNull()
+    } finally {
+      setOutreachSensitiveStore(null)
+    }
+  })
+
+  it('says so at the group it was sent from, not at the one opened while it was on its way', async () => {
+    const { addName, shownAgain } = await nameOvertaken()
+    let answer: () => void = () => undefined
+    const read = api.outreachSensitiveTests.getMockImplementation()!
+    api.outreachSensitiveTests.mockImplementation(async (...asked: unknown[]) => { await new Promise<void>(resolve => { answer = resolve }); return read(...asked) })
+    const at = (group: string) => {
+      session.group = group
+      return <MemoryRouter initialEntries={['/ehr']}><div className="hid-ehr"><Outreach /></div></MemoryRouter>
+    }
+    try {
+      const page = render(at(GROUP_ID))
+      await screen.findByRole('list', { name: 'Campaigns' })
+      await addName()
+      await shownAgain()
+      expect(api.outreachSensitiveTests).toHaveBeenCalledTimes(1)
+      page.rerender(at('0e7c0000-0000-4000-8000-000000000002'))
+      await settling()
+      await act(async () => { answer() })
+      await settling()
+      expect(screen.queryByText(NAME_NOT_SAVED)).toBeNull()
+      page.rerender(at(GROUP_ID))
+      expect(await screen.findByText(NAME_NOT_SAVED)).toBeTruthy()
     } finally {
       setOutreachSensitiveStore(null)
     }

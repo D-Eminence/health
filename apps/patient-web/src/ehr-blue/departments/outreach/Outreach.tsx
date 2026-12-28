@@ -401,7 +401,7 @@ export function Outreach() {
     void refreshCases()
   }, [facilityId, refreshCases]), { onChecksSent: useCallback(() => { void refreshCases() }, [refreshCases]),
     // Said on the list too where the phone sent by itself: the person's own page may be closed by then.
-    onPassed: result => { if (facilityId) setSendNote({ facilityId, result }) } })
+    onPassed: (result, at) => setSendNote({ facilityId: at, result }) })
   const syncQueue = queue.sync
 
   const onCreated = useCallback((created: OutreachCase) => {
@@ -426,16 +426,21 @@ export function Outreach() {
     && !sendNote.result.sensitivePassed : false
   const sendShown = sendNote !== null && sendNote.facilityId === facilityId
     && queueShape(sendNote.result.left, sendNote.result.checksLeft, sendNote.result.sensitiveLeft) === queueShape(queue.entries, queue.checks, queue.sensitive)
+  const sendWaits = sendNote ? sendNote.result.waiting + sendNote.result.refused + sendNote.result.checksWaiting + sendNote.result.checksNotSent
+    + sendNote.result.sensitiveWaiting + sendNote.result.sensitiveNotSent > 0 : false
   // It goes for good, never to come back once the list happens to look as it did: read, and the list has changed since, or
-  // (what was added to a result wasn't saved, and waits nowhere) the person looking after it has moved on.
+  // (what was added to a result wasn't saved, and waits nowhere) the person looking after it has moved on. That part stays by
+  // itself, over the list as it is now, while it is unread or was said beside what waited and has gone since.
   const sendSaid = useRef<typeof sendNote>(null)
   useEffect(() => {
     if (!sendNote || sendNote.facilityId !== facilityId) return
+    const { sensitivePassed } = sendNote.result
     if (sendShown && view.kind === 'list') sendSaid.current = sendNote
-    else if (sendSaid.current === sendNote && (!sendShown || sendNote.result.sensitivePassed)) setSendNote(null)
-  }, [sendNote, sendShown, facilityId, view.kind])
-  const sendWaits = sendNote ? sendNote.result.waiting + sendNote.result.refused + sendNote.result.checksWaiting + sendNote.result.checksNotSent
-    + sendNote.result.sensitiveWaiting + sendNote.result.sensitiveNotSent > 0 : false
+    else if (!sendShown && sensitivePassed && (sendSaid.current !== sendNote || sendWaits)) {
+      setSendNote({ facilityId, result: { sent: 0, waiting: 0, refused: 0, checksSent: 0, checksWaiting: 0, checksNotSent: 0, sensitiveSent: 0, sensitiveWaiting: 0, sensitiveNotSent: 0,
+        sensitivePassed, left: queue.entries, checksLeft: queue.checks, sensitiveLeft: queue.sensitive } })
+    } else if (sendSaid.current === sendNote && (!sendShown || sensitivePassed)) setSendNote(null)
+  }, [sendNote, sendShown, sendWaits, facilityId, view.kind, queue.entries, queue.checks, queue.sensitive])
   // Health checks can be recorded for a registration still on this device where Outreach takes them (outreachServed.ts).
   const addChecks = canWrite && healthChecksServed
     ? (entry: Pick<PendingRegistration, 'localCommandId' | 'temporaryPatientId' | 'input'>) => open({ kind: 'checks', localCommandId: entry.localCommandId,

@@ -156,6 +156,27 @@ function gate() {
   return { wait, open: () => act(async () => { open(); await Promise.resolve() }) }
 }
 
+describe('a wrong result whose save got no answer, set back to what it was', () => {
+  it.each([
+    ['the hospital site', 'non_reactive'], ['the hospital site', ''], ['a phone whose storage is full', 'non_reactive'], ['a phone whose storage is full', ''],
+  ])('leaving asks until Save has put it right (%s, back to “%s”)', async (site, before) => {
+    if (before) health.other('hiv', before)
+    if (site === 'a phone whose storage is full') vi.spyOn(store, 'change').mockRejectedValue(new DOMException('x', 'QuotaExceededError'))
+    await (site === 'the hospital site' ? openOnHospital : open)({ [HIV]: before })
+    choose(HIV, 'reactive')
+    health.saves = ['lost']
+    await save()
+    // It was taken, though nobody here knows.
+    expect(health.row('hiv')!.result).toBe('reactive')
+    choose(HIV, before)
+    expect(unsavedTestResults()).toBe(true)
+    if (!before) return
+    await save()
+    expect(health.row('hiv')!.result).toBe(before)
+    expect(unsavedTestResults()).toBe(false)
+  })
+})
+
 describe('someone else saves for the same person', () => {
   it('a save made on the page replaces their different result, and says so', async () => {
     await open()
@@ -678,18 +699,146 @@ describe('who tested, who counselled and who agreed', () => {
     if (what !== 'a tick') write(/^Tested by/, 'Ada')
     await save()
     expect(health.row('hiv')).toMatchObject({ result: 'non_reactive', testerName: 'Other Tester' })
-    expect(says('yours replaced theirs')).toBe(false)
-    // Kept, stopped, to be checked: it never goes by itself, nor with another tick.
-    await waitFor(() => expect(says(SENSITIVE_KEPT_CLASH)).toBe(true))
+    expect(says(namesPassedText([HIV]))).toBe(true)
+    expect([says(SENSITIVE_SAVED), says('yours replaced theirs'), says(SENSITIVE_KEPT_CLASH)]).toEqual([false, false, false])
+    // Theirs is on screen, nothing is left on the phone, and a name is back in its box.
+    expect([box(HIV).value, field(/^Tested by/).value, unsavedTestResults()]).toEqual(what === 'a tick' ? ['non_reactive', '', false] : ['non_reactive', 'Ada', true])
+    expect(await store.list()).toEqual([])
     await phoneSends()
-    tick(HIV, 'Result given to them in person')
-    await save()
     expect(health.row('hiv')).toMatchObject({ result: 'non_reactive', testerName: 'Other Tester' })
     // A result chosen is the volunteer's own, and goes.
-    await press('Show their results')
     choose(HIV, 'invalid')
     await save()
     expect(health.row('hiv')!.result).toBe('invalid')
+  })
+
+  it.each([
+    ['a tick', 'someone else’s'], ['a referral', 'someone else’s'], ['a tick and a name', 'someone else’s'],
+    ['a tick', 'this volunteer’s own'], ['a referral', 'this volunteer’s own'], ['a tick and a name', 'this volunteer’s own'],
+  ])('%s typed with no signal, on %s result that was changed since: theirs stays, nothing is left on the phone, and it is said', async (what, whose) => {
+    if (whose === 'someone else’s') {
+      health.other('hiv', 'reactive')
+      await open({ [HIV]: 'reactive' })
+    } else {
+      await open()
+      choose(HIV, 'reactive')
+      await save()
+    }
+    health.signal = false
+    if (what === 'a referral') write(/^Referred to/, 'Demo Clinic')
+    else tick(HIV, 'Post-test counselling given')
+    if (what === 'a tick and a name') write(/^Tested by/, 'Ada')
+    await save()
+    expect(await kept()).toEqual(['hiv reactive'])
+    const theirs = { result: 'non_reactive', testerName: 'Bisi', counsellorName: 'Bola', posttestCounselled: null, referredTo: null }
+    health.other('hiv', 'non_reactive', { testerName: 'Bisi', counsellorName: 'Bola' })
+    health.signal = true
+    await phoneSends()
+    await waitFor(() => expect(says(namesPassedText([HIV]))).toBe(true))
+    expect(health.row('hiv')).toMatchObject(theirs)
+    expect(await store.list()).toEqual([])
+    expect(box(HIV).value).toBe('non_reactive')
+    expect([says(SENSITIVE_SENT), says('You recorded another result'), says(SENSITIVE_KEPT_CLASH)]).toEqual([false, false, false])
+    expect([field(/^Tested by/).value, unsavedTestResults()]).toEqual(what === 'a tick and a name' ? ['Ada', true] : ['', false])
+    await save()
+    expect(health.row('hiv')).toMatchObject(theirs)
+  })
+
+  describe('a result this volunteer recorded is never taken for one only added to', () => {
+    const OLD = () => new Date(Date.now() - QUEUE_MAX_AGE_MS - 1000).toISOString()
+    const passed = () => [says(namesPassedText([HIV])), says('What you added')]
+
+    it.each([['stopped by someone else’s result', true], ['opened with no signal', false]])('its copy was taken off this phone after 14 days, with a tick typed on it since (%s)', async (_how, signal) => {
+      if (signal) health.other('hiv', 'non_reactive')
+      await keep({ tests: [input('hiv', 'reactive')], base: { hiv: null }, savedAt: OLD(), ...(signal ? { stopped: { hiv: 'clash' } } : {}) })
+      health.signal = signal
+      await open({ [HIV]: 'reactive' })
+      tick(HIV, 'Post-test counselling given')
+      await act(async () => { await purgeExpiredOutreachQueue() })
+      if ((await store.list()).length) await act(async () => { await store.change(all => ({ remove: all.map(({ entryId }) => entryId), result: undefined })); sensitiveChanged() })
+      await waitFor(() => expect(box(HIV).value).toBe('reactive'))
+      await save()
+      if (!signal) {
+        expect(await kept()).toEqual(['hiv reactive'])
+        health.other('hiv', 'non_reactive')
+        health.signal = true
+        await phoneSends()
+        await waitFor(() => expect(says(SENSITIVE_KEPT_CLASH_UNREAD)).toBe(true))
+      }
+      // No result was chosen in this save: theirs stays, and this volunteer's own is kept here, to be checked.
+      expect([health.row('hiv')!.result, ...await kept()]).toEqual(['non_reactive', 'hiv reactive'])
+      expect(says(signal ? SENSITIVE_KEPT_CLASH : SENSITIVE_KEPT_CLASH_UNREAD)).toBe(true)
+      expect(passed()).toEqual([false, false])
+    })
+
+    it('chosen on another page of this phone, which showed nothing, where a tick on the same result was kept already', async () => {
+      health.known = true
+      health.signal = false
+      await open()
+      // Meanwhile the first page kept a tick on the nurse's result.
+      health.other('hiv', 'non_reactive', { testerName: null })
+      const nurse = input('hiv', 'non_reactive')
+      await keep({ tests: [{ ...nurse, hivPretestCounselled: true }], base: { hiv: nurse }, nameOnly: ['hiv'] })
+      choose(HIV, 'non_reactive')
+      tick(HIV, 'Pre-test counselling given')
+      await save()
+      expect((await store.list())[0]!.nameOnly ?? []).toEqual([])
+      health.other('hiv', 'reactive')
+      health.signal = true
+      await phoneSends()
+      await waitFor(() => expect(says(SENSITIVE_KEPT_CLASH_UNREAD)).toBe(true))
+      expect(await kept()).toEqual(['hiv non_reactive'])
+      expect(health.row('hiv')!.result).toBe('reactive')
+      expect(passed()).toEqual([false, false])
+    })
+
+    it('put right, with a tick, after a wrong one was sent with no answer while this phone’s storage failed', async () => {
+      health.other('hiv', 'non_reactive')
+      await open({ [HIV]: 'non_reactive' })
+      const broken = vi.spyOn(store, 'change').mockRejectedValue(new Error('storage'))
+      choose(HIV, 'reactive')
+      health.saves = ['lost']
+      await save()
+      expect(health.row('hiv')!.result).toBe('reactive')
+      broken.mockRestore()
+      choose(HIV, 'non_reactive')
+      tick(HIV, 'Pre-test counselling given')
+      health.other('hiv', 'invalid')
+      await save()
+      expect([health.row('hiv')!.result, ...await kept()]).toEqual(['invalid', 'hiv non_reactive'])
+      expect(says(SENSITIVE_KEPT_CLASH)).toBe(true)
+      expect(passed()).toEqual([false, false])
+    })
+  })
+
+  it('a tick put on and taken off again, on a result the phone has sent, leaves nothing to save', async () => {
+    health.other('hiv', 'reactive', { posttestCounselled: true })
+    await keep({ tests: [input('hiv', 'reactive')], base: { hiv: null } })
+    await open({ [HIV]: 'reactive' })
+    await phoneSends()
+    await waitFor(() => expect(says(SENSITIVE_SENT)).toBe(true))
+    expect(await kept()).toEqual([])
+    expect(unsavedTestResults()).toBe(false)
+    tick(HIV, 'Result given to them in person')
+    expect(unsavedTestResults()).toBe(true)
+    tick(HIV, 'Result given to them in person')
+    expect(unsavedTestResults()).toBe(false)
+  })
+
+  it('a tick on a result still to be sent from this phone is part of that result, and stays with it', async () => {
+    await open()
+    health.signal = false
+    choose(HIV, 'reactive')
+    await save()
+    tick(HIV, 'Post-test counselling given')
+    await save()
+    health.other('hiv', 'non_reactive')
+    health.signal = true
+    await phoneSends()
+    // A result this volunteer recorded: kept, stopped, to be checked.
+    await waitFor(() => expect(says(SENSITIVE_KEPT_CLASH)).toBe(true))
+    expect(await kept()).toEqual(['hiv reactive'])
+    expect(health.row('hiv')!.result).toBe('non_reactive')
   })
 
   it('the same on the hospital EHR’s site, where nothing is kept: theirs is shown, and it is said', async () => {
@@ -854,6 +1003,43 @@ describe('who tested, who counselled and who agreed', () => {
     expect(says(namesPassedText([HIV]))).toBe(true)
     expect([agreed().value, field(/legal guardian’s name/).value]).toEqual(['guardian', 'Mama Ngozi'])
   }
+  it.each([['typed here', false], ['put back by the page', true]])('who agreed taken back to “Not recorded” leaves nothing that leaving asks about (%s)', async (_from, back) => {
+    if (back) await agreementPutBack()
+    else {
+      await open()
+      fireEvent.change(agreed(), { target: { value: 'guardian' } })
+      write(/legal guardian’s name/, 'Mama Ngozi')
+    }
+    expect(unsavedTestResults()).toBe(true)
+    fireEvent.change(agreed(), { target: { value: '' } })
+    expect([field(/^Tested by/).value, agreed().value, unsavedTestResults()]).toEqual(['', '', false])
+  })
+  it('what the page put back in its boxes stays there while someone else’s results are shown, and goes with the next new result', async () => {
+    await correctedSince()
+    // Hepatitis B, kept with no signal, is stopped by someone else's.
+    health.signal = false
+    choose(HBSAG, 'reactive')
+    await save()
+    health.other('hbsag', 'non_reactive')
+    health.signal = true
+    await phoneSends()
+    await waitFor(() => expect(says(SENSITIVE_KEPT_CLASH)).toBe(true))
+    health.other('hiv', 'invalid')
+    write(/^Tested by/, 'Ada')
+    fireEvent.change(agreed(), { target: { value: 'guardian' } })
+    write(/legal guardian’s name/, 'Mama Ngozi')
+    await save()
+    const boxes = () => [field(/^Tested by/).value, agreed().value, field(/legal guardian’s name/).value, unsavedTestResults()]
+    expect(boxes()).toEqual(['Ada', 'guardian', 'Mama Ngozi', true])
+    await press('Show their results')
+    await waitFor(() => expect(says(shownNowText([HBSAG]))).toBe(true))
+    expect(box(HBSAG).value).toBe('non_reactive')
+    expect(boxes()).toEqual(['Ada', 'guardian', 'Mama Ngozi', true])
+    choose(HBSAG, 'reactive')
+    await save()
+    expect(health.row('hbsag')).toMatchObject({ result: 'reactive', testerName: 'Ada', consentMethod: 'guardian', guardianName: 'Mama Ngozi' })
+    expect([field(/^Tested by/).value, agreed().value, unsavedTestResults()]).toEqual(['', '', false])
+  })
   it('who agreed, put back and then changed to themselves: once it is saved, nothing is left that leaving asks about', async () => {
     await agreementPutBack()
     fireEvent.change(agreed(), { target: { value: 'self' } })
