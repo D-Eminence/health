@@ -13,15 +13,16 @@ import { healthIdUnavailable, noConnection, sendSensitiveNow } from './offlineQu
 import { ErrorBox, OutreachField } from './outreachParts'
 import {
   FOLLOW_UP_OFF, FOLLOW_UP_RESULTS, FOLLOW_UP_STAYS, followUpMissing, FollowUpNote, pregnancyTestOffered, ResultAdvice, resultWords, savedRows, sensitiveKeptText,
-  SENSITIVE_FAILED, SENSITIVE_GROUP_PAUSED, SENSITIVE_KEPT_CROWDED, SENSITIVE_NOT_LOADED, SENSITIVE_NOT_OPENED, SENSITIVE_SENT, SENSITIVE_TESTS, SENSITIVE_UNCHANGED, SENSITIVE_UNREADABLE, SENSITIVE_WAITING, SENSITIVE_WHO_SEES,
+  notSavedYetText, notTakenOffText, SENSITIVE_FAILED, SENSITIVE_GROUP_PAUSED, SENSITIVE_KEPT_CROWDED, SENSITIVE_KEPT_PAGE, SENSITIVE_NOT_LOADED, SENSITIVE_NOT_OPENED, SENSITIVE_SENT, SENSITIVE_TESTS, SENSITIVE_UNCHANGED, SENSITIVE_UNREADABLE, SENSITIVE_WAITING, SENSITIVE_WHO_SEES,
   SENSITIVE_WHO_SEES_KEPT, squeeze, testOffText,
 } from './SensitiveTests'
 import {
-  heldHasAll, heldRows, memorySensitiveStore, onSensitiveChange, outreachSensitiveStore, ownRows, removeSensitiveTests, sensitiveInputOf, sensitiveKeptIn,
-  sensitiveRefusal, SENSITIVE_NOT_ALLOWED, SENSITIVE_NOT_FOUND, stillKept, stopOf, testSwitchedOff,
+  heldRow, heldRows, memorySensitiveStore, onSensitiveChange, outreachSensitiveStore, ownRows, removeSensitiveTests, sameAgreement, sameTestResult, sensitiveInputOf,
+  sensitiveKeptIn, sensitiveRefusal, SENSITIVE_NOT_ALLOWED, SENSITIVE_NOT_FOUND, SENSITIVE_REDACTED, stillKept, stopOf, testSwitchedOff, withTheirs,
   type LayOver, type PendingSensitiveTests, type SensitiveStore,
 } from './sensitiveQueue'
 import { saveSensitive, type SensitiveSave, type SensitiveSaved } from './sensitiveSave'
+import { unsavedSensitiveTests } from './tabMemory'
 
 /*
  * The follow-up of one person's sensitive results, opened from "Follow-up needed" (OutreachFollowUps.tsx; hid-system#447):
@@ -73,6 +74,11 @@ export const FOLLOW_UP_PART_SAVED = 'Saved. They stay on the “Follow-up needed
 /** Which results wait isn't known with no signal, and the list is never kept on the device. */
 export const FOLLOW_UP_NEEDS_SIGNAL = 'No signal, so their results can’t be opened. Keep the follow-up on paper, then try again when there is signal.'
 export const FOLLOW_UP_UNAVAILABLE = 'Health ID isn’t available right now. Keep the follow-up on paper, then try again.'
+/** The same, where a follow-up for them is on this phone already: it isn't said to go on paper again. */
+export const FOLLOW_UP_KEPT_NEEDS_SIGNAL = 'No signal, so their results can’t be opened. Try again when there is signal.'
+export const FOLLOW_UP_KEPT_UNAVAILABLE = 'Health ID isn’t available right now, so their results can’t be opened. Try again later.'
+/** Health ID stopped showing this membership their results while a follow-up was being saved. */
+export const FOLLOW_UP_NOT_SAVED = 'This follow-up wasn’t saved. Keep it on paper.'
 export const FOLLOW_UP_NOT_SENT = 'No signal, so this may not have been saved. Keep the follow-up on paper, then save again when there is signal.'
 /** Health ID has paused the outreach group, or Outreach is switched off for a time: nothing is wrong with the follow-up. */
 export const FOLLOW_UP_PAUSED = `${SENSITIVE_GROUP_PAUSED} ${FOLLOW_UP_STAYS}`
@@ -101,6 +107,9 @@ export const FOLLOW_UP_KEPT_CLASH = 'Someone else saved for this person before y
 /** Results kept on this phone that this page doesn't show. */
 export const FOLLOW_UP_OTHERS_WAITING = 'Other results for this person are on this phone, waiting to be sent.'
 export const FOLLOW_UP_OTHERS_NOT_SENT = 'Other results for this person on this phone haven’t been sent. Open their registration to check them.'
+
+/** The same, where their results can't be opened to say which. */
+export const FOLLOW_UP_KEPT_NOT_SENT = 'Results for this person on this phone haven’t been sent. Open their registration to check them.'
 
 /** The follow-up of one result, as typed. */
 interface Parts {
@@ -143,9 +152,27 @@ interface Sent {
   readonly test: OutreachSensitiveTestInput
   readonly changes: Changes
 }
-const sentAs = (copy: PendingSensitiveTests, tests: readonly OutreachSensitiveTestInput[]): Sent[] => tests.map(test => ({
-  test, changes: changesFrom(partsOf(copy.base?.[test.test]), partsOf(test)),
+const sameBody = (one: OutreachSensitiveTestInput, other: OutreachSensitiveTestInput) => one.test === other.test && sameTestResult(one, other)
+/**
+ * What of a result sent was typed. One this page put together itself (`put`) says so: by now it may stand on what someone
+ * else saved since, and theirs is never read as typed, or as cleared, here.
+ */
+const sentAs = (base: PendingSensitiveTests['base'], tests: readonly OutreachSensitiveTestInput[], put: readonly Sent[]): Sent[] => tests.map(test => ({
+  test, changes: [...put].reverse().find(one => sameBody(one.test, test))?.changes ?? changesFrom(partsOf(base?.[test.test]), partsOf(test)),
 }))
+/** What was typed for one result, once this phone has sent `sent` of it: a referral Health ID holds now, alone or joined to someone else's, is theirs to show. */
+function typedAfter(typed: Typed, sent: OutreachSensitiveTestInput, row: OutreachSensitiveTest | undefined): Typed {
+  const { referredTo, ...ticks } = typed.changes
+  const went = partsOf(sent).referredTo
+  const there = partsOf(row).referredTo
+  return went && referredTo !== undefined && squeeze(referredTo) === went && there.includes(went) ? { changes: ticks, over: there } : { ...typed, over: went }
+}
+/** Whether Health ID holds everything these said, whatever someone else has added to it. */
+const holdsAll = (held: OutreachSensitiveTests | null, tests: readonly OutreachSensitiveTestInput[]) => tests.every(test => {
+  const there = heldRow(held, test.test)
+  const both = there && withTheirs(test, there)
+  return Boolean(both && sameTestResult(there, both))
+})
 
 /** This phone's own copy of a result, not sent yet, and the result it was typed on. */
 interface Copy {
@@ -154,8 +181,7 @@ interface Copy {
 }
 /**
  * The result to send: as Health ID holds it now, with only these changes to its follow-up. This phone's own copy of the
- * same result says who tested and counselled where it was corrected here, or where Health ID holds none, and who agreed
- * where Health ID holds none.
+ * same result says who tested, counselled and agreed where it was corrected here, or where Health ID holds none.
  */
 function followUpEntry(held: OutreachSensitiveTest, changes: Changes, copy: Copy | undefined): OutreachSensitiveTestInput {
   const { testerTrained, ...entry } = sensitiveInputOf(held)
@@ -164,7 +190,7 @@ function followUpEntry(held: OutreachSensitiveTest, changes: Changes, copy: Copy
   return {
     ...entry,
     ...(testerTrained ? { testerTrained: true } : {}),
-    ...(held.consented !== true && kept?.consented
+    ...(kept?.consented && (held.consented !== true || (copy?.on && !sameAgreement(kept, copy.on)))
       ? { consented: true, consentMethod: kept.consentMethod, guardianName: kept.guardianName, consentNoticeVersion: kept.consentNoticeVersion } : {}),
     hivPretestCounselled: kept?.hivPretestCounselled === true ? true : entry.hivPretestCounselled,
     testerName: name('testerName'),
@@ -231,8 +257,8 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
   readonly onStanding: (standing: FollowUpStanding) => void
   /** Told, in words, when their registration is gone or its details were deleted. */
   readonly onGone: (text: string) => void
-  /** Told when Health ID won't show this membership their results (403): nor the list, then. */
-  readonly onNotAllowed: () => void
+  /** Told when Health ID won't show this membership their results (403): nor the list, then. `notSaved`: met while saving a follow-up. */
+  readonly onNotAllowed: (notSaved?: boolean) => void
   /** Told whether anything typed here is neither saved nor kept on this phone. */
   readonly onUnsaved: (unsaved: boolean) => void
 }) {
@@ -248,14 +274,18 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
   const [off, setOff] = useState<ReadonlySet<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [formError, setFormError] = useState('')
-  const [notice, setNotice] = useState<{ readonly text: string; readonly waiting?: boolean } | null>(null)
+  // `bySelf`: what the phone sent by itself, beside what is typed here and not saved.
+  const [notice, setNotice] = useState<{ readonly text: string; readonly waiting?: boolean; readonly bySelf?: boolean } | null>(null)
   const latest = useRef({ onStanding, onGone, onNotAllowed })
   latest.current = { onStanding, onGone, onNotAllowed }
   const keptRef = useRef<PendingSensitiveTests | null>(null)
   const holdKept = useCallback((entry: PendingSensitiveTests | null) => { keptRef.current = entry; setKept(entry) }, [])
   // This phone's storage couldn't be read when last asked: what it keeps is as last seen, never taken for sent.
   const [unread, setUnread] = useState(false)
+  // Whether what is kept outlives a reload: not in a browser without storage, where only this page has it.
+  const [lasting, setLasting] = useState(true)
   const keptIn = useCallback(async (store: SensitiveStore): Promise<PendingSensitiveTests | null> => {
+    setLasting(store.durable)
     const entry = await sensitiveKeptIn(store, accountId ?? '', facilityId, { caseId })
     setUnread(entry === 'unreadable')
     return entry === 'unreadable' ? stillKept(keptRef.current, accountId ?? '', facilityId, { caseId }) : entry
@@ -276,6 +306,8 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
   const reading = useRef<AbortController | null>(null)
   // What was sent with no answer that is kept nowhere any more, or by this phone while this page was open.
   const unanswered = useRef<readonly Sent[]>([])
+  // Every result put together here to be sent, and what of it was typed.
+  const put = useRef<Sent[]>([])
   // Where a save is held while it is sent when none is kept on this phone: this page's memory.
   const pageStore = useRef<SensitiveStore | null>(null)
   const focus = useFocusById()
@@ -290,16 +322,19 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
   }, [])
 
   /** A read answered that they are gone, or no longer this membership's to see: this page is left. */
-  const closed = useCallback((caught: unknown) => {
-    if (!isHidApiError(caught)) return
+  const closed = useCallback((caught: unknown, notSaved = false): boolean => {
+    if (!isHidApiError(caught)) return false
     if (GONE.has(caught.code)) latest.current.onGone(sensitiveRefusal(caught) ?? SENSITIVE_NOT_FOUND)
-    else if (caught.status === 403) latest.current.onNotAllowed()
+    else if (caught.status === 403) latest.current.onNotAllowed(notSaved)
+    else return false
+    return true
   }, [])
 
   const load = useCallback(async (signal?: AbortSignal) => {
     own.current += 1
+    let copy: PendingSensitiveTests | null = null
     try {
-      let copy = await keptNow()
+      copy = await keptNow()
       let sent = false
       // Kept here, and there may be signal: sent first, so what is read is what Health ID holds now.
       if (copy?.state === 'waiting' && !signal?.aborted) {
@@ -310,6 +345,8 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
       const answer = await staffApi.outreachSensitiveTests(facilityId, caseId, signal)
       if (signal?.aborted) return
       const saved = answer?.sensitiveTests ?? null
+      // Everyone on the list has a result: none is left once their details are deleted.
+      if (!saved) { latest.current.onGone(SENSITIVE_REDACTED); return }
       const changes = keptChanges(copy, savedRows(saved))
       holdKept(copy)
       setLaid(changes)
@@ -320,7 +357,9 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
       if (signal?.aborted) return
       const refusal = sensitiveRefusal(caught)
       closed(caught)
-      setRead({ kind: 'failed', text: noConnection(caught) ? FOLLOW_UP_NEEDS_SIGNAL : healthIdUnavailable(caught) ? FOLLOW_UP_UNAVAILABLE
+      holdKept(copy)
+      setRead({ kind: 'failed', text: noConnection(caught) ? copy ? FOLLOW_UP_KEPT_NEEDS_SIGNAL : FOLLOW_UP_NEEDS_SIGNAL
+        : healthIdUnavailable(caught) ? copy ? FOLLOW_UP_KEPT_UNAVAILABLE : FOLLOW_UP_UNAVAILABLE
         : isHidApiError(caught) && caught.status === 403 ? SENSITIVE_NOT_OPENED : refusal ?? SENSITIVE_NOT_LOADED })
     } finally {
       done()
@@ -352,7 +391,7 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
       setNotice(current => (current?.waiting ? null : current))
       const codes = new Set<string>(gone.map(test => test.test))
       setLaid(current => without(current, codes))
-      unanswered.current = [...unanswered.current, ...sentAs(before, gone)]
+      unanswered.current = [...unanswered.current, ...sentAs(before.base, gone, put.current)]
       reading.current?.abort()
       const controller = new AbortController()
       reading.current = controller
@@ -362,12 +401,13 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
       })
       if (!open || controller.signal.aborted || !answer) return
       const held = answer.sensitiveTests ?? null
+      if (!held) { latest.current.onGone(SENSITIVE_REDACTED); return }
       setTyped(current => Object.fromEntries(Object.entries(current).map(([code, typed]) => {
         const sent = gone.find(test => test.test === code)
-        return [code, sent && typed ? { ...typed, over: partsOf(sent).referredTo } : typed]
+        return [code, sent && typed ? typedAfter(typed, sent, savedRows(held).find(row => row.test === code)) : typed]
       })))
       show(held, answer.offers)
-      if (!entry && heldHasAll(held, gone)) setNotice({ text: SENSITIVE_SENT })
+      if (!entry && holdsAll(held, gone)) setNotice({ text: SENSITIVE_SENT, bySelf: true })
     }
     recheck.current = () => { void look() }
     const stop = onSensitiveChange(() => { void look() })
@@ -379,9 +419,18 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
   const blocks = rows.filter(row => drawn.has(row.test))
   const offered = (code: string) => read.kind !== 'ready' || !read.offered || read.offered.includes(code)
   const canChange = (row: OutreachSensitiveTest) => canWrite && FOLLOW_UP_RESULTS.has(row.result) && offered(row.test) && !off.has(row.test)
-  const unsaved = canWrite && blocks.some(row => FOLLOW_UP_RESULTS.has(row.result)
-    && Object.keys(changesFrom(asSaid(row, laid[row.test]), asSaid(row, typed[row.test]))).length > 0)
-  useEffect(() => { onUnsaved(unsaved) }, [onUnsaved, unsaved])
+  // Typed and not saved yet: leaving, signing out and closing the page ask first. So is what only this page has.
+  const typedHere = canWrite ? blocks.filter(row => FOLLOW_UP_RESULTS.has(row.result)
+    && Object.keys(changesFrom(asSaid(row, laid[row.test]), asSaid(row, typed[row.test]))).length > 0).map(row => row.test) : []
+  const unsaved = typedHere.length > 0 || (keeps && !lasting && kept !== null)
+  useEffect(() => {
+    onUnsaved(unsaved)
+    unsavedSensitiveTests.current = unsaved
+    if (!unsaved) return undefined
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => { window.removeEventListener('beforeunload', warn); unsavedSensitiveTests.current = false }
+  }, [onUnsaved, unsaved])
 
   function update<K extends keyof Parts>(row: OutreachSensitiveTest, part: K, value: Parts[K]) {
     setNotice(null)
@@ -409,16 +458,20 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
       // This phone's copy as it stands now: the phone may be sending it, or have sent it, since it was read here.
       const before = keptRef.current
       const copy = phone ? await keptIn(phone) : null
-      if (before) unanswered.current = [...unanswered.current, ...sentAs(before, before.tests.filter(test => !copy?.tests.some(other => other.test === test.test)))]
+      if (before) unanswered.current = [...unanswered.current, ...sentAs(before.base, before.tests.filter(test => !copy?.tests.some(other => other.test === test.test)), put.current)]
       holdKept(copy)
       const inPage = await sensitiveKeptIn(page, account, facilityId, target)
       const held = inPage === 'unreadable' ? null : inPage
-      const sent = [...unanswered.current, ...[copy, held].flatMap(entry => (entry ? sentAs(entry, ownRows(entry)) : []))]
+      const sent = [...unanswered.current, ...[copy, held].flatMap(entry => (entry ? sentAs(entry.base, ownRows(entry), put.current) : []))]
 
       const job: Job = { saving: new Map(), replaced: new Set(), uncleared: new Set() }
       const back: { test: OutreachSensitiveTestCode; to: OutreachSensitiveTestInput }[] = []
+      // A follow-up kept from another page since this one was drawn is under what is typed here, never let go unseen.
+      const unseen = keptChanges(copy, open.filter(row => !laid[row.test]))
       for (const row of open) {
-        const now = asSaid(row, typed[row.test])
+        const [under, here] = [unseen[row.test], typed[row.test]]
+        const said = under && here ? { changes: { ...under.changes, ...here.changes }, over: here.changes.referredTo === undefined ? under.over : here.over } : under ?? here
+        const now = asSaid(row, said)
         const changes = Object.fromEntries(PARTS.filter(part => now[part] !== partsOf(row)[part]
           || sent.some(({ test, changes: said }) => test.test === row.test && said[part] !== undefined && said[part] !== now[part])).map(part => [part, now[part]])) as Changes
         const kept = copyOf(copy, row) ?? copyOf(held, row)
@@ -426,7 +479,7 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
         // Put back as it was: what is kept of it goes, or is put right where it may be already.
         if (kept && (laid[row.test] || !copyOf(copy, row)) && Object.keys(changesFrom(partsOf(row), now)).length === 0) back.push({ test: row.test, to: sensitiveInputOf(row) })
         // Theirs is shown beside each of these.
-        if (changes.referredTo && theirReferral(row, typed[row.test])) job.replaced.add(row.test)
+        if (changes.referredTo && theirReferral(row, said)) job.replaced.add(row.test)
       }
       const body = [...job.saving.values()].filter(({ row }) => !back.some(({ test }) => test === row.test))
       if (body.length === 0 && back.length === 0) {
@@ -440,13 +493,21 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
         base: Object.fromEntries(body.map(({ row }) => [row.test, sensitiveInputOf(row)])), baseVersion: saved?.version ?? null, back,
         own: unanswered.current.map(({ test }) => test).filter(({ test }) => job.saving.has(test)), send: true, known: saved, lay: layOver(job, sent),
       }
+      put.current.push(...change.tests.map(test => ({ test, changes: job.saving.get(test.test)!.changes })))
       // Another result for one of these is on this phone, not sent yet: it stays there, and this page alone holds the follow-up.
       const apart = body.some(({ row }) => copy?.tests.some(test => test.test === row.test && test.result !== row.result))
       let store = phone && !apart ? phone : page
       // This phone can't keep it just now (its storage is full, say): held by this page alone, and sent all the same.
-      const here = () => saveSensitive(page, { ...change, here: true })
-      const result = store === page ? await here() : await saveSensitive(store, change).catch(() => { store = page; return here() })
-      await sayResult(result, job, store === page ? null : store)
+      // One put back is still on the phone then, and may be sent.
+      let stuck: readonly OutreachSensitiveTestCode[] = []
+      const here = () => saveSensitive(page, { ...change, back: back.filter(({ test }) => !stuck.includes(test)), here: true })
+      const first = store
+      const result = first === page ? await here() : await saveSensitive(first, change).catch(() => saveSensitive(first, change)).catch(() => {
+        store = page
+        stuck = back.map(({ test }) => test).filter(test => keptRef.current?.tests.some(row => row.test === test))
+        return here()
+      })
+      await sayResult(result, job, store === page ? null : store, stuck)
     } catch {
       setFormError(SENSITIVE_FAILED)
       focus(errorId)
@@ -467,24 +528,38 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
       const written = referredTo !== '' && referredTo !== partsOf(mine.row).referredTo && !sent.some(({ test }) => test.test === code && partsOf(test).referredTo === referredTo)
       const { referredTo: said, ...ticks } = mine.changes
       if (written && said && said !== referredTo) replaced.add(code)
+      // Theirs has gone, or become this same place, since it was last read: nothing of theirs is replaced.
+      else if (!referredTo || (said === referredTo && !sent.some(({ test }) => test.test === code && partsOf(test).referredTo === said))) replaced.delete(code)
       // A referral only cleared here is not one said here: theirs stays.
       if (written && said === '') { uncleared.add(code); mine.changes = ticks }
       mine.row = theirs
-      return followUpEntry(theirs, mine.changes, mine.copy)
+      const laid = followUpEntry(theirs, mine.changes, mine.copy)
+      put.current.push({ test: laid, changes: mine.changes })
+      return laid
     }
   }
 
   /** Says what a save came to, and shows what Health ID and this phone hold now. `phone`: where it is kept; null for this page alone. */
-  async function sayResult({ outcome, refused, dropped, together, kept: left, held, taken, own: mine }: SensitiveSaved, { saving, replaced, uncleared }: Job, phone: SensitiveStore | null) {
-    const gone = refused.map(({ caught }) => caught).find(caught => isHidApiError(caught) && GONE.has(caught.code))
-    if (gone) { latest.current.onGone(sensitiveRefusal(gone) ?? SENSITIVE_NOT_FOUND); return }
+  async function sayResult({ outcome, refused: named, dropped, together, kept: left, held, taken, own: mine }: SensitiveSaved, { saving, replaced, uncleared }: Job, phone: SensitiveStore | null,
+    stuck: readonly OutreachSensitiveTestCode[]) {
+    // One put back as it was, after a save with no answer, can be refused too: it is never said to be saved.
+    const refused = [...named, ...[...saving.keys()].filter(code => ![...named.map(({ test }) => test), ...dropped, ...taken].includes(code)).flatMap(test => {
+      const stop = stopOf(left, test)
+      const caught = outcome.kind === 'refused' ? outcome.caught : undefined
+      return caught !== undefined || (stop && stop !== 'clash') ? [{ test, refusal: stop && stop !== 'clash' ? stop.refusal : sensitiveRefusal(caught), caught }] : []
+    })]
+    if (refused.some(({ caught }) => isHidApiError(caught) && GONE.has(caught.code) && closed(caught))) return
+    if (held === null) { latest.current.onGone(SENSITIVE_REDACTED); return }
+    // Refused to this membership: the results may not be theirs to see any more either.
+    if (refused.some(({ caught }) => isHidApiError(caught) && caught.status === 403)
+      && await staffApi.outreachSensitiveTests(facilityId, caseId).then(() => false, (caught: unknown) => closed(caught, true))) return
     const waiting = outcome.kind === 'waiting'
-    const refusedHere = new Set<string>(refused.map(({ test }) => test))
+    const refusedHere = new Set<string>([...refused.map(({ test }) => test), ...stuck])
     const concerned = [...new Set([...saving.keys(), ...taken])]
     const over = concerned.filter(code => !refusedHere.has(code) && !dropped.includes(code) && !taken.includes(code))
     // Answered: whatever was sent of these before is settled there. Until then Health ID may hold any of it.
     const asked = new Map(rows.map(row => [row.test, row]))
-    unanswered.current = [...unanswered.current, ...mine.map(test => ({ test, changes: changesFrom(partsOf(asked.get(test.test)), partsOf(test)) }))]
+    unanswered.current = [...unanswered.current, ...sentAs(Object.fromEntries([...asked].map(([code, row]) => [code, sensitiveInputOf(row)])), mine, put.current)]
       .filter(({ test }) => waiting || !over.includes(test.test))
     // What this phone keeps now. Saved by this page alone, its own copy of the same follow-up has been laid over and goes.
     let entry = phone ? left : await keptNow()
@@ -492,6 +567,7 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
     if (spare.size) {
       const after = await removeSensitiveTests(await outreachSensitiveStore(), accountId ?? '', facilityId, { caseId }, spare)
       if (after !== 'unreadable') entry = after
+      stuck = [...stuck, ...[...spare].flatMap(code => entry?.tests.filter(({ test }) => test === code).map(({ test }) => test) ?? [])]
     }
     if (keeps) { keptRef.current = entry; setKept(entry) }
     if (held !== undefined) show(held)
@@ -519,6 +595,7 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
       ...new Set(refused.filter(({ test }) => !switchedOff.includes(test))
         .map(({ refusal, caught }) => refusal ?? (isHidApiError(caught) && caught.status === 403 ? SENSITIVE_NOT_ALLOWED : SENSITIVE_FAILED))),
       dropped.length ? resultChangedText(labelsOf(dropped)) : '',
+      stuck.length ? notTakenOffText(labelsOf(stuck)) : '',
       waiting && !phone ? (outcome.why === 'crowded' ? FOLLOW_UP_CLASH : outcome.why === 'connection' ? FOLLOW_UP_NOT_SENT : outcome.why === 'unavailable' ? FOLLOW_UP_UNAVAILABLE : outcome.why === 'paused' ? FOLLOW_UP_PAUSED : SENSITIVE_FAILED) : '',
     ].filter(Boolean).join(' ')
     if (error) { setFormError(error); focus(errorId) }
@@ -554,7 +631,7 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
           {canWrite ? <span className="text-ink-2"> {FOLLOW_UP_WRONG_RESULT}</span> : null}</p>
         <ResultAdvice code={code} result={row.result} repeated={row.repeatedAfterInvalid === true} context={context} />
         {standing.needed && (!waiting || missing.length > 0) ? <FollowUpNote missing={missing} /> : null}
-        {canWrite && standing.needed && !offered(code) ? <p className="m-0 text-body text-ink-2">{FOLLOW_UP_OFF}</p> : null}
+        {canWrite && standing.needed && (!offered(code) || off.has(code)) ? <p className="m-0 text-body text-ink-2">{FOLLOW_UP_OFF}</p> : null}
         {FOLLOW_UP_RESULTS.has(row.result) ? <>
           {tick('resultGivenInPerson', 'Result given to them in person')}
           {tick('posttestCounselled', 'Post-test counselling given')}
@@ -573,6 +650,7 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
   const why = shownHere.map(code => stopOf(kept, code))
   const refused = why.find((stop): stop is Exclude<typeof stop, 'clash' | undefined> => stop !== undefined && stop !== 'clash')
   const others = (kept?.tests ?? []).filter(test => !shownHere.includes(test.test)).map(test => stopOf(kept, test.test))
+  const keptWaits = kept?.tests.some(test => stopOf(kept, test.test) === undefined) === true
   const standing = followUpOfAll(saved)
   let body: ReactNode
   if (read.kind === 'loading') body = <p role="status" className="m-0 text-body text-ink-3">Loading results…</p>
@@ -603,9 +681,11 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
       <CardHeader as="h2" titleId={id('heading')} icon={ShieldCheck} iconTone="brand" title="Sensitive tests"
         description={when ? `Last saved ${dateText(when)}. ${whoSees}` : whoSees} />
       <div id={id('title')} tabIndex={-1} aria-labelledby={id('heading')} className="flex flex-col gap-4 p-5 outline-none">
-        <div role="status">{notice ? <Alert intent={notice.waiting ? 'warning' : 'success'} live={false} title={notice.text}>{null}</Alert>
-          : why.includes(undefined) ? <Alert intent="info" live={false} title={SENSITIVE_WAITING}>{null}</Alert> : null}</div>
+        <div role="status">{notice ? <Alert intent={notice.waiting ? 'warning' : 'success'} live={false}
+          title={notice.bySelf && typedHere.length ? `${notice.text} ${notSavedYetText(labelsOf(typedHere))}` : notice.text}>{null}</Alert>
+          : why.includes(undefined) || (read.kind === 'failed' && keptWaits) ? <Alert intent={lasting ? 'info' : 'warning'} live={false} title={lasting ? SENSITIVE_WAITING : SENSITIVE_KEPT_PAGE}>{null}</Alert> : null}</div>
         {unread ? <Alert intent="warning" live={false}>{SENSITIVE_UNREADABLE}</Alert> : null}
+        {read.kind === 'failed' && kept && !keptWaits ? <Alert intent="warning" live={false}>{FOLLOW_UP_KEPT_NOT_SENT}</Alert> : null}
         {others.length > 0 && read.kind === 'ready' ? (
           <Alert intent={others.some(Boolean) ? 'warning' : 'info'} live={false}>{others.some(Boolean) ? FOLLOW_UP_OTHERS_NOT_SENT : FOLLOW_UP_OTHERS_WAITING}</Alert>
         ) : null}

@@ -10,7 +10,7 @@ import { useFocusById } from '../../../staff/focus'
 import { DeptPage } from '../parts/DeptPage'
 import { DeptFacts } from '../parts/DeptRecord'
 import { countText, dateText } from '../parts/format'
-import { FollowUpTests, type FollowUpStanding } from './FollowUpTests'
+import { FOLLOW_UP_NOT_SAVED, FollowUpTests, type FollowUpStanding } from './FollowUpTests'
 import { noConnection } from './offlineQueue'
 import { useLeaveGuard, type LeaveGuard } from './outreachHistory'
 import { ErrorBox, OutreachField, phoneText } from './outreachParts'
@@ -381,7 +381,7 @@ export function OutreachFollowUpPerson({ facilityId, accountId, membershipId, it
         <FollowUpTests facilityId={facilityId} caseId={item.caseId} sex={sex} ageYears={item.ageYears ?? undefined} canWrite={canWrite} accountId={accountId} membershipId={membershipId}
           keepOnDevice={keepOnDevice} onStanding={onStanding} onUnsaved={setUnsaved}
           onGone={text => { goFrom(FOLLOW_UP_GONE, text); onStanding({ needed: false, missing: [] }) }}
-          onNotAllowed={() => { goFrom(FOLLOW_UP_NOT_ALLOWED, SENSITIVE_NOT_OPENED); onNotAllowed() }} />
+          onNotAllowed={notSaved => { goFrom(FOLLOW_UP_NOT_ALLOWED, notSaved ? `${SENSITIVE_NOT_OPENED} ${FOLLOW_UP_NOT_SAVED}` : SENSITIVE_NOT_OPENED); onNotAllowed() }} />
         <Button icon={ArrowLeft} className="self-start" onClick={back}>{backLabel}</Button>
       </div>
     </DeptPage>
