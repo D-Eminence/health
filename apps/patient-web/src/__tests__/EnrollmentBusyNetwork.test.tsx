@@ -22,7 +22,8 @@ vi.mock('../Turnstile', () => ({
 }))
 
 const BUSY_NETWORK = 'Lots of people are signing up on this network. Switch to your mobile data and try again, or wait 15 minutes.'
-const limited = () => new HidApiError(429, 'Too many enrollment requests; try again later', { code: 'ENROLLMENT_RATE_LIMITED' })
+const BUSY_TODAY = 'Too many people have signed up with a NIN on this network today. Switch to your mobile data and try again'
+const limited = (limit?: string) => new HidApiError(429, 'Too many enrollment requests; try again later', { code: 'ENROLLMENT_RATE_LIMITED', ...(limit ? { limit } : {}) })
 function deferred<T>() {
   let resolve!: (value: T) => void
   const promise = new Promise<T>(done => { resolve = done })
@@ -55,6 +56,32 @@ describe('the NIN route on a busy network', () => {
 
     expect((await screen.findByRole('alert')).textContent).toContain(BUSY_NETWORK)
     expect(document.body.textContent).not.toContain('ENROLLMENT_RATE_LIMITED')
+  })
+
+  it('never says to wait 15 minutes once the network’s NIN starts for the day are spent (hid-system#451)', async () => {
+    api.enrollmentStart.mockRejectedValue(limited('day'))
+    await typeNin()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Continue' })) })
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(new RegExp(`${BUSY_TODAY}\\.$`))
+    expect(document.body.textContent).not.toContain('15 minutes')
+    // Not served here, so not offered. The NIN stays, for another try on mobile data.
+    expect(screen.queryByRole('button', { name: 'Sign up without a NIN' })).toBeNull()
+    expect((screen.getByLabelText('National Identification Number (NIN)') as HTMLInputElement).value).toBe('12345678901')
+  })
+
+  it('offers the sign-up without a NIN there once Identity serves it, and opens it', async () => {
+    api.enrollmentStart.mockRejectedValue(limited('day'))
+    await typeNin()
+    api.enrollmentAvailability.mockResolvedValue({ open: true, signup: true })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Continue' })) })
+
+    expect((await screen.findByRole('alert')).textContent).toContain(`${BUSY_TODAY}, or sign up without a NIN.`)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign up without a NIN' })) })
+    expect(await screen.findByRole('heading', { name: 'Your details' })).toBeTruthy()
+    expect(screen.queryByLabelText('National Identification Number (NIN)')).toBeNull()
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body))
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('says the same when a code is asked for on a busy network', async () => {

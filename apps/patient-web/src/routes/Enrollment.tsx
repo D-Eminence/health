@@ -23,7 +23,10 @@ import { Alert, Button, buttonClass } from '../kasuwa/ui'
 import { LoadingRows } from '../kasuwa/parts'
 import { RegistrationClosed } from './enrollment/RegistrationClosed'
 import { routesOf, type OwnershipRoutes } from './enrollment/availability'
-import { BUSY_NETWORK, NIN_CHECK_UNAVAILABLE, STEP_UNAVAILABLE, enrollmentRateLimited, refusedWith, registrationClosed, temporarilyUnavailable } from './enrollment/problems'
+import {
+  BUSY_NETWORK_TODAY, BUSY_NETWORK_TODAY_NO_NIN, NIN_CHECK_UNAVAILABLE, STEP_UNAVAILABLE, busyNetworkText,
+  enrollmentRateLimited, networkSpentToday, refusedWith, registrationClosed, temporarilyUnavailable,
+} from './enrollment/problems'
 import { useOneRequest } from './enrollment/oneRequest'
 import { ONLINE_NOT_FOR_RECORD, ONLINE_OFF, RouteChoice } from './enrollment/RouteChoice'
 import { HolderCodeStep } from './enrollment/HolderCodeStep'
@@ -81,17 +84,19 @@ const ENROLLMENT_REFUSALS: Readonly<Record<string, string>> = {
   PASSWORD_INVALID: 'This password can’t be used. Choose a password of at least 12 characters that isn’t easy to guess.',
   ENROLLMENT_PROFILE_REQUIRED: 'Fill in this detail to continue.',
   ENROLLMENT_PROFILE_FIELD_VERIFIED: 'This detail comes from your NIN record and can’t be changed here.',
-  // 429: the network's count of sign-ups, starts and codes is spent for 15 minutes (problems.ts). Activation's own
-  // 429 counts the registration's tries instead and is said before this (submitPassword).
-  ENROLLMENT_RATE_LIMITED: BUSY_NETWORK,
 }
 const ENROLLMENT_STATUSES: Readonly<Partial<Record<number, string>>> = {
   400: 'Check what you entered and try again.',
   422: 'Check what you entered and try again.',
 }
 const STEP_FAILED = 'We couldn’t complete that step. Please try again.'
-/** A refused enrollment step in plain words. */
-const enrollmentRefusal = (reason: unknown) => plainErrorText(reason, STEP_FAILED, { codes: ENROLLMENT_REFUSALS, statuses: ENROLLMENT_STATUSES })
+/**
+ * A refused enrollment step in plain words. 429 ENROLLMENT_RATE_LIMITED: the network's count of sign-ups, starts and codes
+ * is spent, for 15 minutes or for the day (problems.ts). Activation's own 429 counts the registration's tries instead and
+ * is said before this (submitPassword).
+ */
+const enrollmentRefusal = (reason: unknown) => (enrollmentRateLimited(reason) ? busyNetworkText(reason)
+  : plainErrorText(reason, STEP_FAILED, { codes: ENROLLMENT_REFUSALS, statuses: ENROLLMENT_STATUSES }))
 /** 429 NIN_HOLDER_ROUTE_LIMITED: a send or failure budget is spent, three codes were sent, or the phone proved five other NINs. */
 const HOLDER_LIMITED = 'This NIN can\'t be proved by a text message code now. Use a participating facility to register.'
 /** 503 OTP_DELIVERY_UNAVAILABLE: the provider refused the text, which still counts as one of the codes. */
@@ -266,6 +271,8 @@ export function Enrollment() {
   const [signupServed, setSignupServed] = useState(false)
   // "Start a new sign-up" was pressed: the sign-up's first field takes focus as it is shown.
   const [signupRestarted, setSignupRestarted] = useState(false)
+  // The NIN starts of this network are spent for the day, and Identity serves the sign-up without a NIN: offered beside it.
+  const [noNinOffered, setNoNinOffered] = useState(false)
   const [signOutRequired, setSignOutRequired] = useState(false)
   // Focus moves to the note when a check the person asked for, or a step, finds
   // the sign-in: it is read there, and its message is an alert only otherwise, so
@@ -489,7 +496,7 @@ export function Enrollment() {
     setFieldError(aboutField)
     setErrorAlert(!aboutField || fromField)
   }
-  const clearError = () => { setError(null); setFieldError(false); setErrorAlert(true); setNotice(null); setHolderCodeError(false); setNotRecordedYet(false); setAccountExists(null) }
+  const clearError = () => { setError(null); setNoNinOffered(false); setFieldError(false); setErrorAlert(true); setNotice(null); setHolderCodeError(false); setNotRecordedYet(false); setAccountExists(null) }
   /** An error that is not about a field, read as an alert. */
   const sayError = (message: string) => { setError(message); setFieldError(false); setErrorAlert(true) }
 
@@ -727,6 +734,11 @@ export function Enrollment() {
       } else if (temporarilyUnavailable(reason)) {
         // Identity's own text for a lookup it could not complete, said for any outage: the step is kept.
         setError(NIN_CHECK_UNAVAILABLE); setFieldError(false); setErrorAlert(true)
+      } else if (networkSpentToday(reason)) {
+        // The NIN step is on screen because the sign-up without a NIN wasn't served when this page asked: asked again, so it
+        // is offered only where it is there.
+        const served = await api.enrollmentAvailability().then(answer => answer?.open === true && answer.signup === true, () => false)
+        setNoNinOffered(served); sayError(served ? BUSY_NETWORK_TODAY_NO_NIN : BUSY_NETWORK_TODAY)
       } else displayError(reason, fromField)
     }
     finally { setTurnstileToken(null); setResetKey(value => value + 1); release(); setNinChecking(false); stepFocus.focus() }
@@ -928,7 +940,8 @@ export function Enrollment() {
         {/* Once it is signed out elsewhere, as asked, the browser's session and the enrollment are checked again. */}
         <Button size="sm" className="self-start" onClick={() => { retriedCheck.current = true; retrySessionCheck(); setCheckKey(value => value + 1) }}>Check again</Button>
       </div>}
-      {error && <Alert intent="error" id="enroll-error" live={errorAlert}>{error === ENDED_HERE && registration !== 'open' ? ENDED : error}</Alert>}
+      {error && <Alert intent="error" id="enroll-error" live={errorAlert} action={noNinOffered
+        ? <Button size="sm" disabled={busy} onClick={() => { clearError(); setNin(''); setSignupRestarted(true); setSignupServed(true) }}>Sign up without a NIN</Button> : undefined}>{error === ENDED_HERE && registration !== 'open' ? ENDED : error}</Alert>}
       {/* Kept mounted, so a notice set with a step change is a change of a live region, not a new one. */}
       <div role="status" className="empty:hidden">{notice && <Alert intent="success" size="sm" live={false} id="enroll-notice">{notice}</Alert>}</div>
       {/* Not at a NIN step that offers no start, where Google is not offered either. */}
