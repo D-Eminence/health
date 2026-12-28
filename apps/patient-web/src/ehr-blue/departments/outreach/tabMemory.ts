@@ -168,21 +168,32 @@ export const CLOCK_SLACK_MS = 60 * 60 * 1000
  * This device's clock, as outreach has seen it: the latest it ever read, the times it read while it was behind that (it
  * was wrong then), and when each thing kept with a date from such a time was first looked at with the clock right.
  */
-interface SeenClock { readonly latest: number; readonly behind: readonly (readonly [number, number])[]; readonly looks: Readonly<Record<string, number>> }
+interface SeenClock {
+  readonly latest: number
+  readonly behind: readonly (readonly [number, number])[]
+  /** Behind when last read: the last of `behind` still goes on. */
+  readonly wrong?: boolean
+  readonly looks: Readonly<Record<string, number>>
+}
 let clockHere: SeenClock = { latest: 0, behind: [], looks: {} }
+// What was last noted couldn't be written: this page's memory is newer.
+let clockUnwritten = false
 
 function seenClock(): SeenClock {
   try {
     const store = sharedStore()
-    if (!store) return clockHere
+    if (!store || clockUnwritten) return clockHere
     const raw = JSON.parse(store.getItem(CLOCK) ?? 'null') as Partial<SeenClock> | null
-    return { latest: typeof raw?.latest === 'number' ? raw.latest : 0, behind: Array.isArray(raw?.behind) ? raw.behind : [], looks: raw?.looks && typeof raw.looks === 'object' ? raw.looks : {} }
+    return { latest: typeof raw?.latest === 'number' ? raw.latest : 0, behind: Array.isArray(raw?.behind) ? raw.behind : [], wrong: raw?.wrong === true, looks: raw?.looks && typeof raw.looks === 'object' ? raw.looks : {} }
   } catch { return clockHere }
 }
 
 function keepClock(clock: SeenClock): void {
   clockHere = clock
-  try { sharedStore()?.setItem(CLOCK, JSON.stringify(clock)) } catch { /* on this page only */ }
+  try {
+    sharedStore()?.setItem(CLOCK, JSON.stringify(clock))
+    clockUnwritten = false
+  } catch { clockUnwritten = true }
 }
 
 /**
@@ -193,13 +204,15 @@ function keepClock(clock: SeenClock): void {
 export function noteClock(now = Date.now()): void {
   const seen = seenClock()
   if (now >= seen.latest - CLOCK_SLACK_MS) {
-    if (now > seen.latest) keepClock({ ...seen, latest: now })
+    if (now > seen.latest || seen.wrong) keepClock({ ...seen, latest: Math.max(now, seen.latest), wrong: false })
     return
   }
-  const near = seen.behind.find(([from, to]) => now >= from - CLOCK_SLACK_MS && now <= to + KEPT_FOR_MS)
+  // Behind since it was last read, however long ago that is: a phone is not used every day.
+  const last = seen.wrong ? seen.behind.at(-1) : undefined
+  const near = last && now >= last[0] - CLOCK_SLACK_MS ? last : undefined
   const others = seen.behind.filter(period => period !== near)
   const period = [Math.min(near?.[0] ?? now, now), Math.max(near?.[1] ?? now, now)] as const
-  keepClock(period[1] - period[0] >= KEPT_FOR_MS ? { ...seen, latest: now, behind: others } : { ...seen, behind: [...others, period].slice(-5) })
+  keepClock(period[1] - period[0] >= KEPT_FOR_MS ? { ...seen, latest: now, behind: others, wrong: false } : { ...seen, behind: [...others, period].slice(-5), wrong: true })
 }
 
 /** Whether the clock is not behind now, as far as is known. */

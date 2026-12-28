@@ -462,20 +462,20 @@ export function waitedLimit(savedAt: string, name: string, now = Date.now()): bo
   return now - firstLookAt(`${name}:${savedAt}`, now) >= QUEUE_MAX_AGE_MS
 }
 
-/** What Health ID has answered about since this page last reached it, by lock name, though it still waits here. */
-const answered = new Set<string>()
+/** What Health ID has answered about since this page last reached it, by lock name, though it still waits here, and when. */
+const answered = new Map<string, number>()
 
 /**
  * What goes now of what is past its 14 days. Anyone else's does. This account's own that can still be sent stays until
- * Health ID has answered about it since: a phone opened after a long time tries to send before it clears anything.
+ * Health ID has answered about it past them: a phone opened after a long time tries to send before it clears anything.
  * `registrations`: those kept here; null when they couldn't be read, which says nothing about what waits for one.
  */
 function overdue(accountId: string | null, registrations: readonly PendingRegistration[] | null, now = Date.now()) {
   const canGo = <T extends PendingHealthChecks | PendingSensitiveTests>(entry: T, sendable: (entry: T, among: readonly PendingRegistration[]) => boolean) =>
     (registrations ? sendable(entry, registrations) : entry.state === 'waiting')
-  const tried = (lock: string) => mayBeOnline() && answered.has(lock)
+  const tried = (savedAt: string, lock: string) => mayBeOnline() && answered.has(lock) && waitedLimit(savedAt, lock, answered.get(lock))
   const past = (savedAt: string, owner: string, sendable: boolean, lock: string) => waitedLimit(savedAt, lock, now)
-    && !(owner === accountId && sendable && !tried(lock))
+    && !(owner === accountId && sendable && !tried(savedAt, lock))
   return {
     registration: (entry: PendingRegistration) => past(entry.savedAt, entry.accountId, entry.state === 'waiting', entry.localCommandId),
     checks: (entry: PendingHealthChecks) => past(entry.savedAt, entry.accountId, canGo(entry, checksSendable), checksLock(entry.entryId)),
@@ -515,14 +515,15 @@ export async function sweepOutreachQueue(accountId: string | null): Promise<void
 export async function purgeExpiredOutreachQueue(now = Date.now(), accountId: string | null = null): Promise<number> {
   let removed = 0
   const gone = new Set<string>()
-  let registrations: readonly PendingRegistration[] | null = []
+  let registrations: readonly PendingRegistration[] | null = null
   try {
-    const store = await sweepStore()
+    const [store, ...others] = await Promise.all([sweepStore(), checksSweepStore().catch(() => null), sensitiveSweepStore().catch(() => null)])
     if (store?.durable) noteClock(now)
     if (store) {
-      registrations = null
-      registrations = await store.list()
-      const expired = registrations.filter(overdue(accountId, registrations, now).registration)
+      const list = await store.list()
+      // Those kept on this device couldn't be opened, and this page's own list stands in for them: it says nothing about them.
+      registrations = store.durable || !others.some(other => other?.durable) ? list : null
+      const expired = list.filter(overdue(accountId, list, now).registration)
       await Promise.all(expired.map(entry => removeQuietly(store, entry.localCommandId)))
       for (const entry of expired) { gone.add(entry.localCommandId); noteCleared(entry.accountId, 'registrations') }
       removed += expired.length
@@ -883,7 +884,7 @@ function roundRule(round: Round, key: string, caught: unknown): 'stop' | 'next' 
 
 /** Waits until the group is open again: tried after the others, and no more this round once two in a row are paused. */
 function holdPaused(round: Round, key: string): 'stop' | 'next' {
-  answered.add(key)
+  answered.set(key, Date.now())
   round.reasons.add('paused')
   round.tried.set(key, round.number)
   round.unavailableInARow += 1
@@ -1054,7 +1055,7 @@ async function sendOneChecks(checks: HealthChecksStore, entry: PendingHealthChec
       round.tried.delete(lock)
       round.unavailableInARow = 0
       if (outcome.kind === 'sent') { round.checksSent += 1; onChecksSent(current.target.caseId) }
-      else if (outcome.kind === 'waiting') { round.checksWaiting += 1; answered.add(lock) }
+      else if (outcome.kind === 'waiting') { round.checksWaiting += 1; if (outcome.answered) answered.set(lock, Date.now()) }
       else round.checksNotSent += 1
     } catch (caught) {
       if (roundRule(round, lock, caught)) { round.checksWaiting += 1; return }
@@ -1099,7 +1100,8 @@ export type ChecksOutcome =
   | { readonly kind: 'sent'; readonly screening: OutreachScreening }
   | { readonly kind: 'clash'; readonly screening: OutreachScreening | null }
   | { readonly kind: 'refused'; readonly refusal: string }
-  | { readonly kind: 'waiting' }
+  /** `answered`: Health ID was asked, and answered. */
+  | { readonly kind: 'waiting'; readonly answered?: true }
 
 async function readChecks(facilityId: string, caseId: string): Promise<OutreachScreening | null> {
   return (await staffApi.outreachScreening(facilityId, caseId))?.screening ?? null
@@ -1189,7 +1191,7 @@ async function deliverChecks(store: HealthChecksStore, entry: PendingHealthCheck
       }
     }
     // Outreach does not serve health checks (yet): they wait.
-    if (isHidApiError(caught) && caught.status === 404 && CHECKS_ROUTE_NOT_SERVED.has(code)) return { kind: 'waiting' }
+    if (isHidApiError(caught) && caught.status === 404 && CHECKS_ROUTE_NOT_SERVED.has(code)) return { kind: 'waiting', answered: true }
     const refusal = checksRefusal(caught)
     if (refusal) { await markChecks(store, current, { state: 'refused', refusal }); return { kind: 'refused', refusal } }
     throw caught
@@ -1310,7 +1312,7 @@ async function sendQueuedSensitive(sensitive: SensitiveStore, mine: Mine, round:
         round.unavailableInARow = 0
         // Sent, but for one of them someone else recorded otherwise, or Health ID refused: that is said too.
         if (outcome.kind === 'sent') { round.sensitiveSent += 1; if (await stoppedSince(sensitive, current)) round.sensitiveNotSent += 1 }
-        else if (outcome.kind === 'waiting') { round.sensitiveWaiting += 1; answered.add(lock) }
+        else if (outcome.kind === 'waiting') { round.sensitiveWaiting += 1; if (outcome.answered) answered.set(lock, Date.now()) }
         else round.sensitiveNotSent += 1
       } catch (caught) {
         if (roundRule(round, lock, caught)) { round.sensitiveWaiting += 1; continue }

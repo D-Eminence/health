@@ -2,7 +2,7 @@ import { staffApi, type OutreachSensitiveTestCode, type OutreachSensitiveTestInp
 import { isHidApiError, isStoppedRequest } from '@hid/http'
 import { claimSensitive, healthIdUnavailable, noConnection, waitsForSignIn, type WaitReason } from './offlineQueue'
 import {
-  changeSensitive, deliverSensitive, heldRow, heldRows, refusedTest, sameTestResult, sensitiveChanged, SENSITIVE_INVALID, sensitiveKeptIn, sensitiveRefusal, stopOf, takeRefused, toSend,
+  changeSensitive, deliverSensitive, heldRow, heldRows, ownRecorded, refusedTest, sameTestResult, sensitiveChanged, SENSITIVE_INVALID, sensitiveKeptIn, sensitiveRefusal, stopOf, takeRefused, toSend,
   type PendingSensitiveTests, type SensitiveChange, type SensitiveStore,
 } from './sensitiveQueue'
 
@@ -96,9 +96,12 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
     const typed = new Set<string>(change.tests.map(({ test }) => test))
     let held: OutreachSensitiveTests | null | undefined
     let together = false
+    // Recorded before by this same person: never said to be someone else's.
+    let mineBefore: ReadonlySet<string> = new Set()
     const onRead = (now: OutreachSensitiveTests | null) => {
       held = now
-      together ||= known !== undefined && heldRows(now).some(row => !sameTestResult(row, heldRow(known, row.test)) && ![...own, ...ours].some(mine => mine.test === row.test && sameTestResult(row, mine)))
+      mineBefore = new Set(heldRows(now).filter(row => ownRecorded(row, change.membershipId)).map(({ test }) => test))
+      together ||= known !== undefined && heldRows(now).some(row => !mineBefore.has(row.test) && !sameTestResult(row, heldRow(known, row.test)) && ![...own, ...ours].some(mine => mine.test === row.test && sameTestResult(row, mine)))
     }
     let outcome: SensitiveSaved['outcome'] = { kind: 'none' }
     let refused: SensitiveSaved['refused'] = []
@@ -143,7 +146,7 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
       const row = heldRow(held, test)
       return !row ? 'none' : own.some(mine => mine.test === test && mine.result === row.result) ? 'own' : 'theirs'
     }
-    return { outcome, refused, over, together, kept: await kept(outcome.kind === 'waiting' ? entry : null), held, taken, own, recalled: recalled.map(test => ({ test, at: where(test) })) }
+    return { outcome, refused, over: over.filter(test => !mineBefore.has(test)), together, kept: await kept(outcome.kind === 'waiting' ? entry : null), held, taken, own, recalled: recalled.map(test => ({ test, at: where(test) })) }
   } finally {
     release?.()
     sensitiveChanged()

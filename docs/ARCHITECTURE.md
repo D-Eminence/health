@@ -944,8 +944,8 @@ it signs out on that browser, and after 14 days: as a session starts, whatever
 page is open, the staff app first sends what this account kept that is past its
 14 days, then clears what is left past them, and only opens the database where
 one already exists (`sweepOutreachQueue`). This account's own that can still be
-sent is cleared only once Health ID has answered about it, so nothing is cleared
-for want of signal; another account's past its 14 days is cleared, never sent.
+sent is cleared only once Health ID has answered about it past those 14 days, so
+nothing is cleared for want of signal; another account's past its 14 days is cleared, never sent.
 A date the device's clock got wrong is not taken as an age (`waitedLimit`): what
 is dated from a time the clock was behind what it had read before (`noteClock`),
 from before anything could be kept, or ahead of now has 14 days from when it was

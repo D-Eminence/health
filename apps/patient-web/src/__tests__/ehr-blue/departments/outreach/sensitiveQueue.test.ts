@@ -531,7 +531,7 @@ describe('sensitive results kept on the phone', () => {
     api.saveOutreachSensitiveTests.mockRejectedValue(new HidApiError(412, 'x', { code: 'VERSION_CONFLICT' }))
     let version = 0
     api.outreachSensitiveTests.mockImplementation(async () => ({ sensitiveTests: held(version += 1, [test('hbsag')]) }))
-    expect(await deliverSensitive(store, entry)).toEqual({ kind: 'waiting', crowded: true })
+    expect(await deliverSensitive(store, entry)).toEqual({ kind: 'waiting', answered: true, crowded: true })
     const [left] = await store.list()
     expect([left!.state, stopOf(left!, 'hiv')]).toEqual(['waiting', undefined])
   })
