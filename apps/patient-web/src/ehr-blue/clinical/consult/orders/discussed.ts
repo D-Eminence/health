@@ -164,9 +164,9 @@ export function mayMarkDiscussed(chart: Chart | undefined): boolean {
 }
 
 export const DISCUSSED_WORDS = {
-  mark: 'Discussed with the patient',
+  mark: 'Mark as discussed with the patient',
   markBody: 'The patient\'s chat can then use this result.',
-  markBodyVisitOpen: 'The patient\'s chat can use this result once the visit is finished.',
+  markBodyVisitOpen: 'The patient\'s chat can use this result once the consultation is finished.',
   markFailed: 'The result could not be marked as discussed. Try again.',
   withdraw: 'Withdraw',
   withdrawConfirm: 'Withdraw the mark',
@@ -179,7 +179,7 @@ export const DISCUSSED_WORDS = {
   reasonShort: `Give a reason of at least ${WITHDRAW_REASON_MIN} characters.`,
   reasonLong: `Keep the reason to ${WITHDRAW_REASON_MAX} characters or fewer.`,
   discussedOn: (date: string) => date ? `Discussed with the patient on ${date}` : 'Discussed with the patient',
-  visitOpen: 'The patient\'s chat will use it once the visit is finished.',
+  visitOpen: 'The patient\'s chat will use it once the consultation is finished.',
   withdrawnOn: (date: string, discussion: Pick<Discussion, 'actorKind' | 'reasonCode'>) => `Mark withdrawn${date ? ` on ${date}` : ''}${
     discussion.actorKind === 'system' ? ' by Health ID, not by a clinician' : `: ${reasonWords(discussion.reasonCode).toLowerCase()}`}.`,
 } as const

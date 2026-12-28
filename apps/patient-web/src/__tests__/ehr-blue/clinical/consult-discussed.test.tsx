@@ -21,7 +21,7 @@ const calls = vi.hoisted(() => ({ list: vi.fn(), mark: vi.fn(), withdraw: vi.fn(
 vi.mock('../../../ehr-blue/clinical/consult/orders/discussedApi', () => ({ discussedApi: calls }))
 
 const LAB = 'c0000000-0000-4000-8000-000000000009'
-const MARK = 'Discussed with the patient'
+const MARK = 'Mark as discussed with the patient'
 const ON_DATE = /^Discussed with the patient on 4 Nov 2026$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
@@ -242,7 +242,7 @@ describe('Discussed with the patient', () => {
     await show([result()], list(row({ finishedVisit: false })))
     fireEvent.click(screen.getByRole('button', { name: MARK }))
     const dialog = screen.getByRole('alertdialog')
-    expect(within(dialog).getByText('The patient\'s chat can use this result once the visit is finished.')).toBeTruthy()
+    expect(within(dialog).getByText('The patient\'s chat can use this result once the consultation is finished.')).toBeTruthy()
     expect(within(dialog).queryByText('The patient\'s chat can then use this result.')).toBeNull()
   })
 
@@ -264,7 +264,7 @@ describe('Discussed with the patient', () => {
       row({ resultId: 'result-2', discussion: DISCUSSION, finishedVisit: false, visibleToPatient: false }),
     ))
     expect(screen.getAllByText(ON_DATE)).toHaveLength(2)
-    expect(screen.getAllByText('The patient\'s chat will use it once the visit is finished.')).toHaveLength(1)
+    expect(screen.getAllByText('The patient\'s chat will use it once the consultation is finished.')).toHaveLength(1)
     expect(screen.getAllByRole('button', { name: 'Withdraw' })).toHaveLength(2)
     expect(screen.queryByRole('button', { name: MARK })).toBeNull()
   })

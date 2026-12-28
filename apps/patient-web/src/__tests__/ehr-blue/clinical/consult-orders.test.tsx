@@ -1255,7 +1255,7 @@ describe('A lab request’s page', () => {
       releasedAt: '2026-10-30T11:30:00.000Z', gate: { sensitive: false, critical: true }, finishedVisit: true, discussion: null,
       visibleToPatient: false }], nextCursor: null }))
     fireEvent.click(screen.getByRole('button', { name: 'Refresh released results' }))
-    expect(await screen.findByRole('button', { name: 'Discussed with the patient' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Mark as discussed with the patient' })).toBeTruthy()
     expect(discussed.list).toHaveBeenCalledTimes(2)
   })
 
