@@ -5584,6 +5584,28 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
         onlyAccepted()
       })
 
+      it.each([
+        ['had no clear answer', new HidApiError(502, 'Bad gateway', { code: 'LAB_HANDOFF_UNCONFIRMED' })],
+        ['was refused', new HidApiError(412, 'Changed', { code: 'LAB_REQUEST_VERSION_CONFLICT' })],
+      ])('says only that the laboratory has the request, where a read showed that and the other send then %s', async (_how, refusal) => {
+        const HAS_IT = `${FACILITY_NAME} laboratory has this request.`
+        const unconfirmed = new HidApiError(502, 'Bad gateway', { code: 'LAB_HANDOFF_UNCONFIRMED' })
+        const { refuse } = await twoSends()
+        setLists([], [received()], { crossFacilityOrders: true })
+        await act(async () => refuse[1]!(unconfirmed))
+        expect(screen.getByText(HAS_IT)).toBeTruthy()
+        unread()
+        await act(async () => refuse[0]!(refusal))
+        expect(screen.getByText(HAS_IT)).toBeTruthy()
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(document.body.textContent).not.toMatch(/did not confirm|send again|not sent to Lab/)
+        // A send pressed after that says what it came to, as any other.
+        fireEvent.click(screen.getByRole('button', { name: 'Send to Lab' }))
+        api.sendLabRequestToLab.mockRejectedValueOnce(unconfirmed)
+        await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Send to Lab' })[1]!) })
+        expect((await screen.findByRole('alert')).textContent).toBe('Lab did not confirm that it accepted this request: send again.')
+      })
+
       it('names no current version where the request has changed since the send that Lab accepted', async () => {
         const { sends, refuse } = await twoSends()
         setLists([], [uncopied({ rowVersion: 4 })], { crossFacilityOrders: true })

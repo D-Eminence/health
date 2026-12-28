@@ -211,8 +211,10 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const [outdated, setOutdated] = useState(false)
   const [sending, setSending] = useState(0)
   const [labSaid, setLabSaid] = useState<LabSaid | null>(null)
-  // Once Lab has accepted a send, whatever another one comes to is over.
-  const labAccepted = useRef(false)
+  // The sends to Lab pressed here, and how many of them are over: once Lab has accepted one, or the request as read shows
+  // that it has it, whatever another one pressed by then comes to is not said.
+  const labSends = useRef({ pressed: 0, over: 0 })
+  const labHasOne = () => { labSends.current.over = labSends.current.pressed }
   // "Cancel request" is on its way, from its read of the request before it to its answer: nothing else starts meanwhile.
   const [cancelling, setCancelling] = useState(false)
   // The EHR has said that the consultation was marked entered in error: no send of the order is offered or asked for.
@@ -671,6 +673,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     if (hadCopy || !labHasCopy(read)) return
     const settled = settles(read, said)
     if (settled) {
+      labHasOne()
       labAttempt.current = null
       setSuccess(labHasIt(laboratory))
     }
@@ -680,6 +683,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   async function sendLabRequest(key: string) {
     const expectedRowVersion = rowVersion(record.rowVersion)
     if (!expectedRowVersion) throw new LabSendError('Reload the lab request before sending it to Lab.', false)
+    const press = ++labSends.current.pressed
+    const over = () => press <= labSends.current.over
     overtakeRead()
     setSuccess('')
     setPageError('')
@@ -689,14 +694,14 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       answer = await staffApi.sendLabRequestToLab(chart.facilityId, chart.patientId, encounterId, record.id, expectedRowVersion, key)
     } catch (caught) {
       // Pressed twice, and Lab accepted the other: whatever this one came to is over.
-      if (labAccepted.current) return
+      if (over()) return
       if (visitInError(caught)) return sayVisitInError()
       const refusal = labSendRefusal(caught)
       if (refusal.reload) {
         const formOpen = closeLabForm()
         setLabSaid(said => said?.held ? said : null)
         const reloaded = await reload()
-        if (labAccepted.current) return
+        if (over()) return
         const { text: words, otherwise } = refusal
         labWarning({ text: words, listChanged: true, reworded: read => otherwise && !labCanBeSent(read) ? otherwise : null }, reloaded,
           { formOpen, sendable: otherwise !== undefined })
@@ -715,7 +720,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       }
       throw new LabSendError(held ? refusal.text.replace(LAB_MAY_LACK_IT, '') : besideProgress(refusal.text, record), refusal.retry === true)
     }
-    labAccepted.current = true
+    labHasOne()
     // A read still running is of before this.
     dropRead()
     setLabSaid(null)
