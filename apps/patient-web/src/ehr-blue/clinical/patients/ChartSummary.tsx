@@ -8,7 +8,7 @@ import { staffApi } from '../../../staff/api'
 import { refusalText } from '../../../staff/fieldProblem'
 import { orderPath } from '../consult/orders'
 import { orderStatusLabel, ownDepartment } from '../consult/orders/orders'
-import { ownProgressWords } from '../consult/orders/progress'
+import { labHasNoCopy, ownProgressWords } from '../consult/orders/progress'
 import { fromPatient } from '../parts/cameFrom'
 import type { Chart } from '../parts/chart'
 import { decimalText, formatDate, formatWhen, statusWords } from '../parts/format'
@@ -159,7 +159,7 @@ function SummarySections({ summary, canStart, laboratory, consultOpen, vitalsOpe
         <ListRow {...consult(orderPath(item.encounterId, 'laboratory', item.id))} title={item.testDisplay}
           subtitle={item.priority && item.priority !== 'routine' ? priorityLabel(item.priority) ?? undefined : undefined}
           trailing={<Trailing status={item.status} label={orderStatusLabel('laboratory', item.status)}
-            progress={ownProgressWords('laboratory', { ownProgress: item.ownProgress }, undefined, laboratory)} />} />
+            progress={ownProgressWords('laboratory', item, undefined, laboratory)} caution={labHasNoCopy(item)} />} />
       </li>)}
     </Section>
     <Section title="Recent lab results" section={summary.recentResults} empty="No released lab results yet."
@@ -226,9 +226,9 @@ function newest<Item>(list: ChartList<Item>, limit: number | undefined, rest: st
  * An order's status (in `label`'s words where it has its own, as an active lab request's "Ordered"), then where this
  * facility's own pharmacy or laboratory is with it (ORD-3), when there is something to say.
  */
-function Trailing({ status, label, progress }: { status: string; label?: string; progress: string | null }) {
+function Trailing({ status, label, progress, caution = false }: { status: string; label?: string; progress: string | null; caution?: boolean }) {
   return <>
-    {progress ? <span className="text-[12px] text-ink-3">{progress}</span> : null}
+    {progress ? <span className={caution ? 'text-[12px] font-medium text-warn-ink' : 'text-[12px] text-ink-3'}>{progress}</span> : null}
     <Badge size="sm" tone={status === 'on_hold' ? 'warn' : 'neutral'}>{label ?? statusWords(status)}</Badge>
   </>
 }

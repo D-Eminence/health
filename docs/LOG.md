@@ -3435,3 +3435,12 @@ Branch `feature/staff-registered-names`, for hid-system release 3 (0173, SX-9 `r
 
 - Where the website looks a name up itself (appointments, emergency, "Accepted by" in the pharmacy), a member of staff who goes by another name than the one they are registered with reads "Chi Fictional (registered as Chidinma Fictional)", as the backend writes it in every record. The rule is in one place, `recordName` in `staff/api.ts`, and is the backend's own (`identity.staff_record_name`).
 - `STAFF_NAME_CHANGE_ENABLED` stays off until this is live.
+
+## 2026-12-28: what a save says reaches the order's page, and a lab request the laboratory doesn't have says so
+
+Branch `feature/order-message-after-save`. No backend change.
+
+- **After saving a prescription or a lab request**, what the save says is on the page it opens: saved, sent, where it waits, and each warning. The message is kept in memory for the open patient (`leaveForOrder`, `leftForOrder` in `consult/orders/orders.ts`), as `parts/chart.tsx` keeps what it keeps. It is for that order, patient, facility and consultation only, and is gone once the order is changed, left for another order's save, or opened again later. Closing a side drawer over the page keeps it.
+- **An active lab request that the laboratory has no copy of says so for good** (words agreed with Lane D): "Not received by Demo Hospital laboratory yet", in the caution tone, in the consultation, its history, triage's history and "Ordered by me"; on the request's page with what to do ("Press Send to Lab, or contact the laboratory."). The line that says Lab may already be working on it is not shown beside it. It goes once Lab has accepted the request.
+- It is said only when the EHR's answer says that the request went nowhere else (`orderRoute: null`). An answer that leaves the route out says nothing about it: the chart summary sends no route yet, so it stays silent there until it does. A laboratory that couldn't be asked still reads "Progress not available right now". Prescriptions are as they were.
+- **Tests:** `journeys/message-after-save.test.tsx` goes through the whole frame: the laboratory accepting, refusing, not confirming and finding the request changed; another laboratory taking it, refusing it and not answering; a draft; a prescription; another patient opened afterwards. Made-up people only.

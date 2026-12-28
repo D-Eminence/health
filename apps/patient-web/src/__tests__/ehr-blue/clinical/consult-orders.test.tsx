@@ -4616,6 +4616,81 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
     expect(screen.queryByText('Pharmacy progress')).toBeNull()
   })
 
+  describe('an active lab request this hospital’s laboratory has no copy of', () => {
+    const notReceived = `Not received by ${FACILITY_NAME} laboratory yet`
+    const WORKING = /^Lab may already be working on this request/
+    const NOT_PASSED = 'Holding or cancelling this request here isn’t passed to the laboratory, so neither is offered. Contact the laboratory to stop or correct it.'
+    const uncopied = (fields: Record<string, unknown> = {}) => labRequest({ status: 'active', rowVersion: 3, orderRoute: null, ownProgress: labProgress('not_received'), ...fields })
+
+    it('says so with Send to Lab where that is offered, and nothing beside it that contradicts it', async () => {
+      staff.permissions = [...READ_WRITE, 'lab.work-item.accept']
+      setLists([], [uncopied()])
+      await openOrder('laboratory', LAB)
+      const line = screen.getByText(`${notReceived}. Press Send to Lab, or contact the laboratory.`)
+      expect(line.closest('.hid-ehr-clinical-orders-tone-caution')).not.toBeNull()
+      expect(screen.getByRole('button', { name: 'Send to Lab' })).toBeTruthy()
+      expect(screen.queryByText(WORKING)).toBeNull()
+      expect(screen.getByText(NOT_PASSED)).toBeTruthy()
+      // Said once on the page, with what to do.
+      expect(screen.getAllByText(/Not received by/)).toHaveLength(1)
+    })
+
+    it('says to contact the laboratory where Send to Lab is not offered, with who may send under it', async () => {
+      setLists([], [uncopied()])
+      await openOrder('laboratory', LAB)
+      const line = screen.getByText(`${notReceived}. Contact the laboratory.`)
+      expect(screen.queryByRole('button', { name: 'Send to Lab' })).toBeNull()
+      const others = screen.getByText(/^If the Laboratory may not have this request, ask someone who may send requests to Lab/)
+      expect(line.compareDocumentPosition(others) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('stops saying so once Lab has accepted it, before it is read again, and reads the consultation’s list afresh', async () => {
+      staff.permissions = [...READ_WRITE, 'lab.work-item.accept']
+      setLists([], [uncopied()])
+      await openOrder('laboratory', LAB)
+      fireEvent.click(screen.getByRole('button', { name: 'Send to Lab' }))
+      api.sendLabRequestToLab.mockResolvedValueOnce({ sourceEhrOrderVersion: 3, acceptedAt: AT_1040 })
+      fireEvent.click(screen.getAllByRole('button', { name: 'Send to Lab' })[1]!)
+      expect(await screen.findByText('Lab accepted this lab request at its current version.')).toBeTruthy()
+      expect(screen.queryByText(/Not received by/)).toBeNull()
+      expect(screen.getByText(WORKING)).toBeTruthy()
+      setLists([], [labRequest({ status: 'active', rowVersion: 3, orderRoute: null, ownProgress: labProgress('received', { receivedAt: AT_1040 }) })])
+      fireEvent.click(screen.getByRole('button', { name: 'Back to consultation' }))
+      await screen.findByRole('list', { name: 'Orders from this consultation' })
+      expect(api.records).toHaveBeenLastCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'lab-requests', { cursor: undefined, fresh: true })
+      expect(document.body.textContent).not.toContain('Not received by')
+    })
+
+    it('keeps saying so when the send was not accepted', async () => {
+      staff.permissions = [...READ_WRITE, 'lab.work-item.accept']
+      setLists([], [uncopied()])
+      await openOrder('laboratory', LAB)
+      fireEvent.click(screen.getByRole('button', { name: 'Send to Lab' }))
+      api.sendLabRequestToLab.mockRejectedValueOnce(new HidApiError(502, 'Bad gateway', { code: 'LAB_HANDOFF_UNCONFIRMED' }))
+      fireEvent.click(screen.getAllByRole('button', { name: 'Send to Lab' })[1]!)
+      expect(await screen.findByRole('alert')).toBeTruthy()
+      expect(screen.getByText(`${notReceived}. Press Send to Lab, or contact the laboratory.`)).toBeTruthy()
+    })
+
+    it.each([
+      ['the answer does not say whether it was sent elsewhere', { orderRoute: undefined }],
+      ['the laboratory could not be asked', { ownProgress: { status: 'unknown', receivedAt: null, collectedAt: null, lastResultAt: null } }],
+    ])('does not say so when %s', async (_when, fields) => {
+      setLists([], [uncopied(fields)])
+      await openOrder('laboratory', LAB)
+      expect(document.body.textContent).not.toContain('Not received by')
+      expect(screen.getByText(WORKING)).toBeTruthy()
+    })
+
+    it('says so in the consultation’s orders, in the caution tone', async () => {
+      setLists([], [uncopied()])
+      open(ENCOUNTER_ID)
+      const list = await screen.findByRole('list', { name: 'Orders from this consultation' })
+      const line = within(within(list).getByRole('link', { name: 'Laboratory · Haemoglobin' }).closest('li')!).getByText(notReceived)
+      expect(line.className).toContain('hid-ehr-clinical-caution-line')
+    })
+  })
+
   it('adds no progress line to a draft’s page that was never sent', async () => {
     setLists([], [labRequest({ ownProgress: labProgress('not_received') })])
     await openOrder('laboratory', LAB)

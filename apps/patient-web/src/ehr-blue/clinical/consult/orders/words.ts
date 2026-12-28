@@ -62,6 +62,9 @@ export const LAB_NOT_TOLD: Readonly<Record<string, string>> = {
   on_hold: 'Putting this request on hold was not passed to Lab, which may still be working on the version it accepted. Cancelling it or marking it entered in error would not be passed to Lab either, so neither is offered here; contact the laboratory to stop or correct it.',
 }
 
+/** LAB_NOT_TOLD's `active` for a request the laboratory has no copy of (progress.ts labHasNoCopy): Lab can't be working on it. */
+export const LAB_HAS_NO_COPY = 'Holding or cancelling this request here isn’t passed to the laboratory, so neither is offered. Contact the laboratory to stop or correct it.'
+
 /**
  * Today's form hints and notes (Clinical.tsx RecordForm and SendToLab). Send to a pharmacy and Send to Lab are on the
  * order's own page, not in the encounter's list, so the hints say to open the order first.

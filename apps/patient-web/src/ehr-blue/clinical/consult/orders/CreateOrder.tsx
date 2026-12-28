@@ -23,7 +23,7 @@ import { markListChanged } from '../records'
 import {
   checkDetails, detailsBody, detailsRefusal, fillsDetails, ROUTED_DETAILS_NOT_SENT, takesDispensingDetails, withDetailFields,
 } from '../../../prescriptionDetails'
-import { KINDS, learnFrom, orderRights, ownDepartment, patientWord, sentFrom, useFlash, type CreateWarning, type OrderKind, type Sent } from './orders'
+import { KINDS, learnFrom, leaveForOrder, orderRights, ownDepartment, patientWord, sentFrom, type CreateWarning, type OrderKind, type Sent } from './orders'
 import { ACK_REFUSED_ERROR, ALLERGY_CHECK_FAILED_ERROR, checkAllergies, MEDICINE_CHANGED_ERROR, warnAfterRefusal } from './prescribingAllergies'
 import { DestinationFields, type RouteErrors } from './Routing'
 import {
@@ -188,7 +188,6 @@ function useAttempt() {
 function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: string }) {
   const href = useWorkspaceHref()
   const navigate = useNavigate()
-  const { setFlash } = useFlash()
   const attempt = useAttempt()
   const [form, setForm] = useState(0)
   const [success, setSuccess] = useState('')
@@ -313,7 +312,7 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
       // Saved: the next prescription in this form starts untold, so its failed check stops its save once too.
       toldAbout.current = null
       if (typeof saved?.id === 'string') {
-        setFlash({ orderId: saved.id, success: SAVED })
+        leaveForOrder(chart, { encounterId, kind: 'pharmacy' }, { orderId: saved.id, success: SAVED })
         navigate(href(encounterId, 'orders', 'pharmacy', saved.id))
         return
       }
@@ -386,7 +385,6 @@ function useCrossFacility(chart: Chart, encounterId: string, kind: OrderKind, se
 function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: string }) {
   const href = useWorkspaceHref()
   const navigate = useNavigate()
-  const { setFlash } = useFlash()
   const attempt = useAttempt()
   const warningId = useId()
   const [form, setForm] = useState(0)
@@ -451,7 +449,7 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
    */
   const open = async (requestId: string | undefined, said: { success: string; sent?: Sent | null } | { warning: CreateWarning }, read?: Reload) => {
     if (requestId) {
-      setFlash({ orderId: requestId, ...said })
+      leaveForOrder(chart, { encounterId, kind: 'laboratory' }, { orderId: requestId, ...said })
       navigate(href(encounterId, 'orders', 'laboratory', requestId))
       return
     }

@@ -1,7 +1,7 @@
 import { isHidApiError, PlainError, plainErrorText } from '@hid/http'
 import { EhrBackButton, EhrButton, EhrCard, EhrPageHeading } from '@hid/ui/ehr'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   orderRoutesApi, staffApi, type ClinicalRecord, type OrderDestination, type OrderRouteSummary, type OrderRouteWithdrawReason,
   type PharmacyHandoff,
@@ -31,8 +31,8 @@ import { useClinical, useWorkspaceHref } from '../../parts/Workspace'
 import { RELOAD_FAILED } from '../encounters'
 import { heldRecordRead, markListChanged } from '../records'
 import {
-  KINDS, mayBeSent, orderRights, orderStatusLabel, orderTitle, ownDepartment, patientWord, priorityText, readOrder, routeOf, sentFrom, text, useFlash,
-  type OrderKind, type Sent,
+  forgetLeft, keepForVisit, KINDS, leftForOrder, mayBeSent, orderRights, orderStatusLabel, orderTitle, ownDepartment, patientWord, priorityText,
+  readOrder, routeOf, sentFrom, text, type OrderKind, type Sent,
 } from './orders'
 import { AllergyOverrides, OVERRIDES_NOT_SHOWN, membershipAt } from './AllergyOverrides'
 import { ACK_REFUSED_ERROR, storedMedicine, warnAfterRefusal } from './prescribingAllergies'
@@ -40,11 +40,11 @@ import {
   handoffRetryable, handoffText, OWN_SEND_FAILED, OWN_SEND_NOT_FOUND, OWN_SEND_UNAVAILABLE, OWN_SEND_VISIT_IN_ERROR, ownSendConsentEnded,
   ownSendOffered, readPharmacyHandoff,
 } from './ownPharmacySend'
-import { ownProgressText } from './progress'
+import { labHasNoCopy, notReceivedText, ownProgressText } from './progress'
 import { ReleasedResults } from './Results'
 import { RouteCard, SendElsewhere } from './Routing'
 import {
-  LAB_NOT_TOLD, LAB_SEND_HINT, LAB_SENT_BY_OTHERS, labHandoffOutcome, labRequestChoices, labSendRefusal, PHARMACY_ALREADY_HOLDS,
+  LAB_HAS_NO_COPY, LAB_NOT_TOLD, LAB_SEND_HINT, LAB_SENT_BY_OTHERS, labHandoffOutcome, labRequestChoices, labSendRefusal, PHARMACY_ALREADY_HOLDS,
   PHARMACY_NOT_TOLD, prescriptionChanged, PRESCRIPTION_TRANSITIONS, reloadSentence, ROUTED_LAB_CHOICES, rowVersion,
   type Reload, type StatusOption,
 } from './words'
@@ -141,14 +141,14 @@ function statusLabel(option: StatusOption) {
 export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKind; chart: Chart; encounterId: string; orderId: string }) {
   const href = useWorkspaceHref()
   const navigate = useNavigate()
-  const { flash, setFlash } = useFlash()
+  const visit = useLocation().key
   const info = KINDS[kind]
   const lab = kind === 'laboratory'
   const back = href(encounterId)
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' })
   // Arrived from the create page: what it said is shown here whatever the read below finds, as today's page says it
   // beside the list after a create (Clinical.tsx createRecord), so a save or a "Do not create it again" is never lost.
-  const [created] = useState(() => flash?.orderId === orderId ? flash : null)
+  const [created] = useState(() => leftForOrder(chart, { encounterId, kind, orderId }, visit))
   const afterCreate = created !== null
   const [success, setSuccess] = useState(() => created?.success ?? '')
   // What this facility's Lab or Pharmacy took, from the answer to a send (or to the create before this page): no send is
@@ -181,8 +181,9 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const { state: staffState } = useClinical()
   const actor = staffState.status === 'ready' ? staffState.session.actor : null
 
-  // What the create page said is shown here once; it is never kept anywhere else.
-  useEffect(() => { if (flash) setFlash(null) }, [])
+  // What the create page said belongs to this visit to the page: said again if the frame rebuilds the page meanwhile, and
+  // never when the order is opened again later. A change here ends it (orderChanged).
+  useEffect(() => { if (created) keepForVisit(chartRef.current, created, visit) }, [created, visit])
 
   useLayoutEffect(() => {
     if (!focusIds) return
@@ -227,6 +228,15 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   }, [facilityId, patientId, encounterId, kind, orderId, afterCreate, created])
 
   /**
+   * A change (or an attempt at one) here changes the consultation's Orders list too: read afresh when it opens again.
+   * What the save that led here said is over: from now on the page says what the change came to.
+   */
+  const orderChanged = () => {
+    markListChanged(chartRef.current, encounterId, KINDS[kind].record)
+    forgetLeft(chartRef.current)
+  }
+
+  /**
    * The order read again after a change, as today's page re-reads its list: the rows, or 'failed' once `failed` is
    * given the sentence (by default the page says it, with "Try again" beside it).
    */
@@ -235,8 +245,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     // today's), and the lock stays until the latest read lands.
     const seq = ++readSeq.current
     setReloading(true)
-    // A change (or an attempt at one) here changes the consultation's Orders list too: read afresh when it opens again.
-    markListChanged(chartRef.current, encounterId, KINDS[kind].record)
+    orderChanged()
     try {
       const read = await readOrder(chartRef.current, encounterId, kind, orderId, true)
       if (seq !== readSeq.current) return null
@@ -322,8 +331,14 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   // The reasons given on this prescription to go ahead over an allergy warning (7fbb04aa), whatever its status: null
   // from an EHR before 7fbb04aa, which does not say (the page says plainly it can't show them, never that there are none).
   const overrides = lab ? null : parsePrescriptionAllergyAcknowledgements(record.allergyAcknowledgements)
+  // An active request this hospital's own laboratory has no copy of says so for as long as that is true, whatever the
+  // save said and when (progress.ts labHasNoCopy); once Lab has answered that it took it, no more.
+  const laboratory = ownDepartment('laboratory', chart.facilityName)
+  const noCopy = lab && labHasNoCopy(record)
+  const notReceived = noCopy && !taken
+    ? `${notReceivedText(laboratory)}. ${sendLab ? 'Press Send to Lab, or contact the laboratory.' : 'Contact the laboratory.'}` : null
   const labNotes = lab && canWrite && !routed
-    ? [LAB_NOT_TOLD[status], !rights.canSendToLab ? LAB_SENT_BY_OTHERS[status] : undefined].filter((note): note is string => Boolean(note)) : []
+    ? [notReceived ? LAB_HAS_NO_COPY : LAB_NOT_TOLD[status], !rights.canSendToLab ? LAB_SENT_BY_OTHERS[status] : undefined].filter((note): note is string => Boolean(note)) : []
 
   const actions: Action[] = [
     ...choices.map(option => ({ id: `status-${option.value}`, label: statusLabel(option) })),
@@ -415,6 +430,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       setFocusIds([TITLE_ID])
       return
     }
+    orderChanged()
     setSuccess('Pharmacy accepted this exact prescription version.')
     setSent(sentFrom('pharmacy', answer, expectedRowVersion))
     setSelected(null)
@@ -489,6 +505,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       labWarning(refusal.text, reloaded, { sendable: refusal.sendable === true, listChanged: true })
       return
     }
+    orderChanged()
     setSuccess('Lab accepted this lab request at its current version.')
     setSent(sentFrom('lab', answer, expectedRowVersion))
     setSelected(null)
@@ -618,7 +635,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const dose = decimalText(record.doseQuantity)
   // Where it is in this facility's own pharmacy or laboratory (ORD-3), only when there is something to say: no line
   // for a draft never sent, or for a backend that sends no progress (today's page).
-  const progress = ownProgressText(kind, record, undefined, ownDepartment('laboratory', chart.facilityName))
+  // A request the laboratory has no copy of says so above its actions instead (`notReceived`), with what to do.
+  const progress = noCopy ? null : ownProgressText(kind, record, undefined, laboratory)
   const progressLine: KeyValue[] = progress ? [{ label: lab ? 'Laboratory progress' : 'Pharmacy progress', value: progress }] : []
   const items: KeyValue[] = lab ? [
     { label: 'Test', value: <TestValue name={text(record.testDisplay)} code={codeText(text(record.testCodeSystem), text(record.testCode))} /> },
@@ -655,6 +673,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
             : !overrides ? <p className="hid-ehr-clinical-orders-muted hid-ehr-clinical-allergy-override-unknown">{OVERRIDES_NOT_SHOWN}</p>
             : overrides.items.length > 0 || overrides.unread > 0
               ? <AllergyOverrides chart={chart} overrides={overrides} membershipId={membershipAt(actor, chart.facilityId)} /> : null}
+          {notReceived ? <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution"><p>{notReceived}</p></div> : null}
           {actions.length > 0 ? (
             <div className="hid-ehr-clinical-orders-actions">
               <ActionList>

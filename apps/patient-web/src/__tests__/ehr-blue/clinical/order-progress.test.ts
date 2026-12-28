@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  PHARMACY_WITHDRAWN, PROGRESS_UNAVAILABLE, SENT_ELSEWHERE, ownProgressText, progressDetail, progressTime,
+  PHARMACY_WITHDRAWN, PROGRESS_UNAVAILABLE, SENT_ELSEWHERE, labHasNoCopy, ownProgressText, progressDetail, progressTime,
 } from '../../../ehr-blue/clinical/consult/orders/progress'
 import { ENCOUNTER_ID, PATIENT_ID } from './harness'
 
@@ -72,6 +72,31 @@ describe('a lab request’s own laboratory progress (ORD-3)', () => {
 
   it('says nothing for not_received on a draft', () => {
     expect(lab(laboratory('not_received'), { status: 'draft' })).toBeNull()
+    expect(lab(laboratory('not_received'), { status: 'draft', orderRoute: null })).toBeNull()
+  })
+
+  it('says an active request the laboratory has no copy of is not received yet, naming the laboratory when given its name', () => {
+    expect(lab(laboratory('not_received'), { orderRoute: null })).toBe('Not received by the laboratory yet')
+    expect(ownProgressText('laboratory', order({ status: 'active', ownProgress: laboratory('not_received'), orderRoute: null }), NOW, 'Demo Hospital laboratory'))
+      .toBe('Not received by Demo Hospital laboratory yet')
+  })
+
+  it.each([
+    // The EHR leaves the route out when it could not be read, and the chart summary sends none: never taken for "no route".
+    ['the answer does not say whether it was sent elsewhere', { status: 'active' }],
+    ['it was sent to another laboratory', { status: 'active', orderRoute: { id: 'route-1', effectiveState: 'sent', receivingFacility: { name: 'Demo Laboratory' } } }],
+    ['its route cannot be read', { status: 'active', orderRoute: {} }],
+    ['it is on hold', { status: 'on_hold', orderRoute: null }],
+    ['it is cancelled', { status: 'cancelled', orderRoute: null }],
+    ['it is completed', { status: 'completed', orderRoute: null }],
+  ])('says nothing for not_received when %s', (_when, fields) => {
+    expect(lab(laboratory('not_received'), fields)).toBeNull()
+    expect(labHasNoCopy(order({ ownProgress: laboratory('not_received'), ...fields }))).toBe(false)
+  })
+
+  it('keeps "Progress not available right now" when the laboratory could not be asked, and prescriptions as they are', () => {
+    expect(lab(laboratory('unknown'), { orderRoute: null })).toBe(PROGRESS_UNAVAILABLE)
+    expect(rx(pharmacy('not_received'), { orderRoute: null })).toBeNull()
   })
 
   it('names this hospital’s laboratory for a request it received, when given its name (QA of 1 Dec, item 5)', () => {

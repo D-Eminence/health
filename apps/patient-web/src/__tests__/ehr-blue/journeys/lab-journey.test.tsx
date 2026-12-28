@@ -139,9 +139,10 @@ describe.each([{ sendsOpenWork: false }, { sendsOpenWork: true }])('a lab reques
     fireEvent.change(screen.getByLabelText(/^Request handling\s*\*?$/), { target: { value: 'active' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create lab request' }))
     await confirmSheet('Confirm the patient', 'Send lab request')
-    // The request opens, active, and Lab holds it. (What the create said is lost on the way: see the it.todo below.)
+    // The request opens, active, and Lab holds it, with what the create said (message-after-save.test.tsx has every other answer).
     expect(await screen.findByRole('heading', { level: 1, name: 'Haemoglobin' })).toBeTruthy()
     expect(await screen.findByText('Ordered')).toBeTruthy()
+    expect(screen.getByText('Lab request created and sent to Riverside Teaching Hospital (fictional) laboratory.')).toBeTruthy()
     expect(lab.work()).toHaveLength(1)
 
     // 2. Scientist C holds no access of their own to the patient: Lab lists nothing, and the page says why, with the way in.
@@ -226,11 +227,6 @@ describe.each([{ sendsOpenWork: false }, { sendsOpenWork: true }])('a lab reques
     expect(seen).toContain(`/provider/clinical/${ENCOUNTER_ID}`)
     expect(lab.unexpected.filter(line => /\/(lab|ehr\/patients\/[^/]+\/encounters\/[^/]+\/lab-requests)\b/.test(line))).toEqual([])
   })
-
-  // Found by this journey: the create page leaves its words for the order page in OrderPages' state, but the frame
-  // remounts Consultation on each address (BlueFrame.tsx BluePageBoundary key, clinical/* has no keepsState), so
-  // the order page opens without them. consult-orders.test.tsx mounts the pages without the frame and doesn't see it.
-  it.todo('says “Active lab request created and accepted by Lab.” on the request it opens')
 
   // 4. Needs the backend's 409 for the person who entered a result (handoff A12) and #83's split Verify.
   it.todo('A’s own Verify says “You entered this result, so someone else must verify it.”')
