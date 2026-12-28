@@ -676,11 +676,12 @@ interface Draft {
 const NOTHING_TYPED: Draft = { tests: {}, shared: {}, edited: new Set(), was: {} }
 /**
  * The draft without these tests, and without the section's own fields once no test is left that they go with. Those in
- * `stay` went with nothing: they stay in their boxes, as put back there by the page.
+ * `stay` went with nothing: they stay in their boxes, as put back there by the page. `setBack`: those left only because
+ * Health ID refused to put them back as they were: nothing typed in the section's own fields was for them.
  */
-function settled(draft: Draft, codes: ReadonlySet<string>, sharedToo: boolean, stay: readonly SharedField[] = []): Draft {
+function settled(draft: Draft, codes: ReadonlySet<string>, sharedToo: boolean, stay: readonly SharedField[] = [], setBack: ReadonlySet<string> = new Set()): Draft {
   const tests = Object.fromEntries(Object.entries(draft.tests).filter(([code]) => !codes.has(code)))
-  const left = Object.values(tests)
+  const left = Object.entries(tests).flatMap(([code, typed]) => (typed && !setBack.has(code) ? [typed] : []))
   if (!sharedToo || left.some(typed => typed.form.result)) return { ...draft, tests, ...(stay.length && !left.length ? { back: new Set([...(draft.back ?? []), ...stay]) } : {}) }
   if (!stay.length) return { ...NOTHING_TYPED, tests }
   const only = (of: Partial<Shared>) => Object.fromEntries(stay.map(field => [field, of[field] ?? ''])) as Partial<Shared>
@@ -688,13 +689,14 @@ function settled(draft: Draft, codes: ReadonlySet<string>, sharedToo: boolean, s
 }
 /**
  * The draft, where a test was ticked with no result chosen and none known, over the result Health ID is now known to hold
- * (`held`): what is on record is never drawn as "Not recorded", but for a result of this page's own taken back since: that
- * one stays taken back, so leaving asks, and Save says it can't be.
+ * (`held`): what is on record is never drawn as "Not recorded", but for a result of this page's own taken back since, with
+ * no tick made after: that one stays taken back, so leaving asks, and Save says it can't be.
  */
 function onHeld(draft: Draft, held: OutreachSensitiveTests | null): Draft {
   const now = Object.fromEntries(Object.entries(draft.tests).flatMap(([code, typed]) => {
     const row = typed.on || typed.form.result ? undefined : heldRow(held, code as OutreachSensitiveTestCode)
-    if (!row || typed.unanswered?.some(({ result }) => result === row.result)) return []
+    const ticked = typed.form.hivPretestCounselled && !row?.hivPretestCounselled
+    if (!row || (!ticked && typed.unanswered?.some(({ result }) => result === row.result))) return []
     const [form, seen] = [testFormOf(row), sensitiveInputOf(row)]
     // Asked before a result is chosen: the only one that can be ticked without one.
     return [[code, { form: { ...form, hivPretestCounselled: form.hivPretestCounselled || typed.form.hivPretestCounselled }, seen, on: seen }]]
@@ -1364,14 +1366,14 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     same: readonly OutreachSensitiveTestCode[], used: ReadonlySet<SharedField>, phone: SensitiveStore | null, old: readonly OutreachSensitiveTestCode[], more: readonly string[]) {
     const waiting = outcome.kind === 'waiting'
     const stored = !waiting || phone !== null
+    const refusedHere = new Set<string>(refused.map(({ test }) => test))
     // Health ID answered: whatever was sent before is settled there. Until then it may still hold any of it.
-    const answered = new Set<string>([...(outcome.kind === 'sent' ? [...body, ...back].map(({ test }) => test) : []), ...recalled.filter(({ at }) => at !== 'unknown').map(({ test }) => test)])
+    const answered = new Set<string>([...(outcome.kind === 'sent' ? [...body.map(({ test }) => test), ...back.map(({ test }) => test).filter(test => !refusedHere.has(test))] : []), ...recalled.filter(({ at }) => at !== 'unknown').map(({ test }) => test)])
     ours.current = [...[...ours.current, ...mine, ...(left ? ownRows(left) : [])].filter(row => !answered.has(row.test)), ...body.filter(({ test }) => old.includes(test))]
     // Said and shown below, or gone with what was saved over them.
     added.current = added.current.filter(({ row }) => !answered.has(row.test))
     if (keeps && phone) holdOwn(left)
     if (held !== undefined) showRead(held, undefined)
-    const refusedHere = new Set<string>(refused.map(({ test }) => test))
     const notAdded = [...passed, ...newer]
     const settledHere = body.filter(({ test }) => stored && !refusedHere.has(test) && !notAdded.includes(test))
     // What couldn't be added goes from the form, where theirs is shown now; a name stays in its box. Who agreed and the
@@ -1385,7 +1387,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       const row = body.find(({ test }) => test === code) ?? back.find(({ test }) => test === code)?.to
       return [code, row && typed ? { ...typed, unanswered: [...(typed.unanswered ?? []), row] } : typed]
     })) }))
-    setDraft(current => settled(current, new Set<string>([...same, ...notAdded, ...settledHere.map(({ test }) => test).filter(test => !old.includes(test)), ...back.filter(({ test, to }) => !to || (stored && !refusedHere.has(test))).map(({ test }) => test)]), settledHere.length > 0, stay))
+    setDraft(current => settled(current, new Set<string>([...same, ...notAdded, ...settledHere.map(({ test }) => test).filter(test => !old.includes(test)), ...back.filter(({ test, to }) => !to || (stored && !refusedHere.has(test))).map(({ test }) => test)]), settledHere.length > 0, stay, new Set(back.map(({ test }) => test))))
 
     const at = (where: Recalled) => labelsOf(recalled.filter(one => one.at === where).map(({ test }) => test))
     const removed = keeps ? [...labelsOf(taken), ...at('none'), ...at('theirs')] : []
