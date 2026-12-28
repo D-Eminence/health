@@ -5371,6 +5371,8 @@ describe('the same medicine already prescribed, and interactions not checked (OR
   /** What the page says between the fields and the button, as a screen reader is told it. */
   const said = () => screen.getByRole('status', { name: 'Same medicine' })
   const CHECKING = 'Checking their current prescriptions for this medicine…'
+  /** Whether it is said: the line keeps its space when it isn't (clinical.css). */
+  const checking = () => !screen.getByText(CHECKING).classList.contains('hid-ehr-clinical-orders-unsaid')
   /** The question before saving, as it stands. */
   const question = async () => within(await screen.findByRole('dialog', { name: 'Confirm the patient' })).getByText(/^Save this prescription of/).textContent
   const COVERS = 'The same-medicine check looks only at current prescriptions written at this facility, by medicine name. Ask the patient what else they take.'
@@ -5476,12 +5478,123 @@ describe('the same medicine already prescribed, and interactions not checked (OR
     await waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(1))
   })
 
+  it('couldn’t check stays said while it is asked again, until there is an answer', async () => {
+    api.duplicateMedicineCheck.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await form()
+    prescribe()
+    const notice = await within(said()).findByText(UNREAD)
+    let answer: (value: unknown) => void = () => {}
+    api.duplicateMedicineCheck.mockImplementation(() => new Promise(resolve => { answer = resolve }))
+    fireEvent.blur(field('Medication'))
+    await waitFor(() => expect(api.duplicateMedicineCheck).toHaveBeenCalledTimes(2))
+    expect(within(said()).getByText(UNREAD)).toBe(notice)
+    expect(checking()).toBe(true)
+    await act(async () => { answer(found()) })
+    expect(said().textContent).toContain(ONE)
+    expect(said().textContent).not.toContain(UNREAD)
+  })
+
+  describe('nothing moves Save while it is pressed', () => {
+    let answer: (value: unknown) => void
+    /** Save is pressed straight from the medicine's field, as a mouse (and a touch) does it: the press leaves the field. */
+    async function pressed() {
+      answer = () => {}
+      const save = await form()
+      fillRest()
+      api.duplicateMedicineCheck.mockImplementation(() => new Promise(resolve => { answer = resolve }))
+      change('Medication', MEDICINE)
+      fireEvent.pointerDown(save)
+      fireEvent.mouseDown(save)
+      fireEvent.blur(field('Medication'))
+      await waitFor(() => expect(api.duplicateMedicineCheck).toHaveBeenCalled())
+      return save
+    }
+    /** The form's own region: the open question has one of the same name. */
+    const above = () => screen.getAllByRole('status', { name: 'Same medicine' })[0]!.textContent
+    const letGo = (save: HTMLElement) => { fireEvent.pointerUp(save); fireEvent.mouseUp(save) }
+
+    it('the check is asked at once and drawn once the press has done its work: the question opens', async () => {
+      const save = await pressed()
+      expect([checking(), said().textContent]).toEqual([false, ''])
+      letGo(save)
+      fireEvent.click(save)
+      expect(await question()).toBe(`${SAVE_RX(MEDICINE)}${STILL_CHECKING}`)
+      await waitFor(() => expect(checking()).toBe(true))
+      expect(api.duplicateMedicineCheck).toHaveBeenCalledTimes(1)
+      await act(async () => { answer(found()) })
+      expect(above()).toContain(ONE)
+      expect(await question()).toBe(`${SAVE_RX(MEDICINE)} They already have a current prescription for this medicine.`)
+    })
+
+    it('an answer that comes during a long press waits for its end', async () => {
+      const save = await pressed()
+      await act(async () => { answer(found()) })
+      expect([checking(), said().textContent]).toEqual([false, ''])
+      letGo(save)
+      fireEvent.click(save)
+      expect(await question()).toContain(SAVE_RX(MEDICINE))
+      await waitFor(() => expect(above()).toContain(ONE))
+      expect(checking()).toBe(false)
+    })
+
+    it('a check that fails during a long press is said once it is over, and is not asked a second time by the save', async () => {
+      const save = await pressed()
+      await act(async () => { answer({ checked: false, matches: [], message: null }) })
+      expect(above()).toBe('')
+      letGo(save)
+      fireEvent.click(save)
+      expect(await question()).toContain(SAVE_RX(MEDICINE))
+      await waitFor(() => expect(above()).toContain(UNREAD))
+      expect(api.duplicateMedicineCheck).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['let go beside it', (save: HTMLElement) => letGo(save)],
+      ['a touch that turns into a scroll', (save: HTMLElement) => fireEvent.pointerCancel(save)],
+      ['the window left while it is held', () => fireEvent.blur(window)],
+      ['its end never heard of, then a press elsewhere', () => fireEvent.pointerDown(field('Frequency'))],
+    ])('a press that does nothing holds nothing back for long: %s', async (_what, end) => {
+      const save = await pressed()
+      end(save)
+      await waitFor(() => expect(checking()).toBe(true))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      await act(async () => { answer(found()) })
+      expect(said().textContent).toContain(ONE)
+    })
+
+    it('an answer that comes while the question’s own button is pressed waits too', async () => {
+      const save = await pressed()
+      letGo(save)
+      fireEvent.click(save)
+      const sheet = await screen.findByRole('dialog', { name: 'Confirm the patient' })
+      await waitFor(() => expect(checking()).toBe(true))
+      const go = within(sheet).getByRole('button', { name: 'Save prescription' })
+      fireEvent.pointerDown(go)
+      await act(async () => { answer(found()) })
+      expect(await question()).toBe(`${SAVE_RX(MEDICINE)}${STILL_CHECKING}`)
+      letGo(go)
+      await act(async () => { fireEvent.click(go) })
+      await waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(1))
+    })
+
+    it('a press on another field holds nothing back', async () => {
+      await form()
+      api.duplicateMedicineCheck.mockResolvedValue(found())
+      change('Medication', MEDICINE)
+      fireEvent.pointerDown(field('Frequency'))
+      fireEvent.mouseDown(field('Frequency'))
+      fireEvent.blur(field('Medication'))
+      expect(checking()).toBe(true)
+      expect(await within(said()).findByText(ONE)).toBeTruthy()
+    })
+  })
+
   it('still checking: the page and the question say so, and the save doesn’t wait', async () => {
     let answer: (value: unknown) => void = () => {}
     api.duplicateMedicineCheck.mockImplementation(() => new Promise(resolve => { answer = resolve }))
     const save = await form()
     prescribe()
-    expect(screen.getByText(CHECKING)).toBeTruthy()
+    expect(checking()).toBe(true)
     fillRest()
     fireEvent.click(save)
     expect(await question()).toBe(`${SAVE_RX(MEDICINE)}${STILL_CHECKING}`)
@@ -5549,14 +5662,14 @@ describe('the same medicine already prescribed, and interactions not checked (OR
     await within(said()).findByText(UNREAD)
     prescribe('')
     expect(said().textContent).toBe('')
-    expect(screen.queryByText(CHECKING)).toBeNull()
+    expect(checking()).toBe(false)
   })
 
   it('after a save that may have gone through, the medicine is asked about again', async () => {
     api.createRecord.mockRejectedValueOnce(new HidApiError(504, 'No answer'))
     const save = await form()
     prescribe()
-    await waitFor(() => expect(screen.queryByText(CHECKING)).toBeNull())
+    await waitFor(() => expect(checking()).toBe(false))
     fillRest()
     api.duplicateMedicineCheck.mockResolvedValue(found([match({ medicine: MEDICINE, status: 'draft' })]))
     fireEvent.click(save)
@@ -5572,7 +5685,7 @@ describe('the same medicine already prescribed, and interactions not checked (OR
     api.createRecord.mockRejectedValueOnce(new HidApiError(422, 'Not taken', { code: 'VALIDATION_FAILED' }))
     const save = await form()
     prescribe()
-    await waitFor(() => expect(screen.queryByText(CHECKING)).toBeNull())
+    await waitFor(() => expect(checking()).toBe(false))
     fillRest()
     fireEvent.click(save)
     await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')

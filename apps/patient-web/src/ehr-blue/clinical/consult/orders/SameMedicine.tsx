@@ -2,6 +2,7 @@ import { formatDate } from '@hid/ui/display'
 import { useRef, useState } from 'react'
 import { staffApi } from '../../../../staff/api'
 import { parseSameMedicine, type SameMedicine, type SameMedicineAnswer } from '../../../../staff/sameMedicine'
+import { useAfterPress } from '../../parts/afterPress'
 import type { Chart } from '../../parts/chart'
 import { statusWords } from '../../parts/format'
 
@@ -31,8 +32,11 @@ export function foundOnSave(duplicateMedicines: unknown): string {
   try { return wordsOf(parseSameMedicine(duplicateMedicines)) } catch { return SAME_MEDICINE_UNREAD }
 }
 
-/** The check of the medicine in the field: null before one was asked about, `answer` null until the EHR answers. */
-export type SameMedicineCheck = { readonly answer: SameMedicineAnswer | null } | null
+/**
+ * The check of the medicine in the field: null before one was asked about, `answer` null until the EHR answers. `again`: it
+ * is asked again after it could not run, which stays said until there is an answer.
+ */
+export type SameMedicineCheck = { readonly answer: SameMedicineAnswer | null; readonly again?: boolean } | null
 
 /** The question before saving says what is known by then: a check that failed or is still out is never passed over in silence. */
 function questionOf(check: SameMedicineCheck): string {
@@ -48,11 +52,13 @@ export function SameMedicineQuestion({ check }: { check: SameMedicineCheck }) {
 
 /**
  * The same-medicine check of a new prescription (ORD-10): asked once a medicine is picked or its field is left, once for
- * each medicine unless the check failed. Only the latest request's answer is shown.
+ * each medicine unless the check failed. Only the latest request's answer is shown, and nothing of it is drawn while a
+ * button is pressed: Save is pressed straight from the medicine's field, and must not move away under the press.
  */
 export function useSameMedicine(chart: Chart) {
   const [check, setCheck] = useState<SameMedicineCheck>(null)
   const latest = useRef<{ readonly medicine: string; failed: boolean } | null>(null)
+  const afterPress = useAfterPress()
   const clear = () => { latest.current = null; setCheck(null) }
   return {
     check,
@@ -61,17 +67,18 @@ export function useSameMedicine(chart: Chart) {
     ask(typed: string) {
       const medicine = typed.trim()
       if (!medicine || (medicine === latest.current?.medicine && !latest.current.failed)) return
+      const again = medicine === latest.current?.medicine
       const mine = { medicine, failed: false }
       latest.current = mine
-      setCheck({ answer: null })
-      const show = (answer: SameMedicineAnswer) => {
+      const draw = (answer: SameMedicineAnswer | null) => afterPress(() => {
         if (latest.current !== mine) return
         // One that did not run is asked again when the field is left again.
-        mine.failed = !answer.checked
-        setCheck({ answer })
-      }
+        mine.failed = answer?.checked === false
+        setCheck(answer ? { answer } : { answer, again })
+      })
+      draw(null)
       void Promise.resolve().then(() => staffApi.duplicateMedicineCheck(chart.facilityId, chart.patientId, medicine))
-        .then(show, () => show(NOT_CHECKED))
+        .then(draw, () => draw(NOT_CHECKED))
     },
   }
 }
@@ -82,19 +89,22 @@ function lineOf({ medicine, status, startsOn, endsOn, writtenAt }: SameMedicine)
   return `${medicine}: ${[statusWords(status).toLowerCase(), when].filter(Boolean).join(', ')}`
 }
 
-/** Above Save: what the check found, with each prescription, then the fixed lines on what is checked and what isn't. Save stays on. */
+/**
+ * Above Save: what the check found, with each prescription, then the fixed lines on what is checked and what isn't. Save
+ * stays on. The line that it is checking keeps its space when it isn't said, so that asking moves nothing.
+ */
 export function MedicineNotes({ check, lastSaveUnclear = false }: { check: SameMedicineCheck; lastSaveUnclear?: boolean }) {
   const answer = check?.answer
-  const words = answer ? wordsOf(answer) : ''
+  const words = answer ? wordsOf(answer) : check?.again ? SAME_MEDICINE_UNREAD : ''
   const more = (answer?.matches.length ?? 0) - LISTED
   return (
     <>
       <div role="status" aria-label="Same medicine">
         {lastSaveUnclear ? <p className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution">{LAST_SAVE_UNCLEAR}</p> : null}
-        {answer && words ? (
+        {words ? (
           <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution">
             <p>{words}</p>
-            {answer.matches.length > 0 ? (
+            {answer && answer.matches.length > 0 ? (
               <ul>
                 {answer.matches.slice(0, LISTED).map((match, index) => <li key={index}>{lineOf(match)}</li>)}
                 {more > 0 ? <li>{`And ${more} more.`}</li> : null}
@@ -103,9 +113,9 @@ export function MedicineNotes({ check, lastSaveUnclear = false }: { check: SameM
           </div>
         ) : null}
       </div>
-      {check && !answer ? <p className="hid-ehr-clinical-note">Checking their current prescriptions for this medicine…</p> : null}
       <p className="hid-ehr-clinical-note">{SAME_MEDICINE_COVERS}</p>
       <p className="hid-ehr-clinical-note">{INTERACTIONS_NOT_CHECKED}</p>
+      <p className={`hid-ehr-clinical-note${check && !answer ? '' : ' hid-ehr-clinical-orders-unsaid'}`}>Checking their current prescriptions for this medicine…</p>
     </>
   )
 }
