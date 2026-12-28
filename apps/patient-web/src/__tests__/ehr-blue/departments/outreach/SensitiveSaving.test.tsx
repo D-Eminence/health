@@ -825,6 +825,93 @@ describe('who tested, who counselled and who agreed', () => {
     expect(unsavedTestResults()).toBe(false)
   })
 
+  describe('a tick on a colleague’s result, where this volunteer had recorded one before, still gives way to their next one', () => {
+    /** Each leaves the colleague's result on screen, nothing on the phone and nothing typed. */
+    const before: Record<string, () => Promise<string>> = {
+      'theirs was taken with “Show their results”': async () => {
+        await open()
+        choose(HIV, 'reactive')
+        health.saves = ['never']
+        await save()
+        health.other('hiv', 'non_reactive')
+        await phoneSends()
+        await waitFor(() => expect(says(SENSITIVE_KEPT_CLASH)).toBe(true))
+        await press('Show their results')
+        await waitFor(() => expect(box(HIV).value).toBe('non_reactive'))
+        return 'Pre-test counselling given'
+      },
+      'the phone had sent the first, and theirs was read with another test’s save': async () => {
+        await open()
+        choose(HIV, 'non_reactive')
+        health.saves = ['never']
+        await save()
+        await phoneSends()
+        expect(health.row('hiv')!.result).toBe('non_reactive')
+        health.other('hiv', 'reactive')
+        choose(SYPHILIS, 'non_reactive')
+        await save()
+        await waitFor(() => expect(box(HIV).value).toBe('reactive'))
+        return 'Post-test counselling given'
+      },
+      'a slip and its correction, neither answered, went with another test’s save after the page was opened again': async () => {
+        const page = await open()
+        choose(HIV, 'reactive')
+        health.saves = ['never']
+        await save()
+        choose(HIV, 'non_reactive')
+        health.saves = ['never']
+        await save()
+        page.unmount()
+        health.saves = ['never']
+        await open({ [HIV]: 'non_reactive' })
+        choose(SYPHILIS, 'non_reactive')
+        await save()
+        expect(health.row('hiv')!.result).toBe('non_reactive')
+        return 'Pre-test counselling given'
+      },
+    }
+    it.each(Object.entries(before))('%s', async (_how, arrange) => {
+      const name = await arrange()
+      expect(await store.list()).toEqual([])
+      expect(unsavedTestResults()).toBe(false)
+      // Put on and taken off again: nothing to save.
+      tick(HIV, name)
+      expect(unsavedTestResults()).toBe(true)
+      tick(HIV, name)
+      expect(unsavedTestResults()).toBe(false)
+      health.signal = false
+      tick(HIV, name)
+      await save()
+      if (name === 'Post-test counselling given') { tick(HIV, 'Result given to them in person'); await save() }
+      expect((await store.list())[0]!.nameOnly).toEqual(['hiv'])
+      health.other('hiv', 'invalid')
+      health.signal = true
+      await phoneSends()
+      await waitFor(() => expect(says(namesPassedText([HIV]))).toBe(true))
+      expect(health.row('hiv')).toMatchObject({ result: 'invalid', testerName: 'Other Tester' })
+      expect(await store.list()).toEqual([])
+      expect(box(HIV).value).toBe('invalid')
+      expect([says('You recorded another result'), says('enter yours again')]).toEqual([false, false])
+    })
+  })
+
+  it('the phone stopped a correction for a colleague’s result not read here yet: never said to be this volunteer’s own', async () => {
+    await open()
+    choose(HIV, 'reactive')
+    await save()
+    health.signal = false
+    choose(HIV, 'non_reactive')
+    await save()
+    health.other('hiv', 'invalid')
+    health.signal = true
+    await phoneSends()
+    await waitFor(() => expect(says(SENSITIVE_KEPT_CLASH_UNREAD)).toBe(true))
+    expect(says('You recorded another result')).toBe(false)
+    expect([health.row('hiv')!.result, ...await kept()]).toEqual(['invalid', 'hiv non_reactive'])
+    await press('Show their results')
+    await waitFor(() => expect(box(HIV).value).toBe('invalid'))
+  })
+
   it('a tick on a result still to be sent from this phone is part of that result, and stays with it', async () => {
     await open()
     health.signal = false
