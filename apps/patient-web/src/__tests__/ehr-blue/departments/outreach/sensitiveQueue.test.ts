@@ -11,7 +11,7 @@ import {
   useOutreachQueue,
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import {
-  attachSensitive, clashingTests, deliverSensitive, incompleteNamed, indexedDbSensitiveStore, changeSensitive, judgeResult, memorySensitiveStore, outreachSensitiveStore, removeSensitiveEntriesFor, removeSensitiveTests,
+  attachSensitive, clashingTests, clearSentSensitive, deliverSensitive, incompleteNamed, indexedDbSensitiveStore, changeSensitive, judgeResult, memorySensitiveStore, outreachSensitiveStore, removeSensitiveEntriesFor, removeSensitiveTests,
   moreResultsText, sameTestResult, sensitiveEntriesLeftFor, sensitiveInputOf, sensitiveKeptFor, sensitiveWaitingText, SENSITIVE_INVALID, stopOf,
   SENSITIVE_ORPHANED, SENSITIVE_PREGNANCY_NOT_APPLICABLE, SENSITIVE_REDACTED, testSwitchedOff,
   setOutreachSensitiveStore, type SensitiveChange, type SensitiveStore, type PendingSensitiveTests,
@@ -20,6 +20,7 @@ import { SENSITIVE_TEST_OFF } from '../../../../ehr-blue/departments/outreach/sc
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import type { OutreachSensitiveTestInput } from '../../../../staff/api'
 import { listenForReports } from '../../../reports'
+import { fakeIndexedDb } from '../../../fakeIndexedDb'
 
 /*
  * Sensitive results kept on the phone until sent (owner, 17 Dec 2026: "the save on the device should be auto"): in a
@@ -631,5 +632,42 @@ describe('sensitive results kept on the phone', () => {
     expect(opened[0]).toBe('hid-outreach-offline-sensitive')
     expect(opened).toHaveLength(3)
     expect(new Set(opened).size).toBe(3)
+  })
+})
+
+describe('a result that was sent, where this phone’s storage couldn’t take it off', () => {
+  /** HIV waits for case 1 (syphilis too, stopped, with `stopped`) and for case 2; case 1 is sent, and then writes fail. */
+  async function sentThen(refuse: (phone: ReturnType<typeof fakeIndexedDb>) => void, stopped = false) {
+    const phone = fakeIndexedDb('entryId')
+    store = (await indexedDbSensitiveStore(phone.factory))!
+    setOutreachSensitiveStore(store)
+    for (const [n, tests] of [[1, stopped ? [test('hiv'), test('syphilis')] : [test('hiv')]], [2, [test('hiv')]]] as const) {
+      await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: `case-${n}` }, tests: [...tests], idempotencyKey: `key-${n}`, baseVersion: null, base: {}, attempted: false })
+    }
+    const entry = (await store.list()).find(one => one.idempotencyKey === 'key-1')!
+    if (stopped) await store.change(() => ({ put: [{ ...entry, stopped: { syphilis: 'clash' } }], result: undefined }))
+    api.outreachSensitiveTests.mockResolvedValue({ sensitiveTests: stopped ? held(1, [test('syphilis', { result: 'reactive', testerName: 'Other Tester' })]) : null })
+    api.saveOutreachSensitiveTests.mockImplementation(async (_case: string, input: { tests: OutreachSensitiveTestInput[] }) => {
+      refuse(phone)
+      return { sensitiveTests: held(2, input.tests) }
+    })
+    expect(await deliverSensitive(store, (await store.list()).find(one => one.entryId === entry.entryId)!)).toMatchObject({ kind: 'sent' })
+    expect(phone.rows.size).toBe(2)
+    return phone
+  }
+
+  it('is not asked about at sign-out, and signing out takes it off', async () => {
+    const phone = await sentThen(({ refuses }) => { refuses.delete = () => true })
+    expect((await sensitiveEntriesLeftFor(ACCOUNT)).map(entry => entry.idempotencyKey)).toEqual(['key-2'])
+    phone.refuses.delete = () => false
+    await clearSentSensitive()
+    expect([...phone.rows.values()]).toEqual([expect.objectContaining({ idempotencyKey: 'key-2' })])
+  })
+
+  it('with a stopped test left, never keeps a full phone from deleting what the sign-out question listed', async () => {
+    const phone = await sentThen(({ refuses }) => { refuses.put = () => true }, true)
+    expect((await sensitiveEntriesLeftFor(ACCOUNT)).map(entry => entry.tests.map(row => row.test))).toEqual([['syphilis'], ['hiv']])
+    expect(await removeSensitiveEntriesFor(ACCOUNT)).toBe(2)
+    expect(phone.rows.size).toBe(0)
   })
 })

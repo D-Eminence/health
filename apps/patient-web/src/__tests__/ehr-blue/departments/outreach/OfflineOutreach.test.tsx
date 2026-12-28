@@ -7,6 +7,7 @@ import type { HealthChecksStore, OutreachQueueStore } from '../../../../ehr-blue
 import { OFFLINE_SIGN_OUT_KEY, OUTREACH_SNAPSHOT_KEY, outreachSnapshotOf, readOutreachSnapshot } from '../../../../ehr-blue/departments/outreach/offlineStart'
 import { NEEDS_SIGNAL_EHR } from '../../../../ehr-blue/departments/outreach/OfflineOutreach'
 import { json, openStaffApp, serve as serveRoutes, SESSION, where, type Answer } from '../../frame/blueHarness'
+import { fakeIndexedDb } from '../../../fakeIndexedDb'
 
 /*
  * Opening Outreach with no signal (owner, 13 November 2026): on Health ID Outreach's own site, when the session can't be
@@ -864,6 +865,33 @@ describe('the hospital EHR opened with no signal', () => {
       await act(async () => { fireEvent.click(within(question).getByRole('button', { name: 'Sign out and delete sensitive results for 2 people' })) })
       expect(await screen.findByRole('heading', { level: 1, name: SIGNED_OUT_HERE }, { timeout: 5000 })).toBeTruthy()
       expect(await kept.list()).toEqual([])
+    })
+
+    it('"Send now" at a sign-out, where this device’s storage couldn’t take off what was sent: signing out does', async () => {
+      hospitalFacts()
+      const [waiting] = await (await resultsHere()).list()
+      const { indexedDbSensitiveStore, setOutreachSensitiveStore } = await import('../../../../ehr-blue/departments/outreach/sensitiveQueue')
+      const device = fakeIndexedDb('entryId')
+      device.rows.set(waiting!.entryId, waiting)
+      setOutreachSensitiveStore(await indexedDbSensitiveStore(device.factory))
+      let refusals = 0
+      const saves = 'PUT /api/v1/outreach/registration-cases/case-1/sensitive-tests'
+      serve({ [SESSION]: [member], 'POST /api/v1/auth/logout': [() => new Response(null, { status: 204 })], [saves]: [() => { device.refuses.delete = () => (refusals += 1) <= 2; return json({ sensitiveTests: { caseId: 'case-1', version: 1, tests: [] } }) }] })
+      const { StaffProvider, useStaff } = await import('../../../../staff/App')
+      function Probe() {
+        const { signOut, signOutQuestion: asked, answerSignOut, state } = useStaff()
+        return <div><output data-testid="status">{state.status}</output><output data-testid="asked">{asked ? `${asked.sensitiveWaiting} waiting` : 'nothing'}</output>
+          <button type="button" onClick={() => { void signOut() }}>Sign out</button>
+          <button type="button" onClick={() => answerSignOut('send')}>Send now</button></div>
+      }
+      render(<MemoryRouter><StaffProvider><Probe /></StaffProvider></MemoryRouter>)
+      await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('ready'))
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign out' })) })
+      await waitFor(() => expect(screen.getByTestId('asked').textContent).toBe('1 waiting'))
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send now' })) })
+      await waitFor(() => expect(screen.getByTestId('status').textContent).not.toBe('ready'))
+      expect(refusals).toBeGreaterThan(2)
+      expect(device.rows.size).toBe(0)
     })
 
     it('"Send now" at a sign-out with signal sends the results that wait, and still asks about those that need checking', async () => {

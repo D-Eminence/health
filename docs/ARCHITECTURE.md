@@ -1356,7 +1356,8 @@ reach the network shows the browser's own offline page. On Outreach's site
 (outreach. in production and staging), the page registers `/sw.js` as it starts
 (`outreachShell.ts`, a chunk of its own), and the worker adds `/sw-outreach.js`,
 the offline app shell: a page opened is the network's own answer whenever it
-comes within 4 seconds, else the app's page last kept; the build's
+comes within 4 seconds (8 while a new release waits), else the app's page last
+kept; the build's
 content-hashed `/assets/` files are kept as they load and served from that copy.
 On the hospital EHR's site (ehr. in production and staging; owner, 14 December
 2026) the same worker and shell run, but the page registers them only from the
@@ -1373,7 +1374,9 @@ EHR with any signal is exactly the release the network serves. Either way it
 keeps nothing else, never an `/api/` answer (no patient data, no clinical
 answer), another site's page or anything typed, in one versioned cache whose
 older versions are deleted as a new worker starts; a new release's page
-replaces the one kept, and the files only the old one used are then deleted.
+waits beside the one kept and takes its place once Outreach has opened in it with
+every file it loaded kept (the page says so), and the files only the old one used
+are then deleted. Until then the old one still opens with no signal.
 The launch build check (`inspectOutreachShell`) refuses a shell that does more. Each app also serves
 `/service-worker.js`, which no
 Health ID page registers: when the browser checks a worker that hid-system's
