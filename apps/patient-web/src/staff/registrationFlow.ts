@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { HidApiError, plainErrorText } from '@hid/http'
-import { staffApi, type RegistrationCase, type ResolveNinInput } from './api'
+import { staffApi, type RegistrationCase, type RegistrationCaseList, type ResolveNinInput } from './api'
 import { NIN_DETAILS_CHECK, NIN_HELD_FEW_MINUTES, NIN_IN_PROGRESS, NIN_NOT_VERIFIED_TEXT, NIN_TAKING_LONGER, ninProviderText } from '../ninCheck'
 
 /*
@@ -75,6 +75,26 @@ export async function afterRefusedDecision(facilityId: string, shown: Registrati
   const since = listed && (seen.size > 0 || shown.status !== 'review_required')
   if (!since && caught.code !== 'REGISTRATION_NEW_MATCH_FOUND') return { found, text: null }
   return { found, text: `${action === 'link' ? 'They were not linked.' : 'No Health ID was created.'} ${seen.size ? 'Another' : 'A'} possible match has been found since, and must be checked first. ${listed ? 'Everyone found is listed here.' : seeThem}` }
+}
+
+/** How many pages of the list registeredAs reads at most: 1,000 registrations at one stage. */
+const LIST_PAGES = 20
+
+/**
+ * Whose registration this is, as it was registered. Identity leaves that out of a case it is asked for by its ID while it only
+ * waits, and once it is decided (and before hid-system 0177 always), but gives approvers it in the facility's list. That list is
+ * asked for this one's own stage and kind only, newest first, and no further than it: it shows other people. null where it isn't there.
+ */
+export async function registeredAs(facilityId: string, { caseId, status, identityEvidence }: RegistrationCase): Promise<{ readonly fullName: string; readonly dateOfBirth: string | null } | null> {
+  let cursor: string | null = null
+  for (let page = 0; page < LIST_PAGES; page += 1) {
+    const list: RegistrationCaseList = await staffApi.listRegistrationCases(facilityId, { view: 'facility', status, ...(identityEvidence ? { evidence: identityEvidence } : {}), ...(cursor ? { cursor } : {}) })
+    const listed = list.cases.find(item => item.caseId === caseId)
+    if (listed) return listed.fullName.trim() ? listed : null
+    if (!list.nextCursor) return null
+    cursor = list.nextCursor
+  }
+  return null
 }
 
 /** Idempotency keys stay in component memory only and are reused for an unchanged retry. */

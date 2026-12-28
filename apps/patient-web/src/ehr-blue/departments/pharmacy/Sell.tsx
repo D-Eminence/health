@@ -17,6 +17,7 @@ import { useDeptAccess } from '../parts/access'
 import { ItemCover, PaymentStep, usePaymentSettings } from './pointOfCare'
 import { Breakable } from './PharmacyQueue'
 import { drugFormFromCatalogue, summaryOf } from './pocFields'
+import { useAskBeforeNext } from './newHealthId'
 import { GiveHealthId, SALE_CHANGED } from './saleAfter'
 import {
   checkOutside, EMPTY_OUTSIDE, normalizeHealthId, normalizePhone, OutsideFields, outsideOrder, PickCard, Stepper, useAttemptKey,
@@ -503,16 +504,18 @@ function DoneStage({ facilityId, sale, settings, onSale, onNext }: {
 }) {
   const { facility } = useDeptAccess()
   const receipt = useCommerceRead<ReceiptData>(`receipt:${facilityId}:${sale.id}:${sale.version}`, signal => commerce.receipt(facilityId, sale.id, signal))
+  const { ask, sheet, onUnfinished } = useAskBeforeNext('New sale')
   return <div data-layout="column" className="mx-auto flex w-full max-w-2xl flex-col gap-4">
     <div className="flex items-center gap-3">
       <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-success-soft text-success-ink"><CircleCheck className="size-6" aria-hidden /></span>
       <h1 id="sell-done-title" tabIndex={-1} className="m-0 text-title-1 text-ink outline-none">Sale complete</h1>
     </div>
     <Receipt bill={sale} receipt={receipt.data} facilityName={facility?.name} hmos={settings?.hmos} footer={settings?.receiptFooter} />
-    <GiveHealthId idBase="sell-after" facilityId={facilityId} bill={sale} closeTo="sell-done-title" onAttached={onSale} />
+    <GiveHealthId idBase="sell-after" facilityId={facilityId} bill={sale} closeTo="sell-done-title" onAttached={onSale} onUnfinished={onUnfinished} />
     <FormActions>
       <Button icon={Printer} onClick={event => printReceipt(event.currentTarget)}>Print receipt</Button>
-      <Button variant="primary" size="lg" icon={Plus} onClick={onNext}>New sale</Button>
+      <Button variant="primary" size="lg" icon={Plus} onClick={() => ask(onNext)}>New sale</Button>
     </FormActions>
+    {sheet}
   </div>
 }

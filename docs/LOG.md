@@ -3350,6 +3350,17 @@ before this one then offers an approver only the link. On an Identity before 017
   no Health ID ("Open a registration", also while NIN checks are off), as a pharmacy or a lab of its own has no Registration
   page: they compare, link or create the Health ID, and send it or leave that to whoever started it. Back keeps a way to every
   registration started in the form and left waiting, whatever else is opened there. An Identity before 0177 keeps "Someone new".
+  - **Whose it is** (`registeredAs()`): a registration opened by its ID shows the name and date of birth it was registered with. The
+    case leaves them out while it only waits and once it is decided (before 0177, always), so they are read from the facility's
+    list, which approvers may see: only that stage and kind, a page at a time, and no further than the one asked for. Where they
+    can't be read it doesn't open, and nothing can be linked, made or sent. No name is typed for a registration any more.
+  - **Its Registration ID** is on the matches screen of every registration started here, and in each notice that one isn't finished:
+    on its own line, broken only at its hyphens, with a Copy button.
+  - **Why, past a possible match:** whoever links or creates there writes the reason, 8 to 500 characters, as on the hospital's
+    page. It is written again once other people are listed. For one opened by its ID with nobody listed, the reason recorded
+    says that, and no longer that the person asked for it there.
+  - **"New sale" and "New request" ask first** while a registration in the form isn't finished, with its Registration ID, while
+    staff haven't said whose the sale or the request is, and while Health ID hasn't answered.
 - **Whose sale, whose request, and whose email** (Sell, Sales & receipts, the lab's New request): the form sits on one customer's
   sale or one patient's request, and nothing takes a Health ID off it again. Two rules in `newHealthId.tsx` hold for every way to
   a Health ID there. The straight way is Create, and then either nobody matches or staff press "This is them" or "Someone new" on
@@ -3358,9 +3369,11 @@ before this one then offers an approver only the link. On an Identity before 017
     a registration", "Check again") goes through one function, `comeBack()`. After a decision made there, one
     someone else made, or a Health ID the NIN check itself finds, the form shows whose it is, with the date of birth, and the email
     in its box, and nothing goes until staff press "Send their Health ID". The email shown is the one on the form only while the form still holds that same person (first name, last name,
-    date of birth and NIN), so one put right there counts. Otherwise it is the one given with that registration, or none.
+    date of birth and NIN), and it isn't kept as theirs by being shown. Otherwise it is the one given with that registration, or
+    none. One put right in the box is theirs from then on.
   - **The sale or the request** (`give()`): the Health ID goes on it by itself only on the straight way, and only where the form has
-    had to do with one person. Everyone Create was pressed for is counted before Identity is asked, so a start whose answer was lost
+    had to do with one person, nobody was started on that sale or request before, and the name and the age on it are theirs. The name
+    agrees where all of it is in theirs, their first name too; a sale with no name has nothing to compare. Everyone Create was pressed for is counted before Identity is asked, so a start whose answer was lost
     or refused counts too, and so does everyone whose registration was opened by its ID and shown. In every other case staff are
     asked, by name and date of birth, whether the sale or the request is theirs, and why they are asked. "No" goes back to the form
     with nothing added. Putting a mistyped name, date of birth or NIN right costs one such question.
@@ -3374,9 +3387,9 @@ before this one then offers an approver only the link. On an Identity before 017
   - A new person whom nobody matches, and "This is them" straight after Create, go through as before.
 - **Decided differently meanwhile:** if someone else linked another person or made a new Health ID while staff pressed "This is
   them" or "Someone new", the form shows that Health ID, says that it is not the one they chose and whose it is, and sends
-  nothing. Sending it is a button of its own, not offered for one made without a NIN.
+  nothing. It says to ask the approver who decided it first, and sending is then not the main button. Sending it is a button of its own, not offered for one made without a NIN.
 - **Sending it:** while it is sent, the form says so and has the focus. A 409 means that it was sent already, that there is
-  an account, or that the registration has changed: the form says that, offers no Try again, and lets the Health ID be used; Back is to the email, to type another.
+  an account, or that the registration has changed: the form says that, offers no Try again, and lets the Health ID be used; Back is to the email, to type another. An email Identity doesn't accept (400, 422) is said as that, in the same way.
   For someone registered there just now it says "Not sent", as nothing had been sent before. The panel and the slip say "Not
   sent" only when that is known. An approver who opens a registration with no Health ID yet is told that sending creates it. A
   registration made without a NIN gets no account (0032), so no email is asked for and nothing is sent; the reason is the

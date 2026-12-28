@@ -5,7 +5,7 @@ import { useToast } from '../../../kasuwa/toast'
 import { useFocusById } from '../../../staff/focus'
 import { billName, commerce, type Bill } from '../commerce/api'
 import { useDeptAccess } from '../parts/access'
-import { MadeHealthIdPanel, NewHealthIdForm } from './newHealthId'
+import { MadeHealthIdPanel, NewHealthIdForm, type Unfinished } from './newHealthId'
 import type { MadeHealthId } from './walkIn'
 
 /*
@@ -31,7 +31,7 @@ type Attach = { kind: 'idle' } | { kind: 'busy' } | { kind: 'done' } | { kind: '
  * "Give them a Health ID", on a sale that can have one: a closed button until asked, then the registration form, then the
  * new Health ID with the sale put on it (at once, or only once staff say the sale is theirs: the form's one rule). It then
  * stays, with its slip, until staff close it: `closeTo` is what gets the focus. It is one sale's: another sale in its place
- * starts it anew. `onAttached` hears the bill as it now stands.
+ * starts it anew. `onAttached` hears the bill as it now stands, `onUnfinished` what another sale in its place would lose.
  */
 export function GiveHealthId(props: GiveHealthIdProps) {
   return <GiveForSale key={props.bill.id} {...props} />
@@ -39,9 +39,10 @@ export function GiveHealthId(props: GiveHealthIdProps) {
 
 interface GiveHealthIdProps {
   readonly idBase: string; readonly facilityId: string; readonly bill: Bill; readonly closeTo: string; readonly onAttached: (bill: Bill) => void
+  readonly onUnfinished?: (unfinished: Unfinished) => void
 }
 
-function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached }: GiveHealthIdProps) {
+function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinished }: GiveHealthIdProps) {
   const { permissions } = useDeptAccess()
   const [closed, setClosed] = useState(false)
   const [open, setOpen] = useState(false)
@@ -80,7 +81,7 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached }: GiveHeal
       {attach.kind === 'kept' ? <p role="status" className="m-0 text-[14px] text-ink-2">This sale stays on its receipt only.</p> : null}
       {attach.kind === 'error' ? <Alert intent="error" title="Sale not added to their Health ID"
         action={<Button size="sm" onClick={() => { focus(`${idBase}-made`); void attachTo(made.hid) }}>Try again</Button>}>{attach.message}</Alert> : null}
-    </> : <NewHealthIdForm idBase={idBase} facilityId={facilityId} place="pharmacy" subject={`${billName(bill)} · Bill ${bill.number}`} otcFallback={false}
+    </> : <NewHealthIdForm idBase={idBase} facilityId={facilityId} place="pharmacy" billId={bill.id} subject={`${billName(bill)} · Bill ${bill.number}`} subjectPerson={{ name: bill.displayName }} otcFallback={false} onUnfinished={onUnfinished}
       onMade={next => { setMade(next); focus(`${idBase}-made`); key.current = crypto.randomUUID(); void attachTo(next.hid) }} />}
   </section>
 }
