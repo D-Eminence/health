@@ -515,10 +515,10 @@ export function cleanReading(asWritten: string): string {
   return partsText(readingParts(asWritten))
 }
 
-/** The parts' words as shown in the line and saved, in plain text. */
+/** The parts' words as shown in the line and saved, in plain text. A space before a decimal point (".5 mg") stays. */
 function partsText(parts: readonly ReadingPart[]): string {
   return parts.map(part => part.kind === 'text' || part.kind === 'unsure' ? part.text : part.kind === 'paper_mark' ? ` ${PAPER_MARK} ` : ' ')
-    .join('').replace(/\s+/g, ' ').replace(/\s+([,.;:)])/g, '$1').replace(/\(\s+/g, '(').trim()
+    .join('').replace(/\s+/g, ' ').replace(/\s+([;:)]|[,.](?!\d))/g, '$1').replace(/\(\s+/g, '(').trim()
 }
 
 /** What the reader also said about a line, for Why?: other possible readings, and a word cut off on the paper. */

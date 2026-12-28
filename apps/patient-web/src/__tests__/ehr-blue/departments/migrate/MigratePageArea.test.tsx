@@ -29,7 +29,7 @@ vi.mock('../../../../staff/api', () => ({ staffApi: api,
 vi.mock('../../../../staff/env', () => ({ getEnvironment: () => ({ name: 'test', apiBaseUrl: 'https://gateway.example.test' }) }))
 const staffSession = vi.hoisted(() => ({ generation: 1 }))
 vi.mock('../../../../staff/session', () => ({ staffSessionGeneration: () => staffSession.generation, untilStaffSessionReady: async () => {},
-  staffSessionReadyOrAwayFor: () => true, nextStaffSessionChange: async () => {} }))
+  staffSessionReadyOrAwayFor: () => true, nextStaffSessionChange: async () => {}, assertStaffSessionFacility: () => {} }))
 vi.mock('../../../../staff/App', async () => {
   const { fakeFacility, staffContext } = await import('../harness')
   return {

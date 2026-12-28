@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { jpegReader } from '../../../../ehr-blue/departments/migrate/jpegUpright'
 import { END, app1, exifSegment, frame, jpegPage, longerXmp, scan, segment, turnedBy, xmpSegment, type JpegParts } from './jpegPages'
-import { exif, exifIn, text } from './pngPages'
+import { exif, exifIn, exifThenData, text } from './pngPages'
 
 /** What is known of a JPEG: its size before its picture data, then, once whole, whether it stands as it was stored. */
 function read(bytes: Uint8Array) {
@@ -55,13 +55,19 @@ describe('a JPEG page known to be upright', () => {
     const pointing = exifIn({ exifDirectory: 1 }), change = (at: number, value: number) => pointing.map((byte, index) => index === at ? value : byte)
     expect(upright({ before: exifSegment(pointing) })).toBe(true)
     // A directory that is not where it is said to be, runs past the end, or is pointed to in another way.
-    for (const bad of [change(20, 0xff), change(21, 0), change(21, 60), change(13, 3), change(17, 2), change(25, 200), pointing.slice(0, -6), pointing.slice(0, -2)]) {
+    for (const bad of [change(20, 0xff), change(21, 0), change(21, 60), change(13, 3), change(17, 2), change(25, 200), pointing.slice(0, -6)]) {
       expect(upright({ before: exifSegment(bad) })).toBe(false)
     }
     // Directories that lead round to themselves end, and a long chain of them is not read to its end.
     expect(upright({ before: exifSegment(change(25, 8)) })).toBe(true)
     const chain = [...text('MM'), 0, 42, 0, 0, 0, 8, ...Array.from({ length: 20 }, (_, at) => [0, 0, 0, 0, 0, at === 19 ? 0 : 8 + 6 * (at + 1)]).flat()]
     expect(upright({ before: exifSegment(chain) })).toBe(false)
+  })
+
+  it('is one when other data follows its Exif directory at once, as some programs write it', () => {
+    expect(upright({ before: exifSegment(exifThenData(1)) })).toBe(true)
+    expect(upright({ before: exifSegment(exifIn({ first: 1, exifDirectory: 1 }).slice(0, -4)) })).toBe(true)
+    expect(upright({ before: exifSegment(exifThenData(6)) })).toBe(false)
   })
 
   it('is not one whose EXIF is cut short, malformed or not a plain orientation', () => {

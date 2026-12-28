@@ -208,12 +208,53 @@ describe('opening the file while the tab it opens hides the portal', () => {
     expect(calls.filter(call => call === LINK)).toHaveLength(2)
   })
 
-  it('opens one tab for a double press, even when the link comes back at once', async () => {
-    const { opened, button, links } = await openPortal({ [LINK]: [link, link] })
-    await act(async () => { fireEvent.click(button(), { detail: 1 }) })
-    await waitFor(() => expect(button().getAttribute('aria-busy')).toBeNull())
-    await act(async () => { fireEvent.click(button(), { detail: 2 }) })
+  it('does not open it once the person is found to have left that facility while the link was on its way', async () => {
+    const answer = deferred()
+    const elsewhere = () => json({ actor: { kind: 'staff', id: 'staff-1', email: 'ada@example.test', displayName: 'Ada Fictional', roles: ['clinician'],
+      permissions: [], facilities: [{ ...facility, id: 'facility-2' }], facility: { ...facility, id: 'facility-2' } }, expiresAt: '2026-12-30T12:00:00.000Z' })
+    const { calls, tab, press } = await openPortal({ [LINK]: [answer.asked], [SESSION]: [elsewhere] })
+    await press()
+    hide()
+    fromAnotherTab()
+    await waitFor(() => expect(calls.filter(call => call === SESSION)).toHaveLength(2))
+    await answer.answer(link())
+    await waitFor(() => expect(tab.close).toHaveBeenCalled())
+    expect(tab.location.replace).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the person closed the waiting tab', (tab: ReturnType<typeof newTab>) => { tab.closed = true }],
+    ['the portal’s page was left', () => { window.dispatchEvent(new Event('pagehide')) }],
+  ])('asks for no other link once %s, and is ready for another press', async (_, go) => {
+    const answer = deferred()
+    const { tab, area, press, button, links } = await openPortal({ [LINK]: [answer.asked, link] })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    await press()
+    hide()
+    act(() => go(tab))
+    await act(async () => { await vi.advanceTimersByTimeAsync(area.TAB_CHECK_MS) })
+    expect(button().getAttribute('aria-busy')).toBeNull()
+    await answer.answer(refused(500, 'INTERNAL_ERROR'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(links()).toBe(1)
+    expect(tab.location.replace).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each([['mouse or touch', 1, 2], ['keyboard', 0, 0]])('opens one tab for a double press by %s, even when the link comes back at once', async (_, first, second) => {
+    const { opened, button, links } = await openPortal({ [LINK]: [link, link, link] })
+    const pressAt = async (time: number, detail: number) => {
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true, detail })
+      Object.defineProperty(click, 'timeStamp', { value: time })
+      await act(async () => { fireEvent(button(), click) })
+      await waitFor(() => expect(button().getAttribute('aria-busy')).toBeNull())
+    }
+    await pressAt(1_000, first)
+    await pressAt(1_200, second)
     expect(opened).toHaveBeenCalledTimes(1)
     expect(links()).toBe(1)
+    // A press of its own, later, opens it again.
+    await pressAt(4_000, first)
+    expect(opened).toHaveBeenCalledTimes(2)
   })
 })

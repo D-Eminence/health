@@ -35,6 +35,13 @@ export function exifIn({ first = null, exifDirectory, next }: {
     ...exifBytes, ...(next === undefined ? [] : directory(named(next), 0))]
 }
 
+/**
+ * An EXIF whose Exif directory, naming no orientation, is followed at once by other data: some programs write no place
+ * for a next one after it.
+ */
+export const exifThenData = (first: number) => [...text('II'), 42, 0, 8, 0, 0, 0, 2, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, first, 0, 0, 0,
+  0x69, 0x87, 4, 0, 1, 0, 0, 0, 38, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0x90, 7, 0, 4, 0, 0, 0, ...text('0230'), 9, 0]
+
 export function pngPage(width = 1000, height = 1400, chunks: { before?: readonly number[]; after?: readonly number[] } = {}): Uint8Array<ArrayBuffer> {
   return Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...chunk('IHDR', [...u32(width), ...u32(height), 1, 0, 0, 0, 0]),
     ...(chunks.before ?? []), ...chunk('IDAT', [...deflateSync(new Uint8Array((Math.ceil(width / 8) + 1) * height).fill(0xff))]),

@@ -5,7 +5,7 @@ import { exifIsUpright, letters, xmpIsUpright } from './orientation'
  * are JPEGs, and a phone held upright often stores the picture on its side with an EXIF orientation that the browser
  * turns it by. So a JPEG is drawn on only when all of it is read here, marker by marker to its end, and every EXIF and
  * XMP in it says no orientation, or 1 (as stored). Anything cut short, out of place or not read for certain counts as
- * not known. Nothing is decoded.
+ * not known. Nothing is decoded, so damage inside the picture data itself is not found here.
  *
  * What comes after the picture's end marker is not its own (phones put a second picture or their own notes there), so it
  * is not read.

@@ -139,15 +139,30 @@ export function itemName(item: PaperItem): string {
   return item.kind === 'medicine' ? withoutRepeats(name) : name
 }
 
-/** What Keep saves for an item, as the check shows it: its readingLine. */
+/**
+ * What Keep saves for an item, as the check shows it: a lab result's test and result as they go to past lab results,
+ * any other item's readingLine.
+ */
 export function keptText(item: PaperItem): string {
-  return readingLine(item)
+  return item.kind === 'lab_result' ? `${labTest(item)} ${labResult(item)}` : readingLine(item)
+}
+
+/**
+ * Whether a lab result's line already says its result: as whole words, with nothing beside it that makes it another
+ * ("<5", "1:80", "5-10", "+++" for "++", "not seen" for "seen").
+ */
+function saysResult(line: string, result: string): boolean {
+  const found = fieldWritten(result).exec(line)
+  if (!found) return false
+  const before = line.slice(0, found.index), after = line.slice(found.index + found[0].length)
+  return !/(?:[^\p{L}\p{N}\s:,;=(]|\p{N}[:,]|(?<!\p{L})(?:no|not|non|nor|without))\s*$/iu.test(before)
+    && /^(?:[,.;:)]*(?:\s|$))/.test(after) && !/^\s*(?:-|–|to\s)\s*\p{N}/iu.test(after)
 }
 
 /**
  * An item's reading as one line of plain words, the value staff keep or change: the name with what matters most for
  * its kind ("Amlodipine 5 mg once a day", "Haemoglobin 11.2 g/dL"). A medicine says its amount and how often once
- * (doseWords.ts), and that it may not be current; a lab result is its test and result as they go to past lab results.
+ * (doseWords.ts), and that it may not be current; a lab result says its result once.
  */
 export function readingLine(item: PaperItem): string {
   const f = item.fields
@@ -158,7 +173,10 @@ export function readingLine(item: PaperItem): string {
       const line = withDose(name, clean(f.name), clean(f.strength), clean(f.frequency))
       return line + keptStatus(item, line)
     }
-    case 'lab_result': return `${labTest(item)} ${labResult(item)}`
+    case 'lab_result': {
+      const result = words(f.value, f.unit)
+      return result && !saysResult(name, result) ? words(name, result) : name
+    }
     case 'diagnosis': return name + (notActive ? ` (${notActive.toLowerCase()})` : '')
     default: return name
   }

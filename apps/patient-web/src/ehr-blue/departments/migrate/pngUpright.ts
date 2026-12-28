@@ -36,15 +36,40 @@ function textIsUpright(bytes: Uint8Array, type: string, from: number, to: number
 /** Whether a whole PNG, read from its first byte to its IEND, is known to stand as stored. */
 export function pngIsUpright(bytes: Uint8Array): boolean {
   if (!pngSize(bytes)) return false
-  let at: number = SIGNATURE.length
+  let at: number = SIGNATURE.length, before = '', data = false
   while (at + 12 <= bytes.length) {
     const type = letters(bytes, at + 4, at + 8)
     const from = at + 8, to = from + u32(bytes, at)
     if (to + 4 > bytes.length) return false
     if (type === 'IEND') return true
+    // The picture data is in one run. An animation shows a frame of its own, which may not be the picture stored.
+    if (type === 'acTL' || (type === 'IDAT' && data && before !== 'IDAT')) return false
+    data ||= type === 'IDAT'
+    before = type
     if (type === 'eXIf' && !exifIsUpright(bytes, from, to)) return false
     if ((type === 'tEXt' || type === 'zTXt' || type === 'iTXt') && !textIsUpright(bytes, type, from, to)) return false
     at = to + 4
   }
   return false
+}
+
+/**
+ * Whether all the picture data of a PNG that is known to be upright is there and undamaged. A browser shows one with a part
+ * missing as if it were whole, blank from there on. The data is unpacked and let go: its own checksum tells. False where
+ * the browser can't unpack it.
+ */
+export async function pngIsWhole(bytes: Uint8Array<ArrayBuffer>): Promise<boolean> {
+  try {
+    const inflate = new DecompressionStream('deflate')
+    const into = inflate.writable.getWriter(), out = inflate.readable.getReader()
+    const written = (async () => {
+      for (let at: number = SIGNATURE.length; at + 12 <= bytes.length; at += 12 + u32(bytes, at)) {
+        if (letters(bytes, at + 4, at + 8) === 'IDAT') await into.write(bytes.subarray(at + 8, at + 8 + u32(bytes, at)))
+      }
+      await into.close()
+    })()
+    const read = (async () => { while (!(await out.read()).done) { /* nothing is kept */ } })()
+    await Promise.all([written, read])
+    return true
+  } catch { return false }
 }

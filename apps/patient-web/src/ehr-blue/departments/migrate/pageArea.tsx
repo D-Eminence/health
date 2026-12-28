@@ -3,11 +3,11 @@ import { assertSignedStorageUrl, plainErrorText, readSignedObject } from '@hid/h
 import { EhrButton } from '@hid/ui/ehr'
 import { staffApi } from '../../../staff/api'
 import { getEnvironment } from '../../../staff/env'
-import { nextStaffSessionChange, staffSessionGeneration, staffSessionReadyOrAwayFor } from '../../../staff/session'
+import { assertStaffSessionFacility, nextStaffSessionChange, staffSessionGeneration, staffSessionReadyOrAwayFor } from '../../../staff/session'
 import { SOURCE_DELETED_WORDS, isSourceDeleted } from '../../../documentSource'
 import type { PaperBox, PaperItem } from './paperReading'
 import { JPEG_HEAD_BYTES, jpegReader, type PictureSize } from './jpegUpright'
-import { PNG_HEAD_BYTES, pngIsUpright, pngSize } from './pngUpright'
+import { PNG_HEAD_BYTES, pngIsUpright, pngIsWhole, pngSize } from './pngUpright'
 
 /*
  * The part of the page an item was read from, shown beside the item while it is checked, so the reviewer compares the
@@ -47,8 +47,8 @@ interface PictureReader {
   readonly headBytes: number
   /** Its size as stored from the bytes so far; 'more' while they are too few; null when it is not to be drawn. */
   readonly head: (bytes: Uint8Array) => PictureSize | 'more' | null
-  /** Once whole: whether it is known to stand as stored. */
-  readonly upright: (bytes: Uint8Array) => boolean
+  /** Once it has all arrived: whether it is known to stand as stored. */
+  readonly upright: (bytes: Uint8Array<ArrayBuffer>) => boolean | Promise<boolean>
 }
 
 /**
@@ -58,8 +58,8 @@ interface PictureReader {
 export const JPEG_MAX_PIXELS = 50_000_000
 
 /** The kinds of picture an area may be drawn from, by the link's media type. */
-const PICTURES: ReadonlyMap<string, () => PictureReader> = new Map([
-  ['image/png', () => ({ headBytes: PNG_HEAD_BYTES, head: pngSize, upright: pngIsUpright })],
+const PICTURES: ReadonlyMap<string, () => PictureReader> = new Map<string, () => PictureReader>([
+  ['image/png', () => ({ headBytes: PNG_HEAD_BYTES, head: pngSize, upright: bytes => pngIsUpright(bytes) && pngIsWhole(bytes) })],
   ['image/jpeg', () => {
     const jpeg = jpegReader()
     return { headBytes: JPEG_HEAD_BYTES, upright: jpeg.rest, head: bytes => {
@@ -157,6 +157,10 @@ export const PICTURE_WAIT_MS = 60_000
  * away before its session is asked about again (staff/App.tsx).
  */
 export const OPEN_WAIT_MS = 30_000
+/** How often it is checked that the person has not closed that tab: then its file is not asked for again. */
+export const TAB_CHECK_MS = 500
+/** Presses this close together are one: a double press, or Enter held down. */
+const ONE_PRESS_MS = 600
 
 /** What the check says, once, about the page: null when the areas show beside the items. */
 export const PAGE_FAILED_WORDS = 'The page couldn’t be shown here. Compare each item with the paper.'
@@ -273,7 +277,7 @@ export function usePageView(facilityId: string, documentId: string | null | unde
             return true
           },
         })
-        const picture = reader.upright(bytes) ? await shownPicture(bytes, type, size!) : 'unusable'
+        const picture = await reader.upright(bytes) ? await shownPicture(bytes, type, size!) : 'unusable'
         settle({ state: 'picture', ...size!, picture })
       } catch { settle(late) }
     })()
@@ -286,14 +290,15 @@ export function usePageView(facilityId: string, documentId: string | null | unde
     // the same). A stopped tab is known at once, before a download is asked for and recorded.
     const tab = openWaitingTab()
     if (!tab) return TAB_BLOCKED_WORDS
-    const leave = () => closeTab(tab)
-    window.addEventListener('pagehide', leave)
     const sentIn = staffSessionGeneration()
     const stop = new AbortController()
-    let limit: ReturnType<typeof setTimeout> | undefined
-    const late = new Promise<string>(resolve => {
-      limit = setTimeout(() => { stop.abort(); closeTab(tab); resolve(OPEN_LATE_WORDS) }, OPEN_WAIT_MS)
-    })
+    /** Ends the wait with these words, or quietly: the request is cancelled, so it is not repeated. */
+    let giveUp: (words: string) => void = () => {}
+    const givenUp = new Promise<string>(resolve => { giveUp = words => { resolve(words); stop.abort(); closeTab(tab) } })
+    const leave = () => giveUp('')
+    window.addEventListener('pagehide', leave)
+    const limit = setTimeout(() => giveUp(OPEN_LATE_WORDS), OPEN_WAIT_MS)
+    const watch = setInterval(() => { if (tab.closed) leave() }, TAB_CHECK_MS)
     const opened = async (): Promise<string> => {
       try {
         // A link lasts a minute, so each opening asks for its own.
@@ -301,6 +306,8 @@ export function usePageView(facilityId: string, documentId: string | null | unde
         if (!url) { closeTab(tab); return `${SOURCE_DELETED_WORDS}.` }
         // Used only in the session it was asked for in (this throws once that ended), and not while that is in doubt.
         while (!staffSessionReadyOrAwayFor(sentIn)) await nextStaffSessionChange()
+        // Nor once the person is found to work at that facility no longer.
+        assertStaffSessionFacility({ 'X-Facility-ID': facilityId })
         if (!stop.signal.aborted && !tab.closed) tab.location.replace(pageHref(url, page))
         return ''
       } catch (caught) {
@@ -308,8 +315,8 @@ export function usePageView(facilityId: string, documentId: string | null | unde
         return plainErrorText(caught, 'The page couldn’t be opened.', { audience: 'facility' })
       }
     }
-    try { return await Promise.race([opened(), late]) }
-    finally { clearTimeout(limit); window.removeEventListener('pagehide', leave) }
+    try { return await Promise.race([opened(), givenUp]) }
+    finally { clearTimeout(limit); clearInterval(watch); window.removeEventListener('pagehide', leave) }
   }, [facilityId, documentId])
   return {
     view, open,
@@ -360,11 +367,17 @@ function OpenPage({ label, hint, nameId, onOpen }: {
   readonly label: string; readonly hint: string; readonly nameId: string; readonly onOpen: () => Promise<string>
 }) {
   const [refused, setRefused] = useState('')
+  const pressed = useRef(-Infinity)
   async function open(event: MouseEvent) {
-    // The second press of a double press, when the first has opened its file already.
-    if (event.detail > 1) return
+    // The second press of a double press, by mouse, touch or keyboard, when the first has opened its file already.
+    const since = event.timeStamp - pressed.current
+    pressed.current = event.timeStamp
+    if (since < ONE_PRESS_MS) return
     setRefused('')
-    setRefused(await onOpen())
+    const words = await onOpen()
+    // Nothing opened: the next press is a new try, however soon.
+    if (words) pressed.current = -Infinity
+    setRefused(words)
   }
   return <>
     <div className="hid-ehr-dept-migrate-area-open">
