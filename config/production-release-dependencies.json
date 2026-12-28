@@ -3,16 +3,16 @@
   "declared": true,
   "backend_contract": "novu-v1",
   "reviewed_by": "D-Eminence",
-  "review_reference": "Each service pinned to its live source_commit. Backend release backend-52275760241-1-5c438754cd9770e4 (hid-system#326, the release pipeline's schema check, no migration and no service change), built from 4569fbf8 and deployed 2026-12-28 10:44 UTC; it redeployed all twelve services, so all nine pins move to 4569fbf8. Re-pin under standing approval Q94 4/5.",
+  "review_reference": "Each service pinned to its live source_commit. Backend release backend-52298653322-1-5787a7fd161334bb (hid-system#456, carrying #310, #311, #427 and #403; no migration), built from a32fc596 and deployed 2026-12-28 13:04 UTC; it redeployed all twelve services, so all nine pins move to a32fc596. Re-pin under standing approval Q94 4/5.",
   "backend_commits": {
-    "gateway": "4569fbf87175bc34f5437d0e221e73cb390dc43b",
-    "identity-api": "4569fbf87175bc34f5437d0e221e73cb390dc43b",
-    "ehr-api": "4569fbf87175bc34f5437d0e221e73cb390dc43b",
-    "lab-api": "4569fbf87175bc34f5437d0e221e73cb390dc43b",
-    "pharmacy-api": "4569fbf87175bc34f5437d0e221e73cb390dc43b",
-    "ocr-api": "4569fbf87175bc34f5437d0e221e73cb390dc43b",
-    "outreach-api": "4569fbf87175bc34f5437d0e221e73cb390dc43b",
-    "support-api": "4569fbf87175bc34f5437d0e221e73cb390dc43b",
-    "notification-api": "4569fbf87175bc34f5437d0e221e73cb390dc43b"
+    "gateway": "a32fc5969a6cc0f9ac15c3990a0015b72e51e797",
+    "identity-api": "a32fc5969a6cc0f9ac15c3990a0015b72e51e797",
+    "ehr-api": "a32fc5969a6cc0f9ac15c3990a0015b72e51e797",
+    "lab-api": "a32fc5969a6cc0f9ac15c3990a0015b72e51e797",
+    "pharmacy-api": "a32fc5969a6cc0f9ac15c3990a0015b72e51e797",
+    "ocr-api": "a32fc5969a6cc0f9ac15c3990a0015b72e51e797",
+    "outreach-api": "a32fc5969a6cc0f9ac15c3990a0015b72e51e797",
+    "support-api": "a32fc5969a6cc0f9ac15c3990a0015b72e51e797",
+    "notification-api": "a32fc5969a6cc0f9ac15c3990a0015b72e51e797"
   }
 }
