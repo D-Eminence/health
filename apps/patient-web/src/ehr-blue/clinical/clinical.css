@@ -1165,6 +1165,7 @@
   background: var(--ehr-tint);
   color: var(--ehr-ink);
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .hid-ehr .hid-ehr-clinical-orders-notice.hid-ehr-clinical-orders-danger {

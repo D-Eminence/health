@@ -3320,8 +3320,8 @@ Branch `feature/outreach-kept-results`. Website only, against the backend live t
 Branch `feature/prescribing-same-medicine`. Website only, against the backend live today (ORD-10 phase 1, ORD-13).
 
 - **The same medicine.** On a new prescription, once a medicine is picked or its field is left, the page asks the EHR whether the patient already has a current prescription for it at this facility, and shows the EHR's sentence above Save with each one: the medicine, its status and its dates, five at most and how many more. It is a warning only: Save stays on, and the question before saving says it again. An answer for a medicine since changed is never shown.
-- **After the save** the prescription's page says what the save's own check found.
-- **A check that couldn't run** is said, before and after the save, and never taken for nothing found. Where nothing is found the page says nothing.
+- **After the save** the prescription's page says what the save's own check found, in the same announcement as "Clinical record saved.", until something is changed there.
+- **A check that couldn't run, or hasn't answered yet,** is said on the page and in the question before saving, and never taken for nothing found. A save never waits for it. Where nothing is found the page says nothing. Only the latest request's answer is shown, and after a save that may have gone through the medicine is asked about again.
 - **Interactions.** Above Save it always says that drug interactions are not checked by Health ID.
 - The check sends the medicine in the request's body, never in the address. `RecordForm` can now tell a page when a field is left (`onFieldLeft`).
 - **Not built:** the check when a prescription is activated, and medicines of the same class (ORD-10 phase 2).

@@ -26,28 +26,39 @@ export function foundOnSave(duplicateMedicines: unknown): string {
   try { return wordsOf(parseSameMedicine(duplicateMedicines)) } catch { return SAME_MEDICINE_UNREAD }
 }
 
+/** The check of the medicine in the field: null before one was asked about, `answer` null until the EHR answers. */
+export type SameMedicineCheck = { readonly answer: SameMedicineAnswer | null } | null
+
+/** The question before saving says what is known by then: a check that failed or is still out is never passed over in silence. */
+export function sameMedicineQuestion(check: SameMedicineCheck): string {
+  if (!check?.answer) return ' This page hasn’t finished checking whether they already have a current prescription for this medicine.'
+  if (!check.answer.checked) return ' This page couldn’t check whether they already have a current prescription for this medicine.'
+  return check.answer.matches.length ? ' They already have a current prescription for this medicine.' : ''
+}
+
 /**
  * The same-medicine check of a new prescription (ORD-10): asked once a medicine is picked or its field is left, once for
- * each medicine unless the check failed; an answer for a medicine since changed is never shown.
+ * each medicine unless the check failed. Only the latest request's answer is shown.
  */
 export function useSameMedicine(chart: Chart) {
-  const [answer, setAnswer] = useState<SameMedicineAnswer | null>(null)
-  const asked = useRef('')
-  const clear = () => { asked.current = ''; setAnswer(null) }
+  const [check, setCheck] = useState<SameMedicineCheck>(null)
+  const latest = useRef<{ readonly medicine: string; failed: boolean } | null>(null)
+  const clear = () => { latest.current = null; setCheck(null) }
   return {
-    answer,
+    check,
     clear,
-    changed(medicine: string) { if (medicine.trim() !== asked.current) clear() },
+    changed(medicine: string) { if (medicine.trim() !== latest.current?.medicine) clear() },
     ask(typed: string) {
       const medicine = typed.trim()
-      if (!medicine || medicine === asked.current) return
-      asked.current = medicine
-      setAnswer(null)
-      const show = (found: SameMedicineAnswer) => {
-        if (asked.current !== medicine) return
+      if (!medicine || (medicine === latest.current?.medicine && !latest.current.failed)) return
+      const mine = { medicine, failed: false }
+      latest.current = mine
+      setCheck({ answer: null })
+      const show = (answer: SameMedicineAnswer) => {
+        if (latest.current !== mine) return
         // One that did not run is asked again when the field is left again.
-        if (!found.checked) asked.current = ''
-        setAnswer(found)
+        mine.failed = !answer.checked
+        setCheck({ answer })
       }
       void Promise.resolve().then(() => staffApi.duplicateMedicineCheck(chart.facilityId, chart.patientId, medicine))
         .then(show, () => show(NOT_CHECKED))
@@ -62,7 +73,8 @@ function lineOf({ medicine, status, startsOn, endsOn, writtenAt }: SameMedicine)
 }
 
 /** Above Save: what the check found, with each prescription, then the fixed line on interactions. Save stays on. */
-export function MedicineNotes({ answer }: { answer: SameMedicineAnswer | null }) {
+export function MedicineNotes({ check }: { check: SameMedicineCheck }) {
+  const answer = check?.answer
   const words = answer ? wordsOf(answer) : ''
   const more = (answer?.matches.length ?? 0) - LISTED
   return (
@@ -80,6 +92,7 @@ export function MedicineNotes({ answer }: { answer: SameMedicineAnswer | null })
           </div>
         ) : null}
       </div>
+      {check && !answer ? <p className="hid-ehr-clinical-note">Checking their current prescriptions for this medicine…</p> : null}
       <p className="hid-ehr-clinical-note">{INTERACTIONS_NOT_CHECKED}</p>
     </>
   )

@@ -127,7 +127,7 @@ function fillToday() {
 
 async function confirmAndSave() {
   const sheet = await screen.findByRole('dialog', { name: 'Confirm the patient' })
-  expect(within(sheet).getByText(`Save this prescription of Amoxicillin for ${PATIENT_NAME}?`)).toBeTruthy()
+  expect(within(sheet).getByText(said => said.startsWith(`Save this prescription of Amoxicillin for ${PATIENT_NAME}?`))).toBeTruthy()
   fireEvent.click(within(sheet).getByRole('button', { name: 'Save prescription' }))
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Confirm the patient' })).toBeNull())
 }

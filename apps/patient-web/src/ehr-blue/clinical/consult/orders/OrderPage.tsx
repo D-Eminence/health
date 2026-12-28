@@ -275,8 +275,12 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   // What a change said, drawn on every state of the page below the loading one.
   const said = (
     <>
-      <div role="status">{success ? <p className="hid-ehr-clinical-status">{success}</p> : null}</div>
-      {created?.note ? <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution"><p>{created.note}</p></div> : null}
+      <div role="status">
+        {success ? <p className="hid-ehr-clinical-status">{success}</p> : null}
+        {/* What the save found goes with the word that it was saved: a change made here since takes both away. */}
+        {created?.note && success === created.success
+          ? <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution"><p>{created.note}</p></div> : null}
+      </div>
       {pageError.text ? (
         <ErrorBox>
           <p key={pageError.said ?? 0}>{pageError.text}</p>

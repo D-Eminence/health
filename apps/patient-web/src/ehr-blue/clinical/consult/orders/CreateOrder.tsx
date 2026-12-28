@@ -26,7 +26,7 @@ import {
 import { KINDS, learnFrom, orderRights, ownDepartment, patientWord, sentFrom, useFlash, type CreateWarning, type OrderKind, type Sent } from './orders'
 import { ACK_REFUSED_ERROR, ALLERGY_CHECK_FAILED_ERROR, checkAllergies, MEDICINE_CHANGED_ERROR, warnAfterRefusal } from './prescribingAllergies'
 import { DestinationFields, type RouteErrors } from './Routing'
-import { foundOnSave, MedicineNotes, useSameMedicine } from './SameMedicine'
+import { foundOnSave, MedicineNotes, sameMedicineQuestion, useSameMedicine } from './SameMedicine'
 import {
   DOSE_NUMBER_TEXT, DOSE_PAIR, handoffNames, LAB_ACTIVE_NOTE, labDraftWarning, labHandoffOutcome, NO_CHANGES, PRESCRIPTION_HINT, PRESCRIPTION_ROUTING_HINT,
   reloadSentence, rowVersion, SAVED, sendItFrom, type LabOutcome, type Reload,
@@ -246,9 +246,10 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
   const confirmSave = (values: FormValues) => {
     const medicine = medicineOf(values)
     const warned = ack.warning !== null && sameMedicine(ack.warning.medicine, medicine)
+    // Enter saves without leaving the field: it is asked about now, and nothing waits for the answer.
+    if (!same.check) same.ask(medicine.display)
     return confirm(`Save this prescription of ${medicine.display} for ${chart.facts.name}?${warned
-      ? ' It may match an allergy. Your reason for going ahead will be saved with it.' : ''}${same.answer?.matches.length
-      ? ' They already have a current prescription for this medicine.' : ''}`, 'Save prescription')
+      ? ' It may match an allergy. Your reason for going ahead will be saved with it.' : ''}${sameMedicineQuestion(same.check)}`, 'Save prescription')
   }
 
   const validate = (values: FormValues): FieldErrors => {
@@ -334,7 +335,11 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
     } catch (caught) {
       // A save sent with no clear answer may have been saved even so: the consultation's Orders list is read afresh when
       // it opens again.
-      if (sent && mayHaveSaved(caught)) markListChanged(chart, encounterId, 'prescriptions')
+      if (sent && mayHaveSaved(caught)) {
+        markListChanged(chart, encounterId, 'prescriptions')
+        // It can be one of their current prescriptions by now.
+        if (current()) { same.clear(); same.ask(medicine.display) }
+      }
       // The EHR's own check refused the save (a draft is checked too): the warning it gives, "changed" when this save
       // carried a reason for an older one.
       const refusal = readAllergyRefusal(caught, acknowledgement !== null)
@@ -365,7 +370,7 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
         {detailsNote ? <p id={detailsNoteId} className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution">{ROUTED_DETAILS_NOT_SENT}</p> : null}
         {ack.warning ? <AllergyWarningPanel idPrefix="rx" headingLevel={2} warning={ack.warning} ticked={ack.ticked} reason={ack.reason}
           errors={ack.errors} focus={ack.focus} onTickedChange={ack.setTicked} onReasonChange={ack.setReason} /> : null}
-        <MedicineNotes answer={same.answer} />
+        <MedicineNotes check={same.check} />
       </RecordForm>
       {sheet}
     </EhrCard>
