@@ -183,6 +183,13 @@ const sent = () => api.enrollRegistration.mock.calls.map(call => call[2])
 const added = () => attachPatient.mock.calls.map(call => call.slice(1, 3))
 const settled = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
 
+/** The registrations the form offers a way back to, as it says them: the title, then the rest. */
+const wayBack = () => screen.queryAllByRole('button', { name: /^Go back to it/ }).map(go => {
+  const title = go.closest('[data-intent]')!.querySelector('p')!
+  return `${title.textContent}: ${title.nextElementSibling?.textContent}`
+})
+const READY = 'Ada Example has a Health ID: Born 2 Jan 1990. Go back to it to send or use it.'
+
 /** Someone's details, typed in the form over whatever is there. */
 async function fill(first: string, email = emailOf(first)) {
   await screen.findByLabelText(/^First name/)
@@ -396,6 +403,23 @@ it('someone started twice, and not sent either time, has one way back: the newer
   expect(api.registrationCase.mock.calls.map(call => call[1])).toEqual([IDS.Efe])
 })
 
+it('a registration that was turned down hides no other of theirs', async () => {
+  identity('live', ['Ada'])
+  await PLACES[0]![4]()
+  await start('Ada')
+  await press('Back')
+  api.registrationCase.mockImplementation(async (_facility: string, caseId: string) => ({ ...review('Ada', 'live', true), caseId, status: caseId === CASE ? 'rejected' : 'review_required' }))
+  api.resolveNin.mockResolvedValue({ ...review('Ada', 'live', true), caseId: IDS.Efe })
+  await start('Ada')
+  await press('Back')
+  await press('Open a registration')
+  type(/^Registration ID/, CASE)
+  fireEvent.click(button('Open'))
+  await screen.findByText('Not opened')
+  await press('Back')
+  expect(wayBack()).toEqual(['Ada Example’s registration isn’t finished: Born 2 Jan 1990. It is waiting for a decision.'])
+})
+
 it('each possible match’s button says their date of birth too, as two can have one name', async () => {
   identity('new', ['Ada'])
   await PLACES[0]![4]()
@@ -535,6 +559,7 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
 
   // Typed again they can be refused: the Health ID that was linked may have another name on it. So the way back stays.
   it.each(['decided here', 'decided by someone else', 'refused as it was sent'] as const)('Back before their Health ID is sent (%s): the way back to it stays, until it is sent', async how => {
+    const BOLA = 'Bola Example’s registration isn’t finished: Born 2 Jan 1990. It is waiting for a decision.'
     const decidedByOther = identity('live', ['Ada', 'Bola'])
     await open()
     for (const first of ['Ada', 'Bola']) { await start(first); await press('Back') }
@@ -551,9 +576,7 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
       await heading('Their Health ID is HID-ZDEMYY')
     }
     await press('Back')
-    const notice = () => screen.queryAllByText('Ada Example’s registration isn’t finished').map(title => title.closest('[data-intent]')?.textContent)
-    expect(notice()).toHaveLength(1)
-    expect(notice()[0]).toContain('Born 2 Jan 1990. Their Health ID is ready to send or use.')
+    expect(wayBack().sort()).toEqual([READY, BOLA])
     await press(back)
     await heading('Their Health ID is HID-ZDEMYY')
     await settled()
@@ -563,7 +586,78 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
     await heading(question)
     expect(sent().slice(before)).toEqual(['ada@example.test'])
     await press(`No, leave this ${work} as it is`)
-    expect(notice()).toEqual([])
+    expect(wayBack()).toEqual([BOLA])
+    expect(added()).toEqual([])
+  })
+
+  it.each(['Create again', 'opened by its ID'] as const)('sent already, and then %s: nothing says it is still to be sent', async how => {
+    identity('live', ['Ada'])
+    await open()
+    await start('Ada')
+    await press('Back')
+    await press('Go back to it: Ada Example, born 2 Jan 1990')
+    await press('This is them: Ada Y Example')
+    await heading('Their Health ID is HID-ZDEMYY')
+    await press('Send their Health ID')
+    await press(`No, leave this ${work} as it is`)
+    if (how === 'Create again') await press('Create Health ID')
+    else { await press('Open a registration'); type(/^Registration ID/, CASE); fireEvent.click(button('Open')) }
+    await heading('Their Health ID is HID-ZDEMYY')
+    await press('Back')
+    expect(wayBack()).toEqual([])
+    expect([sent(), added()]).toEqual([['ada@example.test'], []])
+  })
+
+  it('a registration made, and then the Health ID couldn’t be: the way back to it is there, and finishes it', async () => {
+    nobodyMatches()
+    api.approveNewRegistration.mockRejectedValueOnce(new HidApiError(503, 'Identity’s own text'))
+    api.approveNewRegistration.mockResolvedValueOnce({ caseId: CASE, ...DECISION.new })
+    api.enrollRegistration.mockImplementation(async (_facility: string, item: { patient: object }) => ({ ...item.patient, contactVerificationRequired: true, replayed: false }))
+    await open()
+    await start('Ada')
+    await screen.findByText('No Health ID yet')
+    expect(wayBack()).toEqual(['Ada Example’s registration isn’t finished: Born 2 Jan 1990. They can have a new Health ID.'])
+    await press('Go back to it: Ada Example, born 2 Jan 1990')
+    await heading('They can have a new Health ID')
+    expect([sent(), added()]).toEqual([[], []])
+    await press('Send their Health ID')
+    await heading(question)
+    expect([sent(), added()]).toEqual([['ada@example.test'], []])
+  })
+
+  // Typed again, the NIN check finds them again.
+  it('found by the NIN check, as they already have a Health ID: Back leaves nothing to finish', async () => {
+    identity('new', [])
+    const found = { caseId: CASE, ...DECISION.Y, status: 'resolved_existing_identity' }
+    api.resolveNin.mockResolvedValue(found); api.registrationCase.mockResolvedValue(found)
+    await open()
+    await start('Ada')
+    await heading('Their Health ID is HID-ZDEMYY')
+    await press('Back')
+    await screen.findByLabelText(/^First name/)
+    expect(wayBack()).toEqual([])
+  })
+
+  it.each(['refused every time, as someone else sent it', 'lost'] as const)('the sending is %s: the way back says only what is known', async how => {
+    const decidedByOther = identity('live', ['Ada'])
+    await open()
+    await start('Ada')
+    await press('Back')
+    decidedByOther('Ada', 'Y')
+    await press('Go back to it: Ada Example, born 2 Jan 1990')
+    await heading('Their Health ID is HID-ZDEMYY')
+    api.enrollRegistration.mockRejectedValue(how === 'lost' ? new HidApiError(504, 'lost') : refusal(409))
+    await press('Send their Health ID')
+    if (how === 'lost') {
+      await screen.findByText('Their Health ID may not have been sent')
+      await press('Use HID-ZDEMYY without sending')
+      await press(`No, leave this ${work} as it is`)
+    } else {
+      await screen.findByText('Their Health ID is made')
+      await press('Back')
+      await press('Back')
+    }
+    expect(wayBack()).toEqual([READY])
     expect(added()).toEqual([])
   })
 

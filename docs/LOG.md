@@ -3364,8 +3364,10 @@ before this one then offers an approver only the link. On an Identity before 017
     or refused counts too, and so does everyone whose registration was opened by its ID and shown. In every other case staff are
     asked, by name and date of birth, whether the sale or the request is theirs, and why they are asked. "No" goes back to the form
     with nothing added. Putting a mistyped name, date of birth or NIN right costs one such question.
-  - **The way back stays** on the form until their Health ID is sent, also after a decision, with what is left to do: a decision, or
-    a Health ID that is ready to send or use. Typing them again may not find it. Someone started twice has one, the newer.
+  - **The way back stays** on the form until their Health ID is sent from it, also after a decision, and where a registration was
+    made but the Health ID couldn't be: typing them again may not find it. It says only what is known: that it is waiting for a
+    decision, that they can have a new Health ID, or that they have one. One person has one way back, the newest of theirs still
+    open. One the NIN check itself finds needs none, as typing them again finds it.
   - **Two people of the same name:** the notice of a registration left waiting and its button, the possible matches, the Health ID
     shown and the last question all give the date of birth, where it is known. Each "This is them" says it to a screen reader too.
   - A new person whom nobody matches, and "This is them" straight after Create, go through as before.

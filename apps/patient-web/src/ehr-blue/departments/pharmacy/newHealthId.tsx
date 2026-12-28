@@ -98,6 +98,12 @@ const NOBODY: Who = { name: '', born: '', email: '', person: '' }
 /** `back`: how staff came back to it (BACK), or '' on the straight way: from Create, with nothing in between. */
 interface Case { readonly registration: RegistrationCase; readonly who: Who; readonly back: string }
 /**
+ * One started in this form. While it is `open` the form keeps a way back to it: typing them again may not find it, as the NIN is
+ * taken by then, maybe by a Health ID with another name on it. `sent`: from this form, for good. `closed`: nothing is left to do
+ * on it, or typing them again finds it.
+ */
+interface Started extends Case { readonly state: 'open' | 'sent' | 'closed' }
+/**
  * A Health ID that staff didn't choose here just now: what is `said` over it, `why` nothing is added yet, and how it `differs`
  * from what they chose ('' where it doesn't, or they chose nothing).
  */
@@ -170,11 +176,8 @@ export function NewHealthIdForm({ idBase, facilityId, place, subject, otcFallbac
   const [phase, setPhase] = useState<Phase>({ kind: 'form' })
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
-  /**
-   * The registrations started here. One keeps a way back (`waiting`) until its Health ID is sent, or it is turned down. Typing
-   * them again may not find it: the NIN is taken by then, maybe by a Health ID with another name on it.
-   */
-  const [started, setStarted] = useState<readonly (Case & { readonly waiting: boolean })[]>([])
+  /** The registrations started here, the one last touched at the end. */
+  const [started, setStarted] = useState<readonly Started[]>([])
   /**
    * Everyone this form has had to do with, whatever came of it: by what was typed of them, or by the Registration ID opened.
    * One typed is counted before Identity is asked, as its answer can be lost; one opened, once it is shown. The sale or the
@@ -237,7 +240,8 @@ export function NewHealthIdForm({ idBase, facilityId, place, subject, otcFallbac
    * they press it (`pressed`: they just did). Never without a checked NIN: Identity refuses it.
    */
   async function settle(item: Case, found: Found | null, pressed = false) {
-    keep(item, true)
+    // One the NIN check finds is found again by typing them again.
+    keep(item, item.registration.status === 'resolved_existing_identity' ? 'closed' : 'open')
     const outcome = { ...item, found, maybe: found !== null }
     if (!found && (pressed || !item.back) && item.registration.identityEvidence !== 'none') await enroll(outcome)
     else ask(outcome)
@@ -245,8 +249,12 @@ export function NewHealthIdForm({ idBase, facilityId, place, subject, otcFallbac
   function ask(outcome: Outcome) {
     setTyped(outcome.who); setPhase({ ...outcome, kind: 'finish' }); focus(`${idBase}-new-finish`)
   }
-  function keep({ registration, who, back }: Case, waiting: boolean) {
-    if (who.person) setStarted(all => [...all.filter(other => other.registration.caseId !== registration.caseId), { registration, who, back, waiting }])
+  function keep({ registration, who, back }: Case, now: Started['state']) {
+    if (!who.person) return
+    setStarted(all => {
+      const state = all.some(one => one.registration.caseId === registration.caseId && one.state === 'sent') ? 'sent' : now
+      return [...all.filter(one => one.registration.caseId !== registration.caseId), { registration, who, back, state }]
+    })
   }
 
   /** The last step: sends their Health ID to their email. */
@@ -256,7 +264,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, subject, otcFallbac
     const key = enrollKey.forInput(JSON.stringify([facilityId, registration.caseId, registration.version, who.email]))
     try {
       const result = await staffApi.enrollRegistration(facilityId, registration, who.email, REASON[place], key)
-      keep(outcome, false)
+      keep(outcome, 'sent')
       give({ hid: result.hid, name: who.name, email: who.email }, outcome)
     } catch (caught) {
       const status = caught instanceof HidApiError ? caught.status : 0
@@ -280,6 +288,8 @@ export function NewHealthIdForm({ idBase, facilityId, place, subject, otcFallbac
         ? await staffApi.approveNewRegistration(facilityId, registration, reason, key)
         : await staffApi.linkExistingRegistration(facilityId, registration, patientId, reason, key)
     } catch (caught) {
+      // The registration is made, whatever became of the decision.
+      keep(item, 'open')
       // Someone else may match since it was read (hid-system 0177): it is read again, and they are shown before any decision.
       // Or it has been decided already: what was decided is shown, and nothing is sent or added.
       const { found, text } = await afterRefusedDecision(facilityId, registration, patientId === null ? 'approve' : 'link', caught, 'Try again to see them.')
@@ -298,7 +308,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, subject, otcFallbac
   /** Who they may be: compared with the possible matches the case lists. */
   function compare(item: Case) {
     setPhase({ ...item, kind: 'match' }); focus(`${idBase}-new-match`)
-    keep(item, true)
+    keep(item, 'open')
   }
 
   /** What this case says now, shown: nothing is decided, sent or added by reading it. `differs`: from what staff chose (Found). */
@@ -308,10 +318,10 @@ export function NewHealthIdForm({ idBase, facilityId, place, subject, otcFallbac
     else if (REGISTRATION_COMPLETED.has(status)) await settle(item, { differs, ...(status === 'resolved_existing_identity' ? FOUND.existing : FOUND.decided) })
     else if (status !== 'pending_new_identity_approval') {
       // Turned down: nothing is left to do on it here.
-      keep(item, false)
+      keep(item, 'closed')
       if (phase.kind !== 'find') { setPhase({ kind: 'form' }); focus(start, true) }
       setProblem('Health ID can’t make one for them. Send them to the registration desk.')
-    } else { keep(item, true); ask({ ...item, found: null, maybe: false }) }
+    } else { keep(item, 'open'); ask({ ...item, found: null, maybe: false }) }
   }
 
   /**
@@ -504,12 +514,15 @@ export function NewHealthIdForm({ idBase, facilityId, place, subject, otcFallbac
     </div>
   }
 
-  // Someone started again here has one way back, the newest: the older ones are done with.
-  const left = started.filter((item, index) => item.waiting && !started.slice(index + 1).some(later => later.who.person === item.who.person)).map(({ registration, who }) => <Alert key={registration.caseId} intent="info" title={`${who.name}’s registration isn’t finished`}
-    action={<Button size="sm" aria-label={`Go back to it: ${whose(who.name, who.born)}`} aria-disabled={busy || undefined}
-      onClick={() => void run(async () => { await comeBack(registration.caseId, who, BACK.waiting) }, 'We couldn’t open it. Try again.')}>Go back to it</Button>}>
-    Born {birthDateText(who.born)}. {REGISTRATION_COMPLETED.has(registration.status) ? 'Their Health ID is ready to send or use.'
-      : registration.status === 'review_required' ? 'It is waiting for a decision.' : 'They can have a new Health ID.'}</Alert>)
+  // One person has one way back, the newest of theirs still open, and none once their Health ID was sent from here.
+  const left = started.filter((one, index) => one.state === 'open'
+    && !started.some((other, at) => other.who.person === one.who.person && (other.state === 'sent' || (other.state === 'open' && at > index))))
+    .map(({ registration: { caseId, status }, who }) => <Alert key={caseId} intent="info"
+      title={REGISTRATION_COMPLETED.has(status) ? `${who.name} has a Health ID` : `${who.name}’s registration isn’t finished`}
+      action={<Button size="sm" aria-label={`Go back to it: ${whose(who.name, who.born)}`} aria-disabled={busy || undefined}
+        onClick={() => void run(async () => { await comeBack(caseId, who, BACK.waiting) }, 'We couldn’t open it. Try again.')}>Go back to it</Button>}>
+      Born {birthDateText(who.born)}. {REGISTRATION_COMPLETED.has(status) ? 'Go back to it to send or use it.'
+        : status === 'review_required' ? 'It is waiting for a decision.' : 'They can have a new Health ID.'}</Alert>)
   const notMade = problem ? <Alert intent="error" title="No Health ID yet">{problem}</Alert> : null
   const openOne = <Button id={`${idBase}-new-open`} size="lg" aria-disabled={busy || undefined} onClick={() => { if (busy) return; setProblem(''); setField(null); setPhase({ kind: 'find' }); focus(`${idBase}-new-case`) }}>Open a registration</Button>
   // Deciding needs no NIN check, only starting does.
