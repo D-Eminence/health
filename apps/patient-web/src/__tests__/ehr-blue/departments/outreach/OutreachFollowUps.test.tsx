@@ -695,7 +695,7 @@ describe('a person opened from the list', () => {
     expect(within(region()).getByText(`${FOLLOW_UP_DONE} ${savedTogetherText(['Syphilis rapid test'])}`)).toBeTruthy()
   })
 
-  it.each([['on opening', false], ['from the list’s own address too', true]])('drops their name and the whole list once their results are refused (403) %s', async () => {
+  it('drops their name and the whole list once their results are refused (403)', async () => {
     api.outreachSensitiveTests.mockRejectedValue(new HidApiError(403, 'x', { code: 'PERMISSION_DENIED' }))
     await openList()
     await press(person('Patient One'))

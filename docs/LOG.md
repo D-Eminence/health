@@ -3302,14 +3302,11 @@ given it, counselled or referred. This list keeps such a result from being forgo
   people's follow-ups are both kept, and a result someone else corrected is never put back. A save takes them off the list, or
   leaves what is still missing, with no new read. Anything else kept on the phone for them stays there, and is said.
 - **"Follow-up not recorded"** (`SensitiveTests.tsx`): on a saved result, with what is missing. Only here and on the list.
-- **Fixed: a later save wiped who tested, who tested and counselled and who agreed.** Outreach replaces the whole result, and the
-  form starts those empty, so recording a follow-up days later blanked them. They now go back as saved while the result
-  is unchanged; a new result carries only what its own save says. Results kept on the phone keep their own too: one test's tester or
-  agreement is never put on another.
-- **Fixed: a save took everything kept on the phone for that person with it**, even a result for a test not drawn. Only the tests the
-  save settled go now (`removeSensitiveTestsFor`), and one left behind because its test is switched off is said, to copy to paper.
-- **A test switched off while the page is open** is left out of the next save, so it never stops the others. A stored result whose
-  test is switched off says to keep its follow-up on paper.
+- **Lost answers and other people's saves.** A follow-up whose answer was lost is checked against what Health ID holds before it is
+  sent again. When two people recorded a follow-up for the same person both are kept; only where both said where they were
+  referred does this one replace the other, and the page says so. A person whose results the role may no longer read leaves the page with the list.
+- **A stored result whose test is switched off** says to keep its follow-up on paper; they stay on the list.
+- **Kept results**: this branch has the separate fix `feature/outreach-kept-results` (2026-12-28 below).
 - **Gateway**: it answers Outreach's 503 `OUTREACH_FOLLOW_UPS_BUSY` as `UPSTREAM_UNAVAILABLE`, so the list goes by the status and
   says both may be the reason.
 - **Tests**: new `OutreachFollowUps.test.tsx` and `outreachFollowUpsWire.test.ts`; cases in `HealthChecksAdded.test.tsx` and
