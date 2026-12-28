@@ -215,3 +215,18 @@ describe('problem field', () => {
     expect(new HidApiError(400, 'x').field).toBeNull()
   })
 })
+
+/** hid-system#451: 429 ENROLLMENT_RATE_LIMITED says which of its limits was reached as the problem's `limit` member (`day`). */
+describe('problem limit', () => {
+  it('keeps the limit on the error the client throws', async () => {
+    const problem = new Response(JSON.stringify({ status: 429, code: 'ENROLLMENT_RATE_LIMITED', limit: 'day', detail: 'x' }), { status: 429, headers: { 'Content-Type': 'application/problem+json' } })
+    const error = await client(problem).post('/identity/patient-enrollments', {}).catch((e: unknown) => e)
+    expect(error).toMatchObject({ status: 429, code: 'ENROLLMENT_RATE_LIMITED', limit: 'day' })
+  })
+
+  it('is null when absent, or anything but a lowercase code', () => {
+    expect(parseErrorEnvelope({ code: 'ENROLLMENT_RATE_LIMITED' }, { status: 429 }).limit).toBeNull()
+    for (const value of ['Day', 'a day', 60, null, ['day'], { name: 'day' }]) expect(parseErrorEnvelope({ limit: value }, { status: 429 }).limit).toBeNull()
+    expect(new HidApiError(429, 'x').limit).toBeNull()
+  })
+})

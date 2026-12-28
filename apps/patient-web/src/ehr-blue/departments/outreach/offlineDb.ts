@@ -12,6 +12,16 @@ export function request<T>(open: () => IDBRequest<T>): Promise<T> {
   })
 }
 
+/** One write, once the browser has really kept it: a full phone may take the request and then refuse the transaction. */
+export function kept(transaction: IDBTransaction, write: () => IDBRequest): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve()
+    transaction.onerror = () => reject(transaction.error ?? new Error('IndexedDB request failed'))
+    transaction.onabort = () => reject(transaction.error ?? new Error('IndexedDB transaction aborted'))
+    write()
+  })
+}
+
 /**
  * Opens one of the queue's databases at version 1, creating its one store, or throws. With `existingOnly`, throws too
  * where this browser never kept it: opening it then creates nothing. A tab that holds it open lets it go as soon as
@@ -31,4 +41,30 @@ export async function openDatabase(factory: IDBFactory, name: string, storeName:
   })
   database.onversionchange = () => database.close()
   return database
+}
+
+/** Runs `work` in a transaction on the database's one store, as soon as it is begun. */
+export type WithinStore = <T>(mode: IDBTransactionMode, work: (transaction: IDBTransaction, store: IDBObjectStore) => Promise<T>) => Promise<T>
+
+/**
+ * One of the queues' databases, held for the page's life. The browser may close it at any time (its storage failed, a full
+ * phone, a page long in the background), and nothing can be begun on it again: it is then opened once more, so what is kept
+ * here can still be read, sent and deleted without a reload. Throws where it can't be opened, now or then.
+ */
+export async function holdDatabase(factory: IDBFactory, name: string, storeName: string, keyPath: string, existingOnly: boolean): Promise<WithinStore> {
+  const open = () => openDatabase(factory, name, storeName, keyPath, existingOnly)
+  let database = await open()
+  let opening: Promise<IDBDatabase> | null = null
+  return async (mode, work) => {
+    let transaction: IDBTransaction
+    try {
+      transaction = database.transaction(storeName, mode)
+    } catch {
+      // Refused before it began: nothing was read or written.
+      opening ??= open().finally(() => { opening = null })
+      database = await opening
+      transaction = database.transaction(storeName, mode)
+    }
+    return work(transaction, transaction.objectStore(storeName))
+  }
 }

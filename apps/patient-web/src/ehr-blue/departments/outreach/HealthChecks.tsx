@@ -22,9 +22,9 @@ import {
 } from './offlineQueue'
 import { checksClashText } from './outreachGroup'
 import { FINDING_TEXT, type CheckFinding } from './clinicalLines'
-import { onForgetOutreachTab, readTab, unsavedHealthChecks, writeTab } from './tabMemory'
+import { onForgetOutreachTab, readTab, unsavedHealthChecks, unsavedSensitiveTests, writeTab } from './tabMemory'
 import { noteScreeningOffers, outreachServed } from './outreachServed'
-import { SensitiveTests, SENSITIVE_TEST_CODES } from './SensitiveTests'
+import { SensitiveTests, SENSITIVE_TEST_CODES, useSensitiveKept } from './SensitiveTests'
 import { offlineShellSite } from '../../../productHostname'
 
 /*
@@ -232,7 +232,8 @@ type Read =
 /** What Outreach offered with a read: the health check fields added since 0118, and the sensitive tests switched on. */
 interface Offered {
   readonly fields: ScreeningOffers
-  readonly sensitiveTests: readonly string[]
+  /** Undefined when it isn't known: nothing read since the page was opened. */
+  readonly sensitiveTests: readonly string[] | undefined
 }
 /** What an Outreach answer offers, of what this page knows; none when it says nothing (an older Outreach). */
 function offeredIn(answer: { readonly screening: OutreachScreening | null; readonly offers?: { readonly fields?: unknown; readonly sensitiveTests?: unknown } } | null | undefined): Offered {
@@ -311,9 +312,10 @@ function Group({ id, title, children, warnings }: { readonly id: string; readonl
 // (staff/App.tsx) reads it too, and still exported from here for the case view's Back.
 export { unsavedHealthChecks }
 
-/** Asks before leaving health checks that aren't saved; true when it is fine to leave. */
+/** Asks before leaving health checks or sensitive results that aren't saved; true when it is fine to leave. */
 export function leaveHealthChecks(): boolean {
-  return !unsavedHealthChecks.current || window.confirm('You have health checks that aren’t saved. Leave anyway?')
+  if (!unsavedHealthChecks.current && !unsavedSensitiveTests.current) return true
+  return window.confirm(unsavedHealthChecks.current ? 'You have health checks that aren’t saved. Leave anyway?' : 'You have results that aren’t saved. Leave anyway?')
 }
 
 /** A registration still waiting on this device, whose health checks are recorded before it is sent. */
@@ -430,12 +432,15 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     setCentre(null)
   }, [centre])
   // Kept for this tab, by account, facility and registration: what was typed and not saved survives a reload.
-  const { actorId, permissions } = useDeptAccess()
+  const { actorId, membershipId, permissions } = useDeptAccess()
   const account = accountId ?? actorId
   const keeps = keepOffline && Boolean(account) && canWrite
-  /** The sensitive tests known without a read: "No signal" mode's facts, else this session's last read here (Outreach's own site only). */
-  const sensitiveKnown = (): readonly string[] => (keepSensitive && keeps && account
-    ? SENSITIVE_TEST_CODES.filter(code => (knownSensitiveRef.current ?? sensitiveOffered.get(offeredKey(account, facilityId)) ?? []).includes(code)) : [])
+  /** The sensitive tests known without a read: "No signal" mode's facts, else this session's last read here (Outreach's own site only); undefined for neither. */
+  const sensitiveKnown = (): readonly string[] | undefined => {
+    if (!keepSensitive || !keeps || !account) return []
+    const known = knownSensitiveRef.current ?? sensitiveOffered.get(offeredKey(account, facilityId))
+    return known && SENSITIVE_TEST_CODES.filter(code => known.includes(code))
+  }
   const subject = pending ? `pending-${pending.localCommandId}` : caseId ?? ''
   const target: HealthChecksTarget = pending ? { localCommandId: pending.localCommandId, temporaryPatientId: pending.temporaryPatientId } : { caseId: subject }
   const targetKey = JSON.stringify(target)
@@ -520,8 +525,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       setKept({ entryId: entry.entryId, durable, state: 'refused', refusal: outcome.refusal, afterRegistration: false })
       setSaid(top(''))
       setFormError(outcome.refusal)
-    }
-  }, [account, caseId, facilityId])
+    } else if (outcome.kind === 'unsent' && outcome.reason === 'unavailable') setSaid(top(keptNotice(entry, durable, 'unavailable')))
+  }, [account, caseId, facilityId, keptNotice])
 
   /** Reads the screening; null when it could not be read (said on the section). */
   const load = useCallback(async (signal?: AbortSignal, keepForm = false): Promise<OutreachScreening | null | undefined> => {
@@ -549,7 +554,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       // Only the health check fields are remembered for the session (and for "No signal" mode): never the sensitive tests.
       if (answer?.offers) noteScreeningOffers(offers.fields)
       // The sensitive tests offered: codes only, in this page's memory (drawn with no signal on Health ID Outreach's site).
-      if (answer?.offers && account) sensitiveOffered.set(offeredKey(account, facilityId), offers.sensitiveTests)
+      if (answer?.offers && account) sensitiveOffered.set(offeredKey(account, facilityId), offers.sensitiveTests ?? [])
       if (account) lastRead.set(readKey(account, facilityId, subject), { screening, readAt: new Date().toISOString(), offers })
       const [entry, durable] = keeps && account && !keepForm ? await Promise.all([healthChecksKeptFor(account, facilityId, target), checksKeptDurably()]) : [null, true]
       if (signal?.aborted) return undefined
@@ -720,6 +725,9 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     window.addEventListener('online', online)
     return () => window.removeEventListener('online', online)
   }, [offlineRead, unsaved, kept, load])
+
+  // Sensitive results kept on this phone for them: said below even with every test switched off here since.
+  const sensitiveKept = useSensitiveKept(keepSensitive && keeps ? account : undefined, facilityId, subject ? target : null)
 
   if (read.kind === 'hidden') return null
 
@@ -1286,8 +1294,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   const sensitiveOnDevice = keepSensitive && keeps
   const canReadSensitive = permissions.includes('outreach.sensitive-test.read') || (sensitiveOnDevice && knownSensitiveTests !== undefined)
   const canWriteSensitive = permissions.includes('outreach.sensitive-test.write') || (sensitiveOnDevice && knownSensitiveTests !== undefined)
-  const sensitiveTests = canReadSensitive && read.kind === 'ready' && !redacted && (caseId && !pending ? true : Boolean(pending) && sensitiveOnDevice)
-    ? offered.sensitiveTests : []
+  const sensitiveHere = canReadSensitive && read.kind === 'ready' && !redacted && (caseId && !pending ? true : Boolean(pending) && sensitiveOnDevice)
 
   return (<>
     <Card aria-labelledby={headingId} className="hid-ehr-dept-outreach-checks">
@@ -1299,9 +1306,9 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         {body}
       </div>
     </Card>
-    {sensitiveTests.length > 0 && (caseId || pending) ? (
-      <SensitiveTests key={`${facilityId}:${subject}`} facilityId={facilityId} caseId={pending ? undefined : caseId} pending={pending} tests={sensitiveTests}
-        sex={sex} ageYears={ageYears} canWrite={canWriteSensitive} accountId={account} keepOnDevice={sensitiveOnDevice} />
+    {sensitiveHere && (Boolean(offered.sensitiveTests?.length) || sensitiveKept) && (caseId || pending) ? (
+      <SensitiveTests key={`${facilityId}:${subject}`} facilityId={facilityId} caseId={pending ? undefined : caseId} pending={pending} tests={offered.sensitiveTests}
+        sex={sex} ageYears={ageYears} canWrite={canWriteSensitive} accountId={account} membershipId={membershipId} keepOnDevice={sensitiveOnDevice} />
     ) : null}
   </>)
 }

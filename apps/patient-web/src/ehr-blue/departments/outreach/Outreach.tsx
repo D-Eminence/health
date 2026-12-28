@@ -22,9 +22,10 @@ import { OutreachNumbers, useOutreachTotals, type OutreachTotals } from './outre
 import { GetHealthIdNow } from './GetHealthIdNow'
 import { OutreachExport } from './OutreachExport'
 import { ContinueRegistration, OutreachNew, type CaseAttempt, type OutreachDeviceQueue, type OutreachGroupForm } from './OutreachNew'
-import { isOrganiser, isOutreachGroup, keptChecksProps, OutreachGroupBanner, OutreachQueuePanel, OutreachTeam, queuedText, queueSyncText } from './outreachGroup'
+import { isOrganiser, isOutreachGroup, keptChecksProps, OutreachClearedNote, OutreachGroupBanner, OutreachQueuePanel, OutreachTeam, queuedText, queueSyncText } from './outreachGroup'
 import { checksSendable, claimSend, noConnection, useOutreachQueue, type PendingHealthChecks, type PendingRegistration, type QueueSyncResult } from './offlineQueue'
 import type { PendingSensitiveTests } from './sensitiveQueue'
+import { showKeptResults } from './SensitiveTests'
 import { checksMovedText, KeptHealthChecksPage, leaveHealthChecks, PendingHealthChecksPage, sensitiveKeptOnThisSite, sensitiveOfferedFor } from './HealthChecks'
 import { keptCampaign, offlineStartFor, outreachSnapshotOf, readOutreachSnapshot, saveOutreachSnapshot } from './offlineStart'
 import { noteOutreachRegistrations, outreachServed } from './outreachServed'
@@ -43,8 +44,9 @@ const PAGE_SIZE = 50
 const CAMPAIGN_CLOCK_MS = 60_000
 
 /** What is kept on this device as the page lists it, each with its state: what a note about a round was said of. */
-const queueShape = (entries: readonly PendingRegistration[], checks: readonly PendingHealthChecks[]) =>
-  [...entries.map(entry => `${entry.localCommandId}:${entry.state}`), ...checks.map(entry => `${entry.entryId}:${entry.state}`)].join(' ')
+const queueShape = (entries: readonly PendingRegistration[], checks: readonly PendingHealthChecks[], sensitive: readonly PendingSensitiveTests[]) =>
+  [...entries.map(entry => `${entry.localCommandId}:${entry.state}`), ...checks.map(entry => `${entry.entryId}:${entry.state}`),
+    ...sensitive.map(entry => `${entry.entryId}:${entry.state}:${entry.tests.length}`)].join(' ')
 
 /**
  * Renders the page again every minute, and as it is shown again, while `enabled`: whether a campaign is open now is
@@ -244,7 +246,7 @@ export function Outreach() {
     // offlineShellAtStart); on Outreach's own site it started as the page loaded.
     const startedAtLoad = offlineShellAtStart(window.location.hostname)
     void import('./OfflineOutreach').then(() => import('../../../outreachShell'))
-      .then(shell => (startedAtLoad ? shell.keepLoadedAssets().then(() => false) : shell.startOutreachShell()))
+      .then(shell => (startedAtLoad ? shell.keepOpenedApp().then(() => false) : shell.startOutreachShell().then(running => shell.keepOpenedApp().then(() => running))))
       .then(running => { if (running && keptHere) setOfflineReady(`${facts.actorId}:${facts.facilityId}`) }, () => undefined)
   }, [offlineFacts])
   const opensOffline = offlineFacts !== null && offlineReady === `${actorId}:${facilityId}`
@@ -389,7 +391,9 @@ export function Outreach() {
     noteOutreachRegistrations([created])
     if (facilityId) setCreatedNote({ facilityId, text: `${createdText(created)} It was sent from this device.` })
     void refreshCases()
-  }, [facilityId, refreshCases]), { onChecksSent: useCallback(() => { void refreshCases() }, [refreshCases]) })
+  }, [facilityId, refreshCases]), { onChecksSent: useCallback(() => { void refreshCases() }, [refreshCases]),
+    // Said on the list too where the phone sent by itself: the person's own page may be closed by then.
+    onPassed: (result, at) => setSendNote({ facilityId: at, result }) })
   const syncQueue = queue.sync
 
   const onCreated = useCallback((created: OutreachCase) => {
@@ -410,9 +414,25 @@ export function Outreach() {
   // refused), its counts no longer hold and it goes. Also cleared as the next registration is sent.
   const [sendNote, setSendNote] = useState<{ facilityId: string; result: QueueSyncResult } | null>(null)
   const sendDone = sendNote ? sendNote.result.waiting === 0 && sendNote.result.refused === 0
-    && sendNote.result.checksWaiting === 0 && sendNote.result.checksNotSent === 0 : false
+    && sendNote.result.checksWaiting === 0 && sendNote.result.checksNotSent === 0 && sendNote.result.sensitiveWaiting === 0 && sendNote.result.sensitiveNotSent === 0
+    && !sendNote.result.sensitivePassed : false
   const sendShown = sendNote !== null && sendNote.facilityId === facilityId
-    && queueShape(sendNote.result.left, sendNote.result.checksLeft) === queueShape(queue.entries, queue.checks)
+    && queueShape(sendNote.result.left, sendNote.result.checksLeft, sendNote.result.sensitiveLeft) === queueShape(queue.entries, queue.checks, queue.sensitive)
+  const sendWaits = sendNote ? sendNote.result.waiting + sendNote.result.refused + sendNote.result.checksWaiting + sendNote.result.checksNotSent
+    + sendNote.result.sensitiveWaiting + sendNote.result.sensitiveNotSent > 0 : false
+  // It goes for good, never to come back once the list happens to look as it did: read, and the list has changed since, or
+  // (what was added to a result wasn't saved, and waits nowhere) the person looking after it has moved on. That part stays by
+  // itself, over the list as it is now, while it is unread or was said beside what waited and has gone since.
+  const sendSaid = useRef<typeof sendNote>(null)
+  useEffect(() => {
+    if (!sendNote || sendNote.facilityId !== facilityId) return
+    const { sensitivePassed } = sendNote.result
+    if (sendShown && view.kind === 'list') sendSaid.current = sendNote
+    else if (!sendShown && sensitivePassed && (sendSaid.current !== sendNote || sendWaits)) {
+      setSendNote({ facilityId, result: { sent: 0, waiting: 0, refused: 0, checksSent: 0, checksWaiting: 0, checksNotSent: 0, sensitiveSent: 0, sensitiveWaiting: 0, sensitiveNotSent: 0,
+        sensitivePassed, left: queue.entries, checksLeft: queue.checks, sensitiveLeft: queue.sensitive } })
+    } else if (sendSaid.current === sendNote && (!sendShown || sensitivePassed)) setSendNote(null)
+  }, [sendNote, sendShown, sendWaits, facilityId, view.kind, queue.entries, queue.checks, queue.sensitive])
   // Health checks can be recorded for a registration still on this device where Outreach takes them (outreachServed.ts).
   const addChecks = canWrite && healthChecksServed
     ? (entry: Pick<PendingRegistration, 'localCommandId' | 'temporaryPatientId' | 'input'>) => open({ kind: 'checks', localCommandId: entry.localCommandId,
@@ -560,6 +580,7 @@ export function Outreach() {
         refreshMembers={refreshMembers} group={group} campaignOf={campaignOf} onNew={() => open({ kind: 'new' })}
         top={keepsOnDevice ? <>
           {group ? <OutreachGroupBanner status={organiserStatus} /> : null}
+          <OutreachClearedNote cleared={queue.cleared} onRead={queue.dismissCleared} />
           {/* A New registration left with "Keep it for later" (or kept for a reload at an outreach group): the way back to it. */}
           {canWrite ? <ContinueRegistration accountId={actorId} facilityId={facilityId} where={groupForm ? 'tab' : 'memory'}
             onContinue={() => open({ kind: 'new', resume: true })} /> : null}
@@ -573,14 +594,14 @@ export function Outreach() {
           {movedShown ? <Alert intent="success" title="Health checks moved">{movedNote.text}</Alert> : null}
           {sendShown && sendNote ? (
             <Alert intent={sendDone ? 'success' : 'warning'}
-              title={sendNote.result.sent > 0 ? (sendDone ? 'Sent' : 'Not all sent') : (sendDone ? 'Nothing to send' : 'Not sent yet')}>
+              title={sendNote.result.sent + sendNote.result.checksSent + sendNote.result.sensitiveSent > 0 ? (sendDone ? 'Sent' : 'Not all sent') : (sendDone ? 'Nothing to send' : sendWaits ? 'Not sent yet' : 'Not saved')}>
               {queueSyncText(sendNote.result)}
             </Alert>
           ) : null}
           <OutreachQueuePanel entries={queueShown} durable={queue.durable && queue.checksDurable} syncing={queue.syncing} onSync={sendNow}
             onDiscard={id => void queue.discard(id)} checks={queue.checks} onAddChecks={addChecks} onOpenChecks={openChecks}
             canOpenChecks={entry => listedCase(entry) !== undefined} onShowChecks={entry => open({ kind: 'kept', entryId: entry.entryId })}
-            onDiscardChecks={id => void queue.discardChecks(id)} hospital={!group} opensOffline={opensOffline} sensitive={queue.sensitive} />
+            onDiscardChecks={id => void queue.discardChecks(id)} hospital={!group} opensOffline={opensOffline} sensitive={queue.sensitive} showResults={showKeptResults} />
           {/* The person is still here: they can get their own Health ID on their phone while this one waits for signal. After
               the list of what waits to be sent (phone round 2, m1), so what was just saved is seen first. */}
           {/* "Open it to create their Health ID", unless Outreach is known to make none (not from the list alone, which a

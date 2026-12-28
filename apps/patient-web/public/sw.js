@@ -9,8 +9,9 @@
  * the page also registers this worker (on Outreach's as it starts; on the EHR's from the Outreach page, for a hospital
  * outreach team member only), and it adds /sw-outreach.js: the offline app shell, so that a volunteer who reloads or
  * opens Outreach with no signal still gets the app. That file keeps only the app's own page and build files, never
- * a Health ID answer or anything about a person; see outreachShellWorker.test.ts. Every other site runs only the
- * lines above and below, as before.
+ * a Health ID answer or anything about a person; see outreachShellWorker.test.ts. A worker without that file is never
+ * put in place there: on a weak signal, a phone that opens with no signal must not lose that to an update. Every other
+ * site runs only the lines above and below, as before.
  */
 const TITLE = 'Health ID'
 const OPTIONS = Object.freeze({
@@ -48,6 +49,6 @@ self.addEventListener('notificationclick', event => {
 // the push worker alone.
 const OFFLINE_SHELL_HOSTS = Object.freeze(['outreach.healthidentitydirectory.com', 'outreach.staging.healthidentitydirectory.com', 'ehr.healthidentitydirectory.com', 'ehr.staging.healthidentitydirectory.com'])
 if (OFFLINE_SHELL_HOSTS.includes(self.location.hostname)) {
-  // A shell that cannot load leaves the push worker working: notifications never depend on it.
-  try { importScripts('/sw-outreach.js') } catch { /* the app then works online only, as before */ }
+  // Not caught: without it this worker is never put in place, so the one before stays, and the next opening tries again.
+  importScripts('/sw-outreach.js')
 }

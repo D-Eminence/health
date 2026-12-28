@@ -17,7 +17,7 @@ import { REGISTRATION_CLOSED } from './RegistrationClosed'
 import { Complete } from './Complete'
 import { Alert, Button, Field, Select } from '../../kasuwa/ui'
 import { Hint, InputR, SelectR } from '../profileParts'
-import { BUSY_NETWORK, STEP_UNAVAILABLE, enrollmentRateLimited, refusedWith, registrationClosed, temporarilyUnavailable } from './problems'
+import { STEP_UNAVAILABLE, busyNetworkText, enrollmentRateLimited, refusedWith, registrationClosed, temporarilyUnavailable } from './problems'
 import { useOneRequest } from './oneRequest'
 import { DEFAULT_PHONE_COUNTRY, PHONE_COUNTRIES, internationalPhone } from './phoneCountries'
 import { ExistingAccountAlert, existingAccount, type ExistingAccount } from './googleAccountExists'
@@ -197,7 +197,7 @@ export function PatientSignup({ focusOnArrival = false, initialEmail = '', signe
   /** A refusal not about a field of the step: said as an alert, in plain words (never Identity's own text). */
   const sayRefusal = (reason: unknown, fallback: string) => {
     if (registrationClosed(reason)) return sayError(REGISTRATION_CLOSED)
-    if (enrollmentRateLimited(reason)) return sayError(BUSY_NETWORK)
+    if (enrollmentRateLimited(reason)) return sayError(busyNetworkText(reason))
     if (temporarilyUnavailable(reason)) return sayError(STEP_UNAVAILABLE)
     sayError(plainErrorText(reason, fallback))
   }

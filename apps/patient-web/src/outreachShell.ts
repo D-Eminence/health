@@ -28,13 +28,22 @@ export function loadedAssets(): string[] {
   return [...paths]
 }
 
+// This page has opened as far as Outreach, its "No signal" page loaded too: its release can be the one opened with no signal.
+let opened = false
+
 /** Tells the worker which build files this page has loaded, so a reload with no signal finds them. Never throws. */
 export async function keepLoadedAssets(): Promise<void> {
   try {
     if (!('serviceWorker' in navigator)) return
     const registration = await navigator.serviceWorker.getRegistration('/')
-    registration?.active?.postMessage({ type: 'hid-outreach-keep', assets: loadedAssets() })
+    registration?.active?.postMessage({ type: 'hid-outreach-keep', assets: loadedAssets(), ...(opened ? { opened } : {}) })
   } catch { /* the app still works online */ }
+}
+
+/** The same, once the Outreach page and its "No signal" page have loaded: only then may this release take the place of the one kept. */
+export function keepOpenedApp(): Promise<void> {
+  opened = true
+  return keepLoadedAssets()
 }
 
 /**
@@ -45,12 +54,12 @@ export async function keepLoadedAssets(): Promise<void> {
 export async function startOutreachShell(): Promise<boolean> {
   try {
     if (!window.isSecureContext || !('serviceWorker' in navigator)) return false
+    // A worker that takes this page over (a new one, or the first) hears of all it has loaded by then.
+    navigator.serviceWorker.addEventListener('controllerchange', () => { void keepLoadedAssets() }, { once: true })
     // The worker's path is written here, and in pushDevice.ts, only: the launch build check sees what each chunk registers.
     await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
     await navigator.serviceWorker.ready
     await keepLoadedAssets()
-    // A worker that takes this page over after it has loaded more (a page opened meanwhile) hears of those too.
-    navigator.serviceWorker.addEventListener('controllerchange', () => { void keepLoadedAssets() }, { once: true })
     return true
   } catch { return false /* no worker: online only, as before */ }
 }

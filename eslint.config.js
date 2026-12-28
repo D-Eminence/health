@@ -202,8 +202,9 @@ export default tseslint.config(
     // Outreach's reload safety (the owner's "no hassle" rule, 14 November 2026): the one module allowed browser storage
     // for outreach, sessionStorage for what this tab must keep across a reload (unsaved health checks, a Health ID code
     // step, a just-made claim code for 15 minutes, the outreach group chosen), keyed by account and cleared on sign-out,
-    // and localStorage only for a cross-tab send lock holding a random command id (docs/ARCHITECTURE.md). Every other
-    // restriction stays, IndexedDB among them.
+    // and localStorage only for a cross-tab send lock holding a random command id, and for how many entries were cleared
+    // past their 14 days, by account, until their owner has read it: counts, nothing of a person (docs/ARCHITECTURE.md).
+    // Every other restriction stays, IndexedDB among them.
     files: ['apps/patient-web/src/ehr-blue/departments/outreach/tabMemory.ts'],
     rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS] },
   },

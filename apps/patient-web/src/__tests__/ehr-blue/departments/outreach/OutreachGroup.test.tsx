@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
@@ -8,7 +9,10 @@ import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreac
 import { CHECKS_ORPHANED, formOfInput, keptForm } from '../../../../ehr-blue/departments/outreach/screening'
 import { CHECKS_MOVE_LATER, CHECKS_REGISTRATION_REFUSED, checksMovedText } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { CHECKS_NOT_SENT_REFUSED, openFromListText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
-import { queueSyncText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
+import { clearedFor, noteCleared } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { clearedText, queueSyncText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
+import { changeSensitive, memorySensitiveStore, sensitiveChanged, setOutreachSensitiveStore } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
+import type { OutreachSensitiveTestInput } from '../../../../staff/api'
 
 /*
  * An outreach group's own Outreach (open sign-up on outreach., owner decisions of 11 November 2026): no Health ID check
@@ -19,19 +23,19 @@ import { queueSyncText } from '../../../../ehr-blue/departments/outreach/outreac
  */
 
 const GROUP_ID = '0e7c0000-0000-4000-8000-000000000001'
-const session = vi.hoisted(() => ({ roles: ['outreach_organiser'] as string[] }))
+const session = vi.hoisted(() => ({ roles: ['outreach_organiser'] as string[], group: '0e7c0000-0000-4000-8000-000000000001' }))
 vi.mock('../../../../staff/App', async () => {
   const { fakeFacility, staffContext } = await import('../harness')
   return {
     useStaff: () => staffContext(fakeFacility(['outreach.campaign.read', 'outreach.campaign.write', 'outreach.registration.read',
-      'outreach.registration.write'], { id: '0e7c0000-0000-4000-8000-000000000001', name: 'Ajegunle Health Volunteers', roles: session.roles })),
+      'outreach.registration.write'], { id: session.group, name: 'Ajegunle Health Volunteers', roles: session.roles })),
   }
 })
 
 const api = vi.hoisted(() => ({
   outreachCampaigns: vi.fn(), outreachCampaignMembers: vi.fn(), outreachCases: vi.fn(), outreachCasesPage: vi.fn(), outreachScreening: vi.fn(), createOutreachCase: vi.fn(),
   linkExistingOutreachCase: vi.fn(), outreachCampaignGovernance: vi.fn(), outreachCampaignStaff: vi.fn(),
-  outreachInvitations: vi.fn(), createOutreachInvitation: vi.fn(), saveOutreachScreening: vi.fn(),
+  outreachInvitations: vi.fn(), createOutreachInvitation: vi.fn(), saveOutreachScreening: vi.fn(), outreachSensitiveTests: vi.fn(), saveOutreachSensitiveTests: vi.fn(),
 }))
 vi.mock('../../../../staff/api', () => ({ staffApi: api }))
 
@@ -51,6 +55,7 @@ beforeEach(() => {
   // Today's Outreach serves no health checks (0118): the section is not shown.
   api.outreachScreening.mockRejectedValue(new HidApiError(404, 'Not found', { code: 'API_ROUTE_NOT_FOUND' }))
   session.roles = ['outreach_organiser']
+  session.group = GROUP_ID
   setOutreachQueueStore(memoryQueueStore())
   api.outreachCampaigns.mockResolvedValue([CAMPAIGN])
   api.outreachCases.mockResolvedValue([])
@@ -560,14 +565,38 @@ describe('the offline queue', () => {
       accountId: 'staff-demo-1', facilityId: GROUP_ID, savedAt: new Date().toISOString(), state: 'waiting',
       input: { campaignId: 'campaign-1', fullName: 'Ibrahim Musa', sex: 'male', ageYears: 61 } })
     setOutreachQueueStore(store)
-    api.createOutreachCase.mockRejectedValue(new HidApiError(423, 'x', { code: 'OUTREACH_ORGANISER_SUSPENDED' }))
+    api.createOutreachCase.mockRejectedValue(new HidApiError(409, 'x', { code: 'OUTREACH_CAMPAIGN_NOT_ACCEPTING_REGISTRATIONS' }))
     renderDept(<Outreach />)
     const queue = await screen.findByRole('region', { name: 'Saved on this device' })
     expect(await within(queue).findByText('Not accepted')).toBeTruthy()
-    expect(within(queue).getByText(/This outreach group has been paused by Health ID/)).toBeTruthy()
+    expect(within(queue).getByRole('alert').textContent).toBeTruthy()
     await press(within(queue).getByRole('button', { name: 'Remove from this device' }))
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Saved on this device' })).toBeNull())
     expect(await store.list()).toEqual([])
+  })
+
+  it('keeps a registration waiting while the outreach group is paused (423), and says so', async () => {
+    const store = memoryQueueStore()
+    await store.put({ localCommandId: 'c0000000-0000-4000-8000-000000000001', temporaryPatientId: 'tmp_c0000000-0000-4000-8000-000000000001',
+      accountId: 'staff-demo-1', facilityId: GROUP_ID, savedAt: new Date().toISOString(), state: 'waiting',
+      input: { campaignId: 'campaign-1', fullName: 'Ibrahim Musa', sex: 'male', ageYears: 61 } })
+    setOutreachQueueStore(store)
+    api.createOutreachCase.mockRejectedValue(new HidApiError(423, 'x', { code: 'OUTREACH_ORGANISER_SUSPENDED' }))
+    renderDept(<Outreach />)
+    const queue = await screen.findByRole('region', { name: 'Saved on this device' })
+    expect(await within(queue).findByText('Waiting to send')).toBeTruthy()
+    await press(within(queue).getByRole('button', { name: 'Send now' }))
+    expect(await screen.findByText(/1 registration couldn’t be sent yet because Outreach is paused right now\. It stays on this device and will be tried again\./)).toBeTruthy()
+    expect((await store.list()).map(entry => entry.state)).toEqual(['waiting'])
+  })
+
+  it('says what was cleared from this device past its 14 days, until it is read', async () => {
+    noteCleared('staff-demo-1', 'sensitive')
+    renderDept(<Outreach />)
+    expect(await screen.findByText(clearedText({ registrations: 0, checks: 0, sensitive: 1 }))).toBeTruthy()
+    await press(screen.getByRole('button', { name: 'OK, I’ve read this' }))
+    expect(screen.queryByText('Removed from this device')).toBeNull()
+    expect(clearedFor('staff-demo-1')).toBeNull()
   })
 
   it('keeps a registration waiting when the session has ended (401), and sends it once signed in again', async () => {
@@ -681,6 +710,109 @@ describe('the offline queue', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Saved on this device' })).toBeNull())
     expect(screen.queryByText(said)).toBeNull()
     expect(screen.queryByText(/Not sent yet|Not all sent/)).toBeNull()
+  })
+
+  /** Person 1's result was changed by someone else since a name was added to it here with no signal; person 2 has none yet. */
+  const nameOvertaken = async () => {
+    const store = memorySensitiveStore()
+    setOutreachSensitiveStore(store)
+    const row = (values: Partial<OutreachSensitiveTestInput>): OutreachSensitiveTestInput => ({ test: 'hiv', result: 'non_reactive', consented: false, consentMethod: null, guardianName: null,
+      hivPretestCounselled: false, repeatedAfterInvalid: false, resultGivenInPerson: null, posttestCounselled: null, referredTo: null, testerName: null, counsellorName: null, consentNoticeVersion: null, ...values })
+    const keep = (caseId: string, values: Partial<OutreachSensitiveTestInput>, nameOnly?: ReadonlySet<string>) => changeSensitive(store, { accountId: 'staff-demo-1', facilityId: GROUP_ID, target: { caseId },
+      tests: [row(values)], ...(nameOnly ? { nameOnly } : {}), baseVersion: 'unknown', base: nameOnly ? { hiv: row({}) } : { hiv: null } })
+    const shownAgain = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')); await new Promise(resolve => { setTimeout(resolve, 20) }) })
+    api.outreachSensitiveTests.mockImplementation(async (_facility: string, caseId: string) => ({ sensitiveTests: caseId === 'case-1' ? { caseId, version: 3, tests: [row({ result: 'reactive', testerName: 'Other Tester' })] } : null }))
+    api.saveOutreachSensitiveTests.mockImplementation(async (_facility: string, caseId: string, tests: unknown) => ({ sensitiveTests: { caseId, version: 1, tests } }))
+    return { store, keep, shownAgain, addName: () => keep('case-1', { testerName: 'Ada' }, new Set(['hiv'])) }
+  }
+  const NAME_NOT_SAVED = 'What you added to 1 person’s sensitive results wasn’t saved: someone else has recorded another result since.'
+  const settling = () => act(async () => { await new Promise(resolve => { setTimeout(resolve, 20) }) })
+
+  it('says once that what was only added to someone’s results wasn’t saved, and never again after another person’s are sent', async () => {
+    const { store, keep, shownAgain, addName } = await nameOvertaken()
+    try {
+      renderDept(<Outreach />)
+      await screen.findByRole('list', { name: 'Campaigns' })
+      await addName()
+      await shownAgain()
+      const said = NAME_NOT_SAVED
+      expect(await screen.findByText(said)).toBeTruthy()
+      expect(screen.getByText('Not saved')).toBeTruthy()
+      expect(screen.queryByText('Not sent yet')).toBeNull()
+      // Another person's result, kept with no signal and then sent.
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
+      await keep('case-2', { result: 'reactive' })
+      await act(async () => { sensitiveChanged(); await new Promise(resolve => { setTimeout(resolve, 20) }) })
+      expect(screen.queryByText(said)).toBeNull()
+      Reflect.deleteProperty(navigator, 'onLine')
+      await shownAgain()
+      await waitFor(() => expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Saved on this device' })).toBeNull())
+      expect(await store.list()).toEqual([])
+      expect(screen.queryByText(said)).toBeNull()
+    } finally {
+      setOutreachSensitiveStore(null)
+    }
+  })
+
+  it.each(['the list', 'another view'])('still says so where another person’s results waited beside it and went in the next round (%s open)', async (where) => {
+    const { store, keep, shownAgain, addName } = await nameOvertaken()
+    api.saveOutreachSensitiveTests.mockRejectedValueOnce(new HidApiError(0, 'x', { code: 'NETWORK_ERROR' }))
+    try {
+      renderDept(<Outreach />)
+      await screen.findByRole('list', { name: 'Campaigns' })
+      if (where === 'another view') await press((await screen.findAllByRole('button', { name: 'New registration' }))[0]!)
+      await addName()
+      await keep('case-2', { result: 'reactive' })
+      await shownAgain()
+      expect((await store.list()).map(entry => 'caseId' in entry.target && entry.target.caseId)).toEqual(['case-2'])
+      if (where === 'the list') expect(screen.getByText('Not sent yet')).toBeTruthy()
+      await shownAgain()
+      await waitFor(async () => expect(await store.list()).toEqual([]))
+      await settling()
+      if (where === 'another view') {
+        expect(screen.queryByText(NAME_NOT_SAVED)).toBeNull()
+        await press(screen.getByRole('button', { name: 'Cancel' }))
+        await screen.findByRole('list', { name: 'Campaigns' })
+      }
+      expect(screen.getByText(NAME_NOT_SAVED)).toBeTruthy()
+      expect(screen.getByText('Not saved')).toBeTruthy()
+      expect(screen.queryByText('Not sent yet')).toBeNull()
+      // Read: gone once the person looking after it has moved on.
+      await press((await screen.findAllByRole('button', { name: 'New registration' }))[0]!)
+      await press(screen.getByRole('button', { name: 'Cancel' }))
+      await screen.findByRole('list', { name: 'Campaigns' })
+      expect(screen.queryByText(NAME_NOT_SAVED)).toBeNull()
+    } finally {
+      setOutreachSensitiveStore(null)
+    }
+  })
+
+  it('says so at the group it was sent from, not at the one opened while it was on its way', async () => {
+    const { addName, shownAgain } = await nameOvertaken()
+    let answer: () => void = () => undefined
+    const read = api.outreachSensitiveTests.getMockImplementation()!
+    api.outreachSensitiveTests.mockImplementation(async (...asked: unknown[]) => { await new Promise<void>(resolve => { answer = resolve }); return read(...asked) })
+    const at = (group: string) => {
+      session.group = group
+      return <MemoryRouter initialEntries={['/ehr']}><div className="hid-ehr"><Outreach /></div></MemoryRouter>
+    }
+    try {
+      const page = render(at(GROUP_ID))
+      await screen.findByRole('list', { name: 'Campaigns' })
+      await addName()
+      await shownAgain()
+      expect(api.outreachSensitiveTests).toHaveBeenCalledTimes(1)
+      page.rerender(at('0e7c0000-0000-4000-8000-000000000002'))
+      await settling()
+      await act(async () => { answer() })
+      await settling()
+      expect(screen.queryByText(NAME_NOT_SAVED)).toBeNull()
+      page.rerender(at(GROUP_ID))
+      expect(await screen.findByText(NAME_NOT_SAVED)).toBeTruthy()
+    } finally {
+      setOutreachSensitiveStore(null)
+    }
   })
 
   it('says what “Send now” did in plain words, and to sign in again when that is what sending needs', () => {
@@ -1053,6 +1185,10 @@ describe('health checks kept on this device', () => {
     renderDept(<Outreach />)
     const queue = await screen.findByRole('region', { name: 'Saved on this device' })
     await press(await within(queue).findByRole('button', { name: 'Remove from this device, with their health checks' }))
+    // Asked first, as they can't be brought back.
+    expect(within(queue).getByText('Amaka Nwosu’s health checks on this device will be deleted too. This can’t be undone. Write them down first if you need them.')).toBeTruthy()
+    expect(await checks.list()).toHaveLength(1)
+    await press(within(queue).getByRole('button', { name: 'Yes, remove them' }))
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Saved on this device' })).toBeNull())
     expect(await checks.list()).toEqual([])
   })
