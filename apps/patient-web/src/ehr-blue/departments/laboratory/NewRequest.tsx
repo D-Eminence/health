@@ -1,5 +1,5 @@
 import { ageInYears, formatPhone } from '@hid/ui/display'
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Camera, Check, CircleCheck, Droplet, FlaskConical, IdCard, Plus, Printer, Search, Trash2, UserPlus, X } from 'lucide-react'
 import { Segmented } from '../../../kasuwa/interactive'
@@ -591,9 +591,9 @@ function OfferHealthId({ facilityId, billId, subject, subjectPerson, onUnfinishe
   const [joined, setJoined] = useState<'yes' | 'off' | string | null>(null)
   const focus = useFocusAsAnswered()
   const key = useRef(crypto.randomUUID())
-  // Their Health ID is made: until this request is on it, or can't be, leaving it asks first.
+  // Their Health ID is made: until this request is on it, or can't be, leaving it asks first. Told before the screen shows it, so a press finds it.
   const joining = made !== null && joined !== 'yes' && joined !== 'off'
-  useEffect(() => { if (made) onUnfinished({ question: joining ? notOnItYet('request') : '' }) }, [made, joining, onUnfinished])
+  useLayoutEffect(() => { if (made) onUnfinished({ question: joining ? notOnItYet('request') : '' }) }, [made, joining, onUnfinished])
   async function join(hid: string) {
     const result = await commerce.attachPatient(facilityId, billId, hid, key.current)
     setJoined(result.ok ? 'yes' : result.notAvailable ? 'off' : result.error)

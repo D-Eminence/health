@@ -467,7 +467,11 @@ describe('a possible match at the pharmacy or the lab', () => {
     const onMade = await toMatch()
     fireEvent.click(button('Back'))
     await screen.findByText('Ada Example’s registration isn’t finished')
-    type(/^First name/, 'Efe')
+    // Somebody else, with a NIN of her own: what was given for Ada is asked for again.
+    type(/^First name/, 'Efe'); type(/^NIN/, '00000000002')
+    for (const [label, value] of [[/^Email/, 'efe@example.test'], [/^Phone/, '0803 123 4567'], [/^Address/, '3 Example Street'], [/^City or town/, 'Ikeja'], [/^State/, 'LA'],
+      [/^Local government area/, 'Ikeja'], [/^Does the patient already have a Health ID/, 'no']] as const) type(label, value)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'They agree to get a Health ID' }))
     api.resolveNin.mockResolvedValue({ caseId: CHIDI, status: 'review_required', version: 1, candidateCount: 1 })
     api.registrationCase.mockResolvedValue({ ...mine, caseId: CHIDI, fullName: 'Efe Example' })
     fireEvent.click(button('Create Health ID'))

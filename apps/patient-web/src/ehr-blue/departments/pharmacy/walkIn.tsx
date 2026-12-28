@@ -26,6 +26,8 @@ export interface MadeHealthId {
    * 'has-account': a Health ID they had already, which Identity won't send as there is an account.
    */
   readonly sent?: 'maybe-sent' | 'no-nin' | 'has-account'
+  /** `name` is who was registered: they were linked to a Health ID that already existed, and nobody can see here whose. */
+  readonly registered?: boolean
 }
 
 /** "hid-ada 2345", "HIDADA2345" → "HID-ADA2345" (Postel: take it messy, send it clean). */

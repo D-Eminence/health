@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { UserPlus } from 'lucide-react'
 import { Alert, Button } from '../../../kasuwa/ui'
 import { useToast } from '../../../kasuwa/toast'
@@ -66,9 +66,9 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
     setAttach(result.notAvailable ? { kind: 'kept' } : { kind: 'error', message: result.error })
   }
 
-  // Their Health ID is made: until this sale is on it, or can't be, another sale in its place asks first.
+  // Their Health ID is made: until this sale is on it, or can't be, another sale in its place asks first. Told before the screen shows it, so a press finds it.
   const adding = made !== null && (attach.kind === 'busy' || attach.kind === 'error')
-  useEffect(() => { if (made) onUnfinished?.({ question: adding ? notOnItYet('sale') : '' }) }, [made, adding, onUnfinished])
+  useLayoutEffect(() => { if (made) onUnfinished?.({ question: adding ? notOnItYet('sale') : '' }) }, [made, adding, onUnfinished])
 
   if (closed || (!made && !canGiveHealthId(bill, permissions))) return null
   if (!open) return <Button icon={UserPlus} onClick={() => { setOpen(true); focus(`${idBase}-hid-title`) }} aria-controls={`${idBase}-hid`}>Give them a Health ID</Button>

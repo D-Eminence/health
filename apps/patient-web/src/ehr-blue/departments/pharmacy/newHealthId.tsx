@@ -1,6 +1,6 @@
 import { HidApiError } from '@hid/http'
 import { ageInYears, lagosDay } from '@hid/ui/display'
-import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { CircleCheck, Copy, Printer, UserPlus } from 'lucide-react'
 import { ConfirmSheet, FormActions } from '../../../kasuwa/parts'
 import { Alert, Button, Field, Input, Select, Textarea } from '../../../kasuwa/ui'
@@ -117,7 +117,7 @@ interface Person { readonly name: string; readonly born: string }
  */
 interface Differs { readonly differs: string; readonly owner?: Person | null; readonly hidden?: boolean }
 /** A Health ID that staff didn't choose here just now: what is `said` over it, and `why` nothing is added yet. */
-interface Found extends Differs { readonly said: string; readonly why: string }
+interface Found extends Differs { readonly said: string; readonly why: string; /** An earlier registration of theirs couldn't be read. */ readonly unsure?: boolean }
 /** Whose Health ID it is: the person registered, or the one a colleague linked them to instead; null where nobody can see whose. */
 const ownerOf = ({ who, found }: Outcome): Person | null => (found?.owner === undefined ? who : found.owner)
 /** Their Health ID, made or about to be. `found`: null only for what staff chose here just now. `maybe`: it may have been sent. */
@@ -132,7 +132,7 @@ type Phase =
   /** Being sent, or not sent (`problem`): `again`, whether trying again can work; `taken`, refused as there may be an account. */
   | { kind: 'send'; again: boolean; taken?: boolean } & Outcome
   /** Whether the sale or the request is theirs is asked, and `why`. */
-  | { kind: 'made'; made: MadeHealthId; born: string; why: string; caseId: string; person: string }
+  | { kind: 'made'; made: MadeHealthId; born: string; why: string; caseId: string; who: Who }
 
 function check(draft: Draft, ninNeeded: boolean, ninAsked: boolean, today: string): DraftErrors {
   const errors: DraftErrors = {}
@@ -257,6 +257,7 @@ const named = (who: Who, { fullName, dateOfBirth }: RegistrationCase): Who =>
   who.person ? who : { ...who, name: fullName ?? who.name, born: dateOfBirth ?? who.born }
 
 const ASK_FIRST = 'Ask the approver who decided it first'
+const NOT_SHOWN = 'We can’t show here whose it is.'
 /** What was decided, where that isn't what staff chose here (`chosen`: the match, or null for someone new). */
 function differsFrom(shown: Seen['matches'], chosen: string | null, now: RegistrationCase): Differs {
   const matched = (patientId?: string | null) => shown.find(candidate => candidate.patientId === patientId)
@@ -345,7 +346,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
   // One person has one way back: to the registration of theirs started last, while it is open, and none once their Health ID was
   // sent from here. Identity holds one undecided registration for a NIN, so an earlier one was decided before a later was made.
   const waiting = started.filter((one, index) => one.state === 'open'
-    && !started.some((other, at) => other.who.person === one.who.person && (other.state === 'sent' || at > index)))
+    && !started.some((other, at) => samePerson(other.who, one.who) && (other.state === 'sent' || at > index)))
   // One sent from here is done, though it can be on screen again.
   const opened = (phase.kind === 'match' || phase.kind === 'finish' || phase.kind === 'send')
     && !started.some(one => one.state === 'sent' && one.registration.caseId === phase.registration.caseId) ? [phase] : []
@@ -358,10 +359,11 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
   const heard = JSON.stringify(unfinished)
   /** Whether this form is still on the page. */
   const here = useRef(true)
-  useEffect(() => { here.current = true; return () => { here.current = false } }, [])
+  useLayoutEffect(() => { here.current = true; return () => { here.current = false } }, [])
   const hear = useRef(onUnfinished)
-  useEffect(() => { hear.current = onUnfinished })
-  useEffect(() => { hear.current?.(JSON.parse(heard) as Unfinished) }, [heard])
+  // Before the screen shows what is left, so a press on the next one finds it.
+  useLayoutEffect(() => { hear.current = onUnfinished })
+  useLayoutEffect(() => { hear.current?.(JSON.parse(heard) as Unfinished) }, [heard])
 
   if (!canWrite || !canApprove) return <p className="m-0 rounded-lg bg-subtle px-4 py-3 text-[14px] text-ink-2 ring-1 ring-inset ring-line">
     You can’t make Health IDs here. Ask someone with registration access{otcFallback ? ', or pick No details for over-the-counter items' : ''}.</p>
@@ -378,19 +380,20 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     setDraft(next); setErrors({}); setProblem('')
   }
   /**
-   * The form with these details, without what was given for somebody else: by the NIN, or by the name and the date of birth
-   * together, as either alone is most often a slip put right.
+   * The form with these details, without what was given for somebody else: another person where two of the three have changed,
+   * their name, date of birth and NIN. One alone is most often a slip put right, and a NIN is shown as dots. What was given
+   * after that is held against the details as they are by then. A NIN that is still the one from before goes too.
    */
   function whoIsIt(next: Draft, decided: boolean): Draft {
-    if (!hasTheirOwn(next)) { givenFor.current = null; return next }
+    if (!hasTheirOwn(next) && !next.gender) { givenFor.current = null; return next }
     const now = identityOf(next), before = givenFor.current ??= now
     if (!decided) return next
-    const changed = (of: keyof Identity) => before[of] !== '' && now[of] !== '' && (of === 'name' ? !sameName(before.name, now.name) : before[of] !== now[of])
-    const byName = changed('name') && changed('born')
-    if (changed('nin') || byName) {
+    const changed = [before.name !== '' && now.name !== '' && !sameName(before.name, now.name),
+      before.born !== '' && now.born !== '' && before.born !== now.born, before.nin !== '' && now.nin !== '' && before.nin !== now.nin]
+    if (changed.filter(Boolean).length > 1) {
       givenFor.current = null
       setSomeoneElse(true)
-      return { ...next, ...THEIR_OWN, gender: '' }
+      return { ...next, ...THEIR_OWN, gender: '', nin: changed[2] ? next.nin : '' }
     }
     givenFor.current = { name: before.name || now.name, born: before.born || now.born, nin: before.nin || now.nin }
     return next
@@ -408,8 +411,8 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
    * Their Health ID goes on the sale or the request, and this form goes with it: anyone else's registration is still unfinished.
    * A form that was left meanwhile says nothing of that: the page is about another sale or request by then.
    */
-  function use(made: MadeHealthId, caseId: string, theirs: string) {
-    if (here.current) onUnfinished?.({ question: '', registrations: waiting.filter(one => one.registration.caseId !== caseId && one.who.person !== theirs).map(listed) })
+  function use(made: MadeHealthId, caseId: string, theirs: Who) {
+    if (here.current) onUnfinished?.({ question: '', registrations: waiting.filter(one => one.registration.caseId !== caseId && !(theirs.person && samePerson(one.who, theirs))).map(listed) })
     onMade(made)
   }
   /**
@@ -418,17 +421,17 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
    * are theirs. In every other case nothing is added until staff say that it is theirs.
    */
   function give({ hid, email: sentTo, sent }: Omit<MadeHealthId, 'name'>, outcome: Outcome) {
-    const { registration: { caseId }, who: { person: theirs }, back, found } = outcome
+    const { registration: { caseId }, who: theirs, back, found } = outcome
     const owner = ownerOf(outcome)
     if (!owner) return
-    const made: MadeHealthId = { hid, name: owner.name, email: sentTo, sent }
+    const made: MadeHealthId = { hid, name: owner.name, email: sentTo, sent, registered: found?.hidden }
     const other = notTheirs(subjectPerson, owner.name, owner.born, work)
     const before = [...formsUsedOn.get(billId) ?? []].some(form => form !== thisForm.current)
     if (!back && !found && people.current.size === 1 && !before && !other) { use(made, caseId, theirs); return }
     // A mistyped name, date of birth or NIN, put right, counts as another person: these words are true of that too.
     const several = [...people.current].filter(one => !CASE_ID.test(one)).length > 1
     const asked = found?.why ?? (back || (several ? 'More than one set of details was used here' : people.current.size > 1 ? 'Another registration was also opened here' : before ? `A Health ID was started on this ${work} before` : other))
-    setPhase({ kind: 'made', made, born: owner.born, caseId, person: theirs,
+    setPhase({ kind: 'made', made, born: owner.born, caseId, who: theirs,
       why: [`${asked}, so nothing has been added yet.`, other && other !== asked ? `${other}.` : '', found?.differs, found?.differs ? `${ASK_FIRST}.` : ''].filter(Boolean).join(' ') })
     focus(`${idBase}-new-whose`)
   }
@@ -440,8 +443,8 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
    */
   async function settle(item: Case, now: Found | null, pressed = false) {
     const found = now && decision(item, now)
-    // One the NIN check finds is found again by typing them again.
-    keep(item, item.registration.status === 'resolved_existing_identity' ? 'closed' : 'open')
+    // One the NIN check finds is found again by typing them again. Not in place of an earlier one that couldn't be read.
+    if (!now?.unsure) keep(item, item.registration.status === 'resolved_existing_identity' ? 'closed' : 'open')
     const outcome = { ...item, found, maybe: found !== null }
     if (!found && (pressed || !item.back) && item.registration.identityEvidence !== 'none') await enroll(outcome)
     else ask(outcome)
@@ -450,29 +453,50 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
    * What was decided, for one that staff here didn't decide just now: a new Health ID, or a link to one that already existed, and
    * whose, from the matches this form showed. Whatever way staff come to it, it is held against what they chose here. Where it
    * isn't that, or is another person's than was registered, or nobody can see whose, they ask that approver first, each time.
-   * The NIN check finds a person by an earlier decision too, on another registration of theirs: that is held against the same.
+   * One that the NIN check found, and no earlier registration of theirs explains (earlierOf), is held against whoever staff
+   * chose for them, and against every possible match this form showed: a Health ID keeps its name, however they are typed.
    */
   function decision({ registration, who }: Case, now: Found): Found {
     const { caseId, status, patient } = registration
     const byNin = status === 'resolved_existing_identity'
-    const theirs = [...seen.current].filter(([at, one]) => at === caseId || samePerson(one.who, who)).map(([, one]) => one)
-    const chosen = byNin ? theirs.reduce<Seen['chosen']>((last, one) => one.chosen ?? last, undefined) : seen.current.get(caseId)?.chosen
-    const matches = [...registration.candidates ?? [], ...theirs.flatMap(one => one.matches)]
+    const everyone = [...seen.current]
+    const own = everyone.filter(([at, one]) => at === caseId || (byNin && samePerson(one.who, who)))
+    const chosen = own.reduce<Seen['chosen']>((last, [, one]) => one.chosen ?? last, undefined)
+    const matches = [...registration.candidates ?? [], ...own.flatMap(([, one]) => one.matches), ...everyone.flatMap(([, one]) => one.matches)]
     const match = matches.find(one => one.patientId === patient?.patientId)
     const linked = `It was linked to a Health ID that already existed${match ? `, for ${whose(match.fullName, match.dateOfBirth)}` : ''}.`
     const compared = (): Differs => {
-      // Found by the NIN after staff chose "someone new", and none of the matches: it can be the new one they asked for.
-      if (chosen && !(byNin && chosen.patientId === null && !match)) return differsFrom(matches, chosen.patientId, registration)
+      if (chosen && (!byNin || match)) return differsFrom(matches, chosen.patientId, registration)
       if (status === 'approved_new_identity') return { differs: '' }
-      if (!match) return status === 'linked_existing' ? { differs: `${linked} We can’t show here whose it is.`, hidden: true } : { differs: '' }
-      const owner = { name: match.fullName, born: match.dateOfBirth ?? '' }
-      return owner.born === who.born && sameName(owner.name, who.name) ? { differs: '' } : { differs: linked, owner }
+      if (match) {
+        const owner = { name: match.fullName, born: match.dateOfBirth ?? '' }
+        return owner.born === who.born && sameName(owner.name, who.name) ? { differs: '' } : { differs: linked, owner }
+      }
+      if (status === 'linked_existing') return { differs: `${linked} ${NOT_SHOWN}`, hidden: true }
+      // Theirs by the NIN, unless staff chose somebody for them, or it was said here before that it is another's.
+      const doubtful = now.unsure || chosen?.patientId || Object.values(otherwise).some(one => one.patientId === patient?.patientId)
+      return doubtful ? { differs: NOT_SHOWN, hidden: true } : { differs: '' }
     }
     const { differs, owner, hidden } = (byNin && Object.values(otherwise).find(one => one.patientId === patient?.patientId && samePerson(one.who, who))) || compared()
     setOtherwise(({ [caseId]: _before, ...others }) => (differs ? { ...others, [caseId]: { differs, owner, hidden, who, patientId: patient?.patientId } } : others))
     if (differs) return { ...now, differs, owner, hidden }
     return status === 'approved_new_identity' ? { ...now, said: `${now.said} A new Health ID was made for them.` }
       : status === 'linked_existing' ? { ...now, said: `${now.said} ${linked}` } : now
+  }
+  /**
+   * The NIN check finds a person by the decision on an earlier registration of theirs, too. One that this form showed is read
+   * again: that is where it was decided, so it is said as on every other way back to it. null where none of them explains it.
+   */
+  async function earlierOf({ registration: { caseId, patient }, who }: Case): Promise<RegistrationCase | 'unsure' | null> {
+    let unsure = false
+    for (const [at, one] of [...seen.current].reverse()) {
+      if (at === caseId || !samePerson(one.who, who)) continue
+      try {
+        const earlier = await staffApi.registrationCase(facilityId, at)
+        if ((earlier.status === 'linked_existing' || earlier.status === 'approved_new_identity') && earlier.patient?.patientId === patient?.patientId) return earlier
+      } catch { unsure = true }
+    }
+    return unsure ? 'unsure' : null
   }
   function ask(outcome: Outcome) {
     setTyped(outcome.who.email); setPhase({ ...outcome, kind: 'finish' }); focus(`${idBase}-new-finish`)
@@ -494,7 +518,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     setTyped(value); setField(null); setProblem('')
     if (!who.person) return
     setStarted(all => all.map(one => (one.registration.caseId === caseId ? { ...one, who: { ...one.who, email: value.trim().toLowerCase() } } : one)))
-    if (who.person === person) setDraft(current => ({ ...current, email: value }))
+    if (who.person === person) { givenFor.current ??= identityOf(draft); setDraft(current => ({ ...current, email: value })) }
   }
 
   /** The last step: sends their Health ID to their email. */
@@ -565,7 +589,11 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
   async function follow(item: Case) {
     const { status } = item.registration
     if (status === 'review_required') compare(item)
-    else if (REGISTRATION_COMPLETED.has(status)) await settle(item, { ...(status === 'resolved_existing_identity' ? FOUND.existing : FOUND.decided), differs: '' })
+    else if (REGISTRATION_COMPLETED.has(status)) {
+      const earlier = status === 'resolved_existing_identity' ? await earlierOf(item) : null
+      if (earlier && earlier !== 'unsure') await settle({ ...item, registration: earlier }, { ...FOUND.decided, differs: '' })
+      else await settle(item, { ...(status === 'resolved_existing_identity' ? FOUND.existing : FOUND.decided), differs: '', unsure: earlier === 'unsure' })
+    }
     else if (status !== 'pending_new_identity_approval') {
       // Turned down: nothing is left to do on it here.
       keep(item, 'closed')
@@ -589,7 +617,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
       theirs = { ...theirs, name: listed.fullName, born: listed.dateOfBirth ?? '' }
     }
     count(who.person || caseId)
-    await follow({ registration, who: { ...theirs, email: who.person === person ? email : who.email }, back })
+    await follow({ registration, who: { ...theirs, email: (who.person === person && email) || who.email }, back })
     return registration
   }
 
@@ -650,6 +678,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     if (send) await run(() => REGISTRATION_COMPLETED.has(registration.status) ? enroll({ ...outcome, who }) : decide({ registration, who, back }, null, { pressed: true }), 'We couldn’t send it. Try again.')
     else if (hid) give({ hid, email: null, sent: registration.identityEvidence === 'none' ? 'no-nin' : outcome.maybe ? 'maybe-sent' : undefined }, { ...outcome, who })
   }
+  const emptyForm = () => { setDraft(EMPTY); setErrors({}); givenFor.current = null; setSomeoneElse(false) }
   const toForm = () => { if (busy) return; setProblem(''); setField(null); setPhase({ kind: 'form' }); focus(start) }
   const errorAt = (at: 'case' | 'why' | 'email') => (field?.at === at ? field.text : undefined)
 
@@ -779,13 +808,14 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     const { made, born, why: asked } = phase
     return <div className="flex flex-col gap-4">
       {/* Before the Health ID: on a small screen the question would be out of sight under it. */}
-      <h4 id={`${idBase}-new-whose`} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none [overflow-wrap:anywhere]">Is this {work} for {whose(made.name, born)}?</h4>
+      <h4 id={`${idBase}-new-whose`} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none [overflow-wrap:anywhere]">{made.registered
+        ? `Is ${made.hid} this ${place === 'pharmacy' ? 'customer' : 'patient'}’s Health ID?` : `Is this ${work} for ${whose(made.name, born)}?`}</h4>
       <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">This {work}: <span className="font-medium text-ink">{subject}</span></p>
       <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{asked} Adding this {work} to their Health ID can’t be undone.</p>
       {/* Neither is the lesser choice: most often the approver's own customer or patient is someone else. */}
       <FormActions sticky={false}>
-        <Button onClick={() => { setDraft(EMPTY); setErrors({}); givenFor.current = null; setSomeoneElse(false); toForm() }}>No, leave this {work} as it is</Button>
-        <Button onClick={() => use(made, phase.caseId, phase.person)}>Yes, add this {work} to {made.hid}</Button>
+        <Button onClick={() => { if (samePerson(phase.who, { name, born: draft.dateOfBirth, email, person })) emptyForm(); toForm() }}>No, leave this {work} as it is</Button>
+        <Button onClick={() => use(made, phase.caseId, phase.who)}>Yes, add this {work} to {made.hid}</Button>
       </FormActions>
       <MadeHealthIdPanel idBase={idBase} made={made} />
     </div>
@@ -842,7 +872,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
         onChange={event => set({ nin: event.target.value })} />
     </Field> : null}
     {/* Mounted throughout, so it is announced as the boxes under it are emptied. */}
-    <p role="status" className="m-0 text-[14px] font-medium text-ink empty:hidden">{someoneElse ? 'This is someone else now, so the rest of the form was emptied. Fill it in for them, and ask if they agree.' : ''}</p>
+    <p role="status" className="m-0 text-[14px] font-medium text-ink empty:hidden">{someoneElse ? 'The details above changed, so the rest was emptied. Fill it in for this person, and ask if they agree.' : ''}</p>
     <Field label="Email" htmlFor={id('email')} error={errors.email} errorId={`${id('email')}-error`}
       hint="Their own email. Their Health ID is sent there." hintId={`${id('email')}-hint`}>
       <Input {...control('email', true)} type="email" inputMode="email" maxLength={254} autoComplete="off" value={draft.email} className="h-11" readOnly={busy}
@@ -902,10 +932,11 @@ const UNSENT = {
 export function MadeHealthIdPanel({ idBase, made }: { readonly idBase: string; readonly made: MadeHealthId }) {
   const { facility } = useDeptAccess()
   const unsent = UNSENT[made.sent ?? 'no']
+  const madeFor = made.registered ? 'Registered as' : 'Health ID for'
   return <div className="flex flex-col gap-4">
     <div className="flex flex-col items-start gap-2 rounded-xl bg-success-soft/60 px-5 py-4 ring-1 ring-inset ring-line">
       <p id={`${idBase}-made`} tabIndex={-1} className="m-0 inline-flex max-w-full items-center gap-2 text-[15px] font-medium text-ink outline-none">
-        <CircleCheck className="size-5 shrink-0 text-success-ink" aria-hidden /><span className="min-w-0 [overflow-wrap:anywhere]">Health ID for {made.name}</span></p>
+        <CircleCheck className="size-5 shrink-0 text-success-ink" aria-hidden /><span className="min-w-0 [overflow-wrap:anywhere]">{madeFor} {made.name}</span></p>
       <p className="m-0 text-[32px] leading-tight font-semibold tracking-[.06em] text-ink tabular [overflow-wrap:anywhere]">{made.hid}</p>
       <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{made.email
         ? <>Sent to {made.email}. They can sign in and see their records.</>
@@ -915,7 +946,7 @@ export function MadeHealthIdPanel({ idBase, made }: { readonly idBase: string; r
     <section data-receipt-print="health-id" aria-hidden="true" className="hidden print:block">
       <div className="flex flex-col gap-2 p-4 text-black">
         <PrintHeader facility={facility?.name} stacked />
-        <p className="m-0 text-[14px]">Health ID for</p>
+        <p className="m-0 text-[14px]">{madeFor}</p>
         <p className="m-0 text-[18px] font-semibold">{made.name}</p>
         <p className="m-0 text-[26px] font-semibold tracking-[.06em]">{made.hid}</p>
         {made.email || unsent.slip ? <p className="m-0 text-[13px]">{made.email
