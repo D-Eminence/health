@@ -3366,16 +3366,17 @@ before this one then offers an approver only the link. On an Identity before 017
     with nothing added. Putting a mistyped name, date of birth or NIN right costs one such question.
   - **The way back stays** on the form until their Health ID is sent from it, also after a decision, and where a registration was
     made but the Health ID couldn't be: typing them again may not find it. It says only what is known: that it is waiting for a
-    decision, that they can have a new Health ID, or that they have one. One person has one way back, the newest of theirs still
-    open. One the NIN check itself finds needs none, as typing them again finds it.
+    decision, that they have a Health ID, or to go back to it to see what is left. One person has one way back, to the
+    registration of theirs started last, while it is open: Identity holds one undecided registration for a NIN, so an earlier one
+    was decided before a later was made. One the NIN check itself finds needs none, as typing them again finds it.
   - **Two people of the same name:** the notice of a registration left waiting and its button, the possible matches, the Health ID
     shown and the last question all give the date of birth, where it is known. Each "This is them" says it to a screen reader too.
   - A new person whom nobody matches, and "This is them" straight after Create, go through as before.
 - **Decided differently meanwhile:** if someone else linked another person or made a new Health ID while staff pressed "This is
   them" or "Someone new", the form shows that Health ID, says that it is not the one they chose and whose it is, and sends
   nothing. Sending it is a button of its own, not offered for one made without a NIN.
-- **Sending it:** while it is sent, the form says so and has the focus. A 409 means that it was sent already, or that there is
-  an account: the form says that, offers no Try again, and lets the Health ID be used; Back is to the email, to type another.
+- **Sending it:** while it is sent, the form says so and has the focus. A 409 means that it was sent already, that there is
+  an account, or that the registration has changed: the form says that, offers no Try again, and lets the Health ID be used; Back is to the email, to type another.
   For someone registered there just now it says "Not sent", as nothing had been sent before. The panel and the slip say "Not
   sent" only when that is known. An approver who opens a registration with no Health ID yet is told that sending creates it. A
   registration made without a NIN gets no account (0032), so no email is asked for and nothing is sent; the reason is the

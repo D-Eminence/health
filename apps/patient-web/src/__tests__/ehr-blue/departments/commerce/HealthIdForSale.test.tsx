@@ -420,6 +420,36 @@ it('a registration that was turned down hides no other of theirs', async () => {
   expect(wayBack()).toEqual(['Ada Example’s registration isn’t finished: Born 2 Jan 1990. It is waiting for a decision.'])
 })
 
+it('someone who turns out to have a Health ID already: an older registration of theirs isn’t said to be waiting', async () => {
+  identity('live', ['Ada', 'Bola'])
+  await PLACES[0]![4]()
+  for (const first of ['Ada', 'Bola']) { await start(first); await press('Back') }
+  // Decided meanwhile on another approver's screen, so the NIN check finds them now.
+  const has = { ...DECISION.Y, caseId: IDS.Efe, status: 'resolved_existing_identity', version: 1, candidateCount: 0 }
+  api.resolveNin.mockResolvedValue(has)
+  api.registrationCase.mockResolvedValue(has)
+  await start('Ada')
+  await heading('Their Health ID is HID-ZDEMYY')
+  await press('Back')
+  expect(wayBack()).toEqual(['Bola Example’s registration isn’t finished: Born 2 Jan 1990. It is waiting for a decision.'])
+})
+
+it('someone turned down twice: neither registration is said to be waiting', async () => {
+  identity('live', ['Ada'])
+  await PLACES[0]![4]()
+  await start('Ada')
+  await press('Back')
+  // The first is turned down elsewhere, and so is the second, while it is on the screen.
+  api.resolveNin.mockResolvedValue({ ...review('Ada', 'live', true), caseId: IDS.Efe })
+  await start('Ada')
+  await press('Back')
+  expect(wayBack()).toHaveLength(1)
+  api.registrationCase.mockImplementation(async (_facility: string, caseId: string) => ({ ...review('Ada', 'live', true), caseId, status: 'rejected' }))
+  await press('Go back to it: Ada Example, born 2 Jan 1990')
+  await screen.findByText('Health ID can’t make one for them. Send them to the registration desk.')
+  expect(wayBack()).toEqual([])
+})
+
 it('each possible match’s button says their date of birth too, as two can have one name', async () => {
   identity('new', ['Ada'])
   await PLACES[0]![4]()
@@ -608,6 +638,23 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
     expect([sent(), added()]).toEqual([['ada@example.test'], []])
   })
 
+  it('someone matches after all: no notice shows while the registration is read again', async () => {
+    nobodyMatches()
+    let answer: () => void = () => undefined
+    api.approveNewRegistration.mockImplementation(async () => {
+      api.registrationCase.mockImplementation(() => new Promise(resolve => { answer = () => resolve(review('Ada', 'new', true)) }))
+      throw new HidApiError(409, 'Identity’s own text', { code: 'REGISTRATION_NEW_MATCH_FOUND' })
+    })
+    await open()
+    await start('Ada')
+    await waitFor(() => expect(api.approveNewRegistration).toHaveBeenCalled())
+    await settled()
+    expect(wayBack()).toEqual([])
+    await act(async () => answer())
+    await heading('They may already have a Health ID')
+    expect([sent(), added()]).toEqual([[], []])
+  })
+
   it('a registration made, and then the Health ID couldn’t be: the way back to it is there, and finishes it', async () => {
     nobodyMatches()
     api.approveNewRegistration.mockRejectedValueOnce(new HidApiError(503, 'Identity’s own text'))
@@ -616,7 +663,7 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
     await open()
     await start('Ada')
     await screen.findByText('No Health ID yet')
-    expect(wayBack()).toEqual(['Ada Example’s registration isn’t finished: Born 2 Jan 1990. They can have a new Health ID.'])
+    expect(wayBack()).toEqual(['Ada Example’s registration isn’t finished: Born 2 Jan 1990. Go back to it to see what is left to do.'])
     await press('Go back to it: Ada Example, born 2 Jan 1990')
     await heading('They can have a new Health ID')
     expect([sent(), added()]).toEqual([[], []])
@@ -692,7 +739,7 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
     await open()
     await start('Bola')
     expect((await screen.findByText('Health ID not sent')).closest('[data-intent]')?.textContent)
-      .toContain('Health ID not sentNothing was sent. There may already be an account for this email, or for them. To type another email, press Back.')
+      .toContain('Health ID not sentNothing was sent. There may already be an account for this email, or for them, or the registration has changed. Press Back to type another email, or to open the registration again.')
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     await act(async () => { fireEvent.click(button('Use HID-ZDEMAA without sending')) })
     expect(await screen.findByText('Not sent. Give them the slip: they can ask the registration desk to set up sign-in.')).toBeTruthy()

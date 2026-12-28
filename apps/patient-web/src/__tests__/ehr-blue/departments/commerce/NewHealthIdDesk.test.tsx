@@ -466,7 +466,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     fireEvent.click(button('Check again'))
     fireEvent.click(await screen.findByRole('button', { name: 'Send their Health ID' }))
     expect((await screen.findByText('Their Health ID is made')).closest('[data-intent]')?.textContent)
-      .toContain('Nothing was sent now. It has already been sent, or there is already an account for them or for this email.')
+      .toContain('Nothing was sent now. It has already been sent, there is already an account for them or for this email, or the registration has changed.')
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     expect(document.body.textContent).not.toMatch(/Refresh the page|not sent/i)
     fireEvent.click(button('Use HID-ZDEMAA without sending'))
