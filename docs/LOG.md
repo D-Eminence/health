@@ -3466,3 +3466,10 @@ Merged main at f4e76402. Nothing is switched on: the website still goes by what 
   a website without the kind can't read an answer, or a saved conversation, that cites one. So this goes live before that backend too.
   The staff chart lists them under each record, "Files the patient added": Open where the safety check passed, else why not
   (`PatientAddedRecords.tsx`, `ehr.patientEntryFile`). Open asks for a link at the click and never keeps it.
+
+## 2026-12-28: staff are named as records name them
+
+Branch `feature/staff-registered-names`, for hid-system release 3 (0173, SX-9 `registeredName`). Safe before that backend: it then shows what it showed.
+
+- Where the website looks a name up itself (appointments, emergency, "Accepted by" in the pharmacy), a member of staff who goes by another name than the one they are registered with reads "Chi Fictional (registered as Chidinma Fictional)", as the backend writes it in every record. The rule is in one place, `recordName` in `staff/api.ts`, and is the backend's own (`identity.staff_record_name`).
+- `STAFF_NAME_CHANGE_ENABLED` stays off until this is live.
