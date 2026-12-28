@@ -3,16 +3,16 @@
   "declared": true,
   "backend_contract": "novu-v1",
   "reviewed_by": "D-Eminence",
-  "review_reference": "Each service pinned to its live source_commit. Backend release backend-52211419608-1-74c18b2216aa9453 (hid-system#451, NIN sign-up limit per shared address, no migration), built from 8190c61e and deployed 2026-12-28 02:51 UTC; it redeployed identity-api only, so that pin moves to 8190c61e and the other eight stay at 9d10eec7 (hid-system#447). Re-pin under standing approval Q94 4/5.",
+  "review_reference": "Each service pinned to its live source_commit. Backend release backend-52275760241-1-5c438754cd9770e4 (hid-system#326, the release pipeline's schema check, no migration and no service change), built from 4569fbf8 and deployed 2026-12-28 10:44 UTC; it redeployed all twelve services, so all nine pins move to 4569fbf8. Re-pin under standing approval Q94 4/5.",
   "backend_commits": {
-    "gateway": "9d10eec77f29254f0236e32218f61b96c61c94a5",
-    "identity-api": "8190c61e7d6247d4c301d0d8b7d363a58b2e1842",
-    "ehr-api": "9d10eec77f29254f0236e32218f61b96c61c94a5",
-    "lab-api": "9d10eec77f29254f0236e32218f61b96c61c94a5",
-    "pharmacy-api": "9d10eec77f29254f0236e32218f61b96c61c94a5",
-    "ocr-api": "9d10eec77f29254f0236e32218f61b96c61c94a5",
-    "outreach-api": "9d10eec77f29254f0236e32218f61b96c61c94a5",
-    "support-api": "9d10eec77f29254f0236e32218f61b96c61c94a5",
-    "notification-api": "9d10eec77f29254f0236e32218f61b96c61c94a5"
+    "gateway": "4569fbf87175bc34f5437d0e221e73cb390dc43b",
+    "identity-api": "4569fbf87175bc34f5437d0e221e73cb390dc43b",
+    "ehr-api": "4569fbf87175bc34f5437d0e221e73cb390dc43b",
+    "lab-api": "4569fbf87175bc34f5437d0e221e73cb390dc43b",
+    "pharmacy-api": "4569fbf87175bc34f5437d0e221e73cb390dc43b",
+    "ocr-api": "4569fbf87175bc34f5437d0e221e73cb390dc43b",
+    "outreach-api": "4569fbf87175bc34f5437d0e221e73cb390dc43b",
+    "support-api": "4569fbf87175bc34f5437d0e221e73cb390dc43b",
+    "notification-api": "4569fbf87175bc34f5437d0e221e73cb390dc43b"
   }
 }
