@@ -171,9 +171,15 @@ The classic chart and the blue EHR's consultation sections list them read-only u
 "Added by the patient. Not checked by a health worker.", with Show older; nothing is shown on `404` (main, or switched
 off) or `403`, and any other failure says "The records the patient added could not be loaded." with Retry.
 
+Under each record, "Files the patient added" lists its `documents` by name, with the same label: Open for a `scanStatus` of
+`clean`, "Not available yet. Its safety check hasn't finished." for `pending`, and "This file did not pass its safety check
+and can't be opened." for `rejected`. Open asks `GET .../patient-entries/:entryId/documents/:documentId/download`
+(`ehr.note.read` and `ehr.document.read`, the same headers) for `{ url, expiresInSeconds: 60 }` at the click and keeps
+nothing. Without `ehr.document.read`, or after a `403`, the names show without Open.
+
 **Who reads.** The patient, always. Staff only as they read the patient's imported history: at a facility whose own
-membership holds an active consent grant for the patient (a share at any level, an approved access request, the desk
-PIN, or emergency access); a deny overrides it, and revoking or expiry ends it. The facility name the patient types
+membership holds an active consent grant for the patient (a share at any level, an approved access request, or the desk
+PIN), and for direct care only; a deny overrides it, and revoking or expiry ends it. The facility name the patient types
 gives that facility nothing. Every staff read is logged and raises "Your records were opened". Nobody but the patient
 writes, at any share level.
 

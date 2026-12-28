@@ -3464,3 +3464,5 @@ Merged main at f4e76402. Nothing is switched on: the website still goes by what 
   The website has to be live before, or with, the ehr-api that serves these records.
 - **Files on those records** are a source of their own in both chats (`patient_entry_document`, "File you added"; hid-system PR #381):
   a website without the kind can't read an answer, or a saved conversation, that cites one. So this goes live before that backend too.
+  The staff chart lists them under each record, "Files the patient added": Open where the safety check passed, else why not
+  (`PatientAddedRecords.tsx`, `ehr.patientEntryFile`). Open asks for a link at the click and never keeps it.

@@ -3013,6 +3013,10 @@ export const staffApi = {
     if (!page) throw new HidApiError(502, 'The records the patient added could not be read.', { code: 'INVALID_RESPONSE', retryable: false })
     return page
   },
+  // A link to one photo or file on such a record (hid-system 0183), good for 60 seconds: asked for at the click, never kept.
+  patientEntryFile: (facilityId: string, patientId: string, entryId: string, documentId: string, signal?: AbortSignal) =>
+    client.get<DocumentLink>(`/api/v1/ehr/patients/${encodeURIComponent(patientId)}/patient-entries/${encodeURIComponent(entryId)}/documents/${encodeURIComponent(documentId)}/download`,
+      { headers: facilityHeaders(facilityId, 'direct-care'), signal, dedupe: false }),
   // Allergies (hid-system 0124; 404 from a backend before it, which the chart takes as "not offered": the patient-reported
   // text is shown from reportedHealthProfile instead and nothing can be added). Direct care, at the selected facility.
   allergies: async (facilityId: string, patientId: string, signal?: AbortSignal): Promise<AllergyList> =>

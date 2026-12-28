@@ -65,7 +65,7 @@ const NOT_ON_MAIN = [
   'identity.facilitySettings', 'identity.facilityOnePersonLab',
   // Records patients add themselves (hid-system 0116, PR #380; on by default once deployed): the Save and list, the
   // removal, and the staff chart's read.
-  'ehr.myPatientEntries', 'ehr.myPatientEntryWithdraw', 'ehr.patientEntries',
+  'ehr.myPatientEntries', 'ehr.myPatientEntryWithdraw', 'ehr.patientEntries', 'ehr.patientEntryFile',
   // Single sign-on on auth. (ADR-070, proposed): the product's sign-out answering the provider's end-session address.
   'auth.ssoLogout',
   // Step 8 (hid-system 0118, switched off until legal signs off): the card sent by email and opened with a one-time code.

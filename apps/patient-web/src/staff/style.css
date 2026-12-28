@@ -206,6 +206,10 @@ body { margin: 0; }
 .staff-patient-added h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
 .staff-patient-added h3:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
 .staff-patient-added p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.staff-patient-added h4 { margin: 10px 0 0; font-size: 14px; }
+.staff-patient-added ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.staff-patient-added ul li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; border-top: 0; padding: 4px 0; }
+.staff-patient-added ul li > span { min-width: 0; overflow-wrap: anywhere; }
 .staff-share-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
 .staff-audit-events { list-style: none; margin: 12px 0 0; padding: 0; }
 .staff-audit-event p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }

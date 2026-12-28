@@ -48,4 +48,18 @@ describe('the chart’s read of the records the patient added', () => {
     const { staffApi } = await signedInStaffApi()
     await expect(staffApi.patientEntries('facility-a', PATIENT, null)).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND' })
   })
+
+  it('asks for the link of one file on a record, at the selected facility for direct care, and never twice from one answer', async () => {
+    const fetch = vi.fn().mockImplementation(() => Promise.resolve(reply({ url: 'https://storage.example.test/a.jpg?signature=x', expiresInSeconds: 60 })))
+    vi.stubGlobal('fetch', fetch)
+    const { staffApi } = await signedInStaffApi()
+    const FILE = 'c0000000-0000-4000-8000-000000000001'
+    await expect(Promise.all([1, 2].map(() => staffApi.patientEntryFile('facility-a', PATIENT, ENTRY.id, FILE)))).resolves.toHaveLength(2)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    const [url, options] = fetch.mock.calls[0]!
+    expect(new URL(String(url)).pathname).toBe(`/api/v1/ehr/patients/${PATIENT}/patient-entries/${ENTRY.id}/documents/${FILE}/download`)
+    const headers = new Headers(options.headers)
+    expect(headers.get('X-Facility-ID')).toBe('facility-a')
+    expect(headers.get('X-Purpose-Of-Use')).toBe('direct-care')
+  })
 })

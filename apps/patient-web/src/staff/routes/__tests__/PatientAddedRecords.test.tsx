@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { HidApiError } from '@hid/http'
 import { Clinical } from '../Clinical'
 import { PatientAddedRecords } from '../PatientAddedRecords'
+import { setStaffSessionReady } from '../../session'
 
 /**
  * "Added by the patient" on the chart (hid-system 0116): the records the patient added themselves, read-only, read as the
@@ -13,7 +14,7 @@ import { PatientAddedRecords } from '../PatientAddedRecords'
  */
 const fixture = vi.hoisted(() => ({ permissions: ['ehr.encounter.read', 'ehr.note.read'], purpose: 'direct-care',
   patient: { authorization: { decision: 'allow' }, patient: { patientId: 'patient-a', hid: 'HID-TEST', fullName: 'Test patient' } },
-  api: { lookupPatient: vi.fn(), encounters: vi.fn(), consentStatus: vi.fn(), importedRecords: vi.fn(), reportedHealthProfile: vi.fn(), patientEntries: vi.fn() },
+  api: { lookupPatient: vi.fn(), encounters: vi.fn(), consentStatus: vi.fn(), importedRecords: vi.fn(), reportedHealthProfile: vi.fn(), patientEntries: vi.fn(), patientEntryFile: vi.fn() },
 }))
 vi.mock('../../api', () => ({ staffApi: fixture.api,
   isAllowedPatientLookup: (value: { authorization: { decision: string } }) => value.authorization.decision === 'allow',
@@ -138,5 +139,123 @@ describe('Added by the patient, on the chart', () => {
     await screen.findByRole('heading', { name: 'Test patient' })
     await act(async () => {})
     expect(fixture.api.patientEntries).not.toHaveBeenCalled()
+  })
+})
+
+/** Photos and files on them (hid-system 0183): the clinician sees that they are there, and what can be opened. */
+describe('the files on a record the patient added', () => {
+  const file = (n: number, scanStatus: string, extra: object = {}) => ({ id: `f000000${n}-1111-4111-8111-111111111111`, fileName: `result-${n}.jpg`, mediaType: 'image/jpeg',
+    sizeBytes: 120000, status: 'available', scanStatus, createdAt: '2026-09-02T08:00:00.000Z', ...extra })
+  const URL_ = 'https://storage.example.test/result-1.jpg?signature=x'
+  const open = vi.fn()
+  beforeEach(() => {
+    setStaffSessionReady(true)
+    vi.stubGlobal('open', open)
+    fixture.api.patientEntries.mockResolvedValue({ items: [entry(9, { documents: [file(1, 'clean'), file(2, 'pending'), file(3, 'rejected')] }), entry(8)], nextBefore: null })
+    fixture.api.patientEntryFile.mockResolvedValue({ url: URL_, expiresInSeconds: 60 })
+  })
+  afterEach(() => { setStaffSessionReady(false); vi.unstubAllGlobals() })
+  const show = (props: object = {}) => render(<PatientAddedRecords facilityId="facility-a" patientId="patient-a" canOpenFiles {...props} />)
+  const rows = (card: HTMLElement) => [...card.querySelectorAll('ul ul > li')].map(row => row.textContent)
+
+  it('are listed under their record, each with what its safety check says, and labelled as the patient’s own', async () => {
+    show()
+    const card = await section()
+    const heading = within(card).getByRole('heading', { level: 4, name: 'Files the patient added' })
+    expect(heading.closest('li')?.querySelector('h3')?.textContent).toBe('Amoxicillin 900 mg')
+    // With the files too, as the one over the list can be out of sight by then.
+    expect(heading.nextElementSibling?.textContent).toBe(LABEL)
+    expect(rows(card)).toEqual(['result-1.jpgOpen result-1.jpg', 'result-2.jpgNot available yet. Its safety check hasn’t finished.',
+      'result-3.jpgThis file did not pass its safety check and can’t be opened.'])
+    expect(within(card).getAllByRole('button').map(item => item.textContent)).toEqual(['Open result-1.jpg'])
+    expect(fixture.api.patientEntryFile).not.toHaveBeenCalled()
+  })
+
+  it('open with a link asked for at each press, after access is checked again, in a tab of its own', async () => {
+    const verify = vi.fn().mockResolvedValue(undefined)
+    show({ verify })
+    const card = await section()
+    for (const times of [1, 2]) {
+      await act(async () => { fireEvent.click(within(card).getByRole('button', { name: 'Open result-1.jpg' })) })
+      expect(open).toHaveBeenCalledTimes(times)
+      expect(fixture.api.patientEntryFile).toHaveBeenCalledTimes(times)
+      expect(verify).toHaveBeenCalledTimes(times)
+    }
+    expect(fixture.api.patientEntryFile).toHaveBeenCalledWith('facility-a', 'patient-a', entry(9).id, file(1, 'clean').id, expect.any(AbortSignal))
+    expect(open).toHaveBeenCalledWith(URL_, '_blank', 'noopener,noreferrer')
+    expect(document.body.innerHTML).not.toContain('signature')
+  })
+
+  it('have no Open for someone who can’t open files, and still say that they are there', async () => {
+    show({ canOpenFiles: false })
+    const card = await section()
+    expect(rows(card)[0]).toBe('result-1.jpg')
+    expect(within(card).queryAllByRole('button')).toEqual([])
+  })
+
+  it('refused as it is opened (403): the names stay, without Open, and the focus isn’t lost', async () => {
+    fixture.api.patientEntryFile.mockRejectedValue(new HidApiError(403, 'Denied: membership m-0001', { code: 'PERMISSION_DENIED' }))
+    show()
+    const card = await section()
+    const press = within(card).getByRole('button', { name: 'Open result-1.jpg' })
+    press.focus()
+    await act(async () => { fireEvent.click(press) })
+    expect(rows(card)[0]).toMatch(/^result-1\.jpg/)
+    expect(within(card).queryAllByRole('button')).toEqual([])
+    expect(within(card).getByRole('alert').textContent).not.toMatch(/m-0001|permission/i)
+    expect(document.activeElement).toBe(within(card).getByRole('heading', { name: 'Amoxicillin 900 mg' }))
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [404, 'NOT_FOUND', 'This file is no longer available. The patient may have removed it.'],
+    [409, 'PATIENT_DOCUMENT_NOT_AVAILABLE', 'This file can’t be opened right now.'],
+  ] as const)('that can’t be opened any more (%s) are said to be so, and nothing opens', async (status, code, words) => {
+    fixture.api.patientEntryFile.mockRejectedValueOnce(new HidApiError(status, 'Identity’s own text', { code }))
+    show()
+    const card = await section()
+    await act(async () => { fireEvent.click(within(card).getByRole('button', { name: 'Open result-1.jpg' })) })
+    expect(within(card).getByRole('alert').textContent).toBe(`result-1.jpg: ${words}`)
+    expect(open).not.toHaveBeenCalled()
+    // Pressed again, what was said goes.
+    await act(async () => { fireEvent.click(within(card).getByRole('button', { name: 'Open result-1.jpg' })) })
+    expect(within(card).queryByRole('alert')).toBeNull()
+    expect(open).toHaveBeenCalledTimes(1)
+  })
+
+  it('never open a link that isn’t the storage’s own', async () => {
+    fixture.api.patientEntryFile.mockResolvedValue({ url: 'javascript:alert(1)', expiresInSeconds: 60 })
+    show()
+    const card = await section()
+    await act(async () => { fireEvent.click(within(card).getByRole('button', { name: 'Open result-1.jpg' })) })
+    expect(within(card).getByRole('alert')).toBeTruthy()
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it('answer after the chart was left: nothing opens', async () => {
+    let answer: (value: object) => void = () => {}
+    fixture.api.patientEntryFile.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    const page = show()
+    const card = await section()
+    await act(async () => { fireEvent.click(within(card).getByRole('button', { name: 'Open result-1.jpg' })) })
+    page.unmount()
+    await act(async () => { answer({ url: URL_, expiresInSeconds: 60 }) })
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it('are asked for once however often Open is pressed meanwhile', async () => {
+    fixture.api.patientEntryFile.mockReturnValue(new Promise(() => {}))
+    show()
+    const card = await section()
+    const press = within(card).getByRole('button', { name: 'Open result-1.jpg' })
+    await act(async () => { fireEvent.click(press); fireEvent.click(press) })
+    expect(fixture.api.patientEntryFile).toHaveBeenCalledTimes(1)
+    expect(press.getAttribute('aria-busy')).toBe('true')
+  })
+
+  it('on the chart: Open only with document reading', async () => {
+    fixture.permissions = ['ehr.encounter.read', 'ehr.note.read', 'ehr.document.read']
+    render(<MemoryRouter><Clinical /></MemoryRouter>)
+    expect(within(await section()).getByRole('button', { name: 'Open result-1.jpg' })).toBeTruthy()
   })
 })

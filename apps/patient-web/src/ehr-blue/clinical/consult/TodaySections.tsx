@@ -38,7 +38,8 @@ export function TodaySections({ chart }: { chart: Chart }) {
       {permissions.includes('ehr.note.read') ? <PatientReportedHealth key={`reported-health:${key}`} facilityId={facility.id} patientId={chart.patientId}
         read={fresh => readReportedHealth(chart.patient, facility.id, chart.patientId, { fresh })} /> : null}
       {/* hid-system 0116: the records the patient added themselves, read-only; 404 (main, or switched off) shows nothing. */}
-      {permissions.includes('ehr.note.read') ? <PatientAddedRecords key={`patient-added:${key}`} facilityId={facility.id} patientId={chart.patientId} /> : null}
+      {permissions.includes('ehr.note.read') ? <PatientAddedRecords key={`patient-added:${key}`} facilityId={facility.id} patientId={chart.patientId}
+        verify={chart.verify} canOpenFiles={permissions.includes('ehr.document.read')} /> : null}
       {permissions.includes('ehr.note.read') && importedRecordsEnabled() ? (
         <ImportedPatientHistory
           key={`imported-records:${key}`}

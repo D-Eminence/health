@@ -125,4 +125,14 @@ describe('the staff chart’s read of what the patient added', () => {
     expect(findEndpoint('ehr.patientEntries')?.note).toContain('X-Purpose-Of-Use: direct-care')
     expect(findEndpoint('ehr.patientEntries')?.note).toContain('{ items, more, nextBefore }')
   })
+
+  it('and the link to one file on them (0183) as a GET with ehr.note.read and ehr.document.read, for the same apps', () => {
+    const path = `/api/v1/ehr/patients/${patientId}/patient-entries/${patientId}/documents/${patientId}/download`
+    expect(findEndpoint('ehr.patientEntryFile')).toMatchObject({ service: 'ehr', status: 'proposed', methods: ['GET'], permissions: { GET: ['ehr.note.read', 'ehr.document.read'] } })
+    expect(assertRegisteredBrowserRequest('GET', path).name).toBe('ehr.patientEntryFile')
+    expect(() => assertRegisteredBrowserRequest('POST', path)).toThrow(BrowserRouteError)
+    for (const app of ['staff-web', 'ehr-web'] as const) expect(() => assertEndpointAllowed(app, 'ehr.patientEntryFile')).not.toThrow()
+    for (const app of ['patient-web', 'admin-web', 'public-web'] as const) expect(() => assertEndpointAllowed(app, 'ehr.patientEntryFile'), app).toThrow(BoundaryViolationError)
+    expect(findEndpoint('ehr.patientEntryFile')?.note).toContain('X-Purpose-Of-Use: direct-care')
+  })
 })

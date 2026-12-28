@@ -1133,6 +1133,12 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'read access at that facility. Optional ?before=. 200 { items, more, nextBefore }, the same items and pages as the patient\'s '
     + 'list, 50 at a time. 400 PURPOSE_OF_USE_REQUIRED, INVALID_CURSOR; 403 CONSENT_REQUIRED, PERMISSION_DENIED, '
     + 'FACILITY_ACCESS_DENIED, PATIENT_SCOPE_DENIED. Audited ehr.record.read, shown to the patient as a view.')),
+  // One file on such a record, opened by a clinician.
+  proposed(r('ehr.patientEntryFile','ehr','/api/v1/ehr/patients/:patientId/patient-entries/:entryId/documents/:documentId/download',G,false,one('GET','ehr.note.read','ehr.document.read'),
+    'hid-system 0183 (PR #381, feature/patient-files-0117); not served by hid-system main (404 NOT_FOUND, also while '
+    + 'PATIENT_ENTRY_FILES_ENABLED is off). Staff session with both codes, X-Facility-ID and X-Purpose-Of-Use: direct-care. '
+    + '200 { url, expiresInSeconds: 60 }: asked for at the click, opened and never kept. Only a file whose scanStatus is clean; '
+    + '409 PATIENT_DOCUMENT_NOT_AVAILABLE otherwise. Audited ehr.document.download, shown to the patient as a view.')),
   proposed(r('ehr.myImportedAttachment','ehr','/api/v1/ehr/me/imported-attachments/:fileId/download',G,false,undefined,
     `${NOT_ON_MAIN} Offered only when ehr.myRecords carries importedRecords, which main's does not.`)),
   proposed(r('ehr.importedRecords','ehr','/api/v1/ehr/patients/:patientId/imported-records',G,false,one('GET','ehr.note.read'),
