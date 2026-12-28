@@ -138,15 +138,37 @@ async function tooFull(cache) {
   return since >= 0 && since < RETRY_MS
 }
 
+/** The app's page the network last gave, for when a full phone has no room even to note it. */
+let given = ''
+
+/**
+ * When the first file of another release than the one kept (`copy`, whose page is `text`) was kept; Infinity when that isn't
+ * known. The worker before this one kept such files without noting that the release came: they are dated by those only its
+ * page names, kept since the one kept was last opened.
+ */
+async function firstOfAnother(cache, copy, text) {
+  const its = new Set(namedAssets(text))
+  const named = namedAssets(given || await keptText(cache, NEXT_PATH) || '').filter(path => !its.has(path))
+  const times = await Promise.all(named.map(async path => timeOf(await cache.match(path))))
+  return Math.min(...times.filter(at => at > timeOf(copy)))
+}
+
 /**
  * The phone is full: gives back all but the release kept, and keeps no more for now. What a phone types with no signal
- * needs that room more. Until Outreach has opened with the release kept, its files are those kept before another came.
+ * needs that room more. Until Outreach has opened with the release kept, its files are those kept before another came: before
+ * the first known to be that one's, else before the margin in which the worker before this one may have kept some of them.
  */
 async function giveBack(cache) {
   const copy = await cache.match(SHELL_PATH)
+  const text = copy ? await copy.text() : ''
   const listed = filesOf(copy)
-  const since = !copy || listed.length ? 0 : timeOf(await cache.match(NEXT_PATH)) || Date.now()
-  const its = new Set([...listed, ...(copy ? namedAssets(await copy.text()) : [])])
+  let since = 0
+  if (copy && !listed.length) {
+    const came = timeOf(await cache.match(NEXT_PATH)) || Date.now()
+    const first = await firstOfAnother(cache, copy, text)
+    since = first < came ? first : timeOf(copy) < came - PRUNE_MARGIN_MS ? came - PRUNE_MARGIN_MS : came
+  }
+  const its = new Set([...listed, ...namedAssets(text)])
   const noMore = () => cache.put(FULL_PATH, kept('', 'text/plain'))
   await cache.delete(NEXT_PATH)
   await noMore().catch(() => undefined)
@@ -228,6 +250,7 @@ function protectedPage(copy) {
 async function keepShell(response, fetchFiles) {
   const text = await shellText(response)
   if (!text) return
+  given = text
   const cache = await caches.open(SHELL_CACHE)
   const copy = await cache.match(SHELL_PATH)
   const guarded = protectedPage(copy)
@@ -260,7 +283,7 @@ function openedKept(cache, paths) {
     const files = new Set([...filesOf(copy), ...namedAssets(text), ...paths])
     if (filesOf(copy).length === 0) {
       // The first time: any kept before another release came is its own too.
-      const next = timeOf(await cache.match(NEXT_PATH)) || Infinity
+      const next = Math.min(timeOf(await cache.match(NEXT_PATH)) || Infinity, await firstOfAnother(cache, copy, text))
       for (const request of await cache.keys()) {
         if (pathOf(request) !== SHELL_PATH && timeOf(await cache.match(request)) < next) files.add(pathOf(request))
       }

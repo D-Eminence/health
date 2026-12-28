@@ -1059,6 +1059,91 @@ describe('who tested, who counselled and who agreed', () => {
     })
   })
 
+  describe('only a result chosen in this save takes the place of someone else’s: one kept here before, and added to, is stopped to be checked', () => {
+    const add = (what: string) => {
+      if (what !== 'a referral') tick(HIV, 'Post-test counselling given')
+      if (what !== 'a tick') write(/^Referred to/, 'Demo Clinic')
+      if (what === 'a tick, a referral and a name') write(/^Tested by/, 'Ada')
+    }
+    const WHAT = ['a tick', 'a referral', 'a tick, a referral and a name']
+    const theirsStays = async () => {
+      expect(health.row('hiv')).toMatchObject({ result: 'non_reactive', testerName: 'Other Tester' })
+      expect(says(sensitiveSavedOverText([HIV]))).toBe(false)
+      await phoneSends()
+      expect(health.row('hiv')).toMatchObject({ result: 'non_reactive', testerName: 'Other Tester' })
+    }
+
+    it.each(WHAT.flatMap(what => [[what, 'on the page still open'], [what, 'opened again with signal'], [what, 'opened again with no signal']]))('%s, %s', async (what, how) => {
+      const page = await open()
+      health.saves = ['never']
+      choose(HIV, 'reactive')
+      await save()
+      health.other('hiv', 'non_reactive')
+      if (how !== 'on the page still open') {
+        page.unmount()
+        health.signal = how === 'opened again with signal'
+        await open({ [HIV]: 'reactive' })
+        health.signal = true
+      }
+      add(what!)
+      await save()
+      await theirsStays()
+      // Theirs is not said to be replaced, and mine is not lost: it is here, with what was added, until it is checked.
+      expect((await store.list()).flatMap(entry => entry.tests)).toMatchObject([{ test: 'hiv', result: 'reactive', ...(what === 'a referral' ? {} : { posttestCounselled: true }), ...(what === 'a tick' ? {} : { referredTo: 'Demo Clinic' }) }])
+      expect(says(how === 'opened again with no signal' ? SENSITIVE_KEPT_CLASH_UNREAD : SENSITIVE_KEPT_CLASH)).toBe(true)
+      // Entered again once theirs was seen: chosen, so it goes.
+      await press('Show their results')
+      await waitFor(() => expect(box(HIV).value).toBe('non_reactive'))
+      choose(HIV, 'reactive')
+      await save()
+      expect(health.row('hiv')!.result).toBe('reactive')
+      expect(await store.list()).toEqual([])
+    })
+
+    it('a result chosen beside it goes, and only the one added to is stopped', async () => {
+      await open()
+      health.saves = ['never']
+      choose(HIV, 'reactive')
+      await save()
+      health.other('hiv', 'non_reactive')
+      health.other('syphilis', 'non_reactive')
+      tick(HIV, 'Post-test counselling given')
+      choose(SYPHILIS, 'reactive')
+      await save()
+      await theirsStays()
+      expect(health.row('syphilis')!.result).toBe('reactive')
+      expect(says(sensitiveSavedOverText([SYPHILIS]))).toBe(true)
+      expect(await kept()).toEqual(['hiv reactive'])
+    })
+
+    // Never saved anywhere, and still typed on the page: Save is this volunteer's choice of it, and says whose it replaced.
+    it.each(['the hospital site', 'a phone whose storage is full'])('one never saved, still typed on the page, is chosen in this save (%s)', async site => {
+      if (site === 'a phone whose storage is full') vi.spyOn(store, 'change').mockRejectedValue(new DOMException('x', 'QuotaExceededError'))
+      await (site === 'the hospital site' ? openOnHospital : open)()
+      health.saves = ['never']
+      choose(HIV, 'reactive')
+      await save()
+      expect(unsavedTestResults()).toBe(true)
+      health.other('hiv', 'non_reactive')
+      tick(HIV, 'Post-test counselling given')
+      await save()
+      expect(health.row('hiv')).toMatchObject({ result: 'reactive', posttestCounselled: true })
+      expect(says(sensitiveSavedOverText([HIV]))).toBe(true)
+    })
+
+    it.each(WHAT)('with nobody else’s there, it goes as it was typed (%s)', async what => {
+      await open()
+      health.saves = ['never']
+      choose(HIV, 'reactive')
+      await save()
+      add(what)
+      await save()
+      expect(health.row('hiv')).toMatchObject({ result: 'reactive', ...(what === 'a referral' ? {} : { posttestCounselled: true }), ...(what === 'a tick' ? {} : { referredTo: 'Demo Clinic' }) })
+      expect(await store.list()).toEqual([])
+      expect(unsavedTestResults()).toBe(false)
+    })
+  })
+
   it('the phone stopped a correction for a colleague’s result not read here yet: never said to be this volunteer’s own', async () => {
     await open()
     choose(HIV, 'reactive')

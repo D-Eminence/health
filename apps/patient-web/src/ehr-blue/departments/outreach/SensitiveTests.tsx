@@ -1242,11 +1242,15 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     const again = tests.length || back.length || names.rows.length ? [] : drawn.filter(code => { const why = stopOf(kept, code); return why && why !== 'clash' })
     const entered = [...draft.edited].filter(field => shared[field])
     // A tick, a referral or a name on the result Health ID was shown to hold (or on such a follow-up kept here): no result of its own.
-    const followUp = new Set<string>(results.filter(({ code, typed, copy }) => draft.tests[code]?.on?.result === typed.result && (!copy || kept?.base?.[code]?.result === copy.result)).map(({ code }) => code))
+    const addedTo = results.filter(({ code, typed }) => draft.tests[code]?.on?.result === typed.result)
+    const alone = ({ code, copy }: TypedResult) => copy !== undefined && kept?.base?.[code]?.result !== copy.result
+    const followUp = new Set<string>(addedTo.filter(one => !alone(one)).map(({ code }) => code))
+    // The same on a result kept here that Health ID was never shown to hold: this volunteer's own, chosen in an earlier save.
+    const earlier = new Set<string>(addedTo.filter(alone).map(({ code }) => code))
     // On a result Health ID was shown to hold: one this phone alone had, or put right after a send with no answer, is this volunteer's own.
     const adds = new Set<string>(results.filter(({ code, typed, copy }) => followUp.has(code) && (copy || draft.tests[code]?.seen?.result === typed.result) && !draft.tests[code]?.unanswered?.some(row => row.result !== typed.result)).map(({ code }) => code))
     const went: ReadonlySet<SharedField> = new Set([...used, ...names.used])
-    return { tests: [...tests, ...names.rows], went, nameOnly: new Set<string>(names.rows.map(({ test }) => test)), followUp, adds, errors, back, same, again, unused: entered.length > 0 && !entered.some(field => went.has(field)) }
+    return { tests: [...tests, ...names.rows], went, nameOnly: new Set<string>(names.rows.map(({ test }) => test)), followUp, earlier, adds, errors, back, same, again, unused: entered.length > 0 && !entered.some(field => went.has(field)) }
   }
   /** One result as typed, with what it is a follow-up of: the very result on screen when it was first touched, and no other. */
   function typedResult(code: OutreachSensitiveTestCode, { form: typed, on, seen, from }: Typed, copy: OutreachSensitiveTestInput | undefined): TypedResult {
@@ -1266,7 +1270,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     setFormError('')
     setNotice(null)
     setConflict(false)
-    const { tests: body, nameOnly, followUp, adds, errors, back, same, again, unused, went: used } = changesHere()
+    const { tests: body, nameOnly, followUp, earlier, adds, errors, back, same, again, unused, went: used } = changesHere()
     const first = fieldOrder(shown).find(field => errors[field])
     if (first) {
       const here = document.activeElement?.id === id(first)
@@ -1305,7 +1309,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       // Typed on the very version Health ID was last read to hold: sent on it at once. Anything else is read and judged first.
       const current = !read.offline && seen.length === body.length && seen.every(([test, row]) => sameTestResult(row, heldRow(saved, test)))
       const change: SensitiveSave = {
-        accountId: accountId ?? '', membershipId, facilityId, target, tests: body, nameOnly, followUp, adds, base: seen.length ? Object.fromEntries(seen) as SensitiveChange['base'] : null,
+        accountId: accountId ?? '', membershipId, facilityId, target, tests: body, nameOnly, followUp, earlier, adds, base: seen.length ? Object.fromEntries(seen) as SensitiveChange['base'] : null,
         copies: Object.fromEntries([...concerned].flatMap(code => { const copy = copyOf(code as OutreachSensitiveTestCode) ?? draft.tests[code as OutreachSensitiveTestCode]?.seen; return copy ? [[code, copy] as const] : [] })),
         baseVersion: current ? saved?.version ?? null : 'unknown', back, again: new Set(again), own: ours.current.filter(row => concerned.has(row.test)), ours: ours.current,
         // Health ID wasn't available when this was opened: asked again. With no signal, the phone sends it once there is.

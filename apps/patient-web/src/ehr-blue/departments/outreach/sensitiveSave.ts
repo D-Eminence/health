@@ -14,7 +14,7 @@ import {
  * 2. The save is written there first, with what is taken back in the same step, so nothing typed is lost whatever comes
  *    next. On Health ID Outreach's own site that is this phone's store; on the hospital EHR's site it is this page's
  *    memory only, and goes when the page is left.
- * 3. What is there is sent and judged by the queue's own rules (deliverSensitive). The one difference: a result just typed
+ * 3. What is there is sent and judged by the queue's own rules (deliverSensitive). The one difference: a result just chosen
  *    here goes over someone else's different result, and the page says so (the owner's decision of 17 Dec 2026). Who tested,
  *    counselled or agreed, entered alone for a result sent before, never puts that result back over another recorded since.
  * 4. A result typed here that Health ID refused comes back out, and is still on the page; the others go without it. One
@@ -29,6 +29,12 @@ export interface SensitiveSave extends Omit<SensitiveChange, 'entryId' | 'sendin
    * someone else's different one.
    */
   readonly followUp?: ReadonlySet<string>
+  /**
+   * Those of `tests` added to (a tick, a referral) whose result was chosen in an earlier save and is still to reach Health ID:
+   * this volunteer's own, so never dropped, but not chosen now. Where someone else has recorded another it is stopped, to be
+   * checked, as when the phone sends it.
+   */
+  readonly earlier?: ReadonlySet<string>
   /**
    * Those of `followUp` on a result Health ID was shown to hold, with nothing of this page's own unanswered there: like a
    * name alone, nothing of them is kept once someone else has recorded another. Any other is stopped, to be checked.
@@ -86,7 +92,7 @@ const CLAIM_TRIES = 24
 const CLAIM_WAIT_MS = 125
 
 /** Saves, sends and answers what it came to. Throws only when it can't be written at all: nothing was then changed or sent. */
-export async function saveSensitive(store: SensitiveStore, { send, known, ours = [], here = false, followUp: added, adds, ...change }: SensitiveSave): Promise<SensitiveSaved> {
+export async function saveSensitive(store: SensitiveStore, { send, known, ours = [], here = false, followUp: added, earlier, adds, ...change }: SensitiveSave): Promise<SensitiveSaved> {
   // What is kept now; as last known (`last`) where it can't be read just now, never said to be gone.
   const kept = async (last: PendingSensitiveTests | null) => {
     const now = await sensitiveKeptIn(store, change.accountId, change.facilityId, change.target)
@@ -112,7 +118,7 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
     })
     // Kept from another page since it was looked for: that one is claimed, not this.
     if (entry && entry.entryId !== entryId) { release?.(); release = await claim(entry.entryId) }
-    const typed = new Set<string>(change.tests.map(({ test }) => test).filter(test => !nameOnly?.has(test) && !followUp?.has(test)))
+    const typed = new Set<string>(change.tests.map(({ test }) => test).filter(test => !nameOnly?.has(test) && !followUp?.has(test) && !earlier?.has(test)))
     const passed = new Set<OutreachSensitiveTestCode>()
     let held: OutreachSensitiveTests | null | undefined
     let together = false

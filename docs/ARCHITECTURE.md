@@ -1355,7 +1355,8 @@ Outreach's own site and on the hospital EHR's: an installed app that cannot
 reach the network shows the browser's own offline page. On Outreach's site
 (outreach. in production and staging), the page registers `/sw.js` as it starts
 (`outreachShell.ts`, a chunk of its own), and the worker adds `/sw-outreach.js`,
-the offline app shell: a page opened is the network's own answer whenever it
+the offline app shell (a worker that can't load it is never put in place there:
+the one before stays, and the next opening tries again): a page opened is the network's own answer whenever it
 comes within 4 seconds (8 while a new release waits), else the app's page last
 kept; the build's
 content-hashed `/assets/` files are kept as they load and served from that copy.

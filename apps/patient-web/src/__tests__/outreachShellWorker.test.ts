@@ -445,6 +445,84 @@ describe('a new release', () => {
     expect(run.cache().paths()).toEqual([...A, FULL].sort())
   })
 
+  describe('on a nearly full phone, coming from the worker that noted neither a release\'s files nor another\'s coming', () => {
+    const OLD_LATER = '/assets/NoSignal-OldLat12.js'
+    /** What that worker left: the old release, a file of it loaded after its page was last opened, and `left` of the new one, kept a minute ago. */
+    async function fromLive(left: string[], roomFor: number) {
+      const run = worker({ '/provider/outreach': [html(shellHtml())] })
+      for (const path of OLD_FILES) await run.cache().put(path, from(3 * 24 * 60))
+      await run.cache().put('/provider/outreach', from(40, OLD, 'text/html'))
+      await run.cache().put(OLD_LATER, from(39))
+      for (const path of left) await run.cache().put(path, from(1))
+      run.cache().room = run.cache().entries.size + roomFor
+      await lifecycle(run, 'install')
+      run.network.mockImplementation(async (input: string | { url: string }) => (String(typeof input === 'string' ? input : input.url).endsWith(STYLE) ? css() : js()))
+      return run
+    }
+    const WHOLE = [...A, OLD_LATER, FULL].sort()
+
+    it.each([
+      ['its first script', [ENTRY, CHUNK], 1], ['its styles', [STYLE, CHUNK], 1],
+      ['its first script, with no room even to note that it came', [ENTRY, CHUNK], 0], ['its styles, with no room even to note that it came', [STYLE, CHUNK], 0],
+      ['only a small one, its first script and styles being too big', [CHUNK], 1], ['only a small one, with no room even to note that it came', [CHUNK], 0],
+    ])('gives back what was left of the new one too: %s', async (_, left, room) => {
+      const run = await fromLive(left, room)
+      await message(run, opened([ENTRY, STYLE, CHUNK]))
+      expect(run.cache().paths()).toEqual(WHOLE)
+      run.network.mockRejectedValue(new TypeError('Failed to fetch'))
+      expect(await withNoSignal(run)).toEqual({ page: OLD, whole: true })
+    })
+
+    it('the same once the old one has been opened again with no signal, and its files noted', async () => {
+      const run = await fromLive([ENTRY, CHUNK], 1)
+      await run.cache().delete(FULL)
+      run.cache().room = Infinity
+      for (const path of [ENTRY, CHUNK]) await run.cache().put(path, from(1))
+      await run.cache().put(NEXT, from(0, shellHtml(), 'text/html'))
+      await message(run, opened([...OLD_FILES, OLD_LATER]))
+      run.cache().room = run.cache().entries.size
+      await message(run, opened([ENTRY, STYLE, CHUNK]))
+      expect(run.cache().paths()).toEqual(WHOLE)
+    })
+
+    it('never loses what the old one loaded just before, where the new one\'s first file says when that came', async () => {
+      const run = await fromLive([], 1)
+      await run.cache().delete(FULL)
+      run.cache().room = Infinity
+      await run.cache().put('/assets/Export-OldExp12.js', from(3))
+      for (const path of [ENTRY, CHUNK]) await run.cache().put(path, from(1))
+      await run.cache().put(NEXT, from(0, shellHtml(), 'text/html'))
+      run.cache().room = run.cache().entries.size
+      await message(run, opened([ENTRY, STYLE, CHUNK]))
+      expect(run.cache().paths()).toEqual([...WHOLE, '/assets/Export-OldExp12.js'].sort())
+    })
+
+    it('a release opened for the first time in the last minutes keeps all of its files', async () => {
+      const run = await fromLive([], 1)
+      await run.cache().delete(FULL)
+      run.cache().room = Infinity
+      for (const path of [...OLD_FILES, OLD_LATER]) await run.cache().put(path, from(4))
+      await run.cache().put('/provider/outreach', from(5, OLD, 'text/html'))
+      await run.cache().put(NEXT, from(0, shellHtml(), 'text/html'))
+      run.cache().room = run.cache().entries.size
+      await message(run, opened([ENTRY, STYLE, CHUNK]))
+      expect(run.cache().paths()).toEqual(WHOLE)
+    })
+
+    it('never loses the old one\'s own files, though its page doesn\'t name one that the new one\'s page does', async () => {
+      const run = await fromLive([], 1)
+      await run.cache().delete(FULL)
+      run.cache().room = Infinity
+      // Long kept by the old release, which loads it later than the new one does.
+      await run.cache().put(STYLE, from(2 * 24 * 60))
+      await run.cache().put('/assets/Export-OldExp12.js', from(24 * 60))
+      await run.cache().put(NEXT, from(0, shellHtml(), 'text/html'))
+      run.cache().room = run.cache().entries.size
+      await message(run, opened([ENTRY, STYLE, CHUNK]))
+      expect(run.cache().paths()).toEqual([...WHOLE, STYLE, '/assets/Export-OldExp12.js'].sort())
+    })
+  })
+
   it('on a full phone, the release kept still keeps its own files in the room the other gave back', async () => {
     const run = await openedNew({})
     await run.cache().delete(NEXT)
