@@ -940,9 +940,17 @@ random tab id and an expiry of 60 seconds). A registration the list already hold
 is shown once, as its row. It is taken off the device when Health ID answers the
 form with a refusal the person corrects there. It is deleted as soon as Health
 ID takes it, when the person removes a refused one, when the account that saved
-it signs out on that browser, and after 14 days in any case: the staff app
-sweeps entries older than 14 days as it starts and on every session change,
-whatever page is open, and only opens the database where one already exists.
+it signs out on that browser, and after 14 days: as a session starts, whatever
+page is open, the staff app first sends what this account kept that is past its
+14 days, then clears what is left past them, and only opens the database where
+one already exists (`sweepOutreachQueue`). This account's own that can still be
+sent is cleared only once Health ID has answered about it, so nothing is cleared
+for want of signal; another account's past its 14 days is cleared, never sent.
+Nothing is sent or cleared on the sign-in page. What was cleared is said to its
+owner on the Outreach page until they have read it (a count of registrations and
+people by account id in localStorage, `noteCleared` in `tabMemory.ts`). A paused
+outreach group, or Outreach switched off for a time (423), is never a refusal:
+everything waits and goes once it is back on.
 Health readings are kept too, under the same rules (owner, 14 December 2026:
 "outreach. suppose to work 100% offline"): at an outreach group and at a
 hospital's outreach team, health
@@ -983,8 +991,8 @@ form's own send does what a round does: taken, its checks are rewritten to the
 case before it is removed; refused, it is removed and its checks stay. They are
 deleted once sent, when the account that saved them signs out on that browser
 (the sign-out question lists them, and names those that couldn't be sent), with
-their registration when it is removed, and after 14 days from when they were
-first kept; nothing about them is logged but fixed codes
+their registration when it is removed (its button says so), and after 14 days
+from when they were first kept, as the registrations are; nothing about them is logged but fixed codes
 (`OUTREACH_CHECKS_STORE_UNAVAILABLE`, `_READ_FAILED`, `_REMOVE_FAILED`,
 `_SWEEP_FAILED`), and no reading is ever put in an address, a log or
 telemetry. A case's checks last read are kept in the page's memory only (never
@@ -1065,10 +1073,13 @@ returns (owner, 17 December 2026: "the save on the device should be auto"; the
 DPO had approved "On the phone, they are kept only until sent, like the other
 checks"). They follow the health checks' queue design (`sensitiveQueue.ts`,
 sent by `offlineQueue.ts`'s rounds): IndexedDB, for the account and facility
-that saved them only, at most 14 days, removed once sent and on sign-out (the
-sign-out question counts them), sent with an Idempotency-Key and If-Match on
-the version they were typed on, checked test by test against someone else's
-save, and "Waiting to send" while they wait. They are kept in a database of
+that saved them only, at most 14 days (each result from the day it was typed, or
+last changed: one typed later for the same person has 14 days of its own),
+removed once sent and on sign-out (the sign-out question counts those waiting
+and those that need checking), sent with an Idempotency-Key and If-Match, on the
+version they were typed on only where this version of the site wrote it for that
+very body (else Health ID is read first), checked test by test against someone
+else's save, and "Waiting to send" while they wait. They are kept in a database of
 their own (`hid-outreach-offline-sensitive`; ESLint lifts `NO_INDEXED_DB` for
 `sensitiveQueue.ts` alone for it), never mixed into the health checks' or the
 registrations'. Beside a person's name (their card, a registration waiting on
@@ -1077,9 +1088,15 @@ clinical lead's final check of health#399: a count beside a name says they had
 an HIV or pregnancy test); the counted line "Sensitive results waiting to send:
 N" is only in the queue panel's list, which names nobody, and in the sign-out
 question; never which tests or their results. Kept results are checked test by
-test against someone else's save: only a test someone else recorded with
-another result or follow-up since needs checking (the same result under another
-tester's name is no clash; on the page it is not said to be replaced). Results are shown only
+test against someone else's save, by one rule for the page and the phone's own
+sending (`judgeResult`): only a test someone else recorded with another result
+since needs checking, and it stops alone. The same result recorded by two people
+is one result: both people's follow-up ticks are kept, two places they were
+referred to are joined, and the names typed here go on it only where they were
+typed here. A save is written on the phone before it is sent, so closing the app
+or the session ending during it loses nothing. With no signal, a registration
+Health ID holds says that its earlier results can't be shown, never "Not
+recorded". Results are shown only
 when a registration is opened, and only the account that typed them sees
 results kept on the phone again, on that registration. A registration still waiting on the phone can have results
 too: they are sent after it, and results saved again for it after this page sent
@@ -1220,7 +1237,8 @@ kept in that browser profile for up to 14 days; it is scoped to the account and
 facility that saved it (nobody else's session lists or sends it), but it is on
 the disk. Sign-in lands hospital staff in the EHR, not on Outreach, and only the
 Outreach page and the sign-out question say anything waits, so an unsent hospital
-registration can be swept after 14 days without anyone having seen it. The
+registration can be cleared after 14 days without anyone having seen it (its owner is told
+the next time they open Outreach on that browser). The
 hospital extension therefore needs the DPO's sign-off, as well as the owner's,
 before release, as the readings do. `NO_BROWSER_STORAGE` is lifted for exactly one more file,
 `apps/patient-web/src/ehr-blue/departments/outreach/tabMemory.ts` (the owner's
@@ -1235,8 +1253,9 @@ was last changed), a Health ID being made with an email code (that a code was se
 when, the email typed and the Idempotency-Key in use, never the code), a claim code
 just made with no email or phone, for 15 minutes, so the slip can still print it
 after an accidental reload (the screen does not show it again), the outreach group
-this tab last chose, and the tab's own random id. Its only localStorage value is
-the send lock above. This is a reviewed exception for field work with patchy
+this tab last chose, and the tab's own random id. Its only localStorage values are
+the send lock above and, until its owner has read it, how many registrations and
+people's results were cleared past their 14 days (counts by account id, nothing of a person). This is a reviewed exception for field work with patchy
 networks; it needs the owner's sign-off before release.
 Outreach with no signal (owner, 13 November 2026): on Health ID
 Outreach's own site, for an outreach group's members, and (owner, 14 December

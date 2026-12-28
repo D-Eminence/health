@@ -23,7 +23,7 @@ import { OutreachNumbers, useOutreachTotals, type OutreachTotals } from './outre
 import { GetHealthIdNow } from './GetHealthIdNow'
 import { OutreachExport } from './OutreachExport'
 import { ContinueRegistration, OutreachNew, type CaseAttempt, type OutreachDeviceQueue, type OutreachGroupForm } from './OutreachNew'
-import { isOrganiser, isOutreachGroup, keptChecksProps, OutreachGroupBanner, OutreachQueuePanel, OutreachTeam, queuedText, queueSyncText } from './outreachGroup'
+import { isOrganiser, isOutreachGroup, keptChecksProps, OutreachClearedNote, OutreachGroupBanner, OutreachQueuePanel, OutreachTeam, queuedText, queueSyncText } from './outreachGroup'
 import { checksSendable, claimSend, noConnection, useOutreachQueue, type PendingHealthChecks, type PendingRegistration, type QueueSyncResult } from './offlineQueue'
 import type { PendingSensitiveTests } from './sensitiveQueue'
 import { checksMovedText, KeptHealthChecksPage, leaveHealthChecks, PendingHealthChecksPage, sensitiveKeptOnThisSite, sensitiveOfferedFor } from './HealthChecks'
@@ -44,8 +44,9 @@ const PAGE_SIZE = 50
 const CAMPAIGN_CLOCK_MS = 60_000
 
 /** What is kept on this device as the page lists it, each with its state: what a note about a round was said of. */
-const queueShape = (entries: readonly PendingRegistration[], checks: readonly PendingHealthChecks[]) =>
-  [...entries.map(entry => `${entry.localCommandId}:${entry.state}`), ...checks.map(entry => `${entry.entryId}:${entry.state}`)].join(' ')
+const queueShape = (entries: readonly PendingRegistration[], checks: readonly PendingHealthChecks[], sensitive: readonly PendingSensitiveTests[]) =>
+  [...entries.map(entry => `${entry.localCommandId}:${entry.state}`), ...checks.map(entry => `${entry.entryId}:${entry.state}`),
+    ...sensitive.map(entry => `${entry.entryId}:${entry.state}:${entry.tests.length}`)].join(' ')
 
 /**
  * Renders the page again every minute, and as it is shown again, while `enabled`: whether a campaign is open now is
@@ -418,9 +419,9 @@ export function Outreach() {
   // refused), its counts no longer hold and it goes. Also cleared as the next registration is sent.
   const [sendNote, setSendNote] = useState<{ facilityId: string; result: QueueSyncResult } | null>(null)
   const sendDone = sendNote ? sendNote.result.waiting === 0 && sendNote.result.refused === 0
-    && sendNote.result.checksWaiting === 0 && sendNote.result.checksNotSent === 0 : false
+    && sendNote.result.checksWaiting === 0 && sendNote.result.checksNotSent === 0 && sendNote.result.sensitiveWaiting === 0 && sendNote.result.sensitiveNotSent === 0 : false
   const sendShown = sendNote !== null && sendNote.facilityId === facilityId
-    && queueShape(sendNote.result.left, sendNote.result.checksLeft) === queueShape(queue.entries, queue.checks)
+    && queueShape(sendNote.result.left, sendNote.result.checksLeft, sendNote.result.sensitiveLeft) === queueShape(queue.entries, queue.checks, queue.sensitive)
   // Health checks can be recorded for a registration still on this device where Outreach takes them (outreachServed.ts).
   const addChecks = canWrite && healthChecksServed
     ? (entry: Pick<PendingRegistration, 'localCommandId' | 'temporaryPatientId' | 'input'>) => open({ kind: 'checks', localCommandId: entry.localCommandId,
@@ -544,7 +545,7 @@ export function Outreach() {
     content = <OutreachFollowUpsPage list={followUps} campaigns={mine} onBack={() => back('outreach-follow-ups-open')}
       onOpen={(item, returnFocus) => open({ kind: 'followUp', item }, undefined, returnFocus)} />
   } else if (view.kind === 'followUp' && canReadSensitive) {
-    content = <OutreachFollowUpPerson key={view.item.caseId} facilityId={facilityId} accountId={actorId} item={view.item} campaign={campaignOf(view.item.campaignId ?? undefined)}
+    content = <OutreachFollowUpPerson key={view.item.caseId} facilityId={facilityId} accountId={actorId} membershipId={membershipId} item={view.item} campaign={campaignOf(view.item.campaignId ?? undefined)}
       canWrite={permissions.includes('outreach.sensitive-test.write')} keepOnDevice={keepsOnDevice && sensitiveKeptOnThisSite()}
       sex={cases.value?.find(item => item.id === view.item.caseId)?.sex}
       onStanding={standing => followUps.settle(view.item, standing)} onNotAllowed={followUps.refuse} onBack={() => back()} leaveRef={leaveRef} />
@@ -579,6 +580,7 @@ export function Outreach() {
         refreshMembers={refreshMembers} group={group} campaignOf={campaignOf} onNew={() => open({ kind: 'new' })}
         top={keepsOnDevice ? <>
           {group ? <OutreachGroupBanner status={organiserStatus} /> : null}
+          <OutreachClearedNote cleared={queue.cleared} onRead={queue.dismissCleared} />
           {/* A New registration left with "Keep it for later" (or kept for a reload at an outreach group): the way back to it. */}
           {canWrite ? <ContinueRegistration accountId={actorId} facilityId={facilityId} where={groupForm ? 'tab' : 'memory'}
             onContinue={() => open({ kind: 'new', resume: true })} /> : null}
@@ -592,7 +594,7 @@ export function Outreach() {
           {movedShown ? <Alert intent="success" title="Health checks moved">{movedNote.text}</Alert> : null}
           {sendShown && sendNote ? (
             <Alert intent={sendDone ? 'success' : 'warning'}
-              title={sendNote.result.sent > 0 ? (sendDone ? 'Sent' : 'Not all sent') : (sendDone ? 'Nothing to send' : 'Not sent yet')}>
+              title={sendNote.result.sent + sendNote.result.checksSent + sendNote.result.sensitiveSent > 0 ? (sendDone ? 'Sent' : 'Not all sent') : (sendDone ? 'Nothing to send' : 'Not sent yet')}>
               {queueSyncText(sendNote.result)}
             </Alert>
           ) : null}

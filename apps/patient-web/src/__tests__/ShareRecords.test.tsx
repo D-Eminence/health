@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router-dom'
 import type { AccessHistory, PatientNotification } from '../api'
-import type { ShareInvitation, ShareProvider } from '../shareRecords'
+import { inviteEmailProblem, type ShareInvitation, type ShareProvider } from '../shareRecords'
 import { ShareRecords } from '../routes/ShareRecords'
 import { AccessPage } from '../routes/Portal'
 import { NOTIFICATION_SUBJECTS, notificationTitle } from '../routes/notificationTitles'
@@ -330,6 +330,32 @@ describe('inviting a provider by email', () => {
     expect(screen.getAllByRole('alert').map(item => item.textContent))
       .toEqual(['Enter their name using letters, spaces, apostrophes, dots or hyphens.'])
     expect(sent.some(item => item.method === 'POST')).toBe(false)
+  })
+
+  it('says a well-formed address Identity refuses as one this account may not invite, at the field, never as a format error', async () => {
+    // QA inventory, class A: hid-system 0123 G4q answers 400 SHARE_INVITATION_EMAIL_INVALID for an address outside its rule.
+    sharePage((path, method) => path === INVITATIONS && method === 'POST'
+      ? problem(400, 'SHARE_INVITATION_EMAIL_INVALID', 'Enter a valid email address.')
+      : problem(404, 'NOT_FOUND', path))
+    await press(await screen.findByRole('button', { name: 'Can’t find them? Invite them by email' }))
+    type('Their email address', 'dr.new@example.com')
+    await press(screen.getByRole('button', { name: 'Send invitation' }))
+    const email = screen.getByLabelText('Their email address')
+    await waitFor(() => expect(email.getAttribute('aria-invalid')).toBe('true'))
+    expect(screen.getByText('This email address can’t be sent a share invitation from this account. Use a different address.'))
+      .toBeTruthy()
+    expect(screen.queryByText(/Enter a valid email address/)).toBeNull()
+  })
+
+  it('refuses as a format error, before sending, what Identity refuses for its format at the edges', () => {
+    expect(inviteEmailProblem('dr.new@example.com')).toBeNull()
+    // A C1 control character (Identity's \p{Cc}), and 254 counted after lower-casing (İ becomes two characters).
+    expect(inviteEmailProblem('dr.new\u0085@example.com')).toBe('Enter a valid email address.')
+    const local = 'İ'.repeat(120)
+    const atEdge = `${local}@${'a'.repeat(254 - local.length - 1 - 4)}.com`
+    expect(atEdge.length).toBe(254)
+    expect(inviteEmailProblem(atEdge)).toBe('Enter a valid email address.')
+    expect(inviteEmailProblem(`${'a'.repeat(120)}@${'a'.repeat(254 - 120 - 1 - 4)}.com`)).toBeNull()
   })
 
   it('shows the backend\'s words for an invitation already open, with focus on them', async () => {

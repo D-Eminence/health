@@ -566,7 +566,7 @@ describe('Sensitive tests', () => {
     result('Hepatitis B rapid test (HBsAg)', 'non_reactive')
     await press(saveResults())
     // It was never saved, so nobody is said to be on a list; what was typed stays to be copied.
-    expect(within(region()).getByText(testOffText('Syphilis rapid test', false))).toBeTruthy()
+    expect(within(region()).getByText(testOffText('Syphilis rapid test'))).toBeTruthy()
     expect(resultBox('Syphilis rapid test').value).toBe('reactive')
     // The others were saved with the same press.
     expect(sentTests(1)).toEqual(['hbsag'])

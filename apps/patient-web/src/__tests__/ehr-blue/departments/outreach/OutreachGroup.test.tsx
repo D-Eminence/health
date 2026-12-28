@@ -8,7 +8,8 @@ import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreac
 import { CHECKS_ORPHANED, formOfInput, keptForm } from '../../../../ehr-blue/departments/outreach/screening'
 import { CHECKS_MOVE_LATER, CHECKS_REGISTRATION_REFUSED, checksMovedText } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { CHECKS_NOT_SENT_REFUSED, openFromListText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
-import { queueSyncText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
+import { clearedFor, noteCleared } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { clearedText, queueSyncText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
 
 /*
  * An outreach group's own Outreach (open sign-up on outreach., owner decisions of 11 November 2026): no Health ID check
@@ -156,6 +157,20 @@ describe('Your team', () => {
     await press(within(team).getByRole('button', { name: 'Send invitation' }))
     expect((await within(team).findByRole('alert')).textContent).toBe('This person already has an invitation waiting.')
     await waitFor(() => expect(api.outreachInvitations).toHaveBeenCalledTimes(2))
+  })
+
+  it('says an invitation refused on sending (400 OUTREACH_INVITATION_INVALID) in the send step’s words, not the link’s', async () => {
+    // QA inventory, class A: the same code means a link that is not right when a helper accepts; here nothing was sent.
+    api.createOutreachInvitation.mockRejectedValue(new HidApiError(400, 'x', { code: 'OUTREACH_INVITATION_INVALID' }))
+    renderDept(<Outreach />)
+    const team = await screen.findByRole('region', { name: 'Your team' })
+    await within(team).findByText('Bisi Adeyemi')
+    fireEvent.change(within(team).getByRole('textbox', { name: /Their name/ }), { target: { value: 'Tayo Ojo' } })
+    fireEvent.change(within(team).getByRole('textbox', { name: /Their email/ }), { target: { value: 'tayo@example.test' } })
+    await press(within(team).getByRole('button', { name: 'Send invitation' }))
+    expect((await within(team).findByRole('alert')).textContent)
+      .toBe('This invitation can’t be sent to that address. Check their name and email, or invite a different email.')
+    expect(within(team).queryByText(/invitation link is not right/)).toBeNull()
   })
 
   it('says nothing about campaigns until a helper has joined', async () => {
@@ -546,14 +561,38 @@ describe('the offline queue', () => {
       accountId: 'staff-demo-1', facilityId: GROUP_ID, savedAt: new Date().toISOString(), state: 'waiting',
       input: { campaignId: 'campaign-1', fullName: 'Ibrahim Musa', sex: 'male', ageYears: 61 } })
     setOutreachQueueStore(store)
-    api.createOutreachCase.mockRejectedValue(new HidApiError(423, 'x', { code: 'OUTREACH_ORGANISER_SUSPENDED' }))
+    api.createOutreachCase.mockRejectedValue(new HidApiError(409, 'x', { code: 'OUTREACH_CAMPAIGN_NOT_ACCEPTING_REGISTRATIONS' }))
     renderDept(<Outreach />)
     const queue = await screen.findByRole('region', { name: 'Saved on this device' })
     expect(await within(queue).findByText('Not accepted')).toBeTruthy()
-    expect(within(queue).getByText(/This outreach group has been paused by Health ID/)).toBeTruthy()
+    expect(within(queue).getByRole('alert').textContent).toBeTruthy()
     await press(within(queue).getByRole('button', { name: 'Remove from this device' }))
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Saved on this device' })).toBeNull())
     expect(await store.list()).toEqual([])
+  })
+
+  it('keeps a registration waiting while the outreach group is paused (423), and says so', async () => {
+    const store = memoryQueueStore()
+    await store.put({ localCommandId: 'c0000000-0000-4000-8000-000000000001', temporaryPatientId: 'tmp_c0000000-0000-4000-8000-000000000001',
+      accountId: 'staff-demo-1', facilityId: GROUP_ID, savedAt: new Date().toISOString(), state: 'waiting',
+      input: { campaignId: 'campaign-1', fullName: 'Ibrahim Musa', sex: 'male', ageYears: 61 } })
+    setOutreachQueueStore(store)
+    api.createOutreachCase.mockRejectedValue(new HidApiError(423, 'x', { code: 'OUTREACH_ORGANISER_SUSPENDED' }))
+    renderDept(<Outreach />)
+    const queue = await screen.findByRole('region', { name: 'Saved on this device' })
+    expect(await within(queue).findByText('Waiting to send')).toBeTruthy()
+    await press(within(queue).getByRole('button', { name: 'Send now' }))
+    expect(await screen.findByText(/1 registration couldn’t be sent yet because Outreach is paused right now\. It stays on this device and will be tried again\./)).toBeTruthy()
+    expect((await store.list()).map(entry => entry.state)).toEqual(['waiting'])
+  })
+
+  it('says what was cleared from this device past its 14 days, until it is read', async () => {
+    noteCleared('staff-demo-1', 'sensitive')
+    renderDept(<Outreach />)
+    expect(await screen.findByText(clearedText({ registrations: 0, checks: 0, sensitive: 1 }))).toBeTruthy()
+    await press(screen.getByRole('button', { name: 'OK, I’ve read this' }))
+    expect(screen.queryByText('Removed from this device')).toBeNull()
+    expect(clearedFor('staff-demo-1')).toBeNull()
   })
 
   it('keeps a registration waiting when the session has ended (401), and sends it once signed in again', async () => {

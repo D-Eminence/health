@@ -3314,14 +3314,18 @@ given it, counselled or referred. This list keeps such a result from being forgo
 
 ## 2026-12-28: Outreach: results kept on a phone are judged and sent test by test
 
-Branch `feature/outreach-kept-results`. Website only, against the backend live today. For the sensitive tests of a health check, on Health ID Outreach and on the hospital website (`sensitiveQueue.ts`, `sensitiveSave.ts`, `SensitiveTests.tsx`, `HealthChecks.tsx`).
+Branch `feature/outreach-kept-results`. Website only, against the backend live today. For the sensitive tests of a health check, on Health ID Outreach and on the hospital website (`sensitiveQueue.ts`, `sensitiveSave.ts`, `SensitiveTests.tsx`, `HealthChecks.tsx`), and for how long everything Outreach keeps on a device stays there (`offlineQueue.ts`, `outreachGroup.tsx`, `tabMemory.ts`, `staff/App.tsx`).
 
-- **One way to save.** The page and the phone's own sending use the same rule to decide whether a result can go: it is there already, it is free to go, or someone else has recorded another one. They never send the same results at the same time.
+- **One way to save.** The page and the phone's own sending use the same rule to decide whether a result can go: it is there already, it is free to go, or someone else has recorded another one. They never send the same results at the same time. A save is written on the phone before it is sent, so closing the app, or the session ending, during it loses nothing.
 - **Someone else's result.** A save made on the page keeps this volunteer's result and says it replaced theirs. A save the phone sends later never goes over someone else's different result: it is stopped, and the page asks for it to be checked.
+- **Two people, one result.** When both recorded the same result, both keep what they ticked and typed; two places they were referred to are joined.
 - **Each test on its own.** A test that is stopped, refused or switched off stops alone and is named; the others are sent. An entry kept by the website before this one is read the same way.
 - **Put right means put right.** A kept result set back before it is sent comes off the phone. If it may have reached Health ID already, it is corrected there, or the page says what Health ID holds.
-- **Names and agreement stay with their test.** Who tested, who counselled and who agreed are never taken from one test to another, and saving a result again without them never blanks what is saved.
+- **Names and agreement stay with their test.** Who tested, who counselled and who agreed are never taken from one test to another, and saving a result again without them never blanks what is saved. A name corrected goes on the results that showed the old one, and the page says so when it went on none.
+- **14 days for each result**, from the day it was typed or last changed. As a session starts, what is past its 14 days is sent first; it is cleared only once Health ID has answered, and its owner is told how many were, until they have read it. Registrations and health checks follow the same rule.
+- **A paused group, or Outreach switched off for a time** (423): registrations, health checks and results wait, and go once it is back on.
+- **Opened with no signal**, a registration Health ID holds says that its earlier results can't be shown, never "Not recorded".
+- **"Send now", the sign-out question and leaving the page** count these results; those that need checking are said apart; leaving with typed, unsaved results asks first. Removing a registration that wasn't accepted says that its results go too.
 - **Typing is kept** when the phone sends an earlier save, or Health ID answers late, at the same moment.
-- **Plain, true notices.** The page says what was saved, what waits, what was stopped and why, and never says a result will be sent when it won't.
 - **Nothing left empty stops a save**, as before.
-- **Tests.** `SensitiveSaving.test.tsx` plays each case through the page against a stand-in that keeps results by the backend's rules; `sensitiveQueue.test.ts` and `HealthChecksAdded.test.tsx` cover the rest. Fictional data only.
+- **Tests.** `SensitiveSaving.test.tsx` plays each case through the page against a stand-in that keeps results by the backend's rules; `keptOnPhone.test.tsx` covers the 14 days, a paused group and what the version before this one kept; `sensitiveQueue.test.ts`, `OfflineOutreach.test.tsx` and `HealthChecksAdded.test.tsx` cover the rest. Fictional data only.

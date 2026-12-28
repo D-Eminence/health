@@ -9,15 +9,15 @@ import {
 } from '../../../../ehr-blue/departments/outreach/OutreachFollowUps'
 import {
   FOLLOW_UP_CLASH, FOLLOW_UP_DONE, FOLLOW_UP_KEPT_CLASH, FOLLOW_UP_NEEDS_SIGNAL, FOLLOW_UP_NOTHING_LEFT, FOLLOW_UP_OTHERS_NOT_SENT, FOLLOW_UP_OTHERS_WAITING,
-  FOLLOW_UP_NOT_SENT, FOLLOW_UP_PART_SAVED, FOLLOW_UP_UNDONE, resultChangedText, savedTogetherText, theirReferralText,
+  FOLLOW_UP_NOT_SENT, FOLLOW_UP_PART_SAVED, FOLLOW_UP_PAUSED, FOLLOW_UP_UNDONE, resultChangedText, savedTogetherText, theirReferralText,
 } from '../../../../ehr-blue/departments/outreach/FollowUpTests'
 import {
-  FOLLOW_UP_OFF, SENSITIVE_HINTS, SENSITIVE_KEPT, SENSITIVE_NOT_OPENED, SENSITIVE_SENT, SENSITIVE_UNCHANGED, testOffText,
+  FOLLOW_UP_OFF, FOLLOW_UP_STAYS, SENSITIVE_HINTS, SENSITIVE_KEPT, SENSITIVE_NOT_OPENED, SENSITIVE_SENT, SENSITIVE_UNCHANGED, testOffText,
 } from '../../../../ehr-blue/departments/outreach/SensitiveTests'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
 import { memoryChecksStore, memoryQueueStore, sendSensitiveNow, setOutreachChecksStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import {
-  memorySensitiveStore, SENSITIVE_NOT_FOUND, SENSITIVE_PAUSED, SENSITIVE_REDACTED, sensitiveChanged, sensitiveInputOf, setOutreachSensitiveStore, type PendingSensitiveTests, type SensitiveStore,
+  memorySensitiveStore, SENSITIVE_NOT_FOUND, SENSITIVE_REDACTED, sensitiveChanged, sensitiveInputOf, setOutreachSensitiveStore, type PendingSensitiveTests, type SensitiveStore,
 } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { listenForReports } from '../../../reports'
 
@@ -467,7 +467,7 @@ describe('a person opened from the list', () => {
       act(() => { fireEvent.click(block(name).getByRole('checkbox', { name: 'Post-test counselling given' })) })
     }
     await save()
-    expect(within(region()).getByText(testOffText('HIV rapid test', true))).toBeTruthy()
+    expect(within(region()).getByText(`${testOffText('HIV rapid test')} ${FOLLOW_UP_STAYS}`)).toBeTruthy()
     // What was typed for it is still there to copy; the other was saved with the same press.
     expect((block('HIV rapid test').getByRole('checkbox', { name: 'Post-test counselling given' }) as HTMLInputElement).checked).toBe(true)
     expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(2)
@@ -477,7 +477,7 @@ describe('a person opened from the list', () => {
     expect(within(region()).getByText(FOLLOW_UP_PART_SAVED)).toBeTruthy()
     // It is never sent again from here.
     await save()
-    expect(within(region()).getByText(testOffText('HIV rapid test', true))).toBeTruthy()
+    expect(within(region()).getByText(`${testOffText('HIV rapid test')} ${FOLLOW_UP_STAYS}`)).toBeTruthy()
     expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(2)
   })
 
@@ -487,8 +487,8 @@ describe('a person opened from the list', () => {
     await waitFor(() => expect(within(region()).getByRole('group', { name: 'Syphilis rapid test' })).toBeTruthy())
     tick('Post-test counselling given')
     await save()
-    expect(within(region()).getByText(SENSITIVE_PAUSED)).toBeTruthy()
-    expect(SENSITIVE_PAUSED).toMatch(/Keep it on paper.*stays on the “Follow-up needed” list/)
+    expect(within(region()).getByText(FOLLOW_UP_PAUSED)).toBeTruthy()
+    expect(FOLLOW_UP_PAUSED).toMatch(/Keep it on paper\. They stay on the “Follow-up needed” list/)
   })
 
   it('says nothing is left when someone else recorded it meanwhile, and takes them off the list', async () => {
@@ -871,7 +871,7 @@ describe('a person opened from the list', () => {
       expect(await store.list()).toEqual([])
     })
 
-    it('never puts a kept referral back over one corrected after it was checked', async () => {
+    it('a kept referral never takes the place of one someone else added since: both are kept', async () => {
       const outreach = outreachHolding(row('syphilis', { resultGivenInPerson: true, posttestCounselled: true }))
       await opened()
       refer('Our clinic')
@@ -880,11 +880,10 @@ describe('a person opened from the list', () => {
       outreach.colleague('syphilis', { referredTo: 'Right clinic' })
       outreach.lose(null)
       await phoneSends()
-      // Stopped: said on this page, with theirs, and no longer said to be sent by itself.
-      await waitFor(() => expect(within(region()).getByText(FOLLOW_UP_KEPT_CLASH)).toBeTruthy())
-      expect(within(region()).queryByText(SENSITIVE_KEPT)).toBeNull()
-      expect(within(region()).getByText(theirReferralText('Right clinic'))).toBeTruthy()
-      expect(outreach.holds('syphilis').referredTo).toBe('Right clinic')
+      expect(outreach.holds('syphilis').referredTo).toBe('Right clinic; Our clinic')
+      expect(await store.list()).toEqual([])
+      await waitFor(() => expect(within(region()).queryByText(SENSITIVE_KEPT)).toBeNull())
+      expect(within(region()).queryByText(FOLLOW_UP_KEPT_CLASH)).toBeNull()
     })
 
     it('keeps what was last sent, on what was last read, when the signal goes after someone else’s save', async () => {

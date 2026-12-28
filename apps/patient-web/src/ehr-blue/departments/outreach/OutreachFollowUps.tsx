@@ -326,9 +326,10 @@ export function OutreachFollowUpsPage({ list, campaigns, onOpen, onBack }: {
  * One person opened from the list: who they are and how to reach them, and the follow-up still to be recorded. Opened by
  * their registration's id, so it works for anyone on the list, not only the registrations loaded on Outreach's page.
  */
-export function OutreachFollowUpPerson({ facilityId, accountId, item, sex, campaign, canWrite, keepOnDevice, onStanding, onNotAllowed, onBack, leaveRef }: {
+export function OutreachFollowUpPerson({ facilityId, accountId, membershipId, item, sex, campaign, canWrite, keepOnDevice, onStanding, onNotAllowed, onBack, leaveRef }: {
   readonly facilityId: string
   readonly accountId?: string
+  readonly membershipId?: string | undefined
   /** The person as the list answered them. */
   readonly item: OutreachFollowUp
   /** As registered, when Outreach's page holds their registration: the list doesn't say it. */
@@ -377,7 +378,7 @@ export function OutreachFollowUpPerson({ facilityId, accountId, item, sex, campa
             { label: 'Waiting since', value: dateText(item.waitingSince) },
           ]} /></div>
         </Card>
-        <FollowUpTests facilityId={facilityId} caseId={item.caseId} sex={sex} ageYears={item.ageYears ?? undefined} canWrite={canWrite} accountId={accountId}
+        <FollowUpTests facilityId={facilityId} caseId={item.caseId} sex={sex} ageYears={item.ageYears ?? undefined} canWrite={canWrite} accountId={accountId} membershipId={membershipId}
           keepOnDevice={keepOnDevice} onStanding={onStanding} onUnsaved={setUnsaved}
           onGone={text => { goFrom(FOLLOW_UP_GONE, text); onStanding({ needed: false, missing: [] }) }}
           onNotAllowed={() => { goFrom(FOLLOW_UP_NOT_ALLOWED, SENSITIVE_NOT_OPENED); onNotAllowed() }} />

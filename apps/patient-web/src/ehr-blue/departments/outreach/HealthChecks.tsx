@@ -22,7 +22,7 @@ import {
 } from './offlineQueue'
 import { checksClashText } from './outreachGroup'
 import { FINDING_TEXT, type CheckFinding } from './clinicalLines'
-import { onForgetOutreachTab, readTab, unsavedHealthChecks, writeTab } from './tabMemory'
+import { onForgetOutreachTab, readTab, unsavedHealthChecks, unsavedSensitiveTests, writeTab } from './tabMemory'
 import { noteScreeningOffers, outreachServed } from './outreachServed'
 import { SensitiveTests, SENSITIVE_TEST_CODES, useSensitiveKept } from './SensitiveTests'
 import { offlineShellSite } from '../../../productHostname'
@@ -312,9 +312,10 @@ function Group({ id, title, children, warnings }: { readonly id: string; readonl
 // (staff/App.tsx) reads it too, and still exported from here for the case view's Back.
 export { unsavedHealthChecks }
 
-/** Asks before leaving health checks that aren't saved; true when it is fine to leave. */
+/** Asks before leaving health checks or sensitive results that aren't saved; true when it is fine to leave. */
 export function leaveHealthChecks(): boolean {
-  return !unsavedHealthChecks.current || window.confirm('You have health checks that aren’t saved. Leave anyway?')
+  if (!unsavedHealthChecks.current && !unsavedSensitiveTests.current) return true
+  return window.confirm(unsavedHealthChecks.current ? 'You have health checks that aren’t saved. Leave anyway?' : 'You have results that aren’t saved. Leave anyway?')
 }
 
 /** A registration still waiting on this device, whose health checks are recorded before it is sent. */
@@ -431,7 +432,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     setCentre(null)
   }, [centre])
   // Kept for this tab, by account, facility and registration: what was typed and not saved survives a reload.
-  const { actorId, permissions } = useDeptAccess()
+  const { actorId, membershipId, permissions } = useDeptAccess()
   const account = accountId ?? actorId
   const keeps = keepOffline && Boolean(account) && canWrite
   /** The sensitive tests known without a read: "No signal" mode's facts, else this session's last read here (Outreach's own site only); undefined for neither. */
@@ -1307,7 +1308,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     </Card>
     {sensitiveHere && (Boolean(offered.sensitiveTests?.length) || sensitiveKept) && (caseId || pending) ? (
       <SensitiveTests key={`${facilityId}:${subject}`} facilityId={facilityId} caseId={pending ? undefined : caseId} pending={pending} tests={offered.sensitiveTests}
-        sex={sex} ageYears={ageYears} canWrite={canWriteSensitive} accountId={account} keepOnDevice={sensitiveOnDevice} />
+        sex={sex} ageYears={ageYears} canWrite={canWriteSensitive} accountId={account} membershipId={membershipId} keepOnDevice={sensitiveOnDevice} />
     ) : null}
   </>)
 }

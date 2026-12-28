@@ -3,16 +3,16 @@
   "declared": true,
   "backend_contract": "novu-v1",
   "reviewed_by": "D-Eminence",
-  "review_reference": "Each service pinned to its live source_commit. Backend release backend-52184906707-1-824210be162a53c9 (hid-system#445, runtime security assessment renewed to 26 January 2027, no migration), built from 26161b42 and deployed 2026-12-27 23:15 UTC; its deploy redeployed all eleven services and the gateway, so all nine pins move to 26161b42. Re-pin under standing approval Q94 4/5.",
+  "review_reference": "Each service pinned to its live source_commit. Backend release backend-52205190038-1-64e4a713e4e8e532 (hid-system#447, outreach \"Follow-up needed\" list, no migration), built from 9d10eec7 and deployed 2026-12-28 02:08 UTC; its deploy redeployed all eleven services and the gateway, so all nine pins move to 9d10eec7. Re-pin under standing approval Q94 4/5.",
   "backend_commits": {
-    "gateway": "26161b422b30f250312719a77d3b3c20f646cfd7",
-    "identity-api": "26161b422b30f250312719a77d3b3c20f646cfd7",
-    "ehr-api": "26161b422b30f250312719a77d3b3c20f646cfd7",
-    "lab-api": "26161b422b30f250312719a77d3b3c20f646cfd7",
-    "pharmacy-api": "26161b422b30f250312719a77d3b3c20f646cfd7",
-    "ocr-api": "26161b422b30f250312719a77d3b3c20f646cfd7",
-    "outreach-api": "26161b422b30f250312719a77d3b3c20f646cfd7",
-    "support-api": "26161b422b30f250312719a77d3b3c20f646cfd7",
-    "notification-api": "26161b422b30f250312719a77d3b3c20f646cfd7"
+    "gateway": "9d10eec77f29254f0236e32218f61b96c61c94a5",
+    "identity-api": "9d10eec77f29254f0236e32218f61b96c61c94a5",
+    "ehr-api": "9d10eec77f29254f0236e32218f61b96c61c94a5",
+    "lab-api": "9d10eec77f29254f0236e32218f61b96c61c94a5",
+    "pharmacy-api": "9d10eec77f29254f0236e32218f61b96c61c94a5",
+    "ocr-api": "9d10eec77f29254f0236e32218f61b96c61c94a5",
+    "outreach-api": "9d10eec77f29254f0236e32218f61b96c61c94a5",
+    "support-api": "9d10eec77f29254f0236e32218f61b96c61c94a5",
+    "notification-api": "9d10eec77f29254f0236e32218f61b96c61c94a5"
   }
 }
