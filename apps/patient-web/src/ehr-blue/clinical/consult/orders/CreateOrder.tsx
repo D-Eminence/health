@@ -28,7 +28,7 @@ import { ACK_REFUSED_ERROR, ALLERGY_CHECK_FAILED_ERROR, checkAllergies, MEDICINE
 import { DestinationFields, type RouteErrors } from './Routing'
 import { foundOnSave, MedicineNotes, SameMedicineQuestion, useSameMedicine } from './SameMedicine'
 import {
-  DOSE_NUMBER_TEXT, DOSE_PAIR, handoffNames, LAB_ACTIVE_NOTE, labDraftWarning, labHandoffOutcome, NO_CHANGES, PRESCRIPTION_HINT, PRESCRIPTION_ROUTING_HINT,
+  DOSE_NUMBER_TEXT, DOSE_PAIR, handoffNames, LAB_ACTIVE_NOTE, labDraftWarning, labHandoffOutcome, labHasIt, NO_CHANGES, PRESCRIPTION_HINT, PRESCRIPTION_ROUTING_HINT,
   reloadSentence, rowVersion, SAVED, sendItFrom, type LabOutcome, type Reload,
 } from './words'
 
@@ -501,7 +501,7 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
       const text = caught.code === 'LAB_HANDOFF_REFUSED'
         ? `Lab request saved and active in the EHR, but Lab refused it, so the Laboratory does not have it. Do not create it again: once that is resolved, ${sendItFrom(canSendToLab)}.`
         : `Lab request saved and active in the EHR, but Lab did not confirm it, so the Laboratory may not have it. Do not create it again: to send it again, ${sendItFrom(canSendToLab)}.`
-      const warning = { text, what: 'request', listChanged: false }
+      const warning = { text, what: 'request', listChanged: false, received: labHasIt(laboratory) }
       if (named.requestId) return open(named.requestId, { warning })
       // A 502 names no request; the newest active one for this test heads the list read (Clinical.tsx:1480-1484).
       const items = await reload()
@@ -517,12 +517,12 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
     }
     const outcome: LabOutcome | null = !activeLab ? null : saved.labHandoff === undefined || saved.labHandoff?.state === 'accepted'
       ? { accepted: true, text: `Lab request created and sent to ${laboratory}.` }
-      : labHandoffOutcome(saved.labHandoff ?? null, 'created', canSendToLab)
+      : labHandoffOutcome(saved.labHandoff ?? null, 'created', canSendToLab, laboratory)
     const savedId = typeof saved?.id === 'string' ? saved.id : undefined
     // Lab took the request: its page shows it sent, and offers no Send to Lab for this version.
     const sent = activeLab && saved.labHandoff?.state === 'accepted' ? sentFrom('lab', saved.labWorkItem, rowVersion(saved.rowVersion)) : null
     if (!outcome || outcome.accepted) return open(savedId, { success: outcome?.text ?? SAVED, sent })
-    return open(savedId, { warning: { text: outcome.text, what: 'request', listChanged: outcome.listChanged === true } })
+    return open(savedId, { warning: { text: outcome.text, what: 'request', listChanged: outcome.listChanged === true, received: outcome.received } })
   }
 
   const createAndSend = async (body: Record<string, unknown>, key: string, destination: NonNullable<DestinationChoice['destination']>, attestationTextVersion: string) => {

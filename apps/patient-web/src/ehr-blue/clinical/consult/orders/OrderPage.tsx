@@ -40,13 +40,13 @@ import {
   handoffRetryable, handoffText, OWN_SEND_FAILED, OWN_SEND_NOT_FOUND, OWN_SEND_UNAVAILABLE, OWN_SEND_VISIT_IN_ERROR, ownSendConsentEnded,
   ownSendOffered, readPharmacyHandoff,
 } from './ownPharmacySend'
-import { labHasNoCopy, notReceivedText, ownProgressText } from './progress'
+import { labHasCopy, labHasNoCopy, notReceivedText, ownProgressText } from './progress'
 import { ReleasedResults } from './Results'
 import { RouteCard, SendElsewhere } from './Routing'
 import {
-  LAB_HAS_NO_COPY, LAB_MAY_HOLD_LATER, LAB_NOT_TOLD, LAB_SEND_HINT, LAB_SENT_BY_OTHERS, labHandoffOutcome, labRequestChoices, labSendRefusal, PHARMACY_ALREADY_HOLDS,
+  LAB_HAS_NO_COPY, LAB_MAY_HOLD_LATER, LAB_NOT_TOLD, LAB_SEND_CHANGED, LAB_SEND_HINT, LAB_SENT_BY_OTHERS, labHandoffOutcome, labHasIt, labRequestChoices, labSendRefusal, PHARMACY_ALREADY_HOLDS,
   PHARMACY_NOT_TOLD, prescriptionChanged, PRESCRIPTION_TRANSITIONS, reloadSentence, ROUTED_LAB_CHOICES, rowVersion,
-  type Reload, type StatusOption,
+  type LabSendRefusal, type Reload, type StatusOption,
 } from './words'
 import { detailLines } from '../../../prescriptionDetails'
 
@@ -113,9 +113,15 @@ interface Action {
 type PageError = { readonly text: string; readonly again: boolean; readonly said?: number }
 const NO_ERROR: PageError = { text: '', again: false }
 
-/** A warning about Lab beside the order as read since: never that Lab may hold it where the read says it has no copy. */
-function asRead(warning: string, record: unknown): string {
-  return record && labHasNoCopy(record as ClinicalRecord) ? warning.replace(LAB_MAY_HOLD_LATER, '') : warning
+/**
+ * A warning about Lab beside the order as read since, so that the two never contradict each other: the plain line in its
+ * place where the laboratory has the request, and never that Lab may hold it where the laboratory has no copy.
+ */
+function asRead(warning: { readonly text: string; readonly received?: string }, read: Reload, what: string, listChanged: boolean): { readonly success: string; readonly error: string } {
+  const record = Array.isArray(read) ? read[0] as ClinicalRecord | undefined : undefined
+  if (warning.received && record && labHasCopy(record)) return { success: warning.received, error: '' }
+  const text = record && labHasNoCopy(record) ? warning.text.replace(LAB_MAY_HOLD_LATER, '') : warning.text
+  return { success: '', error: `${text}${reloadSentence(read, what, listChanged)}` }
 }
 
 /** Today's sentence after a change whose read of the order failed (Clinical.tsx loadRecords), with "Try again" beside it. */
@@ -182,6 +188,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   // The order shown may no longer be as the EHR holds it: a send went or may have gone, or a read after a change failed.
   // Until it is read again the page doesn't say that the laboratory has no copy.
   const [outdated, setOutdated] = useState(false)
+  // What a send to Lab that left open what Lab holds said: the page says it once the form is closed, until it is settled.
+  const [unclearSend, setUnclearSend] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
   const [resultsOpen, setResultsOpen] = useState(false)
   const [resultsRevision, setResultsRevision] = useState(0)
@@ -221,7 +229,10 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     // (Clinical.tsx:1437, :1447-1448, :1659-1667).
     const warning = created?.warning
     const warn = (read: Reload) => {
-      if (warning) setPageError(`${asRead(warning.text, Array.isArray(read) ? read[0] : null)}${reloadSentence(read, warning.what, warning.listChanged)}`)
+      if (!warning) return
+      const said = asRead(warning, read, warning.what, warning.listChanged)
+      setSuccess(said.success)
+      setPageError(said.error)
     }
     // The open patient's access is checked on the server again before the order is read, as the encounter and record
     // pages do: this page may be reached by its address alone (a link, the browser's Back, a return after signing in).
@@ -272,6 +283,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       if (read.record) heldRecordRead(chartRef.current, encounterId, KINDS[kind].record, read.record)
       setLoaded(read.record ? { status: 'ready', record: read.record, crossFacilityOrders: read.crossFacilityOrders } : { status: 'missing' })
       setOutdated(false)
+      // A read that says where the request stands settles an earlier send; one that can't tell doesn't.
+      if (!read.record || read.record.status !== 'active' || labHasCopy(read.record) || labHasNoCopy(read.record)) setUnclearSend('')
       return read.record ? [read.record] : []
     } catch (caught) {
       if (seq !== readSeq.current) return null
@@ -361,6 +374,11 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const noCopy = lab && labHasNoCopy(record)
   const notReceived = noCopy && !taken && !outdated
     ? `${notReceivedText(laboratory)}. ${sendLab ? 'Press Send to Lab, or contact the laboratory.' : 'Contact the laboratory.'}` : null
+  // While its form is open, the form says it.
+  const openSend = unclearSend && sendLab && selected !== 'lab' ? unclearSend : null
+  // While the order is read again after a change, nothing can be changed on the version shown. A read behind the Send to
+  // Lab form locks nothing: the button keeps the focus to send again, and a change overtakes the read (overtakeLabRead).
+  const locked = reloading && !unclearSend
   // Whoever reads that the laboratory has no copy and can't send it from here is told whom to ask, also when they can't
   // change the request.
   const labNotes = lab && !routed
@@ -389,7 +407,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
 
   /** A saved lab request Lab does not hold, or holds at another version: the change stands, so it is said as a warning. */
   const labWarning = (said: string, reloaded: Reload, { sendable = true, listChanged = false } = {}) => {
-    setPageError(`${asRead(said, Array.isArray(reloaded) ? reloaded[0] : null)}${reloadSentence(reloaded, 'request', listChanged)}`)
+    setPageError(asRead({ text: said }, reloaded, 'request', listChanged).error)
     setFocusIds(sendable ? [actionId('lab'), TITLE_ID] : [TITLE_ID])
   }
 
@@ -408,6 +426,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   async function changeStatus(next: string, why: string, allergyAcknowledgement: AllergyAcknowledgement | null = null) {
     const expectedRowVersion = rowVersion(record.rowVersion)
     if (!expectedRowVersion) throw new PlainError('Reload the record before changing its status.')
+    overtakeLabRead()
     const toLab = lab && next === 'active'
     setSuccess('')
     if (toLab) setPageError('')
@@ -424,6 +443,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       sayChanged(outcome?.text ?? (lab ? 'Lab request status updated.' : `Prescription status updated.${pharmacy ? ` ${handoffText(pharmacy)}` : ''}`))
     }
     setSelected(null)
+    setUnclearSend('')
     const reloaded = await reload()
     if (outcome && !outcome.accepted) return labWarning(outcome.text, reloaded, outcome)
     setFocusIds([ACTIONS_ID])
@@ -514,9 +534,37 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     return undefined
   }
 
+  /**
+   * The order read again behind the Send to Lab form, after an answer that left open what Lab holds. Where the read
+   * settles it (the laboratory had no copy before, and has one now), or the request changed meanwhile (the form stood on
+   * the version before), the page says so and the form goes. Otherwise the form stands with its own words.
+   */
+  function afterLabRead(rows: Reload, refusal: LabSendRefusal, sentVersion: number, hadNone: boolean) {
+    if (!Array.isArray(rows)) return
+    const read = rows[0] as ClinicalRecord | undefined
+    const changed = !read || rowVersion(read.rowVersion) !== sentVersion || routedElsewhere(routeOf(read))
+    if (!changed && !(refusal.retry && hadNone && labHasCopy(read))) return
+    labAttempt.current = null
+    setSelected(null)
+    if (changed) {
+      labWarning(refusal.retry ? LAB_SEND_CHANGED : refusal.text, rows, { sendable: refusal.retry === true, listChanged: true })
+      return
+    }
+    setSuccess(labHasIt(laboratory))
+    setFocusIds([ACTIONS_ID])
+  }
+
+  /** A change starting while the order is read again behind the Send to Lab form: that read is overtaken, never waited for. */
+  const overtakeLabRead = () => {
+    if (!unclearSend) return
+    readSeq.current += 1
+    setReloading(false)
+  }
+
   async function sendLabRequest(key: string) {
     const expectedRowVersion = rowVersion(record.rowVersion)
     if (!expectedRowVersion) throw new LabSendError('Reload the lab request before sending it to Lab.', false)
+    overtakeLabRead()
     setSuccess('')
     setPageError('')
     await chart.verify()
@@ -526,19 +574,22 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     } catch (caught) {
       const refusal = labSendRefusal(caught)
       if (!refusal.reload) {
-        // No clear answer: Lab may have it all the same. The form says so at once; the order is read again behind it, and
-        // the page says that the laboratory has no copy only if that is still so. A read that fails adds nothing.
-        if (refusal.retry) {
+        // No clear answer, or Lab holds a version of it: what the page read before may no longer be so. The form says it at
+        // once, and the order is read again behind it, which can settle it. A read that fails adds nothing.
+        if (refusal.retry || refusal.held) {
+          setUnclearSend(refusal.text)
           setOutdated(true)
-          void reload(() => {})
+          void reload(() => {}).then(rows => afterLabRead(rows, refusal, expectedRowVersion, noCopy))
         }
         throw new LabSendError(refusal.text, refusal.retry === true)
       }
       setSelected(null)
+      setUnclearSend('')
       const reloaded = await reload()
       labWarning(refusal.text, reloaded, { sendable: refusal.sendable === true, listChanged: true })
       return
     }
+    setUnclearSend('')
     sayChanged('Lab accepted this lab request at its current version.')
     setSent(sentFrom('lab', answer, expectedRowVersion))
     setSelected(null)
@@ -556,6 +607,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     allergyAcknowledgement: AllergyAcknowledgement | null = null) {
     const expectedRowVersion = rowVersion(record.rowVersion)
     if (!expectedRowVersion) throw new PlainError('Reload the list before sending it.')
+    overtakeLabRead()
     setSuccess('')
     setPageError('')
     await chart.verify()
@@ -570,12 +622,14 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       if (!refusal.reload) throw caught
       setSelected(null)
       setOutdated(true)
+      setUnclearSend('')
       const reloaded = await reload()
       setPageError(`${refusal.text}${reloadSentence(reloaded, info.what, true)}`)
       setFocusIds([TITLE_ID])
       return
     }
     setOutdated(true)
+    setUnclearSend('')
     sayChanged(`${lab ? 'Lab request' : 'Prescription'} sent to ${destination.facilityName}. It waits there until ${destination.facilityName} accepts it, and ${patient} is told in the Health ID app.`)
     setSelected(null)
     await reload()
@@ -601,7 +655,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   }
 
   const statusForm = (option: StatusOption) => (
-    <StatusChange key={`status-${option.value}-${version}`} option={option} lab={lab} notice={warning} disabled={reloading}
+    <StatusChange key={`status-${option.value}-${version}`} option={option} lab={lab} notice={warning} disabled={locked}
       // "Cancel order?" says the form's warning (Pharmacy not told, or the other facility's change), when it has one.
       confirmCancel={() => confirm(statusLabel(option), warning)} onChange={changeStatus}
       // A prescription's Activate and Resume are checked against the patient's allergies by the EHR (0117).
@@ -630,8 +684,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
         fields={[]}
         submitLabel="Send to Lab"
         busyLabel="Sending…"
-        // Not while it is read again after a send with no clear answer: the button keeps the focus, to send it again.
-        disabled={reloading && !outdated}
+        disabled={locked}
         onSubmit={async () => {
           labAttempt.current ??= crypto.randomUUID()
           try {
@@ -709,22 +762,22 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
             : !overrides ? <p className="hid-ehr-clinical-orders-muted hid-ehr-clinical-allergy-override-unknown">{OVERRIDES_NOT_SHOWN}</p>
             : overrides.items.length > 0 || overrides.unread > 0
               ? <AllergyOverrides chart={chart} overrides={overrides} membershipId={membershipAt(actor, chart.facilityId)} /> : null}
-          {notReceived ? <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution"><p>{notReceived}</p></div> : null}
+          {notReceived || openSend ? <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution"><p>{notReceived ?? openSend}</p></div> : null}
           {actions.length > 0 ? (
             <div className="hid-ehr-clinical-orders-actions">
               <ActionList>
                 {actions.map(action => {
                   // While the order is read again, a change can't be opened on the version shown (today's
                   // disabled={recordsLoading}): the button stays focusable and says so, and a press does nothing.
-                  const locked = reloading && !action.toggle && !action.print && selected !== action.id
+                  const shut = locked && !action.toggle && !action.print && selected !== action.id
                   return (
                     <EhrButton key={action.id} id={actionId(action.id)} variant="secondary"
                       aria-expanded={action.print ? undefined : action.toggle ? resultsOpen : selected === action.id}
-                      aria-disabled={locked || undefined}
+                      aria-disabled={shut || undefined}
                       onClick={() => {
                         if (action.print) { printPrescription(); return }
                         if (action.toggle) { setResultsOpen(open => !open); return }
-                        if (locked) return
+                        if (shut) return
                         setSelected(open => open === action.id ? null : action.id)
                       }}>
                       {action.label}

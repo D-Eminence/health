@@ -151,6 +151,8 @@ export interface CreateWarning {
   readonly text: string
   readonly what: string
   readonly listChanged: boolean
+  /** Said in place of `text` where the request, read since, shows that the laboratory has it (words.ts LabOutcome). */
+  readonly received?: string
 }
 
 /**

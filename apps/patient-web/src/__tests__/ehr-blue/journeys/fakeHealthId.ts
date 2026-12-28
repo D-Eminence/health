@@ -87,7 +87,7 @@ interface LabRequest {
 
 interface Prescription { id: string; medicationDisplay: string; status: string; rowVersion: number; createdAt: string }
 /** What this hospital's own Lab makes of a request the EHR hands it (lab-requests.service.ts, 409 or 502 on a create). */
-type LabAnswer = 'accepts' | 'refuses' | 'does not confirm' | 'finds it changed'
+type LabAnswer = 'accepts' | 'refuses' | 'does not confirm' | 'takes it but does not confirm' | 'finds it changed'
 /** What becomes of a send to another facility: accepted for sending, refused, or no answer at all. */
 type SendAnswer = 'sends' | 'refuses' | 'does not answer'
 
@@ -279,7 +279,8 @@ export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
       if (request.status !== 'active') return json(row, 201)
       // An active request is handed to this facility's Lab under the clinician's own context (lab-requests.service.ts:189-196).
       if (labAnswer === 'refuses') return problem(409, 'LAB_HANDOFF_REFUSED', `Lab request ${request.id} is saved and active in the EHR, but Lab refused it (LAB_ACCESS_DENIED)`)
-      if (labAnswer === 'does not confirm') return problem(502, 'LAB_HANDOFF_UNCONFIRMED', 'The service could not complete the request.')
+      if (labAnswer === 'takes it but does not confirm') acceptHere(request)
+      if (labAnswer === 'does not confirm' || labAnswer === 'takes it but does not confirm') return problem(502, 'LAB_HANDOFF_UNCONFIRMED', 'The service could not complete the request.')
       if (labAnswer === 'finds it changed') return json({ ...row, labHandoff: { state: 'failed', status: 409, code: 'LAB_ORDER_NOT_CURRENT' } }, 201)
       const item = acceptHere(request)
       return json({ ...row, labWorkItem: { id: item.id, sourceEhrOrderVersion: request.rowVersion, acceptedAt: item.acceptedAt }, labHandoff: { state: 'accepted' } }, 201)
@@ -480,6 +481,8 @@ export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
     /** What Lab holds, for the journey's checks: the work items, and each one's latest result value. */
     work: () => work.map(item => ({ id: item.id, facilityId: item.facilityId, routed: item.routeId !== null, latest: current(item)?.value ?? null })),
     /** The orders sent between facilities, as the EHR keeps them. */
+    /** A colleague sends the hospital's own Lab the requests it has no copy of, meanwhile. */
+    colleagueSendsToLab() { for (const request of requests) if (!work.some(item => item.sourceEhrOrderId === request.id)) acceptHere(request) },
     routes: () => routes.map(route => ({ id: route.id, reference: route.reference, effectiveState: route.effectiveState, endedKind: route.endedKind })),
     /**
      * A Haemoglobin request Dr Bello sent to Lakeside Diagnostics, which accepted it with the patient's Health ID: what
