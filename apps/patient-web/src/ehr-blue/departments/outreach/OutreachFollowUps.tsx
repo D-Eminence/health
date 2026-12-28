@@ -15,7 +15,7 @@ import { noConnection } from './offlineQueue'
 import { useLeaveGuard, type LeaveGuard } from './outreachHistory'
 import { ErrorBox, OutreachField, phoneText } from './outreachParts'
 import { noteFollowUpsNotServed } from './outreachServed'
-import { FOLLOW_UP_NOT_RECORDED, followUpMissing, followUpText } from './SensitiveTests'
+import { FOLLOW_UP_NOT_RECORDED, followUpMissing, followUpText, SENSITIVE_NOT_OPENED } from './SensitiveTests'
 
 /*
  * "Follow-up needed" (hid-system#447): the people whose reactive or positive result is saved with its follow-up not
@@ -42,6 +42,9 @@ export const FOLLOW_UPS_SCOPE = 'It shows people in the campaigns you are in, an
 export const FOLLOW_UPS_ALL = 'Everyone you can see'
 export const FOLLOW_UPS_NONE = 'Everyone this list can show you has their follow-up recorded.'
 export const FOLLOW_UPS_NONE_HERE = 'No one you can see in this campaign is waiting.'
+/** Everyone left the list by what was recorded here since it was read: others may have been added, and only a new read can say. */
+export const FOLLOW_UPS_NONE_LEFT = 'No one is left on this list'
+export const FOLLOW_UPS_CHECK_AGAIN = 'Press Refresh to see if anyone else is waiting.'
 export const FOLLOW_UPS_END = 'Everyone waiting is shown.'
 export const FOLLOW_UPS_PRIVATE = 'Keep this list private. Don’t leave it open where other people can see your screen.'
 export const FOLLOW_UPS_BUSY = 'Many people are opening this list right now. Try again in a moment.'
@@ -57,6 +60,8 @@ export const FOLLOW_UPS_CHANGED = 'This list has changed. Press Refresh to read 
 export const FOLLOW_UPS_FAILED = 'This list could not be loaded. Please try again.'
 /** A person whose registration is gone, or whose details were deleted, while they were open. */
 export const FOLLOW_UP_GONE = 'Registration not available'
+/** Their results can't be opened (403): this membership can't open the list any more either. */
+export const FOLLOW_UP_NOT_ALLOWED = 'Results not available'
 export const FOLLOW_UP_LEAVE = 'You have a follow-up that isn’t saved. Leave anyway?'
 
 /** Why the list could not be read, in fixed words. */
@@ -79,11 +84,13 @@ interface FollowUpsRead {
   /** Everyone waiting, not only those read so far. */
   readonly total: number
   readonly nextCursor: string | null
+  /** Whether anyone left the list by what was recorded here since it was read. */
+  readonly recorded: boolean
   readonly loading: 'list' | 'more' | null
   /** Why the last read failed, and which one. */
   readonly problem: { readonly of: 'list' | 'more'; readonly text: string } | null
 }
-const NOTHING_READ: FollowUpsRead = { campaignId: '', items: null, total: 0, nextCursor: null, loading: null, problem: null }
+const NOTHING_READ: FollowUpsRead = { campaignId: '', items: null, total: 0, nextCursor: null, recorded: false, loading: null, problem: null }
 
 export interface FollowUpList extends FollowUpsRead {
   /** Reads the list from its start, everyone's or one campaign's. */
@@ -92,14 +99,8 @@ export interface FollowUpList extends FollowUpsRead {
   readonly more: () => Promise<{ readonly added: number; readonly end: boolean } | null>
   /** Where a person's own page just said their follow-up stands (nothing needed: they leave the list). */
   readonly settle: (item: OutreachFollowUp, standing: FollowUpStanding) => void
-}
-
-/** The people with this one as they now stand: gone, as they are, or put back when a slip was put right. */
-function settled(items: readonly OutreachFollowUp[], item: OutreachFollowUp, { needed, missing }: FollowUpStanding): readonly OutreachFollowUp[] {
-  const listed = items.some(other => other.caseId === item.caseId)
-  if (!needed) return listed ? items.filter(other => other.caseId !== item.caseId) : items
-  if (listed) return items.map(other => (other.caseId === item.caseId ? { ...other, missing } : other))
-  return [...items, { ...item, missing }].sort((one, other) => one.waitingSince.localeCompare(other.waitingSince))
+  /** Their results were refused (403), so the list isn't this membership's to see any more: no one's name stays. */
+  readonly refuse: () => void
 }
 
 /** The list for the working facility, kept while `open` (the list, or someone opened from it, is on screen) and then let go. */
@@ -109,10 +110,14 @@ export function useFollowUpList(facilityId: string | undefined, open: boolean): 
   latest.current = state
   const request = useRef<AbortController | null>(null)
   // Who was settled while a read is on its way: its answer may be from before their save, and never puts them back.
-  const meanwhile = useRef(new Map<string, { readonly item: OutreachFollowUp; readonly standing: FollowUpStanding }>())
+  const meanwhile = useRef(new Map<string, FollowUpStanding>())
+  // Who left the list as it is now, by what was recorded here: only they are put back when a slip is put right. A save
+  // answered late, once another list is on screen, is never someone added to that one.
+  const left = useRef(new Map<string, OutreachFollowUp>())
   const forget = useCallback(() => {
     request.current?.abort()
     request.current = null
+    left.current = new Map()
     setState(NOTHING_READ)
   }, [])
   useEffect(() => (open ? forget : undefined), [open, facilityId, forget])
@@ -126,13 +131,14 @@ export function useFollowUpList(facilityId: string | undefined, open: boolean): 
     try {
       const page = await staffApi.outreachFollowUps(facilityId, { ...(campaignId ? { campaignId } : {}), ...(before ? { before } : {}) }, controller.signal)
       if (controller.signal.aborted) return null
-      let { items, total } = page
-      for (const { item, standing } of meanwhile.current.values()) {
-        if (!items.some(other => other.caseId === item.caseId)) continue
-        items = settled(items, item, standing)
-        if (!standing.needed) total = Math.max(0, total - 1)
-      }
-      return { ...page, items, total }
+      const items = page.items.flatMap(item => {
+        const standing = meanwhile.current.get(item.caseId)
+        if (!standing) return [item]
+        if (standing.needed) return [{ ...item, missing: standing.missing }]
+        left.current.set(item.caseId, item)
+        return []
+      })
+      return { ...page, items, total: Math.max(items.length, page.total - (page.items.length - items.length)) }
     } catch (caught) {
       if (controller.signal.aborted) return null
       const status = isHidApiError(caught) ? caught.status : 0
@@ -148,8 +154,12 @@ export function useFollowUpList(facilityId: string | undefined, open: boolean): 
   const read = useCallback(async (campaignId: string) => {
     // What was read stays on screen while it is read again, but never another campaign's.
     setState(current => ({ ...(current.campaignId === campaignId ? current : NOTHING_READ), campaignId, loading: 'list', problem: null }))
+    if (latest.current.campaignId !== campaignId) left.current = new Map()
     const page = await ask(campaignId, undefined)
-    if (page) setState({ campaignId, items: page.items, total: page.total, nextCursor: page.nextCursor ?? null, loading: null, problem: null })
+    if (!page) return
+    // The list is new: only those who left it while it was read have left this one.
+    left.current = new Map([...left.current].filter(([caseId]) => meanwhile.current.has(caseId)))
+    setState({ campaignId, items: page.items, total: page.total, nextCursor: page.nextCursor ?? null, recorded: left.current.size > 0, loading: null, problem: null })
   }, [ask])
 
   const more = useCallback(async () => {
@@ -163,22 +173,39 @@ export function useFollowUpList(facilityId: string | undefined, open: boolean): 
     // A cursor that does not move on would offer the same page for ever.
     const next = page.nextCursor && page.nextCursor !== nextCursor ? page.nextCursor : null
     // Someone recorded while this was read may still be counted in it.
-    const recorded = [...meanwhile.current.values()].some(({ standing }) => !standing.needed)
-    setState(current => ({ ...current, items: [...(current.items ?? []), ...added], total: recorded ? Math.min(page.total, current.total) : page.total,
-      loading: null, problem: null, nextCursor: next }))
+    const recorded = [...meanwhile.current.values()].some(standing => !standing.needed)
+    setState(current => {
+      const items = [...(current.items ?? []), ...added]
+      return { ...current, items, total: Math.max(items.length, recorded ? Math.min(page.total, current.total) : page.total), loading: null, problem: null, nextCursor: next }
+    })
     return { added: added.length, end: next === null }
   }, [ask])
 
   const settle = useCallback((item: OutreachFollowUp, standing: FollowUpStanding) => {
-    meanwhile.current.set(item.caseId, { item, standing })
-    setState(current => {
+    const { caseId } = item
+    meanwhile.current.set(caseId, standing)
+    const listed = latest.current.items?.find(other => other.caseId === caseId)
+    const back = left.current.get(caseId)
+    if (!listed && !(standing.needed && back)) return
+    if (standing.needed) left.current.delete(caseId)
+    else left.current.set(caseId, listed!)
+    const change = (current: FollowUpsRead): FollowUpsRead => {
       if (!current.items) return current
-      const items = settled(current.items, item, standing)
-      return { ...current, items, total: Math.max(0, current.total + items.length - current.items.length) }
-    })
+      const others = current.items.filter(other => other.caseId !== caseId)
+      if (!standing.needed) return { ...current, items: others, total: Math.max(others.length, current.total - (current.items.length - others.length)), recorded: true }
+      const items = [...others, { ...(listed ?? back)!, missing: standing.missing }].sort((one, other) => one.waitingSince.localeCompare(other.waitingSince))
+      return { ...current, items, total: Math.max(items.length, current.total + items.length - current.items.length), recorded: left.current.size > 0 }
+    }
+    latest.current = change(latest.current)
+    setState(change)
   }, [])
 
-  return { ...state, read, more, settle }
+  const refuse = useCallback(() => {
+    forget()
+    setState(current => ({ ...current, problem: { of: 'list', text: FOLLOW_UPS_NOT_ALLOWED } }))
+  }, [forget])
+
+  return { ...state, read, more, settle, refuse }
 }
 
 /** The way in, on Outreach's own page: it says nothing about anyone, and how many wait is not read until it is opened. */
@@ -224,14 +251,17 @@ export function OutreachFollowUpsPage({ list, campaigns, onOpen, onBack }: {
   const read = (of: string) => { setSaid(''); setEnded(false); return list.read(of) }
   const refresh = () => { if (!loading) void read(campaignId) }
   const none = items?.length === 0 && !list.nextCursor
+  // Nothing more to show, but Outreach counts more than are shown: someone was added before where this list had got to.
+  const short = items !== null && !none && !list.nextCursor && items.length < total
   const count = total === 1 ? '1 person is waiting.' : `${total} people are waiting.`
   const more = async () => {
     if (loading) return
     setSaid('')
     const answer = await list.more()
-    if (!answer) return
+    // "Show more" may be gone: with the whole list when it was refused, or with no one else left to show.
+    if (!answer) { focus(['outreach-follow-ups-more', 'outreach-follow-ups-body'], true); return }
     if (answer.added > 0) setSaid(`${countText(answer.added, 'more person', 'more people')} added below.`)
-    if (answer.end) { setEnded(true); focus('outreach-follow-ups-end') }
+    if (answer.end) { setEnded(true); focus(['outreach-follow-ups-end', COUNT_LINE_ID]) }
   }
   return (
     <DeptPage title={FOLLOW_UPS_TITLE} description={FOLLOW_UPS_ABOUT} onBack={onBack}
@@ -251,11 +281,13 @@ export function OutreachFollowUpsPage({ list, campaigns, onOpen, onBack }: {
         ) : null}
         {/* Mounted throughout, so how many wait, or that no one does (drawn below), is announced once read. */}
         <p role="status" id={COUNT_LINE_ID} tabIndex={-1} className={none ? 'sr-only' : 'm-0 text-body font-medium text-ink outline-none'}>
-          {items === null || loading === 'list' ? '' : none ? 'No one is waiting.' : count}</p>
+          {items === null || loading === 'list' ? '' : none ? list.recorded ? `${FOLLOW_UPS_NONE_LEFT}.` : 'No one is waiting.' : count}</p>
         {items !== null && problem?.of === 'list' ? <Alert intent="error" title="Couldn’t refresh this list">{problem.text}</Alert> : null}
+        <div id="outreach-follow-ups-body" tabIndex={-1} className="outline-none">
         <PageState loading={loading === 'list'} error={items === null && problem ? problem.text : null} hasData={items !== null} what="this list"
           onRetry={() => retry(() => read(campaignId))} retryRef={button}
-          empty={none ? { icon: CircleCheck, title: 'No one is waiting', description: campaignId ? FOLLOW_UPS_NONE_HERE : FOLLOW_UPS_NONE } : null}>
+          empty={!none ? null : list.recorded ? { icon: CircleCheck, title: FOLLOW_UPS_NONE_LEFT, description: FOLLOW_UPS_CHECK_AGAIN }
+            : { icon: CircleCheck, title: 'No one is waiting', description: campaignId ? FOLLOW_UPS_NONE_HERE : FOLLOW_UPS_NONE }}>
           <ul aria-label="People waiting for a follow-up" className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
             {(items ?? []).map(item => {
               const campaign = campaigns.find(other => other.id === item.campaignId)
@@ -274,6 +306,7 @@ export function OutreachFollowUpsPage({ list, campaigns, onOpen, onBack }: {
             })}
           </ul>
         </PageState>
+        </div>
         {items !== null && list.nextCursor ? (
           <div className="flex flex-col items-start gap-2">
             {items.length === 0 ? <p className="m-0 text-body text-ink-2">Everyone shown here has been recorded. Show more to see who else is waiting.</p> : null}
@@ -282,7 +315,7 @@ export function OutreachFollowUpsPage({ list, campaigns, onOpen, onBack }: {
               {loading === 'more' ? 'Loading more…' : 'Show more'}</Button>
             {problem?.of === 'more' ? <Alert intent="error" live={false}>{problem.text}</Alert> : null}
           </div>
-        ) : ended && !none && items !== null ? <p id="outreach-follow-ups-end" tabIndex={-1} className="m-0 text-body text-ink-2 outline-none">{FOLLOW_UPS_END}</p> : null}
+        ) : (ended || short) && !none && items !== null ? <p id="outreach-follow-ups-end" tabIndex={-1} className="m-0 text-body text-ink-2 outline-none">{short ? FOLLOW_UPS_CHANGED : FOLLOW_UPS_END}</p> : null}
         <p role="status" className="sr-only">{said || (problem?.of === 'more' ? problem.text : '')}</p>
       </div>
     </DeptPage>
@@ -293,7 +326,7 @@ export function OutreachFollowUpsPage({ list, campaigns, onOpen, onBack }: {
  * One person opened from the list: who they are and how to reach them, and the follow-up still to be recorded. Opened by
  * their registration's id, so it works for anyone on the list, not only the registrations loaded on Outreach's page.
  */
-export function OutreachFollowUpPerson({ facilityId, accountId, item, sex, campaign, canWrite, keepOnDevice, onStanding, onBack, leaveRef }: {
+export function OutreachFollowUpPerson({ facilityId, accountId, item, sex, campaign, canWrite, keepOnDevice, onStanding, onNotAllowed, onBack, leaveRef }: {
   readonly facilityId: string
   readonly accountId?: string
   /** The person as the list answered them. */
@@ -306,12 +339,15 @@ export function OutreachFollowUpPerson({ facilityId, accountId, item, sex, campa
   /** Health ID Outreach's own site: a save with no signal is kept on this phone and sent later, as any sensitive result's. */
   readonly keepOnDevice: boolean
   readonly onStanding: (standing: FollowUpStanding) => void
+  readonly onNotAllowed: () => void
   readonly onBack: () => void
   readonly leaveRef: MutableRefObject<LeaveGuard | null>
 }) {
   const [unsaved, setUnsaved] = useState(false)
-  // Their registration is gone, or its details were deleted, since the list was read: they leave it, and this page too.
-  const [gone, setGone] = useState('')
+  // Their registration is gone, or its details were deleted, since the list was read: they leave it, and this page too. So
+  // they do when their results can't be opened any more: no name or number stays with someone who may not see them.
+  const [gone, setGone] = useState<{ readonly title: string; readonly text: string } | null>(null)
+  const goFrom = (title: string, text: string) => { setGone({ title, text }); focus('outreach-follow-up-gone') }
   const focus = useFocusById()
   const leave = (go: () => void) => { if (gone || !unsaved || window.confirm(FOLLOW_UP_LEAVE)) go() }
   useLeaveGuard(leaveRef, leave)
@@ -319,9 +355,9 @@ export function OutreachFollowUpPerson({ facilityId, accountId, item, sex, campa
   const backLabel = 'Back to Follow-up needed'
   if (gone) {
     return (
-      <DeptPage title={FOLLOW_UP_GONE} onBack={back} backLabel={backLabel}>
+      <DeptPage title={gone.title} onBack={back} backLabel={backLabel}>
         <div id="outreach-follow-up-gone" tabIndex={-1} className="flex flex-col gap-4 outline-none">
-          <ErrorBox message={gone} />
+          <ErrorBox message={gone.text} />
           <Button icon={ArrowLeft} className="self-start" onClick={back}>{backLabel}</Button>
         </div>
       </DeptPage>
@@ -343,7 +379,8 @@ export function OutreachFollowUpPerson({ facilityId, accountId, item, sex, campa
         </Card>
         <FollowUpTests facilityId={facilityId} caseId={item.caseId} sex={sex} ageYears={item.ageYears ?? undefined} canWrite={canWrite} accountId={accountId}
           keepOnDevice={keepOnDevice} onStanding={onStanding} onUnsaved={setUnsaved}
-          onGone={text => { setGone(text); onStanding({ needed: false, missing: [] }); focus('outreach-follow-up-gone') }} />
+          onGone={text => { goFrom(FOLLOW_UP_GONE, text); onStanding({ needed: false, missing: [] }) }}
+          onNotAllowed={() => { goFrom(FOLLOW_UP_NOT_ALLOWED, SENSITIVE_NOT_OPENED); onNotAllowed() }} />
         <Button icon={ArrowLeft} className="self-start" onClick={back}>{backLabel}</Button>
       </div>
     </DeptPage>

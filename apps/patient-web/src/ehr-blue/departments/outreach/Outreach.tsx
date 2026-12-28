@@ -547,7 +547,7 @@ export function Outreach() {
     content = <OutreachFollowUpPerson key={view.item.caseId} facilityId={facilityId} accountId={actorId} item={view.item} campaign={campaignOf(view.item.campaignId ?? undefined)}
       canWrite={permissions.includes('outreach.sensitive-test.write')} keepOnDevice={keepsOnDevice && sensitiveKeptOnThisSite()}
       sex={cases.value?.find(item => item.id === view.item.caseId)?.sex}
-      onStanding={standing => followUps.settle(view.item, standing)} onBack={() => back()} leaveRef={leaveRef} />
+      onStanding={standing => followUps.settle(view.item, standing)} onNotAllowed={followUps.refuse} onBack={() => back()} leaveRef={leaveRef} />
   } else if (view.kind === 'newCampaign' && canManage) {
     content = <OutreachCampaignNew facilityId={facilityId} onBack={() => back('outreach-new-campaign')} leaveRef={leaveRef}
       onUnsure={() => void campaigns.refresh()}
