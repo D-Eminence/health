@@ -4,7 +4,7 @@ import { HidApiError } from '@hid/http'
 import { renderDept } from '../harness'
 import { PatientRegistration } from '../../../../ehr-blue/departments/registration/Registration'
 import {
-  NIN_DETAILS_CHECK, NIN_HELD_FEW_MINUTES, NIN_IN_PROGRESS, NIN_STILL_CHECKING, NIN_TAKING_LONGER,
+  NIN_DETAILS_CHECK, NIN_HELD_FEW_MINUTES, NIN_IN_PROGRESS, NIN_NOT_ANSWERING, NIN_OFF_HERE, NIN_STILL_CHECKING, NIN_TAKING_LONGER,
 } from '../../../../ninCheck'
 import { NIN_NUMBER_FIELD, VERIFY_FAILED } from '../../../../ehr-blue/departments/registration/registrationText'
 
@@ -52,6 +52,12 @@ const ANSWERS: Array<[string, () => HidApiError, string]> = [
   ['this client’s own wait ending', () => new HidApiError(0, 'x', { code: 'REQUEST_TIMEOUT' }), NIN_TAKING_LONGER],
   ['400 NIN_DETAILS_INVALID', () => new HidApiError(400, 'x', { code: 'NIN_DETAILS_INVALID',
     detail: 'Check the name and the date of birth.' }), NIN_DETAILS_CHECK],
+  // QA inventory, class A: NIN checks switched off at this desk (a setting), never "Health ID isn't available".
+  ['503 NIN_PROVIDER_UNAVAILABLE switched off', () => new HidApiError(503, 'x', { code: 'NIN_PROVIDER_UNAVAILABLE',
+    detail: 'NIN verification is not configured' }), NIN_OFF_HERE],
+  // The same code from the NIN service breaker: a wait.
+  ['503 NIN_PROVIDER_UNAVAILABLE not answering', () => new HidApiError(503, 'x', { code: 'NIN_PROVIDER_UNAVAILABLE',
+    detail: 'The NIN service is not answering right now. Please try again in a minute.' }), NIN_NOT_ANSWERING],
 ]
 
 async function openNew() {
@@ -73,7 +79,7 @@ function fill({ first = 'Patient' } = {}) {
 }
 const verifyButton = () => screen.getByRole('button', { name: VERIFY }) as HTMLButtonElement
 function expectNoCode() {
-  expect(document.body.textContent).not.toMatch(/NIN_CHECK|QOREID|NIN_DETAILS|REQUEST_TIMEOUT|\b(400|409|504)\b|already in progress|Please wait/)
+  expect(document.body.textContent).not.toMatch(/NIN_CHECK|QOREID|NIN_DETAILS|NIN_PROVIDER|REQUEST_TIMEOUT|\b(400|409|503|504)\b|already in progress|Please wait|not configured|isn’t available/)
 }
 
 describe('the desk NIN check', () => {

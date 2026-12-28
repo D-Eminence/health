@@ -1,6 +1,6 @@
 import { isHidApiError } from '@hid/http'
 import type { RegistrationCapabilities } from '../../../staff/api'
-import { ninCheckProblem, NIN_NOT_VERIFIED_TEXT, NIN_TAKING_LONGER } from '../../../ninCheck'
+import { ninCheckProblem, NIN_NOT_ANSWERING, NIN_NOT_VERIFIED_TEXT, NIN_OFF_HERE, NIN_TAKING_LONGER, ninProviderText } from '../../../ninCheck'
 import { NIN_NUMBER_FIELD, NIN_REFUSED, safeError } from './registrationText'
 
 /*
@@ -16,8 +16,10 @@ export const VERIFY_NIN = 'Verify NIN'
 export const VERIFY_NIN_TEXT = 'Check the NIN on the patient’s NIN slip and add it to this record. Type it as it is on the slip. This page doesn’t keep the number.'
 export const VERIFY_NIN_LABEL = 'NIN (11 digits)'
 export const VERIFY_NIN_SENDING = 'Checking…'
-/** registration-capabilities answers nin.available false: no button, and this line in its place. */
+/** registration-capabilities answers nin.available false while NIN checks are on (the service not answering): no button, and this line in its place. */
 export const VERIFY_NIN_OFF = 'NIN checks are not available right now, so the NIN can be added later.'
+/** The same, where registration-capabilities answers nin.enabled false: NIN checks are switched off at this facility. */
+export const VERIFY_NIN_OFF_HERE = 'NIN checks are off at this facility, so the NIN can’t be added here.'
 /** The capabilities read failed: no button until it answers. */
 export const VERIFY_NIN_UNKNOWN = 'We couldn’t check whether NIN checks are working, so the NIN can’t be added yet.'
 
@@ -38,7 +40,9 @@ export const LINK_TRY_LATER = 'A NIN cannot be added until the earlier records�
 export const LINK_ON_ANOTHER_RECORD = 'This NIN is already on another patient record. Ask an approver to review the two records.'
 export const LINK_RESEND = 'That didn’t go through. Try again.'
 export const LINK_RATE_LIMITED = 'Too many NIN checks right now. Try again in a minute.'
-export const LINK_PROVIDER_DOWN = 'NIN checks are not available right now. Try again in a minute.'
+export const LINK_PROVIDER_DOWN = NIN_NOT_ANSWERING
+/** 503 NIN_PROVIDER_UNAVAILABLE for NIN checks switched off at this facility (ninProviderText): a setting, not a wait. */
+export const LINK_NIN_OFF_HERE = NIN_OFF_HERE
 export const LINK_FAILED = 'We couldn’t check that NIN. Try again.'
 
 /**
@@ -142,6 +146,9 @@ export function verifyNinRefusal(caught: unknown, now = Date.now()): VerifyNinRe
     case 'NIN_NOT_VERIFIED': return refusal(NIN_NOT_VERIFIED_TEXT, { field: NIN_NUMBER_FIELD })
     default: break
   }
+  // NIN checks switched off at this facility: no hold, as trying again never changes it, and the capabilities are read
+  // again so the record says so in place of the button.
+  if (ninProviderText(caught) === NIN_OFF_HERE) return refusal(LINK_NIN_OFF_HERE, { recheck: true })
   const problem = ninCheckProblem(caught, now)
   // 409 NIN_CHECK_IN_PROGRESS or NIN_CHECK_HELD: the button is off until the time Identity named, then offered again.
   if (problem?.outcome === 'in_progress') return refusal(problem.text, { holdUntil: named })
