@@ -45,12 +45,16 @@ const NIN_ON = {
 }
 /** What deferred staging and the sealed demo and QA tenants answer. */
 const NIN_OFF = { ...NIN_ON, nin: { enabled: false, state: 'deferred', available: false } }
+/** NIN checks on, but the NIN service not answering (Identity's breaker). */
+const NIN_DOWN = { ...NIN_ON, nin: { enabled: true, state: 'live', available: false } }
 /** A registration without a NIN that gave the patient a Health ID (0130). */
 const REGISTERED = { caseId: CASE, status: 'approved_new_identity', version: 1, candidateCount: 0, identityEvidence: 'none',
   ninStatus: 'not_verified', patient: { patientId: PATIENT, hid: 'HID-ZDEMAAA2' } }
 const LINKED = { patientId: PATIENT, outcome: 'nin_linked', ninStatus: 'verified', message: 'Server words that are never shown.', replayed: false }
 
 const OFF_LINE = 'NIN checks are not available right now, so the NIN can be added later.'
+/** The same place, while NIN checks are switched off at this facility (nin.enabled false). */
+const OFF_HERE_LINE = 'NIN checks are off at this facility, so the NIN can’t be added here.'
 const Q117 = 'This NIN could not be verified. Check the number and try again.'
 /** Classic's title over every refusal on the page (Registration.tsx 301, parity 3.3-60 to 3.3-63). */
 const TITLE = 'That didn’t work'
@@ -321,9 +325,20 @@ describe('Verify NIN on a registration without a NIN', () => {
     api.registrationCapabilities.mockResolvedValue(NIN_OFF)
     await send(NIN)
     await waitFor(() => expect(api.registrationCapabilities).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(within(actions()).getByText(OFF_HERE_LINE)).toBeTruthy())
+    // The refusal agrees with the line under it: switched off here, not "try again in a minute".
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(`${TITLE}NIN checks are off at this facility.`))
+    expect(screen.queryByRole('form', { name: 'Verify NIN' })).toBeNull()
+  })
+
+  it('keeps "try again in a minute" when the read again finds NIN checks on but not answering', async () => {
+    api.linkPatientNin.mockRejectedValue(new HidApiError(503, 'x', { code: 'UPSTREAM_UNAVAILABLE' }))
+    await openForm()
+    api.registrationCapabilities.mockResolvedValue(NIN_DOWN)
+    await send(NIN)
+    await waitFor(() => expect(api.registrationCapabilities).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(within(actions()).getByText(OFF_LINE)).toBeTruthy())
     expect(screen.getByRole('alert').textContent).toBe(`${TITLE}NIN checks are not available right now. Try again in a minute.`)
-    expect(screen.queryByRole('form', { name: 'Verify NIN' })).toBeNull()
   })
 
   it('marks nothing when Identity says the patient already has a NIN in words this page does not know', async () => {
@@ -372,10 +387,19 @@ describe('Verify NIN on a registration without a NIN', () => {
 })
 
 describe('when Verify NIN is not offered', () => {
-  it('says NIN checks are not available right now, with no button', async () => {
+  it('says NIN checks are off at this facility while they are switched off, with no button', async () => {
     api.registrationCapabilities.mockResolvedValue(NIN_OFF)
     await findCase()
+    await waitFor(() => expect(within(actions()).getByText(OFF_HERE_LINE)).toBeTruthy())
+    expect(within(actions()).queryByText(OFF_LINE)).toBeNull()
+    expect(within(actions()).queryByRole('button', { name: 'Verify NIN' })).toBeNull()
+  })
+
+  it('says NIN checks are not available right now while they are on but not answering, with no button', async () => {
+    api.registrationCapabilities.mockResolvedValue(NIN_DOWN)
+    await findCase()
     await waitFor(() => expect(within(actions()).getByText(OFF_LINE)).toBeTruthy())
+    expect(within(actions()).queryByText(OFF_HERE_LINE)).toBeNull()
     expect(within(actions()).queryByRole('button', { name: 'Verify NIN' })).toBeNull()
   })
 
@@ -472,6 +496,18 @@ describe('the rules', () => {
     for (const status of [502, 503]) {
       expect(verifyNinRefusal(new HidApiError(status, 'x', { code: 'UPSTREAM_UNAVAILABLE' })))
         .toMatchObject({ text: 'NIN checks are not available right now. Try again in a minute.', recheck: true })
+    }
+  })
+
+  it('says NIN_PROVIDER_UNAVAILABLE for NIN checks switched off as off at this facility, with no hold, by Identity’s exact sentence', () => {
+    const now = Date.UTC(2026, 10, 24, 12, 0, 0)
+    const answer = (detail: string) => verifyNinRefusal(new HidApiError(503, 'x', { code: 'NIN_PROVIDER_UNAVAILABLE', detail }), now)
+    expect(answer('NIN verification is not configured'))
+      .toMatchObject({ text: 'NIN checks are off at this facility.', recheck: true, holdUntil: null })
+    // The breaker, and any sentence this page does not know, under the same code: a wait of a minute.
+    for (const detail of ['The NIN service is not answering right now. Please try again in a minute.', '']) {
+      expect(answer(detail)).toMatchObject({ text: 'NIN checks are not available right now. Try again in a minute.',
+        recheck: true, holdUntil: now + 60_000 })
     }
   })
 

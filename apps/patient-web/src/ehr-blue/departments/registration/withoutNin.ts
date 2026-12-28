@@ -9,9 +9,12 @@ import { deskFieldProblem, deskValues, type DeskField, type DeskForm } from '../
  * already have. Each rule here is Identity's own, checked before sending so a refusal is shown at its field.
  */
 
-/** Each reason in plain words, in the order Identity lists them. */
+/**
+ * Each reason in plain words, in the order Identity lists them. nin_service_unavailable is the reason both for NIN checks
+ * switched off at this facility and for an outage, so it is worded to fit either, never as an outage alone.
+ */
 export const NO_NIN_REASON_LABELS: Readonly<Record<NoNinReason, string>> = {
-  nin_service_unavailable: 'NIN checks are not working right now',
+  nin_service_unavailable: 'NIN checks can’t be done here',
   no_nin: 'The patient does not have a NIN',
   not_carried: 'The patient does not have their NIN with them',
   child: 'The patient is a child (under 18) without a NIN',

@@ -348,6 +348,11 @@ export function EmergencyContactsCard({ alone = false }: { alone?: boolean }) {
             focus: orHeading('contact-destination'), at: 'add', read: 'availability' }
         case 'EMERGENCY_CONTACT_DESTINATION_INVALID': case 'VALIDATION_FAILED':
           return { message: `Enter a valid ${DESTINATION_LABELS[channel]}.`, focus: byId('contact-destination'), at: 'field' }
+        // A well-formed destination this account may not use as an emergency contact (hid-system 0098 G7, 0123 G7q):
+        // not a format error, so it does not ask for a valid one.
+        case 'EMERGENCY_CONTACT_DESTINATION_NOT_ALLOWED':
+          return { message: `This ${DESTINATION_LABELS[channel]} can’t be used as an emergency contact for this account. `
+            + 'Use a different one.', focus: byId('contact-destination'), at: 'field' }
         case 'EMERGENCY_CONTACT_DUPLICATE':
           return { message: 'This person is already one of your emergency contacts.', focus: byId('contact-destination'), at: 'field' }
         case 'EMERGENCY_CONTACT_LIMIT_REACHED':

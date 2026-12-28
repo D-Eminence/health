@@ -24,6 +24,9 @@ export const NIN_REFUSALS: Readonly<Record<string, string>> = {
   VERIFICATION_EVIDENCE_UNAVAILABLE: 'We can’t check NINs right now. Try again later.',
   QOREID_DISABLED: 'We can’t check NINs right now. Try again later.',
   QOREID_PROVIDER_RESPONSE_INVALID: 'We couldn’t check your NIN with the national ID service. Try again later.',
+  // 403 "Verification is not permitted": the database refuses this account any NIN check (hid-system 0098 G6, 0123 G6q),
+  // so trying again never changes it. Not "You don't have access", which reads like a sign-in fault.
+  PERMISSION_DENIED: 'NIN checks are not available for this account.',
 }
 /** A check that ran and did not verify (200 with another state). */
 export const NIN_STATES: Readonly<Record<Exclude<PatientNinVerification['state'], 'verified'>, string>> = {

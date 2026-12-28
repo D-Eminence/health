@@ -105,7 +105,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, otcFallback, onMade
   const ninNeeded = true
   if (!caps.nin.enabled) return <Alert intent="warning" title="New Health IDs are paused"
     action={<Button size="sm" onClick={() => { setCaps(null); setCapsRound(round => round + 1) }}>Check again</Button>}>
-    NIN checks are off, so new Health IDs can’t be made right now.</Alert>
+    NIN checks are off at this facility, so new Health IDs can’t be made here.</Alert>
 
   const set = (patch: Partial<Draft>) => { setDraft(current => ({ ...current, ...patch })); setErrors({}); setProblem('') }
   const name = `${draft.firstName.trim()} ${draft.lastName.trim()}`
