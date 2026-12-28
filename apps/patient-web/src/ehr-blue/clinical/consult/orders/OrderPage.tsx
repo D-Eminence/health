@@ -41,12 +41,12 @@ import {
   readPharmacyHandoff,
 } from './ownPharmacySend'
 import {
-  besideProgress, labHasCopy, labHasNoCopy, notReceivedText, onceReceived, ownProgressText,
+  besideProgress, cancelNotTold, labHasCopy, labHasNoCopy, notCancelledText, notReceivedText, onceReceived, ownProgressText,
 } from './progress'
 import { ReleasedResults } from './Results'
 import { RouteCard, SendElsewhere } from './Routing'
 import {
-  LAB_HAS_NO_COPY, LAB_MAY_LACK_IT, LAB_NOT_TOLD, LAB_SEND_CHANGED, LAB_SEND_CHANGED_OVER, LAB_SEND_HINT,
+  CANCEL_NOT_CHECKED, CANCEL_REQUEST, LAB_HAS_NO_COPY, LAB_MAY_LACK_IT, LAB_NOT_TOLD, LAB_SEND_CHANGED, LAB_SEND_CHANGED_OVER, LAB_SEND_HINT,
   LAB_SENT_BY_OTHERS, labHandoffOutcome, labHasIt, labRequestChoices, labSendRefusal, PHARMACY_ALREADY_HOLDS, PHARMACY_NOT_TOLD, prescriptionChanged,
   PRESCRIPTION_TRANSITIONS, reloadSentence, ROUTED_LAB_CHOICES, rowVersion, type Reload, type StatusOption,
 } from './words'
@@ -163,7 +163,7 @@ function minimum(values: FormValues, length: number): FieldErrors {
 
 /** "Cancel" alone would sit beside the dialog's own Cancel: the design's label for the same change is used. */
 function statusLabel(option: StatusOption) {
-  return option.value === 'cancelled' ? 'Cancel order' : option.label
+  return option.label === 'Cancel' ? 'Cancel order' : option.label
 }
 
 /**
@@ -417,7 +417,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const leftOpen = labSaid && (labSaid.held || sendLab) && selected !== 'lab' && labSaid.text !== pageError.warning?.text
     ? besideProgress(labSaid.text, record) : null
   const choices: readonly StatusOption[] = !canWrite ? []
-    : lab ? routed ? ROUTED_LAB_CHOICES[status] ?? [] : labRequestChoices(status, rights.canSendToLab)
+    : lab ? routed ? ROUTED_LAB_CHOICES[status] ?? [] : notReceived ? [CANCEL_REQUEST] : labRequestChoices(status, rights.canSendToLab)
       : PRESCRIPTION_TRANSITIONS[status] ?? []
   // Whoever reads that the laboratory has no copy and can't send it from here is told whom to ask, also when they can't
   // change the request.
@@ -481,11 +481,26 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     const expectedRowVersion = rowVersion(record.rowVersion)
     if (!expectedRowVersion) throw new PlainError('Reload the record before changing its status.')
     const toLab = lab && next === 'active'
+    // "Cancel request" (CANCEL_REQUEST), offered only while the laboratory has no copy.
+    const cancelsRequest = noCopy && next === 'cancelled'
     setSuccess('')
     if (toLab) setPageError('')
     await chart.verify()
-    const saved = await staffApi.updateRecord(chart.facilityId, chart.patientId, encounterId, info.record, record.id,
-      withAllergyAcknowledgement({ expectedRowVersion, changeReason: why, status: next }, lab ? null : allergyAcknowledgement))
+    if (cancelsRequest) {
+      // A cancellation isn't passed to the laboratory: read again just before, so it goes only where there is no copy.
+      const rows = await reload(() => {}, true)
+      if (!Array.isArray(rows)) throw new PlainError(`${CANCEL_NOT_CHECKED} Try again.`)
+      const read = rows[0] as ClinicalRecord | undefined
+      if (!read || !labHasNoCopy(read) || rowVersion(read.rowVersion) !== expectedRowVersion) return sayNotCancelled(rows)
+    }
+    let saved: Awaited<ReturnType<typeof staffApi.updateRecord>>
+    try {
+      saved = await staffApi.updateRecord(chart.facilityId, chart.patientId, encounterId, info.record, record.id,
+        withAllergyAcknowledgement({ expectedRowVersion, changeReason: why, status: next }, lab ? null : allergyAcknowledgement))
+    } catch (caught) {
+      if (!cancelsRequest || !isHidApiError(caught) || (caught.status !== 409 && caught.status !== 412)) throw caught
+      return sayNotCancelled(await reload())
+    }
     const outcome = toLab ? labHandoffOutcome(saved?.labHandoff ?? null, record.status === 'on_hold' ? 'resumed' : 'activated', rights.canSendToLab,
       ownDepartment('laboratory', chart.facilityName)) : null
     if (toLab && saved?.labHandoff?.state === 'accepted') setSent(sentFrom('lab', saved.labWorkItem, rowVersion(saved.rowVersion)))
@@ -502,7 +517,17 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       return labWarning({ text: outcome.text, listChanged: outcome.listChanged === true, instead: onceReceived(outcome.received, rowVersion(saved?.rowVersion)) },
         reloaded, outcome)
     }
+    // The laboratory took it between the read before and the change.
+    if (cancelsRequest && Array.isArray(reloaded) && reloaded[0] && labHasCopy(reloaded[0] as ClinicalRecord)) {
+      return labWarning({ text: cancelNotTold(laboratory), listChanged: false }, reloaded)
+    }
     setFocusIds([ACTIONS_ID])
+  }
+
+  /** "Cancel request" didn't cancel it: the page says why, by the request as read since. */
+  const sayNotCancelled = (rows: Reload) => {
+    setSelected(null)
+    labWarning({ text: notCancelledText(Array.isArray(rows) ? rows[0] as ClinicalRecord | undefined : undefined, laboratory), listChanged: false }, rows)
   }
 
   /**
@@ -733,7 +758,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const statusForm = (option: StatusOption) => (
     <StatusChange key={`status-${option.value}-${version}`} option={option} lab={lab} notice={warning} disabled={reloading}
       // "Cancel order?" says the form's warning (Pharmacy not told, or the other facility's change), when it has one.
-      confirmCancel={() => confirm(statusLabel(option), warning)} onChange={changeStatus}
+      confirmCancel={() => confirm(statusLabel(option), option === CANCEL_REQUEST ? LAB_HAS_NO_COPY : warning)} onChange={changeStatus}
       // A prescription's Activate and Resume are checked against the patient's allergies by the EHR (0117).
       warnAboutAllergies={!lab && option.value === 'active' ? warnAboutAllergies : undefined} />
   )

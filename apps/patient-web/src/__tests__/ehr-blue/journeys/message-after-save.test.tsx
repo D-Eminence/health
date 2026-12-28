@@ -298,6 +298,49 @@ describe('a warning after a save whose order can’t be read', () => {
   })
 })
 
+describe('a request the laboratory has no copy of, cancelled', () => {
+  const cancelIt = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }))
+    fireEvent.change(field('Reason for change'), { target: { value: 'No longer needed (fictional)' } })
+    fireEvent.submit(field('Reason for change').closest('form')!)
+    const dialog = await screen.findByRole('alertdialog', { name: 'Cancel request?' })
+    expect(within(dialog).getByText('The laboratory doesn’t have this request, so cancelling it here is enough.')).toBeTruthy()
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel request' })) })
+  }
+
+  it('is cancelled on its page and in the consultation’s orders, with nothing left to say of the laboratory', SLOW, async () => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    health.labAnswers('refuses')
+    await atVisit(health)
+    await saveLabRequest('active')
+    await cancelIt()
+    expect(await screen.findByText('Lab request status updated.')).toBeTruthy()
+    expect(screen.getByText('Cancelled')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    await act(async () => { go(`/provider/clinical/${ENCOUNTER_ID}`) })
+    const orders = await screen.findByRole('list', { name: 'Orders from this consultation' })
+    const row = (await within(orders).findByRole('link', { name: /^Laboratory · Haemoglobin/ })).closest('li')!
+    await waitFor(() => expect(within(row).getByText('Cancelled')).toBeTruthy())
+    expect(document.body.textContent).not.toContain('Not received by')
+  })
+
+  it('is not cancelled once the laboratory has it: the page says so, and shows where it went', SLOW, async () => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    health.labAnswers('refuses')
+    await atVisit(health)
+    const request = (await saveLabRequest('active')).split('/').at(-1)
+    // A colleague sends it meanwhile.
+    await fetch(`https://gateway.example.test/api/v1/ehr/patients/${PATIENT.id}/encounters/${ENCOUNTER_ID}/lab-requests/${request}/lab-work-item`, { method: 'POST', body: '{}' })
+    expect(health.work()).toHaveLength(1)
+    await cancelIt()
+    expect((await screen.findByRole('alert')).textContent)
+      .toBe(`${LABORATORY} has this request now, so it was not cancelled here. Contact the laboratory if the test should not be done.`)
+    expect(screen.getByText('Ordered')).toBeTruthy()
+    expect(screen.getByText(new RegExp(`^Sent to ${RIVERSIDE.name.replace(/[()]/g, '\\$&')} laboratory at`))).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/Not received by|status updated|cancelling it here is enough/)
+  })
+})
+
 describe('what a save says is said once, for that order and that patient', () => {
   it('is not used up by a page left while it was still loading: the order opened from the list says it', SLOW, async () => {
     const health = fakeHealthId({ sendsOpenWork: true })

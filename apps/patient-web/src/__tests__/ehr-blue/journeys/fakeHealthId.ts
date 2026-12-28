@@ -302,6 +302,16 @@ export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
       const item = acceptHere(request)
       return json({ ...row, labWorkItem: { id: item.id, sourceEhrOrderVersion: request.rowVersion, acceptedAt: item.acceptedAt }, labHandoff: { state: 'accepted' } }, 201)
     }
+    // A change of status, at the version last read: whatever the laboratory has of the request, it isn't told of it.
+    const changed = new RegExp(`^${labRequests}/([^/]+)$`).exec(path)
+    if (method === 'PATCH' && changed) {
+      const request = requests.find(entry => entry.id === changed[1])
+      if (!request) return problem(404, 'LAB_REQUEST_NOT_FOUND', 'Lab request not found')
+      if (body?.expectedRowVersion !== request.rowVersion) return problem(412, 'VERSION_CONFLICT', 'The lab request has changed')
+      request.status = String(body?.status)
+      request.rowVersion += 1
+      return json(labRequestView(request))
+    }
     const toLab = new RegExp(`^${labRequests}/([^/]+)/lab-work-item$`).exec(path)
     if (method === 'POST' && toLab) {
       const request = requests.find(entry => entry.id === toLab[1])

@@ -62,8 +62,15 @@ export const LAB_NOT_TOLD: Readonly<Record<string, string>> = {
   on_hold: 'Putting this request on hold was not passed to Lab, which may still be working on the version it accepted. Cancelling it or marking it entered in error would not be passed to Lab either, so neither is offered here; contact the laboratory to stop or correct it.',
 }
 
-/** LAB_NOT_TOLD's `active` for a request the laboratory has no copy of (progress.ts labHasNoCopy): Lab can't be working on it. */
-export const LAB_HAS_NO_COPY = 'Holding or cancelling this request here isn’t passed to the laboratory, so neither is offered. Contact the laboratory to stop or correct it.'
+/**
+ * In place of LAB_NOT_TOLD's `active` while the laboratory has no copy of the request (progress.ts labHasNoCopy): Lane D's
+ * words (28 Dec 2026) beside "Cancel request", which is offered then.
+ */
+export const LAB_HAS_NO_COPY = 'The laboratory doesn’t have this request, so cancelling it here is enough.'
+export const CANCEL_REQUEST: StatusOption = { value: 'cancelled', label: 'Cancel request' }
+export const CONTACT_TO_STOP = 'Contact the laboratory if the test should not be done.'
+/** Cancel request, where the page can't tell just before it whether the laboratory has the request. */
+export const CANCEL_NOT_CHECKED = 'This page couldn’t check whether the laboratory has this request now, so it was not cancelled.'
 
 /**
  * Today's form hints and notes (Clinical.tsx RecordForm and SendToLab). Send to a pharmacy and Send to Lab are on the
@@ -119,7 +126,9 @@ export interface LabOutcome {
  * while the request is still at the version saved or sent. Everywhere else the warning stays: after a resume the
  * laboratory may hold the version from before the hold.
  */
-export const labHasIt = (laboratory: string) => `${laboratory.charAt(0).toUpperCase()}${laboratory.slice(1)} has this request.`
+export const labHasIt = (laboratory: string) => `${named(laboratory)} has this request.`
+/** The laboratory's name at the start of a sentence. */
+export const named = (laboratory: string) => `${laboratory.charAt(0).toUpperCase()}${laboratory.slice(1)}`
 
 /** What a request that changed before Lab accepted it says of Lab: left out once the order, read since, says otherwise. */
 export const LAB_MAY_HOLD_LATER = ', and Lab may hold that later version'

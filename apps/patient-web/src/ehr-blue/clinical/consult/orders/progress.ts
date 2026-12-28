@@ -2,7 +2,7 @@ import { formatTimeOrDateTime } from '@hid/ui/display'
 import type { ClinicalRecord } from '../../../../staff/api'
 import { routedElsewhere } from '../../../../staff/orderRoutes'
 import type { OrderKind } from './orders'
-import { LAB_MAY_HOLD_LATER, LAB_MAY_LACK_IT, readOrderRoute, rowVersion } from './words'
+import { CANCEL_NOT_CHECKED, CONTACT_TO_STOP, LAB_MAY_HOLD_LATER, LAB_MAY_LACK_IT, named, readOrderRoute, rowVersion } from './words'
 
 /**
  * Where a prescription or lab request is in this facility's own pharmacy or laboratory: the `ownProgress` the EHR's
@@ -97,6 +97,20 @@ export function besideProgress(text: string, record: ClinicalRecord): string {
 export function onceReceived(said: string | undefined, version: number | null): (record: ClinicalRecord) => string | null {
   return record => said && version !== null && rowVersion(record.rowVersion) === version && labHasCopy(record) ? said : null
 }
+
+/**
+ * Why "Cancel request" didn't cancel it, by the request as read since: a cancellation isn't passed to the laboratory, so
+ * the page doesn't cancel it here once the laboratory may have it.
+ */
+export function notCancelledText(record: ClinicalRecord | undefined, laboratory: string): string {
+  if (record?.status === 'cancelled') return 'This lab request is already cancelled.'
+  if (record && labHasCopy(record)) return `${named(laboratory)} has this request now, so it was not cancelled here. ${CONTACT_TO_STOP}`
+  if (record?.status === 'active' && !routedElsewhere(readOrderRoute(record.orderRoute)) && !labHasNoCopy(record)) return `${CANCEL_NOT_CHECKED} ${CONTACT_TO_STOP}`
+  return 'This lab request changed since it was loaded, so it was not cancelled. Check the request.'
+}
+
+/** After "Cancel request" went through, where the request read since shows that the laboratory took it at the same moment. */
+export const cancelNotTold = (laboratory: string) => `${named(laboratory)} has this request, and isn’t told that it was cancelled here. ${CONTACT_TO_STOP}`
 
 /** Lane D's words for it (28 Dec 2026), naming the laboratory as "Sent to Demo Hospital laboratory" does. */
 export function notReceivedText(laboratory = 'the laboratory'): string {
