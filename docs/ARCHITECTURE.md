@@ -1379,8 +1379,8 @@ every file it loaded kept (the page says so), and the files only the old one use
 are then deleted. Until then the old one still opens with no signal. On the
 EHR's site this holds only where Outreach was opened in the last 14 days;
 elsewhere the newest release is kept as soon as the files its page names are. A
-device too full for both keeps the old one alone, and what the new one had filled
-is given back.
+device too full for both keeps the old one alone, with the files it is known to
+use (listed on it once Outreach has opened with it), and all the rest is given back.
 The launch build check (`inspectOutreachShell`) refuses a shell that does more. Each app also serves
 `/service-worker.js`, which no
 Health ID page registers: when the browser checks a worker that hid-system's

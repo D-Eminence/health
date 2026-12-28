@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
 const api = vi.hoisted(() => ({
   createOutreachCase: vi.fn(), outreachScreening: vi.fn(), saveOutreachScreening: vi.fn(), outreachSensitiveTests: vi.fn(), saveOutreachSensitiveTests: vi.fn(),
@@ -17,6 +17,7 @@ import {
   setOutreachSensitiveStore, type SensitiveChange, type SensitiveStore, type PendingSensitiveTests,
 } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { SENSITIVE_TEST_OFF } from '../../../../ehr-blue/departments/outreach/screening'
+import { queueSyncText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import type { OutreachSensitiveTestInput } from '../../../../staff/api'
 import { listenForReports } from '../../../reports'
@@ -543,6 +544,8 @@ describe('sensitive results kept on the phone', () => {
     ['PHC Ward 12; Demo Clinic', 'Demo Clinic', 'PHC Ward 12; Demo Clinic'],
     ['Demo Clinic', 'PHC Ward 1; Demo Clinic', 'PHC Ward 1; Demo Clinic'],
     ['Demo Clinic; PHC Ward 1', 'PHC Ward 2; Demo Clinic', 'Demo Clinic; PHC Ward 1; PHC Ward 2'],
+    ['Demo Clinic', 'Demo Clinic ; PHC Ward 1', 'Demo Clinic ; PHC Ward 1'],
+    ['Demo Clinic; PHC Ward 2', 'Demo Clinic;PHC Ward 1;', 'Demo Clinic; PHC Ward 2; PHC Ward 1'],
   ])('two people referred them: %s there and %s here become %s, each a whole name', async (theirs, mine, both) => {
     const { entry } = await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' },
       tests: [test('hiv', { result: 'reactive', referredTo: mine })], idempotencyKey: 'key-1', baseVersion: 'unknown', base: { hiv: null }, attempted: false })
@@ -550,6 +553,51 @@ describe('sensitive results kept on the phone', () => {
     api.saveOutreachSensitiveTests.mockImplementation(async (_facility: string, _case: string, tests: OutreachSensitiveTestInput[]) => ({ sensitiveTests: held(3, tests) }))
     expect(await deliverSensitive(store, entry)).toMatchObject({ kind: 'sent' })
     expect(api.saveOutreachSensitiveTests.mock.calls.map(call => (call[2] as OutreachSensitiveTestInput[])[0]!.referredTo)).toEqual(theirs === both ? [] : [both])
+  })
+
+  it.each([
+    ['A; B', 'A', 'A; B; D', 'A; D'],
+    ['A', 'B', 'A; D', 'D; B'],
+    ['A', '', 'A; D', 'D'],
+    ['A; B', 'A; B; C', 'B', 'B; C'],
+    ['A', 'A', 'A; D', 'A; D'],
+  ])('a place either took off stays off: seen %s, typed %s here, %s there now: %s', async (seen, mine, theirs, both) => {
+    const row = (referredTo: string) => test('hiv', { result: 'reactive', referredTo: referredTo || null })
+    const { entry } = await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' },
+      tests: [{ ...row(mine), posttestCounselled: true }], idempotencyKey: 'key-1', baseVersion: 'unknown', base: { hiv: row(seen) }, attempted: false })
+    api.outreachSensitiveTests.mockResolvedValue({ sensitiveTests: held(2, [row(theirs)]) })
+    api.saveOutreachSensitiveTests.mockImplementation(async (_facility: string, _case: string, tests: OutreachSensitiveTestInput[]) => ({ sensitiveTests: held(3, tests) }))
+    expect(await deliverSensitive(store, entry)).toMatchObject({ kind: 'sent' })
+    expect(api.saveOutreachSensitiveTests.mock.calls.map(call => (call[2] as OutreachSensitiveTestInput[])[0]!.referredTo)).toEqual([both])
+  })
+
+  it.each(['the result', 'the name'])('a result and a name alone, kept apart and joined with %s the newer: the result is kept, as a result', async newer => {
+    const pending = { localCommandId: 'cmd-1', temporaryPatientId: 'tmp-1' }
+    const name = { accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, tests: [test('hiv', { testerName: 'Ada' })], nameOnly: new Set(['hiv']), idempotencyKey: 'key-1', baseVersion: 1, base: { hiv: test('hiv') }, attempted: false }
+    const result = { accountId: ACCOUNT, facilityId: FACILITY, target: pending, tests: [test('hiv', { result: 'reactive' })], idempotencyKey: 'key-2', baseVersion: null, base: { hiv: null }, attempted: false }
+    await keepSensitiveTests(name)
+    await keepSensitiveTests(result)
+    const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+    await store.change(all => ({ put: all.map(entry => ({ ...entry, keptAt: at(('caseId' in entry.target) === (newer === 'the name') ? 1 : 5) })), result: undefined }))
+    await attachSensitive(store, { accountId: ACCOUNT, facilityId: FACILITY, localCommandId: 'cmd-1' }, 'case-1')
+    const [joined, ...more] = await store.list()
+    expect([more, joined!.tests.map(row => row.result), joined!.nameOnly, joined!.base]).toEqual([[], ['reactive'], undefined, { hiv: null }])
+    // Someone else recorded another since: it is stopped, to be checked, never dropped.
+    api.outreachSensitiveTests.mockResolvedValue({ sensitiveTests: held(3, [test('hiv', { result: 'invalid', testerName: 'Other Tester' })]) })
+    expect(await deliverSensitive(store, joined!)).toEqual({ kind: 'clash' })
+    expect((await store.list()).map(entry => entry.tests.map(row => row.result))).toEqual([['reactive']])
+  })
+
+  it('only a name was to go, and someone else has recorded another result since: the list never says that results were sent', async () => {
+    const { result } = renderHook(() => useOutreachQueue(ACCOUNT, FACILITY, () => undefined))
+    await waitFor(() => expect(result.current.syncing).toBe(false))
+    await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, tests: [test('hiv', { testerName: 'Ada' })], nameOnly: new Set(['hiv']),
+      idempotencyKey: 'key-1', baseVersion: 'unknown', base: { hiv: test('hiv') }, attempted: false })
+    api.outreachSensitiveTests.mockResolvedValue({ sensitiveTests: held(3, [test('hiv', { result: 'reactive', testerName: 'Other Tester' })]) })
+    let round: Awaited<ReturnType<typeof result.current.sync>> = null
+    await act(async () => { round = await result.current.sync() })
+    expect(queueSyncText(round!)).toBe('What you added to 1 person’s sensitive results wasn’t saved: someone else has recorded another result since.')
+    expect([api.saveOutreachSensitiveTests.mock.calls.length, await store.list()]).toEqual([0, []])
   })
 
   it('results today’s version said Health ID couldn’t accept are tried once more; refused then, they stay so', async () => {

@@ -295,6 +295,25 @@ describe('an answer that names no reason (a release under way, or something betw
   })
 })
 
+describe('one that gets no reason, time after time', () => {
+  it.each([new HidApiError(403, 'x'), new HidApiError(404, 'x'), new HidApiError(409, 'x')])('never holds up health checks and results, nor the other registrations for long (%s)', async refusal => {
+    for (const n of [1, 2, 3]) await queue.put(registration(n, { savedAt: ago(DAY - n) }))
+    await keepChecks(checks(4))
+    await keep(entry(5, [test('hiv', { result: 'reactive' })]))
+    api.createOutreachCase.mockImplementation(async (_facility: string, input: { fullName: string }) => {
+      if (input.fullName === 'Person 3') return { id: 'case-3' }
+      throw refusal
+    })
+    api.saveOutreachScreening.mockResolvedValue({ screening: { version: 1 } })
+    await sendWaitingOutreachEntriesFor(ACCOUNT)
+    expect(sent()).toEqual(['case-5: hiv reactive'])
+    expect(await checksStore.list()).toEqual([])
+    expect(api.createOutreachCase).toHaveBeenCalledTimes(2)
+    await sendWaitingOutreachEntriesFor(ACCOUNT)
+    expect((await queue.list()).map(one => [one.localCommandId, one.state])).toEqual([['cmd-1', 'waiting'], ['cmd-2', 'waiting']])
+  })
+})
+
 describe('when this phone’s storage fails for a moment', () => {
   const FAILED = new DOMException('Connection to Indexed Database server lost', 'UnknownError')
   /** The write that fails, counted from the first; the others work. */
@@ -327,6 +346,20 @@ describe('when this phone’s storage fails for a moment', () => {
     expect(await queue.list()).toEqual([])
     // The same registration both times: Health ID answers the second as it did the first.
     expect(new Set(api.createOutreachCase.mock.calls.map(call => JSON.stringify(call))).size).toBe(1)
+  })
+
+  it('a registration Health ID refused, that a full phone can’t mark so, never holds up the others', async () => {
+    await queue.put(registration(1, { savedAt: ago(2 * DAY) }))
+    await queue.put(registration(2))
+    await keep(entry(5, [test('hiv', { result: 'reactive' })]))
+    api.createOutreachCase.mockImplementation(async (_facility: string, input: { fullName: string }) => {
+      if (input.fullName === 'Person 1') throw new HidApiError(409, 'x', { code: 'OUTREACH_CAMPAIGN_NOT_ACCEPTING_REGISTRATIONS' })
+      return { id: 'case-2' }
+    })
+    vi.spyOn(queue, 'put').mockRejectedValue(new DOMException('full', 'QuotaExceededError'))
+    await sendWaitingOutreachEntriesFor(ACCOUNT)
+    expect((await queue.list()).map(one => [one.localCommandId, one.state])).toEqual([['cmd-1', 'waiting']])
+    expect(sent()).toEqual(['case-5: hiv reactive'])
   })
 
   it('health checks that never went are not said to be refused: they go again', async () => {

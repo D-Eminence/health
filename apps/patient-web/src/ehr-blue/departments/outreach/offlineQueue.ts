@@ -836,6 +836,8 @@ export interface QueueSyncResult {
   readonly sensitiveSent: number
   readonly sensitiveWaiting: number
   readonly sensitiveNotSent: number
+  /** People for whom only something was added to a result (a tester's name, say), and someone else has recorded another since: nothing went. */
+  readonly sensitivePassed?: number
   /** The sensitive results the page lists once the round ended. */
   readonly sensitiveLeft: readonly PendingSensitiveTests[]
 }
@@ -876,10 +878,11 @@ interface Round {
   sensitiveSent: number
   sensitiveWaiting: number
   sensitiveNotSent: number
+  sensitivePassed: number
   unavailableInARow: number
   readonly reasons: Set<WaitReason | 'session' | 'paused'>
-  /** How many of each group's said that it is paused. */
-  readonly paused: Map<string, number>
+  /** How many said that their group is paused, by group; and how many got an answer with no reason, by group and what they are. */
+  readonly held: Map<string, number>
   stopped: boolean
 }
 
@@ -888,9 +891,9 @@ interface Round {
  * needed, a send stopped as the session ended; or Health ID asked for fewer requests, or was unavailable twice in a
  * row), 'next' (Health ID couldn't take this one just now, or gave no reason: tried after the others next time), or null for
  * Health ID's own answer about it. The outreach group paused, or Outreach switched off for a time (423), says nothing about what is
- * kept: it waits until that is over.
+ * kept: it waits until that is over. `kind`: what it is of its `group`.
  */
-function roundRule(round: Round, key: string, group: string, caught: unknown): 'stop' | 'next' | null {
+function roundRule(round: Round, key: string, kind: Kind, group: string, caught: unknown): 'stop' | 'next' | null {
   if (isHidApiError(caught) && caught.status === 423) return holdPaused(round, key, group)
   answered.clear()
   if (noConnection(caught) || waitsForSignIn(caught) || isStoppedRequest(caught)) {
@@ -898,7 +901,8 @@ function roundRule(round: Round, key: string, group: string, caught: unknown): '
     round.stopped = true
     return 'stop'
   }
-  if (healthIdUnavailable(caught) || givesNoReason(caught)) {
+  if (givesNoReason(caught)) return hold(round, key, `${kind} ${group}`, 'unavailable')
+  if (healthIdUnavailable(caught)) {
     round.reasons.add('unavailable')
     round.tried.set(key, round.number)
     round.unavailableInARow += 1
@@ -908,17 +912,22 @@ function roundRule(round: Round, key: string, group: string, caught: unknown): '
   return null
 }
 
-/** Waits until the group is open again: tried after the others. Someone may work in two groups: the other's still go. */
-function holdPaused(round: Round, key: string, group: string): 'next' {
-  answered.set(key, Date.now())
-  round.reasons.add('paused')
+type Kind = 'registration' | 'checks' | 'sensitive'
+/** It waits, tried after the others next time, and never stops the round: `held` counts it with those like it. */
+function hold(round: Round, key: string, like: string, why: 'paused' | 'unavailable'): 'next' {
+  round.reasons.add(why)
   round.tried.set(key, round.number)
   round.unavailableInARow = 0
-  round.paused.set(group, (round.paused.get(group) ?? 0) + 1)
+  round.held.set(like, (round.held.get(like) ?? 0) + 1)
   return 'next'
 }
-/** Whether no more of a group's are tried this round: two of them said that it is paused. */
-const pausedHere = (round: Round, group: string) => (round.paused.get(group) ?? 0) >= 2
+/** Waits until the group is open again. Someone may work in two groups: the other's still go. */
+function holdPaused(round: Round, key: string, group: string): 'next' {
+  answered.set(key, Date.now())
+  return hold(round, key, group, 'paused')
+}
+/** Whether no more like it are tried this round: two of the group's said that it is paused, or two of the same kind got no reason. */
+const heldHere = (round: Round, kind: Kind, group: string) => [group, `${kind} ${group}`].some(like => (round.held.get(like) ?? 0) >= 2)
 
 /** Whose entries a round sends. */
 type Mine = (entry: PendingRegistration | PendingHealthChecks | PendingSensitiveTests) => boolean
@@ -940,7 +949,7 @@ async function sendQueued(store: OutreachQueueStore, checks: HealthChecksStore |
   const queued = ((await listOrNone(store)) ?? []).filter(entry => mine(entry) && entry.state === 'waiting')
     .sort((a, b) => (tried.get(a.localCommandId) ?? 0) - (tried.get(b.localCommandId) ?? 0) || a.savedAt.localeCompare(b.savedAt))
   for (const [index, entry] of queued.entries()) {
-    if (pausedHere(round, entry.facilityId)) { round.waiting += 1; continue }
+    if (heldHere(round, 'registration', entry.facilityId)) { round.waiting += 1; continue }
     // Being sent already, from the form or another tab: left to that send.
     const release = await claimSend(entry.localCommandId)
     if (!release) continue
@@ -982,14 +991,21 @@ async function sendQueued(store: OutreachQueueStore, checks: HealthChecksStore |
       // Still offline, signed out, or stopped as the session ended (never judged by Health ID): stop, and try the
       // rest when the network is back or after signing in again. Each stays waiting. Health ID couldn't take this one
       // just now: it waits, tried after the others next time, and the next is tried, unless the round ends there.
-      const rule = roundRule(round, entry.localCommandId, entry.facilityId, caught)
+      const rule = roundRule(round, entry.localCommandId, 'registration', entry.facilityId, caught)
       if (rule === 'stop') { round.waiting += queued.length - index; break }
       if (rule === 'next') { round.waiting += 1; continue }
       tried.delete(entry.localCommandId)
       round.unavailableInARow = 0
       // This device's own storage failed, not Health ID: it waits, and is sent again (registered once).
       if (!isHidApiError(caught)) { round.waiting += 1; continue }
-      await store.put({ ...entry, state: 'refused', refusal: outreachProblemText(caught, REFUSED_FALLBACK) })
+      try {
+        await store.put({ ...entry, state: 'refused', refusal: outreachProblemText(caught, REFUSED_FALLBACK) })
+      } catch {
+        // A full phone can't note it: it waits, and the others still go (which is what makes room).
+        tried.set(entry.localCommandId, round.number)
+        round.waiting += 1
+        continue
+      }
       round.refused += 1
     } finally {
       release()
@@ -1072,7 +1088,7 @@ async function sendQueuedChecks(checks: HealthChecksStore, mine: Mine, onChecksS
 
 /** Sends one registration's health checks, claimed first and read again under the claim, by the round's rules. */
 async function sendOneChecks(checks: HealthChecksStore, entry: PendingHealthChecks, round: Round, onChecksSent: (caseId: string) => void): Promise<void> {
-  if (pausedHere(round, entry.facilityId)) { round.checksWaiting += 1; return }
+  if (heldHere(round, 'checks', entry.facilityId)) { round.checksWaiting += 1; return }
   const lock = checksLock(entry.entryId)
   const release = await claimChecks(entry.entryId)
   // Being sent already (the Health checks section, or another tab): left to that send.
@@ -1088,7 +1104,7 @@ async function sendOneChecks(checks: HealthChecksStore, entry: PendingHealthChec
       else if (outcome.kind === 'waiting') round.checksWaiting += 1
       else round.checksNotSent += 1
     } catch (caught) {
-      if (roundRule(round, lock, entry.facilityId, caught)) { round.checksWaiting += 1; return }
+      if (roundRule(round, lock, 'checks', entry.facilityId, caught)) { round.checksWaiting += 1; return }
       round.tried.delete(lock)
       round.unavailableInARow = 0
       // This device's own storage failed, not Health ID: they wait, and go again (saved once).
@@ -1293,13 +1309,14 @@ async function sendRound(store: OutreachQueueStore | null, checks: HealthChecksS
   onCreated: (created: OutreachCase) => void, onChecksSent: (caseId: string) => void, tried: Map<string, number> = triedUnavailable,
   number = ++sendRounds): Promise<RoundCounts> {
   const round: Round = { tried, number, sent: 0, waiting: 0, refused: 0, checksSent: 0, checksWaiting: 0, checksNotSent: 0, sensitiveSent: 0,
-    sensitiveWaiting: 0, sensitiveNotSent: 0, unavailableInARow: 0, reasons: new Set(), paused: new Map(), stopped: false }
+    sensitiveWaiting: 0, sensitiveNotSent: 0, sensitivePassed: 0, unavailableInARow: 0, reasons: new Set(), held: new Map(), stopped: false }
   if (store) await sendQueued(store, checks, sensitive, mine, onCreated, onChecksSent, round)
   if (checks && !round.stopped) await sendQueuedChecks(checks, mine, onChecksSent, round)
   if (sensitive && !round.stopped) await sendQueuedSensitive(sensitive, mine, round)
   return { sent: round.sent, waiting: round.waiting, refused: round.refused, reason: oneReason(round.reasons),
     checksSent: round.checksSent, checksWaiting: round.checksWaiting, checksNotSent: round.checksNotSent,
-    sensitiveSent: round.sensitiveSent, sensitiveWaiting: round.sensitiveWaiting, sensitiveNotSent: round.sensitiveNotSent }
+    sensitiveSent: round.sensitiveSent, sensitiveWaiting: round.sensitiveWaiting, sensitiveNotSent: round.sensitiveNotSent,
+    ...(round.sensitivePassed ? { sensitivePassed: round.sensitivePassed } : {}) }
 }
 
 /** The lock name of one entry of sensitive results: `st:` and its random id, nothing else. */
@@ -1329,7 +1346,7 @@ async function sendQueuedSensitive(sensitive: SensitiveStore, mine: Mine, round:
     .sort((a, b) => (tried.get(sensitiveLock(a.entryId)) ?? 0) - (tried.get(sensitiveLock(b.entryId)) ?? 0) || a.savedAt.localeCompare(b.savedAt))
   for (const [index, entry] of waiting.entries()) {
     if (round.stopped) { round.sensitiveWaiting += waiting.length - index; break }
-    if (pausedHere(round, entry.facilityId)) { round.sensitiveWaiting += 1; continue }
+    if (heldHere(round, 'sensitive', entry.facilityId)) { round.sensitiveWaiting += 1; continue }
     const lock = sensitiveLock(entry.entryId)
     const release = await claimSensitive(entry.entryId)
     if (!release) { round.sensitiveWaiting += 1; continue }
@@ -1337,16 +1354,17 @@ async function sendQueuedSensitive(sensitive: SensitiveStore, mine: Mine, round:
       const current = (await listSensitiveOrNone(sensitive)).find(other => other.entryId === entry.entryId)
       if (!current || current.state !== 'waiting' || !('caseId' in current.target)) { tried.delete(lock); continue }
       try {
-        const outcome = await deliverSensitive(sensitive, current)
+        let passed = false
+        const outcome = await deliverSensitive(sensitive, current, { onPassed: () => { if (!passed) round.sensitivePassed += 1; passed = true } })
         tried.delete(lock)
         if (outcome.kind === 'waiting' && outcome.paused) { round.sensitiveWaiting += 1; holdPaused(round, lock, entry.facilityId); continue }
         round.unavailableInARow = 0
         // Sent, but for one of them someone else recorded otherwise, or Health ID refused: that is said too.
-        if (outcome.kind === 'sent') { round.sensitiveSent += 1; if (await stoppedSince(sensitive, current)) round.sensitiveNotSent += 1 }
+        if (outcome.kind === 'sent') { if (!outcome.none) round.sensitiveSent += 1; if (await stoppedSince(sensitive, current)) round.sensitiveNotSent += 1 }
         else if (outcome.kind === 'waiting') round.sensitiveWaiting += 1
         else round.sensitiveNotSent += 1
       } catch (caught) {
-        if (roundRule(round, lock, entry.facilityId, caught)) { round.sensitiveWaiting += 1; continue }
+        if (roundRule(round, lock, 'sensitive', entry.facilityId, caught)) { round.sensitiveWaiting += 1; continue }
         tried.delete(lock)
         round.unavailableInARow = 0
         // This device's own store failed, not Health ID: nothing was judged, so they wait for the next round.

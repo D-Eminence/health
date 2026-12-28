@@ -1,6 +1,6 @@
 import { staffApi, type OutreachSensitiveTestCode, type OutreachSensitiveTestInput, type OutreachSensitiveTests } from '../../../staff/api'
 import { isHidApiError, isStoppedRequest } from '@hid/http'
-import { claimSensitive, healthIdUnavailable, noConnection, waitsForSignIn, type WaitReason } from './offlineQueue'
+import { claimSensitive, givesNoReason, healthIdUnavailable, noConnection, waitsForSignIn, type WaitReason } from './offlineQueue'
 import {
   changeSensitive, deliverSensitive, heldRow, heldRows, ownRecorded, refusedTest, sameTestResult, sensitiveChanged, SENSITIVE_INVALID, sensitiveKeptIn, sensitiveRefusal, stopOf, takeRefused, toSend,
   type PendingSensitiveTests, type SensitiveChange, type SensitiveStore,
@@ -24,6 +24,11 @@ import {
 export interface SensitiveSave extends Omit<SensitiveChange, 'entryId' | 'sending' | 'only'> {
   /** Whether to send it now: not with no signal when the page was opened, nor for a registration still on this device. */
   readonly send: boolean
+  /**
+   * Those of `tests` that are a follow-up of the result on screen, no result typed: never sent over someone else's different
+   * one. Kept on the phone, one is stopped, to be checked; held by the page alone (`here`), it goes no further.
+   */
+  readonly followUp?: ReadonlySet<string>
   /** What the page shows as held at Health ID (undefined: nothing was read): anything else there is someone else's save. */
   readonly known: OutreachSensitiveTests | null | undefined
   /** Everything this device put, or may have put, at Health ID while the page was open: never someone else's save. */
@@ -53,8 +58,10 @@ export interface SensitiveSaved {
   readonly refused: readonly { readonly test: OutreachSensitiveTestCode; readonly refusal: string | null; readonly caught: unknown }[]
   /** Results typed here that took, or are to take, the place of someone else's different ones. */
   readonly over: readonly OutreachSensitiveTestCode[]
-  /** Results whose names alone were saved, and weren't: someone else has recorded another result since. */
+  /** Results that were only added to, and weren't: someone else has recorded another result since. */
   readonly passed: readonly OutreachSensitiveTestCode[]
+  /** The same, where it is another page of this phone that has kept another result since. */
+  readonly newer: readonly OutreachSensitiveTestCode[]
   /** Someone else saved for this person since the page last read. */
   readonly together: boolean
   /** What is still kept for this registration. */
@@ -74,7 +81,7 @@ const CLAIM_TRIES = 24
 const CLAIM_WAIT_MS = 125
 
 /** Saves, sends and answers what it came to. Throws only when it can't be written at all: nothing was then changed or sent. */
-export async function saveSensitive(store: SensitiveStore, { send, known, ours = [], here = false, ...change }: SensitiveSave): Promise<SensitiveSaved> {
+export async function saveSensitive(store: SensitiveStore, { send, known, ours = [], here = false, followUp, ...change }: SensitiveSave): Promise<SensitiveSaved> {
   // What is kept now; as last known (`last`) where it can't be read just now, never said to be gone.
   const kept = async (last: PendingSensitiveTests | null) => {
     const now = await sensitiveKeptIn(store, change.accountId, change.facilityId, change.target)
@@ -91,12 +98,13 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
     release = await claim(entryId)
   }
   try {
-    const { entry, before, taken, recalled, own } = await changeSensitive(store, {
-      ...change, entryId, sending: release === null, only: here, own: [...(change.own ?? []), ...sending],
+    const nameOnly = here && followUp ? new Set([...(change.nameOnly ?? []), ...followUp]) : change.nameOnly
+    const { entry, before, taken, recalled, own, newer } = await changeSensitive(store, {
+      ...change, ...(nameOnly ? { nameOnly } : {}), entryId, sending: release === null, only: here, own: [...(change.own ?? []), ...sending],
     })
     // Kept from another page since it was looked for: that one is claimed, not this.
     if (entry && entry.entryId !== entryId) { release?.(); release = await claim(entry.entryId) }
-    const typed = new Set<string>(change.tests.map(({ test }) => test).filter(test => !change.nameOnly?.has(test)))
+    const typed = new Set<string>(change.tests.map(({ test }) => test).filter(test => !nameOnly?.has(test) && !followUp?.has(test)))
     const passed = new Set<OutreachSensitiveTestCode>()
     let held: OutreachSensitiveTests | null | undefined
     let together = false
@@ -122,7 +130,8 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
         outcome = sent.kind === 'sent' ? { kind: 'sent', left: sent.left ?? [] } : sent.kind === 'waiting' ? { kind: 'waiting', why: sent.crowded ? 'crowded' : sent.paused ? 'paused' : 'sending' }
           : sent.kind === 'refused' ? { kind: 'refused', caught: [...answers.values()].at(-1) } : { kind: 'none' }
       } catch (caught) {
-        if (noConnection(caught) || healthIdUnavailable(caught)) outcome = { kind: 'waiting', why: healthIdUnavailable(caught) ? 'unavailable' : 'connection' }
+        if (noConnection(caught)) outcome = { kind: 'waiting', why: 'connection' }
+        else if (healthIdUnavailable(caught) || givesNoReason(caught)) outcome = { kind: 'waiting', why: 'unavailable' }
         // The session ended before these were looked at: they were never judged, and go once someone signs in again.
         else if (waitsForSignIn(caught) || isStoppedRequest(caught)) outcome = { kind: 'waiting', why: 'session' }
         // This phone's store failed on the way, not Health ID: they are still kept there, and go later.
@@ -151,7 +160,7 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
       const row = heldRow(held, test)
       return !row ? 'none' : own.some(mine => mine.test === test && mine.result === row.result) ? 'own' : 'theirs'
     }
-    return { outcome, refused: refused.filter(({ test }) => !passed.has(test)), over: over.filter(test => !mineBefore.has(test)), passed: [...passed], together, kept: await kept(outcome.kind === 'waiting' ? entry : null), held, taken, own, recalled: recalled.map(test => ({ test, at: where(test) })) }
+    return { outcome, refused: refused.filter(({ test }) => !passed.has(test)), over: over.filter(test => !mineBefore.has(test)), passed: [...passed], newer, together, kept: await kept(outcome.kind === 'waiting' ? entry : null), held, taken, own, recalled: recalled.map(test => ({ test, at: where(test) })) }
   } finally {
     release?.()
     sensitiveChanged()

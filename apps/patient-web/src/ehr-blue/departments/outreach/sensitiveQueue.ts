@@ -383,7 +383,7 @@ export interface SensitiveChange {
   readonly copies?: SensitiveBase
   /** Results taken back: as Health ID had them (`to`), or to "Not recorded" (null). */
   readonly back?: readonly { readonly test: OutreachSensitiveTestCode; readonly to: OutreachSensitiveTestInput | null }[]
-  /** Those of `tests` changed only in who tested, counselled or agreed. */
+  /** Those of `tests` that only add to a result (who tested, counselled or agreed): never put on another result kept here since. */
   readonly nameOnly?: Codes
   /** Refused tests to send once more. */
   readonly again?: Codes
@@ -407,6 +407,8 @@ export interface SensitiveChanged {
   readonly recalled: readonly OutreachSensitiveTestCode[]
   /** What this device may have put at Health ID with no answer, those just taken back too. */
   readonly own: readonly OutreachSensitiveTestInput[]
+  /** Those of `nameOnly` left out: another page of this phone has kept another result for them since. */
+  readonly newer: readonly OutreachSensitiveTestCode[]
 }
 
 const sameBody = (a: readonly OutreachSensitiveTestInput[], b: readonly OutreachSensitiveTestInput[]) => a.length === b.length
@@ -428,11 +430,14 @@ export async function changeSensitive(store: SensitiveStore, change: SensitiveCh
     // Kept already for the case, or still under the registration it was typed for (not rewritten yet): one entry either way.
     const before = findFor(all, change.accountId, change.facilityId, change.target) ?? null
     const back = change.back ?? []
-    const said = new Set<string>([...change.tests.map(({ test }) => test), ...back.map(({ test }) => test)])
+    const newer = change.tests.filter(row => change.nameOnly?.has(row.test) && before?.tests.some(({ test, result }) => test === row.test && result !== row.result)).map(({ test }) => test)
+    const changed = change.tests.filter(({ test }) => !newer.includes(test))
+    const said = new Set<string>([...changed.map(({ test }) => test), ...back.map(({ test }) => test)])
     const stays = (code: string) => !change.only || said.has(code)
     const kept = new Map((before?.tests ?? []).filter(({ test }) => stays(test)).map(test => [test.test, test]))
     const sent = before ? [...ownRows(before), ...(change.sending ? toSend(before) : [])] : []
     const own = distinct([...sent, ...(change.own ?? [])])
+    if (newer.length && !changed.length && !back.length && !change.again?.size) return { result: { entry: before, before, taken: [], recalled: [], own, newer } }
     const undo = new Set((before?.undo ?? []).filter(stays))
     const taken: OutreachSensitiveTestCode[] = []
     const recalled: OutreachSensitiveTestCode[] = []
@@ -444,17 +449,17 @@ export async function changeSensitive(store: SensitiveStore, change: SensitiveCh
       else if (to) { kept.set(test, to); undo.add(test) }
       else recalled.push(test)
     }
-    for (const test of change.tests) { kept.delete(test.test); kept.set(test.test, test); undo.delete(test.test) }
+    for (const test of changed) { kept.delete(test.test); kept.set(test.test, test); undo.delete(test.test) }
     const tests = [...kept.values()]
-    if (tests.length === 0) return { put: [], remove: before ? [before.entryId] : [], result: { entry: null, before, taken, recalled, own } }
+    if (tests.length === 0) return { put: [], remove: before ? [before.entryId] : [], result: { entry: null, before, taken, recalled, own, newer } }
 
     const sentCopy = (test: OutreachSensitiveTestCode) => (!made && change.copies?.[test] && !before?.tests.some(row => row.test === test) ? change.copies : null)
-    const seen = change.tests.flatMap(({ test }) => {
+    const seen = changed.flatMap(({ test }) => {
       const known = !made && change.base && Object.hasOwn(change.base, test) ? change.base : before?.base && Object.hasOwn(before.base, test) ? before.base : sentCopy(test)
       return known ? [[test, known[test] ?? null] as const] : []
     })
     const rest = [
-      ...Object.entries(before?.base ?? {}).filter(([code]) => kept.has(code as OutreachSensitiveTestCode) && !change.tests.some(({ test }) => test === code)),
+      ...Object.entries(before?.base ?? {}).filter(([code]) => kept.has(code as OutreachSensitiveTestCode) && !changed.some(({ test }) => test === code)),
       ...back.flatMap(({ test, to }) => { const copy = to && sentCopy(test)?.[test]; return copy ? [[test, copy] as const] : [] }),
     ]
     const base = (made || !change.base) && !before?.base && seen.length === 0 && rest.length === 0 ? null : Object.fromEntries([...rest, ...seen])
@@ -488,7 +493,7 @@ export async function changeSensitive(store: SensitiveStore, change: SensitiveCh
       ...(previous ? { previous } : {}), ...(own.length ? { own } : {}), ...(sentAs.length ? { sentAs } : {}), ...(undo.size ? { undo: [...undo] } : {}), ...(over.length ? { over } : {}),
       ...(nameOnly.length ? { nameOnly } : {}),
     }
-    return { put: [entry], result: { entry, before, taken, recalled, own } }
+    return { put: [entry], result: { entry, before, taken, recalled, own, newer } }
   })
 }
 
@@ -640,11 +645,17 @@ export async function attachSensitive(store: SensitiveStore, registration: { rea
         continue
       }
       const [newer, older] = entry.keptAt > onCase.keptAt ? [entry, onCase] : [onCase, entry]
-      const codes = new Set<string>(newer.tests.map(test => test.test))
-      const stopped = { ...without(stopsOf(older), codes), ...stopsOf(newer) }
+      // The newer save's, but for a name typed alone: a result typed is never lost to it.
+      const adds = (one: PendingSensitiveTests, code: string) => Boolean(one.nameOnly?.some(test => test === code))
+      const codes = new Set<string>(newer.tests.map(({ test }) => test).filter(code => !adds(newer, code) || adds(older, code) || !older.tests.some(({ test }) => test === code)))
+      const olds = new Set<string>(older.tests.map(({ test }) => test).filter(code => !codes.has(code)))
+      const both = <T,>(of: (one: PendingSensitiveTests) => Readonly<Partial<Record<string, T>>> | null | undefined) => Object.fromEntries([[older, olds], [newer, codes]].flatMap(([one, its]) =>
+        Object.entries(of(one as PendingSensitiveTests) ?? {}).filter(([code]) => (its as ReadonlySet<string>).has(code)))) as Record<string, T>
+      const nameOnly = [...olds].filter(code => adds(older, code)).concat([...codes].filter(code => adds(newer, code))) as OutreachSensitiveTestCode[]
+      const { nameOnly: _names, ...joined } = rebodied({ ...onCase, base: both(one => one.base) }, [...older.tests.filter(({ test }) => olds.has(test)), ...newer.tests.filter(({ test }) => codes.has(test))], both(stopsOf))
       onCase = {
-        ...rebodied({ ...onCase, base: { ...older.base, ...newer.base } }, [...older.tests.filter(test => !codes.has(test.test)), ...newer.tests], stopped),
-        keptAt: newer.keptAt, savedAt: onCase.savedAt > entry.savedAt ? onCase.savedAt : entry.savedAt, since: { ...sinceOf(older), ...sinceOf(newer) },
+        ...joined, ...(nameOnly.length ? { nameOnly } : {}),
+        keptAt: newer.keptAt, savedAt: onCase.savedAt > entry.savedAt ? onCase.savedAt : entry.savedAt, since: both(sinceOf),
       }
       remove.push(entry.entryId)
     }
@@ -791,12 +802,12 @@ const TICKS = ['hivPretestCounselled', 'repeatedAfterInvalid', 'resultGivenInPer
 /** The longest "Referred to" Outreach takes. */
 const REFERRED_MAX = 200
 /** The places a referral names, each once: two people's are joined with "; ". One is never taken for part of another's name. */
-const places = (referredTo: string | null | undefined) => [...new Set((referredTo ?? '').split('; ').filter(Boolean))]
+const places = (referredTo: string | null | undefined) => [...new Set((referredTo ?? '').split(';').map(place => place.trim()).filter(Boolean))]
 const names = (all: readonly string[], some: readonly string[]) => some.every(place => all.includes(place))
 /**
  * One result that two people recorded (`theirs`, as Health ID holds it), as both have it: who tested, counselled and agreed
  * (withTheirNames), and the follow-up. What either ticked or typed since it was read (`seen`) stays; two different referrals
- * are both kept. `sent`: this one as this phone sent it with no answer: what it added then and doesn't say now was taken off
+ * are both kept, and a place either took off stays off. `sent`: this one as this phone sent it with no answer: what it added then and doesn't say now was taken off
  * here, and is never read as theirs. Null where they are two different results, or both referrals together are too long to
  * keep.
  */
@@ -810,15 +821,17 @@ export function withTheirs(test: OutreachSensitiveTestInput, theirs: OutreachSen
     return both === mine ? [] : [[key, both] as const]
   }))
   const [mine, was] = [test.referredTo || '', on?.referredTo || '']
-  // As sent before, alone or joined to theirs: only theirs is left of it.
-  const held = sent.reduce((there, { row, on: added }) => {
+  // As sent before, alone or joined to theirs: only theirs is left of it. The longest first, which can have a shorter one in it.
+  const held = [...sent].sort((a, b) => places(b.row.referredTo).length - places(a.row.referredTo).length).reduce((there, { row, on: added }) => {
     const [put, before, now] = [row.referredTo || '', places(added?.referredTo), places(there)]
     if (!put || put === mine || put === was || names(before, places(put)) || !names(now, places(put))) return there
     return now.filter(place => !places(put).includes(place) || before.includes(place)).join('; ')
   }, theirs.referredTo || '')
-  const [here, there] = [places(mine), places(held)]
-  const referredTo = mine === held || (on && held === was) || !held ? mine : !mine || (on && mine === was) || names(there, here) ? held : names(here, there) ? mine
-    : [...there, ...here.filter(place => !there.includes(place))].join('; ')
+  const [typed, theirsNow, before] = [places(mine), places(held), places(was)]
+  const [here, there] = [typed.filter(place => !before.includes(place) || theirsNow.includes(place)), theirsNow.filter(place => !before.includes(place) || typed.includes(place))]
+  const both = [...there, ...here.filter(place => !there.includes(place))]
+  const as = (one: readonly string[]) => one.length === both.length && names(one, both)
+  const referredTo = mine === held || (on && held === was) || !held ? mine : (!mine && !was) || (on && mine === was) || as(theirsNow) ? held : as(typed) ? mine : both.join('; ')
   if (referredTo.length > REFERRED_MAX) return null
   const named = withTheirNames(test, theirs, seen, sent)
   return Object.keys(ticks).length || referredTo !== mine ? { ...named, ...ticks, ...(referredTo === mine ? {} : { referredTo }) } : named
@@ -940,7 +953,9 @@ export function sensitiveRefusal(caught: unknown): string | null {
 /** What sending one registration's results came to. */
 export type SensitiveOutcome =
   /** `over`: the page's own, now in place of someone else's different result; `left`: put back here, but someone else's newer result stays. */
-  | { readonly kind: 'sent'; readonly saved: OutreachSensitiveTests | null; readonly over?: readonly OutreachSensitiveTestCode[]; readonly left?: readonly OutreachSensitiveTestCode[] }
+  | { readonly kind: 'sent'; readonly saved: OutreachSensitiveTests | null; readonly over?: readonly OutreachSensitiveTestCode[]; readonly left?: readonly OutreachSensitiveTestCode[]
+    /** Nothing went: all of it only added to results someone else has recorded otherwise since. */
+    readonly none?: true }
   | { readonly kind: 'clash' }
   | { readonly kind: 'refused'; readonly refusal: string }
   /**
@@ -1034,7 +1049,7 @@ export async function deliverSensitive(store: SensitiveStore, entry: PendingSens
   // Sent over someone else's before this, with no answer: it may have landed. One added here goes only once this lands.
   const maybeOver = new Set<string>(entry.over ?? [])
   const sent = (saved: OutreachSensitiveTests | null, over: readonly OutreachSensitiveTestCode[]): SensitiveOutcome => ({
-    kind: 'sent', saved, ...(over.length ? { over } : {}), ...(left.length ? { left } : {}),
+    kind: 'sent', saved, ...(over.length ? { over } : {}), ...(left.length ? { left } : {}), ...(passed.length === toSend(entry).length && passed.length ? { none: true as const } : {}),
   })
 
   /** Judges each result against what Health ID holds now: true when any is still to be sent, else what it all came to. */

@@ -274,9 +274,14 @@ export function overKeptText(labels: readonly string[]): string {
 export function theirsStaysText(labels: readonly string[]): string {
   return `Someone else has recorded another result, so theirs stays and is shown here: ${labels.join(', ')}.`
 }
-/** Who tested, counselled or agreed was entered alone, and someone else has recorded another result since: it stays in its box. */
+const NOT_ADDED = 'What you added here (who tested, a tick or a referral) wasn’t saved with it.'
+/** Something was only added to a result, and someone else has recorded another since: a name stays in its box. */
 export function namesPassedText(labels: readonly string[]): string {
-  return `${theirsStaysText(labels)} What you entered for who tested, counselled or agreed wasn’t added to it.`
+  return `${theirsStaysText(labels)} ${NOT_ADDED}`
+}
+/** The same, where another page of this phone has kept another result since. */
+export function newerHereText(labels: readonly string[]): string {
+  return `A newer result from this phone stays and is shown here: ${labels.join(', ')}. ${NOT_ADDED}`
 }
 /** Taken back after a save with no answer, on the hospital EHR's site, where nothing is kept: Health ID doesn't hold it. */
 export function notSavedText(labels: readonly string[]): string {
@@ -717,10 +722,12 @@ function wentFrom(before: PendingSensitiveTests, now: PendingSensitiveTests | nu
 }
 /** Whether Health ID has none, or another result, for any that may have been cleared: it was never sent. */
 const lostFrom = ({ unsure }: Went, held: OutreachSensitiveTests | null) => unsure.some(row => heldRow(held, row.test)?.result !== row.result)
-/** What became of it, by what Health ID holds now: one put back never went over someone else's newer result. */
+/** Those someone else has recorded otherwise by now. */
+const otherwise = (rows: readonly OutreachSensitiveTestInput[], held: OutreachSensitiveTests | null) => rows.filter(row => heldRow(held, row.test)?.result !== row.result).map(({ test }) => test)
+/** What became of it, by what Health ID holds now: one put back, or only added to, never went over someone else's newer result. */
 function wentText({ count, undone, named }: Went, held: OutreachSensitiveTests | null): string {
-  const [left, passed] = [undone, named].map(rows => rows.filter(row => heldRow(held, row.test)?.result !== row.result).map(({ test }) => test))
-  return [count > left!.length + passed!.length ? SENSITIVE_SENT : '', left!.length ? theirsStaysText(labelsOf(left!)) : '', passed!.length ? namesPassedText(labelsOf(passed!)) : ''].filter(Boolean).join(' ')
+  const left = otherwise(undone, held)
+  return [count > left.length + otherwise(named, held).length ? SENSITIVE_SENT : '', left.length ? theirsStaysText(labelsOf(left)) : ''].filter(Boolean).join(' ')
 }
 
 /** A result in the page's words ("Non-reactive"). */
@@ -814,8 +821,11 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
   const [off, setOff] = useState<ReadonlySet<string>>(new Set())
   // Results the phone sent while this page was open, with who tested, counselled and agreed as typed here: still corrected from here.
   const sentHere = useRef<ReadonlyMap<string, { readonly row: OutreachSensitiveTestInput; readonly from: OutreachSensitiveTestInput | null }>>(new Map())
-  // Gone from this phone past their 14 days, by another page, and not known yet whether they were sent.
+  // Gone from this phone, and not known yet what became of them: past their 14 days, by another page, or only added to a result.
   const unsaid = useRef<Went | undefined>(undefined)
+  // Those that only added to a result, with what they were typed on, until what Health ID holds says whether that was saved.
+  const added = useRef<readonly { readonly row: OutreachSensitiveTestInput; readonly on: OutreachSensitiveTestInput | null }[]>([])
+  const [unheard, setUnheard] = useState(false)
   // Results this device put, or may have put, at Health ID while this page was open: never taken for someone else's.
   const ours = useRef<readonly OutreachSensitiveTestInput[]>([])
   // What Health ID last said it holds, so an answer from before it is never shown over it.
@@ -882,13 +892,16 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     const before = keptRef.current
     const gone = before ? goneFrom(before, entry) : []
     if (before && gone.length) {
+      const only = (test: string) => Boolean(before.nameOnly?.some(code => code === test))
+      added.current = [...added.current, ...gone.filter(({ test }) => only(test)).map(row => ({ row, on: before.base?.[row.test] ?? null }))]
       ours.current = [...ours.current, ...gone]
       sentHere.current = new Map([...sentHere.current, ...gone.map(row => [row.test, { row, from: before.base?.[row.test] ?? null }] as const)])
       sentCount.current += 1
-      // Said to wait for signal until now: sent, whatever becomes of the read after it. One put back is said once that is read.
+      // Said to wait for signal until now: sent, whatever becomes of the read after it. One put back, or only added to, is said once that is read.
       setNotice(current => (!current?.waiting?.some(code => gone.some(({ test }) => test === code)) ? current
-        : entry || gone.some(({ test }) => before.undo?.includes(test)) ? null : { text: SENSITIVE_SENT, bySelf: true }))
-      setJustSent(current => [...current.filter(row => !gone.some(({ test }) => test === row.test)), ...gone])
+        : entry || gone.some(({ test }) => before.undo?.includes(test) || only(test)) ? null : { text: SENSITIVE_SENT, bySelf: true }))
+      const results = gone.filter(({ test }) => !only(test))
+      setJustSent(current => [...current.filter(row => !results.some(({ test }) => test === row.test)), ...results])
       // Typed over a copy the phone has sent now: that copy is what this corrects, or puts back.
       setDraft(current => (gone.some(({ test }) => current.tests[test]) ? { ...current, tests: { ...current.tests, ...Object.fromEntries(gone.flatMap(row => {
         const typed = current.tests[row.test]
@@ -902,6 +915,17 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
   }, [])
   /** The same, changed by this section itself: nothing has gone but what it took off. */
   const holdOwn = (entry: PendingSensitiveTests | null) => { keptRef.current = entry; setKept(entry) }
+
+  /** Puts who tested, counselled or agreed back in its box, where it couldn't be added: never beside a result typed since. */
+  const nameBack = useCallback((rows: readonly { readonly row: OutreachSensitiveTestInput; readonly on: OutreachSensitiveTestInput | null }[]) => {
+    const said = Object.assign({}, ...rows.map(({ row, on }) => typedShared(row, on)).reverse()) as Partial<Shared>
+    const fields = (Object.keys(said) as SharedField[]).filter(field => said[field])
+    if (fields.length) setDraft(current => {
+      const free = Object.keys(current.tests).length ? [] : fields.filter(field => !current.edited.has(field))
+      const all = (of: (field: SharedField) => string) => Object.fromEntries(free.map(field => [field, of(field)])) as Partial<Shared>
+      return free.length ? { ...current, shared: { ...current.shared, ...all(field => said[field]!) }, edited: new Set([...current.edited, ...free]), was: { ...current.was, ...all(() => '') } } : current
+    })
+  }, [])
 
   /** Shows what Health ID answered, unless it is from before what it said last. `since`: what the phone had sent when it was asked. */
   const showRead = useCallback((saved: OutreachSensitiveTests | null, offers: { readonly sensitiveTests?: unknown } | undefined, offline: false | 'connection' | 'unavailable' = false,
@@ -933,7 +957,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     let onScreen = again
     try {
       let sent = went ?? unsaid.current
-      if (sent?.unsure.length) unsaid.current = sent
+      if (sent && sent.unsure.length + sent.named.length > 0) unsaid.current = sent
       // Kept here, and there may be signal: sent first, so what is read is what Health ID holds now.
       const send = async (entry: PendingSensitiveTests) => {
         const outcome = await sendSensitiveNow(entry.entryId)
@@ -967,13 +991,19 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
           continue
         }
         unsaid.current = undefined
+        setUnheard(false)
+        const only = added.current
+        added.current = []
+        const passed = otherwise(only.map(({ row }) => row), held)
         if (sent && lostFrom(sent, held)) { setNotice({ text: SENSITIVE_EXPIRED, cleared: true }); return }
-        const text = sent && !now ? wentText({ ...sent, count: sent.count + sent.unsure.length }, held) : ''
+        const text = [sent && !now ? wentText({ ...sent, count: sent.count + sent.unsure.length }, held) : '', passed.length ? namesPassedText(labelsOf(passed)) : ''].filter(Boolean).join(' ')
         if (text) setNotice({ text, bySelf: true })
+        if (passed.length) nameBack(only.filter(({ row }) => passed.includes(row.test)))
         return
       }
     } catch (caught) {
       if (signal?.aborted) return
+      if (added.current.length) setUnheard(true)
       if (isHidApiError(caught) && caught.status === 404 && ROUTE_NOT_SERVED.has(caught.code)) { setRead({ kind: 'hidden' }); return }
       const refused = isHidApiError(caught) && caught.status === 403
       if (onScreen && !refused) { const now = await keptNow(); if (!signal?.aborted) holdKept(now) }
@@ -986,7 +1016,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     } finally {
       done(signal?.aborted)
     }
-  }, [facilityId, targetKey, keeps, accountId, showRead, holdKept, keptNow, done])
+  }, [facilityId, targetKey, keeps, accountId, showRead, holdKept, keptNow, nameBack, done])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -1023,14 +1053,14 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     return () => { open = false; recheck.current = () => undefined; stop() }
   }, [keeps, accountId, targetKey, load, holdKept, keptNow])
 
-  // Opened with no signal, and it comes back: read then, with what was typed as it is.
+  // Opened with no signal, or it went before what became of a name was read, and it comes back: read then, with what was typed as it is.
   const offlineRead = read.kind === 'ready' && read.offline === true && Boolean(onCase)
   useEffect(() => {
-    if (!offlineRead) return undefined
+    if (!offlineRead && !unheard) return undefined
     const online = () => { void load(undefined, true) }
     window.addEventListener('online', online)
     return () => window.removeEventListener('online', online)
-  }, [offlineRead, load])
+  }, [offlineRead, unheard, load])
 
   // Typed and not saved yet: leaving, signing out and closing the page ask first (HealthChecks.tsx leaveHealthChecks).
   // So are results only this page has: nothing is left of them once it is closed.
@@ -1183,7 +1213,9 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     const names = anyNew ? { rows: [], used: NO_FIELDS } : renamed(new Set([...tests, ...back].map(({ test }) => test)), tests.length === 0)
     const again = tests.length || back.length || names.rows.length ? [] : drawn.filter(code => { const why = stopOf(kept, code); return why && why !== 'clash' })
     const entered = [...draft.edited].filter(field => shared[field])
-    return { tests: [...tests, ...names.rows], nameOnly: new Set<string>(names.rows.map(({ test }) => test)), errors, back, same, again, unused: entered.length > 0 && !entered.some(field => used.has(field) || names.used.has(field)) }
+    // A tick, a referral or a name on the result Health ID was shown to hold (or on such a follow-up kept here): no result of its own.
+    const followUp = new Set<string>(results.filter(({ code, typed, copy }) => draft.tests[code]?.on?.result === typed.result && (!copy || kept?.base?.[code]?.result === copy.result)).map(({ code }) => code))
+    return { tests: [...tests, ...names.rows], nameOnly: new Set<string>(names.rows.map(({ test }) => test)), followUp, errors, back, same, again, unused: entered.length > 0 && !entered.some(field => used.has(field) || names.used.has(field)) }
   }
   /** One result as typed, with what it is a follow-up of: the very result on screen when it was first touched, and no other. */
   function typedResult(code: OutreachSensitiveTestCode, { form: typed, on, seen, from }: Typed, copy: OutreachSensitiveTestInput | undefined): TypedResult {
@@ -1203,7 +1235,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     setFormError('')
     setNotice(null)
     setConflict(false)
-    const { tests: body, nameOnly, errors, back, same, again, unused } = changesHere()
+    const { tests: body, nameOnly, followUp, errors, back, same, again, unused } = changesHere()
     const first = fieldOrder(shown).find(field => errors[field])
     if (first) {
       const here = document.activeElement?.id === id(first)
@@ -1242,7 +1274,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       // Typed on the very version Health ID was last read to hold: sent on it at once. Anything else is read and judged first.
       const current = !read.offline && seen.length === body.length && seen.every(([test, row]) => sameTestResult(row, heldRow(saved, test)))
       const change: SensitiveSave = {
-        accountId: accountId ?? '', membershipId, facilityId, target, tests: body, nameOnly, base: seen.length ? Object.fromEntries(seen) as SensitiveChange['base'] : null,
+        accountId: accountId ?? '', membershipId, facilityId, target, tests: body, nameOnly, followUp, base: seen.length ? Object.fromEntries(seen) as SensitiveChange['base'] : null,
         copies: Object.fromEntries([...concerned].flatMap(code => { const copy = copyOf(code as OutreachSensitiveTestCode) ?? draft.tests[code as OutreachSensitiveTestCode]?.seen; return copy ? [[code, copy] as const] : [] })),
         baseVersion: current ? saved?.version ?? null : 'unknown', back, again: new Set(again), own: ours.current.filter(row => concerned.has(row.test)), ours: ours.current,
         // Health ID wasn't available when this was opened: asked again. With no signal, the phone sends it once there is.
@@ -1274,11 +1306,15 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       // Sent by the phone while this save waited for its turn: at Health ID, though nothing has been read since.
       const tookBack = new Set<string>([...result.taken, ...result.recalled.map(({ test }) => test)])
       const waited = keptRef.current && { ...keptRef.current, tests: keptRef.current.tests.filter(({ test }) => !tookBack.has(test)) }
+      // A name saved before this, and not added now: back in its box.
+      const names = result.passed.filter(test => !body.some(row => row.test === test)).flatMap(test => keptRef.current?.tests.filter(row => row.test === test) ?? [])
+        .map(row => ({ row, on: keptRef.current?.base?.[row.test] ?? null }))
       const went = waited && store !== page && result.held === undefined ? wentFrom(waited, result.kept) : { count: 0, undone: [], named: [], unsure: [] }
       if (went.count) { holdOwn(waited); holdKept(result.kept) }
       const allSent = went.count > 0 && !went.undone.length && !went.named.length && result.outcome.kind === 'none'
       sayResult(result, change, same, store === page ? null : store, old, [
         allSent ? SENSITIVE_SENT : '', stuck.length ? notTakenOffText(labelsOf(stuck)) : '', old.length ? notReplacedText(labelsOf(old)) : '', unused ? SENSITIVE_NAMES_NOT_USED : ''])
+      nameBack(names)
       if (went.undone.length || went.named.length) undone = went
       reread = (gone || went.count > 0) && result.held === undefined
     } catch {
@@ -1295,7 +1331,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
    * Says what a save came to, and shows what Health ID and this phone hold now. `phone`: where it is kept; null for this
    * page alone. `old`: those this phone still has as they were before; what was typed for them stays, to be saved again.
    */
-  function sayResult({ outcome, refused, over, passed, together, kept: left, held, taken, recalled, own: mine }: SensitiveSaved, { tests: body, back = [] }: SensitiveSave,
+  function sayResult({ outcome, refused, over, passed, newer, together, kept: left, held, taken, recalled, own: mine }: SensitiveSaved, { tests: body, back = [], again = new Set() }: SensitiveSave,
     same: readonly OutreachSensitiveTestCode[], phone: SensitiveStore | null, old: readonly OutreachSensitiveTestCode[], more: readonly string[]) {
     const waiting = outcome.kind === 'waiting'
     const stored = !waiting || phone !== null
@@ -1305,19 +1341,21 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     if (keeps && phone) holdOwn(left)
     if (held !== undefined) showRead(held, undefined)
     const refusedHere = new Set<string>(refused.map(({ test }) => test))
-    const settledHere = body.filter(({ test }) => stored && !refusedHere.has(test) && !passed.includes(test))
-    // A name that didn't go stays in its box.
-    setDraft(current => settled(current, new Set<string>([...same, ...settledHere.map(({ test }) => test).filter(test => !old.includes(test)), ...back.filter(({ to }) => stored || !to).map(({ test }) => test)]), settledHere.length > 0 && passed.length === 0))
+    const notAdded = [...passed, ...newer]
+    const settledHere = body.filter(({ test }) => stored && !refusedHere.has(test) && !notAdded.includes(test))
+    // What couldn't be added goes from the form, where theirs is shown now; a name stays in its box.
+    setDraft(current => settled(current, new Set<string>([...same, ...notAdded, ...settledHere.map(({ test }) => test).filter(test => !old.includes(test)), ...back.filter(({ to }) => stored || !to).map(({ test }) => test)]), settledHere.length > 0 && notAdded.length === 0))
 
     const at = (where: Recalled) => labelsOf(recalled.filter(one => one.at === where).map(({ test }) => test))
     const removed = keeps ? [...labelsOf(taken), ...at('none'), ...at('theirs')] : []
     const also = [
       removed.length ? keptRemovedText(removed) : '', !keeps && at('none').length ? notSavedText(at('none')) : '', at('own').length ? alreadySentText(at('own')) : '',
-      at('theirs').length ? theirsStaysText(at('theirs')) : '', at('unknown').length ? maybeSentText(at('unknown')) : '', passed.length ? namesPassedText(labelsOf(passed)) : '', ...more,
+      at('theirs').length ? theirsStaysText(at('theirs')) : '', at('unknown').length ? maybeSentText(at('unknown')) : '', passed.length ? namesPassedText(labelsOf(passed)) : '', newer.length ? newerHereText(labelsOf(newer)) : '', ...more,
     ].filter(Boolean).join(' ')
     let said = ''
     if (outcome.kind === 'sent') {
-      const mineSent = settledHere.length > 0 || (body.length === 0 && back.filter(({ to }) => to).length === 0) || back.some(({ test, to }) => to && !outcome.left.includes(test))
+      const keptWent = !passed.length || [...waitingHere, ...again].some(test => !passed.some(code => code === test))
+      const mineSent = settledHere.length > 0 || (body.length === 0 && back.filter(({ to }) => to).length === 0 && keptWent) || back.some(({ test, to }) => to && !outcome.left.includes(test))
       said = [mineSent ? together || over.length ? sensitiveSavedOverText(labelsOf(over)) : SENSITIVE_SAVED : '', outcome.left.length ? theirsStaysText(labelsOf(outcome.left)) : ''].filter(Boolean).join(' ')
     } else if (outcome.kind === 'waiting' && phone && settledHere.length + (body.length === 0 ? 1 : 0) > 0) {
       const { why } = outcome
@@ -1334,7 +1372,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     const others = refused.filter(({ test }) => !switchedOff.includes(test))
     const named = others.map(({ caught }) => incompleteField(caught, shown)).find(Boolean) ?? null
     // On the hospital EHR's site nothing is kept: what didn't go isn't saved, and is named beside any Health ID refused.
-    const unsent = waiting && !phone && outcome.why !== 'crowded' ? body.filter(({ test }) => !refusedHere.has(test) && !passed.includes(test)).map(({ test }) => test) : null
+    const unsent = waiting && !phone && outcome.why !== 'crowded' ? body.filter(({ test }) => !refusedHere.has(test) && !notAdded.includes(test)).map(({ test }) => test) : null
     const error = [
       switchedOff.length ? testOffText(...labelsOf(switchedOff)) : '',
       ...new Set(others.filter(({ caught }) => !incompleteField(caught, shown)).map(({ refusal, caught }) => refusal ?? refusalText(caught))),
