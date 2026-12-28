@@ -278,6 +278,9 @@ export function theirsStaysText(labels: readonly string[]): string {
 export function notSavedText(labels: readonly string[]): string {
   return `Not saved in Health ID: ${labels.join(', ')}.`
 }
+/** "Show their results" couldn't: what was typed here, and any copy kept, is as it was. */
+export const SENSITIVE_THEIRS_NEEDS_SIGNAL = 'Needs signal to show their results. Yours are still here. Try again when there is signal.'
+export const SENSITIVE_THEIRS_NOT_SHOWN = 'Their results can’t be shown right now. Yours are still here. Please try again.'
 /** After "Show their results". */
 export function shownNowText(labels: readonly string[]): string {
   return `What Health ID holds now is shown here${labels.length ? `: ${labels.join(', ')}` : ''}.`
@@ -987,7 +990,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       setNotice({ text: shownNowText(labelsOf(theirs)) })
       focus([...theirs.map(code => id(`${code}-result`)), errorId])
     } catch (caught) {
-      setFormError(refusalText(caught))
+      setFormError(noSignal(caught) ? SENSITIVE_THEIRS_NEEDS_SIGNAL : isHidApiError(caught) && caught.status === 403 ? refusalText(caught) : SENSITIVE_THEIRS_NOT_SHOWN)
       focus(errorId)
     } finally {
       setBusy(false)
@@ -1089,6 +1092,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     setBusy(true)
     own.current += 1
     let reread = false
+    let undone: Went | undefined
     try {
       // Sent by the phone just now, before this page heard: at Health ID, not on this phone.
       const before = keptRef.current
@@ -1120,8 +1124,16 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
         stuck = back.map(({ test }) => test).filter(test => keptRef.current?.tests.some(row => row.test === test))
         return here()
       })
-      sayResult(result, change, same, store === page ? null : store, [stuck.length ? notTakenOffText(labelsOf(stuck)) : '', unused ? SENSITIVE_NAMES_NOT_USED : ''])
-      reread = gone && result.held === undefined
+      // Sent by the phone while this save waited for its turn: at Health ID, though nothing has been read since.
+      const tookBack = new Set<string>([...result.taken, ...result.recalled.map(({ test }) => test)])
+      const waited = keptRef.current && { ...keptRef.current, tests: keptRef.current.tests.filter(({ test }) => !tookBack.has(test)) }
+      const went = waited && store !== page && result.held === undefined ? wentFrom(waited, result.kept) : { count: 0, undone: [] }
+      if (went.count) { holdOwn(waited); holdKept(result.kept) }
+      const allSent = went.count > 0 && !went.undone.length && result.outcome.kind === 'none'
+      sayResult(result, change, same, store === page ? null : store, [
+        allSent ? SENSITIVE_SENT : '', stuck.length ? notTakenOffText(labelsOf(stuck)) : '', unused ? SENSITIVE_NAMES_NOT_USED : ''])
+      if (went.undone.length) undone = went
+      reread = (gone || went.count > 0) && result.held === undefined
     } catch {
       setFormError(SENSITIVE_FAILED)
       focus(errorId)
@@ -1129,7 +1141,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       setBusy(false)
       done()
     }
-    if (reread) void load(undefined, true)
+    if (reread) void load(undefined, true, undone)
   }
 
   /** Says what a save came to, and shows what Health ID and this phone hold now. `phone`: where it is kept; null for this page alone. */

@@ -1,5 +1,5 @@
 import { staffApi, type OutreachSensitiveTestCode, type OutreachSensitiveTestInput, type OutreachSensitiveTests } from '../../../staff/api'
-import { isStoppedRequest } from '@hid/http'
+import { isHidApiError, isStoppedRequest } from '@hid/http'
 import { claimSensitive, healthIdUnavailable, noConnection, waitsForSignIn, type WaitReason } from './offlineQueue'
 import {
   changeSensitive, deliverSensitive, heldRow, heldRows, refusedTest, sameTestResult, sensitiveChanged, SENSITIVE_INVALID, sensitiveKeptIn, sensitiveRefusal, stopOf, takeRefused, toSend,
@@ -105,7 +105,7 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
       // Health ID's answers: to one test it named, or to all of them.
       const answers = new Map<string | null, unknown>()
       try {
-        const sent = await deliverSensitive(store, entry, { insist: typed, onRead, onRefused: caught => { answers.set(refusedTest(caught), caught) } })
+        const sent = await deliverSensitive(store, entry, { insist: typed, look: true, onRead, onRefused: caught => { answers.set(refusedTest(caught), caught) } })
         if (sent.kind === 'sent') { held = sent.saved; over = sent.over ?? [] }
         outcome = sent.kind === 'sent' ? { kind: 'sent', left: sent.left ?? [] } : sent.kind === 'waiting' ? { kind: 'waiting', why: sent.crowded ? 'crowded' : sent.paused ? 'paused' : 'sending' }
           : sent.kind === 'refused' ? { kind: 'refused', caught: [...answers.values()].at(-1) } : { kind: 'none' }
@@ -113,6 +113,8 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
         if (noConnection(caught) || healthIdUnavailable(caught)) outcome = { kind: 'waiting', why: healthIdUnavailable(caught) ? 'unavailable' : 'connection' }
         // The session ended before these were looked at: they were never judged, and go once someone signs in again.
         else if (waitsForSignIn(caught) || isStoppedRequest(caught)) outcome = { kind: 'waiting', why: 'session' }
+        // This phone's store failed on the way, not Health ID: they are still kept there, and go later.
+        else if (!here && !isHidApiError(caught)) outcome = { kind: 'waiting', why: 'sending' }
         else outcome = { kind: 'refused', caught }
       }
       const now = await kept()

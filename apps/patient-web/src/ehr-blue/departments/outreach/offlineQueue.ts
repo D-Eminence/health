@@ -1284,6 +1284,8 @@ async function sendQueuedSensitive(sensitive: SensitiveStore, mine: Mine, round:
         if (roundRule(round, lock, caught)) { round.sensitiveWaiting += 1; continue }
         tried.delete(lock)
         round.unavailableInARow = 0
+        // This device's own store failed, not Health ID: nothing was judged, so they wait for the next round.
+        if (!isHidApiError(caught)) { round.sensitiveWaiting += 1; answered.add(lock); continue }
         await refuseSensitive(sensitive, current)
         round.sensitiveNotSent += 1
       }
@@ -1313,6 +1315,7 @@ export async function sendSensitiveNow(entryId: string): Promise<SensitiveSendNo
       if (noConnection(caught)) return { kind: 'unsent', reason: 'connection' }
       if (waitsForSignIn(caught) || isStoppedRequest(caught)) return { kind: 'unsent', reason: 'session' }
       if (healthIdUnavailable(caught)) return { kind: 'unsent', reason: 'unavailable' }
+      if (!isHidApiError(caught)) return { kind: 'waiting' }
       await refuseSensitive(store, entry)
       return { kind: 'refused', refusal: SENSITIVE_INVALID }
     }

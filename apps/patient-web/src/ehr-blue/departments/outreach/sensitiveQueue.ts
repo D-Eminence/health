@@ -801,6 +801,11 @@ export type SensitiveOutcome =
 export interface SensitiveDelivery {
   /** The tests just typed on the page: they go over someone else's different result, which is said (the owner's decision of 17 Dec 2026). */
   readonly insist?: Codes
+  /**
+   * Saved on the page: what was sent before with no answer is looked for first. Someone else may have changed it since,
+   * and its key would only be answered as it was then.
+   */
+  readonly look?: boolean
   /** Hears what Health ID holds, each time it is read. */
   readonly onRead?: (held: OutreachSensitiveTests | null) => void
   /** Hears Health ID's refusal, which names a test or a field. */
@@ -838,7 +843,7 @@ function settle(store: SensitiveStore, entry: PendingSensitiveTests): Promise<vo
  * 412, 428, the key used) is read and judged again, ROUNDS times. A refusal of them all is kept, in fixed words. Throws
  * what the round's rules judge (no connection, a sign-in needed, Health ID unavailable) and anything else unexpected.
  */
-export async function deliverSensitive(store: SensitiveStore, entry: PendingSensitiveTests, { insist = NONE, onRead, onRefused }: SensitiveDelivery = {}): Promise<SensitiveOutcome> {
+export async function deliverSensitive(store: SensitiveStore, entry: PendingSensitiveTests, { insist = NONE, look = false, onRead, onRefused }: SensitiveDelivery = {}): Promise<SensitiveOutcome> {
   if (!('caseId' in entry.target)) return { kind: 'waiting' }
   const caseId = entry.target.caseId
   const { facilityId } = entry
@@ -859,6 +864,8 @@ export async function deliverSensitive(store: SensitiveStore, entry: PendingSens
   const left: OutreachSensitiveTestCode[] = []
   // What goes for a result where Health ID's names are part of it: never kept, so never taken for typed here.
   const named = new Map<string, OutreachSensitiveTestInput>()
+  // Sent over someone else's before this, with no answer: it may have landed. One added here goes only once this lands.
+  const maybeOver = new Set<string>(entry.over ?? [])
   const sent = (saved: OutreachSensitiveTests | null, over: readonly OutreachSensitiveTestCode[]): SensitiveOutcome => ({
     kind: 'sent', saved, ...(over.length ? { over } : {}), ...(left.length ? { left } : {}),
   })
@@ -884,6 +891,8 @@ export async function deliverSensitive(store: SensitiveStore, entry: PendingSens
       const slip = mineToo.some(row => row.test === test.test && sameTestResult(theirs, row))
       const mine = (theirs && !slip && withTheirs(test, theirs, seen)) || test
       const stands = judgeResult(theirs, mine, seen, mineToo)
+      // Theirs has become this same result, or what was seen, since it was last read: this one took nobody's place.
+      if (stands !== 'theirs' && !maybeOver.has(test.test)) over.delete(test.test)
       if (stands === 'there') return []
       // Put back as it was: only a slip of this device's own is put right, never someone else's newer result.
       if (undo.has(test.test) && !slip) { left.push(test.test); return [] }
@@ -897,7 +906,7 @@ export async function deliverSensitive(store: SensitiveStore, entry: PendingSens
     noteWent(now, now.tests.filter(({ test }) => !tests.some(row => row.test === test)).map(({ test }) => test))
     const same = !clashed && !freed && tests.length === now.tests.length && tests.every((test, index) => test === now.tests[index])
     const going = next !== null && toSend(next).length > 0
-    const done = now.over ?? []
+    const done = [...over]
     // The same results as before keep their key: sent already with no answer, they are saved once.
     if (!await write(current => (same ? { ...current, baseVersion: 'unknown', ...(over.size ? { over: [...over] } : {}) } : next))) return { kind: 'waiting' }
     if (clashed) sensitiveChanged()
@@ -934,7 +943,7 @@ export async function deliverSensitive(store: SensitiveStore, entry: PendingSens
     // On a version at once only where this version of the site wrote it for this very body; for a first save Health ID itself
     // checks that nothing is held. With every one of them stopped, only whether it holds them by now is looked at.
     const straight = now.baseVersion === null || (now.straight?.key === now.idempotencyKey && now.straight.version === now.baseVersion)
-    let read = now.previous !== undefined || !straight || toSend(now).length === 0
+    let read = now.previous !== undefined || !straight || (look && now.attempted) || toSend(now).length === 0
     for (let round = 0; ; round += 1) {
       let on = now.baseVersion === 'unknown' ? null : now.baseVersion
       if (read) {
