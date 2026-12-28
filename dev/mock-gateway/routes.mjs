@@ -67,7 +67,7 @@ const patient = {
 }
 
 /*
- * Records the patient added themselves (hid-system 0116, switched on): text only, newest occurredOn first, 50 a page in
+ * Records the patient added themselves (hid-system 0181, switched on): text only, newest occurredOn first, 50 a page in
  * the backend and 3 a page here, so "Show older" can be tried. Fictional. Kept in memory for the page's life, with what
  * the preview adds and removes; removed ones are kept and hidden, as the backend keeps them.
  */
@@ -542,7 +542,7 @@ function staffRoute(method, path, request = {}) {
   if (visit && visit[1] && !visit[2]) return [200, TODAY_VISIT]
   if (visit && visit[2] === 'vitals') return [200, { items: [TODAY_VITALS], nextCursor: null }]
   if (/^\/ehr\/patients\/[^/]+\/encounters(\/[^/]+\/[a-z-]+)?$/.test(path) || path === '/ehr/documents') return [200, { items: [], nextCursor: null }]
-  // The records the patient added themselves, read-only on the chart (hid-system 0116): the sample patient's own.
+  // The records the patient added themselves, read-only on the chart (hid-system 0181): the sample patient's own.
   if (/^\/ehr\/patients\/[^/]+\/patient-entries$/.test(path)) return [200, patientEntryPage(request.query?.get?.('before'))]
   switch (path) {
     case '/identity/access-requests': return [200, [

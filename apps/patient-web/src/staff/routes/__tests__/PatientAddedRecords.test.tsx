@@ -7,7 +7,7 @@ import { PatientAddedRecords } from '../PatientAddedRecords'
 import { setStaffSessionReady } from '../../session'
 
 /**
- * "Added by the patient" on the chart (hid-system 0116): the records the patient added themselves, read-only, read as the
+ * "Added by the patient" on the chart (hid-system 0181): the records the patient added themselves, read-only, read as the
  * chart's other reads are (the selected facility, direct care, ehr.note.read), a page at a time, and labelled as not
  * checked by a health worker. Hidden where EHR does not serve them (404: hid-system main, or switched off) or refuses
  * them (403). Fictional data only.

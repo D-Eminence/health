@@ -495,7 +495,7 @@ const ownSearchCount = (matches: number, shown: number, more: boolean) => !more 
   : `${matches === 0 ? 'None' : matches} of the ${shown} shown so far match. Show older to look further.`
 
 /**
- * The records the patient added, a page at a time (hid-system 0116): the first page comes in the page's records answer
+ * The records the patient added, a page at a time (hid-system 0181): the first page comes in the page's records answer
  * (`first`, with the cursor of the next, `firstCursor`), the pages after it from GET ehr/me/patient-entries?before=. Each
  * new records answer (after a Save, a removal, or a reload) starts again from its first page, so nothing shown is out of
  * date and nothing is skipped. One page is asked for at a time; one still on its way is stopped as the page is left.

@@ -266,13 +266,13 @@ const STAFF_ROUTE = `${STAFF_P4B_NOVU} Staff session with X-Facility-ID (healthc
 const FACILITY_SETTINGS_ROUTE = 'hid-system 0111 (claude/ehr-e-lab-one-person-release); not served by hid-system main (404, '
   + 'which the Facility profile takes as "show nothing"). Staff session with X-Facility-ID (healthcare-operations) and '
   + 'organization.manage there; CSRF on POST.'
-/**
- * Records patients add themselves (Akos step 6, owner decision 25): text only. "0116" is the number the backend's branch
- * gave its migration; hid-system has since used 0116 for another one (outreach retention), so it is renumbered on release.
- */
-const PATIENT_ENTRIES_0116 = 'hid-system 0116 (PR #380, feature/patient-entries-0116); not served by hid-system main (404 NOT_FOUND, '
+/** Records patients add themselves (Akos step 6, owner decision 25): text only. Their photos and files are 0183's, below. */
+const PATIENT_ENTRIES_0181 = 'hid-system 0181 (PR #380); not served by hid-system main (404 NOT_FOUND, '
   + 'which the portal reads as not served). Served on by default (the owner\'s decision of 4 Nov 2026, after legal approval); '
   + 'PATIENT_ENTRIES_ENABLED=false for ehr-api switches it off, and then every patient-entry route answers 404 NOT_FOUND.'
+/** Photos and files on those records (step 7): served only while the records themselves are. */
+const PATIENT_ENTRY_FILES_0183 = 'hid-system 0183 (PR #381); not served by hid-system main (404 NOT_FOUND). Answers 404 NOT_FOUND too '
+  + 'while PATIENT_ENTRY_FILES_ENABLED or PATIENT_ENTRIES_ENABLED is false for ehr-api.'
 const STAFF_INVITATIONS_CLOSED = '423 STAFF_INVITATIONS_UNAVAILABLE while invitations are switched off.'
 /**
  * Cross-facility orders (P4c, owner's fifth and sixth decisions): a clinician sends a lab request or prescription to a
@@ -1074,18 +1074,18 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'and medicalNotes), patientEntries (active, first 50; [] while PATIENT_ENTRIES_ENABLED is off), '
     + 'patientEntriesMore, diagnoses: [], prescriptions: [], labRequests: [], vitals: [], documents: [], limit }. For a card-only link '
     + 'every list is empty and healthProfile holds blood group, genotype and allergies only. File names and types only: no download.')),
-  // A record the patient adds themselves ("Add a record", BACKEND-NEEDS.md §1): text only since hid-system 0116 (PR #380),
+  // A record the patient adds themselves ("Add a record", BACKEND-NEEDS.md §1): text only by hid-system 0181 (PR #380),
   // on by default since the owner's decision of 4 Nov 2026 after legal approval. The first page is listed in
   // ehr.myRecords' own answer, under `patientEntries`; the pages after it come from ehr.myPatientEntries' GET. Switched off
-  // (PATIENT_ENTRIES_ENABLED=false), and on a backend before 0116, every route answers 404 NOT_FOUND, which the portal reads
+  // (PATIENT_ENTRIES_ENABLED=false), and on a backend before 0181, every route answers 404 NOT_FOUND, which the portal reads
   // as "not served". Photos and files go up under a saved entry as staff uploads do (an upload link, a PUT of the exact
-  // bytes to it, a confirm), through the upload routes below, and have a switch of their own: the portal offers them only
+  // bytes to it, a confirm), through the upload routes below (0183, PR #381), and have a switch of their own: the portal offers them only
   // once the records answer carries `patientEntryFiles: true`. The portal says each refusal in its own fixed words, by
   // status and code alone, and never shows the server's.
   proposed(r('ehr.myPatientEntries','ehr','/api/v1/ehr/me/patient-entries',GP,false,undefined,
-    `${PATIENT_ENTRIES_0116} Patient sessions only, no facility, no-store. POST (optional Idempotency-Key, one per Save and sent `
+    `${PATIENT_ENTRIES_0181} Patient sessions only, no facility, no-store. POST (optional Idempotency-Key, one per Save and sent `
     + 'again when it is retried) { kind, title, facilityName, occurredOn, notes }, a JSON body of at most 8000 bytes with no file in it '
-    + '(title 2 to 160 characters, place at most 160, notes at most 1000, counted in UTF-16 units after CRLF and CR read as a newline '
+    + '(kind (visit, test, imaging, medicine, diagnosis, vaccination or other); title 2 to 160 characters, two of them ones that show, place at most 160, notes at most 1000, counted in UTF-16 units after CRLF and CR read as a newline '
     + 'and trimming; the newline the only control character), answers 201 { entry, replayed: false }; the same key and values '
     + '(or, without a key, the same values within 60 seconds) 200 { entry, replayed: true }. 400 VALIDATION_FAILED with '
     + 'errors[{ field, messages }], 400 PATIENT_ENTRY_INVALID, 409 IDEMPOTENCY_KEY_REUSED (the portal makes a new key), 422 '
@@ -1096,13 +1096,13 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'entries only. GET ?before= answers { items, nextBefore }, the next 50 in the same order; 400 INVALID_CURSOR for a cursor not '
     + 'as issued (the portal reads the list again from the start). While switched off every patient-entry route answers exactly as if '
     + 'it were not built (404 NOT_FOUND), before authentication, and the records answer has exactly its old keys: off looks the same as '
-    + 'not built. Photos and files are a separate signal, which 0116 alone never sends (its documents lists are empty): the '
+    + 'not built. Photos and files are a separate signal, which 0181 alone never sends (its documents lists are empty): the '
     + 'portal offers uploads only once the records answer carries patientEntryFiles: true (exactly true; anything else says nothing, and '
     + 'nothing turns it off for the page\'s life). Without it the drawer offers no picker and sends no upload request. While patient '
     + 'uploads are off (before NDPA sign-off) the records answer leaves out patientEntryFiles (or sends false) and the upload-intent and complete routes '
     + 'answer 404 NOT_FOUND. The backend must not send patientEntryFiles: true until uploads are cleared under the NDPA. (BACKEND-NEEDS.md §1)')),
   proposed(r('ehr.myPatientEntryUploadIntent','ehr','/api/v1/ehr/me/patient-entries/:entryId/documents/upload-intents',P,false,undefined,
-    'PROPOSED (BACKEND-NEEDS.md §1); no backend serves it. Patient sessions only. Idempotency-Key, one per file. Body { fileName, '
+    `${PATIENT_ENTRY_FILES_0183} Patient sessions only. Idempotency-Key, one per file. Body { fileName, `
     + 'mediaType: application/pdf | image/jpeg | image/png, sizeBytes (1 to 10485760 bytes; at most 5 files per entry), sha256Hex }; the server '
     + 'sets the patient, classification and retention. 201 { document: { id, status: \'initiated\', scanStatus: \'pending\' }, upload: '
     + '{ method: \'PUT\', url, requiredHeaders, expiresInSeconds } }, the staff shape: the exact bytes are PUT to upload.url, no cookies. '
@@ -1111,32 +1111,33 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'and no confirm. At most 10 files per patient per Lagos calendar day (Africa/Lagos), across all their entries: each new key answered '
     + '201 counts once, confirmed or not, and a removed entry\'s files still count. A new key past them answers 429 '
     + 'PATIENT_DOCUMENT_DAILY_LIMIT and opens no document, with Retry-After (the seconds until the next Lagos midnight; the portal does not '
-    + 'depend on it); a replayed key is never refused for it. The portal checks each file\'s first 8 bytes against its type before it is '
+    + 'depend on it); a replayed key is never refused for it. 400 VALIDATION_FAILED, 400 PATIENT_DOCUMENT_INVALID, 404 PATIENT_ENTRY_NOT_FOUND '
+    + '(removed meanwhile, say) and 409 PATIENT_DOCUMENT_ENTRY_LIMIT (5 opened on that entry, whatever became of them): the portal offers '
+    + 'no Try again for these, or for a plain 404 NOT_FOUND. The portal checks each file\'s first 8 bytes against its type before it is '
     + 'listed (JPEG FF D8 FF, PNG 89 50 4E 47 0D 0A 1A 0A, PDF %PDF-). A photo arrives without its metadata (EXIF and GPS, XMP, IPTC, '
-    + 'C2PA, comments, text chunks), taken out in the browser without re-encoding; the server must not rely on that.')),
+    + 'C2PA, comments, text chunks), taken out in the browser without re-encoding; the server must not rely on that. (BACKEND-NEEDS.md §1)')),
   proposed(r('ehr.myPatientEntryDocumentComplete','ehr','/api/v1/ehr/me/patient-entries/:entryId/documents/:documentId/complete',P,false,undefined,
-    'PROPOSED (BACKEND-NEEDS.md §1); no backend serves it. Patient sessions only; only the account that asked for the link. No body. '
+    `${PATIENT_ENTRY_FILES_0183} Patient sessions only; only the account that asked for the link. No body. `
     + 'The server checks the stored object\'s size and SHA-256 against sizeBytes and sha256Hex, and its leading bytes against mediaType '
     + '(JPEG FF D8 FF, PNG 89 50 4E 47 0D 0A 1A 0A, PDF %PDF-), not the request\'s Content-Type: 200 { document: { id, status, '
     + 'scanStatus } }; 409 PATIENT_DOCUMENT_UPLOAD_INCOMPLETE for a missing object or a size or SHA-256 that does not match (the portal '
     + 'offers Try again); 409 PATIENT_DOCUMENT_TYPE_MISMATCH for leading bytes that are not mediaType\'s (the portal says the file isn\'t a '
-    + 'JPEG, PNG or PDF, with no Try again).')),
+    + 'JPEG, PNG or PDF, with no Try again); 404 PATIENT_DOCUMENT_NOT_FOUND, no Try again either. (BACKEND-NEEDS.md §1)')),
   proposed(r('ehr.myPatientEntryWithdraw','ehr','/api/v1/ehr/me/patient-entries/:entryId/withdraw',P,false,undefined,
-    `${PATIENT_ENTRIES_0116} Patient sessions only. No body. 200 { entry: { id, status: 'withdrawn', withdrawnAt }, replayed }, `
+    `${PATIENT_ENTRIES_0181} Patient sessions only. No body. 200 { entry: { id, status: 'withdrawn', withdrawnAt }, replayed }, `
     + 'and a repeat answers the first withdrawnAt: the entry is gone from the list, both chats, saved chat answers that cite it and '
     + 'every staff read. Nothing is erased, so the portal says "Removed from your records", never "deleted". An id that is not one '
     + 'of the patient\'s entries answers 404 PATIENT_ENTRY_NOT_FOUND (never the plain 404): the portal says the record has already '
     + 'been removed and reads the records again. (BACKEND-NEEDS.md §1)')),
-  // The staff chart's read-only list of what the patient added (0116), "Added by the patient. Not checked by a health worker."
+  // The staff chart's read-only list of what the patient added (0181), "Added by the patient. Not checked by a health worker."
   proposed(r('ehr.patientEntries','ehr','/api/v1/ehr/patients/:patientId/patient-entries',G,false,one('GET','ehr.note.read'),
-    `${PATIENT_ENTRIES_0116} Staff session with ehr.note.read, X-Facility-ID and X-Purpose-Of-Use: direct-care, and the patient's `
+    `${PATIENT_ENTRIES_0181} Staff session with ehr.note.read, X-Facility-ID and X-Purpose-Of-Use: direct-care, and the patient's `
     + 'read access at that facility. Optional ?before=. 200 { items, more, nextBefore }, the same items and pages as the patient\'s '
     + 'list, 50 at a time. 400 PURPOSE_OF_USE_REQUIRED, INVALID_CURSOR; 403 CONSENT_REQUIRED, PERMISSION_DENIED, '
     + 'FACILITY_ACCESS_DENIED, PATIENT_SCOPE_DENIED. Audited ehr.record.read, shown to the patient as a view.')),
   // One file on such a record, opened by a clinician.
   proposed(r('ehr.patientEntryFile','ehr','/api/v1/ehr/patients/:patientId/patient-entries/:entryId/documents/:documentId/download',G,false,one('GET','ehr.note.read','ehr.document.read'),
-    'hid-system 0183 (PR #381, feature/patient-files-0117); not served by hid-system main (404 NOT_FOUND, also while '
-    + 'PATIENT_ENTRY_FILES_ENABLED is off). Staff session with both codes, X-Facility-ID and X-Purpose-Of-Use: direct-care. '
+    `${PATIENT_ENTRY_FILES_0183} Staff session with both codes, X-Facility-ID and X-Purpose-Of-Use: direct-care. `
     + '200 { url, expiresInSeconds: 60 }: asked for at the click, opened and never kept. Only a file whose scanStatus is clean; '
     + '409 PATIENT_DOCUMENT_NOT_AVAILABLE otherwise. Audited ehr.document.download, shown to the patient as a view.')),
   proposed(r('ehr.myImportedAttachment','ehr','/api/v1/ehr/me/imported-attachments/:fileId/download',G,false,undefined,

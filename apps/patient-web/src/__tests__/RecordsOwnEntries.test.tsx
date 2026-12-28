@@ -442,8 +442,8 @@ describe('after "Add a record" saves one', () => {
   })
 })
 
-/** hid-system 0116, switched on: text only, and the list a page at a time ("Show older"). Fictional data only. */
-describe('the records the patient added, as hid-system 0116 serves them', () => {
+/** hid-system 0181, switched on: text only, and the list a page at a time ("Show older"). Fictional data only. */
+describe('the records the patient added, as hid-system 0181 serves them', () => {
   const visit = (n: number) => ({ id: `0000000${n}-1111-4111-8111-111111111111`, source: 'patient', kind: 'visit', title: `Check-up ${n}`,
     facilityName: null, occurredOn: `2026-0${n}-01`, notes: null, createdAt: `2026-0${n}-02T08:00:00.000Z`, documents: [] })
   const CURSOR_1 = 'Y3Vyc29yLW9uZS1maWN0aW9uYWw'

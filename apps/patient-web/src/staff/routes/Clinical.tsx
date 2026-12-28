@@ -1828,7 +1828,7 @@ export function Clinical() {
     {permissions.includes('ehr.note.read') && activePatient.purpose === 'direct-care' && <PatientReportedHealth
       key={JSON.stringify([state.status === 'ready' ? state.session.actor.id : '', facility.id, patientId, activePatient.purpose, permissions])}
       facilityId={facility.id} patientId={patientId!} />}
-    {/* hid-system 0116: the records the patient added themselves, read-only; 404 (main, or switched off) shows nothing. */}
+    {/* hid-system 0181: the records the patient added themselves, read-only; 404 (main, or switched off) shows nothing. */}
     {permissions.includes('ehr.note.read') && activePatient.purpose === 'direct-care' && <PatientAddedRecords
       key={JSON.stringify([state.status === 'ready' ? state.session.actor.id : '', facility.id, patientId, activePatient.purpose, permissions])}
       facilityId={facility.id} patientId={patientId!} verify={verify} canOpenFiles={permissions.includes('ehr.document.read')} />}

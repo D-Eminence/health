@@ -78,10 +78,17 @@ describe('api.addOwnRecord', () => {
   it('sends the entry alone, with its Idempotency-Key, and answers the saved entry’s id; a 201 says served', async () => {
     const { api, sent, headers } = patientApi(() => json({ entry: { id: ENTRY_ID, source: 'patient', title: ENTRY.title } }, 201))
     const extra = { ...ENTRY, attachments: [{ contentBase64: 'AAAA' }] } as OwnRecordInput
-    expect(await api.addOwnRecord(extra, 'save-key-1')).toEqual({ id: ENTRY_ID })
+    expect(await api.addOwnRecord(extra, 'save-key-1')).toEqual({ id: ENTRY_ID, replayed: false })
     expect(sent).toEqual([{ path: ENTRIES, method: 'POST', body: ENTRY }])
     expect(headers[0]?.headers.get('Idempotency-Key')).toBe('save-key-1')
     expect(patientEntriesServed()).toBe(true)
+  })
+
+  it('says when the answer is a replay (200, replayed: true): only exactly true', async () => {
+    const replay = patientApi(() => json({ entry: { id: ENTRY_ID }, replayed: true }))
+    expect(await replay.api.addOwnRecord(ENTRY, 'k')).toEqual({ id: ENTRY_ID, replayed: true })
+    const other = patientApi(() => json({ entry: { id: ENTRY_ID }, replayed: 'yes' }, 201))
+    expect(await other.api.addOwnRecord(ENTRY, 'k')).toEqual({ id: ENTRY_ID, replayed: false })
   })
 
   it('learns not served from its 404 NOT_FOUND, and nothing from another 404', async () => {
@@ -180,7 +187,7 @@ describe('api.records, which lists the records the patient added', () => {
   })
 })
 
-/** The list a page at a time (hid-system 0116): the first page in the records answer, the next from GET ?before=. */
+/** The list a page at a time (hid-system 0181): the first page in the records answer, the next from GET ?before=. */
 describe('the list of records the patient added, a page at a time', () => {
   const entry = (id: string, title: string) => ({ id, source: 'patient', kind: 'visit', title, facilityName: null, occurredOn: '2026-09-01',
     notes: null, createdAt: '2026-09-02T08:00:00.000Z', documents: [] })
@@ -234,6 +241,14 @@ describe('what a Save sends', () => {
     expect(titleLongEnough('😀')).toBe(false)
     expect(titleLongEnough('😀😀')).toBe(true)
     expect(titleLongEnough(' a ')).toBe(false)
+  })
+
+  it('leaves characters that don’t show out of the title’s two, and sends a line or paragraph separator in a title or place as a space', () => {
+    for (const hidden of ['a\u200b', '\u2060a\u00ad', '\u202aa\u202c', 'a \u200d']) expect(titleLongEnough(hidden), JSON.stringify(hidden)).toBe(false)
+    expect(titleLongEnough('a\u200bb')).toBe(true)
+    expect(titleLongEnough('a b')).toBe(true)
+    expect(cleanOwnRecord({ kind: 'visit', title: 'Check\u2028up\u2029', facilityName: 'Demo\u2029Hospital', occurredOn: '2026-10-20', notes: null }))
+      .toEqual({ kind: 'visit', title: 'Check up', facilityName: 'Demo Hospital', occurredOn: '2026-10-20', notes: null })
   })
 })
 

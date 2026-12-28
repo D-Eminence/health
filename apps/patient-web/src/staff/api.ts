@@ -3016,7 +3016,7 @@ export const staffApi = {
   reportedHealthProfile: async (facilityId: string, patientId: string, signal?: AbortSignal): Promise<ReportedHealthProfile | null> =>
     parseReportedHealthProfile(await client.get<unknown>(`/api/v1/ehr/patients/${encodeURIComponent(patientId)}/reported-health-profile`,
       { headers: facilityHeaders(facilityId, 'direct-care'), signal, dedupe: false })),
-  // The records the patient added themselves (hid-system 0116; 404 NOT_FOUND from main, or while switched off): read-only,
+  // The records the patient added themselves (hid-system 0181; 404 NOT_FOUND from main, or while switched off): read-only,
   // at the selected facility for direct care, a page at a time (`before`, the cursor a page answered), audited as a view.
   patientEntries: async (facilityId: string, patientId: string, before: string | null, signal?: AbortSignal): Promise<PatientEntriesPage> => {
     const page = parsePatientEntriesPage(await client.get<unknown>(`/api/v1/ehr/patients/${encodeURIComponent(patientId)}/patient-entries`,

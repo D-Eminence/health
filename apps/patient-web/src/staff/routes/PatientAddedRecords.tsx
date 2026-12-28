@@ -30,7 +30,7 @@ type State =
   | { status: 'shown'; items: PatientEntry[]; nextBefore: string | null }
 
 /**
- * "Added by the patient" on the chart (hid-system 0116): the records the patient added themselves in their portal, read
+ * "Added by the patient" on the chart (hid-system 0181): the records the patient added themselves in their portal, read
  * only, as the chart's other reads are (the selected facility, direct care, the patient's read access there), audited as
  * a view of their record, and labelled "Added by the patient. Not checked by a health worker." They are what the patient
  * says, not a clinical finding, and do not change this record. Newest first, 50 at a time: "Show older" reads the next

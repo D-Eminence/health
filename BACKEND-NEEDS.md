@@ -3,19 +3,20 @@
 The redesign changes the frontend only. Where a screen needs something the backend doesn't serve yet, it's
 listed here instead. The UI calls the proposed endpoint and says plainly when it isn't served.
 
-## 1. Patient-added records: text served by hid-system 0116, photos and files proposed
+## 1. Patient-added records: text (hid-system 0181), photos and files (0183)
 
-**Where this stands (27 Dec 2026).** hid-system 0116 (PR #380, `feature/patient-entries-0116`; not merged, and its
-migration needs a new number, as hid-system has since used 0116 for outreach retention) serves the records as
+**Where this stands (28 Dec 2026).** hid-system 0181 (PR #380, not merged) serves the records as
 text only: the Save, the list (its first page in the records answer, the pages after it from
 `GET /api/v1/ehr/me/patient-entries?before=`), the removal, both chats (source kind `patient_entry`, and `patient_entry_document` for a file on one, #381; origin `patient`)
 and the staff chart's read-only list (`GET /api/v1/ehr/patients/:patientId/patient-entries`). The owner switched it
 on after legal approval: on by default, `PATIENT_ENTRIES_ENABLED=false` for ehr-api switches it off, and then every
 route answers `404 NOT_FOUND` and the records answer has exactly its old keys, which the website reads as "not served".
-There is no website switch. hid-system main does not serve it yet. Photos and files (steps 2 to 4 below) are step 7's
-(PR #381, not merged); 0116 answers a Save that lists files `422 PATIENT_ENTRY_FILES_NOT_READY`, and the website shows no
-photo step until a records answer says they are taken (`patientEntryFiles: true`, "Served or not" below), which 0116
-alone never does. Where 0116's contract and this section differ, 0116's holds; the differences are marked "0116" below.
+There is no website switch. hid-system main does not serve it yet. Photos and files (steps 2 to 4 below) are served by
+0183 (PR #381, not merged) while `PATIENT_ENTRY_FILES_ENABLED` is not `false`; 0181 answers a Save that lists files
+`422 PATIENT_ENTRY_FILES_NOT_READY`, and the website shows no photo step until a records answer says they are taken
+(`patientEntryFiles: true`, "Served or not" below), which 0181 alone never does. Where their contract
+(`docs/INTERFACE_CONTRACT.md` sections 58 and 59 there) and this section differ, theirs holds; the differences are marked
+"0181" or "0183" below.
 
 Patients record their own care: a visit, test result, medicine, diagnosis or vaccine from any hospital, clinic, lab
 or pharmacy, with photos or PDFs of the paper. The entry is saved first, with no file bytes in it. Then each file goes
@@ -50,20 +51,21 @@ reused when that Save is retried. The body is at most 8000 bytes of JSON:
 }
 ```
 
-**0116 does not take `imaging` yet** ("Scan or X-ray" on screen, which the website offers since PR #390): PR #380
-lists the other six kinds only and would answer `400 VALIDATION_FAILED` on `kind`. It needs to take it before it goes
-live.
+`imaging` is "Scan or X-ray" on screen; 0181 takes it as it takes the other six.
 
-`title` 2–160 characters; `facilityName` up to 160 characters or null, free text that gives that facility no access;
+`title` 2–160 characters, two of them ones that show (0181: white space and what fonts leave blank, a zero-width space
+say, don't count); `facilityName` up to 160 characters or null, free text that gives that facility no access;
 `occurredOn` from 1900-01-01 to today in Lagos; `notes` ("Anything else to note?") up to 1000 characters or null
-(0116: CRLF and CR read as a newline, trimmed, the newline the only control character; the upper limits count UTF-16
-units, the title's two characters count code points). The website sends what the backend reads: a pasted tab or other
-control character as a space, each field trimmed, and checks every limit as the backend counts it before sending.
+(0181: CRLF, CR, U+2028 and U+2029 read as a newline, trimmed, the newline the only control character; the upper limits
+count UTF-16 units, the title's two characters count code points). The website sends what the backend reads: a pasted tab
+or other control character, and U+2028 or U+2029 in a title or place, as a space, each field trimmed, and checks every limit as the backend counts it before sending.
 Answers `201 { entry, replayed: false }`; the same key with the same values answers `200 { entry, replayed: true }`
-(0116; without a key, the same values within 60 seconds too), which the website takes as saved. 0116's other
+(0181; without a key, the same values within 60 seconds too). That record may have been removed since, so the website says
+"This record was already saved. Your list shows what is in your records now." and reads the list again. 0181's other
 refusals: `400 VALIDATION_FAILED` with `errors[{ field, messages }]` (the website says, under each field it names,
 its own words), `400 PATIENT_ENTRY_INVALID`, `409 IDEMPOTENCY_KEY_REUSED` (the website makes a new key for the next
-Save), `422 PATIENT_ENTRY_FILES_NOT_READY` and `429 PATIENT_ENTRY_LIMITED` (30 in 24 hours).
+Save), `422 PATIENT_ENTRY_FILES_NOT_READY` and `429 PATIENT_ENTRY_LIMITED` (30 in the last 24
+hours, removed ones included).
 
 **2. Ask for an upload link.** `POST /api/v1/ehr/me/patient-entries/:entryId/documents/upload-intents`, with an
 `Idempotency-Key` header, one per file. Body `{ fileName, mediaType, sizeBytes, sha256Hex }`: `mediaType` is
@@ -75,8 +77,13 @@ file is confirmed, it answers `201` again for the same document, with a link tha
 expired). The same key asked again once that file is confirmed (a confirm that went through though its answer
 was lost) answers `409 PATIENT_DOCUMENT_ALREADY_UPLOADED` with `document: { id, status, scanStatus }`: the UI counts
 that file as uploaded and sends no PUT and no confirm for it. The UI goes by the 409 and its `code` alone and does not
-read `document`. Any other 409 (but `409 PATIENT_DOCUMENT_TYPE_MISMATCH`, step 4), or that code with another status, is
-a failed upload.
+read `document`. Any other 409 (but `409 PATIENT_DOCUMENT_TYPE_MISMATCH`, step 4, and the refusals below), or that code with
+another status, is a failed upload.
+
+*Refusals the same file would get again (0183).* `VALIDATION_FAILED`, `PATIENT_DOCUMENT_INVALID`,
+`PATIENT_DOCUMENT_ENTRY_LIMIT` (5 files opened on that entry, whatever became of them), `PATIENT_ENTRY_NOT_FOUND`,
+`PATIENT_DOCUMENT_NOT_FOUND` (step 4) and a plain `NOT_FOUND`: the UI says "Can't be added" beside the file and offers no
+Try again for it. It goes by the code, as the storage a file is PUT to has 400s and 404s of its own.
 
 *The day's limit.* At most 10 files per patient per calendar day in Lagos (`Africa/Lagos`), across all the patient's
 entries. What counts: each new upload-intent key answered `201` counts once, whether or not its file is then confirmed,
@@ -84,7 +91,7 @@ and a removed entry's files still count. An upload intent with a new key, once 1
 `429` with `code: 'PATIENT_DOCUMENT_DAILY_LIMIT'` (the usual problem shape) and opens no document. A replayed key is
 never refused for the limit: it answers its `201` or `409` as above. The server sends `Retry-After` with the seconds
 until the next Lagos midnight; the UI does not depend on it. The UI reads the status and `code` alone: it says "You can
-add up to 10 photos or files a day. Your record is saved; add the rest tomorrow.", sends nothing more for that file and
+add up to 10 photos or files a day. Your record is saved. You can add the rest tomorrow in a new record.", sends nothing more for that file and
 offers no Try again for it, and closing the drawer keeps the saved entry without it. It still asks for each of that
 Save's other files, and goes by each answer. A `429` with any other code (the edge's rate limit, for one) is an
 ordinary failed upload, which Try again may send again with the same key.
@@ -133,7 +140,7 @@ again for it, since the same bytes would be refused again.
 
 **List.** The records answer the Records page already reads, `GET /api/v1/ehr/me/records`, carries the first page
 `patientEntries: [{ id, source: 'patient', kind, title, facilityName, occurredOn, notes, createdAt, documents: [{ id, fileName, mediaType, sizeBytes, status, scanStatus, createdAt }] }]`,
-newest `occurredOn` first, at most 50 (0116: `documents` is always `[]`), with `patientEntriesMore` and
+newest `occurredOn` first, at most 50 (0181 alone: `documents` is always `[]`), with `patientEntriesMore` and
 `patientEntriesNextBefore`. The pages after it come from `GET /api/v1/ehr/me/patient-entries?before=<cursor>`,
 answering `{ items, nextBefore }`; the website offers "Show older", moves focus to the first record it added and says
 how many, and reads the list again from the start on `400 INVALID_CURSOR` ("Your list changed, so it was loaded again
@@ -152,7 +159,7 @@ the UI says "This record has already been removed." and reads the records again.
 **What the UI says of a refusal.** Its own fixed words, chosen by the status and `code` alone. It never shows the
 server's `detail`, `title` or any other text from an answer to any of these routes. The Save: `404 NOT_FOUND`,
 "Adding your own records isn't available yet. What you entered is still here."; `429 PATIENT_ENTRY_LIMITED`, "You've
-added a lot of records today. Try again tomorrow."; `422 PATIENT_ENTRY_FILES_NOT_READY`, "Photos can't be added yet.
+added a lot of records in the last 24 hours. Try again later."; `422 PATIENT_ENTRY_FILES_NOT_READY`, "Photos can't be added yet.
 Save the record without them."; `409 IDEMPOTENCY_KEY_REUSED`, "Your record wasn't saved. Please save it again.";
 `400 PATIENT_ENTRY_INVALID` (and a `400 VALIDATION_FAILED` naming no field it has), "Check the record's details and
 try again."; `400 VALIDATION_FAILED` naming fields, "Check the details marked below, then save again." with its own
@@ -160,12 +167,12 @@ words under each (each of these ends "What you entered is still here."); `413`, 
 `PATIENT_ENTRY_TOO_LARGE` (a body over 8000 bytes, refused before it is sent), "It's too long to send. Shorten the
 notes, then save again. What you entered is still here."; anything else, "Your record couldn't be saved. Please try
 again." A file's upload link, PUT and confirm: `429 PATIENT_DOCUMENT_DAILY_LIMIT`,
-`409 PATIENT_DOCUMENT_ALREADY_UPLOADED`, `409 PATIENT_DOCUMENT_TYPE_MISMATCH` and
-`409 PATIENT_DOCUMENT_UPLOAD_INCOMPLETE` as above; anything else is a file that didn't upload (counted in "2 of your
+`409 PATIENT_DOCUMENT_ALREADY_UPLOADED`, `409 PATIENT_DOCUMENT_TYPE_MISMATCH`,
+`409 PATIENT_DOCUMENT_UPLOAD_INCOMPLETE` and the refusals the same file would get again as above; anything else is a file that didn't upload (counted in "2 of your
 photos or files didn't upload."), which Try again sends again. Remove: `404 PATIENT_ENTRY_NOT_FOUND` as above; anything
 else, "This record couldn't be removed. Please try again."
 
-**The staff chart (0116).** `GET /api/v1/ehr/patients/:patientId/patient-entries?before=` (`ehr.note.read`,
+**The staff chart (0181).** `GET /api/v1/ehr/patients/:patientId/patient-entries?before=` (`ehr.note.read`,
 `X-Facility-ID`, `X-Purpose-Of-Use: direct-care`, the patient's read access there) answers `{ items, more, nextBefore }`.
 The classic chart and the blue EHR's consultation sections list them read-only under "Added by the patient", labelled
 "Added by the patient. Not checked by a health worker.", with Show older; nothing is shown on `404` (main, or switched
@@ -177,9 +184,11 @@ and can't be opened." for `rejected`. Open asks `GET .../patient-entries/:entryI
 (`ehr.note.read` and `ehr.document.read`, the same headers) for `{ url, expiresInSeconds: 60 }` at the click and keeps
 nothing. Without `ehr.document.read`, or after a `403`, the names show without Open.
 
-**Who reads.** The patient, always. Staff only as they read the patient's imported history: at a facility whose own
-membership holds an active consent grant for the patient (a share at any level, an approved access request, or the desk
-PIN), and for direct care only; a deny overrides it, and revoking or expiry ends it. The facility name the patient types
+**Who reads.** The patient, always. Staff who can open the patient's records, as they read the imported history: at a
+facility whose own membership holds an active grant for the patient (a share at any level, an approved access request, the
+desk PIN, or own-facility access, 0131), and for direct care only; a deny overrides it, and revoking or expiry ends it. So
+the drawer says "Marked “added by you”, so a clinician knows it came from you. Health workers who can open your records can
+see it.", not that a record is seen only when it is shared. The facility name the patient types
 gives that facility nothing. Every staff read is logged and raises "Your records were opened". Nobody but the patient
 writes, at any share level.
 
@@ -213,7 +222,7 @@ Save's 201 says nothing of it. So:
 
 No file leaves the device until the Save and that file's upload link have both been answered.
 
-*Switched off.* While patient entries are off (0116: `PATIENT_ENTRIES_ENABLED=false`; or a backend before it), the
+*Switched off.* While patient entries are off (0181: `PATIENT_ENTRIES_ENABLED=false`; or a backend before it), the
 records answer leaves out `patientEntries`, and every patient-entry route answers exactly as if it were not built
 (`404 NOT_FOUND`). While patient uploads are off (before NDPA sign-off), the records answer leaves out
 `patientEntryFiles` (or sends `false`), and the upload-link and confirm routes (steps 2 and 4) answer `404 NOT_FOUND`;
@@ -224,8 +233,8 @@ then: that turns on text entries only.
 
 Registered in `packages/contracts/src/registry.ts` as `ehr.myPatientEntries` (GET for the list's later pages, POST
 for the Save), `ehr.myPatientEntryWithdraw` and `ehr.patientEntries` (the staff read), each `proposed` with a note that
-hid-system 0116 serves it and main does not; and `ehr.myPatientEntryUploadIntent` and
-`ehr.myPatientEntryDocumentComplete` (`proposed`, step 7). The first page is part of `ehr.myRecords`.
+hid-system 0181 serves it and main does not; and `ehr.myPatientEntryUploadIntent`,
+`ehr.myPatientEntryDocumentComplete` and `ehr.patientEntryFile` (`proposed`, 0183). The first page is part of `ehr.myRecords`.
 
 ## 2. Send my card by email, opened with a one-time code (step 8, hid-system 0118; proposed)
 

@@ -1,5 +1,5 @@
 /**
- * Records a patient adds themselves ("Add a record", hid-system 0116): what one is, how a list page of them is read, and
+ * Records a patient adds themselves ("Add a record", hid-system 0181): what one is, how a list page of them is read, and
  * what a Save sends. Shared by the patient portal (api.ts, AddRecord.tsx) and the staff chart's read-only list
  * (staff/api.ts), so both read an entry the same way. No request is made here.
  */
@@ -27,13 +27,14 @@ export const NOTES_MAX = 1000
 /** The earliest day the backend takes. */
 export const FIRST_DAY = '1900-01-01'
 
-// The backend refuses these in a title or place (ONE_LINE), and all but the newline in notes (PLAIN_TEXT).
+// The backend refuses these in a title or place (ONE_LINE, which has Unicode's line and paragraph separators too), and all
+// but the newline in notes (PLAIN_TEXT; a separator there is read as a newline).
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g
+const NOT_ONE_LINE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g
 // eslint-disable-next-line no-control-regex
 const CONTROL_BUT_NEWLINE = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g
 
-const oneLine = (value: string) => value.replace(CONTROL, ' ').trim()
+const oneLine = (value: string) => value.replace(NOT_ONE_LINE, ' ').trim()
 /** Notes as the backend reads them: CRLF and CR as a newline, then trimmed. */
 const asNotes = (value: string) => value.replace(/\r\n?/g, '\n').replace(CONTROL_BUT_NEWLINE, ' ').trim()
 
@@ -52,11 +53,13 @@ export function cleanOwnRecord(entry: OwnRecordInput): OwnRecordInput {
 /** How long notes are as the backend counts them: UTF-16 units, after CRLF and CR are read as a newline and trimming. */
 export const ownRecordLength = (notes: string): number => asNotes(notes).length
 
-/** Whether a title has the two characters the backend needs, counted as characters (an emoji is one), once trimmed. */
-export const titleLongEnough = (title: string): boolean => Array.from(oneLine(title)).length >= 2
+/** What doesn't show: white space, and what Unicode has fonts leave blank (a zero-width space, a direction mark). */
+const BLANK = /[\s\p{Default_Ignorable_Code_Point}]/gu
+/** Whether a title has the two characters that show the backend needs, counted as characters (an emoji is one). */
+export const titleLongEnough = (title: string): boolean => Array.from(oneLine(title).replace(BLANK, '')).length >= 2
 
 /**
- * A confirmed photo or file of an entry, as the records answer lists it (step 7; 0116 sends none). A status it does not
+ * A confirmed photo or file of an entry, as the records answer lists it (0183; 0181 alone sends none). A status it does not
  * know reads as not yet cleared, never as clean.
  */
 export interface PatientEntryDocument {

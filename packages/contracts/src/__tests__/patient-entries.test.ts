@@ -4,9 +4,9 @@ import { findEndpoint } from '../registry'
 import { BrowserRouteError, assertRegisteredBrowserRequest } from '../browser-routes'
 
 /**
- * "Add a record" (BACKEND-NEEDS.md §1; hid-system 0116, PR #380): the entry, its list a page at a time, the removal, and
- * the staff chart's read of them; each photo or file's upload link and confirm stay proposed (step 7). For the patient
- * portal only, apart from the staff read: the registered browser client refuses a path that is not here.
+ * "Add a record" (BACKEND-NEEDS.md §1; hid-system 0181, PR #380): the entry, its list a page at a time, the removal, and
+ * the staff chart's read of them; each photo or file's upload link and confirm (0183, PR #381). For the patient portal
+ * only, apart from the staff read: the registered browser client refuses a path that is not here.
  */
 describe('a record the patient adds themselves', () => {
   const entryId = '7b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d'
@@ -39,7 +39,7 @@ describe('a record the patient adds themselves', () => {
     for (const name of ['ehr.myPatientEntryUploadIntent', 'ehr.myPatientEntryDocumentComplete', 'ehr.myPatientEntryWithdraw']) {
       expect(findEndpoint(name)?.methods, name).toEqual(['POST'])
     }
-    // The list read (0116): the first page comes in the records answer, the pages after it from here with `before`.
+    // The list read (0181): the first page comes in the records answer, the pages after it from here with `before`.
     expect(findEndpoint('ehr.myPatientEntries')?.methods).toEqual(['GET', 'POST'])
     expect(assertRegisteredBrowserRequest('GET', '/api/v1/ehr/me/patient-entries', { before: 'abcdefghijklmnop' }).name).toBe('ehr.myPatientEntries')
     expect(assertRegisteredBrowserRequest('GET', '/api/v1/ehr/me/records').name).toBe('ehr.myRecords')
@@ -54,6 +54,23 @@ describe('a record the patient adds themselves', () => {
   it('no longer describes file bytes in the Save', () => {
     expect(findEndpoint('ehr.myPatientEntries')?.note).not.toMatch(/contentBase64|attachments/)
     expect(findEndpoint('ehr.myPatientEntries')?.note).toContain('8000 bytes')
+  })
+
+  it('names every kind the Save takes, a scan or X-ray included', () => {
+    expect(findEndpoint('ehr.myPatientEntries')?.note).toContain('kind (visit, test, imaging, medicine, diagnosis, vaccination or other)')
+  })
+
+  it('says 0183 serves the upload link and the confirm, and names the refusals the same file would get again', () => {
+    const intent = findEndpoint('ehr.myPatientEntryUploadIntent')?.note
+    const complete = findEndpoint('ehr.myPatientEntryDocumentComplete')?.note
+    for (const note of [intent, complete]) {
+      expect(note).toContain('hid-system 0183 (PR #381)')
+      expect(note).not.toContain('no backend serves it')
+    }
+    for (const code of ['400 VALIDATION_FAILED', '400 PATIENT_DOCUMENT_INVALID', '404 PATIENT_ENTRY_NOT_FOUND', '409 PATIENT_DOCUMENT_ENTRY_LIMIT']) {
+      expect(intent, code).toContain(code)
+    }
+    expect(complete).toContain('404 PATIENT_DOCUMENT_NOT_FOUND')
   })
 
   it('names the replayed upload link’s answer once its file is confirmed', () => {
@@ -87,7 +104,7 @@ describe('a record the patient adds themselves', () => {
 
   it('says where it is served, that it is on by default, and that switched off looks exactly as not built', () => {
     const note = findEndpoint('ehr.myPatientEntries')?.note
-    expect(note).toContain('hid-system 0116 (PR #380, feature/patient-entries-0116)')
+    expect(note).toContain('hid-system 0181 (PR #380)')
     expect(note).toContain('on by default')
     expect(note).toContain('PATIENT_ENTRIES_ENABLED=false')
     expect(note).toContain('every patient-entry route answers 404 NOT_FOUND')
@@ -95,10 +112,10 @@ describe('a record the patient adds themselves', () => {
     expect(note).not.toMatch(/must not send patientEntries until uploads/)
   })
 
-  it('says uploads have their own flag, which 0116 alone never sends and which waits for NDPA clearance', () => {
+  it('says uploads have their own flag, which 0181 alone never sends and which waits for NDPA clearance', () => {
     const note = findEndpoint('ehr.myPatientEntries')?.note
     expect(note).toContain('turns on text entries only')
-    expect(note).toContain('a separate signal, which 0116 alone never sends')
+    expect(note).toContain('a separate signal, which 0181 alone never sends')
     expect(note).toContain('offers uploads only once the records answer carries patientEntryFiles: true')
     expect(note).toContain('must not send patientEntryFiles: true until uploads are cleared under the NDPA')
   })
@@ -110,7 +127,7 @@ describe('a record the patient adds themselves', () => {
   })
 })
 
-/** The staff chart's read of the records the patient added (0116): read-only, direct care, ehr.note.read. */
+/** The staff chart's read of the records the patient added (0181): read-only, direct care, ehr.note.read. */
 describe('the staff chart’s read of what the patient added', () => {
   const patientId = '11111111-1111-4111-8111-111111111111'
   it('is registered as a GET with ehr.note.read, for staff and the EHR only', () => {

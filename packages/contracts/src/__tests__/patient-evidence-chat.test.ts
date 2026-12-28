@@ -27,7 +27,7 @@ it.each(['clinician',7,null,'']) ('leaves out an origin the screens cannot say (
 it('reads a source without an origin as before',()=>{
  expect(parsePatientChat({status:'ready',answer:'Answer [1]',sources:[source]}).sources[0]).toEqual(source)
 });
-// Records the patient added themselves (hid-system 0116): a source kind of both chats. Without it one such source would
+// Records the patient added themselves (hid-system 0181): a source kind of both chats. Without it one such source would
 // make the answer, and every saved conversation that cites it, unreadable for the patient and for staff.
 const added={number:2,kind:'patient_entry',id:'22222222-2222-4222-8222-222222222297',version:'1',title:'Amoxicillin 500 mg',
  recordedAt:'2026-10-02T09:00:00.000Z',effectiveAt:'2026-10-01T00:00:00.000Z',provenance:'Record added by the patient, not checked by a health worker',quality:'patient-reported'}
@@ -43,7 +43,7 @@ it('reads a file on a record the patient added as a source, in an answer and in 
  const history=parseStagingChatHistory({retentionDays:30,limit:10,exchanges:[{id:'33333333-3333-4333-8333-333333333333',question:'What does my file say?',createdAt:'2026-11-04T10:00:00.000Z',reply}]})
  expect(history.exchanges[0]!.reply.sources).toEqual([file])
 });
-it('reads a saved conversation that cites a record the patient added, beside one saved before 0116',()=>{
+it('reads a saved conversation that cites a record the patient added, beside one saved before 0181',()=>{
  const reply=(sources:unknown[])=>({status:'ready',answer:'Answer [1]',sources})
  const history=parseStagingChatHistory({retentionDays:30,limit:10,exchanges:[
   {id:'33333333-3333-4333-8333-333333333331',question:'What medicine do I take?',createdAt:'2026-11-04T10:00:00.000Z',reply:reply([{...added,number:1,origin:'patient'}])},

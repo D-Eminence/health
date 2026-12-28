@@ -17,20 +17,21 @@ import { useSession } from '../session'
 
 /**
  * "Add a record": a patient keeps their own history: a visit, a test result, a medicine, from any hospital, clinic or
- * pharmacy, and (once photos and files are served, step 7) a photo of the paper or the file they were given.
+ * pharmacy, and (once photos and files are served) a photo of the paper or the file they were given.
  *
- * hid-system 0116 serves the record as text only, on by default (the owner's decision of 4 Nov 2026). The photo step is
- * shown only once photos and files are served (patientEntryFilesServed, below), which 0116 alone never says, so with it
- * the drawer is the kind, the name, the place, the day and the notes. What is sent is
+ * hid-system 0181 serves the record as text only, on by default (the owner's decision of 4 Nov 2026), and 0183 its
+ * photos and files. The photo step is shown only once photos and files are served (patientEntryFilesServed, below), which
+ * 0181 alone never says, so with it the drawer is the kind, the name, the place, the day and the notes. What is sent is
  * what the backend reads (patientEntries.ts cleanOwnRecord): a pasted tab or other control character as a space, CRLF and
  * CR as a newline, each field trimmed. Its limits are checked as the backend counts them before anything is sent: a name
- * of 2 to 160 characters (an emoji is one), a place of at most 160, a day from 1 January 1900 to today in Lagos, notes of
+ * of 2 to 160 characters (an emoji is one, and the two must show), a place of at most 160, a day from 1 January 1900 to today in Lagos, notes of
  * at most 1000 (UTF-16 units, as maxLength counts; the count of what is left is said from 100 left). One that is not met
  * is said under its field, which takes focus; nothing is sent. The backend's own refusals, by status and code alone:
  * 400 VALIDATION_FAILED is said under each field it names, in these words; 400 PATIENT_ENTRY_INVALID that the details need
  * checking; 409 IDEMPOTENCY_KEY_REUSED that it wasn't saved (the next Save makes a new key); 422
- * PATIENT_ENTRY_FILES_NOT_READY that photos can't be added yet; 429 PATIENT_ENTRY_LIMITED that a lot were added today,
- * to try tomorrow. A Save answered 200 with replayed: true is saved, as a 201 is. One drawer, top to bottom in the order a person
+ * PATIENT_ENTRY_FILES_NOT_READY that photos can't be added yet; 429 PATIENT_ENTRY_LIMITED that a lot were added in
+ * the last 24 hours, to try later. A Save answered 200 with replayed: true was saved before (and may have been removed since),
+ * so it is said to be saved already, not added. One drawer, top to bottom in the order a person
  * recalls it (what, where, when), the camera within thumb reach on a phone. Photos and files stay in this page's
  * memory until sent and are never kept in the browser; previews are object URLs, let go with their files. Saved as
  * "added by you", so a clinician can tell it apart.
@@ -46,8 +47,8 @@ import { useSession } from '../session'
  * Save sends the entry alone (POST ehr/me/patient-entries, no file bytes, its body kept under the edge limit), then each
  * photo or file in turn under the saved entry, as staff uploads go: its exact bytes to a signed link, then a confirm
  * (api.uploadOwnRecordDocument). Nothing of a file leaves the device until the Save and that file's upload link have
- * both been answered. hid-system 0116 serves the Save (BACKEND-NEEDS.md §1); where it is not served (hid-system main, or
- * 0116 switched off) the Save's 404 NOT_FOUND is said plainly ("Adding your own records isn't available yet") and what was
+ * both been answered. hid-system 0181 serves the Save (BACKEND-NEEDS.md §1); where it is not served (hid-system main, or
+ * 0181 switched off) the Save's 404 NOT_FOUND is said plainly ("Adding your own records isn't available yet") and what was
  * entered stays in the drawer.
  *
  * Photos and files have their own switch (patientEntryFilesServed): until a records answer has carried
@@ -68,10 +69,11 @@ import { useSession } from '../session'
  * again if it was lost while the run went; during Try again, a file not yet sent again says Waiting.
  *
  * The backend allows 10 files a day (BACKEND-NEEDS.md §1). A file whose upload link is refused for that (429
- * PATIENT_DOCUMENT_DAILY_LIMIT) says so plainly ("You can add up to 10 photos or files a day. Your record is saved; add
- * the rest tomorrow.") and is not offered Try again; closing keeps the record without it. A file the server finds isn't
- * its type (409 PATIENT_DOCUMENT_TYPE_MISMATCH, at the confirm) says "This file isn't a JPEG, PNG or PDF." and is not
- * offered Try again either: the same bytes would be refused the same way. Any other refusal (409
+ * PATIENT_DOCUMENT_DAILY_LIMIT) says so plainly ("You can add up to 10 photos or files a day. Your record is saved. You
+ * can add the rest tomorrow in a new record.") and is not offered Try again; closing keeps the record without it. A file
+ * the server finds isn't its type (409 PATIENT_DOCUMENT_TYPE_MISMATCH, at the confirm) says "This file isn't a JPEG, PNG
+ * or PDF." and is not offered Try again either: the same bytes would be refused the same way. Nor is one the server won't
+ * take for its details or its record (DECLINED_CODES, below), which says "Can't be added". Any other refusal (409
  * PATIENT_DOCUMENT_UPLOAD_INCOMPLETE among them) is a file that didn't upload, which Try again sends again.
  */
 const KINDS: ReadonlyArray<{ value: OwnRecordInput['kind']; label: string; icon: Icon; example: string }> = [
@@ -102,7 +104,8 @@ const NOT_SET_UP = 'Adding your own records isn’t available yet. What you ente
 const TOO_LONG = 'It’s too long to send. Shorten the notes, then save again. What you entered is still here.'
 const NOT_SAVED = 'Your record couldn’t be saved. Please try again.'
 const STILL_HERE = ' What you entered is still here.'
-const LIMITED = `You’ve added a lot of records today. Try again tomorrow.${STILL_HERE}`
+// 30 in the last 24 hours, not in a day: so no day is named.
+const LIMITED = `You’ve added a lot of records in the last 24 hours. Try again later.${STILL_HERE}`
 const FILES_NOT_READY = `Photos can’t be added yet. Save the record without them.${STILL_HERE}`
 const KEY_REUSED = `Your record wasn’t saved. Please save it again.${STILL_HERE}`
 const CHECK_DETAILS = `Check the record’s details and try again.${STILL_HERE}`
@@ -119,6 +122,11 @@ const FIELD_WORDS: Readonly<Record<FieldName, string>> = {
 const SERVER_TITLE_WORDS = `Use 2 to ${TITLE_MAX} characters, on one line.`
 /** From how many characters left the notes say how many are left. */
 const NOTES_NEAR = 100
+/**
+ * A Save the backend had already taken (200, `replayed: true`: a retry whose first answer was lost). Its record may have been
+ * removed since, so it isn't said to be in the list.
+ */
+const ALREADY_SAVED = 'This record was already saved. Your list shows what is in your records now.'
 /** A file whose bytes aren't its type's: refused as it is picked, and said of one the server refuses for it. */
 const NOT_ITS_TYPE = 'This file isn’t a JPEG, PNG or PDF.'
 
@@ -126,32 +134,46 @@ const NOT_ITS_TYPE = 'This file isn’t a JPEG, PNG or PDF.'
 interface Picked { id: string; file: File; preview: string | null }
 /**
  * Where a photo or file is once its entry is saved. Neither `limited` (refused as today's 10 are added) nor `refused`
- * (the server found it isn't its type) is sent again by Try again.
+ * (the server found it isn't its type) nor `declined` (the server won't take it, or its record) is sent again by Try again.
  */
-type Sending = 'sending' | 'sent' | 'failed' | 'limited' | 'refused'
+type Sending = 'sending' | 'sent' | 'failed' | 'limited' | 'refused' | 'declined'
+/** What Try again sends again: what isn't uploaded, but for what the server would refuse the same way. */
+const sentAgain = (state: Sending | undefined) => state === undefined || state === 'sending' || state === 'failed'
 /** The entry this drawer saved: its photos and files go up under it, and Try again uses it. */
-interface Saved { id: string; title: string }
+interface Saved { id: string; title: string; replayed: boolean }
 
 const today = () => lagosDay()
 const size = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
 const notUploadedWords = (count: number) => `${count} of your photos or files didn’t upload.`
-const DAILY_LIMIT_WORDS = `You can add up to ${DAILY_FILES} photos or files a day. Your record is saved; add the rest tomorrow.`
+// Nothing on the page adds a file to a saved record, so the rest go in a new one.
+const DAILY_LIMIT_WORDS = `You can add up to ${DAILY_FILES} photos or files a day. Your record is saved. You can add the rest tomorrow in a new record.`
 const SENDING_WORDS: Record<Sending, string> = {
   sending: 'Uploading…', sent: 'Uploaded', failed: 'Didn’t upload', limited: 'Over today’s limit', refused: NOT_ITS_TYPE,
+  declined: 'Can’t be added',
 }
 /** What didn't upload, said plainly: how many, and, when today's limit refused any, that the rest can be added tomorrow. */
 const shortWords = (missing: number, overLimit: number) => overLimit > 0 ? `${notUploadedWords(missing)} ${DAILY_LIMIT_WORDS}` : notUploadedWords(missing)
 
 /**
+ * The refusals of the upload link and the confirm that the same file would get again: details the server doesn't take, a
+ * record with its 5 files, a record or file it doesn't have, or routes it doesn't serve. Told by the code, as the storage
+ * the file is PUT to has 400s and 404s of its own, which Try again may get past.
+ */
+const DECLINED_CODES: ReadonlySet<string> = new Set(['VALIDATION_FAILED', 'PATIENT_DOCUMENT_INVALID', 'PATIENT_DOCUMENT_ENTRY_LIMIT',
+  'NOT_FOUND', 'PATIENT_ENTRY_NOT_FOUND', 'PATIENT_DOCUMENT_NOT_FOUND'])
+
+/**
  * What a file's refused upload comes to, by its status and code alone (BACKEND-NEEDS.md §1), never by the server's words:
- * today's 10 files already added (429 PATIENT_DOCUMENT_DAILY_LIMIT, from the upload link), or a file the confirm found
- * isn't its type (409 PATIENT_DOCUMENT_TYPE_MISMATCH), neither of them sent again; anything else (409
- * PATIENT_DOCUMENT_UPLOAD_INCOMPLETE, a rate limit on the way, a PUT that failed) didn't upload, and Try again sends it.
+ * today's 10 files already added (429 PATIENT_DOCUMENT_DAILY_LIMIT, from the upload link), a file the confirm found
+ * isn't its type (409 PATIENT_DOCUMENT_TYPE_MISMATCH), or one the server won't take (DECLINED_CODES), none of them sent
+ * again; anything else (409 PATIENT_DOCUMENT_UPLOAD_INCOMPLETE, a rate limit on the way, a PUT that failed) didn't upload,
+ * and Try again sends it.
  */
 function uploadRefused(error: unknown): Exclude<Sending, 'sending' | 'sent'> {
   if (!isHidApiError(error)) return 'failed'
   if (error.status === 429 && error.code === DAILY_LIMIT_CODE) return 'limited'
   if (error.status === 409 && error.code === TYPE_MISMATCH_CODE) return 'refused'
+  if (DECLINED_CODES.has(error.code)) return 'declined'
   return 'failed'
 }
 
@@ -236,8 +258,8 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
   const locked = saved !== null
   const notUploaded = saved ? files.filter(item => sending[item.id] !== 'sent').length : 0
   const overLimit = saved ? files.filter(item => sending[item.id] === 'limited').length : 0
-  // What Try again sends: what didn't upload, apart from what today's limit refused and what the server found isn't its type.
-  const retryable = files.filter(item => sending[item.id] !== 'sent' && sending[item.id] !== 'limited' && sending[item.id] !== 'refused')
+  // What Try again sends: what didn't upload, apart from what the server would refuse the same way.
+  const retryable = files.filter(item => sentAgain(sending[item.id]))
   const offersTryAgain = !locked || busy || retryable.length > 0
 
   // Facilities on Health ID, offered as the patient types; any other place can be typed in full.
@@ -307,8 +329,18 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
     setSaved(null); setSending({}); setRetrying(false)
     entryKey.current = null; fileKeys.current = new Map()
   }
-  const added = (shownTitle: string) => {
-    toast.success({ title: 'Record added', message: `${shownTitle} is in your records, marked “added by you”.` })
+  /** Says the record is saved, or, on a replayed Save, that it already was: never that it was added, or is still there. */
+  const saySaved = (entry: Saved) => {
+    if (entry.replayed) toast.info(ALREADY_SAVED)
+    else toast.success({ title: 'Record added', message: `${entry.title} is in your records, marked “added by you”.` })
+  }
+  /** The same as the drawer closes with files that didn't upload. */
+  const sayWithoutFiles = (entry: Saved, missing: number) => {
+    const short = shortWords(missing, overLimit)
+    toast.warning(entry.replayed ? `${ALREADY_SAVED} ${short}` : { title: 'Your record was saved', message: short })
+  }
+  const added = (entry: Saved) => {
+    saySaved(entry)
     reset(); onSaved?.(); onClose()
   }
 
@@ -337,7 +369,7 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
     }
     if (controller.signal.aborted || run.current !== controller) return
     run.current = null
-    if (short === 0 && heldBack === 0) { setBusy(false); added(entry.title); return }
+    if (short === 0 && heldBack === 0) { setBusy(false); added(entry); return }
     setBusy(false); setRetrying(false)
     focusAfter(() => primary.current ?? closeButton.current)
   }
@@ -389,9 +421,9 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
     // What goes up is what is picked now: picking and removing wait while it saves. Nothing, while uploads aren't taken.
     const items = filesOffered ? files : []
     setBusy(true); setNotSaved(null)
-    let id: string
+    let answer: { id: string; replayed: boolean }
     try {
-      id = (await api.addOwnRecord(entry, held.key, controller.signal)).id
+      answer = await api.addOwnRecord(entry, held.key, controller.signal)
     } catch (cause) {
       if (controller.signal.aborted || run.current !== controller) return
       run.current = null
@@ -410,7 +442,7 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
     entryKey.current = null
     // The fields show what was saved, and are kept from changing: the photos and files go up under it.
     setKind(entry.kind); setTitle(entry.title); setFacility(entry.facilityName ?? ''); setWhen(entry.occurredOn); setNotes(entry.notes ?? '')
-    const entrySaved = { id, title: entry.title }
+    const entrySaved = { id: answer.id, title: entry.title, replayed: answer.replayed }
     setSaved(entrySaved)
     await send(entrySaved, items, controller)
   }
@@ -426,8 +458,8 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
     controller?.abort()
     if (saved) {
       const missing = files.filter(item => sending[item.id] !== 'sent').length
-      if (missing === 0) toast.success({ title: 'Record added', message: `${saved.title} is in your records, marked “added by you”.` })
-      else toast.warning({ title: 'Your record was saved', message: shortWords(missing, overLimit) })
+      if (missing === 0) saySaved(saved)
+      else sayWithoutFiles(saved, missing)
       setBusy(false); reset(); onSaved?.()
       return
     }
@@ -447,7 +479,7 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
     run.current = null
     controller?.abort()
     const missing = saved ? files.filter(item => sending[item.id] !== 'sent').length : 0
-    if (missing > 0) toast.warning({ title: 'Your record was saved', message: shortWords(missing, overLimit) })
+    if (saved && missing > 0) sayWithoutFiles(saved, missing)
   }
   const stopRef = useRef(stop)
   const leaveRef = useRef(leave)
@@ -523,7 +555,7 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
               {item.preview ? <img src={item.preview} alt="" className="size-12 shrink-0 rounded-lg object-cover" />
                 : <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-lg bg-danger-soft text-danger-ink"><FileText className="size-5" aria-hidden /></span>}
               <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium text-ink">{item.file.name}</span>
-                <span className={cx('block text-[12px]', sending[item.id] === 'failed' || sending[item.id] === 'limited' || sending[item.id] === 'refused' ? 'font-medium text-danger-ink' : 'text-ink-3')}>
+                <span className={cx('block text-[12px]', ['failed', 'limited', 'refused', 'declined'].includes(sending[item.id] ?? '') ? 'font-medium text-danger-ink' : 'text-ink-3')}>
                   {[size(item.file.size), progress(item.id)].filter(Boolean).join(' · ')}</span></span>
               {!busy && !locked && !preparing && <button type="button" onClick={() => remove(item.id)} aria-label={`Remove ${item.file.name}`} className="inline-flex size-11 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-3 hover:bg-danger-soft hover:text-danger-ink sm:size-9"><Trash2 className="size-4" aria-hidden /></button>}
             </li>)}
@@ -538,11 +570,11 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
             aria-describedby={fieldProblems.notes ? 'own-record-notes-problem' : 'own-record-notes-hint'} />
         </Field>
       </Step>
-      <p className="m-0 flex gap-2 text-[12px] text-ink-3"><Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />Marked “added by you”, so a clinician knows it came from you. Shared only when you share your records.</p>
+      <p className="m-0 flex gap-2 text-[12px] text-ink-3"><Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />Marked “added by you”, so a clinician knows it came from you. Health workers who can open your records can see it.</p>
       {notSaved && <Alert intent="warning" size="sm" title={notSaved.title}>{notSaved.message}</Alert>}
       {/* Today's limit says itself that the record is saved, so it isn't said twice. */}
       {locked && !busy && notUploaded > 0 && <Alert intent="warning" size="sm" title="Not everything uploaded">
-        {overLimit > 0 ? '' : 'Your record was saved. '}{shortWords(notUploaded, overLimit)} {retryable.length > 0 ? 'Try again, or close' : 'Close'} to keep your record without them.</Alert>}
+        {saved?.replayed ? `${ALREADY_SAVED} ` : overLimit > 0 ? '' : 'Your record was saved. '}{shortWords(notUploaded, overLimit)} {retryable.length > 0 ? 'Try again, or close' : 'Close'} to keep your record without them.</Alert>}
     </form>
   </Drawer>
 }

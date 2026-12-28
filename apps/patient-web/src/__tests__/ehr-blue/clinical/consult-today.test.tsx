@@ -103,7 +103,7 @@ describe('Consultation record: today’s chart sections', () => {
     expect(api.reportedHealthProfile).toHaveBeenCalledTimes(2)
   })
 
-  it('shows "Added by the patient" (hid-system 0116), read-only and labelled as not checked by a health worker, in the design’s card', async () => {
+  it('shows "Added by the patient" (hid-system 0181), read-only and labelled as not checked by a health worker, in the design’s card', async () => {
     api.patientEntries.mockResolvedValue({ items: [{ id: '00000009-1111-4111-8111-111111111111', source: 'patient', kind: 'test',
       title: 'Malaria test (fictional)', facilityName: null, occurredOn: '2026-10-20', notes: null, createdAt: '2026-10-21T08:00:00.000Z',
       documents: [] }], nextBefore: null })

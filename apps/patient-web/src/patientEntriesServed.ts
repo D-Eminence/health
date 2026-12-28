@@ -2,10 +2,10 @@ import { useSyncExternalStore } from 'react'
 import { isHidApiError } from '@hid/http'
 
 /**
- * Whether the backend serves the records a patient adds themselves ("Add a record", hid-system 0116, BACKEND-NEEDS.md §1:
+ * Whether the backend serves the records a patient adds themselves ("Add a record", hid-system 0181, BACKEND-NEEDS.md §1:
  * the entry, the list in the records answer and its pages, and the removal), as this page has learned it from the
- * backend's own answers. 0116 serves them on by default (the owner's decision of 4 Nov 2026, after legal approval); there
- * is no website switch. hid-system main, and 0116 switched off (PATIENT_ENTRIES_ENABLED=false), answer as if not built.
+ * backend's own answers. 0181 serves them on by default (the owner's decision of 4 Nov 2026, after legal approval); there
+ * is no website switch. hid-system main, and 0181 switched off (PATIENT_ENTRIES_ENABLED=false), answer as if not built.
  *
  * What says so: the records answer (GET ehr/me/records, the Records page's own read, which lists the first page)
  * carrying the key `patientEntries` as a list, or a Save (POST ehr/me/patient-entries) answering 201. What says it is
@@ -20,7 +20,7 @@ import { isHidApiError } from '@hid/http'
  * text entries work. Uploads are offered only once a records answer has carried `patientEntryFiles: true`
  * (patientEntryFilesServed below); a Save's 201 says nothing of them. So with `patientEntries` and no such flag, "Added
  * by you" and the drawer's text entry work, and the drawer offers no photo or file picker and sends no upload request.
- * hid-system 0116 is text only and sends no such flag; its files half (hid-system #381) sends it while files are on.
+ * hid-system 0181 is text only and sends no such flag; 0183 (#381), which serves the files, sends it while files are on.
  */
 type Served = boolean | null
 

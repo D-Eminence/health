@@ -243,7 +243,7 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       'ehr.orderRoutesWrongPatient',
       // The health information the patient entered, on the chart as reported by the patient (hid-system 0094; 404 until served).
       'ehr.patientReportedHealthProfile',
-      // The records the patient added themselves, read-only on the chart (hid-system 0116; 404 until served or while off).
+      // The records the patient added themselves, read-only on the chart (hid-system 0181; 404 until served or while off).
       'ehr.patientEntries', 'ehr.patientEntryFile',
       // Allergies on the chart and the allergy check at prescribing (hid-system 0117; 404 until served, which the chart
       // takes as not offered). Without these the staff client refuses the calls before they are sent.
@@ -328,7 +328,7 @@ export function assertEndpointAllowed(app: HidApp, endpointName: string): void {
     || (endpointName === 'ehr.patientReportedHealthProfile' && !['staff-web', 'ehr-web'].includes(app))) {
     throw new BoundaryViolationError('Patient-reported health information is available only in its patient or provider context.')
   }
-  // Records patients add themselves (0116): the patient adds and removes them in the portal; a clinician reads them in the chart.
+  // Records patients add themselves (0181): the patient adds and removes them in the portal; a clinician reads them in the chart.
   if ((['ehr.myPatientEntries', 'ehr.myPatientEntryWithdraw'].includes(endpointName) && app !== 'patient-web')
     || (['ehr.patientEntries', 'ehr.patientEntryFile'].includes(endpointName) && !['staff-web', 'ehr-web'].includes(app))) {
     throw new BoundaryViolationError('Records the patient added are available only in their patient or provider context.')

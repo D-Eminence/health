@@ -16,7 +16,7 @@ const PATIENT = '11111111-1111-4111-8111-111111111111'
 const ENTRY = { id: '7b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d', source: 'patient', kind: 'medicine', title: 'Amoxicillin 500 mg', facilityName: null,
   occurredOn: '2026-10-01', notes: 'Twice a day.', createdAt: '2026-10-02T09:00:00.000Z', documents: [] }
 
-/** The records the patient added themselves (hid-system 0116), read on the chart as its other reads are. */
+/** The records the patient added themselves (hid-system 0181), read on the chart as its other reads are. */
 describe('the chart’s read of the records the patient added', () => {
   it('reads the patient route at the selected facility for direct care, a page at a time, not deduplicated', async () => {
     const fetch = vi.fn().mockImplementation(() => Promise.resolve(reply({ items: [ENTRY, { id: 'half' }], more: true, nextBefore: 'abcdefghijklmnopqrst' })))

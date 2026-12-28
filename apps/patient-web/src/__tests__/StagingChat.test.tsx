@@ -268,7 +268,7 @@ it('says to a clinician where each source came from, about the patient', async (
   expect(sourceRow('Clinic visit').textContent).toContain('Recorded by a health worker')
   expect(sourceRow('Your profile').textContent).toContain('From the patient’s Health ID profile')
 })
-// A record the patient added themselves (hid-system 0116, kind patient_entry), read through the chat's own parser: the
+// A record the patient added themselves (hid-system 0181, kind patient_entry), read through the chat's own parser: the
 // answer shows, with where it came from, to the patient and to a clinician.
 const addedByPatient = parseStagingPatientChat({ status: 'ready', answer: 'You noted amoxicillin twice a day [1].', sources: [{ number: 1,
   kind: 'patient_entry', id: '22222222-2222-4222-8222-222222222297', version: '1', title: 'Amoxicillin 500 mg', recordedAt: '2026-10-02T09:00:00.000Z',

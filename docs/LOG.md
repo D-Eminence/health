@@ -3459,9 +3459,14 @@ Merged main at f4e76402. Nothing is switched on: the website still goes by what 
   (`imaging`); the "any healthcare facility" wording; the empty states; dates through `@hid/ui/display`.
 - **Still added by this branch**: the chats' source kind `patient_entry`, the limits and refusals as the backend counts
   and sends them, Show older, the staff chart's read-only list, the registry entries and the mock gateway's samples.
-- **Backend.** hid-system PR #380 (was #163) and PR #381 (photos and files) are not merged, and their migrations need new
-  numbers: 0116 and 0117 are now other ones. PR #380 does not take the kind `imaging` yet (`BACKEND-NEEDS.md` section 1).
-  The website has to be live before, or with, the ehr-api that serves these records.
+- **Backend.** hid-system PR #380 (was #163) and PR #381 (photos and files) are not merged; their migrations are now 0181
+  and 0183 (were 0116 and 0117), and both take the kind `imaging`. The website has to be live before, or with, the ehr-api
+  that serves these records.
+- **Matched to those two** (28 December). The drawer says who can see a record: "Health workers who can open your records
+  can see it." Past the day's 10 files, the rest go tomorrow "in a new record". A Save the backend had already taken says so,
+  and the list is read again. A file the backend would refuse again the same way has no Try again (told by the code). In a
+  name, characters that don't show aren't counted, and a line separator is sent as a space. The limit of 30 records is of the
+  last 24 hours, so its words name no day.
 - **Files on those records** are a source of their own in both chats (`patient_entry_document`, "File you added"; hid-system PR #381):
   a website without the kind can't read an answer, or a saved conversation, that cites one. So this goes live before that backend too.
   The staff chart lists them under each record, "Files the patient added": Open where the safety check passed, else why not

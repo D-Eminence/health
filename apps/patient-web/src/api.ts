@@ -154,8 +154,8 @@ export interface EnrollmentSignupDetails {
 }
 
 /**
- * A record the patient adds themselves ("Add a record", hid-system 0116, BACKEND-NEEDS.md §1): the entry is saved, text only;
- * photos and files go up under a saved entry later (step 7), in the three steps staff uploads take (an upload link, a PUT
+ * A record the patient adds themselves ("Add a record", hid-system 0181, BACKEND-NEEDS.md §1): the entry is saved, text only;
+ * photos and files go up under a saved entry (0183), in the three steps staff uploads take (an upload link, a PUT
  * of the exact bytes, a confirm). What an entry is, and how one is read, are in patientEntries.ts, shared with the chart.
  */
 export { PATIENT_ENTRY_KINDS, parsePatientEntries } from './patientEntries'
@@ -207,6 +207,15 @@ export type PatientEntryDocumentUploaded =
   | { alreadyUploaded: false; document: PatientEntryDocumentState }
   | { alreadyUploaded: true; document: null }
 
+/**
+ * A Save's answer: the entry's id, and whether it answers an earlier Save (200, `replayed: true`), whose entry may have been
+ * removed since.
+ */
+export interface OwnRecordSaved {
+  id: string
+  replayed: boolean
+}
+
 /** The removal's answer: nothing is erased, the entry and its files are gone from every read. */
 export interface PatientEntryWithdrawal {
   id: string
@@ -231,9 +240,9 @@ const notRead = (what: string) => new HidApiError(502, `${what} could not be rea
 const cancelled = () => new HidApiError(0, 'The upload was cancelled.', { code: 'REQUEST_CANCELLED', retryable: false })
 
 /**
- * The records the patient added themselves, as the records answer carries them (hid-system 0116: the first page, with
+ * The records the patient added themselves, as the records answer carries them (hid-system 0181: the first page, with
  * `patientEntriesMore` and `patientEntriesNextBefore`), read in place, and what the answer says of whether they are served
- * (patientEntriesServed.ts): the key `patientEntries`, a list, says served; an answer without it (hid-system main, or 0116
+ * (patientEntriesServed.ts): the key `patientEntries`, a list, says served; an answer without it (hid-system main, or 0181
  * switched off) says not served, but only while nothing has said otherwise. A key that is not a list is left out and says
  * neither. The cursor is kept only when `patientEntriesMore` is true and it is one the backend issues. Apart from that,
  * `patientEntryFiles: true` says photos and files are taken too (patientEntryFilesServed); any other value of that key
@@ -353,9 +362,9 @@ export interface PatientRecords {
    */
   importedHealthProfile?: ImportedHealthProfile | null
   /**
-   * hid-system 0116 (BACKEND-NEEDS.md §1): the first page of the records the patient added themselves ("Added by you"),
+   * hid-system 0181 (BACKEND-NEEDS.md §1): the first page of the records the patient added themselves ("Added by you"),
    * newest first, at most 50. The key says the patient-entry routes are served (patientEntriesServed.ts), and is left out
-   * when it is not a list. Main, and 0116 switched off, send none of these three.
+   * when it is not a list. Main, and 0181 switched off, send none of these three.
    */
   patientEntries?: PatientEntry[]
   /** Set, as true, only when there are more and `patientEntriesNextBefore` is the cursor of the next page. */
@@ -783,15 +792,15 @@ export function createPatientApi(sender: ApiClient) {
     enrollmentAvailability: () => call<EnrollmentAvailability>('GET', 'identity/patient-enrollments/availability'),
     /**
      * A record the patient adds themselves (a visit, a result, a medicine), with where it happened: the entry alone, no
-     * file bytes (photos and files are step 7's). hid-system 0116 serves it, on by default; main, and 0116 switched off,
-     * answer 404 NOT_FOUND and nothing is saved. `idempotencyKey` is one per
+     * file bytes (photos and files are 0183's, below). hid-system 0181 serves it, on by default; main, and 0181 switched
+     * off, answer 404 NOT_FOUND and nothing is saved. `idempotencyKey` is one per
      * Save, sent again when that Save is retried, so the server answers a retry with the same entry. A body over the edge
-     * limit is refused here, before anything is sent. A 201 says the routes are served; a 404 NOT_FOUND that they are not
-     * (patientEntriesServed.ts). Neither says anything of photos and files, which only the records answer's
+     * limit is refused here, before anything is sent. A 201 says the routes are served, as does the 200 `replayed: true` that
+     * answers an earlier Save again (OwnRecordSaved); a 404 NOT_FOUND that they are not (patientEntriesServed.ts). Neither says anything of photos and files, which only the records answer's
      * `patientEntryFiles: true` turns on. Kept as "added by you", never as a clinician's: the records answer lists it under
      * `patientEntries` once read again.
      */
-    addOwnRecord: async (entry: OwnRecordInput, idempotencyKey: string, signal?: AbortSignal): Promise<{ id: string }> => {
+    addOwnRecord: async (entry: OwnRecordInput, idempotencyKey: string, signal?: AbortSignal): Promise<OwnRecordSaved> => {
       const body = ownRecordBody(entry)
       if (jsonBodyBytes(body) > EDGE_BODY_MAX_BYTES) {
         throw new HidApiError(413, 'This record is too long to send. Shorten the notes and try again.', { code: 'PATIENT_ENTRY_TOO_LARGE', retryable: false })
@@ -806,10 +815,10 @@ export function createPatientApi(sender: ApiClient) {
       const saved = isRow(answer) && isRow(answer.entry) ? entryText(answer.entry.id, 128) : null
       if (!saved) throw notRead('The saved record')
       learnPatientEntriesServed(true)
-      return { id: saved }
+      return { id: saved, replayed: isRow(answer) && answer.replayed === true }
     },
     /**
-     * The page of the records the patient added after `before` (GET ehr/me/patient-entries?before=, hid-system 0116): the
+     * The page of the records the patient added after `before` (GET ehr/me/patient-entries?before=, hid-system 0181): the
      * records answer carries the first page and the cursor of the next. 400 INVALID_CURSOR (the list changed) is thrown as
      * it is, and the Records page reads the list again from the start.
      */
@@ -823,7 +832,7 @@ export function createPatientApi(sender: ApiClient) {
      * patient chat and every staff read. Nothing is erased (the website says "Removed from your records", never
      * "deleted"); a repeat answers the same. An id that is not one of the patient's entries answers 404
      * PATIENT_ENTRY_NOT_FOUND, thrown as it is (the Records page says the record has already been removed). hid-system
-     * 0116 (BACKEND-NEEDS.md §1).
+     * 0181 (BACKEND-NEEDS.md §1).
      */
     withdrawOwnRecord: async (entryId: string, signal?: AbortSignal): Promise<PatientEntryWithdrawal> => {
       const answer = await call<unknown>('POST', `ehr/me/patient-entries/${encodeURIComponent(entryId)}/withdraw`, undefined, { signal })
