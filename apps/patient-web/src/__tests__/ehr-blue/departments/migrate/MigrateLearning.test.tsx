@@ -225,7 +225,7 @@ describe('Migrate learning, served', () => {
   })
 
   it('says another amount the reading has, beside the box that starts from the first', async () => {
-    const paper = paperReading() as { items: Array<{ id: string; plain?: string; fields: Record<string, string> }> }
+    const paper = paperReading() as unknown as { items: Array<{ id: string; plain?: string; fields: Record<string, string> }> }
     const medicine = paper.items.find(item => item.id === METFORMIN)!
     Object.assign(medicine, { plain: 'Metformin 850 mg twice a day' }); Object.assign(medicine.fields, { strength: '500mg', frequency: 'bd' })
     await openReading(true, paper)
