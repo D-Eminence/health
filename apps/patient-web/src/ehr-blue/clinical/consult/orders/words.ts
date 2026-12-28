@@ -108,6 +108,9 @@ export function sendItFrom(canSend: boolean) {
   return canSend ? 'use Send to Lab on the request' : 'someone who may send requests to Lab must use Send to Lab on the request'
 }
 
+/** The part of a warning that asks for it: left out where the request as read can't be sent to Lab. */
+export const ASKS_TO_SEND = /(?:, and if it is still needed,|[.:] (?:once that is resolved|to send it again),|\.) (?:someone who may send requests to Lab must )?use Send to Lab on (?:the request|it)\.$/i
+
 export interface LabOutcome {
   readonly text: string
   readonly accepted: boolean

@@ -2,7 +2,7 @@ import { formatTimeOrDateTime } from '@hid/ui/display'
 import type { ClinicalRecord } from '../../../../staff/api'
 import { routedElsewhere } from '../../../../staff/orderRoutes'
 import type { OrderKind } from './orders'
-import { CANCEL_NOT_CHECKED, CONTACT_TO_STOP, LAB_MAY_HOLD_LATER, LAB_MAY_LACK_IT, named, readOrderRoute, rowVersion } from './words'
+import { ASKS_TO_SEND, CANCEL_NOT_CHECKED, CONTACT_TO_STOP, LAB_MAY_HOLD_LATER, LAB_MAY_LACK_IT, named, readOrderRoute, rowVersion } from './words'
 
 /**
  * Where a prescription or lab request is in this facility's own pharmacy or laboratory: the `ownProgress` the EHR's
@@ -84,6 +84,9 @@ export function labHasCopy(record: ClinicalRecord): boolean {
   return typeof status === 'string' && LAB_STATUSES.has(status) && status !== 'not_received' && status !== 'unknown'
 }
 
+/** Whether the lab request, as read, is one that can go to this hospital's own laboratory: active, and not with another facility. */
+export const canGoToLab = (record: ClinicalRecord) => record.status === 'active' && !routedElsewhere(readOrderRoute(record.orderRoute))
+
 /**
  * A warning's own words beside the request as read, so that the two never contradict each other: never that Lab may hold
  * it where the laboratory has no copy, nor that the laboratory may not have it where it has one.
@@ -92,6 +95,9 @@ export function besideProgress(text: string, record: ClinicalRecord): string {
   if (labHasNoCopy(record)) return text.replace(LAB_MAY_HOLD_LATER, '')
   return labHasCopy(record) ? text.replace(LAB_MAY_LACK_IT, '') : text
 }
+
+/** A warning without its part that asks for Send to Lab, where the request, read since, can't be sent there any more. */
+export const askedBeside = (text: string, record: ClinicalRecord) => canGoToLab(record) ? text : text.replace(ASKS_TO_SEND, '.')
 
 /** `said` (words.ts labHasIt) where the request is still at `version` and the laboratory has a copy: it can hold no other. */
 export function onceReceived(said: string | undefined, version: number | null): (record: ClinicalRecord) => string | null {
@@ -105,7 +111,7 @@ export function onceReceived(said: string | undefined, version: number | null): 
 export function notCancelledText(record: ClinicalRecord | undefined, laboratory: string): string {
   if (record?.status === 'cancelled') return 'This lab request is already cancelled.'
   if (record && labHasCopy(record)) return `${named(laboratory)} has this request now, so it was not cancelled here. ${CONTACT_TO_STOP}`
-  if (record?.status === 'active' && !routedElsewhere(readOrderRoute(record.orderRoute)) && !labHasNoCopy(record)) return `${CANCEL_NOT_CHECKED} ${CONTACT_TO_STOP}`
+  if (record && canGoToLab(record) && !labHasNoCopy(record)) return `${CANCEL_NOT_CHECKED} ${CONTACT_TO_STOP}`
   return 'This lab request changed since it was loaded, so it was not cancelled. Check the request.'
 }
 

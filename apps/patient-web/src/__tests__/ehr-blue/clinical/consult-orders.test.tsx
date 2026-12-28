@@ -1984,6 +1984,17 @@ describe('review: after a create the list is read once, and what the read came t
       expect(document.body.textContent).not.toMatch(/has this request|have it/)
     })
 
+    it.each([
+      ['cancelled', { status: 'cancelled' }],
+      ['put on hold', { status: 'on_hold' }],
+      ['sent to another laboratory', { orderRoute: route() }],
+    ])('leaves Send to Lab out of the warning where the request as read was %s', async (_what, fields) => {
+      await createActive(ANSWERS[0]![1], [labRequest({ status: 'active', rowVersion: 2, orderRoute: null, ...fields })])
+      expect((await screen.findByRole('alert')).textContent).toBe('Lab request saved and active in the EHR, but Lab refused it, so the Laboratory does not have it. Do not create it again.')
+      expect(screen.queryByRole('button', { name: 'Send to Lab' })).toBeNull()
+      expect(document.body.textContent).not.toContain('use Send to Lab')
+    })
+
     it('keeps the warning where the answer names no request: the newest one for the same test could be an older one', async () => {
       await createActive(() => api.createRecord.mockRejectedValue(new HidApiError(502, 'Bad gateway', { code: 'LAB_HANDOFF_UNCONFIRMED' })), [inLab()])
       expect((await screen.findByRole('alert')).textContent).toBe('Lab request saved and active in the EHR, but Lab did not confirm it. Do not create it again: to send it again, use Send to Lab on the request.')
@@ -5014,6 +5025,20 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
     it('keeps every word of the warning after an activation where the request, read since, does not show a copy', async () => {
       await startAndRead(draft(), ACTIVATE, () => setLists([], [uncopied({ rowVersion: 4 })]))
       expect((await screen.findByRole('alert')).textContent).toBe('Lab request activated in the EHR: its status is saved, but Lab did not confirm it, so the Laboratory may not have it: to send it again, use Send to Lab on the request.')
+    })
+
+    // Whoever is told to use Send to Lab finds it there: a request that can't be sent any more isn't asked for.
+    const SAVED_BUT = 'Lab request activated in the EHR: its status is saved, but'
+    it.each([
+      ['Lab did not confirm it', { state: 'failed', status: 502, code: null }, { status: 'cancelled' }, `${SAVED_BUT} Lab did not confirm it, so the Laboratory may not have it.`],
+      ['Lab refused it', { state: 'failed', status: 409, code: 'LAB_TEST_UNKNOWN' }, { status: 'on_hold' }, `${SAVED_BUT} Lab refused it.`],
+      ['Lab found it changed', { state: 'failed', status: 409, code: 'LAB_ORDER_NOT_CURRENT' }, { orderRoute: route() },
+        'Lab request activated in the EHR, but it changed again before Lab accepted it, and Lab may hold that later version: check the request. The list was reloaded.'],
+    ])('leaves Send to Lab out of the warning after an activation where the request as read can’t be sent: %s', async (_what, handoff, fields, words) => {
+      await startAndRead(draft(), ACTIVATE, () => setLists([], [uncopied({ rowVersion: 5, ...fields })]), handoff)
+      expect((await screen.findByRole('alert')).textContent).toBe(words)
+      expect(screen.queryByRole('button', { name: 'Send to Lab' })).toBeNull()
+      expect(document.body.textContent).not.toContain('use Send to Lab')
     })
 
     it('keeps saying that Lab holds an earlier version after an activation, whatever the read since shows', async () => {

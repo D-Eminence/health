@@ -41,7 +41,7 @@ import {
   readPharmacyHandoff,
 } from './ownPharmacySend'
 import {
-  besideProgress, cancelNotTold, labHasCopy, labHasNoCopy, notCancelledText, notReceivedText, onceReceived, ownProgressText,
+  askedBeside, besideProgress, canGoToLab, cancelNotTold, labHasCopy, labHasNoCopy, notCancelledText, notReceivedText, onceReceived, ownProgressText,
 } from './progress'
 import { ReleasedResults } from './Results'
 import { RouteCard, SendElsewhere } from './Routing'
@@ -128,7 +128,9 @@ function asRead(error: PageError, record: ClinicalRecord | undefined): { readonl
   const { what, listChanged, instead, reworded } = error.warning
   const said = record ? instead?.(record) : null
   if (said) return { success: said, error: '' }
-  const text = reworded?.(record) ?? error.warning.text
+  const words = reworded?.(record) ?? error.warning.text
+  // Where the read after the change failed (`again`), the record is from before it.
+  const text = record && !error.again ? askedBeside(words, record) : words
   return { success: '', error: `${record ? besideProgress(text, record) : text}${reloadSentence(error.again ? 'failed' : [], what, listChanged)}` }
 }
 
@@ -398,8 +400,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   // IDEMPOTENCY_CONFLICT), and the page says so in classic's words (PHARMACY_ALREADY_HOLDS). Parity "Live, Send to Pharmacy".
   const sendPharmacy = !lab && status === 'active' && chart.canWrite && chart.can('pharmacy.work-item.accept') && !routed && !taken
   /** Whether a lab request, as read, can be sent to Lab from this page. */
-  const labCanBeSent = (read: ClinicalRecord | undefined) => read !== undefined && lab && text(read.status) === 'active' && canWrite && rights.canSendToLab
-    && !routedElsewhere(routeOf(read))
+  const labCanBeSent = (read: ClinicalRecord | undefined) => read !== undefined && lab && canGoToLab(read) && canWrite && rights.canSendToLab
   const sendLab = labCanBeSent(record) && !taken
   const results = lab && status !== 'draft' && chart.can('lab.result.released.read') && !routed
   const sendElsewhere = rights.canRoute(kind) && mayBeSent(record)

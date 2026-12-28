@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  PHARMACY_WITHDRAWN, PROGRESS_UNAVAILABLE, SENT_ELSEWHERE, labHasNoCopy, ownProgressText, progressDetail, progressTime,
+  PHARMACY_WITHDRAWN, PROGRESS_UNAVAILABLE, SENT_ELSEWHERE, askedBeside, labHasNoCopy, ownProgressText, progressDetail, progressTime,
 } from '../../../ehr-blue/clinical/consult/orders/progress'
+import { labHandoffOutcome } from '../../../ehr-blue/clinical/consult/orders/words'
 import { ENCOUNTER_ID, PATIENT_ID } from './harness'
 
 /**
@@ -179,5 +180,23 @@ describe('progress times', () => {
     expect(progressTime('2026-11-22T23:30:00.000Z', NOW)).toBe('00:30')
     expect(progressTime('2026-11-21T10:05:00.000Z', NOW)).toBe('21 Nov 2026, 11:05')
     expect(progressTime(null, NOW)).toBe('')
+  })
+})
+
+describe('what a warning about a lab request asks for, beside the request as read', () => {
+  // By what Lab answered: what is left of the warning where the request can't be sent any more.
+  it.each([
+    ['refused it', { state: 'failed', status: 409, code: 'LAB_TEST_UNKNOWN' }, 'Lab request created in the EHR: its status is saved, but Lab refused it.'],
+    ['did not confirm it', { state: 'failed', status: 502, code: '' }, 'Lab request created in the EHR: its status is saved, but Lab did not confirm it, so the Laboratory may not have it.'],
+    ['found it changed', { state: 'failed', status: 409, code: 'LAB_ORDER_NOT_CURRENT' }, 'Lab request created in the EHR, but it changed again before Lab accepted it, and Lab may hold that later version: check the request.'],
+    ['was not asked', { state: 'not_sent', code: 'LAB_ACCESS_DENIED' }, 'Lab request created in the EHR, not sent to Lab: your role cannot send requests to Lab.'],
+  ] as const)('asks for Send to Lab only where the request can still be sent: Lab %s', (_what, handoff, rest) => {
+    const elsewhere = { id: 'route-1', effectiveState: 'sent', receivingFacility: { name: 'Demo Laboratory' } }
+    for (const canSend of [true, false]) {
+      const { text } = labHandoffOutcome(handoff, 'created', canSend)
+      expect(text).toContain('use Send to Lab on')
+      expect(askedBeside(text, order({ status: 'active', orderRoute: null }))).toBe(text)
+      for (const over of [{ status: 'cancelled' }, { status: 'on_hold' }, { status: 'active', orderRoute: elsewhere }]) expect(askedBeside(text, order(over))).toBe(rest)
+    }
   })
 })
