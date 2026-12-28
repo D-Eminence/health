@@ -28,7 +28,7 @@ vi.mock('../../../../staff/App', async () => {
     useStaff: () => staffContext(fakeFacility(where.permissions, { id: 'group-1', name: 'Ilorin Health Volunteers', roles: where.roles })),
   }
 })
-const shell = vi.hoisted(() => ({ startOutreachShell: vi.fn(async (): Promise<boolean> => true), keepLoadedAssets: vi.fn(async () => undefined) }))
+const shell = vi.hoisted(() => ({ startOutreachShell: vi.fn(async (): Promise<boolean> => true), keepOpenedApp: vi.fn(async () => undefined) }))
 vi.mock('../../../../outreachShell', () => shell)
 const api = vi.hoisted(() => ({
   outreachCampaigns: vi.fn(), outreachCampaignMembers: vi.fn(), outreachCases: vi.fn(), outreachCasesPage: vi.fn(), outreachScreening: vi.fn(),
@@ -145,7 +145,7 @@ describe('the facts "No signal" mode opens from', () => {
 
   it('on Outreach\'s own site, leave the offline app shell as the page started it: only the files loaded are named to it', async () => {
     renderDept(<Outreach />)
-    await waitFor(() => expect(shell.keepLoadedAssets).toHaveBeenCalled())
+    await waitFor(() => expect(shell.keepOpenedApp).toHaveBeenCalled())
     expect(shell.startOutreachShell).not.toHaveBeenCalled()
   })
 })
@@ -167,6 +167,8 @@ describe('the facts on the hospital EHR\'s site', () => {
     expect(Object.keys(JSON.parse(kept) as object).sort()).toEqual(['actorId', 'campaigns', 'displayName', 'facilityId', 'facilityName',
       'healthChecksServed', 'savedAt', 'version'])
     await waitFor(() => expect(shell.startOutreachShell).toHaveBeenCalled())
+    // Once it runs, it hears that Outreach has opened: this release is then the one opened with no signal.
+    await waitFor(() => expect(shell.keepOpenedApp).toHaveBeenCalled())
     expect(sessionStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull()
   })
 

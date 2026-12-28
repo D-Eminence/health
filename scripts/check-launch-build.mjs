@@ -88,8 +88,9 @@ const WORKER_REFUSALS = Object.freeze([
   [/\.on[a-z]+\s*=(?!=)/, 'assigns an event handler property'],
 ])
 const WORKER_EVENTS = new Set(['push', 'notificationclick'])
-// The offline app shell's line in sw.js: its one import, behind Outreach's own hosts and the hospital EHR's.
-const SHELL_IMPORT = /^const OFFLINE_SHELL_HOSTS = Object\.freeze\(\['outreach\.healthidentitydirectory\.com', 'outreach\.staging\.healthidentitydirectory\.com', 'ehr\.healthidentitydirectory\.com', 'ehr\.staging\.healthidentitydirectory\.com'\]\)\nif \(OFFLINE_SHELL_HOSTS\.includes\(self\.location\.hostname\)\) \{\n.*\n {2}try \{ importScripts\('\/sw-outreach\.js'\) \} catch \{ \/\*[^*]*\*\/ \}\n\}$/m
+// The offline app shell's line in sw.js: its one import, behind Outreach's own hosts and the hospital EHR's. Its failure
+// is never caught: a worker without the offline part would take the place of one that has it.
+const SHELL_IMPORT = /^const OFFLINE_SHELL_HOSTS = Object\.freeze\(\['outreach\.healthidentitydirectory\.com', 'outreach\.staging\.healthidentitydirectory\.com', 'ehr\.healthidentitydirectory\.com', 'ehr\.staging\.healthidentitydirectory\.com'\]\)\nif \(OFFLINE_SHELL_HOSTS\.includes\(self\.location\.hostname\)\) \{\n.*\n {2}importScripts\('\/sw-outreach\.js'\)\n\}$/m
 // What the offline app shell may not do: use storage, IndexedDB or push, import code, or keep anything in a cache but its own.
 const SHELL_REFUSALS = Object.freeze([
   [/\bimportScripts\b/, 'imports scripts'],

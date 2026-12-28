@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { EhrButton, EhrInput } from '@hid/ui/ehr'
 import { CloudOff, UserPlus } from 'lucide-react'
 import { Alert, Badge, Button, Card, CardHeader } from '../../../kasuwa/ui'
@@ -8,7 +8,8 @@ import { dateText } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
 import { controlProps, ErrorBox, OutreachField } from './outreachParts'
 import { checksSendable, sensitiveSendable, type PendingHealthChecks, type PendingRegistration, type QueueSyncResult, type WaitReason } from './offlineQueue'
-import { moreResultsText, sensitiveWaitingText, type PendingSensitiveTests } from './sensitiveQueue'
+import { moreResultsText, oldestTypedAt, sensitiveWaitingText, type PendingSensitiveTests } from './sensitiveQueue'
+import type { ClearedCounts } from './tabMemory'
 import { CHECKS_BADGE } from './screening'
 
 /*
@@ -200,15 +201,16 @@ const registrations = (count: number) => `${count} registration${count === 1 ? '
 const people = (count: number) => `${count} ${count === 1 ? 'person' : 'people'}`
 
 /** What "Send now" did, in plain words: how many were sent, how many still wait and why, and how many Health ID refused. */
-export function queueSyncText({ sent, waiting, refused, reason, checksSent = 0, checksWaiting = 0, checksNotSent = 0 }: Pick<QueueSyncResult, 'sent' | 'waiting' | 'refused' | 'reason'>
-  & Partial<Pick<QueueSyncResult, 'checksSent' | 'checksWaiting' | 'checksNotSent'>>): string {
+export function queueSyncText({ sent, waiting, refused, reason, checksSent = 0, checksWaiting = 0, checksNotSent = 0, sensitiveSent = 0, sensitiveWaiting = 0, sensitiveNotSent = 0, sensitivePassed = 0 }:
+Pick<QueueSyncResult, 'sent' | 'waiting' | 'refused' | 'reason'>
+  & Partial<Pick<QueueSyncResult, 'checksSent' | 'checksWaiting' | 'checksNotSent' | 'sensitiveSent' | 'sensitiveWaiting' | 'sensitiveNotSent' | 'sensitivePassed'>>): string {
   const said: string[] = []
+  const why = reason === 'unavailable' ? ' because Health ID isn’t available right now'
+    : reason === 'connection' ? ' because there is no connection' : reason === 'paused' ? ' because Outreach is paused right now' : ''
   if (sent > 0) said.push(`Sent ${registrations(sent)} to Health ID.`)
   if (waiting > 0 && reason === 'session') {
     said.push(`${registrations(waiting)} couldn’t be sent yet. Sign in again to send ${waiting === 1 ? 'it: it stays' : 'them: they stay'} on this device until then.`)
   } else if (waiting > 0) {
-    const why = reason === 'unavailable' ? ' because Health ID isn’t available right now'
-      : reason === 'connection' ? ' because there is no connection' : ''
     said.push(`${registrations(waiting)} couldn’t be sent yet${why}. ${waiting === 1 ? 'It stays' : 'They stay'} on this device and will be tried again.`)
   }
   if (refused > 0) said.push(`${registrations(refused)} ${refused === 1 ? 'wasn’t' : 'weren’t'} accepted by Health ID: see below.`)
@@ -216,12 +218,45 @@ export function queueSyncText({ sent, waiting, refused, reason, checksSent = 0, 
   if (checksWaiting > 0 && reason === 'session') {
     said.push(`Health checks for ${people(checksWaiting)} couldn’t be sent yet. Sign in again to send them: they stay on this device until then.`)
   } else if (checksWaiting > 0) {
-    const why = reason === 'unavailable' ? ' because Health ID isn’t available right now'
-      : reason === 'connection' ? ' because there is no connection' : ''
     said.push(`Health checks for ${people(checksWaiting)} couldn’t be sent yet${why}. They stay on this device and will be tried again.`)
   }
   if (checksNotSent > 0) said.push(`Health checks for ${people(checksNotSent)} couldn’t be sent: see below.`)
+  if (sensitiveSent > 0) said.push(`Sent sensitive results for ${people(sensitiveSent)}.`)
+  if (sensitiveWaiting > 0) {
+    said.push(`Sensitive results for ${people(sensitiveWaiting)} couldn’t be sent yet${reason === 'session' ? '. Sign in again to send them: they stay on this device until then.'
+      : `${why}. They stay on this device and will be tried again.`}`)
+  }
+  if (sensitiveNotSent > 0) said.push(`Sensitive results for ${people(sensitiveNotSent)} couldn’t be sent: see below.`)
+  if (sensitivePassed > 0) said.push(`What you added to ${people(sensitivePassed)}’s sensitive results wasn’t saved: someone else has recorded another result since.`)
   return said.length > 0 ? said.join(' ') : 'Nothing was waiting to be sent.'
+}
+
+/** What was cleared from this device past its 14 days: counts only, never whose. */
+export function clearedText({ registrations: many, checks, sensitive }: ClearedCounts): string {
+  const what = [many > 0 ? registrations(many) : '', checks > 0 ? `health checks for ${people(checks)}` : '', sensitive > 0 ? `sensitive results for ${people(sensitive)}` : ''].filter(Boolean)
+  return `Health ID never took these in the 14 days they can stay on this device: ${what.length > 1 ? `${what.slice(0, -1).join(', ')} and ${what.at(-1)}` : what[0]}. If you have them on paper, record them again.`
+}
+
+/** The same, on the page until it is read. */
+export function OutreachClearedNote({ cleared, onRead }: { readonly cleared: ClearedCounts | null; readonly onRead: () => void }) {
+  return cleared ? <div className="flex flex-col items-start gap-2">
+    <Alert intent="warning" title="Removed from this device">{clearedText(cleared)}</Alert>
+    <Button size="sm" onClick={onRead}>OK, I’ve read this</Button>
+  </div> : null
+}
+
+/** Under a registration Health ID did not accept: its other results kept here can't go with it. */
+export const MORE_RESULTS_NOT_SENT_REFUSED = 'More results: not sent (registration not accepted)'
+
+/** What "Remove from this device" takes with a registration that was not accepted. */
+export function removeText(checks: boolean, more: boolean): string {
+  const its = [checks ? 'health checks' : '', more ? 'other results' : ''].filter(Boolean).join(' and ')
+  return `Remove from this device${its ? `, with their ${its}` : ''}`
+}
+
+/** Asked before a registration takes what else was recorded with it. */
+export function removeAskText(name: string, checks: boolean, more: boolean): string {
+  return `${name}’s ${[checks ? 'health checks' : '', more ? 'other results' : ''].filter(Boolean).join(' and ')} on this device will be deleted too. This can’t be undone. Write them down first if you need them.`
 }
 
 /** The registration that health checks kept on this device are waiting for, when it is still on it. */
@@ -258,7 +293,7 @@ export function openFromListText(name: string): string {
  * first) can be shown, read only, to write down or move to the person's new registration (`onShowChecks`).
  */
 export function OutreachQueuePanel({ entries, durable, syncing, offline = false, hospital = false, opensOffline = false, onSync, onDiscard, checks = [], onAddChecks, onOpenChecks,
-  canOpenChecks, onShowChecks, onDiscardChecks, sensitive = [] }: {
+  canOpenChecks, onShowChecks, onDiscardChecks, sensitive = [], showResults }: {
   readonly entries: readonly PendingRegistration[]
   readonly durable: boolean
   readonly syncing: boolean
@@ -291,10 +326,16 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
   readonly onDiscardChecks?: (entryId: string) => void
   /**
    * Sensitive results kept on this device (Health ID Outreach's own site), never values: under a registration's name only
-   * "More results waiting to send"; counted only in their own list, which names nobody (the clinical lead's final check of #399).
+   * "More results waiting to send"; counted only in their own list, which names nobody (the clinical lead's final check of
+   * #399). Under one that was not accepted they can be shown, when asked for (clinical check of 28 December 2026).
    */
   readonly sensitive?: readonly PendingSensitiveTests[]
+  /** Them, read only (SensitiveTests.tsx KeptResults). */
+  readonly showResults?: (entry: PendingSensitiveTests) => ReactNode
 }) {
+  // Of the registrations not accepted: the one whose other results are shown, and the one asked about before it goes.
+  const [shown, setShown] = useState('')
+  const [asked, setAsked] = useState('')
   if (entries.length === 0 && checks.length === 0 && sensitive.length === 0) return null
   const queued = new Set(entries.map(entry => entry.localCommandId))
   const under = (entry: PendingRegistration) => checks.find(item => waitingFor(item) === entry.localCommandId)
@@ -303,7 +344,8 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
   const sensitiveOwn = sensitive.filter(item => !('localCommandId' in item.target && queued.has(item.target.localCommandId)))
   const waiting = entries.filter(entry => entry.state === 'waiting').length + checks.filter(item => checksSendable(item, entries)).length
     + sensitive.filter(item => sensitiveSendable(item, entries)).length
-  const what = checks.length > 0 ? 'These registrations and health checks haven’t' : 'These registrations haven’t'
+  const kinds = [entries.length > 0 ? 'registrations' : '', checks.length > 0 ? 'health checks' : '', sensitive.length > 0 ? 'results' : ''].filter(Boolean)
+  const what = `These ${kinds.length > 1 ? `${kinds.slice(0, -1).join(', ')} and ${kinds.at(-1)}` : kinds[0]} haven’t`
   return (
     <section aria-labelledby="outreach-queue-heading">
       <Card>
@@ -316,6 +358,8 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
             <ul aria-label="Registrations saved on this device" className="m-0 list-none divide-y divide-line p-0">
               {entries.map(entry => {
                 const itsChecks = under(entry)
+                const itsResults = sensitiveUnder(entry)
+                const [isShown, isAsked] = [shown === entry.localCommandId, asked === entry.localCommandId]
                 return (
                   <li key={entry.localCommandId} className="flex flex-col gap-1 py-2.5">
                     <span className="flex flex-wrap items-center justify-between gap-2">
@@ -325,14 +369,25 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
                     <span className="text-[13px] text-ink-3">Saved {dateText(entry.savedAt)}</span>
                     {itsChecks ? <span className="text-[13px] text-ink-2">{entry.state === 'refused' ? CHECKS_NOT_SENT_REFUSED
                       : `Health checks: ${CHECKS_BADGE[itsChecks.state].label.toLowerCase()}`}</span> : null}
-                    {sensitiveUnder(entry) ? <span className="text-[13px] text-ink-2">{moreResultsText(sensitiveUnder(entry)!)}</span> : null}
+                    {itsResults ? <span className="text-[13px] text-ink-2">{entry.state === 'refused' ? MORE_RESULTS_NOT_SENT_REFUSED : moreResultsText(itsResults)}</span> : null}
                     {entry.state === 'refused' ? <>
                       <p role="alert" className="m-0 text-[13px] text-ink-2">{entry.refusal}</p>
                       <span className="flex flex-wrap gap-2">
                         {itsChecks && onShowChecks ? <Button size="sm" onClick={() => onShowChecks(itsChecks)}>Show health checks</Button> : null}
-                        <Button size="sm" onClick={() => onDiscard(entry.localCommandId)}>
-                          {itsChecks ? 'Remove from this device, with their health checks' : 'Remove from this device'}</Button>
+                        {itsResults && showResults ? <Button size="sm" aria-expanded={isShown} onClick={() => setShown(isShown ? '' : entry.localCommandId)}>
+                          {isShown ? 'Hide other results' : 'Show other results'}</Button> : null}
+                        <Button size="sm" className="max-w-full !h-auto min-h-8 !shrink py-1.5 text-left !whitespace-normal" {...(itsChecks || itsResults ? { 'aria-expanded': isAsked } : {})}
+                          onClick={() => { if (itsChecks || itsResults) setAsked(isAsked ? '' : entry.localCommandId); else onDiscard(entry.localCommandId) }}>
+                          {removeText(Boolean(itsChecks), Boolean(itsResults))}</Button>
                       </span>
+                      {itsResults && isShown ? showResults?.(itsResults) : null}
+                      {(itsChecks || itsResults) && isAsked ? <div className="flex flex-col items-start gap-2">
+                        <Alert intent="warning">{removeAskText(entry.input.fullName, Boolean(itsChecks), Boolean(itsResults))}</Alert>
+                        <span className="flex flex-wrap gap-2">
+                          <Button size="sm" onClick={() => { setAsked(''); onDiscard(entry.localCommandId) }}>Yes, remove them</Button>
+                          <Button size="sm" onClick={() => setAsked('')}>Keep them</Button>
+                        </span>
+                      </div> : null}
                     </> : null}
                     {onAddChecks && entry.state === 'waiting' ? <Button size="sm" className="self-start" onClick={() => onAddChecks(entry)}>
                       {itsChecks ? 'Open health checks' : 'Add health checks'}</Button> : null}
@@ -374,7 +429,7 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
               {sensitiveOwn.map(item => (
                 <li key={item.entryId} className="flex flex-col gap-1 py-2.5">
                   <span className="font-semibold break-words">{sensitiveWaitingText(item)}</span>
-                  <span className="text-[13px] text-ink-3">Saved {dateText(item.savedAt)}</span>
+                  <span className="text-[13px] text-ink-3">Saved {dateText(oldestTypedAt(item))}</span>
                 </li>
               ))}
             </ul>

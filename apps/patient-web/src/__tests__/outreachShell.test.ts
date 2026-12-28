@@ -12,7 +12,7 @@ function stubWorker({ register = vi.fn(async () => ({})) } = {}) {
     register,
     ready: Promise.resolve({ active }),
     getRegistration: vi.fn(async () => ({ active })),
-    addEventListener: vi.fn(),
+    addEventListener: vi.fn<(type: string, listener: () => void, options: unknown) => void>(),
   }
   Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: container })
   Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true })
@@ -41,6 +41,20 @@ describe('starting the offline app shell', () => {
     expect(container.register).toHaveBeenCalledWith('/sw.js', { scope: '/', updateViaCache: 'none' })
     expect(posted).toEqual([{ type: 'hid-outreach-keep', assets: ['/assets/index-AbCdEf12.js', '/assets/Outreach-MnOpQr56.js'] }])
     expect(container.addEventListener).toHaveBeenCalledWith('controllerchange', expect.any(Function), { once: true })
+  })
+
+  it('says so once Outreach has opened, and again to a worker that takes the page over after that', async () => {
+    const { container } = stubWorker()
+    vi.resetModules()
+    const { keepOpenedApp, startOutreachShell } = await import('../outreachShell')
+    await startOutreachShell()
+    await keepOpenedApp()
+    const files = ['/assets/index-AbCdEf12.js', '/assets/Outreach-MnOpQr56.js']
+    expect(posted).toEqual([{ type: 'hid-outreach-keep', assets: files }, { type: 'hid-outreach-keep', assets: files, opened: true }])
+    const takenOver = container.addEventListener.mock.calls[0]![1] as () => void
+    takenOver()
+    await vi.waitFor(() => expect(posted).toHaveLength(3))
+    expect(posted[2]).toEqual({ type: 'hid-outreach-keep', assets: files, opened: true })
   })
 
   it('does nothing, and never throws, where the browser has no worker or refuses it', async () => {

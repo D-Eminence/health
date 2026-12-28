@@ -154,7 +154,7 @@ describe('the push worker', () => {
     expect(script).not.toMatch(/\bonfetch\b|\bcaches\b|\bindexedDB\b|\bfetch\s*\(|\blocalStorage\b|\bsessionStorage\b|\.data\b/)
     expect(script).not.toMatch(/skipWaiting|clients\.claim/)
     // Its one import is Outreach's offline app shell, behind Outreach's own hosts and the EHR's (outreachShellWorker.test.ts).
-    expect([...script.matchAll(/\bimportScripts\b[^\n]*/g)].map(match => match[0])).toEqual(["importScripts('/sw-outreach.js') } catch { /* the app then works online only, as before */ }"])
+    expect([...script.matchAll(/\bimportScripts\b[^\n]*/g)].map(match => match[0])).toEqual(["importScripts('/sw-outreach.js')"])
   })
 
   it.each(['app.healthidentitydirectory.com', 'lab.healthidentitydirectory.com',
@@ -174,14 +174,15 @@ describe('the push worker', () => {
     expect(run.self.registration.showNotification).toHaveBeenCalledWith('Health ID', OPTIONS)
   })
 
-  it('keeps working for push when the offline app shell cannot load', async () => {
-    const listeners = new Map<string, Listener>()
-    const self = { addEventListener: (type: string, listener: Listener) => listeners.set(type, listener),
-      registration: { showNotification: vi.fn(async () => undefined) }, location: { origin: 'https://outreach.healthidentitydirectory.com', hostname: 'outreach.healthidentitydirectory.com' } }
+  // A browser puts a worker in place only when its script ran to the end: one that throws leaves the worker before it as it is.
+  it.each(['outreach.healthidentitydirectory.com', 'outreach.staging.healthidentitydirectory.com', 'ehr.healthidentitydirectory.com',
+    'ehr.staging.healthidentitydirectory.com'])('on %s, is never put in place without the offline app shell', hostname => {
+    const self = { addEventListener: vi.fn(), registration: { showNotification: vi.fn() }, location: { origin: `https://${hostname}`, hostname } }
+    expect(() => runInNewContext(script, { self, URL, importScripts: () => { throw new TypeError('NetworkError') } })).toThrow('NetworkError')
+  })
+
+  it('on every other site, is put in place whatever becomes of that file', () => {
+    const self = { addEventListener: vi.fn(), registration: { showNotification: vi.fn() }, location: { origin: ORIGIN, hostname: new URL(ORIGIN).hostname } }
     expect(() => runInNewContext(script, { self, URL, importScripts: () => { throw new TypeError('NetworkError') } })).not.toThrow()
-    const waits: Promise<unknown>[] = []
-    listeners.get('push')?.({ waitUntil: (work: Promise<unknown>) => waits.push(work) })
-    await Promise.all(waits)
-    expect(self.registration.showNotification).toHaveBeenCalledTimes(1)
   })
 })

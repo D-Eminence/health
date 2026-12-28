@@ -284,7 +284,7 @@ describe('signing out while registrations wait on this device', () => {
     expect(within(prompt).getByText('1 registration is saved on this device and not sent yet. Send it now, or it will be deleted when you sign out.')).toBeTruthy()
     fireEvent.click(within(prompt).getByRole('button', { name: 'Send now' }))
 
-    expect(await within(prompt).findByText('Could not send them yet. Try again when you have signal.')).toBeTruthy()
+    expect(await within(prompt).findByText('Could not send everything yet. Stay signed in, and it will be tried again.')).toBeTruthy()
     expect(calls).not.toContain(LOGOUT)
     expect(where()).toBe('/provider/outreach')
     expect(await store.list()).toHaveLength(1)
@@ -312,7 +312,7 @@ describe('signing out while registrations wait on this device', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     const prompt = await screen.findByRole('alertdialog', { name: 'Sign out?' })
     fireEvent.click(within(prompt).getByRole('button', { name: 'Send now' }))
-    expect(await within(prompt).findByText('Could not send them yet. Try again when you have signal.')).toBeTruthy()
+    expect(await within(prompt).findByText('Could not send everything yet. Stay signed in, and it will be tried again.')).toBeTruthy()
     const stay = within(prompt).getByRole('button', { name: 'Stay signed in' })
     expect(document.activeElement).toBe(stay)
 
@@ -464,8 +464,8 @@ describe('signing out while registrations wait on this device', () => {
     await queueWith([{ localCommandId: 'c-1', accountId: 'staff-1' }])
     const sensitive = await import('../ehr-blue/departments/outreach/sensitiveQueue')
     sensitive.setOutreachSensitiveStore(sensitive.memorySensitiveStore())
-    await sensitive.keepSensitiveTests({ accountId: 'staff-1', facilityId: facility.id, target: { caseId: 'case-7' }, idempotencyKey: 'k-1',
-      baseVersion: null, base: null, attempted: false,
+    await sensitive.changeSensitive(await sensitive.outreachSensitiveStore(), { accountId: 'staff-1', facilityId: facility.id, target: { caseId: 'case-7' },
+      baseVersion: null, base: null,
       tests: [{ test: 'hbsag', result: 'non_reactive', consented: true, consentMethod: 'self', guardianName: null, hivPretestCounselled: null,
         repeatedAfterInvalid: false, resultGivenInPerson: null, posttestCounselled: null, referredTo: null, testerName: 'Demo Tester (fictional)',
         counsellorName: 'Demo Tester (fictional)', testerTrained: true, consentNoticeVersion: null }] })
@@ -608,6 +608,70 @@ describe('signing out at a hospital’s outreach team while its registration and
     expect((await store.list()).map(entry => entry.localCommandId)).toEqual(['h-other'])
     expect(await checks.list()).toEqual([])
     queue.setOutreachChecksStore(null)
+  })
+})
+
+describe('signing out with test results typed and not saved', () => {
+  it.each([
+    [false, 'You have test results that aren’t saved. They will be deleted when you sign out. Stay signed in to save them first.', 'Sign out and delete your unsaved test results'],
+    [true, 'You have health checks and test results that aren’t saved. They will be deleted when you sign out. Stay signed in to save them first.',
+      'Sign out and delete your unsaved health checks and test results'],
+  ])('the question names them (with health checks typed too: %s)', async (checksToo, text, button) => {
+    serve({ [SESSION]: [sessionOf()], [LOGOUT]: [() => new Response(null, { status: 204 })] })
+    await queueWith([])
+    await open('/provider/outreach')
+    const typed = await import('../ehr-blue/departments/outreach/tabMemory')
+    typed.unsavedSensitiveTests.current = true
+    typed.unsavedHealthChecks.current = checksToo
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+      const prompt = await screen.findByRole('alertdialog', { name: 'Sign out?' })
+      expect(within(prompt).getByText(text)).toBeTruthy()
+      expect(within(prompt).getByRole('button', { name: button })).toBeTruthy()
+    } finally {
+      typed.unsavedSensitiveTests.current = false
+      typed.unsavedHealthChecks.current = false
+    }
+  })
+})
+
+describe('the page shown once Health ID ended the session', () => {
+  const result = (accountId: string, state: 'waiting' | 'refused' = 'waiting') => ({
+    entryId: `s-${accountId}`, accountId, facilityId: facility.id, target: { caseId: 'case-1' }, personName: 'Kemi Balogun (fictional)', tests: [{ test: 'hiv', result: 'reactive' }],
+    idempotencyKey: 'key-1', attempted: false, baseVersion: null, base: null, savedAt: new Date().toISOString(), keptAt: new Date().toISOString(), state,
+  })
+  const RESULTS = 'Results saved on this phone aren’t sent yet. Sign in with the same account to send them.'
+  const REGISTRATIONS = 'Registrations saved on this phone aren’t sent yet. Sign in with the same account to send them.'
+  const BOTH = 'Registrations and results saved on this phone aren’t sent yet. Sign in with the same account to send them.'
+
+  it.each([
+    ['results', [], [result('staff-1')], RESULTS],
+    ['a registration', ['staff-1'], [], REGISTRATIONS],
+    ['both', ['staff-1'], [result('staff-1')], BOTH],
+    ['nothing', [], [], ''],
+    ['another account’s only', ['staff-2'], [result('staff-2')], ''],
+    ['only a result Health ID refused', [], [result('staff-1', 'refused')], ''],
+  ] as const)('says what still waits on this phone, never who or which test: %s', async (_what, registrations, results, text) => {
+    serve({
+      [SESSION]: [sessionOf(), () => problem(401, 'AUTHENTICATION_REQUIRED', 'Valid authentication is required')],
+      [REFRESH]: [() => problem(401, 'AUTHENTICATION_REQUIRED', 'Refresh session is no longer active')],
+    })
+    await queueWith(registrations.map(accountId => ({ localCommandId: `c-${accountId}`, accountId })))
+    const sensitive = await import('../ehr-blue/departments/outreach/sensitiveQueue')
+    const store = sensitive.memorySensitiveStore()
+    await store.change(() => ({ put: results as never, result: undefined }))
+    sensitive.setOutreachSensitiveStore(store)
+    try {
+      await open('/provider/outreach')
+      screenOffFor(5)
+      const heading = await screen.findByRole('heading', { name: SESSION_ENDED })
+      const page = heading.closest('section')!
+      await waitFor(() => expect(within(page).getByRole('status').textContent).toBe(text))
+      await act(async () => { await new Promise(resolve => { setTimeout(resolve, 0) }) })
+      expect(within(page).getByRole('status').textContent).toBe(text)
+      expect(document.activeElement).toBe(heading)
+      expect(page.textContent).not.toMatch(/Kemi|hiv|reactive/i)
+    } finally { sensitive.setOutreachSensitiveStore(null) }
   })
 })
 
