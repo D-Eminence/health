@@ -144,7 +144,7 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       // Sharing with a clinician and invitations by email (hid-system 0095, Novu only; a backend before it answers 404).
       'identity.shareProviderSearch', 'identity.shares', 'identity.shareInvitations', 'identity.shareInvitationCancel',
       'identity.shareInvitationConfirm',
-      // Sending the card by email, and opening it with a code (step 8, hid-system 0118; 404 while off until legal sign-off).
+      // Sending the card by email, and opening it with a code (step 8, hid-system 0182; 404 while off).
       'identity.myCardShares', 'identity.myCardShareEnd', 'identity.cardShareAvailability', 'identity.cardShareCode',
       'identity.cardShareVerify', 'identity.cardShareView', 'identity.cardShareEndView', 'identity.cardShareStop'],
     access: ['access.patientRequests', 'access.approve', 'access.deny', 'access.revokeMyGrant'],
@@ -158,7 +158,7 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       'ehr.myOrderRoutes', 'ehr.myOrderRouteWithdraw',
       // The health information the patient enters (hid-system 0094, Novu only; a backend before it answers 404).
       'ehr.myHealthProfile',
-      // The records a card link opened with a code shows (step 8, hid-system 0118; 404 while off until legal sign-off).
+      // The records a card link opened with a code shows (step 8, hid-system 0182; 404 while off).
       'ehr.cardShareRecords',
       // "My appointments", read only (hid-system APPT-1, 0156; 404 before it, 503 while it is off).
       'ehr.myAppointments'],

@@ -5,12 +5,13 @@ import { parsePatientEntries, type PatientEntry, type PatientRecords } from './a
 import { HEALTH_FIELDS, type HealthFields } from './profileParity'
 
 /**
- * Step 8 (hid-system 0118; BACKEND-NEEDS.md §2): the patient sends their Health ID card by email to any address, and
- * whoever has the link opens it, read only, with a 6-digit code emailed to that same address. Switched on (legal approved, owner 4 Nov 2026); false in config switches it off. Earlier: built off until
- * legal signs off (D13): the build's switch (cardSharesFlag.ts) and the backend's answer (404 NOT_FOUND while off) must
- * both say on. The owner's answers of 4 Nov 2026 (all the recommended options) and the critique's fixes are built here:
- * 24 hours or 7 days (no 30 days in v1); a new link to the same address ends the old one; email only, never a link to
- * copy; card only, or card and records (including anything added while it is open); the label is the patient's alone.
+ * Step 8 (hid-system 0182, PR #375, docs/INTERFACE_CONTRACT.md §59; BACKEND-NEEDS.md §2): the patient sends their Health
+ * ID card by email to any address, and whoever has the link opens it, read only, with a 6-digit code emailed to that same
+ * address. Switched on (legal approved, owner 4 Nov 2026): the build's switch (cardSharesFlag.ts; false in config switches
+ * it off) and the backend's answer (404 NOT_FOUND while off) must both say on. The owner's answers of 4 Nov 2026 (all the
+ * recommended options) and the critique's fixes are built here: 24 hours or 7 days (no 30 days in v1); a new link to the
+ * same address ends the old one once its email is accepted; email only, never a link to copy; card only, or card and
+ * records (including anything added while it is open); the label is the patient's alone.
  */
 
 export type CardShareScope = 'card' | 'card_and_records'
@@ -59,6 +60,7 @@ export interface CardShareInput {
 export interface CardShareCreated {
   share: CardShare
   delivery: CardShareDelivery
+  /** The earlier live link to the same address that this one ended; only once this one's email was accepted. */
   replacedId: string | null
   /** True when the server answered a send it had already made under the same Idempotency-Key: nothing new was sent. */
   replayed: boolean
@@ -66,11 +68,12 @@ export interface CardShareCreated {
 
 /**
  * The version of the check step's wording that the backend records with each link as the patient's consent (critique
- * fix 19; hid-system 0118 card-links.service.ts CARD_SHARE_CONSENT_VERSION). The backend keeps it itself: it is not sent,
+ * fix 19; hid-system 0182 card-links.service.ts CARD_SHARE_CONSENT_VERSION). The backend keeps it itself: it is not sent,
  * and the backend refuses any field it does not know (review F1). A new wording of the check step needs a new version
- * on both sides.
+ * on both sides. Version 2: what records can include, that allergies are shown as written, and that an earlier link ends
+ * only once the new email is sent.
  */
-export const CARD_SHARE_CONSENT_VERSION = 'card-share-v1'
+export const CARD_SHARE_CONSENT_VERSION = 'card-share-v2'
 
 /** The choices offered: 24 hours first. 30 days is not offered in v1 (it would need a reminder at day 7). */
 export const CARD_SHARE_DURATIONS: ReadonlyArray<{ value: '24h' | '7d'; label: string }> = [
@@ -103,6 +106,18 @@ const REASONS = ['patient_ended', 'replaced', 'expired', 'account_deleted', 'pat
 
 /** A link that was never emailed: it has ended, and nobody could ever open it. */
 export const cardShareNeverSent = (item: CardShare) => item.status === 'ended' && item.endedReason === 'not_sent'
+/** A link that still opens the card, or will once its pause is over. */
+export const cardShareLive = (item: CardShare) => item.status === 'active' || item.status === 'locked'
+/** Another live link to an address, besides the one named: two can be open at once while a new one's email is `pending`. */
+export const anotherLiveLink = (items: readonly CardShare[], address: string, exceptId: string) =>
+  items.some(item => item.id !== exceptId && cardShareLive(item) && item.recipientEmail?.toLowerCase() === address.toLowerCase())
+
+/** Why a link ended, in words, for the patient's list and for Activity. */
+export const CARD_SHARE_ENDED_WORDS: Readonly<Record<CardShareEndedReason, string>> = {
+  patient_ended: 'you ended it', replaced: 'replaced by a new link', expired: 'expired', account_deleted: 'account deleted',
+  patient_inactive: 'account not active', address_blocked: 'they stopped these emails', too_many_wrong_codes: 'too many wrong codes',
+  not_sent: 'not sent',
+}
 
 /** One link, or null when it is missing what the list needs: a row is never shown half. */
 export function parseCardShare(value: unknown): CardShare | null {
@@ -145,9 +160,8 @@ export function parseCardShareCreated(value: unknown): CardShareCreated {
 const PATIENT_REFUSALS: Readonly<Record<string, string>> = {
   CARD_SHARE_EMAIL_INVALID: 'Enter an email address like name@example.com.',
   CARD_SHARE_OWN_EMAIL: 'That’s your own email address. To see your card, open it in Health ID.',
-  CARD_SHARE_DURATION_INVALID: 'Choose how long they can open it.',
-  CARD_SHARE_SCOPE_INVALID: 'Choose what they’ll see.',
-  CARD_SHARE_LABEL_INVALID: 'Use letters, spaces, apostrophes, dots or hyphens for who this is.',
+  // Demo and QA test accounts only.
+  CARD_SHARE_DESTINATION_NOT_ALLOWED: 'A demo or QA test account can only send its card to the Health ID test mailboxes.',
   PATIENT_RECENT_AUTH_REQUIRED: 'For your security, sign out, sign in again, and send it within 10 minutes.',
   PATIENT_RECENT_RECOVERY_HOLD: 'Sharing is not available in the 24 hours after you recover your account. Please try again later.',
   IDEMPOTENCY_KEY_REUSED: 'Something changed while sending. Check your shared links before trying again.',
@@ -211,7 +225,7 @@ export const isCardToken = (value: string) => /^[A-Za-z0-9_-]{43}$/.test(value)
 
 /**
  * The "Stop these emails" token in E5 and E6 (/card/stop#<stopToken>): the link's id, a dot, and 43 base64url characters
- * (hid-system 0118 card-links.service.ts STOP_TOKEN). It is not the card's token and cannot open the card (review F2).
+ * (hid-system 0182 card-links.service.ts STOP_TOKEN). It is not the card's token and cannot open the card (review F2).
  */
 export const isStopToken = (value: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[A-Za-z0-9_-]{43}$/.test(value)
@@ -251,8 +265,13 @@ export function parseCardView(value: unknown): CardView {
 /** The records a card-and-records link shows. Every list read as empty when it is missing or not a list. */
 export interface CardRecords {
   encounters: PatientRecords['encounters']
+  encountersMore: boolean
   notes: PatientRecords['notes']
+  notesMore: boolean
   importedRecords: ImportedMedicalRecord[]
+  importedRecordsMore: boolean
+  /** The older records couldn't be read, so none is shown: said, never left out without a word. */
+  importedRecordsUnread: boolean
   importedHealthProfile: ImportedHealthProfile | null
   healthProfile: HealthFields | null
   /** The health fields the answer left out (not sent at all, as opposed to sent empty): shown as "Not available". */
@@ -263,7 +282,7 @@ export interface CardRecords {
 }
 
 /**
- * ehr-api's names for the health fields in a card link's records answer (hid-system 0118 card-share-records.service.ts):
+ * ehr-api's names for the health fields in a card link's records answer (hid-system 0182 card-share-records.service.ts):
  * `medications` and `notes` where the patient's own profile says `currentMedications` and `medicalNotes` (review F3).
  * Either name is read, the answer's own first.
  */
@@ -273,47 +292,71 @@ const CARD_HEALTH_NAMES: Readonly<Record<keyof HealthFields, readonly string[]>>
 }
 
 function readHealthProfile(value: unknown): { fields: HealthFields | null; absent: Array<keyof HealthFields> } {
-  if (typeof value !== 'object' || value === null) return { fields: null, absent: [] }
-  const row = value as Record<string, unknown>
-  const sent = (field: keyof HealthFields) => CARD_HEALTH_NAMES[field].find(name => Object.prototype.hasOwnProperty.call(row, name))
-  const fields = Object.fromEntries(HEALTH_FIELDS.map(field => {
-    const name = sent(field)
-    return [field, name ? text(row[name], 2000) : null]
-  })) as unknown as HealthFields
+  // Null says nothing was entered; no answer about it at all says nothing.
+  if (value === null) return { fields: null, absent: [] }
+  const row = (typeof value === 'object' ? value : {}) as Record<string, unknown>
+  // Null is a field the patient left empty; anything but words or null is no answer.
+  const sent = (field: keyof HealthFields) => CARD_HEALTH_NAMES[field].find(name => Object.prototype.hasOwnProperty.call(row, name)
+    && (row[name] === null || typeof row[name] === 'string'))
   const absent = HEALTH_FIELDS.filter(field => !sent(field))
-  return HEALTH_FIELDS.every(field => fields[field] === null) ? { fields: null, absent: [] } : { fields, absent }
+  const fields = Object.fromEntries(HEALTH_FIELDS.map(field => {
+    const words = row[sent(field) ?? '']
+    return [field, typeof words === 'string' ? words.trim() || null : null]
+  })) as unknown as HealthFields
+  return { fields: HEALTH_FIELDS.every(field => fields[field] === null) ? null : fields, absent }
 }
 
 const listed = <T>(value: unknown): T[] => Array.isArray(value) ? value as T[] : []
 
+/**
+ * The older records of a card link's answer, or null when they can't be read. Each file carries its id, name and type
+ * only, as nothing opens from this page; the reader they share with the patient's own page wants to know whether a file
+ * can be opened, so each is given as `available` (the page then says it can't be opened here, and not that a check is
+ * still to come).
+ */
+function readImportedRecords(value: unknown): ImportedMedicalRecord[] | null {
+  if (!Array.isArray(value)) return null
+  const object = (item: unknown): item is Record<string, unknown> => typeof item === 'object' && item !== null
+  try {
+    return parseImportedRecords(value.map((record: unknown) => object(record) && Array.isArray(record.files)
+      ? { ...record, files: record.files.map((file: unknown) => object(file) ? { ...file, accessStatus: 'available' } : file) } : record))
+  } catch { return null }
+}
+
 export function parseCardRecords(value: unknown): CardRecords {
   const answer = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>
-  let imported: ImportedMedicalRecord[] = []
-  try { imported = Array.isArray(answer.importedRecords) ? parseImportedRecords(answer.importedRecords) : [] } catch { imported = [] }
+  const imported = readImportedRecords(answer.importedRecords)
   let importedHealth: ImportedHealthProfile | null = null
   try { importedHealth = answer.importedHealthProfile ? parseImportedHealthProfile(answer.importedHealthProfile) : null } catch { importedHealth = null }
   const health = readHealthProfile(answer.healthProfile)
   return {
-    encounters: listed(answer.encounters), notes: listed(answer.notes), importedRecords: imported, importedHealthProfile: importedHealth,
+    encounters: listed(answer.encounters), encountersMore: answer.encountersMore === true,
+    notes: listed(answer.notes), notesMore: answer.notesMore === true,
+    importedRecords: imported ?? [], importedRecordsMore: answer.importedRecordsMore === true, importedRecordsUnread: imported === null,
+    importedHealthProfile: importedHealth,
     healthProfile: health.fields, healthProfileAbsent: health.absent, patientEntries: parsePatientEntries(answer.patientEntries) ?? [],
     patientEntriesMore: answer.patientEntriesMore === true, limit: typeof answer.limit === 'number' ? answer.limit : 50,
   }
 }
 
+/** Why no card is shown any more: the link had ended by the time its code was entered, or the open view is over. */
+export type ViewEnding = 'link-ended' | 'view-ended'
 /**
- * What happened to a view, from a refusal of any of its reads: the link ended (everything is cleared), the view ended
- * (timed out or closed), another card was opened in this browser, or null for anything else (a passing failure).
+ * Whether a refusal of a view's reads says the view is over. The backend answers one 410 for every cause (its link
+ * ended, its time ran out, it was closed or opened again elsewhere), so the page can't say which.
  */
-export type ViewEnding = 'link-ended' | 'view-ended' | 'view-changed'
-export function viewEndingOf(error: unknown): ViewEnding | null {
-  if (!isHidApiError(error)) return null
-  if (error.code === 'CARD_SHARE_ENDED') return 'link-ended'
-  if (error.code === 'CARD_SHARE_VIEW_CHANGED') return 'view-changed'
-  if (error.code === 'CARD_SHARE_VIEW_ENDED' || error.status === 410) return 'view-ended'
-  return null
-}
+export const saysViewEnded = (error: unknown) => isHidApiError(error) && error.status === 410
+/** The same for the check every 30 seconds, where a 404 (card links switched off meanwhile) ends the view too. */
+export const saysViewGone = (error: unknown) => saysViewEnded(error) || (isHidApiError(error) && error.status === 404)
 
 const minutesOf = (seconds: number | null) => seconds && seconds > 0 ? Math.max(1, Math.ceil(seconds / 60)) : null
+/** The longest wait for a new code said in minutes. A longer one is the day's limit, which starts again at midnight. */
+const LONGEST_WAIT_MINUTES = 90
+
+const CODE_STOPPED = 'That code has stopped working. Ask for a new one.'
+/** Whether a refusal of a code says it works no more (it ran out, was used, or that was its last try): a new one can be asked for at once. */
+export const saysCodeStopped = (error: unknown) => isHidApiError(error)
+  && (error.code === 'CARD_SHARE_CODE_EXPIRED' || (error.code === 'CARD_SHARE_CODE_WRONG' && error.attemptsLeft === 0))
 
 /** The words for a refused code request or verify, for the person who received the link. Never the server's. */
 export function receiverProblem(error: unknown, step: 'code' | 'verify' | 'stop'): string {
@@ -323,11 +366,14 @@ export function receiverProblem(error: unknown, step: 'code' | 'verify' | 'stop'
       case 'CARD_SHARE_ENDED': return 'This card is no longer shared.'
       case 'CARD_SHARE_CODE_LIMITED': {
         const minutes = minutesOf(retryAfterSeconds(error))
+        if (minutes && minutes > LONGEST_WAIT_MINUTES) return 'Too many codes asked for today. Try again tomorrow.'
         return minutes ? `Too many codes asked for. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.` : 'Too many codes asked for. Try again later.'
       }
-      case 'CARD_SHARE_CODE_EXPIRED': return 'That code has stopped working. Ask for a new one.'
+      case 'CARD_SHARE_CODE_EXPIRED': return CODE_STOPPED
       case 'CARD_SHARE_CODE_WRONG': {
         const left = error.attemptsLeft
+        // The last try: the backend takes this code no more.
+        if (left === 0) return CODE_STOPPED
         // A right code entered in a browser other than the one that asked for it counts as wrong (the backend's rule).
         return `That code isn’t right. Check the newest email, and enter the code in the browser where you asked for it.${left !== null ? ` ${left} ${left === 1 ? 'try' : 'tries'} left.` : ''}`
       }

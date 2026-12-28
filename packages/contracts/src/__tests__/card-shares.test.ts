@@ -4,7 +4,7 @@ import { HID_ENDPOINTS, findEndpoint } from '../registry'
 import { BrowserRouteError, assertRegisteredBrowserRequest } from '../browser-routes'
 
 /**
- * Step 8 (hid-system 0118, switched off until legal signs off): the patient sends their card by email, and whoever has
+ * Step 8 (hid-system 0182, PR #375; on once deployed, unless CARD_LINKS_ENABLED is false): the patient sends their card by email, and whoever has
  * the link opens it with a one-time code emailed to the same address. The patient's three routes stay under
  * identity/me; everything the person who received it calls is under one gateway prefix, /api/v1/card-share/, so the
  * view cookie can be scoped to it (critique fix 2). The link's secret is never in a path: it goes in POST bodies only.
@@ -33,7 +33,9 @@ describe('sending the card by email, for the patient', () => {
 
   it('says the routes answer 404 NOT_FOUND while switched off, and what the patient sends', () => {
     const note = findEndpoint('identity.myCardShares')?.note ?? ''
-    expect(note).toContain('hid-system 0118')
+    expect(note).toContain('hid-system 0182')
+    expect(note).toContain('PR #375')
+    expect(note).toContain('INTERFACE_CONTRACT.md §59')
     expect(note).toContain('404 NOT_FOUND while off')
     expect(note).toContain('Idempotency-Key')
     expect(note).toMatch(/scope: card \| card_and_records/)
@@ -41,6 +43,14 @@ describe('sending the card by email, for the patient', () => {
     // The body the backend's CreateCardShareDto allows, and nothing more (review F1): it refuses unknown fields.
     expect(note).toContain('{ email, label?, scope: card | card_and_records, duration: 24h | 7d }')
     expect(note).not.toContain('consentVersion')
+  })
+
+  it('names the refusals the backend sends, and when an earlier link to the same address ends', () => {
+    const note = findEndpoint('identity.myCardShares')?.note ?? ''
+    for (const code of ['VALIDATION_FAILED', 'CARD_SHARE_EMAIL_INVALID', 'CARD_SHARE_OWN_EMAIL', 'CARD_SHARE_DESTINATION_NOT_ALLOWED']) expect(note).toContain(code)
+    for (const code of ['CARD_SHARE_DURATION_INVALID', 'CARD_SHARE_SCOPE_INVALID', 'CARD_SHARE_LABEL_INVALID']) expect(note).not.toContain(code)
+    expect(note).toContain('ends (replacedId) only once the new link\'s email is accepted')
+    expect(note).toContain('delivery pending')
   })
 })
 
@@ -71,6 +81,12 @@ describe('opening a card sent by email, for whoever has the link', () => {
     expect(findEndpoint('ehr.cardShareRecords')?.note).toContain('{ bloodGroup, genotype, allergies, chronicConditions, medications, notes }')
   })
 
+  it('says which lists of the records answer hold more than they show, and what an older record\'s file carries', () => {
+    const note = findEndpoint('ehr.cardShareRecords')?.note ?? ''
+    for (const key of ['encountersMore', 'notesMore', 'importedRecordsMore', 'patientEntriesMore', 'importedPaperRecords']) expect(note).toContain(key)
+    expect(note).toContain('files { id, fileName, mediaType }')
+  })
+
   it('says a right code from another browser counts as wrong, and the wait is in the body (review F6)', () => {
     const verify = findEndpoint('identity.cardShareVerify')?.note ?? ''
     expect(verify).toContain('another browser counts as wrong')
@@ -93,7 +109,12 @@ describe('opening a card sent by email, for whoever has the link', () => {
     const verify = findEndpoint('identity.cardShareVerify')?.note ?? ''
     expect(verify).toContain('viewId')
     expect(findEndpoint('identity.cardShareView')?.note).toContain('X-Card-View')
-    expect(findEndpoint('identity.cardShareView')?.note).toContain('409 CARD_SHARE_VIEW_CHANGED')
+    // One answer for every way a view ends, its link's own ending included.
+    expect(findEndpoint('identity.cardShareView')?.note).toContain('410 CARD_SHARE_VIEW_ENDED')
+    for (const name of ['identity.cardShareView', 'identity.cardShareEndView', 'ehr.cardShareRecords']) {
+      expect(findEndpoint(name)?.note, name).not.toContain('CARD_SHARE_VIEW_CHANGED')
+      expect(findEndpoint(name)?.note, name).not.toContain('CARD_SHARE_ENDED')
+    }
     expect(findEndpoint('ehr.cardShareRecords')?.note).toContain('X-Card-View')
     expect(findEndpoint('identity.cardShareCode')?.note).toContain('410 CARD_SHARE_ENDED')
     expect(findEndpoint('identity.cardShareCode')?.note).toContain('card-share-code')

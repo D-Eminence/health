@@ -7,6 +7,7 @@ import { LoadingRows } from '../kasuwa/parts'
 import { LoadProblem, Problem } from './profileParts'
 import { isHidApiError, plainErrorText } from '@hid/http'
 import type { AccessLogAction, AccessLogEvent, AccessLogPage } from '../accessLog'
+import { CARD_SHARE_ENDED_WORDS } from '../cardShares'
 import { useSession } from '../session'
 import { useOnNotificationChange } from '../notificationBadge'
 import { usePatientResource } from './usePatientResource'
@@ -32,16 +33,18 @@ export const WHAT: Readonly<Record<AccessLogAction, string>> = {
 export const accessLogDid = (event: AccessLogEvent) => event.notSent ? 'Tried to send your card by email, but it wasn’t sent' : WHAT[event.action]
 
 /**
- * What happened, in words. A card link's events (step 8) name the masked address it was sent to, worded "using the link
- * sent to a•••" (owner answer 4): whoever has the link can open it, so an open is never said to be that person's.
+ * What happened, in words. A card link's events (step 8) name the masked address it was sent to. An open is worded "using
+ * the link sent to a•••" (owner answer 4): whoever has the link can open it, so it is never said to be that person's. An
+ * ending says why, in the words of the patient's list of links, but not again that the patient did it.
  */
 export function accessLogWhat(event: AccessLogEvent): string {
   const hint = event.recipientHint ?? (event.actorKind === 'card_recipient' ? event.actorName : null)
-  if (!hint) return accessLogDid(event)
+  const why = event.endedReason && event.endedReason !== 'patient_ended' ? `: ${CARD_SHARE_ENDED_WORDS[event.endedReason]}` : ''
+  if (!hint) return `${accessLogDid(event)}${why}`
   switch (event.action) {
     case 'card_opened': return `Opened your shared card using the link sent to ${hint}`
-    case 'card_shared': return event.notSent ? `Tried to send your card to ${hint}, but it wasn’t sent` : `Sent your card using the link sent to ${hint}`
-    case 'card_ended': return `Ended the card link sent to ${hint}`
+    case 'card_shared': return event.notSent ? `Tried to send your card to ${hint}, but it wasn’t sent` : `Sent your card to ${hint}`
+    case 'card_ended': return `Ended the card link sent to ${hint}${why}`
     default: return WHAT[event.action]
   }
 }

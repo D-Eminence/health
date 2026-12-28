@@ -83,15 +83,15 @@ const one = (method: EndpointMethod, ...permissions: string[]): Partial<Record<E
  * served by main (#94, #95) under the contracts in the entries further down.
  */
 const NOT_ON_MAIN = 'Served by a hid-system staging branch; not served by hid-system main (41542fc).'
-/** Step 8 (hid-system 0118): sending the card by email, opened with a one-time code. */
-const CARD_SHARES = 'PROPOSED, hid-system 0118 (BACKEND-NEEDS.md §2; INTERFACE_CONTRACT.md §33 on claude/card-links-0118); not served by '
-  + 'hid-system main; 404 NOT_FOUND while off (CARD_LINKS_ENABLED) until legal sign-off.'
+/** Step 8 (hid-system 0182): sending the card by email, opened with a one-time code. */
+const CARD_SHARES = 'PROPOSED, hid-system 0182 (PR #375; BACKEND-NEEDS.md §2; INTERFACE_CONTRACT.md §59 there); not served by '
+  + 'hid-system main; 404 NOT_FOUND while off (CARD_LINKS_ENABLED=false; on unless it is exactly that, since legal approved).'
 /** What every route the person who received a card link calls has in common. */
 const CARD_SHARE_PUBLIC = 'Public: ignores and never refreshes a patient\'s session, never 401. Cache-Control: no-store.'
 /** The same, for the reads and the end of a view opened with a code. */
-const CARD_SHARE_VIEW = `${CARD_SHARE_PUBLIC} The view cookie and X-Card-View (the viewId from verify) must name the same view: 409 `
-  + 'CARD_SHARE_VIEW_CHANGED when another card was opened in this browser since, 410 CARD_SHARE_VIEW_ENDED when the view timed out '
-  + 'or was closed, 410 CARD_SHARE_ENDED when the link ended.'
+const CARD_SHARE_VIEW = `${CARD_SHARE_PUBLIC} X-Card-View names the view (the viewId from verify), and each view has a cookie of its `
+  + 'own. 410 CARD_SHARE_VIEW_ENDED for every way a view is over alike: its link ended, its 30 minutes are up, it was closed or '
+  + 'opened again elsewhere.'
 /** hid-1.0 patient parity B2 (owner decisions of 2026-10-28): served once hid-system 0093 is, and only by Novu. */
 const PARITY_B2 = 'Served by hid-system staging-novu-ci-20261005 from migration 0093 (patient parity B2); not served by hid-system main, '
   + 'and an Identity before 0093 answers 404, which the portal takes as not offered.'
@@ -1020,9 +1020,9 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     'Patient sessions only. GET { shared, updatedAt }; POST { shared } answers { shared, changed, updatedAt }. Turning sharing on '
     + 'needs a recent sign-in (403 PATIENT_RECENT_AUTH_REQUIRED) and no recovery in the last 24 hours (403 PATIENT_RECENT_RECOVERY_HOLD); '
     + '503 IMPORTED_HISTORY_SHARING_DISABLED while the switch is off.'),
-  // Step 8 (hid-system 0118; BACKEND-NEEDS.md §2): the patient sends their card by email and whoever has the link opens it
-  // with a one-time code emailed to the same address. Built but switched off until legal signs off (D13): every route
-  // answers 404 NOT_FOUND while off, exactly as if unrouted. The patient's three routes are under identity/me; everything
+  // Step 8 (hid-system 0182, PR #375; BACKEND-NEEDS.md §2): the patient sends their card by email and whoever has the link opens it
+  // with a one-time code emailed to the same address. Switched on since legal approved it (D13; owner, 4 Nov 2026): every
+  // route answers 404 NOT_FOUND while off or not deployed, exactly as if unrouted. The patient's three routes are under identity/me; everything
   // the person who received it calls is under one gateway prefix, /api/v1/card-share/, so its cookies can be scoped there
   // (Path=/api/v1/card-share). The link's secret goes in POST bodies only, never a path or query. The old open read with
   // the secret in its path (identity.sharedCard) is retired.
@@ -1033,12 +1033,14 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'active | locked | ended | expired, endedAt, endedReason, lockedUntil, delivery: sent | not_sent | pending, openCount, lastOpenedAt }. '
     + 'POST (CSRF, Idempotency-Key, recent sign-in) { email, label?, scope: card | card_and_records, duration: 24h | 7d } and no other '
     + 'field (an unknown one is a 400; the backend records the check step\'s version itself) answers 201 { share, delivery, replacedId, '
-    + 'replayed: false }, or 200 with replayed: true for the same key and body: a live link to the same address ends (replacedId). '
-    + '400 CARD_SHARE_EMAIL_INVALID, VALIDATION_FAILED, IDEMPOTENCY_KEY_REQUIRED, '
-    + 'CARD_SHARE_OWN_EMAIL, CARD_SHARE_DURATION_INVALID, CARD_SHARE_SCOPE_INVALID, CARD_SHARE_LABEL_INVALID; 403 '
+    + 'replayed: false }, or 200 with replayed: true for the same key and body, whose link can still be pending or have ended since. '
+    + 'A live link to the same address ends (replacedId) only once the new link\'s email is accepted: not_sent leaves it as it was, '
+    + 'and with delivery pending (the email\'s outcome isn\'t known) both may work until the new one is first used. '
+    + '400 CARD_SHARE_EMAIL_INVALID, CARD_SHARE_OWN_EMAIL, CARD_SHARE_DESTINATION_NOT_ALLOWED (demo and QA test accounts only), '
+    + 'VALIDATION_FAILED (a bad scope, duration or label, or an unknown field), IDEMPOTENCY_KEY_REQUIRED; 403 '
     + 'PATIENT_RECENT_AUTH_REQUIRED, PATIENT_RECENT_RECOVERY_HOLD; 409 IDEMPOTENCY_KEY_REUSED, CARD_SHARE_LIVE_LIMIT (20); 429 '
-    + 'CARD_SHARE_CREATE_LIMITED (5 a day), CARD_SHARE_ADDRESS_LIMITED (2 a day to one address). A blocked or capped address, and a failed '
-    + 'send, all answer delivery not_sent alike; a link not emailed because its address is blocked or capped is already ended '
+    + 'CARD_SHARE_CREATE_LIMITED (5 a day), CARD_SHARE_ADDRESS_LIMITED (2 a day to one address). A blocked or capped address, and an '
+    + 'email refused for good, all answer delivery not_sent alike, and the link is already ended '
     + '(status ended, endedReason not_sent, address erased), replaces nothing and is never said to be sent.')),
   proposed(r('identity.myCardShareEnd','identity','/api/v1/identity/me/card-shares/:shareId/end',P,false,undefined,
     `${CARD_SHARES} Patient sessions only, CSRF, no body: 200 { share }, the same when it has already ended. Ends any open view at once. `
@@ -1071,9 +1073,11 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   proposed(r('ehr.cardShareRecords','ehr','/api/v1/card-share/records',G,true,undefined,
     `${CARD_SHARES} ${CARD_SHARE_VIEW} 200, every key present: { encounters, notes, importedRecords, importedHealthProfile, healthProfile: `
     + '{ bloodGroup, genotype, allergies, chronicConditions, medications, notes } | null (ehr-api\'s names: the profile\'s currentMedications '
-    + 'and medicalNotes), patientEntries (active, first 50; [] while PATIENT_ENTRIES_ENABLED is off), '
-    + 'patientEntriesMore, diagnoses: [], prescriptions: [], labRequests: [], vitals: [], documents: [], limit }. For a card-only link '
-    + 'every list is empty and healthProfile holds blood group, genotype and allergies only. File names and types only: no download.')),
+    + 'and medicalNotes), patientEntries (active; [] while PATIENT_ENTRIES_ENABLED is off), encountersMore, notesMore, importedRecordsMore, '
+    + 'patientEntriesMore (each list holds the newest 50, and its More is true when there are more, which the page says), diagnoses: [], '
+    + 'prescriptions: [], labRequests: [], vitals: [], documents: [], limit: 50 }. An encounter with importedPaperRecords true holds a '
+    + 'hospital\'s scanned papers and is not a visit. An older record\'s files { id, fileName, mediaType } carry nothing else: no '
+    + 'download. For a card-only link every list is empty and healthProfile holds blood group, genotype and allergies only.')),
   // A record the patient adds themselves ("Add a record", BACKEND-NEEDS.md §1): text only by hid-system 0181 (PR #380),
   // on by default since the owner's decision of 4 Nov 2026 after legal approval. The first page is listed in
   // ehr.myRecords' own answer, under `patientEntries`; the pages after it come from ehr.myPatientEntries' GET. Switched off

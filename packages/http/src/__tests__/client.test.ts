@@ -431,7 +431,7 @@ describe('retryAfterSeconds', () => {
     expect(retryAfterSeconds(undefined)).toBeNull()
   })
 
-  // hid-system 0118 (card links) names the wait only in the problem body, as `retryAfterSeconds`, with no header.
+  // hid-system 0182 (card links) names the wait only in the problem body, as `retryAfterSeconds`, with no header.
   it('falls back to the problem\'s retryAfterSeconds member when there is no header', async () => {
     const { client } = makeClient({}, [{ status: 429, body: { code: 'CARD_SHARE_LOCKED', retryAfterSeconds: 1800 } }])
     const error = await client.post('/codes', undefined, { auth: 'none' }).catch((reason: unknown) => reason)

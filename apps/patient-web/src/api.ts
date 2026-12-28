@@ -376,7 +376,8 @@ export interface PatientRecords {
    * the patient can still add text entries.
    */
   patientEntryFiles?: unknown
-  encounters: Array<{ id: string; facilityId: string; encounterType: string; status: string; startedAt: string; endedAt: string | null }>
+  /** `importedPaperRecords` (hid-system 0113, Novu): not a visit but where a hospital's scanned papers are kept; `startedAt` is when it was made. */
+  encounters: Array<{ id: string; facilityId: string; encounterType: string; status: string; startedAt: string; endedAt: string | null; importedPaperRecords?: boolean }>
   notes: Array<{ id: string; encounterId: string; facilityId: string; noteType: string; title: string; status: string; revisionNo: number; content: string; signedAt: string | null }>
   vitals: Array<{ id: string; encounterId: string; facilityId: string; recordedAt: string; heightCm: number | null; weightKg: number | null; temperatureC: number | null; pulseBpm: number | null; respiratoryRate: number | null; systolicMmhg: number | null; diastolicMmhg: number | null; oxygenSaturationPercent: number | null; source: string }>
   diagnoses: Array<{ id: string; encounterId: string; facilityId: string; codeSystem: string; code: string; display: string; clinicalStatus: string; verificationStatus: string; onsetAt: string | null; abatementAt: string | null; notes: string | null }>
@@ -882,11 +883,11 @@ export function createPatientApi(sender: ApiClient) {
       if (signal?.aborted) throw cancelled()
       return { alreadyUploaded: false, document: await completeOwnRecordDocument(entryId, intent.document.id, signal) }
     },
-    // Sending the card by email (step 8, hid-system 0118; 404 NOT_FOUND while off until legal sign-off). The list is also
+    // Sending the card by email (step 8, hid-system 0182; 404 NOT_FOUND while off). The list is also
     // the check that it is served. The page the link opens has its own client (cardReceiverApi.ts), outside the session.
     cardShares: async (signal?: AbortSignal): Promise<CardShareList> =>
       parseCardShareList(await call<unknown>('GET', 'identity/me/card-shares', undefined, { signal })),
-    // Exactly these fields: the backend refuses any other (hid-system 0118 CreateCardShareDto, forbidNonWhitelisted), and
+    // Exactly these fields: the backend refuses any other (hid-system 0182 CreateCardShareDto, forbidNonWhitelisted), and
     // records the check step's version itself (CARD_SHARE_CONSENT_VERSION).
     createCardShare: async (body: CardShareInput, idempotencyKey: string): Promise<CardShareCreated> =>
       parseCardShareCreated(await call<unknown>('POST', 'identity/me/card-shares', {

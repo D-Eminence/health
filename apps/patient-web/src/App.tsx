@@ -179,7 +179,7 @@ export function App() {
         (sso/SignInHandOff.tsx); unset, today's workspace exactly. */}
     <Route path="/provider/*" element={staffSite ? <StaffSignInHandOff site={staffSite}>{staffWorkspace}</StaffSignInHandOff> : staffWorkspace} />
     <Route path="/admin/*" element={<Suspense fallback={<main><p role="status">Opening platform workspace…</p></main>}><AdminApp /></Suspense>} />
-    {/* The page a card link opens (step 8, hid-system 0118): /card#<token>, with "Stop these emails" and the privacy notice.
+    {/* The page a card link opens (step 8, hid-system 0182): /card#<token>, with "Stop these emails" and the privacy notice.
         Outside SessionProvider: it never reads, refreshes or ends a patient's session in this browser. Dormant while
         switched off. */}
     <Route path="/card" element={<CardReceiverPage />} />

@@ -1099,7 +1099,7 @@ export function AccessPage() {
       </Card>
       {/* hid-system 0095: invitations to share sent by email. A backend before it answers 404, and the section is not shown. */}
       <ShareInvitationsCard onShared={history.reload} activeGrants={activeGrants} />
-      {/* Step 8 (hid-system 0118): the card sent by email. Not shown while switched off or not served. */}
+      {/* Step 8 (hid-system 0182): the card sent by email. Not shown while switched off or not served. */}
       <SharedCardLinksCard />
     </>}
 

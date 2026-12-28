@@ -44,11 +44,13 @@ export const CARD_LINK_OPENS = false
 
 export interface CardData { name: string; hid: string; verified: boolean | null; bloodGroup: string | null; genotype: string | null; allergies: string | null; photoUrl: string | null }
 
-export function Face({ card, still }: { card: CardData; still?: boolean }) {
+export function Face({ card, still, factsUnavailable }: { card: CardData; still?: boolean
+  /** Blood group, genotype and allergies couldn't be read: the card says so rather than leaving them blank. */
+  factsUnavailable?: boolean }) {
   const face = card.photoUrl ? <img src={card.photoUrl} alt="" className="size-full object-cover" />
     : <span className="text-[5.4cqw] font-light tracking-[.12em] text-white/85" aria-hidden="true">{initialsOf({ fullName: card.name })}</span>
   return <CardFace name={card.name} hid={card.hid} verified={card.verified} facts={cardFacts(card.bloodGroup, card.genotype)}
-    allergies={allergyItems(card.allergies)} face={face} label="Shared with you" still={still} />
+    allergies={allergyItems(card.allergies)} factsUnavailable={factsUnavailable} face={face} label="Shared with you" still={still} />
 }
 
 const until = (iso: string) => formatDate(iso)

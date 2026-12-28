@@ -4,7 +4,7 @@ import { getEnvironment } from './env'
 import { parseCardRecords, parseCardView, type CardRecords, type CardView } from './cardShares'
 
 /**
- * The calls the page a card link opens makes (step 8, hid-system 0118; routes under /api/v1/card-share/). The person
+ * The calls the page a card link opens makes (step 8, hid-system 0182; routes under /api/v1/card-share/). The person
  * who received the link is not signed in to Health ID, and a patient's session in the same browser must never be read,
  * refreshed or ended by this page:
  *
@@ -13,8 +13,8 @@ import { parseCardRecords, parseCardView, type CardRecords, type CardView } from
  * - every call `auth: 'none'`, never retried (a code or a code request is never sent twice), and cancellable;
  * - no X-CSRF-Token: the cookie client would otherwise copy a signed-in patient's CSRF cookie onto these calls;
  * - the link's token only in POST bodies, never in a path, query or header;
- * - every read after the code names its view in X-Card-View (the viewId verify answered, not a secret), so the server
- *   can refuse with 409 CARD_SHARE_VIEW_CHANGED when another card was opened in this browser since (critique fix 1).
+ * - every read after the code names its view in X-Card-View (the viewId verify answered, not a secret), and each view has
+ *   a cookie of its own, so two cards opened in one browser never mix (critique fix 1).
  */
 export interface CardReceiverApi {
   /** 204 while served; a 404 (NOT_FOUND) means switched off or not built. */

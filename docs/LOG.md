@@ -2981,6 +2981,28 @@ A second look at the merge found five more things in the card link pages, each f
   leads to the list where the link can be ended.
 - **The preview** says when the health information could not be read, instead of "They haven’t entered any."
 
+### Card link: matched to the backend as it now stands (28 Dec 2026)
+
+hid-system PR #375 (`dd263d74`), whose migration is now 0182 (was 0118) and contract §59 (was §33). Tests came first.
+
+- **Before sending.** Card only is chosen first, and "See what they’ll see" shows the option that is chosen. The check step says
+  what records can include, or that allergies show exactly as written, and that an earlier link to the address ends once the new
+  email is sent. The wording is version 2 (`CARD_SHARE_CONSENT_VERSION`, `card-share-v2`). The website never sends it, so the
+  backend's own has to go up with it.
+- **After sending.** An email that wasn't accepted, or whose outcome isn't known yet (`pending`), says so, and says when the
+  link sent before still works. A send already made that has ended since says that. The page no longer says the patient was emailed too: only
+  a verified address gets one.
+- **The list and Activity.** The time a link ends; a second live link to the same address, when one is ended; why each link
+  ended, in the same words in both places; "Sent your card to a•••".
+- **The card, for whoever opens it.** Blood group, genotype and allergies stand in full under the card for both choices, as the
+  patient wrote them and not checked. Allergies are said to be not stated only from a read that worked, and never as none. When
+  they can't be loaded, the page and the card say so. With records: what is not shown, which lists hold only the newest 50,
+  imported paper records by their own name, and older records whose files carry just a name and a type.
+- **The end of a view.** One answer for every cause, so the page says "This card has closed" and how to open it again. It also
+  closes by itself when its time is up, connection or not, and the time is on the page.
+- **Codes and emails.** A new code at once after the last try; the day's limit reads "tomorrow". The preview of the email is
+  plain text with addresses, as the email is, and the pages name the address that stops the emails.
+
 ## 2026-11-04: patient shell and shared parts, launch fixes
 
 The launch audit's findings about the shell every signed-in product shares (patient portal, provider EHR, platform admin) and the Kasuwa parts every page uses. Tests came first and were committed failing; each fix was then checked in Chromium at 320, 360, 390 and 1366px against the mock gateway, and the admin and EHR shells were checked the same way.

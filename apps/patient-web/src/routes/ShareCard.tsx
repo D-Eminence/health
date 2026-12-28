@@ -11,20 +11,20 @@ import { describedBy, useDocumentTitle, useStepFocus } from '../authSteps'
 import { cardSharesEnabled } from '../cardSharesFlag'
 import { PERSON_NAME, inviteEmailProblem } from '../shareRecords'
 import {
-  CARD_SHARE_DURATIONS, CARD_SHARE_SCOPES, cardShareDurationLabel, cardShareNeverSent, cardShareProblem, emailTypoSuggestion, useCardSharesServed,
-  type CardShareCreated, type CardShareScope,
+  CARD_SHARE_DURATIONS, CARD_SHARE_SCOPES, anotherLiveLink, cardShareDurationLabel, cardShareLive, cardShareNeverSent, cardShareProblem,
+  emailTypoSuggestion, useCardSharesServed, type CardShare, type CardShareCreated, type CardShareScope,
 } from '../cardShares'
 import { SignInAgainButton, needsRecentSignIn } from './RecentSignIn'
 import { useCardShareList } from './SharedCardLinks'
 
 /**
- * Send my card by email (step 8, hid-system 0118): /access/share/card. Offered only while the build's switch is on and
+ * Send my card by email (step 8, hid-system 0182): /access/share/card. Offered only while the build's switch is on and
  * the backend serves card links (its list answers 200); otherwise it opens Access and sharing, as today.
  *
- * Who (the address, a private label, card only or card and records, 24 hours or 7 days), then Check and send, which is
- * the patient's consent: it says what is shared, that records added while the link is open are included, that the
- * person can keep a copy of what they see, that anyone who can read that inbox can open it, and that an earlier link to
- * the same address ends. Its wording is versioned (CARD_SHARE_CONSENT_VERSION), which the backend records with the link.
+ * Who (the address, a private label, card only, chosen first, or card and records, 24 hours or 7 days), then Check and
+ * send, which is the patient's consent: it says what is shared, how sensitive records can be, that records added while the
+ * link is open are included, that the person can keep a copy of what they see, that anyone who can read that inbox can open
+ * it, and that an earlier link to the same address ends once the new email is sent (until then it goes on working). Its wording is versioned (CARD_SHARE_CONSENT_VERSION), which the backend records with the link.
  * Email only: there is never a link to copy (owner answer 3).
  */
 type Step = 'who' | 'check' | 'done'
@@ -54,39 +54,42 @@ export function ShareCard() {
   if (links.data === null && !links.loading && (!links.error || served === false)) return <Navigate to="/access" replace />
   return <FormPage title="Send my card" back={{ to: '/access', label: `Back to ${WORDS.accessPage}` }}>
     <PageState what="your shared links" loading={links.data === null && links.loading} error={links.data ? null : links.error} hasData={false} onRetry={() => void links.reload()} rows={2}>
-      {links.data ? <SendFlow live={links.data.items.filter(item => item.status === 'active' || item.status === 'locked').map(item => item.recipientEmail?.toLowerCase() ?? '')}
-        onSent={() => void links.reload()} /> : null}
+      {links.data ? <SendFlow items={links.data.items} onSent={() => void links.reload()} /> : null}
     </PageState>
   </FormPage>
 }
 
 /**
- * The email the person gets (E5), as it will look: the link and a reference, and nothing about the patient (D1). The
- * reference is made when the link is sent; the patient sees it in their list.
+ * The email the person gets (E5, hid-system 0182 card-link-emails.ts), as it will read: plain text, with addresses to open
+ * and no button, and nothing about the patient (D1). The secret end of each address and the reference are made when the
+ * link is sent; the patient sees the reference in their list.
  */
 export function CardLinkEmailPreview({ to }: { to: string }) {
+  const site = window.location.origin
   return <figure className="m-0 overflow-hidden rounded-2xl bg-surface ring-1 ring-line" aria-label={`Preview of the email ${to} receives`}>
     <div className="flex flex-col gap-0.5 border-b border-line bg-subtle px-4 py-3 text-[12px] text-ink-3">
       <p className="m-0"><span className="text-ink-2">From</span> Health ID</p>
       <p className="m-0 text-[13px] font-semibold text-ink">A Health ID card has been shared with you</p>
     </div>
-    <div className="flex flex-col gap-3 bg-[#f5f7fa] px-4 py-5 text-[13px] text-ink-2 [&_p]:m-0">
+    <div className="flex flex-col gap-3 bg-[#f5f7fa] px-4 py-5 text-[13px] [overflow-wrap:anywhere] text-ink-2 [&_p]:m-0">
+      <p>Hello,</p>
       <p>Someone has shared their Health ID card with you. You can look at it, but you can’t change anything.</p>
-      <span className="inline-flex h-10 items-center self-start rounded-[10px] bg-brand-fill px-5 text-sm font-semibold text-white">Open the card</span>
-      <p>When you open it, we’ll email a 6-digit code to this address. Anyone who opens this link can ask for a code, but the code comes only to this inbox.</p>
-      <p>Reference: a short code like K7P2-QX9M. The person who shared it can see it, so you can check with them that it’s really from them.</p>
-      <p>The link works until the time you choose, or until they end it. Please don’t forward this email.</p>
-      <p className="text-[12px] text-ink-3">If you weren’t expecting this, you can ignore it, or use Stop these emails. How we use your email address.</p>
+      <p>To open it, go to:<br />{site}/card#…</p>
+      <p>When you open it, we’ll email a 6-digit code to this address. You’ll need it to see the card. Anyone who opens this link can ask for a code, but the code only ever comes to this inbox.</p>
+      <p>Reference: a short code like K7P2-QX9M. The person who shared it can see this reference, so you can check with them that it’s really from them.</p>
+      <p>The link works until the time you choose (Lagos time), or until they end it. Please don’t forward this email.</p>
+      <p>If you weren’t expecting this, you can ignore it. To stop getting these emails, go to:<br />{site}/card/stop#…</p>
+      <p>How we use your email address: {site}/card/privacy</p>
     </div>
   </figure>
 }
 
-function SendFlow({ live, onSent }: { live: string[]; onSent: () => void }) {
+function SendFlow({ items, onSent }: { items: readonly CardShare[]; onSent: () => void }) {
   const { api } = useSession()
   const [step, setStep] = useState<Step>('who')
   const [email, setEmail] = useState('')
   const [label, setLabel] = useState('')
-  const [scope, setScope] = useState<CardShareScope>('card_and_records')
+  const [scope, setScope] = useState<CardShareScope>('card')
   const [duration, setDuration] = useState<'24h' | '7d'>('24h')
   const [emailProblem, setEmailProblem] = useState<string | null>(null)
   const [labelProblem, setLabelProblem] = useState<string | null>(null)
@@ -107,7 +110,7 @@ function SendFlow({ live, onSent }: { live: string[]; onSent: () => void }) {
   const { focus: focusStep } = stepFocus
   useEffect(() => { focusStep() }, [focusStep])
   const address = email.trim(), who = label.trim()
-  const replaces = live.includes(address.toLowerCase())
+  const replaces = anotherLiveLink(items, address, '')
 
   const toCheck = (event: FormEvent) => {
     event.preventDefault()
@@ -136,7 +139,7 @@ function SendFlow({ live, onSent }: { live: string[]; onSent: () => void }) {
     } finally { setBusy(false) }
   }
 
-  const startAgain = () => { setSent(null); setEmail(''); setLabel(''); setScope('card_and_records'); setDuration('24h'); go('who') }
+  const startAgain = () => { setSent(null); setEmail(''); setLabel(''); setScope('card'); setDuration('24h'); go('who') }
 
   const heading = (text: string, hint?: ReactNode) => <div className="flex flex-col gap-1">
     <h2 ref={stepFocus.target} tabIndex={-1} className="m-0 text-title-2 text-ink outline-none">{text}</h2>
@@ -205,11 +208,13 @@ function SendFlow({ live, onSent }: { live: string[]; onSent: () => void }) {
           <dd className="m-0 text-sm text-ink">{scope === 'card'
             ? 'They’ll see your Health ID card: your name, Health ID, blood group, genotype and allergies. Not your records.'
             : 'They’ll see your Health ID card, your visits, signed notes, older records, the health information you entered and the records you added.'}</dd>
-          {scope === 'card_and_records' && <dd className="m-0 mt-1 text-[13px] text-warn-ink">They’ll also see anything added to your record until the link ends.</dd>}</div></div>
+          {scope === 'card' ? <dd className="m-0 mt-1 text-[13px] text-warn-ink">They’ll see your allergies exactly as you wrote them.</dd> : <>
+            <dd className="m-0 mt-1 text-[13px] text-warn-ink">They’ll also see anything added to your record until the link ends.</dd>
+            <dd className="m-0 mt-1 text-[13px] text-warn-ink">This can include sensitive things, such as HIV, pregnancy or mental health, in notes, scanned papers, file names, clinic names, and your conditions and medicines.</dd></>}</div></div>
         <div className="flex items-start gap-3 px-4 py-3"><Clock className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden /><div className="min-w-0 flex-1"><dt className="text-[12px] text-ink-3">How long</dt>
           <dd className="m-0 text-sm font-medium text-ink">{cardShareDurationLabel(duration)}</dd></div></div>
       </dl>
-      {replaces && <p className="m-0 text-[13px] font-medium text-ink">This ends the link you sent to this address before.</p>}
+      {replaces && <p className="m-0 text-[13px] font-medium text-ink">Once this email is sent, the link you sent to this address before ends.</p>}
       <p className="m-0 text-[13px] text-ink-2">They can’t change anything, but they can save, print or screenshot what they see. Ending the link stops new views; it can’t take back what they’ve already seen. Anyone who can read that inbox can open your card.</p>
       <p className="m-0 flex gap-2 text-[13px] text-ink-3"><Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />Each time it’s opened, you’ll be told.</p>
       <details className="group rounded-xl ring-1 ring-line">
@@ -217,34 +222,48 @@ function SendFlow({ live, onSent }: { live: string[]; onSent: () => void }) {
           <Mail className="size-4" aria-hidden />See the email they get</summary>
         <div className="border-t border-line p-3"><CardLinkEmailPreview to={address} /></div>
       </details>
-      <a href="/card/preview" className="text-[13px] font-semibold text-brand-ink">See what they’ll see</a>
+      <a href={scope === 'card' ? '/card/preview?show=card' : '/card/preview'} className="text-[13px] font-semibold text-brand-ink">See what they’ll see</a>
       {alert}
     </form>, <><Button disabled={busy} onClick={() => go('who')} icon={ArrowLeft}>Back</Button>
       <Button type="submit" form="card-check" variant="primary" icon={Mail} loading={busy} disabled={busy}>{busy ? 'Sending…' : 'Send my card'}</Button></>)
   }
 
-  // Never emailed (hid-system 0118: the address is blocked or past its daily limit, and it is not said which): nobody has
+  // An earlier link to the same address goes on working until a new email is accepted: said whenever this one's wasn't.
+  const stillWorks = sent && anotherLiveLink(items, sent.email, sent.share.id)
+    ? <p className="m-0 text-[13px] font-medium text-ink">The link you sent before still works. You can end it in your shared links.</p> : null
+  // An email to the patient about it goes only to a verified address, so none is promised here.
+  const recorded = <p className="m-0 text-[13px] text-ink-3">Every card link sent from your account is in your shared links and in Activity.</p>
+
+  // Never emailed (hid-system 0182: the address is blocked or past its daily limit, and it is not said which): nobody has
   // the link, so nothing here says it was sent, works or replaced another.
   if (step === 'done' && sent && cardShareNeverSent(sent.share)) return frame('done', <div className="flex flex-col items-center gap-3 py-4 text-center">
     <span className="inline-flex size-14 items-center justify-center rounded-full bg-warn-soft text-warn-ink"><TriangleAlert className="size-7" aria-hidden /></span>
     {heading('Your card wasn’t sent')}
-    <p className="m-0 max-w-md text-sm [overflow-wrap:anywhere] text-ink-2">We couldn’t email {sent.email}, so nobody can open your card. Check the address, use a different one, or try again tomorrow.</p>
-    <p className="m-0 text-[13px] text-ink-3">We’ve also emailed you about this, so you’ll know if anyone else tries.</p>
+    <p className="m-0 max-w-md text-sm [overflow-wrap:anywhere] text-ink-2">We couldn’t email {sent.email}, so nobody can open this link. Check the address, use a different one, or try again tomorrow.</p>
+    {stillWorks}
+    {recorded}
   </div>, <><Button to="/access?tab=granted">See your shared links</Button>
     <Button variant="primary" onClick={startAgain}>Try another address</Button></>)
 
-  if (step === 'done' && sent) return frame('done', <div className="flex flex-col items-center gap-3 py-4 text-center">
-    <span className="inline-flex size-14 items-center justify-center rounded-full bg-success-soft text-success-ink"><CircleCheck className="size-7" aria-hidden /></span>
-    {sent.replayed ? <>{heading('Your card was already sent')}
-      <p className="m-0 max-w-md text-sm text-ink-2">We’d already sent this link to {sent.email}. Nothing new was sent. It works until {formatDateTime(sent.share.expiresAt)}, or until you end it.</p></>
-      : <>{heading('Your card link is on its way')}
-      <p className="m-0 max-w-md text-sm text-ink-2">Your card link is on its way to {sent.email}. It works until {formatDateTime(sent.share.expiresAt)}, or until you end it. You’ll be told each time it’s opened.</p></>}
-    {sent.replacedId && <p className="m-0 text-[13px] text-ink-3">The link you sent to this address before has ended.</p>}
-    {(sent.delivery === 'not_sent' || sent.delivery === 'failed') && <p className="m-0 text-[13px] text-warn-ink">We aren’t sure the email arrived. You can end this link and send a new one tomorrow.</p>}
-    <p className="m-0 text-[13px] text-ink-3">We’ve also emailed you to say a card link was sent, so you’ll know if anyone else sends one.</p>
-    <p className="m-0 text-[13px] text-ink-3">Reference {sent.share.reference}. They see it in the email too.</p>
-  </div>, <><Button onClick={startAgain}>Send to someone else</Button>
-    <Button to="/access?tab=granted" variant="primary">See your shared links</Button></>)
+  if (step === 'done' && sent) {
+    // A send already made can have ended since, and whether an email arrived can be unknown still.
+    const over = !cardShareLive(sent.share), unknown = !over && sent.delivery !== 'sent'
+    const works = `It works until ${formatDateTime(sent.share.expiresAt)}, or until you end it.`
+    return frame('done', <div className="flex flex-col items-center gap-3 py-4 text-center">
+      {unknown ? <span className="inline-flex size-14 items-center justify-center rounded-full bg-warn-soft text-warn-ink"><TriangleAlert className="size-7" aria-hidden /></span>
+        : <span className="inline-flex size-14 items-center justify-center rounded-full bg-success-soft text-success-ink"><CircleCheck className="size-7" aria-hidden /></span>}
+      {unknown ? heading('We don’t know yet if the email arrived') : heading(sent.replayed ? 'Your card was already sent' : 'Your card link is on its way')}
+      <p className="m-0 max-w-md text-sm [overflow-wrap:anywhere] text-ink-2">{unknown ? `We tried to send your card link to ${sent.email}. ${works} You’ll be told each time it’s opened.`
+        : over ? `We’d already sent this link to ${sent.email}, and it has ended since. Nothing new was sent.`
+        : sent.replayed ? `We’d already sent this link to ${sent.email}. Nothing new was sent. ${works}`
+        : `Your card link is on its way to ${sent.email}. ${works} You’ll be told each time it’s opened.`}</p>
+      {sent.replacedId && <p className="m-0 text-[13px] text-ink-3">The link you sent to this address before has ended.</p>}
+      {unknown && stillWorks}
+      {recorded}
+      <p className="m-0 text-[13px] text-ink-3">Reference {sent.share.reference}. They see it in the email too.</p>
+    </div>, <><Button onClick={startAgain}>Send to someone else</Button>
+      <Button to="/access?tab=granted" variant="primary">See your shared links</Button></>)
+  }
 
   return frame('lost', null, <Button onClick={startAgain}>Start again</Button>)
 }

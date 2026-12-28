@@ -6,7 +6,7 @@ export const CSRF = 'mock-csrf'
 const options = { facility: 'blue', cardShares: false }
 /**
  * `facility`: 'blue' (Demo Hospital, blue EHR), 'classic', or 'outreach' (a fictional outreach group, open sign-up on
- * outreach.). `cardShares`: serve the card link routes (step 8, hid-system 0118), off unless asked for
+ * outreach.). `cardShares`: serve the card link routes (step 8, hid-system 0182), off unless asked for
  * (MOCK_CARD_SHARES=1, or ?cardShares=1 in the preview), as the backend is.
  */
 export function configure(next) { Object.assign(options, next) }
@@ -1453,9 +1453,10 @@ function labRoute(method, path, { body } = {}) {
 }
 
 // ------------------------------------------------------------ card links --
-// Step 8 (hid-system 0118, proposed; switched off until legal signs off): only with `cardShares` on. Fictional data. Any
-// six digits open the card except 000000, which is refused as a wrong code. Links sent here live in memory only. An address
-// starting `blocked@` is never emailed: its link is recorded already ended (`not_sent`), as the backend does.
+// Step 8 (hid-system 0182, proposed): only with `cardShares` on. Fictional data. Any six digits open the card except
+// 000000, which is refused as a wrong code. Links sent here live in memory only. An address starting `blocked@` is never
+// emailed: its link is recorded already ended (`not_sent`), as the backend does. For one starting `pending@` it isn't known
+// whether the email arrived. Neither ends an earlier link to the same address.
 const cardShares = []
 const CARD_VIEW = {
   viewId: 'view-demo', card: { fullName: 'Adaeze Okafor', healthId: 'HID-ADA2345', ninVerified: true },
@@ -1472,9 +1473,9 @@ function cardShareRoute(method, path, request) {
   }
   if (path === '/identity/me/card-shares' && method === 'POST') {
     const email = typeof body.email === 'string' ? body.email.trim() : 'dr.bello@example.test'
-    const blocked = /^blocked@/i.test(email)
+    const blocked = /^blocked@/i.test(email), pending = /^pending@/i.test(email)
     let replacedId = null
-    for (const old of blocked ? [] : cardShares) {
+    for (const old of blocked || pending ? [] : cardShares) {
       if (old.status === 'active' && old.recipientEmail?.toLowerCase() === email.toLowerCase()) {
         Object.assign(old, { status: 'ended', endedAt: iso(), endedReason: 'replaced', recipientEmail: null, label: null }); replacedId = old.id
       }
@@ -1482,7 +1483,7 @@ function cardShareRoute(method, path, request) {
     const duration = body.duration === '7d' ? '7d' : '24h'
     const share = { id: `cs-${cardShares.length + 1}`, reference: `K7P${cardShares.length + 2}-QX9M`, recipientEmail: email, label: body.label ?? null,
       recipientHint: cardHint(email), scope: body.scope === 'card' ? 'card' : 'card_and_records', duration, createdAt: iso(),
-      expiresAt: iso(duration === '7d' ? 7 * DAY : DAY), status: 'active', endedAt: null, endedReason: null, lockedUntil: null, delivery: 'sent',
+      expiresAt: iso(duration === '7d' ? 7 * DAY : DAY), status: 'active', endedAt: null, endedReason: null, lockedUntil: null, delivery: pending ? 'pending' : 'sent',
       openCount: 0, lastOpenedAt: null,
       ...(blocked ? { recipientEmail: null, label: null, status: 'ended', endedAt: iso(), endedReason: 'not_sent', delivery: 'not_sent' } : {}) }
     cardShares.unshift(share)
@@ -1503,8 +1504,9 @@ function cardShareRoute(method, path, request) {
   }
   if (path === '/card-share/view') return [200, { ...CARD_VIEW, expiresAt: iso(DAY), viewExpiresAt: iso(30 * MIN) }]
   if (path === '/card-share/records') {
-    return [200, { encounters: patient.records.encounters, notes: patient.records.notes, importedRecords: [], importedHealthProfile: null,
-      // ehr-api's names: medications and notes (hid-system 0118 card-share-records.service.ts).
+    return [200, { encounters: patient.records.encounters, encountersMore: false, notes: patient.records.notes, notesMore: false,
+      importedRecords: [], importedRecordsMore: false, importedHealthProfile: null,
+      // ehr-api's names: medications and notes (hid-system 0182 card-share-records.service.ts).
       healthProfile: { bloodGroup: patient.healthProfile.bloodGroup, genotype: patient.healthProfile.genotype, allergies: patient.healthProfile.allergies,
         chronicConditions: patient.healthProfile.chronicConditions, medications: patient.healthProfile.currentMedications, notes: patient.healthProfile.medicalNotes },
       patientEntries: [], patientEntriesMore: false, diagnoses: [], prescriptions: [], labRequests: [],

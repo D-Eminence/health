@@ -483,7 +483,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       })
 
       // Attach transport hints the retry loop needs without widening HidApiError.
-      // The header first; without one, the problem's own `retryAfterSeconds` member (hid-system 0118 card links name
+      // The header first; without one, the problem's own `retryAfterSeconds` member (hid-system 0182 card links name
       // their waits only there): a whole number of seconds, at most a day, or nothing.
       retryAfterByError.set(error, parseRetryAfter(response.headers.get('Retry-After')) ?? bodyRetryAfterSeconds(payload))
 

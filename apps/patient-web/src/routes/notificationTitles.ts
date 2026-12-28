@@ -38,7 +38,7 @@ export const NOTIFICATION_SUBJECTS: Readonly<Record<string, string>> = {
   'share-invitation': 'Invitation to share',
   // hid-1.0 parity B5 (hid-system 0096): the patient's own account deletion.
   'account-deletion': 'Account',
-  // Step 8 (hid-system 0118): the card the patient sent by email.
+  // Step 8 (hid-system 0182): the card the patient sent by email.
   'card-share': 'Shared card',
   // hid-system APPT-1 (0156): an appointment booked, moved, cancelled, or the reminder.
   appointment: 'Appointment',
@@ -107,7 +107,7 @@ export function notificationTitle(item: PatientNotification): string {
   if (item.notificationCode === 'RECORDS_OPENED') {
     return `${metadataName(item.metadata, 'facilityName') ?? 'A healthcare facility'} opened your health records`
   }
-  // Step 8 (hid-system 0118): the card sent by email was opened, or locked by wrong codes, or ended by them. Each names
+  // Step 8 (hid-system 0182): the card sent by email was opened, or locked by wrong codes, or ended by them. Each names
   // the masked address it was sent to (metadata recipientHint), never more, and says "someone": whoever has the link
   // can ask for a code (critique fix 10).
   const cardHint = metadataName(item.metadata, 'recipientHint')
@@ -117,7 +117,7 @@ export function notificationTitle(item: PatientNotification): string {
   if (item.notificationCode === 'SHARED_CARD_LOCKED') {
     return `Too many wrong codes were entered for your card link${cardHint ? ` to ${cardHint}` : ''}. It’s paused for an hour.`
   }
-  // The backend's codes (INTERFACE_CONTRACT §33): SHARED_CARD_ENDED, whose reason is too_many_wrong_codes when the second
+  // The backend's codes (INTERFACE_CONTRACT §59): SHARED_CARD_ENDED, whose reason is too_many_wrong_codes when the second
   // lock ended it, and SHARED_CARD_STOPPED when the address asked us to stop card emails.
   if (item.notificationCode === 'SHARED_CARD_ENDED') {
     return item.metadata?.reason === 'too_many_wrong_codes'

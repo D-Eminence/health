@@ -1,6 +1,6 @@
-import { formatDate } from '@hid/ui/display'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Clock, Eye, FileText, Lock, Mail, NotebookPen, Stethoscope, UserRound } from 'lucide-react'
+import { formatDate, formatDateTime, formatTimeOrDateTime } from '@hid/ui/display'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Clock, Eye, FileText, Lock, Mail, NotebookPen, Stethoscope, Timer, UserRound } from 'lucide-react'
 import { isHidApiError } from '@hid/http'
 import { Alert, Button, Card, CardHeader, cx, type Icon } from '../kasuwa/ui'
 import { CodeBoxes, codeComplete } from '../CodeBoxes'
@@ -9,12 +9,13 @@ import { useDocumentTitle } from '../authSteps'
 import { cardSharesEnabled } from '../cardSharesFlag'
 import { browserCardReceiverApi, type CardReceiverApi } from '../cardReceiverApi'
 import {
-  cardShareScopeLabel, isCardToken, isStopToken, receiverProblem, useCardSharesServed, viewEndingOf,
-  type CardRecords, type CardView, type ViewEnding,
+  cardShareScopeLabel, isCardToken, isStopToken, receiverProblem, saysCodeStopped, saysViewEnded, saysViewGone, useCardSharesServed,
+  type CardRecords, type CardShareScope, type CardView, type ViewEnding,
 } from '../cardShares'
 import { ImportedHistory } from '../ImportedHistory'
 import { IMPORTED_HEALTH_FIELDS } from '../importedRecords'
 import { HEALTH_FIELDS } from '../profileParity'
+import { PATIENT_ENTRY_KIND_LABELS } from '../patientEntries'
 import { visitClassLabel, visitStatusLabel } from '../plainLabels'
 import { Face, SharedCardPage, SharedCardPreview, useCardOf } from './SharedCard'
 import { useCardShareList } from './SharedCardLinks'
@@ -22,13 +23,14 @@ import { LoadProblem } from './profileParts'
 import { foundTarget, useRetryOnce } from './actionFocus'
 import { ItemName } from '../ItemName'
 import { useSession } from '../session'
+import type { PatientRecords } from '../api'
 import { usePatientResource } from './usePatientResource'
 import { useProfileSources } from './profileSources'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import logoSrc from '../../../public-web/public/brand/logo.png'
 
 /**
- * The page a card link opens (step 8, hid-system 0118; BACKEND-NEEDS.md §2): /card#<token>. Off (the build's switch, or
+ * The page a card link opens (step 8, hid-system 0182; BACKEND-NEEDS.md §2): /card#<token>. Off (the build's switch, or
  * the backend answering availability 404) it is today's dormant page, and nothing more is sent.
  *
  * On, the owner's answers of 4 Nov 2026 and the critique's fixes:
@@ -38,22 +40,30 @@ import logoSrc from '../../../public-web/public/brand/logo.png'
  *   nothing);
  * - the Turnstile check is on the start step only, and gone once used (fix 5);
  * - a reload needs the link and a new code: there is no resume of an earlier view (owner answer 12);
- * - every read after the code names its view (X-Card-View), and 409 CARD_SHARE_VIEW_CHANGED clears the screen (fix 1);
- * - while shown, the view is checked every 30 seconds, and the screen clears as soon as the link has ended (fix 4);
+ * - every read after the code names its view (X-Card-View), so two cards in one browser never mix (fix 1);
+ * - while shown, the view is checked every 30 seconds, and the screen clears as soon as it is over (fix 4), or when its
+ *   30 minutes are up, with no answer needed;
  * - after 5 minutes without a touch, key or scroll, the card is covered (and taken off the page) until asked for (fix 3);
  * - leaving the page clears it, so the back-forward cache cannot show it again (fix 3);
  * - nothing is kept in browser storage, and no answer signs anyone in or out (its own client: cardReceiverApi.ts).
  */
 const IDLE_MS = 5 * 60_000
 const CHECK_MS = 30_000
+/** How long the backend keeps a view open: what the page goes by where this device's clock can't be right. */
+const VIEW_MS = 30 * 60_000
+const loadAgain = () => window.location.reload()
 
 type Phase =
   | { at: 'checking' } | { at: 'dormant' } | { at: 'unreachable' } | { at: 'no-link' } | { at: 'bad-link' }
   | { at: 'start' } | { at: 'code'; sentTo: string; resendAfterSeconds: number }
   | { at: 'card'; view: CardView } | { at: 'over'; why: ViewEnding | 'closed' }
 
-/** The link's token, read once from after # and taken out of the address bar (and so out of history and any Referer). */
-function useLinkToken(): string | null | undefined {
+/**
+ * The link's token, read once from after # and taken out of the address bar (and so out of history and any Referer).
+ * Following a link again in the same tab only changes what is after #, which loads nothing by itself: the page is then
+ * loaded again to read it.
+ */
+function useLinkToken(reload: () => void = loadAgain): string | null | undefined {
   const [token, setToken] = useState<string | null | undefined>(undefined)
   useLayoutEffect(() => {
     const hash = window.location.hash.replace(/^#/, '')
@@ -61,6 +71,11 @@ function useLinkToken(): string | null | undefined {
     // Under StrictMode the effect runs twice; the second finds the address already clean and keeps what the first read.
     setToken(previous => previous !== undefined ? previous : hash || null)
   }, [])
+  useEffect(() => {
+    const changed = () => { if (window.location.hash.length > 1) reload() }
+    window.addEventListener('hashchange', changed)
+    return () => window.removeEventListener('hashchange', changed)
+  }, [reload])
   return token
 }
 
@@ -89,15 +104,18 @@ function Panel({ heading, headingRef, children }: { heading: string; headingRef:
 
 const PRIVACY = <a href="/card/privacy" className="text-[13px] font-semibold text-brand-ink">How we use your email address</a>
 
-export function CardReceiverPage({ api }: { api?: CardReceiverApi }) {
+/** `api` and `reload` are given by tests. */
+interface LinkPageProps { api?: CardReceiverApi; reload?: () => void }
+
+export function CardReceiverPage(props: LinkPageProps) {
   if (!cardSharesEnabled()) return <SharedCardPage />
-  return <Receiver api={api} />
+  return <Receiver {...props} />
 }
 
-function Receiver({ api: given }: { api?: CardReceiverApi }) {
+function Receiver({ api: given, reload }: LinkPageProps) {
   useDocumentTitle('Shared Health ID card · Health ID')
   const api = useMemo(() => given ?? browserCardReceiverApi(), [given])
-  const token = useLinkToken()
+  const token = useLinkToken(reload)
   const [phase, setPhase] = useState<Phase>({ at: 'checking' })
   const [attempt, setAttempt] = useState(0)
   const heading = useHeadingFocus(phase.at)
@@ -139,8 +157,7 @@ function Receiver({ api: given }: { api?: CardReceiverApi }) {
 function Ended({ why, headingRef }: { why: ViewEnding | 'closed'; headingRef: React.Ref<HTMLHeadingElement> }) {
   const [title, body] = why === 'link-ended' ? ['This card is no longer shared', 'The person who shared it ended the link, or it has expired.']
     : why === 'closed' ? ['You closed the card', 'To open it again, use the link in your email. We’ll send a new code.']
-    : why === 'view-changed' ? ['Another card was opened in this browser', 'To see this card again, open its link in your email again. We’ll send a new code.']
-    : ['Your view has ended', 'Open the link in your email again to get a new code.']
+    : ['This card has closed', 'If it’s still shared with you, open the link in your email again and we’ll send a new code.']
   return <Panel heading={title} headingRef={headingRef}><p className="m-0 text-sm text-ink-2">{body}</p></Panel>
 }
 
@@ -185,8 +202,8 @@ function StartStep({ api, token, headingRef, onSent }: { api: CardReceiverApi; t
       <Button type="submit" variant="primary" icon={Mail} loading={busy} disabled={busy || !check}>{busy ? 'Sending…' : 'Email me a code'}</Button>
     </form>}
     {SMALL_PRINT}
-    {/* Stopping needs the stop link in the email: this page holds only the card's token, which cannot stop anything. */}
-    <p className="m-0 text-[13px] text-ink-3">Don’t want these emails? Use the Stop these emails link at the bottom of the email.</p>
+    {/* Stopping needs the stop address in the email: this page holds only the card's token, which cannot stop anything. */}
+    <p className="m-0 text-[13px] text-ink-3">Don’t want these emails? In the email, open the address after “To stop getting these emails, go to”.</p>
     {PRIVACY}
   </Panel>
 }
@@ -219,7 +236,7 @@ function CodeStep({ api, token, sentTo, resendAfterSeconds, headingRef, onOpened
       if (controller.current?.signal.aborted) return
       if (isHidApiError(error) && error.code === 'CARD_SHARE_ENDED') { onEnded(); return }
       // A code that stopped working can be replaced at once: a new code is asked for with a new security check.
-      if (isHidApiError(error) && error.code === 'CARD_SHARE_CODE_EXPIRED') setCanResend(true)
+      if (saysCodeStopped(error)) setCanResend(true)
       setProblem(receiverProblem(error, 'verify'))
       setCode('')
       setBusy(false)
@@ -270,26 +287,35 @@ function OpenCard({ api, view: opened, onEnd }: { api: CardReceiverApi; view: Ca
     return () => { aborts.current.abort() }
   }, [])
 
-  const failed = useCallback((error: unknown) => {
-    const ending = viewEndingOf(error)
-    if (ending) finish(ending)
-    return ending !== null
-  }, [finish])
-
   useEffect(() => {
     const signal = aborts.current.signal
     api.records(viewId, signal).then(read => { if (!signal.aborted) setRecords(read) },
-      (error: unknown) => { if (!signal.aborted && !failed(error)) setRecordsFailed(true) })
-  }, [api, viewId, failed])
+      (error: unknown) => { if (signal.aborted) return; if (saysViewEnded(error)) finish('view-ended'); else setRecordsFailed(true) })
+  }, [api, viewId, finish])
 
   // Checked every 30 seconds while on screen, covered or not: an ending clears the page.
   useEffect(() => {
     const timer = setInterval(() => {
       const signal = aborts.current.signal
-      api.view(viewId, signal).then(next => { if (!signal.aborted) setView(next) }, (error: unknown) => { if (!signal.aborted) failed(error) })
+      api.view(viewId, signal).then(next => { if (!signal.aborted) setView(next) },
+        (error: unknown) => { if (!signal.aborted && saysViewGone(error)) finish('view-ended') })
     }, CHECK_MS)
     return () => clearInterval(timer)
-  }, [api, viewId, failed])
+  }, [api, viewId, finish])
+
+  // Its time is up at viewExpiresAt, whether or not the backend can be asked: the page is cleared, covered or not. By this
+  // device's clock, but never longer than a view lasts, which also serves a clock that makes no sense of the time given.
+  // Asked again when the page comes back into view, as a timer waits while a phone or laptop sleeps.
+  const [closesAt] = useState(() => {
+    const left = Date.parse(opened.viewExpiresAt) - Date.now()
+    return Date.now() + (left > 0 ? Math.min(left, VIEW_MS) : VIEW_MS)
+  })
+  useEffect(() => {
+    const check = () => { if (Date.now() >= closesAt) finish('view-ended') }
+    const timer = setTimeout(() => finish('view-ended'), Math.max(0, closesAt - Date.now()))
+    document.addEventListener('visibilitychange', check)
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', check) }
+  }, [closesAt, finish])
 
   // Covered after 5 minutes with no touch, key, pointer or scroll.
   useEffect(() => {
@@ -334,9 +360,10 @@ const IMPORTED_LABELS: Readonly<Record<(typeof IMPORTED_HEALTH_FIELDS)[number], 
   blood_group: 'Blood group', genotype: 'Genotype', allergies: 'Allergies', current_medications: 'Current medications',
   chronic_conditions: 'Long-term conditions', medical_notes: 'Medical notes',
 }
-const ENTRY_KINDS: Readonly<Record<string, string>> = {
-  visit: 'Visit', test: 'Test result', medicine: 'Medicine', diagnosis: 'Diagnosis', vaccination: 'Vaccination', other: 'Other',
-}
+/** After allergies that weren't stated, so nobody treating the patient from this page takes it for none (clinical wording, approved). */
+const NOT_NONE = 'This does not mean there are none.'
+/** Under a list the backend cut at its newest 50. */
+const NEWEST_ONLY = 'Only the newest 50 are shown.'
 
 function Section({ title, icon, children }: { title: string; icon: Icon; children: ReactNode }) {
   return <Card><CardHeader as="h2" title={title} icon={icon} iconTone="brand" />{children}</Card>
@@ -344,14 +371,38 @@ function Section({ title, icon, children }: { title: string; icon: Icon; childre
 const None = ({ children }: { children: ReactNode }) => <p className="m-0 px-5 pb-4 text-[13px] text-ink-3">{children}</p>
 
 /**
- * What the person sees with a right code, also the patient's own preview of it (SharedCard.tsx): the card face, who
- * shared it and until when, then (for a card-and-records link) each section, with a plain line where one is empty. The
- * footer names the address it was sent to, so a printout or screenshot says whose view it was. No photo: the backend
- * shares none (review F5), so the face shows initials, here and in the patient's preview alike.
+ * Blood group, genotype and allergies in full, under the card, as the patient wrote them: the card itself has room for the
+ * first allergy only, and someone may treat the patient from this page. That none was stated is said only from a read that
+ * worked, and from what was written (the card leaves out "No known allergies").
+ */
+function CardFacts({ records }: { records: CardRecords }) {
+  const heading = useId()
+  const health = records.healthProfile
+  const missing = (field: keyof NonNullable<CardRecords['healthProfile']>) => records.healthProfileAbsent.includes(field) ? 'Not available' : 'Not stated'
+  const allergies = health?.allergies ?? (records.healthProfileAbsent.includes('allergies') ? 'Not available' : null)
+  const row = (label: string, value: string) => <div className="px-4 py-2.5"><dt className="text-[13px] text-ink-3">{label}</dt>
+    <dd className="m-0 text-sm font-medium whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{value}</dd></div>
+  return <section aria-labelledby={heading} className="overflow-hidden rounded-2xl bg-surface ring-1 ring-line">
+    <h2 id={heading} className="sr-only">Blood group, genotype and allergies</h2>
+    <dl className="m-0 divide-y divide-line">
+      {row('Blood group', health?.bloodGroup ?? missing('bloodGroup'))}
+      {row('Genotype', health?.genotype ?? missing('genotype'))}
+      {allergies !== null && row('Allergies', allergies)}
+    </dl>
+    {allergies === null && <p className="m-0 border-t border-line px-4 py-2.5 text-sm font-medium text-ink">Allergies: not stated. {NOT_NONE}</p>}
+    <p className="m-0 border-t border-line px-4 py-2.5 text-[13px] text-ink-2">Blood group, genotype and allergies were entered by the patient and have not been checked.</p>
+  </section>
+}
+
+/**
+ * What the person sees with a right code, also the patient's own preview of it (SharedCard.tsx): the card face, the
+ * health facts on it in full, who shared it and until when, then (for a card-and-records link) each section, with a plain
+ * line where one is empty. The footer names the address it was sent to, so a printout or screenshot says whose view it was.
+ * No photo: the backend shares none (review F5), so the face shows initials, here and in the patient's preview alike.
  */
 export function CardShareView({ view, records, recordsFailed = false, recordsProblem, headingRef, banner, footer }: {
   view: CardView; records: CardRecords | null; recordsFailed?: boolean
-  /** The patient's preview: their records could not be read, said with its own Try again. */
+  /** The patient's preview: what it needs could not be read, said with its own Try again. */
   recordsProblem?: ReactNode
   headingRef?: React.Ref<HTMLHeadingElement>; banner?: ReactNode; footer?: ReactNode
 }) {
@@ -360,7 +411,7 @@ export function CardShareView({ view, records, recordsFailed = false, recordsPro
   const withRecords = view.scope === 'card_and_records'
   const facts: Array<[string, string, Icon]> = [
     ['Shared by', first, UserRound], ['Access', 'Read only', Lock], ['Shows', cardShareScopeLabel(view.scope), Eye],
-    ['Until', formatDate(view.expiresAt), Clock], ['Each open', `${first} is told`, Mail],
+    ['Until', formatDateTime(view.expiresAt), Clock], ['This page closes', formatTimeOrDateTime(view.viewExpiresAt), Timer], ['Each open', `${first} is told`, Mail],
   ]
   return <div className="min-h-svh bg-canvas">
     <header className="border-b border-line bg-surface">
@@ -374,7 +425,11 @@ export function CardShareView({ view, records, recordsFailed = false, recordsPro
       <div className="mx-auto flex w-full max-w-[480px] min-w-0 flex-col gap-4 lg:max-w-none">
         <h1 ref={headingRef} tabIndex={-1} className="m-0 text-title-2 text-ink outline-none">{view.card.fullName}’s Health ID card</h1>
         <Face card={{ name: view.card.fullName, hid: view.card.healthId, verified: view.card.ninVerified, bloodGroup: health?.bloodGroup ?? null,
-          genotype: health?.genotype ?? null, allergies: health?.allergies ?? null, photoUrl: null }} />
+          genotype: health?.genotype ?? null, allergies: health?.allergies ?? null, photoUrl: null }} factsUnavailable={recordsFailed || recordsProblem !== undefined} />
+        {recordsProblem !== undefined ? withRecords ? null : recordsProblem
+          : recordsFailed ? <Alert intent="error" size="sm">We couldn’t load blood group, genotype and allergies. Close the card and open the link again.</Alert>
+          : records ? <CardFacts records={records} />
+          : <p role="status" className="m-0 text-sm text-ink-3">Loading blood group, genotype and allergies…</p>}
         <dl className="m-0 grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-line ring-1 ring-line [&>div:last-child:nth-child(odd)]:col-span-2">
           {facts.map(([label, value, I]) => <div key={label} className="bg-surface px-4 py-3">
             <dt className="flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-ink-3 uppercase"><I className="size-3.5" aria-hidden />{label}</dt>
@@ -385,7 +440,8 @@ export function CardShareView({ view, records, recordsFailed = false, recordsPro
         {withRecords && (recordsProblem ? recordsProblem
           : recordsFailed ? <Alert intent="error" size="sm">We couldn’t load the records. Close the card and open the link again.</Alert>
           : !records ? <p role="status" className="m-0 text-sm text-ink-3">Loading records…</p>
-          : <CardRecordSections records={records} />)}
+          : <><p className="m-0 text-sm text-ink-2">Diagnoses, prescriptions, lab results and vital signs kept by hospitals are not shown here.</p>
+            <CardRecordSections records={records} /></>)}
         <p className="m-0 flex gap-1.5 text-[12px] text-ink-3"><Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           <span>Read only. Opened from an email sent to {view.recipientHint}. {first} can see each time this page is opened.</span></p>
         {footer && <div className="flex flex-col gap-2 sm:flex-row sm:items-center">{footer}
@@ -401,19 +457,25 @@ function CardRecordSections({ records }: { records: CardRecords }) {
   return <>
     <Section title="Visits" icon={Stethoscope}>{records.encounters.length === 0 ? <None>No visits yet.</None>
       : <ul className="m-0 list-none divide-y divide-line p-0">{records.encounters.map(visit => <li key={visit.id} className="px-5 py-3">
-        <p className="m-0 text-sm font-medium text-ink">{visitClassLabel(visit.encounterType)}</p>
-        <p className="m-0 text-[13px] text-ink-3">{[visitStatusLabel(visit.status), formatDate(visit.startedAt)].filter(Boolean).join(' · ')}</p></li>)}</ul>}</Section>
+        {/* Where a hospital's scanned papers are kept, listed among the visits but not one: the day they were added, no status. */}
+        <p className="m-0 text-sm font-medium text-ink">{visit.importedPaperRecords === true ? 'Imported paper records' : visitClassLabel(visit.encounterType)}</p>
+        <p className="m-0 text-[13px] text-ink-3">{visit.importedPaperRecords === true ? `Added ${formatDate(visit.startedAt)}`
+          : [visitStatusLabel(visit.status), formatDate(visit.startedAt)].filter(Boolean).join(' · ')}</p></li>)}</ul>}
+      {records.encountersMore && <None>{NEWEST_ONLY}</None>}</Section>
     <Section title="Clinical notes" icon={NotebookPen}>{records.notes.length === 0 ? <None>No signed notes yet.</None>
       : <ul className="m-0 list-none divide-y divide-line p-0">{records.notes.map(note => <li key={note.id} className="px-5 py-3">
         <p className="m-0 text-sm font-medium text-ink">{note.title || 'Note'}</p>
         <p className="m-0 text-[13px] text-ink-3">{formatDate(note.signedAt)}</p>
-        <p className="m-0 mt-1 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere] text-ink-2">{note.content}</p></li>)}</ul>}</Section>
-    {records.importedRecords.length > 0 && <Card className="p-5"><ImportedHistory records={records.importedRecords} limit={records.limit} /></Card>}
-    <Section title="Health information they entered" icon={UserRound}>{!health ? <None>They haven’t entered any.</None>
+        <p className="m-0 mt-1 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere] text-ink-2">{note.content}</p></li>)}</ul>}
+      {records.notesMore && <None>{NEWEST_ONLY}</None>}</Section>
+    {records.importedRecordsUnread && <Alert intent="error" size="sm">We couldn’t show older records.</Alert>}
+    {records.importedRecords.length > 0 && <Card className="p-5"><ImportedHistory records={records.importedRecords} limit={records.limit} />
+      {records.importedRecordsMore && <p className="m-0 mt-2 text-[13px] text-ink-3">{NEWEST_ONLY}</p>}</Card>}
+    <Section title="Health information they entered" icon={UserRound}>{!health && records.healthProfileAbsent.length === 0 ? <None>They haven’t entered any.</None>
       : <dl className="m-0 divide-y divide-line px-5 pb-2">{HEALTH_FIELDS.map(field => <div key={field} className="py-2.5">
         <dt className="text-[13px] text-ink-3">{HEALTH_LABELS[field]}</dt>
-        <dd className="m-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{health[field]
-          ?? (records.healthProfileAbsent.includes(field) ? 'Not available' : 'Not stated')}</dd></div>)}</dl>}</Section>
+        <dd className="m-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{health?.[field]
+          ?? (records.healthProfileAbsent.includes(field) ? 'Not available' : field === 'allergies' ? `Not stated. ${NOT_NONE}` : 'Not stated')}</dd></div>)}</dl>}</Section>
     {imported && <Section title="From their old Health ID account" icon={FileText}>
       <dl className="m-0 divide-y divide-line px-5 pb-2">{IMPORTED_HEALTH_FIELDS.filter(field => imported.content[field]).map(field => <div key={field} className="py-2.5">
         <dt className="text-[13px] text-ink-3">{IMPORTED_LABELS[field]}</dt>
@@ -423,12 +485,12 @@ function CardRecordSections({ records }: { records: CardRecords }) {
       {records.patientEntries.length === 0 ? <None>They haven’t added any.</None>
         : <ul className="m-0 list-none divide-y divide-line p-0">{records.patientEntries.map(entry => <li key={entry.id} className="px-5 py-3">
           <p className="m-0 text-sm font-medium [overflow-wrap:anywhere] text-ink">{entry.title}</p>
-          <p className="m-0 text-[13px] text-ink-3">{[ENTRY_KINDS[entry.kind] ?? 'Other', entry.facilityName, formatDate(entry.occurredOn)].filter(Boolean).join(' · ')}</p>
+          <p className="m-0 text-[13px] text-ink-3">{[PATIENT_ENTRY_KIND_LABELS[entry.kind], entry.facilityName, formatDate(entry.occurredOn)].filter(Boolean).join(' · ')}</p>
           {entry.notes && <p className="m-0 mt-1 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere] text-ink-2">{entry.notes}</p>}
           {entry.documents.length > 0 && <ul className="m-0 mt-1 list-none p-0">{entry.documents.map(document => <li key={document.id}
             className="text-[13px] [overflow-wrap:anywhere] text-ink-3">{document.fileName}</li>)}</ul>}
         </li>)}</ul>}
-      {records.patientEntriesMore && <None>Only the newest 50 are shown.</None>}
+      {records.patientEntriesMore && <None>{NEWEST_ONLY}</None>}
     </Section>
   </>
 }
@@ -465,8 +527,8 @@ function StopForm({ api, stopToken, headingRef }: { api: CardReceiverApi; stopTo
   }
 
   if (done) return <Panel heading="We’ve stopped these emails" headingRef={doneHeading}>
-    <p className="m-0 text-sm text-ink-2">We won’t send Health ID card links or codes to this address again, and any card link sent to it has ended.
-      To undo this, email support@healthidentitydirectory.com.</p></Panel>
+    <p className="m-0 text-sm text-ink-2">We won’t send Health ID card links or codes to this address again, and any card link sent to it has ended.</p>
+    <p className="m-0 text-sm text-ink-2">To get them again, email support@healthidentitydirectory.com from this address and give the reference from one of the emails.</p></Panel>
 
   return <Panel heading="Stop these emails" headingRef={headingRef}>
     <p className="m-0 text-sm text-ink-2">If you didn’t expect a Health ID card, or don’t want these emails, you can stop them here.</p>
@@ -480,15 +542,15 @@ function StopForm({ api, stopToken, headingRef }: { api: CardReceiverApi; stopTo
 }
 
 /** /card/stop#<stopToken>: the "Stop these emails" link in the card emails. Dormant while switched off. */
-export function CardStopPage({ api }: { api?: CardReceiverApi }) {
+export function CardStopPage(props: LinkPageProps) {
   if (!cardSharesEnabled()) return <SharedCardPage />
-  return <StopPage api={api} />
+  return <StopPage {...props} />
 }
 
-function StopPage({ api: given }: { api?: CardReceiverApi }) {
+function StopPage({ api: given, reload }: LinkPageProps) {
   useDocumentTitle('Stop these emails · Health ID')
   const api = useMemo(() => given ?? browserCardReceiverApi(), [given])
-  const token = useLinkToken()
+  const token = useLinkToken(reload)
   const [phase, setPhase] = useState<'checking' | 'dormant' | 'unreachable' | 'bad-link' | 'form'>('checking')
   const heading = useHeadingFocus(phase)
   useEffect(() => {
@@ -547,14 +609,15 @@ function PrivacyPage({ api: given }: { api?: CardReceiverApi }) {
     {part('What we keep, and for how long', <>
       <p>Your full address is kept encrypted while the link is open, and erased when the link ends.</p>
       <p>We keep a masked version (like a•••@gmail.com) and a scrambled form of the address for 12 months after the link ends, so the person who shared it can see where they sent it, and so we can stop misuse. Then we delete them.</p>
-      <p>Network details from when the card is opened are deleted after 30 days.</p>
+      <p>If you stop these emails, your address is kept in scrambled form for as long as the stop lasts.</p>
+      <p>Network details from when a code is asked for, and from when the card is opened, are deleted after 30 days.</p>
       <p>If the person who shared it deletes their Health ID account, what links them to your address is deleted too.</p></>)}
     {part('Who else handles it', <>
       <p>Amazon SES and Brevo send our emails. Link tracking is turned off in these emails.</p>
       <p>Cloudflare Turnstile checks that a real browser asks for a code.</p>
       <p>Sentry receives error reports from this page, without your address, the link or the code.</p></>)}
     {part('Your choices', <>
-      <p>Use the Stop these emails link at the bottom of any of these emails to stop all Health ID card emails to your address. Any card link sent to it ends, and the person who shared it is told.</p>
+      <p>To stop all Health ID card emails to your address, open the address after “To stop getting these emails, go to” in any of them. Any card link sent to it ends, and the person who shared it is told.</p>
       <p>To ask what we hold about you, to have it deleted, or to object, email support@healthidentitydirectory.com.</p></>)}
   </Card></Shell>
 }
@@ -574,7 +637,8 @@ function PreviewProblem({ error, retry, reload }: { error: string; retry: Return
 
 /**
  * /card/preview while card links are on: the patient sees what someone they send their card to sees, with their own card,
- * records and health information, as a card-and-records link shows them. Nothing is sent to anyone. It waits for the
+ * records and health information, as a card-and-records link shows them, or with ?show=card (the send flow's link while
+ * Card only is chosen) as a card-only link does. Nothing is sent to anyone. It waits for the
  * backend to answer the patient's list, as the send flow does: where card links are not served (404) there is nothing
  * to preview, and the page does what it does while they are off (SharedCardPreview).
  */
@@ -590,6 +654,7 @@ export function CardLinkPreview() {
 
 function LinkPreview() {
   const { api } = useSession()
+  const scope: CardShareScope = new URLSearchParams(useLocation().search).get('show') === 'card' ? 'card' : 'card_and_records'
   const sources = useProfileSources()
   const card = useCardOf(sources)
   const records = usePatientResource(api.records)
@@ -600,25 +665,28 @@ function LinkPreview() {
   // Not read yet is not "They haven't entered any": the records wait for it, and a failed read is said, as theirs is.
   const healthPending = health.data == null && health.loading
   const [now] = useState(() => Date.now())
-  const own = records.data && !records.error ? records.data : null
+  // A card alone needs none of the records: it neither waits for them nor says they couldn't be read.
+  const own = useMemo<Pick<PatientRecords, 'encounters' | 'notes' | 'limit'> & Partial<PatientRecords> | null>(() => scope === 'card'
+    ? { encounters: [], notes: [], limit: 50 } : records.data && !records.error ? records.data : null, [scope, records.data, records.error])
   const saved = health.data && !health.error ? health.data : null
   const cardRecords = useMemo<CardRecords | null>(() => own && !healthPending ? {
-    encounters: (own.encounters ?? []).filter(visit => visit.status === 'completed'),
-    notes: (own.notes ?? []).filter(note => note.status === 'signed' || note.status === 'amended'),
-    importedRecords: own.importedRecords ?? [], importedHealthProfile: own.importedHealthProfile ?? null, healthProfileAbsent: [],
+    encounters: (own.encounters ?? []).filter(visit => visit.status === 'completed'), encountersMore: own.truncated?.encounters === true,
+    notes: (own.notes ?? []).filter(note => note.status === 'signed' || note.status === 'amended'), notesMore: own.truncated?.notes === true,
+    importedRecords: own.importedRecords ?? [], importedRecordsMore: false, importedRecordsUnread: false,
+    importedHealthProfile: own.importedHealthProfile ?? null, healthProfileAbsent: [],
     healthProfile: saved ? Object.fromEntries(HEALTH_FIELDS.map(field => [field, saved[field] ?? null])) as unknown as CardRecords['healthProfile'] : null,
     patientEntries: (own.patientEntries ?? []).slice(0, 50), patientEntriesMore: (own.patientEntries ?? []).length > 50, limit: own.limit,
   } : null, [own, saved, healthPending])
   if (profile.error) return <PreviewProblem error={profile.error} retry={profileRetry} reload={profile.reload} />
   if (!card) return PREVIEW_LOADING
   const view: CardView = {
-    viewId: 'preview', scope: 'card_and_records', reference: '', recipientHint: 'the person you send it to',
+    viewId: 'preview', scope, reference: '', recipientHint: 'the person you send it to',
     card: { fullName: card.name, healthId: card.hid, ninVerified: card.verified },
     sharedBy: card.name.split(' ')[0] ?? card.name,
     expiresAt: new Date(now + 24 * 3600_000).toISOString(), viewExpiresAt: new Date(now + 30 * 60_000).toISOString(),
   }
   return <CardShareView view={view} records={cardRecords}
-    recordsProblem={records.error && !records.loading ? <LoadProblem what="your records" error={records.error} buttonRef={recordsRetry.button}
+    recordsProblem={scope === 'card_and_records' && records.error && !records.loading ? <LoadProblem what="your records" error={records.error} buttonRef={recordsRetry.button}
       onRetry={() => recordsRetry.retry(records.reload)} name={<ItemName>loading your records</ItemName>} />
       : health.error && !health.loading ? <LoadProblem what="your health information" error={health.error} buttonRef={healthRetry.button}
         onRetry={() => healthRetry.retry(health.reload)} name={<ItemName>loading your health information</ItemName>} /> : undefined}
