@@ -1,3 +1,4 @@
+import { isHidApiError } from '@hid/http'
 import { formatPhone } from '@hid/ui/display'
 import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
@@ -34,6 +35,9 @@ import {
 const LAB_WRITE_PERMISSIONS: ReadonlySet<string> = new Set(['lab.accession.create', 'lab.specimen.collect', 'lab.specimen.receive',
   'lab.specimen.reject', 'lab.execution.start', 'lab.execution.complete', 'lab.result.enter', 'lab.result.correct',
   'lab.result.revise-released', 'lab.result.verify', 'lab.result.release'])
+
+/** Lab's refusal of a self-check once the lab no longer works as a one-person lab (hid-system 0179). */
+const SECOND_CHECK_REQUIRED = 'LAB_RESULT_SECOND_CHECK_REQUIRED'
 
 /** No bill paid here yet. */
 const NONE_TAKEN: ReadonlyMap<string, TakenBill> = new Map()
@@ -129,7 +133,8 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
     signal => commerce.catalogueItems(facilityId, { kind: 'lab_test', q: test }, signal))
   const sampleGuess = catalogue.data?.items.find(entry => entry.name.toLowerCase() === test.toLowerCase())?.packSize ?? null
   const [notice, setNotice] = useState('')
-  const [waitingFor, setWaitingFor] = useState<number | null>(null)
+  // A step's answer waits for the record to be read again: after how many reads, and where focus then goes if it is lost.
+  const [waitingFor, setWaitingFor] = useState<{ readonly reads: number; readonly focus: readonly string[] } | null>(null)
   const [correcting, setCorrecting] = useState<string | null>(null)
   const focus = useFocusById()
   const { print, area } = usePrint()
@@ -138,16 +143,26 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
 
   // After a step, focus goes to the stage heading once the record has been read again, so it names the new stage.
   useLayoutEffect(() => {
-    if (waitingFor === null || record.reads <= waitingFor || record.loading) return
+    if (waitingFor === null || record.reads <= waitingFor.reads || record.loading) return
     setWaitingFor(null)
-    focus(['lab-label-print', 'lab-stage-title'], true)
+    focus(waitingFor.focus, true)
   }, [waitingFor, record.reads, record.loading, focus])
 
   function done(message: string) {
     setNotice(message)
-    setWaitingFor(record.reads)
+    setWaitingFor({ reads: record.reads, focus: ['lab-label-print', 'lab-stage-title'] })
     record.reload()
     onListChanged()
+  }
+
+  /**
+   * A refused step: the record is read again when the refusal leaves access in doubt, and when Lab says a second person
+   * must check, since the lab has stopped working as a one-person lab since the record was read: the self-check then goes.
+   */
+  function refused(caught: unknown) {
+    if (!isHidApiError(caught) || caught.code !== SECOND_CHECK_REQUIRED) { record.recheck(caught); return }
+    setWaitingFor({ reads: record.reads, focus: ['lab-stage-title'] })
+    record.reload()
   }
 
   const labels = (accession?.specimens ?? []).map(specimen => ({
@@ -162,7 +177,7 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
   const facilityOnePerson = record.executions.map(execution => execution.result?.onePersonLab).find(value => typeof value === 'boolean')
   const canCorrect = (execution: LabExecution) => Boolean(execution.result) && permissions.includes('lab.result.correct')
     && (execution.result!.currentReleasedVersion !== execution.result!.currentVersion || permissions.includes('lab.result.revise-released'))
-  const step = { facilityId, permissions, subject, routed: Boolean(route), onDone: done, onRefused: record.recheck }
+  const step = { facilityId, permissions, subject, routed: Boolean(route), onDone: done, onRefused: refused }
   // How long it has waited, only while it waits: a finished request, or an ended order, is not waiting.
   const waited = stage === 'done' || closed ? null : waitedText(item.acceptedAt)
 

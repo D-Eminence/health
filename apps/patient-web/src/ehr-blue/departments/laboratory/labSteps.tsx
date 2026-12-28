@@ -341,7 +341,7 @@ function FinishForm({ facilityId, permissions, routed, onDone, onRefused, execut
 
 // --------------------------------------------------------------- results --
 /**
- * One-person lab (owner decision 33.3, hid-system 0111). Lab's result reads say whether the facility works as a
+ * One-person lab (owner decision 33.3, hid-system 0179). Lab's result reads say whether the facility works as a
  * one-person lab (onePersonLab) and, per version, whether the reader entered it (enteredByYou). At a two-person lab the
  * one who entered a result is told before they try that someone else checks it; at a one-person lab they may check it
  * themselves with a typed reason of 10 to 500 characters. Lab decides every check; with neither key, today's screen.
@@ -494,7 +494,7 @@ export function ResultValue({ result }: { readonly result: LabResult }) {
 }
 
 /**
- * The one-person lab's refusals of a verify (owner decision 33.3, hid-system 0111), which classic has no screen for: said
+ * The one-person lab's refusals of a verify (owner decision 33.3, hid-system 0179), which classic has no screen for: said
  * in plain words by their code, which is never shown.
  */
 const SELF_CHECK_REFUSED: Readonly<Record<string, string>> = {
@@ -590,7 +590,8 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
     </div>
     {checkedBySame ? <p className="m-0 text-[14px] text-ink-2">{checkedBySame.text}.</p> : null}
     {selfCheck && can ? <p className="m-0 text-[14px] text-ink-2">{SELF_CHECK_HINT}</p> : null}
-    <Problem text={problem} />
+    {/* Said once: refused a self-check, the record is read again and the line below says it, with why. */}
+    <Problem text={secondPerson ? '' : problem} />
     {secondPerson ? <Alert intent="info" size="sm">{SECOND_PERSON} You entered it, so a colleague who can verify results checks it.</Alert>
       : can ? <FormActions sticky={false}><Button variant="primary" size="lg" icon={CheckCheck} onClick={() => { setReason(''); setReasonError(''); setAsking(true) }}>{words.action}</Button></FormActions>
         : <p className="m-0 text-[14px] text-ink-2">{needsVerify ? 'Waiting for someone who can verify results.' : 'Waiting for someone who can release results.'}</p>}
@@ -602,7 +603,8 @@ export function CheckStep({ facilityId, permissions, subject, routed, onDone, on
           : <>Release verified version {result.currentVersion} to authorized readers.</>}
       undo={selfCheck
         ? 'Your reason is kept with the check, and the result’s history shows it was checked by the same scientist who entered it.'
-        : needsVerify ? 'The person who entered it cannot verify it.' : undefined}
+        // Not at a one-person lab, where they can, with a reason.
+        : needsVerify && result.onePersonLab !== true ? 'The person who entered it cannot verify it.' : undefined}
       confirmLabel={words.action} onConfirm={() => void run()}>
       <Field label={words.reason} htmlFor={reasonId} error={reasonError} errorId={`${reasonId}-error`}
         hint={selfCheck ? `${SELF_CHECK_HINT} ${typed} of ${SELF_CHECK_MAX} characters; at least ${SELF_CHECK_MIN}.` : undefined}

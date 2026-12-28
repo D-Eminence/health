@@ -56,9 +56,9 @@ function row(overrides: Record<string, unknown> = {}) {
 }
 const DISCUSSION = { state: 'discussed', eventNo: 1, at: '2026-11-04T09:30:00.000Z', actorKind: 'staff', byMembershipId: 'membership-1', bySystem: null,
   reasonCode: null }
-/** A withdrawal the owner-signed undo wrote (0179): no member, and its own words, which name a migration. */
+/** A withdrawal the owner-signed undo wrote (0180): no member, and its own words, which name a migration. */
 const UNDONE = { state: 'withdrawn', eventNo: 2, at: '2026-11-04T09:30:00.000Z', actorKind: 'system', byMembershipId: null,
-  bySystem: 'Withdrawn by the owner-signed undo of 0179', reasonCode: 'other' }
+  bySystem: 'Withdrawn by the owner-signed undo of 0180', reasonCode: 'other' }
 const DISCUSSED = { discussion: DISCUSSION, visibleToPatient: true }
 const list = (...rows: unknown[]) => readDiscussionList({ results: rows, nextCursor: null })
 const marked = (resultVersion = 1) => readDiscussionAnswer({ resultId: 'result-1', resultVersion, state: 'discussed', eventNo: 1,
@@ -104,6 +104,8 @@ function openWithdraw(code: string, reason: string) {
 beforeEach(() => {
   vi.clearAllMocks()
 })
+
+const LIST_FAILED = 'Which results were discussed with the patient could not be read. Refresh the released results to try again.'
 
 describe('the shapes of hid-system #404', () => {
   it('reads the list’s rows, leaving out a malformed one, and nothing from another shape', () => {
@@ -165,14 +167,30 @@ describe('Discussed with the patient', () => {
     expect(document.body.textContent).not.toContain('Discussed')
   })
 
-  it('shows nothing when the list read fails', async () => {
+  it.each([
+    ['refused', new HidApiError(503, 'LAB_SERVICE_UNAVAILABLE', { code: 'LAB_SERVICE_UNAVAILABLE' })],
+    ['not that shape', new Error('The list could not be read.')],
+  ])('says so when the list can’t be read (%s), and keeps the results shown', async (_, failure) => {
     api.labReleasedResultsForOrder.mockResolvedValue(released([result()]))
-    calls.list.mockRejectedValue(new HidApiError(503, 'LAB_SERVICE_UNAVAILABLE', { code: 'LAB_SERVICE_UNAVAILABLE' }))
-    render(<ReleasedResults facilityId={FACILITY_ID} requestId={LAB} revision={0} onRefresh={vi.fn()} chart={chart()} />)
+    calls.list.mockRejectedValue(failure)
+    const view = render(<ReleasedResults facilityId={FACILITY_ID} requestId={LAB} revision={0} onRefresh={vi.fn()} chart={chart()} />)
     await screen.findAllByText('Version 1')
-    await waitFor(() => expect(calls.list).toHaveBeenCalled())
-    await act(async () => {})
+    expect((await screen.findByRole('alert')).textContent).toBe(LIST_FAILED)
+    expect(document.body.textContent).not.toContain('LAB_SERVICE_UNAVAILABLE')
     expect(screen.queryByRole('button', { name: MARK })).toBeNull()
+    // Read again with the results, as it says: the button is then there, and the message gone.
+    calls.list.mockResolvedValue(list(row()))
+    view.rerender(<ReleasedResults facilityId={FACILITY_ID} requestId={LAB} revision={1} onRefresh={vi.fn()} chart={chart()} />)
+    expect(await screen.findByRole('button', { name: MARK })).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says nothing of the list where there is no result to mark', async () => {
+    api.labReleasedResultsForOrder.mockResolvedValue(released([]))
+    calls.list.mockRejectedValue(new Error('network down'))
+    render(<ReleasedResults facilityId={FACILITY_ID} requestId={LAB} revision={0} onRefresh={vi.fn()} chart={chart()} />)
+    await screen.findByText('No result released yet.')
+    await act(async () => {})
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
@@ -223,7 +241,7 @@ describe('Discussed with the patient', () => {
     button.focus()
     fireEvent.click(button)
     const dialog = screen.getByRole('alertdialog')
-    expect(within(dialog).getByText('The patient\'s chat can then use this result.')).toBeTruthy()
+    expect(within(dialog).getByText('Mark this only after you have told the patient the result and what it means. The patient\'s chat can then use this result.')).toBeTruthy()
     expect(calls.mark).not.toHaveBeenCalled()
     fireEvent.click(within(dialog).getByRole('button', { name: MARK }))
     await waitFor(() => expect(calls.mark).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, 'result-1', 2, expect.stringMatching(UUID)))
@@ -238,12 +256,12 @@ describe('Discussed with the patient', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Withdraw' }))
   })
 
-  it('says, before a mark on a visit still open, that the chat waits for the visit to finish', async () => {
+  it('says, before a mark on a consultation that isn’t finished, that the chat uses results from finished ones only', async () => {
     await show([result()], list(row({ finishedVisit: false })))
     fireEvent.click(screen.getByRole('button', { name: MARK }))
     const dialog = screen.getByRole('alertdialog')
-    expect(within(dialog).getByText('The patient\'s chat can use this result once the consultation is finished.')).toBeTruthy()
-    expect(within(dialog).queryByText('The patient\'s chat can then use this result.')).toBeNull()
+    expect(within(dialog).getByText('Mark this only after you have told the patient the result and what it means. The patient\'s chat can use this result only if its consultation is finished. It never uses results from cancelled, imported or wrong-patient ones.')).toBeTruthy()
+    expect(within(dialog).queryByText(/can then use this result/)).toBeNull()
   })
 
   it('sends a new Idempotency-Key for each mark asked for', async () => {
@@ -258,13 +276,13 @@ describe('Discussed with the patient', () => {
     expect(calls.mark.mock.calls[0]![4]).not.toBe(calls.mark.mock.calls[1]![4])
   })
 
-  it('says a discussed result’s date, and that the chat waits for the visit to finish', async () => {
+  it('says a discussed result’s date, and that the chat doesn’t use one whose consultation isn’t finished', async () => {
     await show([result({ id: 'result-1' }), result({ id: 'result-2' })], list(
       row({ resultId: 'result-1', ...DISCUSSED }),
       row({ resultId: 'result-2', discussion: DISCUSSION, finishedVisit: false, visibleToPatient: false }),
     ))
     expect(screen.getAllByText(ON_DATE)).toHaveLength(2)
-    expect(screen.getAllByText('The patient\'s chat will use it once the consultation is finished.')).toHaveLength(1)
+    expect(screen.getAllByText('The patient\'s chat doesn\'t use this result. It uses results only from finished consultations, never from cancelled, imported or wrong-patient ones.')).toHaveLength(1)
     expect(screen.getAllByRole('button', { name: 'Withdraw' })).toHaveLength(2)
     expect(screen.queryByRole('button', { name: MARK })).toBeNull()
   })
@@ -279,8 +297,8 @@ describe('Discussed with the patient', () => {
 
   it('says Health ID withdrew a mark the undo withdrew, never the server\'s own words, and offers the mark again', async () => {
     await show([result()], list(row({ discussion: UNDONE })))
-    expect(screen.getByText('Mark withdrawn on 4 Nov 2026 by Health ID, not by a clinician.')).toBeTruthy()
-    expect(document.body.textContent).not.toMatch(/0179|undo/i)
+    expect(screen.getByText('Mark withdrawn on 4 Nov 2026 by Health ID, not by a clinician. Mark it again only if it was discussed with the patient.')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/0180|undo/i)
     expect(screen.getByRole('button', { name: MARK })).toBeTruthy()
   })
 

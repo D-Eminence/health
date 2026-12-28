@@ -495,3 +495,17 @@ The admin's new Growth page (platform figures, the facility and patient funnels,
 price proposals on Pricing need a growth role, three reads and four proposal routes. Full shapes and rules:
 [docs/GROWTH_DASHBOARD_SPEC.md](docs/GROWTH_DASHBOARD_SPEC.md). Until they are served, each part says "Not set up yet"
 and shows no number, and no proposal form is offered.
+
+## Lab results discussed with the patient, and joined records: what the screens wait for (28 Dec 2026)
+
+"Discussed with the patient" (hid-system 0180, PR #404) and the one-person laboratory check (hid-system 0179) are on the
+screens, each shown only where the backend serves it. Two things are not built yet:
+
+1. **A result sent back by another laboratory has no "Discussed with the patient" control.** It is read on the order's own
+   page from the route (`OrderPage.tsx`, `RouteCard`), not with this hospital's released results, where the control is. A
+   sensitive or critical one therefore stays out of the patient's chat until the page offers the mark there too.
+2. **Rows that come from a joined record are not marked.** Once two records of one person can be joined (hid-system ID-8b, off
+   today), the chart summary answers `mergedRecords: { included, count }` and each row that came from the other record, lab
+   results included, `fromMergedRecord: true`. The chart then has to say "Includes records from a merged record" and mark each
+   of those rows, and offer on them only the corrections the backend still takes. **This is needed before joining records is
+   switched on.** Today the website reads neither field.

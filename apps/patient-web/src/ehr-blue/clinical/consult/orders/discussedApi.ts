@@ -71,8 +71,8 @@ export function notServed(error: unknown): boolean {
 export const discussedApi = {
   /**
    * The patient's held results, with their marks: every page, since a page may hold none of them and still have a next
-   * one. Null when the routes are not served, the member may not read them (403) or a page is not that shape: the
-   * button is then never shown. Any other failure, on any page, is thrown (a 503 before the backend's migration, say).
+   * one. Null when the routes are not served or the member may not read them (403): nothing is then shown. Any other
+   * failure, on any page, is thrown, a page that is not that shape included: the screen then says the list can't be read.
    */
   async list(facilityId: string, patientId: string): Promise<DiscussionList | null> {
     try {
@@ -82,7 +82,7 @@ export const discussedApi = {
         const page: DiscussionList | null = readDiscussionList(await send<unknown>({ method: 'GET',
           path: `${base(patientId)}/result-discussions`, query: { limit: DISCUSSION_PAGE_LIMIT, ...(nextCursor ? { cursor: nextCursor } : {}) },
           headers: directCare(facilityId), dedupe: false }))
-        if (!page) return null
+        if (!page) throw new Error('The list of discussed results could not be read.')
         for (const [id, item] of page.results) results.set(id, item)
         nextCursor = page.nextCursor
         if (!nextCursor) break

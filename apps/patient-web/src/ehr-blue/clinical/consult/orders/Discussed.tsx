@@ -13,27 +13,31 @@ import { discussedApi } from './discussedApi'
 
 type Focus = 'mark' | 'withdraw' | 'reasonCode' | 'reason' | null
 
+/** The held results as read: `list` null while unread or not offered here, `failed` when a served list can't be read. */
+interface Discussions { readonly list: DiscussionList | null; readonly failed: boolean }
+const NOTHING: Discussions = { list: null, failed: false }
+
 /**
  * The patient's held results and their marks (hid-system #404), read for a member who may mark only, and again with
- * every read of the results (`revision`). Null while unread, and for good when the routes are not served (404), the
- * member may not read them (403) or the read fails: nothing is then shown.
+ * every read of the results (`revision`). Nothing while unread, and for good when the routes are not served (404) or the
+ * member may not read them (403); a read that fails any other way says so.
  */
-export function useDiscussions(chart: Chart | undefined, revision: number): DiscussionList | null {
+export function useDiscussions(chart: Chart | undefined, revision: number): Discussions {
   const may = mayMarkDiscussed(chart)
   const facilityId = chart?.facilityId
   const patientId = chart?.patientId
-  const [read, setRead] = useState<{ key: string; list: DiscussionList | null } | null>(null)
+  const [read, setRead] = useState<(Discussions & { key: string }) | null>(null)
   const key = `${facilityId ?? ''}-${patientId ?? ''}-${revision}`
   useEffect(() => {
     if (!may || !facilityId || !patientId) return
     let active = true
     discussedApi.list(facilityId, patientId).then(
-      list => { if (active) setRead({ key, list }) },
-      () => { if (active) setRead({ key, list: null }) },
+      list => { if (active) setRead({ key, list, failed: false }) },
+      () => { if (active) setRead({ key, list: null, failed: true }) },
     )
     return () => { active = false }
   }, [may, facilityId, patientId, key])
-  return may && read?.key === key ? read.list : null
+  return may && read?.key === key ? read : NOTHING
 }
 
 /**

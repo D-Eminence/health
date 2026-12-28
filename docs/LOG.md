@@ -3494,6 +3494,24 @@ Merged main at f4e76402. Nothing is switched on: the website still goes by what 
   The staff chart lists them under each record, "Files the patient added": Open where the safety check passed, else why not
   (`PatientAddedRecords.tsx`, `ehr.patientEntryFile`). Open asks for a link at the click and never keeps it.
 
+## 2026-12-28: "Discussed with the patient" and the one-person laboratory check, matched to the backend
+
+Branch `feature/discussed-with-patient` (PR #366), for hid-system 0180 (PR #404), and the laboratory check of 0179. Neither is
+live, and the screens show nothing of them until they are served. Tests came first.
+
+- **The clinical owner's words.** Both confirms start "Mark this only after you have told the patient the result and what it
+  means." Under a mark on a consultation that isn't finished, and before one, the words no longer promise that the chat will use
+  the result: the consultation may have been cancelled, imported or the wrong patient's, and the answer doesn't say which. A mark
+  Health ID withdrew says when to mark it again.
+- **A list of marks that can't be read is said**, beside the results, which stay shown. Not served, or not this member's to
+  read, still shows nothing.
+- **One-person laboratory.** When Lab answers that a second person must check after all, the record is read again and the
+  self-check goes away, with focus on the step's heading. Verifying a colleague's result there no longer says the person who
+  entered it can't. The refusal of a check by the person who entered a result goes by the backend's code,
+  `LAB_RESULT_VERIFIER_NOT_INDEPENDENT`.
+- **Activity** has words for the three `lab.result.discussion.*` actions (401 rows; the label table of PR #75 needs them too).
+- **Waiting, in BACKEND-NEEDS.md:** the mark on a result another laboratory sent back, and rows from a joined record.
+
 ## 2026-12-28: staff are named as records name them
 
 Branch `feature/staff-registered-names`, for hid-system release 3 (0173, SX-9 `registeredName`). Safe before that backend: it then shows what it showed.

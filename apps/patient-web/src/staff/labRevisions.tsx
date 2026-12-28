@@ -14,7 +14,7 @@ export function revisionValue(revision: LabResultRevision) {
 }
 
 /**
- * A revision checked by the scientist who entered it, at a one-person lab (owner decision 33.3, hid-system 0111): Lab
+ * A revision checked by the scientist who entered it, at a one-person lab (owner decision 33.3, hid-system 0179): Lab
  * marks it checkedBySamePerson, on Lab staff reads and on released-only reads, so the ordering clinician sees it too.
  */
 export const SAME_SCIENTIST = 'Checked by the same scientist who entered it'

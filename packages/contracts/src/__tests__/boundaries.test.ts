@@ -418,7 +418,7 @@ describe('application boundaries', () => {
     expect(findEndpoint('admin.selfServiceApplicationWaiveRefusal')?.note).toContain('404 SELF_SERVICE_REFUSAL_NOT_FOUND')
   })
 
-  it('registers the facility administrator\'s One-person lab read and switch (hid-system 0111) for the provider portal only', () => {
+  it('registers the facility administrator\'s One-person lab read and switch (hid-system 0179) for the provider portal only', () => {
     const routes = [
       ['identity.facilitySettings', 'GET', '/api/v1/identity/facility-settings'],
       ['identity.facilityOnePersonLab', 'POST', '/api/v1/identity/facility-settings/one-person-lab'],

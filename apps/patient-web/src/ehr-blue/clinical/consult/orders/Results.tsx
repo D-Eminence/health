@@ -7,6 +7,7 @@ import type { Chart } from '../../parts/chart'
 import { labPaperLines, type LabPaperLine } from '../../parts/clinicalPrint'
 import { codeText, MoreDetails } from '../../parts/MoreDetails'
 import { ErrorBox } from '../../parts/Notices'
+import { DISCUSSED_WORDS } from './discussed'
 import { DiscussedWithPatient, useDiscussions } from './Discussed'
 import { releasedResultsRefusal } from './words'
 
@@ -99,6 +100,7 @@ export function ReleasedResults({ facilityId, requestId, revision, onRefresh, on
           <p>{testName} · accepted by Lab {dateText(released.acceptedAt)}</p>
           {/* The test's code under More details, not inline (owner decision 33.4). */}
           {named && code ? <MoreDetails about={named}><span>Code: {code}</span></MoreDetails> : null}
+          {discussions.failed ? <ErrorBox>{DISCUSSED_WORDS.listFailed}</ErrorBox> : null}
           {released.results.map((result, index) => (
             <div key={result.id} className="hid-ehr-clinical-orders-result">
               <div className="hid-ehr-clinical-orders-row">
@@ -109,8 +111,8 @@ export function ReleasedResults({ facilityId, requestId, revision, onRefresh, on
               {skipsVersions(result.revisions) ? <p className="hid-ehr-clinical-orders-muted">Version numbers skip revisions that were never released; those are not shown.</p> : null}
               <Revisions revisions={result.revisions} />
               {/* "Discussed with the patient" (owner Q24): only on a result the patient chat holds back (hid-system #404). */}
-              {chart && discussions ? (
-                <DiscussedWithPatient key={`${result.id}-${revision}`} chart={chart} result={result} item={discussions.results.get(result.id) ?? null}
+              {chart && discussions.list ? (
+                <DiscussedWithPatient key={`${result.id}-${revision}`} chart={chart} result={result} item={discussions.list.results.get(result.id) ?? null}
                   onReadAgain={onRefresh} describedBy={`${headingId}-${index}`} />
               ) : null}
             </div>

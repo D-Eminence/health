@@ -1361,7 +1361,7 @@ describe('testing and results', () => {
     const sheet = await screen.findByRole('dialog', { name: 'Verify result version' })
     fireEvent.change(within(sheet).getByRole('textbox', { name: 'Verification reason' }), { target: { value: 'Review' } })
     await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Verify result version' })) })
-    await waitFor(() => expect(alertsIn(card)).toEqual(['Error: Decision could not be recorded. Refresh before retrying.']))
+    await waitFor(() => expect(alertsIn(card)).toEqual(['Error: The person who entered a result can’t check it. Ask a colleague to check it.']))
     expect(document.body.textContent).not.toContain('Result verifier must be independent')
     expect(document.body.textContent).not.toContain('LAB_RESULT_VERIFIER_NOT_INDEPENDENT')
     expect(api.labExecutions).toHaveBeenCalledTimes(1)
@@ -1390,7 +1390,7 @@ describe('testing and results', () => {
     expect(api.releaseLabResult).not.toHaveBeenCalled()
   })
 
-  // One-person lab (owner decision 33.3, hid-system 0111): Lab's result reads say whether the facility is a one-person lab
+  // One-person lab (owner decision 33.3, hid-system 0179): Lab's result reads say whether the facility is a one-person lab
   // and whether the reader entered the version. With neither key, the step is today's.
   describe('one-person lab', () => {
     const SELF_HINT = 'You entered this result. Your lab works as a one-person lab, so you can check it yourself. Say why.'
@@ -1401,7 +1401,9 @@ describe('testing and results', () => {
       const result = mine(true)
       api.labExecutions.mockResolvedValue({ items: [execution({ result })] })
       const card = await openReceived()
-      fireEvent.click(within(card).getByRole('button', { name: 'Check it yourself' }))
+      const open = within(card).getByRole('button', { name: 'Check it yourself' })
+      open.focus()
+      fireEvent.click(open)
       const sheet = await screen.findByRole('dialog', { name: 'Check it yourself' })
       return { result, card, sheet, reason: within(sheet).getByRole('textbox', { name: 'Why you are checking it yourself' }) as HTMLTextAreaElement }
     }
@@ -1454,8 +1456,34 @@ describe('testing and results', () => {
       fireEvent.change(within(sheet).getByRole('textbox', { name: 'Verification reason' }), { target: { value: ' Review ' } })
       await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Verify result version' })) })
       expect(await screen.findByText('This exact result version was verified.')).toBeTruthy()
-      // No self-check is asked: an image before 0111 would refuse the field.
+      // No self-check is asked: an image before 0179 would refuse the field.
       expect(api.verifyLabResult.mock.calls).toEqual([[DEMO_LABORATORY_ID, result, 'Review']])
+    })
+
+    it('does not say the person who entered it cannot verify it at a one-person lab, where they can', async () => {
+      api.labExecutions.mockResolvedValue({ items: [execution({ result: mine(true, false) })] })
+      const card = await openReceived()
+      fireEvent.click(within(card).getByRole('button', { name: 'Verify result version' }))
+      const sheet = await screen.findByRole('dialog', { name: 'Verify result version' })
+      expect(within(sheet).getByText('Verify version 1 after independent review.')).toBeTruthy()
+      expect(within(sheet).queryByText(/cannot verify it/)).toBeNull()
+    })
+
+    it('reads the record again when a second person must check after all, so the self-check goes away', async () => {
+      const { card, sheet, reason } = await openSelfCheck()
+      api.verifyLabResult.mockRejectedValue(problem(409, 'LAB_RESULT_SECOND_CHECK_REQUIRED', 'Service words that are never shown'))
+      // The lab stopped working as a one-person lab since the record was read.
+      api.labExecutions.mockResolvedValue({ items: [execution({ result: mine(false) })] })
+      fireEvent.change(reason, { target: { value: 'Only scientist on duty tonight' } })
+      await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: 'Check it yourself' })) })
+      expect((await within(card).findByText(/You entered it, so a colleague/)).textContent)
+        .toBe('A second person must check this result. You entered it, so a colleague who can verify results checks it.')
+      expect(within(card).queryByRole('button', { name: /verify|check it yourself/i })).toBeNull()
+      expect(within(card).queryByText(SELF_HINT)).toBeNull()
+      expect(within(card).getAllByText(/A second person must check this result/)).toHaveLength(1)
+      expect(api.labExecutions).toHaveBeenCalledTimes(2)
+      // The button that opened the sheet is gone: focus goes to the step's heading, not to the top of the page.
+      await waitFor(() => expect(document.activeElement?.id).toBe('lab-stage-title'))
     })
 
     it('treats an absent onePersonLab as off even when the version says the reader entered it', async () => {

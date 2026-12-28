@@ -39,7 +39,7 @@ export type EndpointAuth = { readonly kind: 'public' | 'authenticated' }
  * campaign staff reads (hid-system#222, migration 0111); and Migrate learning's
  * "Reading quality" counts, Session B's per-facility OCR quality summary, on a
  * hid-system branch and not on main yet; and "Discussed with the patient" on
- * held lab results (hid-system #404, migration 0179, not live): callers treat a
+ * held lab results (hid-system #404, migration 0180, not live): callers treat a
  * 404 as "not available yet" and show nothing.
  */
 export type ContractStatus = 'surface-verified' | 'proposed'
@@ -260,10 +260,10 @@ const QA_ROWS = "With hid-system #433 (QA item 16, not merged yet) each row also
 const STAFF_ROUTE = `${STAFF_P4B_NOVU} Staff session with X-Facility-ID (healthcare-operations) and workforce.manage, `
   + 'CSRF on POST; only at a self-signed-up facility (403 STAFF_MANAGEMENT_NOT_AVAILABLE otherwise).'
 /**
- * One-person lab (owner decision 33.3, hid-system 0111): a facility's own settings, read and switched by its
+ * One-person lab (owner decision 33.3, hid-system 0179): a facility's own settings, read and switched by its
  * administrator. Off at every facility until switched on.
  */
-const FACILITY_SETTINGS_ROUTE = 'hid-system 0111 (claude/ehr-e-lab-one-person-release); not served by hid-system main (404, '
+const FACILITY_SETTINGS_ROUTE = 'hid-system 0179 (One-person lab); not served by hid-system main (404, '
   + 'which the Facility profile takes as "show nothing"). Staff session with X-Facility-ID (healthcare-operations) and '
   + 'organization.manage there; CSRF on POST.'
 /** Records patients add themselves (Akos step 6, owner decision 25): text only. Their photos and files are 0183's, below. */
@@ -784,7 +784,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + '403 PATIENT_SCOPE_DENIED), read as healthcare-operations whatever X-Purpose-Of-Use says. Query membershipIds: up to 100 '
     + 'comma-separated UUIDs (400 VALIDATION_FAILED). 200 { facilityId, staff [{ membershipId, name (null for a deleted '
     + 'login: "Former staff member"), current }], complete }.')),
-  // One-person lab (owner decision 33.3, hid-system 0111): the facility administrator's switch.
+  // One-person lab (owner decision 33.3, hid-system 0179): the facility administrator's switch.
   proposed(r('identity.facilitySettings','identity','/api/v1/identity/facility-settings',G,false,one('GET','organization.manage'),
     `${FACILITY_SETTINGS_ROUTE} 200 { onePersonLab { enabled, changedAt, changedByName, reason } } (null until first `
     + 'changed). 403 PERMISSION_DENIED or FACILITY_SETTING_PERMISSION_DENIED; 503 FACILITY_SETTINGS_UNAVAILABLE.')),
@@ -1403,7 +1403,8 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   r('lab.results','lab','/api/v1/lab/executions/:executionId/results',P,false,one('POST','lab.result.enter')),
   r('lab.correctResult','lab','/api/v1/lab/executions/:executionId/results/:resultId/corrections',P,false,one('POST','lab.result.correct')),
   r('lab.verifyResult','lab','/api/v1/lab/results/:resultId/verify',P,false,one('POST','lab.result.verify'),
-    'Body { expectedResultVersion, occurredAt, reason }. From hid-system 0111 (One-person lab, not on main yet) also '
+    'Body { expectedResultVersion, occurredAt, reason }. 409 LAB_RESULT_VERIFIER_NOT_INDEPENDENT for the person who entered '
+    + 'the result. From hid-system 0179 (One-person lab, not on main yet) also '
     + 'selfCheck?: true, sent only when the result read says onePersonLab: true (an older image refuses the field); 409 '
     + 'LAB_RESULT_SECOND_CHECK_REQUIRED, LAB_RESULT_SELF_CHECK_REASON_REQUIRED, LAB_RESULT_SELF_CHECK_NOT_YOURS; 400 '
     + 'LAB_RESULT_SELF_CHECK_REASON_INVALID.'),
@@ -1411,8 +1412,8 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   r('lab.resultHistory','lab','/api/v1/lab/results/:resultId/history',G,false,one('GET','lab.result.released.read')),
   // hid-system #51: the released results of the Lab work item accepted from one EHR lab request.
   r('lab.releasedResultsForOrder','lab','/api/v1/lab/ehr-orders/:sourceEhrOrderId/released-results',G,false,one('GET','lab.result.released.read')),
-  // "Discussed with the patient" (hid-system #404, migration 0179, not live; it replaces #177. 404 until served, and the
-  // list 503 LAB_SERVICE_UNAVAILABLE before 0179 is applied): a doctor or clinician with write access marks a released
+  // "Discussed with the patient" (hid-system #404, migration 0180, not live; it replaces #177. 404 until served, and the
+  // list 503 LAB_SERVICE_UNAVAILABLE before 0180 is applied): a doctor or clinician with write access marks a released
   // sensitive or critical result as discussed, one result version at a time, or withdraws the mark with a reason. Direct
   // care only (X-Purpose-Of-Use), facility scoped; both commands need an Idempotency-Key.
   proposed(r('lab.resultDiscussions','lab','/api/v1/lab/patients/:patientId/result-discussions',G,false,
@@ -1421,7 +1422,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'resultVersion, test: { codeSystem, code, name }, releasedAt, gate: { sensitive, critical }, finishedVisit, '
     + 'discussion: null | { state: discussed | withdrawn, eventNo, at, actorKind: staff | system, byMembershipId, '
     + 'bySystem, reasonCode }, visibleToPatient }], nextCursor }: gated results only, newest first. A page may be short or '
-    + 'empty while nextCursor is set: follow it until it is null. A system event (0179\'s owner-signed undo) names no member.')),
+    + 'empty while nextCursor is set: follow it until it is null. A system event (0180\'s owner-signed undo) names no member.')),
   proposed(r('lab.resultDiscussion','lab','/api/v1/lab/patients/:patientId/results/:resultId/discussion',P,false,
     one('POST','lab.result.discuss'),
     'Body { resultVersion }; 201 { resultId, resultVersion, state: discussed, eventNo, discussedAt, visibleToPatient, '

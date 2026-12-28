@@ -83,13 +83,18 @@ describe('the result-discussion routes', () => {
     expect(answer!.nextCursor).toBe(CURSOR)
   })
 
-  it('answers no list when a later page is refused or is not that shape, so nothing is offered from half a list', async () => {
+  it('answers no list when a later page is refused, so nothing is offered from half a list', async () => {
     stubFetches([200, { results: [item('result-1')], nextCursor: CURSOR }], [403, problem(403, 'PATIENT_ACCESS_DENIED')])
     await expect((await discussedApi()).list(FACILITY, PATIENT)).resolves.toBeNull()
-    vi.unstubAllGlobals()
-    vi.resetModules()
-    stubFetches([200, { results: [item('result-1')], nextCursor: CURSOR }], [200, { items: [] }])
-    await expect((await discussedApi()).list(FACILITY, PATIENT)).resolves.toBeNull()
+  })
+
+  it.each([
+    ['a page that is not that shape', [[200, { items: [] }]]],
+    ['a later page that is not that shape', [[200, { results: [item('result-1')], nextCursor: CURSOR }], [200, { items: [] }]]],
+    ['a 503', [[503, problem(503, 'LAB_SERVICE_UNAVAILABLE')]]],
+  ] as Array<[string, Array<[number, unknown]>]>)('throws for a served list that can’t be read (%s), for the screen to say so', async (_, answers) => {
+    stubFetches(...answers)
+    await expect((await discussedApi()).list(FACILITY, PATIENT)).rejects.toThrow()
   })
 
   it.each([
