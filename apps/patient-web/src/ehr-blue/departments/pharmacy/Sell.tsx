@@ -17,7 +17,7 @@ import { useDeptAccess } from '../parts/access'
 import { ItemCover, PaymentStep, usePaymentSettings } from './pointOfCare'
 import { Breakable } from './PharmacyQueue'
 import { drugFormFromCatalogue, summaryOf } from './pocFields'
-import { canGiveHealthId, GiveHealthId, SALE_CHANGED } from './saleAfter'
+import { GiveHealthId, SALE_CHANGED } from './saleAfter'
 import {
   checkOutside, EMPTY_OUTSIDE, normalizeHealthId, normalizePhone, OutsideFields, outsideOrder, PickCard, Stepper, useAttemptKey,
   type OutsideDraft, type OutsideErrors, type PickItem,
@@ -204,8 +204,9 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
     onCleared={() => { setStage('handover'); focus('sell-handover-title') }} />
   if (sale && stage === 'handover') return <HandOverStage facilityId={facilityId} sale={sale} lines={lines} permissions={permissions}
     onSale={setSale} onHandedOver={bill => { setSale(bill); setStage('done'); focus('sell-done-title') }} />
-  if (sale && stage === 'done') return <DoneStage facilityId={facilityId} sale={sale} settings={settings} permissions={permissions}
-    onSale={setSale} onNext={startAgain} />
+  // A Health ID can take a while to make: by the time it is on its sale, the next customer's may be the one on screen.
+  if (sale && stage === 'done') return <DoneStage facilityId={facilityId} sale={sale} settings={settings}
+    onSale={bill => setSale(current => current?.id === bill.id ? bill : current)} onNext={startAgain} />
 
   const primary = (where: 'side' | 'bar') => <Button variant="primary" size="lg" icon={Wallet} block={where === 'side'}
     aria-busy={sending || undefined} aria-disabled={sending || undefined} className={where === 'bar' ? 'min-w-[12rem] flex-1 whitespace-nowrap' : undefined}
@@ -496,8 +497,8 @@ function HandOverStage({ facilityId, sale, lines, permissions, onSale, onHandedO
 }
 
 /** Done: the receipt to print, "Give them a Health ID" when the sale has none, and the next sale. */
-function DoneStage({ facilityId, sale, settings, permissions, onSale, onNext }: {
-  readonly facilityId: string; readonly sale: Bill; readonly settings: PaymentSettings | null; readonly permissions: readonly string[]
+function DoneStage({ facilityId, sale, settings, onSale, onNext }: {
+  readonly facilityId: string; readonly sale: Bill; readonly settings: PaymentSettings | null
   readonly onSale: (bill: Bill) => void; readonly onNext: () => void
 }) {
   const { facility } = useDeptAccess()
@@ -508,7 +509,7 @@ function DoneStage({ facilityId, sale, settings, permissions, onSale, onNext }: 
       <h1 id="sell-done-title" tabIndex={-1} className="m-0 text-title-1 text-ink outline-none">Sale complete</h1>
     </div>
     <Receipt bill={sale} receipt={receipt.data} facilityName={facility?.name} hmos={settings?.hmos} footer={settings?.receiptFooter} />
-    {canGiveHealthId(sale, permissions) ? <GiveHealthId idBase="sell-after" facilityId={facilityId} bill={sale} onAttached={onSale} /> : null}
+    <GiveHealthId idBase="sell-after" facilityId={facilityId} bill={sale} closeTo="sell-done-title" onAttached={onSale} />
     <FormActions>
       <Button icon={Printer} onClick={event => printReceipt(event.currentTarget)}>Print receipt</Button>
       <Button variant="primary" size="lg" icon={Plus} onClick={onNext}>New sale</Button>

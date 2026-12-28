@@ -576,8 +576,8 @@ function CollectNow({ facilityId, permissions, created, tests, patient, banner, 
 // ------------------------------------------------------------- health id --
 /**
  * After the request, never before: a Health ID for someone who has none (the facility registration flow), then the
- * request's bill and its work joined to it (POST bills/:billId/patient): for someone whose registration was opened by its
- * ID, only once staff say the request is theirs (in the form).
+ * request's bill and its work joined to it (POST bills/:billId/patient): at once, or only once staff say the request is
+ * theirs (the form's one rule).
  */
 function OfferHealthId({ facilityId, billId, subject }: { readonly facilityId: string; readonly billId: string; readonly subject: string }) {
   const [open, setOpen] = useState(false)

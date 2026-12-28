@@ -175,14 +175,30 @@ describe('a possible match at the pharmacy or the lab', () => {
     await waitFor(() => expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: 'ada@example.test' }))
   })
 
-  it('checks again: nobody has decided, then sends the Health ID the other approver made', async () => {
+  const DECIDED = 'This registration has already been decided. The decision is shown here, and nothing was changed now.'
+  /** A Health ID someone else decided on: shown, sent only when staff press it, and on the sale only once they say it is theirs. */
+  async function sendFound(onMade: ReturnType<typeof vi.fn>, email = 'ada@example.test') {
+    await screen.findByRole('heading', { name: 'Their Health ID is HID-ZDEMAA' })
+    expect(screen.getByText('For Ada Example')).toBeTruthy()
+    expect(screen.getByText(DECIDED)).toBeTruthy()
+    expect((screen.getByLabelText(/^Email/) as HTMLInputElement).value).toBe(email)
+    expect(api.enrollRegistration).not.toHaveBeenCalled()
+    fireEvent.click(button('Send their Health ID'))
+    await screen.findByRole('heading', { name: 'Is this sale for Ada Example?' })
+    expect(screen.getByText('Their registration had already been decided, so nothing has been added yet. Adding this sale to their Health ID can’t be undone.')).toBeTruthy()
+    expect(onMade).not.toHaveBeenCalled()
+    fireEvent.click(button('Yes, add this sale to HID-ZDEMAA'))
+    expect(onMade).toHaveBeenCalledExactlyOnceWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email })
+  }
+
+  it('checks again: nobody has decided, then shows the Health ID the other approver made, to send and to add', async () => {
     const onMade = await toMatch()
     fireEvent.click(button('Check again'))
     expect(await screen.findByText('Nobody has decided yet.')).toBeTruthy()
     expect(onMade).not.toHaveBeenCalled()
     api.registrationCase.mockResolvedValue(made)
     fireEvent.click(button('Check again'))
-    await waitFor(() => expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: 'ada@example.test' }))
+    await sendFound(onMade)
     expect(api.enrollRegistration.mock.calls[0]?.[1]).toEqual(made)
     expect(api.approveNewRegistration).not.toHaveBeenCalled()
   })
@@ -194,7 +210,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     type(/^Email/, 'ada.new@example.test')
     api.registrationCase.mockResolvedValue(made)
     fireEvent.click(button('Go back to it: Ada Example'))
-    await waitFor(() => expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: 'ada.new@example.test' }))
+    await sendFound(onMade, 'ada.new@example.test')
     // Its NIN was never sent a second time.
     expect(api.resolveNin).toHaveBeenCalledTimes(1)
   })
@@ -412,11 +428,10 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect(await screen.findByText('Ada Example’s registration isn’t finished')).toBeTruthy()
     api.registrationCase.mockResolvedValue(made)
     fireEvent.click(button('Go back to it: Ada Example'))
-    // Started in this form: on to the sale, as before.
-    await waitFor(() => expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: 'ada@example.test' }))
+    await sendFound(onMade)
   })
 
-  it('keeps every registration started here and left waiting, and one of them opened by its ID goes on as its own', async () => {
+  it('keeps every registration started here and left waiting, and one of them opened by its ID keeps its name and email', async () => {
     const onMade = await toMatch()
     fireEvent.click(button('Back'))
     await screen.findByText('Ada Example’s registration isn’t finished')
@@ -429,7 +444,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect(await screen.findByText('Efe Example’s registration isn’t finished')).toBeTruthy()
     expect(screen.getByText('Ada Example’s registration isn’t finished')).toBeTruthy()
     await openById(CASE, made)
-    await waitFor(() => expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: 'ada@example.test' }))
+    await sendFound(onMade)
   })
 
   // ---- Sending it: already sent, not known, and while it is sent ----
@@ -440,11 +455,13 @@ describe('a possible match at the pharmacy or the lab', () => {
     api.registrationCase.mockResolvedValue(made)
     api.enrollRegistration.mockRejectedValue(conflict())
     fireEvent.click(button('Check again'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Send their Health ID' }))
     expect((await screen.findByText('Their Health ID is made')).closest('[data-intent]')?.textContent)
       .toContain('Nothing was sent now. It has already been sent, or there is already an account for them or for this email.')
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     expect(document.body.textContent).not.toMatch(/Refresh the page|not sent/i)
     fireEvent.click(button('Use HID-ZDEMAA without sending'))
+    fireEvent.click(button('Yes, add this sale to HID-ZDEMAA'))
     expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: null, sent: 'maybe-sent' })
   })
 
@@ -462,6 +479,38 @@ describe('a possible match at the pharmacy or the lab', () => {
     fireEvent.click(button('Try again'))
     await waitFor(() => expect(onMade).toHaveBeenLastCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: 'ada@example.test' }))
     expect(api.enrollRegistration.mock.calls[1]?.[4]).toBe(api.enrollRegistration.mock.calls[0]?.[4])
+  })
+
+  it('made now for a registration opened by its ID, and its email refused (409): whoever started it may have sent it, so it says so', async () => {
+    api.approveNewRegistration.mockResolvedValue(made)
+    api.enrollRegistration.mockRejectedValueOnce(conflict())
+    await openTheirs()
+    fireEvent.click(await screen.findByRole('button', { name: 'Create Health ID' }))
+    await screen.findByRole('heading', { name: 'Their Health ID is HID-ZDEMAA' })
+    expect(screen.getByText('Type their email to send it to them. If someone else started this registration, they can send it instead.')).toBeTruthy()
+    type(/^Email/, 'family@example.test')
+    fireEvent.click(button('Send their Health ID'))
+    expect((await screen.findByText('Their Health ID is made')).closest('[data-intent]')?.textContent).toContain('It has already been sent, or there is already an account')
+    // Back is to their Health ID and its email, not to an empty form.
+    fireEvent.click(button('Back'))
+    await screen.findByRole('heading', { name: 'Their Health ID is HID-ZDEMAA' })
+    type(/^Email/, 'ada@example.test')
+    fireEvent.click(button('Send their Health ID'))
+    expect(await screen.findByText('Sent to ada@example.test. They can sign in and see their records.')).toBeTruthy()
+    expect(api.approveNewRegistration).toHaveBeenCalledTimes(1)
+  })
+
+  it('found by the NIN check itself, as they are already on Health ID: says so, and neither sends nor adds it by itself', async () => {
+    api.resolveNin.mockResolvedValue({ ...made, status: 'resolved_existing_identity', version: 1 })
+    api.registrationCase.mockResolvedValue({ ...made, status: 'resolved_existing_identity', version: 1 })
+    const onMade = await sendFilledForm()
+    await screen.findByRole('heading', { name: 'Their Health ID is HID-ZDEMAA' })
+    expect(screen.getByText('They already have a Health ID. It is shown here, and nothing was changed now.')).toBeTruthy()
+    expect(screen.queryByText(DECIDED)).toBeNull()
+    fireEvent.click(button('Use HID-ZDEMAA without sending'))
+    expect(await screen.findByText(/^They already had a Health ID, so nothing has been added yet\./)).toBeTruthy()
+    expect(api.enrollRegistration).not.toHaveBeenCalled()
+    expect(onMade).not.toHaveBeenCalled()
   })
 
   it('says it is being sent, with the focus there, and shows no empty form meanwhile', async () => {
@@ -489,7 +538,9 @@ describe('a possible match at the pharmacy or the lab', () => {
     api.approveNewRegistration.mockRejectedValue(refusal(status, code))
     fireEvent.click(button('Create Health ID'))
     await screen.findByRole('heading', { name: 'Their Health ID is HID-ZDEMAA' })
-    expect(screen.getByText('This registration has already been decided. The decision is shown here, and nothing was changed now.')).toBeTruthy()
+    expect(screen.getByText(DECIDED)).toBeTruthy()
+    // It is what this approver chose too, so nothing says otherwise.
+    expect(document.body.textContent).not.toMatch(/you chose|not a new Health ID/)
     expect(screen.queryByRole('button', { name: /^(Create Health ID|This is them.*)$/ })).toBeNull()
     expect(document.body.textContent).not.toMatch(/Refresh the page/)
     // Whoever decided may have sent it too.
