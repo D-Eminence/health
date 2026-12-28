@@ -226,8 +226,11 @@ describe('the send flow', () => {
     expect((await screen.findByLabelText<HTMLInputElement>('Their email address')).value).toBe('')
   })
 
-  it('says the link sent before still works when the new one couldn’t be emailed', async () => {
-    await fillAndCheck(notSent(false, [share({ id: 'cs-old' }), share({ id: 'cs-other', recipientEmail: 'other@example.com' })]))
+  // The backend goes by the mailbox: a +tag is left out, and for Gmail the dots and its other name too.
+  it.each([['as typed', 'dr.bello@example.com', 'dr.bello@example.com'], ['with a tag', 'dr.bello+card@example.com', 'dr.bello@example.com'],
+    ['Gmail written another way', 'dr.bello@gmail.com', 'DrBello+card@googlemail.com']])('says the link sent before still works when the new one couldn’t be emailed: %s', async (_how, now, before) => {
+    await fillAndCheck(notSent(false, [share({ id: 'cs-old', recipientEmail: before }), share({ id: 'cs-other', recipientEmail: 'other@example.com' })]), { email: now })
+    expect(screen.getByText('Once this email is sent, the link you sent to this address before ends.')).toBeTruthy()
     await press(screen.getByRole('button', { name: 'Send my card' }))
     await screen.findByRole('heading', { name: 'Your card wasn’t sent' })
     expect(screen.getByText(STILL_WORKS)).toBeTruthy()
@@ -235,7 +238,8 @@ describe('the send flow', () => {
 
   it('says nothing of an earlier link that has ended, or went to somebody else', async () => {
     await fillAndCheck(notSent(false, [share({ id: 'cs-old', status: 'ended', endedReason: 'patient_ended', recipientEmail: null, label: null }),
-      share({ id: 'cs-other', recipientEmail: 'other@example.com' })]))
+      // Outside Gmail a dot makes it another mailbox.
+      share({ id: 'cs-other', recipientEmail: 'other@example.com' }), share({ id: 'cs-dot', recipientEmail: 'drbello@example.com' })]))
     await press(screen.getByRole('button', { name: 'Send my card' }))
     await screen.findByRole('heading', { name: 'Your card wasn’t sent' })
     expect(screen.queryByText(STILL_WORKS)).toBeNull()
@@ -422,7 +426,7 @@ describe('your card, shared by email', () => {
   })
 
   it('says another link to the same address still works, when one of two is ended', async () => {
-    const two = share({ id: 'cs-2', reference: 'K7P3-QX9M', recipientEmail: 'Dr.Bello@example.com', delivery: 'pending', openCount: 0, lastOpenedAt: null })
+    const two = share({ id: 'cs-2', reference: 'K7P3-QX9M', recipientEmail: 'Dr.Bello+card@example.com', delivery: 'pending', openCount: 0, lastOpenedAt: null })
     let ended = false
     links((path, method) => {
       if (path === LIST && method === 'GET') return json(listOf([two, ended ? share({ status: 'ended', recipientEmail: null, label: null, endedReason: 'patient_ended' }) : share()]))
@@ -620,6 +624,20 @@ describe('the patient\'s preview of what a card link shows', () => {
     expect(await screen.findByText('Couldn’t load your health information')).toBeTruthy()
     expect(shownText(document.body)).not.toMatch(/Couldn’t load your records|Allergies: not stated/)
     expect(screen.getByText('Health details unavailable')).toBeTruthy()
+  })
+
+  it.each(['?show=card', ''])('health information that isn’t served is not available, never said to be not stated (%s)', async query => {
+    const { CardLinkPreview } = await import('../routes/CardReceiver')
+    const { profile } = await import('./portalHarness')
+    renderPortal(<CardLinkPreview />, path => {
+      if (path === '/identity/me') return json(profile)
+      if (path === '/identity/me/card-shares') return json(listOf([]))
+      if (path === '/ehr/me/records') return json({ encounters: [], notes: [], limit: 50 })
+      return problem(404, 'NOT_FOUND', path)
+    }, {}, { at: `/card/preview${query}`, parityB3: true })
+    const facts = await screen.findByRole('region', { name: 'Blood group, genotype and allergies' })
+    expect(within(facts).getAllByText('Not available')).toHaveLength(3)
+    expect(shownText(document.body)).not.toMatch(/not stated|haven’t entered any/i)
   })
 
   it('is not shown where the backend does not serve card links: the page goes to Access and sharing, as before', async () => {

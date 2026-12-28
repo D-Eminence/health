@@ -417,9 +417,10 @@ describe('the card', () => {
 
   it('says until when the link works and when this page closes, with the time', async () => {
     const viewExpiresAt = new Date(Date.now() + 30 * 60_000).toISOString()
-    await openCard(served({ 'POST /card-share/verify': () => json(card({ viewExpiresAt })), 'GET /card-share/view': () => json(card({ viewExpiresAt })) }))
+    const expiresAt = new Date(Date.now() + 86_400_000).toISOString()
+    await openCard(served({ 'POST /card-share/verify': () => json(card({ viewExpiresAt, expiresAt })), 'GET /card-share/view': () => json(card({ viewExpiresAt, expiresAt })) }))
     const value = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent
-    expect(value('Until')).toBe('5 Nov 2026, 10:04')
+    expect(value('Until')).toBe(formatDateTime(expiresAt))
     expect(value('This page closes')).toMatch(/\d{2}:\d{2}$/)
     expect(formatDateTime(viewExpiresAt)).toContain(value('This page closes')!.slice(-5))
   })
@@ -495,8 +496,10 @@ describe('the card', () => {
 
   it('clears the card when its time is up, even with no connection', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    const own = { viewExpiresAt: new Date(Date.now() + 4 * 60_000).toISOString() }
+    // The link ends 26 minutes before the view would: the card closes with it, and says so.
+    const own = { viewExpiresAt: new Date(Date.now() + 30 * 60_000).toISOString(), expiresAt: new Date(Date.now() + 4 * 60_000).toISOString() }
     await openCard(served({ 'POST /card-share/verify': () => json(card(own)), 'GET /card-share/view': () => { throw new TypeError('offline') } }))
+    expect(formatDateTime(own.expiresAt)).toContain(screen.getByText('This page closes').nextElementSibling!.textContent!.slice(-5))
     await act(async () => { await vi.advanceTimersByTimeAsync(3 * 60_000) })
     expect(screen.getByText('HID-CHI4821')).toBeTruthy()
     await act(async () => { await vi.advanceTimersByTimeAsync(61_000) })
@@ -505,7 +508,7 @@ describe('the card', () => {
 
   it('clears a covered card when its time is up too, so it can’t be shown again', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    const own = { viewExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString() }
+    const own = { viewExpiresAt: new Date(Date.now() + 30 * 60_000).toISOString(), expiresAt: new Date(Date.now() + 10 * 60_000).toISOString() }
     await openCard(served({ 'POST /card-share/verify': () => json(card(own)), 'GET /card-share/view': () => { throw new TypeError('offline') } }))
     await act(async () => { await vi.advanceTimersByTimeAsync(6 * 60_000) })
     expect(screen.getByRole('heading', { level: 1, name: 'Still there?' })).toBeTruthy()
@@ -514,14 +517,41 @@ describe('the card', () => {
     expect(screen.queryByRole('button', { name: 'Show the card again' })).toBeNull()
   })
 
-  it('counts 30 minutes from the opening where this device’s clock makes no sense of the time given', async () => {
+  it.each([['days ahead', -86_400_000], ['29 minutes ahead', 60_000], ['an hour behind', 90 * 60_000]])(
+    'counts 30 minutes from the opening, whatever this device’s clock says (%s)', async (_clock, untilTheirs) => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    // The clock is days ahead: the card's time reads as long past.
-    await openCard(served({ 'POST /card-share/verify': () => json(card({ viewExpiresAt: new Date(Date.now() - 86_400_000).toISOString() })),
-      'GET /card-share/view': () => { throw new TypeError('offline') } }))
+    const own = { viewExpiresAt: new Date(Date.now() + untilTheirs).toISOString(), expiresAt: new Date(Date.now() + untilTheirs + 86_400_000).toISOString() }
+    await openCard(served({ 'POST /card-share/verify': () => json(card(own)), 'GET /card-share/view': () => { throw new TypeError('offline') } }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(4 * 60_000) })
     expect(screen.getByText('HID-CHI4821')).toBeTruthy()
-    await act(async () => { await vi.advanceTimersByTimeAsync(30 * 60_000) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(25 * 60_000) })
+    expect(screen.getByRole('button', { name: 'Show the card again' })).toBeTruthy()
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
     await expectClosed()
+  })
+
+  it('awake again with no connection after its time was up: cleared at the next check', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await openCard(served({ 'GET /card-share/view': () => { throw new TypeError('offline') } }))
+    // The device slept: the clock went on, the timers didn't, and nothing says that the page is back in view.
+    vi.setSystemTime(Date.now() + 40 * 60_000)
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+    await expectClosed()
+  })
+
+  it.each([['left out', undefined], ['null', null], ['not lists', 'none']])('parts of the records that are %s are said not to be shown, never that there are none', async (_how, value) => {
+    await openCard(served({ 'GET /card-share/records': () => json(records({ encounters: value, notes: value, patientEntries: value, importedRecords: value,
+      importedHealthProfile: { allergies: 'Penicillin' } })) }))
+    for (const part of ['visits', 'clinical notes', 'the records they added', 'older records', 'the health information from their old Health ID account']) {
+      expect(await screen.findByText(`We couldn’t show ${part}.`)).toBeTruthy()
+    }
+    for (const none of ['No visits yet.', 'No signed notes yet.', 'They haven’t added any.']) expect(screen.queryByText(none)).toBeNull()
+  })
+
+  it.each([['none', null], ['one with every field empty', { content: { allergies: '', bloodGroup: null }, updatedAt: null }]])('no older health profile (%s) needs no words', async (_how, importedHealthProfile) => {
+    await openCard(served({ 'GET /card-share/records': () => json(records({ importedHealthProfile })) }))
+    await screen.findByText('Malaria review')
+    expect(document.body.textContent).not.toContain('We couldn’t show')
   })
 
   it('covers the card after 5 minutes idle, until the person asks to see it again', async () => {

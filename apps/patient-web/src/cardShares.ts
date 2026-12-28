@@ -108,9 +108,18 @@ const REASONS = ['patient_ended', 'replaced', 'expired', 'account_deleted', 'pat
 export const cardShareNeverSent = (item: CardShare) => item.status === 'ended' && item.endedReason === 'not_sent'
 /** A link that still opens the card, or will once its pause is over. */
 export const cardShareLive = (item: CardShare) => item.status === 'active' || item.status === 'locked'
-/** Another live link to an address, besides the one named: two can be open at once while a new one's email is `pending`. */
+/**
+ * The mailbox an address reaches, as the backend compares them (hid-system 0182 card-links.protector.ts cardMailbox):
+ * without a +tag, and for Gmail without dots and under one domain. Only for comparing: the address is shown as typed.
+ */
+function mailboxOf(email: string): string {
+  const address = email.trim().toLowerCase(), at = address.lastIndexOf('@')
+  const typed = address.slice(0, at), domain = address.slice(at + 1), local = typed.split('+')[0] || typed
+  return domain === 'gmail.com' || domain === 'googlemail.com' ? `${local.replace(/\./g, '') || local}@gmail.com` : `${local}@${domain}`
+}
+/** Another live link to a mailbox, besides the one named: two can be open at once while a new one's email is `pending`. */
 export const anotherLiveLink = (items: readonly CardShare[], address: string, exceptId: string) =>
-  items.some(item => item.id !== exceptId && cardShareLive(item) && item.recipientEmail?.toLowerCase() === address.toLowerCase())
+  items.some(item => item.id !== exceptId && cardShareLive(item) && item.recipientEmail !== null && mailboxOf(item.recipientEmail) === mailboxOf(address))
 
 /** Why a link ended, in words, for the patient's list and for Activity. */
 export const CARD_SHARE_ENDED_WORDS: Readonly<Record<CardShareEndedReason, string>> = {
@@ -262,7 +271,9 @@ export function parseCardView(value: unknown): CardView {
   }
 }
 
-/** The records a card-and-records link shows. Every list read as empty when it is missing or not a list. */
+/** What a card-and-records link's answer lists. One that is missing, or can't be read, is said, never shown as empty. */
+export type CardRecordList = 'encounters' | 'notes' | 'importedRecords' | 'importedHealthProfile' | 'patientEntries'
+/** The records a card-and-records link shows. */
 export interface CardRecords {
   encounters: PatientRecords['encounters']
   encountersMore: boolean
@@ -270,8 +281,8 @@ export interface CardRecords {
   notesMore: boolean
   importedRecords: ImportedMedicalRecord[]
   importedRecordsMore: boolean
-  /** The older records couldn't be read, so none is shown: said, never left out without a word. */
-  importedRecordsUnread: boolean
+  /** The parts that couldn't be read, so nothing of them is shown. */
+  unread: ReadonlyArray<CardRecordList>
   importedHealthProfile: ImportedHealthProfile | null
   healthProfile: HealthFields | null
   /** The health fields the answer left out (not sent at all, as opposed to sent empty): shown as "Not available". */
@@ -306,7 +317,7 @@ function readHealthProfile(value: unknown): { fields: HealthFields | null; absen
   return { fields: HEALTH_FIELDS.every(field => fields[field] === null) ? null : fields, absent }
 }
 
-const listed = <T>(value: unknown): T[] => Array.isArray(value) ? value as T[] : []
+const listed = <T>(value: unknown): T[] | null => Array.isArray(value) ? value as T[] : null
 
 /**
  * The older records of a card link's answer, or null when they can't be read. Each file carries its id, name and type
@@ -323,18 +334,31 @@ function readImportedRecords(value: unknown): ImportedMedicalRecord[] | null {
   } catch { return null }
 }
 
+/** Null, or a profile with every field empty, says there is nothing from an older account; any other that shows nothing couldn't be read. */
+function saysNoOlderProfile(value: unknown): boolean {
+  if (value === null) return true
+  const content = typeof value === 'object' ? (value as { content?: unknown }).content : undefined
+  return typeof content === 'object' && content !== null
+    && Object.values(content).every(field => field === null || (typeof field === 'string' && field.trim() === ''))
+}
+
 export function parseCardRecords(value: unknown): CardRecords {
   const answer = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>
   const imported = readImportedRecords(answer.importedRecords)
   let importedHealth: ImportedHealthProfile | null = null
   try { importedHealth = answer.importedHealthProfile ? parseImportedHealthProfile(answer.importedHealthProfile) : null } catch { importedHealth = null }
   const health = readHealthProfile(answer.healthProfile)
+  const encounters = listed<PatientRecords['encounters'][number]>(answer.encounters), notes = listed<PatientRecords['notes'][number]>(answer.notes)
+  const entries = parsePatientEntries(answer.patientEntries)
+  const read: Record<CardRecordList, boolean> = { encounters: encounters !== null, notes: notes !== null, importedRecords: imported !== null,
+    importedHealthProfile: importedHealth !== null || saysNoOlderProfile(answer.importedHealthProfile), patientEntries: entries !== null }
   return {
-    encounters: listed(answer.encounters), encountersMore: answer.encountersMore === true,
-    notes: listed(answer.notes), notesMore: answer.notesMore === true,
-    importedRecords: imported ?? [], importedRecordsMore: answer.importedRecordsMore === true, importedRecordsUnread: imported === null,
+    encounters: encounters ?? [], encountersMore: answer.encountersMore === true,
+    notes: notes ?? [], notesMore: answer.notesMore === true,
+    importedRecords: imported ?? [], importedRecordsMore: answer.importedRecordsMore === true,
+    unread: (Object.keys(read) as CardRecordList[]).filter(part => !read[part]),
     importedHealthProfile: importedHealth,
-    healthProfile: health.fields, healthProfileAbsent: health.absent, patientEntries: parsePatientEntries(answer.patientEntries) ?? [],
+    healthProfile: health.fields, healthProfileAbsent: health.absent, patientEntries: entries ?? [],
     patientEntriesMore: answer.patientEntriesMore === true, limit: typeof answer.limit === 'number' ? answer.limit : 50,
   }
 }

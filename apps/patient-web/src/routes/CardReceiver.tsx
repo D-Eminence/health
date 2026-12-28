@@ -10,7 +10,7 @@ import { cardSharesEnabled } from '../cardSharesFlag'
 import { browserCardReceiverApi, type CardReceiverApi } from '../cardReceiverApi'
 import {
   cardShareScopeLabel, isCardToken, isStopToken, receiverProblem, saysCodeStopped, saysViewEnded, saysViewGone, useCardSharesServed,
-  type CardRecords, type CardShareScope, type CardView, type ViewEnding,
+  type CardRecordList, type CardRecords, type CardShareScope, type CardView, type ViewEnding,
 } from '../cardShares'
 import { ImportedHistory } from '../ImportedHistory'
 import { IMPORTED_HEALTH_FIELDS } from '../importedRecords'
@@ -261,6 +261,11 @@ function CodeStep({ api, token, sentTo, resendAfterSeconds, headingRef, onOpened
  * The card, once the code was right: read only, its records if the link allows them. Everything is kept in this
  * component's state alone, so an ending (any of them) unmounts it and nothing of the card is left on the page.
  */
+/** How long a view just opened lasts: 30 minutes, or until its link ends where that comes first. */
+const viewLasts = (view: CardView) => Math.max(0, VIEW_MS - Math.max(0, Date.parse(view.viewExpiresAt) - Date.parse(view.expiresAt)))
+/** When the page closes, as the backend's times have it: with the view, or with the link where that ends first. */
+const viewCloses = (view: CardView) => Date.parse(view.expiresAt) < Date.parse(view.viewExpiresAt) ? view.expiresAt : view.viewExpiresAt
+
 function OpenCard({ api, view: opened, onEnd }: { api: CardReceiverApi; view: CardView; onEnd: (why: ViewEnding | 'closed') => void }) {
   const [view, setView] = useState(opened)
   const [records, setRecords] = useState<CardRecords | null>(null)
@@ -293,29 +298,28 @@ function OpenCard({ api, view: opened, onEnd }: { api: CardReceiverApi; view: Ca
       (error: unknown) => { if (signal.aborted) return; if (saysViewEnded(error)) finish('view-ended'); else setRecordsFailed(true) })
   }, [api, viewId, finish])
 
-  // Checked every 30 seconds while on screen, covered or not: an ending clears the page.
-  useEffect(() => {
-    const timer = setInterval(() => {
-      const signal = aborts.current.signal
-      api.view(viewId, signal).then(next => { if (!signal.aborted) setView(next) },
-        (error: unknown) => { if (!signal.aborted && saysViewGone(error)) finish('view-ended') })
-    }, CHECK_MS)
-    return () => clearInterval(timer)
-  }, [api, viewId, finish])
-
-  // Its time is up at viewExpiresAt, whether or not the backend can be asked: the page is cleared, covered or not. By this
-  // device's clock, but never longer than a view lasts, which also serves a clock that makes no sense of the time given.
-  // Asked again when the page comes back into view, as a timer waits while a phone or laptop sleeps.
-  const [closesAt] = useState(() => {
-    const left = Date.parse(opened.viewExpiresAt) - Date.now()
-    return Date.now() + (left > 0 ? Math.min(left, VIEW_MS) : VIEW_MS)
-  })
+  // Its time is up 30 minutes after it was opened, or when its link ends, whether or not the backend can be asked: the page
+  // is cleared, covered or not. How long that is comes from the backend's two times alone, never from this device's clock,
+  // which may be wrong; the clock only counts from the opening. Asked again when the page comes back into view and at each
+  // check below, as a timer waits while a phone or laptop sleeps.
+  const [closesAt] = useState(() => Date.now() + viewLasts(opened))
   useEffect(() => {
     const check = () => { if (Date.now() >= closesAt) finish('view-ended') }
     const timer = setTimeout(() => finish('view-ended'), Math.max(0, closesAt - Date.now()))
     document.addEventListener('visibilitychange', check)
     return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', check) }
   }, [closesAt, finish])
+
+  // Checked every 30 seconds while on screen, covered or not: an ending clears the page.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (Date.now() >= closesAt) { finish('view-ended'); return }
+      const signal = aborts.current.signal
+      api.view(viewId, signal).then(next => { if (!signal.aborted) setView(next) },
+        (error: unknown) => { if (!signal.aborted && saysViewGone(error)) finish('view-ended') })
+    }, CHECK_MS)
+    return () => clearInterval(timer)
+  }, [api, viewId, finish, closesAt])
 
   // Covered after 5 minutes with no touch, key, pointer or scroll.
   useEffect(() => {
@@ -369,6 +373,7 @@ function Section({ title, icon, children }: { title: string; icon: Icon; childre
   return <Card><CardHeader as="h2" title={title} icon={icon} iconTone="brand" />{children}</Card>
 }
 const None = ({ children }: { children: ReactNode }) => <p className="m-0 px-5 pb-4 text-[13px] text-ink-3">{children}</p>
+const Unread = ({ children }: { children: string }) => <div className="px-5 pb-4"><Alert intent="error" size="sm">We couldn’t show {children}.</Alert></div>
 
 /**
  * Blood group, genotype and allergies in full, under the card, as the patient wrote them: the card itself has room for the
@@ -411,7 +416,7 @@ export function CardShareView({ view, records, recordsFailed = false, recordsPro
   const withRecords = view.scope === 'card_and_records'
   const facts: Array<[string, string, Icon]> = [
     ['Shared by', first, UserRound], ['Access', 'Read only', Lock], ['Shows', cardShareScopeLabel(view.scope), Eye],
-    ['Until', formatDateTime(view.expiresAt), Clock], ['This page closes', formatTimeOrDateTime(view.viewExpiresAt), Timer], ['Each open', `${first} is told`, Mail],
+    ['Until', formatDateTime(view.expiresAt), Clock], ['This page closes', formatTimeOrDateTime(viewCloses(view)), Timer], ['Each open', `${first} is told`, Mail],
   ]
   return <div className="min-h-svh bg-canvas">
     <header className="border-b border-line bg-surface">
@@ -454,21 +459,22 @@ export function CardShareView({ view, records, recordsFailed = false, recordsPro
 function CardRecordSections({ records }: { records: CardRecords }) {
   const health = records.healthProfile
   const imported = records.importedHealthProfile
+  const unread = (part: CardRecordList) => records.unread.includes(part)
   return <>
-    <Section title="Visits" icon={Stethoscope}>{records.encounters.length === 0 ? <None>No visits yet.</None>
+    <Section title="Visits" icon={Stethoscope}>{unread('encounters') ? <Unread>visits</Unread> : records.encounters.length === 0 ? <None>No visits yet.</None>
       : <ul className="m-0 list-none divide-y divide-line p-0">{records.encounters.map(visit => <li key={visit.id} className="px-5 py-3">
         {/* Where a hospital's scanned papers are kept, listed among the visits but not one: the day they were added, no status. */}
         <p className="m-0 text-sm font-medium text-ink">{visit.importedPaperRecords === true ? 'Imported paper records' : visitClassLabel(visit.encounterType)}</p>
         <p className="m-0 text-[13px] text-ink-3">{visit.importedPaperRecords === true ? `Added ${formatDate(visit.startedAt)}`
           : [visitStatusLabel(visit.status), formatDate(visit.startedAt)].filter(Boolean).join(' · ')}</p></li>)}</ul>}
       {records.encountersMore && <None>{NEWEST_ONLY}</None>}</Section>
-    <Section title="Clinical notes" icon={NotebookPen}>{records.notes.length === 0 ? <None>No signed notes yet.</None>
+    <Section title="Clinical notes" icon={NotebookPen}>{unread('notes') ? <Unread>clinical notes</Unread> : records.notes.length === 0 ? <None>No signed notes yet.</None>
       : <ul className="m-0 list-none divide-y divide-line p-0">{records.notes.map(note => <li key={note.id} className="px-5 py-3">
         <p className="m-0 text-sm font-medium text-ink">{note.title || 'Note'}</p>
         <p className="m-0 text-[13px] text-ink-3">{formatDate(note.signedAt)}</p>
         <p className="m-0 mt-1 text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere] text-ink-2">{note.content}</p></li>)}</ul>}
       {records.notesMore && <None>{NEWEST_ONLY}</None>}</Section>
-    {records.importedRecordsUnread && <Alert intent="error" size="sm">We couldn’t show older records.</Alert>}
+    {unread('importedRecords') && <Alert intent="error" size="sm">We couldn’t show older records.</Alert>}
     {records.importedRecords.length > 0 && <Card className="p-5"><ImportedHistory records={records.importedRecords} limit={records.limit} />
       {records.importedRecordsMore && <p className="m-0 mt-2 text-[13px] text-ink-3">{NEWEST_ONLY}</p>}</Card>}
     <Section title="Health information they entered" icon={UserRound}>{!health && records.healthProfileAbsent.length === 0 ? <None>They haven’t entered any.</None>
@@ -476,13 +482,14 @@ function CardRecordSections({ records }: { records: CardRecords }) {
         <dt className="text-[13px] text-ink-3">{HEALTH_LABELS[field]}</dt>
         <dd className="m-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{health?.[field]
           ?? (records.healthProfileAbsent.includes(field) ? 'Not available' : field === 'allergies' ? `Not stated. ${NOT_NONE}` : 'Not stated')}</dd></div>)}</dl>}</Section>
+    {unread('importedHealthProfile') && <Alert intent="error" size="sm">We couldn’t show the health information from their old Health ID account.</Alert>}
     {imported && <Section title="From their old Health ID account" icon={FileText}>
       <dl className="m-0 divide-y divide-line px-5 pb-2">{IMPORTED_HEALTH_FIELDS.filter(field => imported.content[field]).map(field => <div key={field} className="py-2.5">
         <dt className="text-[13px] text-ink-3">{IMPORTED_LABELS[field]}</dt>
         <dd className="m-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{imported.content[field]}</dd></div>)}</dl></Section>}
     <Section title="Records they added" icon={FileText}>
       <p className="m-0 px-5 pb-2 text-[13px] text-ink-3">Added by the patient. Not checked by a health worker.</p>
-      {records.patientEntries.length === 0 ? <None>They haven’t added any.</None>
+      {unread('patientEntries') ? <Unread>the records they added</Unread> : records.patientEntries.length === 0 ? <None>They haven’t added any.</None>
         : <ul className="m-0 list-none divide-y divide-line p-0">{records.patientEntries.map(entry => <li key={entry.id} className="px-5 py-3">
           <p className="m-0 text-sm font-medium [overflow-wrap:anywhere] text-ink">{entry.title}</p>
           <p className="m-0 text-[13px] text-ink-3">{[PATIENT_ENTRY_KIND_LABELS[entry.kind], entry.facilityName, formatDate(entry.occurredOn)].filter(Boolean).join(' · ')}</p>
@@ -672,11 +679,12 @@ function LinkPreview() {
   const cardRecords = useMemo<CardRecords | null>(() => own && !healthPending ? {
     encounters: (own.encounters ?? []).filter(visit => visit.status === 'completed'), encountersMore: own.truncated?.encounters === true,
     notes: (own.notes ?? []).filter(note => note.status === 'signed' || note.status === 'amended'), notesMore: own.truncated?.notes === true,
-    importedRecords: own.importedRecords ?? [], importedRecordsMore: false, importedRecordsUnread: false,
-    importedHealthProfile: own.importedHealthProfile ?? null, healthProfileAbsent: [],
+    importedRecords: own.importedRecords ?? [], importedRecordsMore: false, unread: [],
+    // No answer about it at all (it isn't served) is not "Not stated".
+    importedHealthProfile: own.importedHealthProfile ?? null, healthProfileAbsent: saved || health.error ? [] : HEALTH_FIELDS,
     healthProfile: saved ? Object.fromEntries(HEALTH_FIELDS.map(field => [field, saved[field] ?? null])) as unknown as CardRecords['healthProfile'] : null,
     patientEntries: (own.patientEntries ?? []).slice(0, 50), patientEntriesMore: (own.patientEntries ?? []).length > 50, limit: own.limit,
-  } : null, [own, saved, healthPending])
+  } : null, [own, saved, health.error, healthPending])
   if (profile.error) return <PreviewProblem error={profile.error} retry={profileRetry} reload={profile.reload} />
   if (!card) return PREVIEW_LOADING
   const view: CardView = {

@@ -2991,15 +2991,18 @@ hid-system PR #375 (`dd263d74`), whose migration is now 0182 (was 0118) and cont
   backend's own has to go up with it.
 - **After sending.** An email that wasn't accepted, or whose outcome isn't known yet (`pending`), says so, and says when the
   link sent before still works. A send already made that has ended since says that. The page no longer says the patient was emailed too: only
-  a verified address gets one.
+  a verified address gets one. "The same address" is the same mailbox, as the backend compares them: without a +tag, and for
+  Gmail without dots (`mailboxOf`).
 - **The list and Activity.** The time a link ends; a second live link to the same address, when one is ended; why each link
   ended, in the same words in both places; "Sent your card to a•••".
 - **The card, for whoever opens it.** Blood group, genotype and allergies stand in full under the card for both choices, as the
   patient wrote them and not checked. Allergies are said to be not stated only from a read that worked, and never as none. When
   they can't be loaded, the page and the card say so. With records: what is not shown, which lists hold only the newest 50,
-  imported paper records by their own name, and older records whose files carry just a name and a type.
+  imported paper records by their own name, and older records whose files carry just a name and a type. A part of the answer
+  that is missing or can't be read is said ("We couldn’t show visits."), never shown as empty (`CardRecords.unread`).
 - **The end of a view.** One answer for every cause, so the page says "This card has closed" and how to open it again. It also
-  closes by itself when its time is up, connection or not, and the time is on the page.
+  closes by itself when its time is up, connection or not, and the time is on the page: 30 minutes after it was opened, or when
+  the link ends if that is sooner. It counts from the opening, so a device whose clock is wrong closes it at the right moment.
 - **Codes and emails.** A new code at once after the last try; the day's limit reads "tomorrow". The preview of the email is
   plain text with addresses, as the email is, and the pages name the address that stops the emails.
 
