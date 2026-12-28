@@ -16,7 +16,7 @@ import { Receipt } from '../commerce/Receipt'
 import { TakePayment } from '../commerce/TakePayment'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
-import { canGiveHealthId, GiveHealthId, SALE_CHANGED } from './saleAfter'
+import { GiveHealthId, SALE_CHANGED } from './saleAfter'
 import { printReceipt } from '../../../print/printPaper'
 
 const LIST = '/provider/pharmacy/sales'
@@ -58,7 +58,7 @@ export function Sales() {
   const billId = decodeURIComponent(rest.replace(/\/+$/, ''))
   const [when, setWhen] = useState<When>('today')
   const [query, setQuery] = useState('')
-  return billId ? <SaleRecord billId={billId} /> : <SalesList when={when} onWhen={setWhen} query={query} onQuery={setQuery} />
+  return billId ? <SaleRecord key={billId} billId={billId} /> : <SalesList when={when} onWhen={setWhen} query={query} onQuery={setQuery} />
 }
 
 function SalesList({ when, onWhen, query, onQuery }: {
@@ -192,7 +192,7 @@ function SaleRecord({ billId }: { readonly billId: string }) {
   const cancelled = bill.payments.filter(payment => payment.voided)
 
   return <div data-layout="column" className="mx-auto flex w-full max-w-2xl flex-col gap-5">
-    <PageHeader back={back} title={<>{billName(bill)}</>}
+    <PageHeader back={back} title={<span id="sale-title" tabIndex={-1} className="outline-none">{billName(bill)}</span>}
       description={<><span className="tabular">Bill {bill.number}</span> · {formatTimeOrDateTime(bill.createdAt)} · <Badge size="sm" tone={state.tone}>{state.word}</Badge></>} />
     <Receipt bill={bill} receipt={receipt.data} facilityName={facility?.name} hmos={settings.data?.hmos} footer={settings.data?.receiptFooter} />
     {cancelled.length > 0 ? <ul aria-label={cancelled.every(isRefund) ? 'Refunds' : cancelled.some(isRefund) ? 'Refunds and cancelled payments' : 'Cancelled payments'}
@@ -203,7 +203,7 @@ function SaleRecord({ billId }: { readonly billId: string }) {
     {toHandOver ? <Alert intent="warning" title="Not handed over yet"
       action={<Button size="sm" icon={PackageCheck} aria-busy={handing.busy || undefined} aria-disabled={handing.busy || undefined} onClick={() => void handOver()}>
         {handing.busy ? 'Recording…' : 'Handed over'}</Button>}>{handing.error || 'Give the customer their items, then record it.'}</Alert> : null}
-    {canGiveHealthId(bill, permissions) ? <GiveHealthId idBase="sale-hid" facilityId={facilityId} bill={bill} onAttached={read.replace} /> : null}
+    <GiveHealthId idBase="sale-hid" facilityId={facilityId} bill={bill} closeTo="sale-title" onAttached={read.replace} />
     <FormActions>
       {canRefund ? <Button variant="danger" icon={RotateCcw} onClick={() => setRefunding(true)}>Refund</Button> : null}
       <Button variant={canPay ? 'secondary' : 'primary'} size={canPay ? 'md' : 'lg'} icon={Printer} onClick={event => printReceipt(event.currentTarget)}>Print receipt</Button>

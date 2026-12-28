@@ -71,6 +71,9 @@ describe('print without a web address', () => {
   it('prints only the receipt or Health ID slip whose Print was pressed', () => {
     expect(read('ehr-blue/departments/commerce/commerce.css'))
       .toContain('body:has([data-receipt-print][data-print-chosen]) [data-receipt-print]:not([data-print-chosen]) { display: none !important; }')
+    // The browser's own Print, with both on the page: the receipt, never the slip over it.
+    expect(read('ehr-blue/departments/commerce/commerce.css'))
+      .toContain("body:has([data-receipt-print='']):not(:has([data-print-chosen])) [data-receipt-print='health-id'] { display: none !important; }")
   })
 
   it('shows the print-only header in print alone', () => {

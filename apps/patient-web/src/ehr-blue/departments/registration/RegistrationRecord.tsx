@@ -7,18 +7,18 @@ import { useBluePages, useOpenPages } from '../../frame/pageContext'
 import { pageHrefOf } from '../../frame/pageHref'
 import { modulePath } from '../../frame/sample/paths'
 import { DeptNotice } from '../parts/DeptNotice'
-import { dateText } from '../parts/format'
+import { birthDateText, dateText } from '../parts/format'
 import { DeptPage, DeptSection } from '../parts/DeptPage'
 import { DeptActions, DeptContextLine, DeptFacts, DeptRecordLayout, type DeptFact } from '../parts/DeptRecord'
-import { FIELD, startedByMe, visitWhen, type Availability, type CaseLoading, type ReviewAction, type ShownError, type VisitCase } from './registrationModel'
+import { bornOf, FIELD, startedByAnother, startedByMe, visitWhen, type Availability, type CaseLoading, type ReviewAction, type ShownError, type VisitCase } from './registrationModel'
 import { ErrorBox, UnavailableAction, type FormProblems } from './registrationParts'
 import { VerifyNinForm, VerifyNinNotOffered } from './RegistrationVerifyNin'
 import { VERIFY_NIN, verifyNinOffer } from './verifyNinLater'
 import {
-  APPROVE, APPROVE_REASON_LABEL, BACK_TO_LIST, CANDIDATE_LABEL, candidateLine, candidateOption, CANDIDATES_UNAVAILABLE,
+  APPROVE, APPROVE_REASON_LABEL, BACK_TO_LIST, BORN_FACT, CANDIDATE_LABEL, candidateLine, candidateOption, CANDIDATES_UNAVAILABLE,
   CANDIDATES_UNAVAILABLE_TITLE, candidatesText, caseTitle, caseWhen, COMPLETED, CORRECT_DEMOGRAPHICS, EMAIL_LABEL, ENROLL, ENROLL_NEEDS_NIN,
-  ENROLL_REASON_LABEL, ENROLL_TEXT, ENROLL_TITLE, ENROLL_WITHOUT_NIN, enrolledText, ENROLLING, findPatientText, GIVE_NEW_HID, LINK, LINK_REASON_LABEL, NEXT_STEPS,
-  NO_ACTIONS, noCandidateNotice, NO_CORRECTION, REFRESH_CASE, REFRESHING, REGISTER_ANOTHER, REVIEW_NOTICE, MORE_DETAILS, NIN_FACT, ninStatusText,
+  ENROLL_REASON_LABEL, ENROLL_TEXT, ENROLL_TITLE, ENROLL_WITHOUT_NIN, enrolledText, ENROLLING, findPatientText, GIVE_NEW_HID, LINK, LINK_REASON_LABEL, NEW_AFTER_REVIEW, NEXT_STEPS,
+  NIN_REVIEW_NOTICE, NIN_REVIEW_OWN_NOTICE, NIN_REVIEW_ASK_NOTICE, NOT_GIVEN, NO_ACTIONS, noCandidateNotice, NO_CORRECTION, REFRESH_CASE, REFRESHING, REGISTER_ANOTHER, REVIEW_NOTICE, MORE_DETAILS, NIN_FACT, ninStatusText,
   REFERENCE_HINT, REFERENCE_LABEL, SAVED_RECORD, SAVING, SELECT_CANDIDATE, SENT_FOR_REVIEW_NOTICE, statusLabel, WITHOUT_NIN_REVIEW_NOTICE,
   WITHOUT_NIN_UNLISTED_NOTICE,
 } from './registrationText'
@@ -100,7 +100,9 @@ export function RegistrationRecord({ visit, canApprove, busy, caseLoading, messa
 }) {
   const registration = visit.item
   const { enrollment } = visit
-  const [open, setOpen] = useState<OpenForm | null>(null)
+  // The form opened, on the case as it then was: a case that has changed since (a possible match found, 0177) is looked at
+  // again before anything typed for it is sent.
+  const [open, setOpen] = useState<{ readonly form: OpenForm; readonly version: number } | null>(null)
   const next = useNextSteps()
   const patientsHref = usePatientsHref()
   // The patient's Health ID once the case has one, or the account just made gives one.
@@ -136,30 +138,40 @@ export function RegistrationRecord({ visit, canApprove, busy, caseLoading, messa
   const reviewWithoutNin = withoutNin && registration.status === 'review_required'
   const decidesWithoutNin = canApprove && reviewWithoutNin && !startedByMe(visit)
   const waitsForApprover = reviewWithoutNin && !decidesWithoutNin
+  // hid-system 0177: with a NIN too, an approver who did not start it may say that this is someone new, once they have seen
+  // who it may be. Only an Identity that takes it says who started the case in the case itself; one before it, whose list
+  // says so too, refuses it to everyone: there only the link is offered, in the words it had.
+  const reviewWithNin = !withoutNin && registration.status === 'review_required' && typeof registration.createdByMe === 'boolean'
+  const createsAfterReview = canApprove && reviewWithNin && candidates.length > 0 && startedByAnother(visit)
   // Registration.tsx 253, 255, 256: who may decide, and what this state of the case allows.
   const offered: Record<OpenForm, boolean> = {
     link: canApprove && registration.status === 'review_required' && candidates.length > 0,
-    approve: canApprove && (registration.status === 'pending_new_identity_approval' || decidesWithoutNin),
+    approve: canApprove && (registration.status === 'pending_new_identity_approval' || decidesWithoutNin || createsAfterReview),
     enroll: canApprove && completed && !enrollment && ninChecked,
     verifyNin: ninOffer === 'offer',
   }
   const enrollNeedsNin = canApprove && completed && !enrollment && !ninChecked
   const verifyNinLine = ninOffer === 'off' || ninOffer === 'unknown' || ninOffer === 'loading'
   const approveLabel = decidesWithoutNin ? GIVE_NEW_HID : APPROVE
-  const shownForm = open && offered[open] ? open : null
+  const shownForm = open && open.version === registration.version && offered[open.form] ? open.form : null
   // A refusal is said in the form that sent it while that form is open, and otherwise at the top of the record.
   const errorHere = error && error.at !== 'find' && error.at !== 'list' && error.at !== 'resolve' && error.at !== 'without' && error.at !== shownForm ? error.text : ''
   const reviewNotice = waitsForApprover ? SENT_FOR_REVIEW_NOTICE
-    : decidesWithoutNin ? (candidates.length ? WITHOUT_NIN_REVIEW_NOTICE : WITHOUT_NIN_UNLISTED_NOTICE) : REVIEW_NOTICE
+    : decidesWithoutNin ? (candidates.length ? WITHOUT_NIN_REVIEW_NOTICE : WITHOUT_NIN_UNLISTED_NOTICE)
+    : createsAfterReview ? NIN_REVIEW_NOTICE
+    : reviewWithNin && !canApprove ? NIN_REVIEW_ASK_NOTICE
+    : reviewWithNin && candidates.length > 0 && startedByMe(visit) ? NIN_REVIEW_OWN_NOTICE : REVIEW_NOTICE
   const errorIn = (form: OpenForm) => (error?.at === form ? error.text : '')
   const refreshing = caseLoading === 'refresh'
   // Back is unavailable while a step or this case's refresh runs, so its answer is not lost.
   const unavailable = busy || refreshing
 
   const when = visitWhen(visit)
+  const born = bornOf(visit)
   const facts: DeptFact[] = [
     { label: 'Status', value: statusLabel(registration.status) },
     { label: when.started ? 'Started' : 'Reopened', value: dateText(when.at) },
+    ...(born !== undefined && registration.status === 'review_required' ? [{ label: BORN_FACT, value: birthDateText(born) || NOT_GIVEN }] : []),
     { label: 'Possible matches', value: candidatesText(registration) },
     ...(registration.patient ? [{ label: 'Health ID', value: registration.patient.hid }] : []),
     ...(ninStatus ? [{ label: NIN_FACT, value: ninStatusText(ninStatus) }] : []),
@@ -169,7 +181,7 @@ export function RegistrationRecord({ visit, canApprove, busy, caseLoading, messa
     // Unavailable, not closed, while a step runs: closing would take away the button the user is on.
     <EhrButton variant="secondary" className="hid-ehr-dept-registration-unavailable" aria-expanded={shownForm === form}
       aria-controls={shownForm === form ? `registration-${form}-form` : undefined} aria-disabled={busy || undefined}
-      onClick={() => { if (!busy) setOpen(current => (current === form ? null : form)) }}>{label}</EhrButton>
+      onClick={() => { if (!busy) setOpen(shownForm === form ? null : { form, version: registration.version }) }}>{label}</EhrButton>
   )
 
   return (
@@ -253,6 +265,7 @@ export function RegistrationRecord({ visit, canApprove, busy, caseLoading, messa
             {shownForm === 'approve' ? (
               <form id="registration-approve-form" className="hid-ehr-dept-action-form" noValidate aria-label={approveLabel}
                 onSubmit={event => onReview(event, 'approve')}>
+                {createsAfterReview ? <p className="hid-ehr-dept-muted">{NEW_AFTER_REVIEW}</p> : null}
                 <EhrField label={APPROVE_REASON_LABEL} controlId={FIELD.approveReason} error={reviewProblems.error(FIELD.approveReason)}>
                   <EhrTextarea name="reason" rows={3} minLength={8} maxLength={500} required />
                 </EhrField>

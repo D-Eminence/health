@@ -10,6 +10,7 @@ const ADMIN_PROBLEMS: Readonly<Record<string, string>> = {
   ADMIN_SELF_CHANGE_DENIED: 'You cannot change your own account status or platform roles. Ask another administrator.',
   ADMIN_STATE_CONFLICT: 'This account is already in that state. Reload to see its current status.',
   LAST_SUPER_ADMIN: 'At least one active platform Super Admin must remain.',
+  SEALED_QA_PLATFORM_ROLE_REFUSED: 'This is a test (QA) account, so it can’t have a platform role. Nothing was changed.',
 
   // Sessions. The backend names the end of a platform session it can attribute
   // (Stage 4A) and gives every other refusal the generic code.

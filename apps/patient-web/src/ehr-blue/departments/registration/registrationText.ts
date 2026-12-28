@@ -219,14 +219,28 @@ export const REFERENCE_LABEL = 'Registration ID'
 export const REFERENCE_HINT = 'Note this down to reopen this registration on a later visit.'
 /** Registration.tsx 276. */
 export const REVIEW_NOTICE = 'This person may already be on Health ID. Pick the right one to link them.'
-/** Why the design's "Register reviewed duplicate as distinct person" is off. */
-export const NO_OVERRIDE = 'A new Health ID cannot be given once a possible match has been found.'
+/**
+ * hid-system 0177: a registration with a NIN under review, for an approver who did not start it: a link, or a new Health
+ * ID. Two people decide it, as for one without a NIN.
+ */
+export const NIN_REVIEW_NOTICE = 'This person may already be on Health ID. Link them only if they are the same person. If none of these is them, create a new Health ID.'
+/** The same, for the approver who started it: they may link, but not say that this is someone new. */
+export const NIN_REVIEW_OWN_NOTICE = 'This person may already be on Health ID. Pick the right one to link them. If none of these is them, another approver at this facility must create their Health ID, because you started this registration.'
+/** The same, for staff who don't approve registrations: they can do neither, so they are told who can. */
+export const NIN_REVIEW_ASK_NOTICE = 'This person may already be on Health ID. Ask an approver at this facility to open this registration: they link it to the right person, or create a new Health ID.'
+/** In the form that creates it: Identity has no way to take a Health ID back, or to put two together, yet. */
+export const NEW_AFTER_REVIEW = 'Check each possible match first. A new Health ID can’t be undone.'
+/** Why the design's "Register reviewed duplicate as distinct person" is off here: it is done on the registration itself. */
+export const NO_OVERRIDE = 'A possible match is reviewed on the registration itself, after the NIN check.'
 /** Registration.tsx 279: classic's "Can’t show the matches" alert, its title and its line. */
 export const CANDIDATES_UNAVAILABLE_TITLE = 'Can’t show the matches'
 export const CANDIDATES_UNAVAILABLE = 'Refresh to try again.'
 /** Registration.tsx 278, 280. */
-export const candidateLine = (dateOfBirth: string | null) => `Born ${dateOfBirth ?? 'unknown'}`
-export const candidateOption = (fullName: string, dateOfBirth: string | null) => `${fullName} · ${dateOfBirth ?? 'date unknown'}`
+export const candidateLine = (dateOfBirth: string | null) => `Born ${birthDateText(dateOfBirth) || 'unknown'}`
+export const candidateOption = (fullName: string, dateOfBirth: string | null) => `${fullName} · ${birthDateText(dateOfBirth) || 'date unknown'}`
+/** The person being registered, as the list gives it, next to the possible matches it is compared with. */
+export const BORN_FACT = 'Date of birth'
+export const NOT_GIVEN = 'Not given'
 /** Registration.tsx 284: by whether this member may give the Health ID. */
 export const noCandidateNotice = (canApprove: boolean) =>
   `No match found. ${canApprove ? 'You can give them a new Health ID.' : 'Someone with approval rights must give them a new Health ID.'}`
@@ -244,9 +258,10 @@ export const REVIEW_REASON_REFUSED = 'Enter a review reason between 8 and 500 ch
 export const APPROVED = 'New Health ID created.'
 export const LINKED = 'Linked to the existing patient.'
 export const REVIEW_FAILED = 'That didn’t save. Refresh and try again.'
+/** Where a possible match was found since, and the case could not be read again to list them (afterRefusedDecision). */
+export const REFRESH_TO_SEE_THEM = 'Refresh to see them.'
 /** identity-api registration-without-nin.service.ts translateReview, by code: plain words, never Identity's own text. */
 const REVIEW_REFUSALS: Readonly<Record<string, string>> = {
-  REGISTRATION_REVIEW_SECOND_PERSON_REQUIRED: 'Another approver must decide this registration, because you started it.',
   REGISTRATION_CASE_ALREADY_DECIDED: 'This registration has already been decided. Refresh it to see the decision.',
 }
 
