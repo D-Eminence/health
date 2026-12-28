@@ -417,6 +417,10 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   // that is offered.
   const leftOpen = labSaid && (labSaid.held || sendLab) && selected !== 'lab' && labSaid.text !== pageError.warning?.text
     ? besideProgress(labSaid.text, record) : null
+  // From the request as read, so it stands each time a cancelled request is opened, not only just after the cancellation.
+  const notTold = lab && status === 'cancelled' && labHasCopy(record) ? cancelNotTold(laboratory) : null
+  // What stands above the actions, once: not beside a warning in the same words.
+  const standing = notReceived ?? (notTold !== pageError.warning?.text ? notTold : null) ?? leftOpen
   const choices: readonly StatusOption[] = !canWrite ? []
     : lab ? routed ? ROUTED_LAB_CHOICES[status] ?? [] : notReceived ? [CANCEL_REQUEST] : labRequestChoices(status, rights.canSendToLab)
       : PRESCRIPTION_TRANSITIONS[status] ?? []
@@ -868,7 +872,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
             : !overrides ? <p className="hid-ehr-clinical-orders-muted hid-ehr-clinical-allergy-override-unknown">{OVERRIDES_NOT_SHOWN}</p>
             : overrides.items.length > 0 || overrides.unread > 0
               ? <AllergyOverrides chart={chart} overrides={overrides} membershipId={membershipAt(actor, chart.facilityId)} /> : null}
-          {notReceived || leftOpen ? <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution"><p>{notReceived ?? leftOpen}</p></div> : null}
+          {standing ? <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution"><p>{standing}</p></div> : null}
           {actions.length > 0 ? (
             <div className="hid-ehr-clinical-orders-actions">
               <ActionList>
@@ -892,7 +896,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
                 })}
               </ActionList>
             </div>
-          ) : notReceived ? null : <NoActions />}
+          ) : notReceived || notTold ? null : <NoActions />}
           {taken ? <p className="hid-ehr-clinical-orders-route-status hid-ehr-clinical-orders-tone-positive">{sentText(taken, rowVersion(record.rowVersion), chart.facilityName)}</p> : null}
           {form}
           {labNotes.map(note => <p key={note} className="hid-ehr-clinical-orders-muted hid-ehr-clinical-orders-gap">{note}</p>)}

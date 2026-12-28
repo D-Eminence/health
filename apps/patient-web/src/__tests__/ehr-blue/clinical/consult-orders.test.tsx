@@ -5279,6 +5279,7 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
 
     describe('Cancel request', () => {
       const HAS_IT_NOW = `${FACILITY_NAME} laboratory has this request now, so it was not cancelled here. Contact the laboratory if the test should not be done.`
+      const NOT_TOLD = `${FACILITY_NAME} laboratory has this request, and isn’t told that it was cancelled here. Contact the laboratory if the test should not be done.`
       const CANNOT_TELL = 'This page couldn’t check whether the laboratory has this request now, so it was not cancelled.'
       const cancelled = (fields: Record<string, unknown> = {}) => uncopied({ status: 'cancelled', rowVersion: 4, ...fields })
       /** Opens the request and asks to cancel it; `since` is what has changed since it was opened. */
@@ -5385,8 +5386,44 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
         const took = cancelled({ ownProgress: labProgress('received', { receivedAt: AT_1040 }) })
         api.updateRecord.mockImplementationOnce(async () => { setLists([], [took]); return took })
         await cancel()
-        expect((await screen.findByRole('alert')).textContent).toBe(`${FACILITY_NAME} laboratory has this request, and isn’t told that it was cancelled here. Contact the laboratory if the test should not be done.`)
+        expect((await screen.findByRole('alert')).textContent).toBe(NOT_TOLD)
+        expect(screen.getAllByText(NOT_TOLD)).toHaveLength(1)
         expect(screen.getByText('Lab request status updated.')).toBeTruthy()
+      })
+
+      it.each([
+        ['received it', labProgress('received', { receivedAt: AT_1040 })],
+        ['took the sample', labProgress('sample_collected', { receivedAt: AT_0930, collectedAt: AT_1040 })],
+      ])('says of a cancelled request that the laboratory isn’t told, each time it is opened, where it %s', async (_what, ownProgress) => {
+        setLists([], [cancelled({ ownProgress })])
+        for (const _time of ['first', 'second']) {
+          await openOrder('laboratory', LAB)
+          expect(screen.getByText(NOT_TOLD).closest('.hid-ehr-clinical-orders-tone-caution')).not.toBeNull()
+          expect(document.body.textContent).not.toContain('Nothing more to do here.')
+          cleanup()
+        }
+      })
+
+      it.each([
+        ['the laboratory has no copy', labProgress('not_received')],
+        ['the laboratory can’t be asked', unknown],
+      ])('says nothing of the kind of a cancelled request where %s', async (_when, ownProgress) => {
+        setLists([], [cancelled({ ownProgress })])
+        await openOrder('laboratory', LAB)
+        expect(document.body.textContent).not.toContain('told that it was cancelled')
+      })
+
+      it('says it once the request can be read, where it couldn’t be right after it was cancelled', async () => {
+        const took = cancelled({ ownProgress: labProgress('received', { receivedAt: AT_1040 }) })
+        const read = api.records.getMockImplementation()!
+        api.updateRecord.mockImplementationOnce(async () => { unread(); return took })
+        await cancel()
+        expect(await screen.findByText('Lab request status updated.')).toBeTruthy()
+        api.records.mockImplementation(read)
+        setLists([], [took])
+        await act(async () => { fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' })) })
+        expect(screen.getByText(NOT_TOLD)).toBeTruthy()
+        expect(screen.queryByRole('button', { name: 'Send to Lab' })).toBeNull()
       })
     })
 

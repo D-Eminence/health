@@ -109,7 +109,7 @@ export function notCancelledText(record: ClinicalRecord | undefined, laboratory:
   return 'This lab request changed since it was loaded, so it was not cancelled. Check the request.'
 }
 
-/** After "Cancel request" went through, where the request read since shows that the laboratory took it at the same moment. */
+/** Of a cancelled request that the laboratory has a copy of: a cancellation isn't passed on to it. */
 export const cancelNotTold = (laboratory: string) => `${named(laboratory)} has this request, and isn’t told that it was cancelled here. ${CONTACT_TO_STOP}`
 
 /** Lane D's words for it (28 Dec 2026), naming the laboratory as "Sent to Demo Hospital laboratory" does. */
