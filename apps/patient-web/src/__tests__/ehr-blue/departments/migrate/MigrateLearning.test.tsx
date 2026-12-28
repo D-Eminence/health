@@ -139,6 +139,18 @@ describe('Migrate learning, dormant', () => {
     expect(sent.acceptedFields.items.find(item => item.itemId === METFORMIN)!.reading).toBe('Metformin 850 mg by mouth twice a day')
   })
 
+  it('without the flag, what else was read of a medicine stands beside the Change box, not in it', async () => {
+    const payload = paperReading()
+    payload.items = payload.items.map(item => item.id === METFORMIN ? { ...item, asWritten: 'Metformin 850mg bd', plain: 'Metformin 850 mg twice a day',
+      fields: { ...item.fields, strength: '500mg', frequency: 'bd' } } : item) as typeof payload.items
+    await openReading(false, payload)
+    await press(within(card(METFORMIN)).getByRole('button', { name: 'Change' }))
+    const box = screen.getByLabelText('What the paper says') as HTMLInputElement
+    expect(box.value).toBe('Metformin 850 mg twice a day')
+    const hint = within(card(METFORMIN)).getByText('Also read: 500mg. It isn’t saved unless you add it.')
+    expect(box.getAttribute('aria-describedby')).toContain(hint.id)
+  })
+
   it('without the flag, Reject reading is its reason alone', async () => {
     await openReading(false)
     const details = document.getElementById('ocr-details') as HTMLDetailsElement

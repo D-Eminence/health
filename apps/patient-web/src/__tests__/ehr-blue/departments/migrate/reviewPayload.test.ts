@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { itemLine, parsePaperReading, type PaperReading } from '../../../../ehr-blue/departments/migrate/paperReading'
 import {
-  CANDIDATE_TYPES, MAX_MEDICINES, NOTE_TITLE, REPORT_DATE_FIELD, NOTE_TYPE, buildRejection, buildValidation, initialDecisions, itemCardId, itemResultId, itemTestId, itemTextId,
+  alsoRead, CANDIDATE_TYPES, MAX_MEDICINES, NOTE_TITLE, REPORT_DATE_FIELD, NOTE_TYPE, buildRejection, buildValidation, initialDecisions, itemCardId, itemResultId, itemTestId, itemTextId,
   keptItemsGo, keptMedicines, keptText, labFlag, offeredDomains, readingLine, reviewItems, notSavedLines, validationProblems, visitsForNote, type Decisions, type ReviewChoices, type SaveAs,
 } from '../../../../ehr-blue/departments/migrate/reviewPayload'
 import type { OcrValidationInput } from '../../../../staff/api'
@@ -635,7 +635,34 @@ describe('a medicine’s line says each amount, and how often, once', () => {
     const shown = keptText(paper.items.find(item => item.id === METFORMIN)!)
     expect(shown).toBe('Metformin 850 mg twice a day (also read: 500mg)')
     expect(kept.acceptedFields.content).toContain(`- ${shown} (page 1)`)
-    expect(initialDecisions(reviewItems(paper))[METFORMIN]!.text).toBe(shown)
+  })
+
+  it.each([
+    // The line has its own amount, or how often: what else was read is said beside the box, never left in it.
+    ['Metformin 850 mg twice a day', '500mg', 'bd', 'Metformin 850 mg twice a day', '500mg'],
+    ['Metformin 500 mg by mouth twice a day with food', '500mg', 'bd', 'Metformin 500 mg by mouth twice a day with food', '500mg, bd'],
+    // It has none: what was read stays in the box, so changing another word never loses it.
+    ['Metformin once a day as told on INR', '5mg', 'od', 'Metformin once a day as told on INR (also read: 5mg)', 'od'],
+    ['Metformin 500 mg twice a day', '500mg', 'bd', 'Metformin 500 mg twice a day', ''],
+  ])('Change starts from “%s” (%s, %s) with one amount', (plain, strength, frequency, start, also) => {
+    const paper = read(plain, strength, frequency)
+    expect(initialDecisions(reviewItems(paper))[METFORMIN]!.text).toBe(start)
+    expect(alsoRead(paper.items.find(item => item.id === METFORMIN)!)).toBe(also)
+  })
+
+  it('a corrected amount is the only one saved, also after a word the check does not know', () => {
+    const paper = read('Metformin 500 mg by mouth twice a day with food', '500mg', 'bd')
+    const start = initialDecisions(reviewItems(paper))[METFORMIN]!.text
+    const decisions = { ...keepAll(paper), [METFORMIN]: { choice: 'change' as const, text: start.replace('500 mg', '850 mg') } }
+    const past = built(buildValidation({ ...choices('PHARMACY', { encounterId: VISIT }), reading: paper, decisions }))
+    const medicine = (past.acceptedFields.medications as Array<Record<string, string>>).find(entry => entry.itemId === METFORMIN)!
+    expect(medicine.medicationText).toBe('Metformin 850 mg by mouth twice a day with food')
+    expect(medicine).not.toHaveProperty('strengthText')
+  })
+
+  it('a stopped medicine stays stopped where Change starts', () => {
+    const paper = read('Metformin 850 mg twice a day', '500mg', 'bd', { status: 'stopped' })
+    expect(initialDecisions(reviewItems(paper))[METFORMIN]!.text).toBe('Metformin 850 mg twice a day (stopped)')
   })
 
   it.each([
@@ -757,6 +784,9 @@ describe('a medicine’s line says each amount, and how often, once', () => {
     ['Metformin 1 g as a single dose', '1g', 'stat', '1g, stat'],
     ['Metformin one a day', '5mg', 'od', '5mg, od'],
     ['Metformin 500 mg morning and night', '500mg', 'bd', 'bd'],
+    // A million units is not a thousandth of a unit.
+    ['Metformin 2 MU once a day', '2 mU', 'od', '2 mU, od'],
+    ['Metformin 2mU once a day', '2MU', 'od', '2MU, od'],
     // On the paper of an eye medicine OD may be the right eye.
     ['Metformin eye drops 1 drop once a day', '1 drop', 'OD', '1 drop, OD'],
   ])('never hides what “%s” does not say, or says otherwise: %s, %s', (plain, strength, frequency, also) => {

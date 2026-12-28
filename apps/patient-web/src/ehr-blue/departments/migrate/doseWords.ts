@@ -100,11 +100,14 @@ function amountKey(written: string): string {
   }).reverse().join(' / ')
 }
 
+/** A word not known here keeps its capitals: "MU" is a million units and "mU" a thousandth of one. */
+const wordKey = (word: string) => HARMLESS.has(word.toLowerCase()) || Object.hasOwn(NUMBER_WORDS, word.toLowerCase()) ? word.toLowerCase() : word
+
 /** All a text says, part by part, in its order. A word, number or sign not known here is a part of its own, as written. */
 function partsOf(text: string): Part[] {
   const parts: Part[] = []
   const add = (kind: Kind, key: string, at: number, written: string) =>
-    parts.push({ kind, key: key.toLowerCase(), at, end: at + written.length, ...(kind === 'amount' && !/[\p{L}%]/u.test(written) ? { bare: true } : {}) })
+    parts.push({ kind, key: kind === 'word' ? wordKey(key) : key.toLowerCase(), at, end: at + written.length, ...(kind === 'amount' && !/[\p{L}%]/u.test(written) ? { bare: true } : {}) })
   for (let at = 0; at < text.length;) {
     if (text.startsWith(PAPER_MARK, at)) { add('word', PAPER_MARK, at, PAPER_MARK); at += PAPER_MARK.length; continue }
     const between = /[\s();:]|\.(?=[\s)]|$)|(?<=[^\s(]),/uy
@@ -138,11 +141,18 @@ export function withoutRepeats(line: string): string {
 
 const same = (these: readonly string[], those: readonly string[]) => these.length === those.length && these.every((key, index) => key === those[index])
 
+/** A medicine's line, and what was read of its amount and how often that the line is not known to say. */
+interface Dose {
+  readonly line: string
+  /** `other`: the line has its own words for the same thing, so this may be another amount or time. */
+  readonly also: ReadonlyArray<{ readonly text: string; readonly other: boolean }>
+}
+
 /**
  * The line of a medicine: `line` as it is, then its amount and how often as read, unless the line is known to say the
  * same. `name` is the medicine's own name, whose numbers ("Testamol 5") are no amount.
  */
-export function withDose(line: string, name: string, strength: string, frequency: string): string {
+export function doseOf(line: string, name: string, strength: string, frequency: string): Dose {
   const nameAt = name ? line.toLowerCase().indexOf(name.toLowerCase()) : -1
   const inName = (part: Part) => nameAt >= 0 && part.at >= nameAt && part.end <= nameAt + name.length
   const fields = [{ own: 'amount', text: strength }, { own: 'often', text: frequency }].filter(field => field.text)
@@ -161,12 +171,17 @@ export function withDose(line: string, name: string, strength: string, frequency
   const several = keys(says, 'amount').length > 0 && Math.max(keys(says, 'amount').length, keys(read, 'amount').length) > 1
   const kindsRead = (['amount', 'often'] as const).filter(kind => read.some(part => part.kind === kind))
   const agrees = (kind: Kind) => several ? same(keys(says, ...kindsRead), keys(read, ...kindsRead)) : same(keys(says, kind).sort(), keys(read, kind).sort())
-  const added: string[] = [], also: string[] = []
+  const added: string[] = [], also: Array<Dose['also'][number]> = []
   for (const { own, text, parts } of fields) {
     const said = parts.length > 0 && parts.every(part => part.kind === 'amount' || part.kind === 'often' ? agrees(part.kind) : has(says, part))
     if (said && !unsure) continue
     if (!unsure && !all.some(part => part.kind === own || parts.some(({ kind }) => kind !== 'word' && kind === part.kind))) added.push(text)
-    else also.push(text)
+    else also.push({ text, other: all.some(part => part.kind === own && !inName(part)) })
   }
-  return [line, ...added].filter(Boolean).join(' ') + (also.length ? ` (also read: ${also.join(', ')})` : '')
+  return { line: [line, ...added].filter(Boolean).join(' '), also }
+}
+
+/** A line with what else was read after it, in the one form it is shown and saved in. */
+export function withAlso(line: string, also: Dose['also']): string {
+  return line + (also.length ? ` (also read: ${also.map(({ text }) => text).join(', ')})` : '')
 }

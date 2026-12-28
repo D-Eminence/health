@@ -1,5 +1,5 @@
 import type { OcrCandidateType, OcrTargetDomain, OcrValidationInput } from '../../../staff/api'
-import { withDose, withoutRepeats } from './doseWords'
+import { doseOf, withAlso, withoutRepeats } from './doseWords'
 import {
   MAX_MISSED_ITEMS, MAX_REMOVED_ITEMS, isCode, REJECTION_REASONS, type ChangeReason, type FieldClass, type RejectionReason, type RemovalReason,
   type ReviewSignals,
@@ -159,6 +159,27 @@ function saysResult(line: string, result: string): boolean {
     && /^(?:[,.;:)]*(?:\s|$))/.test(after) && !/^\s*(?:-|–|to\s)\s*\p{N}/iu.test(after)
 }
 
+function medicineDose(item: PaperItem) {
+  const f = item.fields
+  return doseOf(itemName(item), clean(f.name), clean(f.strength), clean(f.frequency))
+}
+
+/**
+ * The words Change starts from: the reading line, without another amount or how often that was read beside the line's own
+ * (alsoRead). Left in the box, it would be saved with the old amount after staff corrected the first one.
+ */
+export function changeStart(item: PaperItem): string {
+  if (item.kind !== 'medicine') return readingLine(item)
+  const { line, also } = medicineDose(item)
+  const start = withAlso(line, also.filter(({ other }) => !other))
+  return start + keptStatus(item, start)
+}
+
+/** What changeStart leaves out, to be shown beside the box: "500mg, bd", or ''. */
+export function alsoRead(item: PaperItem): string {
+  return item.kind !== 'medicine' ? '' : medicineDose(item).also.filter(({ other }) => other).map(({ text }) => text).join(', ')
+}
+
 /**
  * An item's reading as one line of plain words, the value staff keep or change: the name with what matters most for
  * its kind ("Amlodipine 5 mg once a day", "Haemoglobin 11.2 g/dL"). A medicine says its amount and how often once
@@ -170,7 +191,7 @@ export function readingLine(item: PaperItem): string {
   const notActive = itemNotActive(item)
   switch (item.kind) {
     case 'medicine': {
-      const line = withDose(name, clean(f.name), clean(f.strength), clean(f.frequency))
+      const { line: said, also } = medicineDose(item), line = withAlso(said, also)
       return line + keptStatus(item, line)
     }
     case 'lab_result': {
@@ -194,7 +215,7 @@ export function reviewItems(reading: PaperReading | null): PaperItem[] {
  */
 export function initialDecisions(items: readonly PaperItem[]): Record<string, ItemDecision> {
   return Object.fromEntries(items.map(item => [item.id, {
-    choice: isUnreadable(item) ? 'remove' : needsCheck(item) ? null : 'keep', text: readingLine(item),
+    choice: isUnreadable(item) ? 'remove' : needsCheck(item) ? null : 'keep', text: changeStart(item),
     ...(item.kind === 'lab_result' ? { test: labTest(item), result: labResult(item) } : {}),
   }]))
 }

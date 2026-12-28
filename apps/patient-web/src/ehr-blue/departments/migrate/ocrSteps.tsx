@@ -18,7 +18,7 @@ import { ItemPageArea, PAGE_LOADING_WORDS, PageViewNotice, usePageView, type Pag
 import { READING_DELETED, readingDeleted } from './readingDeleted'
 import {
   SAVE_AS_WORDS, buildRejection, buildValidation, initialDecisions, notSavedLines, validationProblems, itemCardId, itemResultId, keptText, itemTestId, itemTextId, labResult, labTest,
-  keptItemsGo, keptMedicines, MAX_MEDICINES, offeredDomains, readingLine, REPORT_DATE_FIELD, TOO_MANY_MEDICINES, reviewItems, visitsForNote,
+  alsoRead, changeStart, keptItemsGo, keptMedicines, MAX_MEDICINES, offeredDomains, REPORT_DATE_FIELD, TOO_MANY_MEDICINES, reviewItems, visitsForNote,
   type ItemChoice, type ItemDecision, type ReviewProblem, type SaveAs,
 } from './reviewPayload'
 import { Alert } from '../../../kasuwa/ui'
@@ -208,7 +208,8 @@ function ReviewItemCard({ item, index, decision, problem, onChange, learning = f
             <EhrInput value={decision.result ?? labResult(item)} maxLength={2_000} autoComplete="off" onChange={event => onChange({ ...decision, result: event.target.value })} />
           </EhrField>
         </>
-        : <EhrField label="What the paper says" controlId={itemTextId(index)} error={problemText(problem, itemTextId(index))}>
+        : <EhrField label="What the paper says" controlId={itemTextId(index)}
+          hint={alsoRead(item) ? `Also read: ${alsoRead(item)}. It isn’t saved unless you add it.` : undefined} error={problemText(problem, itemTextId(index))}>
           <EhrInput value={decision.text} maxLength={2_000} autoComplete="off" onChange={event => onChange({ ...decision, text: event.target.value })} />
         </EhrField>)}
       {/* The optional why comes after the change itself, so it never stands in front of the work. */}
@@ -398,7 +399,7 @@ export function ReviewForm({ facilityId, job, extractions, disposition, permissi
         <ul id={ITEMS_ID} tabIndex={-1} aria-label="Items read from the paper" className="hid-ehr-dept-migrate-check">
           {/* Each card keeps its place among all the items read, the place buildValidation names it by. */}
           {items.map((item, index) => isUnreadable(item) ? null : <ReviewItemCard key={`${selected?.id}-${item.id}`} item={item} index={index}
-            decision={decisions[item.id] ?? { choice: null, text: readingLine(item) }} problem={problem}
+            decision={decisions[item.id] ?? { choice: null, text: changeStart(item) }} problem={problem}
             onChange={decision => { setDecisions(current => ({ ...current, [item.id]: decision })); setProblem(null) }}
             page={{ view: pageView.view, handwritten: !!reading && itemHandwritten(reading, item), turned: !!reading?.turnedPages.includes(item.page),
               canOpen: canOpenFile && item.lineIds.length > 0, onOpen: pageView.open }}
