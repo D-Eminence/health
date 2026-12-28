@@ -193,11 +193,13 @@ async function confirmPatient(effect: string, confirmLabel: string) {
   const sheet = await screen.findByRole('dialog', { name: 'Confirm the patient' })
   expect(within(sheet).getByRole('region', { name: `Patient: ${PATIENT_NAME}` })).toBeTruthy()
   // Most tests save as soon as the form is filled in, before the same-medicine check has answered: the question says so.
-  expect(within(sheet).getByText(said => said === effect || said === `${effect}${STILL_CHECKING}`)).toBeTruthy()
+  expect([effect, `${effect}${STILL_CHECKING}`]).toContain(within(sheet).getByText(effect.replace(QUESTION_LIVE, '')).textContent)
   fireEvent.click(within(sheet).getByRole('button', { name: confirmLabel }))
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Confirm the patient' })).toBeNull())
 }
 
+/** What the same-medicine check adds to the question, live, after its fixed words. */
+const QUESTION_LIVE = / (This page (hasn’t finished checking|couldn’t check) whether t|T)hey already have a current prescription for this medicine\.$/
 const STILL_CHECKING = ' This page hasn’t finished checking whether they already have a current prescription for this medicine.'
 const SAVE_RX = (medicine = 'Amoxicillin') => `Save this prescription of ${medicine} for ${PATIENT_NAME}?`
 const SAVE_LAB = (test = 'Haemoglobin') => `Save this lab request (${test}) for ${PATIENT_NAME} as a draft?`
@@ -1818,7 +1820,7 @@ describe('blockers: what a create said is shown even when the saved order’s pa
     api.records.mockRejectedValue(UNAVAILABLE())
     await savePrescription()
     expect(await screen.findByText(`The change was saved, but the records could not be reloaded. ${SAID_UNAVAILABLE}`)).toBeTruthy()
-    expect(screen.getByText('Clinical record saved.')).toBeTruthy()
+    expect(await screen.findByText('Clinical record saved.')).toBeTruthy()
     expect(api.createRecord).toHaveBeenCalledTimes(1)
     expect(api.records).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, ENCOUNTER_ID, 'prescriptions', { cursor: undefined, fresh: true })
     // The only cached read is the prescribe form's own, before the save (it learns whether the EHR takes the dispensing
@@ -5169,16 +5171,21 @@ describe('the same medicine already prescribed, and interactions not checked (OR
   const CHECKING = 'Checking their current prescriptions for this medicine…'
   /** The question before saving, as it stands. */
   const question = async () => within(await screen.findByRole('dialog', { name: 'Confirm the patient' })).getByText(/^Save this prescription of/).textContent
+  const COVERS = 'The same-medicine check looks only at current prescriptions written at this facility, by medicine name. Ask the patient what else they take.'
+  const UNCLEAR = 'Your last save may have gone through. Check the consultation’s orders before you save again.'
 
   it('always says above Save that interactions are not checked, on a prescription only', async () => {
     const save = await form()
     const line = screen.getByText(INTERACTIONS)
     expect(line.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Beside it, what the same-medicine check covers, whatever that check answers.
+    expect(line.previousElementSibling?.textContent).toBe(COVERS)
     expect(document.body.textContent).not.toMatch(/no interactions/i)
     cleanup()
     open(`${ENCOUNTER_ID}/orders/new/laboratory`)
     await screen.findByLabelText(/^Test display/)
     expect(screen.queryByText(INTERACTIONS)).toBeNull()
+    expect(screen.queryByText(COVERS)).toBeNull()
   })
 
   it('asks once the medicine is left, and shows what the EHR says with each prescription, above Save, which stays on', async () => {
@@ -5281,6 +5288,30 @@ describe('the same medicine already prescribed, and interactions not checked (OR
     await act(async () => { answer(found()) })
   })
 
+  it.each([
+    ['found one', found(), `${SAVE_RX(MEDICINE)} They already have a current prescription for this medicine.`],
+    ['found none', { checked: true, matches: [], message: null }, SAVE_RX(MEDICINE)],
+    ['did not run', { checked: false, matches: [], message: null }, `${SAVE_RX(MEDICINE)} This page couldn’t check whether they already have a current prescription for this medicine.`],
+  ])('an answer while the question is open is said in the question, live, and Confirm stays on: %s', async (_what, late, words) => {
+    let answer: (value: unknown) => void = () => {}
+    api.duplicateMedicineCheck.mockImplementation(() => new Promise(resolve => { answer = resolve }))
+    const save = await form()
+    prescribe()
+    fillRest()
+    fireEvent.click(save)
+    expect(await question()).toBe(`${SAVE_RX(MEDICINE)}${STILL_CHECKING}`)
+    const sheet = within(screen.getByRole('dialog', { name: 'Confirm the patient' }))
+    // The live region is there before the answer, and is the same one after it.
+    const live = sheet.getByRole('status')
+    expect(live.textContent).toBe(STILL_CHECKING)
+    await act(async () => { answer(late) })
+    expect(await question()).toBe(words)
+    expect(sheet.getByRole('status')).toBe(live)
+    expect((sheet.getByRole('button', { name: 'Save prescription' }) as HTMLButtonElement).disabled).toBe(false)
+    await confirmPatient(words, 'Save prescription')
+    await waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(1))
+  })
+
   it('Enter saves without leaving the field: the medicine is asked about then', async () => {
     api.duplicateMedicineCheck.mockResolvedValue(found())
     await form()
@@ -5288,7 +5319,7 @@ describe('the same medicine already prescribed, and interactions not checked (OR
     change('Medication', MEDICINE)
     expect(api.duplicateMedicineCheck).not.toHaveBeenCalled()
     fireEvent.submit(field('Medication').closest('form')!)
-    expect(await question()).toBe(`${SAVE_RX(MEDICINE)}${STILL_CHECKING}`)
+    await waitFor(async () => expect(await question()).toBe(`${SAVE_RX(MEDICINE)} They already have a current prescription for this medicine.`))
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(await within(said()).findByText(ONE)).toBeTruthy()
     expect(api.duplicateMedicineCheck.mock.calls).toEqual([[FACILITY_ID, PATIENT_ID, MEDICINE]])
@@ -5329,8 +5360,69 @@ describe('the same medicine already prescribed, and interactions not checked (OR
     fireEvent.click(save)
     await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
     expect(await within(said()).findByText(ONE)).toBeTruthy()
+    // The one listed can be the one just saved.
+    expect(within(said()).getByText(UNCLEAR)).toBeTruthy()
     fireEvent.click(save)
     expect(await question()).toBe(`${SAVE_RX(MEDICINE)} They already have a current prescription for this medicine.`)
+  })
+
+  it('after a save that was refused outright, it is not said that it may have gone through', async () => {
+    api.createRecord.mockRejectedValueOnce(new HidApiError(422, 'Not taken', { code: 'VALIDATION_FAILED' }))
+    const save = await form()
+    prescribe()
+    await waitFor(() => expect(screen.queryByText(CHECKING)).toBeNull())
+    fillRest()
+    fireEvent.click(save)
+    await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
+    await screen.findByRole('alert')
+    expect(screen.queryByText(UNCLEAR)).toBeNull()
+  })
+
+  describe('what the save’s own check found, on the prescription’s page', () => {
+    async function saved() {
+      api.createRecord.mockResolvedValue({ ...prescription(), duplicateMedicines: { checked: true, matches: [MATCH_ON_THE_WIRE], message: ONE } })
+      const save = await form()
+      prescribe()
+      fillRest()
+      fireEvent.click(save)
+      await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
+      await screen.findByRole('heading', { level: 1, name: 'Amoxicillin' })
+      expect(await screen.findByText(ONE)).toBeTruthy()
+    }
+    async function activate() {
+      fireEvent.click(screen.getByRole('button', { name: 'Activate' }))
+      change('Reason for change', 'Reviewed (fictional)')
+      await act(async () => { fireEvent.submit(field('Reason for change').closest('form')!) })
+    }
+
+    it('stays when an Activate is refused, and goes once one has gone through', async () => {
+      await saved()
+      api.updateRecord.mockRejectedValueOnce(new HidApiError(403, 'No', { code: 'CONSENT_REQUIRED' }))
+      await activate()
+      expect(await screen.findByRole('alert')).toBeTruthy()
+      expect(screen.getByText(ONE)).toBeTruthy()
+      api.updateRecord.mockResolvedValueOnce(prescription({ status: 'active', rowVersion: 2 }))
+      await act(async () => { fireEvent.submit(field('Reason for change').closest('form')!) })
+      expect(await screen.findByText(/^Prescription status updated\./)).toBeTruthy()
+      expect(screen.queryByText(ONE)).toBeNull()
+    })
+
+    it('is put in a live region that is on the page before it', async () => {
+      const filled: string[] = []
+      const watch = new MutationObserver(records => {
+        for (const { target, addedNodes } of records) {
+          if (target instanceof HTMLElement && target.getAttribute('role') === 'status' && target.isConnected) {
+            for (const node of addedNodes) filled.push(node.textContent ?? '')
+          }
+        }
+      })
+      watch.observe(document.body, { childList: true, subtree: true })
+      await saved()
+      await act(async () => {})
+      watch.disconnect()
+      expect(filled).toContain('Clinical record saved.')
+      expect(filled).toContain(ONE)
+    })
   })
 
   it('says it again as the save is confirmed, and saves the same prescription', async () => {
@@ -5360,7 +5452,7 @@ describe('the same medicine already prescribed, and interactions not checked (OR
     fireEvent.click(save)
     await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
     await screen.findByRole('heading', { level: 1, name: 'Amoxicillin' })
-    expect(screen.getByText('Clinical record saved.')).toBeTruthy()
+    expect(await screen.findByText('Clinical record saved.')).toBeTruthy()
     // In the same live region as the word that it was saved, so a screen reader is told both.
     expect(screen.getByText('Clinical record saved.').closest('[role="status"]')!.textContent).toBe(`Clinical record saved.${words}`)
   })

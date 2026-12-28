@@ -1,7 +1,7 @@
 import { codeOf, FREQUENCIES, LAB_TESTS, MEDICINES, namesOf, ROUTES } from '../../parts/vocabulary'
 import { isHidApiError, PlainError } from '@hid/http'
 import { EhrCard, EhrField, EhrSelect } from '@hid/ui/ehr'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { orderRoutesApi, staffApi, type SavedRecord } from '../../../../staff/api'
 import type { AllergyAcknowledgement } from '../../../../staff/allergies'
@@ -26,7 +26,7 @@ import {
 import { KINDS, learnFrom, leaveForOrder, orderRights, ownDepartment, patientWord, sentFrom, type CreateWarning, type OrderKind, type Sent } from './orders'
 import { ACK_REFUSED_ERROR, ALLERGY_CHECK_FAILED_ERROR, checkAllergies, MEDICINE_CHANGED_ERROR, warnAfterRefusal } from './prescribingAllergies'
 import { DestinationFields, type RouteErrors } from './Routing'
-import { foundOnSave, MedicineNotes, sameMedicineQuestion, useSameMedicine } from './SameMedicine'
+import { foundOnSave, MedicineNotes, SameMedicineQuestion, useSameMedicine } from './SameMedicine'
 import {
   DOSE_NUMBER_TEXT, DOSE_PAIR, handoffNames, LAB_ACTIVE_NOTE, labDraftWarning, labHandoffOutcome, NO_CHANGES, PRESCRIPTION_HINT, PRESCRIPTION_ROUTING_HINT,
   reloadSentence, rowVersion, SAVED, sendItFrom, type LabOutcome, type Reload,
@@ -135,8 +135,8 @@ function OrderContext() {
 }
 
 /** "Send this lab request for Adaeze Okafor?": the patient, compact, and what saving does, before anything is sent. */
-function usePatientCheck(chart: Chart) {
-  const { ask, sheet } = useConfirm()
+function usePatientCheck(chart: Chart, live?: ReactNode) {
+  const { ask, sheet } = useConfirm(live)
   const confirm = (effect: string, confirmLabel: string) => ask({ subject: <ChartBanner chart={chart} compact />, effect, confirmLabel })
   return { confirm, sheet }
 }
@@ -214,9 +214,11 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
    */
   const toldAbout = useRef<WarnedMedicine | null>(null)
 
-  const { confirm, sheet } = usePatientCheck(chart)
   // The same medicine already prescribed (ORD-10): asked once one is picked from the list, or the field is left.
   const same = useSameMedicine(chart)
+  const { confirm, sheet } = usePatientCheck(chart, <SameMedicineQuestion check={same.check} />)
+  // A save with no clear answer: the prescription the check lists can then be the one just saved.
+  const [unclear, setUnclear] = useState(false)
 
   const medicineEdited = (key: string, next: FormValue) => {
     if (key !== 'medicationDisplay') return
@@ -248,7 +250,7 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
     // Enter saves without leaving the field: it is asked about now, and nothing waits for the answer.
     if (!same.check) same.ask(medicine.display)
     return confirm(`Save this prescription of ${medicine.display} for ${chart.facts.name}?${warned
-      ? ' It may match an allergy. Your reason for going ahead will be saved with it.' : ''}${sameMedicineQuestion(same.check)}`, 'Save prescription')
+      ? ' It may match an allergy. Your reason for going ahead will be saved with it.' : ''}`, 'Save prescription')
   }
 
   const validate = (values: FormValues): FieldErrors => {
@@ -329,6 +331,7 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
       setSuccess(SAVED)
       medicineNow.current = { display: '' }
       same.clear()
+      setUnclear(false)
       setEntered({})
       setForm(count => count + 1)
     } catch (caught) {
@@ -336,6 +339,7 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
       // it opens again.
       if (sent && mayHaveSaved(caught)) {
         markListChanged(chart, encounterId, 'prescriptions')
+        setUnclear(true)
         // It can be one of their current prescriptions by now.
         if (current()) { same.clear(); same.ask(medicine.display) }
       }
@@ -369,7 +373,7 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
         {detailsNote ? <p id={detailsNoteId} className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution">{ROUTED_DETAILS_NOT_SENT}</p> : null}
         {ack.warning ? <AllergyWarningPanel idPrefix="rx" headingLevel={2} warning={ack.warning} ticked={ack.ticked} reason={ack.reason}
           errors={ack.errors} focus={ack.focus} onTickedChange={ack.setTicked} onReasonChange={ack.setReason} /> : null}
-        <MedicineNotes check={same.check} />
+        <MedicineNotes check={same.check} lastSaveUnclear={unclear} />
       </RecordForm>
       {sheet}
     </EhrCard>

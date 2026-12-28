@@ -7,6 +7,11 @@ import { statusWords } from '../../parts/format'
 
 /** ORD-13: always above Save, so that no warning is never read as "no interactions". */
 export const INTERACTIONS_NOT_CHECKED = 'Drug interactions are not checked by Health ID. Check them in your usual reference.'
+/** What the same-medicine check covers (Lane D, 28 Dec 2026): always beside it, so that nothing found is never read as "takes nothing else". */
+export const SAME_MEDICINE_COVERS = 'The same-medicine check looks only at current prescriptions written at this facility, by medicine name. '
+  + 'Ask the patient what else they take.'
+/** After a save with no clear answer. */
+export const LAST_SAVE_UNCLEAR = 'Your last save may have gone through. Check the consultation’s orders before you save again.'
 /** The check could not run, or its answer could not be read: said, and nothing is held up for it. */
 export const SAME_MEDICINE_UNREAD = 'This page couldn’t check whether the patient already has a current prescription for this medicine. '
   + 'Check their prescriptions before you continue.'
@@ -30,10 +35,15 @@ export function foundOnSave(duplicateMedicines: unknown): string {
 export type SameMedicineCheck = { readonly answer: SameMedicineAnswer | null } | null
 
 /** The question before saving says what is known by then: a check that failed or is still out is never passed over in silence. */
-export function sameMedicineQuestion(check: SameMedicineCheck): string {
+function questionOf(check: SameMedicineCheck): string {
   if (!check?.answer) return ' This page hasn’t finished checking whether they already have a current prescription for this medicine.'
   if (!check.answer.checked) return ' This page couldn’t check whether they already have a current prescription for this medicine.'
   return check.answer.matches.length ? ' They already have a current prescription for this medicine.' : ''
+}
+
+/** That sentence inside the open question, live: an answer that arrives meanwhile takes its place, and is announced. */
+export function SameMedicineQuestion({ check }: { check: SameMedicineCheck }) {
+  return <span role="status" aria-label="Same medicine">{questionOf(check)}</span>
 }
 
 /**
@@ -72,14 +82,15 @@ function lineOf({ medicine, status, startsOn, endsOn, writtenAt }: SameMedicine)
   return `${medicine}: ${[statusWords(status).toLowerCase(), when].filter(Boolean).join(', ')}`
 }
 
-/** Above Save: what the check found, with each prescription, then the fixed line on interactions. Save stays on. */
-export function MedicineNotes({ check }: { check: SameMedicineCheck }) {
+/** Above Save: what the check found, with each prescription, then the fixed lines on what is checked and what isn't. Save stays on. */
+export function MedicineNotes({ check, lastSaveUnclear = false }: { check: SameMedicineCheck; lastSaveUnclear?: boolean }) {
   const answer = check?.answer
   const words = answer ? wordsOf(answer) : ''
   const more = (answer?.matches.length ?? 0) - LISTED
   return (
     <>
       <div role="status" aria-label="Same medicine">
+        {lastSaveUnclear ? <p className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution">{LAST_SAVE_UNCLEAR}</p> : null}
         {answer && words ? (
           <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution">
             <p>{words}</p>
@@ -93,6 +104,7 @@ export function MedicineNotes({ check }: { check: SameMedicineCheck }) {
         ) : null}
       </div>
       {check && !answer ? <p className="hid-ehr-clinical-note">Checking their current prescriptions for this medicine…</p> : null}
+      <p className="hid-ehr-clinical-note">{SAME_MEDICINE_COVERS}</p>
       <p className="hid-ehr-clinical-note">{INTERACTIONS_NOT_CHECKED}</p>
     </>
   )

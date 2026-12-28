@@ -138,6 +138,13 @@ function statusLabel(option: StatusOption) {
   return option.value === 'cancelled' ? 'Cancel order' : option.label
 }
 
+/** A live region filled in once it is on the page: one that arrives with its words already in it may not be announced. */
+function Announced({ children }: { children: ReactNode }) {
+  const [here, setHere] = useState(false)
+  useEffect(() => setHere(true), [])
+  return <div role="status">{here ? children : null}</div>
+}
+
 /**
  * The design's record page for one prescription or lab request of this encounter: meta line, "Saved record",
  * "Available actions" (today's status changes, Send to Pharmacy, Send to Lab, sending to another facility, released
@@ -155,6 +162,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const [created] = useState(() => leftForOrder(chart, { encounterId, kind, orderId }))
   const afterCreate = created !== null
   const [success, setSuccess] = useState(() => created?.success ?? '')
+  // What the save's own check found stays until something here has changed: an attempt that is refused leaves it.
+  const [note, setNote] = useState(() => created?.note ?? '')
   // What this facility's Lab or Pharmacy took, from the answer to a send (or to the create before this page): no send is
   // offered again, at that version or a later one, since Lab and Pharmacy each hold one work item per order, ever, and
   // refuse any other version. A send that failed leaves none.
@@ -236,6 +245,16 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   }, [facilityId, patientId, encounterId, kind, orderId, afterCreate, created])
 
   /**
+   * A change that went through: what it came to, in place of what the save that led here said. The consultation's Orders
+   * list is read afresh when it opens again.
+   */
+  const sayChanged = (words: string) => {
+    markListChanged(chartRef.current, encounterId, KINDS[kind].record)
+    setSuccess(words)
+    setNote('')
+  }
+
+  /**
    * The order read again after a change, as today's page re-reads its list: the rows, or 'failed' once `failed` is
    * given the sentence (by default the page says it, with "Try again" beside it).
    */
@@ -286,12 +305,10 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   // What a change said, drawn on every state of the page below the loading one.
   const said = (
     <>
-      <div role="status">
+      <Announced>
         {success ? <p className="hid-ehr-clinical-status">{success}</p> : null}
-        {/* What the save found goes with the word that it was saved: a change made here since takes both away. */}
-        {created?.note && success === created.success
-          ? <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution"><p>{created.note}</p></div> : null}
-      </div>
+        {note ? <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution"><p>{note}</p></div> : null}
+      </Announced>
       {pageError.text ? (
         <ErrorBox>
           <p key={pageError.said ?? 0}>{pageError.text}</p>
@@ -404,7 +421,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     const pharmacy = lab ? null : readPharmacyHandoff(saved?.pharmacyHandoff)
     if (pharmacy) setHandoff(pharmacy)
     if (!outcome || outcome.accepted) {
-      setSuccess(outcome?.text ?? (lab ? 'Lab request status updated.' : `Prescription status updated.${pharmacy ? ` ${handoffText(pharmacy)}` : ''}`))
+      sayChanged(outcome?.text ?? (lab ? 'Lab request status updated.' : `Prescription status updated.${pharmacy ? ` ${handoffText(pharmacy)}` : ''}`))
     }
     setSelected(null)
     const reloaded = await reload()
@@ -440,8 +457,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       setFocusIds([TITLE_ID])
       return
     }
-    markListChanged(chartRef.current, encounterId, KINDS[kind].record)
-    setSuccess('Pharmacy accepted this exact prescription version.')
+    sayChanged('Pharmacy accepted this exact prescription version.')
     setSent(sentFrom('pharmacy', answer, expectedRowVersion))
     setSelected(null)
     // The send is no longer offered (taken), so focus goes to the actions.
@@ -490,7 +506,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     setHandoff(pharmacy)
     if (handoffRetryable(pharmacy)) return handoffText(pharmacy)
     setSelected(null)
-    if (pharmacy.status === 'sent') setSuccess(handoffText(pharmacy))
+    if (pharmacy.status === 'sent') sayChanged(handoffText(pharmacy))
     else setPageError(handoffText(pharmacy))
     // Read again, so the pharmacy's progress shows what it holds now (it is no longer offered).
     await reload()
@@ -523,8 +539,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       labWarning(refusal.text, reloaded, { sendable: refusal.sendable === true, listChanged: true })
       return
     }
-    markListChanged(chartRef.current, encounterId, KINDS[kind].record)
-    setSuccess('Lab accepted this lab request at its current version.')
+    sayChanged('Lab accepted this lab request at its current version.')
     setSent(sentFrom('lab', answer, expectedRowVersion))
     setSelected(null)
     // The send is no longer offered (taken), so focus goes to the actions.
@@ -561,7 +576,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       return
     }
     setOutdated(true)
-    setSuccess(`${lab ? 'Lab request' : 'Prescription'} sent to ${destination.facilityName}. It waits there until ${destination.facilityName} accepts it, and ${patient} is told in the Health ID app.`)
+    sayChanged(`${lab ? 'Lab request' : 'Prescription'} sent to ${destination.facilityName}. It waits there until ${destination.facilityName} accepts it, and ${patient} is told in the Health ID app.`)
     setSelected(null)
     await reload()
     setFocusIds([ROUTE_TITLE_ID, TITLE_ID])
@@ -580,7 +595,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       setFocusIds([ROUTE_TITLE_ID, TITLE_ID])
       return
     }
-    setSuccess(`Withdrawn from ${sent.receivingFacility.name ?? 'the other facility'}. ${patient} is told in the Health ID app.`)
+    sayChanged(`Withdrawn from ${sent.receivingFacility.name ?? 'the other facility'}. ${patient} is told in the Health ID app.`)
     await reload()
     setFocusIds([actionId('route'), TITLE_ID])
   }
