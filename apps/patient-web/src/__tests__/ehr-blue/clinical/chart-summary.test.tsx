@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PatientsWorkspace } from '../../../ehr-blue/clinical/patients/PatientsWorkspace'
@@ -184,6 +184,23 @@ describe('The chart summary on the patient page', () => {
     expect(within(lab).getByText(`Sent to ${FACILITY_NAME} laboratory at ${progressTime(receivedAt)}`)).toBeTruthy()
     expect(lab.textContent).not.toContain('Active')
     expect(lab.textContent).not.toContain('Received')
+  })
+
+  it('says an open lab request is not received by the laboratory only when the answer says it went nowhere else', async () => {
+    const notReceived = { status: 'not_received', receivedAt: null, collectedAt: null, lastResultAt: null }
+    // The summary sends no route today, so a request sent to another laboratory reads the same as one that reached no one.
+    const answer = fullAnswer()
+    answer.sections.openLabRequests.items[0]!.ownProgress = notReceived
+    api.chartSummary.mockResolvedValue(answer)
+    openPatient()
+    await summaryShown()
+    expect(section('Open lab requests').textContent).not.toContain('Not received')
+    cleanup()
+
+    Object.assign(answer.sections.openLabRequests.items[0]!, { orderRoute: null })
+    openPatient()
+    await summaryShown()
+    expect(within(section('Open lab requests')).getByText(`Not received by ${FACILITY_NAME} laboratory yet`).className).toContain('text-warn-ink')
   })
 
   it('says an open lab request whose progress the laboratory could not give is Ordered, with its progress not available', async () => {

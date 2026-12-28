@@ -379,6 +379,19 @@ describe('Ordered by me', () => {
     for (const words of Object.values(MY_ORDERS_REFUSALS)) expect(words).not.toMatch(/permission|unverified|[–—]|[A-Z]{2,}_/i)
   })
 
+  it('says an active lab request the laboratory has no copy of is not received yet, and says nothing when its route is not known or it went elsewhere', async () => {
+    const ownProgress = { status: 'not_received', receivedAt: null, collectedAt: null, lastResultAt: null }
+    orders.list.mockResolvedValueOnce(page([
+      order({ ownProgress, orderRoute: null, display: 'Haemoglobin' }),
+      order({ ownProgress, orderId: `${LAB_ORDER.slice(0, -1)}0`, display: 'Malaria smear' }),
+      order({ ownProgress, orderId: `${LAB_ORDER.slice(0, -2)}00`, display: 'Urine test', status: 'draft', orderRoute: null }),
+    ]))
+    open()
+    const row = within(await screen.findByRole('listitem', { name: 'Haemoglobin' }))
+    expect(row.getByText(/^Not received by .* laboratory yet$/).className).toBe('hid-ehr-mine-caution')
+    for (const name of ['Malaria smear', 'Urine test']) expect(within(screen.getByRole('listitem', { name })).queryByText(/Not received/)).toBeNull()
+  })
+
   it.each([
     ['lab_request', { status: 'not_received', receivedAt: null }, null],
     ['lab_request', { status: 'unknown' }, 'Progress not available right now'],

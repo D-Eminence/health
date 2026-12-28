@@ -491,6 +491,22 @@ describe('Consultation record', () => {
     }
   })
 
+  it('says under its History row that the laboratory has no copy of an active lab request, in the caution tone', async () => {
+    staff.permissions = [...ALL, 'ehr.prescription.read', 'ehr.lab-request.read']
+    const none = { receivedAt: null, collectedAt: null, lastResultAt: null }
+    records['lab-requests'] = [
+      { id: 'lab-1', patientId: PATIENT_ID, encounterId: ENCOUNTER_ID, testDisplay: 'Malaria smear (fictional)', status: 'active', orderRoute: null,
+        ownProgress: { status: 'not_received', ...none } },
+      { id: 'lab-2', patientId: PATIENT_ID, encounterId: ENCOUNTER_ID, testDisplay: 'Haemoglobin (fictional)', status: 'active', orderRoute: null,
+        ownProgress: { status: 'unknown', ...none } },
+    ]
+    await openEncounter()
+    const row = (name: string) => within(history().getByRole('link', { name }).closest('li') as HTMLElement)
+    expect(row('Laboratory · Malaria smear (fictional)').getByText(/^Not received by .* laboratory yet$/).className).toContain('hid-ehr-clinical-caution-line')
+    const asked = row('Laboratory · Haemoglobin (fictional)').getByText('Progress not available right now')
+    expect(asked.className).not.toContain('hid-ehr-clinical-caution-line')
+  })
+
   it('gap: vitals past the encounter’s first page are reached with the Vitals card’s record pages, as today’s Vitals tab, History following', async () => {
     const later = { ...VITAL, id: 'vital-2', createdAt: '2026-10-29T08:05:00.000Z', pulseBpm: 88 }
     api.records.mockImplementation(async (_f: string, _p: string, _e: string, kind: string, page?: { cursor?: string }) => {
