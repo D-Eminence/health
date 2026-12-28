@@ -29,9 +29,12 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.resetModules()
   window.history.replaceState(null, '', '/')
+  document.head.replaceChildren()
 })
 
-function configure(extra: Record<string, string> = {}) {
+/** `build`: the one the page names, as a release's page does. */
+function configure({ build, ...extra }: Record<string, string> = {}) {
+  if (build) document.head.append(document.createComment(` build ${build} `))
   vi.stubEnv('VITE_HID_ENVIRONMENT', 'staging')
   vi.stubEnv('VITE_HID_API_BASE_URL', 'https://staging.healthidentitydirectory.com')
   vi.stubEnv('VITE_HID_APP_ORIGIN', 'https://staging.healthidentitydirectory.com')
@@ -66,7 +69,7 @@ function Broken(): never {
 
 describe('portal error reporting', () => {
   it('does not start without a DSN: no listener, no request, and React keeps its own error handling', async () => {
-    configure({ VITE_HID_BUILD: 'abc123def456' })
+    configure({ build: 'abc123def456' })
     const fetch = stubFetch()
     const listen = vi.spyOn(window, 'addEventListener')
     const reporting = await load()
@@ -87,7 +90,7 @@ describe('portal error reporting', () => {
   })
 
   it('reports an uncaught error with the route name and the build only', async () => {
-    configure({ VITE_HID_SENTRY_DSN: DSN, VITE_HID_BUILD: 'abc123def456' })
+    configure({ VITE_HID_SENTRY_DSN: DSN, build: 'abc123def456' })
     const fetch = stubFetch()
     const reporter = start(await load())
     expect(reporter).not.toBeNull()
@@ -114,7 +117,7 @@ describe('portal error reporting', () => {
   })
 
   it('reports an error a boundary caught, and the boundary still shows its screen', async () => {
-    configure({ VITE_HID_SENTRY_DSN: DSN, VITE_HID_BUILD: 'abc123def456' })
+    configure({ VITE_HID_SENTRY_DSN: DSN, build: 'abc123def456' })
     const fetch = stubFetch()
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     const reporting = await load()
@@ -137,7 +140,7 @@ describe('portal error reporting', () => {
   })
 
   it('keeps only the portal\'s own route words: a token that is one lowercase word is sent as :id', async () => {
-    configure({ VITE_HID_SENTRY_DSN: DSN, VITE_HID_BUILD: 'abc123def456' })
+    configure({ VITE_HID_SENTRY_DSN: DSN, build: 'abc123def456' })
     const fetch = stubFetch()
     start(await load())
     window.history.replaceState(null, '', '/card/abcdefghjk')
@@ -161,7 +164,7 @@ describe('portal error reporting', () => {
   })
 
   it('never reports a server failure or a refusal: the backend and AWS count server failures, and a refusal is an answer', async () => {
-    configure({ VITE_HID_SENTRY_DSN: DSN, VITE_HID_BUILD: 'abc123def456' })
+    configure({ VITE_HID_SENTRY_DSN: DSN, build: 'abc123def456' })
     const reporter = start(await load())
     const http = await import('@hid/http')
     const fetch = vi.fn(async (url: string) => (url.includes('sentry')
@@ -181,7 +184,7 @@ describe('portal error reporting', () => {
   })
 
   it('reports an API that cannot be reached at all once per page load, by its fixed code and status 0 only', async () => {
-    configure({ VITE_HID_SENTRY_DSN: DSN, VITE_HID_BUILD: 'abc123def456' })
+    configure({ VITE_HID_SENTRY_DSN: DSN, build: 'abc123def456' })
     const reporter = start(await load())
     const http = await import('@hid/http')
     let correlationId = ''
@@ -210,7 +213,7 @@ describe('portal error reporting', () => {
   })
 
   it('does not report an unreachable API while the device is offline, nor a timeout or a cancelled request', async () => {
-    configure({ VITE_HID_SENTRY_DSN: DSN, VITE_HID_BUILD: 'abc123def456' })
+    configure({ VITE_HID_SENTRY_DSN: DSN, build: 'abc123def456' })
     const reporter = start(await load())
     const http = await import('@hid/http')
     const fetch = vi.fn(async (url: string, init?: RequestInit) => {

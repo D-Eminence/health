@@ -3445,3 +3445,12 @@ Branch `feature/order-message-after-save`. No backend change.
 - **When the laboratory did get it.** After a create that Lab refused or didn't confirm, and after Send to Lab with no clear answer where the laboratory had no copy before, a read that shows the laboratory has the request puts Lane D's words in place of the warning: "Demo Hospital laboratory has this request." The laboratory's progress doesn't say which version it holds, so everywhere else the warning stays, and always the one that Lab holds an earlier version.
 - It is said only when the EHR's answer says that the request went nowhere else (`orderRoute: null`). An answer that leaves the route out says nothing about it: the chart summary sends no route yet, so it stays silent there until it does. A laboratory that couldn't be asked still reads "Progress not available right now". Prescriptions are as they were.
 - **Tests:** `journeys/message-after-save.test.tsx` goes through the whole frame: the laboratory accepting, refusing, not confirming and finding the request changed; another laboratory taking it, refusing it and not answering; a draft; a prescription; a page left while it loads; Back; another patient opened afterwards. Made-up people only.
+
+## 2026-12-28: the build number is in the page, not in the code
+
+Branch `feature/build-number-in-the-page`. No backend change.
+
+- A release writes its build (the first 12 characters of its commit) in `index.html`, as a comment. `publicEnvironment.ts` reads it there, and error reports carry it as before.
+- It is in none of the code, so two releases that hold the same code have the same files with the same names. A phone that keeps the Outreach pages fetches only the files it doesn't have, so such a release costs it the page alone.
+- The release's own checks are unchanged: `check-launch-build.mjs` already takes a comment in the page, and refuses any new meta name.
+- **Tests:** `publicEnvironment.test.ts` and `ErrorReporting.test.tsx`. Two builds with different numbers differ in `index.html` alone.

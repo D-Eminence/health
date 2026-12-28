@@ -1,4 +1,19 @@
 /**
+ * The build this page is from: the first 12 characters of its commit, which scripts/build-staging.py gives the build as
+ * VITE_HID_BUILD and Vite writes in the page (index.html). It is read from there and is in none of the code, so the files of
+ * two releases that hold the same code are the same, with the same names, and a phone that keeps them (sw-outreach.js)
+ * doesn't fetch them again.
+ */
+function pageBuild(): string | undefined {
+  if (typeof document === 'undefined') return undefined
+  for (const node of document.head.childNodes) {
+    const build = node.nodeType === Node.COMMENT_NODE ? /^ build ([0-9a-f]{12}) $/.exec(node.nodeValue ?? '') : null
+    if (build) return build[1]
+  }
+  return undefined
+}
+
+/**
  * The portal's public configuration, shared by its patient, staff and admin
  * areas. Each variable is read by name, so Vite inlines only these. Reading the
  * env object whole would inline every VITE_HID_ variable set at build time.
@@ -9,8 +24,8 @@ export const PUBLIC_ENVIRONMENT = {
   VITE_HID_APP_ORIGIN: import.meta.env.VITE_HID_APP_ORIGIN as string | undefined,
   VITE_HID_TURNSTILE_SITE_KEY: import.meta.env.VITE_HID_TURNSTILE_SITE_KEY as string | undefined,
   VITE_HID_SENTRY_DSN: import.meta.env.VITE_HID_SENTRY_DSN as string | undefined,
-  // The build (the first 12 characters of its commit, scripts/build-staging.py): error reports are tagged with it.
-  VITE_HID_BUILD: import.meta.env.VITE_HID_BUILD as string | undefined,
+  // Error reports are tagged with it.
+  VITE_HID_BUILD: pageBuild(),
   // The patient's record chat screen, off unless a build sets it to exactly "true" (config/staging.json does for
   // the staging patient host). It was not read here before, so no portal build could turn it on. hid-system keeps
   // the chat itself off (ADR-068), and the screen says so when availability answers { available: false }.
