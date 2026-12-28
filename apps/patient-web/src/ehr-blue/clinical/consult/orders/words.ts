@@ -71,6 +71,8 @@ export const CANCEL_REQUEST: StatusOption = { value: 'cancelled', label: 'Cancel
 export const CONTACT_TO_STOP = 'Contact the laboratory if the test should not be done.'
 /** Cancel request, where the page can't tell just before it whether the laboratory has the request. */
 export const CANCEL_NOT_CHECKED = 'This page couldn’t check whether the laboratory has this request now, so it was not cancelled.'
+/** Cancel request, where its answer never came. */
+export const CANCEL_UNCONFIRMED = 'Health ID didn’t confirm the cancellation.'
 
 /**
  * Today's form hints and notes (Clinical.tsx RecordForm and SendToLab). Send to a pharmacy and Send to Lab are on the

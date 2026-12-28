@@ -4743,6 +4743,20 @@ describe('an order from a visit marked entered in error', () => {
     expect(screen.queryByRole('button', { name: 'Send to Lab' })).toBeNull()
   })
 
+  it('says so of a prescription completed there, and no longer offers Complete', async () => {
+    setLists([prescription({ status: 'active', rowVersion: 3 })], [])
+    await openOrder('pharmacy', RX)
+    api.updateRecord.mockRejectedValueOnce(refusal())
+    fireEvent.click(screen.getByRole('button', { name: 'Complete' }))
+    change('Reason for change', 'Course finished (fictional)')
+    submitWith('Reason for change')
+    expect((await screen.findByRole('alert')).textContent).toBe(IN_ERROR)
+    expect(screen.queryByLabelText(labelled('Reason for change'))).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Complete' })).toBeNull()
+    // The EHR still takes these on such a visit.
+    for (const name of ['Put on hold', 'Cancel order', 'Mark entered in error']) expect(screen.getByRole('button', { name })).toBeTruthy()
+  })
+
   it('still says why nothing can be sent once something else has changed there', async () => {
     staff.permissions = [...READ_WRITE, 'pharmacy.work-item.accept']
     setLists([prescription({ status: 'active', rowVersion: 3 })], [])
@@ -5622,6 +5636,65 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
         await leftUnchecked(wait => { api.lookupPatient.mockImplementationOnce(() => wait) }, refusal, () => uncopied())
         expect((await screen.findByRole('alert')).textContent).toBe(`${CANNOT_TELL} Try again.`)
         expect(screen.getByRole('button', { name: 'Cancel request' })).toBeTruthy()
+      })
+
+      const NOT_CONFIRMED = 'Health ID didn’t confirm the cancellation.'
+      const STANDS = `${NOT_CONFIRMED} This request still stands. Cancel it again if the test should not be done.`
+      const CHANGED_SINCE = 'This lab request changed since it was loaded, so it was not cancelled. Check the request.'
+      it.each([
+        ['refused (403)', new HidApiError(403, 'Forbidden'), () => uncopied(), 'This lab request was not cancelled.'],
+        ['refused (403), the laboratory having it by then', new HidApiError(403, 'Forbidden'), () => received(), HAS_IT_NOW],
+        ['refused as the request had changed (412)', new HidApiError(412, 'Changed', { code: 'VERSION_CONFLICT' }), () => uncopied({ rowVersion: 4 }), CHANGED_SINCE],
+        ['refused as the request had changed (409)', new HidApiError(409, 'Changed', { code: 'INVALID_LAB_REQUEST_TRANSITION' }), () => received(), HAS_IT_NOW],
+        ['not confirmed (500)', new HidApiError(500, 'Failed'), () => uncopied(), STANDS],
+        ['not confirmed (504)', new HidApiError(504, 'Gateway timeout'), () => uncopied(), STANDS],
+        ['without an answer', new HidApiError(0, 'No answer'), () => uncopied(), STANDS],
+        ['without an answer, the laboratory having it by then', new HidApiError(0, 'No answer'), () => received(), HAS_IT_NOW],
+        ['without an answer, the laboratory not to be asked then', new HidApiError(0, 'No answer'), () => uncopied({ ownProgress: unknown }), `${NOT_CONFIRMED} Check the request.`],
+        ['without an answer, a colleague having put it on hold', new HidApiError(0, 'No answer'), () => uncopied({ status: 'on_hold', rowVersion: 4 }), `${NOT_CONFIRMED} Check the request.`],
+        ['refused (403), a colleague having cancelled it', new HidApiError(403, 'Forbidden'), () => cancelled(), null],
+        ['refused as the request had changed (412), a colleague having cancelled it', new HidApiError(412, 'Changed', { code: 'VERSION_CONFLICT' }), () => cancelled(), null],
+        ['without an answer, though it was cancelled', new HidApiError(504, 'Gateway timeout'), () => cancelled(), null],
+      ])('sent and then the page left: the request, opened again, says once what became of a cancellation that ended %s', async (_how, refusal, now, words) => {
+        let fail = () => {}
+        api.updateRecord.mockImplementationOnce(() => new Promise((_give, refuse) => { fail = () => refuse(refusal) }))
+        await cancel()
+        expect(api.updateRecord).toHaveBeenCalledTimes(1)
+        cleanup()
+        setLists([], [now()])
+        await act(async () => fail())
+        await openOrder('laboratory', LAB)
+        expect(screen.queryByRole('alert')?.textContent ?? null).toBe(words)
+        cleanup()
+        await openOrder('laboratory', LAB)
+        expect(screen.queryByRole('alert')).toBeNull()
+      })
+
+      it('says only that it was not confirmed, where the request can’t be read when it is opened again', async () => {
+        let fail = () => {}
+        api.updateRecord.mockImplementationOnce(() => new Promise((_give, refuse) => { fail = () => refuse(new HidApiError(504, 'Gateway timeout')) }))
+        await cancel()
+        cleanup()
+        await act(async () => fail())
+        unread()
+        await openOrder('laboratory', LAB)
+        const alert = (await screen.findAllByRole('alert'))[0]!
+        expect(alert.textContent).toContain(NOT_CONFIRMED)
+        expect(document.body.textContent).not.toContain('still stands')
+      })
+
+      it('gives the focus to "Actions" where the page’s title can’t take it, as in the side drawer', async () => {
+        const focus = HTMLElement.prototype.focus
+        const spy = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, ...options) {
+          if (this.id !== 'order-title') focus.apply(this, options)
+        })
+        try {
+          await cancel(() => setLists([], [received()]))
+          expect((await screen.findByRole('alert')).textContent).toBe(HAS_IT_NOW)
+          expect(document.activeElement?.id).toBe('order-actions-title')
+        } finally {
+          spy.mockRestore()
+        }
       })
 
       it('says it once the request can be read, where it couldn’t be right after it was cancelled', async () => {

@@ -353,7 +353,7 @@ export function visitInError(error: unknown): boolean {
 }
 
 /** A failure of the service or the connection, after which the order may or may not have been sent. */
-function unanswered(error: unknown): boolean {
+export function unanswered(error: unknown): boolean {
   return !isHidApiError(error) || error.status === 0 || error.status === 408 || error.status >= 500
     || error.code === 'UPSTREAM_UNAVAILABLE'
 }

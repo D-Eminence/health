@@ -2,7 +2,7 @@ import { formatTimeOrDateTime } from '@hid/ui/display'
 import type { ClinicalRecord } from '../../../../staff/api'
 import { routedElsewhere } from '../../../../staff/orderRoutes'
 import type { OrderKind } from './orders'
-import { ASKS_TO_SEND, CANCEL_NOT_CHECKED, CONTACT_TO_STOP, LAB_MAY_HOLD_LATER, LAB_MAY_LACK_IT, named, readOrderRoute, rowVersion } from './words'
+import { ASKS_TO_SEND, CANCEL_NOT_CHECKED, CANCEL_UNCONFIRMED, CONTACT_TO_STOP, LAB_MAY_HOLD_LATER, LAB_MAY_LACK_IT, named, readOrderRoute, rowVersion } from './words'
 
 /**
  * Where a prescription or lab request is in this facility's own pharmacy or laboratory: the `ownProgress` the EHR's
@@ -113,6 +113,23 @@ export function notCancelledText(record: ClinicalRecord | undefined, laboratory:
   if (record && labHasCopy(record)) return `${named(laboratory)} has this request now, so it was not cancelled here. ${CONTACT_TO_STOP}`
   if (record && canGoToLab(record) && !labHasNoCopy(record)) return `${CANCEL_NOT_CHECKED} ${CONTACT_TO_STOP}`
   return 'This lab request changed since it was loaded, so it was not cancelled. Check the request.'
+}
+
+/** How a cancellation of a lab request ended once its page was closed: never sent, refused, or sent with no answer. */
+export type CancelEnd = 'unchecked' | 'refused' | 'unanswered'
+
+/**
+ * What a cancellation that ended once its page was closed says when the request is opened again, by what the request
+ * shows then: nothing where it is cancelled, whom to contact where the laboratory has it. `undefined`: it couldn't be read.
+ */
+export function cancelEndText(end: CancelEnd, record: ClinicalRecord | undefined, laboratory: string): string {
+  if (record?.status === 'cancelled') return ''
+  const asIs = !record || labHasNoCopy(record)
+  if (end === 'unanswered' && !(record && labHasCopy(record))) {
+    return !record ? CANCEL_UNCONFIRMED : `${CANCEL_UNCONFIRMED} ${asIs ? 'This request still stands. Cancel it again if the test should not be done.' : 'Check the request.'}`
+  }
+  if (!asIs) return notCancelledText(record, laboratory)
+  return end === 'refused' ? 'This lab request was not cancelled.' : `${CANCEL_NOT_CHECKED} Try again.`
 }
 
 /** Of a cancelled request that the laboratory has a copy of: a cancellation isn't passed on to it. */

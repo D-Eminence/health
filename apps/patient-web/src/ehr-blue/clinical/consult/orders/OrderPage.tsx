@@ -8,7 +8,7 @@ import {
 } from '../../../../staff/api'
 import { parsePrescriptionAllergyAcknowledgements, type AllergyAcknowledgement } from '../../../../staff/allergies'
 import { refusalText } from '../../../../staff/fieldProblem'
-import { routedChangeWarning, routedElsewhere, sendRefusal, VISIT_IN_ERROR, visitInError, withdrawRefusal } from '../../../../staff/orderRoutes'
+import { routedChangeWarning, routedElsewhere, sendRefusal, unanswered, VISIT_IN_ERROR, visitInError, withdrawRefusal } from '../../../../staff/orderRoutes'
 import { sendLabel, type RouteContext } from '../../../../staff/routes/OrderRoutes'
 import { useLateCorrectionServed } from '../../../../lateCorrectionServed'
 import { routeLabel } from '../../../../plainLabels'
@@ -41,7 +41,7 @@ import {
   readPharmacyHandoff,
 } from './ownPharmacySend'
 import {
-  askedBeside, besideProgress, canGoToLab, cancelNotTold, labHasCopy, labHasNoCopy, notCancelledText, notReceivedText, onceReceived, ownProgressText,
+  askedBeside, besideProgress, cancelEndText, canGoToLab, cancelNotTold, labHasCopy, labHasNoCopy, notCancelledText, notReceivedText, onceReceived, ownProgressText,
 } from './progress'
 import { ReleasedResults } from './Results'
 import { RouteCard, SendElsewhere } from './Routing'
@@ -249,9 +249,11 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
 
   useLayoutEffect(() => {
     if (!focusIds) return
-    for (const id of focusIds) {
+    // In the side drawer the page's title isn't drawn, so it can't take the focus: "Actions" does.
+    for (const id of focusIds.length ? [...focusIds, ACTIONS_ID] : []) {
       const element = document.getElementById(id)
-      if (element) { element.focus(); break }
+      element?.focus()
+      if (element && document.activeElement === element) break
     }
     // On a phone the button that has the focus can be a screen below the warning about it.
     if (showWarning.current) document.getElementById(ERROR_ID)?.scrollIntoView?.({ block: 'center' })
@@ -441,8 +443,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const changes: readonly StatusOption[] = !canWrite ? []
     : lab ? routed ? ROUTED_LAB_CHOICES[status] ?? [] : notReceived ? [CANCEL_REQUEST] : labRequestChoices(status, rights.canSendToLab)
       : PRESCRIPTION_TRANSITIONS[status] ?? []
-  // Activate and Resume send it too.
-  const choices = changes.filter(option => !visitOver || option.value !== 'active')
+  // Activate and Resume send it too, and the EHR completes none there either.
+  const choices = changes.filter(option => !visitOver || (option.value !== 'active' && option.value !== 'completed'))
   // Whoever reads that the laboratory has no copy and can't send it from here is told whom to ask, also when they can't
   // change the request.
   const labNotes = lab && !routed
@@ -525,7 +527,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       saved = await staffApi.updateRecord(chart.facilityId, chart.patientId, encounterId, info.record, record.id,
         withAllergyAcknowledgement({ expectedRowVersion, changeReason: why, status: next }, lab ? null : allergyAcknowledgement))
     } catch (caught) {
-      if (next === 'active' && visitInError(caught)) return sayVisitInError()
+      if (visitInError(caught)) return sayVisitInError()
       if (!cancelsRequest || !isHidApiError(caught) || (caught.status !== 409 && caught.status !== 412)) throw caught
       return sayNotCancelled(await reload())
     }
@@ -560,8 +562,9 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       await changeStatus(...change)
     } catch (caught) {
       if (!open.current) {
-        // The page was left: the request says it when it is opened again, where the cancellation was never sent.
-        if (!cancelSent.current) leaveNotCancelled(`${CANCEL_NOT_CHECKED} Try again.`)
+        // The page was left: the request says it when it is opened again.
+        const end = !cancelSent.current ? 'unchecked' : unanswered(caught) ? 'unanswered' : 'refused'
+        leaveCancelEnd(read => cancelEndText(end, read, laboratory))
         return
       }
       const { selected: form, version: shownNow } = now.current
@@ -575,14 +578,13 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   /** "Cancel request" didn't cancel it: the page says why, by the request as read since, or once it is opened again. */
   const sayNotCancelled = (rows: Reload) => {
     const words = notCancelledText(Array.isArray(rows) ? rows[0] as ClinicalRecord | undefined : undefined, laboratory)
-    if (!open.current) return leaveNotCancelled(words)
+    if (!open.current) return leaveCancelEnd(read => !read || labHasNoCopy(read) ? words : read.status === 'cancelled' ? '' : notCancelledText(read, laboratory))
     setSelected(null)
     labWarning({ text: words, listChanged: false }, rows)
   }
-  /** Left for the request opened again, by what it shows then: nothing where it is cancelled, and who has it where the laboratory does. */
-  const leaveNotCancelled = (words: string) => {
-    const reworded = (read: ClinicalRecord | undefined) => !read || labHasNoCopy(read) ? null : read.status === 'cancelled' ? '' : notCancelledText(read, laboratory)
-    leaveForOrder(chart, { encounterId, kind }, { orderId, warning: { text: words, what: 'request', listChanged: false, reworded } })
+  /** Left for the request opened again, in the words for what it shows then. */
+  const leaveCancelEnd = (reworded: (read: ClinicalRecord | undefined) => string) => {
+    leaveForOrder(chart, { encounterId, kind }, { orderId, warning: { text: reworded(undefined), what: 'request', listChanged: false, reworded } })
   }
 
   /**
