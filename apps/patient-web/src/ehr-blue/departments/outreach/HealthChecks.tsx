@@ -24,7 +24,7 @@ import { checksClashText } from './outreachGroup'
 import { FINDING_TEXT, type CheckFinding } from './clinicalLines'
 import { onForgetOutreachTab, readTab, unsavedHealthChecks, writeTab } from './tabMemory'
 import { noteScreeningOffers, outreachServed } from './outreachServed'
-import { SensitiveTests, SENSITIVE_TEST_CODES } from './SensitiveTests'
+import { SensitiveTests, SENSITIVE_TEST_CODES, useSensitiveKept } from './SensitiveTests'
 import { offlineShellSite } from '../../../productHostname'
 
 /*
@@ -721,6 +721,9 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     return () => window.removeEventListener('online', online)
   }, [offlineRead, unsaved, kept, load])
 
+  // Sensitive results kept on this phone for them: said below even with every test switched off here since.
+  const sensitiveKept = useSensitiveKept(keepSensitive && keeps ? account : undefined, facilityId, subject ? target : null)
+
   if (read.kind === 'hidden') return null
 
   /**
@@ -1286,8 +1289,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   const sensitiveOnDevice = keepSensitive && keeps
   const canReadSensitive = permissions.includes('outreach.sensitive-test.read') || (sensitiveOnDevice && knownSensitiveTests !== undefined)
   const canWriteSensitive = permissions.includes('outreach.sensitive-test.write') || (sensitiveOnDevice && knownSensitiveTests !== undefined)
-  const sensitiveTests = canReadSensitive && read.kind === 'ready' && !redacted && (caseId && !pending ? true : Boolean(pending) && sensitiveOnDevice)
-    ? offered.sensitiveTests : []
+  const sensitiveHere = canReadSensitive && read.kind === 'ready' && !redacted && (caseId && !pending ? true : Boolean(pending) && sensitiveOnDevice)
 
   return (<>
     <Card aria-labelledby={headingId} className="hid-ehr-dept-outreach-checks">
@@ -1299,8 +1301,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         {body}
       </div>
     </Card>
-    {sensitiveTests.length > 0 && (caseId || pending) ? (
-      <SensitiveTests key={`${facilityId}:${subject}`} facilityId={facilityId} caseId={pending ? undefined : caseId} pending={pending} tests={sensitiveTests}
+    {sensitiveHere && (offered.sensitiveTests.length > 0 || sensitiveKept) && (caseId || pending) ? (
+      <SensitiveTests key={`${facilityId}:${subject}`} facilityId={facilityId} caseId={pending ? undefined : caseId} pending={pending} tests={offered.sensitiveTests}
         sex={sex} ageYears={ageYears} canWrite={canWriteSensitive} accountId={account} keepOnDevice={sensitiveOnDevice} />
     ) : null}
   </>)

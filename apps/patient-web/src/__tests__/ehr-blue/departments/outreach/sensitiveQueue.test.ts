@@ -11,9 +11,9 @@ import {
   useOutreachQueue,
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import {
-  attachSensitive, deliverSensitive, incompleteNamed, indexedDbSensitiveStore, keepSensitiveTests, memorySensitiveStore, rebaseSensitive, removeSensitiveEntriesFor,
-  moreResultsText, rebaseSensitiveSave, sameTestResult, sensitiveEntriesLeftFor, sensitiveKeptFor, sensitiveWaitingText, SENSITIVE_INVALID, SENSITIVE_ORPHANED,
-  SENSITIVE_PREGNANCY_NOT_APPLICABLE,
+  attachSensitive, clashingTests, deliverSensitive, incompleteNamed, indexedDbSensitiveStore, keepSensitiveTests, memorySensitiveStore, removeSensitiveEntriesFor, removeSensitiveTestsFor,
+  moreResultsText, rebaseSensitiveSave, sameTestResult, sensitiveEntriesLeftFor, sensitiveInputOf, sensitiveKeptFor, sensitiveWaitingText, SENSITIVE_INVALID, stopOf,
+  SENSITIVE_ORPHANED, SENSITIVE_PREGNANCY_NOT_APPLICABLE, testSwitchedOff,
   setOutreachSensitiveStore, type SensitiveStore,
 } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { SENSITIVE_TEST_OFF } from '../../../../ehr-blue/departments/outreach/screening'
@@ -144,9 +144,9 @@ describe('sensitive results kept on the phone', () => {
 
   it('judges what Health ID holds test by test', () => {
     const entry = { tests: [test('hiv', { result: 'reactive' })], base: { hiv: test('hiv') }, previous: undefined }
-    expect(rebaseSensitive(held(3, [test('hiv')]), entry)).toBe(3)
-    expect(rebaseSensitive(held(3, [test('hiv', { result: 'invalid' })]), entry)).toBe('clash')
-    expect(rebaseSensitive(null, { tests: [test('hiv')], base: {}, previous: undefined })).toBeNull()
+    expect(clashingTests(held(3, [test('hiv')]), entry)).toEqual([])
+    expect(clashingTests(held(3, [test('hiv', { result: 'invalid' })]), entry)).toEqual(['hiv'])
+    expect(clashingTests(null, { tests: [test('hiv')], base: {}, previous: undefined })).toEqual([])
   })
 
   it('keeps Health ID’s refusal in fixed words: a test switched off at the facility', async () => {
@@ -158,6 +158,18 @@ describe('sensitive results kept on the phone', () => {
     expect((await store.list())[0]).toMatchObject({ state: 'refused', refusal: SENSITIVE_TEST_OFF })
     expect(reports.sent()).not.toMatch(/syphilis|reactive|Demo Tester/i)
     reports.stop()
+  })
+
+  it('reads which test is switched off only from its own refusal', () => {
+    expect(testSwitchedOff(new HidApiError(409, 'x', { code: 'OUTREACH_SENSITIVE_TEST_OFF', details: { test: 'hiv' } }))).toBe('hiv')
+    for (const other of [new HidApiError(409, 'x', { code: 'OUTREACH_SENSITIVE_TEST_OFF' }), new HidApiError(409, 'x', { code: 'OUTREACH_SENSITIVE_TEST_OFF', details: [] }),
+      new HidApiError(409, 'x', { code: 'VERSION_CONFLICT', details: { test: 'hiv' } }), new Error('x')]) expect(testSwitchedOff(other)).toBeNull()
+  })
+
+  it('takes from a saved result only what a save carries, so nothing Outreach only answers is kept or sent', () => {
+    const saved = { ...test('hiv', { result: 'reactive' }), version: 3, recordedAt: '2026-12-17T09:40:00.000Z', recordedByMembershipId: 'membership-demo-2',
+      updatedAt: '2026-12-17T09:40:00.000Z' }
+    expect(sensitiveInputOf(saved)).toEqual(test('hiv', { result: 'reactive' }))
   })
 
   it('with no signal, still waits; sent now with signal', async () => {
@@ -298,11 +310,11 @@ describe('sensitive results kept on the phone', () => {
     const rebased = rebaseSensitiveSave(theirs, mine, null)
     expect(rebased.tests).toEqual(mine)
     expect(rebased.both).toEqual([])
-    expect(rebaseSensitive(theirs, { tests: mine, base: { hiv: null }, previous: undefined })).toBe(2)
+    expect(clashingTests(theirs, { tests: mine, base: { hiv: null }, previous: undefined })).toEqual([])
     // Another result, or another follow-up, is still one both recorded.
     expect(rebaseSensitiveSave(held(2, [test('hiv', { result: 'reactive' })]), mine, null).both).toEqual(['hiv'])
     expect(rebaseSensitiveSave(held(2, [test('hiv', { referredTo: 'Demo clinic' })]), mine, null).both).toEqual(['hiv'])
-    expect(rebaseSensitive(held(2, [test('hiv', { result: 'reactive' })]), { tests: mine, base: { hiv: null }, previous: undefined })).toBe('clash')
+    expect(clashingTests(held(2, [test('hiv', { result: 'reactive' })]), { tests: mine, base: { hiv: null }, previous: undefined })).toEqual(['hiv'])
   })
 
   it('compares who tested and counselled, and the tick, test by test; one kept or answered without them is as not given', () => {
@@ -311,6 +323,116 @@ describe('sensitive results kept on the phone', () => {
     const { counsellorName: _name, testerTrained: _trained, ...older } = test('genotype', { result: 'SS' })
     expect(sameTestResult(older, test('genotype', { result: 'SS' }))).toBe(true)
     expect(sameTestResult(test('genotype', { result: 'SS', testerTrained: false }), test('genotype', { result: 'SS' }))).toBe(true)
+  })
+
+  it('takes only the tests a save settled off the phone, and judges the rest before they are sent', async () => {
+    const target = { caseId: 'case-1' }
+    await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target, tests: [test('hiv', { result: 'reactive' }), test('syphilis')],
+      idempotencyKey: 'key-1', baseVersion: 1, base: { hiv: null, syphilis: null }, attempted: true })
+    const [before] = await store.list()
+    const { left, taken } = await removeSensitiveTestsFor(ACCOUNT, FACILITY, target, new Set(['syphilis', 'genotype']))
+    expect([...taken]).toEqual(['syphilis'])
+    expect(left).toMatchObject({ entryId: before!.entryId, savedAt: before!.savedAt, state: 'waiting', baseVersion: 1, base: { hiv: null }, attempted: false,
+      // Sent once with no answer: it may be stored, so it is looked for first.
+      previous: { idempotencyKey: 'key-1', version: 1, tests: before!.tests } })
+    expect(left!.tests.map(row => row.test)).toEqual(['hiv'])
+    expect(left!.idempotencyKey).not.toBe('key-1')
+    // Someone else recorded HIV meanwhile: kept to check, never sent over theirs.
+    api.outreachSensitiveTests.mockResolvedValue({ sensitiveTests: held(3, [test('hiv', { result: 'invalid' }), test('syphilis')]) })
+    expect(await deliverSensitive(store, left!)).toEqual({ kind: 'clash' })
+    expect(api.saveOutreachSensitiveTests).not.toHaveBeenCalled()
+    // A test that isn't kept changes nothing; the last one takes the entry with it. Another account's is never touched.
+    expect(await removeSensitiveTestsFor(ACCOUNT, FACILITY, target, new Set(['syphilis']))).toMatchObject({ left: { state: 'clash' }, taken: new Set() })
+    expect(await removeSensitiveTestsFor('staff-demo-2', FACILITY, target, new Set(['hiv']))).toMatchObject({ left: null })
+    expect(await store.list()).toHaveLength(1)
+    expect(await removeSensitiveTestsFor(ACCOUNT, FACILITY, target, new Set(['hiv']))).toMatchObject({ left: null })
+    expect(await store.list()).toEqual([])
+  })
+
+  it('sends the results nobody else touched, and stops only the one someone else recorded otherwise', async () => {
+    const { entry } = await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' },
+      tests: [test('hiv', { result: 'reactive' }), test('syphilis')], idempotencyKey: 'key-1', baseVersion: 1, base: { hiv: null, syphilis: null }, attempted: false })
+    api.saveOutreachSensitiveTests.mockRejectedValueOnce(new HidApiError(412, 'x', { code: 'VERSION_CONFLICT' }))
+    api.outreachSensitiveTests.mockResolvedValueOnce({ sensitiveTests: held(2, [test('hiv', { result: 'invalid', testerName: 'Other Tester' })]) })
+    api.saveOutreachSensitiveTests.mockResolvedValueOnce({ sensitiveTests: held(3, [test('hiv', { result: 'invalid' }), test('syphilis')]) })
+    expect(await deliverSensitive(store, entry)).toMatchObject({ kind: 'sent' })
+    expect(api.saveOutreachSensitiveTests.mock.calls.map(call => (call[2] as OutreachSensitiveTestInput[]).map(row => row.test))).toEqual([['hiv', 'syphilis'], ['syphilis']])
+    const [left] = await store.list()
+    expect(left).toMatchObject({ state: 'clash', tests: [{ test: 'hiv', result: 'reactive' }] })
+    expect(stopOf(left!, 'hiv')).toBe('clash')
+    expect(stopOf(left!, 'syphilis')).toBeUndefined()
+    // Nothing of it goes again by itself.
+    await sendWaitingOutreachEntriesFor(ACCOUNT)
+    expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(2)
+  })
+
+  it('says what waits and what doesn’t when only some were stopped; a new save of the others leaves the stopped one stopped', async () => {
+    const target = { caseId: 'case-1' }
+    const { entry } = await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target, tests: [test('hiv', { result: 'reactive' })],
+      idempotencyKey: 'key-1', baseVersion: 'unknown', base: null, attempted: false })
+    api.outreachSensitiveTests.mockResolvedValueOnce({ sensitiveTests: held(2, [test('hiv', { result: 'invalid' })]) })
+    expect(await deliverSensitive(store, entry)).toEqual({ kind: 'clash' })
+    const { entry: more } = await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target, tests: [test('syphilis')],
+      idempotencyKey: 'key-2', baseVersion: 2, base: { syphilis: null }, attempted: false })
+    expect(more.state).toBe('waiting')
+    expect([stopOf(more, 'hiv'), stopOf(more, 'syphilis')]).toEqual(['clash', undefined])
+    expect(sensitiveWaitingText(more)).toBe('Sensitive results waiting to send: 1. Not sent: 1 (open this person’s registration with signal to check them)')
+    expect(moreResultsText(more)).toMatch(/^More results not sent/)
+    api.outreachSensitiveTests.mockResolvedValue({ sensitiveTests: held(2, [test('hiv', { result: 'invalid' })]) })
+    api.saveOutreachSensitiveTests.mockResolvedValue({ sensitiveTests: held(3, [test('hiv', { result: 'invalid' }), test('syphilis')]) })
+    await sendWaitingOutreachEntriesFor(ACCOUNT)
+    expect(api.saveOutreachSensitiveTests.mock.calls.map(call => (call[2] as OutreachSensitiveTestInput[]).map(row => row.test))).toEqual([['syphilis']])
+    expect((await store.list()).map(kept => [kept.state, kept.tests.map(row => row.test)])).toEqual([['clash', ['hiv']]])
+    // Saved again after it was checked: it stands on what was read since, and goes.
+    const { entry: again } = await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target, tests: [test('hiv', { result: 'reactive' })],
+      idempotencyKey: 'key-3', baseVersion: 3, base: { hiv: test('hiv', { result: 'invalid' }) }, attempted: false })
+    expect(stopOf(again, 'hiv')).toBeUndefined()
+    expect(again.base).toEqual({ hiv: test('hiv', { result: 'invalid' }) })
+  })
+
+  it('a test switched off here since never stops the others: it is stopped, and they are sent', async () => {
+    const { entry } = await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' },
+      tests: [test('hiv'), test('genotype', { result: 'AS' })], idempotencyKey: 'key-1', baseVersion: null, base: { hiv: null, genotype: null }, attempted: false })
+    api.saveOutreachSensitiveTests.mockRejectedValueOnce(new HidApiError(409, 'x', { code: 'OUTREACH_SENSITIVE_TEST_OFF', details: { test: 'genotype' } }))
+    api.saveOutreachSensitiveTests.mockResolvedValueOnce({ sensitiveTests: held(1, [test('hiv')]) })
+    expect(await deliverSensitive(store, entry)).toMatchObject({ kind: 'sent' })
+    const [first, second] = api.saveOutreachSensitiveTests.mock.calls
+    expect((second![2] as OutreachSensitiveTestInput[]).map(row => row.test)).toEqual(['hiv'])
+    expect((second![3] as { idempotencyKey: string }).idempotencyKey).not.toBe((first![3] as { idempotencyKey: string }).idempotencyKey)
+    const [left] = await store.list()
+    expect(left).toMatchObject({ state: 'refused', refusal: SENSITIVE_TEST_OFF, tests: [{ test: 'genotype' }] })
+    expect(stopOf(left!, 'genotype')).toEqual({ refusal: SENSITIVE_TEST_OFF })
+  })
+
+  it('takes off only what was never sent when asked: one sent with no answer stays', async () => {
+    const target = { caseId: 'case-1' }
+    await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target, tests: [test('hiv')], idempotencyKey: 'key-1', baseVersion: null, base: { hiv: null }, attempted: true })
+    await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target, tests: [test('syphilis')], idempotencyKey: 'key-2', baseVersion: null, base: { syphilis: null }, attempted: false })
+    const { left, taken } = await removeSensitiveTestsFor(ACCOUNT, FACILITY, target, new Set(['hiv', 'syphilis']), { unsentOnly: true })
+    expect([...taken]).toEqual(['syphilis'])
+    expect(left!.tests.map(row => row.test)).toEqual(['hiv'])
+  })
+
+  it('the same result with no names never wipes the tester or the agreement someone else recorded', async () => {
+    const theirs = held(2, [test('hiv', { testerName: 'Tester B', counsellorName: 'Counsellor B', consentMethod: 'guardian', guardianName: 'Demo Parent' })])
+    const bare = test('hiv', { testerName: null, counsellorName: null, testerTrained: null, consented: false, consentMethod: null, consentNoticeVersion: null })
+    // On the page, after a clash: Health ID holds it already with their names, so nothing goes.
+    expect(rebaseSensitiveSave(theirs, [bare], null)).toEqual({ tests: [], both: [] })
+    // And from the phone.
+    const { entry } = await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, tests: [bare],
+      idempotencyKey: 'key-1', baseVersion: 'unknown', base: null, attempted: false })
+    api.outreachSensitiveTests.mockResolvedValue({ sensitiveTests: theirs })
+    expect(await deliverSensitive(store, entry)).toMatchObject({ kind: 'sent' })
+    expect(api.saveOutreachSensitiveTests).not.toHaveBeenCalled()
+    expect(await store.list()).toEqual([])
+  })
+
+  it('never names this volunteer’s own earlier save, whose answer was lost, as someone else’s', () => {
+    const first = test('hiv', { result: 'reactive', referredTo: 'Demo Clinic' })
+    const now = held(1, [first])
+    const mine = [test('hiv', { result: 'reactive', referredTo: 'Demo Hospital' })]
+    expect(rebaseSensitiveSave(now, mine, null).both).toEqual(['hiv'])
+    expect(rebaseSensitiveSave(now, mine, null, [first])).toEqual({ tests: mine, both: [] })
   })
 
   it('says results whose registration is no longer on this device are not sent, never waiting', async () => {
