@@ -505,7 +505,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     api.registrationCase.mockResolvedValue({ ...made, status: 'resolved_existing_identity', version: 1 })
     const onMade = await sendFilledForm()
     await screen.findByRole('heading', { name: 'Their Health ID is HID-ZDEMAA' })
-    expect(screen.getByText('They already have a Health ID. It is shown here, and nothing was changed now.')).toBeTruthy()
+    expect(screen.getByText('They already have a Health ID. It is shown here, and nothing was sent.')).toBeTruthy()
     expect(screen.queryByText(DECIDED)).toBeNull()
     fireEvent.click(button('Use HID-ZDEMAA without sending'))
     expect(await screen.findByText(/^They already had a Health ID, so nothing has been added yet\./)).toBeTruthy()
@@ -527,7 +527,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect(document.activeElement).toBe(sending)
     expect(screen.queryByLabelText(/^First name/)).toBeNull()
     sent({ patientId: PATIENT, hid: 'HID-ZDEMAA', contactVerificationRequired: true, replayed: false })
-    expect((await screen.findByText('Health ID made for Ada Example'))).toBe(document.activeElement)
+    expect((await screen.findByText('Health ID for Ada Example'))).toBe(document.activeElement)
   })
 
   // ---- Decided by someone else meanwhile ----

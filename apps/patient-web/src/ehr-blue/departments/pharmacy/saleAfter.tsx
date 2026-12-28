@@ -79,7 +79,7 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached }: GiveHeal
       </> : null}
       {attach.kind === 'kept' ? <p role="status" className="m-0 text-[14px] text-ink-2">This sale stays on its receipt only.</p> : null}
       {attach.kind === 'error' ? <Alert intent="error" title="Sale not added to their Health ID"
-        action={<Button size="sm" onClick={() => void attachTo(made.hid)}>Try again</Button>}>{attach.message}</Alert> : null}
+        action={<Button size="sm" onClick={() => { focus(`${idBase}-made`); void attachTo(made.hid) }}>Try again</Button>}>{attach.message}</Alert> : null}
     </> : <NewHealthIdForm idBase={idBase} facilityId={facilityId} place="pharmacy" subject={`${billName(bill)} · Bill ${bill.number}`} otcFallback={false}
       onMade={next => { setMade(next); focus(`${idBase}-made`); key.current = crypto.randomUUID(); void attachTo(next.hid) }} />}
   </section>

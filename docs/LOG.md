@@ -3344,3 +3344,4 @@ before this one then offers an approver only the link. On an Identity before 017
 - Possible matches' dates of birth read as "2 Jan 1990", like every other date.
 - **Tests:** `RegistrationCases.test.tsx`, `Registration.test.tsx`, `NewHealthIdDesk.test.tsx`, and `HealthIdForSale.test.tsx` for
   each place the form is, with the rule as a table of every way through it. Made-up people only.
+- **Small ones.** The panel says "Health ID for (name)", true also for someone who had one. Where they had one and there is an account already, the slip says to sign in with the email they signed up with. With the receipt and the slip both on the page, the browser's own Print prints the receipt alone. "Try again" for a sale or a request that wasn't added keeps the keyboard focus on their Health ID.

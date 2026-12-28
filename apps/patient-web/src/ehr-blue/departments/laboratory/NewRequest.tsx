@@ -602,7 +602,7 @@ function OfferHealthId({ facilityId, billId, subject }: { readonly facilityId: s
         <MadeHealthIdPanel idBase="lab-offer" made={made} />
         {joined === 'yes' ? <p role="status" className="m-0 text-[14px] font-medium text-success-ink">This request is on their Health ID.</p>
           : joined === 'off' ? <NotSwitchedOn compact message="This request couldn’t be put on their Health ID here. Contact support." />
-            : joined ? <Alert intent="error" size="sm" action={<Button size="sm" onClick={() => void join(made.hid)}>Try again</Button>}>{joined}</Alert> : null}
+            : joined ? <Alert intent="error" size="sm" action={<Button size="sm" onClick={() => { focus('lab-offer-made'); void join(made.hid) }}>Try again</Button>}>{joined}</Alert> : null}
       </> : open ? <NewHealthIdForm idBase="lab-offer" facilityId={facilityId} place="lab" subject={subject} otcFallback={false}
         onMade={value => { setMade(value); focus('lab-offer-made'); void join(value.hid) }} />
         : <Button className="self-start" icon={UserPlus} onClick={() => { setOpen(true); focus('lab-offer-new-first') }}>Make a Health ID</Button>}

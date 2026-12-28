@@ -73,7 +73,7 @@ async function decideAdas(how: 'sent' | 'not sent') {
   await press('Create Health ID')
   await heading('Their Health ID is HID-ZDEMAA')
   if (how === 'sent') { type(/^Email/, 'ada@example.test'); fireEvent.click(button('Send their Health ID')) } else fireEvent.click(button('Use HID-ZDEMAA without sending'))
-  await screen.findByText('Health ID made for Ada Example')
+  await screen.findByText('Health ID for Ada Example', { selector: '[tabindex]' })
 }
 
 /** Each place that form is, up to the form itself. */
@@ -359,6 +359,33 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
     expect(api.approveNewRegistration).toHaveBeenCalledTimes(1)
   })
 
+  it('“This is them”, and the email is refused: they may have an account already, and the slip never says to have one set up', async () => {
+    identity('new', ['Ada'])
+    api.enrollRegistration.mockRejectedValue(refusal(409))
+    await open()
+    await start('Ada')
+    await press('This is them: Ada Y Example')
+    await screen.findByText('Health ID not sent')
+    await act(async () => { fireEvent.click(button('Use HID-ZDEMYY without sending')) })
+    expect(await screen.findByText('Not sent. They may already have an account. If they can’t sign in, they can ask the registration desk.')).toBeTruthy()
+    const slip = document.querySelector('[data-receipt-print="health-id"]')!.textContent
+    expect(slip).toContain('To sign in: use the email you signed up with. If you can’t, ask at the registration desk.')
+    expect(slip).not.toContain('set up your account')
+    expect(added()).toEqual([[bill, 'HID-ZDEMYY']])
+  })
+
+  it(`the ${work} isn’t added at first: Try again keeps the focus on their Health ID`, async () => {
+    nobodyMatches()
+    attachPatient.mockResolvedValueOnce({ ok: false, error: 'We couldn’t add it. Try again.' })
+    await open()
+    await start('Bola')
+    const again = await screen.findByRole('button', { name: 'Try again' })
+    again.focus()
+    await act(async () => { fireEvent.click(again) })
+    expect(document.activeElement?.textContent).toBe('Health ID for Bola Example')
+    expect(added()).toEqual([[bill, 'HID-ZDEMAA'], [bill, 'HID-ZDEMAA']])
+  })
+
   it('one opened by its ID with no Health ID yet: says that sending creates it, and never that someone else can send it', async () => {
     nobodyMatches()
     await open()
@@ -384,7 +411,7 @@ describe.each(SALE_PLACES)('once it is added, on %s', (where, _work, bill, _subj
     expect(added()).toEqual([[bill, 'HID-ZDEMAA']])
     expect(screen.getByText('HID-ZDEMAA', { selector: 'p.tabular' })).toBeTruthy()
     expect(button('Print slip')).toBeTruthy()
-    expect(document.activeElement?.textContent).toBe(`Health ID made for ${how === 'at once' ? 'Bola' : 'Ada'} Example`)
+    expect(document.activeElement?.textContent).toBe(`Health ID for ${how === 'at once' ? 'Bola' : 'Ada'} Example`)
     fireEvent.click(button('Close'))
     expect(document.body.textContent).not.toContain('HID-ZDEMAA')
     expect(screen.queryByRole('button', { name: 'Give them a Health ID' })).toBeNull()

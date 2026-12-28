@@ -77,7 +77,7 @@ const NOT_SENT = {
 const FOUND = {
   decided: { said: REGISTRATION_ALREADY_DECIDED, why: 'Their registration had already been decided' },
   /** The NIN check itself found them. */
-  existing: { said: 'They already have a Health ID. It is shown here, and nothing was changed now.', why: 'They already had a Health ID' },
+  existing: { said: 'They already have a Health ID. It is shown here, and nothing was sent.', why: 'They already had a Health ID' },
 } as const
 const CASE_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 
@@ -432,7 +432,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, subject, otcFallbac
     const { registration, who, again, maybe } = phase
     const hid = registration.patient?.hid
     const use = hid ? <Button id={again ? undefined : `${idBase}-new-retry`} variant={again ? undefined : 'primary'}
-      onClick={() => give({ hid, name: who.name, email: null, sent: maybe ? 'maybe-sent' : undefined }, phase)}>Use {hid} without sending</Button> : null
+      onClick={() => give({ hid, name: who.name, email: null, sent: maybe ? 'maybe-sent' : !again && registration.status !== 'approved_new_identity' ? 'has-account' : undefined }, phase)}>Use {hid} without sending</Button> : null
     return <div className="flex flex-col gap-4">
       <Alert intent={maybe && !again ? 'info' : 'error'} title={!maybe ? 'Health ID not sent' : again ? 'Their Health ID may not have been sent' : 'Their Health ID is made'}>{problem}</Alert>
       <FormActions sticky={false}>
@@ -557,17 +557,19 @@ const UNSENT = {
   no: { shown: 'Not sent. Give them the slip: they can ask the registration desk to set up sign-in.', slip: 'To sign in: ask at the registration desk to set up your account.' },
   'maybe-sent': { shown: 'It may have been sent to their email already. If they can’t sign in, they can ask the registration desk.',
     slip: 'To sign in: use the email Health ID sent you. If you have none, ask at the registration desk.' },
+  'has-account': { shown: 'Not sent. They may already have an account. If they can’t sign in, they can ask the registration desk.',
+    slip: 'To sign in: use the email you signed up with. If you can’t, ask at the registration desk.' },
   'no-nin': { shown: ENROLL_WITHOUT_NIN, slip: null },
 } as const
 
-/** The new Health ID, large, where it was sent, and a slip to print for them. */
+/** Their Health ID, new or the one they had, large, where it was sent, and a slip to print for them. */
 export function MadeHealthIdPanel({ idBase, made }: { readonly idBase: string; readonly made: MadeHealthId }) {
   const { facility } = useDeptAccess()
   const unsent = UNSENT[made.sent ?? 'no']
   return <div className="flex flex-col gap-4">
     <div className="flex flex-col items-start gap-2 rounded-xl bg-success-soft/60 px-5 py-4 ring-1 ring-inset ring-line">
       <p id={`${idBase}-made`} tabIndex={-1} className="m-0 inline-flex items-center gap-2 text-[15px] font-medium text-ink outline-none">
-        <CircleCheck className="size-5 text-success-ink" aria-hidden />Health ID made for {made.name}</p>
+        <CircleCheck className="size-5 text-success-ink" aria-hidden />Health ID for {made.name}</p>
       <p className="m-0 text-[32px] leading-tight font-semibold tracking-[.06em] text-ink tabular [overflow-wrap:anywhere]">{made.hid}</p>
       <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{made.email
         ? <>Sent to {made.email}. They can sign in and see their records.</>
