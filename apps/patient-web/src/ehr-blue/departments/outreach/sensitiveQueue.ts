@@ -83,9 +83,13 @@ export interface PendingSensitiveTests {
   /** The tests never sent by themselves, and why each. The others go without them: one result never holds back another. */
   readonly stopped?: Stopped
 }
-/** One result as typed here (`row`), as it was sent: on the same result as someone else had it there (`on`), and what went with both in it (`as`). */
+/**
+ * One result as typed here (`row`), as it was sent: on the same result as someone else had it there (`on`), and what went with both in it (`as`).
+ * `seen`: what it was typed on (left out where that isn't known), so what was typed is never taken from what is there now.
+ */
 export interface SentAs {
   readonly row: OutreachSensitiveTestInput
+  readonly seen?: OutreachSensitiveTestInput | null
   readonly on?: OutreachSensitiveTestInput
   readonly as?: OutreachSensitiveTestInput
 }
@@ -149,7 +153,8 @@ function sentBefore(entry: PendingSensitiveTests): PendingSensitiveTests['previo
 const distinct = (rows: readonly OutreachSensitiveTestInput[]) => rows.filter((row, index) => rows.findIndex(other => other.test === row.test && sameTestResult(other, row)) === index)
 /** `sent`, with what goes now: each once. */
 const sentAlso = (sent: readonly SentAs[], now: readonly SentAs[]): readonly SentAs[] =>
-  [...sent.filter(one => !now.some(other => other.row.test === one.row.test && sameTestResult(other.row, one.row) && sameTestResult(other.on, one.on) && sameTestResult(other.as, one.as))), ...now]
+  [...sent.filter(one => !now.some(other => other.row.test === one.row.test && sameTestResult(other.row, one.row) && sameTestResult(other.on, one.on) && sameTestResult(other.as, one.as)
+    && sameTestResult(other.seen, one.seen))), ...now]
 /** Every result of this entry's that may be at Health ID with no answer. */
 export function ownRows(entry: PendingSensitiveTests): readonly OutreachSensitiveTestInput[] {
   return distinct([...(entry.own ?? []), ...(entry.previous?.tests ?? []), ...(entry.attempted ? toSend(entry) : [])])
@@ -804,6 +809,8 @@ const REFERRED_MAX = 200
 /** The places a referral names, each once: two people's are joined with "; ". One is never taken for part of another's name. */
 const places = (referredTo: string | null | undefined) => [...new Set((referredTo ?? '').split(';').map(place => place.trim()).filter(Boolean))]
 const names = (all: readonly string[], some: readonly string[]) => some.every(place => all.includes(place))
+/** Whether a referral names every place another does. */
+export const namesPlaces = (referredTo: string, some: string): boolean => names(places(referredTo), places(some))
 /**
  * One result that two people recorded (`theirs`, as Health ID holds it), as both have it: who tested, counselled and agreed
  * (withTheirNames), and the follow-up. What either ticked or typed since it was read (`seen`) stays; two different referrals
@@ -1136,7 +1143,7 @@ export async function deliverSensitive(store: SensitiveStore, entry: PendingSens
       const written = await write(current => ({
         ...current, idempotencyKey: again || (current.attempted && on !== sentVersion(current)) ? crypto.randomUUID() : current.idempotencyKey, attempted: true, sentOn: on,
         ...(named.size ? { own: distinct([...(current.own ?? []), ...named.values()]) } : {}),
-        sentAs: sentAlso(current.sentAs ?? [], toSend(current).map(row => ({ row, ...(onto.has(row.test) ? { on: onto.get(row.test)! } : {}), ...(named.has(row.test) ? { as: named.get(row.test)! } : {}) }))),
+        sentAs: sentAlso(current.sentAs ?? [], toSend(current).map(row => ({ row, ...(current.base && Object.hasOwn(current.base, row.test) ? { seen: current.base[row.test] ?? null } : {}), ...(onto.has(row.test) ? { on: onto.get(row.test)! } : {}), ...(named.has(row.test) ? { as: named.get(row.test)! } : {}) }))),
       }))
       if (!written) return { kind: 'waiting' }
       const sending = toSend(now).map(row => named.get(row.test) ?? row)
