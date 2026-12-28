@@ -41,6 +41,8 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 export const CONTACT_REFUSALS: Readonly<Record<string, { message: string; field: Field }>> = {
   PASSWORD_INCORRECT: { message: 'Wrong password. Enter the password you use to sign in.', field: 'password' },
   CONTACT_UNAVAILABLE: { message: 'That email address or phone number can’t be used.', field: 'value' },
+  // A test patient never has a phone number, so no text message is ever sent to one (hid-system 0123).
+  QA_PATIENT_PHONE_NOT_ALLOWED: { message: 'This is a test (QA) account, so it can’t have a phone number.', field: 'value' },
   PASSWORD_REQUIRED: { message: 'Set a password first, then you can change these.', field: null },
   OTP_INVALID_OR_EXPIRED: { message: 'That code is wrong or has expired. Try again, or send a new code.', field: 'code' },
   PATIENT_RECENT_AUTH_REQUIRED: { message: SAY.signInAgain, field: null },

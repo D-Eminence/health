@@ -78,7 +78,9 @@ export function RegistrationList({ availability, cases, caseIdInput, onCaseIdInp
     {
       id: 'actions', header: <span className="hid-ehr-sr-only">Actions</span>, cell: visit => (
         <div className="hid-ehr-dept-table-actions">
-          <DeptLinkButton describedBy={visitRowId(visit.seq)} onClick={() => onOpen(visit)}>Open <span aria-hidden="true">→</span></DeptLinkButton>
+          <DeptLinkButton describedBy={visitRowId(visit.seq)} onClick={() => onOpen(visit)}>
+            {caseLoading !== null && typeof caseLoading === 'object' && caseLoading.caseId === visit.item.caseId ? OPENING : <>Open <span aria-hidden="true">→</span></>}
+          </DeptLinkButton>
         </div>
       ),
     },

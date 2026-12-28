@@ -166,6 +166,13 @@ export interface RegistrationCase {
   ninStatus?: 'verified' | 'not_verified'
   /** hid-system 0130: 'none' when the desk registered the patient without a NIN. */
   identityEvidence?: 'nin' | 'none'
+  /**
+   * hid-system 0177, while the case is under review, for the member who started it and for approvers: whether the caller
+   * started it, and the person's name and date of birth as registered (YYYY-MM-DD).
+   */
+  createdByMe?: boolean
+  fullName?: string
+  dateOfBirth?: string | null
 }
 
 /** Which registrations GET identity/registration-cases lists (SX-10): the caller's own, or every one at the facility. */
@@ -2871,6 +2878,8 @@ export const staffApi = {
       },
       headers: facilityHeaders(facilityId, 'healthcare-operations'), signal, dedupe: false,
     })),
+  // From hid-system 0177 on, an approver's read of an undecided registration with a NIN looks again for people who match
+  // it: it can answer with more matches, under review and at the next version, than the list or an earlier read said.
   registrationCase: (facilityId: string, caseId: string) =>
     client.get<RegistrationCase>(`/api/v1/identity/registration-cases/${encodeURIComponent(caseId)}`,
       { headers: facilityHeaders(facilityId, 'healthcare-operations') }),
