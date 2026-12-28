@@ -217,10 +217,24 @@ const asLeft = (all: readonly PendingSensitiveTests[]): PendingSensitiveTests[] 
   const left = landed.get(entry.idempotencyKey)
   return left === undefined ? [judgedApart(entry)] : left ? [left] : []
 })
-const landedIn = (all: readonly PendingSensitiveTests[]) => all.filter(entry => landed.has(entry.idempotencyKey))
+/**
+ * Those to put right with this write. One that only takes entries off stays so (a full phone still lets it): what is left of
+ * another isn't written with it.
+ */
+const landedIn = (all: readonly PendingSensitiveTests[], { put, remove }: { readonly put?: readonly unknown[]; readonly remove?: readonly unknown[] }) =>
+  all.filter(({ idempotencyKey: key }) => landed.has(key) && !(landed.get(key) && remove?.length && !put?.length))
 /** Takes off this phone what its storage couldn't before. Never throws: it stays until a write works. */
 export async function clearLanded(store: SensitiveStore): Promise<void> {
   if (landed.size) await store.change(() => ({ result: undefined })).catch(() => undefined)
+}
+/** The same for whatever store this browser has: signing out leaves none of it behind. */
+export async function clearSentSensitive(): Promise<void> {
+  const store = landed.size ? await sensitiveSweepStore() : null
+  if (store) await clearLanded(store)
+}
+function land(key: string, left: PendingSensitiveTests | null): void {
+  landed.set(key, left)
+  sensitiveFailed('OUTREACH_SENSITIVE_REMOVE_FAILED')
 }
 
 /** Kept in memory: for a browser without IndexedDB, for a save on the hospital EHR's site while its page is open, and for tests. */
@@ -232,7 +246,7 @@ export function memorySensitiveStore(): SensitiveStore {
     change: async update => {
       const all = [...entries.values()]
       const outcome = update(asLeft(all))
-      for (const { entryId, idempotencyKey } of landedIn(all)) {
+      for (const { entryId, idempotencyKey } of landedIn(all, outcome)) {
         const left = landed.get(idempotencyKey)
         if (left) entries.set(entryId, left)
         else entries.delete(entryId)
@@ -268,7 +282,7 @@ export async function indexedDbSensitiveStore(factory: IDBFactory | undefined = 
       all.onsuccess = () => {
         try {
           const outcome = update(asLeft(all.result))
-          tidied = landedIn(all.result)
+          tidied = landedIn(all.result, outcome)
           for (const { entryId, idempotencyKey } of tidied) {
             const left = landed.get(idempotencyKey)
             if (left) store.put(left)
@@ -952,8 +966,7 @@ async function settle(store: SensitiveStore, entry: PendingSensitiveTests): Prom
   })
   await work().catch(work).catch(() => {
     noteWent(entry, toSend(entry).map(({ test }) => test))
-    landed.set(entry.idempotencyKey, leftOf(entry))
-    sensitiveFailed('OUTREACH_SENSITIVE_REMOVE_FAILED')
+    land(entry.idempotencyKey, leftOf(entry))
   })
 }
 
@@ -1040,8 +1053,7 @@ export async function deliverSensitive(store: SensitiveStore, entry: PendingSens
     if (next === null) {
       const off = () => write(() => null)
       const there = await off().catch(off).catch(() => {
-        landed.set(now.idempotencyKey, null)
-        sensitiveFailed('OUTREACH_SENSITIVE_REMOVE_FAILED')
+        land(now.idempotencyKey, null)
         return true
       })
       return there ? sent(held, done) : { kind: 'waiting' }

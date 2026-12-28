@@ -11,7 +11,8 @@ import { offlineShellAtStart, offlineShellHere, offlineShellSite } from '../prod
  * reaches: a fake Cache API, a fake network and timers the test moves on. What it must do: a page opened is the
  * network's own answer whenever it comes in time (online is unchanged), else the app page kept; a build file is the
  * copy kept, else the network's; an /api/ answer, another site's request or any other file is never touched or kept; a
- * new release replaces the app page kept and its old files go; an old cache goes as a new worker starts.
+ * new release waits beside the one kept until it has opened with every file it loaded kept, then takes its place and the
+ * old files go; an old cache goes as a new worker starts.
  */
 const pushScript = readFileSync(fileURLToPath(new URL('../../public/sw.js', import.meta.url)), 'utf8')
 const shellScript = readFileSync(fileURLToPath(new URL('../../public/sw-outreach.js', import.meta.url)), 'utf8')
@@ -23,6 +24,8 @@ const CHUNK = '/assets/Outreach-MnOpQr56.js'
 const shellHtml = (entry = ENTRY, style = STYLE) => '<!doctype html><html lang="en"><head><meta charset="utf-8" />'
   + `<script type="module" crossorigin src="${entry}"></script><link rel="stylesheet" crossorigin href="${style}"></head>`
   + '<body><div id="root"></div></body></html>'
+const NEXT = '/provider/outreach?next'
+const css = () => basic(new Response('body{}', { headers: { 'content-type': 'text/css' } }))
 const LANDING = '<!doctype html><html><body><main><h1>Health ID Outreach</h1></main></body></html>'
 
 type Answer = Response | Promise<Response> | Error
@@ -48,7 +51,7 @@ class FakeCache {
   async put(request: string | { url: string }, response: Response) { this.entries.set(this.key(request), response) }
   async delete(request: string | { url: string }) { return this.entries.delete(this.key(request)) }
   async keys() { return [...this.entries.keys()].map(url => ({ url })) }
-  paths() { return [...this.entries.keys()].map(url => new URL(url).pathname).sort() }
+  paths() { return [...this.entries.keys()].map(url => url.slice(ORIGIN.length)).sort() }
 }
 
 interface Run {
@@ -120,6 +123,13 @@ async function lifecycle(run: Run, type: 'install' | 'activate') {
   await Promise.all(waits)
 }
 
+/** What the page sends the worker (src/outreachShell.ts). */
+async function message(run: Run, data: unknown, from = `${ORIGIN}/provider/outreach`) {
+  const waits: Promise<unknown>[] = []
+  run.listeners.get('message')?.({ data, source: { url: from }, waitUntil: (work: Promise<unknown>) => { waits.push(work) } })
+  await Promise.all(waits)
+}
+
 const flush = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve() }
 
 describe('where the offline app shell runs', () => {
@@ -188,16 +198,22 @@ describe('what it touches', () => {
 describe('a page opened', () => {
   it('online: is the network\'s own answer, unchanged, and the app page is kept from it', async () => {
     const fresh = html(shellHtml())
-    const run = worker({ '/provider/outreach': [fresh] })
+    const run = worker({ '/provider/outreach': [fresh], [ENTRY]: [js()], [STYLE]: [css()] })
     const sent = request(run, '/provider/outreach', { mode: 'navigate' })
     expect(await sent.answer).toBe(fresh)
     await sent.settled()
-    expect(run.cache().paths()).toEqual(['/provider/outreach'])
+    expect(run.cache().paths()).toEqual([ENTRY, STYLE, '/provider/outreach'].sort())
     expect(await (await run.cache().match('/provider/outreach'))!.text()).toBe(shellHtml())
   })
 
-  it('online but slow (over 4 seconds): the app page kept, and the network\'s answer kept for next time with its files', async () => {
-    const run = worker({ [ENTRY]: [js()], [STYLE]: [basic(new Response('body{}', { headers: { 'content-type': 'text/css' } }))] })
+  it('online, but the files it names can\'t be had: nothing is kept (never a page that opens blank with no signal)', async () => {
+    const run = worker({ '/provider/outreach': [html(shellHtml())], [ENTRY]: [js()] })
+    await request(run, '/provider/outreach', { mode: 'navigate' }).settled()
+    expect(run.cache().paths()).toEqual([ENTRY])
+  })
+
+  it('online but slow (over 4 seconds): the app page kept, and the network\'s answer waiting beside it with its files', async () => {
+    const run = worker({ [ENTRY]: [js()], [STYLE]: [css()] })
     await run.cache().put('/provider/outreach', new Response(shellHtml('/assets/index-OldOld12.js'), { headers: { 'content-type': 'text/html' } }))
     let answerNetwork: (response: Response) => void = () => undefined
     run.network.mockImplementationOnce(() => new Promise<Response>(resolve => { answerNetwork = resolve }))
@@ -208,8 +224,13 @@ describe('a page opened', () => {
     expect(await (await sent.answer)!.text()).toBe(shellHtml('/assets/index-OldOld12.js'))
     answerNetwork(html(shellHtml()))
     await sent.settled()
-    expect(await (await run.cache().match('/provider/outreach'))!.text()).toBe(shellHtml())
+    expect(await (await run.cache().match('/provider/outreach'))!.text()).toBe(shellHtml('/assets/index-OldOld12.js'))
+    expect(await (await run.cache().match(NEXT))!.text()).toBe(shellHtml())
     expect(run.cache().paths()).toEqual(expect.arrayContaining([ENTRY, STYLE]))
+    // The next page opened gives the network longer: a phone on slow signal gets the new release then.
+    request(run, '/provider/outreach', { mode: 'navigate' })
+    await flush()
+    expect(run.timers.map(timer => timer.ms)).toEqual([4000, 8000])
   })
 
   it('online but slow, a new release whose files can\'t be had: the old app page stays kept (no blank page offline)', async () => {
@@ -256,23 +277,71 @@ describe('a page opened', () => {
     }
     expect(run.cache().paths()).toEqual([])
   })
+})
 
-  it('a new release replaces the app page kept, and the files only the old one used go', async () => {
-    const oldShell = shellHtml('/assets/index-OldOld12.js', '/assets/index-OldCss12.css')
-    const run = worker({ '/provider/outreach': [html(shellHtml())] })
-    const cache = run.cache()
+describe('a new release', () => {
+  const OLD_ENTRY = '/assets/index-OldOld12.js'
+  const OLD = shellHtml(OLD_ENTRY, '/assets/index-OldCss12.css')
+  const OLD_FILES = [OLD_ENTRY, '/assets/index-OldCss12.css', '/assets/Outreach-OldChk12.js']
+  const opened = (assets: string[]) => ({ type: 'hid-outreach-keep', assets, opened: true })
+  const pageKept = async (run: Run, where = '/provider/outreach') => (await run.cache().match(where))?.text()
+
+  /** The old release kept in full an hour ago, and the new one's page just opened from the network. */
+  async function openedNew(answers: Record<string, Answer[]>) {
+    const run = worker({ '/provider/outreach': [html(shellHtml())], ...answers })
     const long = String(Date.now() - 60 * 60 * 1000)
-    await cache.put('/provider/outreach', new Response(oldShell, { headers: { 'content-type': 'text/html', 'x-hid-kept-at': long } }))
-    for (const path of ['/assets/index-OldOld12.js', '/assets/index-OldCss12.css', '/assets/Outreach-OldChk12.js', ENTRY]) {
-      await cache.put(path, new Response('old', { headers: { 'content-type': 'text/javascript', 'x-hid-kept-at': long } }))
-    }
-    // Kept a moment ago, by a page just opened: kept.
-    await cache.put(CHUNK, new Response('new', { headers: { 'content-type': 'text/javascript', 'x-hid-kept-at': String(Date.now()) } }))
+    await run.cache().put('/provider/outreach', new Response(OLD, { headers: { 'content-type': 'text/html', 'x-hid-kept-at': long } }))
+    for (const path of OLD_FILES) await run.cache().put(path, new Response('old', { headers: { 'content-type': 'text/javascript', 'x-hid-kept-at': long } }))
     const sent = request(run, '/provider/outreach', { mode: 'navigate' })
     expect(await (await sent.answer)!.text()).toBe(shellHtml())
     await sent.settled()
-    expect(cache.paths()).toEqual([ENTRY, CHUNK, '/provider/outreach'].sort())
-    expect(await (await cache.match('/provider/outreach'))!.text()).toBe(shellHtml())
+    return run
+  }
+  /** What opens with no signal, and whether each file its page names is there. */
+  async function withNoSignal(run: Run) {
+    const page = await (await request(run, '/provider/outreach', { mode: 'navigate' }).answer)!.text()
+    return { page, whole: [...page.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].every(match => run.cache().paths().includes(match[1]!)) }
+  }
+
+  it('takes the old one\'s place once Outreach has opened with every file kept, and the files only the old one used go', async () => {
+    const run = await openedNew({ [ENTRY]: [js()], [STYLE]: [css()], [CHUNK]: [js()] })
+    expect(await pageKept(run)).toBe(OLD)
+    expect(await pageKept(run, NEXT)).toBe(shellHtml())
+    await message(run, opened([ENTRY, STYLE, CHUNK]))
+    expect(run.cache().paths()).toEqual([ENTRY, CHUNK, STYLE, '/provider/outreach'].sort())
+    expect(await withNoSignal(run)).toEqual({ page: shellHtml(), whole: true })
+  })
+
+  it('whose page came on weak signal without its files: the old one still opens with no signal', async () => {
+    const run = await openedNew({})
+    expect(await withNoSignal(run)).toEqual({ page: OLD, whole: true })
+    expect(run.cache().paths()).toEqual([...OLD_FILES, '/provider/outreach', NEXT].sort())
+  })
+
+  it.each([
+    ['a file it loaded can\'t be kept', opened([ENTRY, STYLE, CHUNK])],
+    ['it hasn\'t opened as far as Outreach', { type: 'hid-outreach-keep', assets: [ENTRY, STYLE] }],
+    ['the page opened is the old one\'s', opened(OLD_FILES)],
+  ])('waits, and the old one still opens with no signal, while %s', async (_, said) => {
+    const run = await openedNew({ [ENTRY]: [js()], [STYLE]: [css()] })
+    await message(run, said)
+    expect(await withNoSignal(run)).toEqual({ page: OLD, whole: true })
+    expect(await pageKept(run, NEXT)).toBe(shellHtml())
+  })
+
+  it('opened before this worker took over: its page is asked for, then takes the old one\'s place', async () => {
+    const run = await openedNew({ [ENTRY]: [js()], [STYLE]: [css()], '/provider/outreach': [html(shellHtml()), html(shellHtml())] })
+    await run.cache().delete(NEXT)
+    await message(run, opened([ENTRY, STYLE]))
+    expect(await withNoSignal(run)).toEqual({ page: shellHtml(), whole: true })
+    expect(await pageKept(run, NEXT)).toBeUndefined()
+  })
+
+  it('taken back before it was opened no longer waits', async () => {
+    const run = await openedNew({ '/provider/outreach': [html(shellHtml()), html(OLD)] })
+    await request(run, '/provider/outreach', { mode: 'navigate' }).settled()
+    expect(await pageKept(run)).toBe(OLD)
+    expect(await pageKept(run, NEXT)).toBeUndefined()
   })
 })
 
@@ -303,7 +372,7 @@ describe('a build file', () => {
 describe('as a new worker starts', () => {
   it('takes over at once, keeps the app page and the files it names, and deletes only its own older caches', async () => {
     const other = new FakeCache()
-    const run = worker({ '/provider/outreach': [html(shellHtml())], [ENTRY]: [js()], [STYLE]: [basic(new Response('body{}', { headers: { 'content-type': 'text/css' } }))] },
+    const run = worker({ '/provider/outreach': [html(shellHtml())], [ENTRY]: [js()], [STYLE]: [css()] },
       new URL(ORIGIN).hostname, { 'hid-outreach-shell-v0': new FakeCache(), 'someone-else': other })
     await lifecycle(run, 'install')
     expect(run.self.skipWaiting).toHaveBeenCalledTimes(1)
@@ -321,14 +390,8 @@ describe('as a new worker starts', () => {
 })
 
 describe('the page\'s message', () => {
-  async function message(run: Run, data: unknown, from = `${ORIGIN}/provider/outreach`) {
-    const waits: Promise<unknown>[] = []
-    run.listeners.get('message')?.({ data, source: { url: from }, waitUntil: (work: Promise<unknown>) => { waits.push(work) } })
-    await Promise.all(waits)
-  }
-
   it('keeps the build files it names, and nothing else it names', async () => {
-    const run = worker({ '/provider/outreach': [html(shellHtml())], [ENTRY]: [js()], [STYLE]: [basic(new Response('body{}', { headers: { 'content-type': 'text/css' } }))],
+    const run = worker({ '/provider/outreach': [html(shellHtml())], [ENTRY]: [js()], [STYLE]: [css()],
       [CHUNK]: [js()] })
     await message(run, { type: 'hid-outreach-keep', assets: [CHUNK, '/api/v1/auth/session', 'https://cdn.example.test/assets/x-AbCdEf12.js', '/icons/icon-192.png', 42] })
     expect(run.cache().paths()).toEqual([ENTRY, CHUNK, STYLE, '/provider/outreach'].sort())
@@ -357,14 +420,14 @@ describe('on the hospital EHR\'s site', () => {
   })
 
   it('as it starts, keeps the EHR\'s own app page and the files it names, and nothing else', async () => {
-    const run = ehrWorker({ '/provider/clinical': [html(shellHtml())], [ENTRY]: [js()], [STYLE]: [basic(new Response('body{}', { headers: { 'content-type': 'text/css' } }))] })
+    const run = ehrWorker({ '/provider/clinical': [html(shellHtml())], [ENTRY]: [js()], [STYLE]: [css()] })
     await lifecycle(run, 'install')
     expect(run.cache().paths()).toEqual([ENTRY, STYLE, '/provider/clinical'].sort())
     expect(run.network.mock.calls.map(([input]) => String(input))).not.toContain('/provider/outreach')
   })
 
   it('online, however slow: the network\'s own answer, never the page kept, and no time limit is set', async () => {
-    const run = ehrWorker()
+    const run = ehrWorker({ [ENTRY]: [js()], [STYLE]: [css()] })
     await run.cache().put('/provider/clinical', new Response(shellHtml('/assets/index-OldOld12.js'), { headers: { 'content-type': 'text/html' } }))
     let answerNetwork: (response: Response) => void = () => undefined
     run.network.mockImplementationOnce(() => new Promise<Response>(resolve => { answerNetwork = resolve }))
@@ -375,7 +438,11 @@ describe('on the hospital EHR\'s site', () => {
     answerNetwork(fresh)
     expect(await sent.answer).toBe(fresh)
     await sent.settled()
+    // Kept in place of the old one once its Outreach page has opened.
+    expect(await (await run.cache().match('/provider/clinical'))!.text()).toBe(shellHtml('/assets/index-OldOld12.js'))
+    await message(run, { type: 'hid-outreach-keep', assets: [ENTRY, STYLE], opened: true }, `${EHR}/provider/clinical/outreach`)
     expect(await (await run.cache().match('/provider/clinical'))!.text()).toBe(shellHtml())
+    expect(run.cache().paths()).toEqual([ENTRY, STYLE, '/provider/clinical'].sort())
   })
 
   it('with no signal: the app page kept, whatever EHR page was opened', async () => {

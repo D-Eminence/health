@@ -14,8 +14,10 @@
  *   within NAVIGATION_TIMEOUT_MS; only when there is no answer by then, or no connection at all, the last app page kept
  *   is used, and without one the browser's own page shows, as before. On the EHR's site (EHR_HOSTS) there is no time
  *   limit: the network's answer is always used, however slow, and the page kept only when there is no connection at
- *   all, so the EHR with any signal is exactly the release the network serves. A fresh app page replaces the one kept,
- *   so a new release always replaces an old one once there is signal; the files only the old one used are then deleted.
+ *   all, so the EHR with any signal is exactly the release the network serves. A new release's page waits beside the one
+ *   kept (NEXT_PATH) and takes its place once that release has opened as far as Outreach with every file it loaded kept
+ *   (the page says so, src/outreachShell.ts); the files only the old one used are then deleted. Until then the old
+ *   release still opens with no signal: a new one whose files never arrived would be a blank screen.
  * - A build file (/assets/<name>-<hash>.<ext>): the copy kept, else the network, kept once it answers. A hashed name
  *   never changes content, so a kept copy is never stale.
  * - Anything else (the API, other files, other sites, anything but GET): not touched; the browser does as it always did.
@@ -32,8 +34,12 @@ const EHR_HOSTS = Object.freeze(['ehr.healthidentitydirectory.com', 'ehr.staging
 const ON_EHR = EHR_HOSTS.includes(self.location.hostname)
 /** Where the app's page is kept, and where it is asked for when the worker starts: the site's own workspace page. */
 const SHELL_PATH = ON_EHR ? '/provider/clinical' : '/provider/outreach'
+/** Where a new release's page waits until it can take that one's place. */
+const NEXT_PATH = `${SHELL_PATH}?next`
 /** How long a page opened waits for the network before the page kept is used; none on the EHR's site (see above). */
 const NAVIGATION_TIMEOUT_MS = ON_EHR ? null : 4000
+/** The same while a new release waits: a phone on slow signal only gets it if the network is let answer. */
+const NEXT_TIMEOUT_MS = 8000
 /** A file kept less than this long before a new app page arrives may still be used by a page just opened: kept. */
 const PRUNE_MARGIN_MS = 10 * 60 * 1000
 const KEPT_AT = 'x-hid-kept-at'
@@ -79,6 +85,11 @@ function namedAssets(text) {
   return [...text.matchAll(/\s(?:src|href)="(\/assets\/[^"]+)"/g)].map(match => match[1]).filter(path => isHashedAsset(ownUrl(path)))
 }
 
+/** The script that starts the release an app page is of. */
+function entryOf(text) {
+  return /<script type="module"[^>]*\ssrc="(\/assets\/[^"]+)"/.exec(text || '')?.[1]
+}
+
 function kept(body, type) {
   return new Response(body, { headers: { 'content-type': type, [KEPT_AT]: String(Date.now()) } })
 }
@@ -99,49 +110,68 @@ async function keepFromNetwork(cache, path) {
   } catch { /* no signal: kept the next time it loads */ }
 }
 
-/** Deletes the build files the new app page does not name, unless kept just now (a page just opened may use them). */
-async function pruneAssets(cache, text) {
-  const named = new Set(namedAssets(text))
+/** Deletes the build files the new release didn't use, unless kept just now (a page just opened may use them). */
+async function pruneAssets(cache, used) {
   const before = Date.now() - PRUNE_MARGIN_MS
   for (const request of await cache.keys()) {
     const path = new URL(request.url).pathname
-    if (path === SHELL_PATH || named.has(path)) continue
+    if (path === SHELL_PATH || used.has(path)) continue
     const copy = await cache.match(request)
     if (!(Number(copy && copy.headers.get(KEPT_AT)) > before)) await cache.delete(request)
   }
 }
 
+async function keptText(cache, where) {
+  const copy = await cache.match(where)
+  return copy ? copy.text() : null
+}
+
+async function allKept(cache, paths) {
+  return (await Promise.all([...paths].map(async path => Boolean(await cache.match(path))))).every(Boolean)
+}
+
 /**
- * Keeps the app's page the network gave, in place of the one kept. When it is a new release and it is what the page
- * got (`served`), the files only the old one used are deleted. A new release the page did NOT get (it arrived too late,
- * or the worker asked for it itself) replaces the kept page only once every file it names is kept too: otherwise the
- * next reload with no signal would open a page whose files can't be had, a blank screen.
+ * Keeps the app's page the network gave. With none kept yet, it is kept once every file it names is; another release than
+ * the one kept waits beside it (openedShell). `fetchFiles`: the page didn't get it, so its files are asked for here.
  */
-async function keepShell(response, served) {
+async function keepShell(response, fetchFiles) {
   const text = await shellText(response)
-  if (!text) return false
+  if (!text) return
   const cache = await caches.open(SHELL_CACHE)
-  const previous = await cache.match(SHELL_PATH)
-  const changed = !previous || (await previous.text()) !== text
-  if (changed && !served) {
-    const files = namedAssets(text)
-    await Promise.all(files.map(path => keepFromNetwork(cache, path)))
-    const missing = await Promise.all(files.map(async path => !(await cache.match(path))))
-    if (missing.some(Boolean)) return false
+  const previous = await keptText(cache, SHELL_PATH)
+  if (previous === text) { await cache.delete(NEXT_PATH); return }
+  const files = namedAssets(text)
+  if (previous !== null) await cache.put(NEXT_PATH, kept(text, 'text/html; charset=utf-8'))
+  if (previous === null || fetchFiles) await Promise.all(files.map(path => keepFromNetwork(cache, path)))
+  if (previous === null && await allKept(cache, files)) await cache.put(SHELL_PATH, kept(text, 'text/html; charset=utf-8'))
+}
+
+/**
+ * The page has opened as far as Outreach, "No signal" page included, having loaded `paths`. When that is the release that
+ * waits, and every file it names or loaded is kept, it takes the place of the one kept.
+ */
+async function openedShell(cache, paths) {
+  const opened = text => paths.includes(entryOf(text))
+  let next = await keptText(cache, NEXT_PATH)
+  if (!opened(next)) {
+    if (opened(await keptText(cache, SHELL_PATH))) return
+    // Opened before this worker took over, or its page couldn't be kept then: asked for now.
+    await keepShellNow()
+    next = await keptText(cache, NEXT_PATH)
+    if (!opened(next)) return
   }
-  await cache.put(SHELL_PATH, kept(text, 'text/html; charset=utf-8'))
-  if (changed && served) await pruneAssets(cache, text)
-  return true
+  const used = new Set([...namedAssets(next), ...paths])
+  await Promise.all([...used].map(path => keepFromNetwork(cache, path)))
+  if (!(await allKept(cache, used))) return
+  await cache.put(SHELL_PATH, kept(next, 'text/html; charset=utf-8'))
+  await cache.delete(NEXT_PATH)
+  await pruneAssets(cache, used)
 }
 
 /** The app's page and the files it names, asked for as the worker starts, so the first visit already works offline. */
 async function keepShellNow() {
   try {
-    const response = await fetch(SHELL_PATH, { credentials: 'same-origin', cache: 'no-store' })
-    const text = await shellText(response)
-    if (!text || !(await keepShell(response, false))) return
-    const cache = await caches.open(SHELL_CACHE)
-    await Promise.all(namedAssets(text).map(path => keepFromNetwork(cache, path)))
+    await keepShell(await fetch(SHELL_PATH, { credentials: 'same-origin', cache: 'no-store' }), true)
   } catch { /* no signal: kept on the next page opened with signal */ }
 }
 
@@ -160,8 +190,9 @@ async function answerNavigation(network) {
     const copy = await keptShell().catch(() => null)
     return copy ? { response: copy, served: false } : { response: network, served: true }
   }
+  const waiting = await caches.open(SHELL_CACHE).then(cache => cache.match(NEXT_PATH)).catch(() => null)
   let timer
-  const late = new Promise(resolve => { timer = setTimeout(() => resolve(null), NAVIGATION_TIMEOUT_MS) })
+  const late = new Promise(resolve => { timer = setTimeout(() => resolve(null), waiting ? NEXT_TIMEOUT_MS : NAVIGATION_TIMEOUT_MS) })
   const first = await Promise.race([network.then(response => ({ response }), () => ({ failed: true })), late])
   clearTimeout(timer)
   if (first && first.response) return { response: first.response, served: true }
@@ -173,13 +204,14 @@ async function answerNavigation(network) {
 function onNavigate(event) {
   const front = FRONT_PAGES.includes(new URL(event.request.url).pathname)
   const network = fetch(event.request)
+  network.catch(() => undefined)
   // Copied as it comes, before the page is handed it: once it has been, it can't be read again, and nothing was kept.
   const copied = front ? null : network.then(response => response.clone())
   const answer = answerNavigation(network)
   event.respondWith(answer.then(chosen => chosen.response))
   event.waitUntil(Promise.all([copied, answer])
-    .then(([response, chosen]) => (front ? false : keepShell(response, chosen.served)))
-    .catch(() => false))
+    .then(([response, chosen]) => (front ? undefined : keepShell(response, !chosen.served)))
+    .catch(() => undefined))
 }
 
 async function answerAsset(event) {
@@ -213,7 +245,8 @@ self.addEventListener('fetch', event => {
 
 /*
  * The page, once it is open, names the build files it has loaded (src/outreachShell.ts): those it loaded before this
- * worker took over are kept too. Only from a page of this site, and only build files: anything else named is ignored.
+ * worker took over are kept too. `opened`: it has opened as far as Outreach, so its release can be the one kept
+ * (openedShell). Only from a page of this site, and only build files: anything else named is ignored.
  */
 self.addEventListener('message', event => {
   const source = event.source
@@ -226,5 +259,6 @@ self.addEventListener('message', event => {
     if (!(await keptShell().catch(() => null))) await keepShellNow()
     const cache = await caches.open(SHELL_CACHE)
     await Promise.all(paths.map(path => keepFromNetwork(cache, path)))
+    if (message.opened === true) await openedShell(cache, paths)
   })().catch(() => undefined))
 })

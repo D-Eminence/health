@@ -37,7 +37,7 @@ import {
   checksEntriesLeftFor, checksSendable, healthIdUnavailable, noConnection, noConnectionAtAll, outreachEntriesLeftFor, removeOutreachChecksEntries, sensitiveSendable,
   removeOutreachQueueEntries, sendWaitingOutreachEntriesFor, sweepOutreachQueue, type PendingHealthChecks, type PendingRegistration,
 } from '../ehr-blue/departments/outreach/offlineQueue'
-import { removeSensitiveEntriesFor, sensitiveEntriesLeftFor, type PendingSensitiveTests } from '../ehr-blue/departments/outreach/sensitiveQueue'
+import { clearSentSensitive, removeSensitiveEntriesFor, sensitiveEntriesLeftFor, type PendingSensitiveTests } from '../ehr-blue/departments/outreach/sensitiveQueue'
 import { dropExpiredClaimCodes, forgetOutreachTab, halfTypedRegistrationFor, rememberTabFacility, tabFacilityToRestore, unsavedHealthChecksFor, unsavedTestResults } from '../ehr-blue/departments/outreach/tabMemory'
 import { NoSignalBanner } from '../ehr-blue/departments/outreach/noSignal'
 import {
@@ -987,7 +987,8 @@ function SessionCheck({ unconfirmed }: { unconfirmed: boolean }) {
  */
 /** Deletes the sensitive results the sign-out question counted (by entry id), and nothing kept after it was asked. */
 function removeSensitiveListed(accountId: string, entryIds: readonly string[]): Promise<number> {
-  if (entryIds.length === 0) return Promise.resolve(0)
+  // None listed: only what was sent, where this phone's storage couldn't take it off, is.
+  if (entryIds.length === 0) return clearSentSensitive().then(() => 0)
   const named = new Set(entryIds)
   return removeSensitiveEntriesFor(accountId, entry => named.has(entry.entryId))
 }
