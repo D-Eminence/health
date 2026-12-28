@@ -274,7 +274,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     if (next !== null && lockRef.current === null && document.activeElement instanceof HTMLElement) focusBeforeLock.current = document.activeElement
     lockRef.current = next
     setLockState(next)
-    setStaffSessionReady(status.current === 'ready' && next === null)
+    setStaffSessionReady(status.current === 'ready' && next === null, status.current === 'ready' && next === 'away')
   }, [])
   // Since when, in which session, and whether into the back/forward cache, the page is away.
   const away = useRef<{ since: number; sentIn: number; cached: boolean } | null>(null)
@@ -319,7 +319,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
       away.current ??= { since: Date.now(), sentIn: staffSessionGeneration(), cached: false }
       if (lockRef.current === null) setLock('away')
     }
-    setStaffSessionReady(next.status === 'ready' && lockRef.current === null)
+    setStaffSessionReady(next.status === 'ready' && lockRef.current === null, next.status === 'ready' && lockRef.current === 'away')
   }, [setLock])
   // What Outreach keeps on this device (an outreach group's or a hospital outreach team's) never waits longer than 14 days,
   // whatever page is open: as a session starts, what is past them is sent, and what still can't be is cleared

@@ -4,10 +4,11 @@ import { problemText, type FieldProblem } from '../../../staff/fieldProblem'
 import {
   CHANGE_REASONS, MAX_MISSED_ITEMS, REJECTION_REASONS, REMOVAL_REASONS, type ReasonChoice, type RejectionReason,
 } from '../../../readingLearningContract'
+import { DeptFacts } from '../parts/DeptRecord'
 import type { PaperItem } from './paperReading'
 import {
   MEDICINE_FIELDS, MISSED_FIELD, REJECTION_REASON_FIELD, itemChangeReasonId, itemMedicineId, itemRemovalReasonId, medicineAsRead,
-  type ItemDecision, type MedicineFields,
+  medicineCarried, medicineLine, otherWords, type ItemDecision, type MedicineCarried, type MedicineFields,
 } from './reviewPayload'
 
 /*
@@ -80,28 +81,60 @@ export function ItemReason({ index, decision, onChange }: {
 }
 
 const MEDICINE_LABELS: Readonly<Record<keyof MedicineFields, string>> = {
-  name: 'Medicine name', strength: 'Strength', dose: 'Dose', frequency: 'How often',
+  name: 'Medicine name', strength: 'Amount written', frequency: 'How often',
 }
-const MEDICINE_HINTS: Readonly<Record<keyof MedicineFields, string | undefined>> = {
-  name: undefined, strength: 'For example 5 mg.', dose: 'For example 1 tablet. Leave it blank if the paper doesn’t say.', frequency: 'For example once a day.',
+/** What to type in a field. The amount's is always shown (MedicineFieldHint); the others' when nothing was read. */
+const MEDICINE_EXAMPLES: Readonly<Record<keyof MedicineFields, string>> = {
+  name: 'Type the medicine’s name.',
+  strength: 'Exactly as on the paper, for example 500 mg, 2 tablets or 5 ml. If the paper gives two, write both: 5 mg, 2 tablets.',
+  frequency: 'For example once a day.',
 }
 
-/** A medicine's Change, field by field, each starting as read; what is saved to past medicines is exactly these. */
+/**
+ * Under each field, what the reader read for it, so the value it started from stays in sight while it is changed; where
+ * it read nothing, that is said, with an example. The amount is copied as written, whether it is what one tablet holds
+ * or how much the person takes: nothing here works out, converts or splits it. Where the reading's own words have another
+ * one (`other`), they are said too: the box holds only the field's.
+ */
+function MedicineFieldHint({ field, read, other }: { readonly field: keyof MedicineFields; readonly read: string; readonly other: string }) {
+  if (!read) return <>{`Nothing was read for this. ${MEDICINE_EXAMPLES[field]}`}</>
+  return <><span>{`Read as: ${read}`}</span>{other && <><br /><strong>{`Also read: “${other}”. Check the paper.`}</strong></>}{field === 'strength' && <><br />{MEDICINE_EXAMPLES.strength}</>}</>
+}
+
+/** What the form shows but can't change (medicineCarried), in the order it shows them. */
+const CARRIED_LABELS: ReadonlyArray<readonly [keyof MedicineCarried, string]> = [
+  ['form', 'Form'], ['route', 'Route'], ['duration', 'How long'], ['status', 'Status'],
+]
+
+/**
+ * A medicine's Change, field by field, each starting as read; then, to read only, the form, route, duration and status
+ * that stay with it; then the line they are all saved as, so nothing is saved that isn't on the form.
+ */
 export function MedicineChange({ item, index, decision, problem, onChange }: {
   readonly item: PaperItem; readonly index: number; readonly decision: ItemDecision; readonly problem: FieldProblem | null
   readonly onChange: (decision: ItemDecision) => void
 }) {
   const read = medicineAsRead(item)
-  return <div className="hid-ehr-dept-migrate-medicine">
-    {MEDICINE_FIELDS.map(field => {
-      const id = itemMedicineId(index, field)
-      return <EhrField key={field} label={field === 'name' ? <>{MEDICINE_LABELS[field]}<span aria-hidden="true"> *</span></> : MEDICINE_LABELS[field]}
-        controlId={id} hint={MEDICINE_HINTS[field]} error={problemText(problem, id)}>
-        <EhrInput value={decision.medicine?.[field] ?? read[field]} maxLength={field === 'name' ? 500 : 240} autoComplete="off"
-          onChange={event => onChange({ ...decision, medicine: { ...decision.medicine, [field]: event.target.value } })} />
-      </EhrField>
-    })}
-  </div>
+  const shown: MedicineFields = { ...read, ...decision.medicine }
+  const carried = medicineCarried(item)
+  const kept = CARRIED_LABELS.filter(([part]) => carried[part])
+  return <>
+    <div className="hid-ehr-dept-migrate-medicine">
+      {MEDICINE_FIELDS.map(field => {
+        const id = itemMedicineId(index, field)
+        return <EhrField key={field} label={field === 'name' ? <>{MEDICINE_LABELS[field]}<span aria-hidden="true"> *</span></> : MEDICINE_LABELS[field]}
+          controlId={id} hint={<MedicineFieldHint field={field} read={read[field]} other={otherWords(item, field)} />} error={problemText(problem, id)}>
+          <EhrInput value={shown[field]} maxLength={field === 'name' ? 500 : 240} autoComplete="off"
+            onChange={event => onChange({ ...decision, medicine: { ...decision.medicine, [field]: event.target.value } })} />
+        </EhrField>
+      })}
+    </div>
+    {kept.length > 0 && <div className="hid-ehr-dept-migrate-carried">
+      <DeptFacts facts={kept.map(([part, label]) => ({ label, value: carried[part] }))} />
+      <p className="hid-ehr-hint">Kept as read. If any of this is wrong, choose Remove and record the medicine yourself.</p>
+    </div>}
+    {shown.name.trim() && <p className="hid-ehr-dept-muted">{`Change saves: ${medicineLine(item, shown)}`}</p>}
+  </>
 }
 
 /** Digits only, and never more than the most the service takes, so the box can't hold a number that stops a save. */

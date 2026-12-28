@@ -97,3 +97,65 @@ export async function uploadPresignedObject(options: PresignedUploadOptions): Pr
       code: 'UPLOAD_FAILED', retryable: false,
     })
 }
+
+export interface SignedObjectOptions {
+  readonly url: string
+  /**
+   * Called with the first `headBytes` bytes or more, before the rest has arrived, and again with more of them each time
+   * it answers false (it needs more), until it answers anything else. Its refusal stops the read. The bytes are its own
+   * only until it answers.
+   */
+  readonly headBytes: number
+  readonly onHead: (head: Uint8Array) => unknown
+  /** See SignedStorageUrlOptions: true only in a local environment. */
+  readonly allowLocalHttp?: boolean
+  readonly signal?: AbortSignal
+  readonly fetchImpl?: typeof fetch
+}
+
+/** What a stored object that can't be read says: nothing about links, storage or signing. */
+const READ_FAILED = 'We couldn’t open this document. Please try again.'
+/** The most memory set aside on a stored object's own word for its length (Content-Length); the rest is as it arrives. */
+const LENGTH_TRUSTED = 64 * 1024 * 1024
+
+/**
+ * The bytes of a stored object at its signed link, read into memory: no Health ID cookies, nothing kept by the browser,
+ * no referrer, no redirect followed. The storage must allow the page's origin to read it (the bucket's CORS); where it
+ * doesn't, the browser gives no bytes and this refuses, as for any other failure.
+ */
+export async function readSignedObject(options: SignedObjectOptions): Promise<Uint8Array<ArrayBuffer>> {
+  const url = assertSignedStorageUrl(options.url, { allowLocalHttp: options.allowLocalHttp, message: READ_FAILED })
+  const refused = (code: string, status = 0, cause?: unknown) => new HidApiError(status, READ_FAILED, { code, retryable: false, cause })
+  // One run of memory for the whole object, not its parts and then a copy of them all: a photo can be tens of megabytes.
+  let bytes = new Uint8Array(0)
+  let size = 0
+  let headGiven = false
+  try {
+    const response = await (options.fetchImpl ?? globalThis.fetch)(url.toString(), {
+      method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer', signal: options.signal,
+    })
+    if (!response.ok || !response.body) throw refused('STORAGE_READ_FAILED', response.status)
+    const length = Number(response.headers.get('content-length'))
+    if (length > 0 && length <= LENGTH_TRUSTED) bytes = new Uint8Array(length)
+    const reader = response.body.getReader()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (size + value.length > bytes.length) {
+        const larger = new Uint8Array(Math.max(size + value.length, bytes.length * 2))
+        larger.set(bytes.subarray(0, size))
+        bytes = larger
+      }
+      bytes.set(value, size)
+      size += value.length
+      if (!headGiven && size >= options.headBytes) {
+        try { headGiven = options.onHead(bytes.subarray(0, size)) !== false } catch (error) { void reader.cancel().catch(() => {}); throw error }
+      }
+    }
+  } catch (cause) {
+    if (cause instanceof HidApiError) throw cause
+    throw refused(options.signal?.aborted ? 'REQUEST_CANCELLED' : 'NETWORK_ERROR', 0, cause)
+  }
+  if (!headGiven) throw refused('STORAGE_READ_FAILED')
+  return bytes.subarray(0, size)
+}

@@ -238,6 +238,14 @@ describe('a document download (documentDownload, hid-system 0110)', () => {
     await expect(staffApi.documentDownload(FACILITY, 'document-1')).resolves.toEqual({ url: STORAGE, expiresInSeconds: 60 })
   })
 
+  it('says view=page for a page the review screen shows by itself, and nothing for any other download', async () => {
+    const fetch = answering(() => json({ url: STORAGE, expiresInSeconds: 60 }))
+    const { staffApi } = await signedInStaffApi()
+    await staffApi.documentDownload(FACILITY, 'document-1', { view: 'page' })
+    await staffApi.documentDownload(FACILITY, 'document-1')
+    expect(fetch.mock.calls.map(([input]) => new URL(String(input)).search)).toEqual(['?view=page', ''])
+  })
+
   it('answers 410 DOCUMENT_SOURCE_DELETED as its own outcome, not an error', async () => {
     const fetch = answering(() => problem(410, { code: 'DOCUMENT_SOURCE_DELETED', message: 'Source page deleted after 7 days' }))
     const { staffApi } = await signedInStaffApi()

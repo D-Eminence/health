@@ -92,3 +92,25 @@ describe('a self-checked lab result in the audit read (One-person lab)', () => {
     expect(JSON.stringify(page)).not.toContain('Only scientist on duty')
   })
 })
+
+describe('a document’s page the review screen showed by itself, in the audit read', () => {
+  it('keeps only the view mark of an ehr.document.download event’s details, and says the page was viewed', () => {
+    const page = facilityAuditPageFrom({
+      items: [
+        { ...event('5', 'ehr.document.download', 'document'), details: { view: 'page', fileName: 'fictional-scan.jpg' } },
+        { ...event('4', 'ehr.document.download', 'document'), details: { view: 'file' } },
+        { ...event('3', 'ehr.document.download', 'document'), details: null },
+        event('2', 'ehr.document.download', 'document'),
+        { ...event('1', 'ehr.document.read', 'document'), details: { view: 'page', selfCheck: true } },
+      ],
+      nextBeforeSequenceId: null,
+    } as unknown as FacilityAuditPage)
+    expect(page.items.map(item => item.pageView)).toEqual([true, undefined, undefined, undefined, undefined])
+    expect(page.items.map(item => auditRow(item)?.what).slice(0, 4)).toEqual(
+      ['Viewed a document\'s page', 'Downloaded a document', 'Downloaded a document', 'Downloaded a document'])
+    expect(Object.keys(page.items[0] ?? {}).sort()).toEqual(
+      ['action', 'actorType', 'correlationId', 'occurredAt', 'outcome', 'pageView', 'resourceType', 'sequenceId'])
+    expect(page.items[4]).not.toHaveProperty('selfCheck')
+    expect(JSON.stringify(page)).not.toContain('fictional-scan')
+  })
+})

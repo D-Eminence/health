@@ -4,6 +4,11 @@ The first two columns of the spec's two tables (D-Eminence/health#75), copied as
 checks that actionLabels.ts holds exactly these labels. Change both together when the spec changes. 63 rows were added
 on #265 for actions the backend (hid-system afec3f75) writes that the spec did not list yet; the spec needs them too.
 
+Two codes read differently when their event's details carry a mark (auditRow.ts holds the words; the tables hold the
+code's own label): `lab.result.verify` with `selfCheck: true` is "Result checked by the person who entered it", and
+`ehr.document.download` with `view: "page"` (a page the paper review screen showed by itself) is "Viewed a document's
+page".
+
 ## Labels
 
 | Action code | Label |

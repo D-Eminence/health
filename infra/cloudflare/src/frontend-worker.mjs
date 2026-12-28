@@ -43,7 +43,9 @@ const DEPLOYMENT_PROFILES = Object.freeze({
 // site's `connect-src` must also allow the Sentry ingest host that DSN names, or error reports are blocked. Production
 // sets it: https://o4512373598519296.ingest.de.sentry.io. The website (public, production only) also loads Cloudflare
 // Web Analytics: its `script-src` must allow https://static.cloudflareinsights.com and its `connect-src`
-// https://cloudflareinsights.com (docs/STAGING_DEPLOYMENT.md, Web analytics). No other site loads it.
+// https://cloudflareinsights.com (docs/STAGING_DEPLOYMENT.md, Web analytics). No other site loads it. The portal's
+// Migrate check reads the page from the document's signed storage link and draws the area beside each item from it
+// (pageArea.tsx), so its `connect-src` must allow the document storage host, as uploads need, and its `img-src` `blob:`.
 const SECURITY_HEADERS = Object.freeze({
   'cross-origin-opener-policy': 'same-origin',
   'referrer-policy': 'strict-origin-when-cross-origin',

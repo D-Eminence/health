@@ -45,5 +45,5 @@ export {
 export type { PlainAudience, PlainErrorOptions } from './plain'
 export { setUnreachableListener } from './unreachable'
 export type { UnreachableListener } from './unreachable'
-export { assertSignedStorageUrl, uploadPresignedObject } from './upload'
-export type { PresignedUpload, PresignedUploadOptions, SignedStorageUrlOptions } from './upload'
+export { assertSignedStorageUrl, readSignedObject, uploadPresignedObject } from './upload'
+export type { PresignedUpload, PresignedUploadOptions, SignedObjectOptions, SignedStorageUrlOptions } from './upload'

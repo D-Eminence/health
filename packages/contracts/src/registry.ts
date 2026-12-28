@@ -1260,7 +1260,9 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   r('files.complete','files','/api/v1/ehr/documents/:documentId/complete',P,false,one('POST','ehr.document.write')),
   r('files.download','files','/api/v1/ehr/documents/:documentId/download',G,false,one('GET','ehr.document.read'),
     'ehr.document.read or ehr.document.read-own (hid-system 0136; another login\'s upload then answers 404 "Document not found"). 200 { url, expiresInSeconds }. Since hid-system 0110, 410 DOCUMENT_SOURCE_DELETED ("Source page deleted after 7 days") '
-    + 'for a document whose source page was deleted; staffApi.documentDownload answers it as its own outcome, not an error.'),
+    + 'for a document whose source page was deleted; staffApi.documentDownload answers it as its own outcome, not an error. '
+    + 'Optional query view=page: the page the paper review screen shows by itself, kept in the audit event\'s details as { view: \'page\' } (the action '
+    + 'stays ehr.document.download); a backend that doesn\'t know it ignores it.'),
   // Point of care (docs/POINT_OF_CARE_SPEC.md §4): photos of outside prescriptions and lab request forms (photoFileId), and
   // price-list pictures (imageFileId). Proposed; 404 until served.
   // Any one of pharmacy.walk-in.create, lab.walk-in.create or billing.catalogue.manage (permissions here are all-required).

@@ -46,6 +46,8 @@ export function startStaffSessionGeneration(): void {
  * the request is never sent.
  */
 let ready = false
+/** Not ready only because the page is away (hidden): the session itself is not in doubt. */
+let onlyAway = false
 let waiting: Array<() => void> = []
 
 function wakeWaiting(): void {
@@ -54,8 +56,9 @@ function wakeWaiting(): void {
   for (const resume of woken) resume()
 }
 
-export function setStaffSessionReady(value: boolean): void {
+export function setStaffSessionReady(value: boolean, away = false): void {
   ready = value
+  onlyAway = away
   wakeWaiting()
 }
 
@@ -68,6 +71,15 @@ export function staffSessionReadyFor(sentIn: number): boolean {
     throw new HidApiError(0, 'This was stopped because you were signed out. Sign in again and try again.', { code: 'REQUEST_CANCELLED', retryable: false })
   }
   return ready
+}
+
+/**
+ * The same, but a page that is only away counts as ready. For opening a file in a new tab, and nothing else: the tab the
+ * person's own press opened is what hides this page, so waiting for the page to be seen would never end. While the
+ * session is being checked or could not be confirmed it still answers false, and once it has ended it still throws.
+ */
+export function staffSessionReadyOrAwayFor(sentIn: number): boolean {
+  return staffSessionReadyFor(sentIn) || onlyAway
 }
 
 /** Resolves at the next change of readiness or of session. */
