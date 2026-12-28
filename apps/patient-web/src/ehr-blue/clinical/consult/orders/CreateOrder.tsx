@@ -26,6 +26,7 @@ import {
 import { KINDS, learnFrom, orderRights, ownDepartment, patientWord, sentFrom, useFlash, type CreateWarning, type OrderKind, type Sent } from './orders'
 import { ACK_REFUSED_ERROR, ALLERGY_CHECK_FAILED_ERROR, checkAllergies, MEDICINE_CHANGED_ERROR, warnAfterRefusal } from './prescribingAllergies'
 import { DestinationFields, type RouteErrors } from './Routing'
+import { foundOnSave, MedicineNotes, useSameMedicine } from './SameMedicine'
 import {
   DOSE_NUMBER_TEXT, DOSE_PAIR, handoffNames, LAB_ACTIVE_NOTE, labDraftWarning, labHandoffOutcome, NO_CHANGES, PRESCRIPTION_HINT, PRESCRIPTION_ROUTING_HINT,
   reloadSentence, rowVersion, SAVED, sendItFrom, type LabOutcome, type Reload,
@@ -215,12 +216,19 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
   const toldAbout = useRef<WarnedMedicine | null>(null)
 
   const { confirm, sheet } = usePatientCheck(chart)
+  // The same medicine already prescribed (ORD-10): asked once one is picked from the list, or the field is left.
+  const same = useSameMedicine(chart)
 
   const medicineEdited = (key: string, next: FormValue) => {
     if (key !== 'medicationDisplay') return
     const medicine = { display: typeof next === 'string' ? next : '' }
     medicineNow.current = medicine
     ack.medicineChanged(medicine)
+    same.changed(medicine.display)
+    if (MEDICINES.includes(medicine.display)) same.ask(medicine.display)
+  }
+  const fieldLeft = (key: string, left: FormValue) => {
+    if (key === 'medicationDisplay' && typeof left === 'string') same.ask(left)
   }
 
   // The values as entered (the form keeps them; this follows each change), for the note beside the hint on sending the
@@ -239,7 +247,8 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
     const medicine = medicineOf(values)
     const warned = ack.warning !== null && sameMedicine(ack.warning.medicine, medicine)
     return confirm(`Save this prescription of ${medicine.display} for ${chart.facts.name}?${warned
-      ? ' It may match an allergy. Your reason for going ahead will be saved with it.' : ''}`, 'Save prescription')
+      ? ' It may match an allergy. Your reason for going ahead will be saved with it.' : ''}${same.answer?.matches.length
+      ? ' They already have a current prescription for this medicine.' : ''}`, 'Save prescription')
   }
 
   const validate = (values: FormValues): FieldErrors => {
@@ -313,12 +322,13 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
       // Saved: the next prescription in this form starts untold, so its failed check stops its save once too.
       toldAbout.current = null
       if (typeof saved?.id === 'string') {
-        setFlash({ orderId: saved.id, success: SAVED })
+        setFlash({ orderId: saved.id, success: SAVED, note: foundOnSave(saved.duplicateMedicines) })
         navigate(href(encounterId, 'orders', 'pharmacy', saved.id))
         return
       }
       setSuccess(SAVED)
       medicineNow.current = { display: '' }
+      same.clear()
       setEntered({})
       setForm(count => count + 1)
     } catch (caught) {
@@ -350,11 +360,12 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
       <RecordedAllergies allergies={allergies.state} />
       <div role="status">{success ? <p className="hid-ehr-clinical-status">{success}</p> : null}</div>
       <RecordForm key={form} fields={fields} validate={validate} onSubmit={submit} submitLabel="Save draft"
-        confirm={confirmSave} onFieldChange={fieldChanged} describedBy={detailsNote ? detailsNoteId : undefined}>
+        confirm={confirmSave} onFieldChange={fieldChanged} onFieldLeft={fieldLeft} describedBy={detailsNote ? detailsNoteId : undefined}>
         <p className="hid-ehr-clinical-note">{routable ? PRESCRIPTION_ROUTING_HINT : PRESCRIPTION_HINT}</p>
         {detailsNote ? <p id={detailsNoteId} className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution">{ROUTED_DETAILS_NOT_SENT}</p> : null}
         {ack.warning ? <AllergyWarningPanel idPrefix="rx" headingLevel={2} warning={ack.warning} ticked={ack.ticked} reason={ack.reason}
           errors={ack.errors} focus={ack.focus} onTickedChange={ack.setTicked} onReasonChange={ack.setReason} /> : null}
+        <MedicineNotes answer={same.answer} />
       </RecordForm>
       {sheet}
     </EhrCard>

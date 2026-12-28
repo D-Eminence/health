@@ -38,7 +38,7 @@ import { COLLEAGUE, DEMO_HOSPITAL_ID, ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, 
 const api = vi.hoisted(() => ({
   lookupPatient: vi.fn(), consentStatus: vi.fn(), records: vi.fn(), createRecord: vi.fn(), updateRecord: vi.fn(),
   acceptPrescription: vi.fn(), sendLabRequestToLab: vi.fn(), labReleasedResultsForOrder: vi.fn(), reportedHealthProfile: vi.fn(),
-  allergies: vi.fn(), allergyCheck: vi.fn(),
+  allergies: vi.fn(), allergyCheck: vi.fn(), duplicateMedicineCheck: vi.fn(),
 }))
 const routes = vi.hoisted(() => ({ destinations: vi.fn(), attestation: vi.fn(), send: vi.fn(), routes: vi.fn(), withdraw: vi.fn() }))
 const staff = vi.hoisted(() => ({ permissions: [] as string[], activePatient: null as unknown, setActivePatient: vi.fn((_value: unknown) => true), facilityId: undefined as string | undefined, roles: undefined as string[] | undefined, signedIn: undefined as SignedIn | undefined }))
@@ -116,6 +116,7 @@ beforeEach(() => {
   // A backend before hid-system 0117 (allergies): both allergy routes answer 404.
   api.allergies.mockRejectedValue(new HidApiError(404, 'Cannot GET', { code: 'NOT_FOUND' }))
   api.allergyCheck.mockRejectedValue(new HidApiError(404, 'Cannot POST', { code: 'NOT_FOUND' }))
+  api.duplicateMedicineCheck.mockResolvedValue({ checked: true, matches: [], message: null })
   routes.attestation.mockImplementation(async (_facility: string, kind: string) => kind === 'lab_request'
     ? { kind, version: 'order-route-lab-attestation-v1', text: 'I confirm that {patient} agreed that {orderingFacility} sends this test request to {receivingFacility}.' }
     : { kind, version: 'order-route-prescription-attestation-v1', text: 'I confirm that {patient} agreed that {orderingFacility} sends this prescription to {receivingFacility}.' })
@@ -4981,5 +4982,160 @@ describe('QA 1 Dec: the consultation’s Orders list after a save', () => {
     lagging('prescriptions')
     const list = await backToConsultation()
     expect(within(list.getByRole('link', { name: 'Pharmacy · Amoxicillin' }).closest('li') as HTMLElement).getByText('Active')).toBeTruthy()
+  })
+})
+
+const MATCH_ON_THE_WIRE = { prescriptionId: 'a0000000-0000-4000-8000-000000000001', encounterId: ENCOUNTER_ID, medicationDisplay: 'Amoxil',
+  status: 'active', startsOn: null, endsOn: null, createdAt: '2026-12-20T09:00:00.000Z', matchedBy: 'name' }
+
+describe('the same medicine already prescribed, and interactions not checked (ORD-10, ORD-13)', () => {
+  const MEDICINE = 'Amoxicillin 500 mg'
+  const ONE = 'This patient already has a current prescription for this medicine. Check it before you continue.'
+  const INTERACTIONS = 'Drug interactions are not checked by Health ID. Check them in your usual reference.'
+  const UNREAD = 'This page couldn’t check whether the patient already has a current prescription for this medicine. Check their prescriptions before you continue.'
+  const match = (overrides: Record<string, unknown> = {}) => ({ medicine: 'Amoxicillin 250 mg capsules', status: 'active',
+    startsOn: '2026-12-20', endsOn: '2026-12-31', writtenAt: '2026-12-19T09:00:00.000Z', ...overrides })
+  const found = (matches = [match()], message = ONE) => ({ checked: true, matches, message })
+
+  async function form() {
+    open(`${ENCOUNTER_ID}/orders/new/pharmacy`)
+    return screen.findByRole('button', { name: 'Save draft' })
+  }
+
+  /** The medicine typed, then left for the next field. */
+  function prescribe(medicine = MEDICINE) {
+    change('Medication', medicine)
+    fireEvent.blur(field('Medication'))
+  }
+
+  function fillRest() {
+    change('Frequency', 'Three times daily')
+    change('Instructions', 'After meals')
+  }
+
+  /** What the page says between the fields and the button, as a screen reader is told it. */
+  const said = () => screen.getByRole('status', { name: 'Same medicine' })
+
+  it('always says above Save that interactions are not checked, on a prescription only', async () => {
+    const save = await form()
+    const line = screen.getByText(INTERACTIONS)
+    expect(line.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/no interactions/i)
+    cleanup()
+    open(`${ENCOUNTER_ID}/orders/new/laboratory`)
+    await screen.findByLabelText(/^Test display/)
+    expect(screen.queryByText(INTERACTIONS)).toBeNull()
+  })
+
+  it('asks once the medicine is left, and shows what the EHR says with each prescription, above Save, which stays on', async () => {
+    api.duplicateMedicineCheck.mockResolvedValue(found([match(), match({ medicine: 'Augmentin 625 mg', status: 'on_hold', startsOn: null, endsOn: null }),
+      match({ medicine: 'Amoxil', status: 'draft', startsOn: '2026-12-24', endsOn: null })],
+    'This patient already has 3 current prescriptions for this medicine. Check them before you continue.'))
+    const save = await form()
+    change('Medication', MEDICINE)
+    expect(api.duplicateMedicineCheck).not.toHaveBeenCalled()
+    fireEvent.blur(field('Medication'))
+    expect(await within(said()).findByText('This patient already has 3 current prescriptions for this medicine. Check them before you continue.')).toBeTruthy()
+    expect(api.duplicateMedicineCheck.mock.calls).toEqual([[FACILITY_ID, PATIENT_ID, MEDICINE]])
+    expect(within(said()).getAllByRole('listitem').map(item => item.textContent)).toEqual([
+      'Amoxicillin 250 mg capsules: active, 20 Dec 2026 to 31 Dec 2026', 'Augmentin 625 mg: on hold, written 19 Dec 2026',
+      'Amoxil: draft, from 24 Dec 2026'])
+    expect(said().compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect((save as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('shows five of many, and how many more there are', async () => {
+    api.duplicateMedicineCheck.mockResolvedValue(found(Array.from({ length: 7 }, (_, index) => match({ medicine: `Amoxicillin ${index}` }))))
+    await form()
+    prescribe()
+    expect((await within(said()).findAllByRole('listitem')).map(item => item.textContent).slice(4)).toEqual([
+      'Amoxicillin 4: active, 20 Dec 2026 to 31 Dec 2026', 'And 2 more.'])
+  })
+
+  it('asks as soon as a medicine is picked from the list, and not again for the same one', async () => {
+    await form()
+    change('Medication', 'Amoxicillin')
+    await waitFor(() => expect(api.duplicateMedicineCheck).toHaveBeenCalledTimes(1))
+    fireEvent.blur(field('Medication'))
+    change('Medication', 'Amoxicillin ')
+    fireEvent.blur(field('Medication'))
+    expect(api.duplicateMedicineCheck).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes the warning away as the medicine changes, and never shows an answer for another one', async () => {
+    let late: (value: unknown) => void = () => {}
+    api.duplicateMedicineCheck.mockImplementationOnce(() => new Promise(resolve => { late = resolve }))
+    await form()
+    prescribe('Amoxil')
+    prescribe('Paracetamol 500 mg')
+    await waitFor(() => expect(api.duplicateMedicineCheck).toHaveBeenCalledTimes(2))
+    await act(async () => { late(found()) })
+    expect(said().textContent).toBe('')
+    api.duplicateMedicineCheck.mockResolvedValue(found())
+    prescribe('Amoxil')
+    expect(await within(said()).findByText(ONE)).toBeTruthy()
+    change('Medication', 'Amoxil 5')
+    expect(said().textContent).toBe('')
+  })
+
+  it('says nothing where nothing is found, and never that nothing was', async () => {
+    await form()
+    prescribe()
+    await waitFor(() => expect(api.duplicateMedicineCheck).toHaveBeenCalledTimes(1))
+    await act(async () => {})
+    expect(said().textContent).toBe('')
+    change('Medication', '   ')
+    fireEvent.blur(field('Medication'))
+    expect(api.duplicateMedicineCheck).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['no answer', () => api.duplicateMedicineCheck.mockRejectedValueOnce(new TypeError('Failed to fetch'))],
+    ['a server failure', () => api.duplicateMedicineCheck.mockRejectedValueOnce(new HidApiError(503, 'Unavailable', { code: 'UPSTREAM_UNAVAILABLE' }))],
+    ['a refusal', () => api.duplicateMedicineCheck.mockRejectedValueOnce(new HidApiError(403, 'No', { code: 'CONSENT_REQUIRED' }))],
+    ['a check that did not run', () => api.duplicateMedicineCheck.mockResolvedValueOnce({ checked: false, matches: [], message: null })],
+  ])('says that it couldn’t check on %s, saves all the same, and asks again when the field is left again', async (_what, fail) => {
+    fail()
+    const save = await form()
+    prescribe()
+    expect(await within(said()).findByText(UNREAD)).toBeTruthy()
+    fireEvent.blur(field('Medication'))
+    await waitFor(() => expect(said().textContent).toBe(''))
+    expect(api.duplicateMedicineCheck).toHaveBeenCalledTimes(2)
+    fillRest()
+    fireEvent.click(save)
+    await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
+    await waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(1))
+  })
+
+  it('says it again as the save is confirmed, and saves the same prescription', async () => {
+    api.duplicateMedicineCheck.mockResolvedValue(found())
+    const save = await form()
+    prescribe()
+    await within(said()).findByText(ONE)
+    fillRest()
+    fireEvent.click(save)
+    await confirmPatient(`${SAVE_RX(MEDICINE)} They already have a current prescription for this medicine.`, 'Save prescription')
+    await waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(1))
+    expect(api.createRecord.mock.calls[0]![4]).toEqual({ medicationDisplay: MEDICINE, doseQuantity: undefined, doseUnit: undefined, routeCode: undefined,
+      frequency: 'Three times daily', instructions: 'After meals', status: 'draft' })
+  })
+
+  it.each([
+    ['what the save’s own check found', { checked: true, matches: [MATCH_ON_THE_WIRE], message: ONE }, ONE],
+    ['that the save’s own check did not run', { checked: false, matches: [], message: null }, UNREAD],
+    ['nothing where nothing was found', { checked: true, matches: [], message: null }, ''],
+    ['nothing where the answer says nothing', undefined, ''],
+    ['that it couldn’t check where the answer can’t be read', { checked: true }, UNREAD],
+  ])('after the save, the prescription’s page says %s', async (_what, duplicateMedicines, words) => {
+    api.createRecord.mockResolvedValue({ ...prescription(), ...(duplicateMedicines ? { duplicateMedicines } : {}) })
+    const save = await form()
+    prescribe()
+    fillRest()
+    fireEvent.click(save)
+    await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
+    await screen.findByRole('heading', { level: 1, name: 'Amoxicillin' })
+    expect(screen.getByText('Clinical record saved.')).toBeTruthy()
+    expect(screen.queryByText(ONE)?.textContent ?? screen.queryByText(UNREAD)?.textContent ?? '').toBe(words)
   })
 })

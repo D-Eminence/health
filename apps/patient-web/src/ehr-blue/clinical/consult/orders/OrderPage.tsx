@@ -276,6 +276,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const said = (
     <>
       <div role="status">{success ? <p className="hid-ehr-clinical-status">{success}</p> : null}</div>
+      {created?.note ? <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution"><p>{created.note}</p></div> : null}
       {pageError.text ? (
         <ErrorBox>
           <p key={pageError.said ?? 0}>{pageError.text}</p>

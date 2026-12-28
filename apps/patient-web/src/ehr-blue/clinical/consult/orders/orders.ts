@@ -178,6 +178,8 @@ export function sentFrom(to: Sent['to'], answer: unknown, sentVersion: number | 
 export interface Flash {
   readonly orderId: string
   readonly success?: string
+  /** What the save found that the prescriber is still to look at (the same medicine, already prescribed). */
+  readonly note?: string
   readonly warning?: CreateWarning
   /** The created request Lab accepted, so its page offers no Send to Lab. */
   readonly sent?: Sent | null

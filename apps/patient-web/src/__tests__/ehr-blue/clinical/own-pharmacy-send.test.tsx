@@ -22,7 +22,7 @@ import { COLLEAGUE, ENCOUNTER_ID, FACILITY_ID, PATIENT_ID, PATIENT_NAME, SIGNED_
 const api = vi.hoisted(() => ({
   lookupPatient: vi.fn(), consentStatus: vi.fn(), records: vi.fn(), createRecord: vi.fn(), updateRecord: vi.fn(),
   acceptPrescription: vi.fn(), ownPharmacySend: vi.fn(), sendLabRequestToLab: vi.fn(), labReleasedResultsForOrder: vi.fn(),
-  reportedHealthProfile: vi.fn(), allergies: vi.fn(), allergyCheck: vi.fn(),
+  reportedHealthProfile: vi.fn(), allergies: vi.fn(), allergyCheck: vi.fn(), duplicateMedicineCheck: vi.fn(),
 }))
 const routes = vi.hoisted(() => ({ destinations: vi.fn(), attestation: vi.fn(), send: vi.fn(), routes: vi.fn(), withdraw: vi.fn() }))
 const staff = vi.hoisted(() => ({ permissions: [] as string[], activePatient: null as unknown, setActivePatient: vi.fn((_value: unknown) => true),
@@ -72,6 +72,7 @@ beforeEach(() => {
   api.reportedHealthProfile.mockResolvedValue(null)
   api.allergies.mockRejectedValue(new HidApiError(404, 'Cannot GET', { code: 'NOT_FOUND' }))
   api.allergyCheck.mockRejectedValue(new HidApiError(404, 'Cannot POST', { code: 'NOT_FOUND' }))
+  api.duplicateMedicineCheck.mockResolvedValue({ checked: true, matches: [], message: null })
 })
 
 // An answer queued for a send or a change a test did not make is never left for the next test.

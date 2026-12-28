@@ -3314,3 +3314,14 @@ Branch `feature/outreach-kept-results`. Website only, against the backend live t
 - **The session ended.** The page that says so also says when something this account saved on this phone isn't sent yet, never what or for whom. The sign-out question names test results typed and not saved.
 - **Nothing left empty stops a save**, as before.
 - **Tests.** `SensitiveSaving.test.tsx` plays each case through the page against a stand-in that keeps results by the backend's rules; `SensitiveSignal.test.tsx` covers signal coming and going; `keptOnPhone.test.tsx`, `keptUntilAnswered.test.tsx`, `keptClock.test.tsx` and `keptSaid.test.tsx` cover the 14 days, a wrong clock, a paused group and what the version before this one kept; `sensitiveQueue.test.ts`, `OfflineOutreach.test.tsx`, `HealthChecksAdded.test.tsx` and `OutreachNoSignal.test.tsx` cover the rest. In `outreachShellWorker.test.ts` the page now takes its answer as a browser does, so it can be read once only. Fictional data only.
+
+## 2026-12-28: a new prescription says when the patient already has that medicine
+
+Branch `feature/prescribing-same-medicine`. Website only, against the backend live today (ORD-10 phase 1, ORD-13).
+
+- **The same medicine.** On a new prescription, once a medicine is picked or its field is left, the page asks the EHR whether the patient already has a current prescription for it at this facility, and shows the EHR's sentence above Save with each one: the medicine, its status and its dates, five at most and how many more. It is a warning only: Save stays on, and the question before saving says it again. An answer for a medicine since changed is never shown.
+- **After the save** the prescription's page says what the save's own check found.
+- **A check that couldn't run** is said, before and after the save, and never taken for nothing found. Where nothing is found the page says nothing.
+- **Interactions.** Above Save it always says that drug interactions are not checked by Health ID.
+- The check sends the medicine in the request's body, never in the address. `RecordForm` can now tell a page when a field is left (`onFieldLeft`).
+- **Not built:** the check when a prescription is activated, and medicines of the same class (ORD-10 phase 2).
