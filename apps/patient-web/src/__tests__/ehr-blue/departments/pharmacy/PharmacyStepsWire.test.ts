@@ -167,6 +167,22 @@ describe('staff names on the wire (SX-9)', () => {
     expect(sent[0]!.headers.get('X-Purpose-Of-Use')).toBe('healthcare-operations')
   })
 
+  // The backend's own rule for the names in records (identity.staff_record_name, hid-system 0173).
+  it.each([
+    ['another name than the registered one', 'Chi Fictional', 'Chidinma Fictional', 'Chi Fictional (registered as Chidinma Fictional)'],
+    ['the same name', 'Bola Fictional', 'Bola Fictional', 'Bola Fictional'],
+    ['the same name with spaces around it', ' Bola Fictional ', 'Bola Fictional  ', 'Bola Fictional'],
+    ['the same name, its accents typed another way', 'S\u0323ade Fictional', '\u1E62ade Fictional', '\u1E62ade Fictional'],
+    ['no registered name', 'Bola Fictional', null, 'Bola Fictional'],
+    ['an empty registered name', 'Bola Fictional', '  ', 'Bola Fictional'],
+    ['a registered name it can’t read', 'Bola Fictional', 7, 'Bola Fictional'],
+    ['a backend that doesn’t say', 'Bola Fictional', undefined, 'Bola Fictional'],
+    ['a deleted login', null, null, null],
+  ])('names a member as records do: %s', async (_what, name, registeredName, shown) => {
+    const { staffApi } = await staffClient({ ...NAMES, staff: [{ membershipId: MEMBER, name, registeredName, current: true }] })
+    expect((await staffApi.facilityStaffNames(FACILITY, [MEMBER])).staff).toEqual([{ membershipId: MEMBER, name: shown, current: true }])
+  })
+
   it('leaves out a row it can’t read, and refuses an answer in another shape', async () => {
     const { staffApi } = await staffClient({ ...NAMES, staff: [...NAMES.staff, { membershipId: 'x', name: 3, current: true }, null] })
     expect((await staffApi.facilityStaffNames(FACILITY, [MEMBER])).staff).toEqual(NAMES.staff)
