@@ -1440,7 +1440,7 @@ export async function sendWaitingOutreachEntriesFor(accountId: string): Promise<
 export function useOutreachQueue(accountId: string | undefined, facilityId: string, onSynced: (created: OutreachCase) => void,
   { offline = false, onChecksSent, onPassed }: { readonly offline?: boolean; readonly onChecksSent?: (caseId: string) => void
     /** Told what any round came to, one that ran by itself too, where something only added to a result wasn't saved. */
-    readonly onPassed?: (result: QueueSyncResult) => void } = {}) {
+    readonly onPassed?: (result: QueueSyncResult, facilityId: string) => void } = {}) {
   const [entries, setEntries] = useState<PendingRegistration[]>([])
   const [checks, setChecks] = useState<PendingHealthChecks[]>([])
   // Sensitive results kept here (sensitiveQueue.ts): beside a name only "More results waiting to send", with no count, never their values.
@@ -1537,9 +1537,10 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     const checksWaiting = left.checks.filter(entry => checksSendable(entry, left.registrations)).length
     const sensitiveWaiting = left.sensitive.filter(entry => sensitiveSendable(entry, left.registrations)).length
     const result: QueueSyncResult = { ...counts, waiting, checksWaiting, sensitiveWaiting, reason: waiting || checksWaiting || sensitiveWaiting ? counts.reason : undefined, left: left.registrations, checksLeft: left.checks, sensitiveLeft: left.sensitive }
-    if (result.sensitivePassed) passed.current?.(result)
+    // Said where it was sent from: another group may be shown by the time this round is over.
+    if (result.sensitivePassed) passed.current?.(result, facilityId)
     return result
-  }, [accountId, mine, reload, offline])
+  }, [accountId, facilityId, mine, reload, offline])
 
   const add = useCallback(async (entry: Omit<PendingRegistration, 'accountId' | 'facilityId' | 'savedAt' | 'state'>) => {
     if (!accountId) return

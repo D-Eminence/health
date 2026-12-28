@@ -1076,8 +1076,15 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
   // Typed and not saved yet: leaving, signing out and closing the page ask first (HealthChecks.tsx leaveHealthChecks).
   // So are results only this page has: nothing is left of them once it is closed.
   const pageOnly = keeps && !lasting && kept !== null
-  const typedHere = SENSITIVE_TEST_CODES.filter(code => { const typed = draft.tests[code]; return typed !== undefined && !sameTestForm(typed.form, settledForm(code)) })
-  const unsaved = pageOnly || read.kind === 'ready' && ([...draft.edited].some(field => shared[field] !== settledShared[field]) || typedHere.length > 0)
+  // A result put back as it was still counts while another one, sent from this page with no answer, may be on record: only
+  // Save puts that right. A copy on the phone counts by itself.
+  const typedHere = SENSITIVE_TEST_CODES.filter(code => {
+    const typed = draft.tests[code]
+    return typed !== undefined && (!sameTestForm(typed.form, settledForm(code))
+      || (!copyOf(code) && ours.current.some(row => row.test === code && !sameTestForm(typed.form, testFormOf(row)))))
+  })
+  // A guardian's name counts while its box is there.
+  const unsaved = pageOnly || read.kind === 'ready' && ([...draft.edited].some(field => shared[field] !== settledShared[field] && (field !== 'guardianName' || shared.consentMethod === 'guardian')) || typedHere.length > 0)
   useEffect(() => {
     unsavedSensitiveTests.current = unsaved
     if (!unsaved) return undefined
@@ -1160,7 +1167,8 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       }
       holdOwn(keeps ? left : null)
       showRead(held, answer?.offers)
-      setDraft(current => settled(current, new Set(theirs), true))
+      // What the page put back in its box goes with the next new result; so does what was typed since, where theirs beat a kept one.
+      setDraft(current => settled(current, new Set(theirs), theirs.some(code => current.tests[code]), [...(current.back ?? [])]))
       setNotice({ text: shownNowText(labelsOf(theirs)) })
       focus([...theirs.map(code => id(`${code}-result`)), errorId])
     } catch (caught) {
