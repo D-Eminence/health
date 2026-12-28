@@ -154,7 +154,9 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
       }
       const now = await kept(entry)
       if (outcome.kind === 'waiting') over = now?.over ?? []
-      refused = change.tests.flatMap(({ test }) => {
+      // One put back as it was, held by this page alone: refused, it stays typed there too.
+      const putBack = here ? (change.back ?? []).flatMap(({ to }) => (to ? [to] : [])) : []
+      refused = [...change.tests, ...putBack].flatMap(({ test }) => {
         const why = stopOf(now, test)
         if (dropped.has(test)) return []
         if (outcome.kind !== 'refused' && (why === undefined || why === 'clash')) return []

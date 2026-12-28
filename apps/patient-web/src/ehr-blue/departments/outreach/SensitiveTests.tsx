@@ -710,12 +710,13 @@ function settled(draft: Draft, codes: ReadonlySet<string>, sharedToo: boolean, s
 }
 /**
  * The draft, where a test was ticked with no result chosen and none known, over the result Health ID is now known to hold
- * (`held`): what is on record is never drawn as "Not recorded".
+ * (`held`): what is on record is never drawn as "Not recorded", but for a result of this page's own taken back since: that
+ * one stays taken back, so leaving asks, and Save says it can't be.
  */
 function onHeld(draft: Draft, held: OutreachSensitiveTests | null): Draft {
   const now = Object.fromEntries(Object.entries(draft.tests).flatMap(([code, typed]) => {
     const row = typed.on || typed.form.result ? undefined : heldRow(held, code as OutreachSensitiveTestCode)
-    if (!row) return []
+    if (!row || typed.unanswered?.some(({ result }) => result === row.result)) return []
     const [form, seen] = [testFormOf(row), sensitiveInputOf(row)]
     // Asked before a result is chosen: the only one that can be ticked without one.
     return [[code, { form: { ...form, hivPretestCounselled: form.hivPretestCounselled || typed.form.hivPretestCounselled }, seen, on: seen }]]
@@ -1425,10 +1426,10 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     const stay = [...new Set(typed.flatMap(field => (PAIRED.has(field) ? agreed : [field])))].filter(field => draft.shared[field] && !wentOn(field))
     // Sent by this page alone, and no answer: what stays typed remembers it.
     if (waiting && !stored) setDraft(current => ({ ...current, tests: Object.fromEntries(Object.entries(current.tests).map(([code, typed]) => {
-      const row = body.find(({ test }) => test === code)
+      const row = body.find(({ test }) => test === code) ?? back.find(({ test }) => test === code)?.to
       return [code, row && typed ? { ...typed, unanswered: [...(typed.unanswered ?? []), row] } : typed]
     })) }))
-    setDraft(current => settled(current, new Set<string>([...same, ...notAdded, ...settledHere.map(({ test }) => test).filter(test => !old.includes(test)), ...back.filter(({ to }) => stored || !to).map(({ test }) => test)]), settledHere.length > 0, stay))
+    setDraft(current => settled(current, new Set<string>([...same, ...notAdded, ...settledHere.map(({ test }) => test).filter(test => !old.includes(test)), ...back.filter(({ test, to }) => !to || (stored && !refusedHere.has(test))).map(({ test }) => test)]), settledHere.length > 0, stay))
 
     const at = (where: Recalled) => labelsOf(recalled.filter(one => one.at === where).map(({ test }) => test))
     const removed = keeps ? [...labelsOf(taken), ...at('none'), ...at('theirs')] : []
@@ -1439,7 +1440,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     let said = ''
     if (outcome.kind === 'sent') {
       const keptWent = !passed.length || [...waitingHere, ...again].some(test => !passed.some(code => code === test))
-      const mineSent = settledHere.length > 0 || (body.length === 0 && back.filter(({ to }) => to).length === 0 && keptWent) || back.some(({ test, to }) => to && !outcome.left.includes(test))
+      const mineSent = settledHere.length > 0 || (body.length === 0 && back.filter(({ to }) => to).length === 0 && keptWent) || back.some(({ test, to }) => to && !outcome.left.includes(test) && !refusedHere.has(test))
       said = [mineSent ? together || over.length ? sensitiveSavedOverText(labelsOf(over)) : SENSITIVE_SAVED : '', outcome.left.length ? theirsStaysText(labelsOf(outcome.left)) : ''].filter(Boolean).join(' ')
     } else if (outcome.kind === 'waiting' && phone && settledHere.length + (body.length === 0 ? 1 : 0) > 0) {
       const { why } = outcome

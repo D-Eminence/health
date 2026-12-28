@@ -175,6 +175,88 @@ describe('a wrong result whose save got no answer, set back to what it was', () 
     expect(health.row('hiv')!.result).toBe(before)
     expect(unsavedTestResults()).toBe(false)
   })
+
+  const alone = async (site: string) => {
+    if (site === 'a phone whose storage is full') vi.spyOn(store, 'change').mockRejectedValue(new DOMException('x', 'QuotaExceededError'))
+    await (site === 'the hospital site' ? openOnHospital : open)({ [HIV]: 'non_reactive' })
+    choose(HIV, 'reactive')
+    health.saves = ['lost']
+    await save()
+    choose(HIV, 'non_reactive')
+  }
+  const SITES = ['the hospital site', 'a phone whose storage is full']
+
+  it.each(SITES)('chosen once more, after setting it back got no answer either, leaving asks (%s)', async site => {
+    health.other('hiv', 'non_reactive')
+    await alone(site)
+    health.saves = ['lost']
+    await save()
+    expect(health.row('hiv')!.result).toBe('non_reactive')
+    choose(HIV, 'reactive')
+    expect(unsavedTestResults()).toBe(true)
+    await save()
+    expect([health.row('hiv')!.result, unsavedTestResults()]).toEqual(['reactive', false])
+  })
+
+  it.each(SITES.flatMap(site => [[site, 'alone'], [site, 'with another test']]))('Health ID refusing to put it back is said, and it stays typed (%s, %s)', async (site, beside) => {
+    health.other('hiv', 'non_reactive')
+    await alone(site!)
+    if (beside !== 'alone') choose(SYPHILIS, 'non_reactive')
+    health.offered = ['hbsag', 'syphilis']
+    await save()
+    expect(health.row('hiv')!.result).toBe('reactive')
+    if (beside !== 'alone') expect(health.row('syphilis')!.result).toBe('non_reactive')
+    expect(says(testOffText(HIV))).toBe(true)
+    expect([box(HIV).value, unsavedTestResults()]).toEqual(['non_reactive', true])
+  })
+
+  it('back to “Not recorded”, what the phone reads later never puts the wrong one back in its box unsaid', async () => {
+    await open()
+    choose(SYPHILIS, 'non_reactive')
+    health.saves = ['never']
+    await save()
+    const full = vi.spyOn(store, 'change').mockRejectedValue(new DOMException('x', 'QuotaExceededError'))
+    choose(HIV, 'reactive')
+    health.saves = ['lost']
+    await save()
+    choose(HIV, '')
+    full.mockRestore()
+    await phoneSends()
+    await waitFor(() => expect(health.row('syphilis')!.result).toBe('non_reactive'))
+    expect(health.row('hiv')!.result).toBe('reactive')
+    expect([box(HIV).value, unsavedTestResults()]).toEqual(['', true])
+    await save()
+    expect(says(alreadySentText([HIV]))).toBe(true)
+    expect(box(HIV).value).toBe('reactive')
+  })
+})
+
+it('a result chosen again, after setting it back got no answer, is never taken for one only added to', async () => {
+  health.other('hiv', 'non_reactive')
+  await open({ [HIV]: 'non_reactive' })
+  choose(HIV, 'reactive')
+  health.saves = ['never']
+  await save()
+  choose(HIV, 'non_reactive')
+  await phoneSends()
+  expect(health.row('hiv')!.result).toBe('reactive')
+  const full = vi.spyOn(store, 'change').mockRejectedValue(new DOMException('x', 'QuotaExceededError'))
+  health.saves = ['lost']
+  await save()
+  expect(health.row('hiv')!.result).toBe('non_reactive')
+  choose(HIV, 'reactive')
+  full.mockRestore()
+  tick(HIV, 'Post-test counselling given')
+  health.signal = false
+  await save()
+  expect(await kept()).toEqual(['hiv reactive'])
+  health.other('hiv', 'invalid')
+  health.signal = true
+  await phoneSends()
+  // Theirs stays on record; this volunteer's is still on the phone, and shown to them to check.
+  expect(health.row('hiv')!.result).toBe('invalid')
+  expect(await kept()).toEqual(['hiv reactive'])
+  expect(box(HIV).value).toBe('reactive')
 })
 
 describe('someone else saves for the same person', () => {
