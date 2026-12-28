@@ -28,6 +28,7 @@ const REGISTRATION_REFUSALS: Readonly<Record<string, string>> = {
   QOREID_TIMEOUT: NIN_TAKING_LONGER,
   NIN_DETAILS_INVALID: NIN_DETAILS_CHECK,
   NIN_NOT_VERIFIED: NIN_NOT_VERIFIED_TEXT,
+  NIN_REGISTRATION_IN_PROGRESS: 'This person’s registration has already been started and isn’t finished. Open it with its Registration ID.',
 }
 
 /** A registration step's refusal in plain words (plainErrorText), or the step's own `fallback`. Never Identity's text. */

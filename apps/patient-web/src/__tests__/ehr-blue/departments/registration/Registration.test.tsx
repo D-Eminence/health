@@ -418,7 +418,7 @@ describe('the new record form', () => {
     expect(screen.getByText('Type it as it is on their NIN slip. It isn’t kept here.')).toBeTruthy()
     const distinct = screen.getByRole('button', { name: 'Register reviewed duplicate as distinct person' }) as HTMLButtonElement
     expect(distinct.disabled).toBe(true)
-    expect(described(distinct)).toBe('When a possible match is found, an approver who did not start the registration can create a new Health ID from it.')
+    expect(described(distinct)).toBe('A possible match is reviewed on the registration itself, after the NIN check.')
     expect(screen.getByRole('button', { name: 'Check NIN' })).toBeTruthy()
   })
 
@@ -781,7 +781,7 @@ describe('the case record', () => {
     const more = facts.getByText('More details').closest('details') as HTMLElement
     expect(within(more).getByText('Registration ID').nextElementSibling?.textContent).toBe(CASE)
     expect(within(more).getByText('Note this down to reopen this registration on a later visit.')).toBeTruthy()
-    expect(screen.getByText('This person may already be on Health ID. Pick the right one to link them. If none of these is them, open this registration from the list to create a new Health ID.')).toBeTruthy()
+    expect(screen.getByText('This person may already be on Health ID. Pick the right one to link them.')).toBeTruthy()
     expect(screen.queryByText(/Version/)).toBeNull()
     const correct = within(actions()).getByRole('button', { name: 'Correct demographics' }) as HTMLButtonElement
     expect(correct.disabled).toBe(true)

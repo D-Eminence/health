@@ -545,7 +545,9 @@ describe('a registration started here', () => {
 describe('a registration with a NIN and a possible match, as an approver reads it', () => {
   const FOUR = { ...TWO, ninStatus: 'verified', identityEvidence: 'nin', fullName: 'Patient Four', createdByMe: false }
   const MATCH = { patientId: PATIENT, fullName: 'Patient One', dateOfBirth: '2019-05-07' }
-  const read = (item: typeof FOUR, candidates: readonly object[] = [MATCH]) => ({ ...detail(item), candidates })
+  /** The case as Identity reads it from 0177 on, while it is under review: it says who started it, and whose it is. */
+  const read = (item: typeof FOUR, candidates: readonly object[] = [MATCH]) => ({ ...detail(item), createdByMe: item.createdByMe, fullName: item.fullName, dateOfBirth: item.dateOfBirth, candidates })
+  const before = (item: typeof FOUR) => ({ ...detail(item), candidates: [MATCH] })
 
   beforeEach(() => { session.permissions = [WRITE, APPROVE] })
 
@@ -592,7 +594,7 @@ describe('a registration with a NIN and a possible match, as an approver reads i
 
   async function openById(says: object) {
     api.listRegistrationCases.mockResolvedValue(page([]))
-    api.registrationCase.mockResolvedValue({ ...read(FOUR), ...says })
+    api.registrationCase.mockResolvedValue({ ...before(FOUR), ...says })
     renderDept(<PatientRegistration />)
     const field = await screen.findByRole('textbox', { name: 'Registration ID' })
     fireEvent.change(field, { target: { value: OTHER_CASE } })
@@ -613,12 +615,20 @@ describe('a registration with a NIN and a possible match, as an approver reads i
     expect(screen.queryByRole('button', { name: 'Create Health ID' })).toBeNull()
   })
 
-  it('opened by its Registration ID from an Identity that says neither: says to open it from the list', async () => {
-    await openById({})
-    await screen.findByRole('heading', { level: 1, name: 'Earlier registration' })
-    expect(screen.getByText(/open this registration from the list to create a new Health ID\.$/)).toBeTruthy()
+  it.each([['by its Registration ID', false], ['from the list, which says who started it', true]])('opened %s on an Identity whose case doesn’t say: the link only, in the words it had', async (_how, listed) => {
+    if (listed) {
+      api.listRegistrationCases.mockResolvedValue(page([FOUR]))
+      api.registrationCase.mockResolvedValue(before(FOUR))
+      renderDept(<PatientRegistration />)
+      fireEvent.click(within(await table()).getByRole('button', { name: 'Patient Four' }))
+      await screen.findByRole('heading', { level: 1, name: 'Registration for Patient Four' })
+    } else {
+      await openById({})
+      await screen.findByRole('heading', { level: 1, name: 'Earlier registration' })
+    }
+    expect(screen.getByText('This person may already be on Health ID. Pick the right one to link them.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Link to this person' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Create Health ID' })).toBeNull()
-    expect(saved().queryByText('Date of birth')).toBeNull()
   })
 
   it('with the matches not shown: never offers a new Health ID', async () => {
@@ -632,6 +642,7 @@ describe('a registration with a NIN and a possible match, as an approver reads i
     const actions = await openIt(FOUR)
     expect(within(actions).queryByRole('button', { name: 'Create Health ID' })).toBeNull()
     expect(within(actions).queryByRole('button', { name: 'Link to this person' })).toBeNull()
+    expect(screen.getByText('This person may already be on Health ID. Ask an approver at this facility to open this registration: they link it to the right person, or create a new Health ID.')).toBeTruthy()
   })
 
   it.each([

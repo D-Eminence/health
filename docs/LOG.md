@@ -3293,11 +3293,16 @@ backend: until then Identity refuses this decision.
 - **Hospital registration** (`registration/RegistrationRecord.tsx`): with a NIN and one or more possible matches, an
   approver who did not start the registration may link a match, as before, or create a new Health ID, with a written
   reason. The person's date of birth, as registered, is shown next to the matches. The approver who started it may
-  only link, and is told that another approver must create it. Opened by its Registration ID, the case says the
-  person's name, date of birth and who started it while it is under review; from an Identity that doesn't, the page says to
-  open it from the list. With the matches not shown, nothing is offered.
-- **Pharmacy and lab** (`pharmacy/newHealthId.tsx`): the person on this form always started the registration, so
-  "Someone new" is gone. The form says that another approver must decide, gives the Registration ID, and "Check again" sends
-  the Health ID once it is made.
+  only link, and is told that another approver must create it; staff who don't approve are told to ask an approver. Opened
+  by its Registration ID, the case says the person's name, date of birth and who started it while it is under review.
+  With the matches not shown, nothing is offered.
+- **An Identity before 0177** doesn't say in the case who started it (`createdByMe`): the page then offers the link only,
+  in the words it had, wherever the case was opened from.
+- **Pharmacy and lab** (`pharmacy/newHealthId.tsx`): whoever fills in this form started the registration. The form says
+  that another approver must decide and gives the Registration ID; "Check again" sends the Health ID once it is made. That
+  approver opens the registration in the same place ("Open a registration"), as a pharmacy or a lab of its own has no
+  Registration page: they compare, link or create the Health ID, and send it or leave that to whoever started it. Back keeps a way
+  to the registration left waiting. An Identity before 0177 keeps "Someone new".
+- A NIN whose registration is already started and not finished says so, in both places.
 - Possible matches' dates of birth read as "2 Jan 1990", like every other date.
 - **Tests:** `RegistrationCases.test.tsx`, `NewHealthIdDesk.test.tsx`. Made-up people only.

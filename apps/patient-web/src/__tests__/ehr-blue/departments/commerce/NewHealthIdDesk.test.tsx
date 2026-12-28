@@ -119,14 +119,20 @@ describe('NIN checks off at the facility (QA inventory, class A)', () => {
 
 /*
  * hid-system 0177: whoever fills in this form started the registration, so with a possible match only another approver may
- * say that this is someone new. The form never asks for that: it gives the Registration ID to pass on.
+ * say that this is someone new. A pharmacy or a lab of its own has no Registration page: they open it here, by its
+ * Registration ID. The case itself says who started it (`createdByMe`); an Identity before 0177 doesn't.
  */
 describe('a possible match at the pharmacy or the lab', () => {
-  const review = { caseId: CASE, status: 'review_required', version: 1, candidateCount: 1,
-    candidates: [{ patientId: PATIENT, fullName: 'Patient One', dateOfBirth: '1990-01-03' }] }
+  const MATCH = { patientId: PATIENT, fullName: 'Patient One', dateOfBirth: '1990-01-03' }
+  const before = { caseId: CASE, status: 'review_required', version: 1, candidateCount: 1, candidates: [MATCH] }
+  const mine = { ...before, createdByMe: true, fullName: 'Ada Example', dateOfBirth: '1990-01-02' }
+  const theirs = { ...mine, createdByMe: false }
+  const made = { caseId: CASE, status: 'approved_new_identity', version: 2, candidateCount: 1, patient: { patientId: PATIENT, hid: 'HID-ZDEMAA' } }
+  const button = (name: string | RegExp) => screen.getByRole('button', { name })
+  const note = (title: string) => screen.getByText(title).closest('[data-intent]') as HTMLElement
 
-  async function toMatch(onMade = vi.fn()) {
-    api.resolveNin.mockResolvedValue(review)
+  async function toMatch(review: object = mine, onMade = vi.fn()) {
+    api.resolveNin.mockResolvedValue({ caseId: CASE, status: 'review_required', version: 1, candidateCount: 1 })
     api.registrationCase.mockResolvedValue(review)
     await openForm(onMade)
     type(/^Phone/, '0803 123 4567')
@@ -135,37 +141,131 @@ describe('a possible match at the pharmacy or the lab', () => {
     type(/^State/, 'LA')
     type(/^Local government area/, 'Ikeja')
     type(/^Does the patient already have a Health ID/, 'no')
-    fireEvent.click(screen.getByRole('button', { name: 'Create Health ID' }))
+    fireEvent.click(button('Create Health ID'))
     await screen.findByRole('heading', { name: 'They may already have a Health ID' })
     return onMade
   }
 
-  it('says another approver must decide, with the Registration ID, and offers no new Health ID', async () => {
+  it('says another approver must decide, where they open it, and offers no new Health ID', async () => {
     await toMatch()
-    const note = screen.getByText('Someone else? Another approver must decide').closest('[data-intent]') as HTMLElement
-    expect(note.textContent).toContain('They can open it from the list in Patient registration, on Health ID EHR, under Ada Example.')
-    expect(note.textContent).toContain(`Registration ID: ${CASE}`)
+    expect(note('Someone else? Another approver must decide').textContent).toContain('They choose “Open a registration” where you made this one, and type its Registration ID.')
+    expect(note('Someone else? Another approver must decide').textContent).toContain(`Registration ID: ${CASE}`)
+    expect(screen.getByText('Born 3 Jan 1990')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Someone new' })).toBeNull()
-    expect(api.approveNewRegistration).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Create Health ID' })).toBeNull()
+  })
+
+  it('on an Identity that doesn’t say who started it, keeps “Someone new” and none of the new words', async () => {
+    api.approveNewRegistration.mockResolvedValue(made)
+    const onMade = await toMatch(before)
+    expect(screen.queryByText(/Another approver must decide|None of these is them/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull()
+    fireEvent.click(button('Someone new'))
+    await waitFor(() => expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: 'ada@example.test' }))
+    expect(api.approveNewRegistration.mock.calls[0]?.[2]).toBe('Walk-in at the pharmacy: the customer asked for a Health ID and agreed to get one.')
   })
 
   it('still links the person who is listed', async () => {
-    api.linkExistingRegistration.mockResolvedValue({ ...review, status: 'linked_existing', version: 2, patient: { patientId: PATIENT, hid: 'HID-ZDEMAA' } })
+    api.linkExistingRegistration.mockResolvedValue({ ...made, status: 'linked_existing' })
     const onMade = await toMatch()
-    fireEvent.click(screen.getByRole('button', { name: 'This is them: Patient One' }))
+    fireEvent.click(button('This is them: Patient One'))
     await waitFor(() => expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: 'ada@example.test' }))
   })
 
   it('checks again: nobody has decided, then sends the Health ID the other approver made', async () => {
     const onMade = await toMatch()
-    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    fireEvent.click(button('Check again'))
     expect(await screen.findByText('Nobody has decided yet.')).toBeTruthy()
     expect(onMade).not.toHaveBeenCalled()
-    const made = { caseId: CASE, status: 'approved_new_identity', version: 2, candidateCount: 1, patient: { patientId: PATIENT, hid: 'HID-ZDEMAA' } }
     api.registrationCase.mockResolvedValue(made)
-    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    fireEvent.click(button('Check again'))
     await waitFor(() => expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: 'ada@example.test' }))
     expect(api.enrollRegistration.mock.calls[0]?.[1]).toEqual(made)
     expect(api.approveNewRegistration).not.toHaveBeenCalled()
+  })
+
+  it('Back keeps a way to the registration left waiting, with an email put right since', async () => {
+    const onMade = await toMatch()
+    fireEvent.click(button('Back'))
+    expect(await screen.findByText('Ada Example’s registration isn’t finished')).toBeTruthy()
+    type(/^Email/, 'ada.new@example.test')
+    api.registrationCase.mockResolvedValue(made)
+    fireEvent.click(button('Go back to it'))
+    await waitFor(() => expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: 'ada.new@example.test' }))
+    // Its NIN was never sent a second time.
+    expect(api.resolveNin).toHaveBeenCalledTimes(1)
+  })
+
+  it('says that the person’s registration was started already where Identity says so', async () => {
+    api.resolveNin.mockRejectedValue(new HidApiError(409, 'Identity’s own text', { code: 'NIN_REGISTRATION_IN_PROGRESS' }))
+    await sendFilledForm()
+    expect(await screen.findByText('This person’s registration has already been started and isn’t finished. Open it with its Registration ID.')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Identity’s own text')
+  })
+
+  async function openTheirs(item: object = theirs, onMade = vi.fn()) {
+    api.registrationCase.mockResolvedValue(item)
+    renderDept(<NewHealthIdForm idBase="walk-in" facilityId="facility-demo" place="lab" otcFallback={false} onMade={onMade} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open a registration' }))
+    type(/^Registration ID/, `  ${CASE} `)
+    fireEvent.click(button('Open'))
+    return onMade
+  }
+
+  it('the other approver opens it by its Registration ID, compares, and creates the Health ID', async () => {
+    api.approveNewRegistration.mockResolvedValue(made)
+    const onMade = await openTheirs()
+    await screen.findByRole('heading', { name: 'They may already have a Health ID' })
+    expect(screen.getByText('Ada Example, born 2 Jan 1990')).toBeTruthy()
+    expect(screen.getByText('Born 3 Jan 1990')).toBeTruthy()
+    expect(note('None of these is them?').textContent).toContain('A new Health ID can’t be undone.')
+    fireEvent.click(button('Create Health ID'))
+    await screen.findByRole('heading', { name: 'Their Health ID is HID-ZDEMAA' })
+    expect(api.approveNewRegistration).toHaveBeenCalledWith('facility-demo', theirs, 'At the lab: checked the possible matches, and none is this person.', expect.any(String))
+    // Where to send it isn't known here: asked, never guessed.
+    fireEvent.click(button('Send their Health ID'))
+    expect(screen.getByText('Type an email like ada@example.com.')).toBeTruthy()
+    expect(api.enrollRegistration).not.toHaveBeenCalled()
+    type(/^Email/, 'ada@example.test')
+    fireEvent.click(button('Send their Health ID'))
+    await waitFor(() => expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: 'ada@example.test' }))
+    expect(api.approveNewRegistration).toHaveBeenCalledTimes(1)
+  })
+
+  it('the other approver may link the person listed instead, and leave the sending to whoever started it', async () => {
+    api.linkExistingRegistration.mockResolvedValue({ ...made, status: 'linked_existing' })
+    const onMade = await openTheirs()
+    fireEvent.click(await screen.findByRole('button', { name: 'This is them: Patient One' }))
+    await screen.findByRole('heading', { name: 'Their Health ID is HID-ZDEMAA' })
+    expect(api.linkExistingRegistration.mock.calls[0]?.[3]).toBe('At the lab: checked the possible matches, and this is the same person.')
+    fireEvent.click(button('Back'))
+    expect(await screen.findByLabelText(/^First name/)).toBeTruthy()
+    expect(screen.queryByText(/registration isn’t finished/)).toBeNull()
+    expect(onMade).not.toHaveBeenCalled()
+  })
+
+  it('opened by the person who started it: they may link, not create', async () => {
+    await openTheirs(mine)
+    await screen.findByText('Someone else? Another approver must decide')
+    expect(screen.queryByRole('button', { name: 'Create Health ID' })).toBeNull()
+  })
+
+  it('with the matches not shown, offers no new Health ID', async () => {
+    await openTheirs({ ...theirs, candidates: [] })
+    expect(await screen.findByText('Can’t show the matches')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Create Health ID' })).toBeNull()
+  })
+
+  it('refuses what isn’t a Registration ID before asking, and says when one can’t be opened', async () => {
+    renderDept(<NewHealthIdForm idBase="walk-in" facilityId="facility-demo" place="lab" otcFallback={false} onMade={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open a registration' }))
+    type(/^Registration ID/, 'HID-ZDEMAA')
+    fireEvent.click(button('Open'))
+    expect(screen.getByText('Type the Registration ID as it was shown.')).toBeTruthy()
+    expect(api.registrationCase).not.toHaveBeenCalled()
+    api.registrationCase.mockRejectedValue(new HidApiError(500, 'x', { code: 'SERVER_ERROR' }))
+    type(/^Registration ID/, CASE)
+    fireEvent.click(button('Open'))
+    expect(await screen.findByText('Not opened')).toBeTruthy()
   })
 })
