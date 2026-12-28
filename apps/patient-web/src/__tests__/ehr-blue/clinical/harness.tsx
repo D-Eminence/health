@@ -2,7 +2,7 @@ import { render } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { segmentOf } from '../../../ehr-blue/clinical/parts/segments'
-import type { Mock } from 'vitest'
+import { expect, type Mock } from 'vitest'
 
 /**
  * Shared fixtures and render helpers for the blue EHR clinical page tests. Everything is fictional: the patient is
@@ -86,6 +86,17 @@ export const SIGNED_IN: SignedIn = {
 /** Another member of the same facility: wrote the record, is not the one signed in. */
 export const COLLEAGUE = { accountId: '3e9a7c5b-1d2f-4a6b-8c0d-9e8f7a6b5c4d', membershipId: '6a1b9c8d-7e6f-4a5b-9c3d-2e1f0a9b8c7d' }
 
+/** One test's stretch of work (staff/App.tsx StaffPeriod): what a page keeps for it is gone in the next test. */
+const periods = new WeakMap<StaffMock, { test: unknown; period: { readonly patient: StaffMock['activePatient'] } }>()
+function periodOf(staff: StaffMock) {
+  const test = expect.getState().currentTestName
+  const held = periods.get(staff)
+  if (held && held.test === test) return held.period
+  const period = { get patient() { return staff.activePatient } }
+  periods.set(staff, { test, period })
+  return period
+}
+
 /** Demo Hospital, one of the sealed demo tenant's four facilities (ehr-blue/blueFacilities.ts). */
 export const DEMO_HOSPITAL_ID = '98d00002-0000-4000-8000-000000000001'
 
@@ -113,6 +124,7 @@ export function staffValue(staff: StaffMock) {
     lock: staff.lock ?? null,
     activePatient: staff.activePatient,
     setActivePatient: staff.setActivePatient,
+    period: periodOf(staff),
   }
 }
 

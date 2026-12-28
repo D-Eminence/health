@@ -20,6 +20,7 @@ import { json, problem } from '../frame/blueHarness'
 
 export const RIVERSIDE = { id: 'f0000000-0000-4000-8000-00000000a1e1', name: 'Riverside Teaching Hospital (fictional)' }
 export const LAKESIDE = { id: 'f0000000-0000-4000-8000-00000000b1e1', name: 'Lakeside Diagnostics (fictional)' }
+export const NORTHSIDE = { id: 'f0000000-0000-4000-8000-00000000d1e1', name: 'Northside Hospital (fictional)' }
 export const PATIENT = {
   id: 'a0000000-0000-4000-8000-00000000c0de', hid: 'HID-ZDEMAAA2', name: 'Ngozi Example (fictional)', dateOfBirth: '1990-04-12', sex: 'female',
 }
@@ -40,6 +41,8 @@ export interface Person {
   readonly roles: readonly string[]
   readonly permissions: readonly string[]
   readonly selfService?: { review: string; organizationType: string }
+  /** The other facilities they work at, to switch to. */
+  readonly alsoAt?: readonly (typeof RIVERSIDE)[]
 }
 
 export const PEOPLE = {
@@ -99,6 +102,7 @@ const TEST = { codeSystem: 'LOINC', code: '718-7', name: 'Hemoglobin' }
 /** Stubs fetch with the fake. `sendsOpenWork`: Lab sends each item's openWork (the proposed one-field change). */
 export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
   let person: Person = PEOPLE.bello
+  let signedIn = true
   const grants = new Map<string, Set<string>>()
   const requests: LabRequest[] = []
   const work: Work[] = []
@@ -467,18 +471,28 @@ export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
   }
 
   function sessionOf(who: Person) {
-    const here = { id: who.facility.id, membershipId: membership(who), organizationId: `org-${who.facility.id.slice(-4)}`, name: who.facility.name,
-      roles: [...who.roles], permissions: [...who.permissions], isPrimary: true, ...(who.selfService ? { selfService: who.selfService } : {}) }
+    const at = (place: typeof RIVERSIDE) => ({ id: place.id, membershipId: membership(who), organizationId: `org-${place.id.slice(-4)}`, name: place.name,
+      roles: [...who.roles], permissions: [...who.permissions], isPrimary: true, ...(who.selfService ? { selfService: who.selfService } : {}) })
     return json({ actor: { kind: 'staff', id: who.account, email: `${who.account}@example.test`, displayName: who.name, roles: [...who.roles],
-      permissions: [], facilities: [here], facility: here }, expiresAt: new Date(Date.now() + 8 * 3_600_000).toISOString() })
+      permissions: [], facilities: [who.facility, ...who.alsoAt ?? []].map(at), facility: at(who.facility) }, expiresAt: new Date(Date.now() + 8 * 3_600_000).toISOString() })
   }
 
   vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
     const method = String(init?.method ?? 'GET')
     const address = new URL(String(url))
     sent.push(`${person.account} ${method} ${address.pathname}`)
-    if (method === 'GET' && address.pathname === '/api/v1/auth/session') return sessionOf(person)
-    return answer(method, address.pathname, address.searchParams, typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : undefined,
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : undefined
+    if (method === 'GET' && address.pathname === '/api/v1/auth/session') return signedIn ? sessionOf(person) : problem(401, 'UNAUTHENTICATED', 'Sign in')
+    if (method === 'POST' && address.pathname === '/api/v1/auth/logout') { signedIn = false; return new Response(null, { status: 204 }) }
+    // Identity asks for a second step or answers with the session: here the session, for whoever `as` names.
+    if (method === 'POST' && address.pathname === '/api/v1/auth/login') { signedIn = true; return sessionOf(person) }
+    if (method === 'POST' && address.pathname === '/api/v1/auth/facility') {
+      const places = [person.facility, ...person.alsoAt ?? []]
+      const chosen = places.find(place => place.id === body?.facilityId) ?? person.facility
+      person = { ...person, facility: chosen, alsoAt: places.filter(place => place !== chosen) }
+      return sessionOf(person)
+    }
+    return answer(method, address.pathname, address.searchParams, body,
       new Headers(init?.headers).get('Idempotency-Key') ?? '')
   }))
 

@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { consultationLabel } from '../../../plainLabels'
 import { backToTestSite, onSite } from '../../sites/siteHarness'
-import { ENCOUNTER_ID, fakeHealthId, LAKESIDE, OTHER_PATIENT, PATIENT, PEOPLE, RIVERSIDE, SAME_MEDICINE, type Person } from './fakeHealthId'
+import { ENCOUNTER_ID, fakeHealthId, LAKESIDE, NORTHSIDE, OTHER_PATIENT, PATIENT, PEOPLE, RIVERSIDE, SAME_MEDICINE, type Person } from './fakeHealthId'
 
 /**
  * What a save says must reach the page of the order it saved, through the whole app: the frame builds a page anew at each
@@ -244,21 +244,22 @@ describe('what a save says reaches the order it saved, through the whole frame',
   })
 })
 
-/** Holds every read of the lab requests until let go. */
-function slowLabReads() {
+/** Holds every read of the lab requests, or the answer to every create of one (`POST`: it is saved all the same), until let go. */
+function slowLab(asked: 'GET' | 'POST') {
   const real = globalThis.fetch
   const waiting: (() => void)[] = []
   let held = false
   vi.stubGlobal('fetch', async (...call: Parameters<typeof fetch>) => {
     const [input, init] = call
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    if (held && (init?.method ?? 'GET') === 'GET' && new URL(url, 'https://gateway.example.test').pathname.endsWith('/lab-requests')) {
-      await new Promise<void>(resolve => waiting.push(resolve))
-    }
-    return real(...call)
+    const slow = held && (init?.method ?? 'GET') === asked && new URL(url, 'https://gateway.example.test').pathname.endsWith('/lab-requests')
+    const answer = slow && asked === 'POST' ? await real(...call) : null
+    if (slow) await new Promise<void>(resolve => waiting.push(resolve))
+    return answer ?? real(...call)
   })
   return { hold() { held = true }, waiting: () => waiting.length, letGo() { held = false; waiting.splice(0).forEach(resolve => resolve()) } }
 }
+const slowLabReads = () => slowLab('GET')
 
 describe('what a save says is said once, for that order and that patient', () => {
   it('is not used up by a page left while it was still loading: the order opened from the list says it', SLOW, async () => {
@@ -344,5 +345,144 @@ describe('what a save says is said once, for that order and that patient', () =>
     if (next === PATIENT) await orderPage('laboratory', 'Haemoglobin')
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)) })
     expect(document.body.textContent).not.toContain('Lab refused it')
+  })
+})
+
+describe('what a save says is kept for the open patient’s record, for as long as the member is signed in at that facility', () => {
+  const FULL = `${LAKESIDE.name} has too many orders waiting to be accepted.`
+  const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 200)) })
+  /** The patient's consultation and its lab request, opened from the lists. */
+  const openRequest = async () => {
+    await openVisit()
+    const orders = await screen.findByRole('list', { name: 'Orders from this consultation' })
+    fireEvent.click(await within(orders).findByRole('link', { name: /^Laboratory · Haemoglobin/ }))
+    await orderPage('laboratory', 'Haemoglobin')
+  }
+  /** Saves a request that another laboratory can't take, and leaves its page before anyone could read it. */
+  const leaveUnread = async (health: ReturnType<typeof fakeHealthId>, person?: Person) => {
+    health.sendAnswers('refuses')
+    const reads = slowLabReads()
+    await atVisit(health, person)
+    await chooseLakeside()
+    reads.hold()
+    fireEvent.click(screen.getByRole('button', { name: `Create and send to ${LAKESIDE.name}` }))
+    await confirmPatient('Send lab request')
+    await waitFor(() => expect(address()).toMatch(/orders\/laboratory\/[^/]+$/))
+    await waitFor(() => expect(reads.waiting()).toBeGreaterThan(0))
+    expect(warned(FULL)).toBe(false)
+    return reads
+  }
+  /** Sends a request to the hospital's laboratory, which refuses it, and keeps the answer waiting. */
+  const saveSlowly = async (health: ReturnType<typeof fakeHealthId>, person?: Person) => {
+    health.labAnswers('refuses')
+    const saves = slowLab('POST')
+    await atVisit(health, person)
+    await fillLabRequest()
+    fireEvent.change(field('Request handling'), { target: { value: 'active' } })
+    saves.hold()
+    fireEvent.click(screen.getByRole('button', { name: 'Create lab request' }))
+    await confirmPatient('Send lab request')
+    await waitFor(() => expect(saves.waiting()).toBe(1))
+    return saves
+  }
+  const findAgain = async (patient: { hid: string; name: string }) => {
+    await act(async () => { go('/provider/patients') })
+    await findPatient(patient)
+  }
+
+  it('closing the patient and opening them again does not lose it, and it is still said once', SLOW, async () => {
+    const reads = await leaveUnread(fakeHealthId({ sendsOpenWork: true }))
+    await findAgain(OTHER_PATIENT)
+    await act(async () => { reads.letGo() })
+    expect(document.body.textContent).not.toContain(FULL)
+    await findAgain(PATIENT)
+    await openRequest()
+    expect(warned(FULL)).toBe(true)
+    await findAgain(PATIENT)
+    await openRequest()
+    expect(warned(FULL)).toBe(false)
+  })
+
+  it('a save answered while another patient is open moves nobody and says nothing there; the request says it once it is opened', SLOW, async () => {
+    const saves = await saveSlowly(fakeHealthId({ sendsOpenWork: true }))
+    await findAgain(OTHER_PATIENT)
+    const here = address()
+    await act(async () => { saves.letGo() })
+    await settle()
+    expect(address()).toBe(here)
+    expect(screen.getByRole('heading', { level: 1, name: OTHER_PATIENT.name })).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Lab refused it')
+    await findAgain(PATIENT)
+    await openRequest()
+    expect(warned(REFUSED)).toBe(true)
+  })
+
+  it('a save answered while the same patient is open again opens the request, which says it', SLOW, async () => {
+    const saves = await saveSlowly(fakeHealthId({ sendsOpenWork: true }))
+    await findAgain(PATIENT)
+    await act(async () => { saves.letGo() })
+    await orderPage('laboratory', 'Haemoglobin')
+    expect(warned(REFUSED)).toBe(true)
+  })
+
+  const signOut = async (person: Person) => {
+    fireEvent.click(screen.getByRole('button', { name: `${person.name}: account` }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByLabelText('Password')).toBeTruthy()
+  }
+  const signIn = async (health: ReturnType<typeof fakeHealthId>, person: Person) => {
+    health.as(person)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Work email' }), { target: { value: 'demo.clinician@example.test' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fictional passphrase for tests' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('navigation', { name: 'Main navigation' })).toBeTruthy()
+  }
+  const switchTo = async (from: { name: string }, next: { name: string }) => {
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${from.name.replace(/[()]/g, '\\$&')}`) }))
+    fireEvent.click(screen.getByRole('button', { name: next.name }))
+    fireEvent.click(screen.getByRole('button', { name: 'Switch facility' }))
+    await waitFor(() => expect(address()).toBe('/provider'))
+    expect(await screen.findByRole('button', { name: new RegExp(`^${next.name.replace(/[()]/g, '\\$&')}`) })).toBeTruthy()
+  }
+  const COLLEAGUE: Person = { ...PEOPLE.bello, account: 'staff-cole', name: 'Dr Uche Cole (fictional)' }
+  const BOTH: Person = { ...PEOPLE.bello, alsoAt: [NORTHSIDE] }
+
+  it.each([
+    ['sign-out, for the same member signed in again', PEOPLE.bello, async (health: ReturnType<typeof fakeHealthId>) => { await signOut(PEOPLE.bello); await signIn(health, PEOPLE.bello) }],
+    ['a change of account', PEOPLE.bello, async (health: ReturnType<typeof fakeHealthId>) => { await signOut(PEOPLE.bello); await signIn(health, COLLEAGUE) }],
+    ['a change of facility, also back at the first one', BOTH, async () => { await switchTo(RIVERSIDE, NORTHSIDE); await switchTo(NORTHSIDE, RIVERSIDE) }],
+  ])('is gone after %s, whether the save was answered before or after', SLOW, async (_what, person, change) => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    const saves = slowLab('POST')
+    // Answered before: its page was left while it was still loading.
+    const reads = await leaveUnread(health, person)
+    await act(async () => { reads.letGo() })
+    // Answered after.
+    await findAgain(PATIENT)
+    health.labAnswers('refuses')
+    await openVisit()
+    await fillLabRequest()
+    fireEvent.change(field('Test code'), { target: { value: '6690-2' } })
+    fireEvent.change(field('Test display'), { target: { value: 'White cells' } })
+    fireEvent.change(field('Request handling'), { target: { value: 'active' } })
+    saves.hold()
+    fireEvent.click(screen.getByRole('button', { name: 'Create lab request' }))
+    await confirmPatient('Send lab request')
+    await waitFor(() => expect(saves.waiting()).toBe(1))
+
+    await change(health)
+    const here = address()
+    await act(async () => { saves.letGo() })
+    await settle()
+    expect(address()).toBe(here)
+    await findAgain(PATIENT)
+    await openVisit()
+    for (const test of ['Haemoglobin', 'White cells']) {
+      const orders = await screen.findByRole('list', { name: 'Orders from this consultation' })
+      fireEvent.click(await within(orders).findByRole('link', { name: new RegExp(`^Laboratory · ${test}`) }))
+      await orderPage('laboratory', test)
+      expect(document.body.textContent).not.toMatch(/too many orders waiting|Lab refused it/)
+      await act(async () => { go(`/provider/clinical/${ENCOUNTER_ID}`) })
+    }
   })
 })

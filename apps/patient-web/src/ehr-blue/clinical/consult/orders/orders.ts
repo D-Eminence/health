@@ -2,7 +2,7 @@ import { staffApi, type ClinicalRecord, type OrderRouteKind, type Page } from '.
 import { usesNovuBackend } from '../../../../backendContract'
 import { learnLateCorrectionFrom } from '../../../../lateCorrectionServed'
 import { learnWrongPatientServed } from '../../../../wrongPatientServed'
-import type { ActivePatient } from '../../../../staff/App'
+import type { StaffPeriod } from '../../../../staff/App'
 import { priorityLabel } from '../../../../staff/orderRoutes'
 import type { Chart } from '../../parts/chart'
 import { readOrderRoute, rowVersion } from './words'
@@ -191,32 +191,36 @@ export interface Flash {
 export interface OrderPlace { readonly encounterId: string; readonly kind: OrderKind; readonly orderId: string }
 
 /**
- * What each save said, until the page of the order it saved has said it: for each open patient, by order. The frame
+ * What each save said, until the page of the order it saved has said it, by facility, patient and order. The frame
  * rebuilds the page at every new address (BlueFrame.tsx), so nothing a page holds in its own state reaches the next one:
  * this is held beside the pages, in this module's memory only (never in the address, the router's state or the browser's
  * storage).
  *
- * Keyed on the open patient as the staff session holds it, as chart.tsx's write answers are: closing the patient, or
- * opening another (or the same one again), leaves it behind.
+ * Kept by the member's stretch of work (staff/App.tsx StaffPeriod): closing the patient and opening them again loses
+ * nothing, and a sign-out, another account or another facility leaves it all behind.
  */
-const left = new WeakMap<ActivePatient, Map<string, Flash>>()
+const left = new WeakMap<StaffPeriod, Map<string, Flash>>()
 
 const placeOf = (chart: Pick<Chart, 'facilityId' | 'patientId'>, { encounterId, kind, orderId }: OrderPlace) =>
   JSON.stringify([chart.facilityId, chart.patientId, encounterId, kind, orderId])
 
-/** Leaves what a save said for the page of the order it saved, which opens next. */
-export function leaveForOrder(chart: Chart, place: Omit<OrderPlace, 'orderId'>, said: Flash) {
-  const messages = left.get(chart.patient) ?? new Map<string, Flash>()
+/**
+ * Leaves what a save said for the page of the order it saved. Answers whether that page may open next: a save answered
+ * once its patient was closed, or another one opened, moves nobody, and the order says it when it is opened.
+ */
+export function leaveForOrder(chart: Chart, place: Omit<OrderPlace, 'orderId'>, said: Flash): boolean {
+  const messages = left.get(chart.period) ?? new Map<string, Flash>()
   messages.set(placeOf(chart, { ...place, orderId: said.orderId }), said)
-  left.set(chart.patient, messages)
+  left.set(chart.period, messages)
+  return chart.period.patient?.lookup.patient.patientId === chart.patientId
 }
 
 /** What the save of this order said, or null once its page has said it (saidOnce). */
 export function leftForOrder(chart: Chart, place: OrderPlace): Flash | null {
-  return left.get(chart.patient)?.get(placeOf(chart, place)) ?? null
+  return left.get(chart.period)?.get(placeOf(chart, place)) ?? null
 }
 
 /** The order's page has said it: never again when the order is opened later, when it may no longer be true. */
 export function saidOnce(chart: Chart, place: OrderPlace) {
-  left.get(chart.patient)?.delete(placeOf(chart, place))
+  left.get(chart.period)?.delete(placeOf(chart, place))
 }

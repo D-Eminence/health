@@ -325,8 +325,8 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
       // Saved: the next prescription in this form starts untold, so its failed check stops its save once too.
       toldAbout.current = null
       if (typeof saved?.id === 'string') {
-        leaveForOrder(chart, { encounterId, kind: 'pharmacy' }, { orderId: saved.id, success: SAVED, note: foundOnSave(saved.duplicateMedicines) })
-        navigate(href(encounterId, 'orders', 'pharmacy', saved.id))
+        const said = { orderId: saved.id, success: SAVED, note: foundOnSave(saved.duplicateMedicines) }
+        if (leaveForOrder(chart, { encounterId, kind: 'pharmacy' }, said)) navigate(href(encounterId, 'orders', 'pharmacy', saved.id))
         return
       }
       setSuccess(SAVED)
@@ -470,8 +470,7 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
    */
   const open = async (requestId: string | undefined, said: { success: string; sent?: Sent | null } | { warning: OrderWarning }, read?: Reload) => {
     if (requestId) {
-      leaveForOrder(chart, { encounterId, kind: 'laboratory' }, { orderId: requestId, ...said })
-      navigate(href(encounterId, 'orders', 'laboratory', requestId))
+      if (leaveForOrder(chart, { encounterId, kind: 'laboratory' }, { orderId: requestId, ...said })) navigate(href(encounterId, 'orders', 'laboratory', requestId))
       return
     }
     if ('success' in said) setSuccess(said.success)
