@@ -195,7 +195,7 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
   /**
    * Keeps a case as Identity last answered it, first in the list when it is new to this visit, and its row in the
    * registration list says the same. `name` is the patient's name as typed to start it here, or as the list gives it
-   * (a case reopened by its reference has none); a known case keeps the name it has. `listed`: what the list said of a
+   * (a case reopened by its reference has the one it says itself, if any); a known case keeps the name it has. `listed`: what the list said of a
    * case opened from it, which is then not one started on this visit.
    */
   const remember = useCallback((item: RegistrationCase, name: string | null = null, listed?: ListedFacts) => {
@@ -204,9 +204,9 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
     const at = new Date().toISOString()
     setVisits(previous => previous.some(visit => visit.item.caseId === item.caseId)
       ? previous.map(visit => (visit.item.caseId === item.caseId
-        ? { ...visit, item, name: visit.name ?? name, ...(listed && !visit.listed ? { listed } : {}) }
+        ? { ...visit, item, name: visit.name ?? name ?? item.fullName ?? null, ...(listed && !visit.listed ? { listed } : {}) }
         : visit))
-      : [{ seq, item, enrollment: null, name, started: name !== null && !listed, at, ...(listed ? { listed } : {}) }, ...previous])
+      : [{ seq, item, enrollment: null, name: name ?? item.fullName ?? null, started: name !== null && !listed, at, ...(listed ? { listed } : {}) }, ...previous])
     patchListed(item)
   }, [patchListed])
   const rememberEnrollment = useCallback((caseId: string, enrollment: RegistrationEnrollment) => {

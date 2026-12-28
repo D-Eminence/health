@@ -10,7 +10,7 @@ import { DeptNotice } from '../parts/DeptNotice'
 import { birthDateText, dateText } from '../parts/format'
 import { DeptPage, DeptSection } from '../parts/DeptPage'
 import { DeptActions, DeptContextLine, DeptFacts, DeptRecordLayout, type DeptFact } from '../parts/DeptRecord'
-import { FIELD, startedByAnother, startedByMe, visitWhen, type Availability, type CaseLoading, type ReviewAction, type ShownError, type VisitCase } from './registrationModel'
+import { bornOf, FIELD, startedByAnother, startedByMe, visitWhen, type Availability, type CaseLoading, type ReviewAction, type ShownError, type VisitCase } from './registrationModel'
 import { ErrorBox, UnavailableAction, type FormProblems } from './registrationParts'
 import { VerifyNinForm, VerifyNinNotOffered } from './RegistrationVerifyNin'
 import { VERIFY_NIN, verifyNinOffer } from './verifyNinLater'
@@ -163,11 +163,11 @@ export function RegistrationRecord({ visit, canApprove, busy, caseLoading, messa
   const unavailable = busy || refreshing
 
   const when = visitWhen(visit)
+  const born = bornOf(visit)
   const facts: DeptFact[] = [
     { label: 'Status', value: statusLabel(registration.status) },
     { label: when.started ? 'Started' : 'Reopened', value: dateText(when.at) },
-    ...(visit.listed && registration.status === 'review_required'
-      ? [{ label: BORN_FACT, value: birthDateText(visit.listed.dateOfBirth) || NOT_GIVEN }] : []),
+    ...(born !== undefined && registration.status === 'review_required' ? [{ label: BORN_FACT, value: birthDateText(born) || NOT_GIVEN }] : []),
     { label: 'Possible matches', value: candidatesText(registration) },
     ...(registration.patient ? [{ label: 'Health ID', value: registration.patient.hid }] : []),
     ...(ninStatus ? [{ label: NIN_FACT, value: ninStatusText(ninStatus) }] : []),

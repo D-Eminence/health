@@ -226,7 +226,7 @@ export const REVIEW_NOTICE = 'This person may already be on Health ID. Pick the 
 export const NIN_REVIEW_NOTICE = 'This person may already be on Health ID. Link them only if they are the same person. If none of these is them, create a new Health ID.'
 /** The same, for the approver who started it: they may link, but not say that this is someone new. */
 export const NIN_REVIEW_OWN_NOTICE = 'This person may already be on Health ID. Pick the right one to link them. If none of these is them, another approver at this facility must create their Health ID, because you started this registration.'
-/** The same, opened by its Registration ID, which shows neither the person's name nor who started it. */
+/** The same, opened by its Registration ID from an Identity before 0177, which says neither the person's name nor who started it. */
 export const NIN_REVIEW_UNKNOWN_NOTICE = 'This person may already be on Health ID. Pick the right one to link them. If none of these is them, open this registration from the list to create a new Health ID.'
 /** In the form that creates it: Identity has no way to take a Health ID back, or to put two together, yet. */
 export const NEW_AFTER_REVIEW = 'Check each possible match first. A new Health ID can’t be undone.'

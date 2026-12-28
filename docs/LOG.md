@@ -3292,9 +3292,10 @@ backend: until then Identity refuses this decision.
 
 - **Hospital registration** (`registration/RegistrationRecord.tsx`): with a NIN and one or more possible matches, an
   approver who did not start the registration may link a match, as before, or create a new Health ID, with a written
-  reason. The person's date of birth, as the list gives it, is shown next to the matches. The approver who started it may
-  only link, and is told that another approver must create it. Opened by its Registration ID, which shows neither the
-  person's name nor who started it, the page says to open it from the list. With the matches not shown, nothing is offered.
+  reason. The person's date of birth, as registered, is shown next to the matches. The approver who started it may
+  only link, and is told that another approver must create it. Opened by its Registration ID, the case says the
+  person's name, date of birth and who started it while it is under review; from an Identity that doesn't, the page says to
+  open it from the list. With the matches not shown, nothing is offered.
 - **Pharmacy and lab** (`pharmacy/newHealthId.tsx`): the person on this form always started the registration, so
   "Someone new" is gone. The form says that another approver must decide, gives the Registration ID, and "Check again" sends
   the Health ID once it is made.

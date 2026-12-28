@@ -22,14 +22,14 @@ export const START_HEADING = 'registration-start-title'
 /**
  * A case opened, found or made during this visit to the page, with the account enrolled for it here: in memory only,
  * gone with the page or another facility. `seq` names its row without its case ID. A case is shown by the person's
- * name and when it was started or reopened, never by its ID: GET :caseId sends no name, so the name is the one typed
- * when it was started here, or the list's (SX-10) when it was opened from the list.
+ * name and when it was started or reopened, never by its ID: the name is the one typed when it was started here, the
+ * list's (SX-10) when it was opened from the list, or the case's own while it is under review (GET :caseId, 0177).
  */
 export interface VisitCase {
   readonly seq: number
   readonly item: RegistrationCase
   readonly enrollment: RegistrationEnrollment | null
-  /** The patient's name as typed to start the case here, or as the list gives it; null for a case reopened by its reference. */
+  /** The patient's name as typed to start the case here, or as the list gives it; null for a case reopened by its reference that does not say it. */
   readonly name: string | null
   /** Whether the case was started on this visit (or reopened by its reference, or opened from the list). */
   readonly started: boolean
@@ -53,17 +53,22 @@ export function visitWhen(visit: VisitCase): { readonly started: boolean; readon
   return { started: false, at: visit.at }
 }
 
-/** Whether this member started the case: on this visit, or as the list says (by createdByMe, never by a name). */
+/** Whether this member started the case: on this visit, or as the list or the case itself says (by createdByMe, never by a name). */
 export function startedByMe(visit: VisitCase): boolean {
-  return visit.started || visit.listed?.createdByMe === true
+  return visit.started || (visit.listed?.createdByMe ?? visit.item.createdByMe) === true
 }
 
 /**
- * Whether someone else is known to have started the case, as the list says: only then is a NIN registration under review
- * offered a new Health ID (hid-system 0177). One reopened by its reference says neither who started it nor their name.
+ * Whether someone else is known to have started the case, as the list or the case itself says: only then is a NIN
+ * registration under review offered a new Health ID (hid-system 0177).
  */
 export function startedByAnother(visit: VisitCase): boolean {
-  return !visit.started && visit.listed?.createdByMe === false
+  return !visit.started && (visit.listed?.createdByMe ?? visit.item.createdByMe) === false
+}
+
+/** The person's date of birth as registered, to compare with the possible matches; undefined where nothing says it. */
+export function bornOf(visit: VisitCase): string | null | undefined {
+  return visit.listed ? visit.listed.dateOfBirth : visit.item.dateOfBirth
 }
 
 /** What NIN verification's availability is, as today's "Verification availability" card reads it (Registration.tsx 49-51). */

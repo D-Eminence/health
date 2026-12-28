@@ -165,6 +165,13 @@ export interface RegistrationCase {
   ninStatus?: 'verified' | 'not_verified'
   /** hid-system 0130: 'none' when the desk registered the patient without a NIN. */
   identityEvidence?: 'nin' | 'none'
+  /**
+   * hid-system 0177, while the case is under review, for the member who started it and for approvers: whether the caller
+   * started it, and the person's name and date of birth as registered (YYYY-MM-DD).
+   */
+  createdByMe?: boolean
+  fullName?: string
+  dateOfBirth?: string | null
 }
 
 /** Which registrations GET identity/registration-cases lists (SX-10): the caller's own, or every one at the facility. */

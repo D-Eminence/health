@@ -590,13 +590,31 @@ describe('a registration with a NIN and a possible match, as an approver reads i
     expect(within(actions).queryByRole('button', { name: 'Create Health ID' })).toBeNull()
   })
 
-  it('opened by its Registration ID, which names neither the person nor who started it: says to open it from the list', async () => {
+  async function openById(says: object) {
     api.listRegistrationCases.mockResolvedValue(page([]))
-    api.registrationCase.mockResolvedValue(read(FOUR))
+    api.registrationCase.mockResolvedValue({ ...read(FOUR), ...says })
     renderDept(<PatientRegistration />)
     const field = await screen.findByRole('textbox', { name: 'Registration ID' })
     fireEvent.change(field, { target: { value: OTHER_CASE } })
     fireEvent.click(within(field.closest('form') as HTMLElement).getByRole('button', { name: 'Open' }))
+  }
+
+  it('opened by its Registration ID: the case says whose it is and who started it, so it is decided there too', async () => {
+    await openById({ createdByMe: false, fullName: 'Patient Four', dateOfBirth: '2019-05-06' })
+    await screen.findByRole('heading', { level: 1, name: 'Registration for Patient Four' })
+    expect(saved().getByText('Date of birth').nextElementSibling?.textContent).toBe('6 May 2019')
+    expect(screen.getByRole('button', { name: 'Create Health ID' })).toBeTruthy()
+  })
+
+  it('opened by its Registration ID by the one who started it: the link only', async () => {
+    await openById({ createdByMe: true, fullName: 'Patient Four', dateOfBirth: null })
+    await screen.findByRole('heading', { level: 1, name: 'Registration for Patient Four' })
+    expect(screen.getByText(/because you started this registration\.$/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Create Health ID' })).toBeNull()
+  })
+
+  it('opened by its Registration ID from an Identity that says neither: says to open it from the list', async () => {
+    await openById({})
     await screen.findByRole('heading', { level: 1, name: 'Earlier registration' })
     expect(screen.getByText(/open this registration from the list to create a new Health ID\.$/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Create Health ID' })).toBeNull()
