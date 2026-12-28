@@ -153,6 +153,8 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect(says).toContain('In Sales & receipts they open any sale with no Health ID, choose “Give them a Health ID”, then “Open a registration”. At a hospital they can open it in Patient registration too, under All registrations.')
     expect(says).toContain('Write down the Registration ID. They need it to open this registration, and so do you if you leave this page.')
     expect(says).toContain(`Registration ID: ${CASE}`)
+    // Whose it is, for whoever started it too: another person here may have the same name.
+    expect(screen.getByText('Ada Example, born 2 Jan 1990')).toBeTruthy()
     expect(screen.getByText('Born 3 Jan 1990')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Someone new' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Create Health ID' })).toBeNull()
@@ -179,12 +181,12 @@ describe('a possible match at the pharmacy or the lab', () => {
   /** A Health ID someone else decided on: shown, sent only when staff press it, and on the sale only once they say it is theirs. */
   async function sendFound(onMade: ReturnType<typeof vi.fn>, email = 'ada@example.test') {
     await screen.findByRole('heading', { name: 'Their Health ID is HID-ZDEMAA' })
-    expect(screen.getByText('For Ada Example')).toBeTruthy()
+    expect(screen.getByText('For Ada Example, born 2 Jan 1990')).toBeTruthy()
     expect(screen.getByText(DECIDED)).toBeTruthy()
     expect((screen.getByLabelText(/^Email/) as HTMLInputElement).value).toBe(email)
     expect(api.enrollRegistration).not.toHaveBeenCalled()
     fireEvent.click(button('Send their Health ID'))
-    await screen.findByRole('heading', { name: 'Is this sale for Ada Example?' })
+    await screen.findByRole('heading', { name: 'Is this sale for Ada Example, born 2 Jan 1990?' })
     expect(screen.getByText('Their registration had already been decided, so nothing has been added yet. Adding this sale to their Health ID can’t be undone.')).toBeTruthy()
     expect(onMade).not.toHaveBeenCalled()
     fireEvent.click(button('Yes, add this sale to HID-ZDEMAA'))
@@ -206,10 +208,11 @@ describe('a possible match at the pharmacy or the lab', () => {
   it('Back keeps a way to the registration left waiting, with an email put right since', async () => {
     const onMade = await toMatch()
     fireEvent.click(button('Back'))
-    expect(await screen.findByText('Ada Example’s registration isn’t finished')).toBeTruthy()
+    await screen.findByText('Ada Example’s registration isn’t finished')
+    expect(note('Ada Example’s registration isn’t finished').textContent).toContain('Born 2 Jan 1990. It is waiting for a decision.')
     type(/^Email/, 'ada.new@example.test')
     api.registrationCase.mockResolvedValue(made)
-    fireEvent.click(button('Go back to it: Ada Example'))
+    fireEvent.click(button('Go back to it: Ada Example, born 2 Jan 1990'))
     await sendFound(onMade, 'ada.new@example.test')
     // Its NIN was never sent a second time.
     expect(api.resolveNin).toHaveBeenCalledTimes(1)
@@ -248,7 +251,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     type(/^Email/, 'ada@example.test')
     fireEvent.click(button('Send their Health ID'))
     // Shown, with its slip; the request on screen, made for someone else, is not put on it until staff say it is theirs.
-    await screen.findByRole('heading', { name: 'Is this request for Ada Example?' })
+    await screen.findByRole('heading', { name: 'Is this request for Ada Example, born 2 Jan 1990?' })
     expect(screen.getByText('Sent to ada@example.test. They can sign in and see their records.')).toBeTruthy()
     expect(button('Print slip')).toBeTruthy()
     expect(screen.getByText('Bola Example · Bill B-000123')).toBeTruthy()
@@ -374,6 +377,12 @@ describe('a possible match at the pharmacy or the lab', () => {
     await says('No Health ID was created. A possible match has been found since, and must be checked first.')
     expect(screen.getByText('Patient Nine')).toBeTruthy()
     fireEvent.click(button('Create Health ID'))
+    // A new decision, so the email is shown again before anything goes.
+    await screen.findByRole('heading', { name: 'Their Health ID is HID-ZDEMAA' })
+    expect(screen.getByText('For Ada Example, born 2 Jan 1990')).toBeTruthy()
+    expect((screen.getByLabelText(/^Email/) as HTMLInputElement).value).toBe('ada@example.test')
+    expect(api.enrollRegistration).not.toHaveBeenCalled()
+    fireEvent.click(button('Send their Health ID'))
     fireEvent.click(await screen.findByRole('button', { name: 'Yes, add this request to HID-ZDEMAA' }))
     expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: 'ada@example.test' })
   })
@@ -427,7 +436,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect(onMade).not.toHaveBeenCalled()
     expect(await screen.findByText('Ada Example’s registration isn’t finished')).toBeTruthy()
     api.registrationCase.mockResolvedValue(made)
-    fireEvent.click(button('Go back to it: Ada Example'))
+    fireEvent.click(button('Go back to it: Ada Example, born 2 Jan 1990'))
     await sendFound(onMade)
   })
 

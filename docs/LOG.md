@@ -3350,14 +3350,23 @@ before this one then offers an approver only the link. On an Identity before 017
   no Health ID ("Open a registration", also while NIN checks are off), as a pharmacy or a lab of its own has no Registration
   page: they compare, link or create the Health ID, and send it or leave that to whoever started it. Back keeps a way to every
   registration started in the form and left waiting, whatever else is opened there. An Identity before 0177 keeps "Someone new".
-- **Whose sale, whose request** (Sell, Sales & receipts, the lab's New request): the form sits on one customer's sale or one
-  patient's request, and nothing takes a Health ID off it again. One rule (`give()` and `settle()` in `newHealthId.tsx`) holds
-  for every way to a Health ID there, and what it doesn't name is asked. It goes on the sale or the request unasked only when
-  the registration was started in that form, nobody else's was, and the Health ID is what staff chose there just now (or nobody
-  matched). It is emailed unasked only when it is what staff chose there just now. So one opened by its Registration ID, one that
-  someone else decided ("Check again", "Go back to it", or a decision refused as already made), one the NIN check finds on Health
-  ID already, and either of two people started in one form, are shown with their slip, and staff are asked, by name, whether the
-  sale or the request is theirs. "No" goes back to the form with nothing added. A new person whom nobody matches goes through as before.
+- **Whose sale, whose request, and whose email** (Sell, Sales & receipts, the lab's New request): the form sits on one customer's
+  sale or one patient's request, and nothing takes a Health ID off it again. Two rules in `newHealthId.tsx` hold for every way to
+  a Health ID there. The straight way is Create, and then either nobody matches or staff press "This is them" or "Someone new" on
+  the screen that Create opened, with nothing in between.
+  - **The email** (`settle()`): it goes by itself only on the straight way. Every way back to a registration ("Go back to it", "Open
+    a registration", "Check again") goes through one function, `comeBack()`. After a decision made there, one
+    someone else made, or a Health ID the NIN check itself finds, the form shows whose it is, with the date of birth, and the email
+    in its box, and nothing goes until staff press "Send their Health ID". The email shown is the one on the form only while the form still holds that same person (first name, last name,
+    date of birth and NIN), so one put right there counts. Otherwise it is the one given with that registration, or none.
+  - **The sale or the request** (`give()`): the Health ID goes on it by itself only on the straight way, and only where the form has
+    had to do with one person. Everyone Create was pressed for is counted before Identity is asked, so a start whose answer was lost
+    or refused counts too, and so does everyone whose registration was opened by its ID. In every other case staff are asked, by
+    name and date of birth, whether the sale or the request is theirs. "No" goes back to the form with nothing added. Putting a
+    mistyped date of birth or NIN right costs one such question.
+  - **Two people of the same name:** the notice of a registration left waiting and its button, the possible matches, the Health ID
+    shown and the last question all give the date of birth, where it is known.
+  - A new person whom nobody matches, and "This is them" straight after Create, go through as before.
 - **Decided differently meanwhile:** if someone else linked another person or made a new Health ID while staff pressed "This is
   them" or "Someone new", the form shows that Health ID, says that it is not the one they chose and whose it is, and sends
   nothing. Sending it is a button of its own, not offered for one made without a NIN.
@@ -3373,5 +3382,6 @@ before this one then offers an approver only the link. On an Identity before 017
   there is one open registration per NIN across all of them. An ID that no registration here has says that.
 - Possible matches' dates of birth read as "2 Jan 1990", like every other date.
 - **Tests:** `RegistrationCases.test.tsx`, `Registration.test.tsx`, `NewHealthIdDesk.test.tsx`, and `HealthIdForSale.test.tsx` for
-  each place the form is, with the rule as a table of every way through it. Made-up people only.
+  each place the form is, with the rules as two tables: every way through a decision, and every way back with everyone else who can
+  have been there and every email that can be on the form. Made-up people only.
 - **Small ones.** The panel says "Health ID for (name)", true also for someone who had one. Where they had one and there is an account already, the slip says to sign in with the email they signed up with. With the receipt and the slip both on the page, the browser's own Print prints the receipt alone. "Try again" for a sale or a request that wasn't added keeps the keyboard focus on their Health ID.
