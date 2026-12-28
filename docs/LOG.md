@@ -3299,7 +3299,8 @@ given it, counselled or referred. This list keeps such a result from being forgo
   campaign) and offers only those campaigns.
 - **A person from the list** (`FollowUpTests.tsx`): their phone number and only the results whose follow-up is to be recorded. It
   changes the three follow-up fields and nothing else. What was typed is laid over what Health ID holds when it is saved, so two
-  people's follow-ups are both kept, and a result someone else corrected is never put back. A save takes them off the list, or
+  people's follow-ups are both kept, and a result someone else corrected is never put back: the same when the phone sends the
+  follow-up later, and nothing of it is then left on the phone. A save takes them off the list, or
   leaves what is still missing, with no new read. Anything else kept on the phone for them stays there, and is said.
 - **"Follow-up not recorded"** (`SensitiveTests.tsx`): on a saved result, with what is missing. Only here and on the list.
 - **Lost answers and other people's saves.** A follow-up whose answer was lost is checked against what Health ID holds before it is

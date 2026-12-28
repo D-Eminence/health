@@ -100,6 +100,10 @@ export function savedTogetherText(replaced: readonly string[], uncleared: readon
 export function resultChangedText(labels: readonly string[]): string {
   return `Someone changed this result while you were typing, so its follow-up wasn’t saved: ${labels.join(', ')}. What is saved now is shown here.`
 }
+/** The same, for a follow-up kept on this phone: found as the phone sent it. Nothing of it is left here. */
+export function keptFollowUpPassedText(labels: readonly string[]): string {
+  return `Someone changed this result before your follow-up was sent, so the follow-up wasn’t saved: ${labels.join(', ')}. What is saved now is shown here.`
+}
 /** What was kept on this phone for a follow-up was undone here and nothing else typed. */
 export const FOLLOW_UP_UNDONE = 'The follow-up kept on this phone was removed. Nothing else has changed.'
 /** A follow-up kept on this phone, shown here, that someone else's save came before. */
@@ -245,6 +249,9 @@ interface Job {
   readonly sent: readonly Sent[]
 }
 const labelsOf = (codes: Iterable<OutreachSensitiveTestCode>) => [...codes].map(code => SENSITIVE_TESTS[code].label)
+/** Those that left this phone with nothing of them saved: they only added to a result, and Health ID holds another by now. */
+const passedBy = (before: PendingSensitiveTests | null, now: PendingSensitiveTests | null, held: OutreachSensitiveTests) =>
+  (before?.tests ?? []).filter(({ test, result }) => before!.nameOnly?.includes(test) && !now?.tests.some(row => row.test === test) && savedRows(held).find(row => row.test === test)?.result !== result).map(({ test }) => test)
 /** Tests switched off while the page was open: they still wait for this follow-up. */
 const followUpOffText = (codes: Iterable<OutreachSensitiveTestCode>) => `${testOffText(...labelsOf(codes))} ${FOLLOW_UP_STAYS}`
 
@@ -357,6 +364,7 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
     let copy: PendingSensitiveTests | null = null
     try {
       copy = await keptNow()
+      const before = copy
       let sent = false
       // Kept here, and there may be signal: sent first, so what is read is what Health ID holds now.
       if (copy?.state === 'waiting' && !signal?.aborted) {
@@ -374,7 +382,9 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
       setLaid(changes)
       setTyped(changes)
       show(saved, answer?.offers)
-      if (sent && !copy) setNotice({ text: SENSITIVE_SENT })
+      const passed = passedBy(before, copy, saved)
+      if (passed.length) setNotice({ text: keptFollowUpPassedText(labelsOf(passed)) })
+      else if (sent && !copy) setNotice({ text: SENSITIVE_SENT })
     } catch (caught) {
       if (signal?.aborted) return
       const refusal = sensitiveRefusal(caught)
@@ -427,17 +437,21 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
       if (!open || controller.signal.aborted || !answer) return
       const held = answer.sensitiveTests ?? null
       if (!held) { latest.current.onGone(SENSITIVE_REDACTED); return }
-      setTyped(current => Object.fromEntries(Object.entries(current).map(([code, typed]) => {
+      // Nothing of these is to be saved any more: what is held now is another result.
+      const passed = passedBy(before, entry, held)
+      const left = new Set<string>(passed)
+      setTyped(current => Object.fromEntries(Object.entries(without(current, left)).map(([code, typed]) => {
         const sent = gone.find(test => test.test === code)
         return [code, sent && typed ? typedAfter(typed, sent, savedRows(held).find(row => row.test === code)) : typed]
       })))
       // There now: nothing sent before it can still arrive, and someone else may put it right from here on.
       const landed = new Set<string>(gone.filter(test => holdsAll(held, before.base, [test])).map(({ test }) => test))
-      unanswered.current = unanswered.current.filter(({ test }) => !landed.has(test.test))
+      unanswered.current = unanswered.current.filter(({ test }) => !landed.has(test.test) && !left.has(test.test))
       await countMaybe()
       if (!open || controller.signal.aborted) return
       show(held, answer.offers)
-      if (!entry && landed.size === codes.size) setNotice({ text: SENSITIVE_SENT, bySelf: true })
+      if (passed.length) setNotice({ text: keptFollowUpPassedText(labelsOf(passed)), bySelf: true })
+      else if (!entry && landed.size === codes.size) setNotice({ text: SENSITIVE_SENT, bySelf: true })
     }
     recheck.current = () => { void look() }
     const stop = onSensitiveChange(() => { void look() })
@@ -531,8 +545,10 @@ export function FollowUpTests({ facilityId, caseId, sex, ageYears, canWrite, acc
         focus(errorId)
         return
       }
+      // No result is chosen here: each only adds to the one Health ID holds.
+      const adds = new Set<string>(body.map(({ row }) => row.test))
       const change: SensitiveSave = {
-        accountId: account, membershipId, facilityId, target, tests: body.map(({ row, changes, copy: kept }) => followUpEntry(row, changes, kept)),
+        accountId: account, membershipId, facilityId, target, tests: body.map(({ row, changes, copy: kept }) => followUpEntry(row, changes, kept)), followUp: adds, adds,
         base: Object.fromEntries(body.map(({ row }) => [row.test, sensitiveInputOf(row)])), baseVersion: saved?.version ?? null, back,
         own: unanswered.current.map(({ test }) => test).filter(({ test }) => job.saving.has(test)), send: true, known: saved, lay: layOver(job, sent),
       }

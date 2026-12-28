@@ -9,7 +9,7 @@ import {
 } from '../../../../ehr-blue/departments/outreach/OutreachFollowUps'
 import {
   FOLLOW_UP_CLASH, FOLLOW_UP_DONE, FOLLOW_UP_KEPT_CLASH, FOLLOW_UP_NEEDS_SIGNAL, FOLLOW_UP_NOTHING_LEFT, FOLLOW_UP_OTHERS_NOT_SENT, FOLLOW_UP_OTHERS_WAITING,
-  FOLLOW_UP_KEPT_NEEDS_SIGNAL, FOLLOW_UP_KEPT_NOT_SENT, FOLLOW_UP_KEPT_UNAVAILABLE, FOLLOW_UP_NOT_SAVED, FOLLOW_UP_NOT_SENT, FOLLOW_UP_PART_SAVED, FOLLOW_UP_PAUSED, FOLLOW_UP_UNDONE, resultChangedText, savedTogetherText, theirReferralText,
+  FOLLOW_UP_KEPT_NEEDS_SIGNAL, FOLLOW_UP_KEPT_NOT_SENT, FOLLOW_UP_KEPT_UNAVAILABLE, FOLLOW_UP_NOT_SAVED, FOLLOW_UP_NOT_SENT, FOLLOW_UP_PART_SAVED, FOLLOW_UP_PAUSED, FOLLOW_UP_UNDONE, keptFollowUpPassedText, resultChangedText, savedTogetherText, theirReferralText,
 } from '../../../../ehr-blue/departments/outreach/FollowUpTests'
 import {
   FOLLOW_UP_OFF, FOLLOW_UP_STAYS, notSavedYetText, notTakenOffText, SENSITIVE_HINTS, SENSITIVE_KEPT, SENSITIVE_KEPT_PAGE, SENSITIVE_NOT_OPENED, SENSITIVE_UNREADABLE, SENSITIVE_WAITING, SENSITIVE_SENT, SENSITIVE_UNCHANGED, testOffText,
@@ -1112,6 +1112,53 @@ describe('a person opened from the list', () => {
       await openPerson()
       await waitFor(() => expect(within(region()).getByText(FOLLOW_UP_KEPT_NOT_SENT)).toBeTruthy())
       expect(within(region()).queryByText(SENSITIVE_WAITING)).toBeNull()
+    })
+
+    describe('someone else has recorded another result since the follow-up was kept: theirs stays, nothing is left on this phone, and it is said', () => {
+      const theirs = { result: 'non_reactive', testerName: 'Bisi', counsellorName: 'Bola', posttestCounselled: null, resultGivenInPerson: null, referredTo: null }
+      async function keptTick() {
+        const outreach = outreachHolding(row('syphilis'))
+        await opened()
+        tick('Post-test counselling given')
+        outreach.lose('never')
+        await save()
+        expect(await store.list()).toHaveLength(1)
+        outreach.lose(null)
+        outreach.colleague('syphilis', theirs)
+        return outreach
+      }
+      const settled = async (outreach: ReturnType<typeof outreachHolding>) => {
+        expect(outreach.holds('syphilis')).toMatchObject(theirs)
+        expect(await store.list()).toEqual([])
+        expect(within(region()).queryByText(new RegExp(`${SENSITIVE_SENT}|You recorded another result|Open their registration`))).toBeNull()
+        expect(unsavedSensitiveTests.current).toBe(false)
+      }
+
+      it('the phone sends it while the form is open', async () => {
+        const outreach = await keptTick()
+        await phoneSends()
+        await waitFor(() => expect(within(region()).getByText(keptFollowUpPassedText(['Syphilis rapid test']))).toBeTruthy())
+        await settled(outreach)
+      })
+
+      it('the form is opened again', async () => {
+        const outreach = outreachHolding(row('syphilis'))
+        const base = entry('syphilis')
+        await openList()
+        await keep({ tests: [{ ...base, posttestCounselled: true }], base: { syphilis: base }, nameOnly: ['syphilis'], state: 'waiting' })
+        outreach.colleague('syphilis', theirs)
+        await press(person('Patient One'))
+        await waitFor(() => expect(within(region()).getByText(keptFollowUpPassedText(['Syphilis rapid test']))).toBeTruthy())
+        await settled(outreach)
+      })
+
+      it('saved again on the form', async () => {
+        const outreach = await keptTick()
+        tick('Result given to them in person')
+        await save()
+        expect(within(region()).getByText(resultChangedText(['Syphilis rapid test']))).toBeTruthy()
+        await settled(outreach)
+      })
     })
 
     it('in a browser that can’t keep it after a reload, never says it is saved on this phone, and asks before the page is closed', async () => {
