@@ -3,10 +3,10 @@
   "declared": true,
   "backend_contract": "novu-v1",
   "reviewed_by": "D-Eminence",
-  "review_reference": "Each service pinned to its live source_commit. Backend release backend-52205190038-1-64e4a713e4e8e532 (hid-system#447, outreach \"Follow-up needed\" list, no migration), built from 9d10eec7 and deployed 2026-12-28 02:08 UTC; its deploy redeployed all eleven services and the gateway, so all nine pins move to 9d10eec7. Re-pin under standing approval Q94 4/5.",
+  "review_reference": "Each service pinned to its live source_commit. Backend release backend-52211419608-1-74c18b2216aa9453 (hid-system#451, NIN sign-up limit per shared address, no migration), built from 8190c61e and deployed 2026-12-28 02:51 UTC; it redeployed identity-api only, so that pin moves to 8190c61e and the other eight stay at 9d10eec7 (hid-system#447). Re-pin under standing approval Q94 4/5.",
   "backend_commits": {
     "gateway": "9d10eec77f29254f0236e32218f61b96c61c94a5",
-    "identity-api": "9d10eec77f29254f0236e32218f61b96c61c94a5",
+    "identity-api": "8190c61e7d6247d4c301d0d8b7d363a58b2e1842",
     "ehr-api": "9d10eec77f29254f0236e32218f61b96c61c94a5",
     "lab-api": "9d10eec77f29254f0236e32218f61b96c61c94a5",
     "pharmacy-api": "9d10eec77f29254f0236e32218f61b96c61c94a5",
