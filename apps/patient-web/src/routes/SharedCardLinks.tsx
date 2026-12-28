@@ -59,8 +59,9 @@ const ANOTHER_WORKS = 'Another link to this address still works.'
  * "Your card, shared by email" on Who has access, modelled on the invitations card: each link with who it went to, what
  * it shows, until when, how often it was opened and its state, and End now for one still open. Ending asks once, and
  * says that whoever is looking now is stopped within a minute (the open page checks every 30 seconds) and that the
- * person is not told. Another live link to the same address is named, before and after: ending one leaves it working. Not shown while switched off, or once the backend has said it does not serve card links (a later
- * read that fails says nothing new). A failed read before any answer is said, as a link may be open, without offering a send.
+ * person is not told. Another live link to the same address is named, before and after: ending one leaves it working. Not
+ * shown while switched off, or once the backend has said it does not serve card links (a later read that fails says nothing
+ * new). A failed read before any answer is said, as a link may be open, without offering a send.
  */
 export function SharedCardLinksCard() {
   const { api } = useSession()

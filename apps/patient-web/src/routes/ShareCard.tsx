@@ -24,7 +24,8 @@ import { useCardShareList } from './SharedCardLinks'
  * Who (the address, a private label, card only, chosen first, or card and records, 24 hours or 7 days), then Check and
  * send, which is the patient's consent: it says what is shared, how sensitive records can be, that records added while the
  * link is open are included, that the person can keep a copy of what they see, that anyone who can read that inbox can open
- * it, and that an earlier link to the same address ends once the new email is sent (until then it goes on working). Its wording is versioned (CARD_SHARE_CONSENT_VERSION), which the backend records with the link.
+ * it, and that an earlier link to the same address ends once the new email is sent (until then it goes on working). Its
+ * wording is versioned (CARD_SHARE_CONSENT_VERSION); the backend records the version by its own constant.
  * Email only: there is never a link to copy (owner answer 3).
  */
 type Step = 'who' | 'check' | 'done'
