@@ -3268,3 +3268,19 @@ Branch `claude/migrate-as-before`. Website only; no backend contract changes. Si
 - **Product sites.** `/provider` opens the product's own page for a role that can use it, however it is reached, and Home is listed there only for a role that cannot (`BlueFrame.tsx`, `product.ts` productLists), as at 3379a873. Owner decision recorded in code comments and on row 3.3-53 of `BLUE_EHR_PARITY_2026-11-01.md`. 15a (pharmacy lands on Home through `pageUsable`) and release C's other parity changes stay. The full EHR site is unchanged.
 - **The front desk on Migrate.** A receptionist with hid-system 0136's codes (`ocr.job.read-own`, no `ocr.job.read`) signs in to Scan paper records, not Home: the blue sign-in's landing asks `scanAccess(...).followsReadings` for `/provider/ocr` (`signInParts.tsx`). Classic's `PROVIDER_NAVIGATION` keeps its rule. Home's Health ID Migrate card and the Document OCR workspace show for the front desk's own readings too (`BlueHome.tsx`, `liveCards.tsx`).
 - **Tests.** New `sites/migrateAsBefore.test.tsx` and `ehr-blue/frame/auth/StaffLandingPath.test.ts`; the site and frame tests release C changed are back to the earlier expectation (`migrateSite`, `labSite`, `pharmacySite`, `outreachSite`, `ProductSiteOtherPages`, `EhrBlueProductFallback`, `EhrBlueFrame`, `ParityHomeFrameAccess`). Fictional data only.
+
+## 2026-12-26: Growth page for the marketing and growth lead
+
+Branch `marketing/dashboard`. Admin only. Owner decisions: a Growth area in the existing admin, for a new growth role;
+the role proposes price changes and a founder approves; tasks and performance tracking left out for now; the backend
+team builds the data side from `docs/GROWTH_DASHBOARD_SPEC.md`.
+
+- **Growth page** (`admin/Growth.tsx`, `/admin/growth`, `platform.growth.read`): the role's queues (new demo requests,
+  price changes waiting), platform figures (patients, staff, facilities on each product, new in the period against the
+  period before), the sales funnel for facilities or patients with the biggest drop named in words, and where people
+  came from with conversion by source. 7, 30 or 90 days. Each part says "Not set up yet" on 404 and shows no number.
+- **Price proposals** (`Pages.tsx` PricingPage): with `platform.pricing.propose` and not `manage`, each price offers
+  "Propose a change" (Send for approval); a manager sees "Waiting for approval" with Approve (step-up) and Reject (a
+  reason); the proposer can Withdraw and never approve their own. Not offered while the backend answers 404.
+- **Spec**: `docs/GROWTH_DASHBOARD_SPEC.md`; `BACKEND-NEEDS.md` points to it.
+- **Tests**: new `admin/__tests__/Growth.test.tsx`; price proposal cases in `Pricing.test.tsx`. Fixture data only.

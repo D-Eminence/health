@@ -3,16 +3,16 @@
   "declared": true,
   "backend_contract": "novu-v1",
   "reviewed_by": "D-Eminence",
-  "review_reference": "Each service pinned to its live source_commit. Backend release backend-50664460485-1-3602a99258a8aab3 (hid-system#439, faster backend release and gateway busybox 1.37.0-r35, no migration), built from 88183f58 and deployed 2026-12-20 18:55 UTC; its deploy redeployed all eleven services and the gateway, so all nine pins move to 88183f58. Re-pin under standing approval Q94 4/5.",
+  "review_reference": "Each service pinned to its live source_commit. Backend release backend-52184906707-1-824210be162a53c9 (hid-system#445, runtime security assessment renewed to 26 January 2027, no migration), built from 26161b42 and deployed 2026-12-27 23:15 UTC; its deploy redeployed all eleven services and the gateway, so all nine pins move to 26161b42. Re-pin under standing approval Q94 4/5.",
   "backend_commits": {
-    "gateway": "88183f58593d44822abb0794801ca95a37d4ed1b",
-    "identity-api": "88183f58593d44822abb0794801ca95a37d4ed1b",
-    "ehr-api": "88183f58593d44822abb0794801ca95a37d4ed1b",
-    "lab-api": "88183f58593d44822abb0794801ca95a37d4ed1b",
-    "pharmacy-api": "88183f58593d44822abb0794801ca95a37d4ed1b",
-    "ocr-api": "88183f58593d44822abb0794801ca95a37d4ed1b",
-    "outreach-api": "88183f58593d44822abb0794801ca95a37d4ed1b",
-    "support-api": "88183f58593d44822abb0794801ca95a37d4ed1b",
-    "notification-api": "88183f58593d44822abb0794801ca95a37d4ed1b"
+    "gateway": "26161b422b30f250312719a77d3b3c20f646cfd7",
+    "identity-api": "26161b422b30f250312719a77d3b3c20f646cfd7",
+    "ehr-api": "26161b422b30f250312719a77d3b3c20f646cfd7",
+    "lab-api": "26161b422b30f250312719a77d3b3c20f646cfd7",
+    "pharmacy-api": "26161b422b30f250312719a77d3b3c20f646cfd7",
+    "ocr-api": "26161b422b30f250312719a77d3b3c20f646cfd7",
+    "outreach-api": "26161b422b30f250312719a77d3b3c20f646cfd7",
+    "support-api": "26161b422b30f250312719a77d3b3c20f646cfd7",
+    "notification-api": "26161b422b30f250312719a77d3b3c20f646cfd7"
   }
 }

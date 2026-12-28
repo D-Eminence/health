@@ -132,6 +132,66 @@ export interface PlatformControl extends Versioned { controlKey: string; enabled
 export interface CommercialProduct extends Versioned { slug: string; name: string; status: 'active' | 'coming_soon' | 'draft' | 'retired' }
 export interface CommercialPrice extends Versioned { product_slug: string; context: string; visibility: 'fixed' | 'starting_from' | 'contact_sales' | 'custom_quote' | 'hidden'; amount_minor: number | null; currency: string; billing_period: string | null; unit: string | null; active: boolean }
 export interface PricingCatalog { products: CommercialProduct[]; prices: CommercialPrice[] }
+/**
+ * Price proposals (docs/GROWTH_DASHBOARD_SPEC.md §4, not served yet): the growth role proposes a change to one
+ * price; a different administrator with `platform.pricing.manage` approves (which applies it) or rejects it.
+ */
+export type PriceProposalStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn' | 'superseded'
+export interface PriceTerms {
+  visibility: CommercialPrice['visibility']; amountMinor: number | null; active: boolean
+}
+export interface PriceProposal extends Versioned {
+  id: string; productSlug: string; context: string; currency: string; billingPeriod: string | null; unit: string | null
+  current: PriceTerms; proposed: PriceTerms; priceVersion: number; reason: string
+  proposedBy: NamedAccount; proposedAt: string; status: PriceProposalStatus | string
+  decidedBy: NamedAccount | null; decidedAt: string | null; decisionNote: string | null
+}
+export interface PriceProposalList { items: PriceProposal[] }
+/** What the growth role sends to propose a change to one price. */
+export interface PriceProposalInput extends PriceTerms { productSlug: string; context: string; priceVersion: number; reason: string }
+
+/** Who the Growth page is about: facilities (our customers) or patients. */
+export type GrowthAudience = 'facility' | 'patient'
+/** Products a facility is onboarded to, as the growth summary counts them. */
+export type GrowthProduct = 'ehr' | 'pharmacy' | 'laboratory' | 'migrate' | 'outreach' | string
+/**
+ * `GET /admin/growth/summary?days=` (GROWTH_DASHBOARD_SPEC.md §1, `platform.growth.read`): totals only, no person. null means
+ * the backend cannot measure that figure yet, which the page says instead of showing 0.
+ */
+export interface GrowthSummary {
+  days: ActivityDays; generatedAt: string
+  patients: { total: number; newInPeriod: number | null; prevNewInPeriod: number | null }
+  staff: { activeMemberships: number; newInPeriod: number | null }
+  facilities: Array<{ product: GrowthProduct; onboarded: number; newInPeriod: number | null; prevNewInPeriod: number | null }>
+}
+/** The steps of each funnel, in order (GROWTH_DASHBOARD_SPEC.md §2). */
+export const FUNNEL_STEPS: Readonly<Record<GrowthAudience, ReadonlyArray<{ key: string; title: string }>>> = {
+  facility: [
+    { key: 'visits', title: 'Visited the website' },
+    { key: 'started', title: 'Started sign-up or asked for a demo' },
+    { key: 'submitted', title: 'Sent their application' },
+    { key: 'verified', title: 'Email and CAC checked' },
+    { key: 'approved', title: 'Approved' },
+    { key: 'activated', title: 'Registered their first patient' },
+  ],
+  patient: [
+    { key: 'visits', title: 'Visited the website' },
+    { key: 'started', title: 'Started creating a Health ID' },
+    { key: 'created', title: 'Created their Health ID' },
+    { key: 'verified', title: 'Verified their identity' },
+    { key: 'activated', title: 'Shared records with a facility' },
+  ],
+}
+/** `GET /admin/growth/funnel?days=&audience=`: how many reached each step, for those who started in the period. */
+export interface GrowthFunnel {
+  days: ActivityDays; generatedAt: string; audience: GrowthAudience
+  steps: Array<{ key: string; count: number | null }>
+}
+/** `GET /admin/growth/sources?days=&audience=`: where those people came from, first touch. */
+export interface GrowthSources {
+  days: ActivityDays; generatedAt: string; audience: GrowthAudience
+  sources: Array<{ source: string; medium: string | null; campaign: string | null; visits: number | null; started: number; activated: number }>
+}
 export type DemoStatus = 'new' | 'contacted' | 'qualified' | 'closed'
 /**
  * A demo request as `GET /admin/demo-requests` returns it (hid-system demo-requests.service.ts
@@ -1360,6 +1420,19 @@ export const adminApi = {
   services(signal?: AbortSignal) { return request<{ checkedAt: string; services: ServiceState[] }>('/api/v1/admin/operations/services', { signal }) },
   events(signal?: AbortSignal) { return request<{ state: string; code: string | null; metrics: Record<string, number | boolean> | null; failures: DeliveryFailure[] }>('/api/v1/admin/operations/events', { signal }) },
   pricing(signal?: AbortSignal) { return request<PricingCatalog>('/api/v1/admin/pricing', { signal }) },
+  /** Waiting price proposals (GROWTH_DASHBOARD_SPEC.md §4); 404 until the backend serves them. */
+  priceProposals(signal?: AbortSignal) {
+    return request<PriceProposalList>('/api/v1/admin/pricing/proposals', { signal, query: { status: 'pending' } })
+  },
+  growthSummary(days: ActivityDays, signal?: AbortSignal) {
+    return request<GrowthSummary>('/api/v1/admin/growth/summary', { signal, query: { days } })
+  },
+  growthFunnel(days: ActivityDays, audience: GrowthAudience, signal?: AbortSignal) {
+    return request<GrowthFunnel>('/api/v1/admin/growth/funnel', { signal, query: { days, audience } })
+  },
+  growthSources(days: ActivityDays, audience: GrowthAudience, signal?: AbortSignal) {
+    return request<GrowthSources>('/api/v1/admin/growth/sources', { signal, query: { days, audience } })
+  },
   /** Newest first, one page per call; pass the previous page's `nextCursor` with the same filters. */
   demos(filters: { status?: DemoStatus; productCode?: string } = {}, page: { cursor?: string; limit?: number } = {},
     signal?: AbortSignal) {

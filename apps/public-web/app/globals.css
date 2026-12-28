@@ -2171,3 +2171,29 @@ html:has(.provider-hero) { scroll-snap-type: none; }
   .fly-monitor { width: calc(100% + 28px); margin: 0 -28px 0 0; transform: none; }
 }
 @media (max-width: 767px) { .fly-monitor { width: calc(100% + 40px); margin: 0 -20px; } }
+
+/* First-visit chooser (owner, 2026-12-27): fixed to the window, patients on top, providers below, nothing to scroll.
+   Shown only while <html data-chooser> is set (decided in <head> before paint). */
+.audience-chooser { display: none; }
+html[data-chooser] { overflow: hidden; }
+html[data-chooser] .audience-chooser { position: fixed; inset: 0; z-index: 120; display: flex; flex-direction: column; }
+.audience-chooser-ground { position: absolute; inset: 0; background: var(--color-surface); }
+.audience-chooser-half { position: relative; display: flex; flex: 1; align-items: center; justify-content: center; gap: 28px; padding: 24px; color: var(--color-ink); text-decoration: none; transition: background-color 200ms ease; }
+.audience-chooser-half + .audience-chooser-half::before { content: ""; position: absolute; top: 0; left: var(--rail, 24px); right: var(--rail, 24px); height: 1px; background: var(--color-line); }
+.audience-chooser-half:hover { background: color-mix(in srgb, var(--color-surface-tint) 35%, transparent); }
+.audience-chooser-half:focus-visible { outline: 2px solid var(--color-brand); outline-offset: -6px; }
+.audience-chooser[data-picked] .audience-chooser-half { background: transparent; pointer-events: none; }
+.audience-chooser[data-picked] .audience-chooser-half::before { opacity: 0; transition: opacity 200ms ease; }
+.audience-chooser-art { width: 168px; height: 168px; object-fit: contain; transform-origin: center; will-change: transform; }
+.audience-chooser-text { display: flex; flex-direction: column; gap: 10px; max-width: 360px; }
+.audience-chooser-words { align-self: flex-start; font-size: 26px; font-weight: 600; line-height: 1.2; letter-spacing: -.01em; transform-origin: center; will-change: transform; }
+.audience-chooser-line { font-size: 17px; line-height: 1.45; color: var(--color-muted); }
+@media (max-width: 639px) {
+  .audience-chooser-half { flex-direction: column; gap: 16px; text-align: center; }
+  .audience-chooser-art { width: 124px; height: 124px; }
+  .audience-chooser-text { align-items: center; }
+  .audience-chooser-words { align-self: center; font-size: 24px; }
+  .audience-chooser-line { font-size: 15px; max-width: 280px; }
+}
+@media (prefers-reduced-motion: reduce) { .audience-chooser-half { transition: none; } }
+.audience-chooser:focus { outline: none; }
