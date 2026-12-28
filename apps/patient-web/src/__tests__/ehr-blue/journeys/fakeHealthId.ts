@@ -92,6 +92,8 @@ type LabAnswer = 'accepts' | 'refuses' | 'does not confirm' | 'takes it but does
 type SendAnswer = 'sends' | 'refuses' | 'does not answer'
 
 const NOW = () => new Date().toISOString()
+/** The EHR's own sentence for a medicine the patient already has a current prescription for. */
+export const SAME_MEDICINE = 'This patient already has a current prescription for this medicine. Check it before you continue.'
 const TEST = { codeSystem: 'LOINC', code: '718-7', name: 'Hemoglobin' }
 
 /** Stubs fetch with the fake. `sendsOpenWork`: Lab sends each item's openWork (the proposed one-field change). */
@@ -257,10 +259,18 @@ export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
     const prescriptionView = (item: Prescription) => ({ ...item, patientId: PATIENT.id, encounterId: ENCOUNTER_ID, orderRoute: null,
       ownProgress: { status: 'not_received', receivedAt: null, dispensedAt: null, reversedAt: null } })
     if (route === `GET ${prescribed}`) return json({ items: prescriptions.map(prescriptionView), nextCursor: null, crossFacilityOrders: true })
+    // The same-medicine check (ORD-10): this patient's current prescriptions here with the same name. A create answers the same shape.
+    const sameMedicine = (medicine: unknown) => {
+      const matches = prescriptions.filter(item => ['draft', 'active'].includes(item.status) && item.medicationDisplay.toLowerCase() === String(medicine).toLowerCase())
+        .map(item => ({ prescriptionId: item.id, encounterId: ENCOUNTER_ID, medicationDisplay: item.medicationDisplay, status: item.status, startsOn: null, endsOn: null, createdAt: item.createdAt, matchedBy: 'name' }))
+      return { checked: true, matches, message: matches.length ? SAME_MEDICINE : null }
+    }
+    if (route === `POST /api/v1/ehr/patients/${PATIENT.id}/duplicate-medicine-check`) return json(sameMedicine(body?.medicationDisplay))
     if (route === `POST ${prescribed}`) {
+      const duplicateMedicines = sameMedicine(body?.medicationDisplay)
       const item: Prescription = { id: next('9'), medicationDisplay: String(body?.medicationDisplay), status: 'draft', rowVersion: 1, createdAt: NOW() }
       prescriptions.push(item)
-      return json(prescriptionView(item), 201)
+      return json({ ...prescriptionView(item), duplicateMedicines }, 201)
     }
     // No recorded allergy matches what is prescribed here: every answer carries a token, matches or not (0124).
     if (route === `POST /api/v1/ehr/patients/${PATIENT.id}/allergy-check`) {

@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { consultationLabel } from '../../../plainLabels'
 import { backToTestSite, onSite } from '../../sites/siteHarness'
-import { ENCOUNTER_ID, fakeHealthId, LAKESIDE, OTHER_PATIENT, PATIENT, PEOPLE, RIVERSIDE, type Person } from './fakeHealthId'
+import { ENCOUNTER_ID, fakeHealthId, LAKESIDE, OTHER_PATIENT, PATIENT, PEOPLE, RIVERSIDE, SAME_MEDICINE, type Person } from './fakeHealthId'
 
 /**
  * What a save says must reach the page of the order it saved, through the whole app: the frame builds a page anew at each
@@ -204,16 +204,30 @@ describe('what a save says reaches the order it saved, through the whole frame',
     expect(health.routes()).toHaveLength(0)
   })
 
-  it('a prescription: saved', SLOW, async () => {
-    await atVisit(fakeHealthId({ sendsOpenWork: true }), PEOPLE.dada)
+  const fillPrescription = async () => {
     fireEvent.click(await screen.findByRole('button', { name: 'New prescription' }))
     fireEvent.change(await screen.findByLabelText(/^Medication\s*\*?$/), { target: { value: 'Amoxicillin' } })
     fireEvent.change(field('Frequency'), { target: { value: 'Three times daily' } })
     fireEvent.change(field('Instructions'), { target: { value: 'After food (fictional)' } })
+  }
+  const savePrescription = async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
     await confirmPatient('Save prescription')
     await orderPage('pharmacy', 'Amoxicillin')
-    expect(screen.getByText('Clinical record saved.')).toBeTruthy()
+    return (await screen.findByText('Clinical record saved.')).closest('[role="status"]')!
+  }
+
+  it('a prescription: saved, and what the save’s own check found of the same medicine', SLOW, async () => {
+    await atVisit(fakeHealthId({ sendsOpenWork: true }), PEOPLE.dada)
+    await fillPrescription()
+    expect((await savePrescription()).textContent).toBe('Clinical record saved.')
+
+    // The same medicine again: said above Save, and by the page the save opens.
+    await act(async () => { go(`/provider/clinical/${ENCOUNTER_ID}`) })
+    await fillPrescription()
+    fireEvent.blur(field('Medication'))
+    expect(await screen.findByText(SAME_MEDICINE)).toBeTruthy()
+    expect((await savePrescription()).textContent).toBe(`Clinical record saved.${SAME_MEDICINE}`)
   })
 })
 
