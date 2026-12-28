@@ -577,7 +577,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'address and answers { changeId, maskedContact, expiresInSeconds, resendAfterSeconds }; { channel: phone, phone, '
     + 'currentPassword } changes the phone at once (no SMS is sent) and answers { phone, phoneVerified: false }. The old '
     + 'email is told either way. 403 PASSWORD_INCORRECT (rate limited), 409 CONTACT_UNAVAILABLE, 409 PASSWORD_REQUIRED for '
-    + 'an account without a password. The account\'s own email is taken only while it is not verified, and its code verifies '
+    + 'an account without a password. 409 QA_PATIENT_PHONE_NOT_ALLOWED for a phone on a test (QA) account (hid-system#456). The account\'s own email is taken only while it is not verified, and its code verifies '
     + 'it; an Identity before that answers 400 CONTACT_UNCHANGED.')),
   proposed(r('identity.contactChangeVerify','identity','/api/v1/identity/me/contact-changes/:changeId/verify',P,false,undefined,
     `${PARITY_B3} Patient sessions only, CSRF. { code } answers { email }: sign-in and recovery use the new address from `

@@ -3314,3 +3314,8 @@ Branch `feature/outreach-kept-results`. Website only, against the backend live t
 - **The session ended.** The page that says so also says when something this account saved on this phone isn't sent yet, never what or for whom. The sign-out question names test results typed and not saved.
 - **Nothing left empty stops a save**, as before.
 - **Tests.** `SensitiveSaving.test.tsx` plays each case through the page against a stand-in that keeps results by the backend's rules; `SensitiveSignal.test.tsx` covers signal coming and going; `keptOnPhone.test.tsx`, `keptUntilAnswered.test.tsx`, `keptClock.test.tsx` and `keptSaid.test.tsx` cover the 14 days, a wrong clock, a paused group and what the version before this one kept; `sensitiveQueue.test.ts`, `OfflineOutreach.test.tsx`, `HealthChecksAdded.test.tsx` and `OutreachNoSignal.test.tsx` cover the rest. In `outreachShellWorker.test.ts` the page now takes its answer as a browser does, so it can be read once only. Fictional data only.
+
+## 2026-12-28: two refusals that only test (QA) accounts get are said plainly (hid-system#456)
+- **A platform role for a test account** (409 `SEALED_QA_PLATFORM_ROLE_REFUSED`, Users and roles): "This is a test (QA) account, so it can’t have a platform role. Nothing was changed." It was said as if someone else had changed the item.
+- **A phone number for a test account** (409 `QA_PATIENT_PHONE_NOT_ALLOWED`, the patient's own profile): "This is a test (QA) account, so it can’t have a phone number.", under the phone number.
+- The codes only choose the words. Before the backend sends them, both pages say what they said before.
