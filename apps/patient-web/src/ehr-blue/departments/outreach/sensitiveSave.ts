@@ -25,8 +25,8 @@ export interface SensitiveSave extends Omit<SensitiveChange, 'entryId' | 'sendin
   /** Whether to send it now: not with no signal when the page was opened, nor for a registration still on this device. */
   readonly send: boolean
   /**
-   * Those of `tests` that are a follow-up of the result on screen, no result typed: never sent over someone else's different
-   * one. Kept on the phone, one is stopped, to be checked; held by the page alone (`here`), it goes no further.
+   * Those of `tests` that are a follow-up of the result on screen (a tick, a referral), no result typed: like a name alone,
+   * never sent over someone else's different one, nor kept once there is one.
    */
   readonly followUp?: ReadonlySet<string>
   /** What the page shows as held at Health ID (undefined: nothing was read): anything else there is someone else's save. */
@@ -100,7 +100,7 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
     release = await claim(entryId)
   }
   try {
-    const nameOnly = here && followUp ? new Set([...(change.nameOnly ?? []), ...followUp]) : change.nameOnly
+    const nameOnly = followUp ? new Set([...(change.nameOnly ?? []), ...followUp]) : change.nameOnly
     const { entry, before, taken, recalled, own, newer } = await changeSensitive(store, {
       ...change, ...(nameOnly ? { nameOnly } : {}), entryId, sending: release === null, only: here, own: [...(change.own ?? []), ...sending],
     })

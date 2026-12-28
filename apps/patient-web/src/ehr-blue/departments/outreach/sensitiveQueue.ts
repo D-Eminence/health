@@ -67,7 +67,7 @@ export interface PendingSensitiveTests {
   readonly undo?: readonly OutreachSensitiveTestCode[]
   /** Tests saved on the page over someone else's different result, with no answer yet: said once Health ID holds them. */
   readonly over?: readonly OutreachSensitiveTestCode[]
-  /** Results sent before, kept again only for who tested, counselled or agreed: never put over another result someone recorded since. */
+  /** Results on record already, kept again only for what was added to them (who tested, a tick, a referral): never put over another result someone recorded since. */
   readonly nameOnly?: readonly OutreachSensitiveTestCode[]
   /** When a result was last typed or changed here: none of them is past its 14 days before this one is. */
   readonly savedAt: string
@@ -383,7 +383,7 @@ export interface SensitiveChange {
   readonly copies?: SensitiveBase
   /** Results taken back: as Health ID had them (`to`), or to "Not recorded" (null). */
   readonly back?: readonly { readonly test: OutreachSensitiveTestCode; readonly to: OutreachSensitiveTestInput | null }[]
-  /** Those of `tests` that only add to a result (who tested, counselled or agreed): never put on another result kept here since. */
+  /** Those of `tests` that only add to a result (who tested, a tick, a referral): never put on another result kept here since. */
   readonly nameOnly?: Codes
   /** Refused tests to send once more. */
   readonly again?: Codes
@@ -980,7 +980,7 @@ export interface SensitiveDelivery {
   readonly onRead?: (held: OutreachSensitiveTests | null) => void
   /** Hears Health ID's refusal, which names a test or a field. */
   readonly onRefused?: (caught: unknown) => void
-  /** Hears the tests whose names alone were to go (`nameOnly`), and didn't: someone else has recorded another result since. */
+  /** Hears the tests that were only to be added to (`nameOnly`), and weren't: someone else has recorded another result since. */
   readonly onPassed?: (tests: readonly OutreachSensitiveTestCode[]) => void
 }
 /** How many times results are put on top of someone else's save and sent again, before they are left for the next send. */
@@ -1085,7 +1085,7 @@ export async function deliverSensitive(store: SensitiveStore, entry: PendingSens
       if (stands === 'there') return []
       // Put back as it was: only what this device changed is, never someone else's newer result.
       if (undo.has(test.test) && !slip && !both) { left.push(test.test); return [] }
-      // Only who tested, counselled or agreed was to go with a result that is no longer there: nothing goes, and nothing is kept.
+      // Only something added to a result was to go (who tested, a tick, a referral), and that result is no longer there: nothing goes, and nothing is kept.
       if (stands === 'theirs' && now.nameOnly?.includes(test.test)) { over.delete(test.test); passed.push(test.test); return [] }
       if (stands === 'theirs' && insist.has(test.test)) over.add(test.test)
       else if (stands === 'theirs') { stopped[test.test] = 'clash'; over.delete(test.test); clashed = true }
