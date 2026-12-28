@@ -32,7 +32,7 @@ import { RELOAD_FAILED } from '../encounters'
 import { heldRecordRead, markListChanged } from '../records'
 import {
   KINDS, leftForOrder, mayBeSent, orderRights, orderStatusLabel, orderTitle, ownDepartment, patientWord, priorityText, readOrder, routeOf, saidOnce,
-  sentFrom, text, type OrderKind, type Sent,
+  sentFrom, text, type OrderKind, type OrderWarning, type Sent,
 } from './orders'
 import { AllergyOverrides, OVERRIDES_NOT_SHOWN, membershipAt } from './AllergyOverrides'
 import { ACK_REFUSED_ERROR, storedMedicine, warnAfterRefusal } from './prescribingAllergies'
@@ -40,11 +40,11 @@ import {
   handoffRetryable, handoffText, OWN_SEND_FAILED, OWN_SEND_NOT_FOUND, OWN_SEND_UNAVAILABLE, OWN_SEND_VISIT_IN_ERROR, ownSendConsentEnded,
   ownSendOffered, readPharmacyHandoff,
 } from './ownPharmacySend'
-import { labHasCopy, labHasNoCopy, notReceivedText, ownProgressText } from './progress'
+import { besideProgress, labHasCopy, labHasNoCopy, notReceivedText, onceReceived, ownProgressText } from './progress'
 import { ReleasedResults } from './Results'
 import { RouteCard, SendElsewhere } from './Routing'
 import {
-  LAB_HAS_NO_COPY, LAB_MAY_HOLD_LATER, LAB_NOT_TOLD, LAB_SEND_CHANGED, LAB_SEND_HINT, LAB_SENT_BY_OTHERS, labHandoffOutcome, labHasIt, labRequestChoices, labSendRefusal, PHARMACY_ALREADY_HOLDS,
+  LAB_HAS_NO_COPY, LAB_NOT_TOLD, LAB_SEND_CHANGED, LAB_SEND_HINT, LAB_SENT_BY_OTHERS, labHandoffOutcome, labHasIt, labRequestChoices, labSendRefusal, PHARMACY_ALREADY_HOLDS,
   PHARMACY_NOT_TOLD, prescriptionChanged, PRESCRIPTION_TRANSITIONS, reloadSentence, ROUTED_LAB_CHOICES, rowVersion,
   type LabSendRefusal, type Reload, type StatusOption,
 } from './words'
@@ -107,21 +107,24 @@ interface Action {
 }
 
 /**
- * The page's error. After a change whose read of the order failed it has "Try again" beside it (`again`), and counts
- * how many times it has been said, so a failure said again in the same words is announced again.
+ * The page's error: its own words, or a warning said with what the order read since shows. After a change whose read of
+ * the order failed it has "Try again" beside it (`again`), and counts how many times it has been said, so a failure said
+ * again in the same words is announced again.
  */
-type PageError = { readonly text: string; readonly again: boolean; readonly said?: number }
+type PageError = { readonly text: string; readonly again: boolean; readonly said?: number; readonly warning?: OrderWarning }
 const NO_ERROR: PageError = { text: '', again: false }
 
-/**
- * A warning about Lab beside the order as read since, so that the two never contradict each other: the plain line in its
- * place where the laboratory has the request, and never that Lab may hold it where the laboratory has no copy.
- */
-function asRead(warning: { readonly text: string; readonly received?: string }, read: Reload, what: string, listChanged: boolean): { readonly success: string; readonly error: string } {
-  const record = Array.isArray(read) ? read[0] as ClinicalRecord | undefined : undefined
-  if (warning.received && record && labHasCopy(record)) return { success: warning.received, error: '' }
-  const text = record && labHasNoCopy(record) ? warning.text.replace(LAB_MAY_HOLD_LATER, '') : warning.text
-  return { success: '', error: `${text}${reloadSentence(read, what, listChanged)}` }
+/** A warning, with what the read after it came to (null where a later read overtook it, which says nothing). */
+const warned = (warning: OrderWarning, read: Reload): PageError =>
+  ({ text: '', again: read === 'failed', warning: read === null ? { ...warning, listChanged: false } : warning })
+
+/** The page's error beside the order as last read: the two never contradict each other. */
+function asRead(error: PageError, record: ClinicalRecord | undefined): { readonly success: string; readonly error: string } {
+  if (!error.warning) return { success: '', error: error.text }
+  const { text, what, listChanged, instead } = error.warning
+  const said = record ? instead?.(record) : null
+  if (said) return { success: said, error: '' }
+  return { success: '', error: `${record ? besideProgress(text, record) : text}${reloadSentence(error.again ? 'failed' : [], what, listChanged)}` }
 }
 
 /** Today's sentence after a change whose read of the order failed (Clinical.tsx loadRecords), with "Try again" beside it. */
@@ -228,12 +231,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     // is said there, not again ("The change was saved, …"), as today's labWarning and createAndSend replace it
     // (Clinical.tsx:1437, :1447-1448, :1659-1667).
     const warning = created?.warning
-    const warn = (read: Reload) => {
-      if (!warning) return
-      const said = asRead(warning, read, warning.what, warning.listChanged)
-      setSuccess(said.success)
-      setPageError(said.error)
-    }
+    const warn = (read: Reload) => { if (warning) showPageError(warned(warning, read)) }
     // The open patient's access is checked on the server again before the order is read, as the encounter and record
     // pages do: this page may be reached by its address alone (a link, the browser's Back, a return after signing in).
     chartRef.current.verify().then(() => readOrder(chartRef.current, encounterId, kind, orderId, afterCreate)).then(
@@ -256,13 +254,14 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   }, [facilityId, patientId, encounterId, kind, orderId, afterCreate, created])
 
   /**
-   * A change that went through: what it came to, in place of what the save that led here said. The consultation's Orders
-   * list is read afresh when it opens again.
+   * A change that went through: what it came to, in place of what the save that led here said and of any warning from
+   * before it. The consultation's Orders list is read afresh when it opens again.
    */
   const sayChanged = (words: string) => {
     markListChanged(chartRef.current, encounterId, KINDS[kind].record)
     setSuccess(words)
     setNote('')
+    showPageError(current => current.warning ? NO_ERROR : current)
   }
 
   /**
@@ -316,15 +315,17 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   }
 
   // What a change said, drawn on every state of the page below the loading one.
+  const shown = asRead(pageError, loaded.status === 'ready' ? loaded.record : undefined)
   const said = (
     <>
       <Announced>
         {success ? <p className="hid-ehr-clinical-status">{success}</p> : null}
+        {shown.success ? <p className="hid-ehr-clinical-status">{shown.success}</p> : null}
         {note ? <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution"><p>{note}</p></div> : null}
       </Announced>
-      {pageError.text ? (
+      {shown.error ? (
         <ErrorBox>
-          <p key={pageError.said ?? 0}>{pageError.text}</p>
+          <p key={pageError.said ?? 0}>{shown.error}</p>
           {/* Busy, it stays focusable (aria-disabled, aria-busy), so focus stays on it, and a second press does nothing. */}
           {pageError.again ? <p><EhrButton variant="secondary" size="sm" onClick={tryAgain}>Try again</EhrButton></p> : null}
         </ErrorBox>
@@ -409,9 +410,12 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const confirm = (label: string, description?: string) => new Promise<boolean>(answer => setAsking({ label, description, answer }))
 
   /** A saved lab request Lab does not hold, or holds at another version: the change stands, so it is said as a warning. */
-  const labWarning = (said: string, reloaded: Reload, { sendable = true, listChanged = false } = {}) => {
-    setPageError(asRead({ text: said }, reloaded, 'request', listChanged).error)
-    setFocusIds(sendable ? [actionId('lab'), TITLE_ID] : [TITLE_ID])
+  const labWarning = (said: string, reloaded: Reload, { sendable = true, listChanged = false, instead }:
+    { sendable?: boolean; listChanged?: boolean; instead?: OrderWarning['instead'] } = {}) => {
+    const next = warned({ text: said, what: 'request', listChanged, instead }, reloaded)
+    showPageError(next)
+    const settled = Array.isArray(reloaded) && asRead(next, reloaded[0] as ClinicalRecord | undefined).success !== ''
+    setFocusIds(settled ? [ACTIONS_ID] : sendable ? [actionId('lab'), TITLE_ID] : [TITLE_ID])
   }
 
   /**
@@ -448,7 +452,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     setSelected(null)
     setUnclearSend('')
     const reloaded = await reload()
-    if (outcome && !outcome.accepted) return labWarning(outcome.text, reloaded, outcome)
+    if (outcome && !outcome.accepted) return labWarning(outcome.text, reloaded, { ...outcome, instead: onceReceived(outcome.received, rowVersion(saved?.rowVersion)) })
     setFocusIds([ACTIONS_ID])
   }
 

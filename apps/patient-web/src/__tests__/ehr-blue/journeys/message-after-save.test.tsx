@@ -166,15 +166,16 @@ describe('what a save says reaches the order it saved, through the whole frame',
     expect(document.body.textContent).not.toContain('Not received by')
   })
 
-  it('a lab request the laboratory took without confirming it: that it has the request, and no warning', SLOW, async () => {
+  it('a lab request the laboratory took without confirming it: the answer names no request, so the warning stays, and nothing contradicts it', SLOW, async () => {
     const health = fakeHealthId({ sendsOpenWork: true })
     health.labAnswers('takes it but does not confirm')
     await atVisit(health)
     await saveLabRequest('active')
     expect(health.work()).toHaveLength(1)
-    expect(screen.getByText(`${LABORATORY} has this request.`).closest('[role="status"]')).not.toBeNull()
-    expect(screen.queryAllByRole('alert')).toHaveLength(0)
-    for (const wrong of ['may not have it', 'send it again', 'Not received by']) expect(document.body.textContent).not.toContain(wrong)
+    // The page opened is the newest request for the same test, which could be an older one.
+    expect(screen.getByRole('alert').textContent).toBe('Lab request saved and active in the EHR, but Lab did not confirm it. Do not create it again: to send it again, use Send to Lab on the request.')
+    expect(document.body.textContent).toMatch(new RegExp(`Laboratory progressSent to ${LABORATORY.replace(/[()]/g, '\\$&')} at `))
+    for (const wrong of ['may not have it', 'has this request', 'Not received by']) expect(document.body.textContent).not.toContain(wrong)
   })
 
   it('a lab request sent to another laboratory: where it waits', SLOW, async () => {
@@ -187,12 +188,24 @@ describe('what a save says reaches the order it saved, through the whole frame',
     expect(document.body.textContent).not.toContain('Not received by')
   })
 
-  it('a send another laboratory did not answer: that it may or may not have gone', SLOW, async () => {
+  it('a send another laboratory did not answer: what is saved, and what to do in a minute', SLOW, async () => {
     const health = fakeHealthId({ sendsOpenWork: true })
     health.sendAnswers('does not answer')
     await atVisit(health)
     await sendLabRequestElsewhere()
-    expect(warned(`Saved. Health ID did not answer the send, so it may or may not have gone to ${LAKESIDE.name}: check the row below before sending it again.`)).toBe(true)
+    expect(screen.getByText('Draft')).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toBe(`Saved as a draft. Health ID couldn’t confirm whether it reached ${LAKESIDE.name}. Open this request again in a minute. If it still says Draft, send it again.`)
+  })
+
+  it('a send that went without an answer: that it was sent, never that it is a draft', SLOW, async () => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    health.sendAnswers('sends it but does not answer')
+    await atVisit(health)
+    await sendLabRequestElsewhere()
+    expect(screen.getByText('Ordered')).toBeTruthy()
+    expect(screen.getByText(`Lab request created and sent to ${LAKESIDE.name}.`).closest('[role="status"]')).not.toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.body.textContent).not.toContain('Saved as a draft')
   })
 
   it('a send another laboratory could not take: that it was saved and not sent, and why', SLOW, async () => {

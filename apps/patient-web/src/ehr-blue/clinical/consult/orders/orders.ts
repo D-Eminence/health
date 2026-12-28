@@ -143,16 +143,16 @@ export function mayBeSent(record: ClinicalRecord): boolean {
 }
 
 /**
- * A warning a create leaves for the saved order's page. That page reads the list afresh and ends the warning with what
- * its read came to (reloadSentence `what`, `listChanged`), so the list is read once after a create and said once, as
- * today's page does (Clinical.tsx labWarning :1447-1448, createAndSend :1659-1667).
+ * A warning about an order, as its page says it: with what the order, read since, came to (reloadSentence `what`,
+ * `listChanged`). A create leaves one for the saved order's page, which reads the list afresh, so the list is read once
+ * after a create and said once, as today's page does (Clinical.tsx labWarning :1447-1448, createAndSend :1659-1667).
  */
-export interface CreateWarning {
+export interface OrderWarning {
   readonly text: string
   readonly what: string
   readonly listChanged: boolean
-  /** Said in place of `text` where the request, read since, shows that the laboratory has it (words.ts LabOutcome). */
-  readonly received?: string
+  /** What the page says in its place where the order, read since, shows that it no longer holds; null where it stands. */
+  readonly instead?: (record: ClinicalRecord) => string | null
 }
 
 /**
@@ -182,7 +182,7 @@ export interface Flash {
   readonly success?: string
   /** What the save found that the prescriber is still to look at (the same medicine, already prescribed). */
   readonly note?: string
-  readonly warning?: CreateWarning
+  readonly warning?: OrderWarning
   /** The created request Lab accepted, so its page offers no Send to Lab. */
   readonly sent?: Sent | null
 }

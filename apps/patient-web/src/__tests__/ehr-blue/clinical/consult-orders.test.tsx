@@ -1914,15 +1914,15 @@ describe('review: after a create the list is read once, and what the read came t
     fireEvent.click(await screen.findByRole('checkbox', { name: /^I confirm that Patient One agreed/ }))
   }
 
-  const UNANSWERED = 'Saved. Health ID did not answer the send, so it may or may not have gone to Demo Laboratory: check the row below before sending it again.'
+  const UNANSWERED = 'Saved as a draft. Health ID couldn’t confirm whether it reached Demo Laboratory. Open this request again in a minute. If it still says Draft, send it again.'
 
-  it('blocker: a send with no answer reads the list once, on the saved request’s page, which says it was reloaded', async () => {
+  it('blocker: a send with no answer reads the list once, on the saved request’s page', async () => {
     routes.send.mockRejectedValue(new HidApiError(503, 'Health ID is unavailable.', { code: 'UNAVAILABLE' }))
     await sendElsewhere()
     const before = freshLabReads()
     submitWith('Test code')
     await confirmPatient(`Send this lab request (Haemoglobin) for ${PATIENT_NAME} to Demo Laboratory?`, 'Send lab request')
-    expect(await screen.findByText(`${UNANSWERED} The list was reloaded.`)).toBeTruthy()
+    expect(await screen.findByText(UNANSWERED)).toBeTruthy()
     expect(freshLabReads() - before).toBe(1)
     expect(screen.queryByText(/could not be reloaded/)).toBeNull()
   })
@@ -1950,6 +1950,50 @@ describe('review: after a create the list is read once, and what the read came t
       + 'use Send to Lab on the request.')).toBeTruthy()
     expect(document.body.textContent).not.toContain('LAB_TEST_UNKNOWN')
     expect(freshLabReads() - before).toBe(1)
+  })
+
+  describe('an active create Lab did not confirm or refused, whose request the laboratory then has', () => {
+    const HAS_IT = `${FACILITY_NAME} laboratory has this request.`
+    const inLab = (fields: Record<string, unknown> = {}) => labRequest({ status: 'active', orderRoute: null,
+      ownProgress: { status: 'received', receivedAt: '2026-10-30T09:40:00.000Z', collectedAt: null, lastResultAt: null }, ...fields })
+    const createActive = async (answer: () => void, read: unknown[]) => {
+      staff.permissions = [...READ_WRITE, 'lab.work-item.accept']
+      setLists([], read)
+      answer()
+      await labForm('active')
+      submitWith('Test code')
+      await confirmPatient(SEND_LAB(), 'Send lab request')
+      expect(await screen.findByRole('heading', { level: 1, name: 'Haemoglobin' })).toBeTruthy()
+    }
+    const detail = `Lab request ${LAB} is saved and active in the EHR, but Lab refused it (LAB_ACCESS_DENIED); send it to Lab again once that is resolved`
+    const ANSWERS: readonly (readonly [string, () => void])[] = [
+      ['refused (the answer names the request)', () => api.createRecord.mockRejectedValue(new HidApiError(409, detail, { code: 'LAB_HANDOFF_REFUSED', detail }))],
+      ['saved, not confirmed by Lab', () => api.createRecord.mockResolvedValue({ ...labRequest({ status: 'active' }), labHandoff: { state: 'failed', status: 502, code: null } })],
+    ]
+
+    it.each(ANSWERS)('says that the laboratory has it at the version the create saved: %s', async (_how, answer) => {
+      await createActive(answer, [inLab()])
+      expect((await screen.findByText(HAS_IT)).closest('[role="status"]')).not.toBeNull()
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    it.each(ANSWERS)('keeps the warning where the request has changed since, for the laboratory may hold either version: %s', async (_how, answer) => {
+      await createActive(answer, [inLab({ rowVersion: 2 })])
+      expect((await screen.findByRole('alert')).textContent).toMatch(/^Lab request (saved and active in the EHR, but Lab refused it\. Do not create it again|created in the EHR: its status is saved, but Lab did not confirm it): /)
+      expect(document.body.textContent).not.toMatch(/has this request|have it/)
+    })
+
+    it('keeps the warning where the answer names no request: the newest one for the same test could be an older one', async () => {
+      await createActive(() => api.createRecord.mockRejectedValue(new HidApiError(502, 'Bad gateway', { code: 'LAB_HANDOFF_UNCONFIRMED' })), [inLab()])
+      expect((await screen.findByRole('alert')).textContent).toBe('Lab request saved and active in the EHR, but Lab did not confirm it. Do not create it again: to send it again, use Send to Lab on the request.')
+      expect(document.body.textContent).not.toMatch(/has this request|have it/)
+    })
+
+    it('says that Lab may hold a later version where the request changed before Lab took it, never that Lab does not have it', async () => {
+      const changed = detail.replace('LAB_ACCESS_DENIED', 'LAB_ORDER_NOT_CURRENT')
+      await createActive(() => api.createRecord.mockRejectedValue(new HidApiError(409, changed, { code: 'LAB_HANDOFF_REFUSED', detail: changed })), [inLab({ rowVersion: 2 })])
+      expect((await screen.findByRole('alert')).textContent).toBe('Lab request created in the EHR, but it changed again before Lab accepted it, and Lab may hold that later version: check the request, and if it is still needed, use Send to Lab on the request. The list was reloaded.')
+    })
   })
 
   it('format: on a saved request’s page that does not find it, the page’s heading comes before what the create said', async () => {
@@ -4759,21 +4803,51 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
       expect(document.body.textContent).not.toContain('has this request')
     })
 
-    it.each([
-      ['activated', labRequest({ rowVersion: 3 }), 'Activate and send to Lab'],
-      ['resumed', labRequest({ status: 'on_hold', rowVersion: 3 }), 'Resume and send to Lab'],
-    ])('keeps the warning after a request is %s, whatever the laboratory’s progress says', async (_what, before, button) => {
+    /** Activates or resumes `before`: the EHR answers it active at version 4 with `labHandoff`, and what is read next is `after`. */
+    const startAndRead = async (before: ReturnType<typeof labRequest>, button: string, after: () => void, labHandoff: unknown = { state: 'failed', status: 502, code: null }) => {
       staff.permissions = [...READ_WRITE, 'lab.work-item.accept']
       setLists([], [before])
       await openOrder('laboratory', LAB)
       fireEvent.click(screen.getByRole('button', { name: button }))
       change('Reason for change', 'Needed today (fictional)')
       api.updateRecord.mockImplementationOnce(async () => {
-        setLists([], [received({ rowVersion: 4 })])
-        return { ...labRequest({ status: 'active', rowVersion: 4 }), labHandoff: { state: 'failed', status: 502, code: null } }
+        after()
+        return { ...labRequest({ status: 'active', rowVersion: 4 }), labHandoff }
       })
       await act(async () => { fireEvent.submit(field('Reason for change').closest('form')!) })
-      expect((await screen.findByRole('alert')).textContent).toContain('but Lab did not confirm it')
+    }
+    const draft = () => labRequest({ rowVersion: 3 })
+    const ACTIVATE = 'Activate and send to Lab'
+
+    it.each([
+      ['did not confirm', { state: 'failed', status: 502, code: null }],
+      ['refused', { state: 'failed', status: 409, code: 'LAB_TEST_UNKNOWN' }],
+    ])('says that the laboratory has a draft just activated, where the request read since shows it, though Lab %s it at first', async (_what, handoff) => {
+      await startAndRead(draft(), ACTIVATE, () => setLists([], [received({ rowVersion: 4 })]), handoff)
+      expect((await screen.findByText(`${FACILITY_NAME} laboratory has this request.`)).closest('[role="status"]')).not.toBeNull()
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(document.body.textContent).not.toMatch(/have it|send it again|Not received by/)
+    })
+
+    // The laboratory may hold the version from before the hold, or one from before a later change.
+    it.each([
+      ['resumed', labRequest({ status: 'on_hold', rowVersion: 3 }), 'Resume and send to Lab', 4],
+      ['activated, but changed again since', labRequest({ rowVersion: 3 }), ACTIVATE, 5],
+    ])('keeps the warning after a request is %s, and says nothing there that its progress contradicts', async (what, before, button, rowVersion) => {
+      await startAndRead(before, button, () => setLists([], [received({ rowVersion })]))
+      expect((await screen.findByRole('alert')).textContent).toBe(`Lab request ${what.split(',')[0]} in the EHR: its status is saved, but Lab did not confirm it: to send it again, use Send to Lab on the request.`)
+      expect(savedValue('Laboratory progress').lead).toMatch(/^Sent to .* at /)
+      expect(document.body.textContent).not.toContain('has this request')
+    })
+
+    it('keeps every word of the warning after an activation where the request, read since, does not show a copy', async () => {
+      await startAndRead(draft(), ACTIVATE, () => setLists([], [uncopied({ rowVersion: 4 })]))
+      expect((await screen.findByRole('alert')).textContent).toBe('Lab request activated in the EHR: its status is saved, but Lab did not confirm it, so the Laboratory may not have it: to send it again, use Send to Lab on the request.')
+    })
+
+    it('keeps saying that Lab holds an earlier version after an activation, whatever the read since shows', async () => {
+      await startAndRead(draft(), ACTIVATE, () => setLists([], [received({ rowVersion: 4 })]), { state: 'already_accepted', code: 'LAB_ORDER_ALREADY_ACCEPTED' })
+      expect((await screen.findByRole('alert')).textContent).toBe('Lab request activated in the EHR, but Lab holds an earlier version of it, so this change is not in Lab. Contact the laboratory.')
       expect(document.body.textContent).not.toContain('has this request')
     })
 

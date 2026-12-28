@@ -23,7 +23,8 @@ import { markListChanged } from '../records'
 import {
   checkDetails, detailsBody, detailsRefusal, fillsDetails, ROUTED_DETAILS_NOT_SENT, takesDispensingDetails, withDetailFields,
 } from '../../../prescriptionDetails'
-import { KINDS, learnFrom, leaveForOrder, orderRights, ownDepartment, patientWord, sentFrom, type CreateWarning, type OrderKind, type Sent } from './orders'
+import { KINDS, learnFrom, leaveForOrder, orderRights, ownDepartment, patientWord, routeOf, sentFrom, type OrderKind, type OrderWarning, type Sent } from './orders'
+import { onceReceived } from './progress'
 import { ACK_REFUSED_ERROR, ALLERGY_CHECK_FAILED_ERROR, checkAllergies, MEDICINE_CHANGED_ERROR, warnAfterRefusal } from './prescribingAllergies'
 import { DestinationFields, type RouteErrors } from './Routing'
 import { foundOnSave, MedicineNotes, SameMedicineQuestion, useSameMedicine } from './SameMedicine'
@@ -467,7 +468,7 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
    * open, this page reads it (or has read it, `read`). Either way the list is read once after the create and the
    * warning says once what the read came to, as today's (Clinical.tsx labWarning :1447-1448, createAndSend :1659-1667).
    */
-  const open = async (requestId: string | undefined, said: { success: string; sent?: Sent | null } | { warning: CreateWarning }, read?: Reload) => {
+  const open = async (requestId: string | undefined, said: { success: string; sent?: Sent | null } | { warning: OrderWarning }, read?: Reload) => {
     if (requestId) {
       leaveForOrder(chart, { encounterId, kind: 'laboratory' }, { orderId: requestId, ...said })
       navigate(href(encounterId, 'orders', 'laboratory', requestId))
@@ -498,12 +499,17 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
       }
       const named = handoffNames(caught.detail ?? '')
       attempt.clear()
-      const text = caught.code === 'LAB_HANDOFF_REFUSED'
+      // Lab says that the request changed before it took it: it may hold the later version.
+      const outcome = named.code === 'LAB_ORDER_NOT_CURRENT'
+        ? labHandoffOutcome({ state: 'failed', status: caught.status, code: named.code }, 'created', canSendToLab, laboratory) : null
+      const text = outcome?.text ?? (caught.code === 'LAB_HANDOFF_REFUSED'
         ? `Lab request saved and active in the EHR, but Lab refused it, so the Laboratory does not have it. Do not create it again: once that is resolved, ${sendItFrom(canSendToLab)}.`
-        : `Lab request saved and active in the EHR, but Lab did not confirm it, so the Laboratory may not have it. Do not create it again: to send it again, ${sendItFrom(canSendToLab)}.`
-      const warning = { text, what: 'request', listChanged: false, received: labHasIt(laboratory) }
-      if (named.requestId) return open(named.requestId, { warning })
-      // A 502 names no request; the newest active one for this test heads the list read (Clinical.tsx:1480-1484).
+        : `Lab request saved and active in the EHR, but Lab did not confirm it, so the Laboratory may not have it. Do not create it again: to send it again, ${sendItFrom(canSendToLab)}.`)
+      const warning = { text, what: 'request', listChanged: outcome?.listChanged === true }
+      // The answer names the request and not its version: a request just created is at its first.
+      if (named.requestId) return open(named.requestId, { warning: outcome ? warning : { ...warning, instead: onceReceived(labHasIt(laboratory), 1) } })
+      // A 502 names no request; the newest active one for this test heads the list read (Clinical.tsx:1480-1484). It could
+      // be an older one, so the warning stays whatever its page reads.
       const items = await reload()
       const requestId = Array.isArray(items) ? (items as SavedRecord[]).find(item => item.status === 'active'
         && item.testCodeSystem === body.testCodeSystem && item.testCode === body.testCode)?.id : undefined
@@ -522,7 +528,8 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
     // Lab took the request: its page shows it sent, and offers no Send to Lab for this version.
     const sent = activeLab && saved.labHandoff?.state === 'accepted' ? sentFrom('lab', saved.labWorkItem, rowVersion(saved.rowVersion)) : null
     if (!outcome || outcome.accepted) return open(savedId, { success: outcome?.text ?? SAVED, sent })
-    return open(savedId, { warning: { text: outcome.text, what: 'request', listChanged: outcome.listChanged === true, received: outcome.received } })
+    return open(savedId, { warning: { text: outcome.text, what: 'request', listChanged: outcome.listChanged === true,
+      instead: onceReceived(outcome.received, rowVersion(saved.rowVersion)) } })
   }
 
   const createAndSend = async (body: Record<string, unknown>, key: string, destination: NonNullable<DestinationChoice['destination']>, attestationTextVersion: string) => {
@@ -545,8 +552,10 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
       }
     }
     if (unanswered) {
-      return open(savedId, { warning: { text: `Saved. Health ID did not answer the send, so it may or may not have gone to ${destination.facilityName}: `
-        + 'check the row below before sending it again.', what: 'lab requests', listChanged: true } })
+      // Lane D's words (28 Dec 2026), until the request shows that it went after all.
+      return open(savedId, { warning: { what: 'lab requests', listChanged: false,
+        text: `Saved as a draft. Health ID couldn’t confirm whether it reached ${destination.facilityName}. Open this request again in a minute. If it still says Draft, send it again.`,
+        instead: record => routeOf(record)?.receivingFacility.id === destination.facilityId ? `Lab request created and sent to ${destination.facilityName}.` : null } })
     }
     if (notSent) return open(savedId, { warning: { text: savedNotSent(notSent), what: 'lab requests', listChanged: false } })
     return open(savedId, { success: `Lab request created and sent to ${destination.facilityName}. It waits there until ${destination.facilityName} accepts it, and ${context.patient} is told in the Health ID app.` })

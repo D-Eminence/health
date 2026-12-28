@@ -2,7 +2,7 @@ import { formatTimeOrDateTime } from '@hid/ui/display'
 import type { ClinicalRecord } from '../../../../staff/api'
 import { routedElsewhere } from '../../../../staff/orderRoutes'
 import type { OrderKind } from './orders'
-import { readOrderRoute } from './words'
+import { LAB_MAY_HOLD_LATER, LAB_MAY_LACK_IT, readOrderRoute, rowVersion } from './words'
 
 /**
  * Where a prescription or lab request is in this facility's own pharmacy or laboratory: the `ownProgress` the EHR's
@@ -82,6 +82,20 @@ export function labHasCopy(record: ClinicalRecord): boolean {
   const progress = record.ownProgress
   const status = typeof progress === 'object' && progress !== null ? (progress as Record<string, unknown>).status : undefined
   return typeof status === 'string' && LAB_STATUSES.has(status) && status !== 'not_received' && status !== 'unknown'
+}
+
+/**
+ * A warning's own words beside the request as read, so that the two never contradict each other: never that Lab may hold
+ * it where the laboratory has no copy, nor that the laboratory may not have it where it has one.
+ */
+export function besideProgress(text: string, record: ClinicalRecord): string {
+  if (labHasNoCopy(record)) return text.replace(LAB_MAY_HOLD_LATER, '')
+  return labHasCopy(record) ? text.replace(LAB_MAY_LACK_IT, '') : text
+}
+
+/** `said` (words.ts labHasIt) where the request is still at `version` and the laboratory has a copy: it can hold no other. */
+export function onceReceived(said: string | undefined, version: number | null): (record: ClinicalRecord) => string | null {
+  return record => said && version !== null && rowVersion(record.rowVersion) === version && labHasCopy(record) ? said : null
 }
 
 /** Lane D's words for it (28 Dec 2026), naming the laboratory as "Sent to Demo Hospital laboratory" does. */

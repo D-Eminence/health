@@ -106,7 +106,7 @@ export interface LabOutcome {
   readonly accepted: boolean
   readonly sendable?: boolean
   readonly listChanged?: boolean
-  /** Said in place of `text` once the request, read since, shows that the laboratory has it (labHasIt). */
+  /** Said in place of `text` once the request, read since at the version saved, shows that the laboratory has it (labHasIt). */
   readonly received?: string
 }
 
@@ -115,18 +115,23 @@ export interface LabOutcome {
  * shows that it has: "Demo Hospital laboratory has this request." `laboratory` is orders.ts ownDepartment.
  *
  * The read doesn't say which version the laboratory holds, so this stands only where it can't be an earlier one: after a
- * create, and after Send to Lab where the laboratory had no copy before. Everywhere else the warning stays.
+ * create or the first activation of a draft, and after Send to Lab where the laboratory had no copy before, each only
+ * while the request is still at the version saved or sent. Everywhere else the warning stays: after a resume the
+ * laboratory may hold the version from before the hold.
  */
 export const labHasIt = (laboratory: string) => `${laboratory.charAt(0).toUpperCase()}${laboratory.slice(1)} has this request.`
 
 /** What a request that changed before Lab accepted it says of Lab: left out once the order, read since, says otherwise. */
 export const LAB_MAY_HOLD_LATER = ', and Lab may hold that later version'
+/** What a warning says of a laboratory that may not have the request: left out where the order shows that it has a copy. */
+export const LAB_MAY_LACK_IT = /, so the Laboratory (?:may|does) not have it/
 
 /**
  * Clinical.tsx `labHandoffOutcome`. Given `laboratory` (orders.ts ownDepartment), an accepted send names where it went,
  * as creating an active request does: "Lab request activated and sent to Demo Hospital laboratory." (QA of 1 Dec, item 5).
  */
 export function labHandoffOutcome(handoff: LabHandoff | null, done: string, canSend: boolean, laboratory?: string): LabOutcome {
+  const received = laboratory && done !== 'resumed' ? labHasIt(laboratory) : undefined
   switch (handoff?.state) {
     case 'accepted':
       return { accepted: true, text: laboratory ? `Lab request ${done} and sent to ${laboratory}.` : `Lab request ${done} and accepted by Lab.` }
@@ -135,15 +140,15 @@ export function labHandoffOutcome(handoff: LabHandoff | null, done: string, canS
     case 'failed': {
       if (handoff.code === 'LAB_ORDER_NOT_CURRENT') return { accepted: false, sendable: true, listChanged: true,
         text: `Lab request ${done} in the EHR, but it changed again before Lab accepted it${LAB_MAY_HOLD_LATER}: check the request, and if it is still needed, ${sendItFrom(canSend)}.` }
-      return { accepted: false, sendable: true, received: laboratory && done === 'created' ? labHasIt(laboratory) : undefined, text: LAB_REFUSALS.has(handoff.status)
+      return { accepted: false, sendable: true, received, text: LAB_REFUSALS.has(handoff.status)
         ? `Lab request ${done} in the EHR: its status is saved, but Lab refused it. Once that is resolved, ${sendItFrom(canSend)}.`
         : `Lab request ${done} in the EHR: its status is saved, but Lab did not confirm it, so the Laboratory may not have it: to send it again, ${sendItFrom(canSend)}.` }
     }
     case 'not_sent':
       if (handoff.code === 'ORDER_ROUTED') return { accepted: true, text: `Lab request ${done}. It was sent to another facility, so it was not sent to this facility’s Lab.` }
-      return { accepted: false, sendable: false, text: `Lab request ${done} in the EHR, not sent to Lab: your role cannot send requests to Lab. Someone who may send requests to Lab must use Send to Lab on it.` }
+      return { accepted: false, sendable: false, received, text: `Lab request ${done} in the EHR, not sent to Lab: your role cannot send requests to Lab. Someone who may send requests to Lab must use Send to Lab on it.` }
     default:
-      return { accepted: false, sendable: false, text: done === 'resumed'
+      return { accepted: false, sendable: false, received, text: done === 'resumed'
         ? 'Lab request resumed in the EHR, but Lab was not told of the resumption: it may hold the version it accepted before the hold, or may never have received this request. Contact the laboratory to confirm the test is ordered.'
         : `Lab request ${done} in the EHR; Lab was not asked to accept it, so the Laboratory does not have it. Contact the laboratory to order the test.` }
   }

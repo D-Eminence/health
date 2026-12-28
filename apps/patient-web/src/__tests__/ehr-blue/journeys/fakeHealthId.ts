@@ -89,7 +89,7 @@ interface Prescription { id: string; medicationDisplay: string; status: string; 
 /** What this hospital's own Lab makes of a request the EHR hands it (lab-requests.service.ts, 409 or 502 on a create). */
 type LabAnswer = 'accepts' | 'refuses' | 'does not confirm' | 'takes it but does not confirm' | 'finds it changed'
 /** What becomes of a send to another facility: accepted for sending, refused, or no answer at all. */
-type SendAnswer = 'sends' | 'refuses' | 'does not answer'
+type SendAnswer = 'sends' | 'refuses' | 'does not answer' | 'sends it but does not answer'
 
 const NOW = () => new Date().toISOString()
 /** The EHR's own sentence for a medicine the patient already has a current prescription for. */
@@ -288,10 +288,13 @@ export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
       const { ownProgress: _progress, ...row } = labRequestView(request)
       if (request.status !== 'active') return json(row, 201)
       // An active request is handed to this facility's Lab under the clinician's own context (lab-requests.service.ts:189-196).
-      if (labAnswer === 'refuses') return problem(409, 'LAB_HANDOFF_REFUSED', `Lab request ${request.id} is saved and active in the EHR, but Lab refused it (LAB_ACCESS_DENIED)`)
+      // Lab's refusal of a saved request is a 409 that names the request and Lab's reason (handoffProblem).
+      const refused = (code: string) => problem(409, 'LAB_HANDOFF_REFUSED',
+        `Lab request ${request.id} is saved and active in the EHR, but Lab refused it (${code}); send it to Lab again once that is resolved`)
+      if (labAnswer === 'refuses') return refused('LAB_ACCESS_DENIED')
       if (labAnswer === 'takes it but does not confirm') acceptHere(request)
       if (labAnswer === 'does not confirm' || labAnswer === 'takes it but does not confirm') return problem(502, 'LAB_HANDOFF_UNCONFIRMED', 'The service could not complete the request.')
-      if (labAnswer === 'finds it changed') return json({ ...row, labHandoff: { state: 'failed', status: 409, code: 'LAB_ORDER_NOT_CURRENT' } }, 201)
+      if (labAnswer === 'finds it changed') { request.rowVersion += 1; return refused('LAB_ORDER_NOT_CURRENT') }
       const item = acceptHere(request)
       return json({ ...row, labWorkItem: { id: item.id, sourceEhrOrderVersion: request.rowVersion, acceptedAt: item.acceptedAt }, labHandoff: { state: 'accepted' } }, 201)
     }
@@ -317,6 +320,7 @@ export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
         request.status = 'active'
         request.rowVersion += 1
         const sentRoute = send(request, String(body?.receivingFacilityId))
+        if (sendAnswer === 'sends it but does not answer') throw new TypeError('Failed to fetch')
         const view = routeView(sentRoute)
         return json({ route: view, order: { id: request.id, status: request.status, rowVersion: request.rowVersion }, replayed: false }, 201)
       }
