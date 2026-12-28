@@ -613,6 +613,42 @@ describe('the patient\'s preview of what a card link shows', () => {
     else expect(await screen.findByRole('heading', { name: 'Visits' })).toBeTruthy()
   })
 
+  const oldAccount = { content: { blood_group: 'O-', genotype: 'AS', allergies: 'Penicillin' }, updatedAt: null }
+  const preview = async (query: string, rowVersion: number, records: () => Response | Promise<Response>) => {
+    const { CardLinkPreview } = await import('../routes/CardReceiver')
+    const { profile } = await import('./portalHarness')
+    renderPortal(<CardLinkPreview />, path => {
+      if (path === '/identity/me') return json(profile)
+      if (path === '/identity/me/card-shares') return json(listOf([]))
+      if (path === '/ehr/me/health-profile') return json({ bloodGroup: null, genotype: null, allergies: null, currentMedications: null, chronicConditions: null, medicalNotes: null, rowVersion, updatedAt: null })
+      if (path === '/ehr/me/records') return records()
+      return problem(404, 'NOT_FOUND', path)
+    }, {}, { at: `/card/preview${query}`, parityB3: true })
+  }
+
+  it.each(['?show=card', ''])('shows what their old account held while they have saved nothing here, as the card does (%s)', async query => {
+    await preview(query, 0, () => json({ encounters: [], notes: [], limit: 50, importedHealthProfile: oldAccount }))
+    const facts = await screen.findByRole('region', { name: 'Blood group, genotype and allergies' })
+    expect(within(facts).getByText('Allergies, from their old Health ID account').nextElementSibling?.textContent).toBe('Penicillin')
+    expect(within(facts).getByText('Blood group, from their old Health ID account').nextElementSibling?.textContent).toBe('O-')
+    expect(within(facts).getByText('Genotype, from their old Health ID account').nextElementSibling?.textContent).toBe('AS')
+    expect(shownText(document.body)).not.toContain('Allergies: not stated')
+  })
+
+  it.each(['?show=card', ''])('shows nothing of it once they have saved, even with every field empty (%s)', async query => {
+    await preview(query, 1, () => json({ encounters: [], notes: [], limit: 50, importedHealthProfile: oldAccount }))
+    const facts = await screen.findByRole('region', { name: 'Blood group, genotype and allergies' })
+    expect(within(facts).getAllByText('Not stated')).toHaveLength(2)
+    expect(within(facts).getByText('Allergies: not stated. This does not mean there are none.')).toBeTruthy()
+    expect(facts.textContent).not.toContain('Penicillin')
+  })
+
+  it('says so in a card-only preview when what their old account held can’t be read while they have saved nothing here', async () => {
+    await preview('?show=card', 0, () => problem(503, 'UPSTREAM_UNAVAILABLE', 'x'))
+    expect(await screen.findByText('Couldn’t load your records')).toBeTruthy()
+    expect(shownText(document.body)).not.toContain('Allergies: not stated')
+  })
+
   it('says so when their health information can’t be read in a card-only preview, and nothing about the records', async () => {
     const { CardLinkPreview } = await import('../routes/CardReceiver')
     const { profile } = await import('./portalHarness')

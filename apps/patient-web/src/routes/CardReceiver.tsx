@@ -19,6 +19,7 @@ import { PATIENT_ENTRY_KIND_LABELS } from '../patientEntries'
 import { visitClassLabel, visitStatusLabel } from '../plainLabels'
 import { Face, SharedCardPage, SharedCardPreview, useCardOf } from './SharedCard'
 import { useCardShareList } from './SharedCardLinks'
+import { neverSaved } from './HealthInformation'
 import { LoadProblem } from './profileParts'
 import { foundTarget, useRetryOnce } from './actionFocus'
 import { ItemName } from '../ItemName'
@@ -216,6 +217,8 @@ function CodeStep({ api, token, sentTo, resendAfterSeconds, headingRef, onOpened
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [canResend, setCanResend] = useState(resendAfterSeconds <= 0)
+  /** The code they have works no more, so looking for its email doesn't help. */
+  const [stopped, setStopped] = useState(false)
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
   useEffect(() => {
@@ -235,8 +238,8 @@ function CodeStep({ api, token, sentTo, resendAfterSeconds, headingRef, onOpened
     } catch (error) {
       if (controller.current?.signal.aborted) return
       if (isHidApiError(error) && error.code === 'CARD_SHARE_ENDED') { onEnded(); return }
-      // A code that stopped working can be replaced at once: a new code is asked for with a new security check.
-      if (saysCodeStopped(error)) setCanResend(true)
+      // A new code can be asked for once the wait since this one is over: until then the backend refuses it.
+      setStopped(saysCodeStopped(error))
       setProblem(receiverProblem(error, 'verify'))
       setCode('')
       setBusy(false)
@@ -253,7 +256,7 @@ function CodeStep({ api, token, sentTo, resendAfterSeconds, headingRef, onOpened
     </form>
     <p className="m-0 text-[13px] text-ink-3">The code comes only to the inbox this link was sent to. Don’t give it to anyone who asks for it.</p>
     {canResend ? <Button variant="ghost" onClick={onNewCode}>Send a new code</Button>
-      : <p className="m-0 text-[13px] text-ink-3">No email? You can ask for a new code in a minute. Check your spam folder too.</p>}
+      : <p className="m-0 text-[13px] text-ink-3">{stopped ? 'You can ask for a new code in a minute.' : 'No email? You can ask for a new code in a minute. Check your spam folder too.'}</p>}
   </Panel>
 }
 
@@ -366,6 +369,8 @@ const IMPORTED_LABELS: Readonly<Record<(typeof IMPORTED_HEALTH_FIELDS)[number], 
 }
 /** After allergies that weren't stated and a part that couldn't be read, so nobody treating the patient from this page takes it for none (clinical wording, approved). */
 const NOT_NONE = 'This does not mean there are none.'
+/** After a time, as in the email: the person who opens the card can be anywhere. */
+const LAGOS = '(Lagos time)'
 /** Under a list the backend cut at its newest 50. */
 const NEWEST_ONLY = 'Only the newest 50 are shown.'
 
@@ -375,26 +380,37 @@ function Section({ title, icon, children }: { title: string; icon: Icon; childre
 const None = ({ children }: { children: ReactNode }) => <p className="m-0 px-5 pb-4 text-[13px] text-ink-3">{children}</p>
 const Unread = ({ children }: { children: string }) => <div className="px-5 pb-4"><Alert intent="error" size="sm">We couldn’t show {children}. {NOT_NONE}</Alert></div>
 
+/** Until the patient has saved health information here, their own Home card shows what they had entered on their old account: so does the card they send. */
+const olderHealth = (records: CardRecords | null) => records?.healthNeverSaved ? records.importedHealthProfile?.content ?? null : null
+const FROM_OLD = ', from their old Health ID account'
+const OLDER_UNREAD = 'We couldn’t show the health information from their old Health ID account. This does not mean there is none.'
+
 /**
  * Blood group, genotype and allergies in full, under the card, as the patient wrote them: the card itself has room for the
  * first allergy only, and someone may treat the patient from this page. That none was stated is said only from a read that
  * worked, and from what was written (the card leaves out "No known allergies").
  */
-function CardFacts({ records }: { records: CardRecords }) {
+function CardFacts({ records, alone }: { records: CardRecords
+  /** A card-only link: no records section says that the older account's part couldn't be read. */
+  alone: boolean }) {
   const heading = useId()
-  const health = records.healthProfile
+  const health = records.healthProfile, older = olderHealth(records)
   const missing = (field: keyof NonNullable<CardRecords['healthProfile']>) => records.healthProfileAbsent.includes(field) ? 'Not available' : 'Not stated'
   const allergies = health?.allergies ?? (records.healthProfileAbsent.includes('allergies') ? 'Not available' : null)
+  const fact = (label: string, value: string | null | undefined, field: 'bloodGroup' | 'genotype', old: string | undefined) =>
+    old ? row(label + FROM_OLD, old) : row(label, value ?? missing(field))
   const row = (label: string, value: string) => <div className="px-4 py-2.5"><dt className="text-[13px] text-ink-3">{label}</dt>
     <dd className="m-0 text-sm font-medium whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{value}</dd></div>
   return <section aria-labelledby={heading} className="overflow-hidden rounded-2xl bg-surface ring-1 ring-line">
     <h2 id={heading} className="sr-only">Blood group, genotype and allergies</h2>
     <dl className="m-0 divide-y divide-line">
-      {row('Blood group', health?.bloodGroup ?? missing('bloodGroup'))}
-      {row('Genotype', health?.genotype ?? missing('genotype'))}
-      {allergies !== null && row('Allergies', allergies)}
+      {fact('Blood group', health?.bloodGroup, 'bloodGroup', older?.blood_group)}
+      {fact('Genotype', health?.genotype, 'genotype', older?.genotype)}
+      {older?.allergies ? row(`Allergies${FROM_OLD}`, older.allergies) : allergies !== null && row('Allergies', allergies)}
     </dl>
-    {allergies === null && <p className="m-0 border-t border-line px-4 py-2.5 text-sm font-medium text-ink">Allergies: not stated. {NOT_NONE}</p>}
+    {alone && records.healthNeverSaved && records.unread.includes('importedHealthProfile')
+      && <div className="border-t border-line px-4 py-2.5"><Alert intent="error" size="sm">{OLDER_UNREAD}</Alert></div>}
+    {allergies === null && !older?.allergies && <p className="m-0 border-t border-line px-4 py-2.5 text-sm font-medium text-ink">Allergies: not stated. {NOT_NONE}</p>}
     <p className="m-0 border-t border-line px-4 py-2.5 text-[13px] text-ink-2">Blood group, genotype and allergies were entered by the patient and have not been checked.</p>
   </section>
 }
@@ -412,11 +428,11 @@ export function CardShareView({ view, records, recordsFailed = false, recordsPro
   headingRef?: React.Ref<HTMLHeadingElement>; banner?: ReactNode; footer?: ReactNode
 }) {
   const first = view.sharedBy
-  const health = records?.healthProfile ?? null
+  const health = records?.healthProfile ?? null, older = olderHealth(records)
   const withRecords = view.scope === 'card_and_records'
   const facts: Array<[string, string, Icon]> = [
     ['Shared by', first, UserRound], ['Access', 'Read only', Lock], ['Shows', cardShareScopeLabel(view.scope), Eye],
-    ['Until', formatDateTime(view.expiresAt), Clock], ['This page closes', formatTimeOrDateTime(viewCloses(view)), Timer], ['Each open', `${first} is told`, Mail],
+    ['Until', `${formatDateTime(view.expiresAt)} ${LAGOS}`, Clock], ['This page closes', `${formatTimeOrDateTime(viewCloses(view))} ${LAGOS}`, Timer], ['Each open', `${first} is told`, Mail],
   ]
   return <div className="min-h-svh bg-canvas">
     <header className="border-b border-line bg-surface">
@@ -429,11 +445,11 @@ export function CardShareView({ view, records, recordsFailed = false, recordsPro
     <main className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)] gap-6 px-4 py-6 lg:grid-cols-[380px_minmax(0,1fr)] lg:items-start">
       <div className="mx-auto flex w-full max-w-[480px] min-w-0 flex-col gap-4 lg:max-w-none">
         <h1 ref={headingRef} tabIndex={-1} className="m-0 text-title-2 text-ink outline-none">{view.card.fullName}’s Health ID card</h1>
-        <Face card={{ name: view.card.fullName, hid: view.card.healthId, verified: view.card.ninVerified, bloodGroup: health?.bloodGroup ?? null,
-          genotype: health?.genotype ?? null, allergies: health?.allergies ?? null, photoUrl: null }} factsUnavailable={recordsFailed || recordsProblem !== undefined} />
+        <Face card={{ name: view.card.fullName, hid: view.card.healthId, verified: view.card.ninVerified, bloodGroup: health?.bloodGroup ?? older?.blood_group ?? null,
+          genotype: health?.genotype ?? older?.genotype ?? null, allergies: health?.allergies ?? older?.allergies ?? null, photoUrl: null }} factsUnavailable={recordsFailed || recordsProblem !== undefined} />
         {recordsProblem !== undefined ? withRecords ? null : recordsProblem
           : recordsFailed ? <Alert intent="error" size="sm">We couldn’t load blood group, genotype and allergies. Close the card and open the link again.</Alert>
-          : records ? <CardFacts records={records} />
+          : records ? <CardFacts records={records} alone={!withRecords} />
           : <p role="status" className="m-0 text-sm text-ink-3">Loading blood group, genotype and allergies…</p>}
         <dl className="m-0 grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-line ring-1 ring-line [&>div:last-child:nth-child(odd)]:col-span-2">
           {facts.map(([label, value, I]) => <div key={label} className="bg-surface px-4 py-3">
@@ -482,7 +498,7 @@ function CardRecordSections({ records }: { records: CardRecords }) {
         <dt className="text-[13px] text-ink-3">{HEALTH_LABELS[field]}</dt>
         <dd className="m-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-ink">{health?.[field]
           ?? (records.healthProfileAbsent.includes(field) ? 'Not available' : field === 'allergies' ? `Not stated. ${NOT_NONE}` : 'Not stated')}</dd></div>)}</dl>}</Section>
-    {unread('importedHealthProfile') && <Alert intent="error" size="sm">We couldn’t show the health information from their old Health ID account. This does not mean there is none.</Alert>}
+    {unread('importedHealthProfile') && <Alert intent="error" size="sm">{OLDER_UNREAD}</Alert>}
     {imported && <Section title="From their old Health ID account" icon={FileText}>
       <dl className="m-0 divide-y divide-line px-5 pb-2">{IMPORTED_HEALTH_FIELDS.filter(field => imported.content[field]).map(field => <div key={field} className="py-2.5">
         <dt className="text-[13px] text-ink-3">{IMPORTED_LABELS[field]}</dt>
@@ -672,19 +688,23 @@ function LinkPreview() {
   // Not read yet is not "They haven't entered any": the records wait for it, and a failed read is said, as theirs is.
   const healthPending = health.data == null && health.loading
   const [now] = useState(() => Date.now())
-  // A card alone needs none of the records: it neither waits for them nor says they couldn't be read.
-  const own = useMemo<Pick<PatientRecords, 'encounters' | 'notes' | 'limit'> & Partial<PatientRecords> | null>(() => scope === 'card'
-    ? { encounters: [], notes: [], limit: 50 } : records.data && !records.error ? records.data : null, [scope, records.data, records.error])
   const saved = health.data && !health.error ? health.data : null
+  const never = saved !== null && neverSaved(saved)
+  // A card alone needs the records only for what their old account said, while they have saved nothing here: otherwise it
+  // neither waits for them nor says they couldn't be read.
+  const needsRecords = scope === 'card_and_records' || never
+  const own = useMemo<Pick<PatientRecords, 'encounters' | 'notes' | 'limit'> & Partial<PatientRecords> | null>(() => !needsRecords
+    ? { encounters: [], notes: [], limit: 50 } : records.data && !records.error ? records.data : null, [needsRecords, records.data, records.error])
   const cardRecords = useMemo<CardRecords | null>(() => own && !healthPending ? {
     encounters: (own.encounters ?? []).filter(visit => visit.status === 'completed'), encountersMore: own.truncated?.encounters === true,
     notes: (own.notes ?? []).filter(note => note.status === 'signed' || note.status === 'amended'), notesMore: own.truncated?.notes === true,
     importedRecords: own.importedRecords ?? [], importedRecordsMore: false, unread: [],
     // No answer about it at all (it isn't served) is not "Not stated".
     importedHealthProfile: own.importedHealthProfile ?? null, healthProfileAbsent: saved || health.error ? [] : HEALTH_FIELDS,
+    healthNeverSaved: never,
     healthProfile: saved ? Object.fromEntries(HEALTH_FIELDS.map(field => [field, saved[field] ?? null])) as unknown as CardRecords['healthProfile'] : null,
     patientEntries: (own.patientEntries ?? []).slice(0, 50), patientEntriesMore: (own.patientEntries ?? []).length > 50, limit: own.limit,
-  } : null, [own, saved, health.error, healthPending])
+  } : null, [own, saved, never, health.error, healthPending])
   if (profile.error) return <PreviewProblem error={profile.error} retry={profileRetry} reload={profile.reload} />
   if (!card) return PREVIEW_LOADING
   const view: CardView = {
@@ -694,7 +714,7 @@ function LinkPreview() {
     expiresAt: new Date(now + 24 * 3600_000).toISOString(), viewExpiresAt: new Date(now + 30 * 60_000).toISOString(),
   }
   return <CardShareView view={view} records={cardRecords}
-    recordsProblem={scope === 'card_and_records' && records.error && !records.loading ? <LoadProblem what="your records" error={records.error} buttonRef={recordsRetry.button}
+    recordsProblem={needsRecords && records.error && !records.loading ? <LoadProblem what="your records" error={records.error} buttonRef={recordsRetry.button}
       onRetry={() => recordsRetry.retry(records.reload)} name={<ItemName>loading your records</ItemName>} />
       : health.error && !health.loading ? <LoadProblem what="your health information" error={health.error} buttonRef={healthRetry.button}
         onRetry={() => healthRetry.retry(health.reload)} name={<ItemName>loading your health information</ItemName>} /> : undefined}

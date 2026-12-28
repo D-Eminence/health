@@ -337,6 +337,50 @@ describe('the card', () => {
       expect(screen.queryByText('Loading blood group, genotype and allergies…')).toBeNull()
     })
 
+  // Until the patient saves health information here, their own Home card shows what their old account held: so does this.
+  const OLD = { blood_group: ' O- ', genotype: 'SS', allergies: 'Penicillin;\npeanuts (rash)', medical_notes: 'x' }
+  const theirOld = (own: Record<string, unknown>, scope = 'card') => served({ 'POST /card-share/verify': () => json(card({ scope })), 'GET /card-share/view': () => json(card({ scope })),
+    'GET /card-share/records': () => json(records({ encounters: [], notes: [], patientEntries: [], healthProfile: null, ...own })) })
+  const FROM_OLD = ', from their old Health ID account'
+
+  it.each(['card', 'card_and_records'])('shows the three facts of their old account, said to be from there, while they have saved nothing here: %s', async scope => {
+    await openCard(theirOld({ importedHealthProfile: { content: OLD, updatedAt: null } }, scope))
+    await waitFor(() => expect(detail(underCard(), `Allergies${FROM_OLD}`)).toBe('Penicillin;\npeanuts (rash)'))
+    expect(detail(underCard(), `Blood group${FROM_OLD}`)).toBe('O-')
+    expect(detail(underCard(), `Genotype${FROM_OLD}`)).toBe('SS')
+    expect(within(underCard()).getByText(NOT_CHECKED)).toBeTruthy()
+    expect(screen.queryByText(NO_ALLERGIES_GIVEN)).toBeNull()
+    expect(within(underCard()).queryByText('Not stated')).toBeNull()
+    // The card above says the same as the facts under it.
+    expect(document.body.textContent).toContain('all allergies: Penicillin, Peanuts (rash).')
+  })
+
+  it('says each fact their old account doesn’t hold is not stated, allergies too', async () => {
+    await openCard(theirOld({ importedHealthProfile: { content: { ...OLD, blood_group: 'unknown', allergies: ' ' }, updatedAt: null } }))
+    await waitFor(() => expect(detail(underCard(), `Genotype${FROM_OLD}`)).toBe('SS'))
+    expect(detail(underCard(), 'Blood group')).toBe('Not stated')
+    expect(screen.getByText(NO_ALLERGIES_GIVEN)).toBeTruthy()
+  })
+
+  it.each([['saved here, with allergies left empty', { bloodGroup: 'O+', genotype: null, allergies: null }],
+    ['saved here, every field left empty', { bloodGroup: null, genotype: null, allergies: null, chronicConditions: null, medications: null, notes: null }],
+    ['sent without its allergies', { bloodGroup: 'O+', genotype: 'AS' }]])('never mixes in their old account once they have saved: %s', async (_how, healthProfile) => {
+    await openCard(theirOld({ healthProfile, importedHealthProfile: { content: OLD, updatedAt: null } }))
+    await waitFor(() => expect(within(underCard()).getByText(NOT_CHECKED)).toBeTruthy())
+    expect(underCard().textContent).not.toMatch(/old Health ID account|Penicillin|SS/)
+  })
+
+  it('says so on a card-only link when their old account’s health information can’t be read, and that this doesn’t mean there is none', async () => {
+    await openCard(theirOld({ importedHealthProfile: { allergies: 'Penicillin' } }))
+    expect(await screen.findByText('We couldn’t show the health information from their old Health ID account. This does not mean there is none.')).toBeTruthy()
+    expect(screen.getByText(NO_ALLERGIES_GIVEN)).toBeTruthy()
+  })
+
+  it('says it once on a card-and-records link, with the records', async () => {
+    await openCard(theirOld({ importedHealthProfile: { allergies: 'Penicillin' } }, 'card_and_records'))
+    expect(await screen.findAllByText('We couldn’t show the health information from their old Health ID account. This does not mean there is none.')).toHaveLength(1)
+  })
+
   it('says allergies are not available, never not stated, when the answer left them out', async () => {
     await openCard(served({ 'POST /card-share/verify': () => json(card({ scope: 'card' })),
       'GET /card-share/records': () => json(records({ encounters: [], notes: [], patientEntries: [], healthProfile: { bloodGroup: null, genotype: null } })) }))
@@ -420,9 +464,10 @@ describe('the card', () => {
     const expiresAt = new Date(Date.now() + 86_400_000).toISOString()
     await openCard(served({ 'POST /card-share/verify': () => json(card({ viewExpiresAt, expiresAt })), 'GET /card-share/view': () => json(card({ viewExpiresAt, expiresAt })) }))
     const value = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent
-    expect(value('Until')).toBe(formatDateTime(expiresAt))
-    expect(value('This page closes')).toMatch(/\d{2}:\d{2}$/)
-    expect(formatDateTime(viewExpiresAt)).toContain(value('This page closes')!.slice(-5))
+    // The person who opens it can be anywhere, so each time says which clock it is on, as the email does.
+    expect(value('Until')).toBe(`${formatDateTime(expiresAt)} (Lagos time)`)
+    expect(value('This page closes')).toMatch(/\d{2}:\d{2} \(Lagos time\)$/)
+    expect(formatDateTime(viewExpiresAt)).toContain(value('This page closes')!.replace(' (Lagos time)', '').slice(-5))
   })
 
   it('never asks for a photo: the backend shares none, so the card face shows initials (review F5)', async () => {
@@ -499,7 +544,7 @@ describe('the card', () => {
     // The link ends 26 minutes before the view would: the card closes with it, and says so.
     const own = { viewExpiresAt: new Date(Date.now() + 30 * 60_000).toISOString(), expiresAt: new Date(Date.now() + 4 * 60_000).toISOString() }
     await openCard(served({ 'POST /card-share/verify': () => json(card(own)), 'GET /card-share/view': () => { throw new TypeError('offline') } }))
-    expect(formatDateTime(own.expiresAt)).toContain(screen.getByText('This page closes').nextElementSibling!.textContent!.slice(-5))
+    expect(formatDateTime(own.expiresAt)).toContain(screen.getByText('This page closes').nextElementSibling!.textContent!.replace(' (Lagos time)', '').slice(-5))
     await act(async () => { await vi.advanceTimersByTimeAsync(3 * 60_000) })
     expect(screen.getByText('HID-CHI4821')).toBeTruthy()
     await act(async () => { await vi.advanceTimersByTimeAsync(61_000) })
@@ -548,7 +593,8 @@ describe('the card', () => {
     for (const none of ['No visits yet.', 'No signed notes yet.', 'They haven’t added any.']) expect(screen.queryByText(none)).toBeNull()
   })
 
-  it.each([['none', null], ['one with every field empty', { content: { allergies: '', bloodGroup: null }, updatedAt: null }]])('no older health profile (%s) needs no words', async (_how, importedHealthProfile) => {
+  it.each([['none', null], ['one with every field empty', { content: { allergies: '', bloodGroup: null }, updatedAt: null }],
+    ['one that holds only blood group “Unknown”', { content: { blood_group: 'Unknown', allergies: null }, updatedAt: null }]])('no older health profile (%s) needs no words', async (_how, importedHealthProfile) => {
     await openCard(served({ 'GET /card-share/records': () => json(records({ importedHealthProfile })) }))
     await screen.findByText('Malaria review')
     expect(document.body.textContent).not.toContain('We couldn’t show')
@@ -682,11 +728,20 @@ describe('the same link opened again in the same tab', () => {
 })
 
 describe('a code that stopped working', () => {
-  it('offers a new code at once after the fifth wrong try, without waiting a minute', async () => {
-    await startToCode(served({ 'POST /card-share/verify': () => json({ code: 'CARD_SHARE_CODE_WRONG', status: 400, attemptsLeft: 0 }, 400) }))
-    expect(screen.queryByRole('button', { name: 'Send a new code' })).toBeNull()
+  // The backend takes no request for a new code in the 60 seconds after the last, so the button waits for that minute.
+  it.each([['after the fifth wrong try', () => json({ code: 'CARD_SHARE_CODE_WRONG', status: 400, attemptsLeft: 0 }, 400)],
+    ['when the code ran out', () => problem(410, 'CARD_SHARE_CODE_EXPIRED', 'x')]])('offers a new code once the minute is over, not before: %s', async (_when, refused) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await startToCode(served({ 'POST /card-share/verify': refused }))
     await enterCode(screen.getByRole('textbox', { name: /Digit 1 of 6/ }), '111111')
-    expect(await screen.findByRole('button', { name: 'Send a new code' })).toBeTruthy()
+    expect(await screen.findByText('That code has stopped working. Ask for a new one.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Send a new code' })).toBeNull()
+    // Its email is of no more use, so nothing sends them to look for it.
+    expect(screen.getByText('You can ask for a new code in a minute.')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Check your spam folder')
+    await act(async () => { await vi.advanceTimersByTimeAsync(61_000) })
+    fireEvent.click(screen.getByRole('button', { name: 'Send a new code' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Open a shared Health ID card' })).toBeTruthy()
   })
 
   it('waits before offering a new code while tries are left', async () => {
@@ -696,12 +751,4 @@ describe('a code that stopped working', () => {
     expect(screen.queryByRole('button', { name: 'Send a new code' })).toBeNull()
   })
 
-  it('offers a new code at once, without waiting a minute', async () => {
-    await startToCode(served({ 'POST /card-share/verify': () => problem(410, 'CARD_SHARE_CODE_EXPIRED', 'x') }))
-    expect(screen.queryByRole('button', { name: 'Send a new code' })).toBeNull()
-    await enterCode(screen.getByRole('textbox', { name: /Digit 1 of 6/ }), '111111')
-    expect(await screen.findByRole('button', { name: 'Send a new code' })).toBeTruthy()
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send a new code' })) })
-    expect(await screen.findByRole('heading', { level: 1, name: 'Open a shared Health ID card' })).toBeTruthy()
-  })
 })

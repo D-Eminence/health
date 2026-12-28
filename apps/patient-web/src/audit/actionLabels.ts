@@ -10,7 +10,7 @@
  * LEGACY_ACTIVITY, and its request-log row (any action starting 'api.') is never shown.
  */
 
-/** The spec's main table: 396 action codes and their labels (333 from #75, 63 added on #265 for hid-system afec3f75). */
+/** The spec's main table: 399 action codes and their labels (333 from #75, 63 added on #265 for hid-system afec3f75, 3 for 0180). */
 export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   'admin.account.active': 'Support re-enabled an account',
   'admin.account.disabled': 'Support disabled an account',

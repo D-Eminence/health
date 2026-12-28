@@ -67,7 +67,7 @@ def validate_config(config, environment='staging'):
     dsn = config.get('sentry_dsn')
     if dsn is not None and not (isinstance(dsn, str) and SENTRY_DSN.fullmatch(dsn)):
         raise ValueError('Error reporting needs null or a public Sentry DSN')
-    # Step 8 (hid-system 0118): sending the card by email, an exact boolean. Legal approved and the owner switched it on
+    # Step 8 (hid-system 0182): sending the card by email, an exact boolean. Legal approved and the owner switched it on
     # (4 Nov 2026); false switches the pages off again.
     if type(config.get('card_shares')) is not bool:
         raise ValueError('card_shares must be true or false')

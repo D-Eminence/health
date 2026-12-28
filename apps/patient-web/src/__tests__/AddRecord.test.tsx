@@ -823,7 +823,7 @@ describe('the day’s limit of 10 files, which the backend enforces', () => {
 
     // The limit's words say the record is saved, so the alert doesn't say it twice; the server's words are never shown.
     const alert = await notEverything()
-    expect(shownText(alert)).toBe(`Not everything uploaded1 of your photos or files didn’t upload. ${DAILY_WORDS} Close to keep your record without them.`)
+    expect(shownText(alert)).toBe(`Not everything uploaded1 of your photos or files didn’t upload. ${DAILY_WORDS} Close to finish without them.`)
     expect(document.body.textContent).not.toMatch(/3f2a|10 of 10|opened/)
     expect(row('discharge.pdf').split(' · ').at(-1)).toBe('Over today’s limit')
     expect(row('result-slip.jpg').split(' · ').at(-1)).toBe('Uploaded')
@@ -858,7 +858,7 @@ describe('the day’s limit of 10 files, which the backend enforces', () => {
     await pick(uploadInput(), pdf())
     await press(screen.getByRole('button', { name: 'Save record' }))
     const alert = await notEverything()
-    expect(shownText(alert)).toBe(`Not everything uploaded2 of your photos or files didn’t upload. ${DAILY_WORDS} Try again, or close to keep your record without them.`)
+    expect(shownText(alert)).toBe(`Not everything uploaded2 of your photos or files didn’t upload. ${DAILY_WORDS} Try again, or close to finish without them.`)
     expect([row('result-slip.jpg'), row('discharge.pdf')].map(text => text.split(' · ').at(-1))).toEqual(['Didn’t upload', 'Over today’s limit'])
 
     failing = false
@@ -866,7 +866,7 @@ describe('the day’s limit of 10 files, which the backend enforces', () => {
     // Only the photo was sent again; the record isn't complete without the PDF, so the drawer stays, with no Try again.
     await waitFor(() => expect(row('result-slip.jpg').split(' · ').at(-1)).toBe('Uploaded'))
     const again = await notEverything()
-    expect(shownText(again)).toBe(`Not everything uploaded1 of your photos or files didn’t upload. ${DAILY_WORDS} Close to keep your record without them.`)
+    expect(shownText(again)).toBe(`Not everything uploaded1 of your photos or files didn’t upload. ${DAILY_WORDS} Close to finish without them.`)
     expect([row('result-slip.jpg'), row('discharge.pdf')].map(text => text.split(' · ').at(-1))).toEqual(['Uploaded', 'Over today’s limit'])
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     expect(screen.queryByText('Record added')).toBeNull()
@@ -886,7 +886,7 @@ describe('the day’s limit of 10 files, which the backend enforces', () => {
       await pick(cameraInput(), photo())
       await press(screen.getByRole('button', { name: 'Save record' }))
       const alert = await notEverything()
-      expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Try again, or close to keep your record without them.')
+      expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Try again, or close to finish without them.')
       expect(shownText(alert)).not.toMatch(/a day|tomorrow/)
       expect(document.body.textContent).not.toMatch(/Too many|Refused|only starts/)
       expect(row('result-slip.jpg').split(' · ').at(-1)).toBe('Didn’t upload')
@@ -912,7 +912,7 @@ describe('a file the server won’t take however often it is sent', () => {
     fill()
     await pick(cameraInput(), photo())
     await press(screen.getByRole('button', { name: 'Save record' }))
-    expect(shownText(await notEverything())).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Close to keep your record without them.')
+    expect(shownText(await notEverything())).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Close to finish without them.')
     expect(row('result-slip.jpg').split(' · ').at(-1)).toBe('Can’t be added')
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     expect(document.body.textContent).not.toMatch(/Server words/)
@@ -942,7 +942,7 @@ describe('a file the server won’t take however often it is sent', () => {
     fill()
     await pick(cameraInput(), photo())
     await press(screen.getByRole('button', { name: 'Save record' }))
-    expect(shownText(await notEverything())).toBe(`Not everything uploaded${ALREADY_SAVED} 1 of your photos or files didn’t upload. Close to keep your record without them.`)
+    expect(shownText(await notEverything())).toBe(`Not everything uploaded${ALREADY_SAVED} 1 of your photos or files didn’t upload. Close to finish without them.`)
     await press(within(dialog()).getAllByRole('button', { name: 'Close' }).at(-1)!)
     expect(await screen.findByText(`${ALREADY_SAVED} 1 of your photos or files didn’t upload.`)).toBeTruthy()
     expect(screen.queryByText('Your record was saved')).toBeNull()
@@ -963,7 +963,7 @@ describe('a file the server refuses at its confirm', () => {
     await press(screen.getByRole('button', { name: 'Save record' }))
 
     const alert = (await screen.findByText('Not everything uploaded')).closest('[role]') as HTMLElement
-    expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Close to keep your record without them.')
+    expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Close to finish without them.')
     expect(row('discharge.pdf').split(' · ').at(-1)).toBe(NOT_ITS_TYPE)
     expect(row('result-slip.jpg').split(' · ').at(-1)).toBe('Uploaded')
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
@@ -992,7 +992,7 @@ describe('a file the server refuses at its confirm', () => {
     await pick(uploadInput(), pdf())
     await press(screen.getByRole('button', { name: 'Save record' }))
     const alert = (await screen.findByText('Not everything uploaded')).closest('[role]') as HTMLElement
-    expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 2 of your photos or files didn’t upload. Try again, or close to keep your record without them.')
+    expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 2 of your photos or files didn’t upload. Try again, or close to finish without them.')
     expect([row('result-slip.jpg'), row('discharge.pdf')].map(text => text.split(' · ').at(-1))).toEqual(['Didn’t upload', NOT_ITS_TYPE])
 
     failing = false
@@ -1000,7 +1000,7 @@ describe('a file the server refuses at its confirm', () => {
     // Only the photo went again; without the PDF the record isn't complete, so the drawer stays, with no Try again.
     await waitFor(() => expect(row('result-slip.jpg').split(' · ').at(-1)).toBe('Uploaded'))
     const again = (await screen.findByText('Not everything uploaded')).closest('[role]') as HTMLElement
-    expect(shownText(again)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Close to keep your record without them.')
+    expect(shownText(again)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Close to finish without them.')
     expect(row('discharge.pdf').split(' · ').at(-1)).toBe(NOT_ITS_TYPE)
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     expect(screen.queryByText('Record added')).toBeNull()
@@ -1016,7 +1016,7 @@ describe('a file the server refuses at its confirm', () => {
     await pick(cameraInput(), photo())
     await press(screen.getByRole('button', { name: 'Save record' }))
     const alert = (await screen.findByText('Not everything uploaded')).closest('[role]') as HTMLElement
-    expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Try again, or close to keep your record without them.')
+    expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Try again, or close to finish without them.')
     expect(row('result-slip.jpg').split(' · ').at(-1)).toBe('Didn’t upload')
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/Unprocessable|isn’t a JPEG/)
@@ -1031,7 +1031,7 @@ describe('a file the server refuses at its confirm', () => {
     await pick(cameraInput(), photo())
     await press(screen.getByRole('button', { name: 'Save record' }))
     const alert = (await screen.findByText('Not everything uploaded')).closest('[role]') as HTMLElement
-    expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Try again, or close to keep your record without them.')
+    expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Try again, or close to finish without them.')
     expect(row('result-slip.jpg').split(' · ').at(-1)).toBe('Didn’t upload')
     expect(document.body.textContent).not.toMatch(/clinical\/objects|1234 bytes/)
 

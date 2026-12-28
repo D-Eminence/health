@@ -3003,7 +3003,13 @@ hid-system PR #375 (`dd263d74`), whose migration is now 0182 (was 0118) and cont
 - **The end of a view.** One answer for every cause, so the page says "This card has closed" and how to open it again. It also
   closes by itself when its time is up, connection or not, and the time is on the page: 30 minutes after it was opened, or when
   the link ends if that is sooner. It counts from the opening, so a device whose clock is wrong closes it at the right moment.
-- **Codes and emails.** A new code at once after the last try; the day's limit reads "tomorrow". The preview of the email is
+  Both times on the page say "(Lagos time)", as in the email.
+- **A patient who has saved no health information here.** Their own Home card shows what their old Health ID account held, so
+  the card they send does too, each fact with where it is from: "Allergies, from their old Health ID account". Once they have
+  saved anything, only that shows. Card only needs the backend to send `importedHealthProfile` as well (hid-system PR #375); the
+  preview reads it from the patient's own records. An old profile that holds only blood group "Unknown" is an empty one.
+- **Codes and emails.** After the last try the page still waits for the minute the backend asks for between two codes; the day's
+  limit reads "tomorrow". The preview of the email is
   plain text with addresses, as the email is, and the pages name the address that stops the emails.
 
 ## 2026-11-04: patient shell and shared parts, launch fixes

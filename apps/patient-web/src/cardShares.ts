@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { isHidApiError, plainErrorText, retryAfterSeconds } from '@hid/http'
-import { parseImportedHealthProfile, parseImportedRecords, type ImportedHealthProfile, type ImportedMedicalRecord } from './importedRecords'
+import { healthText, parseImportedHealthProfile, parseImportedRecords, type ImportedHealthField, type ImportedHealthProfile, type ImportedMedicalRecord } from './importedRecords'
 import { parsePatientEntries, type PatientEntry, type PatientRecords } from './api'
 import { HEALTH_FIELDS, type HealthFields } from './profileParity'
 
@@ -285,6 +285,8 @@ export interface CardRecords {
   unread: ReadonlyArray<CardRecordList>
   importedHealthProfile: ImportedHealthProfile | null
   healthProfile: HealthFields | null
+  /** The patient has never saved health information here: until they do, their own Home card shows their old account's too. */
+  healthNeverSaved: boolean
   /** The health fields the answer left out (not sent at all, as opposed to sent empty): shown as "Not available". */
   healthProfileAbsent: ReadonlyArray<keyof HealthFields>
   patientEntries: PatientEntry[]
@@ -334,12 +336,12 @@ function readImportedRecords(value: unknown): ImportedMedicalRecord[] | null {
   } catch { return null }
 }
 
-/** Null, or a profile with every field empty, says there is nothing from an older account; any other that shows nothing couldn't be read. */
+/** Null, or a profile with nothing in any field, says there is nothing from an older account; any other that shows nothing couldn't be read. */
 function saysNoOlderProfile(value: unknown): boolean {
   if (value === null) return true
   const content = typeof value === 'object' ? (value as { content?: unknown }).content : undefined
   return typeof content === 'object' && content !== null
-    && Object.values(content).every(field => field === null || (typeof field === 'string' && field.trim() === ''))
+    && Object.entries(content).every(([field, value]) => value === null || (typeof value === 'string' && healthText(field as ImportedHealthField, value) === null))
 }
 
 export function parseCardRecords(value: unknown): CardRecords {
@@ -358,7 +360,7 @@ export function parseCardRecords(value: unknown): CardRecords {
     importedRecords: imported ?? [], importedRecordsMore: answer.importedRecordsMore === true,
     unread: (Object.keys(read) as CardRecordList[]).filter(part => !read[part]),
     importedHealthProfile: importedHealth,
-    healthProfile: health.fields, healthProfileAbsent: health.absent, patientEntries: entries ?? [],
+    healthProfile: health.fields, healthNeverSaved: answer.healthProfile === null, healthProfileAbsent: health.absent, patientEntries: entries ?? [],
     patientEntriesMore: answer.patientEntriesMore === true, limit: typeof answer.limit === 'number' ? answer.limit : 50,
   }
 }
@@ -378,7 +380,7 @@ const minutesOf = (seconds: number | null) => seconds && seconds > 0 ? Math.max(
 const LONGEST_WAIT_MINUTES = 90
 
 const CODE_STOPPED = 'That code has stopped working. Ask for a new one.'
-/** Whether a refusal of a code says it works no more (it ran out, was used, or that was its last try): a new one can be asked for at once. */
+/** Whether a refusal of a code says it works no more (it ran out, was used, or that was its last try). A new one can be asked for once the wait since the last is over. */
 export const saysCodeStopped = (error: unknown) => isHidApiError(error)
   && (error.code === 'CARD_SHARE_CODE_EXPIRED' || (error.code === 'CARD_SHARE_CODE_WRONG' && error.attemptsLeft === 0))
 

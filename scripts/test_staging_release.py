@@ -56,7 +56,7 @@ class ReleaseContractTests(unittest.TestCase):
             with self.assertRaises(ValueError): validate_config(bad)
 
     def test_card_links_switch_is_an_exact_boolean_and_on_in_every_config(self):
-        # Step 8 (hid-system 0118): sending the card by email. Legal approved and the owner switched it on (4 Nov 2026).
+        # Step 8 (hid-system 0182): sending the card by email. Legal approved and the owner switched it on (4 Nov 2026).
         root = pathlib.Path(__file__).parents[1]
         for environment in ('staging', 'production'):
             config = json.loads((root / ('config/' + environment + '.json')).read_text())

@@ -367,7 +367,7 @@ describe('Discussed with the patient', () => {
     submit.focus()
     fireEvent.click(submit)
     const dialog = screen.getByRole('alertdialog')
-    expect(within(dialog).getByText('The patient\'s chat will leave this result out again.')).toBeTruthy()
+    expect(within(dialog).getByText('Without the mark, the patient\'s chat doesn\'t use this result.')).toBeTruthy()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Withdraw the mark' }))
     await waitFor(() => expect(calls.withdraw).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, 'result-1', 2, 'marked_in_error',
       'Marked on the wrong result', expect.stringMatching(UUID)))

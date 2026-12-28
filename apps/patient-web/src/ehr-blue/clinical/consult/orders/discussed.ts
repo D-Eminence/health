@@ -51,7 +51,7 @@ export interface Discussion {
   readonly at: string
   /**
    * Who wrote it: a clinician ('staff', named by membership), or Health ID itself ('system': the owner-signed undo of
-   * 0180, always a withdrawal, which names no member). Its own words (`bySystem`) name a migration, so the screen says
+   * 0180, or two joined records separated again; always a withdrawal, which names no member). Its own words (`bySystem`) name a migration, so the screen says
    * who withdrew the mark in plain words instead.
    */
   readonly actorKind: 'staff' | 'system'
@@ -178,7 +178,7 @@ export const DISCUSSED_WORDS = {
   markFailed: 'The result could not be marked as discussed. Try again.',
   withdraw: 'Withdraw',
   withdrawConfirm: 'Withdraw the mark',
-  withdrawBody: 'The patient\'s chat will leave this result out again.',
+  withdrawBody: 'Without the mark, the patient\'s chat doesn\'t use this result.',
   withdrawFailed: 'The mark could not be withdrawn. Try again.',
   reasonCode: 'Why are you withdrawing it?',
   reasonCodeMissing: 'Choose why you are withdrawing the mark.',

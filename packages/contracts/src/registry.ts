@@ -1415,23 +1415,26 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   // "Discussed with the patient" (hid-system #404, migration 0180, not live; it replaces #177. 404 until served, and the
   // list 503 LAB_SERVICE_UNAVAILABLE before 0180 is applied): a doctor or clinician with write access marks a released
   // sensitive or critical result as discussed, one result version at a time, or withdraws the mark with a reason. Direct
-  // care only (X-Purpose-Of-Use), facility scoped; both commands need an Idempotency-Key.
+  // care only (X-Purpose-Of-Use), facility scoped; both commands need an Idempotency-Key. Each of the three answers also
+  // says fromMergedRecord (true: the result came from a record joined to this one). Nothing reads it yet: it is needed
+  // before joining records is switched on (BACKEND-NEEDS.md).
   proposed(r('lab.resultDiscussions','lab','/api/v1/lab/patients/:patientId/result-discussions',G,false,
     one('GET','lab.result.released.read'),
     'Query cursor (the page before\'s nextCursor) and limit (1 to 100, 50 when omitted). Answers { results: [{ resultId, '
-    + 'resultVersion, test: { codeSystem, code, name }, releasedAt, gate: { sensitive, critical }, finishedVisit, '
+    + 'resultVersion, fromMergedRecord, test: { codeSystem, code, name }, releasedAt, gate: { sensitive, critical }, finishedVisit, '
     + 'discussion: null | { state: discussed | withdrawn, eventNo, at, actorKind: staff | system, byMembershipId, '
     + 'bySystem, reasonCode }, visibleToPatient }], nextCursor }: gated results only, newest first. A page may be short or '
     + 'empty while nextCursor is set: follow it until it is null. A system event (0180\'s owner-signed undo) names no member.')),
   proposed(r('lab.resultDiscussion','lab','/api/v1/lab/patients/:patientId/results/:resultId/discussion',P,false,
     one('POST','lab.result.discuss'),
     'Body { resultVersion }; 201 { resultId, resultVersion, state: discussed, eventNo, discussedAt, visibleToPatient, '
-    + 'replayed }. 403 PERMISSION_DENIED, PATIENT_ACCESS_DENIED; 404 RESULT_NOT_FOUND; 409 RESULT_VERSION_CHANGED, '
+    + 'fromMergedRecord, replayed }. 403 PERMISSION_DENIED, PATIENT_ACCESS_DENIED; 404 RESULT_NOT_FOUND; 409 RESULT_VERSION_CHANGED, '
     + 'RESULT_NOT_RELEASED, RESULT_ENTERED_IN_ERROR, RESULT_DISCUSSION_CHANGED, IDEMPOTENCY_KEY_REUSED.')),
   proposed(r('lab.resultDiscussionWithdrawal','lab','/api/v1/lab/patients/:patientId/results/:resultId/discussion/withdrawal',P,false,
     one('POST','lab.result.discuss'),
     'Body { resultVersion, reasonCode: marked_in_error | not_yet_discussed | wrong_patient | other, reason (8 to 500 '
-    + 'characters) }; 200 { resultId, resultVersion, state: withdrawn, eventNo, withdrawnAt, visibleToPatient, replayed }. '
+    + 'characters) }; 200 { resultId, resultVersion, state: withdrawn, eventNo, withdrawnAt, visibleToPatient, '
+    + 'fromMergedRecord, replayed }. '
     + 'As the mark, and 409 RESULT_NOT_DISCUSSED.')),
   // P4c: lab requests other facilities send to this laboratory (Incoming and Recent), one of them, accept and decline.
   { ...proposed(r('lab.orderRoutes','lab','/api/v1/lab/order-routes',G,false,one('GET','lab.order-route.receive'),RECEIVE_ROUTE)),

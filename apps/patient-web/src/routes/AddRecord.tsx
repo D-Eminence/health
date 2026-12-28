@@ -574,7 +574,7 @@ export function AddRecordDrawer({ open, onClose, onSaved }: { open: boolean; onC
       {notSaved && <Alert intent="warning" size="sm" title={notSaved.title}>{notSaved.message}</Alert>}
       {/* Today's limit says itself that the record is saved, so it isn't said twice. */}
       {locked && !busy && notUploaded > 0 && <Alert intent="warning" size="sm" title="Not everything uploaded">
-        {saved?.replayed ? `${ALREADY_SAVED} ` : overLimit > 0 ? '' : 'Your record was saved. '}{shortWords(notUploaded, overLimit)} {retryable.length > 0 ? 'Try again, or close' : 'Close'} to keep your record without them.</Alert>}
+        {saved?.replayed ? `${ALREADY_SAVED} ` : overLimit > 0 ? '' : 'Your record was saved. '}{shortWords(notUploaded, overLimit)} {retryable.length > 0 ? 'Try again, or close' : 'Close'} to finish without them.</Alert>}
     </form>
   </Drawer>
 }
