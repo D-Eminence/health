@@ -837,6 +837,9 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
   const [unheard, setUnheard] = useState(false)
   // Results this device put, or may have put, at Health ID while this page was open: never taken for someone else's.
   const ours = useRef<readonly OutreachSensitiveTestInput[]>([])
+  // Those of them Health ID is known to have taken: the phone took them off for it. Any other was sent with no answer, and may be there.
+  const landed = useRef<readonly OutreachSensitiveTestInput[]>([])
+  const unanswered = (code: OutreachSensitiveTestCode) => ours.current.filter(row => row.test === code && !landed.current.some(one => one.test === code && sameTestResult(one, row)))
   // What Health ID last said it holds, so an answer from before it is never shown over it.
   const known = useRef<OutreachSensitiveTests | null>(null)
   // Where a save is held while it is sent when none is kept on this device: this page's memory.
@@ -906,6 +909,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       added.current = [...added.current.filter(({ row }) => !gone.some(({ test, result }) => test === row.test && result !== row.result)),
         ...gone.filter(({ test }) => only(test)).map(row => ({ row, on: before.base?.[row.test] ?? null }))]
       ours.current = [...ours.current, ...gone]
+      landed.current = [...landed.current, ...ours.current.filter(row => gone.some(({ test }) => test === row.test))]
       sentHere.current = new Map([...sentHere.current, ...gone.map(row => [row.test, { row, from: before.base?.[row.test] ?? null }] as const)])
       sentCount.current += 1
       // Said to wait for signal until now: sent, whatever becomes of the read after it. One put back, or only added to, is said once that is read.
@@ -1081,7 +1085,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
   const typedHere = SENSITIVE_TEST_CODES.filter(code => {
     const typed = draft.tests[code]
     return typed !== undefined && (!sameTestForm(typed.form, settledForm(code))
-      || (!copyOf(code) && ours.current.some(row => row.test === code && !sameTestForm(typed.form, testFormOf(row)))))
+      || (!copyOf(code) && unanswered(code).some(row => !sameTestForm(typed.form, testFormOf(row)))))
   })
   // A guardian's name counts while its box is there.
   const unsaved = pageOnly || read.kind === 'ready' && ([...draft.edited].some(field => shared[field] !== settledShared[field] && (field !== 'guardianName' || shared.consentMethod === 'guardian')) || typedHere.length > 0)
@@ -1238,8 +1242,10 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     const entered = [...draft.edited].filter(field => shared[field])
     // A tick, a referral or a name on the result Health ID was shown to hold (or on such a follow-up kept here): no result of its own.
     const followUp = new Set<string>(results.filter(({ code, typed, copy }) => draft.tests[code]?.on?.result === typed.result && (!copy || kept?.base?.[code]?.result === copy.result)).map(({ code }) => code))
+    // On a result Health ID was shown to hold: one this phone alone had, or put right after a send with no answer, is this volunteer's own.
+    const adds = new Set<string>(results.filter(({ code, typed, copy }) => followUp.has(code) && (copy || draft.tests[code]?.seen?.result === typed.result) && !unanswered(code).some(row => row.result !== typed.result)).map(({ code }) => code))
     const went: ReadonlySet<SharedField> = new Set([...used, ...names.used])
-    return { tests: [...tests, ...names.rows], went, nameOnly: new Set<string>(names.rows.map(({ test }) => test)), followUp, errors, back, same, again, unused: entered.length > 0 && !entered.some(field => went.has(field)) }
+    return { tests: [...tests, ...names.rows], went, nameOnly: new Set<string>(names.rows.map(({ test }) => test)), followUp, adds, errors, back, same, again, unused: entered.length > 0 && !entered.some(field => went.has(field)) }
   }
   /** One result as typed, with what it is a follow-up of: the very result on screen when it was first touched, and no other. */
   function typedResult(code: OutreachSensitiveTestCode, { form: typed, on, seen, from }: Typed, copy: OutreachSensitiveTestInput | undefined): TypedResult {
@@ -1259,7 +1265,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     setFormError('')
     setNotice(null)
     setConflict(false)
-    const { tests: body, nameOnly, followUp, errors, back, same, again, unused, went: used } = changesHere()
+    const { tests: body, nameOnly, followUp, adds, errors, back, same, again, unused, went: used } = changesHere()
     const first = fieldOrder(shown).find(field => errors[field])
     if (first) {
       const here = document.activeElement?.id === id(first)
@@ -1298,7 +1304,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       // Typed on the very version Health ID was last read to hold: sent on it at once. Anything else is read and judged first.
       const current = !read.offline && seen.length === body.length && seen.every(([test, row]) => sameTestResult(row, heldRow(saved, test)))
       const change: SensitiveSave = {
-        accountId: accountId ?? '', membershipId, facilityId, target, tests: body, nameOnly, followUp, base: seen.length ? Object.fromEntries(seen) as SensitiveChange['base'] : null,
+        accountId: accountId ?? '', membershipId, facilityId, target, tests: body, nameOnly, followUp, adds, base: seen.length ? Object.fromEntries(seen) as SensitiveChange['base'] : null,
         copies: Object.fromEntries([...concerned].flatMap(code => { const copy = copyOf(code as OutreachSensitiveTestCode) ?? draft.tests[code as OutreachSensitiveTestCode]?.seen; return copy ? [[code, copy] as const] : [] })),
         baseVersion: current ? saved?.version ?? null : 'unknown', back, again: new Set(again), own: ours.current.filter(row => concerned.has(row.test)), ours: ours.current,
         // Health ID wasn't available when this was opened: asked again. With no signal, the phone sends it once there is.
@@ -1362,6 +1368,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     // Health ID answered: whatever was sent before is settled there. Until then it may still hold any of it.
     const answered = new Set<string>([...(outcome.kind === 'sent' ? [...body, ...back].map(({ test }) => test) : []), ...recalled.filter(({ at }) => at !== 'unknown').map(({ test }) => test)])
     ours.current = [...[...ours.current, ...mine, ...(left ? ownRows(left) : [])].filter(row => !answered.has(row.test)), ...body.filter(({ test }) => old.includes(test))]
+    landed.current = landed.current.filter(({ test }) => ![...body, ...back].some(row => row.test === test))
     // Said and shown below, or gone with what was saved over them.
     added.current = added.current.filter(({ row }) => !answered.has(row.test))
     if (keeps && phone) holdOwn(left)

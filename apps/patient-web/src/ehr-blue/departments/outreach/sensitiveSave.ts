@@ -25,10 +25,15 @@ export interface SensitiveSave extends Omit<SensitiveChange, 'entryId' | 'sendin
   /** Whether to send it now: not with no signal when the page was opened, nor for a registration still on this device. */
   readonly send: boolean
   /**
-   * Those of `tests` that are a follow-up of the result on screen (a tick, a referral), no result typed: like a name alone,
-   * never sent over someone else's different one, nor kept once there is one.
+   * Those of `tests` that are a follow-up of the result on screen (a tick, a referral), no result typed: never sent over
+   * someone else's different one.
    */
   readonly followUp?: ReadonlySet<string>
+  /**
+   * Those of `followUp` on a result Health ID was shown to hold, with nothing of this page's own unanswered there: like a
+   * name alone, nothing of them is kept once someone else has recorded another. Any other is stopped, to be checked.
+   */
+  readonly adds?: ReadonlySet<string>
   /** What the page shows as held at Health ID (undefined: nothing was read): anything else there is someone else's save. */
   readonly known: OutreachSensitiveTests | null | undefined
   /** Everything this device put, or may have put, at Health ID while the page was open: never someone else's save. */
@@ -81,7 +86,7 @@ const CLAIM_TRIES = 24
 const CLAIM_WAIT_MS = 125
 
 /** Saves, sends and answers what it came to. Throws only when it can't be written at all: nothing was then changed or sent. */
-export async function saveSensitive(store: SensitiveStore, { send, known, ours = [], here = false, followUp: added, ...change }: SensitiveSave): Promise<SensitiveSaved> {
+export async function saveSensitive(store: SensitiveStore, { send, known, ours = [], here = false, followUp: added, adds, ...change }: SensitiveSave): Promise<SensitiveSaved> {
   // What is kept now; as last known (`last`) where it can't be read just now, never said to be gone.
   const kept = async (last: PendingSensitiveTests | null) => {
     const now = await sensitiveKeptIn(store, change.accountId, change.facilityId, change.target)
@@ -100,7 +105,8 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
     release = await claim(entryId)
   }
   try {
-    const nameOnly = followUp ? new Set([...(change.nameOnly ?? []), ...followUp]) : change.nameOnly
+    const only = followUp && [...followUp].filter(code => here || adds?.has(code))
+    const nameOnly = only?.length ? new Set([...(change.nameOnly ?? []), ...only]) : change.nameOnly
     const { entry, before, taken, recalled, own, newer } = await changeSensitive(store, {
       ...change, ...(nameOnly ? { nameOnly } : {}), entryId, sending: release === null, only: here, own: [...(change.own ?? []), ...sending],
     })

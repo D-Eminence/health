@@ -481,8 +481,8 @@ export async function changeSensitive(store: SensitiveStore, change: SensitiveCh
     const again = before && !change.sending && !made && sameBody(toSend(before), toSend(draft)) && [...undo].sort().join() === [...(before.undo ?? [])].sort().join()
     const previous = before && !again ? sentBefore(before) : before?.previous
     const over = (before?.over ?? []).filter(code => kept.has(code) && (again || !said.has(code)))
-    // One whose result is still to be sent from here is that result, whatever is corrected in it.
-    const nameOnly = tests.map(({ test }) => test).filter(code => (said.has(code) && !again ? change.nameOnly?.has(code) && !before?.tests.some(({ test }) => test === code && !before.nameOnly?.includes(test)) : before?.nameOnly?.includes(code)))
+    // One whose result is still to be sent from here is that result, whatever is corrected in it; so is one chosen now, though it says the same.
+    const nameOnly = tests.map(({ test }) => test).filter(code => (said.has(code) && (!again || !change.nameOnly?.has(code)) ? change.nameOnly?.has(code) && !before?.tests.some(({ test }) => test === code && !before.nameOnly?.includes(test)) : before?.nameOnly?.includes(code)))
     const membershipId = change.membershipId ?? before?.membershipId
     const sentAs = before?.sentAs?.filter(({ row }) => kept.has(row.test)) ?? []
     const straight = again ? before.straight : typeof draft.baseVersion === 'number' ? { key: draft.idempotencyKey, version: draft.baseVersion } : undefined
@@ -645,14 +645,14 @@ export async function attachSensitive(store: SensitiveStore, registration: { rea
         continue
       }
       const [newer, older] = entry.keptAt > onCase.keptAt ? [entry, onCase] : [onCase, entry]
-      // The newer save's, but for a name typed alone: a result typed is never lost to it.
+      // The newer save's, but for what was only added to a result: a result typed is never lost to it, and has it too where it is the same one.
       const adds = (one: PendingSensitiveTests, code: string) => Boolean(one.nameOnly?.some(test => test === code))
       const codes = new Set<string>(newer.tests.map(({ test }) => test).filter(code => !adds(newer, code) || adds(older, code) || !older.tests.some(({ test }) => test === code)))
       const olds = new Set<string>(older.tests.map(({ test }) => test).filter(code => !codes.has(code)))
       const both = <T,>(of: (one: PendingSensitiveTests) => Readonly<Partial<Record<string, T>>> | null | undefined) => Object.fromEntries([[older, olds], [newer, codes]].flatMap(([one, its]) =>
         Object.entries(of(one as PendingSensitiveTests) ?? {}).filter(([code]) => (its as ReadonlySet<string>).has(code)))) as Record<string, T>
       const nameOnly = [...olds].filter(code => adds(older, code)).concat([...codes].filter(code => adds(newer, code))) as OutreachSensitiveTestCode[]
-      const { nameOnly: _names, ...joined } = rebodied({ ...onCase, base: both(one => one.base) }, [...older.tests.filter(({ test }) => olds.has(test)), ...newer.tests.filter(({ test }) => codes.has(test))], both(stopsOf))
+      const { nameOnly: _names, ...joined } = rebodied({ ...onCase, base: both(one => one.base) }, [...older.tests.filter(({ test }) => olds.has(test)).map(row => { const more = newer.tests.find(({ test }) => test === row.test); return (more && withTheirs(row, more, null)) ?? row }), ...newer.tests.filter(({ test }) => codes.has(test))], both(stopsOf))
       onCase = {
         ...joined, ...(nameOnly.length ? { nameOnly } : {}),
         keptAt: newer.keptAt, savedAt: onCase.savedAt > entry.savedAt ? onCase.savedAt : entry.savedAt, since: both(sinceOf),
