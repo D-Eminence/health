@@ -92,13 +92,16 @@ export const unsavedHealthChecks = { current: false }
 /** The same, for its Sensitive tests section (SensitiveTests.tsx), whose typing is never kept for a reload. */
 export const unsavedSensitiveTests = { current: false }
 
+/** Whether test results are typed and not saved on screen now: signing out loses them, so its question asks first. */
+export const unsavedTestResults = (): boolean => unsavedSensitiveTests.current
+
 /**
  * Whether the account has health checks typed and not saved in this tab: on screen now, or kept for a reload on any
  * registration (HealthChecks.tsx keeps them as `health-checks:{account}:{facility}:{registration}`). Signing out deletes
  * what this tab keeps (forgetOutreachTab), so the sign-out question asks first while this is true. Never throws.
  */
 export function unsavedHealthChecksFor(accountId: string): boolean {
-  if (unsavedHealthChecks.current || unsavedSensitiveTests.current) return true
+  if (unsavedHealthChecks.current) return true
   try {
     const store = tabStore()
     if (!store) return false

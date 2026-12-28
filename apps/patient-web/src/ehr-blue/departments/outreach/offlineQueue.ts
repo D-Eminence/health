@@ -11,7 +11,7 @@ import { claimStorageLock, clearedFor, CLOCK_SLACK_MS, clockRight, clockWasBehin
 import { openDatabase, request } from './offlineDb'
 import { caseMadeFor, forgetSentRegistrations, noteRegistrationSent } from './sentRegistrations'
 import {
-  attachSensitive, deliverSensitive, listSensitiveOrNone, onSensitiveChange, outreachSensitiveStore, purgeSensitive, refuseSensitive, removeSensitiveEntriesFor,
+  attachSensitive, clearLanded, deliverSensitive, listSensitiveOrNone, onSensitiveChange, outreachSensitiveStore, purgeSensitive, refuseSensitive, removeSensitiveEntriesFor,
   sensitiveChanged, sensitiveFailed, sensitiveSweepStore, settleSensitiveRegistrations, SENSITIVE_INVALID, stopOf, typedAt, type PendingSensitiveTests, type SensitiveOutcome, type SensitiveStore,
 } from './sensitiveQueue'
 
@@ -1295,6 +1295,7 @@ async function stoppedSince(sensitive: SensitiveStore, before: PendingSensitiveT
 /** Sends the sensitive results that wait for registrations Health ID holds, oldest first, by the round's rules. */
 async function sendQueuedSensitive(sensitive: SensitiveStore, mine: Mine, round: Round): Promise<void> {
   const { tried } = round
+  await clearLanded(sensitive)
   const waiting = (await listSensitiveOrNone(sensitive)).filter(entry => mine(entry) && entry.state === 'waiting' && 'caseId' in entry.target)
     .sort((a, b) => (tried.get(sensitiveLock(a.entryId)) ?? 0) - (tried.get(sensitiveLock(b.entryId)) ?? 0) || a.savedAt.localeCompare(b.savedAt))
   for (const [index, entry] of waiting.entries()) {

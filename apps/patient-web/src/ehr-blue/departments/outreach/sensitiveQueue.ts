@@ -207,14 +207,37 @@ function judgedApart(entry: PendingSensitiveTests): PendingSensitiveTests {
   return { ...rest, state: 'waiting', baseVersion: 'unknown' }
 }
 
+/**
+ * What is left (its stopped tests, or nothing) of an entry Health ID holds, where this phone's storage couldn't write that:
+ * by the key it was sent with. This page never takes it for waiting, and the next write that works puts it right. Opened
+ * again before then, the page sends it once more under the same key, which saves nothing twice.
+ */
+const landed = new Map<string, PendingSensitiveTests | null>()
+const asLeft = (all: readonly PendingSensitiveTests[]): PendingSensitiveTests[] => all.flatMap(entry => {
+  const left = landed.get(entry.idempotencyKey)
+  return left === undefined ? [judgedApart(entry)] : left ? [left] : []
+})
+const landedIn = (all: readonly PendingSensitiveTests[]) => all.filter(entry => landed.has(entry.idempotencyKey))
+/** Takes off this phone what its storage couldn't before. Never throws: it stays until a write works. */
+export async function clearLanded(store: SensitiveStore): Promise<void> {
+  if (landed.size) await store.change(() => ({ result: undefined })).catch(() => undefined)
+}
+
 /** Kept in memory: for a browser without IndexedDB, for a save on the hospital EHR's site while its page is open, and for tests. */
 export function memorySensitiveStore(): SensitiveStore {
   const entries = new Map<string, PendingSensitiveTests>()
   return {
     durable: false,
-    list: async () => [...entries.values()].map(judgedApart),
+    list: async () => asLeft([...entries.values()]),
     change: async update => {
-      const outcome = update([...entries.values()].map(judgedApart))
+      const all = [...entries.values()]
+      const outcome = update(asLeft(all))
+      for (const { entryId, idempotencyKey } of landedIn(all)) {
+        const left = landed.get(idempotencyKey)
+        if (left) entries.set(entryId, left)
+        else entries.delete(entryId)
+        landed.delete(idempotencyKey)
+      }
       for (const entry of outcome.put ?? []) entries.set(entry.entryId, entry)
       for (const id of outcome.remove ?? []) entries.delete(id)
       return outcome.result
@@ -235,15 +258,22 @@ export async function indexedDbSensitiveStore(factory: IDBFactory | undefined = 
   }
   return {
     durable: true,
-    list: async () => (await request(() => database.transaction(SENSITIVE_STORE, 'readonly').objectStore(SENSITIVE_STORE).getAll() as IDBRequest<PendingSensitiveTests[]>)).map(judgedApart),
+    list: async () => asLeft(await request(() => database.transaction(SENSITIVE_STORE, 'readonly').objectStore(SENSITIVE_STORE).getAll() as IDBRequest<PendingSensitiveTests[]>)),
     change: update => new Promise((resolve, reject) => {
       const transaction = database.transaction(SENSITIVE_STORE, 'readwrite')
       const store = transaction.objectStore(SENSITIVE_STORE)
       let result: unknown
+      let tidied: PendingSensitiveTests[] = []
       const all = store.getAll() as IDBRequest<PendingSensitiveTests[]>
       all.onsuccess = () => {
         try {
-          const outcome = update(all.result.map(judgedApart))
+          const outcome = update(asLeft(all.result))
+          tidied = landedIn(all.result)
+          for (const { entryId, idempotencyKey } of tidied) {
+            const left = landed.get(idempotencyKey)
+            if (left) store.put(left)
+            else store.delete(entryId)
+          }
           for (const entry of outcome.put ?? []) store.put(entry)
           for (const id of outcome.remove ?? []) store.delete(id)
           result = outcome.result
@@ -252,7 +282,10 @@ export async function indexedDbSensitiveStore(factory: IDBFactory | undefined = 
           reject(caught)
         }
       }
-      transaction.oncomplete = () => resolve(result as never)
+      transaction.oncomplete = () => {
+        for (const { idempotencyKey } of tidied) landed.delete(idempotencyKey)
+        resolve(result as never)
+      }
       transaction.onerror = () => reject(transaction.error ?? new Error('IndexedDB request failed'))
       transaction.onabort = () => reject(transaction.error ?? new Error('IndexedDB transaction aborted'))
     }),
@@ -896,19 +929,31 @@ async function readHeld(facilityId: string, caseId: string): Promise<OutreachSen
   return (await staffApi.outreachSensitiveTests(facilityId, caseId))?.sensitiveTests ?? null
 }
 
+/** What is left of an entry once it was sent: its stopped tests, which weren't. */
+function leftOf(entry: PendingSensitiveTests): PendingSensitiveTests | null {
+  const left = entry.tests.filter(({ test }) => stopOf(entry, test))
+  if (left.length === 0) return null
+  const { previous: _previous, own = [], ...rest } = entry
+  return rebodied({ ...rest, own: own.filter(row => left.some(({ test }) => test === row.test)), attempted: false }, left, stopsOf(entry))
+}
+
 /**
  * Sent: taken off this device, but only while it still holds what was sent (saved again meanwhile, the newer stays, and is
- * judged before it is sent). A stopped test wasn't sent: it stays.
+ * judged before it is sent). A stopped test wasn't sent: it stays. Never throws: it was sent, whatever this phone's storage
+ * does, so where that fails twice it is taken off with the next write that works (`landed`).
  */
-function settle(store: SensitiveStore, entry: PendingSensitiveTests): Promise<void> {
-  return store.change(all => {
+async function settle(store: SensitiveStore, entry: PendingSensitiveTests): Promise<void> {
+  const work = () => store.change(all => {
     const now = all.find(other => other.entryId === entry.entryId)
     if (!now || now.idempotencyKey !== entry.idempotencyKey) return { result: undefined }
-    const left = now.tests.filter(({ test }) => stopOf(now, test))
     noteWent(now, toSend(now).map(({ test }) => test))
-    if (left.length === 0) return { remove: [now.entryId], result: undefined }
-    const { previous: _previous, own = [], ...rest } = now
-    return { put: [rebodied({ ...rest, own: own.filter(row => left.some(({ test }) => test === row.test)), attempted: false }, left, stopsOf(now))], result: undefined }
+    const left = leftOf(now)
+    return left ? { put: [left], result: undefined } : { remove: [now.entryId], result: undefined }
+  })
+  await work().catch(work).catch(() => {
+    noteWent(entry, toSend(entry).map(({ test }) => test))
+    landed.set(entry.idempotencyKey, leftOf(entry))
+    sensitiveFailed('OUTREACH_SENSITIVE_REMOVE_FAILED')
   })
 }
 
@@ -991,11 +1036,21 @@ export async function deliverSensitive(store: SensitiveStore, entry: PendingSens
     const same = !clashed && !freed && tests.length === now.tests.length && tests.every((test, index) => test === now.tests[index])
     const going = next !== null && toSend(next).length > 0
     const done = [...over]
+    // Health ID holds them all.
+    if (next === null) {
+      const off = () => write(() => null)
+      const there = await off().catch(off).catch(() => {
+        landed.set(now.idempotencyKey, null)
+        sensitiveFailed('OUTREACH_SENSITIVE_REMOVE_FAILED')
+        return true
+      })
+      return there ? sent(held, done) : { kind: 'waiting' }
+    }
     // The same results as before keep their key: sent already with no answer, they are saved once.
     if (!await write(({ over: _over, ...current }) => (same ? { ...current, baseVersion: 'unknown', ...(over.size ? { over: [...over] } : {}) } : next))) return { kind: 'waiting' }
     if (clashed) sensitiveChanged()
     if (going) return true
-    return clashed || (next !== null && toSend(entry).length === 0) ? { kind: 'clash' } : sent(held, done)
+    return clashed || toSend(entry).length === 0 ? { kind: 'clash' } : sent(held, done)
   }
   /** Sends what is still to be sent on this version, without any test Health ID refuses by name. */
   const sendOn = async (on: number | null, fresh: boolean): Promise<SensitiveOutcome> => {

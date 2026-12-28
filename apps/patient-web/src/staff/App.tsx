@@ -38,7 +38,7 @@ import {
   removeOutreachQueueEntries, sendWaitingOutreachEntriesFor, sweepOutreachQueue, type PendingHealthChecks, type PendingRegistration,
 } from '../ehr-blue/departments/outreach/offlineQueue'
 import { removeSensitiveEntriesFor, sensitiveEntriesLeftFor, type PendingSensitiveTests } from '../ehr-blue/departments/outreach/sensitiveQueue'
-import { dropExpiredClaimCodes, forgetOutreachTab, halfTypedRegistrationFor, rememberTabFacility, tabFacilityToRestore, unsavedHealthChecksFor } from '../ehr-blue/departments/outreach/tabMemory'
+import { dropExpiredClaimCodes, forgetOutreachTab, halfTypedRegistrationFor, rememberTabFacility, tabFacilityToRestore, unsavedHealthChecksFor, unsavedTestResults } from '../ehr-blue/departments/outreach/tabMemory'
 import { NoSignalBanner } from '../ehr-blue/departments/outreach/noSignal'
 import {
   clearOutreachSnapshot, clearOutreachSnapshotUnlessFor, forgetOfflineSignOut, OFFLINE_SIGN_OUT_KEY, offlineSignOutPending, offlineStartFacilityIds,
@@ -71,7 +71,7 @@ type SessionState =
   | { status: 'error'; session: null; error: string; signedOutHere?: true }
   | { status: 'signed-out'; session: null; reason?: StaffSessionEndReason }
   /** The server stopped accepting the session while it was in use (expired, revoked or ended elsewhere). */
-  | { status: 'ended'; session: null; reason?: StaffSessionEndReason }
+  | { status: 'ended'; session: null; reason?: StaffSessionEndReason; accountId: string }
   /**
    * `facilityLost`: a refresh or check found the facility this tab worked at gone
    * from the actor's facilities; the session is the one it read, and the facility
@@ -172,6 +172,8 @@ export interface SignOutQuestion {
   /** The same, whose results aren't sent by themselves: someone else recorded another result, or Health ID refused them. */
   sensitiveNeedChecking?: number
   healthChecks: boolean
+  /** Test results typed on screen, not saved yet. */
+  testResults: boolean
   /** A New registration half typed in this tab, not saved yet. */
   typing: boolean
   sending: boolean
@@ -442,7 +444,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
         away.current = null
         // A patient's paper left open in its own PDF tab goes with the session.
         closePrintTabs()
-        setState({ status: 'ended', session: null, reason: staffSessionEndReason(sentIn) })
+        setState({ status: 'ended', session: null, reason: staffSessionEndReason(sentIn), accountId: actor.id })
         setLock(null)
         announceStaffSessionChange()
       } else if (answer === 'offline' || (outreach && answer === 'unknown')) {
@@ -766,6 +768,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
       ...(sensitive.length ? { sensitiveWaiting: sensitive.filter(entry => sensitiveSendable(entry, left)).length,
         sensitiveNeedChecking: sensitive.filter(entry => !sensitiveSendable(entry, left)).length } : {}),
       healthChecks: unsavedHealthChecksFor(accountId),
+      testResults: unsavedTestResults(),
       typing: halfTypedRegistrationFor(accountId),
       ...(noSignal ? { noSignal } : {}),
     })
@@ -774,7 +777,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     let checks = await checksEntriesLeftFor(accountId)
     let sensitive = await sensitiveEntriesLeftFor(accountId)
     let asked = question(left, checks, sensitive)
-    const nothing = () => left.length === 0 && checks.length === 0 && sensitive.length === 0 && !asked.healthChecks && !asked.typing
+    const nothing = () => left.length === 0 && checks.length === 0 && sensitive.length === 0 && !asked.healthChecks && !asked.testResults && !asked.typing
     if (nothing()) return { registrations: [], checks: [], sensitive: [] }
     let stillWaiting = false
     let sent = 0
@@ -886,19 +889,33 @@ export function StaffProvider({ children }: { children: ReactNode }) {
  * patient information they held. The wording is fixed: it carries no server
  * detail. The backend gives staff clients no reason to name, except for a
  * sign-in made without an authenticator, which is said. It is announced once,
- * as focus moves to its heading; it is not also a live region.
+ * as focus moves to its heading; it is not also a live region. What Outreach
+ * keeps on this phone is said apart, once it is read (28 Dec 2026): what was
+ * cleared is only what the page showed, and a volunteer took it for a loss.
  */
-function SessionEnded({ reason }: { reason?: StaffSessionEndReason }) {
+function SessionEnded({ reason, accountId }: { reason?: StaffSessionEndReason; accountId: string }) {
   const location = useLocation()
   const signIn = staffSignInPath(location.pathname)
   const href = useHref(signIn)
   const follow = useLinkClickHandler(signIn)
   const heading = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => { heading.current?.focus() }, [])
+  // What Outreach still keeps on this phone for the account whose session ended, to be sent once it signs in again: never who or what.
+  const [unsent, setUnsent] = useState('')
+  useEffect(() => {
+    let open = true
+    void Promise.all([outreachEntriesLeftFor(accountId), checksEntriesLeftFor(accountId), sensitiveEntriesLeftFor(accountId)]).then(([left, checks, sensitive]) => {
+      const kept = [left.some(entry => entry.state === 'waiting') ? 'registrations' : '',
+        checks.some(entry => checksSendable(entry, left)) || sensitive.some(entry => sensitiveSendable(entry, left)) ? 'results' : ''].filter(Boolean).join(' and ')
+      if (open && kept) setUnsent(`${kept[0]!.toUpperCase()}${kept.slice(1)} saved on this phone aren’t sent yet. Sign in with the same account to send them.`)
+    })
+    return () => { open = false }
+  }, [accountId])
   return <main className="staff-centered"><BrandLogo className="staff-state-logo" />
     <section className="staff-session-ended" aria-labelledby="staff-session-ended-title">
       <h1 id="staff-session-ended-title" ref={heading} tabIndex={-1}>Your session has ended</h1>
       <p>For your security, the provider workspace was closed and the patient information it showed was cleared. {reason === 'mfa-required' ? STAFF_MFA_NOTICE : 'Sign in again to continue.'}</p>
+      <p role="status" className="staff-session-unsent">{unsent}</p>
       <ButtonLink href={href} onClick={follow}>Sign in again</ButtonLink>
     </section>
   </main>
@@ -978,7 +995,7 @@ function removeSensitiveListed(accountId: string, entryIds: readonly string[]): 
 function SignOutPrompt({ question }: { question: SignOutQuestion }) {
   const { answerSignOut } = useStaff()
   const prompt = useRef<HTMLElement>(null)
-  const { waiting, refused, healthChecksWaiting, healthChecksNeedChecking, healthChecks, typing, sending, stillWaiting, sent, noSignal } = question
+  const { waiting, refused, healthChecksWaiting, healthChecksNeedChecking, healthChecks, testResults, typing, sending, stillWaiting, sent, noSignal } = question
   const sensitiveWaiting = question.sensitiveWaiting ?? 0
   const sensitiveNeedChecking = question.sensitiveNeedChecking ?? 0
   const startsOnSend = useRef((waiting > 0 || healthChecksWaiting > 0 || sensitiveWaiting > 0) && !noSignal)
@@ -1009,11 +1026,12 @@ function SignOutPrompt({ question }: { question: SignOutQuestion }) {
   const registrationsLost = waiting + refused.length
   const checksLost = healthChecksWaiting + healthChecksNeedChecking.length
   const sensitiveLost = sensitiveWaiting + sensitiveNeedChecking
+  const unsaved = [healthChecks ? 'health checks' : '', testResults ? 'test results' : ''].filter(Boolean).join(' and ')
   const lost = [registrationsLost > 0 ? `${registrationsLost} ${registrationsLost === 1 ? 'registration' : 'registrations'}` : '',
     checksLost > 0 ? `health checks for ${people(checksLost)}` : '',
     sensitiveLost > 0 ? `sensitive results for ${people(sensitiveLost)}` : '',
     typing ? (registrationsLost > 0 ? 'the one you were typing' : 'the registration you were typing') : '',
-    healthChecks ? 'your unsaved health checks' : ''].filter(Boolean)
+    unsaved ? `your unsaved ${unsaved}` : ''].filter(Boolean)
   const listed = lost.length > 1 ? `${lost.slice(0, -1).join(', ')} and ${lost.at(-1)}` : lost[0]
   const deleteLabel = `Sign out and delete ${listed ?? 'them'}`
   return <div className="staff-sign-out-prompt-backdrop">
@@ -1034,7 +1052,7 @@ function SignOutPrompt({ question }: { question: SignOutQuestion }) {
         {sensitiveWaiting > 0 && <p>{sensitiveText}</p>}
         {sensitiveNeedChecking > 0 && <p>{sensitiveNotSent}</p>}
         {typing && <p>You were typing a registration that isn’t saved. It will be deleted when you sign out. Stay signed in to finish it first.</p>}
-        {healthChecks && <p>You have health checks that aren’t saved. They will be deleted when you sign out. Stay signed in to save them first.</p>}
+        {unsaved && <p>You have {unsaved} that aren’t saved. They will be deleted when you sign out. Stay signed in to save them first.</p>}
         {noSignal && (waiting > 0 || healthChecksWaiting > 0 || sensitiveWaiting > 0) && <p>Stay signed in to send them once there is signal.</p>}
       </div>
       {sent > 0 && !sending && <p role="status">{stillWaiting ? 'Could not send everything yet. Stay signed in, and it will be tried again.' : 'Nothing is waiting to be sent now.'}</p>}
@@ -1058,7 +1076,7 @@ function Gate({ children }: { children: ReactNode }) {
   const handingBack = useRef<OutreachSnapshot | null>(null)
   // The session check reads the page shown as it asks (outreachWorkspaceShown).
   useLayoutEffect(() => { shownPathname = pathname }, [pathname])
-  if (state.status === 'ended') return <SessionEnded reason={state.reason} />
+  if (state.status === 'ended') return <SessionEnded reason={state.reason} accountId={state.accountId} />
   // Outreach with no signal: its own page, from the last session's facts, until Health ID answers again. On the hospital
   // EHR's site it goes back online on its Outreach page when this account kept something on the device there (what was
   // kept is sent from that page, once the session is read again); otherwise on the page that was opened.

@@ -15,7 +15,7 @@ import {
   memorySensitiveStore, sensitiveChanged, setOutreachSensitiveStore, type PendingSensitiveTests, type SensitiveStore,
 } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { SENSITIVE_TEST_OFF } from '../../../../ehr-blue/departments/outreach/screening'
-import { forgetOutreachTab, unsavedHealthChecksFor } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { forgetOutreachTab, unsavedTestResults } from '../../../../ehr-blue/departments/outreach/tabMemory'
 
 /*
  * Saving sensitive results while other people save for the same person, the signal comes and goes, and the phone sends
@@ -1114,13 +1114,13 @@ describe('what is typed and not saved yet', () => {
     choose(HIV, 'reactive')
     expect(leaveHealthChecks()).toBe(false)
     expect(ask).toHaveBeenCalledWith('You have results that aren’t saved. Leave anyway?')
-    expect(unsavedHealthChecksFor(ACCOUNT)).toBe(true)
+    expect(unsavedTestResults()).toBe(true)
     const closing = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(closing)
     expect(closing.defaultPrevented).toBe(true)
     await save()
     expect(leaveHealthChecks()).toBe(true)
-    expect(unsavedHealthChecksFor(ACCOUNT)).toBe(false)
+    expect(unsavedTestResults()).toBe(false)
     write(TESTED, 'Tester A')
     expect(leaveHealthChecks()).toBe(false)
     page.unmount()
@@ -1652,4 +1652,52 @@ it('someone else’s result that has become this same one by the time this is sa
   await waitFor(() => expect(says(sensitiveSavedOverText([]))).toBe(true))
   expect(says('yours replaced theirs')).toBe(false)
   expect(health.row('hiv')).toMatchObject({ result: 'invalid', testerName: 'Tester A' })
+})
+
+describe('when this phone’s storage fails just as a result that was sent is taken off it', () => {
+  /** Writes fail once Health ID has the result: the next `times` of them. */
+  function removalFails(times: number) {
+    const change = store.change.bind(store)
+    let left = times
+    const spy = vi.spyOn(store, 'change').mockImplementation(update => {
+      if (health.row('hiv') && left > 0) { left -= 1; return Promise.reject(new Error('storage')) }
+      return change(update)
+    })
+    return () => { left = 0; spy.mockRestore() }
+  }
+
+  it.each([1, 2, 50])('saved on the page, it is said to be saved, and it comes off at the next try, saved once (%i writes fail)', async (times) => {
+    await open()
+    const works = removalFails(times)
+    choose(HIV, 'reactive')
+    await save()
+    expect(says(SENSITIVE_SAVED)).toBe(true)
+    expect(says(SENSITIVE_WAITING)).toBe(false)
+    expect(says(SENSITIVE_KEPT)).toBe(false)
+    expect(box(HIV).value).toBe('reactive')
+    works()
+    await phoneSends()
+    expect(await kept()).toEqual([])
+    expect(health.row('hiv')).toMatchObject({ result: 'reactive', version: 1 })
+    expect(says('Someone else')).toBe(false)
+  })
+
+  it.each([1, 2, 50])('sent by the phone, it is said to be sent, and it comes off at the next try, saved once (%i writes fail)', async (times) => {
+    health.signal = false
+    await open()
+    choose(HIV, 'reactive')
+    await save()
+    expect(says(SENSITIVE_KEPT)).toBe(true)
+    const works = removalFails(times)
+    health.signal = true
+    await phoneSends()
+    await waitFor(() => expect(says(SENSITIVE_SENT)).toBe(true))
+    expect(says(SENSITIVE_KEPT)).toBe(false)
+    works()
+    await phoneSends()
+    expect(await kept()).toEqual([])
+    expect(health.row('hiv')).toMatchObject({ result: 'reactive', version: 1 })
+    expect(box(HIV).value).toBe('reactive')
+    expect(says('Someone else')).toBe(false)
+  })
 })

@@ -239,11 +239,12 @@ describe('when this phone’s storage fails for a moment', () => {
     vi.spyOn(store, 'change').mockImplementation(update => { writes += 1; return writes === which ? Promise.reject(FAILED) : change(update) })
   }
 
-  it.each([1, 2])('a result past its 14 days is cleared only once Health ID has answered about it (write %s fails)', async (which) => {
+  // The first write is before it is sent; the second takes it off the phone once it was, and is tried again at once.
+  it.each([[1, ['e-1 hiv reactive']], [2, []]] as const)('a result past its 14 days is cleared only once Health ID has answered about it (write %s fails)', async (which, after) => {
     await keep(entry(1, [test('hiv', { result: 'reactive' })], { savedAt: LONG_AGO(), keptAt: LONG_AGO() }))
     writeFails(which)
     await act(async () => { await sweepOutreachQueue(ACCOUNT) })
-    expect(await kept()).toEqual(['e-1 hiv reactive'])
+    expect(await kept()).toEqual(after)
     expect(clearedFor(ACCOUNT)).toBeNull()
     await act(async () => { await sweepOutreachQueue(ACCOUNT) })
     expect(await kept()).toEqual([])
