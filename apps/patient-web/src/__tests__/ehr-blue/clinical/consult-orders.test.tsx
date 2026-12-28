@@ -4725,8 +4725,44 @@ describe('an order from a visit marked entered in error', () => {
     await waitFor(() => expect(alert.textContent).toBe(IN_ERROR))
     await act(async () => {})
     expect(screen.getAllByRole('alert')).toHaveLength(1)
-    // Nothing on the page asks for the send that can't be made, or says that it may have gone.
+    // Nothing on the page asks for the send that can't be made, or offers it, or says that it may have gone.
     expect(document.body.textContent).not.toMatch(/Press Send to Lab|may have been saved|Nothing new can be added/)
+    expect(screen.queryAllByRole('button', { name: /^(Send to|Activate|Resume)/ })).toEqual([])
+  })
+
+  it('says it in place of what an earlier send left open, and no longer asks to send again', async () => {
+    staff.permissions = [...READ_WRITE, 'lab.work-item.accept']
+    setLists([], [uncopied()])
+    api.sendLabRequestToLab.mockRejectedValueOnce(new HidApiError(502, 'Bad gateway', { code: 'LAB_HANDOFF_UNCONFIRMED' })).mockRejectedValueOnce(refusal())
+    await openOrder('laboratory', LAB)
+    fireEvent.click(screen.getByRole('button', { name: 'Send to Lab' }))
+    api.records.mockRejectedValue(UNAVAILABLE())
+    for (let press = 0; press < 2; press += 1) await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Send to Lab' })[1]!) })
+    expect((await screen.findByRole('alert')).textContent).toBe(IN_ERROR)
+    expect(document.body.textContent).not.toMatch(/send again|send it again|use Send to Lab/i)
+    expect(screen.queryByRole('button', { name: 'Send to Lab' })).toBeNull()
+  })
+
+  it('still says why nothing can be sent once something else has changed there', async () => {
+    staff.permissions = [...READ_WRITE, 'pharmacy.work-item.accept']
+    setLists([prescription({ status: 'active', rowVersion: 3 })], [])
+    api.acceptPrescription.mockRejectedValue(refusal())
+    await openOrder('pharmacy', RX)
+    fireEvent.click(screen.getByRole('button', { name: 'Send to Pharmacy' }))
+    change('Reason', 'Patient collecting today')
+    submitWith('Reason')
+    expect((await screen.findByRole('alert')).textContent).toBe(IN_ERROR)
+    fireEvent.click(screen.getByRole('button', { name: 'Put on hold' }))
+    change('Reason for change', 'Waiting for the ward (fictional)')
+    api.updateRecord.mockImplementationOnce(async () => {
+      setLists([prescription({ status: 'on_hold', rowVersion: 4 })], [])
+      return prescription({ status: 'on_hold', rowVersion: 4 })
+    })
+    submitWith('Reason for change')
+    expect(await screen.findByText('Prescription status updated.')).toBeTruthy()
+    expect(screen.getAllByText(IN_ERROR)).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Cancel order' })).toBeTruthy()
   })
 })
 

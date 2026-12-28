@@ -215,6 +215,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const labAccepted = useRef(false)
   // "Cancel request" is on its way, from its read of the request before it to its answer: nothing else starts meanwhile.
   const [cancelling, setCancelling] = useState(false)
+  // The EHR has said that the consultation was marked entered in error: no send of the order is offered or asked for.
+  const [visitOver, setVisitOver] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const [resultsOpen, setResultsOpen] = useState(false)
   const [resultsRevision, setResultsRevision] = useState(0)
@@ -393,17 +395,17 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const taken = sent !== null && sent.to === (lab ? 'lab' : 'pharmacy') ? sent : null
   // Send to pharmacy for the prescriber (0133): this hospital's own pharmacy, at the version shown.
   const sendOwnPharmacy = !lab && ownSendOffered({ record, actor, facilityId: chart.facilityId, canWrite: chart.canWrite && chart.can('ehr.prescription.write'),
-    routed, handoff }) && !taken
+    routed, handoff }) && !taken && !visitOver
   // Today's pharmacist hand-off (staff/routes/Clinical.tsx:1865), offered on every active prescription not sent elsewhere
   // to a role that may accept pharmacy work, beside the prescriber's Send to pharmacy where that is offered too, as
   // classic offers it, also once this hospital's pharmacy holds the prescription: Pharmacy then refuses it (409
   // IDEMPOTENCY_CONFLICT), and the page says so in classic's words (PHARMACY_ALREADY_HOLDS). Parity "Live, Send to Pharmacy".
-  const sendPharmacy = !lab && status === 'active' && chart.canWrite && chart.can('pharmacy.work-item.accept') && !routed && !taken
+  const sendPharmacy = !lab && status === 'active' && chart.canWrite && chart.can('pharmacy.work-item.accept') && !routed && !taken && !visitOver
   /** Whether a lab request, as read, can be sent to Lab from this page. */
   const labCanBeSent = (read: ClinicalRecord | undefined) => read !== undefined && lab && canGoToLab(read) && canWrite && rights.canSendToLab
-  const sendLab = labCanBeSent(record) && !taken
+  const sendLab = labCanBeSent(record) && !taken && !visitOver
   const results = lab && status !== 'draft' && chart.can('lab.result.released.read') && !routed
-  const sendElsewhere = rights.canRoute(kind) && mayBeSent(record)
+  const sendElsewhere = rights.canRoute(kind) && mayBeSent(record) && !visitOver
   // The reasons given on this prescription to go ahead over an allergy warning (7fbb04aa), whatever its status: null
   // from an EHR before 7fbb04aa, which does not say (the page says plainly it can't show them, never that there are none).
   const overrides = lab ? null : parsePrescriptionAllergyAcknowledgements(record.allergyAcknowledgements)
@@ -413,10 +415,9 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const noCopy = lab && labHasNoCopy(record)
   // Where the patient stopped it going to another laboratory, whether they want the test here is theirs to say.
   const patientStopped = route?.effectiveState === 'withdrawn' && route.endedKind === 'patient'
-  const visitOver = pageError.warning?.text === VISIT_IN_ERROR
   const notReceived = noCopy && !taken && !outdated && !sending && !labSaid
     ? `${notReceivedText(laboratory)}. ${patientStopped && !visitOver ? 'Ask the patient before you send it.'
-      : sendLab && !visitOver ? 'Press Send to Lab, or contact the laboratory.' : 'Contact the laboratory.'}` : null
+      : sendLab ? 'Press Send to Lab, or contact the laboratory.' : 'Contact the laboratory.'}` : null
   // While its form is open, the form says it, and a warning in the same words is enough. "Send again" is said only where
   // that is offered.
   const leftOpen = labSaid && (labSaid.held || sendLab) && selected !== 'lab' && labSaid.text !== pageError.warning?.text
@@ -424,15 +425,18 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   // From the request as read, so it stands each time a cancelled request is opened, not only just after the cancellation.
   const notTold = lab && status === 'cancelled' && labHasCopy(record) ? cancelNotTold(laboratory) : null
   // What stands above the actions, once: not beside a warning in the same words.
-  const standing = notReceived ?? (notTold !== pageError.warning?.text ? notTold : null) ?? leftOpen
-  const choices: readonly StatusOption[] = !canWrite ? []
+  const standing = [visitOver ? VISIT_IN_ERROR : null, notReceived ?? notTold ?? leftOpen]
+    .filter((words): words is string => words !== null && words !== pageError.warning?.text)
+  const changes: readonly StatusOption[] = !canWrite ? []
     : lab ? routed ? ROUTED_LAB_CHOICES[status] ?? [] : notReceived ? [CANCEL_REQUEST] : labRequestChoices(status, rights.canSendToLab)
       : PRESCRIPTION_TRANSITIONS[status] ?? []
+  // Activate and Resume send it too.
+  const choices = changes.filter(option => !visitOver || option.value !== 'active')
   // Whoever reads that the laboratory has no copy and can't send it from here is told whom to ask, also when they can't
   // change the request.
   const labNotes = lab && !routed
     ? [canWrite ? notReceived ? LAB_HAS_NO_COPY : LAB_NOT_TOLD[status] : undefined,
-      (notReceived ? !sendLab : canWrite && !rights.canSendToLab) ? LAB_SENT_BY_OTHERS[status] : undefined].filter((note): note is string => Boolean(note)) : []
+      !visitOver && (notReceived ? !sendLab : canWrite && !rights.canSendToLab) ? LAB_SENT_BY_OTHERS[status] : undefined].filter((note): note is string => Boolean(note)) : []
 
   const actions: Action[] = [
     ...choices.map(option => ({ id: `status-${option.value}`, label: statusLabel(option) })),
@@ -468,6 +472,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
 
   /** The visit was marked entered in error: nothing more can be sent from it, so the form closes and the page says so. */
   const sayVisitInError = () => {
+    setVisitOver(true)
     setSelected(null)
     showPageError(warned({ text: VISIT_IN_ERROR, what: info.what, listChanged: false }, null))
     showWarning.current = true
@@ -507,6 +512,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       saved = await staffApi.updateRecord(chart.facilityId, chart.patientId, encounterId, info.record, record.id,
         withAllergyAcknowledgement({ expectedRowVersion, changeReason: why, status: next }, lab ? null : allergyAcknowledgement))
     } catch (caught) {
+      if (next === 'active' && visitInError(caught)) return sayVisitInError()
       if (!cancelsRequest || !isHidApiError(caught) || (caught.status !== 409 && caught.status !== 412)) throw caught
       return sayNotCancelled(await reload())
     }
@@ -890,7 +896,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
             : !overrides ? <p className="hid-ehr-clinical-orders-muted hid-ehr-clinical-allergy-override-unknown">{OVERRIDES_NOT_SHOWN}</p>
             : overrides.items.length > 0 || overrides.unread > 0
               ? <AllergyOverrides chart={chart} overrides={overrides} membershipId={membershipAt(actor, chart.facilityId)} /> : null}
-          {standing ? <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution"><p>{standing}</p></div> : null}
+          {standing.map(words => <div key={words} className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution"><p>{words}</p></div>)}
           {actions.length > 0 ? (
             <div className="hid-ehr-clinical-orders-actions">
               <ActionList>
@@ -987,8 +993,7 @@ function StatusChange({ option, lab, notice, disabled, confirmCancel, onChange, 
         ack.refuseReason()
         return { formError: ACK_REFUSED_ERROR }
       }
-      // Activate and Resume send it too.
-      return { formError: option.value === 'active' && visitInError(caught) ? VISIT_IN_ERROR : refusalText(caught, STATUS_NOT_CHANGED) }
+      return { formError: refusalText(caught, STATUS_NOT_CHANGED) }
     }
   }
 
