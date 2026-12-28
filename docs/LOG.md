@@ -3386,9 +3386,12 @@ before this one then offers an approver only the link. On an Identity before 017
     made but the Health ID couldn't be: typing them again may not find it. It says only what is known: that it is waiting for a
     decision, that they have a Health ID, or to go back to it to see what is left. One person has one way back, to the
     registration of theirs started last, while it is open: Identity holds one undecided registration for a NIN, so an earlier one
-    was decided before a later was made. One the NIN check itself finds needs none, as typing them again finds it.
+    was decided before a later was made. One the NIN check itself finds needs none, as typing them again finds it. One whose NIN
+    wasn't typed there keeps its own way back, whoever else of that name is typed or sent, until it is sent or turned down itself.
   - **Two people of the same name:** the notice of a registration left waiting and its button, the possible matches, the Health ID
     shown and the last question all give the date of birth, where it is known. Each "This is them" says it to a screen reader too.
+    When a registration was started tells two of one name and one date of birth apart: it is on its notice, on every screen that
+    a way back leads to, and in the last question, and the buttons say it too where two of them are there.
   - A new person whom nobody matches, and "This is them" straight after Create, go through as before.
 - **Decided differently meanwhile:** if someone else linked another person or made a new Health ID while staff pressed "This is
   them" or "Someone new", the form shows that Health ID, says that it is not the one they chose and whose it is, and sends
@@ -3425,17 +3428,28 @@ before this one then offers an approver only the link. On an Identity before 017
   have been there and every email that can be on the form. Made-up people only.
 - **Found again** (branch `feature/unfinished-registrations`, the same form in all its places):
   - **The ones a member started** (`pharmacy/ownRegistrations.tsx`): "Open a registration" also lists the registrations this member
-    started at this facility that aren't finished: name, date of birth, when, and Open. It is their own list (`view=mine`), one
-    page of 100, read when the panel opens and never on a timer or as the form opens; older ones are opened by their ID. One
+    started at this facility that wait for a decision: name, date of birth, when, and Open, which says all three to a screen
+    reader. It is their own list (`view=mine`), one page of 100, read when the panel opens and never on a timer or as the form
+    opens. One already decided isn't in it, as Identity's list doesn't say whether its Health ID was sent: the panel says so, and
+    that those, and older ones, are opened by their ID. The matches screen says the same: once it is decided, its ID is needed. One
     goes the way every way back goes (`comeBack()`), its email isn't known, and the reason recorded says who opened it again.
-  - **After Create** without an answer, or refused with a 409, that list is read once. One with the same name and date of birth is
-    offered beside what went wrong, with "Go back to it"; where none fits, or the list can't be read within 8 seconds, only what
-    went wrong is said. Create again is still the same request. One found either way counts as started in the form: its
-    notice, its Registration ID, and the question before the next sale or request.
+    One without a NIN that their own list shows is theirs, also on an Identity before 0177: another approver must decide it.
+  - **After Create** without an answer, or refused with a 409, that list is read once for that name and date of birth. Two people
+    can share both, so what is said goes by the NIN (`offerOwn()`). One typed there with the same NIN is said to be theirs. One
+    typed there with another NIN is never offered, and the form says that it has another NIN. Of any other the list doesn't say
+    whose it is: a single one is offered with the day it was started and "Check that it is the same person before you go on.";
+    with more than one, none is, and the form says to look under "Open a registration". Nothing typed for the person on the form
+    goes with one that wasn't typed there: its email box is empty. Where none fits, or the list can't be read within 8 seconds,
+    nothing is offered. "Go back to it" stays, with the focus, until there is an answer. Create again is still the same request,
+    and one gone back to first and then found by Create counts as one person. One found either way counts as started in the form:
+    its notice, its Registration ID, and the question before the next sale or request.
   - **Leaving the page asks first too** (`parts/askBeforeLeaving.ts`): any link, the side menu, the back links of the lab's New
     request and of a sale, a phone's Menu (it takes the page's place) and the browser's Back, in the same sheet, and only while
     something isn't finished. Back is heard before the router hears it (`browserBack.ts`, started in `main.tsx`), and the page is
-    put back first, so nothing on it is lost. Search, the facility switch, signing out and closing the tab don't ask.
+    put back first, so nothing on it is lost. Search, the facility switch, signing out and closing the tab don't ask. While it is
+    asked, Tab, Escape and a press are the question's alone, over a phone's Start sheet and the top bar's menus too (`AppShell.tsx`),
+    and focus goes back to the link. A sale that isn't found when it is read again asks as well, about what was started on it. A
+    form that was left reads nothing more once an answer comes.
   - **A sale or a request that already has a Health ID:** after a refusal the bill is read again. If it has a patient, the form
     says whose Health ID it is on, with Close, and offers no Try again.
   - A refusal comes into view, clear of a phone's fixed bars. The whole email stands under its box as it will be used. The facility
@@ -3444,7 +3458,8 @@ before this one then offers an approver only the link. On an Identity before 017
     and NIN are all still theirs, and not for one opened by its ID while a NIN is typed.
   - A record's actions (`departments.css`) wrap inside their button, so the hospital's Registration page fits at 360px.
   - Seen in Chromium at 360, 390 and 1280px with stand-in answers: every word of each refusal clear of the bars at 740px
-    and at 400px high, each way out asked, and no page wider than its screen.
+    and at 400px high, each way out asked, and no page wider than its screen. What is said now of two people of one name, and when each
+    registration was started, came after that and is checked by the tests only.
 - **Small ones.** The question whose the sale or the request is comes before the Health ID, with the focus, so a phone shows it. Long names wrap. "Copied." is said for a moment only. The lab's form opens with the focus on its title. The panel says "Health ID for (name)", true also for someone who had one. Where they had one and there is an account already, the slip says to sign in with the email they signed up with. With the receipt and the slip both on the page, the browser's own Print prints the receipt alone. "Try again" for a sale or a request that wasn't added keeps the keyboard focus on their Health ID. "Check again" while NIN checks are off moves it to where the work goes on.
 
 ## 2026-12-28: two refusals that only test (QA) accounts get are said plainly (hid-system#456)

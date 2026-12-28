@@ -177,7 +177,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     await toMatch()
     const says = note('Someone else? Another approver must decide').textContent
     expect(says).toContain('In Sales & receipts they open any sale with no Health ID, choose “Give them a Health ID”, then “Open a registration”. At a hospital they can open it in Patient registration too, under All registrations.')
-    expect(says).toContain('Copy the Registration ID, or write it down: they need it to open this registration. If you leave this page, you can find it again under “Open a registration”.')
+    expect(says).toContain('Copy the Registration ID, or write it down: they need it to open this registration. Once it is decided, you need it too. Until then you can also look under “Open a registration”.')
     expect(says).toContain(`Registration ID${CASE}`)
     // Whose it is, for whoever started it too: another person here may have the same name.
     expect(screen.getByText('Ada Example, born 2 Jan 1990')).toBeTruthy()
@@ -196,7 +196,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect(says).toContain('Copy the Registration ID, or write it down: they need it to open this registration.')
     expect(says).toContain(`Registration ID${CASE}`)
     // Only whoever started it finds it in the list of their own.
-    expect(says?.includes('you can find it again under “Open a registration”')).toBe(from === 'started here')
+    expect(says?.includes('Until then you can also look under “Open a registration”')).toBe(from === 'started here')
     expect(screen.queryAllByRole('button', { name: /^(Create Health ID|Someone new|Check again)$/ })).toEqual([])
     expect(screen.getAllByText(CASE.slice(0, 9))).toHaveLength(1)
     await decide('This is them: Patient One')

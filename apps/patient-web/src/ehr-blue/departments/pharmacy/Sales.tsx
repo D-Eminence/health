@@ -163,11 +163,14 @@ function SaleRecord({ billId }: { readonly billId: string }) {
   if (!facilityId || !permissions.includes('billing.bill.read')) return <div className="flex flex-col gap-6">
     <PageHeader title="Sale" back={back} />
     <Alert intent="info" title="You can’t see sales here">Your role here does not include bills. Ask a billing officer or administrator.</Alert>
+    {sheet}
   </div>
+  // What was started on it can still be unfinished: the ways to another page ask, so the question is here too.
   if (!bill) return <div className="flex flex-col gap-6">
     <PageHeader title="Sale" back={back} />
     <PageState loading={read.status === 'loading'} error={read.status === 'error' ? read.error : null} hasData={false} onRetry={read.reload} what="the sale"
       empty={null}>{read.status === 'off' ? <NotSwitchedOn message={BILLING_OFF} /> : null}</PageState>
+    {sheet}
   </div>
 
   // A refunded sale is not asked for again; a payment cancelled as recorded by mistake leaves the sale owed.

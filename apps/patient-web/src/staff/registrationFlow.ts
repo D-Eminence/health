@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { HidApiError, plainErrorText } from '@hid/http'
-import { staffApi, type RegistrationCase, type RegistrationCaseList, type ResolveNinInput } from './api'
+import { staffApi, type RegistrationCase, type RegistrationCaseList, type RegistrationCaseListItem, type ResolveNinInput } from './api'
 import { NIN_DETAILS_CHECK, NIN_HELD_FEW_MINUTES, NIN_IN_PROGRESS, NIN_NOT_VERIFIED_TEXT, NIN_TAKING_LONGER, ninProviderText } from '../ninCheck'
 
 /*
@@ -83,9 +83,10 @@ const LIST_PAGES = 20
 /**
  * Whose registration this is, as it was registered. Identity leaves that out of a case it is asked for by its ID while it only
  * waits, and once it is decided (and before hid-system 0177 always), but gives approvers it in the facility's list. That list is
- * asked for this one's own stage and kind only, newest first, and no further than it: it shows other people. null where it isn't there.
+ * asked for this one's own stage and kind only, newest first, and no further than it: it shows other people. It says too when it was
+ * started, and whether this member did. null where it isn't there.
  */
-export async function registeredAs(facilityId: string, { caseId, status, identityEvidence }: RegistrationCase): Promise<{ readonly fullName: string; readonly dateOfBirth: string | null } | null> {
+export async function registeredAs(facilityId: string, { caseId, status, identityEvidence }: RegistrationCase): Promise<RegistrationCaseListItem | null> {
   let cursor: string | null = null
   for (let page = 0; page < LIST_PAGES; page += 1) {
     const list: RegistrationCaseList = await staffApi.listRegistrationCases(facilityId, { view: 'facility', status, limit: 100, ...(identityEvidence ? { evidence: identityEvidence } : {}), ...(cursor ? { cursor } : {}) })
