@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../../kasuwa/ui'
 import { staffApi, type RegistrationCaseListItem } from '../../../staff/api'
 import { REGISTRATION_UNDECIDED } from '../../../staff/registrationFlow'
+import { useAnswers } from '../parts/answers'
 import { birthDateText } from '../parts/format'
 
 /*
@@ -36,13 +37,14 @@ export function OwnRegistrations({ facilityId, titleId, busy, onOpen }: {
   const [own, setOwn] = useState<OwnUnfinished | 'reading' | 'failed'>('reading')
   const [round, setRound] = useState(0)
   const title = useRef<HTMLHeadingElement>(null)
+  const answerOf = useAnswers()
   useEffect(() => {
     const stop = new AbortController()
     setOwn('reading')
-    readOwnUnfinished(facilityId, stop.signal)
+    answerOf(readOwnUnfinished(facilityId, stop.signal))
       .then(read => { if (!stop.signal.aborted) setOwn(read) }, () => { if (!stop.signal.aborted) setOwn('failed') })
     return () => stop.abort()
-  }, [facilityId, round])
+  }, [facilityId, round, answerOf])
   return <section aria-labelledby={titleId} className="flex flex-col gap-3 border-t border-line pt-4">
     <h5 id={titleId} ref={title} tabIndex={-1} className="m-0 text-[15px] font-semibold text-ink outline-none">Started by you, waiting for a decision</h5>
     <p role="status" className="m-0 text-[14px] text-ink-2 empty:hidden">{own === 'reading' ? 'Looking for the ones you started…'

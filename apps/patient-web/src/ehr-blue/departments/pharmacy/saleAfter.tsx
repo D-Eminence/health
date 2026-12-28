@@ -4,6 +4,7 @@ import { Button } from '../../../kasuwa/ui'
 import { useToast } from '../../../kasuwa/toast'
 import { billName, commerce, healthIdEnding, type Bill, type BillPatient, type CommerceResult } from '../commerce/api'
 import { useDeptAccess } from '../parts/access'
+import { useAnswers } from '../parts/answers'
 import { MadeHealthIdPanel, NewHealthIdForm, notOnItYet, Refusal, useFocusAsAnswered, type Unfinished } from './newHealthId'
 import type { MadeHealthId } from './walkIn'
 
@@ -66,18 +67,19 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
   const key = useRef('')
   const toast = useToast()
   const focus = useFocusAsAnswered()
+  const answerOf = useAnswers()
 
   async function attachTo(hid: string) {
     if (attach.kind === 'busy') return
     setAttach({ kind: 'busy' })
-    const result = await commerce.attachPatient(facilityId, bill.id, hid, key.current)
+    const result = await answerOf(commerce.attachPatient(facilityId, bill.id, hid, key.current))
     if (result.ok) {
       setAttach({ kind: 'done' })
       onAttached(result.data)
       toast.success({ title: 'Sale added to their Health ID', message: `${hid} · Bill ${bill.number}` })
       return
     }
-    const taken = await onOneAlready(facilityId, bill.id, result)
+    const taken = await answerOf(onOneAlready(facilityId, bill.id, result))
     if (taken) { setAttach({ kind: 'taken', patient: taken.patient }); onAttached(taken); return }
     // The Health ID stands either way; the sale keeps its receipt.
     setAttach(result.notAvailable ? { kind: 'kept' } : { kind: 'error', message: result.error })

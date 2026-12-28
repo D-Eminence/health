@@ -3374,8 +3374,8 @@ before this one then offers an approver only the link. On an Identity before 017
     a registration", "Check again") goes through one function, `comeBack()`. After a decision made there, one
     someone else made, or a Health ID the NIN check itself finds, the form shows whose it is, with the date of birth, and the email
     in its box, and nothing goes until staff press "Send their Health ID". The email shown is the one on the form only while the form still holds that same person (first name, last name,
-    date of birth and NIN), and it isn't kept as theirs by being shown. Otherwise it is the one given with that registration, or
-    none. One put right in the box is theirs from then on.
+    date of birth and NIN). Otherwise it is the one given with that registration, or none. The one the box shows is kept with
+    their registration from then on, whether it was put right in the box or on the form before.
   - **The sale or the request** (`give()`): the Health ID goes on it by itself only on the straight way, and only where the form has
     had to do with one person, nobody was started on that sale or request before, and the name and the age on it are theirs. The name
     agrees where all of it is in theirs, their first name too; a sale with no name has nothing to compare. Everyone Create was pressed for is counted before Identity is asked, so a start whose answer was lost
@@ -3390,8 +3390,11 @@ before this one then offers an approver only the link. On an Identity before 017
     wasn't typed there keeps its own way back, whoever else of that name is typed or sent, until it is sent or turned down itself.
   - **Two people of the same name:** the notice of a registration left waiting and its button, the possible matches, the Health ID
     shown and the last question all give the date of birth, where it is known. Each "This is them" says it to a screen reader too.
-    When a registration was started tells two of one name and one date of birth apart: it is on its notice, on every screen that
-    a way back leads to, and in the last question, and the buttons say it too where two of them are there.
+    When a registration was started tells two of one name and one date of birth apart. Where it is known it is on its notice, on every
+    screen that a way back leads to, and in the last question, and the buttons say it too where two of them are there. It is known for
+    one in this member's own list, as the list says, and for one started in the form, by the press of Create that started it: where no
+    answer came, by the first press of that same Create. For one opened by its Registration ID it is not always known, and then nothing
+    is said of it. An earlier registration that Create leads on to says its own start, where that is known.
   - A new person whom nobody matches, and "This is them" straight after Create, go through as before.
 - **Decided differently meanwhile:** if someone else linked another person or made a new Health ID while staff pressed "This is
   them" or "Someone new", the form shows that Health ID, says that it is not the one they chose and whose it is, and sends
@@ -3409,8 +3412,10 @@ before this one then offers an approver only the link. On an Identity before 017
   them again says the same as going back to it. Not one made without a NIN: nothing can be sent from it.
 - **Another person, another form** (`whoIsIt()`). It is another person once two of the three have changed: their name, their date of
   birth and their NIN. The email, phone, address, stated Health ID, consent and sex are asked for again then, and the form says
-  so; a NIN that is still the one from before goes too. One of the three alone is a slip put right, and keeps everything. They
-  are held against the details the rest was given with until it is emptied: pressing Create in between changes nothing there. "No,
+  so; a NIN that is still the one from before goes too. One of the three alone is a slip put right, and keeps everything, but for
+  a NIN once a registration was started with it: that NIN is theirs, and with another whole one the form is for another person. It is
+  theirs too where no answer came, or where a registration was there already for it (409). A NIN that was refused with nothing
+  started can be put right. They are held against the details the rest was given with until it is emptied: pressing Create in between changes nothing there. "No,
   leave this sale as it is" opens an empty form if it still holds the person who was asked about, and else leaves it alone.
 - **Sending it:** while it is sent, the form says so and has the focus. A 409 means that it was sent already, that there is
   an account, or that the registration has changed: the form says that, offers no Try again, and lets the Health ID be used; Back is to the email, to type another. An email Identity doesn't accept (400, 422) is said as that, in the same way, with Back as the main button.
@@ -3457,6 +3462,13 @@ before this one then offers an approver only the link. On an Identity before 017
     there as "can have a new Health ID" is remembered. "No, leave this sale as it is" empties the form only if name, date of birth
     and NIN are all still theirs, and not for one opened by its ID while a NIN is typed.
   - A record's actions (`departments.css`) wrap inside their button, so the hospital's Registration page fits at 360px.
+  - **A button stays where it is while it is pressed.** What leaving a box changes on the form, and what Health ID answers, is drawn
+    once no button or link is being pressed (`clinical/parts/afterPress.ts`, `parts/answers.ts`): in the form, in the question before
+    the next sale or request, and as a sale or a request is put on a Health ID. An answer waits for the end of the press only, and is still
+    acted on where the form was left by that press. "They agree" is ticked before the box it was pressed from is left, so a new tick is
+    the new person's, and a tick that was the first one's goes when it is pressed. Seen in Chromium at 1280px with a mouse and at 820
+    and 390px with touch, with stand-in answers after 50, 300 and 600 ms and presses of 90 and 700 ms, some of them also with the
+    browser's own scroll anchoring off.
   - Seen in Chromium at 360, 390 and 1280px with stand-in answers: every word of each refusal clear of the bars at 740px
     and at 400px high, each way out asked, and no page wider than its screen. What is said now of two people of one name, and when each
     registration was started, came after that and is checked by the tests only.

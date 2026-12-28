@@ -16,6 +16,7 @@ import { NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { useOrderPhotoUpload, type UploadedPhoto } from '../commerce/orderPhoto'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
+import { useAnswers } from '../parts/answers'
 import { errorText } from '../parts/errors'
 import { MadeHealthIdPanel, NewHealthIdForm, notOnItYet, Refusal, useAskBeforeNext, useFocusAsAnswered, type SubjectPerson, type Unfinished } from '../pharmacy/newHealthId'
 import { PaidLine, PaymentStep, usePaymentSettings } from '../pharmacy/pointOfCare'
@@ -595,12 +596,13 @@ function OfferHealthId({ facilityId, billId, subject, subjectPerson, onUnfinishe
   const [closed, setClosed] = useState(false)
   const focus = useFocusAsAnswered()
   const key = useRef(crypto.randomUUID())
+  const answerOf = useAnswers()
   // Their Health ID is made: until this request is on it, or can't be, leaving it asks first. Told before the screen shows it, so a press finds it.
   const joining = made !== null && joined !== 'yes' && joined !== 'off' && taken === null
   useLayoutEffect(() => { if (made) onUnfinished({ question: joining ? notOnItYet('request') : '' }) }, [made, joining, onUnfinished])
   async function join(hid: string) {
-    const result = await commerce.attachPatient(facilityId, billId, hid, key.current)
-    const already = await onOneAlready(facilityId, billId, result)
+    const result = await answerOf(commerce.attachPatient(facilityId, billId, hid, key.current))
+    const already = await answerOf(onOneAlready(facilityId, billId, result))
     if (already) setTaken(already.patient)
     else setJoined(result.ok ? 'yes' : result.notAvailable ? 'off' : result.error)
   }
