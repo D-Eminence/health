@@ -1,6 +1,6 @@
 import { isHidApiError, PlainError, plainErrorText } from '@hid/http'
 import { EhrBackButton, EhrButton, EhrCard, EhrPageHeading } from '@hid/ui/ehr'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   orderRoutesApi, staffApi, type ClinicalRecord, type OrderDestination, type OrderRouteSummary, type OrderRouteWithdrawReason,
@@ -142,13 +142,6 @@ function minimum(values: FormValues, length: number): FieldErrors {
 /** "Cancel" alone would sit beside the dialog's own Cancel: the design's label for the same change is used. */
 function statusLabel(option: StatusOption) {
   return option.value === 'cancelled' ? 'Cancel order' : option.label
-}
-
-/** A live region filled in once it is on the page: one that arrives with its words already in it may not be announced. */
-function Announced({ children }: { children: ReactNode }) {
-  const [here, setHere] = useState(false)
-  useEffect(() => setHere(true), [])
-  return <div role="status">{here ? children : null}</div>
 }
 
 /**
@@ -315,13 +308,14 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     if (active === button || active === null || active === document.body) setFocusIds([ACTIONS_ID, TITLE_ID])
   }
 
-  // What a change said, drawn on every state of the page below the loading one.
+  // What the create page or a change said, under one key on every state of the page: the live region is there, empty,
+  // while the order loads, and is filled in where it stands. One that arrives with its words may not be announced.
   const said = (
-    <>
-      <Announced>
-        {success ? <p className="hid-ehr-clinical-status">{success}</p> : null}
-        {note ? <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution"><p>{note}</p></div> : null}
-      </Announced>
+    <Fragment key="said">
+      <div role="status">
+        {success && !loading ? <p className="hid-ehr-clinical-status">{success}</p> : null}
+        {note && !loading ? <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution"><p>{note}</p></div> : null}
+      </div>
       {pageError.text ? (
         <ErrorBox>
           <p key={pageError.said ?? 0}>{pageError.text}</p>
@@ -329,10 +323,10 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
           {pageError.again ? <p><EhrButton variant="secondary" size="sm" onClick={tryAgain}>Try again</EhrButton></p> : null}
         </ErrorBox>
       ) : null}
-    </>
+    </Fragment>
   )
 
-  if (loaded.status === 'loading') return <Loading label="Loading records…" />
+  if (loaded.status === 'loading') return <><Loading label="Loading records…" />{said}</>
   if (loaded.status === 'error') return <><RecordHeadingOnly title={info.title} back={back} />{said}{loaded.text ? <ErrorBox>{loaded.text}</ErrorBox> : null}</>
   // The page's heading first, then what the create said, as on the other states.
   if (loaded.status === 'missing') return <><RecordNotFound backHref={back} />{said}</>

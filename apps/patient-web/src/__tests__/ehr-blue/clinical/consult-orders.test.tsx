@@ -5609,21 +5609,25 @@ describe('the same medicine already prescribed, and interactions not checked (OR
       expect(screen.queryByText(ONE)).toBeNull()
     })
 
-    it('is put in a live region that is on the page before it', async () => {
-      const filled: string[] = []
-      const watch = new MutationObserver(records => {
-        for (const { target, addedNodes } of records) {
-          if (target instanceof HTMLElement && target.getAttribute('role') === 'status' && target.isConnected) {
-            for (const node of addedNodes) filled.push(node.textContent ?? '')
-          }
-        }
-      })
-      watch.observe(document.body, { childList: true, subtree: true })
-      await saved()
-      await act(async () => {})
-      watch.disconnect()
-      expect(filled).toContain('Clinical record saved.')
-      expect(filled).toContain(ONE)
+    it('is put in a live region that was on the page, empty, while the prescription loaded', async () => {
+      const read = api.records.getMockImplementation()
+      let answer = () => {}
+      api.createRecord.mockResolvedValue({ ...prescription(), duplicateMedicines: { checked: true, matches: [MATCH_ON_THE_WIRE], message: ONE } })
+      const save = await form()
+      prescribe()
+      fillRest()
+      api.records.mockImplementation((...asked: unknown[]) => new Promise((resolve, reject) => {
+        answer = () => { Promise.resolve(read?.(...asked)).then(resolve, reject) }
+      }))
+      fireEvent.click(save)
+      await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
+      expect(await screen.findByText('Loading records…')).toBeTruthy()
+      const regions = screen.getAllByRole('status').filter(region => region.textContent === '')
+      expect(screen.queryByText('Clinical record saved.')).toBeNull()
+      await act(async () => { answer() })
+      const region = (await screen.findByText('Clinical record saved.')).closest('[role="status"]')!
+      expect(region.textContent).toBe(`Clinical record saved.${ONE}`)
+      expect(regions).toContain(region)
     })
   })
 
