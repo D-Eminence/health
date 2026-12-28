@@ -741,6 +741,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     allergyAcknowledgement: AllergyAcknowledgement | null = null) {
     const expectedRowVersion = rowVersion(record.rowVersion)
     if (!expectedRowVersion) throw new PlainError('Reload the list before sending it.')
+    const went = `${lab ? 'Lab request' : 'Prescription'} sent to ${destination.facilityName}.`
     overtakeRead()
     setSuccess('')
     setPageError('')
@@ -758,13 +759,19 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       setSelected(null)
       setOutdated(true)
       setLabSaid(said => said?.held ? said : null)
-      showPageError(warned({ text: refusal.text, what: info.what, listChanged: true }, await reload()))
-      setFocusIds([TITLE_ID])
+      const rows = await reload()
+      // With no answer it may have gone: the order read since says so where it holds another route than before, to the same facility.
+      const arrived = (read: ClinicalRecord) => {
+        const latest = routeOf(read)
+        return refusal.unanswered && latest && latest.id !== route?.id && latest.receivingFacility.id === destination.facilityId ? went : null
+      }
+      showPageError(warned({ text: refusal.text, what: info.what, listChanged: true, instead: arrived }, rows))
+      setFocusIds(Array.isArray(rows) && rows[0] && arrived(rows[0] as ClinicalRecord) ? [ROUTE_TITLE_ID, TITLE_ID] : [TITLE_ID])
       return
     }
     setOutdated(true)
     setLabSaid(said => said?.held ? said : null)
-    sayChanged(`${lab ? 'Lab request' : 'Prescription'} sent to ${destination.facilityName}. It waits there until ${destination.facilityName} accepts it, and ${patient} is told in the Health ID app.`)
+    sayChanged(`${went} It waits there until ${destination.facilityName} accepts it, and ${patient} is told in the Health ID app.`)
     setSelected(null)
     await reload()
     setFocusIds([ROUTE_TITLE_ID, TITLE_ID])

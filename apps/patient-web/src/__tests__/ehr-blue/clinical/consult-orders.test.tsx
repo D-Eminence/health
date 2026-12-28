@@ -4766,6 +4766,51 @@ describe('an order from a visit marked entered in error', () => {
   })
 })
 
+describe('a send to another facility that had no answer, from the order’s own page', () => {
+  const NO_ANSWER = 'Health ID did not answer, so the order may or may not have been sent. Check the list before sending it again. The list was reloaded.'
+  const ended = route({ effectiveState: 'declined', endedKind: 'declined', endedAt: '2026-10-30T10:00:00.000Z', resendAllowed: true })
+  /** Sends the active request or prescription, as read with `before`, to `where`, with no answer; `after` is read next. */
+  const sendAway = async (kind: 'laboratory' | 'pharmacy', before: unknown, after: unknown) => {
+    vi.stubEnv('VITE_HID_BACKEND_CONTRACT', 'novu-v1')
+    staff.permissions = [...READ_WRITE, 'ehr.order-route.send']
+    const lab = kind === 'laboratory'
+    const lists = (orderRoute: unknown) => lab ? setLists([], [labRequest({ status: 'active', rowVersion: 3, orderRoute })], { crossFacilityOrders: true })
+      : setLists([prescription({ status: 'active', rowVersion: 3, orderRoute })], [], { crossFacilityOrders: true })
+    lists(before)
+    await openOrder(kind, lab ? LAB : RX)
+    fireEvent.click(screen.getByRole('button', { name: lab ? 'Send to another laboratory' : 'Send to a pharmacy' }))
+    change(lab ? 'Search for the laboratory' : 'Search for the pharmacy', 'Demo')
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    fireEvent.click(await screen.findByRole('radio', { name: lab ? /^Demo Laboratory/ : /^Demo Pharmacy/ }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: /^I confirm/ }))
+    routes.send.mockImplementationOnce(async () => { lists(after); throw new HidApiError(504, 'Gateway timeout') })
+    await act(async () => { fireEvent.submit(screen.getByRole('checkbox', { name: /^I confirm/ }).closest('form')!) })
+  }
+
+  it.each([
+    ['a lab request', 'laboratory', null, route(), 'Lab request sent to Demo Laboratory.'],
+    ['a lab request that laboratory had declined before', 'laboratory', ended, route({ id: 'route-2' }), 'Lab request sent to Demo Laboratory.'],
+    ['a prescription', 'pharmacy', null, route({ kind: 'prescription', receivingFacility: { id: PHARMACY_ID, name: 'Demo Pharmacy', available: true } }), 'Prescription sent to Demo Pharmacy.'],
+  ] as const)('says that %s was sent, where the order read again shows it there', async (_what, kind, before, after, words) => {
+    await sendAway(kind, before, after)
+    expect((await screen.findByText(words)).closest('[role="status"]')).not.toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.body.textContent).not.toContain('may or may not')
+    expect(screen.getByRole('button', { name: 'Withdraw' })).toBeTruthy()
+    expect(document.activeElement?.id).toBe('order-route-title')
+  })
+
+  it.each([
+    ['nothing there', null, null],
+    ['only an earlier send that is over', ended, ended],
+    ['another facility', null, route({ receivingFacility: { id: 'facility-other', name: 'Another Laboratory', available: true } })],
+  ])('says that it may have been sent, where the order read again shows %s', async (_what, before, after) => {
+    await sendAway('laboratory', before, after)
+    expect((await screen.findByRole('alert')).textContent).toBe(NO_ANSWER)
+    expect(document.body.textContent).not.toContain('Lab request sent to')
+  })
+})
+
 describe('ORD-3: where each order is in this facility’s own pharmacy or laboratory', () => {
   /** 10:40, 11:05 and 09:30 in Lagos on 30 Oct 2026 (UTC+1): an earlier day, so each time carries its date. */
   const AT_1040 = '2026-10-30T09:40:00.000Z'
