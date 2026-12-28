@@ -164,7 +164,7 @@ function samePerson(one: Who, other: Who): boolean {
   return one.person && other.person ? ninOf(one) === ninOf(other) : one.born !== '' && one.born === other.born && sameName(one.name, other.name)
 }
 /** What this form knows of a registration: the possible matches it showed, as a decided one doesn't list them, and whom staff here chose (null: someone new). */
-interface Seen { readonly who: Who; readonly matches: NonNullable<RegistrationCase['candidates']>; readonly chosen?: { readonly patientId: string | null } }
+interface Seen { readonly who: Who; readonly matches: NonNullable<RegistrationCase['candidates']>; readonly chosen?: { readonly patientId: string | null }; readonly noNin: boolean }
 /** Who the form is about, as typed: '' for a name or a NIN that isn't whole yet. */
 const identityOf = ({ firstName, lastName, dateOfBirth, nin }: Draft) => ({
   name: firstName.trim() && lastName.trim() ? `${firstName} ${lastName}` : '', born: dateOfBirth, nin: /^\d{11}$/.test(nin.replace(/\s/g, '')) ? nin.replace(/\s/g, '') : '' })
@@ -304,10 +304,10 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
   const [otherwise, setOtherwise] = useState<Readonly<Record<string, Differs & { readonly who: Who; readonly patientId?: string }>>>({})
   const seen = useRef(new Map<string, Seen>())
   /** Remembered as it is shown, and as staff choose, before Identity is asked: its answer can be lost. The latest is at the end. */
-  function see({ registration: { caseId, candidates }, who }: Case, chosen?: Seen['chosen']) {
+  function see({ registration: { caseId, candidates, identityEvidence }, who }: Case, chosen?: Seen['chosen']) {
     const before = seen.current.get(caseId)
     seen.current.delete(caseId)
-    seen.current.set(caseId, { who, matches: [...candidates ?? [], ...before?.matches ?? []], chosen: chosen ?? before?.chosen })
+    seen.current.set(caseId, { who, matches: [...candidates ?? [], ...before?.matches ?? []], chosen: chosen ?? before?.chosen, noNin: identityEvidence === 'none' })
   }
   /**
    * Everyone this form has had to do with, whatever came of it: by what was typed of them, or by the Registration ID opened.
@@ -342,7 +342,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     return () => { active = false }
   }, [facilityId, canWrite, canApprove, capsRound, idBase, focus])
 
-  const work = place === 'pharmacy' ? 'sale' : 'request'
+  const work = place === 'pharmacy' ? 'sale' : 'request', customer = place === 'pharmacy' ? 'customer' : 'patient'
   // One person has one way back: to the registration of theirs started last, while it is open, and none once their Health ID was
   // sent from here. Identity holds one undecided registration for a NIN, so an earlier one was decided before a later was made.
   const waiting = started.filter((one, index) => one.state === 'open'
@@ -352,7 +352,9 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     && !started.some(one => one.state === 'sent' && one.registration.caseId === phase.registration.caseId) ? [phase] : []
   const listed = ({ registration: { caseId }, who }: Case) => ({ caseId, whose: whose(who.name, who.born) })
   const unfinished: Unfinished = {
-    question: phase.kind === 'made' ? `You haven’t said whether this ${work} is for ${whose(phase.made.name, phase.born)}. If you go on, it stays without a Health ID.`
+    question: phase.kind === 'made' ? phase.made.registered
+      ? `You haven’t said whether ${phase.made.hid} is this ${customer}’s Health ID. If you go on, this ${work} stays without one.`
+      : `You haven’t said whether this ${work} is for ${whose(phase.made.name, phase.born)}. If you go on, it stays without a Health ID.`
       : busy ? 'Health ID hasn’t answered yet. Wait for the answer first.' : '',
     registrations: [...waiting, ...opened.filter(one => !waiting.some(other => other.registration.caseId === one.registration.caseId))].map(listed),
   }
@@ -381,8 +383,9 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
   }
   /**
    * The form with these details, without what was given for somebody else: another person where two of the three have changed,
-   * their name, date of birth and NIN. One alone is most often a slip put right, and a NIN is shown as dots. What was given
-   * after that is held against the details as they are by then. A NIN that is still the one from before goes too.
+   * their name, date of birth and NIN. One alone is most often a slip put right, and a NIN is shown as dots. They are held
+   * against the details the rest was given with until it is emptied: pressing Create halfway, refused or not, doesn't make the
+   * rest the next person's. A NIN that is still the one from before goes too.
    */
   function whoIsIt(next: Draft, decided: boolean): Draft {
     if (!hasTheirOwn(next) && !next.gender) { givenFor.current = null; return next }
@@ -490,7 +493,8 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
   async function earlierOf({ registration: { caseId, patient }, who }: Case): Promise<RegistrationCase | 'unsure' | null> {
     let unsure = false
     for (const [at, one] of [...seen.current].reverse()) {
-      if (at === caseId || !samePerson(one.who, who)) continue
+      // One made without a NIN is not what the NIN finds them by, and their Health ID can't be sent from it.
+      if (at === caseId || one.noNin || !samePerson(one.who, who)) continue
       try {
         const earlier = await staffApi.registrationCase(facilityId, at)
         if ((earlier.status === 'linked_existing' || earlier.status === 'approved_new_identity') && earlier.patient?.patientId === patient?.patientId) return earlier
@@ -636,7 +640,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     setErrors(found)
     const first = ORDER.find(field => found[field])
     if (first) { focus(id(first)); return }
-    givenFor.current = identityOf(draft); setSomeoneElse(false)
+    setSomeoneElse(false)
     const input: ResolveNinInput = {
       firstName: draft.firstName.trim(), lastName: draft.lastName.trim(), dateOfBirth: draft.dateOfBirth,
       nin, ...(draft.gender ? { gender: draft.gender } : {}), ...deskValues(draft),
@@ -809,7 +813,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     return <div className="flex flex-col gap-4">
       {/* Before the Health ID: on a small screen the question would be out of sight under it. */}
       <h4 id={`${idBase}-new-whose`} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none [overflow-wrap:anywhere]">{made.registered
-        ? `Is ${made.hid} this ${place === 'pharmacy' ? 'customer' : 'patient'}’s Health ID?` : `Is this ${work} for ${whose(made.name, born)}?`}</h4>
+        ? `Is ${made.hid} this ${customer}’s Health ID?` : `Is this ${work} for ${whose(made.name, born)}?`}</h4>
       <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">This {work}: <span className="font-medium text-ink">{subject}</span></p>
       <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{asked} Adding this {work} to their Health ID can’t be undone.</p>
       {/* Neither is the lesser choice: most often the approver's own customer or patient is someone else. */}

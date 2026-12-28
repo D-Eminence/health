@@ -798,6 +798,22 @@ describe('the same person started again after a colleague decided', () => {
     expect(screen.queryByRole('button', { name: /^Send|^Use / })).toBeNull()
   })
 
+  it.each(['a colleague', 'staff here'])('one made without a NIN, opened by its ID and linked by %s: typed with the NIN, their Health ID can be sent', async by => {
+    identity('new', [])
+    const none = { ...review('Ada', 'new', false), identityEvidence: 'none' }, linked = { ...DECISION.Y, caseId: CASE, identityEvidence: 'none' }
+    api.registrationCase.mockResolvedValue(none)
+    api.linkExistingRegistration.mockImplementation(async () => { api.registrationCase.mockResolvedValue(linked); return linked })
+    await PLACES[2]![4]()
+    await press('Open a registration'); type(/^Registration ID/, CASE); fireEvent.click(button('Open'))
+    await heading('They may already have a Health ID')
+    if (by === 'staff here') { await decide('This is them: Ada Y Example'); await heading('Their Health ID is HID-ZDEMYY'); await press(/^Use HID/); await press(/^No, leave/) } else await press('Back')
+    await fill('Ada')
+    await createAgain('Y', undefined, () => linked)
+    expect(screen.getByLabelText(/^Email/)).toBeTruthy()
+    expect(button('Send their Health ID')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('without a NIN')
+  })
+
   it('with somebody else typed in between: it is said again', async () => {
     const decidedByOther = identity('live', ['Ada', 'Bola'])
     await PLACES[0]![4]()
@@ -1055,6 +1071,61 @@ describe('somebody else in the form', () => {
     api.resolveNin.mockClear()
     await act(async () => { fireEvent.click(button('Create Health ID')) })
     expect(api.resolveNin.mock.calls[0]?.[1]).toMatchObject({ nin: '00000000009', firstName: 'Ada', phone: '+2348031234567' })
+  })
+
+  /** From Ada to the next person, one box at a time, with Create pressed after each but the last: that one empties the rest. */
+  const HALFWAY: ReadonlyArray<readonly [string, ReadonlyArray<readonly [RegExp, string]>]> = [
+    ['two people', [[/^First name/, 'Bola'], [/^Date of birth/, '1988-04-05']]],
+    ['two people with one birthday', [[/^First name/, 'Bola'], [/^NIN/, '00000000001']]],
+    ['a father and a son of one name', [[/^Date of birth/, '1965-05-06'], [/^NIN/, '00000000003']]],
+  ]
+  it.each(PLACES.flatMap(([where, , , , open]) => HALFWAY.map(([who, boxes]) => [who, where, boxes, open] as const)))(
+    'a Create refused halfway to the next person doesn’t make the rest theirs: %s, on %s', async (_who, _where, boxes, open) => {
+    identity('live', ['Ada'])
+    await open()
+    await start('Ada'); await heading('They may already have a Health ID'); await press('Back')
+    for (const [index, [label, value]] of boxes.entries()) {
+      change(label, value)
+      if (index === boxes.length - 1) break
+      expect(values()).toEqual(ADAS)
+      api.resolveNin.mockRejectedValueOnce(refusal(422))
+      await act(async () => { fireEvent.click(button('Create Health ID')) })
+      await screen.findByText('No Health ID yet')
+    }
+    expect(values()).toEqual(EMPTY)
+    expect(screen.getByText(NOTE)).toBeTruthy()
+    // Nothing goes until it is filled in for them.
+    api.resolveNin.mockClear()
+    await act(async () => { fireEvent.click(button('Create Health ID')) })
+    expect(api.resolveNin).not.toHaveBeenCalled()
+    expect([sent(), added()]).toEqual([[], []])
+  })
+
+  it('a wrong NIN refused first, then the name and the date of birth, each with a refused Create: emptied before the NIN', async () => {
+    await PLACES[0]![4]()
+    api.resolveNin.mockRejectedValue(refusal(422))
+    await start('Ada'); await screen.findByText('No Health ID yet')
+    change(/^First name/, 'Bola')
+    await act(async () => { fireEvent.click(button('Create Health ID')) })
+    await screen.findByText('No Health ID yet')
+    expect(values()).toEqual(ADAS)
+    change(/^Date of birth/, '1988-04-05')
+    expect([values(), box(/^NIN/).value]).toEqual([EMPTY, ''])
+    change(/^NIN/, '00000000001')
+    expect(values()).toEqual(EMPTY)
+  })
+
+  it('a Create that found the first person by the NIN still there doesn’t make the rest the next one’s', async () => {
+    identity('live', ['Ada'])
+    const found = { ...DECISION.Y, caseId: IDS.Efe, status: 'resolved_existing_identity', version: 1, candidateCount: 0 }
+    api.resolveNin.mockResolvedValue(found); api.registrationCase.mockResolvedValue(found)
+    await PLACES[0]![4]()
+    await start('Ada'); await heading('Their Health ID is HID-ZDEMYY'); await press('Back')
+    change(/^First name/, 'Bola')
+    await act(async () => { fireEvent.click(button('Create Health ID')) })
+    await heading('Their Health ID is HID-ZDEMYY'); await press('Back')
+    change(/^Date of birth/, '1988-04-05')
+    expect(values()).toEqual(EMPTY)
   })
 
   it.each(PLACES)('“No” to someone else’s registration keeps the details of the person on the form, on %s', async (_where, work, _bill, _subject, open) => {
@@ -1590,6 +1661,18 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, , , open], next, first)
     await decideAdas('sent')
     fireEvent.click(button(next))
     expect((await dialog()).textContent).toContain(`You haven’t said whether this ${work} is for Ada Example, born 2 Jan 1990. If you go on, it stays without a Health ID.`)
+    expect(added()).toEqual([])
+  })
+
+  it('while “Is this Health ID theirs?” is not answered, where nobody can see whose it is', async () => {
+    identity('new', [])('Ada', 'Y')
+    await open()
+    await press('Open a registration'); type(/^Registration ID/, CASE); fireEvent.click(button('Open'))
+    await press('Use HID-ZDEMYY without sending')
+    fireEvent.click(button(next))
+    const asked = (await dialog()).textContent
+    expect(asked).toContain(`You haven’t said whether HID-ZDEMYY is this ${work === 'sale' ? 'customer' : 'patient'}’s Health ID. If you go on, this ${work} stays without one.`)
+    expect(asked).not.toContain('for Ada Example')
     expect(added()).toEqual([])
   })
 

@@ -3402,10 +3402,11 @@ before this one then offers an approver only the link. On an Identity before 017
   One opened by its ID in a new form says that whose it is can't be shown there, and to ask the approver first. The question, the
   panel and the slip then name no owner: "Is HID-… this customer's Health ID?" (patient's, in the lab) and "Registered as (name)".
   Where the NIN check finds someone whose earlier registration this form showed, that one is read again (`earlierOf()`), so typing
-  them again says the same as going back to it.
+  them again says the same as going back to it. Not one made without a NIN: nothing can be sent from it.
 - **Another person, another form** (`whoIsIt()`). It is another person once two of the three have changed: their name, their date of
   birth and their NIN. The email, phone, address, stated Health ID, consent and sex are asked for again then, and the form says
-  so; a NIN that is still the one from before goes too. One of the three alone is a slip put right, and keeps everything. "No,
+  so; a NIN that is still the one from before goes too. One of the three alone is a slip put right, and keeps everything. They
+  are held against the details the rest was given with until it is emptied: pressing Create in between changes nothing there. "No,
   leave this sale as it is" opens an empty form if it still holds the person who was asked about, and else leaves it alone.
 - **Sending it:** while it is sent, the form says so and has the focus. A 409 means that it was sent already, that there is
   an account, or that the registration has changed: the form says that, offers no Try again, and lets the Health ID be used; Back is to the email, to type another. An email Identity doesn't accept (400, 422) is said as that, in the same way, with Back as the main button.
