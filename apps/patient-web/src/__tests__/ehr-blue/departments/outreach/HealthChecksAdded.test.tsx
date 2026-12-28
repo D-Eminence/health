@@ -14,7 +14,7 @@ import {
   RAPID_TEST, SENSITIVE_CLASH, SENSITIVE_OFF_HERE, SENSITIVE_HINTS, SENSITIVE_KEPT, SENSITIVE_KEPT_AFTER_REGISTRATION, SENSITIVE_KEPT_PAGE, SENSITIVE_KEPT_UNAVAILABLE,
   SENSITIVE_NEEDS_SIGNAL, SENSITIVE_NOTHING, SENSITIVE_SAVED, SENSITIVE_SENT, SENSITIVE_TEST_OFF, SENSITIVE_UNCHANGED, SENSITIVE_WAITING, SENSITIVE_WHO_SEES,
   SENSITIVE_WHO_SEES_KEPT, sensitiveHints, SENSITIVE_COUNSELLOR_NEEDED, SENSITIVE_MINOR_CONSENT,
-  SENSITIVE_MINOR_REFER, SENSITIVE_INVALID, SENSITIVE_NOT_OPENED, sensitiveSavedOverText, pregnancyTestOffered, testOffText, keptOffText,
+  SENSITIVE_MINOR_REFER, SENSITIVE_INVALID, SENSITIVE_NOT_OPENED, sensitiveSavedOverText, pregnancyTestOffered, testOffText, keptOffText, notSavedYetText,
   alreadySentText, keptClashText, keptRemovedText, maybeSentText,
 } from '../../../../ehr-blue/departments/outreach/SensitiveTests'
 import { memorySensitiveStore, sensitiveChanged, sensitiveInputOf, setOutreachSensitiveStore, type PendingSensitiveTests, type SensitiveStore } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
@@ -714,7 +714,8 @@ describe('Sensitive tests', () => {
       api.saveOutreachSensitiveTests.mockResolvedValue(savedSensitive(1, [row('syphilis', { testerName: 'Tester A' })]))
       api.outreachSensitiveTests.mockResolvedValue(savedSensitive(1, [row('syphilis', { testerName: 'Tester A' })]))
       await act(async () => { await sendSensitiveNow((await store.list())[0]!.entryId); sensitiveChanged() })
-      await waitFor(() => expect(within(region()).getByText(SENSITIVE_SENT)).toBeTruthy())
+      // The one being typed is named: it wasn't among them.
+      await waitFor(() => expect(within(region()).getByText(`${SENSITIVE_SENT} ${notSavedYetText([hbsag])}`)).toBeTruthy())
       expect(within(region()).queryByText(SENSITIVE_KEPT)).toBeNull()
       expect(resultBox(syphilis).value).toBe('non_reactive')
       expect(resultBox(hbsag).value).toBe('reactive')
@@ -740,7 +741,8 @@ describe('Sensitive tests', () => {
         await store.change(all => ({ put: all.map(one => ({ ...one, target: { caseId: CASE_ID } })), result: undefined }))
         sensitiveChanged()
       })
-      await waitFor(() => expect(within(region()).getByText(SENSITIVE_SENT)).toBeTruthy())
+      // The one being typed is named: it wasn't among them.
+      await waitFor(() => expect(within(region()).getByText(`${SENSITIVE_SENT} ${notSavedYetText([hbsag])}`)).toBeTruthy())
       expect(resultBox(syphilis).value).toBe('non_reactive')
       expect(resultBox(hbsag).value).toBe('reactive')
       await press(saveResults())

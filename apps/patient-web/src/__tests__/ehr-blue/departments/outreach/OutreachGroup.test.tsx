@@ -1078,6 +1078,10 @@ describe('health checks kept on this device', () => {
     renderDept(<Outreach />)
     const queue = await screen.findByRole('region', { name: 'Saved on this device' })
     await press(await within(queue).findByRole('button', { name: 'Remove from this device, with their health checks' }))
+    // Asked first, as they can't be brought back.
+    expect(within(queue).getByText('Amaka Nwosu’s health checks on this device will be deleted too. This can’t be undone. Write them down first if you need them.')).toBeTruthy()
+    expect(await checks.list()).toHaveLength(1)
+    await press(within(queue).getByRole('button', { name: 'Yes, remove them' }))
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Saved on this device' })).toBeNull())
     expect(await checks.list()).toEqual([])
   })

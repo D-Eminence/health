@@ -17,7 +17,7 @@
  * Nothing about a person ever goes in localStorage. It holds only the cross-tab send lock (claimStorageLock: a
  * registration's random command id, a random tab id and a time, only where the browser has no Web Locks), and how many
  * things were cleared from this device past their 14 days, by account id, until that account has read it (noteCleared:
- * counts only). Every read and write is wrapped: a browser that refuses storage keeps nothing and loses
+ * counts only), and what this device's clock read, to know a date it got wrong (noteClock: times and random ids). Every read and write is wrapped: a browser that refuses storage keeps nothing and loses
  * nothing more than before. Browser storage is allowed in this one module only (eslint.config.js, docs/ARCHITECTURE.md).
  */
 
@@ -157,6 +157,73 @@ export function noteCleared(accountId: string, what: keyof ClearedCounts): void 
 export function forgetCleared(accountId: string): void {
   clearedHere.delete(accountId)
   try { sharedStore()?.removeItem(CLEARED + accountId) } catch { /* nothing is kept */ }
+}
+
+const CLOCK = `${PREFIX}clock`
+/** How long anything is kept on this device to be sent (offlineQueue.ts). */
+export const KEPT_FOR_MS = 14 * 24 * 60 * 60 * 1000
+/** How far this device's clock can be put back or forward and still be taken as right. */
+export const CLOCK_SLACK_MS = 60 * 60 * 1000
+/**
+ * This device's clock, as outreach has seen it: the latest it ever read, the times it read while it was behind that (it
+ * was wrong then), and when each thing kept with a date from such a time was first looked at with the clock right.
+ */
+interface SeenClock { readonly latest: number; readonly behind: readonly (readonly [number, number])[]; readonly looks: Readonly<Record<string, number>> }
+let clockHere: SeenClock = { latest: 0, behind: [], looks: {} }
+
+function seenClock(): SeenClock {
+  try {
+    const store = sharedStore()
+    if (!store) return clockHere
+    const raw = JSON.parse(store.getItem(CLOCK) ?? 'null') as Partial<SeenClock> | null
+    return { latest: typeof raw?.latest === 'number' ? raw.latest : 0, behind: Array.isArray(raw?.behind) ? raw.behind : [], looks: raw?.looks && typeof raw.looks === 'object' ? raw.looks : {} }
+  } catch { return clockHere }
+}
+
+function keepClock(clock: SeenClock): void {
+  clockHere = clock
+  try { sharedStore()?.setItem(CLOCK, JSON.stringify(clock)) } catch { /* on this page only */ }
+}
+
+/**
+ * Notes what the clock reads, each time something is kept on this device and each time what is kept is looked at. It can be
+ * behind what it read before: a phone whose battery ran out, say, until it has signal. One that goes on so for 14 days is
+ * right after all, and what it read before was not. Never throws.
+ */
+export function noteClock(now = Date.now()): void {
+  const seen = seenClock()
+  if (now >= seen.latest - CLOCK_SLACK_MS) {
+    if (now > seen.latest) keepClock({ ...seen, latest: now })
+    return
+  }
+  const near = seen.behind.find(([from, to]) => now >= from - CLOCK_SLACK_MS && now <= to + KEPT_FOR_MS)
+  const others = seen.behind.filter(period => period !== near)
+  const period = [Math.min(near?.[0] ?? now, now), Math.max(near?.[1] ?? now, now)] as const
+  keepClock(period[1] - period[0] >= KEPT_FOR_MS ? { ...seen, latest: now, behind: others } : { ...seen, behind: [...others, period].slice(-5) })
+}
+
+/** Whether the clock is not behind now, as far as is known. */
+export const clockRight = (now: number): boolean => now >= seenClock().latest - CLOCK_SLACK_MS
+
+/** The date of what is kept now, with the clock noted where it outlasts the page (`durable`). */
+export function dateKept(durable: boolean): string {
+  const now = Date.now()
+  if (durable) noteClock(now)
+  return new Date(now).toISOString()
+}
+
+/** Whether the clock was behind when it read `at`, so what is dated so was saved some other day. */
+export function clockWasBehind(at: number): boolean {
+  return seenClock().behind.some(([from, to]) => at >= from && at <= to)
+}
+
+/** When something whose date can't be right (`name`) was first looked at: now, if never. */
+export function firstLookAt(name: string, now: number): number {
+  const seen = seenClock()
+  const before = seen.looks[name]
+  if (before !== undefined && before <= now + CLOCK_SLACK_MS) return before
+  keepClock({ ...seen, looks: { ...Object.fromEntries(Object.entries(seen.looks).filter(([, at]) => now - at < 2 * KEPT_FOR_MS)), [name]: now } })
+  return now
 }
 
 /** How long a cross-tab send lock holds when its tab never lets it go (closed while sending). */

@@ -525,8 +525,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       setKept({ entryId: entry.entryId, durable, state: 'refused', refusal: outcome.refusal, afterRegistration: false })
       setSaid(top(''))
       setFormError(outcome.refusal)
-    }
-  }, [account, caseId, facilityId])
+    } else if (outcome.kind === 'unsent' && outcome.reason === 'unavailable') setSaid(top(keptNotice(entry, durable, 'unavailable')))
+  }, [account, caseId, facilityId, keptNotice])
 
   /** Reads the screening; null when it could not be read (said on the section). */
   const load = useCallback(async (signal?: AbortSignal, keepForm = false): Promise<OutreachScreening | null | undefined> => {

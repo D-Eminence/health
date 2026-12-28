@@ -1037,7 +1037,7 @@ function SignOutPrompt({ question }: { question: SignOutQuestion }) {
         {healthChecks && <p>You have health checks that aren’t saved. They will be deleted when you sign out. Stay signed in to save them first.</p>}
         {noSignal && (waiting > 0 || healthChecksWaiting > 0 || sensitiveWaiting > 0) && <p>Stay signed in to send them once there is signal.</p>}
       </div>
-      {sent > 0 && !sending && <p role="status">{stillWaiting ? 'Could not send them yet. Try again when you have signal.' : 'Nothing is waiting to be sent now.'}</p>}
+      {sent > 0 && !sending && <p role="status">{stillWaiting ? 'Could not send everything yet. Stay signed in, and it will be tried again.' : 'Nothing is waiting to be sent now.'}</p>}
       {/* Send now (where offered), then Stay signed in; the one answer that loses work comes last, apart and in red, and
           says what it deletes (outreach phone review, 17 Dec 2026: it looked exactly like Stay signed in). On a phone, one
           full-width 48px button under the other (staff/style.css). */}

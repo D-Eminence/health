@@ -72,8 +72,12 @@ const CLAIM_WAIT_MS = 125
 
 /** Saves, sends and answers what it came to. Throws only when it can't be written at all: nothing was then changed or sent. */
 export async function saveSensitive(store: SensitiveStore, { send, known, ours = [], here = false, ...change }: SensitiveSave): Promise<SensitiveSaved> {
-  const kept = () => sensitiveKeptIn(store, change.accountId, change.facilityId, change.target)
-  const was = await kept()
+  // What is kept now; as last known (`last`) where it can't be read just now, never said to be gone.
+  const kept = async (last: PendingSensitiveTests | null) => {
+    const now = await sensitiveKeptIn(store, change.accountId, change.facilityId, change.target)
+    return now === 'unreadable' ? last : now
+  }
+  const was = await kept(null)
   const entryId = was?.entryId ?? crypto.randomUUID()
   const claim = here ? async () => () => undefined : claimSensitive
   let release = await claim(entryId)
@@ -117,7 +121,7 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
         else if (!here && !isHidApiError(caught)) outcome = { kind: 'waiting', why: 'sending' }
         else outcome = { kind: 'refused', caught }
       }
-      const now = await kept()
+      const now = await kept(entry)
       if (outcome.kind === 'waiting') over = now?.over ?? []
       refused = change.tests.flatMap(({ test }) => {
         const why = stopOf(now, test)
@@ -139,7 +143,7 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
       const row = heldRow(held, test)
       return !row ? 'none' : own.some(mine => mine.test === test && mine.result === row.result) ? 'own' : 'theirs'
     }
-    return { outcome, refused, over, together, kept: await kept(), held, taken, own, recalled: recalled.map(test => ({ test, at: where(test) })) }
+    return { outcome, refused, over, together, kept: await kept(outcome.kind === 'waiting' ? entry : null), held, taken, own, recalled: recalled.map(test => ({ test, at: where(test) })) }
   } finally {
     release?.()
     sensitiveChanged()

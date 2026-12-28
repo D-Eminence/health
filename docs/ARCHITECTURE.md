@@ -946,6 +946,10 @@ page is open, the staff app first sends what this account kept that is past its
 one already exists (`sweepOutreachQueue`). This account's own that can still be
 sent is cleared only once Health ID has answered about it, so nothing is cleared
 for want of signal; another account's past its 14 days is cleared, never sent.
+A date the device's clock got wrong is not taken as an age (`waitedLimit`): what
+is dated from a time the clock was behind what it had read before (`noteClock`),
+from before anything could be kept, or ahead of now has 14 days from when it was
+first looked at with the clock right.
 Nothing is sent or cleared on the sign-in page. What was cleared is said to its
 owner on the Outreach page until they have read it (a count of registrations and
 people by account id in localStorage, `noteCleared` in `tabMemory.ts`). A paused
@@ -991,8 +995,8 @@ form's own send does what a round does: taken, its checks are rewritten to the
 case before it is removed; refused, it is removed and its checks stay. They are
 deleted once sent, when the account that saved them signs out on that browser
 (the sign-out question lists them, and names those that couldn't be sent), with
-their registration when it is removed (its button says so), and after 14 days
-from when they were first kept, as the registrations are; nothing about them is logged but fixed codes
+their registration when it is removed (its button says so, and asks first), and
+after 14 days from when they were first kept, as the registrations are; nothing about them is logged but fixed codes
 (`OUTREACH_CHECKS_STORE_UNAVAILABLE`, `_READ_FAILED`, `_REMOVE_FAILED`,
 `_SWEEP_FAILED`), and no reading is ever put in an address, a log or
 telemetry. A case's checks last read are kept in the page's memory only (never
@@ -1255,7 +1259,8 @@ just made with no email or phone, for 15 minutes, so the slip can still print it
 after an accidental reload (the screen does not show it again), the outreach group
 this tab last chose, and the tab's own random id. Its only localStorage values are
 the send lock above and, until its owner has read it, how many registrations and
-people's results were cleared past their 14 days (counts by account id, nothing of a person). This is a reviewed exception for field work with patchy
+people's results were cleared past their 14 days (counts by account id, nothing of a person), and what this device's
+clock read (`noteClock`: times and random ids). This is a reviewed exception for field work with patchy
 networks; it needs the owner's sign-off before release.
 Outreach with no signal (owner, 13 November 2026): on Health ID
 Outreach's own site, for an outreach group's members, and (owner, 14 December

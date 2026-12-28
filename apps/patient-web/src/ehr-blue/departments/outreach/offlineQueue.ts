@@ -7,12 +7,12 @@ import {
   CHECKS_ORPHANED, fieldNamedIn, outOfRangeText, rebaseInput, sameInput, screeningInputOf, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_NOT_ALLOWED, SENSITIVE_TEST_OFF,
   SCREENING_NOT_FOUND, SCREENING_OUT_OF_RANGE, SCREENING_REDACTED, type KeptScreeningForm,
 } from './screening'
-import { claimStorageLock, clearedFor, forgetCleared, noteCleared, onForgetOutreachTab, type ClearedCounts } from './tabMemory'
+import { claimStorageLock, clearedFor, CLOCK_SLACK_MS, clockRight, clockWasBehind, dateKept, firstLookAt, forgetCleared, KEPT_FOR_MS, noteCleared, noteClock, onForgetOutreachTab, type ClearedCounts } from './tabMemory'
 import { openDatabase, request } from './offlineDb'
 import { caseMadeFor, forgetSentRegistrations, noteRegistrationSent } from './sentRegistrations'
 import {
   attachSensitive, deliverSensitive, listSensitiveOrNone, onSensitiveChange, outreachSensitiveStore, purgeSensitive, refuseSensitive, removeSensitiveEntriesFor,
-  oldestTypedAt, sensitiveChanged, sensitiveFailed, sensitiveSweepStore, settleSensitiveRegistrations, SENSITIVE_INVALID, type PendingSensitiveTests, type SensitiveOutcome, type SensitiveStore,
+  sensitiveChanged, sensitiveFailed, sensitiveSweepStore, settleSensitiveRegistrations, SENSITIVE_INVALID, stopOf, typedAt, type PendingSensitiveTests, type SensitiveOutcome, type SensitiveStore,
 } from './sensitiveQueue'
 
 /**
@@ -97,7 +97,7 @@ export interface OutreachQueueStore {
 }
 
 /** How long a registration may wait on a device before it is deleted unsent (docs/ARCHITECTURE.md). */
-export const QUEUE_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000
+export const QUEUE_MAX_AGE_MS = KEPT_FOR_MS
 
 /** How often what waits is sent again while the page is open and shown. */
 export const QUEUE_RETRY_MS = 30_000
@@ -346,7 +346,7 @@ export async function keepHealthChecks(save: HealthChecksSave): Promise<{ entry:
       input: save.input, idempotencyKey: save.idempotencyKey, baseVersion: save.baseVersion, base: save.base, form: save.form,
       ...(previous ? { previous } : {}),
       attempted: sameKey ? existing.attempted || save.attempted : save.attempted,
-      savedAt: existing?.savedAt ?? new Date().toISOString(),
+      savedAt: existing?.savedAt ?? dateKept(store.durable),
       keptAt: new Date().toISOString(),
       state: existing?.state === 'clash' ? 'clash' : 'waiting',
     }
@@ -447,6 +447,21 @@ export function queueEntryExpired(entry: Pick<PendingRegistration, 'savedAt'>, n
   return !(now - Date.parse(entry.savedAt) < QUEUE_MAX_AGE_MS)
 }
 
+/** Nothing was ever kept on a device before this day (No signal registration, 13 November 2026). */
+const KEPT_SINCE = Date.parse('2026-11-13T00:00:00.000Z')
+/**
+ * Whether something kept here has waited its 14 days, by a clock that may have been wrong when it was saved (a phone whose
+ * battery ran out starts days or years back, and is put right once it has signal). What is dated from such a time, from
+ * before anything could be kept, or ahead of now, has 14 days from when this device first looked at it with its clock
+ * right. While the clock is known to be behind, nothing is judged. `name`: the entry's lock.
+ */
+export function waitedLimit(savedAt: string, name: string, now = Date.now()): boolean {
+  if (!clockRight(now) || now < KEPT_SINCE) return false
+  const at = Date.parse(savedAt)
+  if (at >= KEPT_SINCE && at <= now + CLOCK_SLACK_MS && !clockWasBehind(at)) return queueEntryExpired({ savedAt }, now)
+  return now - firstLookAt(`${name}:${savedAt}`, now) >= QUEUE_MAX_AGE_MS
+}
+
 /** What Health ID has answered about since this page last reached it, by lock name, though it still waits here. */
 const answered = new Set<string>()
 
@@ -459,7 +474,7 @@ function overdue(accountId: string | null, registrations: readonly PendingRegist
   const canGo = <T extends PendingHealthChecks | PendingSensitiveTests>(entry: T, sendable: (entry: T, among: readonly PendingRegistration[]) => boolean) =>
     (registrations ? sendable(entry, registrations) : entry.state === 'waiting')
   const tried = (lock: string) => mayBeOnline() && answered.has(lock)
-  const past = (savedAt: string, owner: string, sendable: boolean, lock: string) => queueEntryExpired({ savedAt }, now)
+  const past = (savedAt: string, owner: string, sendable: boolean, lock: string) => waitedLimit(savedAt, lock, now)
     && !(owner === accountId && sendable && !tried(lock))
   return {
     registration: (entry: PendingRegistration) => past(entry.savedAt, entry.accountId, entry.state === 'waiting', entry.localCommandId),
@@ -478,9 +493,12 @@ export async function sweepOutreachQueue(accountId: string | null): Promise<void
   try {
     const [store, checks, sensitive] = await Promise.all([sweepStore(), checksSweepStore(), sensitiveSweepStore()])
     if (!store && !checks && !sensitive) return
+    if ([store, checks, sensitive].some(one => one?.durable)) noteClock()
     if (mayBeOnline()) {
+      const past = (savedAt: string, lock: string) => queueEntryExpired({ savedAt }) || waitedLimit(savedAt, lock)
       await sendRound(store, checks, sensitive, entry => entry.accountId === accountId
-        && queueEntryExpired('tests' in entry ? { savedAt: oldestTypedAt(entry) } : entry), () => undefined, () => undefined)
+        && ('tests' in entry ? entry.tests.some(({ test }) => past(typedAt(entry, test), sensitiveLock(entry.entryId)))
+          : past(entry.savedAt, 'entryId' in entry ? checksLock(entry.entryId) : entry.localCommandId)), () => undefined, () => undefined)
     }
   } catch {
     // What was not sent stays, and is tried again.
@@ -500,6 +518,7 @@ export async function purgeExpiredOutreachQueue(now = Date.now(), accountId: str
   let registrations: readonly PendingRegistration[] | null = []
   try {
     const store = await sweepStore()
+    if (store?.durable) noteClock(now)
     if (store) {
       registrations = null
       registrations = await store.list()
@@ -938,6 +957,8 @@ async function sendQueued(store: OutreachQueueStore, checks: HealthChecksStore |
       if (rule === 'next') { round.waiting += 1; continue }
       tried.delete(entry.localCommandId)
       round.unavailableInARow = 0
+      // This device's own storage failed, not Health ID: it waits, and is sent again (registered once).
+      if (!isHidApiError(caught)) { round.waiting += 1; continue }
       await store.put({ ...entry, state: 'refused', refusal: outreachProblemText(caught, REFUSED_FALLBACK) })
       round.refused += 1
     } finally {
@@ -1039,6 +1060,8 @@ async function sendOneChecks(checks: HealthChecksStore, entry: PendingHealthChec
       if (roundRule(round, lock, caught)) { round.checksWaiting += 1; return }
       round.tried.delete(lock)
       round.unavailableInARow = 0
+      // This device's own storage failed, not Health ID: they wait, and go again (saved once).
+      if (!isHidApiError(caught)) { round.checksWaiting += 1; return }
       await markChecks(checks, current, { state: 'refused', refusal: SCREENING_INVALID }).catch(() => checksFailed('OUTREACH_CHECKS_READ_FAILED'))
       round.checksNotSent += 1
     }
@@ -1217,7 +1240,9 @@ export async function sendHealthChecksNow(entryId: string): Promise<ChecksSendNo
     } catch (caught) {
       if (noConnection(caught)) return { kind: 'unsent', reason: 'connection' }
       if (waitsForSignIn(caught) || isStoppedRequest(caught)) return { kind: 'unsent', reason: 'session' }
-      if (healthIdUnavailable(caught)) return { kind: 'unsent', reason: 'unavailable' }
+      // The outreach group paused, or Outreach switched off for a time (423): nothing is wrong with them, and they go once it is open.
+      if (healthIdUnavailable(caught) || (isHidApiError(caught) && caught.status === 423)) return { kind: 'unsent', reason: 'unavailable' }
+      if (!isHidApiError(caught)) return { kind: 'waiting' }
       await markChecks(store, entry, { state: 'refused', refusal: SCREENING_INVALID }).catch(() => checksFailed('OUTREACH_CHECKS_READ_FAILED'))
       return { kind: 'refused', refusal: SCREENING_INVALID }
     }
@@ -1247,7 +1272,7 @@ async function sendRound(store: OutreachQueueStore | null, checks: HealthChecksS
 }
 
 /** The lock name of one entry of sensitive results: `st:` and its random id, nothing else. */
-const sensitiveLock = (entryId: string) => `st:${entryId}`
+export const sensitiveLock = (entryId: string) => `st:${entryId}`
 
 /** Claims one registration's sensitive results for sending, as claimSend claims a registration. */
 export function claimSensitive(entryId: string): Promise<(() => void) | null> {
@@ -1257,6 +1282,12 @@ export function claimSensitive(entryId: string): Promise<(() => void) | null> {
 /** Whether this tab is sending these sensitive results just now. */
 export function sendingSensitiveHere(entryId: string): boolean {
   return sendingHere.has(sensitiveLock(entryId))
+}
+
+/** Whether any of these results was stopped since `before` was read: it isn't sent by itself any more, and needs checking. */
+async function stoppedSince(sensitive: SensitiveStore, before: PendingSensitiveTests): Promise<boolean> {
+  const now = (await listSensitiveOrNone(sensitive)).find(other => other.entryId === before.entryId)
+  return now?.tests.some(({ test }) => stopOf(now, test) && !stopOf(before, test)) ?? false
 }
 
 /** Sends the sensitive results that wait for registrations Health ID holds, oldest first, by the round's rules. */
@@ -1277,7 +1308,8 @@ async function sendQueuedSensitive(sensitive: SensitiveStore, mine: Mine, round:
         tried.delete(lock)
         if (outcome.kind === 'waiting' && outcome.paused) { round.sensitiveWaiting += 1; holdPaused(round, lock); continue }
         round.unavailableInARow = 0
-        if (outcome.kind === 'sent') round.sensitiveSent += 1
+        // Sent, but for one of them someone else recorded otherwise, or Health ID refused: that is said too.
+        if (outcome.kind === 'sent') { round.sensitiveSent += 1; if (await stoppedSince(sensitive, current)) round.sensitiveNotSent += 1 }
         else if (outcome.kind === 'waiting') { round.sensitiveWaiting += 1; answered.add(lock) }
         else round.sensitiveNotSent += 1
       } catch (caught) {
@@ -1285,7 +1317,7 @@ async function sendQueuedSensitive(sensitive: SensitiveStore, mine: Mine, round:
         tried.delete(lock)
         round.unavailableInARow = 0
         // This device's own store failed, not Health ID: nothing was judged, so they wait for the next round.
-        if (!isHidApiError(caught)) { round.sensitiveWaiting += 1; answered.add(lock); continue }
+        if (!isHidApiError(caught)) { round.sensitiveWaiting += 1; continue }
         await refuseSensitive(sensitive, current)
         round.sensitiveNotSent += 1
       }
@@ -1388,6 +1420,8 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     await purgeExpiredOutreachQueue(Date.now(), accountId ?? null)
     setCleared(accountId ? clearedFor(accountId) : null)
     const store = await outreachQueueStore()
+    // What the clock reads, before anything is kept here with it.
+    if (store.durable) noteClock()
     setDurable(store.durable)
     const read = await listOrNone(store)
     const all = read ?? []
@@ -1453,7 +1487,7 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
   const add = useCallback(async (entry: Omit<PendingRegistration, 'accountId' | 'facilityId' | 'savedAt' | 'state'>) => {
     if (!accountId) return
     const store = await outreachQueueStore()
-    await store.put({ ...entry, accountId, facilityId, savedAt: new Date().toISOString(), state: 'waiting' })
+    await store.put({ ...entry, accountId, facilityId, savedAt: dateKept(store.durable), state: 'waiting' })
     await reload()
   }, [accountId, facilityId, reload])
 

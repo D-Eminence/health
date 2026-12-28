@@ -284,7 +284,7 @@ describe('signing out while registrations wait on this device', () => {
     expect(within(prompt).getByText('1 registration is saved on this device and not sent yet. Send it now, or it will be deleted when you sign out.')).toBeTruthy()
     fireEvent.click(within(prompt).getByRole('button', { name: 'Send now' }))
 
-    expect(await within(prompt).findByText('Could not send them yet. Try again when you have signal.')).toBeTruthy()
+    expect(await within(prompt).findByText('Could not send everything yet. Stay signed in, and it will be tried again.')).toBeTruthy()
     expect(calls).not.toContain(LOGOUT)
     expect(where()).toBe('/provider/outreach')
     expect(await store.list()).toHaveLength(1)
@@ -312,7 +312,7 @@ describe('signing out while registrations wait on this device', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     const prompt = await screen.findByRole('alertdialog', { name: 'Sign out?' })
     fireEvent.click(within(prompt).getByRole('button', { name: 'Send now' }))
-    expect(await within(prompt).findByText('Could not send them yet. Try again when you have signal.')).toBeTruthy()
+    expect(await within(prompt).findByText('Could not send everything yet. Stay signed in, and it will be tried again.')).toBeTruthy()
     const stay = within(prompt).getByRole('button', { name: 'Stay signed in' })
     expect(document.activeElement).toBe(stay)
 
