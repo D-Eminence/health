@@ -3287,11 +3287,14 @@ team builds the data side from `docs/GROWTH_DASHBOARD_SPEC.md`.
 
 ## 2026-12-28: Outreach: results kept on a phone are judged and sent test by test
 
-Branch `feature/outreach-kept-results`. Website only, against the backend live today. For the sensitive tests of a health check on Health ID Outreach (`sensitiveQueue.ts`, `SensitiveTests.tsx`, `HealthChecks.tsx`).
+Branch `feature/outreach-kept-results`. Website only, against the backend live today. For the sensitive tests of a health check, on Health ID Outreach and on the hospital website (`sensitiveQueue.ts`, `sensitiveSave.ts`, `SensitiveTests.tsx`, `HealthChecks.tsx`).
 
-- **Each test on its own.** What a phone keeps for a person is checked, stopped and sent one test at a time. A test someone else recorded differently, or one switched off since, stops alone and is said; the others are sent. An entry kept by the website before this one is read the same way.
+- **One way to save.** The page and the phone's own sending use the same rule to decide whether a result can go: it is there already, it is free to go, or someone else has recorded another one. They never send the same results at the same time.
+- **Someone else's result.** A save made on the page keeps this volunteer's result and says it replaced theirs. A save the phone sends later never goes over someone else's different result: it is stopped, and the page asks for it to be checked.
+- **Each test on its own.** A test that is stopped, refused or switched off stops alone and is named; the others are sent. An entry kept by the website before this one is read the same way.
 - **Put right means put right.** A kept result set back before it is sent comes off the phone. If it may have reached Health ID already, it is corrected there, or the page says what Health ID holds.
 - **Names and agreement stay with their test.** Who tested, who counselled and who agreed are never taken from one test to another, and saving a result again without them never blanks what is saved.
-- **Typing is kept** when the phone sends an earlier save at the same moment, also for a person whose registration was still on the phone.
-- **Plain, true notices.** The page says what was sent, what waits, what was stopped and why, and never says a result will be sent when it won't. A result that wasn't sent is said even with every test switched off.
-- **Tests.** `sensitiveQueue.test.ts` and `HealthChecksAdded.test.tsx`: the new cases fail on `main` and pass here. Fictional data only.
+- **Typing is kept** when the phone sends an earlier save, or Health ID answers late, at the same moment.
+- **Plain, true notices.** The page says what was saved, what waits, what was stopped and why, and never says a result will be sent when it won't.
+- **Nothing left empty stops a save**, as before.
+- **Tests.** `SensitiveSaving.test.tsx` plays each case through the page against a stand-in that keeps results by the backend's rules; `sensitiveQueue.test.ts` and `HealthChecksAdded.test.tsx` cover the rest. Fictional data only.

@@ -28,7 +28,10 @@ import { caseMadeFor } from './sentRegistrations'
 /** A registration Health ID holds, or one still waiting on this device (as offlineQueue.ts's HealthChecksTarget). */
 export type SensitiveTarget = { readonly caseId: string } | { readonly localCommandId: string; readonly temporaryPatientId: string }
 
-/** For each test kept, the result Health ID held when it was typed (null: none held; left out: typed on nothing read); null when nothing could be read. */
+/**
+ * For each test kept, what was on screen for it when it was typed, as Health ID held it: a result, or null for none. Left
+ * out: typed on nothing read. Null when nothing could be read.
+ */
 export type SensitiveBase = Partial<Record<OutreachSensitiveTestCode, OutreachSensitiveTestInput | null>> | null
 
 export interface PendingSensitiveTests {
@@ -40,13 +43,23 @@ export interface PendingSensitiveTests {
   /** The results to send, one a test, exactly. */
   readonly tests: readonly OutreachSensitiveTestInput[]
   readonly idempotencyKey: string
-  /** The set's version these were typed on: null for a first save, 'unknown' when typed with no read (read before sending). */
+  /**
+   * The set's version they can be sent on straight away: null for a first save. 'unknown': what Health ID holds is read and
+   * judged first. A version only while every one of these was typed on it, so none can go over a result nobody here saw.
+   */
   readonly baseVersion: number | null | 'unknown'
   readonly base: SensitiveBase
-  /** An earlier send whose answer never came: it may have been stored. */
+  /** The last body sent with no answer: it may have been stored. */
   readonly previous?: { readonly tests: readonly OutreachSensitiveTestInput[]; readonly idempotencyKey: string; readonly version: number | null }
-  /** Whether this body was ever sent (it may have been stored). */
+  /** Every result this device may have put at Health ID with no answer: held there, it is this volunteer's own, never someone else's. */
+  readonly own?: readonly OutreachSensitiveTestInput[]
+  /** Whether this body was ever sent (it may have been stored), and the version it was last sent on. */
   readonly attempted: boolean
+  readonly sentOn?: number | null
+  /** Tests put back as Health ID had them, after another result may have been sent: they go only where it holds that one. */
+  readonly undo?: readonly OutreachSensitiveTestCode[]
+  /** Tests saved on the page over someone else's different result, with no answer yet: said once Health ID holds them. */
+  readonly over?: readonly OutreachSensitiveTestCode[]
   /** When first kept on this device: saving again never starts its 14 days again. */
   readonly savedAt: string
   readonly keptAt: string
@@ -62,15 +75,23 @@ export interface PendingSensitiveTests {
 /** Why a test kept here isn't sent by itself: someone else recorded another result first, or Health ID refused it (in fixed words). */
 export type Stop = 'clash' | { readonly refusal: string }
 export type Stopped = Readonly<Partial<Record<OutreachSensitiveTestCode, Stop>>>
+type Codes = ReadonlySet<string>
+const NONE: Codes = new Set()
+const labelled = <T>(codes: readonly string[], value: T) => Object.fromEntries(codes.map(code => [code, value]))
 
-/** The tests of an entry still to be sent by themselves. */
-function toSend(entry: Pick<PendingSensitiveTests, 'tests' | 'stopped'>): readonly OutreachSensitiveTestInput[] {
-  return entry.tests.filter(test => !entry.stopped?.[test.test])
-}
 /** Why one test kept here isn't sent by itself; undefined while it waits (or isn't kept). */
 export function stopOf(entry: Pick<PendingSensitiveTests, 'tests' | 'state' | 'refusal' | 'stopped'> | null, code: OutreachSensitiveTestCode): Stop | undefined {
   if (!entry?.tests.some(test => test.test === code)) return undefined
-  return entry.stopped?.[code] ?? (entry.state === 'clash' ? 'clash' : entry.state === 'refused' ? { refusal: entry.refusal ?? SENSITIVE_INVALID } : undefined)
+  if (entry.stopped?.[code]) return entry.stopped[code]
+  // Its registration is gone from this device: none of it goes, whatever each test says.
+  if (entry.stopped && entry.refusal !== SENSITIVE_ORPHANED) return undefined
+  // Kept before each test had its own: how the entry stands is how each of them does.
+  return entry.state === 'clash' ? 'clash' : entry.state === 'refused' ? { refusal: entry.refusal ?? SENSITIVE_INVALID } : undefined
+}
+const stopsOf = (entry: PendingSensitiveTests): Stopped => Object.fromEntries(entry.tests.flatMap(({ test }) => { const why = stopOf(entry, test); return why ? [[test, why]] : [] }))
+/** The tests of an entry still to be sent by themselves. */
+export function toSend(entry: Pick<PendingSensitiveTests, 'tests' | 'state' | 'refusal' | 'stopped'>): readonly OutreachSensitiveTestInput[] {
+  return entry.tests.filter(({ test }) => !stopOf(entry, test))
 }
 /** The entry with these tests stopped, and only these. */
 function standing(entry: PendingSensitiveTests, stopped: Stopped): PendingSensitiveTests {
@@ -81,20 +102,33 @@ function standing(entry: PendingSensitiveTests, stopped: Stopped): PendingSensit
   const refused = held.map(([, why]) => why).find((why): why is Exclude<Stop, 'clash'> => why !== 'clash')
   return refused && !held.some(([, why]) => why === 'clash') ? { ...next, state: 'refused', refusal: refused.refusal } : { ...next, state: 'clash' }
 }
+const sentVersion = ({ sentOn, baseVersion }: PendingSensitiveTests) => (sentOn !== undefined ? sentOn : baseVersion === 'unknown' ? null : baseVersion)
 /** The body last sent with no answer: it may have been stored. */
 function sentBefore(entry: PendingSensitiveTests): PendingSensitiveTests['previous'] {
-  return entry.attempted ? { tests: toSend(entry), idempotencyKey: entry.idempotencyKey, version: entry.baseVersion === 'unknown' ? null : entry.baseVersion } : entry.previous
+  return entry.attempted ? { tests: toSend(entry), idempotencyKey: entry.idempotencyKey, version: sentVersion(entry) } : entry.previous
 }
-/** The entry with another body to send: under a new key, the one sent already looked for first. */
+const distinct = (rows: readonly OutreachSensitiveTestInput[]) => rows.filter((row, index) => rows.findIndex(other => other.test === row.test && sameTestResult(other, row)) === index)
+/** Every result of this entry's that may be at Health ID with no answer. */
+export function ownRows(entry: PendingSensitiveTests): readonly OutreachSensitiveTestInput[] {
+  return distinct([...(entry.own ?? []), ...(entry.previous?.tests ?? []), ...(entry.attempted ? toSend(entry) : [])])
+}
+/**
+ * The entry with another body to send: under a new key, once what Health ID holds is read (the body sent already may be
+ * there). A registration still on this device has nothing there yet.
+ */
 function rebodied(entry: PendingSensitiveTests, tests: readonly OutreachSensitiveTestInput[], stopped: Stopped): PendingSensitiveTests {
+  const { previous: _previous, own: _own, undo, over, sentOn: _sentOn, ...rest } = entry
   const previous = sentBefore(entry)
-  const codes = new Set<string>(tests.map(test => test.test))
+  const own = ownRows(entry)
+  const has = new Set<string>(tests.map(test => test.test))
+  const [undone, put] = [undo, over].map(codes => codes?.filter(code => has.has(code)) ?? [])
   return standing({
-    ...entry, tests, idempotencyKey: crypto.randomUUID(), attempted: false, ...(previous ? { previous } : {}),
-    base: entry.base && Object.fromEntries(Object.entries(entry.base).filter(([code]) => codes.has(code))),
+    ...rest, tests, idempotencyKey: crypto.randomUUID(), attempted: false, baseVersion: 'caseId' in entry.target ? 'unknown' : null,
+    ...(previous ? { previous } : {}), ...(own.length ? { own } : {}), ...(undone!.length ? { undo: undone } : {}), ...(put!.length ? { over: put } : {}),
+    base: entry.base && Object.fromEntries(Object.entries(entry.base).filter(([code]) => has.has(code))),
   }, stopped)
 }
-const without = (stopped: Stopped | undefined, codes: ReadonlySet<string>): Stopped => Object.fromEntries(Object.entries(stopped ?? {}).filter(([code]) => !codes.has(code)))
+const without = (stopped: Stopped, codes: Codes): Stopped => Object.fromEntries(Object.entries(stopped).filter(([code]) => !codes.has(code)))
 
 /** Where they are kept. `change` reads every entry and writes what it answers, in one transaction. */
 export interface SensitiveStore {
@@ -120,14 +154,22 @@ export function listSensitiveOrNone(store: SensitiveStore): Promise<PendingSensi
   })
 }
 
-/** Kept in memory, for a browser without IndexedDB, and for tests. */
+/**
+ * An entry an earlier version of the site kept as a clash, as this one reads it: that said only that one of its tests is
+ * someone else's, never which, so each is judged against what Health ID holds before any is sent or taken off the phone.
+ */
+function judgedApart(entry: PendingSensitiveTests): PendingSensitiveTests {
+  return entry.state === 'clash' && !entry.stopped ? { ...entry, state: 'waiting', baseVersion: 'unknown' } : entry
+}
+
+/** Kept in memory: for a browser without IndexedDB, for a save on the hospital EHR's site while its page is open, and for tests. */
 export function memorySensitiveStore(): SensitiveStore {
   const entries = new Map<string, PendingSensitiveTests>()
   return {
     durable: false,
-    list: async () => [...entries.values()],
+    list: async () => [...entries.values()].map(judgedApart),
     change: async update => {
-      const outcome = update([...entries.values()])
+      const outcome = update([...entries.values()].map(judgedApart))
       for (const entry of outcome.put ?? []) entries.set(entry.entryId, entry)
       for (const id of outcome.remove ?? []) entries.delete(id)
       return outcome.result
@@ -148,7 +190,7 @@ export async function indexedDbSensitiveStore(factory: IDBFactory | undefined = 
   }
   return {
     durable: true,
-    list: () => request(() => database.transaction(SENSITIVE_STORE, 'readonly').objectStore(SENSITIVE_STORE).getAll() as IDBRequest<PendingSensitiveTests[]>),
+    list: async () => (await request(() => database.transaction(SENSITIVE_STORE, 'readonly').objectStore(SENSITIVE_STORE).getAll() as IDBRequest<PendingSensitiveTests[]>)).map(judgedApart),
     change: update => new Promise((resolve, reject) => {
       const transaction = database.transaction(SENSITIVE_STORE, 'readwrite')
       const store = transaction.objectStore(SENSITIVE_STORE)
@@ -156,7 +198,7 @@ export async function indexedDbSensitiveStore(factory: IDBFactory | undefined = 
       const all = store.getAll() as IDBRequest<PendingSensitiveTests[]>
       all.onsuccess = () => {
         try {
-          const outcome = update(all.result)
+          const outcome = update(all.result.map(judgedApart))
           for (const entry of outcome.put ?? []) store.put(entry)
           for (const id of outcome.remove ?? []) store.delete(id)
           result = outcome.result
@@ -218,114 +260,157 @@ export function onSensitiveChange(listener: () => void): () => void {
   return () => { listeners.delete(listener) }
 }
 
-/** A save to keep on this device (SensitiveTests.tsx). */
-export interface SensitiveSave {
+/** What a save changes in what is kept for one registration (sensitiveSave.ts). */
+export interface SensitiveChange {
   readonly accountId: string
   readonly facilityId: string
   readonly target: SensitiveTarget
+  /** The results saved. */
   readonly tests: readonly OutreachSensitiveTestInput[]
-  readonly idempotencyKey: string
-  readonly baseVersion: number | null | 'unknown'
+  /** What was on screen for each when it was typed. One left out: as kept already, else typed on nothing read. */
   readonly base: SensitiveBase
-  /** Whether this body was sent already (no answer came). */
-  readonly attempted: boolean
-  /** Laid over the results just read: `base` is what these stand on now, also for a test kept already. */
-  readonly laidOver?: boolean
+  /** The version every one of these was typed on; 'unknown' when they weren't all, or nothing was read. */
+  readonly baseVersion: number | null | 'unknown'
+  /** Results taken back: as Health ID had them (`to`), or to "Not recorded" (null). */
+  readonly back?: readonly { readonly test: OutreachSensitiveTestCode; readonly to: OutreachSensitiveTestInput | null }[]
+  /** Refused tests to send once more. */
+  readonly again?: Codes
+  /** What the page knows this device may have put at Health ID, kept here no longer. */
+  readonly own?: readonly OutreachSensitiveTestInput[]
+  /** The id a new entry takes: claimed before it is written, so no other sender has it first. */
+  readonly entryId?: string
+  /** Someone is sending what is kept just now, so any of it may be at Health ID. */
+  readonly sending?: boolean
+}
+/** What it came to. */
+export interface SensitiveChanged {
+  /** What is kept now, and what was before. */
+  readonly entry: PendingSensitiveTests | null
+  readonly before: PendingSensitiveTests | null
+  /** Taken back before they were ever sent: gone for good. */
+  readonly taken: readonly OutreachSensitiveTestCode[]
+  /** Taken back to "Not recorded" after they may have been sent: Health ID may hold them. */
+  readonly recalled: readonly OutreachSensitiveTestCode[]
+  /** What this device may have put at Health ID with no answer, those just taken back too. */
+  readonly own: readonly OutreachSensitiveTestInput[]
 }
 
+const sameBody = (a: readonly OutreachSensitiveTestInput[], b: readonly OutreachSensitiveTestInput[]) => a.length === b.length
+  && a.every(row => b.some(other => other.test === row.test && sameTestResult(other, row)))
+
 /**
- * Keeps results on this device, one entry per account, facility and registration: a second save adds its tests to the
- * first's (a test saved again replaces what it sends), with its own key, keeping when they were first kept and, for a
- * test kept already, what Health ID held when it was first typed. One that was stopped is sent again once saved again: the
- * person who saved it has seen why, so it stands on what was read since. A body sent already becomes `previous`, looked for
- * before the new one goes. Answers the entry kept, and whether it outlives a reload.
+ * Changes what is kept for one registration, one entry per account, facility and registration, in one step. A test saved
+ * again replaces what it sends, and goes again if it was stopped; any other stays as it stands. Each keeps what was on
+ * screen when it was first typed (`base`), so a result someone else recorded that nobody here has seen is always found
+ * when it is judged. With anything kept already, what Health ID holds is read before any is sent. When they were first
+ * kept stays. Throws when it can't be written.
  */
-export async function keepSensitiveTests(save: SensitiveSave): Promise<{ entry: PendingSensitiveTests; durable: boolean }> {
-  const store = await outreachSensitiveStore()
+export async function changeSensitive(store: SensitiveStore, change: SensitiveChange): Promise<SensitiveChanged> {
   // The registration was sent from this page while these were being typed (offlineQueue.ts's rounds): they go to the
-  // case it made, typed on nothing read for it, so what Health ID holds is read before they are sent.
-  const typedFor = save.target
-  const madeAs = madeCase(typedFor)
-  if (madeAs) save = { ...save, target: { caseId: madeAs }, baseVersion: 'unknown', base: null }
-  const entry = await store.change(all => {
+  // case it made, typed on nothing read for it.
+  const made = madeCase(change.target)
+  const target: SensitiveTarget = made ? { caseId: made } : change.target
+  return store.change<SensitiveChanged>(all => {
     // Kept already for the case, or still under the registration it was typed for (not rewritten yet): one entry either way.
-    const existing = findFor(all, save.accountId, save.facilityId, typedFor)
-    const sameKey = existing?.idempotencyKey === save.idempotencyKey
-    const codes = new Set(save.tests.map(test => test.test))
-    const tests = [...(existing?.tests ?? []).filter(test => !codes.has(test.test)), ...save.tests]
-    let base: SensitiveBase = save.base
-    if (existing && (save.base || existing.base)) {
-      // Test by test: one with none here was typed on nothing read.
-      const known: NonNullable<SensitiveBase> = { ...save.base }
-      for (const { test } of existing.tests) {
-        if (codes.has(test) && (save.laidOver || stopOf(existing, test) === 'clash')) continue
-        if (existing.base === null) delete known[test]
-        else if (Object.hasOwn(existing.base, test)) known[test] = existing.base[test] ?? null
-      }
-      base = known
+    const before = findFor(all, change.accountId, change.facilityId, change.target) ?? null
+    const kept = new Map((before?.tests ?? []).map(test => [test.test, test]))
+    const sent = before ? [...ownRows(before), ...(change.sending ? toSend(before) : [])] : []
+    const own = distinct([...sent, ...(change.own ?? [])])
+    const undo = new Set(before?.undo ?? [])
+    const taken: OutreachSensitiveTestCode[] = []
+    const recalled: OutreachSensitiveTestCode[] = []
+    const back = change.back ?? []
+    for (const { test, to } of back) {
+      const neverSent = kept.has(test) && !sent.some(row => row.test === test)
+      kept.delete(test)
+      undo.delete(test)
+      if (neverSent) taken.push(test)
+      else if (to) { kept.set(test, to); undo.add(test) }
+      else recalled.push(test)
     }
-    // With a test kept already that this save doesn't say again, what Health ID holds is read before any is sent: it was
-    // typed on an older version than this save's.
-    const others = existing?.tests.some(test => !codes.has(test.test)) ?? false
-    const previous = existing && !sameKey ? sentBefore(existing) : existing?.previous
+    for (const test of change.tests) { kept.delete(test.test); kept.set(test.test, test); undo.delete(test.test) }
+    const tests = [...kept.values()]
+    if (tests.length === 0) return { put: [], remove: before ? [before.entryId] : [], result: { entry: null, before, taken, recalled, own } }
+
+    const said = new Set<string>([...change.tests.map(({ test }) => test), ...back.map(({ test }) => test)])
+    const seen = change.tests.flatMap(({ test }) => {
+      const known = !made && change.base && Object.hasOwn(change.base, test) ? change.base : before?.base && Object.hasOwn(before.base, test) ? before.base : null
+      return known ? [[test, known[test] ?? null] as const] : []
+    })
+    const rest = Object.entries(before?.base ?? {}).filter(([code]) => kept.has(code as OutreachSensitiveTestCode) && !change.tests.some(({ test }) => test === code))
+    const base = (made || !change.base) && !before?.base && seen.length === 0 ? null : Object.fromEntries([...rest, ...seen])
+    const stopped = before ? without(stopsOf(before), new Set([...said, ...(change.again ?? [])])) : {}
     const now = new Date().toISOString()
-    const next: PendingSensitiveTests = {
-      entryId: existing?.entryId ?? crypto.randomUUID(),
-      accountId: save.accountId, facilityId: save.facilityId, target: save.target, tests, idempotencyKey: save.idempotencyKey,
-      baseVersion: others && 'caseId' in save.target ? 'unknown' : save.baseVersion, base,
-      ...(previous ? { previous } : {}),
-      attempted: sameKey ? existing.attempted || save.attempted : save.attempted,
-      savedAt: existing?.savedAt ?? now, keptAt: now, state: 'waiting',
+    const draft: PendingSensitiveTests = standing({
+      entryId: before?.entryId ?? change.entryId ?? crypto.randomUUID(), accountId: change.accountId, facilityId: change.facilityId, target, tests, base,
+      idempotencyKey: crypto.randomUUID(), attempted: false,
+      // Typed on what this very version holds, with nothing else kept: it can go straight away.
+      baseVersion: !('caseId' in target) ? null : before || made || own.length || undo.size ? 'unknown' : change.baseVersion,
+      savedAt: before?.savedAt ?? now, keptAt: now, state: 'waiting',
+    }, stopped)
+    // The same results again, after an answer that never came: the same key, so they are saved once.
+    const again = before && !change.sending && !made && sameBody(toSend(before), toSend(draft)) && [...undo].sort().join() === [...(before.undo ?? [])].sort().join()
+    const previous = before && !again ? sentBefore(before) : before?.previous
+    const over = (before?.over ?? []).filter(code => kept.has(code) && (again || !said.has(code)))
+    const entry: PendingSensitiveTests = {
+      ...draft,
+      ...(again ? { tests: draft.tests.map(row => before.tests.find(({ test }) => test === row.test) ?? row), idempotencyKey: before.idempotencyKey, attempted: before.attempted,
+        baseVersion: before.baseVersion, ...(before.sentOn === undefined ? {} : { sentOn: before.sentOn }) } : {}),
+      ...(previous ? { previous } : {}), ...(own.length ? { own } : {}), ...(undo.size ? { undo: [...undo] } : {}), ...(over.length ? { over } : {}),
     }
-    const kept = standing(next, without(existing?.stopped, codes))
-    return { put: [kept], result: kept }
+    return { put: [entry], result: { entry, before, taken, recalled, own } }
   })
-  sensitiveChanged()
-  return { entry, durable: store.durable }
 }
 
 /**
- * The account's results kept for one registration (for one this page sent meanwhile, those kept for its case), or null
- * (none, or none can be read). Never throws.
+ * Puts a save that Health ID refused back out of what is kept (`codes`: the results it saved): what was kept of them
+ * before stays kept, and nothing of them otherwise. They are still on the page. Throws when it can't be written.
  */
+export function revertSensitive(store: SensitiveStore, entryId: string, codes: Codes, before: PendingSensitiveTests | null): Promise<PendingSensitiveTests | null> {
+  return store.change(all => {
+    const now = all.find(entry => entry.entryId === entryId)
+    if (!now) return { result: null }
+    const back = (before?.tests ?? []).filter(({ test }) => codes.has(test))
+    const tests = [...now.tests.filter(({ test }) => !codes.has(test)), ...back]
+    if (tests.length === 0) return { remove: [entryId], result: null }
+    const base = Object.fromEntries([...Object.entries(now.base ?? {}).filter(([code]) => !codes.has(code)), ...Object.entries(before?.base ?? {}).filter(([code]) => codes.has(code))])
+    const entry = rebodied({ ...now, base }, tests, { ...without(stopsOf(now), codes), ...Object.fromEntries(Object.entries(before ? stopsOf(before) : {}).filter(([code]) => codes.has(code))) })
+    return { put: [entry], result: entry }
+  })
+}
+
+/** The account's results kept for one registration in one store (for one this page sent meanwhile, those kept for its case), or null. */
+export async function sensitiveKeptIn(store: SensitiveStore, accountId: string, facilityId: string, target: SensitiveTarget): Promise<PendingSensitiveTests | null> {
+  return findFor(await listSensitiveOrNone(store), accountId, facilityId, target) ?? null
+}
+/** The same, on this device. Never throws. */
 export async function sensitiveKeptFor(accountId: string, facilityId: string, target: SensitiveTarget): Promise<PendingSensitiveTests | null> {
   try {
-    return findFor(await listSensitiveOrNone(await outreachSensitiveStore()), accountId, facilityId, target) ?? null
+    return await sensitiveKeptIn(await outreachSensitiveStore(), accountId, facilityId, target)
   } catch {
     return null
   }
 }
 
 /**
- * Takes tests off this device for one registration (a save from the page settled them, or they were put back as they
- * were): the entry goes only when it holds no other. Any other test stays, and is judged against what Health ID holds
- * before it is sent. `unsentOnly`: one that may be at Health ID already (sent with no answer, or on its way now) stays too.
- * Answers what is still kept, and the tests this took. Never throws: what can't be written stays.
+ * Takes tests out of what is kept for one registration (someone else's are shown in their place): the entry goes only when
+ * it holds no other, and any other is judged against what Health ID holds before it is sent. Answers what is still kept.
+ * Never throws: what can't be written stays.
  */
-export async function removeSensitiveTestsFor(accountId: string, facilityId: string, target: SensitiveTarget, codes: ReadonlySet<string>,
-  { unsentOnly = false }: { readonly unsentOnly?: boolean } = {}): Promise<{ readonly left: PendingSensitiveTests | null; readonly taken: ReadonlySet<string> }> {
-  let outcome: { left: PendingSensitiveTests | null; taken: ReadonlySet<string> } = { left: null, taken: new Set() }
-  try {
-    const store = await outreachSensitiveStore()
-    outcome = await store.change(all => {
-      const entry = findFor(all, accountId, facilityId, target)
-      if (!entry) return { result: outcome }
-      const sent = new Set<string>(unsentOnly ? [...(sentBefore(entry)?.tests ?? []), ...(entry.previous?.tests ?? [])].map(test => test.test) : [])
-      const taken = new Set(entry.tests.map(test => test.test).filter(code => codes.has(code) && !sent.has(code)))
-      const tests = entry.tests.filter(test => !taken.has(test.test))
-      if (taken.size === 0) return { result: { left: entry, taken } }
-      if (tests.length === 0) return { remove: [entry.entryId], result: { left: null, taken } }
-      const next = rebodied(entry, tests, without(entry.stopped, taken))
-      // One whose registration is gone from this device can't be sent, whatever it holds.
-      const left = entry.refusal === SENSITIVE_ORPHANED ? { ...next, state: entry.state, refusal: entry.refusal } : next
-      return { put: [left], result: { left, taken } }
-    })
-  } catch {
-    sensitiveFailed('OUTREACH_SENSITIVE_REMOVE_FAILED')
-    outcome = { left: await sensitiveKeptFor(accountId, facilityId, target), taken: new Set() }
-  }
+export async function removeSensitiveTests(store: SensitiveStore, accountId: string, facilityId: string, target: SensitiveTarget, codes: Codes): Promise<PendingSensitiveTests | null> {
+  const left = await store.change<PendingSensitiveTests | null>(all => {
+    const entry = findFor(all, accountId, facilityId, target)
+    if (!entry) return { result: null }
+    const tests = entry.tests.filter(({ test }) => !codes.has(test))
+    if (tests.length === entry.tests.length) return { result: entry }
+    if (tests.length === 0) return { remove: [entry.entryId], result: null }
+    const next = rebodied(entry, tests, without(stopsOf(entry), codes))
+    // One whose registration is gone from this device can't be sent, whatever it holds.
+    const rest: PendingSensitiveTests = entry.refusal === SENSITIVE_ORPHANED ? { ...next, state: entry.state, refusal: entry.refusal } : next
+    return { put: [rest], result: rest }
+  }).catch(() => { sensitiveFailed('OUTREACH_SENSITIVE_REMOVE_FAILED'); return sensitiveKeptIn(store, accountId, facilityId, target) })
   sensitiveChanged()
-  return outcome
+  return left
 }
 
 /** Removes the account's entries `which` picks, on any facility (signing out, the sweep's helpers). Never throws. */
@@ -378,8 +463,8 @@ export async function purgeSensitive(expired: (entry: PendingSensitiveTests) => 
 
 /**
  * Rewrites a registration's results kept here to name the case Health ID made for it, merged into one kept for that
- * case already (the newer save's tests win; its key goes, so the merged body is sent with a new one). Throws when the
- * store can't be written.
+ * case already (the newer save's tests win; what Health ID holds is read before the merged body is sent, each test with
+ * what was on screen when it was typed). Throws when the store can't be written.
  */
 export async function attachSensitive(store: SensitiveStore, registration: { readonly accountId: string; readonly facilityId: string; readonly localCommandId: string },
   caseId: string): Promise<void> {
@@ -390,13 +475,19 @@ export async function attachSensitive(store: SensitiveStore, registration: { rea
     let onCase = own.find(entry => 'caseId' in entry.target && entry.target.caseId === caseId)
     const remove: string[] = []
     for (const entry of moved) {
-      if (!onCase) { onCase = { ...entry, target: { caseId } }; continue }
+      if (!onCase) {
+        // Said to have lost its registration by a page that didn't know it was sent: it has its case now.
+        onCase = entry.refusal === SENSITIVE_ORPHANED ? standing({ ...entry, target: { caseId }, baseVersion: 'unknown' }, entry.stopped ?? {}) : { ...entry, target: { caseId } }
+        continue
+      }
       const [newer, older] = entry.keptAt > onCase.keptAt ? [entry, onCase] : [onCase, entry]
-      const codes = new Set(newer.tests.map(test => test.test))
-      // Never sent (a registration's results go only once it is on Health ID): one new first save, typed on nothing.
-      onCase = standing({ ...onCase, tests: [...older.tests.filter(test => !codes.has(test.test)), ...newer.tests], idempotencyKey: crypto.randomUUID(),
-        attempted: onCase.attempted, keptAt: newer.keptAt, savedAt: onCase.savedAt < entry.savedAt ? onCase.savedAt : entry.savedAt,
-        state: 'waiting' }, newer === entry ? without(onCase.stopped, codes) : onCase.stopped ?? {})
+      const codes = new Set<string>(newer.tests.map(test => test.test))
+      const orphan = (one: PendingSensitiveTests) => one.refusal === SENSITIVE_ORPHANED ? one.stopped ?? {} : stopsOf(one)
+      const stopped = { ...without(orphan(older), codes), ...orphan(newer) }
+      onCase = {
+        ...rebodied({ ...onCase, base: { ...older.base, ...newer.base } }, [...older.tests.filter(test => !codes.has(test.test)), ...newer.tests], stopped),
+        keptAt: newer.keptAt, savedAt: onCase.savedAt < entry.savedAt ? onCase.savedAt : entry.savedAt,
+      }
       remove.push(entry.entryId)
     }
     return { put: onCase ? [onCase] : [], remove, result: undefined }
@@ -448,10 +539,13 @@ export function sensitiveWaitingText(entry: Pick<PendingSensitiveTests, 'tests' 
     const waiting = toSend(entry).length
     return `Sensitive results waiting to send: ${waiting}${waiting < count ? `. Not sent: ${count - waiting} (open this person’s registration with signal to check them)` : ''}`
   }
-  if (entry.state === 'refused' && entry.refusal === SENSITIVE_ORPHANED) {
-    return `Sensitive results not sent: ${count} (the registration they belong to is no longer on this device)`
-  }
-  return `Sensitive results not sent: ${count} (open this person’s registration with signal to check them)`
+  return `Sensitive results not sent: ${count} (${whyNotSent(entry)})`
+}
+/** Why results kept here aren't sent, and what to do where something can be done: their registration may be gone, or its details deleted. */
+function whyNotSent({ state, refusal }: Pick<PendingSensitiveTests, 'state' | 'refusal'>): string {
+  if (state === 'refused' && refusal === SENSITIVE_ORPHANED) return 'the registration they belong to is no longer on this device'
+  if (state === 'refused' && refusal === SENSITIVE_REDACTED) return 'this person’s details were deleted'
+  return 'open this person’s registration with signal to check them'
 }
 
 /**
@@ -460,8 +554,7 @@ export function sensitiveWaitingText(entry: Pick<PendingSensitiveTests, 'tests' 
  */
 export function moreResultsText(entry: Pick<PendingSensitiveTests, 'state' | 'refusal' | 'stopped'>): string {
   if (entry.state === 'waiting' && !entry.stopped) return 'More results waiting to send'
-  if (entry.state === 'refused' && entry.refusal === SENSITIVE_ORPHANED) return 'More results not sent (the registration they belong to is no longer on this device)'
-  return 'More results not sent (open this person’s registration with signal to check them)'
+  return `More results not sent (${whyNotSent(entry)})`
 }
 
 // ---- Sending ----
@@ -483,7 +576,7 @@ export function sameTestResult(a: Partial<OutreachSensitiveTestInput> | null | u
  * A result Health ID holds as only what a save carries: never who recorded it or its version, neither of which is kept on
  * the device.
  */
-export function sensitiveInputOf(row: OutreachSensitiveTest): OutreachSensitiveTestInput {
+export function sensitiveInputOf(row: OutreachSensitiveTestInput): OutreachSensitiveTestInput {
   const {
     test, result, consented, consentMethod, guardianName, hivPretestCounselled, repeatedAfterInvalid, resultGivenInPerson, posttestCounselled, referredTo,
     testerName, counsellorName, testerTrained, consentNoticeVersion,
@@ -503,9 +596,13 @@ export function sameTestOutcome(a: Partial<OutreachSensitiveTestInput> | null | 
   if (!a || !b) return !a && !b
   return OUTCOME.every(key => plain(a, key) === plain(b, key))
 }
+/** The results Health ID holds, as it answered (a set with none of them for anything else). */
+export function heldRows(held: OutreachSensitiveTests | null | undefined): readonly OutreachSensitiveTest[] {
+  return (Array.isArray(held?.tests) ? held.tests : []).filter(Boolean)
+}
 /** The held result of one test, or undefined. */
-function heldRow(held: OutreachSensitiveTests | null, code: OutreachSensitiveTestCode): OutreachSensitiveTest | undefined {
-  return (Array.isArray(held?.tests) ? held.tests : []).find(row => row?.test === code)
+export function heldRow(held: OutreachSensitiveTests | null | undefined, code: OutreachSensitiveTestCode): OutreachSensitiveTest | undefined {
+  return heldRows(held).find(row => row.test === code)
 }
 /** Whether Health ID holds every one of these results already. */
 export function heldHasAll(held: OutreachSensitiveTests | null, tests: readonly OutreachSensitiveTestInput[]): boolean {
@@ -513,59 +610,39 @@ export function heldHasAll(held: OutreachSensitiveTests | null, tests: readonly 
 }
 
 /**
- * A result with who tested, counselled and agreed filled in from the same result as someone else recorded it (`theirs`),
- * only where this one says nothing: a field left empty never wipes a name or an agreement they recorded.
+ * A result with who tested, counselled and agreed filled in from the same result as Health ID holds it (`theirs`), only
+ * where this one says nothing: a field left empty never wipes a name or an agreement recorded before.
  */
 function withTheirNames(test: OutreachSensitiveTestInput, theirs: OutreachSensitiveTestInput): OutreachSensitiveTestInput {
   const agreed = test.consented !== true && theirs.consented === true
-  if (!agreed && (test.testerName || !theirs.testerName) && (test.counsellorName || !theirs.counsellorName)) return test
+  const guardianName = test.consentMethod === 'guardian' && theirs.consentMethod === 'guardian' && !test.guardianName ? theirs.guardianName : null
+  if (!agreed && !guardianName && (test.testerName || !theirs.testerName) && (test.counsellorName || !theirs.counsellorName)) return test
   return {
     ...test, testerName: test.testerName || theirs.testerName || null, counsellorName: test.counsellorName || theirs.counsellorName || null,
     ...(theirs.testerTrained && !test.testerName ? { testerTrained: true } : {}),
+    ...(guardianName ? { guardianName } : {}),
     ...(agreed ? { consented: true, consentMethod: theirs.consentMethod, guardianName: theirs.guardianName, consentNoticeVersion: theirs.consentNoticeVersion } : {}),
   }
 }
 
 /**
- * A save from the page that clashed with someone else's (SensitiveTests.tsx), put on top of what Health ID holds now
- * (`held`): of the results this volunteer sent (`mine`, the tests they changed since `read`), those Health ID holds
- * already go no more; the rest go again. `both`: the tests someone else changed too since `read`, to another result or
- * follow-up (sameTestOutcome; not merely another tester's or counsellor's name), where this volunteer's is kept (the owner's decision of 17 Dec 2026: nobody's save is lost or blocked).
- * `earlier`: what this volunteer's own saves may have put there before (no answer came, or kept on this device): never someone else's.
+ * How a result to send stands against what Health ID holds for its test now (`now`): 'there' already; 'free' to go; or
+ * 'theirs': someone else recorded another result, or another follow-up, that nobody here has seen. Free where Health ID
+ * holds what was on screen when this one was typed (`seen`; null: nothing), a result of this device's own (`own`), or
+ * the same result with other names (the owner's decision of 17 Dec 2026: only a true conflict needs checking). The one
+ * rule for the page and the phone: the page then sends its own over theirs and says so; the phone stops the test.
  */
-export function rebaseSensitiveSave(held: OutreachSensitiveTests | null, mine: readonly OutreachSensitiveTestInput[], read: OutreachSensitiveTests | null,
-  earlier: readonly OutreachSensitiveTestInput[] = []): { tests: OutreachSensitiveTestInput[]; both: OutreachSensitiveTestCode[] } {
-  const tests: OutreachSensitiveTestInput[] = []
-  const both: OutreachSensitiveTestCode[] = []
-  for (const test of mine) {
-    const now = heldRow(held, test.test)
-    const theirs = now && !sameTestResult(now, heldRow(read, test.test)) && !earlier.some(own => own.test === test.test && sameTestResult(now, own)) ? now : undefined
-    const sending = theirs?.result === test.result ? withTheirNames(test, theirs) : test
-    if (sameTestResult(now, sending)) continue
-    tests.push(sending)
-    // Named only when the other station recorded something else for the person, not the same result with another name.
-    if (theirs && !sameTestOutcome(theirs, test)) both.push(test.test)
-  }
-  return { tests, both }
+export function judgeResult(now: OutreachSensitiveTestInput | undefined, mine: OutreachSensitiveTestInput, seen: OutreachSensitiveTestInput | null | undefined,
+  own: readonly OutreachSensitiveTestInput[] = []): 'there' | 'free' | 'theirs' {
+  if (!now) return seen ? 'theirs' : 'free'
+  if (sameTestResult(now, mine)) return 'there'
+  if ((seen && sameTestResult(now, seen)) || own.some(row => row.test === mine.test && sameTestResult(now, row))) return 'free'
+  return sameTestOutcome(now, mine) ? 'free' : 'theirs'
 }
-
-/** Whether what Health ID holds for a test is what it was when typed, or this device's own earlier send. */
-function heldAsTyped(now: OutreachSensitiveTest, entry: Pick<PendingSensitiveTests, 'base' | 'previous'>): boolean {
-  const earlier = entry.previous?.tests.find(other => other.test === now.test)
-  const base = entry.base?.[now.test]
-  return (earlier !== undefined && sameTestResult(now, earlier)) || (Boolean(base) && sameTestResult(now, base))
-}
-/**
- * The tests, of those kept, that someone else recorded otherwise since they were typed: what Health ID holds is neither what
- * it was, nor this device's own earlier send, nor what is to be sent. Each test is its own row, so any other can go.
- */
-export function clashingTests(held: OutreachSensitiveTests | null, entry: Pick<PendingSensitiveTests, 'tests' | 'base' | 'previous'>): OutreachSensitiveTestCode[] {
-  return entry.tests.filter(test => {
-    const now = heldRow(held, test.test)
-    if (!now) return Boolean(entry.base?.[test.test])
-    // The same result recorded by someone else (another tester's name, say): no clash, this device's goes on top.
-    return !sameTestResult(now, test) && !heldAsTyped(now, entry) && !sameTestOutcome(now, test)
-  }).map(test => test.test)
+/** The tests, of those kept, that someone else recorded otherwise (judgeResult's 'theirs'). Each test is its own row, so any other can go. */
+export function clashingTests(held: OutreachSensitiveTests | null, entry: Pick<PendingSensitiveTests, 'tests' | 'base' | 'previous' | 'own'>): OutreachSensitiveTestCode[] {
+  const own = [...(entry.own ?? []), ...(entry.previous?.tests ?? [])]
+  return entry.tests.filter(test => judgeResult(heldRow(held, test.test), test, entry.base?.[test.test], own) === 'theirs').map(({ test }) => test)
 }
 
 /** Someone else saved since these were typed: 409 a first save, 412 a newer version, 428 none read, the key used. */
@@ -624,106 +701,148 @@ export function sensitiveRefusal(caught: unknown): string | null {
 
 /** What sending one registration's results came to. */
 export type SensitiveOutcome =
-  | { readonly kind: 'sent'; readonly saved: OutreachSensitiveTests | null }
+  /** `over`: the page's own, now in place of someone else's different result; `left`: put back here, but someone else's newer result stays. */
+  | { readonly kind: 'sent'; readonly saved: OutreachSensitiveTests | null; readonly over?: readonly OutreachSensitiveTestCode[]; readonly left?: readonly OutreachSensitiveTestCode[] }
   | { readonly kind: 'clash' }
   | { readonly kind: 'refused'; readonly refusal: string }
-  | { readonly kind: 'waiting' }
+  /** `crowded`: other people's saves came first each time, none of them of these tests. */
+  | { readonly kind: 'waiting'; readonly crowded?: true }
+
+/** How the page sends its own save (sensitiveSave.ts); the phone's queue passes none of it. */
+export interface SensitiveDelivery {
+  /** The tests just typed on the page: they go over someone else's different result, which is said (the owner's decision of 17 Dec 2026). */
+  readonly insist?: Codes
+  /** Hears what Health ID holds, each time it is read. */
+  readonly onRead?: (held: OutreachSensitiveTests | null) => void
+  /** Hears Health ID's refusal, which names a test or a field. */
+  readonly onRefused?: (caught: unknown) => void
+}
+/** How many times results are put on top of someone else's save and sent again, before they are left for the next send. */
+const ROUNDS = 2
 
 async function readHeld(facilityId: string, caseId: string): Promise<OutreachSensitiveTests | null> {
   return (await staffApi.outreachSensitiveTests(facilityId, caseId))?.sensitiveTests ?? null
 }
 
 /**
- * Sent: taken off this device, but only while it still holds what was sent (saved again meanwhile, the newer stays). A
- * stopped test wasn't sent: it stays.
+ * Sent: taken off this device, but only while it still holds what was sent (saved again meanwhile, the newer stays, and is
+ * judged before it is sent). A stopped test wasn't sent: it stays.
  */
-function settle(store: SensitiveStore, entry: PendingSensitiveTests, saved: OutreachSensitiveTests | null): Promise<void> {
+function settle(store: SensitiveStore, entry: PendingSensitiveTests): Promise<void> {
   return store.change(all => {
     const now = all.find(other => other.entryId === entry.entryId)
-    if (!now) return { result: undefined }
-    const { previous: _gone, ...rest } = now
-    if (now.idempotencyKey !== entry.idempotencyKey) return { put: [{ ...rest, baseVersion: saved?.version ?? rest.baseVersion }], result: undefined }
-    const left = now.tests.filter(test => now.stopped?.[test.test])
-    return left.length ? { put: [rebodied({ ...rest, attempted: false }, left, now.stopped!)], result: undefined } : { remove: [now.entryId], result: undefined }
+    if (!now || now.idempotencyKey !== entry.idempotencyKey) return { result: undefined }
+    const left = now.tests.filter(({ test }) => stopOf(now, test))
+    if (left.length === 0) return { remove: [now.entryId], result: undefined }
+    const { previous: _previous, own = [], ...rest } = now
+    return { put: [rebodied({ ...rest, own: own.filter(row => left.some(({ test }) => test === row.test)), attempted: false }, left, stopsOf(now))], result: undefined }
   })
 }
 
 /**
- * Sends one registration's results, held under its claim (offlineQueue.ts claims it). Read first when an earlier send
- * may have landed or when they were typed with no read: done when Health ID holds them already; else sent on the version
- * read. A test someone else recorded otherwise meanwhile, or one Health ID refuses by name (switched off here), is stopped
- * and kept to check, and the others go without it. Someone else's save first (409, 412, 428, the key used) is read and judged
- * so once more. A refusal of them all is kept, in fixed words. Throws what the round's rules judge (no connection, a
- * sign-in needed, Health ID unavailable) and anything else unexpected.
+ * Sends one registration's results, held under its claim (offlineQueue.ts and sensitiveSave.ts claim it). Each is judged
+ * against what Health ID holds (judgeResult) before it can go over anything: at once where these were typed on the very
+ * version it holds, else once that is read. One it holds already goes no more; one someone else recorded otherwise is
+ * stopped, or goes on top where the page insists; one put back goes only over this device's own; and one Health ID
+ * refuses by name (switched off here) is stopped: each time the others go without it. Someone else's save first (409,
+ * 412, 428, the key used) is read and judged again, ROUNDS times. A refusal of them all is kept, in fixed words. Throws
+ * what the round's rules judge (no connection, a sign-in needed, Health ID unavailable) and anything else unexpected.
  */
-export async function deliverSensitive(store: SensitiveStore, entry: PendingSensitiveTests): Promise<SensitiveOutcome> {
+export async function deliverSensitive(store: SensitiveStore, entry: PendingSensitiveTests, { insist = NONE, onRead, onRefused }: SensitiveDelivery = {}): Promise<SensitiveOutcome> {
   if (!('caseId' in entry.target)) return { kind: 'waiting' }
   const caseId = entry.target.caseId
   const { facilityId } = entry
   // The entry as last written here. Saved again from a page meanwhile (another key), it is left for the next send.
   let now = entry
-  const write = async (change: (current: PendingSensitiveTests) => PendingSensitiveTests): Promise<boolean> => {
-    const written = await store.change<PendingSensitiveTests | null>(all => {
+  const write = async (change: (current: PendingSensitiveTests) => PendingSensitiveTests | null): Promise<boolean> => {
+    const written = await store.change<PendingSensitiveTests | 'gone' | null>(all => {
       const current = all.find(other => other.entryId === now.entryId)
       if (!current || current.idempotencyKey !== now.idempotencyKey) return { result: null }
       const next = change(current)
-      return { put: [next], result: next }
+      return next ? { put: [next], result: next } : { remove: [current.entryId], result: 'gone' }
     })
-    if (written) now = written
+    if (written && written !== 'gone') now = written
     return written !== null
   }
-  const stop = (codes: readonly string[], why: Stop) => write(current => rebodied(current, current.tests, { ...current.stopped, ...Object.fromEntries(codes.map(code => [code, why])) }))
+  const stop = (codes: readonly string[], why: Stop) => write(current => rebodied(current, current.tests, { ...stopsOf(current), ...labelled(codes, why) }))
     .then(written => { sensitiveChanged(); return written })
-  const sendOn = async (on: number | null): Promise<SensitiveOutcome> => {
-    for (;;) {
-      // A send on another version than the one this key was sent on goes with a new key (the read showed it never landed).
-      const written = await write(current => ({ ...current, idempotencyKey: current.attempted && on !== current.baseVersion ? crypto.randomUUID() : current.idempotencyKey,
-        attempted: true, baseVersion: on }))
+  const left: OutreachSensitiveTestCode[] = []
+  const sent = (saved: OutreachSensitiveTests | null, over: readonly OutreachSensitiveTestCode[]): SensitiveOutcome => ({
+    kind: 'sent', saved, ...(over.length ? { over } : {}), ...(left.length ? { left } : {}),
+  })
+
+  /** Judges each result against what Health ID holds now: true when any is still to be sent, else what it all came to. */
+  const judge = async (held: OutreachSensitiveTests | null): Promise<true | SensitiveOutcome> => {
+    const own = ownRows(now)
+    const undo = new Set(now.undo ?? [])
+    const over = new Set(now.over ?? [])
+    const stopped: Record<string, Stop> = { ...stopsOf(now) }
+    let clashed = false
+    const tests = now.tests.flatMap(test => {
+      const theirs = heldRow(held, test.test)
+      if (stopped[test.test]) return stopped[test.test] === 'clash' && sameTestResult(theirs, test) ? [] : [test]
+      const mine = theirs?.result === test.result ? withTheirNames(test, theirs) : test
+      const stands = judgeResult(theirs, mine, now.base?.[test.test], own)
+      if (stands === 'there') return []
+      // Put back as it was: only a slip of this device's own is put right, never someone else's newer result.
+      if (undo.has(test.test) && !own.some(row => row.test === test.test && sameTestResult(theirs, row))) { left.push(test.test); return [] }
+      if (stands === 'theirs' && insist.has(test.test)) over.add(test.test)
+      else if (stands === 'theirs') { stopped[test.test] = 'clash'; over.delete(test.test); clashed = true }
+      return [mine]
+    })
+    const next = tests.length ? rebodied({ ...now, over: [...over] }, tests, stopped) : null
+    const same = !clashed && tests.length === now.tests.length && tests.every((test, index) => test === now.tests[index])
+    const going = next !== null && toSend(next).length > 0
+    const done = now.over ?? []
+    // The same results as before keep their key: sent already with no answer, they are saved once.
+    if (!await write(current => (same ? { ...current, baseVersion: 'unknown', ...(over.size ? { over: [...over] } : {}) } : next))) return { kind: 'waiting' }
+    if (clashed) sensitiveChanged()
+    if (going) return true
+    return clashed || (next !== null && toSend(entry).length === 0) ? { kind: 'clash' } : sent(held, done)
+  }
+  /** Sends what is still to be sent on this version, without any test Health ID refuses by name. */
+  const sendOn = async (on: number | null, fresh: boolean): Promise<SensitiveOutcome> => {
+    for (let again = fresh; ; again = false) {
+      // On another version than this key was sent on, it goes with a new one (the read showed that it never landed).
+      const written = await write(current => ({
+        ...current, idempotencyKey: again || (current.attempted && on !== sentVersion(current)) ? crypto.randomUUID() : current.idempotencyKey, attempted: true, sentOn: on,
+      }))
       if (!written) return { kind: 'waiting' }
       const sending = toSend(now)
       try {
         const answer = await staffApi.saveOutreachSensitiveTests(facilityId, caseId, sending, { idempotencyKey: now.idempotencyKey, version: on })
-        await settle(store, now, answer?.sensitiveTests ?? null)
-        return { kind: 'sent', saved: answer?.sensitiveTests ?? null }
+        const over = now.over ?? []
+        await settle(store, now)
+        return sent(answer?.sensitiveTests ?? null, over)
       } catch (caught) {
         const named = refusedTest(caught)
-        if (named === null || sending.length < 2 || !sending.some(test => test.test === named)) throw caught
+        if (named === null || sending.length < 2 || !sending.some(({ test }) => test === named)) throw caught
+        onRefused?.(caught)
         if (!await stop([named], { refusal: sensitiveRefusal(caught) ?? SENSITIVE_INVALID })) return { kind: 'waiting' }
       }
     }
   }
-  const judge = async (held: OutreachSensitiveTests | null): Promise<number | null | SensitiveOutcome> => {
-    const clashing = clashingTests(held, { ...now, tests: toSend(now) })
-    if (clashing.length && !await stop(clashing, 'clash')) return { kind: 'waiting' }
-    if (toSend(now).length === 0) return { kind: 'clash' }
-    // The same result recorded by someone else: what this one leaves empty is theirs.
-    const filled = now.tests.map(test => {
-      const theirs = now.stopped?.[test.test] ? undefined : heldRow(held, test.test)
-      return theirs && theirs.result === test.result && !heldAsTyped(theirs, now) ? withTheirNames(test, theirs) : test
-    })
-    if (filled.some((test, index) => test !== now.tests[index]) && !await write(current => rebodied(current, filled, current.stopped ?? {}))) return { kind: 'waiting' }
-    if (held && heldHasAll(held, toSend(now))) { await settle(store, now, held); return { kind: 'sent', saved: held } }
-    return held?.version ?? null
-  }
   try {
-    try {
-      let on: number | null
-      if (entry.previous || entry.baseVersion === 'unknown') {
-        const judged = await judge(await readHeld(facilityId, caseId))
-        if (typeof judged === 'object' && judged !== null) return judged
-        on = judged
-      } else on = entry.baseVersion
-      return await sendOn(on)
-    } catch (caught) {
-      if (!(isHidApiError(caught) && SENSITIVE_CLASH_CODES.has(caught.code))) throw caught
-      // Someone else's first: once more on what Health ID holds now, without the tests that were theirs.
-      const judged = await judge(await readHeld(facilityId, caseId))
-      if (typeof judged === 'object' && judged !== null) return judged
+    // A follow-up kept by an earlier version of the site, without the names of the very result it was typed on: they are never wiped.
+    const named = now.tests.map(test => { const seen = now.base?.[test.test]; return seen && !stopOf(now, test.test) && seen.result === test.result ? withTheirNames(test, seen) : test })
+    if (named.some((test, index) => test !== now.tests[index]) && !await write(current => rebodied(current, named, stopsOf(current)))) return { kind: 'waiting' }
+    let read = now.previous !== undefined || now.baseVersion === 'unknown'
+    for (let round = 0; ; round += 1) {
+      let on = now.baseVersion === 'unknown' ? null : now.baseVersion
+      if (read) {
+        const held = await readHeld(facilityId, caseId)
+        onRead?.(held)
+        const judged = await judge(held)
+        if (judged !== true) return judged
+        on = held?.version ?? null
+      }
       try {
-        return await sendOn(judged)
-      } catch (again) {
-        if (isHidApiError(again) && SENSITIVE_CLASH_CODES.has(again.code)) { await stop(toSend(now).map(test => test.test), 'clash'); return { kind: 'clash' } }
-        throw again
+        return await sendOn(on, round > 0)
+      } catch (caught) {
+        if (!(isHidApiError(caught) && SENSITIVE_CLASH_CODES.has(caught.code))) throw caught
+        // Someone else's save first, each time: still waiting, never said to be someone else's result.
+        if (round >= ROUNDS) return { kind: 'waiting', crowded: true }
+        read = true
       }
     }
   } catch (caught) {
@@ -731,9 +850,20 @@ export async function deliverSensitive(store: SensitiveStore, entry: PendingSens
     if (isHidApiError(caught) && caught.status === 404 && SENSITIVE_ROUTE_NOT_SERVED.has(caught.code)) return { kind: 'waiting' }
     const refusal = sensitiveRefusal(caught)
     if (!refusal) throw caught
+    onRefused?.(caught)
     const named = refusedTest(caught)
-    if (named !== null && toSend(now).some(test => test.test === named)) await stop([named], { refusal })
-    else await write(current => ({ ...current, state: 'refused', refusal }))
+    const all = toSend(now).map(({ test }) => test)
+    await stop(all.some(test => test === named) ? [named!] : all, { refusal })
     return { kind: 'refused', refusal }
   }
+}
+
+/** Health ID's answer that is none of those expected: what was to be sent is kept as refused, in fixed words. */
+export function refuseSensitive(store: SensitiveStore, entry: PendingSensitiveTests): Promise<void> {
+  return store.change(all => {
+    const now = all.find(other => other.entryId === entry.entryId)
+    // Saved again from a page meanwhile: the newer was never refused.
+    if (!now || now.keptAt !== entry.keptAt || toSend(now).length === 0) return { result: undefined }
+    return { put: [standing(now, { ...stopsOf(now), ...labelled(toSend(now).map(({ test }) => test), { refusal: SENSITIVE_INVALID }) })], result: undefined }
+  }).catch(() => sensitiveFailed('OUTREACH_SENSITIVE_READ_FAILED'))
 }
