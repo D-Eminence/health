@@ -3361,11 +3361,13 @@ before this one then offers an approver only the link. On an Identity before 017
     date of birth and NIN), so one put right there counts. Otherwise it is the one given with that registration, or none.
   - **The sale or the request** (`give()`): the Health ID goes on it by itself only on the straight way, and only where the form has
     had to do with one person. Everyone Create was pressed for is counted before Identity is asked, so a start whose answer was lost
-    or refused counts too, and so does everyone whose registration was opened by its ID. In every other case staff are asked, by
-    name and date of birth, whether the sale or the request is theirs. "No" goes back to the form with nothing added. Putting a
-    mistyped date of birth or NIN right costs one such question.
+    or refused counts too, and so does everyone whose registration was opened by its ID and shown. In every other case staff are
+    asked, by name and date of birth, whether the sale or the request is theirs, and why they are asked. "No" goes back to the form
+    with nothing added. Putting a mistyped name, date of birth or NIN right costs one such question.
+  - **The way back stays** on the form until their Health ID is sent, also after a decision, with what is left to do: a decision, or
+    a Health ID that is ready to send or use. Typing them again may not find it. Someone started twice has one, the newer.
   - **Two people of the same name:** the notice of a registration left waiting and its button, the possible matches, the Health ID
-    shown and the last question all give the date of birth, where it is known.
+    shown and the last question all give the date of birth, where it is known. Each "This is them" says it to a screen reader too.
   - A new person whom nobody matches, and "This is them" straight after Create, go through as before.
 - **Decided differently meanwhile:** if someone else linked another person or made a new Health ID while staff pressed "This is
   them" or "Someone new", the form shows that Health ID, says that it is not the one they chose and whose it is, and sends

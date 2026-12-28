@@ -514,7 +514,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     api.registrationCase.mockResolvedValue({ ...made, status: 'resolved_existing_identity', version: 1 })
     const onMade = await sendFilledForm()
     await screen.findByRole('heading', { name: 'Their Health ID is HID-ZDEMAA' })
-    expect(screen.getByText('They already have a Health ID. It is shown here, and nothing was sent.')).toBeTruthy()
+    expect(screen.getByText('They already have a Health ID. It is shown here, and nothing was sent now.')).toBeTruthy()
     expect(screen.queryByText(DECIDED)).toBeNull()
     fireEvent.click(button('Use HID-ZDEMAA without sending'))
     expect(await screen.findByText(/^They already had a Health ID, so nothing has been added yet\./)).toBeTruthy()
