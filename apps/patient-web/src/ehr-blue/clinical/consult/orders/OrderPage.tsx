@@ -686,7 +686,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       </DetailGrid>
       {results && resultsOpen ? (
         <ReleasedResults facilityId={chart.facilityId} requestId={record.id} revision={resultsRevision} onRefresh={() => setResultsRevision(count => count + 1)}
-          onPrint={printResult} />
+          onPrint={printResult} chart={chart} />
       ) : null}
       {rights.novu && route ? (
         <RouteCard
