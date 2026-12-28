@@ -39,3 +39,12 @@ export const STEP_UNAVAILABLE = 'Registration is temporarily unavailable. Try ag
  */
 export const enrollmentRateLimited = (reason: unknown) => refusedWith(reason, 429, 'ENROLLMENT_RATE_LIMITED')
 export const BUSY_NETWORK = 'Lots of people are signing up on this network. Switch to your mobile data and try again, or wait 15 minutes.'
+/**
+ * The same refusal with `limit: "day"` (hid-system#451): this network's sign-ups with a NIN for 24 hours are spent, so
+ * waiting 15 minutes doesn't help. Mobile data has its own count, and a sign-up without a NIN isn't counted here.
+ */
+export const networkSpentToday = (reason: unknown) => enrollmentRateLimited(reason) && isHidApiError(reason) && reason.limit === 'day'
+export const BUSY_NETWORK_TODAY = 'Too many people have signed up with a NIN on this network today. Switch to your mobile data and try again.'
+export const BUSY_NETWORK_TODAY_NO_NIN = 'Too many people have signed up with a NIN on this network today. Switch to your mobile data and try again, or sign up without a NIN.'
+/** What either limit says where only mobile data or a wait can be offered. */
+export const busyNetworkText = (reason: unknown) => (networkSpentToday(reason) ? BUSY_NETWORK_TODAY : BUSY_NETWORK)

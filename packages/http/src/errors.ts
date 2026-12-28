@@ -52,6 +52,8 @@ export interface HidApiErrorOptions {
   readonly withdrawnReason?: string | null
   /** The problem's `field` member: the one request field a refusal names (hid-system BILL-1 VALIDATION_FAILED). */
   readonly field?: string | null
+  /** The problem's `limit` member: which of a refusal's limits was reached (hid-system#451, `day`). */
+  readonly limit?: string | null
   readonly cause?: unknown
 }
 
@@ -112,6 +114,12 @@ export class HidApiError extends Error {
    * a submitted value; null when the problem has none.
    */
   readonly field: string | null
+  /**
+   * The problem's `limit` member: which of a refusal's limits was reached, as a code (hid-system#451, 429
+   * ENROLLMENT_RATE_LIMITED: `day` for a network's sign-ups with a NIN over 24 hours), so a page never tells the person to
+   * wait for the wrong one. A code only; null when the problem has none.
+   */
+  readonly limit: string | null
 
   constructor(status: number, message: string, options: HidApiErrorOptions = {}) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause })
@@ -129,6 +137,7 @@ export class HidApiError extends Error {
     this.retryInSeconds = options.retryInSeconds ?? null
     this.withdrawnReason = options.withdrawnReason ?? null
     this.field = options.field ?? null
+    this.limit = options.limit ?? null
   }
 
   /** True when the caller should send the user back through authentication. */
