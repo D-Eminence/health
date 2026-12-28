@@ -91,6 +91,12 @@
   color: var(--ehr-ink);
 }
 
+/* Something is still to be done about the order (the laboratory has no copy of it), in words first. */
+.hid-ehr .hid-ehr-mine-facts dd.hid-ehr-mine-caution {
+  color: var(--ehr-warning-600);
+  font-weight: 600;
+}
+
 .hid-ehr .hid-ehr-mine-coverage,
 .hid-ehr .hid-ehr-mine-more {
   display: flex;

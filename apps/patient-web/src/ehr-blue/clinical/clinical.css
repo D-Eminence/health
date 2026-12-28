@@ -262,6 +262,12 @@
   color: var(--ehr-muted);
 }
 
+/* A line that says something is still to be done, in words first: the caution tone only marks it. */
+.hid-ehr :is(p, span).hid-ehr-clinical-caution-line {
+  color: var(--ehr-warning-600);
+  font-weight: 600;
+}
+
 /* Status cell: badge then a short note, touching, as in the design. */
 .hid-ehr .hid-ehr-clinical-sync-note {
   font-size: smaller;

@@ -1,5 +1,5 @@
 import { EhrButton } from '@hid/ui/ehr'
-import { useId, useMemo, useState } from 'react'
+import { useId } from 'react'
 import { Link, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import type { ClinicalRecord, Encounter } from '../../../../staff/api'
 import { usesNovuBackend } from '../../../../backendContract'
@@ -13,9 +13,9 @@ import { CreateOrder } from './CreateOrder'
 import { OrderPage } from './OrderPage'
 import { formatWhen } from '../../parts/format'
 import {
-  FlashContext, KINDS, orderDetail, orderStatusLabel, orderTitle, ownDepartment, patientWord, routeOf, text, type Flash, type OrderKind,
+  KINDS, orderDetail, orderStatusLabel, orderTitle, ownDepartment, patientWord, routeOf, text, type OrderKind,
 } from './orders'
-import { ownProgressText } from './progress'
+import { labHasNoCopy, ownProgressText } from './progress'
 import { RouteNotices, routeStatus, routeStatusClass } from './Routing'
 import { isDemoFacility } from '../../../blueFacilities'
 import { useSampleCan } from '../../../frame/sampleAccess'
@@ -43,18 +43,16 @@ export function EncounterOrderPages() {
 
 function OrderPages({ chart, encounterId }: { chart: Chart; encounterId: string }) {
   const href = useWorkspaceHref()
-  const [flash, setFlash] = useState<Flash | null>(null)
-  const value = useMemo(() => ({ flash, setFlash }), [flash])
+  // What a save says is left beside these pages, not in their state: the frame builds them anew at each address
+  // (orders.ts leaveForOrder).
   return (
-    <FlashContext.Provider value={value}>
-      <Routes>
-        <Route path="new/pharmacy" element={<CreateOrder kind="pharmacy" chart={chart} encounterId={encounterId} />} />
-        <Route path="new/laboratory" element={<CreateOrder kind="laboratory" chart={chart} encounterId={encounterId} />} />
-        <Route path="pharmacy/:orderId" element={<OrderRoute kind="pharmacy" chart={chart} encounterId={encounterId} />} />
-        <Route path="laboratory/:orderId" element={<OrderRoute kind="laboratory" chart={chart} encounterId={encounterId} />} />
-        <Route path="*" element={<RecordNotFound backHref={href(encounterId)} />} />
-      </Routes>
-    </FlashContext.Provider>
+    <Routes>
+      <Route path="new/pharmacy" element={<CreateOrder kind="pharmacy" chart={chart} encounterId={encounterId} />} />
+      <Route path="new/laboratory" element={<CreateOrder kind="laboratory" chart={chart} encounterId={encounterId} />} />
+      <Route path="pharmacy/:orderId" element={<OrderRoute kind="pharmacy" chart={chart} encounterId={encounterId} />} />
+      <Route path="laboratory/:orderId" element={<OrderRoute kind="laboratory" chart={chart} encounterId={encounterId} />} />
+      <Route path="*" element={<RecordNotFound backHref={href(encounterId)} />} />
+    </Routes>
   )
 }
 
@@ -114,7 +112,7 @@ function OrderRow({ kind, record, to, patient, laboratory }: {
         {recorded ? <span className="hid-ehr-clinical-cell-sub">Recorded: {recorded}</span> : null}
       </span>
       <StatusBadge status={own} label={orderStatusLabel(kind, own)} />
-      {progress ? <p id={progressId} className="hid-ehr-clinical-orders-muted hid-ehr-clinical-orders-row-progress">{progress}</p> : null}
+      {progress ? <p id={progressId} className={`hid-ehr-clinical-orders-muted hid-ehr-clinical-orders-row-progress${kind === 'laboratory' && labHasNoCopy(record) ? ' hid-ehr-clinical-caution-line' : ''}`}>{progress}</p> : null}
       {route && status ? (
         <div id={routeId} className="hid-ehr-clinical-orders-row-route">
           <p className="hid-ehr-clinical-orders-muted">{kind === 'laboratory' ? 'Sent to another laboratory' : 'Sent to a pharmacy'}</p>

@@ -23,11 +23,11 @@ import { markListChanged } from '../records'
 import {
   checkDetails, detailsBody, detailsRefusal, fillsDetails, ROUTED_DETAILS_NOT_SENT, takesDispensingDetails, withDetailFields,
 } from '../../../prescriptionDetails'
-import { KINDS, learnFrom, orderRights, ownDepartment, patientWord, sentFrom, useFlash, type CreateWarning, type OrderKind, type Sent } from './orders'
+import { KINDS, learnFrom, leaveForOrder, orderRights, ownDepartment, patientWord, sentFrom, type CreateWarning, type OrderKind, type Sent } from './orders'
 import { ACK_REFUSED_ERROR, ALLERGY_CHECK_FAILED_ERROR, checkAllergies, MEDICINE_CHANGED_ERROR, warnAfterRefusal } from './prescribingAllergies'
 import { DestinationFields, type RouteErrors } from './Routing'
 import {
-  DOSE_NUMBER_TEXT, DOSE_PAIR, handoffNames, LAB_ACTIVE_NOTE, labDraftWarning, labHandoffOutcome, NO_CHANGES, PRESCRIPTION_HINT, PRESCRIPTION_ROUTING_HINT,
+  DOSE_NUMBER_TEXT, DOSE_PAIR, handoffNames, LAB_ACTIVE_NOTE, labDraftWarning, labHandoffOutcome, labHasIt, NO_CHANGES, PRESCRIPTION_HINT, PRESCRIPTION_ROUTING_HINT,
   reloadSentence, rowVersion, SAVED, sendItFrom, type LabOutcome, type Reload,
 } from './words'
 
@@ -188,7 +188,6 @@ function useAttempt() {
 function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: string }) {
   const href = useWorkspaceHref()
   const navigate = useNavigate()
-  const { setFlash } = useFlash()
   const attempt = useAttempt()
   const [form, setForm] = useState(0)
   const [success, setSuccess] = useState('')
@@ -313,7 +312,7 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
       // Saved: the next prescription in this form starts untold, so its failed check stops its save once too.
       toldAbout.current = null
       if (typeof saved?.id === 'string') {
-        setFlash({ orderId: saved.id, success: SAVED })
+        leaveForOrder(chart, { encounterId, kind: 'pharmacy' }, { orderId: saved.id, success: SAVED })
         navigate(href(encounterId, 'orders', 'pharmacy', saved.id))
         return
       }
@@ -386,7 +385,6 @@ function useCrossFacility(chart: Chart, encounterId: string, kind: OrderKind, se
 function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: string }) {
   const href = useWorkspaceHref()
   const navigate = useNavigate()
-  const { setFlash } = useFlash()
   const attempt = useAttempt()
   const warningId = useId()
   const [form, setForm] = useState(0)
@@ -451,7 +449,7 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
    */
   const open = async (requestId: string | undefined, said: { success: string; sent?: Sent | null } | { warning: CreateWarning }, read?: Reload) => {
     if (requestId) {
-      setFlash({ orderId: requestId, ...said })
+      leaveForOrder(chart, { encounterId, kind: 'laboratory' }, { orderId: requestId, ...said })
       navigate(href(encounterId, 'orders', 'laboratory', requestId))
       return
     }
@@ -483,7 +481,7 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
       const text = caught.code === 'LAB_HANDOFF_REFUSED'
         ? `Lab request saved and active in the EHR, but Lab refused it, so the Laboratory does not have it. Do not create it again: once that is resolved, ${sendItFrom(canSendToLab)}.`
         : `Lab request saved and active in the EHR, but Lab did not confirm it, so the Laboratory may not have it. Do not create it again: to send it again, ${sendItFrom(canSendToLab)}.`
-      const warning = { text, what: 'request', listChanged: false }
+      const warning = { text, what: 'request', listChanged: false, received: labHasIt(laboratory) }
       if (named.requestId) return open(named.requestId, { warning })
       // A 502 names no request; the newest active one for this test heads the list read (Clinical.tsx:1480-1484).
       const items = await reload()
@@ -499,12 +497,12 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
     }
     const outcome: LabOutcome | null = !activeLab ? null : saved.labHandoff === undefined || saved.labHandoff?.state === 'accepted'
       ? { accepted: true, text: `Lab request created and sent to ${laboratory}.` }
-      : labHandoffOutcome(saved.labHandoff ?? null, 'created', canSendToLab)
+      : labHandoffOutcome(saved.labHandoff ?? null, 'created', canSendToLab, laboratory)
     const savedId = typeof saved?.id === 'string' ? saved.id : undefined
     // Lab took the request: its page shows it sent, and offers no Send to Lab for this version.
     const sent = activeLab && saved.labHandoff?.state === 'accepted' ? sentFrom('lab', saved.labWorkItem, rowVersion(saved.rowVersion)) : null
     if (!outcome || outcome.accepted) return open(savedId, { success: outcome?.text ?? SAVED, sent })
-    return open(savedId, { warning: { text: outcome.text, what: 'request', listChanged: outcome.listChanged === true } })
+    return open(savedId, { warning: { text: outcome.text, what: 'request', listChanged: outcome.listChanged === true, received: outcome.received } })
   }
 
   const createAndSend = async (body: Record<string, unknown>, key: string, destination: NonNullable<DestinationChoice['destination']>, attestationTextVersion: string) => {

@@ -1,0 +1,321 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useEffect } from 'react'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { consultationLabel } from '../../../plainLabels'
+import { backToTestSite, onSite } from '../../sites/siteHarness'
+import { ENCOUNTER_ID, fakeHealthId, LAKESIDE, OTHER_PATIENT, PATIENT, PEOPLE, RIVERSIDE, type Person } from './fakeHealthId'
+
+/**
+ * What a save says must reach the page of the order it saved, through the whole app: the frame builds a page anew at each
+ * address, so a test that opens the order pages without the frame does not see a message lost on the way. Every message a
+ * prescription's or lab request's save leaves is here, warnings first of all: a request that is saved and active but that
+ * the laboratory does not have reads "Ordered". Every person, facility, patient and value is fictional.
+ */
+vi.mock('../../../staff/env', () => ({ getEnvironment: () => ({ apiBaseUrl: 'https://gateway.example.test', turnstileSiteKey: null }) }))
+vi.mock('../../../staff/clinicianApplicationApi', () => ({ clinicianApplicationApi: { availability: () => Promise.resolve({ open: false }) } }))
+vi.mock('../../../openSite', () => ({ openSite: vi.fn() }))
+
+class TabChannel extends EventTarget { postMessage() {} close() {} }
+beforeEach(() => {
+  addresses.length = 0
+  vi.stubGlobal('BroadcastChannel', TabChannel)
+  vi.stubEnv('VITE_HID_BACKEND_CONTRACT', 'novu-v1')
+})
+afterEach(() => { backToTestSite(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); vi.resetModules() })
+
+/** The first wait loads the real app's lazy pages cold. */
+const COLD = { timeout: 25_000 }
+const SLOW = { timeout: 120_000 }
+/** The hospital's own laboratory as the pages name it (orders.ts ownDepartment). Nothing of the app is imported before fetch is faked. */
+const LABORATORY = `${RIVERSIDE.name} laboratory`
+const NOT_RECEIVED = `Not received by ${LABORATORY} yet`
+const VISIT = consultationLabel({ startedAt: '2026-11-03T08:00:00.000Z' })
+
+const addresses: string[] = []
+let go: ReturnType<typeof useNavigate>
+function Address() {
+  const location = useLocation()
+  go = useNavigate()
+  useEffect(() => { addresses.push(location.pathname + location.search + location.hash) }, [location])
+  return null
+}
+const address = () => addresses.at(-1) ?? ''
+
+async function openApp(health: ReturnType<typeof fakeHealthId>, person: Person) {
+  cleanup()
+  health.as(person)
+  onSite('ehr.healthidentitydirectory.com', '/provider/patients')
+  const { App } = await import('../../../App')
+  render(<MemoryRouter initialEntries={['/provider/patients']}><Address /><App /></MemoryRouter>)
+}
+async function findPatient(patient: { hid: string; name: string }) {
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Health ID' }, COLD), { target: { value: patient.hid } })
+  fireEvent.click(screen.getByRole('button', { name: 'Find' }))
+  expect(await screen.findByRole('heading', { level: 1, name: patient.name })).toBeTruthy()
+}
+async function openVisit() {
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${VISIT}`) }))
+  expect(await screen.findByRole('heading', { level: 1, name: VISIT })).toBeTruthy()
+}
+/** The doctor opens the patient's consultation of today. */
+async function atVisit(health: ReturnType<typeof fakeHealthId>, person: Person = PEOPLE.bello) {
+  await openApp(health, person)
+  await findPatient(PATIENT)
+  await openVisit()
+}
+const field = (label: string) => screen.getByLabelText(new RegExp(`^${label}\\s*\\*?$`))
+
+async function confirmPatient(button: string) {
+  const sheet = await screen.findByRole('dialog', { name: 'Confirm the patient' })
+  await act(async () => { fireEvent.click(within(sheet).getByRole('button', { name: button })) })
+}
+async function fillLabRequest() {
+  fireEvent.click(await screen.findByRole('button', { name: 'New lab request' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Add lab requests' })).toBeTruthy()
+  for (const [label, value] of [['Test code system', 'LOINC'], ['Test code', '718-7'], ['Test display', 'Haemoglobin']] as const) {
+    fireEvent.change(field(label), { target: { value } })
+  }
+}
+async function saveLabRequest(handling: 'active' | 'draft') {
+  await fillLabRequest()
+  fireEvent.change(field('Request handling'), { target: { value: handling } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create lab request' }))
+  await confirmPatient(handling === 'active' ? 'Send lab request' : 'Save draft')
+  return orderPage('laboratory', 'Haemoglobin')
+}
+async function chooseLakeside() {
+  await fillLabRequest()
+  await waitFor(() => expect([...(field('Request handling') as HTMLSelectElement).options].map(option => option.value)).toContain('route'))
+  fireEvent.change(field('Request handling'), { target: { value: 'route' } })
+  fireEvent.change(screen.getByLabelText(/^Search for the laboratory/), { target: { value: 'Lakeside' } })
+  fireEvent.click(within(screen.getByRole('group', { name: 'Laboratory' })).getByRole('button', { name: 'Search' }))
+  fireEvent.click(await screen.findByRole('radio', { name: /^Lakeside Diagnostics \(fictional\)/ }))
+  fireEvent.click(screen.getByRole('checkbox', { name: /^I confirm that .* sends this test request to Lakeside Diagnostics \(fictional\)\.$/ }))
+}
+async function sendLabRequestElsewhere() {
+  await chooseLakeside()
+  fireEvent.click(screen.getByRole('button', { name: `Create and send to ${LAKESIDE.name}` }))
+  await confirmPatient('Send lab request')
+  return orderPage('laboratory', 'Haemoglobin')
+}
+
+/** The saved order's own page, at its own address, read. */
+async function orderPage(kind: string, title: string) {
+  expect(await screen.findByRole('heading', { level: 1, name: title })).toBeTruthy()
+  expect(address()).toMatch(new RegExp(`^/provider/clinical/${ENCOUNTER_ID}/orders/${kind}/[^/]+$`))
+  expect(await screen.findByText('Saved record')).toBeTruthy()
+  return address()
+}
+/** A warning on the page (an alert), by how it starts. */
+const warned = (start: string) => screen.queryAllByRole('alert').some(alert => alert.textContent?.includes(start))
+
+const REFUSED = 'Lab request saved and active in the EHR, but Lab refused it, so the Laboratory does not have it. Do not create it again: once that is resolved, use Send to Lab on the request.'
+const NOT_CONFIRMED = 'Lab request saved and active in the EHR, but Lab did not confirm it, so the Laboratory may not have it. Do not create it again: to send it again, use Send to Lab on the request.'
+
+describe('what a save says reaches the order it saved, through the whole frame', () => {
+  it('a lab request the laboratory took: sent, with nothing left to do', SLOW, async () => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    await atVisit(health)
+    await saveLabRequest('active')
+    expect(within(screen.getByText(`Lab request created and sent to ${LABORATORY}.`).closest('[role="status"]') as HTMLElement).getByText(/created and sent/)).toBeTruthy()
+    expect(health.work()).toHaveLength(1)
+    // What the save said about the laboratory reached the page too: it offers no second send.
+    expect(screen.queryByRole('button', { name: 'Send to Lab' })).toBeNull()
+    expect(document.body.textContent).not.toContain('Not received by')
+  })
+
+  it('a lab request kept as a draft: saved, and nothing said about the laboratory', SLOW, async () => {
+    await atVisit(fakeHealthId({ sendsOpenWork: true }))
+    await saveLabRequest('draft')
+    expect(screen.getByText('Clinical record saved.')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Not received by')
+  })
+
+  it.each([
+    ['refuses', REFUSED],
+    ['does not confirm', NOT_CONFIRMED],
+    ['finds it changed', 'Lab request created in the EHR, but it changed again before Lab accepted it: check the request, and if it is still needed, use Send to Lab on the request.'],
+  ] as const)('a lab request the laboratory %s: the warning, and for good that the laboratory has no copy', SLOW, async (answer, warning) => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    health.labAnswers(answer)
+    await atVisit(health)
+    await saveLabRequest('active')
+    expect(screen.getByText('Ordered')).toBeTruthy()
+    expect(warned(warning)).toBe(true)
+    expect(screen.getByText(`${NOT_RECEIVED}. Press Send to Lab, or contact the laboratory.`)).toBeTruthy()
+    expect(health.work()).toHaveLength(0)
+
+    // Opened again from the consultation, the save's own words are gone; that the laboratory has no copy is not.
+    await act(async () => { go(`/provider/clinical/${ENCOUNTER_ID}`) })
+    const orders = await screen.findByRole('list', { name: 'Orders from this consultation' })
+    const row = (await within(orders).findByRole('link', { name: /^Laboratory · Haemoglobin/ })).closest('li')!
+    expect(within(row).getByText(NOT_RECEIVED)).toBeTruthy()
+    fireEvent.click(within(row).getByRole('link', { name: /^Laboratory · Haemoglobin/ }))
+    await orderPage('laboratory', 'Haemoglobin')
+    expect(warned('Lab request')).toBe(false)
+    expect(screen.getByText(`${NOT_RECEIVED}. Press Send to Lab, or contact the laboratory.`)).toBeTruthy()
+
+    // Sent now: the line goes at once, here and in the consultation's list.
+    fireEvent.click(screen.getByRole('button', { name: 'Send to Lab' }))
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Send to Lab' }).at(-1)!) })
+    expect(await screen.findByText('Lab accepted this lab request at its current version.')).toBeTruthy()
+    expect(document.querySelector('.hid-route-drawer')?.textContent ?? document.body.textContent).not.toContain('Not received by')
+    await act(async () => { go(`/provider/clinical/${ENCOUNTER_ID}`) })
+    await waitFor(() => expect(document.body.textContent).toMatch(/Sent to Riverside Teaching Hospital \(fictional\) laboratory at/))
+    expect(document.body.textContent).not.toContain('Not received by')
+  })
+
+  it('a lab request the laboratory took without confirming it: that it has the request, and no warning', SLOW, async () => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    health.labAnswers('takes it but does not confirm')
+    await atVisit(health)
+    await saveLabRequest('active')
+    expect(health.work()).toHaveLength(1)
+    expect(screen.getByText(`${LABORATORY} has this request.`).closest('[role="status"]')).not.toBeNull()
+    expect(screen.queryAllByRole('alert')).toHaveLength(0)
+    for (const wrong of ['may not have it', 'send it again', 'Not received by']) expect(document.body.textContent).not.toContain(wrong)
+  })
+
+  it('a lab request sent to another laboratory: where it waits', SLOW, async () => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    await atVisit(health)
+    await sendLabRequestElsewhere()
+    expect(screen.getByText(`Lab request created and sent to ${LAKESIDE.name}. It waits there until ${LAKESIDE.name} accepts it, and ${PATIENT.name} is told in the Health ID app.`)).toBeTruthy()
+    expect(health.routes()).toHaveLength(1)
+    // It went to Lakeside, so this hospital's own laboratory having no copy is as it should be: not said.
+    expect(document.body.textContent).not.toContain('Not received by')
+  })
+
+  it('a send another laboratory did not answer: that it may or may not have gone', SLOW, async () => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    health.sendAnswers('does not answer')
+    await atVisit(health)
+    await sendLabRequestElsewhere()
+    expect(warned(`Saved. Health ID did not answer the send, so it may or may not have gone to ${LAKESIDE.name}: check the row below before sending it again.`)).toBe(true)
+  })
+
+  it('a send another laboratory could not take: that it was saved and not sent, and why', SLOW, async () => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    health.sendAnswers('refuses')
+    await atVisit(health)
+    await sendLabRequestElsewhere()
+    expect(warned(`${LAKESIDE.name} has too many orders waiting to be accepted.`)).toBe(true)
+    expect(health.routes()).toHaveLength(0)
+  })
+
+  it('a prescription: saved', SLOW, async () => {
+    await atVisit(fakeHealthId({ sendsOpenWork: true }), PEOPLE.dada)
+    fireEvent.click(await screen.findByRole('button', { name: 'New prescription' }))
+    fireEvent.change(await screen.findByLabelText(/^Medication\s*\*?$/), { target: { value: 'Amoxicillin' } })
+    fireEvent.change(field('Frequency'), { target: { value: 'Three times daily' } })
+    fireEvent.change(field('Instructions'), { target: { value: 'After food (fictional)' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    await confirmPatient('Save prescription')
+    await orderPage('pharmacy', 'Amoxicillin')
+    expect(screen.getByText('Clinical record saved.')).toBeTruthy()
+  })
+})
+
+/** Holds every read of the lab requests until let go. */
+function slowLabReads() {
+  const real = globalThis.fetch
+  const waiting: (() => void)[] = []
+  let held = false
+  vi.stubGlobal('fetch', async (...call: Parameters<typeof fetch>) => {
+    const [input, init] = call
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (held && (init?.method ?? 'GET') === 'GET' && new URL(url, 'https://gateway.example.test').pathname.endsWith('/lab-requests')) {
+      await new Promise<void>(resolve => waiting.push(resolve))
+    }
+    return real(...call)
+  })
+  return { hold() { held = true }, waiting: () => waiting.length, letGo() { held = false; waiting.splice(0).forEach(resolve => resolve()) } }
+}
+
+describe('what a save says is said once, for that order and that patient', () => {
+  it('is not used up by a page left while it was still loading: the order opened from the list says it', SLOW, async () => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    health.sendAnswers('refuses')
+    const reads = slowLabReads()
+    await atVisit(health)
+    await chooseLakeside()
+    reads.hold()
+    fireEvent.click(screen.getByRole('button', { name: `Create and send to ${LAKESIDE.name}` }))
+    await confirmPatient('Send lab request')
+    await waitFor(() => expect(address()).toMatch(/orders\/laboratory\/[^/]+$/))
+    await waitFor(() => expect(reads.waiting()).toBeGreaterThan(0))
+    const full = `${LAKESIDE.name} has too many orders waiting to be accepted.`
+    expect(warned(full)).toBe(false)
+    // Closed before anyone could read it.
+    fireEvent.click(screen.getAllByRole('button', { name: /^Close/ })[0]!)
+    await waitFor(() => expect(address()).toBe(`/provider/clinical/${ENCOUNTER_ID}`))
+    await act(async () => { reads.letGo() })
+    const orders = await screen.findByRole('list', { name: 'Orders from this consultation' })
+    fireEvent.click(await within(orders).findByRole('link', { name: /^Laboratory · Haemoglobin/ }))
+    await orderPage('laboratory', 'Haemoglobin')
+    expect(warned(full)).toBe(true)
+  })
+
+  it('is not said where it is no longer true: a colleague sent the request before its page was read', SLOW, async () => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    health.labAnswers('refuses')
+    const reads = slowLabReads()
+    await atVisit(health)
+    await fillLabRequest()
+    fireEvent.change(field('Request handling'), { target: { value: 'active' } })
+    reads.hold()
+    fireEvent.click(screen.getByRole('button', { name: 'Create lab request' }))
+    await confirmPatient('Send lab request')
+    await waitFor(() => expect(address()).toMatch(/orders\/laboratory\/[^/]+$/))
+    await waitFor(() => expect(reads.waiting()).toBeGreaterThan(0))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Close/ })[0]!)
+    await waitFor(() => expect(address()).toBe(`/provider/clinical/${ENCOUNTER_ID}`))
+    health.colleagueSendsToLab()
+    await act(async () => { reads.letGo() })
+    const orders = await screen.findByRole('list', { name: 'Orders from this consultation' })
+    fireEvent.click(await within(orders).findByRole('link', { name: /^Laboratory · Haemoglobin/ }))
+    await orderPage('laboratory', 'Haemoglobin')
+    expect(screen.getByText(`${LABORATORY} has this request.`)).toBeTruthy()
+    expect(warned('Lab request saved')).toBe(false)
+    expect(document.body.textContent).not.toContain('does not have it')
+  })
+
+  it('is not said again with Back, when it may no longer be true: what the laboratory has is read afresh', SLOW, async () => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    health.labAnswers('refuses')
+    await atVisit(health)
+    await saveLabRequest('active')
+    expect(warned(REFUSED)).toBe(true)
+    await act(async () => { go('/provider/requests/new') })
+    await waitFor(() => expect(warned(REFUSED)).toBe(false))
+    await act(async () => { go(-1) })
+    await orderPage('laboratory', 'Haemoglobin')
+    expect(warned(REFUSED)).toBe(false)
+    expect(screen.getByText(`${NOT_RECEIVED}. Press Send to Lab, or contact the laboratory.`)).toBeTruthy()
+  })
+
+  it.each([
+    ['another patient', OTHER_PATIENT],
+    ['the same patient again', PATIENT],
+  ])('is never said once %s is opened, not even at the same address with Back', SLOW, async (_who, next) => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    health.labAnswers('refuses')
+    await atVisit(health)
+    const saved = await saveLabRequest('active')
+    expect(warned(REFUSED)).toBe(true)
+    await act(async () => { go('/provider/patients') })
+    await findPatient(next)
+    expect(warned(REFUSED)).toBe(false)
+    for (const steps of [-1, -1]) {
+      await act(async () => { go(steps) })
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+      expect(document.body.textContent).not.toContain('Lab refused it')
+      if (address() === saved) break
+    }
+    expect(address()).toBe(saved)
+    if (next === PATIENT) await orderPage('laboratory', 'Haemoglobin')
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)) })
+    expect(document.body.textContent).not.toContain('Lab refused it')
+  })
+})
