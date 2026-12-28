@@ -992,7 +992,7 @@ export async function deliverSensitive(store: SensitiveStore, entry: PendingSens
     const going = next !== null && toSend(next).length > 0
     const done = [...over]
     // The same results as before keep their key: sent already with no answer, they are saved once.
-    if (!await write(current => (same ? { ...current, baseVersion: 'unknown', ...(over.size ? { over: [...over] } : {}) } : next))) return { kind: 'waiting' }
+    if (!await write(({ over: _over, ...current }) => (same ? { ...current, baseVersion: 'unknown', ...(over.size ? { over: [...over] } : {}) } : next))) return { kind: 'waiting' }
     if (clashed) sensitiveChanged()
     if (going) return true
     return clashed || (next !== null && toSend(entry).length === 0) ? { kind: 'clash' } : sent(held, done)

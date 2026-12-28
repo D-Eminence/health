@@ -1637,3 +1637,19 @@ describe('a name corrected here as the phone sends the result it is for', () => 
     expect(health.row('hiv')).toMatchObject({ result: 'non_reactive', testerName: 'Other Tester' })
   })
 })
+
+it('someone else’s result that has become this same one by the time this is saved is never said to be replaced', async () => {
+  await open()
+  health.other('hiv', 'reactive')
+  choose(HIV, 'invalid')
+  write(/Tested by/, 'Tester A')
+  // Theirs is changed to Invalid between this save's read and its send.
+  const read = gate()
+  health.reads = [{ answers: read.wait }]
+  await act(async () => { fireEvent.click(within(region()).getByRole('button', { name: 'Save results' })) })
+  health.other('hiv', 'invalid')
+  await read.open()
+  await waitFor(() => expect(says(sensitiveSavedOverText([]))).toBe(true))
+  expect(says('yours replaced theirs')).toBe(false)
+  expect(health.row('hiv')).toMatchObject({ result: 'invalid', testerName: 'Tester A' })
+})
