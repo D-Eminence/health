@@ -153,6 +153,8 @@ export interface OrderWarning {
   readonly listChanged: boolean
   /** What the page says in its place where the order, read since, shows that it no longer holds; null where it stands. */
   readonly instead?: (record: ClinicalRecord) => string | null
+  /** The same warning in other words, where the order as read needs them; null where its own stand. */
+  readonly reworded?: (record: ClinicalRecord | undefined) => string | null
 }
 
 /**

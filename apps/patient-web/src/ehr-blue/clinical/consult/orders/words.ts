@@ -163,28 +163,32 @@ export function reloadSentence(reload: Reload, what: string, listChanged: boolea
   return Array.isArray(reload) && listChanged ? ' The list was reloaded.' : ''
 }
 
-export interface LabSendRefusal { readonly text: string; readonly reload?: boolean; readonly retry?: boolean; readonly sendable?: boolean; readonly held?: boolean }
+/** `otherwise`: said in place of `text` where the request, read since, can't be sent from the page any more. */
+export interface LabSendRefusal { readonly text: string; readonly otherwise?: string; readonly reload?: boolean; readonly retry?: boolean; readonly held?: boolean }
 
 /** After a send with no clear answer, where the request read again is not the one that was sent. */
 export const LAB_SEND_CHANGED = 'This lab request changed while it was being sent, and Lab did not confirm that it accepted it: check the request, and send it again if it is still needed.'
+/** The same where it can't be sent from the page any more, in Lane D's words (28 Dec 2026). */
+export const LAB_SEND_CHANGED_OVER = 'This lab request changed while it was being sent, and Lab did not confirm that it accepted it. Check the request, and contact the laboratory if the test should not be done.'
 
 /** Clinical.tsx `labSendRefusal`: what a refused Send to Lab means. */
 export function labSendRefusal(caught: unknown): LabSendRefusal {
   if (!isHidApiError(caught)) return { retry: true, text: refusalText(caught, 'The lab request could not be sent to Lab. Send it again.') }
-  if (caught.status === 412 || caught.code === 'LAB_ORDER_NOT_CURRENT') return { reload: true, sendable: true,
-    text: 'This lab request changed since it was loaded, so it was not sent to Lab: check the request, and send it again if it is still needed.' }
+  if (caught.status === 412 || caught.code === 'LAB_ORDER_NOT_CURRENT') return { reload: true,
+    text: 'This lab request changed since it was loaded, so it was not sent to Lab: check the request, and send it again if it is still needed.',
+    otherwise: 'This lab request changed since it was loaded, so it was not sent to Lab. Check the request.' }
   if (caught.code === 'LAB_REQUEST_NOT_ELIGIBLE') return { reload: true,
     text: 'This lab request is no longer active, so it was not sent to Lab.' }
   if (caught.code === 'LAB_ORDER_ALREADY_ACCEPTED') return { held: true,
     text: 'Lab already holds an earlier version of this request, so this version was not sent and its changes are not in Lab. Contact the laboratory.' }
   if (caught.code === 'LAB_ACCESS_DENIED') return { text: 'Lab does not allow you to accept this order for this patient.' }
-  if (caught.code === 'LAB_REQUEST_ROUTED') return { reload: true, sendable: false,
+  if (caught.code === 'LAB_REQUEST_ROUTED') return { reload: true,
     text: 'This lab request was sent to a laboratory at another facility, so this facility’s Lab can’t take it.' }
   if (caught.status === 502 || caught.code === 'LAB_HANDOFF_UNCONFIRMED') return { retry: true,
     text: 'Lab did not confirm that it accepted this request, so the Laboratory may not have it: send again.' }
   if (caught.status === 0 || caught.status === 408 || caught.status >= 500) return { retry: true,
     text: 'We couldn’t reach the laboratory, so the request may not have been sent. Send it again.' }
-  if (caught.status === 404) return { reload: true, sendable: false,
+  if (caught.status === 404) return { reload: true,
     text: 'The EHR did not find this lab request to send, or cannot send a saved request to Lab. Contact the laboratory if the test is still needed.' }
   if (caught.status === 401) return { text: refusalText(caught, 'Sign in again to send this request to Lab.') }
   return { text: 'This lab request was not sent to Lab: it was refused. Contact the laboratory if the test is still needed.' }

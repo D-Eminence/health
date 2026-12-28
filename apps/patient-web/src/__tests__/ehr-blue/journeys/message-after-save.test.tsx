@@ -260,6 +260,43 @@ function slowLab(asked: 'GET' | 'POST') {
   return { hold() { held = true }, waiting: () => waiting.length, letGo() { held = false; waiting.splice(0).forEach(resolve => resolve()) } }
 }
 const slowLabReads = () => slowLab('GET')
+/** Answers every read of the lab requests that it can't be made now, from `fail` until `mend`. */
+function failingLabReads() {
+  const real = globalThis.fetch
+  let failing = false
+  vi.stubGlobal('fetch', async (...call: Parameters<typeof fetch>) => {
+    const [input, init] = call
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (!failing || (init?.method ?? 'GET') !== 'GET' || !new URL(url, 'https://gateway.example.test').pathname.endsWith('/lab-requests')) return real(...call)
+    return new Response(JSON.stringify({ type: 'about:blank', title: 'Unavailable', status: 503, code: 'UNAVAILABLE' }), { status: 503, headers: { 'content-type': 'application/problem+json' } })
+  })
+  return { fail() { failing = true }, mend() { failing = false } }
+}
+
+describe('a warning after a save whose order can’t be read', () => {
+  it('keeps its own words with "Try again" beside them, whether the next read fails too or works', SLOW, async () => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    health.labAnswers('refuses')
+    const reads = failingLabReads()
+    await atVisit(health)
+    await fillLabRequest()
+    fireEvent.change(field('Request handling'), { target: { value: 'active' } })
+    reads.fail()
+    fireEvent.click(screen.getByRole('button', { name: 'Create lab request' }))
+    await confirmPatient('Send lab request')
+    const unread = `${REFUSED} The list could not be reloaded; refresh it to see the request.`
+    const first = await screen.findByText(unread)
+    expect(address()).toMatch(/orders\/laboratory\/[^/]+$/)
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(first.isConnected).toBe(false))
+    expect(await screen.findByText(unread)).toBeTruthy()
+    reads.mend()
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' }))
+    await orderPage('laboratory', 'Haemoglobin')
+    expect(screen.getByRole('alert').textContent).toBe(REFUSED)
+    expect(screen.getByText(`${NOT_RECEIVED}. Press Send to Lab, or contact the laboratory.`)).toBeTruthy()
+  })
+})
 
 describe('what a save says is said once, for that order and that patient', () => {
   it('is not used up by a page left while it was still loading: the order opened from the list says it', SLOW, async () => {

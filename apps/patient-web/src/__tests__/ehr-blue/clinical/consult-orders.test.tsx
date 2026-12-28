@@ -2468,12 +2468,12 @@ describe('"Try again" beside "The change was saved, but the records could not be
     return read
   }
 
-  it('is offered only beside that sentence, once, in its alert: never on opening, nor beside another failure', async () => {
+  it('is offered once, in the alert that says the order could not be read again: never on opening', async () => {
     staff.permissions = [...READ_WRITE, 'pharmacy.work-item.accept']
     setLists([prescription({ status: 'active', rowVersion: 3 })], [])
     await openOrder('pharmacy', RX)
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
-    // Pharmacy did not take it, and the order's read after that failed: the page says only that, in today's words.
+    // Pharmacy did not take it, and the order's read after that failed: the page says that in today's words.
     api.acceptPrescription.mockRejectedValueOnce(new HidApiError(409, 'Not eligible', { code: 'PHARMACY_PRESCRIPTION_NOT_ELIGIBLE' }))
     api.records.mockRejectedValue(UNAVAILABLE())
     fireEvent.click(screen.getByRole('button', { name: 'Send to Pharmacy' }))
@@ -2481,7 +2481,7 @@ describe('"Try again" beside "The change was saved, but the records could not be
     submitWith('Reason')
     expect(await screen.findByText('This prescription no longer matches what was sent (it was changed, put on hold or cancelled meanwhile), so Pharmacy '
       + 'did not accept it. The list could not be reloaded; refresh it to see the prescription.')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1)
     // A status change whose read fails: the sentence, with Try again beside it.
     fireEvent.click(screen.getByRole('button', { name: 'Put on hold' }))
     change('Reason for change', 'Waiting for results')
@@ -2559,6 +2559,85 @@ describe('"Try again" beside "The change was saved, but the records could not be
     await act(async () => held.answer())
     await waitFor(() => expect(sentence()).toBeNull())
     expect(document.activeElement?.textContent).toBe('Actions')
+  })
+
+  describe('beside a warning', () => {
+    const LAB_RIGHTS = [...READ_WRITE, 'lab.work-item.accept', 'pharmacy.work-item.accept', 'ehr.order-route.send']
+    const activeLab = (fields: Record<string, unknown> = {}) => labRequest({ status: 'active', rowVersion: 3, orderRoute: null, ...fields })
+    /** What each change says when it went wrong and the order can't be read again after it. */
+    const CHANGES: readonly (readonly [string, () => Promise<void>, string, string, string])[] = [
+      ['a draft activated, which Lab did not confirm', async () => {
+        setLists([], [labRequest({ rowVersion: 3 })])
+        await openOrder('laboratory', LAB)
+        api.updateRecord.mockResolvedValueOnce({ ...activeLab({ rowVersion: 4 }), labHandoff: { state: 'failed', status: 502, code: null } })
+        fireEvent.click(screen.getByRole('button', { name: 'Activate and send to Lab' }))
+        change('Reason for change', 'Needed today (fictional)')
+        api.records.mockRejectedValue(UNAVAILABLE())
+        submitWith('Reason for change')
+      }, 'Lab request activated in the EHR: its status is saved, but Lab did not confirm it, so the Laboratory may not have it: to send it again, use Send to Lab on the request.', 'request', ''],
+      ['a hand-off that Pharmacy refused', async () => {
+        setLists([prescription({ status: 'active', rowVersion: 3 })], [])
+        await openOrder('pharmacy', RX)
+        api.acceptPrescription.mockRejectedValueOnce(new HidApiError(409, 'Not eligible', { code: 'PHARMACY_PRESCRIPTION_NOT_ELIGIBLE' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Send to Pharmacy' }))
+        change('Reason', 'Patient collecting today')
+        api.records.mockRejectedValue(UNAVAILABLE())
+        submitWith('Reason')
+      }, 'This prescription no longer matches what was sent (it was changed, put on hold or cancelled meanwhile), so Pharmacy did not accept it.', 'prescription', ' The list was reloaded.'],
+      ['a withdrawal that came too late', async () => {
+        setLists([], [activeLab({ orderRoute: route() })], { crossFacilityOrders: true })
+        await openOrder('laboratory', LAB)
+        routes.withdraw.mockRejectedValueOnce(new HidApiError(409, 'Not pending', { code: 'ORDER_ROUTE_NOT_PENDING' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Withdraw' }))
+        fireEvent.change(field('Withdraw it from Demo Laboratory'), { target: { value: 'patient_request' } })
+        api.records.mockRejectedValue(UNAVAILABLE())
+        fireEvent.click(screen.getByRole('button', { name: 'Withdraw' }))
+      }, 'It is no longer waiting to be accepted, so it was not withdrawn.', 'lab request', ' The list was reloaded.'],
+      ['a send to another laboratory with no answer', async () => {
+        setLists([], [activeLab()], { crossFacilityOrders: true })
+        await openOrder('laboratory', LAB)
+        routes.send.mockRejectedValueOnce(new HidApiError(0, 'No answer'))
+        fireEvent.click(screen.getByRole('button', { name: 'Send to another laboratory' }))
+        change('Search for the laboratory', 'Demo')
+        fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+        fireEvent.click(await screen.findByRole('radio', { name: /^Demo Laboratory/ }))
+        fireEvent.click(await screen.findByRole('checkbox', { name: /^I confirm/ }))
+        api.records.mockRejectedValue(UNAVAILABLE())
+        fireEvent.submit(screen.getByRole('checkbox', { name: /^I confirm/ }).closest('form')!)
+      }, 'Health ID did not answer, so the order may or may not have been sent. Check the list before sending it again.', 'lab request', ' The list was reloaded.'],
+      ['a create that Lab refused', async () => {
+        setLists([], [])
+        api.createRecord.mockResolvedValue({ ...labRequest({ status: 'active' }), labHandoff: { state: 'failed', status: 409, code: 'LAB_TEST_UNKNOWN' } })
+        await labForm('active')
+        api.records.mockRejectedValue(UNAVAILABLE())
+        submitWith('Test code')
+        await confirmPatient(SEND_LAB(), 'Send lab request')
+      }, 'Lab request created in the EHR: its status is saved, but Lab refused it. Once that is resolved, use Send to Lab on the request.', 'request', ''],
+    ]
+
+    it.each(CHANGES)('keeps the warning’s own words, whether the order can be read then or not: %s', async (_what, make, words, what, reloaded) => {
+      vi.stubEnv('VITE_HID_BACKEND_CONTRACT', 'novu-v1')
+      staff.permissions = [...LAB_RIGHTS]
+      const read = api.records.getMockImplementation()!
+      await make()
+      const failed = `${words} The list could not be reloaded; refresh it to see the ${what}.`
+      const first = await screen.findByText(failed)
+      const button = within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' })
+      button.focus()
+      fireEvent.click(button)
+      // The second read fails too: the same words, said anew.
+      await waitFor(() => expect(button.getAttribute('aria-busy')).toBeNull())
+      expect(screen.getByText(failed)).not.toBe(first)
+      expect(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' })).toBe(button)
+      expect(document.body.textContent).not.toContain('The change was saved')
+      // One that works: the words stay, and the page no longer says that it could not be read.
+      api.records.mockImplementation(read)
+      setLists([prescription({ status: 'active', rowVersion: 4 })], [activeLab({ rowVersion: 4 })], { crossFacilityOrders: true })
+      fireEvent.click(button)
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull())
+      expect(screen.getByRole('alert').textContent).toBe(`${words}${reloaded}`)
+      expect(document.activeElement?.textContent).toBe('Actions')
+    })
   })
 
   it('leaves focus where it was moved while Try again reads: only focus on Try again, or on nothing, goes to Actions', async () => {
@@ -4817,13 +4896,17 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
 
     const UNCLEAR = 'Lab did not confirm that it accepted this request, so the Laboratory may not have it: send again.'
     const HELD = 'Lab already holds an earlier version of this request, so this version was not sent and its changes are not in Lab. Contact the laboratory.'
-    /** Opens the request, and presses Send to Lab in its form: Lab gives `refusal`, and `meanwhile` changes what is read next. */
-    const sendUnclear = async (meanwhile: () => void, refusal = new HidApiError(502, 'Bad gateway', { code: 'LAB_HANDOFF_UNCONFIRMED' }), fields: Record<string, unknown> = {}) => {
+    /** Opens the request, and its Send to Lab form. */
+    const openToSend = async (fields: Record<string, unknown> = {}) => {
       vi.stubEnv('VITE_HID_BACKEND_CONTRACT', 'novu-v1')
       staff.permissions = [...READ_WRITE, 'lab.work-item.accept', 'ehr.order-route.send']
       setLists([], [uncopied(fields)], { crossFacilityOrders: true })
       await openOrder('laboratory', LAB)
       fireEvent.click(screen.getByRole('button', { name: 'Send to Lab' }))
+    }
+    /** Sends it there: Lab gives `refusal`, and `meanwhile` changes what is read next. */
+    const sendUnclear = async (meanwhile: () => void, refusal = new HidApiError(502, 'Bad gateway', { code: 'LAB_HANDOFF_UNCONFIRMED' }), fields: Record<string, unknown> = {}) => {
+      await openToSend(fields)
       const reads = api.records.mock.calls.length
       api.sendLabRequestToLab.mockImplementationOnce(async () => { meanwhile(); throw refusal })
       fireEvent.click(screen.getAllByRole('button', { name: 'Send to Lab' })[1]!)
@@ -4867,10 +4950,13 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
     it.each([
       ['had a copy before the press', { ownProgress: labProgress('received', { receivedAt: AT_1040 }) }],
       ['could not be asked before the press', { ownProgress: { status: 'unknown', receivedAt: null, collectedAt: null, lastResultAt: null } }],
-    ])('keeps what the send said where the laboratory %s', async (_when, before) => {
+    ])('keeps what the send said, also once its form is closed, where the laboratory %s: only what its progress answers is left out', async (_when, before) => {
       await sendUnclear(() => setLists([], [received()], { crossFacilityOrders: true }), undefined, before)
-      expect(screen.getByRole('alert').textContent).toBe(UNCLEAR)
-      expect(document.body.textContent).not.toContain('has this request')
+      if (screen.queryByRole('alert')) closeForm()
+      expect(screen.getByText('Lab did not confirm that it accepted this request: send again.').closest('.hid-ehr-clinical-orders-tone-caution')).not.toBeNull()
+      expect(screen.getAllByRole('button', { name: 'Send to Lab' })).toHaveLength(1)
+      expect(savedValue('Laboratory progress').lead).toMatch(/^Sent to .* at /)
+      expect(document.body.textContent).not.toMatch(/has this request|may not have it/)
     })
 
     /** Activates or resumes `before`: the EHR answers it active at version 4 with `labHandoff`, and what is read next is `after`. */
@@ -4921,6 +5007,16 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
       expect(document.body.textContent).not.toContain('has this request')
     })
 
+    it('never says that the laboratory has no copy beside Lab’s answer to a resumed request that it holds an earlier version', async () => {
+      const HOLDS = 'Lab request resumed in the EHR, but Lab holds an earlier version of it, so this change is not in Lab. Contact the laboratory.'
+      await startAndRead(labRequest({ status: 'on_hold', rowVersion: 3 }), 'Resume and send to Lab', () => setLists([], [uncopied({ rowVersion: 4 })]),
+        { state: 'already_accepted', code: 'LAB_ORDER_ALREADY_ACCEPTED' })
+      expect((await screen.findByRole('alert')).textContent).toBe(HOLDS)
+      expect(screen.getAllByText(HOLDS)).toHaveLength(1)
+      expect(screen.queryByRole('button', { name: 'Cancel request' })).toBeNull()
+      expect(document.body.textContent).not.toMatch(/Not received by|Press Send to Lab|cancelling it here is enough/)
+    })
+
     it.each([
       ['fails', (_give: (value: unknown) => void, fail: (reason: unknown) => void) => fail(new HidApiError(503, 'Unavailable'))],
       ['answers that the laboratory had no copy', (give: (value: unknown) => void) => give({ items: [uncopied()], nextCursor: null, crossFacilityOrders: true })],
@@ -4969,11 +5065,7 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
       await sendUnclear(unread)
       closeForm()
       routes.send.mockRejectedValue(new HidApiError(0, 'No answer'))
-      fireEvent.click(screen.getByRole('button', { name: 'Send to another laboratory' }))
-      fireEvent.change(await screen.findByLabelText(/^Search for the laboratory/), { target: { value: 'Demo' } })
-      fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-      fireEvent.click(await screen.findByRole('radio', { name: /^Demo Laboratory/ }))
-      fireEvent.click(await screen.findByRole('checkbox', { name: /^I confirm/ }))
+      await fillRoute()
       let failRead = () => {}
       api.records.mockImplementationOnce(() => new Promise((_give, fail) => { failRead = () => fail(new HidApiError(503, 'Unavailable')) }))
       await act(async () => { fireEvent.submit(screen.getByRole('checkbox', { name: /^I confirm/ }).closest('form')!) })
@@ -4994,12 +5086,17 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
       expect(document.body.textContent).not.toContain('could not be reloaded')
     })
 
+    const CHANGED = 'This lab request changed while it was being sent, and Lab did not confirm that it accepted it: check the request, and send it again if it is still needed.'
+    /** Lane D's words for a request that can't be sent from the page any more. */
+    const CHANGED_OVER = 'This lab request changed while it was being sent, and Lab did not confirm that it accepted it. Check the request, and contact the laboratory if the test should not be done.'
     it.each([
-      ['a colleague changed it', () => uncopied({ rowVersion: 4 })],
-      ['a colleague sent it to another laboratory', () => uncopied({ orderRoute: route() })],
-    ])('says on the page that the request changed meanwhile, where %s', async (_what, after) => {
+      ['a colleague changed it', () => uncopied({ rowVersion: 4 }), CHANGED],
+      ['a colleague sent it to another laboratory', () => uncopied({ orderRoute: route() }), CHANGED_OVER],
+      ['a colleague cancelled it', () => uncopied({ status: 'cancelled', rowVersion: 4 }), CHANGED_OVER],
+      ['a colleague put it on hold', () => uncopied({ status: 'on_hold', rowVersion: 4 }), CHANGED_OVER],
+    ])('says on the page that the request changed meanwhile, where %s, and to send it again only where that is offered', async (_what, after, words) => {
       await sendUnclear(() => setLists([], [after()], { crossFacilityOrders: true }))
-      expect(screen.getByRole('alert').textContent).toBe('This lab request changed while it was being sent, and Lab did not confirm that it accepted it: check the request, and send it again if it is still needed. The list was reloaded.')
+      expect(screen.getByRole('alert').textContent).toBe(`${words} The list was reloaded.`)
       expect(screen.queryAllByRole('button', { name: 'Send to Lab' }).length).toBeLessThan(2)
       // Sent again, it is another send: the version now shown, under its own key.
       const again = screen.queryByRole('button', { name: 'Send to Lab' })
@@ -5020,14 +5117,27 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
       expect(screen.getAllByRole('button', { name: 'Send to Lab' })).toHaveLength(2)
     })
 
-    it.each([
-      ['can be read', () => setLists([], [received()], { crossFacilityOrders: true })],
-      ['can’t be read', unread],
-    ])('never says that the laboratory has no copy beside Lab’s answer that it holds one, where the request %s', async (_what, meanwhile) => {
-      await sendUnclear(meanwhile, new HidApiError(409, 'Already accepted', { code: 'LAB_ORDER_ALREADY_ACCEPTED' }))
-      expect(screen.getByRole('alert').textContent).toBe(HELD)
-      expect(screen.queryByText(/^Not received by/)).toBeNull()
-      expect(document.body.textContent).not.toContain('Press Send to Lab')
+    it('keeps Lab’s answer that it already holds one, once the form is closed, and never says beside it that the laboratory has no copy', async () => {
+      await openToSend()
+      const reads = api.records.mock.calls.length
+      api.sendLabRequestToLab.mockRejectedValueOnce(new HidApiError(409, 'Already accepted', { code: 'LAB_ORDER_ALREADY_ACCEPTED' }))
+      await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Send to Lab' })[1]!) })
+      expect((await screen.findByRole('alert')).textContent).toBe(HELD)
+      expect(document.body.textContent).not.toMatch(/Not received by|Press Send to Lab|cancelling it here is enough/)
+      expect(screen.queryByRole('button', { name: 'Cancel request' })).toBeNull()
+      closeForm()
+      expect(screen.getByText(HELD).closest('.hid-ehr-clinical-orders-tone-caution')).not.toBeNull()
+      expect(document.body.textContent).not.toMatch(/Not received by|Press Send to Lab|cancelling it here is enough/)
+      // Not read again for that: Lab has said it, and a read could say otherwise for a moment.
+      expect(api.records.mock.calls.length).toBe(reads)
+      // Nor does a later press with no clear answer put it in doubt.
+      fireEvent.click(screen.getByRole('button', { name: 'Send to Lab' }))
+      api.sendLabRequestToLab.mockRejectedValueOnce(new HidApiError(502, 'Bad gateway', { code: 'LAB_HANDOFF_UNCONFIRMED' }))
+      await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Send to Lab' })[1]!) })
+      expect((await screen.findByRole('alert')).textContent).toBe('Lab did not confirm that it accepted this request: send again.')
+      closeForm()
+      expect(screen.getByText(HELD)).toBeTruthy()
+      expect(api.records.mock.calls.length).toBe(reads)
     })
 
     it('locks nothing while the request is read again behind the form, and a send started meanwhile is not disturbed by that read', async () => {
@@ -5140,6 +5250,143 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
       await openOrder('laboratory', LAB)
       expect(document.body.textContent).not.toContain('Not received by')
       expect(screen.getByText(WORKING)).toBeTruthy()
+    })
+
+    /** Chooses Demo Laboratory in "Send to another laboratory" and confirms it, without sending. */
+    const fillRoute = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send to another laboratory' }))
+      fireEvent.change(await screen.findByLabelText(/^Search for the laboratory/), { target: { value: 'Demo' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+      fireEvent.click(await screen.findByRole('radio', { name: /^Demo Laboratory/ }))
+      fireEvent.click(await screen.findByRole('checkbox', { name: /^I confirm/ }))
+    }
+    const unknown = { status: 'unknown', receivedAt: null, collectedAt: null, lastResultAt: null }
+
+    describe('two sends to Lab that overlap', () => {
+      /** Presses Send to Lab, closes its form, opens it again and presses it again: both sends are still out. */
+      const twoSends = async () => {
+        await openToSend()
+        const sends = [deferred<unknown>(), deferred<unknown>()] as const
+        const refuse: ((refusal: unknown) => void)[] = []
+        for (const send of sends) {
+          api.sendLabRequestToLab.mockImplementationOnce(() => new Promise((give, fail) => { refuse.push(fail); void send.promise.then(give) }))
+        }
+        await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Send to Lab' })[1]!) })
+        fireEvent.click(screen.getByRole('button', { name: 'Send to Lab' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Send to Lab' }))
+        await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Send to Lab' })[1]!) })
+        await waitFor(() => expect(api.sendLabRequestToLab).toHaveBeenCalledTimes(2))
+        return { sends, refuse }
+      }
+      const accepted = { sourceEhrOrderVersion: 3, acceptedAt: AT_1040 }
+      const ACCEPTED = 'Lab accepted this lab request at its current version.'
+      const onlyAccepted = () => {
+        expect(screen.getByText(ACCEPTED)).toBeTruthy()
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(document.body.textContent).not.toMatch(/did not confirm|not sent to Lab|Not received by|send it again/)
+      }
+
+      it.each([
+        ['with no clear answer', new HidApiError(502, 'Bad gateway', { code: 'LAB_HANDOFF_UNCONFIRMED' }), () => uncopied()],
+        ['with no clear answer, a colleague having changed the request', new HidApiError(502, 'Bad gateway', { code: 'LAB_HANDOFF_UNCONFIRMED' }), () => uncopied({ rowVersion: 4 })],
+        ['refused, a colleague having changed the request', new HidApiError(412, 'Changed', { code: 'LAB_REQUEST_VERSION_CONFLICT' }), () => uncopied({ rowVersion: 4 })],
+      ])('says only that Lab accepted it, where the second was accepted and the first ends later %s', async (_how, refusal, after) => {
+        const { sends, refuse } = await twoSends()
+        await act(async () => sends[1].answer(accepted))
+        onlyAccepted()
+        setLists([], [after()], { crossFacilityOrders: true })
+        await act(async () => refuse[0]!(refusal))
+        onlyAccepted()
+        expect(screen.queryByRole('button', { name: 'Send to Lab' })).toBeNull()
+      })
+
+      it.each([
+        ['had no clear answer', new HidApiError(502, 'Bad gateway', { code: 'LAB_HANDOFF_UNCONFIRMED' })],
+        ['was refused', new HidApiError(412, 'Changed', { code: 'LAB_REQUEST_VERSION_CONFLICT' })],
+      ])('drops the read that follows a send that %s, where the other is accepted while it runs', async (_what, refusal) => {
+        const { sends, refuse } = await twoSends()
+        const read = deferred<unknown>()
+        api.records.mockImplementationOnce(() => read.promise)
+        await act(async () => refuse[0]!(refusal))
+        await act(async () => sends[1].answer(accepted))
+        await act(async () => read.answer({ items: [uncopied({ rowVersion: 4 })], nextCursor: null, crossFacilityOrders: true }))
+        onlyAccepted()
+      })
+
+      it('names no current version where the request has changed since the send that Lab accepted', async () => {
+        const { sends, refuse } = await twoSends()
+        setLists([], [uncopied({ rowVersion: 4 })], { crossFacilityOrders: true })
+        await act(async () => refuse[0]!(new HidApiError(502, 'Bad gateway', { code: 'LAB_HANDOFF_UNCONFIRMED' })))
+        expect((await screen.findByRole('alert')).textContent).toBe(`${CHANGED} The list was reloaded.`)
+        await act(async () => sends[1].answer(accepted))
+        expect(screen.getByText('Lab accepted this lab request as it was when it was sent.')).toBeTruthy()
+        expect(screen.getByText(/^Sent to .* at version 3\. .* Later changes are not passed on\.$/)).toBeTruthy()
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(document.body.textContent).not.toMatch(/did not confirm|at its current version/)
+      })
+    })
+
+    it('leaves another form open, with what was chosen in it, where the read behind a send ends late', async () => {
+      const read = deferred<unknown>()
+      await sendUnclear(() => { api.records.mockImplementationOnce(() => read.promise) })
+      closeForm()
+      await fillRoute()
+      const box = screen.getByRole('checkbox', { name: /^I confirm/ })
+      box.focus()
+      await act(async () => read.answer({ items: [uncopied({ rowVersion: 4 })], nextCursor: null, crossFacilityOrders: true }))
+      expect(screen.getByRole('alert').textContent).toBe(`${CHANGED} The list was reloaded.`)
+      expect(screen.getByRole('checkbox', { name: /^I confirm/ })).toBe(box)
+      expect((box as HTMLInputElement).checked).toBe(true)
+      expect((screen.getByRole('radio', { name: /^Demo Laboratory/ }) as HTMLInputElement).checked).toBe(true)
+      expect(document.activeElement).toBe(box)
+      // Sent from there, it goes at the version now shown.
+      routes.send.mockResolvedValueOnce({})
+      await act(async () => { fireEvent.submit(box.closest('form')!) })
+      expect(routes.send.mock.calls[0]![5]).toMatchObject({ expectedRowVersion: 4 })
+    })
+
+    it('brings into view the warning that the request changed: the button that has the focus can be far below it', async () => {
+      const seen: string[] = []
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: function (this: HTMLElement) { seen.push(this.textContent ?? '') } })
+      try {
+        await sendUnclear(() => setLists([], [uncopied({ rowVersion: 4 })], { crossFacilityOrders: true }))
+        await waitFor(() => expect(document.activeElement?.textContent).toBe('Send to Lab'))
+        expect(seen.at(-1)).toBe(`${CHANGED} The list was reloaded.`)
+      } finally {
+        delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+      }
+    })
+
+    it.each([
+      ['can still be sent', uncopied({ rowVersion: 4 }), 'This lab request changed since it was loaded, so it was not sent to Lab: check the request, and send it again if it is still needed.'],
+      ['was cancelled', uncopied({ status: 'cancelled', rowVersion: 4 }), 'This lab request changed since it was loaded, so it was not sent to Lab. Check the request.'],
+    ])('says to send it again after a refusal because it changed only where it %s', async (_what, after, words) => {
+      await sendUnclear(() => setLists([], [after], { crossFacilityOrders: true }), new HidApiError(412, 'Changed', { code: 'LAB_REQUEST_VERSION_CONFLICT' }))
+      expect(screen.getByRole('alert').textContent).toBe(`${words} The list was reloaded.`)
+    })
+
+    it('stops saying to send it again where a later read, by "Try again", shows that it can’t be', async () => {
+      await sendUnclear(unread, new HidApiError(412, 'Changed', { code: 'LAB_REQUEST_VERSION_CONFLICT' }))
+      const again = within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' })
+      api.records.mockResolvedValue({ items: [uncopied({ status: 'cancelled', rowVersion: 4 })], nextCursor: null, crossFacilityOrders: true })
+      await act(async () => { fireEvent.click(again) })
+      expect(screen.getByRole('alert').textContent).toBe('This lab request changed since it was loaded, so it was not sent to Lab. Check the request. The list was reloaded.')
+    })
+
+    it('locks every change while the request is read again after a withdrawal, also after a send to Lab that ended unclear', async () => {
+      await sendUnclear(() => setLists([], [uncopied({ rowVersion: 4, orderRoute: route() })], { crossFacilityOrders: true }))
+      expect(screen.getByRole('alert').textContent).toBe(`${CHANGED_OVER} The list was reloaded.`)
+      for (const name of ['Put on hold', 'Cancel order']) expect(screen.getByRole('button', { name }).getAttribute('aria-disabled')).toBeNull()
+      const read = deferred<unknown>()
+      api.records.mockImplementationOnce(() => read.promise)
+      routes.withdraw.mockResolvedValueOnce({})
+      fireEvent.click(screen.getByRole('button', { name: 'Withdraw' }))
+      fireEvent.change(field('Withdraw it from Demo Laboratory'), { target: { value: 'patient_request' } })
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Withdraw' })) })
+      expect(await screen.findByText('Withdrawn from Demo Laboratory. Patient One is told in the Health ID app.')).toBeTruthy()
+      for (const name of ['Put on hold', 'Cancel order']) expect(screen.getByRole('button', { name }).getAttribute('aria-disabled')).toBe('true')
+      await act(async () => read.answer({ items: [uncopied({ rowVersion: 4 })], nextCursor: null, crossFacilityOrders: true }))
+      expect(screen.getByText(`${notReceived}. Press Send to Lab, or contact the laboratory.`)).toBeTruthy()
     })
 
     it('says so in the consultation’s orders, in the caution tone', async () => {
