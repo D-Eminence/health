@@ -56,7 +56,7 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-
 /**
  * Every kind of source the answer may cite, so the viewer opens each one: typed by the answer's own kinds
  * (stagingChat.ts), so a kind added there and missed here fails the type check. The words are the service's (hid-system
- * f11c9ec9, patient-chat-safety.ts and patient-evidence.types.ts; `patient_entry`, #380), used only to read a source from
+ * f11c9ec9, patient-chat-safety.ts and patient-evidence.types.ts; `patient_entry`, #380; `patient_entry_document`, #381), used only to read a source from
  * a service before #167, which sends the record's raw fields instead of a view.
  */
 const KIND_LABELS: Readonly<Record<StagingTypedPatientChatSource['kind'], string>> = {
@@ -64,6 +64,7 @@ const KIND_LABELS: Readonly<Record<StagingTypedPatientChatSource['kind'], string
   investigation: 'Test request', lab_result: 'Lab result', vital: 'Vital signs', document: 'Clinical document',
   attachment: 'Imported document', import: 'Imported history', import_version: 'Earlier version of imported history',
   health_profile: 'Imported health profile', profile: 'Age and sex', patient_entry: 'Record you added',
+  patient_entry_document: 'File you added',
 }
 const isKind = (value: unknown): value is StagingTypedPatientChatSource['kind'] =>
   typeof value === 'string' && Object.hasOwn(KIND_LABELS, value)

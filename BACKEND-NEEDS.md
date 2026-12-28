@@ -8,7 +8,7 @@ listed here instead. The UI calls the proposed endpoint and says plainly when it
 **Where this stands (27 Dec 2026).** hid-system 0116 (PR #380, `feature/patient-entries-0116`; not merged, and its
 migration needs a new number, as hid-system has since used 0116 for outreach retention) serves the records as
 text only: the Save, the list (its first page in the records answer, the pages after it from
-`GET /api/v1/ehr/me/patient-entries?before=`), the removal, both chats (source kind `patient_entry`, origin `patient`)
+`GET /api/v1/ehr/me/patient-entries?before=`), the removal, both chats (source kind `patient_entry`, and `patient_entry_document` for a file on one, #381; origin `patient`)
 and the staff chart's read-only list (`GET /api/v1/ehr/patients/:patientId/patient-entries`). The owner switched it
 on after legal approval: on by default, `PATIENT_ENTRIES_ENABLED=false` for ehr-api switches it off, and then every
 route answers `404 NOT_FOUND` and the records answer has exactly its old keys, which the website reads as "not served".

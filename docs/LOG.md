@@ -3462,3 +3462,5 @@ Merged main at f4e76402. Nothing is switched on: the website still goes by what 
 - **Backend.** hid-system PR #380 (was #163) and PR #381 (photos and files) are not merged, and their migrations need new
   numbers: 0116 and 0117 are now other ones. PR #380 does not take the kind `imaging` yet (`BACKEND-NEEDS.md` section 1).
   The website has to be live before, or with, the ehr-api that serves these records.
+- **Files on those records** are a source of their own in both chats (`patient_entry_document`, "File you added"; hid-system PR #381):
+  a website without the kind can't read an answer, or a saved conversation, that cites one. So this goes live before that backend too.

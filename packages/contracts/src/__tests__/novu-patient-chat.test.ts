@@ -57,6 +57,17 @@ describe('the patient chat source viewer read', () => {
     const { items: _items, notices: _notices, kindLabel: _kindLabel, originLabel: _originLabel, ...raw } = added
     expect(parseNovuPatientChatSource({ ...raw, origin: 'patient', fields: { kind: 'Medicine' } }, { kind: 'patient_entry', id })).toEqual(added)
   })
+  it('opens a file on a record the patient added, cited in an answer (hid-system #381)', () => {
+    const reply = parseNovuPatientChat({ status: 'ready', answer: 'Your file says so [2].', sources: [{ ...source, kind: 'patient_entry_document', title: 'File you added', origin: 'patient', originLabel: 'You added this' }] })
+    const cited = reply.sources[0]!
+    if (!('kind' in cited)) throw new Error('not a typed source')
+    const file = { ...view, kind: 'patient_entry_document', kindLabel: 'File you added', title: 'File you added', originLabel: 'You added this',
+      provenance: 'Patient provided file; machine extracted, not clinician verified', items: [{ label: 'Text', value: 'Haemoglobin 11.2' }], notices: ['Not checked by a clinician.'] }
+    expect(parseNovuPatientChatSource(file, { kind: cited.kind, id: cited.id })).toEqual(file)
+    // Sent raw, the website says what it is itself.
+    const { items: _items, notices: _notices, kindLabel: _kindLabel, originLabel: _originLabel, ...raw } = file
+    expect(parseNovuPatientChatSource({ ...raw, origin: 'patient', fields: { text: 'Haemoglobin 11.2' } }, { kind: 'patient_entry_document', id }).kindLabel).toBe('File you added')
+  })
   it('refuses a source other than the one asked for, or a malformed one', () => {
     expect(() => parseNovuPatientChatSource(view, { kind: 'note', id })).toThrow()
     expect(() => parseNovuPatientChatSource(view, { kind: 'lab_result', id: '33333333-3333-4333-8333-333333333333' })).toThrow()

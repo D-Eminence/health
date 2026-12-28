@@ -35,6 +35,14 @@ it('reads a record the patient added as a source, with its origin',()=>{
  const value=parsePatientChat({status:'ready',answer:'You take amoxicillin [2] and a prescription [1].',sources:[source,{...added,origin:'patient',originLabel:'You added this'}]})
  expect(value.sources[1]).toEqual({...added,origin:'patient'})
 });
+// A photo or a PDF on one of those records (hid-system #381): a kind of its own.
+it('reads a file on a record the patient added as a source, in an answer and in a saved conversation',()=>{
+ const file={...added,kind:'patient_entry_document',id:'22222222-2222-4222-8222-222222222298',title:'File you added',origin:'patient'}
+ const reply={status:'ready',answer:'Your file says so [2].',sources:[file]}
+ expect(parsePatientChat(reply).sources).toEqual([file])
+ const history=parseStagingChatHistory({retentionDays:30,limit:10,exchanges:[{id:'33333333-3333-4333-8333-333333333333',question:'What does my file say?',createdAt:'2026-11-04T10:00:00.000Z',reply}]})
+ expect(history.exchanges[0]!.reply.sources).toEqual([file])
+});
 it('reads a saved conversation that cites a record the patient added, beside one saved before 0116',()=>{
  const reply=(sources:unknown[])=>({status:'ready',answer:'Answer [1]',sources})
  const history=parseStagingChatHistory({retentionDays:30,limit:10,exchanges:[
