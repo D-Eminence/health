@@ -166,6 +166,17 @@ describe('what a save says reaches the order it saved, through the whole frame',
     expect(document.body.textContent).not.toContain('Not received by')
   })
 
+  it('a lab request the laboratory took without confirming it: that it has the request, and no warning', SLOW, async () => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    health.labAnswers('takes it but does not confirm')
+    await atVisit(health)
+    await saveLabRequest('active')
+    expect(health.work()).toHaveLength(1)
+    expect(screen.getByText(`${LABORATORY} has this request.`).closest('[role="status"]')).not.toBeNull()
+    expect(screen.queryAllByRole('alert')).toHaveLength(0)
+    for (const wrong of ['may not have it', 'send it again', 'Not received by']) expect(document.body.textContent).not.toContain(wrong)
+  })
+
   it('a lab request sent to another laboratory: where it waits', SLOW, async () => {
     const health = fakeHealthId({ sendsOpenWork: true })
     await atVisit(health)
@@ -244,6 +255,30 @@ describe('what a save says is said once, for that order and that patient', () =>
     fireEvent.click(await within(orders).findByRole('link', { name: /^Laboratory · Haemoglobin/ }))
     await orderPage('laboratory', 'Haemoglobin')
     expect(warned(full)).toBe(true)
+  })
+
+  it('is not said where it is no longer true: a colleague sent the request before its page was read', SLOW, async () => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    health.labAnswers('refuses')
+    const reads = slowLabReads()
+    await atVisit(health)
+    await fillLabRequest()
+    fireEvent.change(field('Request handling'), { target: { value: 'active' } })
+    reads.hold()
+    fireEvent.click(screen.getByRole('button', { name: 'Create lab request' }))
+    await confirmPatient('Send lab request')
+    await waitFor(() => expect(address()).toMatch(/orders\/laboratory\/[^/]+$/))
+    await waitFor(() => expect(reads.waiting()).toBeGreaterThan(0))
+    fireEvent.click(screen.getAllByRole('button', { name: /^Close/ })[0]!)
+    await waitFor(() => expect(address()).toBe(`/provider/clinical/${ENCOUNTER_ID}`))
+    health.colleagueSendsToLab()
+    await act(async () => { reads.letGo() })
+    const orders = await screen.findByRole('list', { name: 'Orders from this consultation' })
+    fireEvent.click(await within(orders).findByRole('link', { name: /^Laboratory · Haemoglobin/ }))
+    await orderPage('laboratory', 'Haemoglobin')
+    expect(screen.getByText(`${LABORATORY} has this request.`)).toBeTruthy()
+    expect(warned('Lab request saved')).toBe(false)
+    expect(document.body.textContent).not.toContain('does not have it')
   })
 
   it('is not said again with Back, when it may no longer be true: what the laboratory has is read afresh', SLOW, async () => {

@@ -4700,7 +4700,8 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
 
     it('says that the laboratory received it, and closes the form, where the request read again shows that', async () => {
       await sendUnclear(() => setLists([], [received()], { crossFacilityOrders: true }))
-      expect(screen.getByText(`Received by ${FACILITY_NAME} laboratory. Its progress is shown below.`)).toBeTruthy()
+      expect(screen.getByText(`${FACILITY_NAME} laboratory has this request.`).closest('[role="status"]')).not.toBeNull()
+      expect(screen.queryByRole('alert')).toBeNull()
       expect(savedValue('Laboratory progress').lead).toMatch(/^Sent to .* at /)
       expect(screen.getAllByRole('button', { name: 'Send to Lab' })).toHaveLength(1)
       expect(document.body.textContent).not.toContain('may not have it')
@@ -4708,9 +4709,109 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
       await waitFor(() => expect(document.activeElement?.textContent).toBe('Actions'))
     })
 
+    // The laboratory's progress doesn't say which version it holds: only a request it had no copy of just before can't be an earlier one.
+    it.each([
+      ['had a copy before the press', { ownProgress: labProgress('received', { receivedAt: AT_1040 }) }],
+      ['could not be asked before the press', { ownProgress: { status: 'unknown', receivedAt: null, collectedAt: null, lastResultAt: null } }],
+    ])('keeps what the send said where the laboratory %s', async (_when, before) => {
+      await sendUnclear(() => setLists([], [received()], { crossFacilityOrders: true }), undefined, before)
+      expect(screen.getByRole('alert').textContent).toBe(UNCLEAR)
+      expect(document.body.textContent).not.toContain('has this request')
+    })
+
+    it.each([
+      ['activated', labRequest({ rowVersion: 3 }), 'Activate and send to Lab'],
+      ['resumed', labRequest({ status: 'on_hold', rowVersion: 3 }), 'Resume and send to Lab'],
+    ])('keeps the warning after a request is %s, whatever the laboratory’s progress says', async (_what, before, button) => {
+      staff.permissions = [...READ_WRITE, 'lab.work-item.accept']
+      setLists([], [before])
+      await openOrder('laboratory', LAB)
+      fireEvent.click(screen.getByRole('button', { name: button }))
+      change('Reason for change', 'Needed today (fictional)')
+      api.updateRecord.mockImplementationOnce(async () => {
+        setLists([], [received({ rowVersion: 4 })])
+        return { ...labRequest({ status: 'active', rowVersion: 4 }), labHandoff: { state: 'failed', status: 502, code: null } }
+      })
+      await act(async () => { fireEvent.submit(field('Reason for change').closest('form')!) })
+      expect((await screen.findByRole('alert')).textContent).toContain('but Lab did not confirm it')
+      expect(document.body.textContent).not.toContain('has this request')
+    })
+
+    it.each([
+      ['fails', (_give: (value: unknown) => void, fail: (reason: unknown) => void) => fail(new HidApiError(503, 'Unavailable'))],
+      ['answers that the laboratory had no copy', (give: (value: unknown) => void) => give({ items: [uncopied()], nextCursor: null, crossFacilityOrders: true })],
+    ])('says nothing more of an earlier send once another was accepted, where the read behind the first one %s late', async (_how, end) => {
+      let settle = () => {}
+      await sendUnclear(() => { api.records.mockImplementationOnce(() => new Promise((give, fail) => { settle = () => end(give, fail) })) })
+      api.sendLabRequestToLab.mockResolvedValueOnce({ sourceEhrOrderVersion: 3, acceptedAt: AT_1040 })
+      fireEvent.click(screen.getAllByRole('button', { name: 'Send to Lab' })[1]!)
+      expect(await screen.findByText('Lab accepted this lab request at its current version.')).toBeTruthy()
+      await act(async () => settle())
+      expect(screen.getByText('Lab accepted this lab request at its current version.')).toBeTruthy()
+      expect(screen.queryByRole('alert')).toBeNull()
+      for (const over of [UNCLEAR, 'Not received by', 'could not be reloaded']) expect(document.body.textContent).not.toContain(over)
+      expect(screen.getByRole('button', { name: 'Send to another laboratory' }).getAttribute('aria-disabled')).toBeNull()
+    })
+
+    it('keeps what the send said where the request can be read but the laboratory still can’t be asked', async () => {
+      const unknown = { ownProgress: { status: 'unknown', receivedAt: null, collectedAt: null, lastResultAt: null } }
+      await sendUnclear(() => setLists([], [uncopied(unknown)], { crossFacilityOrders: true }))
+      closeForm()
+      expect(screen.getByText(UNCLEAR)).toBeTruthy()
+      expect(screen.queryByText(/^Not received by/)).toBeNull()
+    })
+
+    it('keeps what the first send said where Lab refuses a second one', async () => {
+      await sendUnclear(unread)
+      api.sendLabRequestToLab.mockRejectedValueOnce(new HidApiError(403, 'Denied', { code: 'LAB_ACCESS_DENIED' }))
+      await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Send to Lab' })[1]!) })
+      expect((await screen.findByRole('alert')).textContent).toBe('Lab does not allow you to accept this order for this patient.')
+      closeForm()
+      expect(screen.getByText(UNCLEAR)).toBeTruthy()
+    })
+
+    it.each([
+      ['LAB_REQUEST_ROUTED', 'This lab request was sent to a laboratory at another facility, so this facility’s Lab can’t take it.'],
+      ['LAB_REQUEST_NOT_ELIGIBLE', 'This lab request is no longer active, so it was not sent to Lab.'],
+    ])('says only the later answer after a second send answered %s, where the request can’t be read', async (code, words) => {
+      await sendUnclear(unread)
+      api.sendLabRequestToLab.mockRejectedValueOnce(new HidApiError(409, 'No', { code }))
+      await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Send to Lab' })[1]!) })
+      expect((await screen.findByRole('alert')).textContent).toContain(words)
+      expect(document.body.textContent).not.toContain(UNCLEAR)
+    })
+
+    it('says only that a send elsewhere may have gone, after an earlier send to Lab with no clear answer, and locks both sends while it is read', async () => {
+      await sendUnclear(unread)
+      closeForm()
+      routes.send.mockRejectedValue(new HidApiError(0, 'No answer'))
+      fireEvent.click(screen.getByRole('button', { name: 'Send to another laboratory' }))
+      fireEvent.change(await screen.findByLabelText(/^Search for the laboratory/), { target: { value: 'Demo' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+      fireEvent.click(await screen.findByRole('radio', { name: /^Demo Laboratory/ }))
+      fireEvent.click(await screen.findByRole('checkbox', { name: /^I confirm/ }))
+      let failRead = () => {}
+      api.records.mockImplementationOnce(() => new Promise((_give, fail) => { failRead = () => fail(new HidApiError(503, 'Unavailable')) }))
+      await act(async () => { fireEvent.submit(screen.getByRole('checkbox', { name: /^I confirm/ }).closest('form')!) })
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Send to Lab' }).getAttribute('aria-disabled')).toBe('true'))
+      expect(screen.getByRole('button', { name: 'Send to another laboratory' }).getAttribute('aria-disabled')).toBe('true')
+      await act(async () => failRead())
+      expect((await screen.findByRole('alert')).textContent).toMatch(/may or may not have/)
+      expect(document.body.textContent).not.toContain(UNCLEAR)
+    })
+
+    it('says the same after a second send with no clear answer and a second read that failed', async () => {
+      await sendUnclear(unread)
+      api.sendLabRequestToLab.mockRejectedValueOnce(new HidApiError(502, 'Bad gateway', { code: 'LAB_HANDOFF_UNCONFIRMED' }))
+      await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Send to Lab' })[1]!) })
+      expect((await screen.findByRole('alert')).textContent).toBe(UNCLEAR)
+      closeForm()
+      expect(screen.getAllByText(UNCLEAR)).toHaveLength(1)
+      expect(document.body.textContent).not.toContain('could not be reloaded')
+    })
+
     it.each([
       ['a colleague changed it', () => uncopied({ rowVersion: 4 })],
-      ['a colleague changed it and Lab has it', () => received({ rowVersion: 4 })],
       ['a colleague sent it to another laboratory', () => uncopied({ orderRoute: route() })],
     ])('says on the page that the request changed meanwhile, where %s', async (_what, after) => {
       await sendUnclear(() => setLists([], [after()], { crossFacilityOrders: true }))

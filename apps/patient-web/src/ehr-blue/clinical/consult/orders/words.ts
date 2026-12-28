@@ -101,7 +101,23 @@ export function sendItFrom(canSend: boolean) {
   return canSend ? 'use Send to Lab on the request' : 'someone who may send requests to Lab must use Send to Lab on the request'
 }
 
-export interface LabOutcome { readonly text: string; readonly accepted: boolean; readonly sendable?: boolean; readonly listChanged?: boolean }
+export interface LabOutcome {
+  readonly text: string
+  readonly accepted: boolean
+  readonly sendable?: boolean
+  readonly listChanged?: boolean
+  /** Said in place of `text` once the request, read since, shows that the laboratory has it (labHasIt). */
+  readonly received?: string
+}
+
+/**
+ * Lane D's words (28 Dec 2026) in place of a warning that the laboratory may not have a request, where the read since
+ * shows that it has: "Demo Hospital laboratory has this request." `laboratory` is orders.ts ownDepartment.
+ *
+ * The read doesn't say which version the laboratory holds, so this stands only where it can't be an earlier one: after a
+ * create, and after Send to Lab where the laboratory had no copy before. Everywhere else the warning stays.
+ */
+export const labHasIt = (laboratory: string) => `${laboratory.charAt(0).toUpperCase()}${laboratory.slice(1)} has this request.`
 
 /** What a request that changed before Lab accepted it says of Lab: left out once the order, read since, says otherwise. */
 export const LAB_MAY_HOLD_LATER = ', and Lab may hold that later version'
@@ -119,7 +135,7 @@ export function labHandoffOutcome(handoff: LabHandoff | null, done: string, canS
     case 'failed': {
       if (handoff.code === 'LAB_ORDER_NOT_CURRENT') return { accepted: false, sendable: true, listChanged: true,
         text: `Lab request ${done} in the EHR, but it changed again before Lab accepted it${LAB_MAY_HOLD_LATER}: check the request, and if it is still needed, ${sendItFrom(canSend)}.` }
-      return { accepted: false, sendable: true, text: LAB_REFUSALS.has(handoff.status)
+      return { accepted: false, sendable: true, received: laboratory && done === 'created' ? labHasIt(laboratory) : undefined, text: LAB_REFUSALS.has(handoff.status)
         ? `Lab request ${done} in the EHR: its status is saved, but Lab refused it. Once that is resolved, ${sendItFrom(canSend)}.`
         : `Lab request ${done} in the EHR: its status is saved, but Lab did not confirm it, so the Laboratory may not have it: to send it again, ${sendItFrom(canSend)}.` }
     }
@@ -143,11 +159,6 @@ export function reloadSentence(reload: Reload, what: string, listChanged: boolea
 }
 
 export interface LabSendRefusal { readonly text: string; readonly reload?: boolean; readonly retry?: boolean; readonly sendable?: boolean; readonly held?: boolean }
-
-/** After a send with no clear answer, once the request read again shows that the laboratory received it. */
-export function labHasIt(laboratory: string) {
-  return `Received by ${laboratory}. Its progress is shown below.`
-}
 
 /** After a send with no clear answer, where the request read again is not the one that was sent. */
 export const LAB_SEND_CHANGED = 'This lab request changed while it was being sent, and Lab did not confirm that it accepted it: check the request, and send it again if it is still needed.'
