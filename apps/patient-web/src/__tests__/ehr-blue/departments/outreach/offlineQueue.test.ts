@@ -809,7 +809,8 @@ describe('health checks kept on this device', () => {
     const first = registration(1, 'Amaka Nwosu')
     const { queue, store } = await kept([first], [checks(1, { target: { localCommandId: first.localCommandId, temporaryPatientId: first.temporaryPatientId } })])
     const reports = listenForReports()
-    let failures = 1
+    // The sweep's read, then the page's own.
+    let failures = 2
     setOutreachQueueStore({ ...queue, list: () => (failures-- > 0 ? Promise.reject(new Error('IndexedDB request failed')) : queue.list()) })
     setOutreachChecksStore(store)
     // No signal on the first round: the registration stays; the read that failed says nothing of its health checks.

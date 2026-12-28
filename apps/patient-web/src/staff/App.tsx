@@ -34,8 +34,8 @@ import { useDocumentTitle } from '../authSteps'
 import { focusPageHeading, useFocusOnPageChange } from '../pageFocus'
 import { blueForAll, demoFacilitySiteFrom, resetClassicEhr, showsBlueEhr, useClassicEhrChosen } from '../ehr-blue/blueFacilities'
 import {
-  checksEntriesLeftFor, checksSendable, healthIdUnavailable, noConnection, noConnectionAtAll, outreachEntriesLeftFor, purgeExpiredOutreachQueue, removeOutreachChecksEntries,
-  removeOutreachQueueEntries, sendWaitingOutreachEntriesFor, type PendingHealthChecks, type PendingRegistration,
+  checksEntriesLeftFor, checksSendable, healthIdUnavailable, noConnection, noConnectionAtAll, outreachEntriesLeftFor, removeOutreachChecksEntries, sensitiveSendable,
+  removeOutreachQueueEntries, sendWaitingOutreachEntriesFor, sweepOutreachQueue, type PendingHealthChecks, type PendingRegistration,
 } from '../ehr-blue/departments/outreach/offlineQueue'
 import { removeSensitiveEntriesFor, sensitiveEntriesLeftFor, type PendingSensitiveTests } from '../ehr-blue/departments/outreach/sensitiveQueue'
 import { dropExpiredClaimCodes, forgetOutreachTab, halfTypedRegistrationFor, rememberTabFacility, tabFacilityToRestore, unsavedHealthChecksFor } from '../ehr-blue/departments/outreach/tabMemory'
@@ -169,6 +169,8 @@ export interface SignOutQuestion {
    * never who or which results.
    */
   sensitiveWaiting?: number
+  /** The same, whose results aren't sent by themselves: someone else recorded another result, or Health ID refused them. */
+  sensitiveNeedChecking?: number
   healthChecks: boolean
   /** A New registration half typed in this tab, not saved yet. */
   typing: boolean
@@ -317,11 +319,11 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     }
     setStaffSessionReady(next.status === 'ready' && lockRef.current === null)
   }, [setLock])
-  // Outreach registrations kept on this device (an outreach group's or a hospital outreach team's) never wait longer than
-  // 14 days, whatever page is open: swept as the app starts and on every session change
+  // What Outreach keeps on this device (an outreach group's or a hospital outreach team's) never waits longer than 14 days,
+  // whatever page is open: as a session starts, what is past them is sent, and what still can't be is cleared
   // (ehr-blue/departments/outreach/offlineQueue.ts).
   const sessionActorId = state.status === 'ready' ? state.session.actor.id : null
-  useEffect(() => { void purgeExpiredOutreachQueue() }, [state.status, sessionActorId])
+  useEffect(() => { void sweepOutreachQueue(sessionActorId) }, [state.status, sessionActorId])
   // In the commit that opens the workspace, not an effect a task later: a check made as soon as it opens finds the focus given back.
   useLayoutEffect(() => {
     if (lock !== null) return
@@ -761,7 +763,8 @@ export function StaffProvider({ children }: { children: ReactNode }) {
         .map(entry => ({ localCommandId: entry.localCommandId, name: entry.input.fullName, refusal: entry.refusal ?? '' })),
       healthChecksWaiting: checks.filter(entry => checksSendable(entry, left)).length,
       healthChecksNeedChecking: checks.filter(entry => !checksSendable(entry, left)).map(entry => ({ entryId: entry.entryId, name: entry.personName })),
-      ...(sensitive.length ? { sensitiveWaiting: sensitive.length } : {}),
+      ...(sensitive.length ? { sensitiveWaiting: sensitive.filter(entry => sensitiveSendable(entry, left)).length,
+        sensitiveNeedChecking: sensitive.filter(entry => !sensitiveSendable(entry, left)).length } : {}),
       healthChecks: unsavedHealthChecksFor(accountId),
       typing: halfTypedRegistrationFor(accountId),
       ...(noSignal ? { noSignal } : {}),
@@ -977,6 +980,7 @@ function SignOutPrompt({ question }: { question: SignOutQuestion }) {
   const prompt = useRef<HTMLElement>(null)
   const { waiting, refused, healthChecksWaiting, healthChecksNeedChecking, healthChecks, typing, sending, stillWaiting, sent, noSignal } = question
   const sensitiveWaiting = question.sensitiveWaiting ?? 0
+  const sensitiveNeedChecking = question.sensitiveNeedChecking ?? 0
   const startsOnSend = useRef((waiting > 0 || healthChecksWaiting > 0 || sensitiveWaiting > 0) && !noSignal)
   useLayoutEffect(() => {
     const focusOn = sent === 0 && startsOnSend.current ? 'send' : 'stay'
@@ -998,14 +1002,16 @@ function SignOutPrompt({ question }: { question: SignOutQuestion }) {
   const sensitiveText = noSignal
     ? `Sensitive results for ${people(sensitiveWaiting)} are saved on this device and not sent yet. They need signal to be sent, and will be deleted when you sign out.`
     : `Sensitive results for ${people(sensitiveWaiting)} are saved on this device and not sent yet. Send them now, or they will be deleted when you sign out.`
+  const sensitiveNotSent = `Sensitive results for ${people(sensitiveNeedChecking)} couldn’t be sent. They will be deleted when you sign out. Stay signed in, and open each person’s registration with signal to check them first.`
   const checksNotSent = `Health checks for ${people(healthChecksNeedChecking.length)} couldn’t be sent. They will be deleted when you sign out. Write the readings on paper first:`
   // Everything signing out deletes, as the question above lists it: the registrations, health checks and sensitive
   // results on this device, counted, then a registration being typed and health checks not saved ("them" only if nothing is listed at all).
   const registrationsLost = waiting + refused.length
   const checksLost = healthChecksWaiting + healthChecksNeedChecking.length
+  const sensitiveLost = sensitiveWaiting + sensitiveNeedChecking
   const lost = [registrationsLost > 0 ? `${registrationsLost} ${registrationsLost === 1 ? 'registration' : 'registrations'}` : '',
     checksLost > 0 ? `health checks for ${people(checksLost)}` : '',
-    sensitiveWaiting > 0 ? `sensitive results for ${people(sensitiveWaiting)}` : '',
+    sensitiveLost > 0 ? `sensitive results for ${people(sensitiveLost)}` : '',
     typing ? (registrationsLost > 0 ? 'the one you were typing' : 'the registration you were typing') : '',
     healthChecks ? 'your unsaved health checks' : ''].filter(Boolean)
   const listed = lost.length > 1 ? `${lost.slice(0, -1).join(', ')} and ${lost.at(-1)}` : lost[0]
@@ -1026,6 +1032,7 @@ function SignOutPrompt({ question }: { question: SignOutQuestion }) {
           <ul>{healthChecksNeedChecking.map(entry => <li key={entry.entryId}><strong>{entry.name || 'Someone registered'}</strong></li>)}</ul>
         </>}
         {sensitiveWaiting > 0 && <p>{sensitiveText}</p>}
+        {sensitiveNeedChecking > 0 && <p>{sensitiveNotSent}</p>}
         {typing && <p>You were typing a registration that isn’t saved. It will be deleted when you sign out. Stay signed in to finish it first.</p>}
         {healthChecks && <p>You have health checks that aren’t saved. They will be deleted when you sign out. Stay signed in to save them first.</p>}
         {noSignal && (waiting > 0 || healthChecksWaiting > 0 || sensitiveWaiting > 0) && <p>Stay signed in to send them once there is signal.</p>}

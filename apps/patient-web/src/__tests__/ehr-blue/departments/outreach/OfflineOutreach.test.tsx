@@ -835,6 +835,60 @@ describe('the hospital EHR opened with no signal', () => {
       expect(readOutreachSnapshot()).toBeNull()
     })
 
+    /** Sensitive results kept on this device: one waiting to be sent, one someone else recorded otherwise. */
+    async function resultsHere() {
+      const { memorySensitiveStore, setOutreachSensitiveStore } = await import('../../../../ehr-blue/departments/outreach/sensitiveQueue')
+      const kept = memorySensitiveStore()
+      const savedAt = new Date(NOW - 60_000).toISOString()
+      const tests = [{ test: 'syphilis', result: 'non_reactive', consented: false, consentMethod: null, guardianName: null, hivPretestCounselled: null, repeatedAfterInvalid: false,
+        resultGivenInPerson: null, posttestCounselled: null, referredTo: null, testerName: null, counsellorName: null, testerTrained: null, consentNoticeVersion: null }] as const
+      const entry = (n: number, state: 'waiting' | 'clash') => ({ entryId: `e-${n}`, accountId: 'staff-demo-1', facilityId: HOSPITAL.id, target: { caseId: `case-${n}` }, tests, idempotencyKey: `k-${n}`,
+        baseVersion: null, base: {}, attempted: false, savedAt, keptAt: savedAt, state, ...(state === 'clash' ? { stopped: { syphilis: 'clash' as const } } : {}) })
+      await kept.change(() => ({ put: [entry(1, 'waiting'), entry(2, 'clash')], result: undefined }))
+      setOutreachSensitiveStore(kept)
+      return kept
+    }
+
+    it('counts the sensitive results on this device, those that need checking apart, and deletes them only once told to', async () => {
+      hospitalFacts()
+      const kept = await resultsHere()
+      online.value = false
+      serve({ [SESSION]: [noNetwork, noNetwork, noNetwork, noNetwork] })
+      await openStaffApp('/provider/clinical')
+      await screen.findByText(/No signal. You can keep registering/)
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign out of this device' })) })
+      const question = await screen.findByRole('alertdialog', { name: 'Sign out?' })
+      expect(within(question).getByText('Sensitive results for 1 person are saved on this device and not sent yet. They need signal to be sent, and will be deleted when you sign out.')).toBeTruthy()
+      expect(within(question).getByText('Sensitive results for 1 person couldn’t be sent. They will be deleted when you sign out. Stay signed in, and open each person’s registration with signal to check them first.')).toBeTruthy()
+      expect(await kept.list()).toHaveLength(2)
+      await act(async () => { fireEvent.click(within(question).getByRole('button', { name: 'Sign out and delete sensitive results for 2 people' })) })
+      expect(await screen.findByRole('heading', { level: 1, name: SIGNED_OUT_HERE }, { timeout: 5000 })).toBeTruthy()
+      expect(await kept.list()).toEqual([])
+    })
+
+    it('"Send now" at a sign-out with signal sends the results that wait, and still asks about those that need checking', async () => {
+      hospitalFacts()
+      const kept = await resultsHere()
+      const saves = 'PUT /api/v1/outreach/registration-cases/case-1/sensitive-tests'
+      const sent = serve({ [SESSION]: [member], [saves]: [() => json({ sensitiveTests: { caseId: 'case-1', version: 1, tests: [] } })] })
+      const { StaffProvider, useStaff } = await import('../../../../staff/App')
+      function Probe() {
+        const { state, signOut, signOutQuestion: asked, answerSignOut } = useStaff()
+        return <div><output data-testid="status">{state.status}</output><output data-testid="asked">{`${asked?.sensitiveWaiting ?? 0} waiting, ${asked?.sensitiveNeedChecking ?? 0} to check`}</output>
+          <button type="button" onClick={() => { void signOut() }}>Sign out</button>
+          <button type="button" onClick={() => answerSignOut('send')}>Send now</button></div>
+      }
+      render(<MemoryRouter><StaffProvider><Probe /></StaffProvider></MemoryRouter>)
+      await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('ready'))
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign out' })) })
+      await waitFor(() => expect(screen.getByTestId('asked').textContent).toBe('1 waiting, 1 to check'))
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send now' })) })
+      await waitFor(() => expect(screen.getByTestId('asked').textContent).toBe('0 waiting, 1 to check'))
+      expect(sent.filter(request => request.route === saves)).toHaveLength(1)
+      expect((await kept.list()).map(entry => entry.entryId)).toEqual(['e-2'])
+      expect(screen.getByTestId('status').textContent).toBe('ready')
+    })
+
     it('ends the session on Health ID once the EHR is next opened with signal, before anything opens', async () => {
       hospitalFacts()
       online.value = false

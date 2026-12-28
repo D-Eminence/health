@@ -13,7 +13,7 @@ import { NO_SIGNAL_DEVICE_TEXT, NoSignalBanner } from './noSignal'
 import { ContinueRegistration, OutreachNew, type CaseAttempt, type OutreachGroupForm } from './OutreachNew'
 import { checksMovedText, KeptHealthChecksPage, PendingHealthChecksPage } from './HealthChecks'
 import type { PendingRegistration } from './offlineQueue'
-import { keptChecksProps, OutreachQueuePanel, queuedText } from './outreachGroup'
+import { keptChecksProps, OutreachClearedNote, OutreachQueuePanel, queuedText } from './outreachGroup'
 import { campaignOpenNow } from './outreachParts'
 
 /** How often the page asks whether there is signal again, while it is shown. */
@@ -118,6 +118,7 @@ export function OfflineOutreach({ snapshot, onSignal, onSignOut }: {
           <DeptPage title="Outreach" description={`${snapshot.facilityName}${snapshot.displayName ? ` · ${snapshot.displayName}` : ''}`}
             primaryAction={<Button variant="primary" icon={UserPlus} onClick={() => setView('new')}>New registration</Button>}>
             <div className="flex flex-col gap-6">
+              <OutreachClearedNote cleared={queue.cleared} onRead={queue.dismissCleared} />
               {/* A New registration left with "Keep it for later", or kept for a reload: the way back to it. */}
               <ContinueRegistration accountId={snapshot.actorId} facilityId={snapshot.facilityId} where="tab" onContinue={() => setView('new')} />
               {note?.moved ? <Alert intent="success" title="Health checks moved">{note.text}</Alert>

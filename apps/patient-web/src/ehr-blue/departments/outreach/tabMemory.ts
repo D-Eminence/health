@@ -14,9 +14,10 @@
  *  - the outreach group this tab last chose, so a reload lands back on it (staff/App.tsx);
  *  - this tab's own random id, for the lock below.
  *
- * Nothing about a person ever goes in localStorage: the only localStorage value is the cross-tab send lock
- * (claimStorageLock), which holds a registration's random command id, a random tab id and a time, and is used only where
- * the browser has no Web Locks. Every read and write is wrapped: a browser that refuses storage keeps nothing and loses
+ * Nothing about a person ever goes in localStorage. It holds only the cross-tab send lock (claimStorageLock: a
+ * registration's random command id, a random tab id and a time, only where the browser has no Web Locks), and how many
+ * things were cleared from this device past their 14 days, by account id, until that account has read it (noteCleared:
+ * counts only). Every read and write is wrapped: a browser that refuses storage keeps nothing and loses
  * nothing more than before. Browser storage is allowed in this one module only (eslint.config.js, docs/ARCHITECTURE.md).
  */
 
@@ -88,6 +89,8 @@ export function forgetOutreachTab(): void {
  * the outreach pages. It is only this page's memory: nothing about a person is in it.
  */
 export const unsavedHealthChecks = { current: false }
+/** The same, for its Sensitive tests section (SensitiveTests.tsx), whose typing is never kept for a reload. */
+export const unsavedSensitiveTests = { current: false }
 
 /**
  * Whether the account has health checks typed and not saved in this tab: on screen now, or kept for a reload on any
@@ -95,7 +98,7 @@ export const unsavedHealthChecks = { current: false }
  * what this tab keeps (forgetOutreachTab), so the sign-out question asks first while this is true. Never throws.
  */
 export function unsavedHealthChecksFor(accountId: string): boolean {
-  if (unsavedHealthChecks.current) return true
+  if (unsavedHealthChecks.current || unsavedSensitiveTests.current) return true
   try {
     const store = tabStore()
     if (!store) return false
@@ -119,6 +122,41 @@ export function tabId(): string {
   const made = crypto.randomUUID()
   writeTab('tab', made)
   return made
+}
+
+/** What was cleared from this device past its 14 days: how many registrations, and people's health checks and sensitive results. */
+export interface ClearedCounts {
+  readonly registrations: number
+  readonly checks: number
+  readonly sensitive: number
+}
+const CLEARED = `${PREFIX}cleared:`
+const count = (value: unknown) => (typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0)
+// Where the browser refuses storage: this page's memory.
+const clearedHere = new Map<string, ClearedCounts>()
+
+/** What was cleared of this account's and not read yet, or null. */
+export function clearedFor(accountId: string): ClearedCounts | null {
+  let kept = clearedHere.get(accountId) ?? null
+  try {
+    const raw = JSON.parse(sharedStore()?.getItem(CLEARED + accountId) ?? 'null') as Partial<Record<keyof ClearedCounts, unknown>> | null
+    if (raw && typeof raw === 'object') kept = { registrations: count(raw.registrations), checks: count(raw.checks), sensitive: count(raw.sensitive) }
+  } catch { /* unreadable: as this page knows it */ }
+  return kept && kept.registrations + kept.checks + kept.sensitive > 0 ? kept : null
+}
+
+/** One more of these was cleared: kept until its owner has read it, on this device only. Never throws. */
+export function noteCleared(accountId: string, what: keyof ClearedCounts): void {
+  const before = clearedFor(accountId) ?? { registrations: 0, checks: 0, sensitive: 0 }
+  const now = { ...before, [what]: before[what] + 1 }
+  clearedHere.set(accountId, now)
+  try { sharedStore()?.setItem(CLEARED + accountId, JSON.stringify(now)) } catch { /* said on this page only */ }
+}
+
+/** The account has read it. Never throws. */
+export function forgetCleared(accountId: string): void {
+  clearedHere.delete(accountId)
+  try { sharedStore()?.removeItem(CLEARED + accountId) } catch { /* nothing is kept */ }
 }
 
 /** How long a cross-tab send lock holds when its tab never lets it go (closed while sending). */
