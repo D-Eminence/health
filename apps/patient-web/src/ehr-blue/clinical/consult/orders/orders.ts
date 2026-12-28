@@ -1,8 +1,8 @@
-import { createContext, useContext } from 'react'
 import { staffApi, type ClinicalRecord, type OrderRouteKind, type Page } from '../../../../staff/api'
 import { usesNovuBackend } from '../../../../backendContract'
 import { learnLateCorrectionFrom } from '../../../../lateCorrectionServed'
 import { learnWrongPatientServed } from '../../../../wrongPatientServed'
+import type { ActivePatient } from '../../../../staff/App'
 import { priorityLabel } from '../../../../staff/orderRoutes'
 import type { Chart } from '../../parts/chart'
 import { readOrderRoute, rowVersion } from './words'
@@ -174,7 +174,7 @@ export function sentFrom(to: Sent['to'], answer: unknown, sentVersion: number | 
   return { to, version, acceptedAt: accepted }
 }
 
-/** A message one order page leaves for the next (after a create): held in memory only, never in the URL or router state. */
+/** What a save says about the order it saved, for that order's own page to show. */
 export interface Flash {
   readonly orderId: string
   readonly success?: string
@@ -185,11 +185,36 @@ export interface Flash {
   readonly sent?: Sent | null
 }
 
-export const FlashContext = createContext<{ flash: Flash | null; setFlash: (flash: Flash | null) => void }>({
-  flash: null,
-  setFlash: () => {},
-})
+/** The consultation and kind of order a message is about; with the order's id, the one page it is for. */
+export interface OrderPlace { readonly encounterId: string; readonly kind: OrderKind; readonly orderId: string }
 
-export function useFlash() {
-  return useContext(FlashContext)
+/**
+ * What each save said, until the page of the order it saved has said it: for each open patient, by order. The frame
+ * rebuilds the page at every new address (BlueFrame.tsx), so nothing a page holds in its own state reaches the next one:
+ * this is held beside the pages, in this module's memory only (never in the address, the router's state or the browser's
+ * storage).
+ *
+ * Keyed on the open patient as the staff session holds it, as chart.tsx's write answers are: closing the patient, or
+ * opening another (or the same one again), leaves it behind.
+ */
+const left = new WeakMap<ActivePatient, Map<string, Flash>>()
+
+const placeOf = (chart: Pick<Chart, 'facilityId' | 'patientId'>, { encounterId, kind, orderId }: OrderPlace) =>
+  JSON.stringify([chart.facilityId, chart.patientId, encounterId, kind, orderId])
+
+/** Leaves what a save said for the page of the order it saved, which opens next. */
+export function leaveForOrder(chart: Chart, place: Omit<OrderPlace, 'orderId'>, said: Flash) {
+  const messages = left.get(chart.patient) ?? new Map<string, Flash>()
+  messages.set(placeOf(chart, { ...place, orderId: said.orderId }), said)
+  left.set(chart.patient, messages)
+}
+
+/** What the save of this order said, or null once its page has said it (saidOnce). */
+export function leftForOrder(chart: Chart, place: OrderPlace): Flash | null {
+  return left.get(chart.patient)?.get(placeOf(chart, place)) ?? null
+}
+
+/** The order's page has said it: never again when the order is opened later, when it may no longer be true. */
+export function saidOnce(chart: Chart, place: OrderPlace) {
+  left.get(chart.patient)?.delete(placeOf(chart, place))
 }

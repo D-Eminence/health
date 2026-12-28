@@ -59,11 +59,32 @@ function at(words: string, value: unknown, now: Date): string {
 }
 
 /**
+ * Whether this hospital's own laboratory has no copy of an active lab request: its progress is `not_received`, and the
+ * EHR says it has no route to another facility (`orderRoute` null). Without this the request reads "Ordered" and nothing
+ * more, as if the test were on its way.
+ *
+ * A route the answer leaves out is not "no route": the EHR leaves it out when it could not be read, and the chart
+ * summary's rows carry none at all, so a request sent to another laboratory would be said to have reached no one. A
+ * draft was never sent, and a laboratory that could not be asked answers `unknown`: neither is said here.
+ */
+export function labHasNoCopy(record: ClinicalRecord | { readonly status?: unknown; readonly ownProgress?: unknown; readonly orderRoute?: unknown }): boolean {
+  const progress = record.ownProgress
+  return record.status === 'active' && record.orderRoute === null && typeof progress === 'object' && progress !== null
+    && (progress as Record<string, unknown>).status === 'not_received'
+}
+
+/** Lane D's words for it (28 Dec 2026), naming the laboratory as "Sent to Demo Hospital laboratory" does. */
+export function notReceivedText(laboratory = 'the laboratory'): string {
+  return `Not received by ${laboratory} yet`
+}
+
+/**
  * The words for an order's `ownProgress`, or null when there is nothing to say: no `ownProgress` (a backend before
- * ORD-3), or `not_received` (a draft, never sent; or an order with no work here, whose progress is on its route).
+ * ORD-3), or `not_received` (a draft, never sent; an order with no work here, whose progress is on its route; or a
+ * prescription, which the patient may take elsewhere). An active lab request the laboratory has no copy of says so.
  */
 export function ownProgressText(kind: OrderKind, record: ClinicalRecord, now: Date = new Date(), laboratory?: string): string | null {
-  return ownProgressWords(kind, { ownProgress: record.ownProgress, orderRoute: record.orderRoute }, now, laboratory)
+  return ownProgressWords(kind, { status: record.status, ownProgress: record.ownProgress, orderRoute: record.orderRoute }, now, laboratory)
 }
 
 /**
@@ -74,7 +95,7 @@ export function ownProgressText(kind: OrderKind, record: ClinicalRecord, now: Da
  * says where it went instead: "Sent to Demo Hospital laboratory at 10:40" (QA of 1 Dec, item 5). ORD-3 reads only this
  * facility's own work, so that laboratory is the one that received it.
  */
-export function ownProgressWords(kind: OrderKind, record: { readonly ownProgress?: unknown; readonly orderRoute?: unknown },
+export function ownProgressWords(kind: OrderKind, record: { readonly status?: unknown; readonly ownProgress?: unknown; readonly orderRoute?: unknown },
   now: Date = new Date(), laboratory?: string): string | null {
   const progress = record.ownProgress
   if (progress === undefined || progress === null) return null
@@ -82,7 +103,7 @@ export function ownProgressWords(kind: OrderKind, record: { readonly ownProgress
   const value = progress as Record<string, unknown>
   const status = typeof value.status === 'string' ? value.status : ''
   if (!(kind === 'pharmacy' ? PHARMACY_STATUSES : LAB_STATUSES).has(status)) return PROGRESS_UNAVAILABLE
-  if (status === 'not_received') return null
+  if (status === 'not_received') return kind === 'laboratory' && labHasNoCopy(record) ? notReceivedText(laboratory) : null
   if (status === 'unknown') return PROGRESS_UNAVAILABLE
   if (status === 'received' && kind === 'laboratory' && laboratory) {
     const time = progressTime(value.receivedAt, now)

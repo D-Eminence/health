@@ -1042,6 +1042,22 @@ describe('Triage & Vitals record', () => {
     expect(row('Pharmacy · Prescription').getByText('Active')).toBeTruthy()
   })
 
+  it('says in the history that the laboratory has no copy of an active lab request, in the caution tone', async () => {
+    staff.permissions = [...ALL, 'ehr.lab-request.read', 'ehr.prescription.read']
+    const none = { receivedAt: null, collectedAt: null, lastResultAt: null }
+    others = {
+      'clinical-notes': [],
+      'lab-requests': [{ ...LAB, status: 'active', orderRoute: null, ownProgress: { status: 'not_received', ...none } }],
+      prescriptions: [{ ...PRESCRIPTION, status: 'active', orderRoute: null, ownProgress: { status: 'not_received', ...none } }],
+    }
+    await openRecord()
+    await waitFor(() => expect(within(history()).queryByText('Loading records…')).toBeNull())
+    const line = within(history()).getByText(`Not received by ${FACILITY_NAME} laboratory yet`)
+    expect(line.className).toContain('hid-ehr-clinical-caution-line')
+    // A patient may take a prescription elsewhere: nothing is said of one.
+    expect(within(history()).getAllByText(/Not received/)).toHaveLength(1)
+  })
+
   it('audit 15: each kind is read only by a role that may read it; a read in progress or refused says so in the history', async () => {
     others = { 'clinical-notes': [OBSERVATION], 'lab-requests': [LAB], prescriptions: [PRESCRIPTION] }
     staff.permissions = ['ehr.vital.read', 'ehr.vital.write']

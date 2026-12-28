@@ -62,6 +62,9 @@ export const LAB_NOT_TOLD: Readonly<Record<string, string>> = {
   on_hold: 'Putting this request on hold was not passed to Lab, which may still be working on the version it accepted. Cancelling it or marking it entered in error would not be passed to Lab either, so neither is offered here; contact the laboratory to stop or correct it.',
 }
 
+/** LAB_NOT_TOLD's `active` for a request the laboratory has no copy of (progress.ts labHasNoCopy): Lab can't be working on it. */
+export const LAB_HAS_NO_COPY = 'Holding or cancelling this request here isn’t passed to the laboratory, so neither is offered. Contact the laboratory to stop or correct it.'
+
 /**
  * Today's form hints and notes (Clinical.tsx RecordForm and SendToLab). Send to a pharmacy and Send to Lab are on the
  * order's own page, not in the encounter's list, so the hints say to open the order first.
@@ -100,6 +103,9 @@ export function sendItFrom(canSend: boolean) {
 
 export interface LabOutcome { readonly text: string; readonly accepted: boolean; readonly sendable?: boolean; readonly listChanged?: boolean }
 
+/** What a request that changed before Lab accepted it says of Lab: left out once the order, read since, says otherwise. */
+export const LAB_MAY_HOLD_LATER = ', and Lab may hold that later version'
+
 /**
  * Clinical.tsx `labHandoffOutcome`. Given `laboratory` (orders.ts ownDepartment), an accepted send names where it went,
  * as creating an active request does: "Lab request activated and sent to Demo Hospital laboratory." (QA of 1 Dec, item 5).
@@ -112,7 +118,7 @@ export function labHandoffOutcome(handoff: LabHandoff | null, done: string, canS
       return { accepted: false, sendable: false, text: `Lab request ${done} in the EHR, but Lab holds an earlier version of it, so this change is not in Lab. Contact the laboratory.` }
     case 'failed': {
       if (handoff.code === 'LAB_ORDER_NOT_CURRENT') return { accepted: false, sendable: true, listChanged: true,
-        text: `Lab request ${done} in the EHR, but it changed again before Lab accepted it, and Lab may hold that later version: check the request, and if it is still needed, ${sendItFrom(canSend)}.` }
+        text: `Lab request ${done} in the EHR, but it changed again before Lab accepted it${LAB_MAY_HOLD_LATER}: check the request, and if it is still needed, ${sendItFrom(canSend)}.` }
       return { accepted: false, sendable: true, text: LAB_REFUSALS.has(handoff.status)
         ? `Lab request ${done} in the EHR: its status is saved, but Lab refused it. Once that is resolved, ${sendItFrom(canSend)}.`
         : `Lab request ${done} in the EHR: its status is saved, but Lab did not confirm it, so the Laboratory may not have it: to send it again, ${sendItFrom(canSend)}.` }
