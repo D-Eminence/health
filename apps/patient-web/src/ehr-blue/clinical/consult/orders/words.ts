@@ -142,7 +142,15 @@ export function reloadSentence(reload: Reload, what: string, listChanged: boolea
   return Array.isArray(reload) && listChanged ? ' The list was reloaded.' : ''
 }
 
-export interface LabSendRefusal { readonly text: string; readonly reload?: boolean; readonly retry?: boolean; readonly sendable?: boolean }
+export interface LabSendRefusal { readonly text: string; readonly reload?: boolean; readonly retry?: boolean; readonly sendable?: boolean; readonly held?: boolean }
+
+/** After a send with no clear answer, once the request read again shows that the laboratory received it. */
+export function labHasIt(laboratory: string) {
+  return `Received by ${laboratory}. Its progress is shown below.`
+}
+
+/** After a send with no clear answer, where the request read again is not the one that was sent. */
+export const LAB_SEND_CHANGED = 'This lab request changed while it was being sent, and Lab did not confirm that it accepted it: check the request, and send it again if it is still needed.'
 
 /** Clinical.tsx `labSendRefusal`: what a refused Send to Lab means. */
 export function labSendRefusal(caught: unknown): LabSendRefusal {
@@ -151,7 +159,7 @@ export function labSendRefusal(caught: unknown): LabSendRefusal {
     text: 'This lab request changed since it was loaded, so it was not sent to Lab: check the request, and send it again if it is still needed.' }
   if (caught.code === 'LAB_REQUEST_NOT_ELIGIBLE') return { reload: true,
     text: 'This lab request is no longer active, so it was not sent to Lab.' }
-  if (caught.code === 'LAB_ORDER_ALREADY_ACCEPTED') return {
+  if (caught.code === 'LAB_ORDER_ALREADY_ACCEPTED') return { held: true,
     text: 'Lab already holds an earlier version of this request, so this version was not sent and its changes are not in Lab. Contact the laboratory.' }
   if (caught.code === 'LAB_ACCESS_DENIED') return { text: 'Lab does not allow you to accept this order for this patient.' }
   if (caught.code === 'LAB_REQUEST_ROUTED') return { reload: true, sendable: false,

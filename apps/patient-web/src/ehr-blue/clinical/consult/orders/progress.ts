@@ -73,6 +73,13 @@ export function labHasNoCopy(record: ClinicalRecord | { readonly status?: unknow
     && (progress as Record<string, unknown>).status === 'not_received'
 }
 
+/** Whether this hospital's own laboratory has a copy of the lab request, whatever it has done with it since. */
+export function labHasCopy(record: ClinicalRecord): boolean {
+  const progress = record.ownProgress
+  const status = typeof progress === 'object' && progress !== null ? (progress as Record<string, unknown>).status : undefined
+  return typeof status === 'string' && LAB_STATUSES.has(status) && status !== 'not_received' && status !== 'unknown'
+}
+
 /** Lane D's words for it (28 Dec 2026), naming the laboratory as "Sent to Demo Hospital laboratory" does. */
 export function notReceivedText(laboratory = 'the laboratory'): string {
   return `Not received by ${laboratory} yet`
