@@ -3334,8 +3334,8 @@ before this one then offers an approver only the link. On an Identity before 017
   while someone who matches is not listed (409), and any decision on a registration that someone else's opening changed (412,
   or 403 for the approver who started it). After any 403, 409 or 412 to a decision the page reads the registration again. If
   it lists someone not shown before, the page shows them and says that no Health ID was created (or that they were not
-  linked) and that a possible match has been found since and must be checked first. If someone else has decided it, with a
-  NIN or without, the page shows what they decided and says so. Otherwise the refusal keeps the words it had. The code
+  linked) and that a possible match has been found since and must be checked first. That goes for a registration
+  without a NIN too, whenever its case lists someone new. If someone else has decided it, with a NIN or without, the page shows what they decided and says so. Otherwise the refusal keeps the words it had. The code
   `REGISTRATION_NEW_MATCH_FOUND` picks words only. If that read fails, the page says how to see them: Refresh, or try again.
 - **Opened again on the same visit** (`Registration.tsx` `openVisit`): a registration under "Continue a registration" is read
   again before it is shown, as a row of the list is, so nothing is offered on what it said before.

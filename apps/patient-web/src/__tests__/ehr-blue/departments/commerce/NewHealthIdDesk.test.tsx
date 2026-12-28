@@ -608,6 +608,21 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect(api.enrollRegistration).not.toHaveBeenCalled()
   })
 
+  it.each([['Create Health ID', 'No Health ID was created.'], ['This is them: Patient One', 'They were not linked.']])('without a NIN, and refused at “%s” because someone else matches now: shows them beside the first, and decides nothing', async (name, refusedText) => {
+    const without = { identityEvidence: 'none', ninStatus: 'not_verified' }
+    const onMade = await openTheirs({ ...theirs, ...without })
+    await screen.findByRole('heading', { name: 'They may already have a Health ID' })
+    api.registrationCase.mockResolvedValue({ ...now(false, [SINCE, MATCH]), ...without })
+    api.approveNewRegistration.mockRejectedValueOnce(refusal(409, 'REGISTRATION_NEW_MATCH_FOUND')).mockResolvedValueOnce({ ...made, version: 3 })
+    api.linkExistingRegistration.mockRejectedValueOnce(refusal(409, 'REGISTRATION_NEW_MATCH_FOUND'))
+    fireEvent.click(button(name))
+    await says(`${refusedText} Another possible match has been found since, and must be checked first. Everyone found is listed here.`)
+    expect(button('This is them: Patient Nine')).toBeTruthy()
+    expect(button('This is them: Patient One')).toBeTruthy()
+    expect(api.approveNewRegistration.mock.calls.length + api.linkExistingRegistration.mock.calls.length).toBe(1)
+    expect(onMade).not.toHaveBeenCalled()
+  })
+
   it('made without a NIN and decided before it is opened: asks for the name only, which the case no longer says', async () => {
     const onMade = await openTheirs({ ...made, identityEvidence: 'none', ninStatus: 'not_verified' })
     fireEvent.click(await screen.findByRole('button', { name: 'Use HID-ZDEMAA' }))

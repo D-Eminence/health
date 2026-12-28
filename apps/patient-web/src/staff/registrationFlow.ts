@@ -52,13 +52,14 @@ export const REGISTRATION_ALREADY_DECIDED = 'This registration has already been 
 const MAY_HAVE_CHANGED: ReadonlySet<number> = new Set([403, 409, 412])
 
 /**
- * After a refused decision. Someone else may have decided the registration meanwhile, or changed it: with a NIN, Identity
- * decides on the patients who match it now, and lists whoever it finds when an approver opens it (hid-system 0177), here
- * or anywhere since this screen read it. So the registration is read again. `found` is what it says now, where that is not
- * what the screen has: the screen shows it, a decision already made as well as someone it had not listed, and nothing is
- * decided until they are looked at. `text` is what to say, or null for the refusal's own words; `seeThem` ends it where
- * the read gave nobody new (it failed). Identity's code picks words only. An Identity before 0177 never lists anyone
- * later: there a refusal keeps its own words, and the screen what it showed, unless it was decided meanwhile.
+ * After a refused decision. Someone else may have decided the registration meanwhile, or changed it: Identity decides on
+ * the patients who match it now, and lists whoever it finds when an approver opens it (hid-system 0177), here or anywhere
+ * since this screen read it. So the registration is read again, with a NIN or without: what the case says now counts, not
+ * which kind it is. `found` is what it says now, where that is not what the screen has: the screen shows it, a decision
+ * already made as well as someone it had not listed, and nothing is decided until they are looked at. `text` is what to
+ * say, or null for the refusal's own words; `seeThem` ends it where the read gave nobody new (it failed). Identity's code
+ * picks words only. An Identity that lists nobody later (before 0177, or for one without a NIN) changes nothing here: a
+ * refusal keeps its own words, and the screen what it showed, unless it was decided meanwhile.
  */
 export async function afterRefusedDecision(facilityId: string, shown: RegistrationCase, action: 'approve' | 'link', caught: unknown,
   seeThem: string): Promise<{ readonly found: RegistrationCase | null; readonly text: string | null }> {
@@ -67,7 +68,7 @@ export async function afterRefusedDecision(facilityId: string, shown: Registrati
   try { now = await staffApi.registrationCase(facilityId, shown.caseId) } catch { /* said below: nothing was read */ }
   if (now && !REGISTRATION_UNDECIDED.has(now.status)) return { found: now, text: REGISTRATION_ALREADY_DECIDED }
   const seen = new Set((shown.candidates ?? []).map(candidate => candidate.patientId))
-  const listed = shown.identityEvidence !== 'none' && now?.status === 'review_required'
+  const listed = now?.status === 'review_required'
     && now.candidates?.some(candidate => !seen.has(candidate.patientId)) === true
   const found = now && (listed || now.status !== shown.status || now.version !== shown.version) ? now : null
   // Matches the screen could not show before are not said to be found since.

@@ -394,6 +394,41 @@ describe('a registration without a NIN, as an approver reads it', () => {
       'No existing patient is the same person', expect.any(String))
   })
 
+  /** Someone registered since: Identity refuses the decision until they have been seen, as for one with a NIN. */
+  const SINCE = { patientId: '90000000-0000-4000-8000-000000000009', fullName: 'Patient Nine', dateOfBirth: '1990-01-02' }
+  it.each([
+    ['REGISTRATION_NEW_MATCH_FOUND', 409, 'one listed before', 'Another', NO_NIN_REVIEW.candidates],
+    ['VERSION_CONFLICT', 412, 'one listed before', 'Another', NO_NIN_REVIEW.candidates],
+    ['REGISTRATION_NEW_MATCH_FOUND', 409, 'nobody listed before', 'A', []],
+  ])('refused with %s (%i) because someone else matches now, with %s: lists them, and asks for the decision again', async (code, status, _with, article, before) => {
+    api.registrationCase.mockResolvedValueOnce({ ...NO_NIN_REVIEW, candidateCount: before.length, candidates: before })
+      .mockResolvedValue({ ...NO_NIN_REVIEW, version: 4, candidateCount: before.length + 1, candidates: [SINCE, ...before] })
+    api.approveNewRegistration.mockRejectedValueOnce(new HidApiError(status, 'Identity’s own text', { code }))
+      .mockResolvedValueOnce({ ...decided('approved_new_identity', PATIENT, 'HID-ZDEMAAB3'), version: 5 })
+    await findCase()
+    await decide('Give a new Health ID', 'Not the same person: a twin seen today')
+    await waitFor(() => expect(document.body.textContent).toContain(`No Health ID was created. ${article} possible match has been found since, and must be checked first. Everyone found is listed here.`))
+    for (const { fullName } of [SINCE, ...before]) expect(within(savedRecord()).getByText(fullName)).toBeTruthy()
+    // The form went, with the reason written before they were listed, and nothing was sent again.
+    expect(screen.queryByRole('form', { name: 'Give a new Health ID' })).toBeNull()
+    expect(api.approveNewRegistration).toHaveBeenCalledTimes(1)
+    await decide('Give a new Health ID', 'Checked both: someone new')
+    expect(api.approveNewRegistration.mock.calls.map(call => call[1].version)).toEqual([3, 4])
+    expect(screen.getAllByText('New Health ID created.').length).toBeGreaterThan(0)
+  })
+
+  it('refused because someone else matches now, and the registration can’t be read again: says to refresh, which lists them', async () => {
+    api.registrationCase.mockResolvedValueOnce(NO_NIN_REVIEW).mockRejectedValueOnce(new HidApiError(503, 'x', { code: 'UNAVAILABLE' }))
+      .mockResolvedValue({ ...NO_NIN_REVIEW, version: 4, candidateCount: 2, candidates: [SINCE, ...NO_NIN_REVIEW.candidates] })
+    api.approveNewRegistration.mockRejectedValue(new HidApiError(409, 'x', { code: 'REGISTRATION_NEW_MATCH_FOUND' }))
+    await findCase()
+    await decide('Give a new Health ID', 'Not the same person: a twin seen today')
+    await waitFor(() => expect(document.body.textContent).toContain('No Health ID was created. Another possible match has been found since, and must be checked first. Refresh to see them.'))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(await within(savedRecord()).findByText('Patient Nine')).toBeTruthy()
+    expect(api.approveNewRegistration).toHaveBeenCalledTimes(1)
+  })
+
   it.each([
     ['REGISTRATION_REVIEW_SECOND_PERSON_REQUIRED', 403, 'Another approver must decide this registration, because you started it.'],
     ['REGISTRATION_CASE_ALREADY_DECIDED', 409, 'This registration has already been decided. Refresh it to see the decision.'],
