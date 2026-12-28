@@ -375,7 +375,7 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
                         {itsChecks && onShowChecks ? <Button size="sm" onClick={() => onShowChecks(itsChecks)}>Show health checks</Button> : null}
                         {itsResults && showResults ? <Button size="sm" aria-expanded={isShown} onClick={() => setShown(isShown ? '' : entry.localCommandId)}>
                           {isShown ? 'Hide other results' : 'Show other results'}</Button> : null}
-                        <Button size="sm" {...(itsChecks || itsResults ? { 'aria-expanded': isAsked } : {})}
+                        <Button size="sm" className="max-w-full !h-auto min-h-8 !shrink py-1.5 text-left !whitespace-normal" {...(itsChecks || itsResults ? { 'aria-expanded': isAsked } : {})}
                           onClick={() => { if (itsChecks || itsResults) setAsked(isAsked ? '' : entry.localCommandId); else onDiscard(entry.localCommandId) }}>
                           {removeText(Boolean(itsChecks), Boolean(itsResults))}</Button>
                       </span>
