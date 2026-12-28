@@ -198,6 +198,8 @@ describe('Outreach\'s offline app shell (owner, 13 November 2026; on the hospita
     ['a push worker that adds the shell on one more site', { 'sw.js': PUSH_WORKER.replace("'ehr.staging.healthidentitydirectory.com'",
       "'ehr.staging.healthidentitydirectory.com', 'pharmacy.healthidentitydirectory.com'") },
       /sw\.js imports \/sw-outreach\.js other than on Outreach's own sites and the EHR's/],
+    ['a push worker that is put in place without the shell when it cannot load', { 'sw.js': PUSH_WORKER.replace("  importScripts('/sw-outreach.js')", "  try { importScripts('/sw-outreach.js') } catch { /* online only */ }") },
+      /sw\.js imports \/sw-outreach\.js other than on Outreach's own sites and the EHR's/],
     ['another worker beside them', { 'sw-other.js': SHELL }, /sw-other\.js is a service worker/],
     ['outreachShell\'s chunk registering another script', { [SHELL_CHUNK]: SHELL_CODE.replace('"/sw.js"', '"/sw-outreach.js"') },
       /registers \/sw-outreach\.js; only \/sw\.js may be registered/],
