@@ -3390,7 +3390,8 @@ before this one then offers an approver only the link. On an Identity before 017
   them" or "Someone new", the form shows that Health ID, says that it is not the one they chose and whose it is, and sends
   nothing. It says to ask the approver who decided it first, and sending is then not the main button. Where it is another
   person's Health ID, the screen, the slip and the question about the sale or the request name that person, not the one who was
-  registered; where the matches didn't list them, nobody can see whose it is, so it can't be sent or used there. Sending it is a button of its own, not offered for one made without a NIN.
+  registered; where the matches didn't list them, nobody can see whose it is, so it can't be sent or used there. It is said the same way each time that decision is
+  shown again in the form, by "Go back to it" or by its Registration ID. Sending it is a button of its own, not offered for one made without a NIN.
 - **Sending it:** while it is sent, the form says so and has the focus. A 409 means that it was sent already, that there is
   an account, or that the registration has changed: the form says that, offers no Try again, and lets the Health ID be used; Back is to the email, to type another. An email Identity doesn't accept (400, 422) is said as that, in the same way, with Back as the main button.
   For someone registered there just now it says "Not sent", as nothing had been sent before. The panel and the slip say "Not

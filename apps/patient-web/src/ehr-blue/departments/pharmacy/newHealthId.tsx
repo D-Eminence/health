@@ -271,6 +271,8 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
   const [problem, setProblem] = useState('')
   /** The registrations started here, the one started last at the end. */
   const [started, setStarted] = useState<readonly Started[]>([])
+  /** By case: whom a colleague decided on otherwise than staff chose here. It is said each time that decision is shown again. */
+  const [otherwise, setOtherwise] = useState<Readonly<Record<string, Differs & { readonly patientId?: string }>>>({})
   /**
    * Everyone this form has had to do with, whatever came of it: by what was typed of them, or by the Registration ID opened.
    * One typed is counted before Identity is asked, as its answer can be lost; one opened, once it is shown. The sale or the
@@ -368,7 +370,11 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
    * email on the form as they pressed Create. In every other case whose it is and the email are shown first, and it is sent when
    * they press it (`pressed`: they just did). Never without a checked NIN: Identity refuses it.
    */
-  async function settle(item: Case, found: Found | null, pressed = false) {
+  async function settle(item: Case, now: Found | null, pressed = false) {
+    const { caseId, patient } = item.registration
+    if (now?.differs) setOtherwise(all => ({ ...all, [caseId]: { differs: now.differs, owner: now.owner, patientId: patient?.patientId } }))
+    const before = otherwise[caseId]
+    const found = now && !now.differs && before && before.patientId === patient?.patientId ? { ...now, differs: before.differs, owner: before.owner } : now
     // One the NIN check finds is found again by typing them again.
     keep(item, item.registration.status === 'resolved_existing_identity' ? 'closed' : 'open')
     const outcome = { ...item, found, maybe: found !== null }
@@ -692,7 +698,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
       title={REGISTRATION_COMPLETED.has(status) ? `${who.name} has a Health ID` : `${who.name}’s registration isn’t finished`}
       action={<Button size="sm" aria-label={`Go back to it: ${whose(who.name, who.born)}`} aria-disabled={busy || undefined}
         onClick={() => void run(async () => { await comeBack(caseId, who, BACK.waiting) }, 'We couldn’t open it. Try again.')}>Go back to it</Button>}>
-      Born {birthDateText(who.born)}. {REGISTRATION_COMPLETED.has(status) ? 'Go back to it to send or use it.'
+      Born {birthDateText(who.born)}. {REGISTRATION_COMPLETED.has(status) ? (otherwise[caseId] ? 'Go back to it to see whose it is.' : 'Go back to it to send or use it.')
         : status === 'review_required' ? 'It is waiting for a decision.' : 'Go back to it to see what is left to do.'}
       <RegistrationId caseId={caseId} of={whose(who.name, who.born)} /></Alert>)
   const notMade = problem ? <Alert intent="error" title="No Health ID yet">{problem}</Alert> : null

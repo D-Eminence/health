@@ -537,6 +537,35 @@ it.each(['This is them: Ada Y Example', 'Someone new'])('a colleague linked some
   expect([sent(), added()]).toEqual([[], []])
 })
 
+it.each([['Go back to it', 'X'], ['opened by its ID', 'X'], ['Go back to it', 'unlisted'], ['opened by its ID', 'unlisted']] as const)(
+  'Back from a Health ID that a colleague decided otherwise on, and to it again (%s, %s): still says whose it is, and to ask first', async (way, decision) => {
+    ada()
+    const decidedByOther = identity('live', ['Ada'])
+    await PLACES[0]![4]()
+    await start('Ada')
+    decidedByOther('Ada', decision)
+    await decide('This is them: Ada Y Example')
+    const title = `Their Health ID is ${DECISION[decision].patient.hid}`
+    await heading(title)
+    await press('Back')
+    // Nothing here says to go on and send it.
+    expect(wayBack()).toEqual(['Ada Example has a Health ID: Born 2 Jan 1990. Go back to it to see whose it is.'])
+    if (way === 'Go back to it') await press(/^Go back to it/)
+    else { await press('Open a registration'); type(/^Registration ID/, CASE); fireEvent.click(button('Open')) }
+    await heading(title)
+    await settled()
+    expect(screen.getByText(/^This is another person’s Health ID, not the one you chose\./).textContent).toMatch(/Ask the approver who decided it/)
+    expect(document.body.textContent).not.toMatch(/For Ada Example|Check their email/)
+    if (decision === 'unlisted') expect(screen.queryByRole('button', { name: /^Send|^Use / })).toBeNull()
+    else {
+      expect(screen.getByText('For Ada X Example, born 3 Jan 1990. The registration was for Ada Example, born 2 Jan 1990.')).toBeTruthy()
+      expect((button('Send their Health ID') as HTMLButtonElement).type).toBe('button')
+      fireEvent.click(button('Use HID-ZDEMXX without sending'))
+      await heading('Is this sale for Ada X Example, born 3 Jan 1990?')
+    }
+    expect([sent(), added()]).toEqual([[], []])
+  })
+
 describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
   beforeEach(ada)
   const bola = () => { customer.name = 'Bola Example' }
