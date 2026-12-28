@@ -25,6 +25,7 @@ const shellHtml = (entry = ENTRY, style = STYLE) => '<!doctype html><html lang="
   + `<script type="module" crossorigin src="${entry}"></script><link rel="stylesheet" crossorigin href="${style}"></head>`
   + '<body><div id="root"></div></body></html>'
 const NEXT = '/provider/outreach?next'
+const FULL = '/provider/outreach?full'
 const css = () => basic(new Response('body{}', { headers: { 'content-type': 'text/css' } }))
 const LANDING = '<!doctype html><html><body><main><h1>Health ID Outreach</h1></main></body></html>'
 
@@ -42,15 +43,24 @@ const js = (body = 'export {}') => basic(new Response(body, { headers: { 'conten
 
 class FakeCache {
   readonly entries = new Map<string, Response>()
+  /** How many entries this phone's storage has room for. */
+  room = Infinity
+  /** Each call takes a turn of the event loop, as a browser's does. */
+  slow = false
+  private step() { return this.slow ? new Promise<void>(resolve => { setImmediate(resolve) }) : undefined }
   // Keyed by path and query, as one site's cache is (a run on the EHR's site keeps its own origin's addresses).
   private key(request: string | { url: string }) {
     const url = new URL(typeof request === 'string' ? request : request.url, ORIGIN)
     return `${ORIGIN}${url.pathname}${url.search}`
   }
-  async match(request: string | { url: string }) { return this.entries.get(this.key(request))?.clone() }
-  async put(request: string | { url: string }, response: Response) { this.entries.set(this.key(request), response) }
-  async delete(request: string | { url: string }) { return this.entries.delete(this.key(request)) }
-  async keys() { return [...this.entries.keys()].map(url => ({ url })) }
+  async match(request: string | { url: string }) { await this.step(); return this.entries.get(this.key(request))?.clone() }
+  async put(request: string | { url: string }, response: Response) {
+    await this.step()
+    if (!this.entries.has(this.key(request)) && this.entries.size >= this.room) throw new DOMException('Quota exceeded.', 'QuotaExceededError')
+    this.entries.set(this.key(request), response)
+  }
+  async delete(request: string | { url: string }) { await this.step(); return this.entries.delete(this.key(request)) }
+  async keys() { await this.step(); return [...this.entries.keys()].map(url => ({ url })) }
   paths() { return [...this.entries.keys()].map(url => url.slice(ORIGIN.length)).sort() }
 }
 
@@ -337,6 +347,152 @@ describe('a new release', () => {
     expect(await pageKept(run, NEXT)).toBeUndefined()
   })
 
+  it('on a phone too full for both: the old one stays whole, what the new one had filled is given back, and it is tried again later', async () => {
+    const files = () => ({ [ENTRY]: [js()], [STYLE]: [css()], [CHUNK]: [js()] })
+    const run = await openedNew(files())
+    // Room for the page that waits and two of its three files.
+    run.cache().room = OLD_FILES.length + 4
+    await message(run, opened([ENTRY, STYLE, CHUNK]))
+    expect(run.cache().paths()).toEqual([...OLD_FILES, '/provider/outreach', FULL].sort())
+    expect(await withNoSignal(run)).toEqual({ page: OLD, whole: true })
+    // Files loaded meanwhile, and the page opened again, don't fill it again.
+    const again = (at: Run) => {
+      at.network.mockImplementation(async (input: string | { url: string }) => {
+        const path = new URL(typeof input === 'string' ? input : input.url, ORIGIN).pathname
+        return path === '/provider/outreach' ? html(shellHtml()) : path === STYLE ? css() : js()
+      })
+      return request(at, '/provider/outreach', { mode: 'navigate' })
+    }
+    await again(run).settled()
+    await request(run, CHUNK).settled()
+    expect(run.cache().paths()).toEqual([...OLD_FILES, '/provider/outreach', FULL].sort())
+    // Later, with room made on the phone: it takes the old one's place.
+    run.cache().room = Infinity
+    await run.cache().put(FULL, new Response('', { headers: { 'x-hid-kept-at': String(Date.now() - 11 * 60 * 1000) } }))
+    await again(run).settled()
+    await message(run, opened([ENTRY, STYLE, CHUNK]))
+    expect(run.cache().paths()).toEqual([ENTRY, CHUNK, STYLE, '/provider/outreach'].sort())
+    expect(await withNoSignal(run)).toEqual({ page: shellHtml(), whole: true })
+  })
+
+  /** A kept copy, from `minutes` ago. */
+  const from = (minutes: number, body = 'old', type = 'text/javascript') => new Response(body, { headers: { 'content-type': type, 'x-hid-kept-at': String(Date.now() - minutes * 60_000) } })
+  const PICTURE = '/assets/map-PiCtUr12.png'
+  const [A, B] = [[...OLD_FILES, '/provider/outreach'], [ENTRY, STYLE, CHUNK, '/provider/outreach']]
+
+  it('on a full phone, a file of it still arriving as the room is given back doesn\'t take that room again', async () => {
+    const run = await openedNew({ [ENTRY]: [js()], [STYLE]: [css()] })
+    run.cache().slow = true
+    run.cache().room = OLD_FILES.length + 4
+    let arrives: (body: ArrayBuffer) => void = () => undefined
+    const body = new Promise<ArrayBuffer>(resolve => { arrives = resolve })
+    run.network.mockImplementation(async (input: string | { url: string }) => {
+      const path = new URL(typeof input === 'string' ? input : input.url, ORIGIN).pathname
+      if (path !== PICTURE) return path === STYLE ? css() : js()
+      return Object.defineProperty(js(), 'arrayBuffer', { value: () => body })
+    })
+    // The picture's answer has begun when the others no longer fit; the rest of it comes after.
+    const said = message(run, opened([PICTURE, ENTRY, STYLE, CHUNK]))
+    for (let i = 0; i < 80; i += 1) await new Promise(resolve => { setImmediate(resolve) })
+    arrives(new ArrayBuffer(1))
+    await said
+    expect(run.cache().paths()).toEqual([...A, FULL].sort())
+  })
+
+  it('on a full phone, what a release that never took over left goes too, once Outreach has opened with the one kept', async () => {
+    const run = await openedNew({})
+    await run.cache().delete(NEXT)
+    await message(run, opened(OLD_FILES))
+    // Kept yesterday of a release replaced since by this one, which doesn't fit beside it.
+    await run.cache().put('/assets/index-BetWeen1.js', from(24 * 60))
+    await run.cache().put(NEXT, from(5, shellHtml(), 'text/html'))
+    run.cache().room = run.cache().entries.size
+    run.network.mockImplementation(async (input: string | { url: string }) => (String(typeof input === 'string' ? input : input.url).endsWith(STYLE) ? css() : js()))
+    await message(run, opened([ENTRY, STYLE, CHUNK]))
+    expect(run.cache().paths()).toEqual([...A, FULL].sort())
+  })
+
+  it.each([
+    ['kept long after the phone was last too full', 60],
+    ['kept while this phone\'s clock was ahead', -180],
+  ])('on a full phone, never loses a file of the release kept: %s', async (_, minutes) => {
+    const run = await openedNew({})
+    await run.cache().delete(NEXT)
+    await run.cache().put(FULL, from(3 * 24 * 60, '', 'text/plain'))
+    for (const path of OLD_FILES) await run.cache().put(path, from(minutes))
+    await message(run, opened(OLD_FILES))
+    run.cache().room = run.cache().entries.size
+    run.network.mockImplementation(async () => js())
+    await request(run, '/assets/Export-OldExp12.js').settled()
+    expect(run.cache().paths()).toEqual([...A, FULL].sort())
+    // And as a new release's file doesn't fit.
+    await run.cache().delete(FULL)
+    await run.cache().put(NEXT, from(0, shellHtml(), 'text/html'))
+    await message(run, opened([ENTRY, STYLE, CHUNK]))
+    expect(run.cache().paths()).toEqual([...A, FULL].sort())
+  })
+
+  it('on a full phone, the release kept still keeps its own files in the room the other gave back', async () => {
+    const run = await openedNew({})
+    await run.cache().delete(NEXT)
+    await run.cache().delete(OLD_FILES[2]!)
+    await run.cache().put(FULL, from(1, '', 'text/plain'))
+    run.network.mockImplementation(async () => js())
+    await message(run, opened(OLD_FILES))
+    expect(run.cache().paths()).toEqual([...A, FULL].sort())
+  })
+
+  it('taking the old one\'s place just as the phone fills up: one of the two is always whole', async () => {
+    const ended = new Set<string>()
+    for (let later = 0; later < 40; later += 1) {
+      const run = await openedNew({})
+      for (const path of [ENTRY, STYLE, CHUNK]) await run.cache().put(path, from(0))
+      run.cache().slow = true
+      run.cache().room = run.cache().entries.size
+      run.network.mockImplementation(async () => js())
+      const said = message(run, opened([ENTRY, STYLE, CHUNK]))
+      for (let i = 0; i < later; i += 1) await new Promise(resolve => { setImmediate(resolve) })
+      await request(run, PICTURE).settled()
+      await said
+      const paths = run.cache().paths()
+      const page = await pageKept(run)
+      ended.add(page === OLD ? 'old' : 'new')
+      expect([later, (page === OLD ? A : B).filter(path => !paths.includes(path))]).toEqual([later, []])
+    }
+    expect(ended).toEqual(new Set(['old', 'new']))
+  })
+
+  it('said to have opened twice at once, with a cut list: keeps the file the list left out', async () => {
+    for (let later = 0; later < 40; later += 1) {
+      const run = await openedNew({ [ENTRY]: [js()], [STYLE]: [css()] })
+      await run.cache().put(NEXT, from(30, shellHtml(), 'text/html'))
+      await run.cache().put(CHUNK, from(30))
+      run.cache().slow = true
+      const first = message(run, opened([ENTRY, STYLE]))
+      for (let i = 0; i < later; i += 1) await new Promise(resolve => { setImmediate(resolve) })
+      await message(run, opened([ENTRY, STYLE]))
+      await first
+      expect([later, run.cache().paths()]).toEqual([later, [...B].sort()])
+    }
+  })
+
+  it('a first release that doesn\'t fit leaves nothing behind', async () => {
+    const run = worker({ '/provider/outreach': [html(shellHtml())], [ENTRY]: [js()], [STYLE]: [css()] })
+    run.cache().room = 1
+    await lifecycle(run, 'install')
+    expect(run.cache().paths()).toEqual([FULL])
+  })
+
+  it('keeps a file of its own that the page didn\'t name when it took the old one\'s place (the browser\'s list is cut short)', async () => {
+    const run = await openedNew({ [ENTRY]: [js()], [STYLE]: [css()] })
+    const long = String(Date.now() - 30 * 60 * 1000)
+    // The page came half an hour ago, and its "No signal" page just after it.
+    await run.cache().put(NEXT, new Response(shellHtml(), { headers: { 'content-type': 'text/html', 'x-hid-kept-at': long } }))
+    await run.cache().put(CHUNK, new Response('new', { headers: { 'content-type': 'text/javascript', 'x-hid-kept-at': long } }))
+    await message(run, opened([ENTRY, STYLE]))
+    expect(run.cache().paths()).toEqual([ENTRY, CHUNK, STYLE, '/provider/outreach'].sort())
+  })
+
   it('taken back before it was opened no longer waits', async () => {
     const run = await openedNew({ '/provider/outreach': [html(shellHtml()), html(OLD)] })
     await request(run, '/provider/outreach', { mode: 'navigate' }).settled()
@@ -428,7 +584,7 @@ describe('on the hospital EHR\'s site', () => {
 
   it('online, however slow: the network\'s own answer, never the page kept, and no time limit is set', async () => {
     const run = ehrWorker({ [ENTRY]: [js()], [STYLE]: [css()] })
-    await run.cache().put('/provider/clinical', new Response(shellHtml('/assets/index-OldOld12.js'), { headers: { 'content-type': 'text/html' } }))
+    await run.cache().put('/provider/clinical', new Response(shellHtml('/assets/index-OldOld12.js'), { headers: { 'content-type': 'text/html', 'x-hid-opened-at': String(Date.now() - 24 * 60 * 60 * 1000) } }))
     let answerNetwork: (response: Response) => void = () => undefined
     run.network.mockImplementationOnce(() => new Promise<Response>(resolve => { answerNetwork = resolve }))
     const sent = request(run, '/provider/clinical/patients', { mode: 'navigate', origin: EHR })
@@ -438,11 +594,66 @@ describe('on the hospital EHR\'s site', () => {
     answerNetwork(fresh)
     expect(await sent.answer).toBe(fresh)
     await sent.settled()
-    // Kept in place of the old one once its Outreach page has opened.
+    // Outreach was opened here yesterday: kept in place of the old one once its Outreach page has opened.
     expect(await (await run.cache().match('/provider/clinical'))!.text()).toBe(shellHtml('/assets/index-OldOld12.js'))
     await message(run, { type: 'hid-outreach-keep', assets: [ENTRY, STYLE], opened: true }, `${EHR}/provider/clinical/outreach`)
     expect(await (await run.cache().match('/provider/clinical'))!.text()).toBe(shellHtml())
     expect(run.cache().paths()).toEqual([ENTRY, STYLE, '/provider/clinical'].sort())
+  })
+
+  it.each([['never', undefined], ['last opened over 14 days ago', String(Date.now() - 15 * 24 * 60 * 60 * 1000)]])('where Outreach was %s, the newest release is the one kept: nobody is handed an old EHR', async (_, openedAt) => {
+    const run = ehrWorker({ '/provider/patients': [html(shellHtml())], [ENTRY]: [js()], [STYLE]: [css()] })
+    const long = { 'content-type': 'text/html', 'x-hid-kept-at': String(Date.now() - 60 * 60 * 1000), ...(openedAt ? { 'x-hid-opened-at': openedAt } : {}) }
+    await run.cache().put('/provider/clinical', new Response(shellHtml('/assets/index-OldOld12.js'), { headers: long }))
+    await run.cache().put('/assets/index-OldOld12.js', new Response('old', { headers: { ...long, 'content-type': 'text/javascript' } }))
+    await request(run, '/provider/patients', { mode: 'navigate', origin: EHR }).settled()
+    expect(await (await run.cache().match('/provider/clinical'))!.text()).toBe(shellHtml())
+    expect(run.cache().paths()).toEqual([ENTRY, STYLE, '/provider/clinical'].sort())
+  })
+
+  it('the same on weak signal: the old one stays until the new one\'s own files are kept', async () => {
+    const run = ehrWorker({ '/provider/patients': [html(shellHtml())], [ENTRY]: [js()] })
+    await run.cache().put('/provider/clinical', new Response(shellHtml('/assets/index-OldOld12.js'), { headers: { 'content-type': 'text/html' } }))
+    await request(run, '/provider/patients', { mode: 'navigate', origin: EHR }).settled()
+    expect(await (await run.cache().match('/provider/clinical'))!.text()).toBe(shellHtml('/assets/index-OldOld12.js'))
+  })
+
+  it('a file that comes long after its page never undoes that Outreach has opened with it since', async () => {
+    const SHARED = '/assets/vendor-ShArEd12.js'
+    const run = ehrWorker({ '/provider/patients': [html(shellHtml())], [STYLE]: [css(), css()] })
+    const long = String(Date.now() - 60 * 60 * 1000)
+    await run.cache().put('/provider/clinical', new Response(shellHtml('/assets/index-OldOld12.js'), { headers: { 'content-type': 'text/html', 'x-hid-kept-at': long } }))
+    await run.cache().put(SHARED, new Response('shared', { headers: { 'content-type': 'text/javascript', 'x-hid-kept-at': long } }))
+    let arrives: (response: Response) => void = () => undefined
+    run.network.mockImplementationOnce(async () => html(shellHtml())).mockImplementationOnce(() => new Promise<Response>(resolve => { arrives = resolve }))
+    const sent = request(run, '/provider/patients', { mode: 'navigate', origin: EHR })
+    await flush()
+    await run.cache().put(ENTRY, js())
+    await message(run, { type: 'hid-outreach-keep', assets: [ENTRY, STYLE, SHARED], opened: true }, `${EHR}/provider/clinical/outreach`)
+    const now = async () => (await run.cache().match('/provider/clinical'))!
+    expect(Number((await now()).headers.get('x-hid-opened-at'))).toBeGreaterThan(0)
+    arrives(js())
+    await sent.settled()
+    expect(await (await now()).text()).toBe(shellHtml())
+    expect(Number((await now()).headers.get('x-hid-opened-at'))).toBeGreaterThan(0)
+    expect(run.cache().paths()).toContain(SHARED)
+  })
+
+  it('Outreach opened while this device\'s clock was a year ahead: the newest release is still the one kept', async () => {
+    const run = ehrWorker({ '/provider/patients': [html(shellHtml())], [ENTRY]: [js()], [STYLE]: [css()] })
+    const ahead = String(Date.now() + 365 * 24 * 60 * 60 * 1000)
+    await run.cache().put('/provider/clinical', new Response(shellHtml('/assets/index-OldOld12.js'), { headers: { 'content-type': 'text/html', 'x-hid-kept-at': '5', 'x-hid-opened-at': ahead } }))
+    await request(run, '/provider/patients', { mode: 'navigate', origin: EHR }).settled()
+    expect(await (await run.cache().match('/provider/clinical'))!.text()).toBe(shellHtml())
+  })
+
+  it('Outreach opened again with the release kept: it is protected from then', async () => {
+    const run = ehrWorker()
+    await run.cache().put('/provider/clinical', new Response(shellHtml(), { headers: { 'content-type': 'text/html', 'x-hid-kept-at': '5' } }))
+    await message(run, { type: 'hid-outreach-keep', assets: [ENTRY, STYLE], opened: true }, `${EHR}/provider/clinical/outreach`)
+    const copy = await run.cache().match('/provider/clinical')
+    expect([await copy!.text(), copy!.headers.get('x-hid-kept-at')]).toEqual([shellHtml(), '5'])
+    expect(Number(copy!.headers.get('x-hid-opened-at'))).toBeGreaterThan(Date.now() - 60_000)
   })
 
   it('with no signal: the app page kept, whatever EHR page was opened', async () => {

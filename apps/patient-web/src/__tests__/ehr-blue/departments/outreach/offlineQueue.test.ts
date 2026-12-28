@@ -13,9 +13,10 @@ import {
   setOutreachChecksStore, type HealthChecksStore, type PendingHealthChecks,
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
-import { CHECKS_ORPHANED, formOfInput, keptForm, SCREENING_INCOMPLETE, SCREENING_NOT_FOUND, SENSITIVE_TEST_OFF } from '../../../../ehr-blue/departments/outreach/screening'
+import { CHECKS_ORPHANED, formOfInput, keptForm, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_NOT_FOUND, SCREENING_REDACTED, SENSITIVE_TEST_OFF } from '../../../../ehr-blue/departments/outreach/screening'
 import { STORAGE_LOCK_MS, tabId } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import { listenForReports, withoutRandom } from '../../../reports'
+import { fakeIndexedDb } from '../../../fakeIndexedDb'
 
 /** The offline queue's rules (open sign-up on outreach., plan PR-5): what waits for the network, and where it is kept. */
 describe('the offline queue', () => {
@@ -176,6 +177,77 @@ describe('the offline queue', () => {
   ])('%s is no connection: %s; Health ID unavailable: %s', (error, connection, unavailable) => {
     expect(noConnection(error)).toBe(connection)
     expect(healthIdUnavailable(error)).toBe(unavailable)
+  })
+
+  it('still reads, keeps and deletes registrations and health checks after the browser closed their storage', async () => {
+    const entry = (id: string): PendingRegistration => ({ localCommandId: id, temporaryPatientId: `tmp_${id}`, accountId: 'a', facilityId: 'f', savedAt: new Date().toISOString(),
+      state: 'waiting', input: { fullName: 'Patient One', sex: 'female', ageYears: 30 } as PendingRegistration['input'] })
+    const phone = fakeIndexedDb('localCommandId')
+    const store = (await indexedDbQueueStore(phone.factory))!
+    await store.put(entry('c-1'))
+    phone.close()
+    // Two at once open it once.
+    expect((await Promise.all([store.list(), store.list()])).map(all => all.map(one => one.localCommandId))).toEqual([['c-1'], ['c-1']])
+    expect(phone.opened()).toBe(2)
+    phone.close()
+    await store.put(entry('c-2'))
+    phone.close()
+    await store.remove('c-1')
+    expect([...phone.rows.keys()]).toEqual(['c-2'])
+    const checksPhone = fakeIndexedDb('entryId')
+    const checksStore = (await indexedDbChecksStore(checksPhone.factory))!
+    await checksStore.change(() => ({ put: [{ entryId: 'e-1' } as PendingHealthChecks], result: undefined }))
+    checksPhone.close()
+    expect(await checksStore.list()).toHaveLength(1)
+    checksPhone.close()
+    await checksStore.change(() => ({ remove: ['e-1'], result: undefined }))
+    expect(checksPhone.rows.size).toBe(0)
+  })
+
+  it('what today’s version took for refused while the group was paused, or its storage failed, waits again: health checks once', async () => {
+    const PAUSED = 'This outreach group has been paused by Health ID. Contact Health ID support.'
+    const NOT_ACCEPTED = 'Health ID did not accept this registration. Check the details, then register the person again.'
+    const phone = fakeIndexedDb('localCommandId')
+    const store = (await indexedDbQueueStore(phone.factory))!
+    const registration = (id: string, refusal: string) => ({ localCommandId: id, state: 'refused', refusal }) as PendingRegistration
+    await store.put(registration('c-1', PAUSED))
+    // Said to register the person again: never sent as well.
+    await store.put(registration('c-2', NOT_ACCEPTED))
+    expect(await store.list()).toEqual([{ localCommandId: 'c-1', state: 'waiting' }, registration('c-2', NOT_ACCEPTED)])
+
+    const checksPhone = fakeIndexedDb('entryId')
+    const checksStore = (await indexedDbChecksStore(checksPhone.factory))!
+    const checks = (n: number, refusal: string) => ({ entryId: `e-${n}`, accountId: 'a', facilityId: 'f', target: { caseId: `case-${n}` }, idempotencyKey: `k-${n}`, baseVersion: null, base: null, input: {},
+      attempted: false, savedAt: new Date().toISOString(), state: 'refused', refusal }) as unknown as PendingHealthChecks
+    await checksStore.change(() => ({ put: [checks(1, SCREENING_INVALID), checks(2, PAUSED), checks(3, SCREENING_REDACTED)], result: undefined }))
+    expect((await checksStore.list()).map(({ state }) => state)).toEqual(['waiting', 'waiting', 'refused'])
+    setOutreachQueueStore(memoryQueueStore())
+    setOutreachChecksStore(checksStore)
+    try {
+      api.saveOutreachScreening.mockReset().mockRejectedValue(new HidApiError(400, 'x', { code: 'VALIDATION_FAILED' }))
+      await sendWaitingOutreachEntriesFor('a')
+      await sendWaitingOutreachEntriesFor('a')
+      expect(api.saveOutreachScreening).toHaveBeenCalledTimes(2)
+      expect((await checksStore.list()).map(({ state, refusal }) => [state, refusal])).toEqual([['refused', SCREENING_INVALID], ['refused', SCREENING_INVALID], ['refused', SCREENING_REDACTED]])
+    } finally {
+      setOutreachQueueStore(null)
+      setOutreachChecksStore(null)
+    }
+  })
+
+  it('never says a registration is kept when a full phone took it and then gave it up', async () => {
+    // As Chromium does: the request succeeds, and the transaction fails as it is committed.
+    const transaction = { error: new Error('QuotaExceededError') } as unknown as IDBTransaction & { onabort: () => void }
+    const request = {} as IDBRequest & { onsuccess?: () => void }
+    const put = () => { setTimeout(() => { request.onsuccess?.(); transaction.onabort() }, 0); return request }
+    Object.assign(transaction, { objectStore: () => ({ put }) })
+    const factory = { open: () => {
+      const opening = { result: { transaction: () => transaction } } as unknown as IDBOpenDBRequest & { onsuccess: () => void }
+      setTimeout(() => opening.onsuccess(), 0)
+      return opening
+    } } as unknown as IDBFactory
+    const store = (await indexedDbQueueStore(factory))!
+    await expect(store.put({ localCommandId: 'c-1' } as PendingRegistration)).rejects.toThrow('QuotaExceededError')
   })
 
   it('keeps entries by their command in memory where the browser has no IndexedDB', async () => {

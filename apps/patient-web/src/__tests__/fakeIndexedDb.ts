@@ -1,10 +1,15 @@
 /**
  * One IndexedDB database with one store, as the kept results' store uses it: a change is one transaction, taken back
  * whole when any part of it fails. `rows` is what is really on the phone; `refuses` says which writes its storage refuses.
+ * `closes`: the browser then closes the connection too, as Chromium does on a full phone; `close` does so by itself. Nothing
+ * can be begun on a closed connection.
  */
 export function fakeIndexedDb(keyPath: string) {
   const rows = new Map<string, unknown>()
-  const refuses = { put: () => false, delete: () => false }
+  const refuses = { put: () => false, delete: () => false, closes: false }
+  let connection = 0
+  let opened = 0
+  const close = () => { connection += 1 }
   let line = Promise.resolve()
 
   function transaction() {
@@ -33,6 +38,7 @@ export function fakeIndexedDb(keyPath: string) {
       if (!aborted) { work.oncomplete?.(); return }
       rows.clear()
       for (const [key, value] of before) rows.set(key, value)
+      if (refuses.closes) close()
       work.onabort?.()
     })
     return work
@@ -40,8 +46,14 @@ export function fakeIndexedDb(keyPath: string) {
 
   const factory = { open: () => {
     const opening: { result?: unknown; onsuccess?: () => void } = {}
-    queueMicrotask(() => { opening.result = { objectStoreNames: { contains: () => true }, close: () => undefined, transaction }; opening.onsuccess?.() })
+    opened += 1
+    const on = connection
+    const begin = () => {
+      if (on !== connection) throw new DOMException('The database connection is closing.', 'InvalidStateError')
+      return transaction()
+    }
+    queueMicrotask(() => { opening.result = { objectStoreNames: { contains: () => true }, close: () => undefined, transaction: begin }; opening.onsuccess?.() })
     return opening
   } } as unknown as IDBFactory
-  return { factory, rows, refuses }
+  return { factory, rows, refuses, close, opened: () => opened }
 }

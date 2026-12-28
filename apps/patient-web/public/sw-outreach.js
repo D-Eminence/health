@@ -17,7 +17,12 @@
  *   all, so the EHR with any signal is exactly the release the network serves. A new release's page waits beside the one
  *   kept (NEXT_PATH) and takes its place once that release has opened as far as Outreach with every file it loaded kept
  *   (the page says so, src/outreachShell.ts); the files only the old one used are then deleted. Until then the old
- *   release still opens with no signal: a new one whose files never arrived would be a blank screen.
+ *   release still opens with no signal: a new one whose files never arrived would be a blank screen. On the EHR's site
+ *   that holds only where Outreach was opened in the last OPENED_FOR_MS; anywhere else there the newest release is the
+ *   one kept as soon as the files its page names are, so nobody is handed an old EHR.
+ * - A phone too full for two releases keeps the old one alone, with the files it is known to use (FILES): all the rest is
+ *   given back at once, for the registrations and results waiting to be sent, and a new one is tried again a little later
+ *   (FULL_PATH, RETRY_MS).
  * - A build file (/assets/<name>-<hash>.<ext>): the copy kept, else the network, kept once it answers. A hashed name
  *   never changes content, so a kept copy is never stale.
  * - Anything else (the API, other files, other sites, anything but GET): not touched; the browser does as it always did.
@@ -36,6 +41,9 @@ const ON_EHR = EHR_HOSTS.includes(self.location.hostname)
 const SHELL_PATH = ON_EHR ? '/provider/clinical' : '/provider/outreach'
 /** Where a new release's page waits until it can take that one's place. */
 const NEXT_PATH = `${SHELL_PATH}?next`
+/** Kept while the phone is too full for another release: nothing more is kept until RETRY_MS after it. */
+const FULL_PATH = `${SHELL_PATH}?full`
+const RETRY_MS = 10 * 60 * 1000
 /** How long a page opened waits for the network before the page kept is used; none on the EHR's site (see above). */
 const NAVIGATION_TIMEOUT_MS = ON_EHR ? null : 4000
 /** The same while a new release waits: a phone on slow signal only gets it if the network is let answer. */
@@ -43,6 +51,11 @@ const NEXT_TIMEOUT_MS = 8000
 /** A file kept less than this long before a new app page arrives may still be used by a page just opened: kept. */
 const PRUNE_MARGIN_MS = 10 * 60 * 1000
 const KEPT_AT = 'x-hid-kept-at'
+/** On the page kept: when Outreach was last opened with that release. On the EHR's site it is protected this long after. */
+const OPENED_AT = 'x-hid-opened-at'
+const OPENED_FOR_MS = 14 * 24 * 60 * 60 * 1000
+/** On the page kept, once Outreach has opened with it: the build files its release uses. */
+const FILES = 'x-hid-files'
 /** The build's content-hashed files, as scripts/check-launch-build.mjs names them. */
 const HASHED_ASSET = /^\/assets\/[A-Za-z0-9][A-Za-z0-9_.-]*-[A-Za-z0-9_-]{8,}\.(?:js|css|png|svg|webp|jpe?g|gif|ico|woff2?)$/
 /** The site's front page: a landing page or a move to the workspace, never the app's page, so never kept. */
@@ -90,35 +103,106 @@ function entryOf(text) {
   return /<script type="module"[^>]*\ssrc="(\/assets\/[^"]+)"/.exec(text || '')?.[1]
 }
 
-function kept(body, type) {
-  return new Response(body, { headers: { 'content-type': type, [KEPT_AT]: String(Date.now()) } })
+function kept(body, type, more) {
+  return new Response(body, { headers: { 'content-type': type, [KEPT_AT]: String(Date.now()), ...more } })
 }
 
-/** Keeps a build file the network gave, unless it is not one (an error, a redirect, or a page in its place). */
-async function keepAsset(cache, path, response) {
+/** The app's page as it is kept; `files`: those its release uses, once Outreach has opened with it; `at`: kept since (now, when left out). */
+function page(text, files, at) {
+  return kept(text, 'text/html; charset=utf-8', { ...(files ? { [OPENED_AT]: String(Date.now()), [FILES]: files.join(' ') } : {}), ...(at ? { [KEPT_AT]: at } : {}) })
+}
+
+/** The build files the page kept is known to use; none until Outreach has opened with it. */
+function filesOf(copy) {
+  return ((copy && copy.headers.get(FILES)) || '').split(' ').filter(Boolean)
+}
+
+const pathOf = request => new URL(request.url).pathname
+
+let last = Promise.resolve()
+/** One at a time: what is kept or taken away here is never judged on what another step is just changing. Never for the network. */
+function inTurn(work) {
+  const turn = last.then(work)
+  last = turn.catch(() => undefined)
+  return turn
+}
+
+/** When a copy was kept (or, with `header`, what that says); 0 for none. */
+function timeOf(copy, header) {
+  return Number(copy && copy.headers.get(header || KEPT_AT)) || 0
+}
+
+/** Whether the phone was too full for another release in the last RETRY_MS. */
+async function tooFull(cache) {
+  const since = Date.now() - timeOf(await cache.match(FULL_PATH))
+  return since >= 0 && since < RETRY_MS
+}
+
+/**
+ * The phone is full: gives back all but the release kept, and keeps no more for now. What a phone types with no signal
+ * needs that room more. Until Outreach has opened with the release kept, its files are those kept before another came.
+ */
+async function giveBack(cache) {
+  const copy = await cache.match(SHELL_PATH)
+  const listed = filesOf(copy)
+  const since = !copy || listed.length ? 0 : timeOf(await cache.match(NEXT_PATH)) || Date.now()
+  const its = new Set([...listed, ...(copy ? namedAssets(await copy.text()) : [])])
+  const noMore = () => cache.put(FULL_PATH, kept('', 'text/plain'))
+  await cache.delete(NEXT_PATH)
+  await noMore().catch(() => undefined)
+  for (const request of await cache.keys()) {
+    const path = pathOf(request)
+    if (path === SHELL_PATH || its.has(path)) continue
+    if (timeOf(await cache.match(request)) >= since) await cache.delete(request)
+  }
+  await noMore()
+}
+
+/**
+ * Keeps a build file the network gave, unless it is not one (an error, a redirect, or a page in its place). `its`: it is of
+ * the release kept, which has the room another gave back.
+ */
+async function keepAsset(cache, path, response, its) {
   if (!response || response.status !== 200 || response.type !== 'basic' || response.redirected) return
   const type = response.headers.get('content-type') || ''
   if (!type || /^text\/html\b/i.test(type)) return
-  await cache.put(path, kept(await response.arrayBuffer(), type))
+  const body = await response.arrayBuffer()
+  await inTurn(async () => {
+    if (!its && await tooFull(cache)) return
+    try {
+      await cache.put(path, kept(body, type))
+    } catch (caught) {
+      if (caught && caught.name === 'QuotaExceededError') await giveBack(cache)
+      throw caught
+    }
+  })
 }
 
 /** Asks the network for a build file not kept yet, and keeps it. Never throws. */
-async function keepFromNetwork(cache, path) {
+async function keepFromNetwork(cache, path, its) {
   try {
     if (await cache.match(path)) return
-    await keepAsset(cache, path, await fetch(path, { credentials: 'same-origin' }))
+    await keepAsset(cache, path, await fetch(path, { credentials: 'same-origin' }), its)
   } catch { /* no signal: kept the next time it loads */ }
 }
 
-/** Deletes the build files the new release didn't use, unless kept just now (a page just opened may use them). */
-async function pruneAssets(cache, used) {
-  const before = Date.now() - PRUNE_MARGIN_MS
+/**
+ * The page `text` takes the place of the one kept, and the build files it doesn't use go, unless kept just now (a page just
+ * opened may use them) or since it came: the browser's list of what a page loaded stops at its first few hundred. `used`:
+ * those it is known to use; `opened`: Outreach has opened with it.
+ */
+async function takePlace(cache, text, used, opened) {
+  const before = Math.min(Date.now() - PRUNE_MARGIN_MS, timeOf(await cache.match(NEXT_PATH)) || Infinity)
+  const old = []
+  const its = new Set(used)
   for (const request of await cache.keys()) {
-    const path = new URL(request.url).pathname
-    if (path === SHELL_PATH || used.has(path)) continue
-    const copy = await cache.match(request)
-    if (!(Number(copy && copy.headers.get(KEPT_AT)) > before)) await cache.delete(request)
+    const path = pathOf(request)
+    if (path === SHELL_PATH || its.has(path)) continue
+    if (timeOf(await cache.match(request)) >= before) its.add(path)
+    else old.push(request)
   }
+  await cache.put(SHELL_PATH, page(text, opened ? [...its] : null))
+  await Promise.all([NEXT_PATH, FULL_PATH, ...old].map(one => cache.delete(one)))
 }
 
 async function keptText(cache, where) {
@@ -130,20 +214,59 @@ async function allKept(cache, paths) {
   return (await Promise.all([...paths].map(async path => Boolean(await cache.match(path))))).every(Boolean)
 }
 
+/** Whether the page kept (`copy`) is replaced only by a release that has opened as far as Outreach here. */
+function protectedPage(copy) {
+  return Boolean(copy) && (!ON_EHR || Math.abs(Date.now() - timeOf(copy, OPENED_AT)) < OPENED_FOR_MS)
+}
+
 /**
- * Keeps the app's page the network gave. With none kept yet, it is kept once every file it names is; another release than
- * the one kept waits beside it (openedShell). `fetchFiles`: the page didn't get it, so its files are asked for here.
+ * Keeps the app's page the network gave. With none kept yet, or none to protect, it is kept once every file it names is;
+ * another release than the one kept waits beside it (openedShell). `fetchFiles`: the page didn't get it, so its files are
+ * asked for here.
  */
 async function keepShell(response, fetchFiles) {
   const text = await shellText(response)
   if (!text) return
   const cache = await caches.open(SHELL_CACHE)
-  const previous = await keptText(cache, SHELL_PATH)
-  if (previous === text) { await cache.delete(NEXT_PATH); return }
+  const copy = await cache.match(SHELL_PATH)
+  const guarded = protectedPage(copy)
+  const keptAt = timeOf(copy)
+  const previous = copy ? await copy.text() : null
+  if (previous === text) { await inTurn(() => cache.delete(NEXT_PATH)); return }
+  if (await tooFull(cache)) return
   const files = namedAssets(text)
-  if (previous !== null) await cache.put(NEXT_PATH, kept(text, 'text/html; charset=utf-8'))
-  if (previous === null || fetchFiles) await Promise.all(files.map(path => keepFromNetwork(cache, path)))
-  if (previous === null && await allKept(cache, files)) await cache.put(SHELL_PATH, kept(text, 'text/html; charset=utf-8'))
+  if (previous !== null) {
+    await inTurn(async () => {
+      // The time it first came stays with it: what was kept since is its own (takePlace).
+      const next = await cache.match(NEXT_PATH)
+      if (!next || timeOf(next) < keptAt || await next.clone().text() !== text) await cache.put(NEXT_PATH, page(text))
+    })
+  }
+  if (!guarded || fetchFiles) await Promise.all(files.map(path => keepFromNetwork(cache, path)))
+  if (guarded) return
+  await inTurn(async () => {
+    // Its files may have come long after it: Outreach may have opened with it by then.
+    if (await keptText(cache, SHELL_PATH) === previous && await allKept(cache, files)) await takePlace(cache, text, files, false)
+  })
+}
+
+/** Outreach has opened with the release kept, having loaded `paths`: noted on it, with the files it uses. Whether it had. */
+function openedKept(cache, paths) {
+  return inTurn(async () => {
+    const copy = await cache.match(SHELL_PATH)
+    const text = copy ? await copy.text() : null
+    if (!paths.includes(entryOf(text))) return false
+    const files = new Set([...filesOf(copy), ...namedAssets(text), ...paths])
+    if (filesOf(copy).length === 0) {
+      // The first time: any kept before another release came is its own too.
+      const next = timeOf(await cache.match(NEXT_PATH)) || Infinity
+      for (const request of await cache.keys()) {
+        if (pathOf(request) !== SHELL_PATH && timeOf(await cache.match(request)) < next) files.add(pathOf(request))
+      }
+    }
+    await cache.put(SHELL_PATH, page(text, [...files], String(timeOf(copy))))
+    return true
+  })
 }
 
 /**
@@ -151,21 +274,21 @@ async function keepShell(response, fetchFiles) {
  * waits, and every file it names or loaded is kept, it takes the place of the one kept.
  */
 async function openedShell(cache, paths) {
-  const opened = text => paths.includes(entryOf(text))
-  let next = await keptText(cache, NEXT_PATH)
-  if (!opened(next)) {
-    if (opened(await keptText(cache, SHELL_PATH))) return
+  const waits = async () => { const text = await keptText(cache, NEXT_PATH); return paths.includes(entryOf(text)) ? text : null }
+  let next = await waits()
+  if (!next) {
+    if (await openedKept(cache, paths)) return
     // Opened before this worker took over, or its page couldn't be kept then: asked for now.
     await keepShellNow()
-    next = await keptText(cache, NEXT_PATH)
-    if (!opened(next)) return
+    next = await waits()
   }
-  const used = new Set([...namedAssets(next), ...paths])
-  await Promise.all([...used].map(path => keepFromNetwork(cache, path)))
-  if (!(await allKept(cache, used))) return
-  await cache.put(SHELL_PATH, kept(next, 'text/html; charset=utf-8'))
-  await cache.delete(NEXT_PATH)
-  await pruneAssets(cache, used)
+  if (next) {
+    const used = [...new Set([...namedAssets(next), ...paths])]
+    await Promise.all(used.map(path => keepFromNetwork(cache, path)))
+    await inTurn(async () => { if (await waits() === next && await allKept(cache, used)) await takePlace(cache, next, used, true) })
+  }
+  // Kept already: this message came twice, or nothing was protected there.
+  await openedKept(cache, paths)
 }
 
 /** The app's page and the files it names, asked for as the worker starts, so the first visit already works offline. */
@@ -258,7 +381,8 @@ self.addEventListener('message', event => {
   event.waitUntil((async () => {
     if (!(await keptShell().catch(() => null))) await keepShellNow()
     const cache = await caches.open(SHELL_CACHE)
-    await Promise.all(paths.map(path => keepFromNetwork(cache, path)))
+    const its = paths.includes(entryOf(await keptText(cache, SHELL_PATH)))
+    await Promise.all(paths.map(path => keepFromNetwork(cache, path, its)))
     if (message.opened === true) await openedShell(cache, paths)
   })().catch(() => undefined))
 })

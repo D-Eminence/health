@@ -599,7 +599,7 @@ describe('Sensitive tests', () => {
       offering(['hiv', 'syphilis'])
       await keep({ tests: [entry('hiv', { testerName: 'Tester A', counsellorName: 'Counsellor A' }),
         entry('syphilis', { testerName: 'Tester B', counsellorName: 'Counsellor B', consented: false, consentMethod: null, consentNoticeVersion: null })],
-      state: 'refused', refusal: SENSITIVE_INVALID })
+      state: 'refused', refusal: SENSITIVE_INVALID, stopped: { hiv: { refusal: SENSITIVE_INVALID }, syphilis: { refusal: SENSITIVE_INVALID } } })
       api.outreachSensitiveTests.mockResolvedValue(savedSensitive(null, []))
       api.saveOutreachSensitiveTests.mockResolvedValue(savedSensitive(1, [row('hiv', {}), row('syphilis', {})]))
       renderChecks({ keepOffline: true, keepSensitive: true, accountId: 'staff-demo-1' })

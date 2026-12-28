@@ -420,7 +420,8 @@ export function Outreach() {
   // refused), its counts no longer hold and it goes. Also cleared as the next registration is sent.
   const [sendNote, setSendNote] = useState<{ facilityId: string; result: QueueSyncResult } | null>(null)
   const sendDone = sendNote ? sendNote.result.waiting === 0 && sendNote.result.refused === 0
-    && sendNote.result.checksWaiting === 0 && sendNote.result.checksNotSent === 0 && sendNote.result.sensitiveWaiting === 0 && sendNote.result.sensitiveNotSent === 0 : false
+    && sendNote.result.checksWaiting === 0 && sendNote.result.checksNotSent === 0 && sendNote.result.sensitiveWaiting === 0 && sendNote.result.sensitiveNotSent === 0
+    && !sendNote.result.sensitivePassed : false
   const sendShown = sendNote !== null && sendNote.facilityId === facilityId
     && queueShape(sendNote.result.left, sendNote.result.checksLeft, sendNote.result.sensitiveLeft) === queueShape(queue.entries, queue.checks, queue.sensitive)
   // Health checks can be recorded for a registration still on this device where Outreach takes them (outreachServed.ts).

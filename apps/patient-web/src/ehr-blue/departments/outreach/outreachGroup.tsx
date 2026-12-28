@@ -201,9 +201,9 @@ const registrations = (count: number) => `${count} registration${count === 1 ? '
 const people = (count: number) => `${count} ${count === 1 ? 'person' : 'people'}`
 
 /** What "Send now" did, in plain words: how many were sent, how many still wait and why, and how many Health ID refused. */
-export function queueSyncText({ sent, waiting, refused, reason, checksSent = 0, checksWaiting = 0, checksNotSent = 0, sensitiveSent = 0, sensitiveWaiting = 0, sensitiveNotSent = 0 }:
+export function queueSyncText({ sent, waiting, refused, reason, checksSent = 0, checksWaiting = 0, checksNotSent = 0, sensitiveSent = 0, sensitiveWaiting = 0, sensitiveNotSent = 0, sensitivePassed = 0 }:
 Pick<QueueSyncResult, 'sent' | 'waiting' | 'refused' | 'reason'>
-  & Partial<Pick<QueueSyncResult, 'checksSent' | 'checksWaiting' | 'checksNotSent' | 'sensitiveSent' | 'sensitiveWaiting' | 'sensitiveNotSent'>>): string {
+  & Partial<Pick<QueueSyncResult, 'checksSent' | 'checksWaiting' | 'checksNotSent' | 'sensitiveSent' | 'sensitiveWaiting' | 'sensitiveNotSent' | 'sensitivePassed'>>): string {
   const said: string[] = []
   const why = reason === 'unavailable' ? ' because Health ID isn’t available right now'
     : reason === 'connection' ? ' because there is no connection' : reason === 'paused' ? ' because Outreach is paused right now' : ''
@@ -227,6 +227,7 @@ Pick<QueueSyncResult, 'sent' | 'waiting' | 'refused' | 'reason'>
       : `${why}. They stay on this device and will be tried again.`}`)
   }
   if (sensitiveNotSent > 0) said.push(`Sensitive results for ${people(sensitiveNotSent)} couldn’t be sent: see below.`)
+  if (sensitivePassed > 0) said.push(`What you added to ${people(sensitivePassed)}’s sensitive results wasn’t saved: someone else has recorded another result since.`)
   return said.length > 0 ? said.join(' ') : 'Nothing was waiting to be sent.'
 }
 
