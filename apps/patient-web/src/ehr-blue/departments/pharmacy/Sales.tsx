@@ -16,6 +16,7 @@ import { Receipt } from '../commerce/Receipt'
 import { TakePayment } from '../commerce/TakePayment'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
+import { useAskBeforeNext } from './newHealthId'
 import { GiveHealthId, SALE_CHANGED } from './saleAfter'
 import { printReceipt } from '../../../print/printPaper'
 
@@ -157,6 +158,7 @@ function SaleRecord({ billId }: { readonly billId: string }) {
   const [refunding, setRefunding] = useState(false)
   const [handing, setHanding] = useState<{ busy: boolean; error: string; key: string }>({ busy: false, error: '', key: '' })
   const toast = useToast()
+  const { sheet, onUnfinished } = useAskBeforeNext()
 
   if (!facilityId || !permissions.includes('billing.bill.read')) return <div className="flex flex-col gap-6">
     <PageHeader title="Sale" back={back} />
@@ -203,7 +205,7 @@ function SaleRecord({ billId }: { readonly billId: string }) {
     {toHandOver ? <Alert intent="warning" title="Not handed over yet"
       action={<Button size="sm" icon={PackageCheck} aria-busy={handing.busy || undefined} aria-disabled={handing.busy || undefined} onClick={() => void handOver()}>
         {handing.busy ? 'Recording…' : 'Handed over'}</Button>}>{handing.error || 'Give the customer their items, then record it.'}</Alert> : null}
-    <GiveHealthId idBase="sale-hid" facilityId={facilityId} bill={bill} closeTo="sale-title" onAttached={read.replace} />
+    <GiveHealthId idBase="sale-hid" facilityId={facilityId} bill={bill} closeTo="sale-title" onAttached={read.replace} onUnfinished={onUnfinished} />
     <FormActions>
       {canRefund ? <Button variant="danger" icon={RotateCcw} onClick={() => setRefunding(true)}>Refund</Button> : null}
       <Button variant={canPay ? 'secondary' : 'primary'} size={canPay ? 'md' : 'lg'} icon={Printer} onClick={event => printReceipt(event.currentTarget)}>Print receipt</Button>
@@ -212,6 +214,7 @@ function SaleRecord({ billId }: { readonly billId: string }) {
     <TakePayment open={paying} bill={bill} onPaid={read.replace} onClose={() => setPaying(false)} />
     {refunding ? <RefundSheet facilityId={facilityId} bill={bill} payments={refundable} tills={dayTills(settings.data)} onClose={() => setRefunding(false)}
       onRefunded={next => { read.replace(next); setRefunding(false) }} /> : null}
+    {sheet}
   </div>
 }
 

@@ -77,7 +77,7 @@ export async function afterRefusedDecision(facilityId: string, shown: Registrati
   return { found, text: `${action === 'link' ? 'They were not linked.' : 'No Health ID was created.'} ${seen.size ? 'Another' : 'A'} possible match has been found since, and must be checked first. ${listed ? 'Everyone found is listed here.' : seeThem}` }
 }
 
-/** How many pages of the list registeredAs reads at most: 1,000 registrations at one stage. */
+/** How many pages of the list registeredAs reads at most: 2,000 registrations at one stage. */
 const LIST_PAGES = 20
 
 /**
@@ -88,7 +88,7 @@ const LIST_PAGES = 20
 export async function registeredAs(facilityId: string, { caseId, status, identityEvidence }: RegistrationCase): Promise<{ readonly fullName: string; readonly dateOfBirth: string | null } | null> {
   let cursor: string | null = null
   for (let page = 0; page < LIST_PAGES; page += 1) {
-    const list: RegistrationCaseList = await staffApi.listRegistrationCases(facilityId, { view: 'facility', status, ...(identityEvidence ? { evidence: identityEvidence } : {}), ...(cursor ? { cursor } : {}) })
+    const list: RegistrationCaseList = await staffApi.listRegistrationCases(facilityId, { view: 'facility', status, limit: 100, ...(identityEvidence ? { evidence: identityEvidence } : {}), ...(cursor ? { cursor } : {}) })
     const listed = list.cases.find(item => item.caseId === caseId)
     if (listed) return listed.fullName.trim() ? listed : null
     if (!list.nextCursor) return null

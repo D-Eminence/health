@@ -3349,7 +3349,8 @@ before this one then offers an approver only the link. On an Identity before 017
   down; "Check again" shows the Health ID once it is made. That approver opens the registration on any sale or request with
   no Health ID ("Open a registration", also while NIN checks are off), as a pharmacy or a lab of its own has no Registration
   page: they compare, link or create the Health ID, and send it or leave that to whoever started it. Back keeps a way to every
-  registration started in the form and left waiting, whatever else is opened there. An Identity before 0177 keeps "Someone new".
+  registration started in the form and left waiting, whatever else is opened there. An Identity before 0177 keeps "Someone new"
+  for a registration without a NIN; with one, only the link is offered, and the form says that a new Health ID can't be made there yet.
   - **Whose it is** (`registeredAs()`): a registration opened by its ID shows the name and date of birth it was registered with. The
     case leaves them out while it only waits and once it is decided (before 0177, always), so they are read from the facility's
     list, which approvers may see: only that stage and kind, a page at a time, and no further than the one asked for. Where they
@@ -3422,6 +3423,28 @@ before this one then offers an approver only the link. On an Identity before 017
 - **Tests:** `RegistrationCases.test.tsx`, `Registration.test.tsx`, `NewHealthIdDesk.test.tsx`, and `HealthIdForSale.test.tsx` for
   each place the form is, with the rules as two tables: every way through a decision, and every way back with everyone else who can
   have been there and every email that can be on the form. Made-up people only.
+- **Found again** (branch `feature/unfinished-registrations`, the same form in all its places):
+  - **The ones a member started** (`pharmacy/ownRegistrations.tsx`): "Open a registration" also lists the registrations this member
+    started at this facility that aren't finished: name, date of birth, when, and Open. It is their own list (`view=mine`), one
+    page of 100, read when the panel opens and never on a timer or as the form opens; older ones are opened by their ID. One
+    goes the way every way back goes (`comeBack()`), its email isn't known, and the reason recorded says who opened it again.
+  - **After Create** without an answer, or refused with a 409, that list is read once. One with the same name and date of birth is
+    offered beside what went wrong, with "Go back to it"; where none fits, or the list can't be read within 8 seconds, only what
+    went wrong is said. Create again is still the same request. One found either way counts as started in the form: its
+    notice, its Registration ID, and the question before the next sale or request.
+  - **Leaving the page asks first too** (`parts/askBeforeLeaving.ts`): any link, the side menu, the back links of the lab's New
+    request and of a sale, a phone's Menu (it takes the page's place) and the browser's Back, in the same sheet, and only while
+    something isn't finished. Back is heard before the router hears it (`browserBack.ts`, started in `main.tsx`), and the page is
+    put back first, so nothing on it is lost. Search, the facility switch, signing out and closing the tab don't ask.
+  - **A sale or a request that already has a Health ID:** after a refusal the bill is read again. If it has a patient, the form
+    says whose Health ID it is on, with Close, and offers no Try again.
+  - A refusal comes into view, clear of a phone's fixed bars. The whole email stands under its box as it will be used. The facility
+    list behind `registeredAs()` is read 100 at a time. One opened by its ID and sent from the form isn't offered again; one shown
+    there as "can have a new Health ID" is remembered. "No, leave this sale as it is" empties the form only if name, date of birth
+    and NIN are all still theirs, and not for one opened by its ID while a NIN is typed.
+  - A record's actions (`departments.css`) wrap inside their button, so the hospital's Registration page fits at 360px.
+  - Seen in Chromium at 360, 390 and 1280px with stand-in answers: every word of each refusal clear of the bars at 740px
+    and at 400px high, each way out asked, and no page wider than its screen.
 - **Small ones.** The question whose the sale or the request is comes before the Health ID, with the focus, so a phone shows it. Long names wrap. "Copied." is said for a moment only. The lab's form opens with the focus on its title. The panel says "Health ID for (name)", true also for someone who had one. Where they had one and there is an account already, the slip says to sign in with the email they signed up with. With the receipt and the slip both on the page, the browser's own Print prints the receipt alone. "Try again" for a sale or a request that wasn't added keeps the keyboard focus on their Health ID. "Check again" while NIN checks are off moves it to where the work goes on.
 
 ## 2026-12-28: two refusals that only test (QA) accounts get are said plainly (hid-system#456)

@@ -1,0 +1,62 @@
+import { formatDate, formatTime, sameLagosDay } from '@hid/ui/display'
+import { useEffect, useRef, useState } from 'react'
+import { Button } from '../../../kasuwa/ui'
+import { staffApi, type RegistrationCaseListItem } from '../../../staff/api'
+import { REGISTRATION_UNDECIDED } from '../../../staff/registrationFlow'
+import { birthDateText } from '../parts/format'
+
+/*
+ * The registrations a member started at this facility and didn't finish, for the "Create Health ID" form (newHealthId.tsx).
+ * Identity lists them to whoever started them, and keeps a record of each read with the people it shows: so they are read only
+ * when staff ask for them, once, and never on a timer or as the form opens.
+ */
+
+/** Undecided, or to be made new and not made yet. One without a name is left out: staff must see whose it is before they open it. */
+const isUnfinished = ({ status, patient, fullName }: RegistrationCaseListItem) =>
+  (REGISTRATION_UNDECIDED.has(status) || (status === 'approved_new_identity' && !patient)) && fullName.trim() !== ''
+
+export interface OwnUnfinished { readonly cases: readonly RegistrationCaseListItem[]; /** Whether there are older ones, not read. */ readonly more: boolean }
+/** The newest page only, newest first. */
+export async function readOwnUnfinished(facilityId: string, signal?: AbortSignal): Promise<OwnUnfinished> {
+  const { cases, nextCursor } = await staffApi.listRegistrationCases(facilityId, { view: 'mine', limit: 100 }, signal)
+  return { cases: cases.filter(isUnfinished), more: nextCursor !== null }
+}
+
+/** "today, 10:15" or "5 Jan 2026, 10:15": when it was started, with its time where there is room for it. */
+export function startedOn(createdAt: string, withTime: boolean): string {
+  const today = sameLagosDay(createdAt, Date.now())
+  const day = today ? 'today' : `${withTime ? '' : 'on '}${formatDate(createdAt)}`
+  return withTime ? `${day}, ${formatTime(createdAt)}` : day
+}
+
+/** Their list, read as it is shown. `onOpen`: one of them was chosen. */
+export function OwnRegistrations({ facilityId, titleId, busy, onOpen }: {
+  readonly facilityId: string; readonly titleId: string; readonly busy: boolean; readonly onOpen: (one: RegistrationCaseListItem) => void
+}) {
+  const [own, setOwn] = useState<OwnUnfinished | 'reading' | 'failed'>('reading')
+  const [round, setRound] = useState(0)
+  const title = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    const stop = new AbortController()
+    setOwn('reading')
+    readOwnUnfinished(facilityId, stop.signal)
+      .then(read => { if (!stop.signal.aborted) setOwn(read) }, () => { if (!stop.signal.aborted) setOwn('failed') })
+    return () => stop.abort()
+  }, [facilityId, round])
+  return <section aria-labelledby={titleId} className="flex flex-col gap-3 border-t border-line pt-4">
+    <h5 id={titleId} ref={title} tabIndex={-1} className="m-0 text-[15px] font-semibold text-ink outline-none">Started by you, not finished</h5>
+    <p role="status" className="m-0 text-[14px] text-ink-2 empty:hidden">{own === 'reading' ? 'Looking for the ones you started…'
+      : own === 'failed' ? 'We couldn’t show the ones you started. You can still open one by its Registration ID.'
+        : own.more ? 'Older ones aren’t shown. Open them by their Registration ID.' : own.cases.length ? '' : 'You have no unfinished registrations here.'}</p>
+    {own === 'failed' ? <Button size="sm" className="self-start" onClick={() => { title.current?.focus(); setRound(round + 1) }}>Try again</Button> : null}
+    {typeof own === 'object' && own.cases.length ? <ul aria-labelledby={titleId} className="m-0 flex list-none flex-col gap-2 p-0">
+      {own.cases.map(one => <li key={one.caseId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3 ring-1 ring-inset ring-line">
+        <span className="min-w-0">
+          <span className="block text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{one.fullName}</span>
+          <span className="block text-[13px] text-ink-3">{one.dateOfBirth ? `Born ${birthDateText(one.dateOfBirth)} · ` : ''}Started {startedOn(one.createdAt, true)}</span>
+        </span>
+        <Button aria-disabled={busy || undefined} aria-label={`Open the registration of ${one.fullName}${one.dateOfBirth ? `, born ${birthDateText(one.dateOfBirth)}` : ''}`} onClick={() => onOpen(one)}>Open</Button>
+      </li>)}
+    </ul> : null}
+  </section>
+}

@@ -19,7 +19,10 @@ const api = vi.hoisted(() => ({
   registrationCapabilities: vi.fn(), resolveNin: vi.fn(), registrationCase: vi.fn(), approveNewRegistration: vi.fn(),
   linkExistingRegistration: vi.fn(), enrollRegistration: vi.fn(), listRegistrationCases: vi.fn(),
 }))
-vi.mock('../../../../staff/api', () => ({ staffApi: api }))
+/** The member's own list, read as "Open a registration" is opened; `api.listRegistrationCases` answers the facility's. */
+const ownList = vi.hoisted(() => vi.fn())
+vi.mock('../../../../staff/api', () => ({ staffApi: { ...api,
+  listRegistrationCases: (facility: string, query: { view: string }) => (query.view === 'mine' ? ownList(facility, query) : api.listRegistrationCases(facility, query)) } }))
 
 const PATIENT = 'a0000000-0000-4000-8000-000000000001'
 const CASE = 'c0000000-0000-4000-8000-000000000001'
@@ -27,6 +30,7 @@ const CASE = 'c0000000-0000-4000-8000-000000000001'
 beforeEach(() => {
   vi.resetAllMocks()
   formsUsedOn.clear()
+  ownList.mockResolvedValue({ view: 'mine', nextCursor: null, cases: [] })
   api.registrationCapabilities.mockResolvedValue({ nin: { enabled: true, state: 'test-only' }, newPatientRegistrationRequiresNin: true })
   api.resolveNin.mockResolvedValue({ caseId: CASE, status: 'pending_new_identity_approval', version: 1, candidateCount: 0 })
   api.registrationCase.mockResolvedValue({ caseId: CASE, status: 'pending_new_identity_approval', version: 1, candidateCount: 0 })
@@ -173,7 +177,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     await toMatch()
     const says = note('Someone else? Another approver must decide').textContent
     expect(says).toContain('In Sales & receipts they open any sale with no Health ID, choose “Give them a Health ID”, then “Open a registration”. At a hospital they can open it in Patient registration too, under All registrations.')
-    expect(says).toContain('Copy the Registration ID, or write it down. They need it to open this registration, and so do you if you leave this page.')
+    expect(says).toContain('Copy the Registration ID, or write it down: they need it to open this registration. If you leave this page, you can find it again under “Open a registration”.')
     expect(says).toContain(`Registration ID${CASE}`)
     // Whose it is, for whoever started it too: another person here may have the same name.
     expect(screen.getByText('Ada Example, born 2 Jan 1990')).toBeTruthy()
@@ -182,13 +186,35 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect(screen.queryByRole('button', { name: 'Create Health ID' })).toBeNull()
   })
 
-  it('on an Identity that doesn’t say who started it, keeps “Someone new” and none of the new words', async () => {
-    api.approveNewRegistration.mockResolvedValue(made)
-    const onMade = await toMatch(before)
-    expect(screen.queryByText(/Another approver must decide|None of these is them/)).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull()
+  it.each(['started here', 'opened by its ID'] as const)('one with a NIN, on an Identity that doesn’t say who started it (%s): only the link is offered, and another approver makes a new one', async from => {
+    api.listRegistrationCases.mockResolvedValue(listed({ ...before, fullName: 'Ada Example', dateOfBirth: '1990-01-02' }))
+    api.linkExistingRegistration.mockResolvedValue({ ...made, status: 'linked_existing', identityEvidence: 'nin' })
+    if (from === 'started here') await toMatch({ ...before, identityEvidence: 'nin' }); else await openTheirs({ ...before, identityEvidence: 'nin' })
+    await screen.findByRole('heading', { name: 'They may already have a Health ID' })
+    const says = note('Someone else? Another approver must decide').textContent
+    expect(says).toContain('A new Health ID can’t be made for them here yet. Later, an approver who didn’t start this registration can make it.')
+    expect(says).toContain('Copy the Registration ID, or write it down: they need it to open this registration.')
+    expect(says).toContain(`Registration ID${CASE}`)
+    // Only whoever started it finds it in the list of their own.
+    expect(says?.includes('you can find it again under “Open a registration”')).toBe(from === 'started here')
+    expect(screen.queryAllByRole('button', { name: /^(Create Health ID|Someone new|Check again)$/ })).toEqual([])
+    expect(screen.getAllByText(CASE.slice(0, 9))).toHaveLength(1)
+    await decide('This is them: Patient One')
+    await waitFor(() => expect(api.linkExistingRegistration.mock.calls[0]?.[3]).toBe(WHY))
+    expect(api.approveNewRegistration).not.toHaveBeenCalled()
+  })
+
+  it('one without a NIN, on an Identity that doesn’t say who started it: “Someone new” is there as before', async () => {
+    const without = { ...before, identityEvidence: 'none', ninStatus: 'not_verified' }
+    api.listRegistrationCases.mockResolvedValue(listed({ ...without, fullName: 'Ada Example', dateOfBirth: '1990-01-02' }))
+    api.approveNewRegistration.mockRejectedValueOnce(refusal(409, 'CONFLICT')).mockResolvedValueOnce({ ...made, identityEvidence: 'none' })
+    await openTheirs(without)
     await decide('Someone new')
-    await waitFor(() => expect(onMade).toHaveBeenCalledWith({ hid: 'HID-ZDEMAA', name: 'Ada Example', email: 'ada@example.test' }))
+    // Refused, it says so without asking for a refresh that would lose the form.
+    await says('This couldn’t be done. Someone may have changed it, or they may already have a Health ID. Try again.')
+    expect(screen.queryByText(/Another approver must decide|None of these is them/)).toBeNull()
+    await decide('Someone new')
+    await screen.findByRole('heading', { name: 'Their Health ID is HID-ZDEMAA' })
     expect(api.approveNewRegistration.mock.calls[0]?.[2]).toBe(WHY)
   })
 
@@ -419,16 +445,6 @@ describe('a possible match at the pharmacy or the lab', () => {
     await screen.findByRole('heading', { name: 'They may already have a Health ID' })
     expect(screen.getByText('Patient Nine')).toBeTruthy()
     expect(api.approveNewRegistration).toHaveBeenCalledTimes(1)
-  })
-
-  it('on an Identity before 0177, which refuses “Someone new”, says so without asking for a refresh that would lose the form', async () => {
-    api.approveNewRegistration.mockRejectedValue(refusal(409, 'CONFLICT'))
-    const onMade = await toMatch(before)
-    await decide('Someone new')
-    await says('This couldn’t be done. Someone may have changed it, or they may already have a Health ID. Try again.')
-    expect(button('Someone new')).toBeTruthy()
-    expect(document.body.textContent).not.toContain('has been found since')
-    expect(onMade).not.toHaveBeenCalled()
   })
 
   // ---- Going back to the form with a registration left waiting ----
@@ -690,7 +706,7 @@ describe('a possible match at the pharmacy or the lab', () => {
     expect(screen.getByText(whose)).toBeTruthy()
     expect(screen.queryByLabelText(/^Name/)).toBeNull()
     // Only what this one can be among: its own stage and kind.
-    expect(api.listRegistrationCases.mock.calls).toEqual([['facility-demo', { view: 'facility', status: item.status, evidence: item.identityEvidence }]])
+    expect(api.listRegistrationCases.mock.calls).toEqual([['facility-demo', { view: 'facility', status: item.status, evidence: item.identityEvidence, limit: 100 }]])
   })
 
   it.each(NAMELESS.flatMap(([how, item]) => ([
