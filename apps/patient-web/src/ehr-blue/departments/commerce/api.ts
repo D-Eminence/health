@@ -143,6 +143,22 @@ export interface HmoCover {
 /** A patient as a bill shows them: the display name and the last 4 characters of the Health ID, never the whole one. */
 export interface BillPatient { patientId: string | null; displayName: string; healthIdLast4?: string | null }
 export type DeferredReason = 'emergency' | 'inpatient' | 'unknown_patient'
+/**
+ * Who pays a bill (hid-system 0183): the patient, the facility that referred its lab test, or one of this facility's HMOs
+ * with the reference it gave. `reference` is null on a bill that no longer names its patient, and absent on Outstanding.
+ */
+export interface BillPayer {
+  kind: 'patient' | 'referring_facility' | 'hmo'
+  facility?: { id: string; name: string } | null
+  hmo?: { id: string; name: string; reference?: string | null } | null
+}
+/** POST bills/:billId/payer: the referring facility is never named here, the server reads it from the test's referral. */
+export type BillPayerInput = { kind: 'patient' } | { kind: 'referring_facility' } | { kind: 'hmo'; hmoId: string; reference: string }
+/**
+ * A bill with a line, also a cancelled one, for a lab test another facility referred here (hid-system 0184): whether the
+ * referral is still open, and whether the bill has stopped naming its patient.
+ */
+export interface BillReferral { open: boolean; patientWithheld: boolean }
 export interface Bill {
   id: string; number: string; source: BillSource; status: BillStatus
   /**
@@ -168,6 +184,10 @@ export interface Bill {
   receiptNumber?: string | null; createdAt: string; version: number
   /** A counter sale: when its items were handed over, or null while they wait. */
   handedOverAt?: string | null
+  /** Who pays it (0183). Absent from an earlier backend: then not known, and never taken for the patient (payer.ts). */
+  payer?: BillPayer | null
+  /** Set on a bill with a referred test (0184), null on any other; absent from an earlier backend: not known. */
+  referral?: BillReferral | null
 }
 /** The bill summary a pharmacy or lab work item carries; null or absent when it has no line ("Not billed"). */
 export type WorkItemBill = {
@@ -193,8 +213,11 @@ export interface PaymentInput {
 }
 export interface BillInput {
   source: BillSource
-  /** A waiting-list entry (the visit), or nobody, for a pharmacy or lab sale. Never a free patient id. */
-  patient: { visitQueueEntryId: string } | { anonymous: true; name?: string | null }
+  /**
+   * A waiting-list entry (the visit), or nobody, for a pharmacy or lab sale; or, for a lab bill (0184), the lab work item
+   * whose test the first line bills. Never a free patient id.
+   */
+  patient: { visitQueueEntryId: string } | { anonymous: true; name?: string | null } | { labWorkItemId: string }
   lines: { catalogueItemId: string; quantity: number }[]
 }
 
@@ -218,12 +241,22 @@ export interface BillSummary {
   date: string; billedKobo: number; collectedKobo: number; waivedKobo: number; hmoCoveredKobo: number
   outstandingKobo: number; billCount: number
 }
-/** Patients who owe, oldest bill first (GET outstanding). */
+export interface OutstandingBill {
+  billId: string; number: string; createdAt: string; dueKobo: number; deferred: boolean
+  /** Who pays it, without an HMO's reference, and whether it has stopped naming its patient (0184); absent before it. */
+  payer?: BillPayer | null; patientWithheld?: boolean
+}
+/**
+ * One patient's open bills, oldest first (GET outstanding), whoever pays them; `patient` null: every bill that names no
+ * patient, all at once. `bills`, `dueKobo` and `oldestDays` are null for a patient whose last bill was paid while the
+ * server was reading.
+ */
 export interface OutstandingPatient {
   patient: BillPatient | null
-  bills: { billId: string; number: string; createdAt: string; dueKobo: number; deferred: boolean }[]
-  dueKobo: number; oldestDays: number
+  bills: OutstandingBill[] | null
+  dueKobo: number | null; oldestDays: number | null
 }
+/** `totalDueKobo` counts every open bill at the facility, whoever pays it. */
 export interface OutstandingPage { items: OutstandingPatient[]; totalDueKobo: number; nextPage?: number | null }
 /** What each HMO owes (GET hmo-receivables). */
 export interface HmoOwes { hmoId: string; hmoName: string; count: number; amountKobo: number; oldestDays: number }
@@ -364,7 +397,9 @@ const BILLING_ROUTE = /^\/api\/v1\/(commercial\/(payment-settings|catalogue-item
  * the photo upload send nothing of the kind.
  */
 async function call<T>(method: HttpMethod, path: string, facilityId: string,
-  options: { body?: unknown; query?: Query; idempotencyKey?: string; signal?: AbortSignal } = {}): Promise<CommerceResult<T>> {
+  options: { body?: unknown; query?: Query; idempotencyKey?: string; signal?: AbortSignal
+    /** A route newer than BILL-1: its 404 says nothing of whether billing is served here. */
+    newer?: boolean } = {}): Promise<CommerceResult<T>> {
   const sentIn = staffSessionGeneration()
   const write = method !== 'GET'
   const billing = BILLING_ROUTE.test(path)
@@ -387,7 +422,7 @@ async function call<T>(method: HttpMethod, path: string, facilityId: string,
     return { ok: true, data }
   } catch (caught) {
     if (isHidApiError(caught) && (caught.status === 404 || caught.status === 501) && !isRecordNotFound(caught.code)) {
-      if (billing) learnBillingServed(facilityId, false)
+      if (billing && !options.newer) learnBillingServed(facilityId, false)
       return { ok: false, notAvailable: true }
     }
     if (caught instanceof DOMException && caught.name === 'AbortError') throw caught
@@ -405,7 +440,8 @@ async function call<T>(method: HttpMethod, path: string, facilityId: string,
 
 /**
  * A 404 that names a record the service knows it lacks is a missing record, not a module that is off. BILL-1's own:
- * BILL_NOT_FOUND, CATALOGUE_ITEM_NOT_FOUND, PAYMENT_NOT_FOUND, SHIFT_NOT_FOUND, RECEIPT_NOT_FOUND, PATIENT_NOT_FOUND;
+ * BILL_NOT_FOUND, CATALOGUE_ITEM_NOT_FOUND, PAYMENT_NOT_FOUND, SHIFT_NOT_FOUND, RECEIPT_NOT_FOUND, PATIENT_NOT_FOUND and
+ * 0183's HMO_NOT_FOUND;
  * and any COMMERCIAL_, BILLING_, PHARMACY_ or LAB_ …_NOT_FOUND. The gateway's own 404 (API_ROUTE_NOT_FOUND, NOT_FOUND),
  * BILLING_NOT_AVAILABLE and ONLINE_PAYMENT_NOT_AVAILABLE mean the routes are not served or not switched on here.
  */
@@ -413,7 +449,7 @@ function isRecordNotFound(code: string): boolean {
   return RECORD_NOT_FOUND.has(code) || /^(COMMERCIAL|BILLING|PHARMACY|LAB)_[A-Z_]+_NOT_FOUND$/.test(code)
 }
 const RECORD_NOT_FOUND: ReadonlySet<string> = new Set(['BILL_NOT_FOUND', 'CATALOGUE_ITEM_NOT_FOUND', 'PAYMENT_NOT_FOUND',
-  'SHIFT_NOT_FOUND', 'RECEIPT_NOT_FOUND', 'PATIENT_NOT_FOUND'])
+  'SHIFT_NOT_FOUND', 'RECEIPT_NOT_FOUND', 'PATIENT_NOT_FOUND', 'HMO_NOT_FOUND'])
 
 const NOT_FOUND_HERE = 'This was not found at this facility.'
 const CHANGED = 'Someone else changed this. Reload it and try again.'
@@ -438,6 +474,12 @@ export const BILLING_WORDS: Readonly<Record<string, string>> = {
   BILL_VOID: 'This bill was cancelled.',
   BILL_HAS_PAYMENTS: 'This bill has payments. Cancel them first.',
   LINE_CANCEL_BELOW_PAID: 'More has been paid than the bill would total. Cancel a payment first.',
+  PAYER_LOCKED: 'A payment was recorded on this bill, so who pays it can’t change now.',
+  PAYER_NOT_REFERRED: 'The referring facility can’t pay this bill. It must have a test on it that one facility referred here.',
+  PAYER_DIFFERS: 'This patient’s visit already has a bill, and someone else pays it. Change who pays on that bill first.',
+  HMO_NOT_FOUND: 'This HMO is not in use here. Choose one of the HMOs in Payment setup.',
+  REFERRAL_CLOSED: 'The referral for this test has closed, so it can’t be billed here now.',
+  WORK_ITEM_ALREADY_BILLED: 'This test is already on a bill. Open that bill instead.',
   BILL_NOT_A_COUNTER_SALE: 'Only a counter sale can be put on a Health ID or handed over here.',
   TILL_DAY_NOT_OPEN: 'Open your day first.',
   SHIFT_ALREADY_OPEN: 'A day is already open here.',
@@ -678,6 +720,9 @@ export const commerce = {
    */
   attachPatient: async (facilityId: string, billId: string, healthId: string, idempotencyKey?: string) =>
     billAnswer(await call<Bill>('POST', `${C}/bills/${id(billId)}/patient`, facilityId, { body: { healthId }, idempotencyKey })),
+  /** Who pays the bill (0183): only while nothing was recorded on it. notAvailable from a backend without the route. */
+  setPayer: async (facilityId: string, billId: string, payer: BillPayerInput, expectedVersion: number, idempotencyKey?: string) =>
+    billAnswer(await call<Bill>('POST', `${C}/bills/${id(billId)}/payer`, facilityId, { body: { ...payer, expectedVersion }, idempotencyKey, newer: true })),
   /** Paying online through the facility's own Paystack (BILL-14): built, switched off; answers notAvailable until then. */
   onlinePaymentLink: (facilityId: string, billId: string, amountKobo: number, idempotencyKey?: string) =>
     call<{ authorizationUrl: string; reference: string; expiresAt: string }>('POST', `${C}/bills/${id(billId)}/online-payment-links`, facilityId,

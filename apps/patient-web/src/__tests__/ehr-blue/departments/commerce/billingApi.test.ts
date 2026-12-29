@@ -320,3 +320,34 @@ describe('Lagos days and times', () => {
     expect(api.lagosTime).toBeUndefined()
   })
 })
+
+describe('who pays a bill (0183)', () => {
+  it('sends the payer with the version read and the key given', async () => {
+    const { fetch, commerce } = await client(answer({ id: BILL, version: 6 }))
+    await commerce.setPayer(FACILITY, BILL, { kind: 'hmo', hmoId: 'e0000000-0000-4000-8000-000000000005', reference: 'AUTH-77' }, 5, 'key-0000000000000004')
+    const [url, sent] = fetch.mock.calls[0]!
+    expect(new URL(String(url)).pathname).toBe(`/api/v1/commercial/bills/${BILL}/payer`)
+    expect(new Headers(sent.headers).get('Idempotency-Key')).toBe('key-0000000000000004')
+    expect(new Headers(sent.headers).get('X-Purpose-Of-Use')).toBe('healthcare-operations')
+    expect(JSON.parse(String(sent.body))).toEqual({ kind: 'hmo', hmoId: 'e0000000-0000-4000-8000-000000000005', reference: 'AUTH-77', expectedVersion: 5 })
+  })
+
+  it('takes the 404 of a server without the route for that alone, not for billing switched off', async () => {
+    const { commerce, billingServed } = await client(problem('API_ROUTE_NOT_FOUND', 404))
+    expect(await commerce.setPayer(FACILITY, BILL, { kind: 'patient' }, 5)).toEqual({ ok: false, notAvailable: true })
+    expect(billingServed(FACILITY)).toBeNull()
+  })
+
+  it.each([
+    ['HMO_NOT_FOUND', 404, 'This HMO is not in use here. Choose one of the HMOs in Payment setup.'],
+    ['PAYER_LOCKED', 409, 'A payment was recorded on this bill, so who pays it can’t change now.'],
+    ['PAYER_NOT_REFERRED', 409, 'The referring facility can’t pay this bill. It must have a test on it that one facility referred here.'],
+    ['PAYER_DIFFERS', 409, 'This patient’s visit already has a bill, and someone else pays it. Change who pays on that bill first.'],
+    ['REFERRAL_CLOSED', 409, 'The referral for this test has closed, so it can’t be billed here now.'],
+    ['WORK_ITEM_ALREADY_BILLED', 409, 'This test is already on a bill. Open that bill instead.'],
+  ])('says %s in plain words', async (code, status, words) => {
+    const { commerce, billingServed } = await client(problem(code, status))
+    expect(await commerce.setPayer(FACILITY, BILL, { kind: 'patient' }, 5)).toMatchObject({ ok: false, code, status, error: words })
+    expect(billingServed(FACILITY)).toBe(true)
+  })
+})

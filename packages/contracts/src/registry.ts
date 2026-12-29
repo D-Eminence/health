@@ -1600,6 +1600,10 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   r('commercial.billPatient','commercial','/api/v1/commercial/bills/:billId/patient',P,false,
     one('POST','billing.bill.create'), `${BILL_1} { healthId } in the body (a patient lookup, audited): puts an anonymous counter `
     + 'sale on that Health ID; only the bill moves. 409 BILL_NOT_A_COUNTER_SALE.'),
+  r('commercial.billPayer','commercial','/api/v1/commercial/bills/:billId/payer',P,false,
+    one('POST','billing.bill.create'), `${BILL_1} Who pays the bill (0183): { kind: patient | referring_facility | hmo, hmoId and `
+    + 'reference for an HMO, expectedVersion }; 409 PAYER_LOCKED once a payment was recorded, PAYER_NOT_REFERRED, BILL_VOID; '
+    + '404 HMO_NOT_FOUND. A backend before 0183 answers a plain 404.'),
   r('commercial.billVoid','commercial','/api/v1/commercial/bills/:billId/void',P,false,
     one('POST','billing.bill.adjust'), `${BILL_1} { reason (8-500), expectedVersion }; 409 BILL_HAS_PAYMENTS.`),
   // Paying online through the facility's own Paystack (BILL-14): built, switched off (404 ONLINE_PAYMENT_NOT_AVAILABLE).
