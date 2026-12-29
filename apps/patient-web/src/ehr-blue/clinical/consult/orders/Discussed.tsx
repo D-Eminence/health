@@ -6,7 +6,7 @@ import { ConfirmAction } from '../../parts/Detail'
 import { formatDate } from '../../parts/format'
 import { ErrorBox } from '../../parts/Notices'
 import {
-  afterAnswer, DISCUSSED_WORDS as WORDS, discussedProblem, isHeld, mayMarkDiscussed, reasonLength, WITHDRAW_REASON_MAX,
+  afterMark, DISCUSSED_WORDS as WORDS, discussedProblem, isHeld, mayMarkDiscussed, reasonLength, WITHDRAW_REASON_MAX,
   WITHDRAW_REASON_MIN, WITHDRAWAL_REASONS, type DiscussionAnswer, type DiscussionItem, type DiscussionList, type WithdrawalReasonCode,
 } from './discussed'
 import { discussedApi } from './discussedApi'
@@ -45,13 +45,16 @@ export function useDiscussions(chart: Chart | undefined, revision: number): Disc
  * critical result, or a corrected one whose earlier version was held back, that the patient does not see. Offered only
  * to a member who may mark (mayMarkDiscussed), and only while the version shown is the one the server holds. A discussed
  * result says when, with Withdraw, which needs a reason
- * code and a reason. Each change is confirmed and re-checks access first; a busy button keeps focus.
+ * code and a reason. Each change is confirmed and re-checks access first; a busy button keeps focus. Once a mark is
+ * withdrawn the results are read again: a colleague may have marked a newer version, which the patient then still sees.
  */
-export function DiscussedWithPatient({ chart, result, item: given, onReadAgain, describedBy }: {
+export function DiscussedWithPatient({ chart, result, item: given, onReadAgain, onWithdrawn, describedBy }: {
   chart: Chart
   result: LabResult
   item: DiscussionItem | null
   onReadAgain: () => void
+  /** The mark on this version was withdrawn: the results are to be read again. */
+  onWithdrawn: (version: number) => void
   /** The id of this result's "Result N" heading, so each button says which result it acts on. */
   describedBy?: string
 }) {
@@ -86,19 +89,17 @@ export function DiscussedWithPatient({ chart, result, item: given, onReadAgain, 
   const current = item
   const version = item.resultVersion
 
-  /** One change: re-checked access first, then the call; the answer's mark is shown, or the results read again. */
-  async function change(send: () => Promise<DiscussionAnswer | null>, failed: string, next: Focus, code: string | null) {
+  /** One change: re-checked access first, then the call; a new mark is shown, else the results are read again. */
+  async function change(send: () => Promise<DiscussionAnswer | null>, failed: string) {
     setBusy(true)
     setError('')
     try {
       await chart.verify()
       const answer = await send()
       if (!answer || answer.resultId !== current.resultId || answer.resultVersion !== version) { onReadAgain(); return }
-      setItem(afterAnswer(current, answer, code))
-      setWithdrawing(false)
-      setReasonCode('')
-      setReason('')
-      setFocus(next)
+      if (answer.state === 'withdrawn') { onWithdrawn(version); return }
+      setItem(afterMark(current, answer))
+      setFocus('withdraw')
     } catch (caught) {
       setError(discussedProblem(caught, failed))
     } finally {
@@ -109,7 +110,7 @@ export function DiscussedWithPatient({ chart, result, item: given, onReadAgain, 
   const mark = () => {
     setAsking(null)
     const key = crypto.randomUUID()
-    void change(() => discussedApi.mark(chart.facilityId, chart.patientId, current.resultId, version, key), WORDS.markFailed, 'withdraw', null)
+    void change(() => discussedApi.mark(chart.facilityId, chart.patientId, current.resultId, version, key), WORDS.markFailed)
   }
   const withdraw = () => {
     setAsking(null)
@@ -118,7 +119,7 @@ export function DiscussedWithPatient({ chart, result, item: given, onReadAgain, 
     const given = reason.trim()
     const key = crypto.randomUUID()
     void change(() => discussedApi.withdraw(chart.facilityId, chart.patientId, current.resultId, version, code, given, key),
-      WORDS.withdrawFailed, 'mark', code)
+      WORDS.withdrawFailed)
   }
   const askWithdraw = () => {
     if (busy) return

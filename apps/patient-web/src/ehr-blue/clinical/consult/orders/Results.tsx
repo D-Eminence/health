@@ -1,6 +1,6 @@
 import { formatDateTime } from '@hid/ui/display'
 import { EhrBadge, EhrButton, EhrCard } from '@hid/ui/ehr'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { staffApi, type LabOrderReleasedResults, type LabResultRevision } from '../../../../staff/api'
 import { revisionValue, sameScientistCheck, skipsVersions } from '../../../../staff/labRevisions'
 import type { Chart } from '../../parts/chart'
@@ -65,6 +65,15 @@ export function ReleasedResults({ facilityId, requestId, revision, onRefresh, on
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const headingId = useId()
+  // What a withdrawal came to, said until the results are asked for again: the read after it may fail, or show a newer version.
+  const [withdrawn, setWithdrawn] = useState('')
+  const refreshRef = useRef<HTMLButtonElement>(null)
+  /** Reads all of it again. What was pressed goes with what was shown, so focus is kept on the button that stays. */
+  const readAgain = (said = '') => {
+    setWithdrawn(said)
+    refreshRef.current?.focus()
+    onRefresh()
+  }
   // The held results and their marks, read with the results (and again with them) for a member who may mark only.
   const discussions = useDiscussions(chart, revision)
   useEffect(() => {
@@ -87,12 +96,12 @@ export function ReleasedResults({ facilityId, requestId, revision, onRefresh, on
   return (
     <EhrCard title="Released results">
       <p>
-        <EhrButton variant="quiet" size="sm" busy={loading} onClick={() => { if (!loading) onRefresh() }}>Refresh released results</EhrButton>
+        <EhrButton ref={refreshRef} variant="quiet" size="sm" busy={loading} onClick={() => { if (!loading) readAgain() }}>Refresh released results</EhrButton>
         {onPrint && released && printable.length > 0 && !loading ? (
           <EhrButton variant="secondary" size="sm" onClick={() => onPrint(testName, printable)}>Print result</EhrButton>
         ) : null}
       </p>
-      <div role="status">{loading ? <p>Loading released results…</p> : null}</div>
+      <div role="status">{withdrawn ? <p>{withdrawn}</p> : null}{loading ? <p>Loading released results…</p> : null}</div>
       {error ? <ErrorBox>{error}</ErrorBox> : null}
       {released ? released.results.length === 0 ? <p>No result released yet.</p> : (
         <>
@@ -113,7 +122,7 @@ export function ReleasedResults({ facilityId, requestId, revision, onRefresh, on
               {/* "Discussed with the patient" (owner Q24): only on a result the patient chat holds back (hid-system #404). */}
               {chart && discussions.list ? (
                 <DiscussedWithPatient key={`${result.id}-${revision}`} chart={chart} result={result} item={discussions.list.results.get(result.id) ?? null}
-                  onReadAgain={onRefresh} describedBy={`${headingId}-${index}`} />
+                  onReadAgain={readAgain} onWithdrawn={version => readAgain(DISCUSSED_WORDS.withdrawnNow(index + 1, version))} describedBy={`${headingId}-${index}`} />
               ) : null}
             </div>
           ))}

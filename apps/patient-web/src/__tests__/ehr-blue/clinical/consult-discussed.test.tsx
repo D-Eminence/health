@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { HidApiError } from '@hid/http'
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LabOrderReleasedResults, LabResult } from '../../../staff/api'
 import type { Chart } from '../../../ehr-blue/clinical/parts/chart'
@@ -60,6 +61,7 @@ const DISCUSSION = { state: 'discussed', eventNo: 1, at: '2026-11-04T09:30:00.00
 const UNDONE = { state: 'withdrawn', eventNo: 2, at: '2026-11-04T09:30:00.000Z', actorKind: 'system', byMembershipId: null,
   bySystem: 'Withdrawn by the owner-signed undo of 0180', reasonCode: 'other' }
 const DISCUSSED = { discussion: DISCUSSION, visibleToPatient: true }
+const WITHDRAWN = { ...DISCUSSION, state: 'withdrawn', eventNo: 2, reasonCode: 'marked_in_error' }
 const list = (...rows: unknown[]) => readDiscussionList({ results: rows, nextCursor: null })
 const marked = (resultVersion = 1) => readDiscussionAnswer({ resultId: 'result-1', resultVersion, state: 'discussed', eventNo: 1,
   discussedAt: '2026-11-04T09:30:00.000Z', visibleToPatient: true, replayed: false })
@@ -85,6 +87,19 @@ async function show(results: LabResult[], rows: ReturnType<typeof list> | null, 
   // The held results' read settles.
   await act(async () => {})
   return { onRefresh, view }
+}
+
+/** The same on the page as it is: reading again reads both, and what Lab holds is what it answers by then. */
+async function open(results: LabResult[], rows: ReturnType<typeof list>) {
+  api.labReleasedResultsForOrder.mockResolvedValue(released(results))
+  calls.list.mockResolvedValue(rows)
+  function Page() {
+    const [revision, setRevision] = useState(0)
+    return <ReleasedResults facilityId={FACILITY_ID} requestId={LAB} revision={revision} onRefresh={() => setRevision(count => count + 1)} chart={chart()} />
+  }
+  render(<Page />)
+  await screen.findAllByText('Version 1')
+  await act(async () => {})
 }
 
 function deferred<T>() {
@@ -320,7 +335,7 @@ describe('Discussed with the patient', () => {
     })
 
     it('can be marked and withdrawn: the sentence stands until it is marked, and again once the mark is withdrawn', async () => {
-      await show([result(CORRECTED)], list(corrected()))
+      await open([result(CORRECTED)], list(corrected()))
       calls.mark.mockResolvedValue(marked(2))
       fireEvent.click(screen.getByRole('button', { name: MARK }))
       const dialog = screen.getByRole('alertdialog')
@@ -333,6 +348,7 @@ describe('Discussed with the patient', () => {
       expect(screen.queryByText(EARLIER_HELD)).toBeNull()
 
       calls.withdraw.mockResolvedValue(withdrawn(2))
+      calls.list.mockResolvedValue(list(corrected({ discussion: WITHDRAWN })))
       openWithdraw('marked_in_error', 'Marked by mistake')
       fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Withdraw the mark' }))
       expect(await screen.findByRole('button', { name: MARK })).toBeTruthy()
@@ -434,7 +450,7 @@ describe('Discussed with the patient', () => {
   })
 
   it('withdraws only with a reason code and a reason of at least 8 characters, after a confirm', async () => {
-    await show([result(CORRECTED)], list(row({ resultVersion: 2, ...DISCUSSED })))
+    await open([result(CORRECTED)], list(row({ resultVersion: 2, ...DISCUSSED })))
     const answer = deferred<unknown>()
     calls.withdraw.mockReturnValue(answer.promise)
     fireEvent.click(screen.getByRole('button', { name: 'Withdraw' }))
@@ -464,15 +480,48 @@ describe('Discussed with the patient', () => {
       'Marked on the wrong result', expect.stringMatching(UUID)))
     expect(document.activeElement).toBe(submit)
     expect(submit.getAttribute('aria-busy')).toBe('true')
+    calls.list.mockResolvedValue(list(row({ resultVersion: 2, discussion: WITHDRAWN })))
     await act(async () => { answer.resolve(withdrawn(2)) })
-    const mark = await screen.findByRole('button', { name: MARK })
-    expect(document.activeElement).toBe(mark)
+    expect(await screen.findByRole('button', { name: MARK })).toBeTruthy()
+    // The button pressed is gone with what was read before: focus is kept in the panel, on what stays.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Refresh released results' }))
     expect(screen.getByText('Mark withdrawn on 4 Nov 2026: marked by mistake.')).toBeTruthy()
     expect(screen.queryByText(ON_DATE)).toBeNull()
   })
 
+  it('once a mark is withdrawn, shows what Lab holds by then: a newer version a colleague has marked, which the patient sees', async () => {
+    await open([result()], list(row(DISCUSSED)))
+    calls.withdraw.mockResolvedValue(withdrawn())
+    api.labReleasedResultsForOrder.mockResolvedValue(released([result(CORRECTED)]))
+    calls.list.mockResolvedValue(list(row({ resultVersion: 2, ...DISCUSSED })))
+    openWithdraw('marked_in_error', 'Marked by mistake')
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Withdraw the mark' }))
+    expect(await screen.findByText('Version 2')).toBeTruthy()
+    expect(await screen.findByText(ON_DATE)).toBeTruthy()
+    // Which mark was withdrawn is said, so it isn't taken for the one shown.
+    expect(screen.getByRole('status').textContent).toBe('Result 1, version 1: the mark was withdrawn.')
+    expect(screen.queryByText(/^Mark withdrawn/)).toBeNull()
+    expect(screen.queryByRole('button', { name: MARK })).toBeNull()
+    expect(api.labReleasedResultsForOrder).toHaveBeenCalledTimes(2)
+    expect(calls.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('says that the mark was withdrawn also where the results can’t be read again, until they are asked for once more', async () => {
+    await open([result()], list(row(DISCUSSED)))
+    calls.withdraw.mockResolvedValue(withdrawn())
+    api.labReleasedResultsForOrder.mockRejectedValueOnce(new HidApiError(503, 'Unavailable', { code: 'X' }))
+    calls.list.mockResolvedValue(list(row({ discussion: WITHDRAWN })))
+    openWithdraw('marked_in_error', 'Marked by mistake')
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Withdraw the mark' }))
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe('Result 1, version 1: the mark was withdrawn.')
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh released results' }))
+    expect(await screen.findByText('Mark withdrawn on 4 Nov 2026: marked by mistake.')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe('')
+  })
+
   it('counts the withdrawal reason in characters, not UTF-16 units: 7 emoji are too few, 501 letters too many, 500 emoji are sent', async () => {
-    await show([result()], list(row(DISCUSSED)))
+    const { onRefresh } = await show([result()], list(row(DISCUSSED)))
     calls.withdraw.mockResolvedValue(withdrawn())
     openWithdraw('other', '\u{1F642}'.repeat(7))
     expect(screen.getByText('Give a reason of at least 8 characters.')).toBeTruthy()
@@ -488,7 +537,7 @@ describe('Discussed with the patient', () => {
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Withdraw the mark' }))
     await waitFor(() => expect(calls.withdraw).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, 'result-1', 1, 'other',
       '\u{1F642}'.repeat(500), expect.stringMatching(UUID)))
-    expect(await screen.findByRole('button', { name: MARK })).toBeTruthy()
+    await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1))
   })
 
   it('closes the withdraw form on Cancel, clearing its errors, with focus back on Withdraw', async () => {

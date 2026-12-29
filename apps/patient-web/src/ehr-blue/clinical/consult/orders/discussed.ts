@@ -147,12 +147,11 @@ export function readDiscussionAnswer(value: unknown): DiscussionAnswer | null {
   return null
 }
 
-/** The list item after an answer: the new mark on the same version (withdrawn: with the reason code given). */
-export function afterAnswer(item: DiscussionItem, answer: DiscussionAnswer, reasonCode: string | null): DiscussionItem {
+/** The list item once it is marked: the new mark on the same version. After a withdrawal the results are read again. */
+export function afterMark(item: DiscussionItem, answer: DiscussionAnswer): DiscussionItem {
   // The answer names no member; the list read next names the one who made the change.
   return { ...item, visibleToPatient: answer.visibleToPatient,
-    discussion: { state: answer.state, eventNo: answer.eventNo, at: answer.at, actorKind: 'staff', byMembershipId: null,
-      reasonCode: answer.state === 'withdrawn' ? reasonCode : null } }
+    discussion: { state: answer.state, eventNo: answer.eventNo, at: answer.at, actorKind: 'staff', byMembershipId: null, reasonCode: null } }
 }
 
 /**
@@ -190,6 +189,7 @@ export const DISCUSSED_WORDS = {
   withdrawConfirm: 'Withdraw the mark',
   withdrawBody: 'Without the mark, the patient\'s chat doesn\'t use this result.',
   withdrawFailed: 'The mark could not be withdrawn. Try again.',
+  withdrawnNow: (result: number, version: number) => `Result ${result}, version ${version}: the mark was withdrawn.`,
   reasonCode: 'Why are you withdrawing it?',
   reasonCodeMissing: 'Choose why you are withdrawing the mark.',
   choose: 'Choose a reason',
