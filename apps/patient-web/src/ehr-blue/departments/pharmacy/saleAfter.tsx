@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { UserPlus } from 'lucide-react'
-import { Alert, Button } from '../../../kasuwa/ui'
+import { Button } from '../../../kasuwa/ui'
 import { useToast } from '../../../kasuwa/toast'
-import { billName, commerce, type Bill } from '../commerce/api'
+import { billName, commerce, healthIdEnding, type Bill, type BillPatient, type CommerceResult } from '../commerce/api'
 import { useDeptAccess } from '../parts/access'
-import { MadeHealthIdPanel, NewHealthIdForm, notOnItYet, useFocusAsAnswered, type Unfinished } from './newHealthId'
+import { useAnswers } from '../parts/answers'
+import { MadeHealthIdPanel, NewHealthIdForm, notOnItYet, Refusal, useFocusAsAnswered, type Unfinished } from './newHealthId'
 import type { MadeHealthId } from './walkIn'
 
 /*
@@ -19,12 +20,33 @@ import type { MadeHealthId } from './walkIn'
  */
 export const SALE_CHANGED = 'Someone else changed this sale meanwhile. It has been read again: check it, then press Handed over again.'
 
+/**
+ * Refusals of a hand-over that say the sale is not as it was read (changed, no longer paid, or a transfer not confirmed),
+ * with nothing recorded: it is read again.
+ */
+export const SALE_MOVED: ReadonlySet<string> = new Set(['VERSION_CONFLICT', 'PRECONDITION_FAILED', 'PAYMENT_REQUIRED', 'PAYMENT_PENDING_CHECK'])
+
 /** Whether a sale can still be given a Health ID: an anonymous counter sale (BILL-1 §3), and the role may make one. */
 function canGiveHealthId(bill: Bill, permissions: readonly string[]): boolean {
   return !bill.patient && bill.counter !== false && bill.source === 'pharmacy' && permissions.includes('identity.registration.write') && permissions.includes('identity.registration.approve')
 }
 
-type Attach = { kind: 'idle' } | { kind: 'busy' } | { kind: 'done' } | { kind: 'kept' } | { kind: 'error'; message: string }
+/**
+ * After a sale or a request refused to go on a Health ID: its bill as it is now, where it is on one already. Trying again can't
+ * change that. null where it isn't, or can't be read, and where no answer came: trying again is the same request then.
+ */
+export async function onOneAlready(facilityId: string, billId: string, refused: CommerceResult<Bill>): Promise<Bill & { readonly patient: BillPatient } | null> {
+  if (refused.ok || refused.notAvailable || !refused.status || refused.status < 400 || refused.status >= 500) return null
+  const now = await commerce.bill(facilityId, billId)
+  return now.ok && now.data.patient ? { ...now.data, patient: now.data.patient } : null
+}
+/** Whose Health ID it is on, in place of "Try again". */
+export function OnOneAlready({ work, patient, onClose }: { readonly work: 'sale' | 'request'; readonly patient: BillPatient; readonly onClose: () => void }) {
+  return <Refusal intent="info" title={`This ${work} already has a Health ID`} action={<Button size="sm" onClick={onClose}>Close</Button>}>
+    It is on the record of {[patient.displayName, healthIdEnding(patient)].filter(Boolean).join(', ')}.</Refusal>
+}
+
+type Attach = { kind: 'idle' } | { kind: 'busy' } | { kind: 'done' } | { kind: 'kept' } | { kind: 'taken'; patient: BillPatient } | { kind: 'error'; message: string }
 
 /**
  * "Give them a Health ID", on a sale that can have one: a closed button until asked, then the registration form, then the
@@ -51,17 +73,20 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
   const key = useRef('')
   const toast = useToast()
   const focus = useFocusAsAnswered()
+  const answerOf = useAnswers()
 
   async function attachTo(hid: string) {
     if (attach.kind === 'busy') return
     setAttach({ kind: 'busy' })
-    const result = await commerce.attachPatient(facilityId, bill.id, hid, key.current)
+    const result = await answerOf(commerce.attachPatient(facilityId, bill.id, hid, key.current))
     if (result.ok) {
       setAttach({ kind: 'done' })
       onAttached(result.data)
       toast.success({ title: 'Sale added to their Health ID', message: `${hid} · Bill ${bill.number}` })
       return
     }
+    const taken = await answerOf(onOneAlready(facilityId, bill.id, result))
+    if (taken) { setAttach({ kind: 'taken', patient: taken.patient }); onAttached(taken); return }
     // The Health ID stands either way; the sale keeps its receipt.
     setAttach(result.notAvailable ? { kind: 'kept' } : { kind: 'error', message: result.error })
   }
@@ -70,6 +95,7 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
   const adding = made !== null && (attach.kind === 'busy' || attach.kind === 'error')
   useLayoutEffect(() => { if (made) onUnfinished?.({ question: adding ? notOnItYet('sale') : '' }) }, [made, adding, onUnfinished])
 
+  const close = () => { setClosed(true); focus(closeTo) }
   if (closed || (!made && !canGiveHealthId(bill, permissions))) return null
   if (!open) return <Button icon={UserPlus} onClick={() => { setOpen(true); focus(`${idBase}-hid-title`) }} aria-controls={`${idBase}-hid`}>Give them a Health ID</Button>
   return <section id={`${idBase}-hid`} aria-labelledby={`${idBase}-hid-title`} className="flex flex-col gap-4 rounded-xl bg-surface p-5 ring-1 ring-line">
@@ -79,11 +105,12 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
       {attach.kind === 'busy' ? <p role="status" className="m-0 text-[14px] text-ink-2">Adding this sale to {made.hid}…</p> : null}
       {attach.kind === 'done' ? <>
         <p role="status" className="m-0 text-[14px] font-medium text-success-ink">This sale is on their Health ID.</p>
-        <Button className="self-start" onClick={() => { setClosed(true); focus(closeTo) }}>Close</Button>
+        <Button className="self-start" onClick={close}>Close</Button>
       </> : null}
       {attach.kind === 'kept' ? <p role="status" className="m-0 text-[14px] text-ink-2">This sale stays on its receipt only.</p> : null}
-      {attach.kind === 'error' ? <Alert intent="error" title="Sale not added to their Health ID"
-        action={<Button size="sm" onClick={() => { focus(`${idBase}-made`); void attachTo(made.hid) }}>Try again</Button>}>{attach.message}</Alert> : null}
+      {attach.kind === 'taken' ? <OnOneAlready work="sale" patient={attach.patient} onClose={close} /> : null}
+      {attach.kind === 'error' ? <Refusal title="Sale not added to their Health ID"
+        action={<Button size="sm" onClick={() => { focus(`${idBase}-made`); void attachTo(made.hid) }}>Try again</Button>}>{attach.message}</Refusal> : null}
     </> : <NewHealthIdForm idBase={idBase} facilityId={facilityId} place="pharmacy" billId={bill.id} subject={`${billName(bill)} · Bill ${bill.number}`} subjectPerson={{ name: bill.displayName }} otcFallback={false} onUnfinished={onUnfinished}
       onMade={next => { setMade(next); focus(`${idBase}-made`); key.current = crypto.randomUUID(); void attachTo(next.hid) }} />}
   </section>

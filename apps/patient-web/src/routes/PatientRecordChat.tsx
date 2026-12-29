@@ -35,13 +35,18 @@ function NoteIcon() {
   return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z" /><path d="M14 3v6h6M8 13h8M8 17h5" /></svg>
 }
 
+const LAB_NOT_CHECKED = 'Your lab results could not be checked just now. This does not mean that you have none. Please ask again later.'
+const DOCUMENTS_NOT_READ = 'Some scanned documents could not be read.'
 /**
- * The service's own notes on what it could not read (patient-evidence.service.ts: "Laboratory service unavailable; ...",
- * "Document extraction unavailable; ..."), in plain words. A note not known here is left out: its text is the service's.
+ * The service's own notes on what it could not read (patient-evidence.types.ts: "The lab service could not be reached, ...",
+ * "Some documents could not be read right now, ..."), and as it wrote them before, in plain words. A note not known here is
+ * left out: its text is the service's.
  */
 const UNAVAILABLE_WORDS: ReadonlyArray<readonly [string, string]> = [
-  ['Laboratory', 'Your lab results could not be checked just now.'],
-  ['Document extraction', 'Some scanned documents could not be read.'],
+  ['The lab service', LAB_NOT_CHECKED],
+  ['Laboratory', LAB_NOT_CHECKED],
+  ['Some documents', DOCUMENTS_NOT_READ],
+  ['Document extraction', DOCUMENTS_NOT_READ],
 ]
 export function coverageWords(unavailable: readonly string[]): string[] {
   const words = unavailable.map(note => UNAVAILABLE_WORDS.find(([start]) => note.startsWith(start))?.[1])

@@ -113,8 +113,6 @@ export function ownSendOffered({ record, actor, facilityId, canWrite, routed, ha
 /** 503 OWN_PHARMACY_SEND_UNAVAILABLE: a database without 0133. */
 export const OWN_SEND_UNAVAILABLE = 'Send to pharmacy isn’t available here yet. Try again later.'
 export const OWN_SEND_FAILED = 'Send to pharmacy could not be completed.'
-/** 409 VISIT_ENTERED_IN_ERROR: the visit was marked entered in error, so nothing more is sent from it (EHR-C8a). */
-export const OWN_SEND_VISIT_IN_ERROR = 'This visit was marked entered in error, so nothing more can be sent from it.'
 /** 404: the prescription was not found to send (CLINICAL_RESOURCE_NOT_FOUND or PRESCRIPTION_NOT_FOUND). */
 export const OWN_SEND_NOT_FOUND = 'This prescription was not found, so it was not sent to the pharmacy.'
 

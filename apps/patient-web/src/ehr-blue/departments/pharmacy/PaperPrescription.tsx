@@ -6,6 +6,7 @@ import { FormActions, FormPage, Step } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, EmptyState, Field, Input } from '../../../kasuwa/ui'
 import { useFocusById } from '../../../staff/focus'
 import { BILLING_WORDS, commerce, type CatalogueItem, type WalkInOrder } from '../commerce/api'
+import { LIMITS } from '../commerce/limits'
 import { naira } from '../commerce/money'
 import { NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { useOrderPhotoUpload } from '../commerce/orderPhoto'
@@ -14,7 +15,7 @@ import { walkInQueueServed } from '../commerce/served'
 import { ItemCover } from './pointOfCare'
 import { drugFormFromCatalogue } from './pocFields'
 import {
-  CataloguePicker, checkOutside, EMPTY_OUTSIDE, normalizeHealthId, normalizePhone, OutsideFields, outsideOrder, Stepper, useAttemptKey,
+  CataloguePicker, checkOutside, EMPTY_OUTSIDE, normalizeHealthId, normalizePhone, outsideBox, OutsideFields, outsideOrder, phoneError, Stepper, useAttemptKey,
   type OutsideDraft, type OutsideErrors, type PickItem,
 } from './walkIn'
 
@@ -59,6 +60,7 @@ function PaperForm({ facilityId, withStock }: { readonly facilityId: string; rea
   const [byHealthId, setByHealthId] = useState(false)
   const [healthId, setHealthId] = useState('')
   const [hidError, setHidError] = useState('')
+  const [phoneProblem, setPhoneProblem] = useState('')
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
   const [off, setOff] = useState(false)
@@ -68,7 +70,7 @@ function PaperForm({ facilityId, withStock }: { readonly facilityId: string; rea
   function add(entry: PickItem) {
     setLinesError('')
     setLines(current => current.some(line => line.item.id === entry.item.id)
-      ? current.map(line => line.item.id === entry.item.id ? { ...line, quantity: Math.min(line.quantity + 1, line.onHand ?? 9999) } : line)
+      ? current.map(line => line.item.id === entry.item.id ? { ...line, quantity: Math.min(line.quantity + 1, line.onHand ?? LIMITS.saleQuantity, LIMITS.saleQuantity) } : line)
       : [...current, { item: entry.item, onHand: entry.stock?.onHand ?? null, quantity: 1, dose: '', frequency: '' }])
   }
   function change(id: string, patch: Partial<Line>) {
@@ -88,8 +90,8 @@ function PaperForm({ facilityId, withStock }: { readonly facilityId: string; rea
     if (QUEUE_OFF || sending || photoUpload.uploading) return
     const errors = checkOutside(outside, true, lagosDay())
     setOutsideErrors(errors)
-    if (errors.prescriberName) return focus('paper-rx-prescriber')
-    if (errors.writtenOn) return focus('paper-rx-written')
+    const box = outsideBox(errors, 'paper-rx')
+    if (box) return focus(box)
     if (lines.length === 0) { setLinesError('Add the drugs on the prescription.'); return focus(SEARCH_ID) }
     const missing: Record<string, 'dose' | 'frequency'> = {}
     for (const line of lines) if (!line.dose.trim() || !line.frequency.trim()) missing[line.item.id] = line.dose.trim() ? 'frequency' : 'dose'
@@ -100,6 +102,8 @@ function PaperForm({ facilityId, withStock }: { readonly facilityId: string; rea
       return focus(`paper-line-${first[0]}-${first[1] === 'dose' ? 'dose' : 'often'}`)
     }
     if (hid && !/^HID-[A-Z0-9]{4,}$/.test(hid)) { setHidError('Type the Health ID on their card, like HID-ADA2345.'); return focus('paper-hid') }
+    const badPhone = byHealthId ? null : phoneError(phone)
+    if (badPhone) { setPhoneProblem(badPhone); return focus('paper-phone') }
     setSending(true); setSendError(''); setOff(false)
     const result = await commerce.pharmacyWalkIn(facilityId, order, keyFor(JSON.stringify([facilityId, order])))
     setSending(false)
@@ -145,11 +149,11 @@ function PaperForm({ facilityId, withStock }: { readonly facilityId: string; rea
       </> : <>
         <div className="grid gap-4 @md:grid-cols-2">
           <Field label="Name" htmlFor="paper-name">
-            <Input id="paper-name" value={name} maxLength={120} autoComplete="off" className="h-11" onChange={event => setName(event.target.value)} />
+            <Input id="paper-name" value={name} maxLength={LIMITS.customer} autoComplete="off" className="h-11" onChange={event => setName(event.target.value)} />
           </Field>
-          <Field label="Phone" htmlFor="paper-phone">
-            <Input id="paper-phone" type="tel" inputMode="tel" value={phone} maxLength={32} autoComplete="off" placeholder="0803 123 4567" className="h-11"
-              onChange={event => setPhone(event.target.value)} />
+          <Field label="Phone" htmlFor="paper-phone" error={phoneProblem || undefined} errorId="paper-phone-error">
+            <Input id="paper-phone" aria-invalid={phoneProblem ? true : undefined} aria-describedby={phoneProblem ? 'paper-phone-error' : undefined} type="tel" inputMode="tel" value={phone} maxLength={32} autoComplete="off" placeholder="0803 123 4567" className="h-11"
+              onChange={event => { setPhone(event.target.value); setPhoneProblem('') }} />
           </Field>
         </div>
         <Button variant="link" className="self-start" onClick={() => { setByHealthId(true); focus('paper-hid') }}>Find by Health ID</Button>

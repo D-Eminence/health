@@ -76,15 +76,20 @@ describe('an answer', () => {
     await screen.findByText('Hello. Ask me about your records.')
     expect(screen.queryByRole('region', { name: /sources used/ })).toBeNull()
   })
-  it('says what could not be read in plain words, never the service\'s own notes', async () => {
-    const coverage = { complete: false, pendingDocuments: 0, recordCount: 3, selectedCount: 1, unavailable: [
-      'Laboratory service unavailable; result coverage is unknown',
-      'Document extraction unavailable; some attachment contents are not included', 'Something else entirely' ] }
+  // The EHR's exact sentences (patient-evidence.types.ts LAB_UNAVAILABLE and DOCUMENTS_UNAVAILABLE), and the ones it sent until 11 November 2026.
+  it.each([
+    ['now', 'The lab service could not be reached, so lab results may be missing from this answer.',
+      'Some documents could not be read right now, so what they say is not included.'],
+    ['before', 'Laboratory service unavailable; result coverage is unknown',
+      'Document extraction unavailable; some attachment contents are not included'],
+  ])('says what could not be read in plain words, never the service\'s own notes: as it sends them %s', async (_when, lab, documents) => {
+    const coverage = { complete: false, pendingDocuments: 0, recordCount: 3, selectedCount: 1, unavailable: [lab, documents, 'Something else entirely'] }
     await ask(apiWith(async () => ({ ...ready, coverage })))
     const note = (await screen.findByText(/could not be read for this answer/)).textContent!
-    expect(note).toContain('Your lab results could not be checked just now.')
-    expect(note).toContain('Some scanned documents could not be read.')
-    for (const words of ['unavailable', 'coverage', 'Something else']) expect(document.body.textContent).not.toContain(words)
+    expect(note).toBe('Some of your records could not be read for this answer, so it may not be complete.'
+      + ' Your lab results could not be checked just now. This does not mean that you have none. Please ask again later.'
+      + ' Some scanned documents could not be read.')
+    for (const words of ['unavailable', 'coverage', 'lab service', 'right now', 'Something else']) expect(document.body.textContent).not.toContain(words)
   })
   it('says plainly that the record is being prepared, and lets the patient ask again', async () => {
     const chat = vi.fn<PatientRecordChatApi['chat']>().mockResolvedValueOnce({ status: 'preparing', answer: 'Preparing.', sources: [] })

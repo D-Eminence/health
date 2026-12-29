@@ -5,7 +5,7 @@ import { Flag, LoadingRows, Value, type FlagLevel } from '../../../kasuwa/parts'
 import { Alert, Badge, Button } from '../../../kasuwa/ui'
 import { staffApi, type LabAbnormalFlag, type LabOrderReleasedResults, type LabResultRevision } from '../../../staff/api'
 import { refusalText } from '../../../staff/fieldProblem'
-import { revisionValue, sameScientistCheck, skipsVersions } from '../../../staff/labRevisions'
+import { BEING_CORRECTED, LAB_CORRECTING, correctionOf, revisionValue, sameScientistCheck, skipsVersions } from '../../../staff/labRevisions'
 import { formatWhen } from '../parts/format'
 import { codeText, MoreDetails } from '../parts/MoreDetails'
 
@@ -109,8 +109,10 @@ export function ReleasedResults({ facilityId, requestId }: { facilityId: string;
                       {/* Each result says whether it is released or entered in error (Clinical.tsx:938). */}
                       {result.status === 'entered_in_error' ? <Badge size="sm" tone="danger" solid>Entered in error</Badge>
                         : <Badge size="sm" tone="success">Released</Badge>}
+                      {correctionOf(result).pending ? <Badge size="sm" tone="warn">{BEING_CORRECTED}</Badge> : null}
                     </div>
                     {result.status === 'entered_in_error' ? <p className="m-0 text-[13px] font-medium text-danger-ink">The latest version was marked entered in error. Don’t use it.</p> : null}
+                    {correctionOf(result).ask ? <Alert intent="warning" size="sm" live={false} title={LAB_CORRECTING[0]}>{LAB_CORRECTING[1]}</Alert> : null}
                     {skipsVersions(result.revisions) ? <p className="m-0 text-[12px] text-ink-3">Versions that were never released are not shown.</p> : null}
                     <Revisions revisions={result.revisions} />
                   </li>

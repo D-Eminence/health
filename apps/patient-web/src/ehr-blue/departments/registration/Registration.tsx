@@ -5,7 +5,8 @@ import {
 } from '../../../staff/api'
 import { useStaff } from '../../../staff/App'
 import { refusedWorkText } from '../../../staff/refusedWork'
-import { afterRefusedDecision } from '../../../staff/registrationFlow'
+import { afterRefusedDecision, isNinTaken, REGISTRATION_UNDECIDED } from '../../../staff/registrationFlow'
+import { closedText } from '../../../staff/CloseRegistration'
 import { focusLost } from '../../../pageFocus'
 import { useDeptAccess } from '../parts/access'
 import { DeptUnavailable } from '../parts/DeptPage'
@@ -28,7 +29,7 @@ import { ninCheckProblem, useNinHold, useStillChecking } from '../../../ninCheck
 import {
   APPROVE_PERMISSION, APPROVED, CAPABILITY_FAILED, CANDIDATE_REFUSED, CASE_CREATED, CASE_CREATED_RELOAD, CASE_ID_REFUSED,
   CASE_LOAD_FAILED, COMPLETED, ENROLL_REFUSED, ENROLLED, enrollErrorText, LINKED, NAME_DATE_REFUSED, NIN_DETAILS_FIELD, NIN_NUMBER_FIELD, NIN_REFUSED,
-  REFRESH_TO_SEE_THEM, REGISTRATION_WORK, REVIEW_REASON_REFUSED, reviewErrorText, safeError, UNAVAILABLE_TITLE, UUID, VERIFY_FAILED, WRITE_PERMISSION,
+  NOT_CREATED, NOT_LINKED, REFRESH_TO_SEE_THEM, REGISTRATION_WORK, REVIEW_REASON_REFUSED, reviewErrorText, safeError, UNAVAILABLE_TITLE, UUID, VERIFY_FAILED, WRITE_PERMISSION,
 } from './registrationText'
 import './registration.css'
 
@@ -114,6 +115,8 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
   // still shows as that person's registration, started on this visit.
   const pendingNames = useRef(new Map<string, string>())
   const reviewKey = useCommandKey()
+  // The registrations whose NIN a patient has already, as a refused decision said: Close is all that is left for them.
+  const [ninTaken, setNinTaken] = useState<ReadonlySet<string>>(() => new Set())
   const enrollmentKey = useCommandKey()
   // Register without a NIN (hid-system 0130): one key per set of details, so an unchanged retry replays its answer.
   const withoutKey = useCommandKey()
@@ -457,11 +460,30 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
       // Someone else may have decided it since it was read, or may match it now (hid-system 0177): it is read again, and
       // shows that. The form that sent the decision goes with the version it was opened on, so nothing is decided before
       // it is looked at.
-      const { found, text } = await afterRefusedDecision(facilityId, registration, action, caught, REFRESH_TO_SEE_THEM)
+      const { found, text } = await afterRefusedDecision(facilityId, registration, action === 'link' ? patientId : null, caught, REFRESH_TO_SEE_THEM)
       if (!live.current) return
       if (found) { remember(found); setFocusRequest({ ifLost: true }) }
+      if (isNinTaken(caught) && REGISTRATION_UNDECIDED.has((found ?? registration).status)) {
+        setNinTaken(previous => new Set([...previous, registration.caseId]))
+        setFocusRequest({ ifLost: true })
+        setError({ text: action === 'link' ? NOT_LINKED : NOT_CREATED, at: action })
+        return
+      }
       setError({ text: text ?? reviewErrorText(caught), at: action })
     } finally { if (live.current) setBusy(false) }
+  }
+
+  /** hid-system #472: closed by an approver (CloseRegistration), or refused, with what the registration says now. */
+  function closed(item: RegistrationCase) {
+    remember(item)
+    setError(null); setMessage(closedText(ninTaken.has(item.caseId)))
+    setFocusRequest({ ifLost: true })
+  }
+  function notClosed(text: string, found: RegistrationCase | null) {
+    if (found) remember(found)
+    setMessage(''); setError({ text, at: 'close' })
+    // Said at the top of the record: their button, further down, can still be there.
+    setFocusRequest({ ifLost: false })
   }
 
   // Registration.tsx 192-213: a pending patient account for the case's Health ID.
@@ -614,6 +636,7 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
         onBack={() => go({ kind: 'list' }, backTo(shown))}
         onNew={() => go({ kind: 'new' })}
         onRefresh={() => { if (!caseLoading && !busy) void loadCase(shown.item.caseId, 'refresh') }}
+        ninTaken={ninTaken.has(shown.item.caseId)} facilityId={facilityId} onClosed={closed} onNotClosed={notClosed}
         onReview={(event, action) => void review(event, action)} onEnroll={event => void enroll(event)} />
     )
   } else {

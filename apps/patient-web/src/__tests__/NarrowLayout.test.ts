@@ -16,6 +16,7 @@ import { parse, valueAt } from './cssRules'
 const here = dirname(fileURLToPath(import.meta.url))
 const portalCss = readFileSync(resolve(here, '../index.css'), 'utf8')
 const staffCss = readFileSync(resolve(here, '../staff/style.css'), 'utf8')
+const departmentsCss = readFileSync(resolve(here, '../ehr-blue/departments/departments.css'), 'utf8')
 const tokensCss = readFileSync(resolve(here, '../../../../packages/ui/src/tokens.css'), 'utf8')
 const PHONE = 320
 const DESKTOP = 1280
@@ -33,6 +34,15 @@ describe('narrow screens', () => {
   it.each([768, DESKTOP])('wraps a trailing note only between words at %ipx, beside the title column', width => {
     // Wrapping anywhere there split one-word notes ("Uncontrolle" / "d") once a long title shared the row.
     expect(valueAt(portalCss, '.patient-list li > p', 'overflow-wrap', width)).toBe('break-word')
+  })
+
+  it('lets an action of a record longer than a phone is wide wrap inside its button', () => {
+    // "No phone or app? Create their account · optional" on a finished registration made the page 382px wide at 360px.
+    const action = '.hid-ehr .hid-ehr-dept-action-stack > .hid-ehr-button'
+    expect(valueAt(departmentsCss, action, 'white-space', PHONE)).toBe('normal')
+    expect(valueAt(departmentsCss, action, 'flex', PHONE)).toBe('0 1 auto')
+    expect(valueAt(departmentsCss, action, 'height', PHONE)).toBe('auto')
+    expect(valueAt(departmentsCss, action, 'min-height', PHONE)).toBe('44px')
   })
 
   it('lets a long contact in an enrollment hint wrap', () => {

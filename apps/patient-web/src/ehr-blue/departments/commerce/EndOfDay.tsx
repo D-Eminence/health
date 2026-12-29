@@ -1,14 +1,18 @@
 import { formatDateTime, lagosDay } from '@hid/ui/display'
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Banknote, BadgeCheck, CreditCard, Globe, Landmark, Store } from 'lucide-react'
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, PageHeader, SectionHeader, StatCard, StatGroup, Textarea, cx, type Icon } from '../../../kasuwa/ui'
 import { ConfirmSheet, FormActions, LoadingRows } from '../../../kasuwa/parts'
 import { useToast } from '../../../kasuwa/toast'
 import { useDeptAccess } from '../parts/access'
-import { commerce, METHOD_LABEL, type DayCloseBy, type ListPage, type PaymentSettings, type RecordedMethod, type Shift, type Till } from './api'
+import { commerce, isLostAnswer, METHOD_LABEL, type CommerceResult, type DayCloseBy, type ListPage, type PaymentSettings, type RecordedMethod, type Shift, type Till } from './api'
+import { useAttemptKey } from './attemptKey'
+import { namesField, NOT_ACCEPTED } from './limits'
 import { naira, parseNaira } from './money'
 import { BILLING_OFF, NOT_SWITCHED_ON, NotSwitchedOn } from './NotSwitchedOn'
 import { useCommerceRead } from './useCommerceRead'
+import { useTabReturn } from './useTabReturn'
+import { useFocusById } from '../../../staff/focus'
 
 const METHOD_ICON: Readonly<Record<RecordedMethod, Icon>> = {
   cash: Banknote, pos: CreditCard, transfer: Landmark, waiver: BadgeCheck, online: Globe,
@@ -24,8 +28,12 @@ export function differenceText(kobo: number): string {
   return kobo > 0 ? `${naira(kobo)} over` : `${naira(-kobo)} short`
 }
 
-/** Money taken in the day, less what was cancelled in it: waivers and HMO cover left out. */
-function takenOf(shift: Shift): number {
+/** What the day says where a transfer is in its figures: the day has no figure of its own for the ones nobody has confirmed. */
+const MAY_WAIT = 'Includes any transfers still waiting for check'
+const hasTransfers = (shift: Shift) => shift.totals.some(total => total.method === 'transfer' && total.count > 0)
+
+/** Money recorded in the day, less what was cancelled in it: waivers and HMO cover left out. */
+function recordedIn(shift: Shift): number {
   return shift.totals.filter(total => total.method !== 'waiver').reduce((sum, total) => sum + total.amountKobo, 0)
 }
 /** Today, the Lagos day. */
@@ -46,11 +54,16 @@ const dayName = (of: DayOf) => of.kind === 'till' ? `${of.till.name}’s day` : 
  * paying; at close, count the cash, see the difference, and close through a confirmation. Payment setup says whose day it
  * is: the whole facility's (one day for everyone), each cashier's (their own, with an overview of all cashiers for those
  * who manage the days), or each till's (pick the till; every till's state is shown to those who manage the days). Nothing
- * here counts money for anyone: the totals are what was recorded on Health ID.
+ * here counts money for anyone: the totals are what was recorded on Health ID, with the transfers nobody has confirmed
+ * among them (the day has no figure for those apart), which the page says.
  *
  * Who sees what follows the backend: opening and closing a day is billing.shift.own; the overview of every day
  * (GET shifts) is billing.shift.manage. Those who manage the days without a day of their own (an administrator) see the
  * overview only.
+ *
+ * The counter goes on selling while the cash is counted, so the day is read again when the tab comes back, before the
+ * count is confirmed and after any refusal. When what is expected in the drawer changed, the page says so with the new
+ * amount and keeps what was typed.
  */
 export function EndOfDay() {
   const { facilityId, permissions } = useDeptAccess()
@@ -59,10 +72,10 @@ export function EndOfDay() {
   const closeBy: DayCloseBy = settings.status === 'ready' ? settings.data.dayCloseBy ?? 'facility' : 'facility'
   const canManage = permissions.includes('billing.shift.manage')
   const ownDay = permissions.includes('billing.shift.own')
-  const description = !ownDay ? 'Every day opened today, and what was taken in it. The staff who work a day count its cash and close it.'
-    : closeBy === 'cashier' ? 'Your day: what you took, by way of paying, and your cash count before you close.'
+  const description = !ownDay ? 'Every day opened today, and what was recorded in it. The staff who work a day count its cash and close it.'
+    : closeBy === 'cashier' ? 'Your day: what you recorded, by way of paying, and your cash count before you close.'
       : closeBy === 'till' ? 'Each till has its own day. Pick a till to open it, or to count its cash and close it.'
-        : 'What was taken today, by way of paying, and the cash count before you close.'
+        : 'What was recorded today, by way of paying, and the cash count before you close.'
 
   return (
     <div className="flex flex-col gap-5">
@@ -79,6 +92,18 @@ export function EndOfDay() {
   )
 }
 
+/** One reading of the day as it now stands, and whether a later one has started since. */
+interface DayRead { readonly result: CommerceResult<Shift | null>; readonly latest: () => boolean }
+interface DayAgain {
+  readonly read: () => Promise<DayRead>
+  readonly show: (now: Shift | null) => boolean
+  /** Set while a day is being opened or closed, so coming back to the tab changes nothing under it. */
+  readonly working: { current: boolean }
+}
+function GoneNote() {
+  return <Alert intent="info" title="This day was closed">Someone else closed it, or it was closed in another window. What was typed here was not saved.</Alert>
+}
+
 /** One day: open it, or see its totals, count the cash and close it. */
 function DayPanel({ of, onChanged }: { readonly of: DayOf; readonly onChanged?: () => void }) {
   const { facilityId } = useDeptAccess()
@@ -86,14 +111,47 @@ function DayPanel({ of, onChanged }: { readonly of: DayOf; readonly onChanged?: 
   const shift = useCommerceRead<Shift | null>(facilityId ? `shift:${facilityId}:${tillId ?? of.kind}` : null,
     signal => commerce.currentShift(facilityId!, tillId ? { tillId } : {}, signal))
   const [closed, setClosed] = useState<Shift | null>(null)
+  /** What was expected in the drawer before the day was read again, when that changed. */
+  const [movedFrom, setMovedFrom] = useState<number | null>(null)
+  /** The day shown here was closed by someone else, or in another window. */
+  const [gone, setGone] = useState(false)
+  const shown = shift.data
+  const working = useRef(false)
+  const round = useRef(0)
+  const readDay = async (): Promise<DayRead> => {
+    const mine = round.current += 1
+    const result = await commerce.currentShift(facilityId!, tillId ? { tillId } : {}).catch((): CommerceResult<Shift | null> =>
+      ({ ok: false, error: 'Couldn’t reach Health ID. Check the connection and try again.' }))
+    return { result, latest: () => round.current === mine }
+  }
+  /** The day was opened or closed here: a reading asked for before that says nothing any more. */
+  const settled = () => { round.current += 1 }
+  /** Puts the day as read again in place, and says what changed. True when it is still the same day on the same amount. */
+  const show = (now: Shift | null): boolean => {
+    const same = shown !== null && now !== null && now.id === shown.id
+    if (shown && !same) { setGone(true); setMovedFrom(null); onChanged?.() }
+    if (same && now.expectedCashKobo !== shown.expectedCashKobo) setMovedFrom(shown.expectedCashKobo)
+    shift.replace(now)
+    return same && now.expectedCashKobo === shown.expectedCashKobo
+  }
+  const again: DayAgain = { read: readDay, show, working }
+  useTabReturn(() => {
+    if (!facilityId || shift.status !== 'ready' || working.current) return
+    void readDay().then(({ result, latest }) => { if (result.ok && latest() && !working.current) show(result.data) })
+  })
   // A day that answers 404: billing is not switched on here.
   return shift.status === 'off' ? <NotSwitchedOn message={BILLING_OFF} />
     : shift.status === 'loading' && shift.data === null ? <LoadingRows rows={3} label="Loading today" />
       : shift.status === 'error' ? <Alert intent="error" title="Couldn’t load today" action={<Button size="sm" onClick={shift.reload}>Try again</Button>}>{shift.error}</Alert>
-        : shift.data ? <OpenDay of={of} shift={shift.data} onClosed={done => { setClosed(done); shift.replace(null); onChanged?.() }} />
+        : shift.data ? <>
+          {gone ? <GoneNote /> : null}
+          <OpenDay key={shift.data.id} of={of} shift={shift.data} again={again} movedFrom={movedFrom} onSeen={() => setMovedFrom(null)}
+            onClosed={done => { settled(); setClosed(done); setGone(false); setMovedFrom(null); shift.replace(null); onChanged?.() }} />
+        </>
           : <>
+            {gone ? <GoneNote /> : null}
             {closed ? <ClosedSummary shift={closed} /> : null}
-            <OpenTheDay of={of} onOpened={opened => { setClosed(null); shift.replace(opened); onChanged?.() }} />
+            <OpenTheDay of={of} again={again} onOpened={opened => { settled(); setClosed(null); setGone(false); shift.replace(opened); onChanged?.() }} />
           </>
 }
 
@@ -114,6 +172,7 @@ function DaysToday({ title, byCashier, round = 0 }: { readonly title: string; re
   const { facilityId } = useDeptAccess()
   const all = useCommerceRead<ListPage<Shift>>(facilityId ? `shifts:${facilityId}:${today()}:${round}` : null,
     signal => commerce.shifts(facilityId!, { date: today() }, signal))
+  useTabReturn(all.reload)
   const what = byCashier ? 'the cashiers' : 'today’s days'
   return <section aria-labelledby="eod-days" className="flex flex-col gap-3">
     <SectionHeader id="eod-days" title={title} count={all.data?.items.length ?? null} />
@@ -138,6 +197,7 @@ function TillDays({ tills, canManage, ownDay }: { readonly tills: readonly Till[
   const [picked, setPicked] = useState<string | null>(tills.length === 1 ? tills[0]!.id : null)
   const open = useCommerceRead<ListPage<Shift>>(canManage && facilityId ? `shifts-open:${facilityId}:${round}` : null,
     signal => commerce.shifts(facilityId!, { status: 'open' }, signal))
+  useTabReturn(open.reload)
   const openBy = new Map((open.data?.items ?? []).filter(day => day.tillId).map(day => [day.tillId!, day]))
   const till = ownDay ? tills.find(entry => entry.id === picked) ?? null : null
   if (tills.length === 0) return <EmptyState icon={Store} title="No tills yet" description="Add the tills in Payment setup, then open a day on one."
@@ -145,7 +205,7 @@ function TillDays({ tills, canManage, ownDay }: { readonly tills: readonly Till[
   const state = (entry: Till) => {
     const day = openBy.get(entry.id)
     return {
-      line: !canManage ? null : day ? <>Opened {clock(day.openedAt)} by {day.openedBy} · <span className="tabular">{naira(takenOf(day))}</span> taken</>
+      line: !canManage ? null : day ? <>Opened {clock(day.openedAt)} by {day.openedBy} · <span className="tabular">{naira(recordedIn(day))}</span> recorded{hasTransfers(day) ? `. ${MAY_WAIT}` : ''}</>
         : open.data ? 'Not open' : open.status === 'off' || open.status === 'error' ? null : 'Checking…',
       badge: canManage && open.data ? <Badge size="sm" tone={day ? 'success' : 'neutral'}>{day ? 'Open' : 'Closed'}</Badge> : null,
     }
@@ -198,7 +258,8 @@ function DayCard({ title, shift }: { readonly title: string; readonly shift: Shi
       <Badge size="sm" tone={closed ? 'neutral' : 'success'}>{closed ? 'Closed' : 'Open'}</Badge>
     </div>
     <dl className="m-0 grid grid-cols-[1fr_auto] gap-y-1 text-sm">
-      <dt className="text-ink-2">Taken</dt><dd className="m-0 text-right text-ink tabular">{naira(takenOf(shift))}</dd>
+      <dt className="text-ink-2">Recorded</dt><dd className="m-0 text-right text-ink tabular">{naira(recordedIn(shift))}</dd>
+      {hasTransfers(shift) ? <dd className="col-span-2 m-0 text-caption text-ink-3">{MAY_WAIT}</dd> : null}
       <dt className="text-ink-2">Difference</dt><dd className="m-0 text-right font-medium text-ink tabular">
         {closed ? differenceText(shift.differenceKobo ?? 0) : 'Not counted yet'}</dd>
     </dl>
@@ -206,27 +267,39 @@ function DayCard({ title, shift }: { readonly title: string; readonly shift: Shi
   </li>
 }
 
-function OpenTheDay({ of, onOpened }: { readonly of: DayOf; readonly onOpened: (shift: Shift) => void }) {
+function OpenTheDay({ of, again, onOpened }: { readonly of: DayOf; readonly again: DayAgain; readonly onOpened: (shift: Shift) => void }) {
   const { facilityId } = useDeptAccess()
   const ids = useId()
   const [text, setText] = useState('')
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
-  const [key] = useState(() => crypto.randomUUID())
+  const [refused, setRefused] = useState(false)
+  const keyFor = useAttemptKey()
   const toast = useToast()
   const opening = text.trim() === '' ? 0 : parseNaira(text)
   const error = opening === null ? 'Type an amount like 20,000 or 0.' : opening > CASH_MAX_KOBO ? CASH_TOO_MUCH : null
+  const errorShown = (tried ? error : null) ?? (refused ? NOT_ACCEPTED : null)
   const title = of.kind === 'till' ? `Open ${of.till.name}` : of.kind === 'cashier' ? 'Open your day' : 'Open the day'
 
   async function open() {
     setTried(true)
-    if (!facilityId || opening === null || error) return
-    setBusy(true); setProblem(null)
-    const result = await commerce.openShift(facilityId, opening, of.kind === 'till' ? { tillId: of.till.id } : {}, key)
+    if (!facilityId || busy || opening === null || error) return
+    setBusy(true); setProblem(null); setRefused(false)
+    again.working.current = true
+    const result = await commerce.openShift(facilityId, opening, of.kind === 'till' ? { tillId: of.till.id } : {}, keyFor(String(opening)))
+    // Already open, or no answer: the day as it now stands says which, and an open one is gone to.
+    const now = !result.ok && (isLostAnswer(result) || (!result.notAvailable && result.code === 'SHIFT_ALREADY_OPEN')) ? (await again.read()).result : null
+    again.working.current = false
     setBusy(false)
+    if (now?.ok && now.data) {
+      toast.success({ title: 'This day is open', message: `Opened ${clock(now.data.openedAt)} by ${now.data.openedBy}` })
+      onOpened(now.data)
+      return
+    }
     if (result.ok) { toast.success({ title: of.kind === 'till' ? `${of.till.name} opened` : 'Day opened', message: `Opening cash ${naira(opening)}` }); onOpened(result.data); return }
     if (result.notAvailable) { setProblem(NOT_SWITCHED_ON); return }
+    if (namesField(result, 'openingCashKobo')) setRefused(true)
     setProblem(result.error)
   }
 
@@ -234,9 +307,9 @@ function OpenTheDay({ of, onOpened }: { readonly of: DayOf; readonly onOpened: (
     <Card className="max-w-xl">
       <CardHeader title={title} description={`Count the cash in ${of.kind === 'till' ? 'this till' : 'the drawer'} before the first payment.`} />
       <form className="flex flex-col gap-4 p-5" onSubmit={event => { event.preventDefault(); void open() }}>
-        <Field label={of.kind === 'till' ? 'Cash in this till now' : 'Cash in the drawer now'} htmlFor={`${ids}-open`} error={tried ? error : null} errorId={`${ids}-open-error`} hint="Float or change kept from yesterday. ₦0.00 if empty.">
+        <Field label={of.kind === 'till' ? 'Cash in this till now' : 'Cash in the drawer now'} htmlFor={`${ids}-open`} error={errorShown} errorId={`${ids}-open-error`} hint="Float or change kept from yesterday. ₦0.00 if empty.">
           <Input id={`${ids}-open`} prefix="₦" inputMode="decimal" autoComplete="off" value={text} placeholder="0.00"
-            onChange={event => setText(event.target.value)} aria-invalid={Boolean(tried && error)} aria-describedby={tried && error ? `${ids}-open-error` : undefined} />
+            onChange={event => { setText(event.target.value); setRefused(false) }} aria-invalid={Boolean(errorShown)} aria-describedby={errorShown ? `${ids}-open-error` : undefined} />
         </Field>
         {problem ? <Alert intent="error" title="Not opened">{problem}</Alert> : null}
         <FormActions sticky={false}><Button type="submit" variant="primary" loading={busy}>{of.kind === 'till' ? `Open ${of.till.name}` : 'Open day'}</Button></FormActions>
@@ -245,7 +318,12 @@ function OpenTheDay({ of, onOpened }: { readonly of: DayOf; readonly onOpened: (
   )
 }
 
-function OpenDay({ of, shift, onClosed }: { readonly of: DayOf; readonly shift: Shift; readonly onClosed: (shift: Shift) => void }) {
+function OpenDay({ of, shift, again, movedFrom, onSeen, onClosed }: {
+  readonly of: DayOf; readonly shift: Shift; readonly again: DayAgain
+  /** What was expected before the day was read again, when that changed, until the count is typed or sent again. */
+  readonly movedFrom: number | null; readonly onSeen: () => void
+  readonly onClosed: (shift: Shift) => void
+}) {
   const { facilityId } = useDeptAccess()
   const ids = useId()
   const [countedText, setCountedText] = useState('')
@@ -253,9 +331,15 @@ function OpenDay({ of, shift, onClosed }: { readonly of: DayOf; readonly shift: 
   const [tried, setTried] = useState(false)
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [checking, setChecking] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
-  const [key] = useState(() => crypto.randomUUID())
+  /** The box the server refused, until it is typed in again. */
+  const [refused, setRefused] = useState<'counted' | 'note' | null>(null)
+  const keyFor = useAttemptKey()
   const toast = useToast()
+  const focus = useFocusById()
+  // A day that changed under the confirmation is counted against the new amount first.
+  useEffect(() => { if (movedFrom !== null) setAsking(false) }, [movedFrom])
   const counted = countedText.trim() === '' ? null : parseNaira(countedText)
   const difference = counted === null ? null : counted - shift.expectedCashKobo
   const error = countedText.trim() === '' ? 'Count the cash in the drawer and type the amount.' : counted === null ? 'Type an amount like 45,500.'
@@ -263,40 +347,77 @@ function OpenDay({ of, shift, onClosed }: { readonly of: DayOf; readonly shift: 
   // A count that differs from what was expected is closed with a note saying why (BILL-1 §6).
   const noteError = difference !== null && difference !== 0 && note.trim() === '' ? 'Say why the cash is over or short.'
     : note.trim().length > 500 ? 'Keep the note to 500 characters.' : null
+  const countedShown = (tried ? error : null) ?? (refused === 'counted' ? NOT_ACCEPTED : null)
+  const noteShown = (tried ? noteError : null) ?? (refused === 'note' ? 'Say why the cash is over or short.' : null)
   const totals = MONEY.map(method => shift.totals.find(total => total.method === method) ?? { method, count: 0, amountKobo: 0 })
     .filter(total => total.method !== 'online' || total.count > 0)
   const waivers = shift.waivers ?? shift.totals.find(total => total.method === 'waiver') ?? { count: 0, amountKobo: 0 }
   const covered = shift.hmoCovered ?? { count: 0, amountKobo: 0 }
-  const taken = takenOf(shift)
+  const recorded = recordedIn(shift)
   // A day left open overnight holds more than today's: its figures are the day's, since it opened.
   const span = shift.overdue ? 'in this day' : 'today'
 
+  /** Reads the day before the count is confirmed: a sale made since it was shown changes what is expected. */
+  async function ask() {
+    setTried(true); setProblem(null)
+    if (checking) return
+    if (error || noteError) { focus(`${ids}-${error ? 'counted' : 'note'}`); return }
+    onSeen()
+    setChecking(true); again.working.current = true
+    const { result } = await again.read()
+    setChecking(false); again.working.current = false
+    if (!result.ok) { setProblem(result.notAvailable ? NOT_SWITCHED_ON : `The day couldn’t be checked just now, so it is not closed. ${result.error}`); return }
+    if (again.show(result.data)) setAsking(true)
+    else focus(`${ids}-counted`)
+  }
+
   async function close() {
-    if (!facilityId || counted === null || error) return
-    setBusy(true); setProblem(null)
-    const result = await commerce.closeShift(facilityId, shift.id, counted, note.trim() || null, shift.version ?? 0, key)
+    if (!facilityId || busy || counted === null || error) return
+    setBusy(true); setProblem(null); setRefused(null)
+    again.working.current = true
+    const why = note.trim() || null
+    const version = shift.version ?? 0
+    const key = keyFor(JSON.stringify([shift.id, counted, why, version]))
+    const send = () => commerce.closeShift(facilityId, shift.id, counted, why, version, key)
+    let result = await send()
+    const now = result.ok || result.notAvailable ? null : (await again.read()).result
+    // The answer was lost and the day is no longer open: the same request with the same key says how it was closed.
+    if (isLostAnswer(result) && now?.ok && now.data?.id !== shift.id) result = await send()
+    again.working.current = false
     setBusy(false); setAsking(false)
-    if (result.ok) { toast.success({ title: 'Day closed', message: difference !== null ? differenceText(difference) : undefined }); onClosed(result.data); return }
+    if (result.ok) {
+      toast.success({ title: 'Day closed', message: differenceText(result.data.differenceKobo ?? difference ?? 0) })
+      onClosed(result.data)
+      return
+    }
     if (result.notAvailable) { setProblem(NOT_SWITCHED_ON); return }
-    setProblem(result.error)
+    const box = namesField(result, 'countedCashKobo') ? 'counted' : namesField(result, 'note') ? 'note' : null
+    setRefused(box)
+    const same = now?.ok ? again.show(now.data) : null
+    if (box) focus(`${ids}-${box}`)
+    // A day that changed says so with its new amount; a day that is gone, that it was closed.
+    if (same === false) return
+    setProblem(same && isLostAnswer(result) ? `The day is still open: nothing was saved. ${result.error}`
+      : same && (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED') ? 'Someone else changed this day. It has been read again: check it, then close it.'
+        : result.error)
   }
 
   return <>
     <p className="m-0 text-sm text-ink-2">{of.kind === 'till' ? `${of.till.name} opened` : 'Opened'} {clock(shift.openedAt)} by {of.kind === 'cashier' ? 'you' : shift.openedBy} with <span className="tabular">{naira(shift.openingCashKobo)}</span> in the drawer.</p>
     {shift.overdue ? <Alert intent="warning" size="sm" title="Left open overnight">This day was opened before today. Count the cash and close it, then open today’s.</Alert> : null}
-    <StatGroup cols={totals.length >= 4 ? 4 : 3} label={`Taken ${span} by way of paying`}>
+    <StatGroup cols={totals.length >= 4 ? 4 : 3} label={`Recorded ${span} by way of paying`}>
       {totals.map(total => (
         <StatCard key={total.method} icon={METHOD_ICON[total.method]} label={METHOD_LABEL[total.method]} value={naira(total.amountKobo)}
-          hint={`${total.count} ${total.count === 1 ? 'payment' : 'payments'}`} />
+          hint={`${total.count} ${total.count === 1 ? 'payment' : 'payments'}${total.method === 'transfer' && total.count > 0 ? '. Includes any still waiting for check' : ''}`} />
       ))}
     </StatGroup>
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">
-      <SummaryLine label={`Recorded ${span}`} value={naira(taken)} />
-      <SummaryLine label="Still unpaid" value={naira(shift.unpaidBills.amountKobo)} hint={`${shift.unpaidBills.count} ${shift.unpaidBills.count === 1 ? 'bill' : 'bills'}`} />
+      <SummaryLine label={`Recorded ${span}`} value={naira(recorded)} hint={hasTransfers(shift) ? MAY_WAIT : undefined} />
+      <SummaryLine label="Still unpaid" value={naira(shift.unpaidBills.amountKobo)} hint={`${shift.unpaidBills.count} ${shift.unpaidBills.count === 1 ? 'bill' : 'bills'}${shift.unpaidBills.count > 0 ? '. A refunded sale counts here until its bill is cancelled.' : ''}`} />
       <SummaryLine label="Bill follows" value={naira(shift.deferredBills.amountKobo)} hint={`${shift.deferredBills.count} ${shift.deferredBills.count === 1 ? 'bill' : 'bills'} (emergency, unknown patient)`} />
     </div>
     <section aria-labelledby={`eod-apart-${shift.id}`} className="flex flex-col gap-2">
-      <h3 id={`eod-apart-${shift.id}`} className="m-0 text-[13px] font-medium text-ink-2">Not money taken, so not in the cash</h3>
+      <h3 id={`eod-apart-${shift.id}`} className="m-0 text-[13px] font-medium text-ink-2">Not payments, so not in the cash</h3>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">
         <SummaryLine label="Waived" value={naira(waivers.amountKobo)} hint={`${waivers.count} ${waivers.count === 1 ? 'waiver' : 'waivers'}`} />
         <SummaryLine label="HMO to pay" value={naira(covered.amountKobo)} hint={`${covered.count} recorded ${span}, owed by the HMO`} />
@@ -305,10 +426,13 @@ function OpenDay({ of, shift, onClosed }: { readonly of: DayOf; readonly shift: 
 
     <Card className="max-w-xl">
       <CardHeader title="Count the cash" description={<>Expected in the drawer: <span className="font-semibold text-ink tabular">{naira(shift.expectedCashKobo)}</span> (opening cash plus cash taken).</>} />
-      <form className="flex flex-col gap-4 p-5" onSubmit={event => { event.preventDefault(); setTried(true); if (!error && !noteError) setAsking(true) }}>
-        <Field label="Cash counted" htmlFor={`${ids}-counted`} error={tried ? error : null} errorId={`${ids}-counted-error`}>
-          <Input id={`${ids}-counted`} prefix="₦" inputMode="decimal" autoComplete="off" value={countedText} onChange={event => setCountedText(event.target.value)}
-            aria-invalid={Boolean(tried && error)} aria-describedby={tried && error ? `${ids}-counted-error` : undefined} />
+      <form className="flex flex-col gap-4 p-5" onSubmit={event => { event.preventDefault(); void ask() }}>
+        {movedFrom !== null ? <Alert intent="warning" size="sm" title="The day changed while you were counting">
+          Expected in the drawer is now <span className="font-semibold text-ink tabular">{naira(shift.expectedCashKobo)}</span>. It was <span className="tabular">{naira(movedFrom)}</span>. Check the cash again before you close.
+        </Alert> : null}
+        <Field label="Cash counted" htmlFor={`${ids}-counted`} error={countedShown} errorId={`${ids}-counted-error`}>
+          <Input id={`${ids}-counted`} prefix="₦" inputMode="decimal" autoComplete="off" value={countedText} onChange={event => { setCountedText(event.target.value); setRefused(null); onSeen() }}
+            aria-invalid={Boolean(countedShown)} aria-describedby={countedShown ? `${ids}-counted-error` : undefined} />
         </Field>
         {difference !== null ? (
           <p aria-live="polite" className="m-0 flex items-baseline justify-between gap-3 rounded-lg bg-subtle px-4 py-3 ring-1 ring-inset ring-line">
@@ -316,13 +440,13 @@ function OpenDay({ of, shift, onClosed }: { readonly of: DayOf; readonly shift: 
             <span className="text-title-3 text-ink tabular">{differenceText(difference)}</span>
           </p>
         ) : null}
-        <Field label="Note" optional={!difference} htmlFor={`${ids}-note`} error={tried ? noteError : null} errorId={`${ids}-note-error`}
+        <Field label="Note" optional={!difference} htmlFor={`${ids}-note`} error={noteShown} errorId={`${ids}-note-error`}
           hint={difference ? 'Needed when the cash is over or short: say why.' : undefined}>
-          <Textarea id={`${ids}-note`} rows={2} maxLength={500} value={note} onChange={event => setNote(event.target.value)}
-            aria-invalid={Boolean(tried && noteError)} aria-describedby={tried && noteError ? `${ids}-note-error` : undefined} />
+          <Textarea id={`${ids}-note`} rows={2} maxLength={500} value={note} onChange={event => { setNote(event.target.value); setRefused(null) }}
+            aria-invalid={Boolean(noteShown)} aria-describedby={noteShown ? `${ids}-note-error` : undefined} />
         </Field>
         {problem ? <Alert intent="error" title="Not closed">{problem}</Alert> : null}
-        <FormActions sticky={false}><Button type="submit" variant="primary">Close day</Button></FormActions>
+        <FormActions sticky={false}><Button type="submit" variant="primary" loading={checking}>Close day</Button></FormActions>
       </form>
     </Card>
 

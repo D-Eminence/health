@@ -3,24 +3,28 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { Link } from 'react-router-dom'
 import { Check, CircleCheck, FileText, PackageCheck, Pencil, Plus, Printer, Search, ShoppingBag, Trash2, UserRound, Wallet, X } from 'lucide-react'
 import { Modal } from '../../../kasuwa/interactive'
-import { FormActions, PageState } from '../../../kasuwa/parts'
+import { ConfirmSheet, FormActions, PageState } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, PageHeader } from '../../../kasuwa/ui'
 import { useFocusById } from '../../../staff/focus'
-import { billName, commerce, type Bill, type CatalogueItem, type ListPage, type PaymentSettings, type ReceiptData, type StockLine as StockRow, type WalkInOrder } from '../commerce/api'
+import { billName, commerce, isLostAnswer, type Bill, type CatalogueItem, type ListPage, type PaymentSettings, type ReceiptData, type StockLine as StockRow, type WalkInOrder } from '../commerce/api'
+import { billCleared, refundedSale, waitingForCheckKobo } from '../commerce/billState'
+import { CancelledNote, RefundedNote } from '../commerce/ConfirmNote'
+import { LIMITS, namesField, NOT_ACCEPTED } from '../commerce/limits'
 import { naira } from '../commerce/money'
 import { NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { useOrderPhotoUpload } from '../commerce/orderPhoto'
 import { Receipt } from '../commerce/Receipt'
 import { BillSummary, TakePayment } from '../commerce/TakePayment'
+import { useNotKnownYet } from '../commerce/unanswered'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
 import { ItemCover, PaymentStep, usePaymentSettings } from './pointOfCare'
 import { Breakable } from './PharmacyQueue'
 import { drugFormFromCatalogue, summaryOf } from './pocFields'
 import { useAskBeforeNext } from './newHealthId'
-import { GiveHealthId, SALE_CHANGED } from './saleAfter'
+import { GiveHealthId, SALE_CHANGED, SALE_MOVED } from './saleAfter'
 import {
-  checkOutside, EMPTY_OUTSIDE, normalizeHealthId, normalizePhone, OutsideFields, outsideOrder, PickCard, Stepper, useAttemptKey,
+  checkOutside, EMPTY_OUTSIDE, normalizeHealthId, normalizePhone, outsideBox, OutsideFields, outsideOrder, phoneError, PickCard, Stepper, useAttemptKey,
   type OutsideDraft, type OutsideErrors, type PickItem,
 } from './walkIn'
 import { printReceipt } from '../../../print/printPaper'
@@ -43,6 +47,9 @@ type Stage = 'basket' | 'pay' | 'handover' | 'done'
 
 const label = (item: Pick<CatalogueItem, 'name' | 'strength'>) => `${item.name}${item.strength ? ` ${item.strength}` : ''}`
 const today = () => lagosDay()
+/** The most of one item a sale takes: what is on the shelf, and never more than the server's limit. */
+const mostOf = (line: Pick<Line, 'onHand'>) => Math.min(line.onHand ?? LIMITS.saleQuantity, LIMITS.saleQuantity)
+const TOO_MANY_LINES = `One sale takes up to ${LIMITS.saleLines} different items. Finish this one, then start another.`
 
 /**
  * Sell, at the counter (POINT_OF_CARE_SPEC §4, the owner's order of 2026-10-31: work first, identity optional). The
@@ -97,6 +104,7 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
   const [customer, setCustomer] = useState<Customer>(NO_CUSTOMER)
   const [customerOpen, setCustomerOpen] = useState<'none' | 'details' | 'hid'>('none')
   const [hidError, setHidError] = useState('')
+  const [detailsError, setDetailsError] = useState<{ box: 'name' | 'phone'; words: string } | null>(null)
   // The doctor's prescription for this sale's prescription-only drugs, asked for as the first one is added.
   const [prescription, setPrescription] = useState<OutsideDraft | null>(null)
   const [asking, setAsking] = useState<{ entry: PickItem | null } | null>(null)
@@ -104,6 +112,8 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
   const [sale, setSale] = useState<Bill | null>(null)
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
+  /** The answer was lost, so the same press again is safe: said only then. */
+  const [sendAgain, setSendAgain] = useState(false)
   const [off, setOff] = useState(false)
   const [paying, setPaying] = useState(false)
   const keyFor = useAttemptKey()
@@ -118,10 +128,11 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
   const payWord = cashier ? 'Send to cashier' : 'Take payment'
 
   function addLine(entry: PickItem) {
+    if (lines.length >= LIMITS.saleLines && !lines.some(line => line.item.id === entry.item.id)) { setSendError(TOO_MANY_LINES); setSendAgain(false); return }
     setSaid('')
     setLines(current => {
       const found = current.find(line => line.item.id === entry.item.id)
-      if (found) return current.map(line => line.item.id === entry.item.id ? { ...line, quantity: Math.min(line.quantity + 1, line.onHand ?? 9999) } : line)
+      if (found) return current.map(line => line.item.id === entry.item.id ? { ...line, quantity: Math.min(line.quantity + 1, mostOf(line)) } : line)
       return [...current, { item: entry.item, onHand: entry.stock?.onHand ?? null, unit: entry.stock?.unit ?? null, quantity: 1, dose: '', frequency: '' }]
     })
     setSaid(`Added ${label(entry.item)}.`)
@@ -175,17 +186,24 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
     if (sending) return
     if (lines.length === 0) { setSaid('Add something first.'); focus(SEARCH_ID); return }
     if (healthId && !HEALTH_ID.test(healthId)) { setCustomerOpen('hid'); setHidError('Type the Health ID on their card, like HID-ADA2345.'); focus('sell-hid'); return }
-    setSending(true); setSendError(''); setOff(false)
+    const badPhone = healthId ? null : phoneError(customer.phone)
+    if (badPhone) { setCustomerOpen('details'); setDetailsError({ box: 'phone', words: badPhone }); focus('sell-phone'); return }
+    setSending(true); setSendError(''); setSendAgain(false); setOff(false)
     const result = await commerce.pharmacyWalkIn(facilityId, order, keyFor(JSON.stringify([facilityId, order])))
     setSending(false)
     if (!result.ok) {
       if (result.notAvailable) { setOff(true); return }
-      setSendError(result.error)
+      // The box the server refused is opened and marked.
+      if (namesField(result, 'patient')) {
+        if (healthId) { setCustomerOpen('hid'); setHidError(NOT_ACCEPTED); focus('sell-hid') }
+        else { setCustomerOpen('details'); setDetailsError({ box: customer.phone.trim() ? 'phone' : 'name', words: NOT_ACCEPTED }); focus(customer.phone.trim() ? 'sell-phone' : 'sell-name') }
+      } else if (namesField(result, 'outside') || result.code === 'PRESCRIPTION_REQUIRED') setAsking({ entry: null })
+      setSendError(result.error); setSendAgain(isLostAnswer(result))
       return
     }
     setSale(result.data.bill)
-    // A counter sale is always paid first (BILL-1 §8): handed over once it is paid.
-    const cleared = result.data.bill.status === 'paid'
+    // A counter sale is always paid first (BILL-1 §8): handed over once it is paid and nothing waits for a check.
+    const cleared = billCleared(result.data.bill)
     setStage(cleared ? 'handover' : 'pay')
     if (!cleared && !cashier) setPaying(true)
     focus(cleared ? 'sell-handover-title' : 'sell-pay-title')
@@ -195,19 +213,21 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
     // The next sale is a new one, even if it is typed exactly like this one: its own Idempotency-Key.
     keyFor.next()
     if (prescription) photoUpload.release(prescription.photo)
-    setLines([]); setCustomer(NO_CUSTOMER); setCustomerOpen('none'); setHidError(''); setPrescription(null); setSale(null)
+    setLines([]); setCustomer(NO_CUSTOMER); setCustomerOpen('none'); setHidError(''); setDetailsError(null); setPrescription(null); setSale(null)
     setStage('basket'); setSendError(''); setOff(false); setQuery(''); setSaid('')
     focus(SEARCH_ID)
   }
 
+  // A check, or a Health ID being made, can take a while: by the time it answers, the next customer's sale may be the one on
+  // screen, which it never replaces.
+  const sameSale = (bill: Bill) => setSale(current => current?.id === bill.id ? bill : current)
   if (sale && stage === 'pay') return <PayStage facilityId={facilityId} sale={sale} settings={settings} permissions={permissions}
-    paying={paying} onPayingChange={setPaying} onSale={setSale} onStartAgain={startAgain}
+    paying={paying} onPayingChange={setPaying} onSale={sameSale} onStartAgain={startAgain}
     onCleared={() => { setStage('handover'); focus('sell-handover-title') }} />
   if (sale && stage === 'handover') return <HandOverStage facilityId={facilityId} sale={sale} lines={lines} permissions={permissions}
-    onSale={setSale} onHandedOver={bill => { setSale(bill); setStage('done'); focus('sell-done-title') }} />
-  // A Health ID can take a while to make: by the time it is on its sale, the next customer's may be the one on screen.
+    onSale={bill => { setSale(bill); if (!billCleared(bill)) { setStage('pay'); focus('sell-pay-title') } }} onHandedOver={bill => { setSale(bill); setStage('done'); focus('sell-done-title') }} />
   if (sale && stage === 'done') return <DoneStage facilityId={facilityId} sale={sale} settings={settings}
-    onSale={bill => setSale(current => current?.id === bill.id ? bill : current)} onNext={startAgain} />
+    onSale={sameSale} onNext={startAgain} />
 
   const primary = (where: 'side' | 'bar') => <Button variant="primary" size="lg" icon={Wallet} block={where === 'side'}
     aria-busy={sending || undefined} aria-disabled={sending || undefined} className={where === 'bar' ? 'min-w-[12rem] flex-1 whitespace-nowrap' : undefined}
@@ -251,15 +271,15 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
               Prescription: <span className="font-medium text-ink">{[prescription.prescriberName, prescription.facilityName, formatDate(prescription.writtenOn)].filter(Boolean).join(' · ')}</span></p>
             <Button variant="ghost" size="sm" icon={Pencil} aria-label="Change the prescription" className="max-sm:size-11 max-sm:px-0" onClick={() => setAsking({ entry: null })} />
           </div> : null}
-          <CustomerPart customer={customer} open={customerOpen} hidError={hidError}
-            onOpen={next => { setCustomerOpen(next); setHidError(''); focus(next === 'hid' ? 'sell-hid' : next === 'details' ? 'sell-name' : 'sell-customer-add') }}
-            onChange={next => { setCustomer(next); setHidError('') }} />
+          <CustomerPart customer={customer} open={customerOpen} hidError={hidError} detailsError={detailsError}
+            onOpen={next => { setCustomerOpen(next); setHidError(''); setDetailsError(null); focus(next === 'hid' ? 'sell-hid' : next === 'details' ? 'sell-name' : 'sell-customer-add') }}
+            onChange={next => { setCustomer(next); setHidError(''); setDetailsError(null) }} />
           <div className="flex items-baseline justify-between gap-3 border-t border-line px-5 py-4">
             <span className="text-[15px] text-ink-2">Total</span>
             <span className="text-[28px] font-semibold leading-none text-ink tabular" aria-live="polite">{naira(total)}</span>
           </div>
           {off || sendError ? <div className="px-5 pb-4">
-            {off ? <NotSwitchedOn message={NOT_SET_UP_UNSAVED} /> : <Alert intent="error" size="sm" title="The sale wasn’t made">{sendError} Try again: it won’t be made twice.</Alert>}
+            {off ? <NotSwitchedOn message={NOT_SET_UP_UNSAVED} /> : <Alert intent="error" size="sm" title="The sale wasn’t made">{sendError}{sendAgain ? ' Try again: it won’t be made twice.' : ''}</Alert>}
           </div> : null}
           <div className="hidden px-5 pb-5 @4xl:block">{primary('side')}</div>
         </Card>
@@ -327,7 +347,7 @@ function BasketLine({ line, onChange, onRemove }: { readonly line: Line; readonl
       <span className="shrink-0 text-[16px] font-semibold text-ink tabular">{naira(line.item.prices.cashKobo * line.quantity)}</span>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <Stepper id={`${id}-qty`} label={name} value={line.quantity} max={line.onHand ?? undefined} onChange={quantity => onChange({ quantity })} />
+      <Stepper id={`${id}-qty`} label={name} value={line.quantity} max={mostOf(line)} onChange={quantity => onChange({ quantity })} />
       <div className="flex items-center gap-1">
         {line.item.prescriptionOnly && !directions ? <Button variant="ghost" size="sm" className="max-sm:h-11" onClick={() => setDirections(true)}>Directions</Button> : null}
         <Button variant="ghost" icon={Trash2} aria-label={`Remove ${name}`} className="!w-11 !px-0 text-ink-3" onClick={onRemove} />
@@ -345,11 +365,14 @@ function BasketLine({ line, onChange, onRemove }: { readonly line: Line; readonl
 }
 
 /** The customer, optional: a name and phone, or their Health ID ("Find by Health ID"), never needed to sell. */
-function CustomerPart({ customer, open, hidError, onOpen, onChange }: {
+function CustomerPart({ customer, open, hidError, detailsError, onOpen, onChange }: {
   readonly customer: Customer; readonly open: 'none' | 'details' | 'hid'; readonly hidError: string
+  readonly detailsError: { readonly box: 'name' | 'phone'; readonly words: string } | null
   readonly onOpen: (next: 'none' | 'details' | 'hid') => void; readonly onChange: (next: Customer) => void
 }) {
   const set = (patch: Partial<Customer>) => onChange({ ...customer, ...patch })
+  const at = (box: 'name' | 'phone') => detailsError?.box === box ? detailsError.words : undefined
+  const marks = (box: 'name' | 'phone') => at(box) ? { 'aria-invalid': true as const, 'aria-describedby': `sell-${box}-error` } : {}
   if (open === 'none') return <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-5 py-2">
     <Button id="sell-customer-add" variant="ghost" icon={UserRound} className="-ml-3" onClick={() => onOpen('details')}>Add customer</Button>
     <Button variant="link" className="min-h-11" onClick={() => onOpen('hid')}>Find by Health ID</Button>
@@ -366,11 +389,11 @@ function CustomerPart({ customer, open, hidError, onOpen, onChange }: {
         onChange={event => set({ healthId: event.target.value, name: '', phone: '' })}
         onBlur={() => { if (customer.healthId.trim()) set({ healthId: normalizeHealthId(customer.healthId) }) }} />
     </Field> : <>
-      <Field label="Name" htmlFor="sell-name">
-        <Input id="sell-name" value={customer.name} maxLength={120} autoComplete="off" className="h-11" onChange={event => set({ name: event.target.value })} />
+      <Field label="Name" htmlFor="sell-name" error={at('name')} errorId="sell-name-error">
+        <Input id="sell-name" {...marks('name')} value={customer.name} maxLength={LIMITS.customer} autoComplete="off" className="h-11" onChange={event => set({ name: event.target.value })} />
       </Field>
-      <Field label="Phone" htmlFor="sell-phone">
-        <Input id="sell-phone" type="tel" inputMode="tel" value={customer.phone} maxLength={32} autoComplete="off" placeholder="0803 123 4567" className="h-11"
+      <Field label="Phone" htmlFor="sell-phone" error={at('phone')} errorId="sell-phone-error">
+        <Input id="sell-phone" {...marks('phone')} type="tel" inputMode="tel" value={customer.phone} maxLength={32} autoComplete="off" placeholder="0803 123 4567" className="h-11"
           onChange={event => set({ phone: event.target.value })} />
       </Field>
       <Button variant="link" className="self-start" onClick={() => { onChange(NO_CUSTOMER); onOpen('hid') }}>Find by Health ID instead</Button>
@@ -402,8 +425,8 @@ function PrescriptionForm({ drug, start, photoUpload, onClose, onSave }: {
     if (photoUpload.uploading) return
     const found = checkOutside(draft, true, today())
     setErrors(found)
-    if (found.prescriberName) return focus('sell-rx-prescriber')
-    if (found.writtenOn) return focus('sell-rx-written')
+    const box = outsideBox(found, 'sell-rx')
+    if (box) return focus(box)
     onSave(draft)
   }
   return <Modal open onClose={() => { if (!photoUpload.uploading) onClose() }} title="Doctor’s prescription"
@@ -419,7 +442,8 @@ function PrescriptionForm({ drug, start, photoUpload, onClose, onSave }: {
 /**
  * Pay: the bill, and the payment step (Take payment, Send to cashier, Bill follows, by the payment setup). However it
  * was paid (this drawer, the payment step's own, or at the cashier and then Check again), the sale as paid is kept: the
- * hand-over sends its version.
+ * hand-over sends its version. What was recorded shows here whenever it is less than the whole. A transfer nobody has confirmed keeps the sale here, and never opens the hand-over; the
+ * next customer can be served meanwhile, as the sale stays in Sales & receipts.
  */
 function PayStage({ facilityId, sale, settings, permissions, paying, onPayingChange, onSale, onCleared, onStartAgain }: {
   readonly facilityId: string; readonly sale: Bill; readonly settings: PaymentSettings | null; readonly permissions: readonly string[]
@@ -427,19 +451,27 @@ function PayStage({ facilityId, sale, settings, permissions, paying, onPayingCha
   readonly onCleared: () => void; readonly onStartAgain: () => void
 }) {
   const paid = useRef<Bill | null>(null)
-  const cleared = (bill: Bill) => bill.status === 'paid'
+  const focus = useFocusById()
+  /** The last payment may have been saved: a new sale is asked about first, as it takes this one off the page. */
+  const notKnown = useNotKnownYet(facilityId, sale.id)
+  const [leaving, setLeaving] = useState(false)
+  const waiting = sale.dueKobo <= 0 && waitingForCheckKobo(sale) > 0
   return <div data-layout="column" className="mx-auto flex w-full max-w-2xl flex-col gap-4">
     <PageHeader title={<span id="sell-pay-title" tabIndex={-1} className="outline-none">Pay</span>} description={`${billName(sale)} · Bill ${sale.number}`} />
     <BillSummary bill={sale} />
-    {settings ? <PaymentStep key={sale.version} facilityId={facilityId} summary={summaryOf(sale)} settings={settings} permissions={permissions}
-      subject={null} verb="hand over" headingId="sell-payment" onCleared={(_summary, bill) => { onSale(bill); onCleared() }} counterSale />
+    {sale.status === 'void' ? <CancelledNote /> : refundedSale(sale) ? <RefundedNote canCancel={permissions.includes('billing.bill.adjust')} /> : settings ? <PaymentStep key={sale.id} facilityId={facilityId} summary={summaryOf(sale)} settings={settings} permissions={permissions}
+      subject={null} verb="hand over" headingId="sell-payment" held={sale} onBill={onSale} onCleared={onCleared} counterSale />
       : <NotSwitchedOn />}
     <FormActions sticky={false} align="start">
-      <Button variant="ghost" onClick={onStartAgain}>Start again</Button>
+      {waiting ? <Button icon={Plus} onClick={onStartAgain}>New sale</Button> : <Button variant="ghost" onClick={() => notKnown ? setLeaving(true) : onStartAgain()}>Start again</Button>}
     </FormActions>
+    {waiting ? <p className="m-0 text-[14px] text-ink-2">You can serve the next customer now. This sale stays in Sales &amp; receipts: hand the items over from there once the transfer is confirmed.</p> : null}
     {/* Opened at once when the counter takes payment: the quickest way through. */}
     <TakePayment open={paying} bill={sale} onPaid={bill => { paid.current = bill; onSale(bill) }}
-      onClose={() => { onPayingChange(false); const bill = paid.current; paid.current = null; if (bill && cleared(bill)) onCleared() }} />
+      onClose={() => { onPayingChange(false); const bill = paid.current; paid.current = null; focus('sell-pay-title', true); if (bill && billCleared(bill)) onCleared() }} />
+    <ConfirmSheet open={leaving} onClose={() => setLeaving(false)} title="Start again?" confirmLabel="Start again" onConfirm={onStartAgain}
+      effect={<>The last payment on Bill {sale.number} may have been saved. Choose Cancel and check it first, so the money isn’t taken twice.</>}
+      undo="This sale stays in Sales & receipts." />
   </div>
 }
 
@@ -463,7 +495,7 @@ function HandOverStage({ facilityId, sale, lines, permissions, onSale, onHandedO
     const result = await commerce.handOverSale(facilityId, sale.id, key, sale.version)
     if (result.ok) { setBusy(false); onHandedOver(result.data.bill); return }
     if (result.notAvailable) { setBusy(false); setOff(true); return }
-    if (result.code !== 'VERSION_CONFLICT' && result.code !== 'PRECONDITION_FAILED') { setBusy(false); setError(result.error); return }
+    if (!SALE_MOVED.has(result.code ?? '')) { setBusy(false); setError(result.error); return }
     setKey(crypto.randomUUID())
     const fresh = await commerce.bill(facilityId, sale.id)
     setBusy(false)
@@ -476,7 +508,7 @@ function HandOverStage({ facilityId, sale, lines, permissions, onSale, onHandedO
       description={`${billName(sale)} · Bill ${sale.number}`} />
     <Card>
       <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
-        {sale.lines.map(billLine => {
+        {sale.lines.filter(billLine => !billLine.cancelled).map(billLine => {
           const line = lines.find(entry => entry.item.id === billLine.catalogueItemId)
           return <li key={billLine.id} className="flex items-center gap-4 px-5 py-4">
             {line ? <ItemCover imageUrl={line.item.imageUrl} form={drugFormFromCatalogue(line.item.form)} /> : null}

@@ -44,6 +44,15 @@ export function statusWords(status: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1).toLowerCase()
 }
 
+/**
+ * When a medicine is for: "3 Mar 2026 to 8 Mar 2026"; where no dates were given, "written 3 Mar 2026"; '' where nothing is
+ * known. A course without an end date stays active, so its date is what shows that it is old.
+ */
+export function courseWords(startsOn: string | null, endsOn: string | null, writtenAt: string | null): string {
+  const [from, to] = [formatDate(startsOn), formatDate(endsOn)]
+  return from && to ? `${from} to ${to}` : from ? `from ${from}` : to ? `until ${to}` : writtenAt ? `written ${formatDate(writtenAt)}` : ''
+}
+
 /** A label from a record key, as the design's detail list prints it: "nextVisit" is "Next Visit". */
 export function keyLabel(key: string): string {
   const spaced = key.replace(/([A-Z])/g, ' $1').trim()

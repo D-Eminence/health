@@ -21,6 +21,14 @@ describe('registration list route (SX-10)', () => {
     expect(() => assertRegisteredBrowserRequest('POST', '/api/v1/identity/registration-cases')).toThrow(BrowserRouteError)
   })
 
+  it('takes an approver’s Close of one (hid-system #472), for the provider portal only', () => {
+    expect(assertRegisteredBrowserRequest('POST', '/api/v1/identity/registration-cases/c0000000-0000-4000-8000-000000000001/close').name)
+      .toBe('identity.registrationClose')
+    expect(findEndpoint('identity.registrationClose')).toMatchObject({ methods: ['POST'], permissions: { POST: ['identity.registration.approve'] } })
+    expect(() => assertEndpointAllowed('staff-web', 'identity.registrationClose')).not.toThrow()
+    expect(() => assertEndpointAllowed('patient-web', 'identity.registrationClose')).toThrow(BoundaryViolationError)
+  })
+
   it('refuses a Health ID or NIN in its address', () => {
     for (const key of ['hid', 'healthId', 'nin']) {
       expect(() => assertRegisteredBrowserRequest('GET', '/api/v1/identity/registration-cases', { view: 'mine', [key]: 'HID-ZDEMAAA2' }))

@@ -40,7 +40,8 @@ const LAB_MONEY = ['Tests & prices', 'Till / End of day', 'Payment setup']
 const PHARMACY_MONEY = ['Products & prices', 'Till / End of day', 'Payment setup']
 // An administrator opens no day of their own (no billing.shift.own), so has no Till.
 const ADMIN_LAB_MONEY = ['Tests & prices', 'Payment setup']
-const ADMIN_PHARMACY_MONEY = ['Products & prices', 'Payment setup']
+// An administrator confirms transfers, so a pharmacy's menu has Payments for them.
+const ADMIN_PHARMACY_MONEY = ['Payments', 'Products & prices', 'Payment setup']
 
 const LAB = 'lab.healthidentitydirectory.com'
 const PHARMACY = 'pharmacy.healthidentitydirectory.com'
@@ -186,9 +187,9 @@ describe('lab and pharmacy staff and administrators keep their menus as they wer
       ...billingAnswers(), 'GET /api/v1/commercial/catalogue-items': many(() => json({ items: [], page: 1, pageSize: 50, more: false })),
     }, [role])
     await waitFor(() => expect(listed()).toEqual(expect.arrayContaining(money)))
-    // Payment setup is the department's own here, under the same name: listed once.
-    for (const name of FINANCE.filter(each => each !== 'Payment setup')) expect(listed(), name).not.toContain(name)
-    expect(count(listed(), 'Payment setup')).toBe(1)
+    // The department's own pages have the same names here (Payment setup, and a pharmacy's Payments): each listed once.
+    for (const name of FINANCE.filter(each => !money.includes(each))) expect(listed(), name).not.toContain(name)
+    for (const name of money) expect(count(listed(), name), name).toBe(1)
   })
 })
 

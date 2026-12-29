@@ -101,7 +101,8 @@ describe('the page entry', () => {
    */
   it('names the other pages’ permissions as the classic Pharmacy reads them, and where they open, so both refusals name the same work', () => {
     const others = pharmacyPages.filter(page => page !== pharmacyPage && page.permission !== undefined)
-    expect([...OTHER_PHARMACY_PAGE_PERMISSIONS].sort()).toEqual(others.map(page => page.permission).sort())
+    // Payments and Sales & receipts are both opened by the reading of bills: each permission is named once.
+    expect([...OTHER_PHARMACY_PAGE_PERMISSIONS].sort()).toEqual([...new Set(others.map(page => page.permission))].sort())
     for (const page of others) expect(page.visible).toBe(pointOfCareShown)
   })
 })
@@ -510,6 +511,15 @@ describe('payment first', () => {
     expect(screen.queryByRole('heading', { name: 'Payment first' })).toBeNull()
     await act(async () => {})
     expect(bill).not.toHaveBeenCalled()
+  })
+
+  it('offers no Dispense while the transfer that paid the bill waits for its check', async () => {
+    working(ALL)
+    const checking = { ...accepted, bill: { billId: 'bill-1', status: 'paid', dueKobo: 0, pendingCheckKobo: 250_000, receiptNumber: 'R-0001' } } as PharmacyWorkItem
+    commerceApi.bill = async () => ({ ok: false, notAvailable: true })
+    renderRecord(checking, ALL, { settings: settings as never })
+    expect(await screen.findByRole('heading', { name: 'Waiting for check' })).toBeTruthy()
+    expect(screen.queryByRole('form', { name: 'Dispense' })).toBeNull()
   })
 
   // The record's payment step, once the list passes the payment setup and pay before is switched on.

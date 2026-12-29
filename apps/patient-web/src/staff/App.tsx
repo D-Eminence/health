@@ -245,7 +245,15 @@ interface StaffContextValue {
    * late answer can neither reopen a patient nor move to their record.
    */
   setActivePatient(patient: ActivePatient | null): boolean
+  period: StaffPeriod
 }
+
+/**
+ * One stretch of work: a new one starts at every sign-in, sign-out, session end and change of facility. What a page keeps
+ * in memory for the person at work (never for the next one) is kept by it. `patient` is the patient open now, also for
+ * an answer that arrives after its page was left; null once the period is over.
+ */
+export interface StaffPeriod { readonly patient: ActivePatient | null }
 
 const StaffContext = createContext<StaffContextValue | null>(null)
 
@@ -337,11 +345,12 @@ export function StaffProvider({ children }: { children: ReactNode }) {
   useEffect(() => () => { setStaffSessionActor(null); setStaffSessionFacilities(null); setStaffSessionReady(false) }, [])
   // Each session, sign-out and facility starts a new period. A patient set by a page
   // from an earlier period is ignored, whenever its answer arrives.
-  const period = useRef(0)
-  const [currentPeriod, setCurrentPeriod] = useState(0)
+  const [currentPeriod, setCurrentPeriod] = useState<{ patient: ActivePatient | null }>(() => ({ patient: null }))
+  const period = useRef(currentPeriod)
   const [activePatient, setActivePatientValue] = useState<ActivePatient | null>(null)
   const startPeriod = useCallback(() => {
-    period.current += 1
+    period.current.patient = null
+    period.current = { patient: null }
     setCurrentPeriod(period.current)
     setActivePatientValue(null)
   }, [])
@@ -349,6 +358,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     const owner = currentPeriod
     return (patient: ActivePatient | null) => {
       if (period.current !== owner || status.current !== 'ready') return false
+      period.current.patient = patient
       setActivePatientValue(patient)
       return true
     }
@@ -879,7 +889,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
   const checkSession = useCallback(() => ask(staffSessionGeneration()), [ask])
   const value = useMemo<StaffContextValue>(() => ({ state, lock, checkSession, noSignal, signOutQuestion, answerSignOut, activePatient, login, verifyMfa,
     sendEnrollmentCode: staffApi.sendEnrollmentCode, startEnrollment: staffApi.startEnrollment, activateEnrollment,
-    completeSignIn, refresh, selectFacility, signOut, signOutOffline, setActivePatient }), [state, lock, checkSession, noSignal, signOutQuestion, answerSignOut, activePatient, refresh, setActivePatient])
+    completeSignIn, refresh, selectFacility, signOut, signOutOffline, setActivePatient, period: currentPeriod }), [state, lock, checkSession, noSignal, signOutQuestion, answerSignOut, activePatient, refresh, setActivePatient, currentPeriod])
   return <StaffContext.Provider value={value}>{children}</StaffContext.Provider>
 }
 

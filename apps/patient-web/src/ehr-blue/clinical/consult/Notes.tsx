@@ -6,7 +6,7 @@ import type { Chart } from '../parts/chart'
 import { ActionList, ConfirmAction, SubHeading } from '../parts/Detail'
 import { formatWhen } from '../parts/format'
 import { KeyValueList } from '../parts/KeyValueList'
-import { ErrorBox, Loading } from '../parts/Notices'
+import { Announced, ErrorBox, Loading } from '../parts/Notices'
 import { RecordForm, type FieldDef, type FormValues, type SubmitOutcome } from '../parts/RecordForm'
 import { Pager } from '../parts/RecordTable'
 import { StatusBadge } from '../parts/StatusBadge'
@@ -33,9 +33,8 @@ export function ListPaging({ list }: { list: RecordList<unknown> }) {
   const pager = pagerProps(list)
   return (
     <>
-      {list.notice ? (
-        list.notice.alert ? <ErrorBox>{list.notice.text}</ErrorBox> : <p className="hid-ehr-clinical-note" role="status">{list.notice.text}</p>
-      ) : null}
+      <Announced>{list.notice && !list.notice.alert ? <p className="hid-ehr-clinical-note">{list.notice.text}</p> : null}</Announced>
+      {list.notice?.alert ? <ErrorBox>{list.notice.text}</ErrorBox> : null}
       {pager ? <Pager {...pager} /> : null}
     </>
   )

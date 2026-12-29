@@ -710,6 +710,11 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   r('identity.registrationApprove','identity','/api/v1/identity/registration-cases/:caseId/approve-new',P,false,one('POST','identity.registration.approve')),
   r('identity.registrationEnroll','identity','/api/v1/identity/registration-cases/:caseId/enroll',P,false,one('POST','identity.registration.approve')),
   r('identity.registrationLink','identity','/api/v1/identity/registration-cases/:caseId/link-existing',P,false,one('POST','identity.registration.approve')),
+  // hid-system #472: 404 from an Identity before it, for every registration.
+  proposed(r('identity.registrationClose','identity','/api/v1/identity/registration-cases/:caseId/close',P,false,one('POST','identity.registration.approve'),
+    'X-Facility-ID, healthcare-operations, Idempotency-Key. Body { expectedVersion, reason (8 to 500), purpose }: an undecided registration with a '
+    + 'NIN, without a patient. 201 the case, status cancelled (shown as Closed); its NIN can be registered again. 404 not at this facility; 409 '
+    + 'REGISTRATION_CASE_ALREADY_DECIDED, REGISTRATION_CASE_HAS_NO_NIN; 412 VERSION_CONFLICT.')),
   // Facility-assisted registration (hid-system main f9dbaf0: #85, migration 0094, ADR-063). A staff
   // session with MFA, X-Facility-ID, CSRF and an Idempotency-Key; 503 ASSISTED_REGISTRATION_DISABLED while off.
   r('identity.assistedVerifications','identity','/api/v1/identity/assisted-verifications',P,false,
@@ -960,6 +965,11 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'recorded it (409 ALLERGY_RECORDED_ELSEWHERE); 409 ALLERGY_ALREADY_ENTERED_IN_ERROR when it already is; 412 '
     + 'VERSION_CONFLICT. On either of the last two the chart reads the list again and says so: on the 409 that the allergy '
     + 'is already marked entered in error, on the 412 that it changed since it was shown.')),
+  r('ehr.duplicateMedicineCheck','ehr','/api/v1/ehr/patients/:patientId/duplicate-medicine-check',P,false,one('POST','ehr.prescription.write'),
+    'Direct care (X-Purpose-Of-Use direct-care). { medicationDisplay, medicationCodeSystem?, medicationCode?, excludePrescriptionId? } '
+    + 'answers 200 { checked, matches, message }: this patient\'s current prescriptions at this facility for the same medicine (ORD-10 '
+    + 'phase 1). A warning, never a block; a prescription\'s create answers the same shape as duplicateMedicines. 403 CONSENT_REQUIRED '
+    + 'when the records may not be read here.'),
   proposed(r('ehr.allergyCheck','ehr','/api/v1/ehr/patients/:patientId/allergy-check',P,false,one('POST','ehr.prescription.write'),
     `${ALLERGIES_0117} { medicationDisplay, medicationCode? } answers { matches, acknowledgementRequired, warningToken } `
     + '(warningToken: 64 lower-case hex, on every answer; kept only when acknowledgementRequired). A prescription create (a '

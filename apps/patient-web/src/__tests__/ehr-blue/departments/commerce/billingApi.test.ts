@@ -115,9 +115,28 @@ describe('a billing request', () => {
       'Another member of staff must do this, not the person who recorded the payment.',
       'Your role here does not include this. Ask a billing officer or administrator.',
       'Someone else changed this. Reload it and try again.', 'Not enough in stock.',
-      // No billing screen marks a field from the server's refusal: no "highlighted fields".
-      'Some details weren’t accepted. Check them and try again.'])
+      // The server does not always name the field: no "highlighted fields".
+      'This wasn’t accepted, and nothing was changed. Check anything you typed here, then try again.'])
     expect(words.join(' ')).not.toMatch(/permission/i)
+  })
+
+  it('tells a service that can’t answer from a lost connection, and a key already used from both', async () => {
+    const { commerce } = await client(problem('BILLING_UNAVAILABLE', 503), problem('INTERNAL_ERROR', 500), problem('IDEMPOTENCY_KEY_REUSED', 409))
+    const words = []
+    for (let index = 0; index < 3; index += 1) {
+      const result = await commerce.recordPayment(FACILITY, BILL, { method: 'cash', amountKobo: 100 })
+      if (!result.ok && !result.notAvailable) words.push(result.error)
+    }
+    const busy = 'Health ID couldn’t do this just now. Wait a minute, then try again.'
+    expect(words).toEqual([busy, busy, 'An earlier try was already saved with other details. Check what was saved before you send it again.'])
+  })
+
+  it('knows which answers leave it open if a write was saved', async () => {
+    const { isLostAnswer } = await import('../../../../ehr-blue/departments/commerce/api')
+    const no = (status?: number) => ({ ok: false as const, error: 'x', ...(status === undefined ? {} : { status }) })
+    expect([no(), no(0), no(408), no(500), no(502), no(503)].map(isLostAnswer)).toEqual([true, true, true, true, true, true])
+    expect([no(400), no(403), no(409), no(412), { ok: false as const, notAvailable: true as const }, { ok: true as const, data: 1 }].map(isLostAnswer))
+      .toEqual([false, false, false, false, false, false])
   })
 })
 
@@ -201,7 +220,7 @@ describe('a waiver or HMO cover for one bill line (item 8)', () => {
       // The server says OVERPAYMENT for the bill's due as well as for the line, so the words name both.
       error: 'That is more than is left on this line or due on the bill. The bill has been read again: check what is left.' })
     // Another field, and a payment without a line: the general words.
-    expect(await commerce.recordPayment(FACILITY, BILL, hmo)).toMatchObject({ ok: false, error: 'Some details weren’t accepted. Check them and try again.', field: 'hmoId' })
+    expect(await commerce.recordPayment(FACILITY, BILL, hmo)).toMatchObject({ ok: false, error: 'This wasn’t accepted, and nothing was changed. Check anything you typed here, then try again.', field: 'hmoId' })
     expect(await commerce.recordPayment(FACILITY, BILL, { method: 'cash', amountKobo: 100 })).toMatchObject({ ok: false, error: 'This was not found at this facility.' })
     expect(await commerce.recordPayment(FACILITY, BILL, { method: 'cash', amountKobo: 100 })).toMatchObject({ ok: false,
       error: 'That is more than is due. Enter the amount due or less.' })

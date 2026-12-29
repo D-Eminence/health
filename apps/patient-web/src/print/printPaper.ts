@@ -184,6 +184,8 @@ export function startPrint(paper: PaperPrint): PrintJob {
   try { tab = window.open('', '_blank') } catch { tab = null }
   if (!tab) return pagePrint(paper, true)
   printTabs.add(tab)
+  // Said at once: the paper may be ready only after a read, and its facility is named once it is (run).
+  showWaiting(tab, paperTitle(null, paper.kind))
   try { tab.opener = null } catch { /* the tab keeps no hold on this page either way */ }
   return pdfPrint(paper, tab)
 }

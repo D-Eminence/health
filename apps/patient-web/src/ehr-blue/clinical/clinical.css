@@ -1171,6 +1171,12 @@
   background: var(--ehr-tint);
   color: var(--ehr-ink);
   line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+/* A line that isn't said now and keeps its space, so that saying it moves nothing below. */
+.hid-ehr .hid-ehr-clinical-orders-unsaid {
+  visibility: hidden;
 }
 
 .hid-ehr .hid-ehr-clinical-orders-notice.hid-ehr-clinical-orders-danger {
@@ -1297,6 +1303,11 @@
 .hid-ehr .hid-ehr-clinical-orders-view > p,
 .hid-ehr .hid-ehr-clinical-orders-result > p {
   margin: 6px 0;
+}
+
+/* A result that the laboratory is correcting says so between its badges and its value. */
+.hid-ehr .hid-ehr-clinical-orders-result > .hid-ehr-clinical-banner {
+  margin: 8px 0;
 }
 
 .hid-ehr .hid-ehr-clinical-orders-row {

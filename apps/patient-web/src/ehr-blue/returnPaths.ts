@@ -12,7 +12,7 @@ export const BLUE_RETURN_PATHS: readonly string[] = [
   '/provider/appointments', '/provider/journey', '/provider/triage', '/provider/inpatient', '/provider/wards',
   '/provider/nursing', '/provider/emergency', '/provider/maternity', '/provider/surgery', '/provider/icu',
   '/provider/dental', '/provider/nursing-tasks', '/provider/radiology', '/provider/pharmacy/sell',
-  '/provider/pharmacy/prescriptions', '/provider/pharmacy/sales', '/provider/pharmacy/stock',
+  '/provider/pharmacy/prescriptions', '/provider/pharmacy/sales', '/provider/pharmacy/payments', '/provider/pharmacy/stock',
   '/provider/pharmacy/products', '/provider/pharmacy/till', '/provider/pharmacy/settings', '/provider/patient-billing',
   '/provider/insurance', '/provider/policies', '/provider/payments', '/provider/price-list', '/provider/end-of-day',
   '/provider/payment-setup', '/provider/referrals', '/provider/ambulance', '/provider/bloodbank',
