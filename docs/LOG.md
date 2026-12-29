@@ -3663,3 +3663,19 @@ Branch `fix/pay-and-send`, on health#455. No backend change. From a look at the 
 - **Start again in Sell**, after a payment with no good answer, reads the bill first. If the payment has landed, the payment drawer shows it with the change. If not, or if the bill can't be read, it asks: the payment may still arrive, and a new sale would take the money twice. Where the bill has changed without it, that payment can't arrive any more: it says so, with what is still due, and asks too. After Cancel the page goes on saying that the payment is not on the bill yet, and Take payment says what its check found. Where no payment was sent, or it was plainly refused, it starts again at once as before.
 - **Send to Lab goes** where this hospital's laboratory holds the request as it is now (`labHoldsThisVersion` in `orders/progress.ts`): it received it after the request last changed. It stays where the request changed since, where the laboratory couldn't be asked, and where a time is missing.
 - **Tests:** `commerce/WaitingForCheck.test.tsx`, `commerce/EndOfDayAgain.test.tsx`, `pharmacy/CounterLateAnswers.test.tsx`, `clinical/consult-orders.test.tsx` and `clinical/order-progress.test.ts`. Fictional data only.
+
+## 2026-12-29: a release can leave the portal pages exactly as they are live (`page_build`)
+
+Branch `fix/held-page-number`. Release tools only: no page and no backend changes. First used for the public website's first-visit chooser (#463).
+
+- **Why.** Every portal page carries the first 12 characters of a commit as its number, so each release changed every portal page, also one that only changes the public website.
+- **`page_build` in `config/production.json`** (optional, the whole 40-character commit): the seven portal sites are built with that commit's number. The public website, the manifest, the candidate and the deployment keep the release's own commit.
+- **The build refuses it** as soon as anything that goes into a portal page differs from that commit: any file outside the public website, the documents, the tools and the edge (and the two logos the portal takes from the website's folder), the rest of `config/production.json`, or the settings the build gives a portal app. That one commit is fetched by its full name; if it can't be fetched, the build refuses.
+- **The proof.** The build job of `production-frontends.yml`, on pull requests and on main, compares every file of the seven portal archives with those of the release that put that commit live. GitHub keeps those for 14 days (for `decbc734` until 11 January 2027). After that a release with `page_build` is refused.
+- **To take it out**, delete the line. Any change to the portal, the shared packages or the dependencies has to do that in the same pull request. A release without it is as before and needs no network for this.
+- **Pins:** the nine backend pins are at what is live since 29 December (hid-system#461, #473 and #482).
+- **Tests:** `scripts/test_production_deployment_held_pages.py` (`production_deployment_held_pages.py`).
+
+## 2026-12-29: the next website release takes `page_build` out again
+
+This release changes portal pages, so the line that held them at `decbc734` for health#465 is gone from `config/production.json`. All sites carry the release's own number again. The guard and the comparison stay for later use.

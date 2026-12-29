@@ -6,6 +6,7 @@ import pathlib
 import subprocess
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from production_deployment_held_pages import check_held_pages
 from staging_release import ROOT, SUPPORT_CHAT_APPS, archive_files, chat_features, digest, tree_digest, validate_config
 
 
@@ -30,8 +31,10 @@ def app_environment(config, environment, app, host, source, inherited):
                 prefix + 'SUPPORT_CHAT_ENABLED': str(config['chat']['supportChatEnabled'] and app in SUPPORT_CHAT_APPS).lower(),
                 prefix + 'PATIENT_CHAT_ENABLED': str(config['chat']['patientChatEnabled'] and app == 'web').lower(),
                 prefix + 'SUPPORT_CONTACT': config['chat']['supportContact'],
-                # Error reports are tagged with the build: the first 12 characters of the source commit.
-                prefix + 'BUILD': source[:12],
+                # Error reports are tagged with the build: the first 12 characters of the source commit. A production
+                # release that leaves the portal pages as they are live names the commit they were built from
+                # (page_build), and they keep its number. The public website always has its own.
+                prefix + 'BUILD': (source if public else config.get('page_build') or source)[:12],
                 'NEXT_TELEMETRY_DISABLED': '1'})
     # Error reporting starts only in a build that carries a DSN; production's config/production.json holds the
     # owner's EU project DSN; staging's is null (off).
@@ -56,6 +59,7 @@ def main(environment='staging'):
     if run(*git, 'status', '--porcelain', '--untracked-files=all'):
         raise RuntimeError('Clean committed frontend source required for release artifacts')
     source = run(*git, 'rev-parse', 'HEAD')
+    check_held_pages(ROOT, config, source, app_environment)
     folder = ROOT / ('build/' + environment)
     folder.mkdir(parents=True, exist_ok=True)
     npm = 'npm.cmd' if os.name == 'nt' else 'npm'
