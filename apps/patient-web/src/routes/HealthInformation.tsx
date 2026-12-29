@@ -95,26 +95,27 @@ function tooLongFor(text: string | undefined): string | null {
 /** One that doesn't fit leaves its box empty: half a list looks like a whole one, and its last word may be cut in two. */
 const imported = (text: string | undefined) => tooLongFor(text) === null ? multiLine(text ?? '').slice(0, HEALTH_TEXT_LIMIT) : ''
 
+const ONLY_WHAT_YOU_WROTE = 'After you save, doctors and nurses see only what you wrote here.'
 /**
  * Each text's name in hid-1.0, and what is said where the old one doesn't fit (Lane D's words): at the box, under the old
  * text, and before a save with its box empty. Only the old allergies reach clinicians before the patient's first save.
  */
 const OLD_TEXTS: Readonly<Record<HealthTextField, {
-  name: keyof ImportedHealthProfile['content']; more: string; again: string; after: string; lists: string; none: string; yes: string
+  name: keyof ImportedHealthProfile['content']; more: string; again: string; after: string; ask: string; yes: string
 }>> = {
   allergies: { name: 'allergies', more: 'kept more about your allergies than fits here',
     again: 'Write every allergy again in this box, in fewer words. Don’t leave one out.',
     after: 'Until you save, doctors and nurses still see the old text. After you save, they see only what you wrote here.',
-    lists: 'Your old Health ID lists allergies.', none: 'Save that you have none?', yes: 'Yes, I have none' },
+    ask: 'Your old Health ID lists allergies. Save that you have none?', yes: 'Yes, I have none' },
   currentMedications: { name: 'current_medications', more: 'kept more about your medicines than fits here',
-    again: 'Write everything again in this box, in fewer words.', after: 'After you save, doctors and nurses see only what you wrote here.',
-    lists: 'Your old Health ID lists medicines.', none: 'Save that you take none?', yes: 'Yes, I take none' },
+    again: 'Write everything again in this box, in fewer words.', after: ONLY_WHAT_YOU_WROTE,
+    ask: 'Your old Health ID lists medicines. Save that you take none?', yes: 'Yes, I take none' },
   chronicConditions: { name: 'chronic_conditions', more: 'kept more about your long-term conditions than fits here',
-    again: 'Write everything again in this box, in fewer words.', after: 'After you save, doctors and nurses see only what you wrote here.',
-    lists: 'Your old Health ID lists long-term conditions.', none: 'Save that you have none?', yes: 'Yes, I have none' },
+    again: 'Write everything again in this box, in fewer words.', after: ONLY_WHAT_YOU_WROTE,
+    ask: 'Your old Health ID lists long-term conditions. Save that you have none?', yes: 'Yes, I have none' },
   medicalNotes: { name: 'medical_notes', more: 'kept more notes for your healthcare providers than fit here',
-    again: 'Write everything again in this box, in fewer words.', after: 'After you save, doctors and nurses see only what you wrote here.',
-    lists: 'Your old Health ID has notes for your healthcare providers.', none: 'Save without any?', yes: 'Yes, save without notes' },
+    again: 'Write everything again in this box, in fewer words.', after: ONLY_WHAT_YOU_WROTE,
+    ask: 'Your old Health ID has notes for your healthcare providers. Save without any?', yes: 'Yes, save without notes' },
 }
 const WRITE_ALLERGIES = 'First write your allergies again and tick the box above.'
 
@@ -228,6 +229,7 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
   const [ticked, setTicked] = useState<string | null>(null)
   // A box left empty where the old answer didn't fit: asked before it is saved as none, one at a time.
   const [asking, setAsking] = useState<{ field: HealthTextField; answered: readonly HealthTextField[] } | null>(null)
+  const askedAt = useRef(0)
   const backTo = useRef<HealthTextField | null>(null)
   useLayoutEffect(() => {
     if (asking || !backTo.current) return
@@ -241,25 +243,27 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
     if (field === tooLong) setTooLong(null)
   }
 
+  // The answer to shorten is marked and takes focus, so the patient knows which. Nothing was sent, so focus moves now, from
+  // the Save button it is on.
+  const tooLongAt = (field: TextKey) => {
+    setError(TOO_LONG); setNotice(null); setTooLong(field)
+    document.getElementById(`health-${field}`)?.focus()
+  }
+
   const save = async (answered: readonly HealthTextField[] = []) => {
     setAsking(null)
     if (!saved || !draft || busy || !changed) return
-    if (old('allergies') !== null && ticked !== old('allergies')) {
-      setError(WRITE_ALLERGIES); setNotice(null); setTooLong(null)
-      document.getElementById(sentText(draft.allergies) === null ? 'health-allergies' : 'health-allergies-every')?.focus()
-      return
-    }
-    const empty = HEALTH_TEXT_FIELDS.find(field => old(field) !== null && sentText(draft[field]) === null && !answered.includes(field))
-    if (empty) { setError(null); setNotice(null); setTooLong(null); setAsking({ field: empty, answered }); return }
+    const pasted = HEALTH_TEXT_FIELDS.find(field => (sentText(draft[field]) ?? '').length > HEALTH_TEXT_LIMIT)
+    if (pasted) { tooLongAt(pasted); return }
+    // Save keeps the focus: the reason stands beside it.
+    if (old('allergies') !== null && ticked !== old('allergies')) { setError(WRITE_ALLERGIES); setNotice(null); setTooLong(null); return }
+    const empty = HEALTH_TEXT_FIELDS.find(field => old(field) !== null && !saysSomething(draft[field]) && !answered.includes(field))
+    if (empty) { setError(null); setNotice(null); setTooLong(null); askedAt.current = performance.now(); setAsking({ field: empty, answered }); return }
     const body = { ...fieldsOf(draft), ...(history ? historyOf(draft) : {}), expectedVersion: saved.rowVersion }
     // Production's edge refuses a body over 8 KB (EDGE_BODY_MAX_BYTES): long texts in a script of several bytes a
     // character can pass it, so such a save is not sent.
     if (jsonBodyBytes(body) > EDGE_BODY_MAX_BYTES) {
-      // The longest answer is marked and takes focus, so the patient knows which to shorten. Nothing was sent, so
-      // focus moves now, from the Save button it is on.
-      const longest = longestText(draft, history !== null)
-      setError(TOO_LONG); setNotice(null); setTooLong(longest)
-      document.getElementById(`health-${longest}`)?.focus()
+      tooLongAt(longestText(draft, history !== null))
       return
     }
     setBusy(true); setError(null); setNotice(null); setTooLong(null)
@@ -285,7 +289,7 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
 
   // An old blood group or genotype that isn't one of the choices is said beside it: the first save would lose it unseen.
   const oldFact = (text: string | undefined, choice: string | null) =>
-    seeded && text && saysSomething(text) && !choice ? `Your old Health ID has “${text.trim()}”. Choose yours if you know it.` : null
+    seeded && text && saysSomething(text) && !choice ? <span className="[overflow-wrap:anywhere]">Your old Health ID has “{text.trim()}”. Choose yours if you know it.</span> : null
   const notAChoice = {
     bloodGroup: oldFact(fromHid1?.content.blood_group, bloodGroupOf(fromHid1?.content.blood_group)),
     genotype: oldFact(fromHid1?.content.genotype, genotypeOf(fromHid1?.content.genotype)),
@@ -294,7 +298,7 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
   // A read that failed is said in the heading too: the card's alert is not seen while it is closed.
   return <ProfileSection id="health-information" title="Health information"
     state={resource.error ? 'Could not load' : pending ? 'Loading…' : when ? `Saved ${when}` : null} busy={resource.loading} headingRef={heading}>
-    <Hint id="health-hint">{seeded ? 'Filled in from your old Health ID account. Check it, then save to keep it.' : 'Healthcare providers you share with see that you wrote this.'}</Hint>
+    <Hint id="health-hint">{seeded ? `Filled in from your old Health ID account${HEALTH_TEXT_FIELDS.some(field => old(field) !== null) ? ', where it fits' : ''}. Check it, then save to keep it.` : 'Healthcare providers you share with see that you wrote this.'}</Hint>
     {resource.error && <LoadProblem what="your health information" error={resource.error} buttonRef={retryFocus.button}
       onRetry={() => retryFocus.retry(resource.reload)} name={<ItemName>loading your health information</ItemName>} />}
     <Saved>{notice}</Saved>
@@ -316,19 +320,19 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
         </Field>
       </div>
       {HEALTH_TEXT_FIELDS.map(field => {
-        const whole = old(field), words = OLD_TEXTS[field]
+        const whole = old(field), words = OLD_TEXTS[field], length = draft[field].length
         return <Field key={field} label={HEALTH_LABELS[field]} htmlFor={`health-${field}`} hintId={`health-${field}-hint`}
-          hint={`${TEXT_HINTS[field]} ${LIMIT_HINT}`}>
+          hint={`${TEXT_HINTS[field]} ${LIMIT_HINT}${length > HEALTH_TEXT_LIMIT ? ` This has ${length.toLocaleString('en-NG')}.` : ''}`}>
           {whole && <p id={`health-${field}-old`} className="m-0 text-[13px] text-ink">Your old Health ID {words.more}. All of it is shown below. <strong>{words.again}</strong></p>}
-          <Textarea id={`health-${field}`} rows={3} maxLength={HEALTH_TEXT_LIMIT} value={draft[field]}
-            onChange={event => set(field, multiLine(event.target.value).slice(0, HEALTH_TEXT_LIMIT))}
+          {/* The old text stands under this box, to copy from: a paste is not cut without a word there, but said to be too long. */}
+          <Textarea id={`health-${field}`} rows={3} maxLength={whole ? undefined : HEALTH_TEXT_LIMIT} value={draft[field]}
+            onChange={event => set(field, whole ? multiLine(event.target.value) : multiLine(event.target.value).slice(0, HEALTH_TEXT_LIMIT))}
             aria-invalid={tooLong === field && error ? true : undefined}
             aria-describedby={describedBy(`health-${field}-hint`, whole && `health-${field}-old`, tooLong === field && error && 'health-error',
               field === 'allergies' && error === WRITE_ALLERGIES && 'health-error')} />
           {whole && <div className="flex flex-col gap-2 rounded-md p-3 text-[13px] text-ink ring-1 ring-line">
-            {/* It scrolls, so the keyboard can reach it. */}
-            <section aria-label={`${HEALTH_LABELS[field]} on your old Health ID`} tabIndex={0}
-              className="max-h-60 overflow-y-auto rounded-sm bg-subtle p-2 break-words whitespace-pre-wrap">{whole}</section>
+            {/* All of it, however long: in a box that scrolls its end would be easy to miss. */}
+            <section aria-label={`${HEALTH_LABELS[field]} on your old Health ID`} className="rounded-sm bg-subtle p-2 break-words whitespace-pre-wrap">{whole}</section>
             <p className="m-0">{words.after}</p>
             {field === 'allergies' && <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm"><input id="health-allergies-every" type="checkbox"
               className="size-5 shrink-0 accent-[var(--color-brand-fill)]" checked={ticked === whole}
@@ -350,10 +354,15 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
       {error && <Problem id="health-error">{error}</Problem>}
       <Button id="health-save" type="submit" variant="primary" className="self-start" loading={busy} disabled={busy || !changed}>{busy ? 'Saving…' : 'Save health information'}</Button>
     </form>}
-    {asking && <Modal open size="sm" onClose={() => goBack(asking.field)} title={OLD_TEXTS[asking.field].lists}
+    {/* Not after a save made somewhere else meanwhile: the old answers no longer count then. Each question is its own dialog, so that it is read out. */}
+    {asking && old(asking.field) !== null && <Modal key={asking.field} open size="sm" onClose={() => goBack(asking.field)} title={OLD_TEXTS[asking.field].ask}
       footer={<><Button onClick={() => goBack(asking.field)}>Go back</Button>
-        <Button variant="primary" onClick={() => void save([...asking.answered, asking.field])}>{OLD_TEXTS[asking.field].yes}</Button></>}>
-      <p className="m-0 text-body text-ink">{OLD_TEXTS[asking.field].none}</p>
+        <Button variant="primary" onClick={event => {
+          // The second click of a double one on Save, or a tap too soon to have read the question, is no answer to it.
+          if (event.detail > 1 || (event.detail > 0 && performance.now() - askedAt.current < 700)) return
+          void save([...asking.answered, asking.field])
+        }}>{OLD_TEXTS[asking.field].yes}</Button></>}>
+      <p className="m-0 text-body text-ink">{ONLY_WHAT_YOU_WROTE}</p>
     </Modal>}
     {children}
   </ProfileSection>

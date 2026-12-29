@@ -113,14 +113,16 @@ export interface ImportedHealthProfile {
   updatedAt: string | null
 }
 
+/** A list or object with nothing in it says nothing; any other form (none is expected) is shown as it is written, as EHR gives it to clinicians. */
+const asWritten = (value: unknown): string => typeof value === 'string' ? value.trim()
+  : value == null || (typeof value === 'object' && Object.keys(value).length === 0) ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value)
+
 /**
- * A field kept only when it holds text, or a list of texts, which are joined. hid-1.0 gave every patient a blood group of 'Unknown' until they chose one
+ * A field's text; a list's items are joined. Null where it holds nothing. hid-1.0 gave every patient a blood group of 'Unknown' until they chose one
  * (20260407130000_secure_backend_foundation.sql), which says nothing about them and is not shown.
  */
 function healthText(field: ImportedHealthField, value: unknown): string | null {
-  const kept = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map(item => item.trim()).join(', ') : value
-  if (typeof kept !== 'string') return null
-  const text = kept.trim()
+  const text = Array.isArray(value) ? value.map(asWritten).filter(Boolean).join(', ') : asWritten(value)
   if (!text || (field === 'blood_group' && /^unknown$/i.test(text))) return null
   return text
 }

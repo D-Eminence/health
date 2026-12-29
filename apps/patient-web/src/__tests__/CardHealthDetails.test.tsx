@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import type { PatientProfile } from '../api'
 import type { HealthProfile } from '../profileParity'
 import { createPatientResourceCache, PatientResourcesContext } from '../resourceCache'
 import { createTestSessionValue, SessionContext } from '../session'
 import { Overview } from '../routes/Overview'
+import { HealthInformationCard } from '../routes/HealthInformation'
 import { ProfilePage } from '../routes/Portal'
 import { CardPreview } from '../routes/SharedCard'
 import { json, openSection, patientApi, press, problem, profile, renderPortal, type Handler, type Sent } from './portalHarness'
@@ -289,15 +291,16 @@ describe('the health form, until the first save', () => {
     })
 
     it.each([
-      ['only a blood group is chosen', 'health-allergies', (shown: ReturnType<typeof within>) => { fireEvent.change(shown.getByLabelText('Blood group'), { target: { value: 'O+' } }) }],
-      ['the allergies are written and not ticked', 'health-allergies-every', (shown: ReturnType<typeof within>) => write(shown, 'Allergies', 'Penicillin')],
-    ])('saves nothing where %s, and says why at the button', async (_what, focused, change) => {
+      ['only a blood group is chosen', (shown: ReturnType<typeof within>) => { fireEvent.change(shown.getByLabelText('Blood group'), { target: { value: 'O+' } }) }],
+      ['the allergies are written and not ticked', (shown: ReturnType<typeof within>) => write(shown, 'Allergies', 'Penicillin')],
+    ])('saves nothing where %s, and says why at the button', async (_what, change) => {
       const { shown, saves, save } = await opened({ allergies: whole, blood_group: 'A+' })
       change(shown)
       await save()
       expect(saves).toEqual([])
-      expect(document.activeElement!.id).toBe(focused)
-      expect(document.activeElement!.getAttribute('aria-describedby')!.split(' ')).toContain(shown.getByText(FIRST).closest('[id]')!.id)
+      // The reason stands at the button, which keeps the focus: nothing moves away from under the patient.
+      expect(document.activeElement).toBe(shown.getByRole('button', { name: 'Save health information' }))
+      for (const at of [tick(shown), shown.getByLabelText('Allergies')]) expect(at.getAttribute('aria-describedby')!.split(' ')).toContain(shown.getByText(FIRST).closest('[id]')!.id)
       fireEvent.click(tick(shown))
       expect(shown.queryByText(FIRST)).toBeNull()
     })
@@ -316,8 +319,8 @@ describe('the health form, until the first save', () => {
       const { shown, saves, save } = await opened({ allergies: whole })
       fireEvent.click(tick(shown))
       await save()
-      const asked = within(await screen.findByRole('dialog', { name: 'Your old Health ID lists allergies.' }))
-      expect(asked.getByText('Save that you have none?')).toBeTruthy()
+      const asked = within(await screen.findByRole('dialog', { name: 'Your old Health ID lists allergies. Save that you have none?' }))
+      expect(asked.getByText('After you save, doctors and nurses see only what you wrote here.')).toBeTruthy()
       expect(saves).toEqual([])
       await press(asked.getByRole('button', { name: 'Go back' }))
       expect(screen.queryByRole('dialog')).toBeNull()
@@ -326,6 +329,77 @@ describe('the health form, until the first save', () => {
       await save()
       await press(await screen.findByRole('button', { name: 'Yes, I have none' }))
       await waitFor(() => expect(saves).toEqual([sent({})]))
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    it.each([' \n ', '-', '.', '?', '\u200b', 'None'])('asks also where the box holds only %j', async nothing => {
+      const { shown, saves, save } = await opened({ allergies: whole })
+      write(shown, 'Allergies', nothing)
+      fireEvent.click(tick(shown))
+      await save()
+      expect(await screen.findByRole('dialog', { name: 'Your old Health ID lists allergies. Save that you have none?' })).toBeTruthy()
+      expect(saves).toEqual([])
+      await act(async () => { fireEvent.keyDown(document, { key: 'Escape' }) })
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(saves).toEqual([])
+      expect(document.activeElement).toBe(shown.getByLabelText('Allergies'))
+    })
+
+    it('doesn’t take the second click of a double one on Save, or one too soon to have read it, for the answer', async () => {
+      const long = 'w'.repeat(1001)
+      const { saves, save } = await opened({ allergies: 'Latex', current_medications: long, chronic_conditions: long })
+      const now = vi.spyOn(performance, 'now').mockReturnValue(10_000)
+      try {
+        await save()
+        const click = (at: number, detail: number) => { now.mockReturnValue(at); fireEvent.click(screen.getByRole('button', { name: /^Yes, I (take|have) none$/ }), { detail }) }
+        click(10_250, 2); click(10_300, 1); click(11_500, 2)
+        const medicines = { name: 'Your old Health ID lists medicines. Save that you take none?' }
+        expect(screen.getByRole('dialog', medicines)).toBeTruthy()
+        click(12_000, 1)
+        // Two quick taps: the second is not the answer to the next question, which opens in the same place.
+        expect(screen.queryByRole('dialog', medicines)).toBeNull()
+        click(12_200, 1)
+        expect(screen.getByRole('dialog', { name: 'Your old Health ID lists long-term conditions. Save that you have none?' })).toBeTruthy()
+        expect(saves).toEqual([])
+        click(13_000, 1)
+        await waitFor(() => expect(saves).toEqual([sent({ allergies: 'Latex' })]))
+      } finally { now.mockRestore() }
+    })
+
+    it.each([['Allergies', 'allergies'], ['Current medications', 'current_medications']])('holds all that is pasted in %s, and saves nothing until it is short enough', async (label, field) => {
+      const { shown, saves, save } = await opened({ [field]: whole })
+      const box = shown.getByLabelText<HTMLTextAreaElement>(label)
+      // The browser would cut a paste there without a word.
+      expect(box.hasAttribute('maxlength')).toBe(false)
+      write(shown, label, whole)
+      expect(box.value).toBe(whole)
+      if (field === 'allergies') fireEvent.click(tick(shown))
+      expect(shown.getByText(new RegExp(`This has ${whole.length.toLocaleString('en-NG')}\\.$`)).id).toBe(`${box.id}-hint`)
+      await save()
+      expect(saves).toEqual([])
+      expect(shown.getByText('This is too long to save. Shorten the longer answers, then save again.')).toBeTruthy()
+      expect(box.getAttribute('aria-invalid')).toBe('true')
+      expect(document.activeElement).toBe(box)
+      write(shown, label, 'Penicillin, peanuts, latex')
+      await save()
+      await waitFor(() => expect(saves).toHaveLength(1))
+    })
+
+    it('takes a tick only for the old text it was given for', async () => {
+      const resource = { data: never, error: null, loading: false, reload: async () => undefined, replace: () => undefined }
+      const first = { content: { allergies: whole }, updatedAt: null }, second = { content: { allergies: `${whole}, bees` }, updatedAt: null }
+      function ReadAgain() {
+        const [old, setOld] = useState(first)
+        return <><button type="button" onClick={() => setOld(second)}>Read again</button><HealthInformationCard resource={resource} fromHid1={old} /></>
+      }
+      await renderPortal(<ReadAgain />, gateway({ health: never, old: null }), {}, { parityB3: true })
+      // Outside the profile page the section is open.
+      const shown = within(document.body)
+      fireEvent.click(tick(shown))
+      expect(tick(shown).checked).toBe(true)
+      await press(screen.getByRole('button', { name: 'Read again' }))
+      expect(shown.getByRole('region', { name: 'Allergies on your old Health ID' }).textContent).toBe(`${whole}, bees`)
+      expect(tick(shown).checked).toBe(false)
     })
 
     it('needs no tick for the other answers, and asks about each one left empty', async () => {
@@ -337,9 +411,9 @@ describe('the health form, until the first save', () => {
       expect(shown.queryByText(/still see the old text/)).toBeNull()
       write(shown, 'Current medications', 'Metformin')
       await save()
-      await press(within(await screen.findByRole('dialog', { name: 'Your old Health ID lists long-term conditions.' })).getByRole('button', { name: 'Yes, I have none' }))
+      await press(within(await screen.findByRole('dialog', { name: 'Your old Health ID lists long-term conditions. Save that you have none?' })).getByRole('button', { name: 'Yes, I have none' }))
       expect(saves).toEqual([])
-      await press(within(await screen.findByRole('dialog', { name: 'Your old Health ID has notes for your healthcare providers.' })).getByRole('button', { name: 'Yes, save without notes' }))
+      await press(within(await screen.findByRole('dialog', { name: 'Your old Health ID has notes for your healthcare providers. Save without any?' })).getByRole('button', { name: 'Yes, save without notes' }))
       await waitFor(() => expect(saves).toEqual([sent({ allergies: 'Latex', currentMedications: 'Metformin' })]))
     })
   })
@@ -349,7 +423,7 @@ describe('the health form, until the first save', () => {
     const shown = await form()
     const blood = await shown.findByLabelText<HTMLSelectElement>('Blood group')
     expect(blood.value).toBe('')
-    expect(blood.getAttribute('aria-describedby')).toBe(shown.getByText('Your old Health ID has “O, Rhesus not known”. Choose yours if you know it.').id)
+    expect(blood.getAttribute('aria-describedby')).toBe(shown.getByText('Your old Health ID has “O, Rhesus not known”. Choose yours if you know it.').closest('[id]')!.id)
     expect(shown.getByLabelText('Genotype').hasAttribute('aria-describedby')).toBe(false)
   })
 

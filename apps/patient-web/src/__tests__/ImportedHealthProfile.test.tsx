@@ -71,14 +71,20 @@ describe('your hid-1.0 health details, on the profile', () => {
 })
 
 describe('reading the hid-1.0 health details', () => {
-  it('keeps only fields with text, trimmed, and leaves out hid-1.0\'s default "Unknown" blood group', () => {
-    expect(parseImportedHealthProfile({ content: { blood_group: 'Unknown', genotype: ' AA ', allergies: 7, extra: 'x' }, updatedAt: '2025-01-01' }))
+  it('keeps only fields that say something, trimmed, and leaves out hid-1.0\'s default "Unknown" blood group', () => {
+    expect(parseImportedHealthProfile({ content: { blood_group: 'Unknown', genotype: ' AA ', allergies: '  ', extra: 'x' }, updatedAt: '2025-01-01' }))
       .toEqual({ content: { genotype: 'AA' }, updatedAt: '2025-01-01' })
   })
 
   it('joins a field kept as a list of texts', () => {
     expect(parseImportedHealthProfile({ content: { allergies: [' Penicillin', 'Latex ', '', null], chronic_conditions: [], medical_notes: [''] } }))
       .toEqual({ content: { allergies: 'Penicillin, Latex' }, updatedAt: null })
+  })
+
+  it('shows any other form as it is written, as clinicians see it, so that nothing is dropped', () => {
+    expect(parseImportedHealthProfile({ content: { allergies: ['Dust', { name: 'Penicillin' }, 7], genotype: 5, medical_notes: { note: 'Asthma' }, chronic_conditions: null } }))
+      .toEqual({ content: { allergies: 'Dust, {"name":"Penicillin"}, 7', genotype: '5', medical_notes: '{"note":"Asthma"}' }, updatedAt: null })
+    expect(parseImportedHealthProfile({ content: { allergies: {}, current_medications: [[]] } })).toBeNull()
   })
 
   it('is null when there is nothing to show, or the answer cannot be read', () => {
