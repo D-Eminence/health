@@ -5,9 +5,9 @@ import type * as ProductHostname from '../../../../productHostname'
 import { HidApiError } from '@hid/http'
 const host = vi.hoisted(() => ({ site: 'outreach' as 'outreach' | 'ehr' }))
 vi.mock('../../../../productHostname', async importOriginal => ({ ...await importOriginal<typeof ProductHostname>(), offlineShellSite: () => host.site, offlineShellHere: () => true }))
-const shell = vi.hoisted(() => ({ full: false, again: false as boolean | Promise<boolean>, told: [] as (boolean | undefined)[] }))
+const shell = vi.hoisted(() => ({ full: false, again: false as boolean | Promise<boolean>, told: [] as (boolean | undefined)[], repeats: [] as boolean[] }))
 vi.mock('../../../../outreachShell', () => ({ phoneFull: async () => shell.full, startOutreachShell: async () => false,
-  keepOpenedApp: async (nothingWaits?: boolean) => { shell.told.push(nothingWaits); return nothingWaits !== undefined && shell.again }, somethingWaits: async () => { shell.told.push(false) } }))
+  keepOpenedApp: async (nothingWaits?: boolean, again = false) => { shell.told.push(nothingWaits); shell.repeats.push(again); return nothingWaits !== undefined && shell.again }, somethingWaits: async () => { shell.told.push(false) } }))
 const api = vi.hoisted(() => ({
   session: vi.fn(), outreachCampaigns: vi.fn(), outreachCampaignMembers: vi.fn(), outreachCases: vi.fn(), outreachCasesPage: vi.fn(), outreachScreening: vi.fn(), createOutreachCase: vi.fn(),
   outreachCampaignGovernance: vi.fn(), outreachCampaignStaff: vi.fn(), outreachInvitations: vi.fn(), saveOutreachScreening: vi.fn(), outreachSensitiveTests: vi.fn(), saveOutreachSensitiveTests: vi.fn(),
@@ -529,6 +529,7 @@ describe('what the worker is told of what waits: it keeps another release only w
     it('is said again half a minute later for as long as it is to be, though nothing is sent in between', async () => {
       shell.again = true
       await opened()
+      shell.repeats.length = 0
       await wait(29_000)
       expect(shell.told).toEqual([])
       await wait(2_000)
@@ -538,6 +539,8 @@ describe('what the worker is told of what waits: it keeps another release only w
       expect(shell.told).toEqual([false, false])
       await wait(120_000)
       expect(shell.told).toEqual([false, false])
+      // As one said again: the worker isn't told anew what hasn't changed.
+      expect(shell.repeats).toEqual([true, true])
     })
 
     it('where that is known only later, as a new worker takes the page over long after: again half a minute after that, and not by what has been left since', async () => {

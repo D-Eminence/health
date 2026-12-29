@@ -94,13 +94,15 @@ async function askToFill(): Promise<boolean> {
 /**
  * The same, once the Outreach page and its "No signal" page have loaded: only then may this release take the place of the one
  * kept. `nothingWaits`: said once this page is sending nothing (useWhatWaitsTold), and again half a minute later when it
- * answers so (askToFill): also where nothing does, as a phone with no room for a release may have it for these files.
+ * answers so (askToFill): also where nothing does, as a phone with no room for a release may have it for these files. `again`:
+ * said by that alone, with nothing sent since.
  */
-export async function keepOpenedApp(nothingWaits?: boolean): Promise<boolean> {
+export async function keepOpenedApp(nothingWaits?: boolean, again = false): Promise<boolean> {
   opened = true
   // That something waits is said once, until nothing does: a worker that finds this phone unable to open with no signal asks
-  // for room then, only once.
-  const said = nothingWaits === false && clear === false
+  // for room then, only once. Said again by itself, that nothing does isn't either: the release may still be on its way, and
+  // one that the browser has started again since would ask for room anew.
+  const said = nothingWaits === clear && (again || nothingWaits === false)
   clear = nothingWaits ?? clear
   if (!said) await keepLoadedAssets()
   return nothingWaits !== undefined && askToFill()

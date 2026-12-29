@@ -1757,8 +1757,8 @@ describe('what a page loaded before this worker took over, while something waits
         /** This page is sending nothing: it says so, and again as it is asked to (phoneRoom.tsx useWhatWaitsTold). */
         quiet: (nothing = false) => {
           clearTimeout(timer)
-          const say = () => { void shell.keepOpenedApp(nothing).then(again => { if (again) timer = setTimeout(say, 30_000) }) }
-          timer = setTimeout(say, 2_000)
+          const say = (again = false) => { void shell.keepOpenedApp(nothing, again).then(more => { if (more) timer = setTimeout(() => say(true), 30_000) }) }
+          timer = setTimeout(() => say(), 2_000)
         },
         /** Something is sent, and answered so many seconds later. */
         sends: (seconds: number) => {
@@ -1779,6 +1779,27 @@ describe('what a page loaded before this worker took over, while something waits
       }
     }
     afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+    it('nothing waits, there is room, and signal so slow that the release takes 70 seconds: each file is asked of the site once', async () => {
+      const at = await both()
+      let over: () => void = () => undefined
+      at.site.hold = new Promise(resolve => { over = resolve })
+      at.quiet(true)
+      await at.pass(70)
+      over()
+      at.site.hold = null
+      await at.pass(60)
+      expect(LOADED.map(path => at.site.sent.filter(sent => sent === path).length)).toEqual(LOADED.map(() => 1))
+    })
+
+    it.each([['3 MB', 3, true], ['5 MB, and the files don\'t come', 5, false]])('nothing waits, %s free, and the browser stops the worker every half minute: room for a release is asked for once', async (_free, left, files) => {
+      const at = await both({ left: left * MB })
+      at.site.files = files
+      at.quiet(true)
+      for (let i = 0; i < 12; i += 1) { await at.pass(30); at.restarted() }
+      // The second is for the files alone, which a phone with that much room has.
+      expect(at.cache.asked.filter(path => path === ROOM)).toHaveLength(2)
+    })
 
     it('something is sent as files are fetched, and answered only after 12 seconds: nothing beside it, then the rest', async () => {
       const at = await both()

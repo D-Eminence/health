@@ -236,7 +236,7 @@ describe('"Saved on this device" on the hospital EHR\'s site', () => {
       await wait(1_900)
       expect(told()).toEqual([])
       await wait(200)
-      expect(told()).toEqual([[false]])
+      expect(told()).toEqual([[false, false]])
     } finally {
       vi.useRealTimers()
     }

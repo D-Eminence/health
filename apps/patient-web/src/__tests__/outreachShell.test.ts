@@ -91,6 +91,28 @@ describe('starting the offline app shell', () => {
       { type: 'hid-outreach-keep', assets: files, opened: true, clear: true }, { type: 'hid-outreach-keep', assets: files, opened: true, clear: true }])
   })
 
+  it('asked again for the files, says what waits only where that has changed', async () => {
+    stubWorker()
+    vi.resetModules()
+    const shell = await import('../outreachShell')
+    await shell.startOutreachShell(true)
+    await shell.keepOpenedApp()
+    const kept = () => posted.splice(0).filter(said => (said as { type: string }).type === 'hid-outreach-keep').map(said => (said as { clear?: boolean }).clear)
+    kept()
+    await shell.keepOpenedApp(true)
+    expect(kept()).toEqual([true])
+    for (let i = 0; i < 3; i += 1) await shell.keepOpenedApp(true, true)
+    expect(kept()).toEqual([])
+    await shell.keepOpenedApp(false, true)
+    await shell.keepOpenedApp(false, true)
+    expect(kept()).toEqual([false])
+    await shell.keepOpenedApp(true, true)
+    expect(kept()).toEqual([true])
+    // Quiet again after something was sent: said anew.
+    await shell.keepOpenedApp(true)
+    expect(kept()).toEqual([true])
+  })
+
   it('a new worker on its way hears it, never the one before it', async () => {
     const { container, active } = stubWorker()
     vi.resetModules()

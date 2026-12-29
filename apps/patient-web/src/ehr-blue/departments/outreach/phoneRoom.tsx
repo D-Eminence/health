@@ -23,7 +23,7 @@ export const COMPUTER_FULL = 'Make room, or ask whoever looks after this compute
 const FIRST_LOOK_MS = 5_000
 const LOOK_MS = 15_000
 
-/** How long Outreach has been sending nothing before the worker is told what waits here, and how long until it is told again (askToFill). */
+/** How long Outreach has been sending nothing before the worker is told what waits here, and how long until it is asked again for the page's files (askToFill). */
 const [QUIET_MS, AGAIN_MS] = [2_000, 30_000]
 
 /**
@@ -41,11 +41,11 @@ export function useWhatWaitsTold({ entries, checks, sensitive, unread, syncing }
   useEffect(() => {
     if (!opened || syncing || sending || unread === undefined || !offlineShellHere(window.location.hostname)) return
     let quiet = true
-    const say = () => {
-      void Promise.all([import('../../../outreachShell'), nothingKept()]).then(([shell, nothing]) => quiet && shell.keepOpenedApp(nothing))
-        .then(again => { if (again && quiet) timer = window.setTimeout(say, AGAIN_MS) }, () => undefined)
+    const say = (again = false) => {
+      void Promise.all([import('../../../outreachShell'), nothingKept()]).then(([shell, nothing]) => quiet && shell.keepOpenedApp(nothing, again))
+        .then(more => { if (more && quiet) timer = window.setTimeout(() => say(true), AGAIN_MS) }, () => undefined)
     }
-    let timer = window.setTimeout(say, QUIET_MS)
+    let timer = window.setTimeout(() => say(), QUIET_MS)
     return () => {
       quiet = false
       window.clearTimeout(timer)
