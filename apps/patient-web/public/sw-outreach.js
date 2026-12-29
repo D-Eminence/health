@@ -251,10 +251,14 @@ const handed = new Map()
 /** Whether the phone was found too full since Outreach was last opened: it is asked once in an opening. */
 let full = false
 /** Says so to the pages open here. Nothing is written for it: a full phone has no room for that. */
-async function tellPages(now) {
+function tellPages(now) {
   full = now
+  return say({ type: 'hid-outreach-full', full })
+}
+
+async function say(message) {
   const open = await self.clients.matchAll({ includeUncontrolled: true }).catch(() => [])
-  for (const page of open) page.postMessage({ type: 'hid-outreach-full', full })
+  for (const page of open) page.postMessage(message)
 }
 
 /**
@@ -600,9 +604,80 @@ const isFile = response => response.ok && !/^text\/html\b/i.test(response.header
  * asks the site about every file again, and one that doesn't answer leaves the page blank, for as long as nothing of that
  * page's release is kept (something waits to be sent, or the phone is full).
  */
-async function fileFromNetwork(request) {
-  const response = await fetch(request, { cache: 'force-cache' })
-  return isFile(response) ? response : fetch(request)
+async function fileFromNetwork(request, more) {
+  const response = await fetch(request, { ...more, cache: 'force-cache' })
+  return isFile(response) ? response : fetch(request, more)
+}
+
+/** How many files are fetched for the browser at once. */
+const AT_ONCE = 4
+/**
+ * What pages loaded before this worker took over (`took`: it did, since the browser started it): the files fetched for the
+ * browser since then, whether there was room for them, and what stops it while it runs (fillBrowser).
+ */
+const earlier = { took: false, files: new Set(), room: false, stop: null }
+
+/** Whether a browser that is told to answer without the network has an answer. Some ask the network all the same. */
+function answersAlone(path, signal, method) {
+  return fetch(path, { method, signal, mode: 'same-origin', cache: 'only-if-cached' })
+    .then(async response => { await response.arrayBuffer(); return true }).catch(() => false)
+}
+
+/** Whether a page open here is sending something: it holds a lock then (offlineQueue.ts claimSend). */
+async function sendsNow() {
+  try { return (await self.navigator.locks.query()).held.some(({ name }) => name.startsWith('hid-outreach-send:')) } catch { return false }
+}
+
+/**
+ * While something waits, nothing of the release just opened is kept here: on weak signal it opens with the browser's own
+ * copies (fileFromNetwork). Some browsers keep none of what a page loads past a worker that leaves it to them, as the one
+ * before this does with a build it doesn't know. So the files a page loaded before this worker took over (`files`: each
+ * one's path and size) are fetched here, and read to their end: then the browser has them. Nothing is written here for it.
+ *
+ * The page asks for it, and asks again each time it is sending nothing until `tell` has said that it is done: all is there, or
+ * there is no room. A copy that is there costs no network. It isn't done at all where the browser says that it has the last
+ * one, which is fetched after all others (src/outreachShell.ts askToFill); that a browser asks the network whatever it is told
+ * shows with /sw.js, which none has (asked after too, as signal may have come back in between). Else only where there is room
+ * for them, asked once. What waits here goes first: nothing is fetched while a page is sending, and anything it sends or reads
+ * for that stops it (`stop`), as does a page opened, which asks for the same files. What starts the app comes after the
+ * others: until all is there, that release opens as it would have without this.
+ */
+async function fillBrowser(files, { signal }, foundRoom, tell) {
+  const cache = await caches.open(SHELL_CACHE)
+  const there = await Promise.all([...files.keys()].map(async path => earlier.files.has(path) || await noted(cache, path)))
+  const paths = [...files.keys()].filter((_, at) => !there[at])
+  if (full || !paths.length) return tell({ done: true })
+  if (making || await sendsNow()) return undefined
+  const honest = async () => !await answersAlone('/sw.js', signal, 'HEAD')
+  if (await honest() && await answersAlone(paths.at(-1), signal) && await honest() && !signal.aborted) return tell({ done: true })
+  if (signal.aborted) return undefined
+  if (!foundRoom && !earlier.room) {
+    // As much as they are unpacked: they take less, and what is left is enough to send what waits and save another registration.
+    // Where the browser doesn't say how large each is, as much as for a release.
+    const sizes = paths.map(path => files.get(path))
+    const known = sizes.every(size => Number.isInteger(size) && size > 0) && sizes.reduce((sum, size) => sum + size, 0)
+    if (!await inTurn(() => room(cache, known && known < 4 * RELEASE_ROOM ? known : RELEASE_ROOM))) {
+      await tellPages(true)
+      return tell({ done: true })
+    }
+    earlier.room = true
+  }
+  tell({ room: true })
+  const fetchWhole = async path => {
+    try {
+      const response = await fileFromNetwork(path, { priority: 'low', signal })
+      await response.arrayBuffer()
+      if (!isFile(response)) return false
+    } catch { return false }
+    earlier.files.add(path)
+    return true
+  }
+  const [others, last] = [paths.slice(0, -2), paths.slice(-2)]
+  let all = true
+  const some = async () => { while (others.length) all = await fetchWhole(others.shift()) && all }
+  await Promise.all(Array.from({ length: AT_ONCE }, some))
+  for (const path of last) all = all && await fetchWhole(path)
+  return all ? tell({ done: true }) : undefined
 }
 
 async function answerAsset(event) {
@@ -619,6 +694,7 @@ async function answerAsset(event) {
 self.addEventListener('install', event => {
   self.skipWaiting()
   sweep(event)
+  earlier.took = Boolean(self.registration.active)
   // With another worker in place, the app is kept anew only once this one is (onItsWay), and nothing is written here: bringing
   // a worker takes room itself.
   if (!self.registration.active) event.waitUntil(keepShellNow())
@@ -632,31 +708,54 @@ self.addEventListener('activate', event => {
   })())
 })
 
+/** What is never slowed by what is fetched for the browser: a save, a read just before one (offlineQueue.ts), and a page opened. */
+const goesFirst = request => request.method !== 'GET' || request.mode === 'navigate' || /\/(screening|sensitive-tests)$/.test(new URL(request.url).pathname)
+
 self.addEventListener('fetch', event => {
+  if (earlier.stop && goesFirst(event.request)) earlier.stop.abort()
   const route = shellRoute(event.request)
   if (route !== 'network') sweep(event)
   if (route === 'navigate') onNavigate(event)
   else if (route === 'asset') event.respondWith(answerAsset(event))
 })
 
+/** What the pages said last of what they loaded, while it is worked on: what one asks for next comes after it. */
+let hearing = Promise.resolve()
+
 /*
  * The page, once it is open, names the build files it has loaded (src/outreachShell.ts): those it loaded before this
  * worker took over are kept too. `opened`: it has opened as far as Outreach, so its release can be the one kept
- * (openedShell). `clear`, said once it is sending nothing: whether nothing at all waits on this phone to be sent. Only from
- * a page of this site, and only build files: anything else named is ignored.
+ * (openedShell). `clear`, said once it is sending nothing: whether nothing at all waits on this phone to be sent.
+ * With 'hid-outreach-fill' it asks for those files to be fetched for the browser to have (fillBrowser), and `sizes` says how
+ * large each is, `room` that there was room for them. Only from a page of this site, and only build files: anything else
+ * named is ignored.
  */
 self.addEventListener('message', event => {
   const source = event.source
   const from = source && typeof source.url === 'string' ? ownUrl(source.url) : null
   const message = event.data
-  if (!from || !message || message.type !== 'hid-outreach-keep' || !Array.isArray(message.assets)) return
+  if (!from || !message || !['hid-outreach-keep', 'hid-outreach-fill'].includes(message.type) || !Array.isArray(message.assets)) return
   const paths = message.assets.slice(0, MESSAGE_LIMIT).filter(value => typeof value === 'string')
     .map(ownUrl).filter(isHashedAsset).map(url => url.pathname)
+  const got = handed.get(source.id) || new Set()
+  const missing = paths.filter(path => !got.has(path))
+  const tell = answer => source.postMessage({ type: 'hid-outreach-fill', ...answer })
+  if (message.type === 'hid-outreach-fill') {
+    // One page at a time: another says it again.
+    if (onItsWay() || earlier.stop) return
+    sweep(event)
+    const sizes = Array.isArray(message.sizes) ? message.sizes : []
+    const stop = earlier.stop = new AbortController()
+    event.waitUntil(hearing.then(() => fillBrowser(new Map(missing.map(path => [path, sizes[message.assets.indexOf(path)]])), stop, message.room === true, tell))
+      .catch(() => undefined).then(() => { earlier.stop = null }))
+    return
+  }
   if (typeof message.clear === 'boolean') nothingWaitsSince = message.clear ? Date.now() : 0
   if (onItsWay()) return
   sweep(event)
-  const loaded = [...new Set([...paths, ...(handed.get(source.id) || [])])]
-  event.waitUntil((async () => {
+  if (earlier.took && missing.length) tell({ loadedBefore: true })
+  const loaded = [...new Set([...paths, ...got])]
+  const heard = (async () => {
     const there = await keptShell().catch(() => null)
     // Asked again: a browser may say so only a little after its first message.
     if (onItsWay()) return
@@ -666,5 +765,7 @@ self.addEventListener('message', event => {
     const its = loaded.includes(entryOf(await keptText(cache, SHELL_PATH)))
     await Promise.all(loaded.map(path => keepFromNetwork(cache, path, its)))
     if (message.opened === true) await openedShell(cache, loaded, typeof message.clear === 'boolean')
-  })().catch(() => undefined))
+  })().catch(() => undefined)
+  hearing = Promise.all([hearing, heard])
+  event.waitUntil(heard)
 })

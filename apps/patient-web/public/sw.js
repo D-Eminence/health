@@ -49,7 +49,7 @@ self.addEventListener('notificationclick', event => {
 // the push worker alone.
 // This line names that file's content, its SHA-256, and changes with it: scripts/check-launch-build.mjs and
 // pushWorker.test.ts check it.
-// /sw-outreach.js: 97f71e30f4088927be14cd38393f3b3445335b212b58f9497882fc0168cf4a0a
+// /sw-outreach.js: d3932f99a1c728a95c25df1c82654ad53794ed0f5e2f20c7bc3529ba766c5bd9
 const OFFLINE_SHELL_HOSTS = Object.freeze(['outreach.healthidentitydirectory.com', 'outreach.staging.healthidentitydirectory.com', 'ehr.healthidentitydirectory.com', 'ehr.staging.healthidentitydirectory.com'])
 if (OFFLINE_SHELL_HOSTS.includes(self.location.hostname)) {
   // Not caught: without it this worker is never put in place, so the one before stays, and the next opening tries again.

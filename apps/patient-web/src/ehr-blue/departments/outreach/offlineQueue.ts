@@ -829,6 +829,9 @@ export function onSendingChange(listener: () => void): () => void {
   return () => { sendingListeners.delete(listener) }
 }
 
+/** Whether this tab is sending anything just now. */
+export const sendingNow = () => sendingHere.size > 0
+
 /** Whether this tab is sending these health checks just now. */
 export function sendingChecksHere(entryId: string): boolean {
   return sendingHere.has(checksLock(entryId))

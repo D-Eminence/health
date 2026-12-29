@@ -1,11 +1,11 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import type * as ProductHostname from '../../../../productHostname'
 import { renderDept } from '../harness'
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
-import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore, type OutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
+import { claimSend, memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore, type OutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { HOSPITAL_KEEP_OPEN, HOSPITAL_OPENS_OFFLINE } from '../../../../ehr-blue/departments/outreach/outreachGroup'
 import { OUTREACH_SNAPSHOT_KEY, outreachSnapshotOf, readOutreachSnapshot, saveOutreachSnapshot } from '../../../../ehr-blue/departments/outreach/offlineStart'
 
@@ -166,7 +166,8 @@ describe('the facts on the hospital EHR\'s site', () => {
     expect(kept).not.toMatch(/@|token|permission|outreach\.registration|nurse/i)
     expect(Object.keys(JSON.parse(kept) as object).sort()).toEqual(['actorId', 'campaigns', 'displayName', 'facilityId', 'facilityName',
       'healthChecksServed', 'savedAt', 'version'])
-    await waitFor(() => expect(shell.startOutreachShell).toHaveBeenCalled())
+    // Opened perhaps long ago: that it starts this only now is said with it.
+    await waitFor(() => expect(shell.startOutreachShell).toHaveBeenCalledWith(true))
     // Once it runs, it hears that Outreach has opened: this release is then the one opened with no signal.
     await waitFor(() => expect(shell.keepOpenedApp).toHaveBeenCalled())
     expect(sessionStorage.getItem(OUTREACH_SNAPSHOT_KEY)).toBeNull()
@@ -218,6 +219,27 @@ describe('"Saved on this device" on the hospital EHR\'s site', () => {
     const panel = await screen.findByRole('region', { name: 'Saved on this device' })
     await waitFor(() => expect(panel.textContent).toContain(HOSPITAL_OPENS_OFFLINE))
     expect(panel.textContent).not.toContain(HOSPITAL_KEEP_OPEN)
+  })
+
+  it('that something waits is told to the worker there too only once this page has been sending nothing for two seconds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+    const told = () => (shell.keepOpenedApp.mock.calls as unknown[][]).filter(([nothingWaits]) => nothingWaits !== undefined)
+    let release: Awaited<ReturnType<typeof claimSend>> = null
+    try {
+      release = await claimSend('cmd-form')
+      renderDept(<Outreach />)
+      await waitFor(() => expect(shell.keepOpenedApp).toHaveBeenCalled())
+      await wait(10_000)
+      expect(told()).toEqual([])
+      await act(async () => { release!() })
+      await wait(1_900)
+      expect(told()).toEqual([])
+      await wait(200)
+      expect(told()).toEqual([[false]])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('says it can\'t open again with no signal where the offline app shell does not run (no worker in this browser)', async () => {

@@ -6,9 +6,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
  * to it the build files this page has loaded. Nothing else goes to the worker. It never throws.
  */
 const posted: unknown[] = []
+/** What it asked the worker to fetch for the browser, apart. */
+const asked: Record<string, unknown>[] = []
 const found = vi.fn<(type: string, listener: () => void) => void>()
 function stubWorker({ register = vi.fn(async () => ({ addEventListener: found })) } = {}) {
-  const active = { postMessage: vi.fn((message: unknown) => { posted.push(message) }) }
+  const active = { postMessage: vi.fn((message: unknown) => { if ((message as { type: string }).type === 'hid-outreach-fill') asked.push(message as Record<string, unknown>); else posted.push(message) }) }
   const container = {
     register,
     ready: Promise.resolve({ active }),
@@ -29,6 +31,7 @@ function stubWorker({ register = vi.fn(async () => ({ addEventListener: found })
 
 afterEach(() => {
   posted.length = 0
+  asked.length = 0
   found.mockReset()
   Reflect.deleteProperty(navigator, 'serviceWorker')
   Reflect.deleteProperty(window, 'isSecureContext')
@@ -109,6 +112,110 @@ describe('starting the offline app shell', () => {
     stubWorker({ register: vi.fn(async () => { throw new TypeError('refused') }) })
     await expect(startOutreachShell()).resolves.toBe(false)
     expect(posted).toEqual([])
+  })
+})
+
+describe('files loaded before the worker in place took this page over, that the browser may have no copy of', () => {
+  const [ENTRY, SMALL, LATER, STYLE] = ['/assets/index.AbCdEf12.js', '/assets/outreachShell.StUvWx90.js', '/assets/Outreach.MnOpQr56.js', '/assets/index.QrStUv12.css']
+  async function page({ over = true } = {}) {
+    const { container, active } = stubWorker()
+    const files: [string, number?][] = [[ENTRY, 859_042], [STYLE, 201_786], [SMALL, 2_100], [LATER, 1_517_973], [ENTRY, 0], [`${LATER}?v=1`, 5]]
+    vi.spyOn(performance, 'getEntriesByType').mockReturnValue(files.map(([path, decodedBodySize]) => ({ name: `${window.location.origin}${path}`, decodedBodySize })) as unknown as PerformanceEntryList)
+    document.head.innerHTML = `<script src="/other.js"></script><script type="module" src="${ENTRY}"></script>`
+    vi.resetModules()
+    const shell = await import('../outreachShell')
+    await shell.startOutreachShell()
+    const fire = (on: string, event?: unknown) => { for (const [type, listener] of container.addEventListener.mock.calls) if (type === on) listener(event) }
+    if (over) fire('controllerchange')
+    await vi.waitFor(() => expect(posted).toHaveLength(over ? 2 : 1))
+    return { shell, container, active, fire, says: (what: Record<string, unknown>) => fire('message', { data: { type: 'hid-outreach-fill', ...what } }) }
+  }
+  afterEach(() => { document.head.innerHTML = '' })
+  const ASKS = { type: 'hid-outreach-fill', assets: [STYLE, LATER, ENTRY, SMALL], sizes: [201_786, 1_517_973, 859_042, 2_100] }
+
+  it('are asked for each time this page is sending nothing while something waits, what starts the app and the small file last, until the worker says that it is done', async () => {
+    const { shell, says } = await page()
+    // Not as it is taken over, nor as it opens, nor while nothing waits.
+    await shell.somethingWaits()
+    await shell.keepOpenedApp()
+    expect(await shell.keepOpenedApp(true)).toBe(false)
+    expect(asked).toEqual([])
+    expect(await shell.keepOpenedApp(false)).toBe(true)
+    expect(await shell.keepOpenedApp(false)).toBe(true)
+    expect(asked).toEqual([ASKS, ASKS])
+    says({ done: true })
+    expect(await shell.keepOpenedApp(false)).toBe(false)
+    expect(asked).toHaveLength(2)
+  })
+
+  it('that nothing waited at first, and something does that was saved since, holds it back no more', async () => {
+    const { shell } = await page()
+    await shell.keepOpenedApp(true)
+    await shell.somethingWaits()
+    await shell.keepOpenedApp(false)
+    expect(asked).toEqual([ASKS])
+  })
+
+  it('done once, it is not asked for again: whatever else the page says, and whichever worker takes it over', async () => {
+    const { shell, says, fire } = await page()
+    await shell.keepOpenedApp(false)
+    says({ done: true })
+    fire('controllerchange')
+    says({ loadedBefore: true })
+    await shell.keepOpenedApp()
+    await shell.keepOpenedApp(true)
+    await shell.keepOpenedApp(false)
+    expect(asked).toHaveLength(1)
+  })
+
+  it('ten times and no more, where the worker never says that it is done', async () => {
+    const { shell } = await page()
+    const more = []
+    for (let i = 0; i < 12; i += 1) more.push(await shell.keepOpenedApp(false))
+    expect(asked).toHaveLength(10)
+    expect(more).toEqual(Array.from({ length: 12 }, (_, i) => i < 9))
+  })
+
+  it('that there was room is said with it from then on: the browser may have started the worker again', async () => {
+    const { shell, says } = await page()
+    await shell.keepOpenedApp(false)
+    says({ room: true })
+    await shell.keepOpenedApp(false)
+    expect(asked).toEqual([ASKS, { ...ASKS, room: true }])
+  })
+
+  it('a page taken over before this file had come hears of it from the worker; without that it asks for nothing', async () => {
+    const { shell, says } = await page({ over: false })
+    expect(await shell.keepOpenedApp(false)).toBe(false)
+    expect(asked).toEqual([])
+    says({ loadedBefore: true })
+    await shell.keepOpenedApp(false)
+    expect(asked).toEqual([ASKS])
+  })
+
+  it('a page that starts this only long after it was opened asks in any case, as nothing tells whether it was so', async () => {
+    const { shell } = await page({ over: false })
+    await shell.startOutreachShell(true)
+    await shell.keepOpenedApp(false)
+    expect(asked).toEqual([ASKS])
+  })
+
+  it('while a newer worker is on its way it is asked for later, of that one', async () => {
+    const { shell, container, active } = await page()
+    for (const coming of [{ installing: {} }, { waiting: {} }]) {
+      container.getRegistration.mockResolvedValue({ active, ...coming } as never)
+      expect(await shell.keepOpenedApp(false)).toBe(true)
+    }
+    expect(asked).toEqual([])
+    container.getRegistration.mockResolvedValue({ active })
+    for (let i = 0; i < 12; i += 1) await shell.keepOpenedApp(false)
+    expect(asked).toHaveLength(10)
+  })
+
+  it('where there is no worker any more, never', async () => {
+    const { shell, container } = await page()
+    container.getRegistration.mockResolvedValue(undefined as never)
+    expect(await shell.keepOpenedApp(false)).toBe(false)
   })
 })
 

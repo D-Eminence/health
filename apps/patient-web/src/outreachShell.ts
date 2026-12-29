@@ -10,23 +10,30 @@
  *
  * main.tsx and Outreach.tsx load this with import('./outreachShell'), so it is a chunk of its own
  * (assets/outreachShell.<hash>.js) that scripts/check-launch-build.mjs finds by name, and no other site loads it. Like
- * pushDevice.ts it is allowed the worker API (eslint.config.js). It sends the worker nothing but the names of the
- * build's own files this page has loaded, so they are kept too, and whether anything waits here to be sent; nothing about
- * a person, a session or a Health ID answer.
+ * pushDevice.ts it is allowed the worker API (eslint.config.js). It sends the worker nothing but the names and
+ * sizes of the build's own files this page has loaded, so they are kept too, and whether anything waits here to be sent;
+ * nothing about a person, a session or a Health ID answer.
  */
 
-/** The build files (/assets/...) this page has loaded so far, by path. */
-export function loadedAssets(): string[] {
+/** The build files (/assets/...) this page has loaded so far: each one's path, and its size as the browser gives it (0 where it doesn't). */
+function loadedSizes(): Map<string, number> {
   const entries = typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function'
     ? performance.getEntriesByType('resource') : []
-  const paths = new Set<string>()
+  const sizes = new Map<string, number>()
   for (const entry of entries) {
     try {
       const url = new URL(entry.name)
-      if (url.origin === window.location.origin && url.pathname.startsWith('/assets/') && !url.search) paths.add(url.pathname)
+      if (url.origin === window.location.origin && url.pathname.startsWith('/assets/') && !url.search) {
+        sizes.set(url.pathname, Math.max(sizes.get(url.pathname) ?? 0, (entry as PerformanceResourceTiming).decodedBodySize || 0))
+      }
     } catch { /* not an address */ }
   }
-  return [...paths]
+  return sizes
+}
+
+/** Those files, by path. */
+export function loadedAssets(): string[] {
+  return [...loadedSizes().keys()]
 }
 
 // This page has opened as far as Outreach, its "No signal" page loaded too: its release can be the one opened with no signal.
@@ -34,6 +41,15 @@ let opened: true | undefined
 // Whether nothing at all waits on this phone to be sent, once this page has looked and is sending nothing: only then may
 // another release be kept.
 let clear: boolean | undefined
+
+/** How often a page asks for its files to be fetched once more: at every quiet moment, half a minute apart, so for about five minutes. */
+const ASKS = 10
+// How often this page may still ask for that (askToFill); not set: it needn't. What it loaded before the worker in place took it
+// over, that worker didn't hand it, and some browsers then have no copy of it. It is remembered here, as the browser stops
+// the worker and starts it again when it likes; so is that there was room, which is asked for once.
+let asks: number | undefined
+let room: true | undefined
+const mayAsk = () => { asks ??= ASKS }
 
 async function tell(more: { readonly opened?: true; readonly clear?: boolean }): Promise<void> {
   try {
@@ -52,16 +68,37 @@ export function keepLoadedAssets(): Promise<void> {
 }
 
 /**
- * The same, once the Outreach page and its "No signal" page have loaded: only then may this release take the place of the one
- * kept. `nothingWaits`: said once this page is sending nothing (useWhatWaitsTold).
+ * Asks the worker in place to fetch the files this page loaded, for the browser to have (public/sw-outreach.js fillBrowser):
+ * the one that starts the app next to last, and the small one that is this file last of all, so that where that is, all are.
+ * Whether to ask again: until the worker has answered that it is done, or enough times.
  */
-export function keepOpenedApp(nothingWaits?: boolean): Promise<void> {
+async function askToFill(): Promise<boolean> {
+  if (!asks) return false
+  const registration = await navigator.serviceWorker.getRegistration('/').catch(() => undefined)
+  if (!registration?.active) return false
+  // Another one is on its way: that one is asked, once it is in place.
+  if (registration.installing || registration.waiting) return true
+  const starts = document.querySelector<HTMLScriptElement>('script[type="module"][src^="/assets/"]')?.getAttribute('src')
+  const place = (path: string) => (path.startsWith('/assets/outreachShell.') ? 2 : path === starts ? 1 : 0)
+  const files = [...loadedSizes()].sort(([a], [b]) => place(a) - place(b))
+  asks -= 1
+  registration.active.postMessage({ type: 'hid-outreach-fill', assets: files.map(([path]) => path), sizes: files.map(([, size]) => size), ...(room ? { room } : {}) })
+  return asks > 0
+}
+
+/**
+ * The same, once the Outreach page and its "No signal" page have loaded: only then may this release take the place of the one
+ * kept. `nothingWaits`: said once this page is sending nothing (useWhatWaitsTold), and again half a minute later when it
+ * answers so (askToFill).
+ */
+export async function keepOpenedApp(nothingWaits?: boolean): Promise<boolean> {
   opened = true
   // That something waits is said once, until nothing does: a worker that finds this phone unable to open with no signal asks
   // for room then, only once.
   const said = nothingWaits === false && clear === false
   clear = nothingWaits ?? clear
-  return said ? Promise.resolve() : keepLoadedAssets()
+  if (!said) await keepLoadedAssets()
+  return nothingWaits === false && askToFill()
 }
 
 /** Something waits on this phone to be sent. */
@@ -83,18 +120,29 @@ export function phoneFull(): Promise<boolean> {
 
 /**
  * Registers /sw.js at scope '/' (as pushDevice.ts does) and, once it is active, names the files this page loaded before
- * it took over. Whether the worker is active (the EHR's Outreach page says it opens with no signal only then). Never
- * throws: without a worker the app works online only, as before.
+ * it took over. Whether the worker is active (the EHR's Outreach page says it opens with no signal only then). Never throws:
+ * without a worker the app works online only, as before.
+ *
+ * `late`: on the hospital EHR's site this starts only as Outreach is opened, perhaps long after the page was. A worker may
+ * have taken the page over before anything here could hear it, and one the browser has started again since knows nothing of
+ * it. So there each page that opens Outreach asks for its files (askToFill), at the same quiet moments, for as long as
+ * something waits and until it is told that it is done: what the worker handed it, or the browser has, isn't downloaded again.
  */
-export async function startOutreachShell(): Promise<boolean> {
+export async function startOutreachShell(late = false): Promise<boolean> {
   try {
     if (!window.isSecureContext || !('serviceWorker' in navigator)) return false
     // A worker that takes this page over (a new one, or the first) hears of all it has loaded by then, and what waits: on
     // its way it changed nothing.
-    navigator.serviceWorker.addEventListener('controllerchange', () => { void keepLoadedAssets() })
+    navigator.serviceWorker.addEventListener('controllerchange', () => { mayAsk(); void keepLoadedAssets() })
+    if (late) mayAsk()
     navigator.serviceWorker.addEventListener('message', ({ data }: MessageEvent<unknown>) => {
-      const said = data as { type?: unknown; full?: unknown } | null
+      const said = data as { type?: unknown; full?: unknown; loadedBefore?: unknown; room?: unknown; done?: unknown } | null
       if (said?.type === 'hid-outreach-full' && typeof said.full === 'boolean') full = said.full
+      if (said?.type !== 'hid-outreach-fill') return
+      // It took this page over before this file had come: only it knows.
+      if (said.loadedBefore) mayAsk()
+      if (said.room) room = true
+      if (said.done) asks = 0
     })
     // The worker's path is written here, and in pushDevice.ts, only: the launch build check sees what each chunk registers.
     const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })

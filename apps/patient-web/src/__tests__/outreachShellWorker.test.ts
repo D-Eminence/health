@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { createContext, runInContext } from 'node:vm'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { offlineShellAtStart, offlineShellHere, offlineShellSite } from '../productHostname'
 
 /**
@@ -126,9 +126,10 @@ interface Run {
   readonly listeners: Map<string, (event: Record<string, unknown>) => void>
   readonly network: ReturnType<typeof vi.fn>
   readonly caches: Map<string, FakeCache>
-  readonly self: { skipWaiting: ReturnType<typeof vi.fn>; clients: { claim: ReturnType<typeof vi.fn> }; registration: { installing: unknown; waiting: unknown; active: unknown } }
-  /** What the worker said to the pages open here. */
+  readonly self: { skipWaiting: ReturnType<typeof vi.fn>; clients: { claim: ReturnType<typeof vi.fn>; matchAll: ReturnType<typeof vi.fn> }; registration: { installing: unknown; waiting: unknown; active: unknown }; navigator?: { locks: { query: () => Promise<{ held: Array<{ name: string }> }> } } }
+  /** What the worker said to the pages open here, and what it answered the page that spoke to it. */
   readonly said: unknown[]
+  readonly told: unknown[]
   readonly timers: Array<{ ms: number; fire: () => void }>
   readonly cache: () => FakeCache
   readonly context: Record<string, unknown>
@@ -140,6 +141,7 @@ function worker(answers: Record<string, Answer[]> = {}, hostname = new URL(ORIGI
   const caches = new Map<string, FakeCache>(Object.entries(existing))
   const timers: Run['timers'] = []
   const said: unknown[] = []
+  const told: unknown[] = []
   const site = `https://${hostname}`
   const network = vi.fn(async (input: string | { url: string }) => {
     const url = new URL(typeof input === 'string' ? input : input.url, site)
@@ -156,7 +158,7 @@ function worker(answers: Record<string, Answer[]> = {}, hostname = new URL(ORIGI
     clients: { claim: vi.fn(async () => undefined), matchAll: vi.fn(async () => [{ postMessage: (message: unknown) => { said.push(message) } }]), openWindow: vi.fn() },
   }
   const sandbox: Record<string, unknown> = {
-    self, URL, Response, TextEncoder, Uint8Array, crypto, fetch: network,
+    self, URL, Response, TextEncoder, Uint8Array, crypto, AbortController, fetch: network,
     setTimeout: (fire: () => void, ms: number) => { timers.push({ ms, fire }); return timers.length },
     clearTimeout: () => undefined,
     caches: {
@@ -173,7 +175,7 @@ function worker(answers: Record<string, Answer[]> = {}, hostname = new URL(ORIGI
   runInContext(pushScript, context)
   // A page has said that nothing waits on this phone to be sent, unless a test says otherwise.
   if (offlineShellSite(hostname)) runInContext('nothingWaitsSince = Infinity', context)
-  return { listeners, network, caches, self, said, timers, context, cache: () => { if (!caches.has('hid-outreach-shell-v1')) caches.set('hid-outreach-shell-v1', new FakeCache()); return caches.get('hid-outreach-shell-v1')! } }
+  return { listeners, network, caches, self, said, told, timers, context, cache: () => { if (!caches.has('hid-outreach-shell-v1')) caches.set('hid-outreach-shell-v1', new FakeCache()); return caches.get('hid-outreach-shell-v1')! } }
 }
 
 /** Fires a fetch event; `answer` is what the page gets (undefined when the worker leaves it to the browser). */
@@ -218,7 +220,7 @@ async function lifecycle(run: Run, type: 'install' | 'activate', first = !run.ca
 async function message(run: Run, data: unknown, from = `${ORIGIN}/provider/outreach`, page = '') {
   const waits: Promise<unknown>[] = []
   let done = false
-  run.listeners.get('message')?.({ data, source: { url: from, id: page }, waitUntil: (work: Promise<unknown>) => { waits.push(work) } })
+  run.listeners.get('message')?.({ data, source: { url: from, id: page, postMessage: (answer: unknown) => { run.told.push(answer) } }, waitUntil: (work: Promise<unknown>) => { waits.push(work) } })
   const all = Promise.all(waits).finally(() => { done = true })
   // What it waits for before it tries again is over at once here.
   while (!done) {
@@ -1168,6 +1170,639 @@ describe('while something waits on the phone to be sent', () => {
     await open(run)
     await message(run, waits)
     expect(run.cache().paths()).toEqual(NEW_KEPT)
+  })
+})
+
+describe('what a page loaded before this worker took over, while something waits on the phone to be sent', () => {
+  const EHR = 'https://ehr.healthidentitydirectory.com'
+  const [OLD_ENTRY, OLD_STYLE] = ['/assets/index-OldOld12.js', '/assets/index-OldCss12.css']
+  const SMALL = '/assets/outreachShell.StUvWx90.js'
+  const MORE = ['One', 'Two', 'Three', 'Four', 'Five'].map(name => `/assets/${name}.AbCdEf12.js`)
+  // As the page names them: what starts the app next to last, the small file last.
+  const LOADED = [STYLE, CHUNK, ...MORE, ENTRY, SMALL]
+  const SIZE = 400 * KB
+  const KEEP = 'hid-outreach-keep'
+  const waits = { type: KEEP, assets: LOADED, opened: true, clear: false }
+  const asks = { type: 'hid-outreach-fill', assets: LOADED, sizes: LOADED.map(() => SIZE) }
+  const says = (what: Record<string, unknown>) => ({ type: 'hid-outreach-fill', ...what })
+  const [BEFORE, THERE, DONE] = [says({ loadedBefore: true }), says({ room: true }), says({ done: true })]
+  const FULL = { type: 'hid-outreach-full', full: true }
+  const stopped = () => new DOMException('Aborted', 'AbortError')
+  type Init = { cache?: string; mode?: string; method?: string; signal?: AbortSignal; priority?: string }
+
+  /**
+   * A phone with the release before kept whole and something waiting on it, as a page of the new release is open and has loaded
+   * its files past the worker of that time. `keeps`: whether the browser has its own copies of those; `network`: whether it
+   * asks the network for one it has none of, though told to answer without it.
+   */
+  async function phone({ keeps = false, network = true, left = 50 * MB, ehr = false, over = true } = {}) {
+    const origin = ehr ? EHR : ORIGIN
+    const hostname = new URL(origin).hostname
+    const run = worker({}, hostname)
+    const shell = ehr ? '/provider/clinical' : '/provider/outreach'
+    /** What the site was asked for: files, and questions. `held`: the browser's own copies; `files`: whether files are answered; `hold`: until when each is on its way. */
+    const site = { files: true, sent: [] as string[], questions: [] as string[], held: new Set<string>(keeps ? LOADED : []), low: true, most: 0, open: 0, hold: null as Promise<void> | null }
+    const answers = async (input: string | { url: string }, init: Init = {}) => {
+      const path = new URL(typeof input === 'string' ? input : input.url, ORIGIN).pathname
+      const body = path === STYLE ? css : () => js(`its ${path}`)
+      if (init.signal?.aborted) throw stopped()
+      if (init.cache === 'only-if-cached') {
+        if (init.mode !== 'same-origin') throw new TypeError('only-if-cached is for the same origin only')
+        site.questions.push(`${init.method ?? 'GET'} ${path}`)
+        if (!site.held.has(path) && !network) throw new TypeError('Failed to fetch')
+      }
+      if (site.held.has(path) && ['force-cache', 'only-if-cached'].includes(init.cache ?? '')) return body()
+      if (path === shell) return html(shellHtml())
+      if (!path.startsWith('/assets/')) return js('')
+      if (!site.files) throw new TypeError('Failed to fetch')
+      site.sent.push(path)
+      site.low &&= init.priority === 'low'
+      // The browser has a file only once all of it was read.
+      const response = body()
+      const text = await response.clone().text()
+      const read = async () => {
+        site.most = Math.max(site.most, site.open += 1)
+        try {
+          await Promise.race([site.hold ?? flush(), new Promise((_, stop) => { init.signal?.addEventListener('abort', () => stop(stopped())) })])
+        } finally { site.open -= 1 }
+        site.held.add(path)
+        return text
+      }
+      return Object.defineProperties(response, { text: { value: read }, arrayBuffer: { value: async () => new TextEncoder().encode(await read()).buffer } })
+    }
+    run.network.mockImplementation(answers)
+    const cache = run.cache()
+    cache.bytes = 100 * MB
+    cache.full = { says: new TypeError('Failed writing data to the file system'), leaves: 'its room taken, unlisted' }
+    const at = String(Date.now() - 60 * 60 * 1000)
+    const headers = (type: string) => ({ headers: { 'content-type': type, 'x-hid-kept-at': at, 'x-hid-opened-at': at } })
+    await cache.put(shell, new Response(shellHtml(OLD_ENTRY, OLD_STYLE), headers('text/html')))
+    for (const path of [OLD_ENTRY, OLD_STYLE]) await cache.put(path, new Response('x'.repeat(500 * KB), headers('text/javascript')))
+    cache.bytes = 100 * MB - cache.left() + left
+    cache.asked.length = 0
+    runInContext('nothingWaitsSince = 0', run.context as never)
+    if (over) { await installed(run); await lifecycle(run, 'activate') }
+    const kept = cache.paths()
+    const from = `${origin}${ehr ? '/provider/clinical/outreach' : '/provider/outreach'}`
+    return {
+      run, site, answers, cache, kept, left,
+      room: `${shell}?room`,
+      /** The page of that time asks, as it does each time it is sending nothing. */
+      asks: (more: Record<string, unknown> = {}, page = 'then') => message(run, { ...asks, ...more }, from, page),
+      hears: (data: Record<string, unknown>, page = 'then') => message(run, data, from, page),
+      /** A page has the worker answer for a file, and reads it. */
+      loads: async (path: string, page: string) => (await request(run, path, { origin, page }).answer)!.text(),
+      /** Something is saved from a page open here: the browser sends it, not the worker. */
+      save: () => { expect(request(run, '/api/v1/outreach/registration-cases', { method: 'POST', origin }).answer).toBeUndefined() },
+      /** The browser has stopped the worker and starts it again: nothing is left of what it remembered. */
+      again: () => {
+        const next = worker({}, hostname, { 'hid-outreach-shell-v1': cache })
+        next.network.mockImplementation((...args: Parameters<typeof answers>) => (run.network as unknown as typeof answers)(...args))
+        runInContext('nothingWaitsSince = 0', next.context as never)
+        return { run: next, asks: (more: Record<string, unknown> = {}) => message(next, { ...asks, ...more }, from, 'then') }
+      },
+    }
+  }
+  type Phone = Awaited<ReturnType<typeof phone>>
+  const nothingWritten = ({ cache, kept, left }: Phone) => { expect([cache.paths(), cache.left()]).toEqual([kept, left]) }
+  const nothingDone = (at: Phone) => {
+    expect([at.site.sent, at.cache.asked, at.run.said, at.run.told]).toEqual([[], [], [], []])
+    nothingWritten(at)
+  }
+  const once = ({ site }: Phone) => { expect([...site.sent].sort()).toEqual([...LOADED].sort()) }
+  /** While `site.hold` lasts, four files are on their way. */
+  const running = async (at: Phone) => {
+    let over: () => void = () => undefined
+    at.site.hold = new Promise(resolve => { over = resolve })
+    const done = at.asks()
+    await vi.waitFor(() => expect(at.site.open).toBe(4))
+    return { done, over: () => { over(); at.site.hold = null } }
+  }
+
+  it.each([
+    ['one that asks the network whatever it is told, on Outreach\'s site', true, false], ['one that asks the network whatever it is told, on the hospital EHR\'s site', true, true],
+    ['one that says it has none, on Outreach\'s site', false, false], ['one that says it has none, on the hospital EHR\'s site', false, true],
+  ])('a browser without copies of its own gets one of each file, once, and nothing is kept here for it: the next openings on weak signal are whole (%s)', async (_, network, ehr) => {
+    const at = await phone({ ehr, network })
+    const { run, site, cache } = at
+    await at.asks()
+    once(at)
+    // What starts the app comes after the others, then the small file; few at a time, and after what the page itself asks for.
+    expect([site.sent.slice(-2), site.most, site.low]).toEqual([[ENTRY, SMALL], 4, true])
+    // One write asked for the room they take, and it is gone.
+    expect([cache.asked, cache.written.get(at.room)]).toEqual([[at.room], LOADED.length * SIZE])
+    expect([run.told, run.said]).toEqual([[THERE, DONE], []])
+    nothingWritten(at)
+    site.files = false
+    for (const page of ['next', 'the one after']) for (const path of LOADED) expect(await at.loads(path, page)).toBe(path === STYLE ? 'body{}' : `its ${path}`)
+    // Asked again, or by another page of that time: not once more.
+    site.files = true
+    await at.asks()
+    await at.asks({}, 'another')
+    once(at)
+    expect([cache.asked.length, run.told.slice(2)]).toEqual([1, [DONE, DONE]])
+  })
+
+  it.each([['Outreach\'s site', false], ['the hospital EHR\'s site', true]])('a browser that has them and says so: nothing is asked of the network and nothing is written, on %s', async (_, ehr) => {
+    const at = await phone({ keeps: true, network: false, ehr })
+    await at.asks()
+    // It is asked for the small file, which comes last, and before and after for one that no browser has, without its content.
+    expect(at.site.questions).toEqual(['HEAD /sw.js', `GET ${SMALL}`, 'HEAD /sw.js'])
+    expect([at.site.sent, at.cache.asked, at.run.said, at.run.told]).toEqual([[], [], [], [DONE]])
+    nothingWritten(at)
+  })
+
+  it.each([
+    ['Outreach\'s site', false, false], ['the hospital EHR\'s site', true, false],
+    ['the hospital EHR\'s site, though the browser has started the worker again since', true, true],
+  ])('a browser that has them, and asks the network whatever it is told: no file is fetched a second time, on %s', async (_, ehr, started) => {
+    const at = await phone({ keeps: true, ehr })
+    if (started) await at.again().asks()
+    else await at.asks()
+    // All that went to the network: whether there is a copy of what no browser has, without its content.
+    expect([at.site.sent, at.site.questions, at.cache.asked]).toEqual([[], ['HEAD /sw.js'], [at.room]])
+    nothingWritten(at)
+  })
+
+  it('signal that comes back between two questions is not taken for a copy', async () => {
+    const at = await phone()
+    let first = true
+    at.run.network.mockImplementation(async (path: string, init?: Init) => { if (init?.method === 'HEAD' && first) { first = false; throw new TypeError('Failed to fetch') } return at.answers(path, init) })
+    await at.asks()
+    once(at)
+  })
+
+  it('nor when something is saved before the second question is answered: nothing is said to be done', async () => {
+    const at = await phone()
+    let questions = 0
+    at.run.network.mockImplementation(async (path: string, init?: Init) => {
+      // No signal at the first; at the second a save comes first.
+      if (init?.method === 'HEAD' && (questions += 1) === 1) throw new TypeError('Failed to fetch')
+      if (init?.method === 'HEAD') { at.save(); throw stopped() }
+      return at.answers(path, init)
+    })
+    await at.asks()
+    expect([at.site.sent, at.cache.asked, at.run.told]).toEqual([[SMALL], [], []])
+  })
+
+  it('room is asked for only once nothing else is being written here', async () => {
+    const at = await phone()
+    runInContext('inTurn(() => new Promise(resolve => { self.written = resolve }))', at.run.context as never)
+    const done = at.asks()
+    for (let i = 0; i < 20; i += 1) await flush()
+    expect(at.cache.asked).toEqual([])
+    runInContext('self.written()', at.run.context as never)
+    await done
+    expect(at.cache.asked).toEqual([ROOM])
+    once(at)
+  })
+
+  it('without room, nothing is fetched and nothing is left behind; the pages are told, and it is done for that page', async () => {
+    const at = await phone({ left: LOADED.length * SIZE - 1 })
+    await at.asks()
+    expect([at.site.sent, at.cache.asked, at.run.said, at.run.told]).toEqual([[], [ROOM], [FULL], [DONE]])
+    nothingWritten(at)
+    // No more room is asked for in that opening, whoever asks.
+    await at.asks({}, 'another')
+    await at.hears({ ...waits, clear: true })
+    expect([at.site.sent, at.cache.asked]).toEqual([[], [ROOM]])
+  })
+
+  it('room for just what they take is enough, and all of it is there again afterwards', async () => {
+    const at = await phone({ left: LOADED.length * SIZE })
+    await at.asks()
+    once(at)
+    nothingWritten(at)
+  })
+
+  it.each([
+    ['doesn\'t say how large they are', { sizes: undefined }], ['says so of some only', { sizes: LOADED.map((_, i) => (i ? SIZE : 0)) }], ['gives no numbers', { assets: [CHUNK], sizes: ['5'] }],
+    ['gives a size below nothing', { sizes: LOADED.map((_, i) => (i ? SIZE : -SIZE)) }], ['names a size no release has', { sizes: LOADED.map(() => 1e12) }],
+  ])('where the browser %s, as much room is asked for as before a release is kept', async (_, more) => {
+    const at = await phone()
+    await at.asks(more)
+    expect([at.cache.asked, at.cache.written.get(ROOM), at.run.told.at(-1)]).toEqual([[ROOM], 6000 * KB, DONE])
+  })
+
+  it('a phone already found full is not asked', async () => {
+    const at = await phone()
+    runInContext('full = true', at.run.context as never)
+    await at.asks()
+    expect([at.site.sent, at.site.questions, at.cache.asked, at.run.told]).toEqual([[], [], [], [DONE]])
+  })
+
+  it('a page of the release kept here needs no copies of the browser’s: nothing is fetched', async () => {
+    const at = await phone()
+    for (const path of LOADED) await at.cache.put(path, js())
+    at.cache.asked.length = 0
+    await at.asks()
+    expect([at.site.sent, at.site.questions, at.cache.asked, at.run.told]).toEqual([[], [], [], [DONE]])
+  })
+
+  it('a page is told that it was open before this worker took over; one opened since is not, nor any by a worker that the browser started again', async () => {
+    const at = await phone()
+    await at.hears({ type: KEEP, assets: LOADED.slice(0, 3) })
+    expect(at.run.told).toEqual([BEFORE])
+    at.run.told.length = 0
+    for (const path of LOADED) await at.loads(path, 'since')
+    await at.hears(waits, 'since')
+    const next = at.again()
+    await message(next.run, waits)
+    expect([at.run.told, next.run.told]).toEqual([[], []])
+  })
+
+  it('the first worker of a phone tells nobody so', async () => {
+    const run = worker({})
+    run.network.mockImplementation(async (path: string) => (path.startsWith('/assets/') ? js() : html(shellHtml())))
+    await lifecycle(run, 'install')
+    await lifecycle(run, 'activate')
+    await message(run, waits)
+    expect(run.told).toEqual([])
+  })
+
+  it('that a page has opened and something waits fetches nothing by itself: only that it asks', async () => {
+    const at = await phone()
+    await at.hears(waits)
+    expect(at.run.told.splice(0)).toEqual([BEFORE])
+    nothingDone(at)
+  })
+
+  it('where nothing waits, the release is kept here as before, each file fetched once', async () => {
+    const at = await phone()
+    await at.hears({ ...waits, clear: true })
+    once(at)
+    expect(at.cache.paths()).toEqual([...LOADED, '/provider/outreach'].sort())
+    await at.asks()
+    once(at)
+    expect(at.run.told).toEqual([BEFORE, DONE])
+  })
+
+  it('something saved while the release was being kept: what is not kept then is fetched for the browser once the page asks', async () => {
+    const at = await phone()
+    let over: () => void = () => undefined
+    at.site.hold = new Promise(resolve => { over = resolve })
+    const keeping = at.hears({ ...waits, clear: true })
+    await vi.waitFor(() => expect(at.site.open).toBeGreaterThan(0))
+    const saved = at.hears({ type: KEEP, assets: LOADED, clear: false })
+    over()
+    at.site.hold = null
+    await Promise.all([keeping, saved])
+    await at.asks()
+    expect([...at.site.held].sort()).toEqual([...LOADED].sort())
+  })
+
+  it('only what the page got before this worker was there is fetched, and only that room is asked for; for a page opened with this worker, nothing', async () => {
+    const at = await phone()
+    for (const path of [SMALL, ...MORE]) await at.loads(path, 'this')
+    at.site.sent.length = 0
+    await at.asks({}, 'this')
+    expect([[...at.site.sent].sort(), at.cache.written.get(ROOM)]).toEqual([[ENTRY, STYLE, CHUNK].sort(), 3 * SIZE])
+    const later = await phone()
+    for (const path of LOADED) await later.loads(path, 'this')
+    later.site.sent.length = 0
+    await later.asks({}, 'this')
+    expect([later.site.sent, later.site.questions, later.cache.asked, later.run.told]).toEqual([[], [], [], [DONE]])
+  })
+
+  it.each([['Outreach\'s site', false], ['the hospital EHR\'s site', true]])('nothing is fetched while a page is sending something, in whatever tab; asked again after that, it is, on %s', async (_, ehr) => {
+    const at = await phone({ ehr })
+    let held = [{ name: 'something else' }, { name: 'hid-outreach-send:hc:1' }]
+    at.run.self.navigator = { locks: { query: async () => ({ held }) } }
+    await at.asks()
+    expect(at.site.questions).toEqual([])
+    nothingDone(at)
+    // Any other lock is not one of those.
+    held = held.slice(0, 1)
+    await at.asks()
+    once(at)
+  })
+
+  it('a browser that doesn\'t say what is locked is taken as sending nothing', async () => {
+    const at = await phone()
+    at.run.self.navigator = { locks: { query: async () => { throw new DOMException('Not now', 'InvalidStateError') } } }
+    await at.asks()
+    once(at)
+  })
+
+  it.each([
+    ['something saved', '/api/v1/outreach/registration-cases', { method: 'POST' }], ['health checks read before they are saved', '/api/v1/outreach/registration-cases/1/screening', {}],
+    ['results read before they are saved', '/api/v1/outreach/registration-cases/1/sensitive-tests', {}], ['a page opened, which asks for the same files itself', '/provider/outreach', { mode: 'navigate' }],
+  ])('%s goes first, at once: what is missing follows only when the page asks again', async (_, path, how) => {
+    const at = await phone()
+    const { run, site, cache } = at
+    const { done, over } = await running(at)
+    request(run, path, how)
+    await vi.waitFor(() => expect(site.open).toBe(0))
+    await done
+    // Nothing more by itself, and no word that it is done.
+    await flush()
+    expect([site.sent.length, site.held.size, run.told]).toEqual([4, 0, [THERE]])
+    over()
+    site.sent.length = 0
+    await at.asks()
+    once(at)
+    // Room was asked for once in all.
+    expect([cache.asked, run.told.at(-1)]).toEqual([[ROOM], DONE])
+  })
+
+  it('a page opened again as this runs: no file is asked for twice but the few that were on their way', async () => {
+    const at = await phone()
+    const { done, over } = await running(at)
+    const onTheirWay = [...at.site.sent]
+    request(at.run, '/provider/outreach', { mode: 'navigate' })
+    const files = Promise.all(LOADED.map(path => at.loads(path, 'opened again')))
+    over()
+    await Promise.all([files, done])
+    expect(LOADED.filter(path => at.site.sent.filter(sent => sent === path).length > 1).sort()).toEqual(onTheirWay.sort())
+  })
+
+  it('what else a page reads doesn\'t stop it', async () => {
+    const at = await phone()
+    const { done, over } = await running(at)
+    request(at.run, '/api/v1/outreach/registration-cases')
+    await flush()
+    expect(at.site.open).toBe(4)
+    over()
+    await done
+    once(at)
+  })
+
+  it('something saved before the first file is asked for, though the network answers nothing: nothing is fetched and no room is asked for', async () => {
+    const at = await phone()
+    let asked = false
+    at.run.network.mockImplementation((path: string, init?: Init) => {
+      if (init?.method !== 'HEAD') return at.answers(path, init)
+      asked = true
+      return new Promise((_, stop) => { init.signal!.addEventListener('abort', () => stop(stopped())) })
+    })
+    const done = at.asks()
+    await vi.waitFor(() => expect(asked).toBe(true))
+    at.save()
+    await done
+    nothingDone(at)
+    at.run.network.mockImplementation(at.answers)
+    await at.asks()
+    once(at)
+  })
+
+  it('a page that saves something again and again: what is fetched whole stays, so it ends', async () => {
+    const at = await phone()
+    // Something is saved as every sixth file is asked for.
+    let [asked, times] = [0, 0]
+    at.run.network.mockImplementation(async (path: string, init?: Init) => { if (init?.priority && (asked += 1) % 6 === 0) at.save(); return at.answers(path, init) })
+    do { await at.asks(); times += 1 } while (!at.run.told.some(said => (said as { done?: boolean }).done) && times < 30)
+    expect(times).toBeLessThan(6)
+    expect([...at.site.held].sort()).toEqual([...LOADED].sort())
+    expect(at.cache.asked).toEqual([ROOM])
+  })
+
+  it.each([['an error', 404, 'text/plain'], ['a page in its place', 200, 'text/html; charset=utf-8']])('a file that comes as %s: all others are fetched but the last two, which mean that all is there', async (_, status, type) => {
+    const at = await phone()
+    const tries: Init[] = []
+    at.run.network.mockImplementation(async (path: string, init: Init = {}) => {
+      if (path !== MORE[1]) return at.answers(path, init)
+      tries.push(init)
+      return new Response('not it', { status, headers: { 'content-type': type } })
+    })
+    await at.asks()
+    // It may be a copy the browser has: so once more, after what the page asks for, and stopped by a save, as the first.
+    expect(tries.map(({ cache, priority, signal }) => [cache, priority, Boolean(signal)])).toEqual([['force-cache', 'low', true], [undefined, 'low', true]])
+    expect([[...at.site.held].sort(), at.run.told]).toEqual([LOADED.filter(path => ![MORE[1], ENTRY, SMALL].includes(path)).sort(), [THERE]])
+    at.run.network.mockImplementation(at.answers)
+    at.site.sent.length = 0
+    await at.asks()
+    expect([at.site.sent, at.run.told.at(-1)]).toEqual([[MORE[1], ENTRY, SMALL], DONE])
+  })
+
+  it('signal lost halfway: what starts the app was not fetched, so what opens is the same as before; the rest follows when the page asks again', async () => {
+    const at = await phone()
+    at.run.network.mockImplementation(async (path: string, init?: Init) => { if (at.site.sent.length >= 5) at.site.files = false; return at.answers(path, init) })
+    await at.asks()
+    expect([at.site.sent.length, at.site.held.has(ENTRY), at.site.held.has(SMALL), at.run.told]).toEqual([5, false, false, [THERE]])
+    nothingWritten(at)
+    await expect(request(at.run, ENTRY).answer).rejects.toThrow('Failed to fetch')
+    const had = [...at.site.held]
+    at.site.sent.length = 0
+    at.site.files = true
+    at.run.network.mockImplementation(at.answers)
+    await at.asks()
+    expect([...at.site.sent].sort()).toEqual(LOADED.filter(path => !had.includes(path)).sort())
+    expect(at.cache.asked).toEqual([ROOM])
+  })
+
+  it.each([['asks the network whatever it is told', true], ['says what it has', false]])('stopped by the browser halfway: the page asks again, and only what is missing is fetched, with no other room asked for (a browser that %s)', async (_, network) => {
+    const at = await phone({ network })
+    at.run.network.mockImplementation(async (path: string, init?: Init) => { if (at.site.sent.length >= 5) at.site.files = false; return at.answers(path, init) })
+    await at.asks()
+    const had = [...at.site.held]
+    expect(had).toHaveLength(5)
+    at.run.network.mockImplementation(at.answers)
+    at.site.files = true
+    at.site.sent.length = 0
+    const next = at.again()
+    await next.asks({ room: true })
+    expect([...at.site.sent].sort()).toEqual(LOADED.filter(path => !had.includes(path)).sort())
+    expect([at.cache.asked, next.run.told.at(-1)]).toEqual([[ROOM], DONE])
+  })
+
+  it('two pages of that time: one after the other, and each gets its own files', async () => {
+    const at = await phone()
+    const { done, over } = await running(at)
+    await at.asks({ assets: [...MORE, SMALL], sizes: [] }, 'another')
+    expect([at.site.sent.length, at.run.told]).toEqual([4, [THERE]])
+    over()
+    await done
+    once(at)
+    const OWN = '/assets/Own.AbCdEf12.js'
+    await at.asks({ assets: [OWN, ENTRY, SMALL], sizes: [SIZE, SIZE, SIZE] }, 'another')
+    expect(at.site.sent.slice(LOADED.length)).toEqual([OWN])
+  })
+
+  it('what a page said just before is done first: a file being kept here is not fetched for the browser too', async () => {
+    const at = await phone()
+    // The page is of the release kept, one of whose files is missing.
+    await at.cache.put('/provider/outreach', new Response(shellHtml(), { headers: { 'content-type': 'text/html', 'x-hid-kept-at': '5', 'x-hid-files': LOADED.join(' ') } }))
+    for (const path of LOADED.filter(one => one !== CHUNK)) await at.cache.put(path, js())
+    at.cache.asked.length = 0
+    let over: () => void = () => undefined
+    at.site.hold = new Promise(resolve => { over = resolve })
+    const said = at.hears(waits)
+    const asked = at.asks()
+    await vi.waitFor(() => expect(at.site.open).toBe(1))
+    over()
+    await Promise.all([said, asked])
+    expect([at.site.sent, at.cache.asked.includes(ROOM), at.run.told.at(-1)]).toEqual([[CHUNK], false, DONE])
+  })
+
+  it('while a release is being kept, nothing is fetched beside it', async () => {
+    const at = await phone()
+    runInContext('making = "another"', at.run.context as never)
+    await at.asks()
+    nothingDone(at)
+  })
+
+  it('a worker still on its way does nothing', async () => {
+    const at = await phone({ over: false })
+    at.run.self.registration.waiting = {}
+    await at.asks()
+    nothingDone(at)
+  })
+
+  it('only a page of this site is heard, and only build files are fetched', async () => {
+    const at = await phone()
+    await message(at.run, asks, 'https://other.example.test/provider/outreach')
+    nothingDone(at)
+    await at.asks({ assets: ['/api/v1/auth/session', 'https://other.example.test/assets/x.AbCdEf12.js', CHUNK, 7], sizes: [1, 2, SIZE, 3] })
+    expect([at.site.sent, at.cache.written.get(ROOM)]).toEqual([[CHUNK], SIZE])
+  })
+
+  it('what an earlier worker wrote to ask for room goes, whatever is asked of this one first', async () => {
+    const at = await phone()
+    const next = at.again()
+    await at.cache.put(ROOM, new Response('x'))
+    runInContext('full = true', next.run.context as never)
+    await next.asks()
+    expect(at.cache.paths()).toEqual(at.kept)
+  })
+
+  describe('with the page\'s own side (src/outreachShell.ts), on one clock', () => {
+    async function both(options: Parameters<typeof phone>[0] = {}) {
+      const at = await phone(options)
+      const turn = setImmediate
+      vi.useFakeTimers()
+      Object.assign(at.run.context, { Date, setTimeout: (fire: () => void, ms: number) => setTimeout(fire, ms), clearTimeout })
+      const heard: [string, (event?: unknown) => void][] = []
+      const fire = (on: string, event?: unknown) => { for (const [type, listener] of heard) if (type === on) listener(event) }
+      const source = { url: `${ORIGIN}/provider/outreach`, id: 'then', postMessage: (data: unknown) => { fire('message', { data }) } }
+      const active = { postMessage: (sent: unknown) => { const data = structuredClone(sent); void Promise.resolve().then(() => at.run.listeners.get('message')!({ data, source, waitUntil: () => undefined })) } }
+      at.run.self.clients.matchAll = vi.fn(async () => [source])
+      vi.stubGlobal('window', { location: { origin: ORIGIN }, isSecureContext: true })
+      vi.stubGlobal('document', { querySelector: () => ({ getAttribute: () => ENTRY }) })
+      vi.stubGlobal('navigator', { serviceWorker: { register: async () => ({ addEventListener: () => undefined }), ready: Promise.resolve({ active }), getRegistration: async () => ({ active }),
+        addEventListener: (type: string, listener: (event?: unknown) => void) => { heard.push([type, listener]) } } })
+      vi.stubGlobal('performance', { getEntriesByType: () => LOADED.map(path => ({ name: `${ORIGIN}${path}`, decodedBodySize: SIZE })) })
+      const held: { name: string }[] = []
+      at.run.self.navigator = { locks: { query: async () => ({ held: [...held] }) } }
+      vi.resetModules()
+      const shell = await import('../outreachShell')
+      await shell.startOutreachShell()
+      fire('controllerchange')
+      await shell.keepOpenedApp()
+      /** Time goes on, half a second at a time: what is read and written meanwhile takes none. */
+      const pass = async (seconds: number) => {
+        for (let i = 0; i < seconds * 2; i += 1) {
+          await vi.advanceTimersByTimeAsync(500)
+          for (let j = 0; j < 20; j += 1) await new Promise(resolve => { turn(resolve) })
+        }
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined
+      return {
+        ...at, shell, pass,
+        /** This page is sending nothing: it says so, and again as it is asked to (phoneRoom.tsx useWhatWaitsTold). */
+        quiet: () => {
+          clearTimeout(timer)
+          const say = () => { void shell.keepOpenedApp(false).then(again => { if (again) timer = setTimeout(say, 30_000) }) }
+          timer = setTimeout(say, 2_000)
+        },
+        /** Something is sent, and answered so many seconds later. */
+        sends: (seconds: number) => {
+          clearTimeout(timer)
+          held.push({ name: 'hid-outreach-send:1' })
+          at.save()
+          setTimeout(() => { held.pop() }, seconds * 1000)
+        },
+        /** The browser stops the worker and starts it again: nothing is left of what it remembered. */
+        restarted: () => { runInContext('Object.assign(earlier, { took: false, files: new Set(), room: false, stop: null }); handed.clear(); full = false; given = making = ""; nothingWaitsSince = 0; hearing = Promise.resolve()', at.run.context as never) },
+        /** What a page opened later can't get while the page itself is answered and its files are not. */
+        missing: async () => {
+          at.site.files = false
+          const none: string[] = []
+          for (const path of LOADED) await request(at.run, path, { page: 'later' }).answer!.catch(() => { none.push(path) })
+          return none
+        },
+      }
+    }
+    afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+    it('something is sent as files are fetched, and answered only after 12 seconds: nothing beside it, then the rest', async () => {
+      const at = await both()
+      at.site.hold = new Promise(() => undefined)
+      at.quiet()
+      await at.pass(5)
+      expect(at.site.open).toBe(4)
+      at.sends(12)
+      at.site.hold = null
+      // Another tab, which sends nothing, says so meanwhile.
+      at.quiet()
+      const before = at.site.sent.length
+      await at.pass(11)
+      expect(at.site.sent.length).toBe(before)
+      await at.pass(30)
+      expect([await at.missing(), at.cache.asked]).toEqual([[], [ROOM]])
+    })
+
+    it('no round of sending at all, as what waits is not this volunteer\'s: signal lost for 40 seconds, then back', async () => {
+      const at = await both()
+      at.site.files = false
+      at.quiet()
+      await at.pass(40)
+      expect(at.site.held.size).toBe(0)
+      at.site.files = true
+      await at.pass(30)
+      expect([await at.missing(), at.cache.asked]).toEqual([[], [ROOM]])
+    })
+
+    it('nothing waited, so the release was being kept; something is saved and waits: the browser has what was not kept', async () => {
+      const at = await both()
+      let over: () => void = () => undefined
+      at.site.hold = new Promise(resolve => { over = resolve })
+      await at.shell.keepOpenedApp(true)
+      await at.pass(1)
+      expect(at.site.open).toBeGreaterThan(0)
+      at.sends(1)
+      void at.shell.somethingWaits()
+      over()
+      at.site.hold = null
+      at.quiet()
+      await at.pass(5)
+      expect(await at.missing()).toEqual([])
+    })
+
+    it.each([['done', 50], ['without room', 3]])('%s, that stays so in this opening, however often the browser starts the worker again and whatever is sent and saved since', async (_, left) => {
+      const at = await both({ left: left * MB })
+      at.quiet()
+      await at.pass(5)
+      const sent = [...at.site.sent]
+      expect(sent).toHaveLength(left === 50 ? LOADED.length : 0)
+      for (let i = 0; i < 3; i += 1) {
+        at.restarted()
+        await at.shell.keepOpenedApp()
+        at.sends(1)
+        void at.shell.somethingWaits()
+        at.quiet()
+        await at.pass(65)
+      }
+      expect([at.site.sent, at.cache.asked]).toEqual([sent, [ROOM]])
+    })
+
+    it('what waits can\'t be taken yet, so it is sent every 30 seconds, and each file takes 4 seconds: all is there before the second time', async () => {
+      const at = await both()
+      at.run.network.mockImplementation(async (path: string, init?: Init) => {
+        if (init?.priority && !init.signal!.aborted) {
+          await new Promise((resolve, stop) => {
+            setTimeout(resolve, 4_000)
+            init.signal!.addEventListener('abort', () => stop(stopped()))
+          })
+        }
+        return at.answers(path, init)
+      })
+      at.quiet()
+      await at.pass(5)
+      at.sends(1)
+      at.quiet()
+      await at.pass(27)
+      expect(await at.missing()).toEqual([])
+    })
   })
 })
 

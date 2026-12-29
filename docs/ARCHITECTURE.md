@@ -1400,7 +1400,10 @@ While anything waits on the device to be sent, no other release is kept beside o
 that opens: the page says when nothing does (`useWhatWaitsTold` in `phoneRoom.tsx`),
 and the new release takes its place then. Until then its files come from the copies
 the browser itself has (`fileFromNetwork`), so that opening it again on weak signal
-isn't blank. An older release may so open with no signal while newer ones have saved
+isn't blank. Not every browser keeps those of a page opened before this worker took
+over: they are fetched once for it to have (`fillBrowser`), when the page asks for
+it. It asks only while it is sending nothing, there must be room for them, and
+anything sent stops it. An older release may so open with no signal while newer ones have saved
 something here: a change to what is saved must stay readable by any release still
 kept (up to 14 days). One real write says first whether there is
 room for a whole release, as no browser says how full the device itself is; each

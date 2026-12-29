@@ -5,9 +5,9 @@ import type * as ProductHostname from '../../../../productHostname'
 import { HidApiError } from '@hid/http'
 const host = vi.hoisted(() => ({ site: 'outreach' as 'outreach' | 'ehr' }))
 vi.mock('../../../../productHostname', async importOriginal => ({ ...await importOriginal<typeof ProductHostname>(), offlineShellSite: () => host.site, offlineShellHere: () => true }))
-const shell = vi.hoisted(() => ({ full: false, told: [] as (boolean | undefined)[] }))
+const shell = vi.hoisted(() => ({ full: false, again: false, told: [] as (boolean | undefined)[] }))
 vi.mock('../../../../outreachShell', () => ({ phoneFull: async () => shell.full, startOutreachShell: async () => false,
-  keepOpenedApp: async (nothingWaits?: boolean) => { shell.told.push(nothingWaits) }, somethingWaits: async () => { shell.told.push(false) } }))
+  keepOpenedApp: async (nothingWaits?: boolean) => { shell.told.push(nothingWaits); return shell.again }, somethingWaits: async () => { shell.told.push(false) } }))
 const api = vi.hoisted(() => ({
   session: vi.fn(), outreachCampaigns: vi.fn(), outreachCampaignMembers: vi.fn(), outreachCases: vi.fn(), outreachCasesPage: vi.fn(), outreachScreening: vi.fn(), createOutreachCase: vi.fn(),
   outreachCampaignGovernance: vi.fn(), outreachCampaignStaff: vi.fn(), outreachInvitations: vi.fn(), saveOutreachScreening: vi.fn(), outreachSensitiveTests: vi.fn(), saveOutreachSensitiveTests: vi.fn(),
@@ -21,7 +21,7 @@ vi.mock('../../../../staff/App', async () => {
 import { fakeIndexedDb } from '../../../fakeIndexedDb'
 import { renderDept, staffContext, fakeFacility } from '../harness'
 import {
-  memoryChecksStore, memoryQueueStore, outreachChecksStore, outreachQueueStore, setOutreachChecksStore, setOutreachQueueStore, useOutreachQueue, type PendingHealthChecks, type PendingRegistration,
+  claimSend, memoryChecksStore, memoryQueueStore, outreachChecksStore, outreachQueueStore, setOutreachChecksStore, setOutreachQueueStore, useOutreachQueue, type PendingHealthChecks, type PendingRegistration,
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { memorySensitiveStore, outreachSensitiveStore, setOutreachSensitiveStore, type PendingSensitiveTests } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { formOfInput, keptForm } from '../../../../ehr-blue/departments/outreach/screening'
@@ -84,6 +84,7 @@ beforeEach(() => {
   host.site = 'outreach'
   shell.full = false
   shell.told = []
+  shell.again = false
   online.value = false
   sessionStorage.clear()
   localStorage.clear()
@@ -467,6 +468,77 @@ describe('what the worker is told of what waits: it keeps another release only w
     await act(async () => { await vi.advanceTimersByTimeAsync(8_000) })
     await waitFor(() => expect(shell.told).toContain(false))
     expect(shell.told).not.toContain(true)
+  })
+
+  describe('and that it is sending nothing', () => {
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+    /** A phone with somebody else's registration on it, which this page never sends: what is said since, two seconds after it opened. */
+    async function opened() {
+      group()
+      phone().queue.rows.set('theirs', registration(7, { accountId: 'someone-else', state: 'refused' }))
+      renderDept(<Outreach />)
+      await wait(5_000)
+      await waitFor(() => expect(shell.told.filter(said => said === false)).toHaveLength(1))
+      shell.told.length = 0
+    }
+
+    it('is not said while this page sends something, not only in a round: the form sends by itself; two seconds after that it is', async () => {
+      await opened()
+      let release: Awaited<ReturnType<typeof claimSend>> = null
+      await act(async () => { release = await claimSend('cmd-form') })
+      await wait(20_000)
+      expect(shell.told).toEqual([])
+      await act(async () => { release!() })
+      await wait(1_900)
+      expect(shell.told).toEqual([])
+      await wait(200)
+      expect(shell.told).toEqual([false])
+    })
+
+    it('is not said once something is being sent, though it was about to be', async () => {
+      await opened()
+      let release: Awaited<ReturnType<typeof claimSend>> = null
+      await act(async () => { release = await claimSend('cmd-form') })
+      await act(async () => { release!() })
+      await wait(1_900)
+      await act(async () => { release = await claimSend('cmd-another') })
+      await wait(20_000)
+      expect(shell.told).toEqual([])
+      await act(async () => { release!() })
+    })
+
+    it('is not said once something is being sent as this page was still looking at what is kept', async () => {
+      await opened()
+      let release: Awaited<ReturnType<typeof claimSend>> = null
+      await act(async () => { release = await claimSend('cmd-form') })
+      const kept = await outreachQueueStore()
+      let found: () => void = () => undefined
+      const looked = new Promise<void>(resolve => { found = resolve })
+      const list = vi.fn(async (...args: Parameters<typeof kept.list>) => { await looked; return kept.list(...args) })
+      setOutreachQueueStore({ ...kept, list })
+      await act(async () => { release!() })
+      await wait(2_100)
+      expect(list).toHaveBeenCalled()
+      await act(async () => { release = await claimSend('cmd-another') })
+      await act(async () => { found() })
+      await wait(20_000)
+      expect(shell.told).toEqual([])
+      await act(async () => { release!() })
+    })
+
+    it('is said again half a minute later for as long as it is to be, though nothing is sent in between', async () => {
+      shell.again = true
+      await opened()
+      await wait(29_000)
+      expect(shell.told).toEqual([])
+      await wait(2_000)
+      expect(shell.told).toEqual([false])
+      shell.again = false
+      await wait(30_000)
+      expect(shell.told).toEqual([false, false])
+      await wait(120_000)
+      expect(shell.told).toEqual([false, false])
+    })
   })
 
   it('with no signal, at once that something was saved, and never that nothing waits', async () => {

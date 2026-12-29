@@ -248,7 +248,7 @@ export function Outreach() {
     // offlineShellAtStart); on Outreach's own site it started as the page loaded.
     const startedAtLoad = offlineShellAtStart(window.location.hostname)
     void import('./OfflineOutreach').then(() => import('../../../outreachShell'))
-      .then(shell => (startedAtLoad ? shell.keepOpenedApp().then(() => false) : shell.startOutreachShell().then(running => shell.keepOpenedApp().then(() => running))))
+      .then(shell => (startedAtLoad ? shell.keepOpenedApp().then(() => false) : shell.startOutreachShell(true).then(running => shell.keepOpenedApp().then(() => running))))
       .then(running => { setOfflineLoaded(true); if (running && keptHere) setOfflineReady(`${facts.actorId}:${facts.facilityId}`) }, () => undefined)
   }, [offlineFacts])
   const opensOffline = offlineFacts !== null && offlineReady === `${actorId}:${facilityId}`

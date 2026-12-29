@@ -3,7 +3,7 @@ import { Alert } from '../../../kasuwa/ui'
 import { offlineShellHere, offlineShellSite } from '../../../productHostname'
 import { onStandIn, standInsNow, writeRefusedNow, type KeptQueue } from './offlineDb'
 import { KEPT_FOR_OTHERS } from './noSignal'
-import { nothingKept, type useOutreachQueue } from './offlineQueue'
+import { nothingKept, onSendingChange, sendingNow, type useOutreachQueue } from './offlineQueue'
 import { databases } from './sensitiveQueue'
 import { typedInTab } from './tabMemory'
 
@@ -23,8 +23,8 @@ export const COMPUTER_FULL = 'Make room, or ask whoever looks after this compute
 const FIRST_LOOK_MS = 5_000
 const LOOK_MS = 15_000
 
-/** How long Outreach has been sending nothing before the worker is told what waits here. */
-const QUIET_MS = 2_000
+/** How long Outreach has been sending nothing before the worker is told what waits here, and how long until it is told again (askToFill). */
+const [QUIET_MS, AGAIN_MS] = [2_000, 30_000]
 
 /**
  * Tells the worker whether anything waits on this device to be sent (public/sw-outreach.js keepShell): it keeps another
@@ -33,14 +33,24 @@ const QUIET_MS = 2_000
  */
 export function useWhatWaitsTold({ entries, checks, sensitive, unread, syncing }: Pick<ReturnType<typeof useOutreachQueue>, 'entries' | 'checks' | 'sensitive' | 'unread' | 'syncing'>, opened: boolean) {
   const something = entries.length + checks.length + sensitive.length > 0
+  // What the form sends itself counts too, not only a round.
+  const sending = useSyncExternalStore(onSendingChange, sendingNow)
   useEffect(() => {
     if (something && offlineShellHere(window.location.hostname)) void import('../../../outreachShell').then(shell => shell.somethingWaits(), () => undefined)
   }, [something])
   useEffect(() => {
-    if (!opened || syncing || unread === undefined || !offlineShellHere(window.location.hostname)) return
-    const timer = window.setTimeout(() => { void Promise.all([import('../../../outreachShell'), nothingKept()]).then(([shell, nothing]) => shell.keepOpenedApp(nothing), () => undefined) }, QUIET_MS)
-    return () => window.clearTimeout(timer)
-  }, [opened, something, syncing, unread])
+    if (!opened || syncing || sending || unread === undefined || !offlineShellHere(window.location.hostname)) return
+    let quiet = true
+    const say = () => {
+      void Promise.all([import('../../../outreachShell'), nothingKept()]).then(([shell, nothing]) => quiet && shell.keepOpenedApp(nothing))
+        .then(again => { if (again) timer = window.setTimeout(say, AGAIN_MS) }, () => undefined)
+    }
+    let timer = window.setTimeout(say, QUIET_MS)
+    return () => {
+      quiet = false
+      window.clearTimeout(timer)
+    }
+  }, [opened, something, syncing, sending, unread])
 }
 
 /** Whether the worker found this device too full (public/sw-outreach.js); false where none runs. */
