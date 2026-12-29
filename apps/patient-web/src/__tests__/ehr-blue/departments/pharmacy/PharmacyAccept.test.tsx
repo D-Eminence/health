@@ -284,6 +284,17 @@ describe('pressing Accept', () => {
     expect(api.pharmacyWorkItems).toHaveBeenCalledTimes(1)
   })
 
+  it('no answer: never says that nothing was saved, and the same press is not recorded twice', async () => {
+    api.acceptPharmacyWorkItem.mockRejectedValue(new HidApiError(0, 'We couldn’t reach Health ID.', { code: 'NETWORK_ERROR' }))
+    await openRecord(AMOXICILLIN)
+    await pressAccept()
+    expect(await screen.findByText('Try again with the same button: it won’t be recorded twice.')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Nothing is saved')
+    await pressAccept()
+    await waitFor(() => expect(api.acceptPharmacyWorkItem).toHaveBeenCalledTimes(2))
+    expect(api.acceptPharmacyWorkItem.mock.calls[1]![2]).toBe(api.acceptPharmacyWorkItem.mock.calls[0]![2])
+  })
+
   it('a new press after a final outcome sends a new Idempotency-Key', async () => {
     api.acceptPharmacyWorkItem.mockRejectedValueOnce(serverError(503, 'PHARMACY_ACCEPTANCE_UNAVAILABLE', 'Accepting is not available right now. Please try again.'))
       .mockResolvedValueOnce(ACCEPTED_ANSWER)

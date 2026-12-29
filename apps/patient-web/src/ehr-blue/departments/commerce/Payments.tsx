@@ -130,7 +130,8 @@ function Bills({ facilityId, focusSearch = false }: { readonly facilityId: strin
   // A tab's count is said only once every page of it is read: a count of the pages read so far would be too few.
   // A refunded sale is on the To pay list so it can be cancelled, but is not one to pay.
   const count = (tab: View) => tab === view && read.data && !more ? shown.filter(bill => tab !== 'to_pay' || !refundedSale(bill)).length : undefined
-  const remember = (bill: Bill) => setSaved(previous => new Map(previous).set(bill.id, bill))
+  // A bill read late never takes the place of a newer one.
+  const remember = (bill: Bill) => setSaved(previous => (previous.get(bill.id)?.version ?? 0) > bill.version ? previous : new Map(previous).set(bill.id, bill))
   const viewing = viewingId ? all.find(bill => bill.id === viewingId) ?? saved.get(viewingId) ?? null : null
 
   // A link to one bill (?bill=, from a sale's page) opens it, whichever tab it would be on, once.
@@ -199,7 +200,8 @@ function Bills({ facilityId, focusSearch = false }: { readonly facilityId: strin
 /**
  * One bill: the receipt-shaped bill, what can be done to it, and a payment's receipt to print. The list's copy shows at
  * once; the bill is read again as it opens (the pharmacy, the lab or another cashier may have changed it since the list
- * was read) and after an action is refused because it changed, and the copy read is put in the list's place.
+ * was read), after an action is refused because it changed and after one's answer was lost, and the copy read is put in
+ * the list's place.
  */
 function BillDrawer({ facilityId, bill, facilityName, settings, onChanged, onClose, onPay }: {
   readonly facilityId: string; readonly bill: Bill | null; readonly facilityName?: string; readonly settings: PaymentSettings | null
@@ -220,6 +222,12 @@ function BillDrawer({ facilityId, bill, facilityName, settings, onChanged, onClo
     if (fresh.data && fresh.data.id === billId && (shownVersion === undefined || fresh.data.version > shownVersion)) changed.current(fresh.data)
   }, [fresh.data])
   if (!bill) return null
+  async function readAgain(): Promise<Bill | null> {
+    const now = await readBill(facilityId, billId!).catch(() => null)
+    if (!now?.ok) return null
+    changed.current(now.data)
+    return now.data
+  }
   return <Drawer open onClose={onClose} title={`Bill ${bill.number}`} description={[billName(bill), healthIdEnding(bill.patient)].filter(Boolean).join(' · ')}
     footer={<>
       {onPay && canBePaid(bill) ? <Button variant="soft" icon={Wallet} onClick={() => onPay(bill)}>Take payment</Button> : null}
@@ -232,7 +240,7 @@ function BillDrawer({ facilityId, bill, facilityName, settings, onChanged, onClo
           <Receipt bill={bill} receipt={receipt.data} facilityName={facilityName} hmos={settings?.hmos} footer={settings?.receiptFooter} onDone={() => setPrinting(null)} />
         </>
         : <Receipt bill={bill} facilityName={facilityName} hmos={settings?.hmos} footer={settings?.receiptFooter} />}
-      <BillActions bill={bill} settings={settings} onChanged={onChanged} onPrint={setPrinting} onStale={fresh.reload} />
+      <BillActions key={bill.id} bill={bill} settings={settings} onChanged={onChanged} onPrint={setPrinting} onStale={readAgain} />
     </div>
   </Drawer>
 }

@@ -708,7 +708,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
       if (isNinTaken(caught)) { await follow(now ?? item); return }
       if (now?.registration.status === 'review_required') compare(now)
       else keep(now ?? item, 'open') // It is made, whatever became of the decision.
-      if (text === null) throw caught
+      if (text === null) { if (noAnswer(caught)) setClosing('We don’t know yet if this was done'); throw caught }
       setProblem(text)
       return
     }

@@ -186,7 +186,6 @@ describe('the Pay page and what was already recorded', () => {
 describe('a payment saved while its answer was lost, and the drawer closed', () => {
   const lost = () => refused('NETWORK_ERROR', 'Couldn’t reach Health ID. Check the connection and try again.', 0)
   const paid = () => sale({ status: 'paid', paidKobo: 20000, dueKobo: 0, version: 2, receiptNumber: 'R-2026-000601',
-    // Recorded by the person signed in here (harness.tsx).
     payments: [payment({ method: 'cash', reference: null, status: 'recorded', receivedBy: 'Demo Scientist' })] })
   let online = true
   let bill = sale()
@@ -196,6 +195,7 @@ describe('a payment saved while its answer was lost, and the drawer closed', () 
     commerceApi.pharmacyWalkIn = async () => ok({ workItemIds: [], bill: sale() })
     commerceApi.bill = async () => online ? ok(bill) : lost()
     commerceApi.recordPayment = vi.fn(async () => { online = false; bill = paid(); return lost() })
+    commerceApi.receipt = async () => ok({ receiptNumber: 'R-2026-000601', facility: { name: 'Demo Pharmacy' }, bill, payment: bill.payments[0], issuedAt: '2026-11-26T09:06:00Z', issuedBy: 'Demo Scientist' })
   })
   /** Takes the cash with the answer lost and the bill unreadable, then closes the drawer. */
   async function loseIt() {
