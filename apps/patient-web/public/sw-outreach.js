@@ -64,7 +64,7 @@ const BACK_AGAIN_MS = 500
 const NOTHING_WAITS_MS = 10 * 60 * 1000
 /** How long a page opened waits for the network before the page kept is used; none on the EHR's site (see above). */
 const NAVIGATION_TIMEOUT_MS = ON_EHR ? null : 4000
-/** The same while a new release waits: a phone on slow signal only gets it if the network is let answer. */
+/** The same while a new release waits, or could without being noted (newerMayWait): a phone on slow signal only gets it if the network is let answer. */
 const NEXT_TIMEOUT_MS = 8000
 /** A file kept less than this long before a new app page arrives may still be used by a page just opened: kept. */
 const PRUNE_MARGIN_MS = 10 * 60 * 1000
@@ -82,6 +82,8 @@ const FILES = 'x-hid-files'
 const UNREAD = 'unread'
 /** The page Outreach opens with no signal (scripts/check-launch-build.mjs finds it in the build). */
 const NO_SIGNAL_PAGE = /^\/assets\/OfflineOutreach\.[A-Za-z0-9_-]{8}\.js$/
+/** The same page of the release kept, whichever way its build named files. */
+const ITS_NO_SIGNAL_PAGE = /^\/assets\/OfflineOutreach[-.]/
 /** The build's content-hashed files, as scripts/check-launch-build.mjs names them, or as earlier builds did (Name-hash). */
 const HASHED_ASSET = /^\/assets\/[A-Za-z0-9][A-Za-z0-9_.-]*[-.][A-Za-z0-9_-]{8,}\.(?:js|css|png|svg|webp|jpe?g|gif|ico|woff2?)$/
 /** The site's front page: a landing page or a move to the workspace, never the app's page, so never kept. */
@@ -450,7 +452,8 @@ async function keepShell(text, fetchFiles, quiet) {
       if (await noted(cache, NEXT_PATH)) await cache.delete(NEXT_PATH)
       return false
     }
-    const copy = old && await allKept(cache, namedAssets(there), UNREAD) ? old : null
+    // Outreach opens with no signal only with the page it has for that, too.
+    const copy = old && await allKept(cache, [...namedAssets(there), ...filesOf(old).filter(path => ITS_NO_SIGNAL_PAGE.test(path))], UNREAD) ? old : null
     guarded = protectedPage(copy)
     // Nothing here yet at all, and no worker before this one: a first visit. Any other phone may hold what waits.
     const first = !self.registration.active && (await cache.keys()).length === 0
@@ -544,6 +547,14 @@ async function keptShell() {
 }
 
 /**
+ * Whether a release waits beside the one kept; or the one kept is from before 29 December 2026: its page never says that
+ * nothing waits to be sent, so a newer one that came too late for this opening couldn't be kept.
+ */
+async function newerMayWait(cache) {
+  return await noted(cache, NEXT_PATH) || /<div id="root"><\/div>/.test(await keptText(cache, SHELL_PATH))
+}
+
+/**
  * The network's answer when it comes in time; else the app page kept; else the network's answer, whenever it comes. With
  * no time limit (the EHR's site), the network's answer whenever it comes, and the app page kept only when it fails.
  */
@@ -553,7 +564,7 @@ async function answerNavigation(network) {
     const copy = await keptShell().catch(() => null)
     return copy ? { response: copy, served: false } : { response: network, served: true }
   }
-  const waiting = await caches.open(SHELL_CACHE).then(cache => noted(cache, NEXT_PATH)).catch(() => null)
+  const waiting = await caches.open(SHELL_CACHE).then(newerMayWait).catch(() => null)
   let timer
   const late = new Promise(resolve => { timer = setTimeout(() => resolve(null), waiting ? NEXT_TIMEOUT_MS : NAVIGATION_TIMEOUT_MS) })
   const first = await Promise.race([network.then(response => ({ response }), () => ({ failed: true })), late])

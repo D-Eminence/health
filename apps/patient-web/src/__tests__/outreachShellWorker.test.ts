@@ -320,34 +320,32 @@ describe('a page opened', () => {
 
   it('online but slow (over 4 seconds): the app page kept, and the network\'s answer waiting beside it with its files', async () => {
     const run = worker({ [ENTRY]: [js()], [STYLE]: [css()] })
-    await run.cache().put('/provider/outreach', new Response(shellHtml('/assets/index-OldOld12.js'), { headers: { 'content-type': 'text/html' } }))
-    await oldFiles(run)
+    await run.cache().put('/provider/outreach', new Response(shellHtml('/assets/index.OldOld12.js'), { headers: { 'content-type': 'text/html' } }))
+    for (const path of ['/assets/index.OldOld12.js', STYLE]) await run.cache().put(path, js('old'))
     let answerNetwork: (response: Response) => void = () => undefined
     run.network.mockImplementationOnce(() => new Promise<Response>(resolve => { answerNetwork = resolve }))
     const sent = request(run, '/provider/sign-in', { mode: 'navigate' })
-    await flush()
-    expect(run.timers.map(timer => timer.ms)).toEqual([4000])
+    await vi.waitFor(() => expect(run.timers.map(timer => timer.ms)).toEqual([4000]))
     run.timers[0]!.fire()
-    expect(await (await sent.answer)!.text()).toBe(shellHtml('/assets/index-OldOld12.js'))
+    expect(await (await sent.answer)!.text()).toBe(shellHtml('/assets/index.OldOld12.js'))
     answerNetwork(html(shellHtml()))
     await sent.settled()
-    expect(await (await run.cache().match('/provider/outreach'))!.text()).toBe(shellHtml('/assets/index-OldOld12.js'))
+    expect(await (await run.cache().match('/provider/outreach'))!.text()).toBe(shellHtml('/assets/index.OldOld12.js'))
     expect(await (await run.cache().match(NEXT))!.text()).toBe(shellHtml())
     expect(run.cache().paths()).toEqual(expect.arrayContaining([ENTRY, STYLE]))
     // The next page opened gives the network longer: a phone on slow signal gets the new release then.
     request(run, '/provider/outreach', { mode: 'navigate' })
-    await flush()
-    expect(run.timers.map(timer => timer.ms)).toEqual([4000, 8000])
+    await vi.waitFor(() => expect(run.timers.map(timer => timer.ms)).toEqual([4000, 8000]))
   })
 
   it('online but slow, a new release whose files can\'t be had: the old app page stays kept (no blank page offline)', async () => {
     const run = worker()
-    const old = shellHtml('/assets/index-OldOld12.js')
+    const old = shellHtml('/assets/index.OldOld12.js')
     await run.cache().put('/provider/outreach', new Response(old, { headers: { 'content-type': 'text/html' } }))
     let answerNetwork: (response: Response) => void = () => undefined
     run.network.mockImplementationOnce(() => new Promise<Response>(resolve => { answerNetwork = resolve }))
     const sent = request(run, '/provider/outreach', { mode: 'navigate' })
-    await flush()
+    await vi.waitFor(() => expect(run.timers).toHaveLength(1))
     run.timers[0]!.fire()
     expect(await (await sent.answer)!.text()).toBe(old)
     answerNetwork(html(shellHtml()))
@@ -993,6 +991,47 @@ describe('while something waits on the phone to be sent', () => {
     held.clear()
     site.files = false
     await expect(request(run, ENTRY).answer).rejects.toThrow('Failed to fetch')
+  })
+
+  it('on signal so slow that every opening takes over 4 seconds, a phone with the release from before this worker still gets the new page, which says itself what waits', async () => {
+    const run = await phone()
+    let comes: () => void = () => undefined
+    const answers = run.network.getMockImplementation()!
+    run.network.mockImplementation(async (input: string | { url: string }) => {
+      const answer = await (answers as (input: string | { url: string }) => Promise<Response>)(input)
+      if (new URL(typeof input === 'string' ? input : input.url, ORIGIN).pathname === '/provider/outreach') await new Promise<void>(resolve => { comes = resolve })
+      return answer
+    })
+    const sent = request(run, '/provider/outreach', { mode: 'navigate' })
+    await vi.waitFor(() => expect(run.timers.map(timer => timer.ms)).toEqual([8000]))
+    comes()
+    expect(await (await sent.answer)!.text()).toBe(shellHtml())
+    // One that never answers: the release kept, once that is over.
+    run.timers.length = 0
+    const hangs = request(run, '/provider/outreach', { mode: 'navigate' })
+    await vi.waitFor(() => expect(run.timers).toHaveLength(1))
+    run.timers[0]!.fire()
+    expect(await (await hangs.answer)!.text()).toBe(OLD)
+  })
+
+  it.each([['kept', true], ['missing', false]] as const)('the release kept without its “No signal” page (%s) doesn’t open with no signal: the new one is kept while something waits only then', async (_, there) => {
+    const run = await phone()
+    const itsPage = '/assets/OfflineOutreach-OldOff12.js'
+    const long = String(Date.now() - 60 * 60 * 1000)
+    await run.cache().put('/provider/outreach', new Response(OLD, { headers: { 'content-type': 'text/html', 'x-hid-kept-at': long, 'x-hid-files': [OLD_ENTRY, OLD_STYLE, itsPage].join(' ') } }))
+    if (there) await run.cache().put(itsPage, new Response(sized(90 * KB), { headers: { 'content-type': 'text/javascript', 'x-hid-kept-at': long } }))
+    await open(run)
+    await message(run, waits)
+    expect(await (await run.cache().match('/provider/outreach'))!.text()).toBe(there ? OLD : shellHtml())
+    expect(run.cache().paths()).toEqual(there ? [...OLD_KEPT, itsPage].sort() : NEW_KEPT)
+  })
+
+  it('without room for the new one, a release kept without its “No signal” page stays as it is', async () => {
+    const run = await phone({ left: 1 * MB })
+    await run.cache().put('/provider/outreach', new Response(OLD, { headers: { 'content-type': 'text/html', 'x-hid-kept-at': String(Date.now() - 60 * 60 * 1000), 'x-hid-files': [OLD_ENTRY, OLD_STYLE, '/assets/OfflineOutreach-OldOff12.js'].join(' ') } }))
+    await open(run)
+    await message(run, waits)
+    expect(run.cache().paths()).toEqual([...OLD_KEPT].sort())
   })
 
   it('once all is sent, the page says so, and the new release takes its place in that same opening', async () => {
