@@ -3445,3 +3445,15 @@ Branch `feature/order-message-after-save`. No backend change.
 - **When the laboratory did get it.** After a create that Lab refused or didn't confirm, and after Send to Lab with no clear answer where the laboratory had no copy before, a read that shows the laboratory has the request puts Lane D's words in place of the warning: "Demo Hospital laboratory has this request." The laboratory's progress doesn't say which version it holds, so everywhere else the warning stays, and always the one that Lab holds an earlier version.
 - It is said only when the EHR's answer says that the request went nowhere else (`orderRoute: null`). An answer that leaves the route out says nothing about it: the chart summary sends no route yet, so it stays silent there until it does. A laboratory that couldn't be asked still reads "Progress not available right now". Prescriptions are as they were.
 - **Tests:** `journeys/message-after-save.test.tsx` goes through the whole frame: the laboratory accepting, refusing, not confirming and finding the request changed; another laboratory taking it, refusing it and not answering; a draft; a prescription; a page left while it loads; Back; another patient opened afterwards. Made-up people only.
+
+## 2026-12-29: a release can leave the portal pages exactly as they are live (`page_build`)
+
+Branch `fix/held-page-number`. Release tools only: no page and no backend changes. First used for the public website's first-visit chooser (#463).
+
+- **Why.** Every portal page carries the first 12 characters of a commit as its number, so each release changed every portal page, also one that only changes the public website.
+- **`page_build` in `config/production.json`** (optional, the whole 40-character commit): the seven portal sites are built with that commit's number. The public website, the manifest, the candidate and the deployment keep the release's own commit.
+- **The build refuses it** as soon as anything that goes into a portal page differs from that commit: any file outside the public website, the documents, the tools and the edge (and the two logos the portal takes from the website's folder), the rest of `config/production.json`, or the settings the build gives a portal app. That one commit is fetched by its full name; if it can't be fetched, the build refuses.
+- **The proof.** The build job of `production-frontends.yml`, on pull requests and on main, compares every file of the seven portal archives with those of the release that put that commit live. GitHub keeps those for 14 days (for `decbc734` until 11 January 2027). After that a release with `page_build` is refused.
+- **To take it out**, delete the line. Any change to the portal, the shared packages or the dependencies has to do that in the same pull request. A release without it is as before and needs no network for this.
+- **Pins:** the nine backend pins are at what is live since 29 December (hid-system#461, #473 and #482).
+- **Tests:** `scripts/test_production_deployment_held_pages.py` (`production_deployment_held_pages.py`).

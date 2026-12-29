@@ -23,6 +23,9 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read   # the live release's own archives, compared below while config/production.json has page_build
     outputs:
       candidate_sha256: ${{ steps.candidate.outputs.candidate_sha256 }}
     steps:
@@ -46,8 +49,26 @@ jobs:
           python -m unittest discover -s scripts -p 'test_production_deployment*.py'
           npm run test:audit-gate
           npm run audit:dependencies
+      # While config/production.json has "page_build", the seven portal sites stay as they are live: the build refuses
+      # when anything that goes into them changed, and every built file is compared with the archives of the release
+      # that is live. Without it these steps find nothing to do (scripts/production_deployment_held_pages.py).
+      - name: Find the live release whose portal pages are kept
+        id: held
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/production_deployment_held_pages.py find
       - name: Build immutable production frontend candidates
         run: npm run build:production
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: steps.held.outputs.run_id != ''
+        with:
+          name: production-frontends-${{ steps.held.outputs.page_build }}
+          run-id: ${{ steps.held.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/live-release
+      # Always runs, and refuses when page_build is set and the live archives are not there.
+      - name: Compare the portal pages with the live release
+        run: python scripts/production_deployment_held_pages.py compare "$RUNNER_TEMP/live-release" build/production
       - name: Compile Workers without deployment
         run: python scripts/prepare-production-workers.py
       - name: Prepare exact production approval report
