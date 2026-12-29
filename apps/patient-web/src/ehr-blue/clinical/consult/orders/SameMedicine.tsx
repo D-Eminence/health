@@ -11,8 +11,12 @@ export const INTERACTIONS_NOT_CHECKED = 'Drug interactions are not checked by He
 /** What the same-medicine check covers (Lane D, 28 Dec 2026): always beside it, so that nothing found is never read as "takes nothing else". */
 export const SAME_MEDICINE_COVERS = 'The same-medicine check looks only at current prescriptions written at this facility, by medicine name. '
   + 'Ask the patient what else they take.'
-/** After a save with no clear answer. */
-export const LAST_SAVE_UNCLEAR = 'Your last save may have gone through. Check the consultation’s orders before you save again.'
+/** A save with no clear answer: the last one, or one before it, once another has been sent (Lane D, 29 Dec 2026). */
+export type UnclearSave = 'last' | 'earlier' | null
+const UNCLEAR_SAVE = {
+  last: 'Your last save may have gone through. Check the consultation’s orders before you save again.',
+  earlier: 'An earlier save may have gone through. Check the consultation’s orders before you save again.',
+}
 /** The check could not run, or its answer could not be read: said, and nothing is held up for it. */
 export const SAME_MEDICINE_UNREAD = 'This page couldn’t check whether the patient already has a current prescription for this medicine. '
   + 'Check their prescriptions before you continue.'
@@ -45,9 +49,18 @@ function questionOf(check: SameMedicineCheck): string {
   return check.answer.matches.length ? ' They already have a current prescription for this medicine.' : ''
 }
 
-/** That sentence inside the open question, live: an answer that arrives meanwhile takes its place, and is announced. */
+/** Where the check finishes while the question is open: it looks at names, at this facility only (Lane D, 29 Dec 2026). */
+const FOUND_NONE = ' The check has finished. It found no current prescription with this medicine name at this facility. Ask the patient what else they take.'
+
+/**
+ * That sentence inside the open question, live: an answer that arrives meanwhile takes its place, and is announced. That
+ * nothing was found is said only where this question had said that the check wasn't finished.
+ */
 export function SameMedicineQuestion({ check }: { check: SameMedicineCheck }) {
-  return <span role="status" aria-label="Same medicine">{questionOf(check)}</span>
+  const checked = check?.answer?.checked === true
+  const [waited, setWaited] = useState(false)
+  if (!checked && !waited) setWaited(true)
+  return <span role="status" aria-label="Same medicine">{questionOf(check) || (waited ? FOUND_NONE : '')}</span>
 }
 
 /**
@@ -93,14 +106,14 @@ function lineOf({ medicine, status, startsOn, endsOn, writtenAt }: SameMedicine)
  * Above Save: what the check found, with each prescription, then the fixed lines on what is checked and what isn't. Save
  * stays on. The line that it is checking keeps its space when it isn't said, so that asking moves nothing.
  */
-export function MedicineNotes({ check, lastSaveUnclear = false }: { check: SameMedicineCheck; lastSaveUnclear?: boolean }) {
+export function MedicineNotes({ check, unclearSave }: { check: SameMedicineCheck; unclearSave: UnclearSave }) {
   const answer = check?.answer
   const words = answer ? wordsOf(answer) : check?.again ? SAME_MEDICINE_UNREAD : ''
   const more = (answer?.matches.length ?? 0) - LISTED
   return (
     <>
       <div role="status" aria-label="Same medicine">
-        {lastSaveUnclear ? <p className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution">{LAST_SAVE_UNCLEAR}</p> : null}
+        {unclearSave ? <p className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution">{UNCLEAR_SAVE[unclearSave]}</p> : null}
         {words ? (
           <div className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution">
             <p>{words}</p>

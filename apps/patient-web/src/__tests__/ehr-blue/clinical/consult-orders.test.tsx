@@ -193,14 +193,15 @@ async function confirmPatient(effect: string, confirmLabel: string) {
   const sheet = await screen.findByRole('dialog', { name: 'Confirm the patient' })
   expect(within(sheet).getByRole('region', { name: `Patient: ${PATIENT_NAME}` })).toBeTruthy()
   // Most tests save as soon as the form is filled in, before the same-medicine check has answered: the question says so.
-  expect([effect, `${effect}${STILL_CHECKING}`]).toContain(within(sheet).getByText(effect.replace(QUESTION_LIVE, '')).textContent)
+  expect([effect, `${effect}${STILL_CHECKING}`, `${effect}${CHECKED_NONE}`]).toContain(within(sheet).getByText(effect.replace(QUESTION_LIVE, '')).textContent)
   fireEvent.click(within(sheet).getByRole('button', { name: confirmLabel }))
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Confirm the patient' })).toBeNull())
 }
 
 /** What the same-medicine check adds to the question, live, after its fixed words. */
-const QUESTION_LIVE = / (This page (hasn’t finished checking|couldn’t check) whether t|T)hey already have a current prescription for this medicine\.$/
+const QUESTION_LIVE = / ((This page (hasn’t finished checking|couldn’t check) whether t|T)hey already have a current prescription for this medicine|The check has finished\. .*)\.$/
 const STILL_CHECKING = ' This page hasn’t finished checking whether they already have a current prescription for this medicine.'
+const CHECKED_NONE = ' The check has finished. It found no current prescription with this medicine name at this facility. Ask the patient what else they take.'
 const SAVE_RX = (medicine = 'Amoxicillin') => `Save this prescription of ${medicine} for ${PATIENT_NAME}?`
 const SAVE_LAB = (test = 'Haemoglobin') => `Save this lab request (${test}) for ${PATIENT_NAME} as a draft?`
 const SEND_LAB = (test = 'Haemoglobin') => `Send this lab request (${test}) for ${PATIENT_NAME} to ${FACILITY_NAME} laboratory?`
@@ -5377,6 +5378,7 @@ describe('the same medicine already prescribed, and interactions not checked (OR
   const question = async () => within(await screen.findByRole('dialog', { name: 'Confirm the patient' })).getByText(/^Save this prescription of/).textContent
   const COVERS = 'The same-medicine check looks only at current prescriptions written at this facility, by medicine name. Ask the patient what else they take.'
   const UNCLEAR = 'Your last save may have gone through. Check the consultation’s orders before you save again.'
+  const EARLIER_UNCLEAR = 'An earlier save may have gone through. Check the consultation’s orders before you save again.'
 
   it('always says above Save that interactions are not checked, on a prescription only', async () => {
     const save = await form()
@@ -5605,7 +5607,7 @@ describe('the same medicine already prescribed, and interactions not checked (OR
 
   it.each([
     ['found one', found(), `${SAVE_RX(MEDICINE)} They already have a current prescription for this medicine.`],
-    ['found none', { checked: true, matches: [], message: null }, SAVE_RX(MEDICINE)],
+    ['found none', { checked: true, matches: [], message: null }, `${SAVE_RX(MEDICINE)}${CHECKED_NONE}`],
     ['did not run', { checked: false, matches: [], message: null }, `${SAVE_RX(MEDICINE)} This page couldn’t check whether they already have a current prescription for this medicine.`],
   ])('an answer while the question is open is said in the question, live, and Confirm stays on: %s', async (_what, late, words) => {
     let answer: (value: unknown) => void = () => {}
@@ -5625,6 +5627,25 @@ describe('the same medicine already prescribed, and interactions not checked (OR
     expect((sheet.getByRole('button', { name: 'Save prescription' }) as HTMLButtonElement).disabled).toBe(false)
     await confirmPatient(words, 'Save prescription')
     await waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(1))
+  })
+
+  it('nothing found: said only where the question had said that the check wasn’t finished, and never above Save', async () => {
+    let answer: (value: unknown) => void = () => {}
+    api.duplicateMedicineCheck.mockImplementation(() => new Promise(resolve => { answer = resolve }))
+    const save = await form()
+    prescribe()
+    fillRest()
+    fireEvent.click(save)
+    expect(await question()).toBe(`${SAVE_RX(MEDICINE)}${STILL_CHECKING}`)
+    await act(async () => { answer({ checked: true, matches: [], message: null }) })
+    expect(await question()).toBe(`${SAVE_RX(MEDICINE)}${CHECKED_NONE}`)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(said().textContent).toBe('')
+    expect(document.body.textContent).not.toContain(CHECKED_NONE.trim())
+    // Asked again, the check was finished before the question opened.
+    fireEvent.click(save)
+    expect(await question()).toBe(SAVE_RX(MEDICINE))
   })
 
   it('Enter saves without leaving the field: the medicine is asked about then', async () => {
@@ -5679,6 +5700,41 @@ describe('the same medicine already prescribed, and interactions not checked (OR
     expect(within(said()).getByText(UNCLEAR)).toBeTruthy()
     fireEvent.click(save)
     expect(await question()).toBe(`${SAVE_RX(MEDICINE)} They already have a current prescription for this medicine.`)
+  })
+
+  describe('a save with no clear answer, then another', () => {
+    /** Each save's end, one after the other, and what stands above Save after it. */
+    async function saves(...ends: (() => void)[]) {
+      const save = await form()
+      prescribe()
+      await waitFor(() => expect(checking()).toBe(false))
+      fillRest()
+      const words: (string | null)[] = []
+      for (const [index, end] of ends.entries()) {
+        end()
+        // Another save, not the same one sent again.
+        change('Instructions', `After meals, ${index}`)
+        fireEvent.click(save)
+        await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
+        await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false))
+        words.push([UNCLEAR, EARLIER_UNCLEAR].filter(line => screen.queryByText(line)).join(' and ') || null)
+      }
+      return words
+    }
+    const noAnswer = () => api.createRecord.mockRejectedValueOnce(new HidApiError(504, 'No answer'))
+    const refusedSave = () => api.createRecord.mockRejectedValueOnce(new HidApiError(422, 'Not taken', { code: 'VALIDATION_FAILED' }))
+    const allergyCheckFails = () => api.allergyCheck.mockRejectedValueOnce(new HidApiError(503, 'Unavailable'))
+
+    it.each([
+      ['refused', [noAnswer, refusedSave], [UNCLEAR, EARLIER_UNCLEAR]],
+      ['refused twice', [noAnswer, refusedSave, refusedSave], [UNCLEAR, EARLIER_UNCLEAR, EARLIER_UNCLEAR]],
+      ['stopped before it was sent', [noAnswer, allergyCheckFails], [UNCLEAR, EARLIER_UNCLEAR]],
+      ['with no clear answer either', [noAnswer, noAnswer], [UNCLEAR, UNCLEAR]],
+      ['refused, then one more with no clear answer', [noAnswer, refusedSave, noAnswer], [UNCLEAR, EARLIER_UNCLEAR, UNCLEAR]],
+      ['after one that was refused', [refusedSave, refusedSave], [null, null]],
+    ])('%s: what may have gone through is named as it was', async (_what, ends, words) => {
+      expect(await saves(...ends)).toEqual(words)
+    })
   })
 
   it('after a save that was refused outright, it is not said that it may have gone through', async () => {

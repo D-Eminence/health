@@ -26,7 +26,7 @@ import {
 import { KINDS, learnFrom, leaveForOrder, orderRights, ownDepartment, patientWord, sentFrom, type CreateWarning, type OrderKind, type Sent } from './orders'
 import { ACK_REFUSED_ERROR, ALLERGY_CHECK_FAILED_ERROR, checkAllergies, MEDICINE_CHANGED_ERROR, warnAfterRefusal } from './prescribingAllergies'
 import { DestinationFields, type RouteErrors } from './Routing'
-import { foundOnSave, MedicineNotes, SameMedicineQuestion, useSameMedicine } from './SameMedicine'
+import { foundOnSave, MedicineNotes, SameMedicineQuestion, useSameMedicine, type UnclearSave } from './SameMedicine'
 import {
   DOSE_NUMBER_TEXT, DOSE_PAIR, handoffNames, LAB_ACTIVE_NOTE, labDraftWarning, labHandoffOutcome, labHasIt, NO_CHANGES, PRESCRIPTION_HINT, PRESCRIPTION_ROUTING_HINT,
   reloadSentence, rowVersion, SAVED, sendItFrom, type LabOutcome, type Reload,
@@ -218,7 +218,7 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
   const same = useSameMedicine(chart)
   const { confirm, sheet } = usePatientCheck(chart, <SameMedicineQuestion check={same.check} />)
   // A save with no clear answer: the prescription the check lists can then be the one just saved.
-  const [unclear, setUnclear] = useState(false)
+  const [unclear, setUnclear] = useState<UnclearSave>(null)
 
   const medicineEdited = (key: string, next: FormValue) => {
     if (key !== 'medicationDisplay') return
@@ -264,6 +264,8 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
 
   const submit = async (values: FormValues): Promise<SubmitOutcome> => {
     setSuccess('')
+    // This save is the last one now.
+    setUnclear(kept => kept && 'earlier')
     const quantity = value(values, 'doseQuantity')
     const body = {
       medicationDisplay: value(values, 'medicationDisplay'),
@@ -331,7 +333,7 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
       setSuccess(SAVED)
       medicineNow.current = { display: '' }
       same.clear()
-      setUnclear(false)
+      setUnclear(null)
       setEntered({})
       setForm(count => count + 1)
     } catch (caught) {
@@ -339,7 +341,7 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
       // it opens again.
       if (sent && mayHaveSaved(caught)) {
         markListChanged(chart, encounterId, 'prescriptions')
-        setUnclear(true)
+        setUnclear('last')
         // It can be one of their current prescriptions by now.
         if (current()) { same.clear(); same.ask(medicine.display) }
       }
@@ -373,7 +375,7 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
         {detailsNote ? <p id={detailsNoteId} className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution">{ROUTED_DETAILS_NOT_SENT}</p> : null}
         {ack.warning ? <AllergyWarningPanel idPrefix="rx" headingLevel={2} warning={ack.warning} ticked={ack.ticked} reason={ack.reason}
           errors={ack.errors} focus={ack.focus} onTickedChange={ack.setTicked} onReasonChange={ack.setReason} /> : null}
-        <MedicineNotes check={same.check} lastSaveUnclear={unclear} />
+        <MedicineNotes check={same.check} unclearSave={unclear} />
       </RecordForm>
       {sheet}
     </EhrCard>
