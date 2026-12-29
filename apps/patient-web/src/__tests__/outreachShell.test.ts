@@ -71,10 +71,13 @@ describe('starting the offline app shell', () => {
     await startOutreachShell()
     await somethingWaits()
     await keepOpenedApp()
-    await keepOpenedApp(true)
+    // Whether to say it again is known only once a worker takes the page over.
+    const again = keepOpenedApp(true)
+    await vi.waitFor(() => expect(posted).toHaveLength(4))
     const takenOver = container.addEventListener.mock.calls[0]![1]
     takenOver()
     await vi.waitFor(() => expect(posted).toHaveLength(5))
+    expect(await again).toBe(true)
     // Something waits again: said then, and not after every round of sending.
     await somethingWaits()
     await keepOpenedApp(false)
@@ -133,19 +136,25 @@ describe('files loaded before the worker in place took this page over, that the 
   afterEach(() => { document.head.innerHTML = '' })
   const ASKS = { type: 'hid-outreach-fill', assets: [STYLE, LATER, ENTRY, SMALL], sizes: [201_786, 1_517_973, 859_042, 2_100] }
 
-  it('are asked for each time this page is sending nothing while something waits, what starts the app and the small file last, until the worker says that it is done', async () => {
+  it.each([['something waits', false], ['nothing does', true]])('are asked for each time this page is sending nothing, what starts the app and the small file last, until the worker says that it is done (%s)', async (_, nothing) => {
     const { shell, says } = await page()
-    // Not as it is taken over, nor as it opens, nor while nothing waits.
+    // Not as it is taken over, nor as it opens.
     await shell.somethingWaits()
     await shell.keepOpenedApp()
-    expect(await shell.keepOpenedApp(true)).toBe(false)
     expect(asked).toEqual([])
-    expect(await shell.keepOpenedApp(false)).toBe(true)
-    expect(await shell.keepOpenedApp(false)).toBe(true)
+    expect(await shell.keepOpenedApp(nothing)).toBe(true)
+    expect(await shell.keepOpenedApp(nothing)).toBe(true)
     expect(asked).toEqual([ASKS, ASKS])
     says({ done: true })
-    expect(await shell.keepOpenedApp(false)).toBe(false)
+    expect(await shell.keepOpenedApp(nothing)).toBe(false)
     expect(asked).toHaveLength(2)
+  })
+
+  it('are asked for after what this page says of itself: a release that is kept has them all', async () => {
+    const { shell, active } = await page()
+    active.postMessage.mockClear()
+    await shell.keepOpenedApp(true)
+    expect(active.postMessage.mock.calls.map(([sent]) => (sent as { type: string }).type)).toEqual(['hid-outreach-keep', 'hid-outreach-fill'])
   })
 
   it('that nothing waited at first, and something does that was saved since, holds it back no more', async () => {
@@ -153,7 +162,7 @@ describe('files loaded before the worker in place took this page over, that the 
     await shell.keepOpenedApp(true)
     await shell.somethingWaits()
     await shell.keepOpenedApp(false)
-    expect(asked).toEqual([ASKS])
+    expect(asked).toEqual([ASKS, ASKS])
   })
 
   it('done once, it is not asked for again: whatever else the page says, and whichever worker takes it over', async () => {
@@ -176,6 +185,16 @@ describe('files loaded before the worker in place took this page over, that the 
     expect(more).toEqual(Array.from({ length: 12 }, (_, i) => i < 9))
   })
 
+  it('what is asked while this phone knows that it has no connection isn\'t counted: once there is one, it is asked for as often', async () => {
+    const { shell } = await page()
+    const connected = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    for (let i = 0; i < 25; i += 1) expect(await shell.keepOpenedApp(false)).toBe(true)
+    asked.length = 0
+    connected.mockReturnValue(true)
+    for (let i = 0; i < 12; i += 1) await shell.keepOpenedApp(false)
+    expect(asked).toHaveLength(10)
+  })
+
   it('that there was room is said with it from then on: the browser may have started the worker again', async () => {
     const { shell, says } = await page()
     await shell.keepOpenedApp(false)
@@ -184,11 +203,17 @@ describe('files loaded before the worker in place took this page over, that the 
     expect(asked).toEqual([ASKS, { ...ASKS, room: true }])
   })
 
-  it('a page taken over before this file had come hears of it from the worker; without that it asks for nothing', async () => {
-    const { shell, says } = await page({ over: false })
-    expect(await shell.keepOpenedApp(false)).toBe(false)
+  it.each([['taken over before this file had come, hears of it from the worker', 'loadedBefore'], ['taken over only after it had said what waits', 'controllerchange']])('a page %s; without that it asks for nothing', async (_, how) => {
+    const { shell, says, fire } = await page({ over: false })
+    const again = vi.fn()
+    void shell.keepOpenedApp(false).then(again)
+    await new Promise(resolve => { setTimeout(resolve, 20) })
+    expect([asked, again.mock.calls]).toEqual([[], []])
+    if (how === 'loadedBefore') says({ loadedBefore: true })
+    else fire('controllerchange')
+    // It is to say so again then: nothing else would have it ask.
+    await vi.waitFor(() => expect(again).toHaveBeenCalledWith(true))
     expect(asked).toEqual([])
-    says({ loadedBefore: true })
     await shell.keepOpenedApp(false)
     expect(asked).toEqual([ASKS])
   })

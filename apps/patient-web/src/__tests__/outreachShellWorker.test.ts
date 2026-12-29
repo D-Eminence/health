@@ -1306,8 +1306,8 @@ describe('what a page loaded before this worker took over, while something waits
   it.each([['Outreach\'s site', false], ['the hospital EHR\'s site', true]])('a browser that has them and says so: nothing is asked of the network and nothing is written, on %s', async (_, ehr) => {
     const at = await phone({ keeps: true, network: false, ehr })
     await at.asks()
-    // It is asked for the small file, which comes last, and before and after for one that no browser has, without its content.
-    expect(at.site.questions).toEqual(['HEAD /sw.js', `GET ${SMALL}`, 'HEAD /sw.js'])
+    // It is asked for each, the last one first, and before each and at the end for one that no browser has, without its content.
+    expect(at.site.questions).toEqual([...[...LOADED].reverse().flatMap(path => ['HEAD /sw.js', `GET ${path}`]), 'HEAD /sw.js'])
     expect([at.site.sent, at.cache.asked, at.run.said, at.run.told]).toEqual([[], [], [], [DONE]])
     nothingWritten(at)
   })
@@ -1362,10 +1362,21 @@ describe('what a page loaded before this worker took over, while something waits
     await at.asks()
     expect([at.site.sent, at.cache.asked, at.run.said, at.run.told]).toEqual([[], [ROOM], [FULL], [DONE]])
     nothingWritten(at)
-    // No more room is asked for in that opening, whoever asks.
-    await at.asks({}, 'another')
+    // Once nothing waits, room for a release is asked for as ever: the phone may have more by then.
     await at.hears({ ...waits, clear: true })
-    expect([at.site.sent, at.cache.asked]).toEqual([[], [ROOM]])
+    await at.hears({ ...waits, clear: true })
+    expect([at.site.sent, at.cache.asked, at.run.said]).toEqual([[], [ROOM, ROOM], [FULL, FULL, FULL]])
+    nothingWritten(at)
+  })
+
+  it('without room as something waited; some is made, and all is sent: the release is kept in the same opening', async () => {
+    const at = await phone({ left: 3 * MB })
+    await at.asks()
+    expect(at.run.said).toEqual([FULL])
+    at.cache.bytes += 10 * MB
+    await at.hears({ ...waits, clear: true })
+    expect(at.cache.paths()).toEqual([...LOADED, '/provider/outreach'].sort())
+    expect(at.run.said.at(-1)).toEqual({ ...FULL, full: false })
   })
 
   it('room for just what they take is enough, and all of it is there again afterwards', async () => {
@@ -1384,11 +1395,56 @@ describe('what a page loaded before this worker took over, while something waits
     expect([at.cache.asked, at.cache.written.get(ROOM), at.run.told.at(-1)]).toEqual([[ROOM], 6000 * KB, DONE])
   })
 
-  it('a phone already found full is not asked', async () => {
-    const at = await phone()
-    runInContext('full = true', at.run.context as never)
+  it('a phone found too full to keep a release has them fetched where there is room for that: they take less', async () => {
+    const at = await phone({ left: 5 * MB })
+    await at.hears({ ...waits, clear: true })
+    expect([at.site.sent, at.cache.asked, at.run.said]).toEqual([[], [ROOM], [FULL]])
     await at.asks()
-    expect([at.site.sent, at.site.questions, at.cache.asked, at.run.told]).toEqual([[], [], [], [DONE]])
+    once(at)
+    expect([at.cache.asked, at.run.told.at(-1)]).toEqual([[ROOM, ROOM], DONE])
+    nothingWritten(at)
+  })
+
+  it.each([
+    ['says what it has, on Outreach\'s site', false, false, false], ['says what it has, on the hospital EHR\'s site', false, true, false],
+    ['asks the network whatever it is told, as the page asks with no signal, on Outreach\'s site', true, false, true], ['asks the network whatever it is told, as the page asks with no signal, on the hospital EHR\'s site', true, true, true],
+  ])('the last one there without the others, handed out by this worker, which the browser has started again since: they are fetched all the same (a browser that %s)', async (_, network, ehr, lost) => {
+    const at = await phone({ network, ehr })
+    await at.loads(SMALL, 'then')
+    let gone = lost
+    at.run.network.mockImplementation(async (path: string | { url: string }, init?: Init) => {
+      const name = new URL(typeof path === 'string' ? path : path.url, ORIGIN).pathname
+      if (gone && !(at.site.held.has(name) && init?.cache)) throw new TypeError('Failed to fetch')
+      return at.answers(path, init)
+    })
+    const next = at.again()
+    if (lost) {
+      await next.asks()
+      expect(next.run.told).not.toContainEqual(DONE)
+      gone = false
+    }
+    await next.asks()
+    once(at)
+    expect(next.run.told.at(-1)).toEqual(DONE)
+  })
+
+  it('some of them there and some not, whichever: never said to be done without all', async () => {
+    for (const missing of LOADED) {
+      const at = await phone({ keeps: true, network: false })
+      at.site.held.delete(missing)
+      await at.asks()
+      expect([at.site.sent, at.run.told]).toEqual([[missing], [THERE, DONE]])
+    }
+  })
+
+  it('a page that could not be told is no reason to stop: the next one that asks is heard', async () => {
+    const at = await phone()
+    const gone = { url: `${ORIGIN}/provider/outreach`, id: 'gone', postMessage: () => { throw new DOMException('', 'InvalidStateError') } }
+    const work: Promise<unknown>[] = []
+    at.run.listeners.get('message')!({ data: asks, source: gone, waitUntil: (one: Promise<unknown>) => { work.push(one) } })
+    await Promise.all(work)
+    await at.asks()
+    expect([[...at.site.held].sort(), at.run.told.at(-1)]).toEqual([[...LOADED].sort(), DONE])
   })
 
   it('a page of the release kept here needs no copies of the browser’s: nothing is fetched', async () => {
@@ -1699,9 +1755,9 @@ describe('what a page loaded before this worker took over, while something waits
       return {
         ...at, shell, pass,
         /** This page is sending nothing: it says so, and again as it is asked to (phoneRoom.tsx useWhatWaitsTold). */
-        quiet: () => {
+        quiet: (nothing = false) => {
           clearTimeout(timer)
-          const say = () => { void shell.keepOpenedApp(false).then(again => { if (again) timer = setTimeout(say, 30_000) }) }
+          const say = () => { void shell.keepOpenedApp(nothing).then(again => { if (again) timer = setTimeout(say, 30_000) }) }
           timer = setTimeout(say, 2_000)
         },
         /** Something is sent, and answered so many seconds later. */
@@ -1749,6 +1805,53 @@ describe('what a page loaded before this worker took over, while something waits
       expect(at.site.held.size).toBe(0)
       at.site.files = true
       await at.pass(30)
+      expect([await at.missing(), at.cache.asked]).toEqual([[], [ROOM]])
+    })
+
+    it.each([['asks the network whatever it is told', true], ['says what it has', false]])('nothing waits, and there is room for the files and not for a release: the next opening on weak signal is whole (a browser that %s)', async (_, network) => {
+      const at = await both({ left: 5 * MB, network })
+      at.quiet(true)
+      await at.pass(5)
+      expect(at.cache.asked).toEqual([ROOM, ROOM])
+      await at.pass(120)
+      once(at)
+      expect([await at.missing(), at.cache.asked, await at.shell.phoneFull()]).toEqual([[], [ROOM, ROOM], true])
+      nothingWritten(at)
+    })
+
+    it('the same where something waited at first, and is sent as they are fetched', async () => {
+      const at = await both({ left: 5 * MB })
+      at.site.hold = new Promise(() => undefined)
+      at.quiet()
+      await at.pass(4)
+      expect(at.site.open).toBe(4)
+      at.sends(1)
+      at.site.hold = null
+      await at.pass(1)
+      at.quiet(true)
+      await at.pass(5)
+      expect(await at.missing()).toEqual([])
+    })
+
+    it('nothing waits, and there is room for a release: it is kept, and nothing is fetched for the browser beside it', async () => {
+      const at = await both()
+      at.quiet(true)
+      await at.pass(120)
+      once(at)
+      // Room is asked for before the release is kept, and before its page takes the other's place.
+      expect([at.cache.paths(), at.cache.asked.filter(path => path === ROOM)]).toEqual([[...LOADED, '/provider/outreach'].sort(), [ROOM, ROOM]])
+    })
+
+    it('no connection for ten minutes, as this phone knows, and what waits is not this volunteer\'s: fetched once there is one', async () => {
+      const at = await both()
+      at.run.network.mockImplementation(async (path: string, init?: Init) => { if (path === '/sw.js' && !at.site.files) throw new TypeError('Failed to fetch'); return at.answers(path, init) })
+      const browser = navigator as unknown as { onLine?: boolean }
+      browser.onLine = at.site.files = false
+      at.quiet()
+      await at.pass(600)
+      expect(at.site.held.size).toBe(0)
+      browser.onLine = at.site.files = true
+      await at.pass(31)
       expect([await at.missing(), at.cache.asked]).toEqual([[], [ROOM]])
     })
 

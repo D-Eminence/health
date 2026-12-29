@@ -43,7 +43,7 @@ export function useWhatWaitsTold({ entries, checks, sensitive, unread, syncing }
     let quiet = true
     const say = () => {
       void Promise.all([import('../../../outreachShell'), nothingKept()]).then(([shell, nothing]) => quiet && shell.keepOpenedApp(nothing))
-        .then(again => { if (again) timer = window.setTimeout(say, AGAIN_MS) }, () => undefined)
+        .then(again => { if (again && quiet) timer = window.setTimeout(say, AGAIN_MS) }, () => undefined)
     }
     let timer = window.setTimeout(say, QUIET_MS)
     return () => {
@@ -94,7 +94,7 @@ export function StandInNote({ queue }: { readonly queue: KeptQueue }) {
  * of another account's or another place's), what can't be read, else that it is almost full.
  */
 export function PhoneRoomNote({ unread, onPage = false, others = false, accountId = '' }: { readonly unread: boolean | undefined; readonly onPage?: boolean; readonly others?: boolean; readonly accountId?: string }) {
-  // Found by the worker once nothing waits, or by this page as soon as a write is refused, while something does.
+  // Found by the worker as it asks for room, or by this page as soon as a write is refused.
   const found = usePhoneFull()
   const full = useSyncExternalStore(onStandIn, writeRefusedNow) || found
   if (onPage || others) {

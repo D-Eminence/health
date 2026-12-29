@@ -5,9 +5,9 @@ import type * as ProductHostname from '../../../../productHostname'
 import { HidApiError } from '@hid/http'
 const host = vi.hoisted(() => ({ site: 'outreach' as 'outreach' | 'ehr' }))
 vi.mock('../../../../productHostname', async importOriginal => ({ ...await importOriginal<typeof ProductHostname>(), offlineShellSite: () => host.site, offlineShellHere: () => true }))
-const shell = vi.hoisted(() => ({ full: false, again: false, told: [] as (boolean | undefined)[] }))
+const shell = vi.hoisted(() => ({ full: false, again: false as boolean | Promise<boolean>, told: [] as (boolean | undefined)[] }))
 vi.mock('../../../../outreachShell', () => ({ phoneFull: async () => shell.full, startOutreachShell: async () => false,
-  keepOpenedApp: async (nothingWaits?: boolean) => { shell.told.push(nothingWaits); return shell.again }, somethingWaits: async () => { shell.told.push(false) } }))
+  keepOpenedApp: async (nothingWaits?: boolean) => { shell.told.push(nothingWaits); return nothingWaits !== undefined && shell.again }, somethingWaits: async () => { shell.told.push(false) } }))
 const api = vi.hoisted(() => ({
   session: vi.fn(), outreachCampaigns: vi.fn(), outreachCampaignMembers: vi.fn(), outreachCases: vi.fn(), outreachCasesPage: vi.fn(), outreachScreening: vi.fn(), createOutreachCase: vi.fn(),
   outreachCampaignGovernance: vi.fn(), outreachCampaignStaff: vi.fn(), outreachInvitations: vi.fn(), saveOutreachScreening: vi.fn(), outreachSensitiveTests: vi.fn(), saveOutreachSensitiveTests: vi.fn(),
@@ -536,6 +536,25 @@ describe('what the worker is told of what waits: it keeps another release only w
       shell.again = false
       await wait(30_000)
       expect(shell.told).toEqual([false, false])
+      await wait(120_000)
+      expect(shell.told).toEqual([false, false])
+    })
+
+    it('where that is known only later, as a new worker takes the page over long after: again half a minute after that, and not by what has been left since', async () => {
+      let known: (again: boolean) => void = () => undefined
+      shell.again = new Promise(resolve => { known = resolve })
+      await opened()
+      await wait(3_000)
+      // A form sends something: this page is quiet anew after it, and says so once more.
+      let release: Awaited<ReturnType<typeof claimSend>> = null
+      await act(async () => { release = await claimSend('cmd-form') })
+      await act(async () => { release!() })
+      await wait(120_000)
+      expect(shell.told).toEqual([false])
+      await act(async () => { known(true) })
+      shell.again = false
+      await wait(29_000)
+      expect(shell.told).toHaveLength(1)
       await wait(120_000)
       expect(shell.told).toEqual([false, false])
     })

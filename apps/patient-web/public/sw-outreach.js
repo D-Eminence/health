@@ -629,27 +629,30 @@ async function sendsNow() {
 }
 
 /**
- * While something waits, nothing of the release just opened is kept here: on weak signal it opens with the browser's own
- * copies (fileFromNetwork). Some browsers keep none of what a page loads past a worker that leaves it to them, as the one
+ * While something waits, or where there is no room for a release beside the one kept, nothing of the one just opened is kept
+ * here: on weak signal it opens with the browser's own copies (fileFromNetwork). Some browsers keep none of what a page loads past a worker that leaves it to them, as the one
  * before this does with a build it doesn't know. So the files a page loaded before this worker took over (`files`: each
- * one's path and size) are fetched here, and read to their end: then the browser has them. Nothing is written here for it.
+ * one's path and size) are fetched here, and read to their end: then the browser has them. Nothing is kept here for it.
  *
  * The page asks for it, and asks again each time it is sending nothing until `tell` has said that it is done: all is there, or
- * there is no room. A copy that is there costs no network. It isn't done at all where the browser says that it has the last
- * one, which is fetched after all others (src/outreachShell.ts askToFill); that a browser asks the network whatever it is told
- * shows with /sw.js, which none has (asked after too, as signal may have come back in between). Else only where there is room
- * for them, asked once. What waits here goes first: nothing is fetched while a page is sending, and anything it sends or reads
- * for that stops it (`stop`), as does a page opened, which asks for the same files. What starts the app comes after the
- * others: until all is there, that release opens as it would have without this.
+ * there is no room. A copy that is there costs no network. It isn't done at all where the browser says that it has every one;
+ * the last is asked for first, as it is fetched after all others (src/outreachShell.ts askToFill). That a browser asks the
+ * network whatever it is told shows with /sw.js, which none has (asked each time, and at the end, as signal may have come back
+ * in between). Else only where there is room for them, asked once: they take less than a release is given (RELEASE_ROOM). What
+ * waits here goes first: nothing is fetched while a page is sending what is kept here, and anything a page sends, or reads to
+ * send it, stops it (`stop`), as does a page opened, which asks for the same files. What starts the app comes after the others:
+ * until all is there, that release opens as it would have without this.
  */
 async function fillBrowser(files, { signal }, foundRoom, tell) {
   const cache = await caches.open(SHELL_CACHE)
   const there = await Promise.all([...files.keys()].map(async path => earlier.files.has(path) || await noted(cache, path)))
   const paths = [...files.keys()].filter((_, at) => !there[at])
-  if (full || !paths.length) return tell({ done: true })
+  if (!paths.length) return tell({ done: true })
   if (making || await sendsNow()) return undefined
   const honest = async () => !await answersAlone('/sw.js', signal, 'HEAD')
-  if (await honest() && await answersAlone(paths.at(-1), signal) && await honest() && !signal.aborted) return tell({ done: true })
+  let has = true
+  for (const path of [...paths].reverse()) has = has && await honest() && await answersAlone(path, signal)
+  if (has && await honest() && !signal.aborted) return tell({ done: true })
   if (signal.aborted) return undefined
   if (!foundRoom && !earlier.room) {
     // As much as they are unpacked: they take less, and what is left is enough to send what waits and save another registration.
@@ -657,7 +660,8 @@ async function fillBrowser(files, { signal }, foundRoom, tell) {
     const sizes = paths.map(path => files.get(path))
     const known = sizes.every(size => Number.isInteger(size) && size > 0) && sizes.reduce((sum, size) => sum + size, 0)
     if (!await inTurn(() => room(cache, known && known < 4 * RELEASE_ROOM ? known : RELEASE_ROOM))) {
-      await tellPages(true)
+      // Only said: once nothing waits, room for a release is still asked for, and some may have been made by then.
+      await say({ type: 'hid-outreach-full', full: true })
       return tell({ done: true })
     }
     earlier.room = true
@@ -708,7 +712,7 @@ self.addEventListener('activate', event => {
   })())
 })
 
-/** What is never slowed by what is fetched for the browser: a save, a read just before one (offlineQueue.ts), and a page opened. */
+/** What stops what is fetched for the browser: a save, a read just before one (offlineQueue.ts), and a page opened. */
 const goesFirst = request => request.method !== 'GET' || request.mode === 'navigate' || /\/(screening|sensitive-tests)$/.test(new URL(request.url).pathname)
 
 self.addEventListener('fetch', event => {

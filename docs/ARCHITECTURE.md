@@ -1402,12 +1402,12 @@ and the new release takes its place then. Until then its files come from the cop
 the browser itself has (`fileFromNetwork`), so that opening it again on weak signal
 isn't blank. Not every browser keeps those of a page opened before this worker took
 over: they are fetched once for it to have (`fillBrowser`), when the page asks for
-it. It asks only while it is sending nothing, there must be room for them, and
-anything sent stops it. An older release may so open with no signal while newer ones have saved
+it, also where nothing waits and there is room for them but not for a release. It
+asks only while it is sending nothing, and anything sent stops it. An older release may so open with no signal while newer ones have saved
 something here: a change to what is saved must stay readable by any release still
 kept (up to 14 days). One real write says first whether there is
 room for a whole release, as no browser says how full the device itself is; each
-opening with signal asks again, once, and where it is refused nothing more is written. Where the release kept no longer opens, the new one
+opening with signal asks again, once, and where it is refused nothing more is kept. Where the release kept no longer opens, the new one
 is kept while something waits too, once in an opening and only if there is room.
 The build's files are named `Name.hash`, and its page's root div isn't empty
 (`vite.config.ts`, `index.html`), so an offline worker from before 29 December 2026
@@ -1422,7 +1422,7 @@ as missing and is fetched again; one that can't be read just now does not. A rel
 takes the place of the one kept only with every file it is known to use, its "No
 signal" page (`OfflineOutreach`, by that name) among them. While the device is too
 full, Outreach says so and what to do (`phoneFull`): the worker tells the pages open,
-and writes nothing for it. While something waits, when the worker asks for no room, the
+and writes nothing for it. The
 page says it itself once a write to one of its databases is refused
 (`writeRefusedNow`). Writing and deleting take room themselves, so a worker
 that is not in place yet writes nothing, and what is given back is only what makes

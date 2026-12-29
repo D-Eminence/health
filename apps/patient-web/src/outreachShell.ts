@@ -42,14 +42,16 @@ let opened: true | undefined
 // another release be kept.
 let clear: boolean | undefined
 
-/** How often a page asks for its files to be fetched once more: at every quiet moment, half a minute apart, so for about five minutes. */
+/** How often a page asks for its files to be fetched once more: at every quiet moment, half a minute apart, so for about five minutes with a connection. */
 const ASKS = 10
 // How often this page may still ask for that (askToFill); not set: it needn't. What it loaded before the worker in place took it
 // over, that worker didn't hand it, and some browsers then have no copy of it. It is remembered here, as the browser stops
 // the worker and starts it again when it likes; so is that there was room, which is asked for once.
 let asks: number | undefined
 let room: true | undefined
-const mayAsk = () => { asks ??= ASKS }
+let mayAsk: () => void = () => undefined
+/** Settled once it may ask: a new worker can take the page over long after it has said what waits. */
+const itMay = new Promise<void>(settle => { mayAsk = () => { asks ??= ASKS; settle() } })
 
 async function tell(more: { readonly opened?: true; readonly clear?: boolean }): Promise<void> {
   try {
@@ -69,10 +71,12 @@ export function keepLoadedAssets(): Promise<void> {
 
 /**
  * Asks the worker in place to fetch the files this page loaded, for the browser to have (public/sw-outreach.js fillBrowser):
- * the one that starts the app next to last, and the small one that is this file last of all, so that where that is, all are.
- * Whether to ask again: until the worker has answered that it is done, or enough times.
+ * the one that starts the app next to last, and the small one that is this file last of all, as that is the first it looks for.
+ * Whether to ask again: until the worker has answered that it is done, or enough times. Where this page needn't ask, that is
+ * known only once it must.
  */
 async function askToFill(): Promise<boolean> {
+  if (asks === undefined) return itMay.then(() => true)
   if (!asks) return false
   const registration = await navigator.serviceWorker.getRegistration('/').catch(() => undefined)
   if (!registration?.active) return false
@@ -81,7 +85,8 @@ async function askToFill(): Promise<boolean> {
   const starts = document.querySelector<HTMLScriptElement>('script[type="module"][src^="/assets/"]')?.getAttribute('src')
   const place = (path: string) => (path.startsWith('/assets/outreachShell.') ? 2 : path === starts ? 1 : 0)
   const files = [...loadedSizes()].sort(([a], [b]) => place(a) - place(b))
-  asks -= 1
+  // With no connection nothing comes, and it costs none: that isn't counted.
+  if (navigator.onLine !== false) asks -= 1
   registration.active.postMessage({ type: 'hid-outreach-fill', assets: files.map(([path]) => path), sizes: files.map(([, size]) => size), ...(room ? { room } : {}) })
   return asks > 0
 }
@@ -89,7 +94,7 @@ async function askToFill(): Promise<boolean> {
 /**
  * The same, once the Outreach page and its "No signal" page have loaded: only then may this release take the place of the one
  * kept. `nothingWaits`: said once this page is sending nothing (useWhatWaitsTold), and again half a minute later when it
- * answers so (askToFill).
+ * answers so (askToFill): also where nothing does, as a phone with no room for a release may have it for these files.
  */
 export async function keepOpenedApp(nothingWaits?: boolean): Promise<boolean> {
   opened = true
@@ -98,7 +103,7 @@ export async function keepOpenedApp(nothingWaits?: boolean): Promise<boolean> {
   const said = nothingWaits === false && clear === false
   clear = nothingWaits ?? clear
   if (!said) await keepLoadedAssets()
-  return nothingWaits === false && askToFill()
+  return nothingWaits !== undefined && askToFill()
 }
 
 /** Something waits on this phone to be sent. */
@@ -125,8 +130,8 @@ export function phoneFull(): Promise<boolean> {
  *
  * `late`: on the hospital EHR's site this starts only as Outreach is opened, perhaps long after the page was. A worker may
  * have taken the page over before anything here could hear it, and one the browser has started again since knows nothing of
- * it. So there each page that opens Outreach asks for its files (askToFill), at the same quiet moments, for as long as
- * something waits and until it is told that it is done: what the worker handed it, or the browser has, isn't downloaded again.
+ * it. So there each page that opens Outreach asks for its files (askToFill), at the same quiet moments, until it is told
+ * that it is done: what is kept, the worker handed it, or the browser has, isn't downloaded again.
  */
 export async function startOutreachShell(late = false): Promise<boolean> {
   try {
