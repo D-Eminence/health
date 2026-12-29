@@ -266,8 +266,9 @@ export function CardFace({ name, hid, verified, facts, allergies, factsNote = nu
         {/* Never wider than this: an old answer in the patient's own words leaves the allergies their place. */}
         {facts.map(([factLabel, value]) => <div key={factLabel} className={cx('min-w-0 shrink-0', factLabel === 'Blood' ? 'max-w-[15cqw]' : 'max-w-[18cqw]')}>
           <dt className="text-[3cqw] leading-none font-medium tracking-[.06em] text-white/80 uppercase">{factLabel}</dt>
-          {/* An old answer in the patient's own words is smaller, over two lines, so that its end isn't cut off. */}
-          <dd title={value} className={cx('m-0 mt-[1.4cqw] font-semibold tracking-[.02em] text-white', value.length > SHORT ? 'line-clamp-2 text-[2.6cqw] leading-[1.2] break-words' : 'truncate text-[3.6cqw] leading-none')}>{value}</dd></div>)}
+          {/* An old answer in the patient's own words is smaller, over two lines, so that its end isn't cut off. It never breaks at a
+              hyphen: "AB-" alone on the first line would read as another blood group. */}
+          <dd title={value} className={cx('m-0 mt-[1.4cqw] font-semibold tracking-[.02em] text-white', value.length > SHORT ? 'line-clamp-2 text-[2.6cqw] leading-[1.2] break-words' : 'truncate text-[3.6cqw] leading-none')}>{value.length > SHORT ? value.replaceAll('-', '\u2011') : value}</dd></div>)}
         {firstAllergy && <div className="min-w-0 flex-1">
           <dt className="text-[3cqw] leading-none font-medium tracking-[.06em] text-white/80 uppercase">{allergies.length > 1 ? 'Allergies' : 'Allergy'}</dt>
           <dd className="m-0 mt-[.8cqw]">{onAllergies

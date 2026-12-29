@@ -206,10 +206,10 @@ export function bloodGroupOf(text: string | undefined): BloodGroup | null {
   return isOneOf(BLOOD_GROUPS, compact) ? compact : null
 }
 
-/** A genotype hid-1.0 kept as free text ("as", "A S", "HbSS"), as one of the choices, or null. */
+/** A genotype hid-1.0 kept as free text ("as", "A S", "S/C", "HbSS"), as one of the choices, or null. A mark after it may mean "no" ("SS: -"): then the patient chooses. */
 export function genotypeOf(text: string | undefined): Genotype | null {
   if (!text) return null
-  const compact = text.toUpperCase().replace(/[\s/:-]+/g, '').replace(/^(HA?EMOGLOBIN|HB)?(GENOTYPE|GENO)?(HA?EMOGLOBIN|HB)?/, '')
+  const compact = text.trim().toUpperCase().replace(/[\s/:-]+(?=[A-Z])/g, '').replace(/^(HA?EMOGLOBIN|HB)?(GENOTYPE|GENO)?(HA?EMOGLOBIN|HB)?/, '')
   return isOneOf(GENOTYPES, compact) ? compact : null
 }
 
