@@ -353,7 +353,7 @@ describe('allergy parsers', () => {
     expect(list.recorded.map(item => item.id)).toEqual([here.id, 'y'])
     expect(list.recorded[1]!.severity).toBe('unknown')
     expect(list.patientReported).toEqual({ allergies: null, updatedAt: null })
-    expect(parseAllergyList({ recorded: [], patientReported: null })).toEqual({ recorded: [], patientReported: { allergies: null, updatedAt: null } })
+    expect(() => parseAllergyList({ recorded: [], patientReported: null })).toThrow()
     expect(() => parseAllergyList({})).toThrow()
   })
 

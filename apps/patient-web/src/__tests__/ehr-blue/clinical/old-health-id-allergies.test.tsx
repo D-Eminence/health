@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AllergyOverrides } from '../../../ehr-blue/clinical/consult/orders/AllergyOverrides'
 import { emergencyAllergies } from '../../../ehr-blue/clinical/emergency/emergencyAllergies'
 import { AllergyWarningPanel } from '../../../ehr-blue/clinical/parts/AllergyWarningPanel'
-import { warningFromCheck, warningFromRefusal } from '../../../ehr-blue/clinical/parts/allergyWarning'
+import { isSevereLine, warningFromCheck, warningFromRefusal } from '../../../ehr-blue/clinical/parts/allergyWarning'
 import type { Chart } from '../../../ehr-blue/clinical/parts/chart'
 import { formatWhen } from '../../../ehr-blue/clinical/parts/format'
 import { AllergiesCard, AllergyLines, useAllergies } from '../../../ehr-blue/clinical/patients/AllergiesCard'
@@ -165,6 +165,22 @@ describe('the warning at prescribing', () => {
   })
 })
 
+describe('words that hold line breaks and quotes', () => {
+  it.each(['penicillin\ranaphylaxis', 'penicillin\u2028anaphylaxis', 'penicillin\nanaphylaxis', '“penicillin”. anaphylaxis'])(
+    'keep the severe title from the refusal alone: %j', term => {
+      const message = `Patient-reported allergy: “${term}”. Amoxicillin is a penicillin. Kept from the patient's old Health ID, not checked by a clinician.`
+      expect(isSevereLine({ key: '1', message, match: null })).toBe(true)
+      expect(isSevereLine({ key: '1', message: message.replace('anaphylaxis', 'rash'), match: null })).toBe(false)
+    })
+})
+
+describe('an answer that can’t be read', () => {
+  it.each([[undefined], [null], ['none'], [{ allergies: ['Penicillin'] }], [{ allergies: { text: 'Penicillin' } }]])(
+    'is never read as “entered none”: %j', patientReported => {
+      expect(() => parseAllergyList({ recorded: [], patientReported })).toThrow('could not be read')
+    })
+})
+
 describe('the Allergies card when they can’t be read', () => {
   it.each([
     ['refused (403)', () => api.allergies.mockRejectedValue(new HidApiError(403, 'Consent required', { code: 'CONSENT_REQUIRED' })), false],
@@ -195,14 +211,14 @@ describe('a reason stored in several rows', () => {
     return { panel, items: () => within(panel).getAllByRole('listitem').map(item => [...item.querySelectorAll('p')].map(line => line.textContent)) }
   }
 
-  it('is one line for its reason and time, with everything it covered', async () => {
+  it('is one line, though their times differ by a little, with everything it covered', async () => {
     const recorded = ['a1', 'a2'].map((id, n) => ({ id, substance: ['Penicillin', 'Latex'][n], reaction: null, severity: 'mild', status: 'active',
       rowVersion: 1, createdAt: null, enteredInErrorReason: null, recordedHere: true }))
     serve(answer(old(), recorded))
     const { panel, items } = await overrides([
       row('1', { matchedRecordedAllergyIds: ['a1'], patientReportedTerms: ['penicillin', 'amoxil'] }),
-      row('2', { matchedRecordedAllergyIds: ['a2'], patientReportedTerms: ['augmentin'] }),
-      row('3', { patientReportedMatched: false, patientReportedTerms: [] }),
+      row('2', { createdAt: '2026-12-20T09:00:00.004Z', matchedRecordedAllergyIds: ['a2'], patientReportedTerms: ['augmentin'] }),
+      row('3', { createdAt: '2026-12-20T09:00:01.200Z', patientReportedMatched: false, patientReportedTerms: [] }),
     ])
     await within(panel).findByText(/Penicillin \(mild\)/)
     expect(within(panel).getByRole('heading', { name: 'Allergy warning overridden' })).toBeTruthy()
@@ -216,7 +232,7 @@ describe('a reason stored in several rows', () => {
 
   it('stays apart from another time, reason, step or member, and where the time can’t be read', async () => {
     const { panel, items } = await overrides([
-      row('1'), row('2', { createdAt: '2026-12-20T09:00:01.000Z' }), row('3', { reason: 'Reaction was stomach upset only' }),
+      row('1'), row('2', { createdAt: '2026-12-20T09:00:09.000Z' }), row('3', { reason: 'Reaction was stomach upset only' }),
       row('4', { stage: 'activate' }), row('5', { createdByMembershipId: 'member-2' }), row('6', { createdAt: null }), row('7', { createdAt: null }),
     ])
     expect(items()).toHaveLength(7)

@@ -189,8 +189,12 @@ export function messageLines(messages: readonly string[]): AllergyWarningLine[] 
  * Not known reads "severity not known" (#218 at 7fbb04aa), and "severity not recorded" on a backend at 76283f57.
  */
 const RECORDED_HEAD = / allergy: (SEVERE|moderate|mild|severity not known|severity not recorded)(?: \((.*?)\))?\.(?: |$)/
-/** The EHR's head of a patient-reported line: "Patient-reported allergy: “Penicillin (anaphylaxis)”." */
-const PATIENT_HEAD = /^Patient-reported allergy: “(.*?)”\.(?: |$)/
+/**
+ * The EHR's head of a patient-reported line: "Patient-reported allergy: “Penicillin (anaphylaxis)”." The words are the
+ * patient's own and may hold line breaks and closing quotes, so they are read to the line's last one: better a title too
+ * serious than a reaction missed.
+ */
+const PATIENT_HEAD = /^Patient-reported allergy: “([\s\S]*)”\.(?: |$)/
 
 /**
  * A line the title calls severe (Ola, wording #0): a recorded allergy whose severity is severe or not known (a reaction

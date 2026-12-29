@@ -125,25 +125,38 @@ export function patientWordsLine(terms: readonly string[], state: AllergiesState
   return quoted ? `Allergies it covered from the patient’s Health ID: ${quoted}.` : 'It covered allergies from the patient’s Health ID.'
 }
 
+/** Rows of one reason are saved one after the other: their times differ by milliseconds, more on a busy server. */
+export const ONE_REASON_MS = 5000
+
 /**
- * One item per reason given. The EHR stores a reason that covers more than 50 allergies or terms in several rows, saved
- * together with the same reason, time, step and member (hid-system#480): they are one line, with all that they covered.
- * A row whose time can't be read stays on its own.
+ * One item per reason given. The EHR stores a reason that covers more than 50 allergies or terms in several rows with
+ * the same reason, step and member, saved one after the other, never at exactly the same time (hid-system#480): they are
+ * one line, with the first row's time and all that they covered. The same reason given again later is a line of its own,
+ * and so is a row whose time can't be read.
  */
 export function oneItemPerReason(items: readonly PrescriptionAllergyAcknowledgement[]): PrescriptionAllergyAcknowledgement[] {
-  const given = new Map<string, PrescriptionAllergyAcknowledgement>()
+  const given: PrescriptionAllergyAcknowledgement[] = []
+  /** Where the line of each reason, step and member stands in `given`, and the time of the last row it took. */
+  const open = new Map<string, { at: number; index: number }>()
   for (const item of items) {
-    const key = item.createdAt === null ? item.id
-      : JSON.stringify([item.reason, item.createdAt, item.stage, item.createdBy, item.createdByMembershipId])
-    const first = given.get(key)
-    given.set(key, !first ? item : {
+    const at = item.createdAt === null ? null : Date.parse(item.createdAt)
+    const key = JSON.stringify([item.reason, item.stage, item.createdBy, item.createdByMembershipId])
+    const line = open.get(key)
+    const first = line && given[line.index]
+    if (at === null || !line || !first || Math.abs(at - line.at) > ONE_REASON_MS) {
+      given.push(item)
+      if (at !== null) open.set(key, { at, index: given.length - 1 })
+      continue
+    }
+    given[line.index] = {
       ...first,
       matchedRecordedAllergyIds: [...new Set([...first.matchedRecordedAllergyIds, ...item.matchedRecordedAllergyIds])],
       patientReportedMatched: first.patientReportedMatched || item.patientReportedMatched,
       patientReportedTerms: [...new Set([...first.patientReportedTerms, ...item.patientReportedTerms])],
-    })
+    }
+    line.at = at
   }
-  return [...given.values()]
+  return given
 }
 
 /**

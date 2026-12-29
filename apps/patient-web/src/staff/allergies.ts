@@ -157,7 +157,8 @@ export function parseRecordedAllergy(value: unknown): RecordedAllergy | null {
 /**
  * The patient's allergy list. One that is not one throws, as a failed read does, and so does a list with any recorded
  * allergy that can't be read (as parseAllergyCheck and the emergency read do): an allergy is never dropped in silence, so
- * the rest is never shown as if it were the whole list. Every screen then says the allergies could not be loaded.
+ * the rest is never shown as if it were the whole list. The patient's own part is the same: one that is missing, or whose
+ * words are not text, throws, and is never read as "entered none". Every screen then says the allergies could not be loaded.
  */
 export function parseAllergyList(value: unknown): AllergyList {
   const unread = () => new Error('The allergies could not be read.')
@@ -168,7 +169,8 @@ export function parseAllergyList(value: unknown): AllergyList {
     if (!allergy) throw unread()
     recorded.push(allergy)
   }
-  const reported = record(value.patientReported) ? value.patientReported : {}
+  const reported = value.patientReported
+  if (!record(reported) || (reported.allergies != null && typeof reported.allergies !== 'string')) throw unread()
   return { recorded, patientReported: { allergies: text(reported.allergies, WHOLE), updatedAt: time(reported.updatedAt),
     ...(typeof reported.fromOldHealthId === 'boolean' ? { fromOldHealthId: reported.fromOldHealthId } : {}) } }
 }
