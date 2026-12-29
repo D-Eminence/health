@@ -19,6 +19,12 @@ import type { MadeHealthId } from './walkIn'
  */
 export const SALE_CHANGED = 'Someone else changed this sale meanwhile. It has been read again: check it, then press Handed over again.'
 
+/**
+ * Refusals of a hand-over that say the sale is not as it was read (changed, no longer paid, or a transfer not confirmed),
+ * with nothing recorded: it is read again.
+ */
+export const SALE_MOVED: ReadonlySet<string> = new Set(['VERSION_CONFLICT', 'PRECONDITION_FAILED', 'PAYMENT_REQUIRED', 'PAYMENT_PENDING_CHECK'])
+
 /** Whether a sale can still be given a Health ID: an anonymous counter sale (BILL-1 §3), and the role may make one. */
 function canGiveHealthId(bill: Bill, permissions: readonly string[]): boolean {
   return !bill.patient && bill.counter !== false && bill.source === 'pharmacy' && permissions.includes('identity.registration.write') && permissions.includes('identity.registration.approve')

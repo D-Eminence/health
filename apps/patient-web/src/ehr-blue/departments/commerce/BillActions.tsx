@@ -1,5 +1,5 @@
 import { formatDateTime } from '@hid/ui/display'
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { Ban, CircleCheck, Clock, Plus, Printer, Undo2, X } from 'lucide-react'
 import { Segmented } from '../../../kasuwa/interactive'
 import { ConfirmSheet } from '../../../kasuwa/parts'
@@ -8,9 +8,13 @@ import { useToast } from '../../../kasuwa/toast'
 import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
 import {
-  BILL_LINE_WORDS, commerce, dayTills, KIND_LABEL, METHOD_LABEL, billName, lineHoldsCover, voidTakesTill,
+  BILL_LINE_WORDS, commerce, dayTills, isLostAnswer, KIND_LABEL, METHOD_LABEL, billName, lineHoldsCover, voidTakesTill,
   type Bill, type BillLine, type CatalogueItem, type CommerceResult, type HmoCover, type ListPage, type Payment, type PaymentSettings, type Till,
 } from './api'
+import { useAttemptKey } from './attemptKey'
+import { refundedSale } from './billState'
+import { RefundedNote, WaitingNote } from './ConfirmNote'
+import { LIMITS, namesField, NOT_ACCEPTED } from './limits'
 import { naira } from './money'
 import { NOT_SET_UP_UNSAVED } from './NotSwitchedOn'
 import { useCommerceRead } from './useCommerceRead'
@@ -76,6 +80,8 @@ export function BillActions({ bill, settings = null, onChanged, onPrint, onStale
       {bill.deferred.reason === 'unknown_patient' ? 'An unknown patient: served first, billed when they are identified.'
         : bill.deferred.reason === 'emergency' ? 'An emergency: served first, billed later. It can still be paid.' : 'Admitted: billed at discharge.'}
     </Alert> : null}
+    {open ? <WaitingNote bill={bill} canConfirm={can('billing.payment.confirm')} /> : null}
+    {refundedSale(bill) ? <RefundedNote here canCancel={can('billing.bill.adjust')} /> : null}
     {open && refundDue > 0 ? <Alert size="sm" intent="warning" live={false} title={<>Refund due <span className="tabular">{naira(refundDue)}</span></>}>
       {reversed.length > 0 ? <>The dispensing of {reversed.join(', ')} was reversed, so it is off the bill. </> : null}
       <span className="tabular">{naira(refundDue)}</span> was paid beyond what this bill now comes to. Give it back: choose
@@ -138,8 +144,8 @@ export function BillActions({ bill, settings = null, onChanged, onPrint, onStale
 }
 
 /**
- * One action's confirmation, with its reason where it needs one, sent once (one Idempotency-Key per sheet; a new one once
- * the server has refused the bill's version, which it does before saving anything).
+ * One action's confirmation, with its reason where it needs one. The same action sent again (its answer was lost) goes
+ * with the same Idempotency-Key, so it is done once; one with other words, or on the version read since, gets its own.
  */
 function ActionSheet({ bill, sheet, tills, onStale, onClose, onDone }: {
   readonly bill: Bill; readonly sheet: Sheet; readonly tills: readonly Till[]; readonly onStale?: () => void
@@ -149,7 +155,15 @@ function ActionSheet({ bill, sheet, tills, onStale, onClose, onDone }: {
   const ids = useId()
   const toast = useToast()
   const focus = useFocusById()
-  const [key, setKey] = useState(() => crypto.randomUUID())
+  const keyFor = useAttemptKey()
+  /**
+   * The request whose answer was lost. The bill is read again behind the sheet, which may move its version on; pressed
+   * again, the same request goes with the version and key it had, so the server answers it as saved instead of doing it
+   * twice (an item added to the bill a second time).
+   */
+  const unanswered = useRef<{ readonly what: string; readonly version: number } | null>(null)
+  /** The server refused what was typed in a box, until it is typed in again. */
+  const [refused, setRefused] = useState<'reason' | 'till' | 'item' | null>(null)
   const [reason, setReason] = useState('')
   const [refund, setRefund] = useState<'refund' | 'cancel'>('refund')
   const [busy, setBusy] = useState(false)
@@ -165,13 +179,15 @@ function ActionSheet({ bill, sheet, tills, onStale, onClose, onDone }: {
   const reasonMax = refunding ? REASON_MAX - REFUND_PREFIX.length : REASON_MAX
   const reasonError = needsReason && (reason.trim().length < REASON_MIN || reason.trim().length > reasonMax)
     ? `Say why, in ${REASON_MIN} to ${reasonMax} characters.` : null
+  const reasonShown = (tried ? reasonError : null) ?? (refused === 'reason' ? NOT_ACCEPTED : null)
   const count = Number(quantity)
   const lineError = sheet.kind === 'add-line' ? !item ? 'Choose an item from the price list.'
-    : !Number.isInteger(count) || count < 1 || count > 10_000 ? 'Type how many, a whole number from 1 to 10,000.' : null : null
+    : !Number.isInteger(count) || count < 1 || count > LIMITS.saleQuantity ? 'Type how many, a whole number from 1 to 10,000.' : null : null
   // With a day per till, a cancelled payment (not a waiver) goes in the open day of the till it is given back from.
   const tillShown = sheet.kind === 'void-payment' && voidTakesTill(sheet.payment) && tills.length > 0
   const till = tillShown ? tills.find(entry => entry.id === tillPicked) ?? (tills.length === 1 ? tills[0]! : null) : null
   const tillError = tillShown && !till ? refunding ? 'Choose the till the money is given back from.' : 'Choose the till.' : null
+  const tillErrorShown = (tried ? tillError : null) ?? (refused === 'till' ? NOT_ACCEPTED : null)
 
   async function run() {
     setTried(true)
@@ -179,26 +195,34 @@ function ActionSheet({ bill, sheet, tills, onStale, onClose, onDone }: {
     if (reasonError) { focus(`${ids}-reason`); return }
     if (tillError) { focus(`${ids}-till`); return }
     if (!facilityId || lineError) return
-    setBusy(true); setProblem(null)
+    setBusy(true); setProblem(null); setRefused(null)
     const why = reason.trim()
+    const what = JSON.stringify([sheet.kind, refunding, why, till?.id ?? null, item?.id ?? null, count])
+    const version = unanswered.current?.what === what ? unanswered.current.version : bill.version
+    const key = keyFor(`${version} ${what}`)
     let result: CommerceResult<Bill>
     switch (sheet.kind) {
-      case 'confirm': result = await commerce.confirmPayment(facilityId, bill.id, sheet.payment.id, bill.version, key); break
+      case 'confirm': result = await commerce.confirmPayment(facilityId, bill.id, sheet.payment.id, version, key); break
       case 'void-payment': result = await commerce.voidPayment(facilityId, bill.id, sheet.payment.id, refunding ? `${REFUND_PREFIX}${why}` : why,
-        bill.version, key, till?.id); break
-      case 'cancel-cover': result = await commerce.cancelHmoCover(facilityId, bill.id, sheet.cover.id, why, bill.version, key); break
-      case 'cancel-line': result = await commerce.cancelLine(facilityId, bill.id, sheet.line.id, why, bill.version, key); break
-      case 'void-bill': result = await commerce.voidBill(facilityId, bill.id, why, bill.version, key); break
+        version, key, till?.id); break
+      case 'cancel-cover': result = await commerce.cancelHmoCover(facilityId, bill.id, sheet.cover.id, why, version, key); break
+      case 'cancel-line': result = await commerce.cancelLine(facilityId, bill.id, sheet.line.id, why, version, key); break
+      case 'void-bill': result = await commerce.voidBill(facilityId, bill.id, why, version, key); break
       case 'defer': result = await commerce.deferBill(facilityId, bill.id, 'emergency', key); break
-      case 'add-line': result = await commerce.addLine(facilityId, bill.id, { catalogueItemId: item!.id, quantity: count, expectedVersion: bill.version }, key); break
+      case 'add-line': result = await commerce.addLine(facilityId, bill.id, { catalogueItemId: item!.id, quantity: count, expectedVersion: version }, key); break
     }
+    unanswered.current = isLostAnswer(result) ? { what, version } : null
     setBusy(false)
     if (result.ok) { toast.success({ title: sheet.kind === 'void-payment' && !moneyVoid ? 'Waiver cancelled' : DONE[sheet.kind], message: `Bill ${result.data.number}` }); onDone(result.data); return }
     if (!result.notAvailable && (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED')) {
       // Nothing was saved: the bill is read again, and the next press is a new request with the version read.
-      setKey(crypto.randomUUID()); setProblem(BILL_CHANGED); onStale?.()
+      setProblem(BILL_CHANGED); onStale?.()
       return
     }
+    // Not clear if it was saved, or something else was: the bill behind the sheet says.
+    if (isLostAnswer(result) || (!result.notAvailable && result.code === 'IDEMPOTENCY_KEY_REUSED')) onStale?.()
+    const box = namesField(result, 'reason') ? 'reason' : namesField(result, 'tillId') ? 'till' : namesField(result, 'catalogueItemId', 'quantity') ? 'item' : null
+    if (box) { setRefused(box); if (box !== 'item') focus(`${ids}-${box}`) }
     // A line holding HMO cover or a waiver cannot be cancelled by hand (item 8): the same code as a line paid for beyond
     // what the bill would total, so the words follow the line as read.
     setProblem(result.notAvailable ? NOT_SET_UP_UNSAVED
@@ -219,19 +243,19 @@ function ActionSheet({ bill, sheet, tills, onStale, onClose, onDone }: {
       {moneyVoid ? <Segmented ariaLabel="Why is it cancelled?" value={refund} onChange={setRefund} className="self-start"
         options={[{ value: 'refund', label: 'Money given back' }, { value: 'cancel', label: 'Recorded by mistake' }]} /> : null}
       {needsReason ? <Field label={refunding ? 'Why is it refunded?' : sheet.kind === 'void-payment' ? 'Why is it cancelled?' : 'Why?'} htmlFor={`${ids}-reason`}
-        error={tried ? reasonError : null} errorId={`${ids}-reason-error`}>
-        <Textarea id={`${ids}-reason`} rows={3} maxLength={reasonMax} value={reason} onChange={event => setReason(event.target.value)}
-          aria-invalid={Boolean(tried && reasonError)} aria-describedby={tried && reasonError ? `${ids}-reason-error` : undefined} />
+        error={reasonShown} errorId={`${ids}-reason-error`}>
+        <Textarea id={`${ids}-reason`} rows={3} maxLength={reasonMax} value={reason} onChange={event => { setReason(event.target.value); setRefused(null) }}
+          aria-invalid={Boolean(reasonShown)} aria-describedby={reasonShown ? `${ids}-reason-error` : undefined} />
       </Field> : null}
-      {tillShown ? <Field label="Till" htmlFor={`${ids}-till`} error={tried ? tillError : null} errorId={`${ids}-till-error`}
+      {tillShown ? <Field label="Till" htmlFor={`${ids}-till`} error={tillErrorShown} errorId={`${ids}-till-error`}
         hint={refunding ? 'The till the money is given back from.' : 'Recorded in this till’s day.'}>
-        <Select id={`${ids}-till`} value={till?.id ?? ''} onChange={event => setTillPicked(event.target.value)}
-          aria-invalid={Boolean(tried && tillError)} aria-describedby={tried && tillError ? `${ids}-till-error` : undefined}>
+        <Select id={`${ids}-till`} value={till?.id ?? ''} onChange={event => { setTillPicked(event.target.value); setRefused(null) }}
+          aria-invalid={Boolean(tillErrorShown)} aria-describedby={tillErrorShown ? `${ids}-till-error` : undefined}>
           {tills.length > 1 ? <option value="">Choose the till</option> : null}
           {tills.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
         </Select>
       </Field> : null}
-      {sheet.kind === 'add-line' ? <AddLineFields item={item} onItem={setItem} quantity={quantity} onQuantity={setQuantity} error={tried ? lineError : null} /> : null}
+      {sheet.kind === 'add-line' ? <AddLineFields item={item} onItem={setItem} quantity={quantity} onQuantity={setQuantity} error={(tried ? lineError : null) ?? (refused === 'item' ? NOT_ACCEPTED : null)} /> : null}
       {problem ? <Alert intent="error" size="sm" title="Not saved">{problem}</Alert> : null}
     </div>
   </ConfirmSheet>

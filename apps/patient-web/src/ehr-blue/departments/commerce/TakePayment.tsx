@@ -7,8 +7,12 @@ import { LoadingRows } from '../../../kasuwa/parts'
 import { useToast } from '../../../kasuwa/toast'
 import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
-import { commerce, dayTills, lineLeftKobo, METHOD_LABEL, SOURCE_LABEL, billName, type Bill, type BillLine, type CatalogueItem, type PaymentInput, type PaymentMethod, type PaymentSettings, type ReceiptData, type WorkItemBill } from './api'
+import { commerce, dayTills, isLostAnswer, lineLeftKobo, METHOD_LABEL, SOURCE_LABEL, billName, type Bill, type BillLine, type CatalogueItem, type PaymentInput, type Payment, type PaymentMethod, type PaymentSettings, type ReceiptData, type WorkItemBill } from './api'
 import { naira, parseNaira } from './money'
+import { useAttemptKey } from './attemptKey'
+import { refundedSale, waitingForCheckKobo } from './billState'
+import { RefundedNote, WaitingNote } from './ConfirmNote'
+import { LIMITS, NOT_ACCEPTED } from './limits'
 import { NotSwitchedOn } from './NotSwitchedOn'
 import { billingOnly } from './served'
 import { Receipt } from './Receipt'
@@ -69,6 +73,31 @@ export function tillPageFor(pathname: string, permissions: readonly string[]): s
 /** A full bill, or the summary a pharmacy or lab work item carries (then the bill is read). */
 export type TakePaymentBill = Bill | NonNullable<WorkItemBill>
 const billIdOf = (bill: TakePaymentBill) => 'billId' in bill ? bill.billId : bill.id
+/** One payment as sent: what it was, what the bill held before it, and the change its cash called for. */
+interface Attempt { readonly payment: PaymentInput; readonly known: ReadonlySet<string>; readonly change: number | null }
+const knownOn = (bill: Bill): ReadonlySet<string> => new Set([...bill.payments, ...(bill.hmoCovers ?? [])].map(entry => entry.id))
+/**
+ * Whether a bill read since holds this payment: one it did not hold before, the same way, for the same amount and with
+ * the same reference (an HMO cover: the same HMO and approval code). Its receipt when it is a payment.
+ */
+function findPayment(bill: Bill, { payment, known }: Attempt): { readonly made: Payment | null } | null {
+  const same = (reference: string | null | undefined) => (reference ?? '').trim().toLowerCase() === (payment.reference ?? '').trim().toLowerCase()
+  if (payment.method === 'hmo') {
+    return (bill.hmoCovers ?? []).some(cover => !known.has(cover.id) && cover.status !== 'cancelled' && cover.hmoId === payment.hmoId
+      && cover.amountKobo === payment.amountKobo && same(cover.approvalCode)) ? { made: null } : null
+  }
+  const made = bill.payments.find(entry => !known.has(entry.id) && !entry.voided && entry.method === payment.method
+    && entry.amountKobo === payment.amountKobo && same(entry.reference))
+  return made ? { made } : null
+}
+/** Refused because the bill is not as it was read, so it is read again before anything else is sent. */
+const BILL_MOVED: ReadonlySet<string> = new Set(['VERSION_CONFLICT', 'PRECONDITION_FAILED', 'IDEMPOTENCY_KEY_REUSED', 'OVERPAYMENT', 'BILL_VOID'])
+const CHANGED_MEANWHILE = 'This bill changed meanwhile. It has been read again: check what is due, then take the payment.'
+type Box = 'line' | 'amount' | 'given' | 'hmo' | 'reference' | 'reason' | 'till' | 'paper'
+/** The box each request field is typed in, for a refusal that names one. */
+const BOX_OF: Readonly<Record<string, Box>> = {
+  amountKobo: 'amount', reference: 'reference', hmoId: 'hmo', reason: 'reason', tillId: 'till', paperReceiptNumber: 'paper', billLineId: 'line',
+}
 /** The ways to pay in the order they are offered. */
 const PAYMENT_ORDER: readonly PaymentMethod[] = ['cash', 'pos', 'transfer', 'hmo', 'waiver']
 
@@ -80,6 +109,10 @@ const PAYMENT_ORDER: readonly PaymentMethod[] = ['cash', 'pos', 'transfer', 'hmo
  * live line of the bill (owner, 26 November 2026, item 8): at most what is left on that line (its total less its cover
  * and waivers), and never more than the bill's due. After saving, the receipt with Print and Done. A 404 says payments aren't switched on,
  * and nothing pretends to save. Health ID records the payment; it never moves money.
+ *
+ * Money a transfer brought is never called paid before someone else confirms it. A payment whose answer was lost is
+ * looked for on the bill, read again, before anything more can be sent: found, it is shown as recorded; not found, the
+ * same payment goes again with the same key, and another amount on the version read, so it can't be taken twice.
  *
  * `onPaid` hears the bill as saved (the queue can show "Paid" at once); `onClose` closes the drawer (Done, Cancel, Esc).
  */
@@ -93,7 +126,14 @@ export function TakePayment({ bill, onPaid, onClose, open }: {
   return <TakePaymentDrawer key={billIdOf(bill)} bill={bill} onPaid={onPaid} onClose={onClose} />
 }
 
-type Stage = { kind: 'form' } | { kind: 'receipt'; bill: Bill; receipt: ReceiptData | null } | { kind: 'off' }
+type Stage =
+  | { kind: 'form' }
+  /** A payment's answer was lost and the bill can't be read: nothing more is sent until it is. */
+  | { kind: 'unknown' }
+  | { kind: 'receipt'; bill: Bill; receipt: ReceiptData | null; method: PaymentMethod; pending: boolean; change: number | null
+    /** The payment was found on the bill after its answer was lost. */
+    found: number | null }
+  | { kind: 'off' }
 
 function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   readonly bill: TakePaymentBill; readonly onPaid?: (bill: Bill) => void; readonly onClose: () => void
@@ -110,7 +150,11 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   const [problem, setProblem] = useState<string | null>(null)
   const [problemCode, setProblemCode] = useState<string | null>(null)
   const [tried, setTried] = useState(false)
-  const [idempotencyKey] = useState(() => crypto.randomUUID())
+  const keyFor = useAttemptKey()
+  /** The payments sent whose answer never came. */
+  const unanswered = useRef<Attempt[]>([])
+  /** The box the server refused, by its field, until it is typed in again. */
+  const [refusedBox, setRefusedBox] = useState<Box | null>(null)
   const toast = useToast()
 
   const canWaive = permissions.includes('billing.payment.waive')
@@ -164,6 +208,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
       : amount === null ? 'Type an amount like 12,500 or 12500.00.'
         : amount <= 0 ? 'The amount must be more than ₦0.00.'
           : amount > due ? `That is more than the ${naira(due)} due.`
+            : amount > LIMITS.paymentKobo ? `One payment is at most ${naira(LIMITS.paymentKobo)}.`
             : method === 'hmo' && chosenLine && amount > lineLeft ? `That is more than is left on this line. Left on this line: ${naira(lineLeft)}.` : null,
     given: method === 'cash' && cashGiven !== null && amount !== null && cashGiven < amount ? `That is ${naira(amount - cashGiven)} short.`
       : method === 'cash' && givenText.trim() !== '' && cashGiven === null ? 'Type an amount like 5,000.' : null,
@@ -177,8 +222,14 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   }
   const blocked = Object.values(errors).some(Boolean)
   // What the line picker and the amount say: the server's refusal about the line first, else the check (after a try).
+  const refusedAt = (box: Box) => refusedBox === box ? NOT_ACCEPTED : null
   const lineError = lineRefusal?.at === 'line' ? lineRefusal.words : tried ? errors.line : null
-  const amountError = lineRefusal?.at === 'amount' ? lineRefusal.words : tried || amountText ? errors.amount : null
+  const amountError = lineRefusal?.at === 'amount' ? lineRefusal.words : (tried || amountText ? errors.amount : null) ?? refusedAt('amount')
+  const hmoError = (tried ? errors.hmo : null) ?? refusedAt('hmo')
+  const referenceError = (tried ? errors.reference : null) ?? refusedAt('reference')
+  const reasonError = (tried ? errors.reason : null) ?? refusedAt('reason')
+  const tillError = (tried ? errors.till : null) ?? refusedAt('till')
+  const paperError = errors.paper ?? refusedAt('paper')
   const focus = useFocusById()
   /** The fields in the order the form shows them: a payment held back takes the user to the first one to fix. */
   const fieldOrder: readonly [keyof typeof errors, string][] = [
@@ -190,6 +241,53 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   const receiptRef = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => { if (stage.kind === 'receipt') receiptRef.current?.focus() }, [stage.kind])
 
+  /** The bill as it now stands, in this drawer and on the page behind it; null when it can't be read. */
+  async function readAgain(): Promise<Bill | null> {
+    const result = await commerce.bill(facilityId!, billId).catch(() => null)
+    if (!result?.ok) return null
+    read.replace(result.data)
+    return result.data
+  }
+  async function finish(saved: Bill, sent: Attempt, made: Payment | null, found: boolean) {
+    onPaid?.(saved)
+    unanswered.current = []
+    // HMO cover is owed by the HMO, not paid: it has no receipt (BILL-8). A payment's own receipt otherwise.
+    const { method: way, amountKobo } = sent.payment
+    const receipt = way === 'hmo' ? null : await commerce.receipt(facilityId!, billId, undefined, made?.id).catch(() => null)
+    setSaving(false)
+    setStage({ kind: 'receipt', bill: saved, receipt: receipt?.ok ? receipt.data : null, method: way, change: sent.change, found: found ? amountKobo : null,
+      pending: way === 'transfer' && (made ? made.status === 'pending_check' : waitingForCheckKobo(saved) > 0) })
+    toast.success({ title: way === 'transfer' ? 'Transfer recorded' : way === 'waiver' ? 'Waiver recorded' : way === 'hmo' ? 'HMO cover recorded' : 'Payment recorded',
+      message: way === 'transfer' ? 'It shows “Waiting for check” until someone else confirms the money arrived.'
+        : way === 'hmo' ? 'Recorded as owed by the HMO, not paid.' : undefined })
+  }
+  /**
+   * Reads the bill again before anything more is sent, and looks on it for the payments whose answer never came. 'shown'
+   * when one was found (it is shown as recorded), or when one is open and the bill can't be read (nothing can be sent
+   * until it is); else whether the bill was read.
+   */
+  async function lookAgain(before: Bill): Promise<'shown' | 'read' | 'unread'> {
+    const now = await readAgain()
+    if (!now) {
+      if (unanswered.current.length === 0) return 'unread'
+      setSaving(false); setStage({ kind: 'unknown' })
+      return 'shown'
+    }
+    for (const sent of unanswered.current) {
+      const found = findPayment(now, sent)
+      if (found) { await finish(now, sent, found.made, true); return 'shown' }
+    }
+    if (now.version > before.version) onPaid?.(now)
+    return 'read'
+  }
+  async function checkAgain() {
+    if (!facilityId || !bill || saving) return
+    setSaving(true)
+    if (await lookAgain(bill) === 'shown') return
+    setSaving(false); setStage({ kind: 'form' })
+    setProblem('It was not saved. The payment is not on the bill. Send it again: it can’t be taken twice.'); setProblemCode(null)
+  }
+
   async function save() {
     setTried(true)
     if (blocked) {
@@ -198,7 +296,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
       return
     }
     if (!facilityId || !bill || !method || amount === null) return
-    setSaving(true); setProblem(null); setLineRefusal(null)
+    setSaving(true); setProblem(null); setProblemCode(null); setLineRefusal(null); setRefusedBox(null)
     const line = needsLine ? chosenLine : null
     const payment: PaymentInput = {
       method, amountKobo: amount,
@@ -211,51 +309,63 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
       ...(paperNumber.trim() && method !== 'hmo' ? { paperReceiptNumber: paperNumber.trim() } : {}),
       expectedVersion: bill.version,
     }
-    const before = new Set(bill.payments.map(entry => entry.id))
-    const result = await commerce.recordPayment(facilityId, bill.id, payment, idempotencyKey)
+    const sent: Attempt = { payment, known: knownOn(bill), change: method === 'cash' && cashGiven !== null && cashGiven > amount ? cashGiven - amount : null }
+    const result = await commerce.recordPayment(facilityId, bill.id, payment, keyFor(JSON.stringify(payment)))
     if (!result.ok) {
-      setSaving(false)
-      if (result.notAvailable) { setStage({ kind: 'off' }); return }
+      if (result.notAvailable) { setSaving(false); setStage({ kind: 'off' }); return }
       // A refusal about the line is said at the line picker (an HMO amount too much for it, at the amount). A line that is
       // gone (cancelled meanwhile) or has less left than read has the bill read again, so the choice is made afresh.
       const lineRefused = result.code === 'VALIDATION_FAILED' && result.field === 'billLineId'
         || Boolean(line) && (result.code === 'BILL_NOT_FOUND' || result.code === 'OVERPAYMENT')
+      const lost = isLostAnswer(result)
+      if (lost) unanswered.current = [...unanswered.current, sent]
+      const moved = BILL_MOVED.has(result.code ?? '') && !lineRefused
+      // Never a second payment: before anything else can be sent, the bill says whether an unanswered one was saved.
+      const looked = lost || moved || unanswered.current.length > 0 ? await lookAgain(bill) : null
+      if (looked === 'shown') return
+      setSaving(false)
       if (needsLine && lineRefused) {
         const at = result.code === 'OVERPAYMENT' && method === 'hmo' ? 'amount' : 'line'
         if (result.code === 'BILL_NOT_FOUND' && line) { setLinePicked(''); setGoneLines(gone => [...gone, line.id]) }
-        if (result.code !== 'VALIDATION_FAILED') read.reload()
+        if (result.code !== 'VALIDATION_FAILED' && looked === null) read.reload()
         setLineRefusal({ at, words: result.error })
         focus(at === 'amount' ? `${ids}-amount` : `${ids}-line`)
         return
       }
-      setProblem(result.error)
+      const box = result.code === 'VALIDATION_FAILED' && result.field && Object.hasOwn(BOX_OF, result.field) ? BOX_OF[result.field]! : null
+      if (box) {
+        setRefusedBox(box)
+        focus(fieldOrder.find(([field]) => field === box)![1])
+      }
+      setProblem(lost ? `It was not saved. ${result.error}`
+        : looked === 'read' && (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED') ? CHANGED_MEANWHILE : result.error)
       setProblemCode(result.code ?? null)
       return
     }
-    onPaid?.(result.data)
-    // HMO cover is owed by the HMO, not paid: it has no receipt (BILL-8). A payment's own receipt otherwise.
-    const made = result.data.payments.find(entry => !before.has(entry.id))
-    const receipt = method === 'hmo' ? null : await commerce.receipt(facilityId, bill.id, undefined, made?.id).catch(() => null)
-    setSaving(false)
-    setStage({ kind: 'receipt', bill: result.data, receipt: receipt?.ok ? receipt.data : null })
-    toast.success({ title: method === 'transfer' ? 'Transfer recorded' : method === 'waiver' ? 'Waiver recorded' : method === 'hmo' ? 'HMO cover recorded' : 'Payment recorded',
-      message: method === 'transfer' ? 'It shows “Waiting for check” until someone else confirms the money arrived.'
-        : method === 'hmo' ? 'Recorded as owed by the HMO, not paid.' : undefined })
+    await finish(result.data, sent, result.data.payments.find(entry => !sent.known.has(entry.id)) ?? null, false)
   }
 
   const off = stage.kind === 'off' || settings.status === 'off' || read.status === 'off'
   const loading = !off && (settings.status === 'loading' || (!bill && read.status === 'loading'))
   const readError = settings.status === 'error' ? settings.error : !bill && read.status === 'error' ? read.error : null
   // HMO cover is owed by the HMO, not paid, and a waiver is no charge: neither is "Paid" (BILL-8).
-  const title = stage.kind !== 'receipt' ? 'Take payment' : method === 'hmo' ? 'HMO cover recorded' : method === 'waiver' ? 'Waiver recorded' : 'Paid'
+  // Nor is a transfer nobody has confirmed, or a bill that still waits for one.
+  const waiting = stage.kind === 'receipt' ? waitingForCheckKobo(stage.bill) : 0
+  const title = stage.kind !== 'receipt' ? 'Take payment' : stage.method === 'hmo' ? 'HMO cover recorded' : stage.method === 'waiver' ? 'Waiver recorded'
+    : stage.pending ? 'Waiting for check' : waiting > 0 ? 'Payment recorded' : 'Paid'
+  const refunded = bill !== null && refundedSale(bill)
   const description = bill ? `${billName(bill)} · Bill ${bill.number}` : undefined
 
   let footer
   if (stage.kind === 'receipt') footer = <>
-    {method === 'hmo' ? null : <Button icon={Printer} onClick={event => printReceipt(event.currentTarget)}>Print</Button>}
+    {stage.method === 'hmo' ? null : <Button icon={Printer} onClick={event => printReceipt(event.currentTarget)}>Print</Button>}
     <Button variant="primary" onClick={onClose}>Done</Button>
   </>
-  else if (off || loading || readError || !bill || !method || due <= 0) footer = <Button onClick={onClose}>Close</Button>
+  else if (stage.kind === 'unknown') footer = <>
+    <Button onClick={onClose} disabled={saving}>Close</Button>
+    <Button variant="primary" loading={saving} onClick={() => { void checkAgain() }}>Check the bill again</Button>
+  </>
+  else if (off || loading || readError || !bill || !method || due <= 0 || refunded) footer = <Button onClick={onClose}>Close</Button>
   else footer = <>
     <Button onClick={onClose} disabled={saving}>Cancel</Button>
     <Button variant="primary" loading={saving} onClick={() => { void save() }}>
@@ -275,21 +385,30 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
               : stage.kind === 'receipt' ? (
                 <div className="flex flex-col gap-4">
                   <h3 ref={receiptRef} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">
-                    {stage.bill.status === 'paid' ? method === 'hmo' || method === 'waiver' ? 'Nothing more to pay' : 'Paid in full'
+                    {waiting > 0 && stage.bill.dueKobo <= 0 ? <>Not paid yet: <span className="tabular">{naira(waiting)}</span> is waiting for check</>
+                      : stage.bill.status === 'paid' ? stage.method === 'hmo' || stage.method === 'waiver' ? 'Nothing more to pay' : 'Paid in full'
                       : stage.bill.dueKobo > 0 ? <>Recorded. <span className="tabular">{naira(stage.bill.dueKobo)}</span> still to pay.</> : 'Recorded'}
                   </h3>
-                  {method === 'hmo' ? <Alert size="sm" intent="info" title="Recorded as owed by the HMO, not paid">
+                  {stage.found !== null ? <Alert size="sm" intent="success" title="The payment was saved">
+                    The answer was lost on the way, but <span className="tabular">{naira(stage.found)}</span> is on the bill. Don’t take it again.</Alert> : null}
+                  <WaitingNote bill={stage.bill} />
+                  {stage.method === 'hmo' ? <Alert size="sm" intent="info" title="Recorded as owed by the HMO, not paid">
                     It waits for the HMO’s claim, and is not part of today’s cash. There is no receipt for HMO cover.</Alert> : null}
-                  {method === 'cash' && cashGiven !== null && amount !== null && cashGiven > amount
-                    ? <p className="m-0 rounded-lg bg-subtle px-4 py-3 text-title-3 text-ink ring-1 ring-inset ring-line">Change to give: <span className="tabular">{naira(cashGiven - amount)}</span></p> : null}
+                  {stage.change !== null
+                    ? <p className="m-0 rounded-lg bg-subtle px-4 py-3 text-title-3 text-ink ring-1 ring-inset ring-line">Change to give: <span className="tabular">{naira(stage.change)}</span></p> : null}
                   {/* HMO cover has no receipt: the bill as it now stands instead, with what the HMO is to pay. */}
-                  {method === 'hmo' ? <BillSummary bill={stage.bill} />
+                  {stage.method === 'hmo' ? <BillSummary bill={stage.bill} />
                     : <Receipt bill={stage.bill} receipt={stage.receipt} facilityName={facility?.name} hmos={hmos} footer={settings.data?.receiptFooter} />}
                 </div>
+              ) : stage.kind === 'unknown' ? (
+                <Alert intent="warning" title="We don’t know yet if this payment was saved">
+                  Health ID didn’t answer. Don’t take the money again and don’t type another amount: check the bill first.
+                </Alert>
               ) : (
                 <div className="flex flex-col gap-5">
                   <BillSummary bill={bill} />
-                  {due <= 0 ? <Alert intent="success" title="Nothing to pay">This bill is already paid.</Alert>
+                  {refunded ? <RefundedNote canCancel={permissions.includes('billing.bill.adjust')} /> : due <= 0 ? waitingForCheckKobo(bill) > 0 ? <WaitingNote bill={bill} />
+                    : <Alert intent="success" title="Nothing to pay">This bill is already paid.</Alert>
                     : allowed.length === 0 ? <Alert intent="info" title="No way to pay is set up">Choose how people pay here in Payment setup.</Alert>
                       : <>
                         <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
@@ -300,7 +419,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                               const on = option === method
                               return (
                                 <button key={option} type="button" role="radio" aria-checked={on} data-autofocus={on ? '' : undefined}
-                                  onClick={() => { setPicked(option); setTried(false); setProblem(null); setLineRefusal(null) }}
+                                  onClick={() => { setPicked(option); setTried(false); setProblem(null); setLineRefusal(null); setRefusedBox(null) }}
                                   className={cx('flex min-h-[64px] cursor-pointer flex-col items-start justify-center gap-0.5 rounded-lg border-0 px-3 py-2.5 text-left ring-1 ring-inset transition-shadow',
                                     on ? 'bg-surface text-ink ring-2 ring-brand shadow-[var(--shadow-xs)]' : 'bg-surface text-ink-2 ring-line hover:ring-line-strong')}>
                                   <span className="flex items-center gap-2 text-sm font-semibold"><I className={cx('size-[18px]', on ? 'text-brand' : 'text-ink-3')} aria-hidden />{METHOD_LABEL[option]}</span>
@@ -336,7 +455,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                                 : `Due: ${naira(due)}. Less leaves the rest for the patient to pay.`}>
                             <Input id={`${ids}-amount`} prefix="₦" inputMode="decimal" autoComplete="off" className="tabular"
                               placeholder={((method === 'hmo' ? lineCap : due) / 100).toFixed(2)} value={amountText}
-                              onChange={event => { setAmountText(event.target.value); setLineRefusal(null) }}
+                              onChange={event => { setAmountText(event.target.value); setLineRefusal(null); setRefusedBox(null) }}
                               aria-invalid={Boolean(amountError)} aria-describedby={amountError ? `${ids}-amount-error` : `${ids}-amount-hint`} />
                           </Field>
                         ) : null}
@@ -353,10 +472,10 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                         </> : null}
 
                         {method === 'pos' ? (
-                          <Field label="Reference on the POS slip (RRN)" htmlFor={`${ids}-ref`} error={tried ? errors.reference : null} errorId={`${ids}-ref-error`}
+                          <Field label="Reference on the POS slip (RRN)" htmlFor={`${ids}-ref`} error={referenceError} errorId={`${ids}-ref-error`}
                             hint="Printed on the customer’s slip, usually 12 digits.">
-                            <Input id={`${ids}-ref`} inputMode="numeric" autoComplete="off" value={reference} onChange={event => setReference(event.target.value)}
-                              aria-invalid={Boolean(tried && errors.reference)} aria-describedby={tried && errors.reference ? `${ids}-ref-error` : undefined} />
+                            <Input id={`${ids}-ref`} inputMode="numeric" autoComplete="off" maxLength={LIMITS.posReference} value={reference} onChange={event => { setReference(event.target.value); setRefusedBox(null) }}
+                              aria-invalid={Boolean(referenceError)} aria-describedby={referenceError ? `${ids}-ref-error` : undefined} />
                           </Field>
                         ) : null}
 
@@ -369,10 +488,10 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                               <p className="m-0 text-[13px] text-ink-2">{settings.data.transferAccount.bankName}</p>
                             </div>
                           ) : <Alert size="sm" intent="info">No account is set up for transfers yet. Add it in Payment setup.</Alert>}
-                          <Field label="Transfer reference" htmlFor={`${ids}-ref`} error={tried ? errors.reference : null} errorId={`${ids}-ref-error`}
+                          <Field label="Transfer reference" htmlFor={`${ids}-ref`} error={referenceError} errorId={`${ids}-ref-error`}
                             hint="From the bank alert or the patient’s banking app.">
-                            <Input id={`${ids}-ref`} autoComplete="off" value={reference} onChange={event => setReference(event.target.value)}
-                              aria-invalid={Boolean(tried && errors.reference)} aria-describedby={tried && errors.reference ? `${ids}-ref-error` : undefined} />
+                            <Input id={`${ids}-ref`} autoComplete="off" maxLength={LIMITS.reference} value={reference} onChange={event => { setReference(event.target.value); setRefusedBox(null) }}
+                              aria-invalid={Boolean(referenceError)} aria-describedby={referenceError ? `${ids}-ref-error` : undefined} />
                           </Field>
                           <p className="m-0 text-[13px] text-ink-2">It will show “Waiting for check” until someone confirms the money arrived.</p>
                         </> : null}
@@ -380,16 +499,16 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                         {method === 'hmo' ? <>
                           <Alert size="sm" intent="info">Recorded as owed by the HMO, not paid. The HMO pays it after its claim is accepted.</Alert>
                           {hmos.length === 0 ? <Alert size="sm" intent="info">No HMOs are set up yet. Add them in Payment setup.</Alert>
-                            : <Field label="HMO" htmlFor={`${ids}-hmo`} error={tried ? errors.hmo : null} errorId={`${ids}-hmo-error`}>
-                              <Select id={`${ids}-hmo`} value={chosenHmo?.id ?? ''} onChange={event => setHmoId(event.target.value)} aria-invalid={Boolean(tried && errors.hmo)}
-                                aria-describedby={tried && errors.hmo ? `${ids}-hmo-error` : undefined}>
+                            : <Field label="HMO" htmlFor={`${ids}-hmo`} error={hmoError} errorId={`${ids}-hmo-error`}>
+                              <Select id={`${ids}-hmo`} value={chosenHmo?.id ?? ''} onChange={event => { setHmoId(event.target.value); setRefusedBox(null) }} aria-invalid={Boolean(hmoError)}
+                                aria-describedby={hmoError ? `${ids}-hmo-error` : undefined}>
                                 {hmos.length > 1 ? <option value="">Choose the HMO</option> : null}
                                 {hmos.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
                               </Select>
                             </Field>}
-                          <Field label="Approval code" htmlFor={`${ids}-ref`} error={tried ? errors.reference : null} errorId={`${ids}-ref-error`} hint="The code the HMO gave for this visit.">
-                            <Input id={`${ids}-ref`} autoComplete="off" value={reference} onChange={event => setReference(event.target.value)}
-                              aria-invalid={Boolean(tried && errors.reference)} aria-describedby={tried && errors.reference ? `${ids}-ref-error` : undefined} />
+                          <Field label="Approval code" htmlFor={`${ids}-ref`} error={referenceError} errorId={`${ids}-ref-error`} hint="The code the HMO gave for this visit.">
+                            <Input id={`${ids}-ref`} autoComplete="off" maxLength={LIMITS.reference} value={reference} onChange={event => { setReference(event.target.value); setRefusedBox(null) }}
+                              aria-invalid={Boolean(referenceError)} aria-describedby={referenceError ? `${ids}-ref-error` : undefined} />
                           </Field>
                           {guide !== null && chosenHmo ? <p className="m-0 text-[13px] text-ink-2">Guide: {chosenHmo.name}’s price for this line comes to <span className="font-semibold text-ink tabular">{naira(guide)}</span>. The bill is at the cash price.</p> : null}
                         </> : null}
@@ -398,16 +517,16 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                           <p className="m-0 text-sm text-ink">{chosenLine
                             ? <>Waives <span className="font-semibold tabular">{naira(lineCap)}</span>: what is left on this line, never more than the <span className="tabular">{naira(due)}</span> due on the bill. It is recorded with your name.</>
                             : <>Waives what is left on the line you choose, never more than the <span className="tabular">{naira(due)}</span> due on the bill. It is recorded with your name.</>}</p>
-                          <Field label="Why is this waived?" htmlFor={`${ids}-reason`} error={tried ? errors.reason : null} errorId={`${ids}-reason-error`}>
-                            <Textarea id={`${ids}-reason`} rows={3} value={reason} onChange={event => setReason(event.target.value)}
-                              aria-invalid={Boolean(tried && errors.reason)} aria-describedby={tried && errors.reason ? `${ids}-reason-error` : undefined} />
+                          <Field label="Why is this waived?" htmlFor={`${ids}-reason`} error={reasonError} errorId={`${ids}-reason-error`}>
+                            <Textarea id={`${ids}-reason`} rows={3} maxLength={LIMITS.reason} value={reason} onChange={event => { setReason(event.target.value); setRefusedBox(null) }}
+                              aria-invalid={Boolean(reasonError)} aria-describedby={reasonError ? `${ids}-reason-error` : undefined} />
                           </Field>
                         </> : null}
 
                         {needsTill ? (
-                          <Field label="Till" htmlFor={`${ids}-till`} error={tried ? errors.till : null} errorId={`${ids}-till-error`}>
-                            <Select id={`${ids}-till`} value={till?.id ?? ''} onChange={event => setTillPicked(event.target.value)} aria-invalid={Boolean(tried && errors.till)}
-                              aria-describedby={tried && errors.till ? `${ids}-till-error` : undefined}>
+                          <Field label="Till" htmlFor={`${ids}-till`} error={tillError} errorId={`${ids}-till-error`}>
+                            <Select id={`${ids}-till`} value={till?.id ?? ''} onChange={event => { setTillPicked(event.target.value); setRefusedBox(null) }} aria-invalid={Boolean(tillError)}
+                              aria-describedby={tillError ? `${ids}-till-error` : undefined}>
                               {tills.length > 1 ? <option value="">Choose the till</option> : null}
                               {tills.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
                             </Select>
@@ -415,10 +534,10 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                         ) : null}
 
                         {method && method !== 'hmo' ? (
-                          <Field label="Paper receipt number" optional htmlFor={`${ids}-paper`} error={errors.paper} errorId={`${ids}-paper-error`}
+                          <Field label="Paper receipt number" optional htmlFor={`${ids}-paper`} error={paperError} errorId={`${ids}-paper-error`}
                             hint="Only for a payment written in the paper receipt book while Health ID was down.">
-                            <Input id={`${ids}-paper`} autoComplete="off" maxLength={40} value={paperNumber} onChange={event => setPaperNumber(event.target.value)}
-                              aria-invalid={Boolean(errors.paper)} aria-describedby={errors.paper ? `${ids}-paper-error` : undefined} />
+                            <Input id={`${ids}-paper`} autoComplete="off" maxLength={LIMITS.paperReceipt} value={paperNumber} onChange={event => { setPaperNumber(event.target.value); setRefusedBox(null) }}
+                              aria-invalid={Boolean(paperError)} aria-describedby={paperError ? `${ids}-paper-error` : undefined} />
                           </Field>
                         ) : null}
 
@@ -464,8 +583,8 @@ export function BillSummary({ bill }: { readonly bill: Bill }) {
         </dl>
       ) : null}
       <div className="flex items-baseline justify-between gap-3 border-t border-line pt-3">
-        <span className="text-sm text-ink-2">{bill.paidKobo > 0 ? <>Due <span className="text-caption text-ink-3">(of <span className="tabular">{naira(bill.totalKobo)}</span>)</span></> : 'Amount due'}</span>
-        <span className="text-[22px] leading-8 font-semibold tracking-[-0.01em] text-ink tabular">{naira(bill.dueKobo)}</span>
+        <span className="text-sm text-ink-2">{refundedSale(bill) ? 'Refunded. Nothing to pay' : bill.paidKobo > 0 ? <>Due <span className="text-caption text-ink-3">(of <span className="tabular">{naira(bill.totalKobo)}</span>)</span></> : 'Amount due'}</span>
+        <span className="text-[22px] leading-8 font-semibold tracking-[-0.01em] text-ink tabular">{naira(refundedSale(bill) ? 0 : bill.dueKobo)}</span>
       </div>
     </div>
   )

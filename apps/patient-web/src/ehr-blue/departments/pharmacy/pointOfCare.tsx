@@ -1,9 +1,10 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { CircleCheck, Clock, PackageX, RotateCcw, Wallet } from 'lucide-react'
+import { CircleCheck, Clock, Hourglass, PackageX, RotateCcw, Wallet } from 'lucide-react'
 import { ConfirmSheet, FormActions } from '../../../kasuwa/parts'
 import { Alert, Button, Card, CardHeader, cx } from '../../../kasuwa/ui'
 import { commerce, type Bill, type PaymentSettings, type WorkItemBill } from '../commerce/api'
 import { BillBadge } from '../commerce/BillBadge'
+import { billCleared, KEEP_THE_ITEMS, waitingForCheckKobo, WAITING_FOR_CHECK, WHO_CONFIRMS } from '../commerce/billState'
 import { naira } from '../commerce/money'
 import { NOT_SWITCHED_ON, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { TakePayment } from '../commerce/TakePayment'
@@ -50,6 +51,8 @@ const REASON_WORD: Readonly<Record<'emergency' | 'inpatient', string>> = { emerg
  * - where a cashier does (cashier or both), "Send to cashier" with the bill's number and amount, and "Check again";
  * - "Bill follows" serves an emergency or inpatient now and bills afterwards, with billing.bill.defer, confirmed with
  *   the reason.
+ * A transfer nobody has confirmed is not paid: the step then says what waits and who confirms it, takes no more money, and
+ * "Check again" goes on once it is confirmed.
  * Once the bill is paid or set to follow, `onCleared` hears its summary, and the bill as it now stands (a payment changes
  * its version, which a hand-over sends), and the work goes on.
  */
@@ -90,9 +93,12 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
   const canDefer = allowedReasons.length > 0 && permissions.includes('billing.bill.defer')
   const due = bill?.dueKobo ?? summary.dueKobo
   const number = bill?.number
+  /** Recorded in full, with a transfer still to be confirmed. */
+  const waiting = due <= 0 ? waitingForCheckKobo(bill ?? summary) : 0
 
   function cleared(next: Bill) {
-    if (next.status === 'paid' || (!counterSale && (next.status === 'deferred' || next.status === 'void'))) onCleared(summaryOf(next), next)
+    if (billCleared(next) || (!counterSale && (next.status === 'deferred' || next.status === 'void'))) onCleared(summaryOf(next), next)
+    else if (next.dueKobo <= 0) setSaid('Not confirmed yet.')
     else setSaid(next.status === 'part_paid' ? `Part paid. ${naira(next.dueKobo)} still due.` : `Not paid yet. ${naira(next.dueKobo)} still due.`)
   }
 
@@ -127,6 +133,21 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
   const check = cashier || !canTake ? <Button variant={take ? 'secondary' : 'primary'} size={take ? 'md' : 'lg'} icon={RotateCcw}
     aria-busy={checking || undefined} aria-disabled={checking || undefined} onClick={() => void checkAgain()}>{checking ? 'Checking…' : 'Check again'}</Button> : null
   const follows = canDefer && !deferOff ? <Button icon={Clock} onClick={openDefer}>Bill follows</Button> : null
+
+  if (waiting > 0 && !paying) return <Card>
+    <CardHeader as="h2" titleId={headingId} title={WAITING_FOR_CHECK} icon={Hourglass} iconTone="warn"
+      description={`The transfer must be confirmed first, then ${verb}.`} />
+    <div className="flex flex-col gap-4 p-5">
+      <div>
+        <p className="m-0 text-[13px] font-medium text-ink-3">Transfer not confirmed yet</p>
+        <p className="m-0 text-[28px] font-semibold leading-tight text-ink tabular">{naira(waiting)}</p>
+      </div>
+      <p className="m-0 text-[14px] text-ink-2">{counterSale ? <strong className="font-semibold text-ink">{KEEP_THE_ITEMS} </strong> : null}{WHO_CONFIRMS}</p>
+      <div role="status" aria-live="polite">{said ? <p className="m-0 text-[14px] font-medium text-warn-ink">{said}</p> : null}</div>
+      <FormActions sticky={false}><Button variant="primary" size="lg" icon={RotateCcw} aria-busy={checking || undefined} aria-disabled={checking || undefined}
+        onClick={() => void checkAgain()}>{checking ? 'Checking…' : 'Check again'}</Button></FormActions>
+    </div>
+  </Card>
 
   return <Card>
     <CardHeader as="h2" titleId={headingId} title="Payment first" icon={Wallet} iconTone="warn"

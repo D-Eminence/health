@@ -55,6 +55,7 @@ describe('page statuses', () => {
     ['laboratory/settings', 'Payment setup', 'billing.settings.manage'],
     ['pharmacy/sell', 'Sell', 'pharmacy.walk-in.create'],
     ['pharmacy/sales/*', 'Sales & receipts', 'billing.bill.read'],
+    ['pharmacy/payments', 'Payments', 'billing.bill.read'],
     ['pharmacy/stock/*', 'Stock', 'pharmacy.stock.read'],
     ['pharmacy/products', 'Products & prices', 'billing.catalogue.read'],
     ['pharmacy/till', 'Till / End of day', 'billing.shift.own'],

@@ -19,7 +19,7 @@ import { useDeptAccess } from '../parts/access'
 import { errorText } from '../parts/errors'
 import { MadeHealthIdPanel, NewHealthIdForm, notOnItYet, useAskBeforeNext, useFocusAsAnswered, type SubjectPerson, type Unfinished } from '../pharmacy/newHealthId'
 import { PaidLine, PaymentStep, usePaymentSettings } from '../pharmacy/pointOfCare'
-import { billOwing, paysFirst, summaryOf } from '../pharmacy/pocFields'
+import { billHoldsWork, paysFirst, summaryOf } from '../pharmacy/pocFields'
 // One Idempotency-Key per request as typed (a resend reuses it); `next()` gives the next request its own.
 import { useAttemptKey, type MadeHealthId } from '../pharmacy/walkIn'
 import { Labels, usePrint, type SampleLabel } from './labPrint'
@@ -159,7 +159,7 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
     setSending(false)
     if (result.ok) {
       setCreated(result.data)
-      if (!billOwing(summaryOf(result.data.bill))) setCleared(summaryOf(result.data.bill))
+      if (!billHoldsWork(summaryOf(result.data.bill))) setCleared(summaryOf(result.data.bill))
       focus(['lab-new-pay', 'lab-new-collect-title'])
       return
     }
