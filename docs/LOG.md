@@ -3593,3 +3593,17 @@ Branch `feature/registrations-small-points`. No backend change.
 - **The list of registrations started here and still waiting** (`ownRegistrations.tsx`) is read by state: one page of 100 for each of the two states one waits in, the first before the second, which a registration moves to once a match is found. So one that still waits is listed however many newer ones have been decided. "Some older ones … aren't shown" is said where either has more than a page.
 - **The top bar's ways to another page ask too** while a registration isn't finished: Help, the facility menu's Help, All guides, the support chat's guides, Enter in Search, a notification, and "See what's left" in the demo note. Search for the page that is open already asks nothing. After Cancel the focus is back on what was pressed, or on the button that opened it. The facility switch, signing out and closing the tab still don't ask. What opens another page from a button or a key goes through `leaveFor` (`browserBack.ts`), and the page that asks holds it (`holdPage`), as it does links and the browser's Back. Where no page asks, they open at once, as before.
 - **Tests:** `frame/LeavingFromTheTopBar.test.tsx` (each way through the whole frame with a real question: asked, cancelled and not asked), `browserBack.test.ts`, and in `HealthIdForSale.test.tsx` a hundred newer decided ones, a page that is full in either state, one that moves between the two reads, and Help asked and not.
+
+## 2026-12-29: the patient page shows the chart summary
+
+Branch `feature/chart-summary-allowed`. No backend change.
+
+- The patient page's one-call chart summary (problems, current medicines, latest vitals, open lab requests, recent lab results, visits)
+  never showed: `ehr.chartSummary` was not among the calls the staff site may make (`packages/contracts/src/boundaries.ts`), so the
+  client refused it before it was sent and the page fell back to "Visits here". It is allowed now.
+- **Its words** (Lane D): every list is this facility's alone, so the line under the title and the empty lists say so, and to ask the
+  patient about the rest. A problem says Unconfirmed, Provisional, Differential or Confirmed beside its status. A medicine says its dates, in
+  the same-medicine warning's words, as one without an end date stays on the list. For someone under 18 no vital is marked High or Low and
+  no BMI is worked out, and the card says why: the ranges are for adults.
+- **Test:** `routesAllowed.test.ts` looks up every address that `staff/api.ts` and `api.ts` name, as the client does. The page's own tests
+  replace the client, so they could not see this.

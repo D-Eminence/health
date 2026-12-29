@@ -1,10 +1,9 @@
-import { formatDate } from '@hid/ui/display'
 import { useRef, useState } from 'react'
 import { staffApi } from '../../../../staff/api'
 import { parseSameMedicine, type SameMedicine, type SameMedicineAnswer } from '../../../../staff/sameMedicine'
 import { useAfterPress } from '../../parts/afterPress'
 import type { Chart } from '../../parts/chart'
-import { statusWords } from '../../parts/format'
+import { courseWords, statusWords } from '../../parts/format'
 
 /** ORD-13: always above Save, so that no warning is never read as "no interactions". */
 export const INTERACTIONS_NOT_CHECKED = 'Drug interactions are not checked by Health ID. Check them in your usual reference.'
@@ -97,9 +96,7 @@ export function useSameMedicine(chart: Chart) {
 }
 
 function lineOf({ medicine, status, startsOn, endsOn, writtenAt }: SameMedicine): string {
-  const [from, to] = [formatDate(startsOn), formatDate(endsOn)]
-  const when = from && to ? `${from} to ${to}` : from ? `from ${from}` : to ? `until ${to}` : writtenAt ? `written ${formatDate(writtenAt)}` : ''
-  return `${medicine}: ${[statusWords(status).toLowerCase(), when].filter(Boolean).join(', ')}`
+  return `${medicine}: ${[statusWords(status).toLowerCase(), courseWords(startsOn, endsOn, writtenAt)].filter(Boolean).join(', ')}`
 }
 
 /**
