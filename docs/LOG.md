@@ -3648,7 +3648,7 @@ The rest is about the card.
 - **Finished lab requests** stand apart: "Results are back for 12 tests." "No open lab requests" is said only where nothing waits and the EHR says that
   it read and checked every one, so never with today's EHR.
 - **Older records** are counted, with a link only in a build whose chart lists them (`importedRecordsEnabled`). A count of 0 and a missing section say
-  nothing. In "Visits here" the visit that holds notes made from paper is called "Imported paper records", without a day.
+  nothing (changed since: see the last entry of this branch). In "Visits here" the visit that holds notes made from paper is called "Imported paper records", without a day.
 - **Each part shows five rows**, then "Show all (n)". Never folded away: a result that is possibly critical, being corrected, or has no unit, no flag or
   a flag this page doesn't know; a medicine that a pharmacy took back, couldn't give or gave to someone else; and an order with a warning.
 - **What the role can't see** is said once, in one line. Results that the laboratory refused to a role that may see them could not be loaded.
@@ -3755,3 +3755,26 @@ Branch `feature/chart-summary-card` (health#461). No backend change. The card st
 - **"No released lab result to show from this facility’s laboratory."** replaces "No results released … yet.", which was untrue where the only one was
   withdrawn since.
 - **Tests:** `chart-summary.test.tsx`, `order-progress.test.ts`, `consult-orders.test.tsx`, `ordered-by-me.test.tsx` and `orderRoutes.test.ts`.
+
+## 2026-12-29: What the check of the chart summary with real services found, the website's part
+
+Branch `feature/chart-summary-card` (health#461), beside hid-system#486. The card stays off. Each new key is optional: a missing one says nothing.
+
+**This changes on pages that are on today,** once the EHR sends `ownProgress.resultPending` there:
+- **"Results ready 11:05. Another sample of this test has no released result yet."** replaces "Some results ready" for `results_ready` with
+  `resultPending: true`, in Orders, History, "Ordered by me" and on the card (`orders/progress.ts`). A request holds one test, and the laboratory starts it
+  once for each sample, so what is still to come is always another sample's. It says "released", as a result may be entered and not released yet. A
+  cancelled request says the same after "did the test and the results are ready". `some_results_ready` keeps its words.
+
+**On the card:**
+- **`requestInError: true` on a result,** also on one being corrected: "The request or visit for this result was marked as entered in error. Check that it
+  is this patient’s result before you use it." It is a warning, has no link and is never folded away. A missing `labRequestId` alone is no sign of it.
+- **`routeDispensingReversed: true` on a medicine:** "Dispensing reversed. Contact Corner Pharmacy." replaces "Dispensed by …", as a warning that is never
+  folded away. A report that it was given to someone else stays as it was.
+- **`fromMergedRecord: true` on any row:** "From a linked record of this patient", and no link, as the page would say "Record not found". Before merging is
+  switched on, the visit, order and vitals pages must accept such a record.
+- **A list of medicines that was cut** says that older ones, long-term medicines included, may be missing.
+- **`importedRecords` missing** for a role that may read them: "Older records were not checked. Open the chart to see them.", with the link, only in a build
+  whose chart lists them (`importedRecordsEnabled`) and where the role can open it. No launch build does, so there it says "Ask the patient about them."
+- **To turn it on,** ehr-api and lab-api of hid-system#486 must be live first, with the first two keys above, which its head bdf18f27 doesn't send yet.
+- **Tests:** `chart-summary.test.tsx`, `order-progress.test.ts`, `ordered-by-me.test.tsx` and `consult-orders.test.tsx`. Made-up data only.

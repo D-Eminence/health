@@ -1005,6 +1005,98 @@ describe('The chart summary on the patient page', () => {
     })
   })
 
+  describe('a result whose request or visit was marked as entered in error', () => {
+    const IN_ERROR = 'The request or visit for this result was marked as entered in error. Check that it is this patient’s result before you use it.'
+    const IDS = { labRequestId: LAB_ID, encounterId: ENCOUNTER_ID }
+    async function shown(change: Record<number, object>, beingCorrected: object[] = []) {
+      const answer = fullAnswer()
+      const [first] = answer.sections.recentResults.items
+      Object.assign(answer.sections.recentResults, { beingCorrected: { items: beingCorrected, more: false },
+        items: Array.from({ length: 7 }, (_, at) => ({ ...first!, id: `result-${at}`, title: `Test ${at + 1}`, ...change[at] })) })
+      api.chartSummary.mockResolvedValue(answer)
+      openPatient()
+      await summaryShown()
+      return section('Recent lab results')
+    }
+
+    it('says so as a warning, has no link and is never folded away', async () => {
+      const results = await shown({ 0: IDS, 6: { ...IDS, requestInError: true } })
+      const rows = within(results).getAllByRole('listitem')
+      expect(rows.map(row => /^Test \d/.exec(row.textContent ?? '')?.[0])).toEqual(['Test 1', 'Test 2', 'Test 3', 'Test 4', 'Test 5', 'Test 7'])
+      expect(within(rows[5]!).getByText(IN_ERROR).className).toContain('text-warn-ink')
+      expect(within(rows[5]!).queryByRole('link')).toBeNull()
+      expect(within(rows[0]!).getByRole('link')).toBeTruthy()
+      expect(within(results).getAllByText(IN_ERROR)).toHaveLength(1)
+    })
+
+    it('says so too of one being corrected', async () => {
+      const results = await shown({}, [{ id: 'c1', title: 'Potassium', recordedAt: '2026-11-16T11:05:00.000Z', releasedInError: false, ...IDS, requestInError: true }])
+      const apart = within(results).getByRole('list', { name: 'Results being corrected' })
+      expect(within(apart).getByText(IN_ERROR).className).toContain('text-warn-ink')
+      expect(apart.textContent).toContain('Being corrected.')
+      expect(within(apart).queryByRole('link')).toBeNull()
+    })
+
+    it.each([['the key is missing, with the request', undefined], ['the key is false', false], ['the key is null', null], ['the key can’t be read', 'true']])('says nothing where %s', async (_case, requestInError) => {
+      const results = await shown({ 0: { requestInError } }, [{ id: 'c1', title: 'Potassium', recordedAt: null, requestInError }])
+      expect(results.textContent).not.toContain('entered in error')
+    })
+
+    it('never sends anyone to a page that doesn’t open for it', async () => {
+      const { fields } = fullAnswer().sections.recentResults.items[0]!
+      const results = await shown({ 0: { requestInError: true, fields: { ...fields, numericValue: null, textValue: 'organism '.repeat(30), recordedFlag: 'panic' } } })
+      const [row] = within(results).getAllByRole('listitem')
+      expect(row!.textContent).toContain('Flagged. Ask the lab.')
+      expect(row!.textContent).toContain('Only the start is shown. Ask the lab for all of it.')
+      expect(row!.textContent).not.toMatch(/Open the result|on its lab request/)
+    })
+  })
+
+  describe('a row from a linked record', () => {
+    const LINKED = 'From a linked record of this patient'
+    const ROUTE = { id: 'route-1', kind: 'lab_request', effectiveState: 'completed', receivingFacility: { id: 'facility-2', name: 'Corner Laboratory' }, completedAt: '2026-11-20T08:00:00.000Z' }
+    async function shown(fromMergedRecord: unknown) {
+      const answer = fullAnswer()
+      const { problems, medications, latestVitals, openLabRequests, recentResults } = answer.sections
+      const ids = { labRequestId: LAB_ID, encounterId: ENCOUNTER_ID }
+      const [request] = openLabRequests.items
+      Object.assign(latestVitals.measures, { weightKg: { ...latestVitals.measures.pulseBpm, value: 70 }, heightCm: { ...latestVitals.measures.pulseBpm, value: 175 } })
+      Object.assign(openLabRequests, { ...ALL_CHECKED, finished: { items: [{ ...request!, id: 'done-1' }], count: 1, more: false } })
+      Object.assign(recentResults, { beingCorrected: { items: [{ id: 'c1', title: 'Potassium', recordedAt: null, ...ids }], more: false } })
+      Object.assign(recentResults.items[0]!, ids)
+      const marked = [...problems.items, ...medications.items, ...Object.values(latestVitals.measures), ...openLabRequests.items,
+        ...(openLabRequests as unknown as { finished: { items: object[] } }).finished.items, ...recentResults.items,
+        ...(recentResults as unknown as { beingCorrected: { items: object[] } }).beingCorrected.items]
+      for (const row of marked) Object.assign(row, { fromMergedRecord })
+      for (const row of [...medications.items, ...openLabRequests.items]) Object.assign(row, { ownProgress: { status: 'not_received' } })
+      Object.assign(openLabRequests.items[0]!, { orderRoute: ROUTE })
+      Object.assign(answer.sections, { importedRecords: { count: 0, more: false, newestAt: null, paperVisits: [] } })
+      api.chartSummary.mockResolvedValue(answer)
+      openPatient()
+      await summaryShown()
+      return within(summaryCard()).getAllByRole('listitem')
+    }
+
+    it('says so in every part, and has no link or word to open it', async () => {
+      const rows = await shown(true)
+      // A problem, a medicine, four vitals with the BMI, two lab requests, a result and one being corrected.
+      expect(rows).toHaveLength(11)
+      for (const row of rows) {
+        expect(within(row).getByText(LINKED)).toBeTruthy()
+        expect(within(row).queryByRole('link')).toBeNull()
+        expect(row.textContent).not.toMatch(/Open the/)
+      }
+      expect(section('Current medicines').textContent).toContain('Where this was sent could not be loaded.')
+      expect(section('Open lab requests').textContent).toContain('Results came back from Corner Laboratory on 20 Nov 2026.')
+    })
+
+    it.each([undefined, false, null, 'true'])('is not guessed for %s', async fromMergedRecord => {
+      const rows = await shown(fromMergedRecord)
+      expect(summaryCard().textContent).not.toContain(LINKED)
+      for (const row of rows) expect(within(row).getByRole('link')).toBeTruthy()
+    })
+  })
+
   it.each([['labRequestId', { encounterId: ENCOUNTER_ID }], ['encounterId', { labRequestId: LAB_ID }]])('doesn’t open a result whose %s is missing', async (_missing, ids) => {
     const answer = fullAnswer()
     Object.assign(answer.sections.recentResults.items[0]!, ids)
@@ -1101,7 +1193,54 @@ describe('The chart summary on the patient page', () => {
 
     it.each([[100, 100], [50, 50]])('takes the length of its list from the answer: %i', async (medications, listed) => {
       await shown([{}], { more: true, limits: { medications } })
-      expect(section('Current medicines').textContent).toContain(`Only ${listed} prescriptions are listed here. Open a visit to see all its prescriptions.`)
+      expect(section('Current medicines').textContent).toContain(`Only ${listed} prescriptions are listed here. Older ones, long-term medicines included, may be missing. Open a visit to see all its prescriptions.`)
+    })
+
+    it('says that some may be missing, and no visit to open, for a role that can’t open one', async () => {
+      staff.permissions = ['identity.patient.read', 'ehr.prescription.read']
+      await shown([{}], { more: true, limits: { medications: 100 } })
+      expect(section('Current medicines').textContent).toMatch(/Only 100 prescriptions are listed here\. Older ones, long-term medicines included, may be missing\.$/)
+    })
+
+    describe('dispensed by another pharmacy', () => {
+      const orderRoute = { id: 'route-1', kind: 'prescription', effectiveState: 'completed', receivingFacility: { id: 'facility-2', name: 'Corner Pharmacy', available: true },
+        acceptedAt: '2026-12-21T08:00:00.000Z', completedAt: '2026-12-22T08:00:00.000Z', endedKind: null }
+      const own = { ownProgress: { status: 'not_received' }, orderRoute }
+
+      it('says that it was reversed in place of who dispensed it, as a warning, and is never folded away', async () => {
+        await shown([...Array.from({ length: 21 }, () => own), { ...own, routeDispensingReversed: true }])
+        const medicines = section('Current medicines')
+        expect(listed(medicines)).toEqual([...FIRST_20, 22])
+        const row = within(medicines).getAllByRole('listitem')[20]!
+        expect(within(row).getByText('Dispensing reversed. Contact Corner Pharmacy.').className).toContain('text-warn-ink')
+        expect(row.textContent).not.toContain('Dispensed by')
+        expect(within(medicines).getByRole('button', { name: /^Show all \(22\)/ })).toBeTruthy()
+      })
+
+      it('is never folded away once its prescribed time has passed either', async () => {
+        const passed = { ...own, prescribedTimePassed: true }
+        await shown([...Array.from({ length: 6 }, () => passed), { ...passed, routeDispensingReversed: true }])
+        expect(listed(section('Prescribed time has passed'))).toEqual([1, 2, 3, 4, 5, 7])
+      })
+
+      it.each([
+        ['names no pharmacy', { ...orderRoute, receivingFacility: { id: 'facility-2', name: null } }],
+        ['is left out', undefined],
+      ])('says it without a name where the route %s', async (_case, route) => {
+        await shown([{ ...own, orderRoute: route, routeDispensingReversed: true }])
+        expect(within(section('Current medicines')).getByText('Dispensing reversed. Contact the pharmacy.').className).toContain('text-warn-ink')
+      })
+
+      it('keeps the pharmacy’s report that it was given to someone else', async () => {
+        await shown([{ ...own, orderRoute: { ...orderRoute, endedKind: 'wrong_patient' }, routeDispensingReversed: true }])
+        expect(section('Current medicines').textContent).toContain('dispensed this to someone who was not')
+      })
+
+      it.each([undefined, false, null, 'true'])('says who dispensed it for %s', async routeDispensingReversed => {
+        await shown([{ ...own, routeDispensingReversed }])
+        expect(section('Current medicines').textContent).toContain('Dispensed by Corner Pharmacy on 22 Dec 2026.')
+        expect(section('Current medicines').textContent).not.toContain('reversed')
+      })
     })
 
     it('says that where it was sent could not be loaded for a missing route, never for none', async () => {
@@ -1215,11 +1354,11 @@ describe('The chart summary on the patient page', () => {
     })
 
     it.each([
-      ['some are back', { resultPending: true }, 'Some results ready 18 Nov 2026, 11:00'],
-      ['and one of those is being corrected', { resultPending: true, correctionPending: true }, 'Some results ready 18 Nov 2026, 11:00. The lab is correcting another result of this request.'],
+      ['one is back', { resultPending: true }, 'Results ready 18 Nov 2026, 11:00. Another sample of this test has no released result yet.'],
+      ['and another is being corrected', { resultPending: true, correctionPending: true }, 'Results ready 18 Nov 2026, 11:00. Another sample of this test has no released result yet. The lab is correcting another result of this request.'],
       ['the answer doesn’t say, as today’s backend', {}, 'Results ready 18 Nov 2026, 11:00'],
       ['the answer can’t be read', { resultPending: 'yes' }, 'Results ready 18 Nov 2026, 11:00'],
-    ])('never say that all results are back while a test still waits for one: %s', async (_case, change, words) => {
+    ])('never say that all results are back while another sample still waits for one: %s', async (_case, change, words) => {
       const labs = await shown({ ...ALL_CHECKED, items: [{ ...REQUEST!, ownProgress: { status: 'results_ready', lastResultAt: '2026-11-18T10:00:00.000Z', ...change } }] })
       expect(within(labs).getByText(words)).toBeTruthy()
       expect(labs.textContent).not.toContain('Results are back')
@@ -1304,6 +1443,7 @@ describe('The chart summary on the patient page', () => {
       })
 
     const PAPER_LEFT_OUT = { section: 'importedRecords.paperVisits', reason: 'permission', message: EHR_PERMISSION_SENTENCE }
+    const NOT_CHECKED = 'Older records were not checked.'
     const NOT_FOR_ROLE = 'Notes from paper records aren’t shown for your role.'
     const { paperVisits: _paperVisits, ...NO_PAPER } = IMPORTED
     const OLD = '3 records from the old Health ID system, newest 12 Sep 2025.'
@@ -1328,7 +1468,7 @@ describe('The chart summary on the patient page', () => {
 
     const importedLeftOut = (reason: 'permission' | 'unavailable') => ({ section: 'importedRecords', reason, message: reason === 'permission' ? EHR_PERMISSION_SENTENCE : LEFT_OUT_UNAVAILABLE })
     it.each([
-      ['the answer says nothing else of them', null, [], NOT_FOR_ROLE],
+      ['the answer says nothing else of them', null, [], `${NOT_CHECKED} Ask the patient about them.${NOT_FOR_ROLE}`],
       ['they are left out for the role too', null, [importedLeftOut('permission')], NOT_FOR_ROLE],
       ['they could not be loaded', null, [importedLeftOut('unavailable')], `${LEFT_OUT_UNAVAILABLE}${NOT_FOR_ROLE}`],
       ['they can’t be read', { count: 'x' }, [], `${LEFT_OUT_UNAVAILABLE}${NOT_FOR_ROLE}`],
@@ -1340,7 +1480,26 @@ describe('The chart summary on the patient page', () => {
       expect((await shown(null, [{ ...PAPER_LEFT_OUT, reason: 'unavailable', message: LEFT_OUT_UNAVAILABLE }]))!.textContent).toBe(`Older records${LEFT_OUT_UNAVAILABLE}`)
     })
 
-    it.each([['a count of 0', { count: 0, more: false, newestAt: null, paperVisits: [] }], ['today’s backend', null]])('are not spoken of for %s', async (_case, importedRecords) => {
+    it('were not checked where the answer says nothing of them, with a link only where the chart lists them', async () => {
+      const older = await shown(null)
+      expect(older!.textContent).toBe(`Older records${NOT_CHECKED} Ask the patient about them.`)
+      expect(within(older!).queryByRole('link')).toBeNull()
+      cleanup()
+
+      vi.stubEnv('VITE_HID_IMPORTED_HISTORY_ENABLED', 'true')
+      const link = within((await shown(null))!).getByRole('link')
+      expect(link.textContent).toBe(`${NOT_CHECKED} Open the chart to see them.`)
+      expect(link.getAttribute('href')).toBe('/provider/clinical')
+      cleanup()
+
+      // Consultation doesn't open for this role.
+      staff.permissions = ['identity.patient.read', 'ehr.note.read']
+      expect((await shown(null))!.textContent).toBe(`Older records${NOT_CHECKED} Ask the patient about them.`)
+    })
+
+    it.each([['a role that may not read them', ['ehr.encounter.read', 'ehr.diagnosis.read'], null],
+      ['a count of 0', ALL, { count: 0, more: false, newestAt: null, paperVisits: [] }]])('are not spoken of for %s', async (_case, permissions, importedRecords) => {
+      staff.permissions = ['identity.patient.read', ...permissions]
       expect(await shown(importedRecords)).toBeNull()
       expect(summaryCard().textContent).not.toMatch(/older records|old Health ID system/i)
     })

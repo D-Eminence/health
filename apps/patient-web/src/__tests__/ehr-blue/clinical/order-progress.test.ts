@@ -41,15 +41,16 @@ describe('a result of a lab request being corrected', () => {
   })
 })
 
-describe('a lab request with a test that has no released result yet', () => {
+describe('a lab request with another sample that has no released result yet', () => {
   const pending = (status: string, more: Record<string, unknown> = {}) => ({ ...laboratory(status, { collectedAt: AT_0930, lastResultAt: AT_1105 }), resultPending: true, ...more })
 
-  it('never has all its results ready, also beside a correction', () => {
-    expect(lab(pending('results_ready'))).toBe('Some results ready 11:05')
-    expect(lab(pending('results_ready', { correctionPending: true }))).toBe('Some results ready 11:05. The lab is correcting another result of this request.')
+  it('says that its results are ready and that one is still to come, also beside a correction', () => {
+    expect(lab(pending('results_ready'))).toBe('Results ready 11:05. Another sample of this test has no released result yet.')
+    expect(lab(pending('results_ready', { lastResultAt: null }))).toBe('Results ready. Another sample of this test has no released result yet.')
+    expect(lab(pending('results_ready', { correctionPending: true }))).toBe('Results ready 11:05. Another sample of this test has no released result yet. The lab is correcting another result of this request.')
     expect(labResultsReady(order({ status: 'active', ownProgress: pending('results_ready') }))).toBe(false)
     expect(cancelNotTold(order({ status: 'cancelled', ownProgress: pending('results_ready') }), 'Demo Hospital laboratory'))
-      .toBe('This request was cancelled here, but Demo Hospital laboratory has some results ready. Check them, and contact the laboratory if the rest should not be done.')
+      .toBe('This request was cancelled here, but Demo Hospital laboratory did the test and the results are ready. Check them. Another sample of this test has no released result yet. Contact the laboratory if you don’t need that result.')
   })
 
   it('keeps the words of every step before a result', () => {

@@ -5059,7 +5059,8 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
     ['received', labProgress('received', { receivedAt: AT_1040 }), `Sent to ${FACILITY_NAME} laboratory at 30 Oct 2026, 10:40`],
     ['results ready', labProgress('results_ready', { collectedAt: AT_0930, lastResultAt: AT_1105 }), 'Results ready 30 Oct 2026, 11:05'],
     ['some results ready', labProgress('some_results_ready', { collectedAt: AT_0930, lastResultAt: AT_1105 }), 'Some results ready 30 Oct 2026, 11:05'],
-    ['a result ready while a test still waits for one', { ...labProgress('results_ready', { collectedAt: AT_0930, lastResultAt: AT_1105 }), resultPending: true }, 'Some results ready 30 Oct 2026, 11:05'],
+    ['a result ready while another sample still waits for one', { ...labProgress('results_ready', { collectedAt: AT_0930, lastResultAt: AT_1105 }), resultPending: true },
+      'Results ready 30 Oct 2026, 11:05. Another sample of this test has no released result yet.'],
     ['unknown', labProgress('unknown'), 'Progress not available right now'],
   ])('says a lab request %s on its row', async (_name, ownProgress, words) => {
     setLists([], [labRequest({ status: 'active', ownProgress })])
@@ -5738,6 +5739,7 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
       const HAS_IT_NOW = `${FACILITY_NAME} laboratory has this request now, so it was not cancelled here. Contact the laboratory if the test should not be done.`
       const NOT_TOLD = `${FACILITY_NAME} laboratory has this request, and isn’t told that it was cancelled here. Contact the laboratory if the test should not be done.`
       const SOME_READY = `This request was cancelled here, but ${FACILITY_NAME} laboratory has some results ready. Check them, and contact the laboratory if the rest should not be done.`
+      const ONE_TO_COME = `This request was cancelled here, but ${FACILITY_NAME} laboratory did the test and the results are ready. Check them. Another sample of this test has no released result yet. Contact the laboratory if you don’t need that result.`
       const ALL_READY = `This request was cancelled here, but ${FACILITY_NAME} laboratory did the test and the results are ready. Check them.`
       const NOT_CONFIRMED = 'Health ID didn’t confirm the cancellation.'
       const NOT_THROUGH = 'Your cancellation did not go through.'
@@ -5920,8 +5922,8 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
         ['took the sample', labProgress('sample_collected', { receivedAt: AT_0930, collectedAt: AT_1040 }), NOT_TOLD],
         ['has some results ready', labProgress('some_results_ready', { receivedAt: AT_0930, collectedAt: AT_0930, lastResultAt: AT_1040 }), SOME_READY],
         ['has every result ready', labProgress('results_ready', { receivedAt: AT_0930, collectedAt: AT_0930, lastResultAt: AT_1040 }), ALL_READY],
-        ['has a result ready while a test still waits for one',
-          { ...labProgress('results_ready', { receivedAt: AT_0930, collectedAt: AT_0930, lastResultAt: AT_1040 }), resultPending: true }, SOME_READY],
+        ['has a result ready while another sample still waits for one',
+          { ...labProgress('results_ready', { receivedAt: AT_0930, collectedAt: AT_0930, lastResultAt: AT_1040 }), resultPending: true }, ONE_TO_COME],
       ]
 
       it.each(HAS_COPY)('says what the laboratory has, where it took the request at the same moment as it was cancelled: by then it %s', async (_what, ownProgress, words) => {

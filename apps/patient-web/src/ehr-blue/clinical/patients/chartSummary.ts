@@ -18,6 +18,7 @@ import { lagosDay } from '@hid/ui/display'
  * each may be missing, which means "not known" and never "none": `recentResults.beingCorrected`, a result's `labRequestId`
  * with `encounterId`, a medicine's length, `prescribedTimePassed` and `orderRoute`, a request's `correctionPending`
  * and `resultPending`, `openLabRequests.finished`, `finishedKnown` and `allRead`, `importedRecords`, and its `paperVisits`.
+ * So may the marks of a row: a result's `requestInError`, a medicine's `routeDispensingReversed`, and `fromMergedRecord`.
  */
 
 /**
@@ -80,7 +81,12 @@ export interface LabProgress {
   readonly resultPending: boolean
 }
 
-export interface Problem {
+export interface FromMergedRecord {
+  /** It is of a record that was merged into this one: its page doesn't open under this patient. False also where the answer doesn't say. */
+  readonly fromMergedRecord: boolean
+}
+
+export interface Problem extends FromMergedRecord {
   readonly id: string
   readonly encounterId: string
   readonly display: string
@@ -90,7 +96,7 @@ export interface Problem {
   readonly createdAt: string | null
 }
 
-export interface Medication {
+export interface Medication extends FromMergedRecord {
   readonly id: string
   readonly encounterId: string
   readonly medicationDisplay: string
@@ -113,12 +119,14 @@ export interface Medication {
   readonly countedFrom: 'dispensed' | 'prescribed' | null
   /** Its latest route to another pharmacy: null for not sent, undefined where it could not be read. */
   readonly orderRoute?: unknown
+  /** That pharmacy dispensed it and took it back since, which the route itself doesn't say. False also where the answer doesn't say. */
+  readonly routeDispensingReversed: boolean
 }
 
 const DURATION_UNITS = ['day', 'week', 'month'] as const
 export interface CourseLength { readonly durationValue: number; readonly durationUnit: typeof DURATION_UNITS[number] }
 
-export interface LabRequest {
+export interface LabRequest extends FromMergedRecord {
   readonly id: string
   readonly encounterId: string
   readonly testDisplay: string
@@ -134,7 +142,7 @@ export const VITAL_MEASURES = ['bloodPressure', 'pulseBpm', 'temperatureC', 'res
   'weightKg', 'heightCm'] as const
 export type VitalMeasure = typeof VITAL_MEASURES[number]
 
-export interface LatestVital {
+export interface LatestVital extends FromMergedRecord {
   readonly measure: VitalMeasure
   /** A number, or for blood pressure the systolic and diastolic pair. */
   readonly value: number | { readonly systolicMmhg: number; readonly diastolicMmhg: number }
@@ -144,7 +152,7 @@ export interface LatestVital {
   readonly corrected: boolean
 }
 
-export interface ReleasedResult {
+export interface ReleasedResult extends FromMergedRecord {
   readonly id: string
   readonly title: string
   readonly recordedAt: string | null
@@ -162,11 +170,16 @@ export interface ReleasedResult {
   readonly corrected: string | null
   /** The lab request it answers; null where the answer doesn't name both it and its visit, and the row then doesn't open. */
   readonly request: RequestRef | null
+  /**
+   * The request or its visit was marked as entered in error, so the result may be another patient's. False also where the
+   * answer doesn't say: a missing `request` alone is no sign of it.
+   */
+  readonly requestInError: boolean
 }
 export interface RequestRef { readonly id: string; readonly encounterId: string }
 
 /** A released result that the laboratory is correcting: never its value. */
-export interface ResultBeingCorrected {
+export interface ResultBeingCorrected extends FromMergedRecord {
   readonly id: string
   readonly title: string
   /** When its last version was released. */
@@ -176,6 +189,8 @@ export interface ResultBeingCorrected {
   /** The laboratory marked the released version as an error. */
   readonly releasedInError: boolean
   readonly request: RequestRef | null
+  /** As a released result's. */
+  readonly requestInError: boolean
 }
 
 export interface ChartList<Item> {
@@ -242,6 +257,8 @@ const amount = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value.trim() : typeof value === 'number' && Number.isFinite(value) ? String(value) : null
 const whole = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0
 const known = (value: unknown): boolean | null => typeof value === 'boolean' ? value : null
+/** Only where the answer says so. */
+const merged = (row: Record<string, unknown>): FromMergedRecord => ({ fromMergedRecord: row.fromMergedRecord === true })
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 
 /** Unreadable: the section is said as could not be loaded. */
@@ -287,7 +304,7 @@ function problem(row: unknown): Problem {
   if (!record(row) || !id(row.id) || !id(row.encounterId)) return unreadable()
   // A diagnosis saved by name only may carry no code (planned contract, ICD-11); the name is what is shown.
   const display = text(row.display) ?? unreadable()
-  return { id: row.id, encounterId: row.encounterId, display, clinicalStatus: text(row.clinicalStatus) ?? '',
+  return { ...merged(row), id: row.id, encounterId: row.encounterId, display, clinicalStatus: text(row.clinicalStatus) ?? '',
     verificationStatus: text(row.verificationStatus) ?? '', createdAt: time(row.createdAt) }
 }
 
@@ -295,13 +312,14 @@ function medication(row: unknown): Medication {
   if (!record(row) || !id(row.id) || !id(row.encounterId)) return unreadable()
   const medicationDisplay = text(row.medicationDisplay) ?? unreadable()
   return {
-    id: row.id, encounterId: row.encounterId, medicationDisplay,
+    ...merged(row), id: row.id, encounterId: row.encounterId, medicationDisplay,
     doseQuantity: amount(row.doseQuantity), doseUnit: text(row.doseUnit), routeCode: text(row.routeCode), frequency: text(row.frequency),
     status: text(row.status) ?? '', startsOn: time(row.startsOn), endsOn: time(row.endsOn), createdAt: time(row.createdAt),
     ownProgress: pharmacyProgress(row.ownProgress), instructions: text(row.instructions), length: courseLength(row),
     refills: whole(row.refillsAllowed) ? row.refillsAllowed : null,
     prescribedTimePassed: row.prescribedTimePassed === null ? null : known(row.prescribedTimePassed) ?? undefined,
     countedFrom: row.countedFrom === 'dispensed' || row.countedFrom === 'prescribed' ? row.countedFrom : null, orderRoute: row.orderRoute,
+    routeDispensingReversed: row.routeDispensingReversed === true,
   }
 }
 
@@ -348,11 +366,11 @@ export function noEndRecorded({ endsOn, length, createdAt }: Pick<Medication, 'e
 function labRequest(row: unknown): LabRequest {
   if (!record(row) || !id(row.id) || !id(row.encounterId)) return unreadable()
   const testDisplay = text(row.testDisplay) ?? unreadable()
-  return { id: row.id, encounterId: row.encounterId, testDisplay, priority: text(row.priority), status: text(row.status) ?? '', ownProgress: labProgress(row.ownProgress),
+  return { ...merged(row), id: row.id, encounterId: row.encounterId, testDisplay, priority: text(row.priority), status: text(row.status) ?? '', ownProgress: labProgress(row.ownProgress),
     orderRoute: row.orderRoute }
 }
 
-const released = (row: Record<string, unknown>, sampleAt: unknown) => ({ id: id(row.id) ? row.id : unreadable(), title: text(row.title) ?? unreadable(), recordedAt: time(row.recordedAt),
+const released = (row: Record<string, unknown>, sampleAt: unknown) => ({ ...merged(row), requestInError: row.requestInError === true, id: id(row.id) ? row.id : unreadable(), title: text(row.title) ?? unreadable(), recordedAt: time(row.recordedAt),
   sampleAt: sampleAt === null ? null : time(sampleAt) ?? undefined,
   request: id(row.labRequestId) && id(row.encounterId) ? { id: row.labRequestId, encounterId: row.encounterId } : null })
 
@@ -405,7 +423,7 @@ function latestVitals(value: unknown): LatestVital[] {
       if (!finite(entry.value)) return unreadable()
       reading = entry.value
     }
-    rows.push({ measure, value: reading, recordedAt: time(entry.recordedAt), vitalId: entry.vitalId, encounterId: entry.encounterId, corrected: entry.corrected === true })
+    rows.push({ ...merged(entry), measure, value: reading, recordedAt: time(entry.recordedAt), vitalId: entry.vitalId, encounterId: entry.encounterId, corrected: entry.corrected === true })
   }
   return rows
 }
