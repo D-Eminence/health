@@ -5,7 +5,8 @@ import { ALLERGY_SEVERITIES, REACTION_LIMIT, SUBSTANCE_LIMIT, type AllergySeveri
  * only, each source kept apart:
  * - recorded: the active allergies clinicians recorded, at this facility or another, in the EHR's order (most serious
  *   first: severe, not known, moderate, mild; newest first within each). Never sorted again here.
- * - patientReported: the text the patient typed in their Health ID portal, not checked by a clinician.
+ * - patientReported: the text the patient typed in their Health ID portal, not checked by a clinician; or, until their
+ *   first save here, what their old Health ID kept (hid-system#480, `fromOldHealthId`), which can be of any length.
  * The staff client passes the answer through unparsed, and its type names no `allergies`: it is read from the answer
  * here. Pure; nothing here reads or writes the network or the browser's storage.
  */
@@ -25,13 +26,12 @@ export interface EmergencyAllergies {
   readonly patientReported: {
     /** The patient's own words; null when they entered none (a blank text is none). */
     readonly allergies: string | null
-    /** When the patient last changed their health profile (any of it, not only allergies). */
+    /** When the patient last changed their health profile (any of it, not only allergies); the old record's date for old words. */
     readonly updatedAt: string | null
+    /** The words are what the patient's old Health ID kept. Absent otherwise, and on an EHR before hid-system#480. */
+    readonly fromOldHealthId?: true
   }
 }
-
-/** The patient's text as the EHR keeps it: 1 to 1000 characters (0094). */
-const PATIENT_TEXT_LIMIT = 1000
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const time = (value: unknown): string | null => typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : null
@@ -39,7 +39,7 @@ const isSeverity = (value: unknown): value is AllergySeverity =>
   typeof value === 'string' && (ALLERGY_SEVERITIES as readonly string[]).includes(value)
 
 /** A text, trimmed; null for null, absent or blank; undefined for anything that is not a text (the answer is then unread). */
-function optionalText(value: unknown, limit: number): string | null | undefined {
+function optionalText(value: unknown, limit = Number.POSITIVE_INFINITY): string | null | undefined {
   if (value === null || value === undefined) return null
   if (typeof value !== 'string') return undefined
   const text = value.trim()
@@ -75,7 +75,9 @@ export function emergencyAllergies(answer: unknown): EmergencyAllergies | null {
     if (!row) return null
     rows.push(row)
   }
-  const allergies = optionalText(patientReported.allergies, PATIENT_TEXT_LIMIT)
+  // Whole, however long: an allergy at the end of a long text is never cut off.
+  const allergies = optionalText(patientReported.allergies)
   if (allergies === undefined) return null
-  return { recorded: rows, patientReported: { allergies, updatedAt: time(patientReported.updatedAt) } }
+  return { recorded: rows, patientReported: { allergies, updatedAt: time(patientReported.updatedAt),
+    ...(allergies !== null && patientReported.fromOldHealthId === true ? { fromOldHealthId: true as const } : {}) } }
 }

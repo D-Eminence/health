@@ -5,6 +5,7 @@ import {
   ALLERGY_ACKNOWLEDGEMENT_REQUIRED, ALLERGY_NOT_A_SUBSTANCE, ALLERGY_WARNING_TOKEN_INVALID, ALLERGY_WARNING_TOKEN_STALE,
   refusalRejections, refusalWarningToken, warningMessages, type AllergyAcknowledgement, type AllergyCheck, type AllergyMatch, type AllergyMatchKind, type AllergySeverity,
 } from '../../../staff/allergies'
+import { formatWhen } from './format'
 
 /**
  * The allergy warning at prescribing (hid-system 0117, #218 at 7fbb04aa), as the blue EHR shows it and the prescriber
@@ -207,6 +208,34 @@ export function isSevereLine(line: AllergyWarningLine): boolean {
   const head = RECORDED_HEAD.exec(line.message)
   if (!head) return false
   return head[1] === 'SEVERE' || head[1] === 'severity not known' || head[1] === 'severity not recorded' || SERIOUS_REACTION.test(head[2] ?? '')
+}
+
+/**
+ * Where words kept by the patient's old Health ID come from (hid-system#480), with that record's date when it has one:
+ * "From the patient’s old Health ID (last updated 2 Mar 2024, 10:00)". Never "reported" or "entered" by the patient.
+ */
+export function fromOldHealthIdWords(updatedAt: string | null): string {
+  const when = formatWhen(updatedAt)
+  return `From the patient’s old Health ID${when ? ` (last updated ${when})` : ''}`
+}
+
+/** The EHR's last sentence on a line that matched words the patient's old Health ID kept (hid-system#480). */
+const OLD_HEALTH_ID_TAIL = /Kept from the patient['’]s old Health ID, not checked by a clinician\.$/
+const PATIENT_HEAD_WORDS = 'Patient-reported allergy: '
+
+/** A line that matched words the patient's old Health ID kept: the EHR's own sentence says so, from the check and the 409 alike. */
+export function isOldHealthIdLine(line: AllergyWarningLine): boolean {
+  return line.message.startsWith(PATIENT_HEAD_WORDS) && OLD_HEALTH_ID_TAIL.test(line.message)
+}
+
+/**
+ * A line as the panel shows it: the EHR's sentence, whole. Only on an old Health ID's words are its first and last
+ * sentences changed, as the EHR still calls those "Patient-reported": `source` (fromOldHealthIdWords) stands in its
+ * place. "From the patient’s old Health ID (last updated 2 Mar 2024, 10:00): “penicillin”. … Not checked by a clinician."
+ */
+export function warningLineWords(line: AllergyWarningLine, source: string): string {
+  if (!isOldHealthIdLine(line)) return line.message
+  return `${source}: ${line.message.slice(PATIENT_HEAD_WORDS.length).replace(OLD_HEALTH_ID_TAIL, 'Not checked by a clinician.')}`
 }
 
 /** "Severe allergy warning for Amoxicillin 500 mg capsules" or "Allergy warning for …". */

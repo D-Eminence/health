@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { HidApiError } from '@hid/http'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  AllergiesCard, NOTHING_REPORTED, SEVERITY_HINT, SEVERITY_TONES, allergyAlreadyEnteredInError, allergyChangedSinceShown,
+  AllergiesCard, CARD_NOT_SHOWN, NOTHING_REPORTED_ASK, SEVERITY_HINT, SEVERITY_TONES, allergyAlreadyEnteredInError, allergyChangedSinceShown,
   allergyChangedText,
 } from '../../../ehr-blue/clinical/patients/AllergiesCard'
 import { NOT_A_SUBSTANCE } from '../../../ehr-blue/clinical/parts/allergyWarning'
@@ -191,7 +191,7 @@ describe('Allergies card', () => {
       .mockRejectedValueOnce(new HidApiError(503, 'Unavailable', { code: 'UNAVAILABLE' }))
     render(<AllergiesCard chart={chartWith(['ehr.note.read', 'ehr.note.write'])} />)
     await markHere()
-    expect(await screen.findByText(/could not be loaded\. Confirm allergies with the patient\./)).toBeTruthy()
+    expect(await screen.findByText(new RegExp(CARD_NOT_SHOWN))).toBeTruthy()
     expect(screen.getByText(allergyChangedText('Penicillin'))).toBeTruthy()
   })
 
@@ -251,7 +251,7 @@ describe('Allergies card', () => {
     }
     expect(await badge('Severity not known')).not.toEqual(expect.arrayContaining(TONE_OUTLINE.neutral.split(' ')))
     // The patient's own text is empty: it says whose list is empty, not that there are no allergies.
-    expect(screen.getByText(NOTHING_REPORTED)).toBeTruthy()
+    expect(screen.getByText(NOTHING_REPORTED_ASK)).toBeTruthy()
     expect(screen.queryByText('Nothing reported.')).toBeNull()
   })
 
@@ -322,7 +322,7 @@ describe('Allergies card', () => {
   it('says a failed read plainly, with a retry', async () => {
     api.allergies.mockRejectedValueOnce(new HidApiError(503, 'Unavailable', { code: 'UNAVAILABLE' }))
     render(<AllergiesCard chart={chartWith(['ehr.note.read'])} />)
-    expect(await screen.findByText(/could not be loaded/)).toBeTruthy()
+    expect(await screen.findByText(new RegExp(CARD_NOT_SHOWN))).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText('Penicillin')).toBeTruthy()
   })
@@ -337,28 +337,13 @@ describe('Allergies card', () => {
       api.allergies.mockRejectedValueOnce(new HidApiError(404, 'Cannot GET', { code: 'NOT_FOUND' }))
       api.reportedHealthProfile.mockRejectedValueOnce(new TypeError('The answer could not be read.'))
     }],
-  ])('keeps the card after %s: it says the allergies could not be loaded, with a retry, never nothing', async (_label, arrange) => {
+  ])('keeps the card after %s: it says the allergies can’t be shown, with a retry, never nothing', async (_label, arrange) => {
     arrange()
     render(<AllergiesCard chart={chartWith(['ehr.note.read'])} />)
     expect(await screen.findByRole('heading', { name: 'Allergies' })).toBeTruthy()
-    expect(screen.getByText(/could not be loaded\. Confirm allergies with the patient\./)).toBeTruthy()
+    expect(screen.getByText(new RegExp(CARD_NOT_SHOWN))).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText('Penicillin')).toBeTruthy()
-  })
-
-  it('hides the card only when the EHR refuses (403) or serves neither read (404)', async () => {
-    api.allergies.mockRejectedValueOnce(new HidApiError(403, 'Forbidden', { code: 'FORBIDDEN' }))
-    const refused = render(<AllergiesCard chart={chartWith(['ehr.note.read'])} />)
-    await waitFor(() => expect(api.allergies).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(screen.queryByText(/could not be loaded/)).toBeNull())
-    expect(screen.queryByRole('heading', { name: 'Allergies' })).toBeNull()
-    refused.unmount()
-    api.allergies.mockRejectedValueOnce(new HidApiError(404, 'Cannot GET', { code: 'NOT_FOUND' }))
-    api.reportedHealthProfile.mockRejectedValueOnce(new HidApiError(404, 'Cannot GET', { code: 'NOT_FOUND' }))
-    render(<AllergiesCard chart={chartWith(['ehr.note.read'])} />)
-    await waitFor(() => expect(api.reportedHealthProfile).toHaveBeenCalledTimes(1))
-    await act(async () => {})
-    expect(screen.queryByRole('heading', { name: 'Allergies' })).toBeNull()
   })
 })
 

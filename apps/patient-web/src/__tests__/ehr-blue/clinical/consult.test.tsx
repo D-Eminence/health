@@ -467,9 +467,18 @@ describe('New consultation', () => {
       await openNew()
       const context = await screen.findByRole('region', { name: 'Allergies' })
       expect(within(context).getByText('Allergies recorded by clinicians: Penicillin (severe: Anaphylaxis); Latex (severity not known); Codeine (mild: Itch).')).toBeTruthy()
-      expect(within(context).getByText(NOTHING_REPORTED)).toBeTruthy()
+      expect(within(context).getByText(`${NOTHING_REPORTED} Confirm allergies with the patient.`)).toBeTruthy()
       expect(context.textContent).not.toMatch(/None recorded/)
       expect(api.reportedHealthProfile).not.toHaveBeenCalled()
+    })
+
+    it('says that words their old Health ID kept are from there, with that record’s date, never reported by the patient', async () => {
+      api.allergies.mockImplementation(async () => parseAllergyList({ recorded: [severePenicillin],
+        patientReported: { allergies: 'Sulfa drugs', updatedAt: '2024-03-02T09:00:00.000Z', fromOldHealthId: true } }))
+      await openNew()
+      const context = await screen.findByRole('region', { name: 'Allergies' })
+      expect(within(context).getByText(`From the patient’s old Health ID (last updated ${formatWhen('2024-03-02T09:00:00.000Z')}), not checked by a clinician: Sulfa drugs`)).toBeTruthy()
+      expect(context.textContent).not.toMatch(/reported by the patient|entered by the patient/i)
     })
 
     it('labels what the patient entered as theirs, beside what clinicians recorded', async () => {

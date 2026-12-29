@@ -3606,3 +3606,14 @@ Branch `feature/chart-summary-allowed` (health#458). No backend change. Nothing 
   how sure it is. A medicine says its dates. For someone under 18 no vital is marked High or Low and no BMI is worked out.
 - **Test:** `routesAllowed.test.ts` looks up every address that `staff/api.ts` and `api.ts` name, as the client does, so that a refused one is
   a decision and never an oversight.
+
+## 2026-12-29: the allergies an old Health ID kept, for clinicians (hid-system#480)
+
+Branch `feature/old-allergies-web`. Works with today's backend as before; what is new shows once hid-system#480 is live. Until a patient who moved from the old Health ID first saves their health details here, the EHR answers the allergies that old Health ID kept.
+
+- **Where they come from.** The Allergies card, triage, a new consultation, a new prescription, the emergency summary and the allergy warning say "From the patient’s old Health ID" with that record's date, and never that the patient reported or entered them. The EHR's own warning line still begins "Patient-reported allergy", so the page changes that line's first and last sentences (`warningLineWords`). On a saved prescription the date is read only when such a warning shows (`OrderAllergyWarning.tsx`).
+- **Whole.** The patient's text, and a warning or stored term that quotes it, is never cut. It keeps its own lines and wraps.
+- **None entered** always comes with "Confirm allergies with the patient", also beside allergies that clinicians recorded. An old "none" reads so too.
+- **When the read is refused or fails** the Allergies card stays: "Allergies can’t be shown. Ask the patient about their allergies." A role that doesn't read allergies still has no card.
+- **A reason to go ahead** that is stored in several rows shows once, with all it covered. It names the old Health ID while that is what the patient's list holds. After the patient's first save the page can't know which text a reason covered, so it says "from the patient’s Health ID".
+- **Test:** `clinical/old-health-id-allergies.test.tsx`, and in each page's own tests. Made-up people only.

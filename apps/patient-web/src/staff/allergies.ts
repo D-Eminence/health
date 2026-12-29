@@ -1,7 +1,9 @@
 /**
  * Allergies (hid-system 0117). Two sources, always kept apart and labelled on screens:
  * - recorded: what a clinician recorded at a facility (`GET ehr/patients/:id/allergies`);
- * - reported by the patient: the text the patient typed in their Health ID portal (0094).
+ * - reported by the patient: the text the patient typed in their Health ID portal (0094). Until a patient who moved from
+ *   the old Health ID first saves their health details here, it is what that old Health ID kept (hid-system#480,
+ *   `fromOldHealthId`): it can be of any length, and it is never said to be reported or entered by the patient.
  * A backend before 0117 answers 404 to the allergy routes: screens then show the patient-reported text only and offer
  * no way to add an allergy, and the prescribing form sends no allergy acknowledgement.
  * Shapes as hid-system#218 serves them at 7fbb04aa (docs/INTERFACE_CONTRACT.md, "Allergies and the allergy check at
@@ -31,7 +33,11 @@ export interface RecordedAllergy {
 
 export interface AllergyList {
   recorded: RecordedAllergy[]
-  patientReported: { allergies: string | null; updatedAt: string | null }
+  /**
+   * `fromOldHealthId` true: the text is what the patient's old Health ID kept, and `updatedAt` is that record's date.
+   * Absent on an EHR before hid-system#480, which answers only what the patient entered here.
+   */
+  patientReported: { allergies: string | null; updatedAt: string | null; fromOldHealthId?: boolean }
 }
 
 export const ALLERGY_MATCH_KINDS = ['same_medicine', 'same_class', 'cross_reactivity'] as const
@@ -103,8 +109,11 @@ export const ACK_REASON_LIMIT = 500
 export const ACK_REASON = /^(?=[\s\S]*\p{L}{3})[^\u0000-\u0009\u000b-\u001f\u007f]*$/u
 /** A warning token: 64 lower-case hex (sha256). */
 export const WARNING_TOKEN = /^[a-f0-9]{64}$/
-/** The longest message kept: a patient-reported term can be most of the patient's text, with the sentence round it. */
-const MESSAGE_LIMIT = 4500
+/**
+ * No limit: the patient's own text, or a warning or a stored term that quotes it. A text kept from an old Health ID can be
+ * longer than the 1,000 characters a patient can type here (hid-system#480), and an allergy is never cut from its end.
+ */
+const WHOLE = Number.POSITIVE_INFINITY
 
 /**
  * What is never recorded as an allergy (ehr-api allergy-match.ts NOT_AN_ALLERGY): the EHR refuses it with 400
@@ -160,14 +169,15 @@ export function parseAllergyList(value: unknown): AllergyList {
     recorded.push(allergy)
   }
   const reported = record(value.patientReported) ? value.patientReported : {}
-  return { recorded, patientReported: { allergies: text(reported.allergies, 1000), updatedAt: time(reported.updatedAt) } }
+  return { recorded, patientReported: { allergies: text(reported.allergies, WHOLE), updatedAt: time(reported.updatedAt),
+    ...(typeof reported.fromOldHealthId === 'boolean' ? { fromOldHealthId: reported.fromOldHealthId } : {}) } }
 }
 
 /** One line of the check; null when it is not one (the whole answer is then unread, never shown in part). */
 function parseAllergyMatch(item: unknown): AllergyMatch | null {
   if (!record(item)) return null
-  const message = text(item.message, MESSAGE_LIMIT)
-  const substance = text(item.substance, MESSAGE_LIMIT)
+  const message = text(item.message, WHOLE)
+  const substance = text(item.substance, WHOLE)
   if (!message || !substance || !isMatchKind(item.matchKind)) return null
   const className = text(item.className, SUBSTANCE_LIMIT)
   const kind = { matchKind: item.matchKind, ...(className ? { className } : {}) }
@@ -212,7 +222,7 @@ export function warningMessages(details: unknown): string[] {
   if (!Array.isArray(details)) return []
   return details.flatMap(entry => {
     if (!record(entry) || entry.field !== 'allergyAcknowledgement' || !Array.isArray(entry.messages)) return []
-    return entry.messages.filter((message): message is string => typeof message === 'string' && message.trim() !== '').map(message => message.slice(0, MESSAGE_LIMIT))
+    return entry.messages.filter((message): message is string => typeof message === 'string' && message.trim() !== '')
   })
 }
 
@@ -316,7 +326,7 @@ function parsePrescriptionAllergyAcknowledgement(value: unknown): PrescriptionAl
     reason, createdBy: id(value.createdBy), createdByMembershipId: id(value.createdByMembershipId), createdAt: time(value.createdAt),
     matchedRecordedAllergyIds: strings(value.matchedRecordedAllergyIds, 100),
     patientReportedMatched: value.patientReportedMatched === true,
-    patientReportedTerms: strings(value.patientReportedTerms, MESSAGE_LIMIT),
+    patientReportedTerms: strings(value.patientReportedTerms, WHOLE),
   }
 }
 

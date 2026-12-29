@@ -8,7 +8,7 @@ import {
   isNoKnownAllergy, type AllergySeverity, type RecordedAllergy,
 } from '../../../staff/allergies'
 import { refusalText } from '../../../staff/fieldProblem'
-import { NOT_A_SUBSTANCE, isNotASubstanceRefusal } from '../parts/allergyWarning'
+import { NOT_A_SUBSTANCE, fromOldHealthIdWords, isNotASubstanceRefusal } from '../parts/allergyWarning'
 import type { Chart } from '../parts/chart'
 import { formatWhen } from '../parts/format'
 import { readReportedHealth } from '../parts/reportedHealth'
@@ -30,6 +30,10 @@ export const NOTHING_REPORTED = 'The patient has not entered any allergies in th
 export const ALLERGIES_NOT_SHOWN = 'The patient’s allergies can’t be shown here. Confirm allergies with the patient.'
 export const ALLERGIES_UNREAD = 'The patient’s allergies could not be loaded. Confirm allergies with the patient.'
 const CONFIRM_ALLERGIES = 'Confirm allergies with the patient.'
+/** Always with NOTHING_REPORTED: a patient who entered none is still asked. */
+export const NOTHING_REPORTED_ASK = `${NOTHING_REPORTED} ${CONFIRM_ALLERGIES}`
+/** The card's words where its read was refused or failed: the card stays, so its absence is never read as "no allergies". */
+export const CARD_NOT_SHOWN = 'Allergies can’t be shown. Ask the patient about their allergies.'
 
 /**
  * Marking an allergy entered in error was refused because it is no longer the allergy shown: 412 VERSION_CONFLICT (it
@@ -62,7 +66,8 @@ export function allergyChangedText(substance: string, alreadyEnteredInError = fa
 /** What the card shows: recorded allergies only when the EHR serves them (hid-system 0117; 404 before). */
 export type AllergiesState =
   | { readonly status: 'loading' }
-  | { readonly status: 'hidden' }
+  /** `refused`: the read was made and the EHR refused it (403) or serves none (404); absent where nothing is read. */
+  | { readonly status: 'hidden'; readonly refused?: true }
   /** `recordedOffered` false: the read before 0117 (the patient-reported text) failed. */
   | { readonly status: 'failed'; readonly retry: () => void; readonly recordedOffered: boolean }
   | {
@@ -72,18 +77,24 @@ export type AllergiesState =
     readonly recorded: readonly RecordedAllergy[]
     readonly patientReported: string | null
     readonly reportedAt: string | null
+    /** The patient's text is what their old Health ID kept, and `reportedAt` that record's date; absent where the EHR doesn't say. */
+    readonly fromOldHealthId?: boolean
   }
 
 /**
  * The patient's allergies for the chart, read afresh for each patient and facility: the recorded allergies with the
  * patient's own text (GET allergies, hid-system 0117); on a backend before 0117 (404), the patient's own text alone from
- * the reported health profile (0094). Direct care only, with ehr.note.read; 'hidden' without that permission, or when
- * the EHR refuses (403) or serves neither read (404). Any other failure, an answer that cannot be read included, is
- * 'failed', with Try again: never hidden, and never "no allergies".
+ * the reported health profile (0094). Direct care only, with ehr.note.read; 'hidden' without that permission or without
+ * a chart, and 'hidden' with `refused` when the EHR refuses (403) or serves neither read (404), which is said wherever
+ * the allergies would be. Any other failure, an answer that cannot be read included, is 'failed', with Try again: never
+ * "no allergies".
  */
-export function useAllergies(chart: Chart): { state: AllergiesState; reload: () => void } {
-  const { facilityId, patientId, purpose, patient } = chart
-  const reads = purpose === 'direct-care' && chart.can('ehr.note.read')
+export function useAllergies(chart: Chart | null): { state: AllergiesState; reload: () => void } {
+  const facilityId = chart?.facilityId ?? ''
+  const patientId = chart?.patientId ?? ''
+  const purpose = chart?.purpose
+  const patient = chart?.patient
+  const reads = chart !== null && purpose === 'direct-care' && chart.can('ehr.note.read')
   const [revision, setRevision] = useState(0)
   // Keyed on the patient and facility: an answer for another is never shown. A reload (revision) keeps showing the
   // last answer until the new one arrives, so the card does not blink away after a change.
@@ -92,13 +103,13 @@ export function useAllergies(chart: Chart): { state: AllergiesState; reload: () 
   const reload = () => setRevision(value => value + 1)
 
   useEffect(() => {
-    if (!reads) return
+    if (!reads || !patient) return
     const controller = new AbortController()
     const setState = (state: AllergiesState) => setAnswer({ scope, state })
     const failed = (recordedOffered: boolean) => (caught: unknown) => {
       if (controller.signal.aborted) return
       const hidden = isHidApiError(caught) && (caught.status === 403 || caught.status === 404)
-      setState(hidden ? { status: 'hidden' } : { status: 'failed', recordedOffered, retry: () => setRevision(value => value + 1) })
+      setState(hidden ? { status: 'hidden', refused: true } : { status: 'failed', recordedOffered, retry: () => setRevision(value => value + 1) })
     }
     void Promise.resolve().then(() => staffApi.allergies(facilityId, patientId, controller.signal)).then(
       list => {
@@ -106,7 +117,8 @@ export function useAllergies(chart: Chart): { state: AllergiesState; reload: () 
         // A missing or malformed answer is treated like any unexpected failure, never as "no allergies".
         if (!list || !Array.isArray(list.recorded) || !list.patientReported) return failed(true)(new Error('malformed allergies answer'))
         setState({ status: 'shown', recordedOffered: true, recorded: list.recorded,
-          patientReported: list.patientReported.allergies, reportedAt: list.patientReported.updatedAt })
+          patientReported: list.patientReported.allergies, reportedAt: list.patientReported.updatedAt,
+          fromOldHealthId: list.patientReported.fromOldHealthId })
       },
       (caught: unknown) => {
         if (controller.signal.aborted) return
@@ -139,7 +151,8 @@ export function recordedAllergyLine(item: RecordedAllergy): string {
 /**
  * The patient's allergies in a line or two, for a page where a clinician acts on them (triage, a new consultation): the
  * active allergies clinicians recorded, in the EHR's order (most serious first, never sorted again here), then what the
- * patient entered in their Health ID portal, labelled as theirs. On a backend before 0117 only the patient's text is
+ * patient entered in their Health ID portal, labelled as theirs, or what their old Health ID kept, labelled as that,
+ * whole and in the lines it was written in. On a backend before 0117 only the patient's text is
  * read, so nothing is said about recorded allergies. Nothing while it loads; otherwise always a line. A read that failed,
  * was refused or is not served says so and asks to confirm with the patient: an empty answer is the only "none".
  * `allergies` is useAllergies(chart).state.
@@ -156,23 +169,25 @@ export function AllergyLines({ allergies, lineClassName }: { allergies: Allergie
       </p>
     )
   }
-  const reported = allergies.patientReported
-    ? `Allergies reported by the patient: ${allergies.patientReported} (entered by the patient in their Health ID portal, not clinically verified).`
-    : NOTHING_REPORTED
-  if (!allergies.recordedOffered) {
-    return <p className={className}>{allergies.patientReported ? reported : `${reported} ${CONFIRM_ALLERGIES}`}</p>
-  }
+  // Old words can be long: where they come from stands before them, never lost at their end.
+  const reported = !allergies.patientReported ? NOTHING_REPORTED_ASK
+    : allergies.fromOldHealthId ? `${fromOldHealthIdWords(allergies.reportedAt)}, not checked by a clinician: ${allergies.patientReported}`
+      : `Allergies reported by the patient: ${allergies.patientReported} (entered by the patient in their Health ID portal, not clinically verified).`
+  if (!allergies.recordedOffered) return <p className={className}>{reported}</p>
   const recorded = allergies.recorded.filter(item => item.status === 'active').map(recordedAllergyLine)
-  const none = recorded.length === 0 && !allergies.patientReported
   return (
     <>
       <p className={className}>{recorded.length > 0 ? `Allergies recorded by clinicians: ${recorded.join('; ')}.` : 'Allergies recorded by clinicians: none.'}</p>
-      <p className={className}>{none ? `${reported} ${CONFIRM_ALLERGIES}` : reported}</p>
+      <p className={className}>{reported}</p>
     </>
   )
 }
 
-/** The patient's allergies on the chart: recorded by clinicians, then reported by the patient, each labelled. */
+/**
+ * The patient's allergies on the chart: recorded by clinicians, then reported by the patient or kept by their old Health
+ * ID, each labelled. Not there for a role that doesn't read them, nor while they load; once they were asked for, always
+ * there: a refused or failed read says that they can't be shown, and to ask the patient.
+ */
 export function AllergiesCard({ chart }: { chart: Chart }) {
   const { state: allergies, reload } = useAllergies(chart)
   // Said when a change was refused because the allergy changed since it was shown: above the list, since the row it is
@@ -187,19 +202,21 @@ export function AllergiesCard({ chart }: { chart: Chart }) {
     setChanged(current => said ? { text: said, scope, seq: (current?.seq ?? 0) + 1 } : null)
     reload()
   }
-  if (allergies.status === 'hidden' || allergies.status === 'loading') return null
+  if (allergies.status === 'loading' || (allergies.status === 'hidden' && !allergies.refused)) return null
   return (
     <Card aria-labelledby="allergies-card-title">
       <CardHeader as="h2" titleId="allergies-card-title" title="Allergies" icon={AlertTriangle} iconTone="danger" />
       {changed && changed.scope === scope ? (
         <p key={changed.seq} ref={changedRef} tabIndex={-1} className="m-0 px-5 pb-3 text-sm font-medium text-danger-ink">{changed.text}</p>
       ) : null}
-      {allergies.status === 'failed' ? (
-        <p className="m-0 px-5 pb-4 text-sm text-ink">
-          The patient’s allergies could not be loaded. Confirm allergies with the patient.{' '}
-          <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-brand-ink underline underline-offset-2" onClick={allergies.retry}>
-            Try again
-          </button>
+      {allergies.status !== 'shown' ? (
+        <p className="m-0 px-5 py-4 text-sm text-ink">
+          {CARD_NOT_SHOWN}
+          {allergies.status === 'failed' ? <>{' '}
+            <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-brand-ink underline underline-offset-2" onClick={allergies.retry}>
+              Try again
+            </button>
+          </> : null}
         </p>
       ) : <AllergyLists chart={chart} allergies={allergies} onChanged={onChanged} />}
     </Card>
@@ -211,6 +228,7 @@ function AllergyLists({ chart, allergies, onChanged }: {
 }) {
   // Adding and marking are offered only where the EHR serves them, to a role that records notes, with access to add.
   const records = allergies.recordedOffered && chart.canWrite && chart.can('ehr.note.write')
+  const old = allergies.patientReported !== null && allergies.fromOldHealthId === true
   // In the EHR's order: active first, then severe, not known, moderate, mild, then newest first. Never sorted again here.
   const active = allergies.recorded.filter(item => item.status === 'active')
   return (
@@ -226,9 +244,10 @@ function AllergyLists({ chart, allergies, onChanged }: {
         </section>
       ) : null}
       <section aria-labelledby="allergies-reported-title">
-        <ReportedHeading id="allergies-reported-title" />
-        <p className="m-0 mt-1 text-[12px] text-ink-3">Entered by the patient in their Health ID portal, not clinically verified.{profileUpdated(allergies.reportedAt)}</p>
-        <p className="m-0 mt-1 text-sm break-words whitespace-pre-line text-ink">{allergies.patientReported ?? NOTHING_REPORTED}</p>
+        <ReportedHeading id="allergies-reported-title" fromOldHealthId={old} />
+        <p className="m-0 mt-1 text-[12px] text-ink-3">{old ? `${OLD_HEALTH_ID_SOURCE}${oldRecordUpdated(allergies.reportedAt)}`
+          : `Entered by the patient in their Health ID portal, not clinically verified.${profileUpdated(allergies.reportedAt)}`}</p>
+        <p className="m-0 mt-1 text-sm whitespace-pre-line text-ink [overflow-wrap:anywhere]">{allergies.patientReported ?? NOTHING_REPORTED_ASK}</p>
       </section>
       {records ? <AddAllergy chart={chart} onAdded={() => onChanged()} /> : null}
     </div>
@@ -245,14 +264,26 @@ export function RecordedHeading({ id }: { id: string }) {
   )
 }
 
-/** The heading of the patient's own words, with its source badge: the chart's card and the emergency summary alike. */
-export function ReportedHeading({ id }: { id: string }) {
+/**
+ * The heading of the patient's own words, or of those their old Health ID kept, with its source badge: the chart's card
+ * and the emergency summary alike.
+ */
+export function ReportedHeading({ id, fromOldHealthId = false }: { id: string; fromOldHealthId?: boolean }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <h3 id={id} className="m-0 text-[13px] font-semibold text-ink">Reported by the patient</h3>
-      <Badge size="sm" tone="warn">Patient-reported</Badge>
+      <h3 id={id} className="m-0 text-[13px] font-semibold text-ink">{fromOldHealthId ? 'From the patient’s old Health ID' : 'Reported by the patient'}</h3>
+      <Badge size="sm" tone="warn">{fromOldHealthId ? 'Old Health ID' : 'Patient-reported'}</Badge>
     </div>
   )
+}
+
+/** Under the heading of words the patient's old Health ID kept, then that record's date (oldRecordUpdated). */
+export const OLD_HEALTH_ID_SOURCE = 'Kept from the old Health ID, not checked by a clinician.'
+
+/** " Old record last updated 2 Mar 2024, 10:00.": the old record's date; empty when it has none. */
+export function oldRecordUpdated(updatedAt: string | null): string {
+  const when = formatWhen(updatedAt)
+  return when ? ` Old record last updated ${when}.` : ''
 }
 
 /**
