@@ -48,11 +48,13 @@ function Revisions({ revisions }: { revisions: readonly LabResultRevision[] }) {
  * Today's ReleasedResults (Clinical.tsx) as a card under the lab request: read only when opened or refreshed, since
  * Lab audits every read; what was shown is hidden while it is read again.
  */
-export function ReleasedResults({ facilityId, requestId, revision, onRefresh, onPrint }: {
+export function ReleasedResults({ facilityId, requestId, revision, onRefresh, onShown, onPrint }: {
   facilityId: string
   requestId: string
   revision: number
   onRefresh: () => void
+  /** Told each time results have been read and are shown. */
+  onShown?: (released: LabOrderReleasedResults) => void
   /** Prints the released results shown (their latest released versions, none entered in error, none being corrected). */
   onPrint?: (test: string, lines: readonly LabPaperLine[]) => void
 }) {
@@ -65,7 +67,11 @@ export function ReleasedResults({ facilityId, requestId, revision, onRefresh, on
     setLoading(true)
     setError('')
     void staffApi.labReleasedResultsForOrder(facilityId, requestId, 'direct-care')
-      .then(value => { if (active) setReleased(value) })
+      .then(value => {
+        if (!active) return
+        setReleased(value)
+        onShown?.(value)
+      })
       .catch(caught => { if (active) setError(releasedResultsRefusal(caught)) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }

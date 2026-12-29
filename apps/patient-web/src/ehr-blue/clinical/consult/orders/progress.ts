@@ -1,7 +1,11 @@
 import { formatTimeOrDateTime } from '@hid/ui/display'
 import type { ClinicalRecord } from '../../../../staff/api'
+import { routedElsewhere } from '../../../../staff/orderRoutes'
 import type { OrderKind } from './orders'
-import { readOrderRoute } from './words'
+import {
+  ASKS_TO_SEND, CANCEL_NOT_CHECKED, CANCEL_NOT_THROUGH, CANCEL_UNCONFIRMED, CHECK_REQUEST, CONTACT_TO_STOP, LAB_MAY_HOLD_LATER, LAB_MAY_LACK_IT, named,
+  readOrderRoute, rowVersion, STILL_STANDS,
+} from './words'
 
 /**
  * Where a prescription or lab request is in this facility's own pharmacy or laboratory: the `ownProgress` the EHR's
@@ -60,25 +64,105 @@ function at(words: string, value: unknown, now: Date): string {
 
 /**
  * Whether this hospital's own laboratory has no copy of an active lab request: its progress is `not_received`, and the
- * EHR says it has no route to another facility (`orderRoute` null). Without this the request reads "Ordered" and nothing
- * more, as if the test were on its way.
+ * EHR says the request is not with another facility either (staff/orderRoutes.ts routedElsewhere, the EHR's own rule for
+ * a route in force). One that another laboratory declined, that was withdrawn before it was accepted or that was not
+ * accepted in time is with nobody. Without this the request reads "Ordered" and nothing more, as if the test were on its
+ * way.
  *
  * A route the answer leaves out is not "no route": the EHR leaves it out when it could not be read, and the chart
- * summary's rows carry none at all, so a request sent to another laboratory would be said to have reached no one. A
- * draft was never sent, and a laboratory that could not be asked answers `unknown`: neither is said here.
+ * summary's rows may carry none, so a request sent to another laboratory would be said to have reached no one. A draft
+ * was never sent, and a laboratory that could not be asked answers `unknown`: neither is said here.
  */
 export function labHasNoCopy(record: ClinicalRecord | { readonly status?: unknown; readonly ownProgress?: unknown; readonly orderRoute?: unknown }): boolean {
   const progress = record.ownProgress
-  return record.status === 'active' && record.orderRoute === null && typeof progress === 'object' && progress !== null
+  const route = readOrderRoute(record.orderRoute)
+  return record.status === 'active' && route !== undefined && !routedElsewhere(route) && typeof progress === 'object' && progress !== null
     && (progress as Record<string, unknown>).status === 'not_received'
 }
 
-/** Whether this hospital's own laboratory has a copy of the lab request, whatever it has done with it since. */
-export function labHasCopy(record: ClinicalRecord): boolean {
+/** What this hospital's own laboratory has done with its copy of the lab request, or null where the read shows none. */
+function labCopyStatus(record: ClinicalRecord): string | null {
   const progress = record.ownProgress
   const status = typeof progress === 'object' && progress !== null ? (progress as Record<string, unknown>).status : undefined
-  return typeof status === 'string' && LAB_STATUSES.has(status) && status !== 'not_received' && status !== 'unknown'
+  return typeof status === 'string' && LAB_STATUSES.has(status) && status !== 'not_received' && status !== 'unknown' ? status : null
 }
+
+/** Whether this hospital's own laboratory has a copy of the lab request, whatever it has done with it since. */
+export const labHasCopy = (record: ClinicalRecord) => labCopyStatus(record) !== null
+
+/** Whether every result of this hospital's own laboratory is ready, as the lab request was read. */
+export const labResultsReady = (record: ClinicalRecord) => labCopyStatus(record) === 'results_ready'
+
+/** Whether the lab request, as read, is one that can go to this hospital's own laboratory: active, and not with another facility. */
+export const canGoToLab = (record: ClinicalRecord) => record.status === 'active' && !routedElsewhere(readOrderRoute(record.orderRoute))
+
+/**
+ * A warning's own words beside the request as read, so that the two never contradict each other: never that Lab may hold
+ * it where the laboratory has no copy, nor that the laboratory may not have it where it has one.
+ */
+export function besideProgress(text: string, record: ClinicalRecord): string {
+  if (labHasNoCopy(record)) return text.replace(LAB_MAY_HOLD_LATER, '')
+  return labHasCopy(record) ? text.replace(LAB_MAY_LACK_IT, '') : text
+}
+
+/** A warning without its part that asks for Send to Lab, where the request, read since, can't be sent there any more. */
+export const askedBeside = (text: string, record: ClinicalRecord) => canGoToLab(record) ? text : text.replace(ASKS_TO_SEND, '.')
+
+/** `said` (words.ts labHasIt) where the request is still at `version` and the laboratory has a copy: it can hold no other. */
+export function onceReceived(said: string | undefined, version: number | null): (record: ClinicalRecord) => string | null {
+  return record => said && version !== null && rowVersion(record.rowVersion) === version && labHasCopy(record) ? said : null
+}
+
+/**
+ * Why "Cancel request" didn't cancel it, by the request as read since: a cancellation isn't passed to the laboratory, so
+ * the page doesn't cancel it here once the laboratory may have it.
+ */
+export function notCancelledText(record: ClinicalRecord | undefined, laboratory: string): string {
+  if (record?.status === 'cancelled') return 'This lab request is already cancelled.'
+  if (record && labHasCopy(record)) return `${named(laboratory)} has this request now, so it was not cancelled here. ${CONTACT_TO_STOP}`
+  if (record && canGoToLab(record) && !labHasNoCopy(record)) return `${CANCEL_NOT_CHECKED} ${CONTACT_TO_STOP}`
+  return `This lab request changed since it was loaded, so it was not cancelled. ${CHECK_REQUEST}`
+}
+
+/** How a cancellation of a lab request ended: never sent, as the check before it failed, refused, or sent with no answer. */
+export type CancelEnd = 'unchecked' | 'refused' | 'unanswered'
+
+/** Whether the lab request, as read, is as it was at `version` and the laboratory has no copy of it: it can be cancelled here. */
+export const canBeCancelled = (record: ClinicalRecord, version: number | null) => labHasNoCopy(record) && rowVersion(record.rowVersion) === version
+
+/**
+ * What a cancellation that didn't cancel the request says, or may not have, by the request as read since (`undefined`: it
+ * couldn't be read). Nothing where it is cancelled, whom to contact where the laboratory has it; that it still stands only
+ * where it is as it was when "Cancel request" was pressed, at that `version`. Lane D's words (28 Dec 2026).
+ */
+export function cancelEndText(end: CancelEnd, record: ClinicalRecord | undefined, laboratory: string, version: number | null): string {
+  if (!record) return `${end === 'unanswered' ? CANCEL_UNCONFIRMED : CANCEL_NOT_THROUGH} ${CHECK_REQUEST}`
+  if (record.status === 'cancelled') return ''
+  if (labHasCopy(record)) return notCancelledText(record, laboratory)
+  if (end === 'unchecked') return labHasNoCopy(record) ? `${CANCEL_NOT_CHECKED} Try again.` : notCancelledText(record, laboratory)
+  if (!canBeCancelled(record, version)) return `${end === 'unanswered' ? CANCEL_UNCONFIRMED : CANCEL_NOT_THROUGH} ${CHECK_REQUEST}`
+  return end === 'unanswered' ? `${CANCEL_UNCONFIRMED} ${STILL_STANDS} Cancel it again if the test should not be done.` : `${CANCEL_NOT_THROUGH} ${STILL_STANDS}`
+}
+
+/**
+ * What a cancelled request that the laboratory has a copy of says, by what it has done since: a cancellation isn't passed
+ * on to it, and a result on a cancelled request is easily missed (Lane D, 28 Dec 2026). Null where the read shows no copy.
+ */
+export function cancelNotTold(record: ClinicalRecord, laboratory: string): string | null {
+  switch (labCopyStatus(record)) {
+    case null: return null
+    case 'results_ready': return `This request was cancelled here, but ${laboratory} did the test and the results are ready. Check them.`
+    case 'some_results_ready': return `This request was cancelled here, but ${laboratory} has some results ready. Check them, and contact the laboratory if the rest should not be done.`
+    default: return `${named(laboratory)} has this request, and isn’t told that it was cancelled here. ${CONTACT_TO_STOP}`
+  }
+}
+
+/**
+ * What to do about a request the laboratory has no copy of where the patient stopped it going to another laboratory:
+ * whether they want the test here is theirs to say, first of all. Lane D's words (28 Dec 2026).
+ */
+export const askPatientFirst = (canSend: boolean) => canSend ? 'Ask the patient before you send it.'
+  : 'Ask the patient if they still want the test here. If they do, someone who may send requests to Lab can send it.'
 
 /** Lane D's words for it (28 Dec 2026), naming the laboratory as "Sent to Demo Hospital laboratory" does. */
 export function notReceivedText(laboratory = 'the laboratory'): string {

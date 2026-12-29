@@ -3,6 +3,7 @@ import { stagingChatQuestion, parseStagingPatientChat, parseStagingChatHistory, 
 import { parseImportedHistory, type ImportedRecordsResponse, type ImportedAttachmentDownload, type ImportedHistoryPage } from '../importedRecords'
 import { parseReportedHealthProfile, type ReportedHealthProfile } from '../profileParity'
 import { parseAllergyCheck, parseAllergyList, parseRecordedAllergy, type AllergyAcknowledgement, type AllergyCheck, type AllergyList, type AllergySeverity, type RecordedAllergy } from './allergies'
+import { parseSameMedicine, type SameMedicineAnswer } from './sameMedicine'
 import {
   parseShareInvitationAccepted, parseSharedWithMe, parseStaffShareInvitations,
   type ShareInvitationAccepted, type SharedPatient, type StaffShareInvitationList,
@@ -629,7 +630,7 @@ export type LabHandoff =
  * request also carries Lab's work item and `labHandoff`, both null unless the
  * request is active; an earlier EHR sends neither.
  */
-export type SavedRecord = ClinicalRecord & { labWorkItem?: unknown; labHandoff?: LabHandoff | null; pharmacyHandoff?: unknown }
+export type SavedRecord = ClinicalRecord & { labWorkItem?: unknown; labHandoff?: LabHandoff | null; pharmacyHandoff?: unknown; duplicateMedicines?: unknown }
 
 /**
  * What became of sending a prescription to this hospital's own pharmacy (hid-system 0133, INTERFACE_CONTRACT.md "EHR
@@ -3041,6 +3042,10 @@ export const staffApi = {
   allergyCheck: async (facilityId: string, patientId: string, input: { medicationDisplay: string; medicationCode?: string }): Promise<AllergyCheck> =>
     parseAllergyCheck(await client.post<unknown>(`/api/v1/ehr/patients/${encodeURIComponent(patientId)}/allergy-check`, input,
       { headers: facilityHeaders(facilityId, 'direct-care') })),
+  // The prescribing form's same-medicine check (ORD-10 phase 1): a warning, never a block.
+  duplicateMedicineCheck: async (facilityId: string, patientId: string, medicationDisplay: string): Promise<SameMedicineAnswer> =>
+    parseSameMedicine(await client.post<unknown>(`/api/v1/ehr/patients/${encodeURIComponent(patientId)}/duplicate-medicine-check`,
+      { medicationDisplay }, { headers: facilityHeaders(facilityId, 'direct-care') })),
   emergencyRecords: (facilityId: string, patientId: string) =>
     client.get<EmergencyRecords>(`/api/v1/ehr/patients/${encodeURIComponent(patientId)}/emergency-records`,
       { headers: facilityHeaders(facilityId, 'emergency') }),

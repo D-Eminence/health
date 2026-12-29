@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  PHARMACY_WITHDRAWN, PROGRESS_UNAVAILABLE, SENT_ELSEWHERE, labHasNoCopy, ownProgressText, progressDetail, progressTime,
+  PHARMACY_WITHDRAWN, PROGRESS_UNAVAILABLE, SENT_ELSEWHERE, askedBeside, cancelNotTold, labHasNoCopy, ownProgressText, progressDetail, progressTime,
 } from '../../../ehr-blue/clinical/consult/orders/progress'
+import { labHandoffOutcome } from '../../../ehr-blue/clinical/consult/orders/words'
 import { ENCOUNTER_ID, PATIENT_ID } from './harness'
 
 /**
@@ -94,6 +95,30 @@ describe('a lab request’s own laboratory progress (ORD-3)', () => {
     expect(labHasNoCopy(order({ ownProgress: laboratory('not_received'), ...fields }))).toBe(false)
   })
 
+  const route = (fields: Record<string, unknown>) => ({ id: 'route-1', effectiveState: 'sent', acceptedAt: null, endedKind: null, receivingFacility: { name: 'Demo Laboratory' }, ...fields })
+
+  // The EHR's own rule for a route in force: waiting, accepted or completed, or ever accepted (staff/orderRoutes.ts routedElsewhere).
+  it.each([
+    ['declined it', { effectiveState: 'declined', endedKind: 'declined' }],
+    ['had not accepted it when the patient stopped it', { effectiveState: 'withdrawn', endedKind: 'patient' }],
+    ['had not accepted it when it was withdrawn', { effectiveState: 'withdrawn', endedKind: 'clinician' }],
+    ['did not accept it in time', { effectiveState: 'expired', endedKind: 'expired' }],
+  ])('says not received where another laboratory %s: nobody has the request', (_what, fields) => {
+    expect(labHasNoCopy(order({ status: 'active', ownProgress: laboratory('not_received'), orderRoute: route(fields) }))).toBe(true)
+    expect(lab(laboratory('not_received'), { orderRoute: route(fields) })).toBe('Not received by the laboratory yet')
+  })
+
+  it.each([
+    ['is still to accept it', { effectiveState: 'sent' }],
+    ['accepted it', { effectiveState: 'accepted', acceptedAt: AT_1040 }],
+    ['has answered it', { effectiveState: 'completed', acceptedAt: AT_1040, endedKind: 'results_released' }],
+    ['accepted it and ended it', { effectiveState: 'cancelled', acceptedAt: AT_1040, endedKind: 'receiving_unable' }],
+    ['accepted it and sent nothing back in time', { effectiveState: 'expired', acceptedAt: AT_1040, endedKind: 'expired' }],
+  ])('says nothing for not_received where another laboratory %s', (_what, fields) => {
+    expect(labHasNoCopy(order({ status: 'active', ownProgress: laboratory('not_received'), orderRoute: route(fields) }))).toBe(false)
+    expect(lab(laboratory('not_received'), { orderRoute: route(fields) })).toBeNull()
+  })
+
   it('keeps "Progress not available right now" when the laboratory could not be asked, and prescriptions as they are', () => {
     expect(lab(laboratory('unknown'), { orderRoute: null })).toBe(PROGRESS_UNAVAILABLE)
     expect(rx(pharmacy('not_received'), { orderRoute: null })).toBeNull()
@@ -155,5 +180,54 @@ describe('progress times', () => {
     expect(progressTime('2026-11-22T23:30:00.000Z', NOW)).toBe('00:30')
     expect(progressTime('2026-11-21T10:05:00.000Z', NOW)).toBe('21 Nov 2026, 11:05')
     expect(progressTime(null, NOW)).toBe('')
+  })
+})
+
+describe('what a cancelled lab request says of the laboratory that has a copy of it', () => {
+  const said = (ownProgress: unknown, name = 'Demo Hospital laboratory') => cancelNotTold(order({ status: 'cancelled', ownProgress }), name)
+  const NOT_TOLD = 'Demo Hospital laboratory has this request, and isn’t told that it was cancelled here. Contact the laboratory if the test should not be done.'
+
+  it.each([
+    ['has received it', laboratory('received', { receivedAt: AT_0930 }), NOT_TOLD],
+    ['has taken the sample', laboratory('sample_collected', { receivedAt: AT_0930, collectedAt: AT_1040 }), NOT_TOLD],
+    ['has some of its results ready', laboratory('some_results_ready', { lastResultAt: AT_1105 }),
+      'This request was cancelled here, but Demo Hospital laboratory has some results ready. Check them, and contact the laboratory if the rest should not be done.'],
+    ['has every result ready', laboratory('results_ready', { lastResultAt: AT_1105 }),
+      'This request was cancelled here, but Demo Hospital laboratory did the test and the results are ready. Check them.'],
+  ])('goes by the results where the laboratory %s', (_what, ownProgress, words) => {
+    expect(said(ownProgress)).toBe(words)
+  })
+
+  it.each([
+    ['has no copy', laboratory('not_received')],
+    ['can’t be asked', laboratory('unknown')],
+    ['answers something this page doesn’t know', laboratory('half_ready')],
+    ['answers no progress', undefined],
+    ['answers something that is no progress', 'results_ready'],
+  ])('says nothing where the laboratory %s', (_what, ownProgress) => {
+    expect(said(ownProgress)).toBeNull()
+  })
+
+  it('names a hospital’s laboratory that has no name of its own at the start of a sentence and inside one', () => {
+    expect(said(laboratory('received'), 'this hospital’s laboratory')).toMatch(/^This hospital’s laboratory has this request,/)
+    expect(said(laboratory('results_ready'), 'this hospital’s laboratory')).toContain('but this hospital’s laboratory did the test')
+  })
+})
+
+describe('what a warning about a lab request asks for, beside the request as read', () => {
+  // By what Lab answered: what is left of the warning where the request can't be sent any more.
+  it.each([
+    ['refused it', { state: 'failed', status: 409, code: 'LAB_TEST_UNKNOWN' }, 'Lab request created in the EHR: its status is saved, but Lab refused it.'],
+    ['did not confirm it', { state: 'failed', status: 502, code: '' }, 'Lab request created in the EHR: its status is saved, but Lab did not confirm it, so the Laboratory may not have it.'],
+    ['found it changed', { state: 'failed', status: 409, code: 'LAB_ORDER_NOT_CURRENT' }, 'Lab request created in the EHR, but it changed again before Lab accepted it, and Lab may hold that later version: check the request.'],
+    ['was not asked', { state: 'not_sent', code: 'LAB_ACCESS_DENIED' }, 'Lab request created in the EHR, not sent to Lab: your role cannot send requests to Lab.'],
+  ] as const)('asks for Send to Lab only where the request can still be sent: Lab %s', (_what, handoff, rest) => {
+    const elsewhere = { id: 'route-1', effectiveState: 'sent', receivingFacility: { name: 'Demo Laboratory' } }
+    for (const canSend of [true, false]) {
+      const { text } = labHandoffOutcome(handoff, 'created', canSend)
+      expect(text).toContain('use Send to Lab on')
+      expect(askedBeside(text, order({ status: 'active', orderRoute: null }))).toBe(text)
+      for (const over of [{ status: 'cancelled' }, { status: 'on_hold' }, { status: 'active', orderRoute: elsewhere }]) expect(askedBeside(text, order(over))).toBe(rest)
+    }
   })
 })

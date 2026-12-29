@@ -11,7 +11,7 @@ export const PORTAL_ROUTE_WORDS: readonly string[] = [
   'cannot-complete', 'card', 'catalogue-items', 'challenge', 'chart-summary', 'chat', 'clinical', 'clinical-notes',
   'clinicians', 'close', 'complete', 'confirm', 'consent', 'consult', 'consultations', 'controls', 'correctable',
   'corrections', 'create-unverified', 'current', 'dashboard', 'deactivate', 'decline', 'defer', 'demos', 'dental',
-  'deny', 'diagnoses', 'dispensings', 'documents', 'download', 'email-code', 'emergency', 'emergency-contacts',
+  'deny', 'diagnoses', 'dispensings', 'documents', 'download', 'duplicate-medicine-check', 'email-code', 'emergency', 'emergency-contacts',
   'emergency-department', 'emergency-records', 'encounters', 'end', 'end-of-day', 'enroll', 'entered-in-error',
   'executions', 'extractions', 'facilities', 'facility', 'facility-search', 'fallback', 'g', 'growth', 'gu', 'hand-over',
   'health-id', 'help', 'history', 'hmo-covers', 'hmo-receivables', 'hr', 'i', 'icu', 'imported-attachments',

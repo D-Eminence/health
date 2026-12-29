@@ -88,7 +88,7 @@ export function checkFields(fields: readonly FieldDef[], values: FormValues): Fi
  * the submit button. Checks run on submit; the first problem gets focus; a field's problem clears as it changes.
  * `onSubmit` may answer a form error or field errors from the server, shown in the same places.
  */
-export function RecordForm({ fields, initial, submitLabel = 'Save', busyLabel = 'Saving…', onSubmit, validate, confirm, disabled = false, footer, children, className, submitVariant = 'primary', describedBy, onFieldChange, nativeRequired = false }: {
+export function RecordForm({ fields, initial, submitLabel = 'Save', busyLabel = 'Saving…', onSubmit, validate, confirm, disabled = false, footer, children, className, submitVariant = 'primary', describedBy, onFieldChange, onFieldLeft, nativeRequired = false }: {
   fields: readonly FieldDef[]
   /**
    * A required field left empty says what the browser itself says of it (its `validationMessage`), as classic's forms
@@ -123,6 +123,8 @@ export function RecordForm({ fields, initial, submitLabel = 'Save', busyLabel = 
    * (an allergy warning for another medicine).
    */
   onFieldChange?: (key: string, value: FormValue) => void
+  /** Told when a field is left, with its value as kept (a check that asks the server once, not at each letter). */
+  onFieldLeft?: (key: string, value: FormValue) => void
 }) {
   const id = useId()
   const [values, setValues] = useState<FormValues>(() => {
@@ -199,7 +201,11 @@ export function RecordForm({ fields, initial, submitLabel = 'Save', busyLabel = 
   }
 
   return (
-    <form className={['hid-ehr-clinical-form', className].filter(Boolean).join(' ')} noValidate onSubmit={submit}>
+    <form className={['hid-ehr-clinical-form', className].filter(Boolean).join(' ')} noValidate onSubmit={submit}
+      onBlur={event => {
+        if (!onFieldLeft) return
+        for (const field of fields) if (controls.current.get(field.key) === event.target) onFieldLeft(field.key, values[field.key] ?? emptyValue(field))
+      }}>
       <div className="hid-ehr-clinical-form-grid">
         {rowsOf(fields.filter(field => !field.when || field.when(values))).map(group => {
           const controls = group.map(field => (
