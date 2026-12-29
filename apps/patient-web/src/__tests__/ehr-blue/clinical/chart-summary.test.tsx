@@ -396,6 +396,28 @@ describe('The chart summary on the patient page', () => {
     for (const dash of [0x2013, 0x2014]) expect(text).not.toContain(String.fromCodePoint(dash))
   })
 
+  it('leaves the old Health ID’s allergies to the Allergies card beside it, which says where they come from', async () => {
+    const own = { allergies: 'Peanuts', updatedAt: '2024-03-02T09:00:00.000Z', fromOldHealthId: true }
+    const answer = fullAnswer()
+    Object.assign(answer.sections.allergies!, { patientReported: { source: 'patient_reported', ...own } })
+    api.chartSummary.mockResolvedValue(answer)
+    api.allergies.mockResolvedValue({ recorded: [], patientReported: own })
+    openPatient()
+    await summaryShown()
+    const card = (await screen.findByRole('heading', { level: 2, name: 'Allergies' })).closest('section')!
+    expect(within(card).getByRole('heading', { level: 3, name: 'From the patient’s old Health ID' })).toBeTruthy()
+    expect(within(card).getByText('Peanuts')).toBeTruthy()
+    expect(summaryCard().textContent).not.toMatch(/Peanuts|reported/i)
+  })
+
+  it('keeps the Allergies card on the page when its read is refused, and says to ask the patient', async () => {
+    api.allergies.mockRejectedValue(new HidApiError(403, 'Consent required', { code: 'CONSENT_REQUIRED' }))
+    openPatient()
+    await summaryShown()
+    const card = (await screen.findByRole('heading', { level: 2, name: 'Allergies' })).closest('section')!
+    expect(within(card).getByText('Allergies can’t be shown. Ask the patient about their allergies.')).toBeTruthy()
+  })
+
   it('says a refused section in the contract’s words where it would be', async () => {
     api.chartSummary.mockResolvedValue(without(without(fullAnswer(), 'problems', 'permission'), 'allergies', 'permission'))
     openPatient()

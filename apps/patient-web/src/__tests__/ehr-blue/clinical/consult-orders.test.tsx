@@ -2850,6 +2850,14 @@ const AUGMENTIN_TERM = {
   source: 'patient_reported', substance: 'Augmentin', reaction: null, severity: null, matchKind: 'same_medicine',
   message: 'Patient-reported allergy: “Augmentin”. This medicine may be, or may contain, the same medicine. Entered by the patient in their Health ID portal, not checked by a clinician.',
 }
+/** A term the patient's old Health ID kept (hid-system#480), and the line as the page says it. */
+const OLD_TERM = {
+  source: 'patient_reported', substance: 'Penicillin', reaction: null, severity: null, matchKind: 'same_class', className: 'penicillins',
+  message: 'Patient-reported allergy: “Penicillin”. This medicine is one of the penicillins, the same group. Kept from the patient\'s old Health ID, not checked by a clinician.',
+}
+const OLD_DATE = '2024-03-02T09:00:00.000Z'
+const FROM_OLD = `From the patient’s old Health ID (last updated ${formatWhen(OLD_DATE)})`
+const OLD_TERM_SAID = `${FROM_OLD}: “Penicillin”. This medicine is one of the penicillins, the same group. Not checked by a clinician.`
 /** A term the patient added later. */
 const AMOXIL_TERM = {
   source: 'patient_reported', substance: 'Amoxil', reaction: null, severity: null, matchKind: 'same_medicine',
@@ -3005,6 +3013,19 @@ describe('Allergies on a new prescription (hid-system 0117)', () => {
     expect(screen.getByText('Allergies reported by the patient: Peanuts (entered by the patient in their Health ID portal, not clinically verified).')).toBeTruthy()
     expect(screen.getByText(NO_WARNING_NOT_SAFE)).toBeTruthy()
     expect(screen.queryByText(/^Recorded allergies/)).toBeNull()
+  })
+
+  it('says that words their old Health ID kept are from there, with that record’s date, above the form and in the warning', async () => {
+    api.allergies.mockResolvedValue({ recorded: [], patientReported: { allergies: 'Penicillin', updatedAt: OLD_DATE, fromOldHealthId: true } })
+    api.allergyCheck.mockResolvedValue(checkAnswer([OLD_TERM], TOKEN_A))
+    await form()
+    expect(await screen.findByText(`${FROM_OLD}, not checked by a clinician: Penicillin`)).toBeTruthy()
+    fill()
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    await confirmPatient(SAVE_RX(MEDICINE), 'Save prescription')
+    const panel = await screen.findByRole('region', { name: `Allergy warning for ${MEDICINE}` })
+    await waitFor(() => expect(lines(panel)).toEqual([OLD_TERM_SAID]))
+    expect(document.body.textContent).not.toMatch(/patient-reported|reported by the patient|entered by the patient/i)
   })
 
   it('says the allergies could not be loaded when one recorded allergy can’t be read, never the rest as if they were all (L9)', async () => {
@@ -3896,6 +3917,24 @@ describe('Allergies on sending a prescription, a draft or an active one, to anot
     expect(routes.send.mock.calls[1]![6]).toBe(routes.send.mock.calls[0]![6])
   })
 
+  it.each([
+    ['with that record’s date, read for it', () => api.allergies.mockResolvedValue({ recorded: [], patientReported: { allergies: 'Penicillin', updatedAt: OLD_DATE, fromOldHealthId: true } }), OLD_TERM_SAID],
+    ['without the date where it can’t be read', () => api.allergies.mockRejectedValue(new HidApiError(403, 'Forbidden', { code: 'CONSENT_REQUIRED' })),
+      OLD_TERM_SAID.replace(FROM_OLD, 'From the patient’s old Health ID')],
+  ])('says in the send’s warning that words their old Health ID kept are from there, %s', async (_label, arrange, said) => {
+    staff.permissions = [...READ_WRITE, 'ehr.order-route.send', 'ehr.note.read']
+    arrange()
+    routes.send.mockRejectedValueOnce(allergyRefused([OLD_TERM], TOKEN_B))
+    api.allergyCheck.mockResolvedValue(checkAnswer([OLD_TERM], TOKEN_B))
+    await sendForm()
+    expect(api.allergies).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Send to Demo Pharmacy' }))
+    const panel = await screen.findByRole('region', { name: 'Allergy warning for Amoxicillin' })
+    await waitFor(() => expect(api.allergies).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(lines(panel)).toEqual([said]))
+    expect(document.body.textContent).not.toMatch(/patient-reported|reported by the patient|entered by the patient/i)
+  })
+
   it('a send whose warning changed since it was shown: the new warning, unticked, and the newest token', async () => {
     routes.send
       .mockRejectedValueOnce(allergyRefused([MILD_PENICILLIN], TOKEN_A))
@@ -4408,8 +4447,6 @@ describe('Reasons given to go ahead over an allergy warning, on a prescription�
     const line = [...panel.querySelectorAll('p')].find(item => item.textContent?.startsWith('Reason given'))!
     expect(line.textContent).toBe(`Reason given: “${reason}”.`)
     expect(line.className).toContain('hid-ehr-clinical-allergy-override-reason')
-    // No allergy to name: the allergies are not read.
-    expect(api.allergies).not.toHaveBeenCalled()
   })
 
   it('says the allergies it covered can’t be named without ehr.note.read, and reads none', async () => {

@@ -182,9 +182,9 @@ describe('the words of a stored reason', () => {
       .toBe('Recorded allergy it covered: 1 (their names could not be loaded).')
   })
 
-  it('labels the patient’s own words as theirs', () => {
-    expect(patientWordsLine(['augmentin', 'amoxil'])).toBe('The patient’s own words it covered, from their Health ID portal: “augmentin”, “amoxil”.')
-    expect(patientWordsLine([])).toBe('It covered allergies the patient entered in their Health ID portal.')
+  it('labels the patient’s own words as theirs, from an EHR before hid-system#480', () => {
+    expect(patientWordsLine(['augmentin', 'amoxil'], shown([]))).toBe('The patient’s own words it covered, from their Health ID portal: “augmentin”, “amoxil”.')
+    expect(patientWordsLine([], shown([]))).toBe('It covered allergies the patient entered in their Health ID portal.')
     expect(unreadLine(1, true)).toBe('1 more allergy warning override can’t be shown here.')
     expect(unreadLine(2, true)).toBe('2 more allergy warning overrides can’t be shown here.')
     // With none shown above it, nothing is "more".
