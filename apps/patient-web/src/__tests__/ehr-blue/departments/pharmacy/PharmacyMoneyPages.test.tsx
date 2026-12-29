@@ -215,7 +215,7 @@ describe('a payment saved while its answer was lost, and the drawer closed', () 
     fireEvent.click(screen.getByRole('button', { name: 'Take payment' }))
     expect(await screen.findByText(/We don’t know yet if this payment was saved/)).toBeTruthy()
     expect(screen.queryByLabelText('Amount to pay')).toBeNull()
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Check the bill again' })).toHaveProperty('disabled', false))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Check the bill again' }).getAttribute('aria-disabled')).toBeNull())
     closeDrawer()
     online = true
     fireEvent.click(await screen.findByRole('button', { name: 'Take payment' }))

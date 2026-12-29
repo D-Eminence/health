@@ -691,12 +691,14 @@ describe('a payment nobody knew the end of, once the bill is read', () => {
       expect(emptied()).toBe(false)
     })
 
-    it('says that it is already paid, and keeps the sale, where a colleague took it another way meanwhile', async () => {
+    it('says that theirs was not saved and goes back, and keeps the sale, where a colleague took it another way meanwhile', async () => {
       await notSaved()
       bill = paid({ payments: [transfer({ status: 'confirmed', receivedBy: 'Sade Till' })] })
       startAgain()
       const open = await screen.findByRole('dialog', { name: 'Take payment' })
-      expect(await within(open).findByText('This bill is already paid.')).toBeTruthy()
+      expect(await within(open).findByText('Your payment was not saved')).toBeTruthy()
+      expect(open.textContent).toContain('This bill is already paid. If you took money for it too, give it back.')
+      expect(open.textContent).not.toContain('Nothing to pay')
       expect(open.textContent).not.toMatch(/Send it again|Change to give/)
       expect(emptied()).toBe(false)
     })

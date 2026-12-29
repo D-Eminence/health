@@ -8,9 +8,10 @@ import { commerce, type Bill, type CommerceResult, type Payment, type PaymentInp
  * that sent them; never stored. A page reads its bill with `readBill`, which settles them on what it finds.
  */
 
-/** One payment as sent: what it was, its Idempotency-Key, what the bill held before it, and the change its cash called for. */
+/** One payment as sent: what it was, its Idempotency-Key, what the bill held before it, the cash given and the change it called for. */
 export interface Attempt {
-  readonly payment: PaymentInput; readonly key: string; readonly known: ReadonlySet<string>; readonly change: number | null
+  readonly payment: PaymentInput; readonly key: string; readonly known: ReadonlySet<string>
+  readonly given: number | null; readonly change: number | null
 }
 interface Held { readonly generation: number; readonly attempts: readonly Attempt[]; /** The bill has not been read since. */ readonly unread: boolean
   /** How many answers had been lost when this one was: only a reading asked for after that says whether it was saved. */
@@ -77,6 +78,17 @@ export function findPayment(bill: Bill, { payment, known }: Attempt, undone = fa
   const made = bill.payments.find(entry => !known.has(entry.id) && entry.voided === undone && entry.method === payment.method
     && entry.amountKobo === payment.amountKobo && same(entry.reference))
   return made ? { made } : null
+}
+
+/**
+ * Which of the payments sent a bill holds. Two can look the same there and differ in the cash given: the one with the
+ * paper receipt number the bill has, else the one sent last.
+ */
+export function findSent(bill: Bill, attempts: readonly Attempt[], undone = false): { readonly sent: Attempt; readonly made: Payment | null } | null {
+  const found = [...attempts].reverse().flatMap(sent => { const on = findPayment(bill, sent, undone); return on ? [{ sent, made: on.made }] : [] })
+  const samePaper = ({ sent, made }: (typeof found)[number]) => made?.paperReceiptNumber === undefined
+    || (made.paperReceiptNumber ?? '').trim() === (sent.payment.paperReceiptNumber ?? '').trim()
+  return found.find(samePaper) ?? found[0] ?? null
 }
 
 /** Whether a bill holds one of these, also one cancelled or refunded since. */

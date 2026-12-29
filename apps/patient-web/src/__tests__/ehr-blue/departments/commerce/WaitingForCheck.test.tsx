@@ -337,7 +337,7 @@ describe('a payment whose answer was lost', () => {
     expect(await screen.findByText(/We don’t know yet if this payment was saved/)).toBeTruthy()
     expect(screen.queryByLabelText('Amount to pay')).toBeNull()
     online = true
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Check the bill again' })).toHaveProperty('disabled', false))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Check the bill again' }).getAttribute('aria-disabled')).toBeNull())
     fireEvent.click(screen.getByRole('button', { name: 'Check the bill again' }))
     expect(await screen.findByText(/It was not saved/)).toBeTruthy()
     await send('2000')
@@ -462,7 +462,7 @@ describe('a payment whose answer was lost', () => {
       ['nobody has a name in the register', 'Staff member', async () => ok(receiptOf(found('Staff member', inFull), 'Staff member'))],
     ])('is not known when %s: says both, and never that it was theirs', async (_why, receivedBy, receipt) => {
       const words = await find(found(receivedBy, inFull), receipt)
-      expect(words).toContain('If that is the payment you took, don’t take it again, and give ₦500.00 change. If it isn’t, yours was not saved. Give the cash back.')
+      expect(words).toContain('If that is the payment you took, don’t take it again, and give ₦500.00 change (from ₦2,500.00). If it isn’t, yours was not saved. Give the cash back.')
       expect(words).not.toMatch(/The payment was saved|Change to give/)
     })
   })
@@ -482,6 +482,107 @@ describe('a payment whose answer was lost', () => {
     await send('2000')
     expect((await screen.findByRole('dialog', { name: 'Paid' })).textContent).toContain('Change to give: ₦100.00')
     expect(record.mock.calls[1]![3]).toBe(record.mock.calls[0]![3])
+  })
+
+  describe('and another payment was typed between two lost answers', () => {
+    const inFull = (patch: Partial<Payment>): Bill => ({ ...cashPaid, status: 'paid', dueKobo: 0, payments: [{ ...cashPaid.payments[0]!, ...patch }] })
+    /** ₦2,000.00 with ₦5,000.00 given, then with ₦2,100.00 given and `change` typed: both answers lost, and the bill then holds `bill`. */
+    async function sendTwice(bill: Bill, change: () => void) {
+      let sent = 0
+      commerceApi.bill = async () => ok(sent > 1 ? bill : unpaidBill())
+      const record = vi.fn(async (..._args: unknown[]) => { sent += 1; return lost() })
+      commerceApi.recordPayment = record
+      commerceApi.receipt = async () => ok(receiptOf(bill, 'Demo Scientist'))
+      renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />)
+      fireEvent.change(await screen.findByLabelText(/^Amount given/), { target: { value: '5000' } })
+      await send('2000')
+      await screen.findByText(/It was not saved/)
+      fireEvent.change(screen.getByLabelText(/^Amount given/), { target: { value: '2100' } })
+      change()
+      await send('2000')
+      const words = (await screen.findByRole('dialog', { name: 'Paid' })).textContent
+      expect(record.mock.calls[1]![3]).not.toBe(record.mock.calls[0]![3])
+      return words
+    }
+    const paper = () => { fireEvent.change(screen.getByLabelText(/^Paper receipt number/), { target: { value: 'A-17' } }) }
+
+    it('gives the change of the one with the paper receipt number on the bill, and names the cash it is from', async () => {
+      expect(await sendTwice(inFull({ paperReceiptNumber: 'A-17' }), paper)).toContain('Change to give: ₦100.00 (from ₦2,100.00)')
+    })
+
+    it('gives the change of the first where that is the one that landed: the bill’s has no paper number', async () => {
+      expect(await sendTwice(inFull({ paperReceiptNumber: null }), paper)).toContain('Change to give: ₦3,000.00 (from ₦5,000.00)')
+    })
+
+    it('gives the change of the last where only the till differs, which the bill doesn’t say', async () => {
+      commerceApi.paymentSettings = async () => ok(settingsOf({ dayCloseBy: 'till', tills: [{ id: 'till-1', name: 'Front', active: true }, { id: 'till-2', name: 'Back', active: true }] }))
+      const till = (id: string) => fireEvent.change(screen.getByLabelText('Till'), { target: { value: id } })
+      const first = screen.findByLabelText('Till').then(() => till('till-1'))
+      const words = sendTwice(inFull({}), () => till('till-2'))
+      await first
+      expect(await words).toContain('Change to give: ₦100.00 (from ₦2,100.00)')
+    })
+  })
+
+  describe('and the bill was settled another way meanwhile', () => {
+    const pos = transfer({ id: 'pay-pos', method: 'pos', reference: '123456789012', status: 'recorded', receivedBy: 'Sade Till' })
+    const paidByPos = (patch: Partial<Bill> = {}) => unpaidBill({ status: 'paid', dueKobo: 0, paidKobo: 650000, version: 6, payments: [pos], ...patch })
+    /** The answer is lost and nothing was saved; the bill becomes `bill`, and Take payment is pressed again. */
+    async function pressAgain(bill: Bill) {
+      let now = unpaidBill()
+      commerceApi.bill = async () => ok(now)
+      commerceApi.recordPayment = vi.fn().mockResolvedValueOnce(lost()).mockImplementation(async () => refused('VERSION_CONFLICT', 'Someone else changed this.', 412))
+      renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />)
+      const take = await screen.findByRole('button', { name: /^Take payment ₦6,500\.00/ })
+      fireEvent.click(take)
+      await screen.findByText(/It was not saved/)
+      now = bill
+      take.focus()
+      fireEvent.click(take)
+    }
+
+    it('says that theirs was not saved and goes back, not only that nothing is due; the keyboard goes to it', async () => {
+      await pressAgain(paidByPos())
+      const note = (await screen.findByText('Your payment was not saved')).closest('[data-intent]')!
+      expect(note.getAttribute('data-intent')).toBe('warning')
+      expect(note.textContent).toContain('This bill is already paid. If you took money for it too, give it back.')
+      expect(screen.queryByText('Nothing to pay')).toBeNull()
+      expect(document.activeElement?.contains(note)).toBe(true)
+      expect(document.activeElement).not.toBe(document.body)
+    })
+
+    it.each([
+      ['a transfer that waits for its check', () => waiting(), /An administrator or a billing officer/],
+      ['nothing: it was cancelled', () => unpaidBill({ status: 'void', version: 6 }), /cancelled/i],
+    ])('says so too over %s', async (_what, bill, also) => {
+      await pressAgain(bill())
+      const note = (await screen.findByText('Your payment was not saved')).closest('[data-intent]')!
+      expect(note.textContent).toContain('give it back.')
+      expect(note.textContent).not.toContain('already paid')
+      expect(screen.getByRole('dialog').textContent).toMatch(also)
+    })
+
+    it('speaks of no money where it was a waiver', async () => {
+      as([...CASHIER, 'billing.payment.waive'])
+      const oneLine = unpaidBill({ lines: [unpaidBill().lines[1]!], totalKobo: 150000, dueKobo: 150000 })
+      let now = oneLine
+      commerceApi.bill = async () => ok(now)
+      commerceApi.recordPayment = async () => { now = { ...oneLine, status: 'paid', dueKobo: 0, paidKobo: 150000, version: 6, payments: [{ ...pos, amountKobo: 150000 }] }; return lost() }
+      renderDept(<TakePayment open bill={oneLine} onClose={() => undefined} />)
+      fireEvent.click(await screen.findByRole('radio', { name: /^Waiver/ }))
+      fireEvent.change(screen.getByLabelText('Why is this waived?'), { target: { value: 'Staff member’s child' } })
+      fireEvent.click(screen.getByRole('button', { name: /^Record waiver/ }))
+      const note = (await screen.findByText('Your waiver was not saved')).closest('[data-intent]')!
+      expect(note.textContent).toContain('This bill is already paid. Don’t record it again.')
+      expect(note.textContent).not.toContain('money')
+    })
+
+    it('says that theirs was saved and given back since, where another payment has paid the bill', async () => {
+      await pressAgain(paidByPos({ version: 8, payments: [transfer({ id: 'pay-c', method: 'cash', reference: null, status: 'recorded', voided: true, voidedBy: 'Ola Officer' }), pos] }))
+      expect(await screen.findByText('Ola Officer has cancelled or refunded it since. Ask them before you take the money again.')).toBeTruthy()
+      expect(screen.getByText('This bill is already paid.')).toBeTruthy()
+      expect(screen.queryByText(/not saved/i)).toBeNull()
+    })
   })
 
   it('forgets one that can no longer land: the bill moved on without it, so a later equal payment is not taken for it', async () => {
@@ -516,7 +617,7 @@ describe('a payment whose answer was lost', () => {
     commerceApi.recordPayment = async () => { startStaffSessionGeneration(); return lost() }
     renderDept(<Reopening bill={other} />)
     await send('2000')
-    await waitFor(() => expect(screen.getByRole('button', { name: /^Take payment ₦2,000/ })).toHaveProperty('disabled', false))
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Take payment ₦2,000/ }).getAttribute('aria-disabled')).toBeNull())
     expect(unansweredOn(DEMO_HOSPITAL_ID, 'bill-signed-out')).toEqual([])
   })
 
@@ -587,6 +688,43 @@ describe('a payment just answered, while its receipt loads', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  it('ignores a second press that lands on Print as Paid appears', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined)
+    const { receipts } = await pay(paid())
+    await receipts[0]!(receiptFor(paid()))
+    fireEvent.click(screen.getByRole('button', { name: 'Print' }))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+    expect(print).not.toHaveBeenCalled()
+    letPaidBeRead()
+    fireEvent.click(screen.getByRole('button', { name: 'Print' }))
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+  })
+
+  it('keeps the second tap of a double tap on Done off the page behind, for half a second', async () => {
+    const behind = vi.fn()
+    const touched = vi.fn()
+    commerceApi.bill = async () => ok(unpaidBill())
+    commerceApi.recordPayment = async () => ok(paid())
+    commerceApi.receipt = async () => receiptFor(paid())
+    renderDept(<><button type="button" onClick={behind} onMouseDown={touched}>Menu</button><Reopening bill={unpaidBill()} /></>)
+    fireEvent.click(await screen.findByRole('button', { name: /^Take payment ₦6,500\.00/ }))
+    const done = await screen.findByRole('button', { name: 'Done' })
+    letPaidBeRead()
+    fireEvent.click(done)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    const menu = screen.getByRole('button', { name: 'Menu' })
+    // A press by hand counts its clicks (detail); one by the keyboard has none.
+    const tap = () => { fireEvent.mouseDown(menu, { detail: 1 }); fireEvent.click(menu, { detail: 1 }) }
+    tap()
+    expect(behind).not.toHaveBeenCalled()
+    expect(touched).not.toHaveBeenCalled()
+    fireEvent.click(menu)
+    expect(behind).toHaveBeenCalledTimes(1)
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 600)) })
+    tap()
+    expect(behind).toHaveBeenCalledTimes(2)
+  })
+
   it('can be closed once it could be read, by Escape too', async () => {
     const { onClose } = await pay(paid())
     letPaidBeRead()
@@ -641,10 +779,13 @@ describe('a payment just answered, while its receipt loads', () => {
       fireEvent.change(await screen.findByLabelText(/^Amount given/), { target: { value: '10000' } })
       fireEvent.click(screen.getByRole('button', { name: /^Take payment ₦6,500\.00/ }))
       await screen.findByText(/It was not saved/)
+      screen.getByRole('button', { name: /^Take payment ₦6,500\.00/ }).focus()
       fireEvent.click(screen.getByRole('button', { name: /^Take payment ₦6,500\.00/ }))
       expect(await screen.findByText('Ola Officer has cancelled or refunded it since. Ask them before you take the money again.')).toBeTruthy()
       expect(screen.getByRole('dialog').textContent).not.toMatch(/Payment recorded|Recorded\.|Change to give: ₦3,500\.00.*Done/)
       expect(onPaid).toHaveBeenCalledWith(expect.objectContaining({ version: 7 }))
+      // Not left on Take payment: a second Enter there would take the money again.
+      expect(document.activeElement?.textContent).toContain('Ola Officer has cancelled or refunded it since.')
       expect(unansweredOn(DEMO_HOSPITAL_ID, undone.id)).toEqual([])
       fireEvent.keyDown(document, { key: 'Escape' })
       expect(onClose).toHaveBeenCalledTimes(1)
@@ -690,6 +831,58 @@ describe('a payment just answered, while its receipt loads', () => {
     letPaidBeRead()
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('where the keyboard is while a payment is sent and not saved', () => {
+  it('stays on the button pressed, which does nothing more meanwhile, and on the one that checks the bill', async () => {
+    const other = unpaidBill({ id: 'bill-keyboard' })
+    const answers: ((value: unknown) => void)[] = []
+    const slowly = () => new Promise(resolve => { answers.push(resolve) })
+    const answer = (value: unknown) => act(async () => { answers.shift()!(value) })
+    const noAnswer = refused('NETWORK_ERROR', 'Couldn’t reach Health ID.', 0)
+    commerceApi.bill = async () => ok(other)
+    const record = vi.fn(slowly)
+    commerceApi.recordPayment = record
+    renderDept(<TakePayment open bill={other} onClose={() => undefined} />)
+    const take = await screen.findByRole('button', { name: /^Take payment ₦6,500\.00/ })
+    const busy = (button: HTMLElement) => {
+      // Not disabled: a browser moves the keyboard off a disabled button, to the top of the page.
+      expect(button).toHaveProperty('disabled', false)
+      expect(button.getAttribute('aria-disabled')).toBe('true')
+      expect(document.activeElement).toBe(button)
+    }
+    take.focus()
+    fireEvent.click(take)
+    busy(take)
+    fireEvent.click(take)
+    expect(record).toHaveBeenCalledTimes(1)
+    commerceApi.bill = vi.fn(slowly) as never
+    await answer(noAnswer)
+    await answer(noAnswer)
+    const check = await screen.findByRole('button', { name: 'Check the bill again' })
+    expect(document.activeElement).toBe(check)
+    fireEvent.click(check)
+    busy(check)
+    fireEvent.click(check)
+    expect(commerceApi.bill).toHaveBeenCalledTimes(2)
+    await answer(ok(other))
+    expect(await screen.findByText(/It was not saved/)).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Take payment ₦6,500\.00/ }))
+  })
+
+  it.each([['on nothing', () => (document.activeElement as HTMLElement).blur()],
+    // Where a browser takes it on a second press: the button is unavailable, so the press lands on the page's main region.
+    ['on the page behind', () => screen.getByRole('main').focus()]])('goes to what is said where it was %s', async (_where, move) => {
+    const other = unpaidBill({ id: 'bill-nowhere' })
+    commerceApi.bill = async () => ok(other)
+    commerceApi.recordPayment = async () => refused('BILLING_NOT_ALLOWED', 'Your role can’t do this.', 403)
+    renderDept(<main tabIndex={-1}><TakePayment open bill={other} onClose={() => undefined} /></main>)
+    fireEvent.click(await screen.findByRole('button', { name: /^Take payment ₦6,500\.00/ }))
+    move()
+    await screen.findByText('Your role can’t do this.')
+    expect(document.activeElement?.textContent).toContain('Not saved')
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
   })
 })
 
