@@ -221,7 +221,7 @@ export default tseslint.config(
     // IndexedDB or push (scripts/check-launch-build.mjs checks the build too).
     files: ['apps/patient-web/public/sw-outreach.js'],
     languageOptions: { sourceType: 'script', globals: { self: 'readonly', URL: 'readonly', caches: 'readonly', fetch: 'readonly',
-      Response: 'readonly', setTimeout: 'readonly', clearTimeout: 'readonly' } },
+      Response: 'readonly', setTimeout: 'readonly', clearTimeout: 'readonly', TextEncoder: 'readonly', crypto: 'readonly' } },
     rules: { 'no-restricted-syntax': ['error', NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CONSOLE, NO_DEFERRED_FOCUS] },
   },
   {

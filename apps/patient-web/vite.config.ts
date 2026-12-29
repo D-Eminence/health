@@ -53,6 +53,13 @@ export default defineConfig(({ mode }) => {
       sourcemap: false,
       rollupOptions: {
         output: {
+          // Name.hash, where builds before 29 December 2026 had Name-hash. The offline worker of such a build keeps only
+          // files named that way (and only a page whose root div is empty: index.html), so on a device that has one it
+          // leaves this build alone, and the release it keeps as it is, until this build's own worker is in place
+          // (public/sw-outreach.js). scripts/check-launch-build.mjs refuses a build that has either.
+          entryFileNames: 'assets/[name].[hash].js',
+          chunkFileNames: 'assets/[name].[hash].js',
+          assetFileNames: 'assets/[name].[hash][extname]',
           manualChunks(id: string) {
             if (!id.includes('node_modules')) return undefined
             if (id.includes('/react-router')) return 'vendor-router'

@@ -28,7 +28,7 @@ vi.mock('../../../../staff/App', async () => {
     useStaff: () => staffContext(fakeFacility(where.permissions, { id: 'group-1', name: 'Ilorin Health Volunteers', roles: where.roles })),
   }
 })
-const shell = vi.hoisted(() => ({ startOutreachShell: vi.fn(async (): Promise<boolean> => true), keepOpenedApp: vi.fn(async () => undefined) }))
+const shell = vi.hoisted(() => ({ startOutreachShell: vi.fn(async (): Promise<boolean> => true), keepOpenedApp: vi.fn(async () => undefined), somethingWaits: vi.fn(async () => undefined) }))
 vi.mock('../../../../outreachShell', () => shell)
 const api = vi.hoisted(() => ({
   outreachCampaigns: vi.fn(), outreachCampaignMembers: vi.fn(), outreachCases: vi.fn(), outreachCasesPage: vi.fn(), outreachScreening: vi.fn(),
