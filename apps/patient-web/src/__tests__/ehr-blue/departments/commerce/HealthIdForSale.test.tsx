@@ -2,11 +2,11 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import type { ReactElement } from 'react'
 import { flushSync } from 'react-dom'
 import type * as Router from 'react-router-dom'
-import { BrowserRouter, MemoryRouter, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { ageInYears } from '@hid/ui/display'
-import { listenForBack } from '../../../../browserBack'
+import { leaveFor, listenForBack } from '../../../../browserBack'
 import { fakeFacility, renderDept, type FakeFacility } from '../harness'
 import { billOf } from './billingFixtures'
 import { NewRequest } from '../../../../ehr-blue/departments/laboratory/NewRequest'
@@ -70,10 +70,12 @@ listenForBack(window)
 const PLACE_IN_MENU = { to: '/stock', label: 'Stock', icon: () => null }
 function Around({ page }: { readonly page: ReactElement }) {
   const { drawer, location } = useRouteDrawer()
+  const navigate = useNavigate()
   const at = drawer?.background ?? location
   return <><AtLocation location={at}><AppShell brand="Health ID" switcher={{ name: 'Demo Pharmacy', subtitle: 'Pharmacy' }} nav={[{ items: [PLACE_IN_MENU] }]} tabs={[]}
     create={{ label: 'Start', items: [{ to: '/provider/patients', label: 'Find a patient', hint: 'By Health ID', icon: () => null }] }}
-    person={{ name: 'Demo Pharmacist', detail: 'Pharmacist', profileTo: '/profile' }} onSignOut={() => undefined}>
+    person={{ name: 'Demo Pharmacist', detail: 'Pharmacist', profileTo: '/profile' }} onSignOut={() => undefined}
+    headerActions={<button type="button" onClick={() => leaveFor(() => navigate('/provider/help'))}>Help</button>}>
     <Routes location={at}><Route path="/before" element={<p>The page before</p>} /><Route path="/here" element={<div className="hid-ehr">{page}</div>} /><Route path="*" element={<p>Another page</p>} /></Routes>
   </AppShell></AtLocation>{drawer ? <p>A drawer over it</p> : null}</>
 }
@@ -288,7 +290,7 @@ function identity(answers: Answers, startedHere: readonly string[]) {
   // The list says whose each is, on both backends: every one at the facility, or the member's own.
   api.listRegistrationCases.mockImplementation(async (_facility: string, { view, status }: { view: string; status?: string }) => ({ view, nextCursor: null,
     cases: Object.keys(IDS).map(first => ({ ...cases.get(IDS[first]!)!, fullName: `${first.split(' ')[0]} Example`, dateOfBirth: bornOn(first), createdAt: begun.get(IDS[first]!) }))
-      .filter(item => (view === 'mine' ? item.createdAt !== undefined : (item as { status?: string }).status === status)) }))
+      .filter(item => (view !== 'mine' || item.createdAt !== undefined) && (!status || (item as { status?: string }).status === status)) }))
   api.approveNewRegistration.mockImplementation(async (_facility: string, item: { caseId: string }) => decide(item.caseId, DECISION.new))
   api.linkExistingRegistration.mockImplementation(async (_facility: string, item: { caseId: string }, patientId: string) => decide(item.caseId, patientId === Y.patientId ? DECISION.Y : DECISION.X))
   api.enrollRegistration.mockImplementation(async (_facility: string, item: { patient: { patientId: string; hid: string } }) => ({ ...item.patient, contactVerificationRequired: true, replayed: false }))
@@ -2258,7 +2260,8 @@ const OPEN_ADAS = /^Open the registration of Ada Example, born 2 Jan 1990, start
 /** Refused, as one is started for that NIN already. */
 const refusedOnce = () => api.resolveNin.mockRejectedValueOnce(refusal(409))
 const EARLIER = '2026-01-05T09:15:00Z'
-const mineRead = [expect.anything(), { view: 'mine', limit: 100 }, expect.anything()]
+/** One read for each state they wait in. The first before the second, which it moves to once a match is found. */
+const mineRead = ['pending_new_identity_approval', 'review_required'].map(status => [expect.anything(), { view: 'mine', status, limit: 100 }, expect.anything()])
 
 describe.each(PLACES)('the registrations a member started and didn’t finish, on %s', (_where, work, bill, _subject, open) => {
   beforeEach(ada)
@@ -2272,7 +2275,7 @@ describe.each(PLACES)('the registrations a member started and didn’t finish, o
     expect(api.listRegistrationCases).not.toHaveBeenCalled()
     await press('Open a registration')
     await screen.findByRole('button', { name: OPEN_ADAS })
-    expect(api.listRegistrationCases.mock.calls).toEqual([mineRead])
+    expect(api.listRegistrationCases.mock.calls).toEqual(mineRead)
     // One of another day says which, and the one with a Health ID isn't there.
     expect(within(own()!).getAllByRole('listitem').map(one => one.textContent)).toEqual([
       expect.stringMatching(/^Ada ExampleBorn 2 Jan 1990 · Started today, \d\d:\d\dOpen$/), 'Efe ExampleBorn 2 Jan 1990 · Started 5 Jan 2026, 10:15Open'])
@@ -2302,7 +2305,7 @@ describe.each(PLACES)('the registrations a member started and didn’t finish, o
     lostWith(504)
     await start('Ada')
     expect((await notMade()).textContent).toContain(OFFERED)
-    expect(api.listRegistrationCases.mock.calls).toEqual([mineRead])
+    expect(api.listRegistrationCases.mock.calls).toEqual(mineRead)
     // It waits as one started in the form does, with its Registration ID.
     expect(screen.getByText('Ada Example’s registration isn’t finished').closest('[data-intent]')?.textContent).toContain(`Registration ID${CASE}`)
     fireEvent.click(within(await notMade()).getByRole('button', { name: 'Go back to it: Ada Example, born 2 Jan 1990' }))
@@ -2354,7 +2357,7 @@ describe('the registration offered after Create', () => {
     ['turned down', row({ status: 'rejected' })], ['made without a NIN', row({ identityEvidence: 'none' })], ['without a name', row({ fullName: ' ' })],
   ])('one %s isn’t: the words stay as they are today', async (_how, item) => {
     identity('live', ['Ada'])
-    api.listRegistrationCases.mockResolvedValue({ view: 'mine', nextCursor: null, cases: [item] })
+    api.listRegistrationCases.mockImplementation(async (_facility: string, { status }: { status?: string }) => ({ view: 'mine', nextCursor: null, cases: status === item.status ? [item] : [] }))
     await PLACES[0]![4]()
     api.resolveNin.mockRejectedValueOnce(new HidApiError(504, 'lost'))
     await start('Ada')
@@ -2731,13 +2734,13 @@ describe('the list of the ones they started', () => {
     expect(screen.getByText('For Ada Example, born 2 Jan 1990')).toBeTruthy()
   })
 
-  it('two of one name and one date of birth: each button says which, as the list does', async () => {
+  it('two of one name and one date of birth: each button says which, as the list does, the newest first', async () => {
     identity('new', ['Ada', 'Ada twin'])
     begun.set(IDS.Ada!, EARLIER); begun.set(IDS['Ada twin']!, new Date().toISOString())
     await toList()
     await screen.findByRole('button', { name: OPEN_ADAS })
     expect(within(own()!).getAllByRole('button').map(one => one.getAttribute('aria-label'))).toEqual([
-      'Open the registration of Ada Example, born 2 Jan 1990, started 5 Jan 2026, 10:15', expect.stringMatching(OPEN_ADAS)])
+      expect.stringMatching(OPEN_ADAS), 'Open the registration of Ada Example, born 2 Jan 1990, started 5 Jan 2026, 10:15'])
   })
 
   it.each(['listed', 'opened by its ID'] as const)('their own without a NIN, on an Identity that doesn’t say who started it (%s): another approver must decide, and here is its Registration ID', async how => {
@@ -2767,15 +2770,43 @@ describe('the list of the ones they started', () => {
     await decides()
   })
 
-  it('longer than one page says how the older ones are opened, and reads no more', async () => {
+  it.each(['pending_new_identity_approval', 'review_required'])('longer than one page (%s) says how the older ones are opened, and reads no more', async longer => {
     identity('new', ['Ada'])
-    const rows = await (async () => { begun.set(CASE, new Date().toISOString()); return (await api.listRegistrationCases('', { view: 'mine' })) as object })()
-    api.listRegistrationCases.mockClear()
-    api.listRegistrationCases.mockResolvedValue({ ...rows, nextCursor: 'more' })
+    begun.set(CASE, new Date().toISOString())
+    const list = api.listRegistrationCases.getMockImplementation()!
+    api.listRegistrationCases.mockImplementation(async (facility: string, query: { status?: string }) => ({ ...await list(facility, query), nextCursor: query.status === longer ? 'more' : null }))
     await toList()
-    expect(await screen.findByText('Older ones, and ones already decided, aren’t shown. Open them by their Registration ID.')).toBeTruthy()
+    expect(await screen.findByText('Some older ones, and ones already decided, aren’t shown. Open them by their Registration ID.')).toBeTruthy()
     expect(button(OPEN_ADAS)).toBeTruthy()
-    expect(api.listRegistrationCases).toHaveBeenCalledTimes(1)
+    expect(api.listRegistrationCases).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows one that still waits behind a hundred newer ones that are decided, and the newest first whichever state they wait in', async () => {
+    const at = (day: number) => `2026-01-${String(day).padStart(2, '0')}T09:15:00Z`
+    const one = (name: string, status: string, day: number) => ({ ...review('Ada', 'live', true), caseId: `c0000000-0000-4000-8000-0000000001${String(day).padStart(2, '0')}`, fullName: name, dateOfBirth: '1990-01-02', status, createdAt: at(day) })
+    const rows = [...Array.from({ length: 100 }, () => one('Finished Example', 'approved_new_identity', 28)), one('Efe Example', 'review_required', 20),
+      one('Bola Example', 'pending_new_identity_approval', 12), one('Ada Example', 'review_required', 4)]
+    api.listRegistrationCases.mockImplementation(async (_facility: string, { status, limit }: { status?: string; limit: number }) => {
+      const found = rows.filter(row => !status || row.status === status)
+      return { view: 'mine', nextCursor: found.length > limit ? 'more' : null, cases: found.slice(0, limit) }
+    })
+    await toList()
+    await waitFor(() => expect(own()).toBeTruthy())
+    expect(within(own()!).getAllByRole('listitem').map(item => /^\w+ Example/.exec(item.textContent!)?.[0])).toEqual(['Efe Example', 'Bola Example', 'Ada Example'])
+    expect(screen.queryByText(/[Oo]lder ones/)).toBeNull()
+  })
+
+  it('one for which a match is found between the two reads is there once', async () => {
+    identity('new', ['Ada'])
+    begun.set(CASE, new Date().toISOString())
+    const list = api.listRegistrationCases.getMockImplementation()!
+    api.listRegistrationCases.mockImplementation(async (facility: string, query: { status?: string }) => {
+      const { cases, ...rest } = await list(facility, { ...query, status: 'review_required' }) as { cases: object[] }
+      return { ...rest, cases: cases.map(row => ({ ...row, status: query.status })) }
+    })
+    await toList()
+    await waitFor(() => expect(own()).toBeTruthy())
+    expect(within(own()!).getAllByRole('listitem')).toHaveLength(1)
   })
 
   it('that couldn’t be read says so, “Try again” reads it again, and one can still be opened by its ID', async () => {
@@ -2837,6 +2868,7 @@ describe.each([[PLACES[1]!, null], [PLACES[2]!, 'Back to sales'], [PLACES[3]!, '
   const link = (name: string) => screen.getByRole('link', { name })
   // On a phone the Menu itself takes the page's place.
   const ways = [['another page chosen in the menu', () => { fireEvent.click(link('Stock')) }, 'Another page'], ['a phone’s Menu', () => { fireEvent.click(button('Menu')) }, 'Menu'],
+    ['Help in the top bar', () => { fireEvent.click(button('Help')) }, 'Another page'],
     ['the browser’s Back', goBack, 'The page before'],
     ...(backLink ? [[backLink, () => { fireEvent.click(link(backLink)) }, 'Another page'] as const] : [])] as const
 

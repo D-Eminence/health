@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { holdBack } from '../../../browserBack'
+import { holdBack, holdPage } from '../../../browserBack'
 import type { LeaveGuard } from '../outreach/outreachHistory'
 
 /** The router's own count of the page's entries in the browser's history, on each entry it made. */
@@ -11,7 +11,7 @@ function entryNumber(): number | null {
 
 /**
  * Holds the ways to another page while `held`: a press on a link (the side menu, a page's own back arrow), a phone's Menu, which
- * takes the page's place (kasuwa/AppShell.tsx), and the browser's Back. `guard` is asked each time, as in Outreach (LeaveGuard):
+ * takes the page's place (kasuwa/AppShell.tsx), a button of the top bar that opens a page (`leaveFor`), and the browser's Back. `guard` is asked each time, as in Outreach (LeaveGuard):
  * it goes on now, after a question, or never. A link opened in another tab is let be, and so is Back while it only closes a
  * drawer over the page. Back has moved already when it is heard: the page is put back before the router hears of it, so nothing
  * on it is lost.
@@ -59,7 +59,7 @@ export function useAskBeforeLeaving(held: boolean, guard: LeaveGuard) {
       asks.current(() => { going.current = true; window.history.go(now - entry) })
     }
     document.addEventListener('click', onClick, true)
-    const letGo = holdBack(onBack)
-    return () => { document.removeEventListener('click', onClick, true); letGo() }
+    const letGo = [holdBack(onBack), holdPage(go => asks.current(go))]
+    return () => { document.removeEventListener('click', onClick, true); for (const stop of letGo) stop() }
   }, [held, pathname, search, key, navigate])
 }

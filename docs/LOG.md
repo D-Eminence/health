@@ -3450,7 +3450,7 @@ before this one then offers an approver only the link. On an Identity before 017
 - **Found again** (branch `feature/unfinished-registrations`, the same form in all its places):
   - **The ones a member started** (`pharmacy/ownRegistrations.tsx`): "Open a registration" also lists the registrations this member
     started at this facility that wait for a decision: name, date of birth, when, and Open, which says all three to a screen
-    reader. It is their own list (`view=mine`), one page of 100, read when the panel opens and never on a timer or as the form
+    reader. It is their own list (`view=mine`), one page of 100 for each of the two states one waits in, read when the panel opens and never on a timer or as the form
     opens. One already decided isn't in it, as Identity's list doesn't say whether its Health ID was sent: the panel says so, and
     that those, and older ones, are opened by their ID. The matches screen says the same: once it is decided, its ID is needed. One
     goes the way every way back goes (`comeBack()`), its email isn't known, and the reason recorded says who opened it again.
@@ -3467,7 +3467,8 @@ before this one then offers an approver only the link. On an Identity before 017
   - **Leaving the page asks first too** (`parts/askBeforeLeaving.ts`): any link, the side menu, the back links of the lab's New
     request and of a sale, a phone's Menu (it takes the page's place) and the browser's Back, in the same sheet, and only while
     something isn't finished. Back is heard before the router hears it (`browserBack.ts`, started in `main.tsx`), and the page is
-    put back first, so nothing on it is lost. Search, the facility switch, signing out and closing the tab don't ask. While it is
+    put back first, so nothing on it is lost. Help, All guides,
+    Search's Enter and a notification ask too (`leaveFor`); the facility switch, signing out and closing the tab don't. While it is
     asked, Tab, Escape and a press are the question's alone, over a phone's Start sheet and the top bar's menus too (`AppShell.tsx`),
     and focus goes back to the link. A sale that isn't found when it is read again asks as well, about what was started on it. A
     form that was left reads nothing more once an answer comes.
@@ -3584,3 +3585,11 @@ For Payments, End of day, Payment setup, the pharmacy's Sell, Sales, Stock and p
 - **Boxes** use the server's limits, and the box it names is marked. A paper prescription can't be dated in the future.
 - **Left for later:** billing of a dispensed prescription, and the rules for a person who works alone; both need the backend.
 - **Tests:** the commerce and pharmacy folders and `frame/BillingOnEverySite.test.tsx`. Made-up people only.
+
+## 2026-12-29: two small points on registrations left unfinished (on health#455)
+
+Branch `feature/registrations-small-points`. No backend change.
+
+- **The list of registrations started here and still waiting** (`ownRegistrations.tsx`) is read by state: one page of 100 for each of the two states one waits in, the first before the second, which a registration moves to once a match is found. So one that still waits is listed however many newer ones have been decided. "Some older ones … aren't shown" is said where either has more than a page.
+- **The top bar's ways to another page ask too** while a registration isn't finished: Help, the facility menu's Help, All guides, the support chat's guides, Enter in Search, a notification, and "See what's left" in the demo note. Search for the page that is open already asks nothing. After Cancel the focus is back on what was pressed, or on the button that opened it. The facility switch, signing out and closing the tab still don't ask. What opens another page from a button or a key goes through `leaveFor` (`browserBack.ts`), and the page that asks holds it (`holdPage`), as it does links and the browser's Back. Where no page asks, they open at once, as before.
+- **Tests:** `frame/LeavingFromTheTopBar.test.tsx` (each way through the whole frame with a real question: asked, cancelled and not asked), `browserBack.test.ts`, and in `HealthIdForSale.test.tsx` a hundred newer decided ones, a page that is full in either state, one that moves between the two reads, and Help asked and not.

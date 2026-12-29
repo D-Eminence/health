@@ -1,13 +1,14 @@
 import { normalizeHealthIdInput } from '@hid/contracts'
 import { Bell, ChevronRight, IdCard, RotateCcw, Search, ShieldAlert } from 'lucide-react'
 import { isValidElement, useEffect, useState, type FormEvent, type MouseEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   EhrButton, EhrCard, EhrDrawer, EhrField, EhrIcon, EhrInput, EhrPopover, EhrSampleBanner, EhrSelect, EhrTextarea,
 } from '@hid/ui/ehr'
 import { Drawer } from '../../kasuwa/interactive'
 import { LoadingRows } from '../../kasuwa/parts'
 import { Alert, Button, Card, EmptyState, Field, IconChip, Input, ListRow } from '../../kasuwa/ui'
+import { leaveFor } from '../../browserBack'
 import { isDemoFacility } from '../blueFacilities'
 import { healthIdProblem } from '../clinical/consent/access'
 import { useStaff } from '../../staff/App'
@@ -62,11 +63,15 @@ export function WorkspaceSearch({ pages }: { readonly pages: readonly EhrBluePag
   const hid = canFind ? typedHealthId(query) : null
   const close = () => { setOpen(false); setQuery('') }
   const go = (to: string, state?: unknown) => { close(); navigate(to, state === undefined ? undefined : { state }) }
-  // Enter takes the first offer: the patient when the text is a Health ID, otherwise the first page.
+  const { pathname, search } = useLocation()
+  // Enter takes the first offer: the patient when the text is a Health ID, otherwise the first page. The page that is open
+  // already isn't left, so it isn't asked, as with a press on it.
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (hid) go('/provider/patients', { hid })
-    else if (found[0]) go(pageHrefOf(found[0]))
+    const first = found[0]
+    if (hid) leaveFor(() => go('/provider/patients', { hid }))
+    else if (first && pageHrefOf(first) === `${pathname}${search}`) go(pageHrefOf(first))
+    else if (first) leaveFor(() => go(pageHrefOf(first)))
   }
   const followLink = (to: string, state?: unknown) => (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
@@ -141,7 +146,7 @@ export function NotificationsButton() {
             : read.state === 'failed' ? <Alert intent="error" title="Couldn’t load access requests"
               action={<Button size="sm" icon={RotateCcw} onClick={reload}>Try again</Button>}>{read.message}</Alert>
               : read.pending === 0 ? <EmptyState compact icon={Bell} title="Nothing waiting" description="New access requests show here." />
-                : <Card><ListRow onClick={() => { setOpen(false); navigate('/provider/requests') }}
+                : <Card><ListRow onClick={() => { setOpen(false); leaveFor(() => navigate('/provider/requests')) }}
                   leading={<IconChip size="sm" icon={ShieldAlert} tone="warn" />} title={`${read.pending} access request${read.pending === 1 ? '' : 's'} waiting`}
                   subtitle="Waiting for the patient to answer" trailing={<ChevronRight className="size-4 text-ink-3" aria-hidden />} /></Card>}
         {/* No sample workspace open to this role: no Recent activity at all, rather than an empty list. */}
@@ -151,7 +156,7 @@ export function NotificationsButton() {
             {/* A row opens the record where the frame's own sample page keeps it, else that workspace's list. */}
             {activity.map(({ moduleId, module, href, list }) => <li key={moduleId}><ListRow title={`${module.title} record created`}
               trailing={<Button size="sm" iconRight={ChevronRight} aria-label={href ? `Open ${module.title} record` : `Open ${module.title}`}
-                onClick={() => { setOpen(false); navigate(href ?? list) }}>{href ? 'Open record' : 'Open list'}</Button>} /></li>)}
+                onClick={() => { setOpen(false); leaveFor(() => navigate(href ?? list)) }}>{href ? 'Open record' : 'Open list'}</Button>} /></li>)}
           </ul></Card>
         </section> : null}
       </div>
@@ -169,7 +174,12 @@ export function DemoChip({ facility }: { readonly facility: string }) {
       {close => <>
         <p><strong>{facility} is a Health ID demo facility.</strong></p>
         <p className="hid-ehr-blue-muted">Live pages use Health ID. Pages marked as samples are not connected yet: their data is fictional and is gone when you reload.</p>
-        <EhrButton variant="secondary" size="sm" onClick={() => { close(false); navigate('/provider/whats-left') }}>See what’s left</EhrButton>
+        <EhrButton variant="secondary" size="sm" onClick={() => {
+          let went = false
+          leaveFor(() => { went = true; close(false); navigate('/provider/whats-left') })
+          // A page that asks first: any press outside closes this, so its button has the focus to be given back.
+          if (!went) close()
+        }}>See what’s left</EhrButton>
       </>}
     </EhrPopover>
   )
