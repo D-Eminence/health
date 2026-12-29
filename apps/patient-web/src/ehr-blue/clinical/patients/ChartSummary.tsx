@@ -306,7 +306,7 @@ function noResults({ complete, beingCorrected }: RecentResults): string {
 function OlderRecords({ section, notesNotForRole, forRole, link }: { section: Shown<ImportedRecords> | null; notesNotForRole: boolean; forRole: boolean; link: { to?: string; state?: unknown } }) {
   if (!section?.shown) {
     const notChecked = section === null && forRole
-      ? [<li key="old"><ListRow {...link} title={`${OLDER_NOT_CHECKED} ${link.to ? 'Open the chart to see them.' : 'Ask the patient about them.'}`} /></li>] : []
+      ? [<li key="old"><ListRow {...link} title={`${OLDER_NOT_CHECKED} ${link.to ? 'Open the chart to see if there are any.' : 'Ask the patient about past illnesses, medicines and allergies.'}`} /></li>] : []
     if (!notesNotForRole) return section || notChecked.length ? <Section title="Older records" section={section ?? { shown: true, value: null }} empty="">{() => notChecked}</Section> : null
     return <Section title="Older records" section={{ shown: true, value: null }} note={section && !notForRole(section) ? section.message : null} empty="">
       {() => [...notChecked, <li key="paper"><ListRow title={PAPER_NOTES_NOT_FOR_ROLE} /></li>]}
@@ -392,14 +392,16 @@ function routeState(value: unknown, patient: string, check = false) {
 
 /**
  * The same of a medicine. One that the other pharmacy took back is never said as dispensed, though its route still says so. A
- * warning of the route itself stays, as that it was given to someone else.
+ * warning of the route itself stays, as that it was given to someone else. The patient may be without it, unless this hospital's
+ * own pharmacy dispensed it.
  */
 function medicineRoute(item: Medication, patient: string): ReturnType<typeof routeState> {
   const state = routeState(item.orderRoute, patient)
   if (!item.routeDispensingReversed || state?.tone === 'warning') return state
   const pharmacy = readOrderRoute(item.orderRoute)?.receivingFacility.name?.trim()
   // Without its name, never "the pharmacy": that reads as this hospital's own.
-  return { tone: 'warning', text: `${pharmacy ? `Dispensing reversed. Contact ${pharmacy}.` : 'Dispensing reversed at another pharmacy. Contact that pharmacy.'} The patient may not have this medicine.` }
+  const reversed = pharmacy ? `Dispensing reversed. Contact ${pharmacy}.` : 'Dispensing reversed at another pharmacy. Contact that pharmacy.'
+  return { tone: 'warning', text: item.ownProgress?.status === 'dispensed' ? reversed : `${reversed} The patient may not have this medicine.` }
 }
 
 function stateLine(state: ReturnType<typeof routeState>): ReactNode {

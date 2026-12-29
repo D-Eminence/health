@@ -3771,13 +3771,14 @@ Branch `feature/chart-summary-card` (health#461), beside hid-system#486. The car
   is this patient’s result before you use it." It is a warning, has no link and is never folded away. A missing `labRequestId` alone is no sign of it.
 - **`routeDispensingReversed: true` on a medicine:** "Dispensing reversed. Contact Corner Pharmacy. The patient may not have this medicine." replaces "Dispensed by …", as a warning that is never
   folded away. Where the pharmacy's name is missing: "Dispensing reversed at another pharmacy. Contact that pharmacy.", and the same last sentence, as this hospital has its own. A
-  report that it was given to someone else stays as it was.
+  report that it was given to someone else stays as it was. The last
+  sentence is left out where this hospital's own pharmacy dispensed the medicine.
 - **"Flagged. Open the result."** is said only on a row that opens, else "Flagged. Ask the lab." A role that can't open a lab request is told to ask the
   lab for the rest of a long result.
 - **`fromMergedRecord: true` on any row:** "From a linked record of this patient", and no link, as the page would say "Record not found". Before merging is
   switched on, the visit, order and vitals pages must accept such a record.
 - **A list of medicines that was cut** says that older ones, long-term medicines included, may be missing.
-- **`importedRecords` missing** for a role that may read them: "Older records were not checked. Open the chart to see them.", with the link, only in a build
-  whose chart lists them (`importedRecordsEnabled`) and where the role can open it. No launch build does, so there it says "Ask the patient about them."
+- **`importedRecords` missing** for a role that may read them: "Older records were not checked. Open the chart to see if there are any.", with the link, only in a build
+  whose chart lists them (`importedRecordsEnabled`) and where the role can open it. No launch build does, so there it says "Ask the patient about past illnesses, medicines and allergies."
 - **To turn it on,** ehr-api and lab-api of hid-system#486 must be live first, with the first two keys above, which its head bdf18f27 doesn't send yet.
 - **Tests:** `chart-summary.test.tsx`, `order-progress.test.ts`, `ordered-by-me.test.tsx` and `consult-orders.test.tsx`. Made-up data only.

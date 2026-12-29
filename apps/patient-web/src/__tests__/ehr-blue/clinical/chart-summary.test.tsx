@@ -1263,6 +1263,14 @@ describe('The chart summary on the patient page', () => {
         expect(row!.textContent).toMatch(/Dispensing reversed\. Contact Corner Pharmacy\. The patient may not have this medicine\.Dispensing reversedOn hold$/)
       })
 
+      it('does not say that the patient may not have it where this hospital’s own pharmacy dispensed it', async () => {
+        await shown([{ ...own, routeDispensingReversed: true, ownProgress: { status: 'dispensed', dispensedAt: null } }])
+        const [row] = within(section('Current medicines')).getAllByRole('listitem')
+        expect(within(row!).getByText('Dispensing reversed. Contact Corner Pharmacy.').className).toContain('text-warn-ink')
+        expect(row!.textContent).not.toContain('may not have')
+        expect(row!.textContent).toMatch(/DispensedActive$/)
+      })
+
       it('keeps the pharmacy’s report that it was given to someone else', async () => {
         await shown([{ ...own, orderRoute: { ...orderRoute, endedKind: 'wrong_patient' }, routeDispensingReversed: true }])
         expect(section('Current medicines').textContent).toContain('dispensed this to someone who was not')
@@ -1500,7 +1508,7 @@ describe('The chart summary on the patient page', () => {
 
     const importedLeftOut = (reason: 'permission' | 'unavailable') => ({ section: 'importedRecords', reason, message: reason === 'permission' ? EHR_PERMISSION_SENTENCE : LEFT_OUT_UNAVAILABLE })
     it.each([
-      ['the answer says nothing else of them', null, [], `${NOT_CHECKED} Ask the patient about them.${NOT_FOR_ROLE}`],
+      ['the answer says nothing else of them', null, [], `${NOT_CHECKED} Ask the patient about past illnesses, medicines and allergies.${NOT_FOR_ROLE}`],
       ['they are left out for the role too', null, [importedLeftOut('permission')], NOT_FOR_ROLE],
       ['they could not be loaded', null, [importedLeftOut('unavailable')], `${LEFT_OUT_UNAVAILABLE}${NOT_FOR_ROLE}`],
       ['they can’t be read', { count: 'x' }, [], `${LEFT_OUT_UNAVAILABLE}${NOT_FOR_ROLE}`],
@@ -1514,19 +1522,19 @@ describe('The chart summary on the patient page', () => {
 
     it('were not checked where the answer says nothing of them, with a link only where the chart lists them', async () => {
       const older = await shown(null)
-      expect(older!.textContent).toBe(`Older records${NOT_CHECKED} Ask the patient about them.`)
+      expect(older!.textContent).toBe(`Older records${NOT_CHECKED} Ask the patient about past illnesses, medicines and allergies.`)
       expect(within(older!).queryByRole('link')).toBeNull()
       cleanup()
 
       vi.stubEnv('VITE_HID_IMPORTED_HISTORY_ENABLED', 'true')
       const link = within((await shown(null))!).getByRole('link')
-      expect(link.textContent).toBe(`${NOT_CHECKED} Open the chart to see them.`)
+      expect(link.textContent).toBe(`${NOT_CHECKED} Open the chart to see if there are any.`)
       expect(link.getAttribute('href')).toBe('/provider/clinical')
       cleanup()
 
       // Consultation doesn't open for this role.
       staff.permissions = ['identity.patient.read', 'ehr.note.read']
-      expect((await shown(null))!.textContent).toBe(`Older records${NOT_CHECKED} Ask the patient about them.`)
+      expect((await shown(null))!.textContent).toBe(`Older records${NOT_CHECKED} Ask the patient about past illnesses, medicines and allergies.`)
     })
 
     it.each([['a role that may not read them', ['ehr.encounter.read', 'ehr.diagnosis.read'], null],
