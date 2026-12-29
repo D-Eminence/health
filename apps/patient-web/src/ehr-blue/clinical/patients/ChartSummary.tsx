@@ -1,4 +1,5 @@
 import { isHidApiError } from '@hid/http'
+import { formatTime, lagosDay } from '@hid/ui/display'
 import { ClipboardList, RotateCcw } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Flag, PageState, Value, type FlagLevel } from '../../../kasuwa/parts'
@@ -7,13 +8,14 @@ import { priorityLabel, routeLabel } from '../../../plainLabels'
 import { foundTarget, useRetryOnce } from '../../../routes/actionFocus'
 import { staffApi, type LabAbnormalFlag } from '../../../staff/api'
 import { refusalText } from '../../../staff/fieldProblem'
-import { LAB_CORRECTING } from '../../../staff/labRevisions'
+import { BEING_CORRECTED, LAB_CORRECTING, POSSIBLY_CRITICAL, criticalFirst } from '../../../staff/labRevisions'
 import { routeStatusText } from '../../../staff/orderRoutes'
+import { importedRecordsEnabled } from '../../../staff/stagingOnlyFeatures'
 import { FLAG_WORDS, flagLevel } from '../../departments/laboratory/labText'
 import { detailLines } from '../../prescriptionDetails'
 import { orderPath } from '../consult/orders'
 import { orderStatusLabel, ownDepartment, patientWord } from '../consult/orders/orders'
-import { labHasCopy, labHasNoCopy, ownProgressWords, progressTime } from '../consult/orders/progress'
+import { labHasCopy, labHasNoCopy, labIsCorrecting, ownProgressWords } from '../consult/orders/progress'
 import { readOrderRoute } from '../consult/orders/words'
 import { fromPatient } from '../parts/cameFrom'
 import type { Chart } from '../parts/chart'
@@ -23,8 +25,8 @@ import { recordKey } from '../triage/records'
 import { vitalFlag, worstFlag } from '../triage/ranges'
 import { VITAL_FIELDS, bodyMassIndex, vitalNumber } from '../triage/vitals'
 import {
-  LEFT_OUT_PERMISSION, LEFT_OUT_UNAVAILABLE, courseState, parseChartSummary, shortText, type ChartList, type ChartSummary as Summary,
-  type LabRequest, type LatestVital, type Medication, type ReleasedResult, type Shown,
+  LEFT_OUT_PERMISSION, LEFT_OUT_UNAVAILABLE, courseState, noEndRecorded, parseChartSummary, shortText, type ChartList, type ChartSummary as Summary,
+  type ImportedRecords, type LabRequest, type LatestVital, type Medication, type RecentResults, type ReleasedResult, type ResultBeingCorrected, type Shown,
 } from './chartSummary'
 
 /** Where the chart summary's own Refresh could not read it again: the summary shown stays, and this stands right under its title. */
@@ -36,13 +38,25 @@ export const ONLY_FROM_HERE = 'Only what this facility recorded, and only what y
 /** In a child's vitals: the marks and the BMI go by adults' ranges, and an unmarked value would read as a normal one. */
 export const NO_MARKS_FOR_A_CHILD = 'High and Low aren’t marked for a child, and the BMI isn’t worked out: the ranges here are for adults.'
 
-/** In place of a value the laboratory is correcting: as an order's released results say it, which show the earlier value below. */
-export const RESULT_BEING_CORRECTED = `${LAB_CORRECTING[0]} Check with the lab before you use it.`
+/** Lane D's words (29 Dec 2026) for a result being corrected, and for one whose released version was marked as an error. */
+export const RESULT_BEING_CORRECTED = `${BEING_CORRECTED}. ${LAB_CORRECTING[0]} Check with the lab before you use it.`
+export const RESULT_RELEASED_IN_ERROR = 'The lab has marked this result as an error and is preparing a new one. Don’t use the old one.'
+/** The EHR's answer doesn't say whether a result is being corrected, and leaves such a one out of the others. */
+export const CORRECTIONS_NOT_KNOWN = 'A result that the lab is correcting may be missing here. Check the lab request.'
 
 /** Under a text result of which only the start is shown. */
 export const RESULT_CUT = 'Only the start is shown. Read all of it on its lab request.'
 
-export const COURSE_SHOULD_HAVE_ENDED = 'Course should have ended'
+export const TIME_PASSED = 'Prescribed time has passed'
+export const NOT_CHECKED_WITH_LAB = 'We couldn’t check every test with the laboratory, so some of these may already have results.'
+const MORE_RESULTS_THAN_READ = 'This patient has more lab results than the summary can read, so newer ones may be missing here. Each lab request lists its own results.'
+
+/** "at 08:34" today in Lagos, else "on 28 Dec at 08:34", with the year where that is over too. */
+function readTime(at: string): string {
+  const today = lagosDay()
+  const day = formatDate(at)
+  return `${lagosDay(at) === today ? '' : `on ${lagosDay(at).slice(0, 4) === today.slice(0, 4) ? day.slice(0, -5) : day} `}at ${formatTime(at)}`
+}
 
 /** A summary, and when it was asked for: what it shows is no newer than that. */
 interface Read { readonly summary: Summary; readonly at: string }
@@ -112,23 +126,24 @@ export function ChartSummary({ chart, opens }: {
   return <Card>
     <CardHeader as="h2" titleId={titleId} title="Chart summary" description={ONLY_FROM_HERE} icon={ClipboardList}
       actions={read ? <>
-        <span className="text-[13px] text-ink-2">{`Read at ${progressTime(read.at)}`}</span>
+        <span className="text-[13px] text-ink-2">{`Read ${readTime(read.at)}`}</span>
         <Button size="sm" icon={RotateCcw} aria-disabled={busy || undefined} aria-busy={busy || undefined}
           onClick={() => { if (!busy) void load() }}>{busy ? 'Refreshing…' : 'Refresh'}</Button>
       </> : undefined} />
     {read ? <>
       {problem ? <div className="border-b border-line px-5 py-3"><Alert intent="error" title={REFRESH_FAILED}>
-        {`The chart below was read at ${progressTime(read.at)}. ${problem}`}
+        {`The chart below was read ${readTime(read.at)}. ${problem}`}
       </Alert></div> : null}
       <SummarySections summary={read.summary} child={(ageInYears(chart.facts.dateOfBirth) ?? 18) < 18} laboratory={ownDepartment('laboratory', chart.facilityName)}
-        patient={patientWord(chart)} resultsForRole={chart.can('lab.result.released.read')} consultOpen={opens('consult') && chart.can('ehr.encounter.read')} vitalsOpen={opens('triage')} />
+        patient={patientWord(chart)} resultsForRole={chart.can('lab.result.released.read')} consultOpen={opens('consult') && chart.can('ehr.encounter.read')}
+        oldRecordsShown={importedRecordsEnabled() && chart.can('ehr.note.read')} vitalsOpen={opens('triage')} />
     </> : <div className={problem ? 'p-5' : undefined}>
       <PageState loading={busy} error={problem} hasData={false} what="the chart summary" onRetry={() => retry(() => load())} retryRef={button}>{null}</PageState>
     </div>}
   </Card>
 }
 
-function SummarySections({ summary, child, laboratory, patient, resultsForRole, consultOpen, vitalsOpen }: {
+function SummarySections({ summary, child, laboratory, patient, resultsForRole, consultOpen, oldRecordsShown, vitalsOpen }: {
   summary: Summary
   /** Known to be under 18. */
   child: boolean
@@ -143,31 +158,48 @@ function SummarySections({ summary, child, laboratory, patient, resultsForRole, 
    * any one of its reads (EHR-C4), so a lab or diagnosis-only role sees these rows without a link, as TriageRecord does.
    */
   consultOpen: boolean
+  /** Whether the chart in Consultation lists the old Health ID system's records, in this build and for this role. */
+  oldRecordsShown: boolean
   vitalsOpen: boolean
 }) {
   const href = useWorkspaceHref()
   const back = fromPatient(href('open'))
-  const { limits, medications } = summary
+  const { limits, medications, openLabRequests, importedRecords } = summary
   // The EHR says 'permission' for any refusal of Lab's, one for this patient alone included: only the role's own is said as such.
   const recentResults: Summary['recentResults'] = resultsForRole && notForRole(summary.recentResults)
     ? { shown: false, message: LEFT_OUT_UNAVAILABLE } : summary.recentResults
-  // Finished courses stay active until someone closes them, so an older medicine still taken may not be among the newest.
-  const noneCurrent = medications.shown && medications.value.more
-    ? `None of the newest ${limits.medications ?? medications.value.items.length} prescriptions is current. Older ones are not listed here. ${consultOpen ? 'Open a visit to see them, and ask' : 'Ask'} what the patient is taking.`
-    : 'No current medicines prescribed at this facility. Ask what the patient is taking.'
+  // Without a number: those still running come first, so the ones listed aren't simply the newest.
+  const noneCurrent = !medications.shown || (!medications.value.more && medications.value.items.length === 0)
+    ? 'No current medicines prescribed at this facility. Ask what the patient is taking.'
+    : !medications.value.more ? 'No prescription listed here is still within its prescribed time. Ask what the patient is taking.'
+      : `No prescription listed here is still within its prescribed time, and older ones are not listed. ${consultOpen ? 'Open a visit to see them, and ask' : 'Ask'} what the patient is taking.`
   /** A row's link into Consultation, or none where Consultation does not open for this role. */
   const consult = (path: string) => consultOpen ? { to: href.to('consult', path), state: back } : {}
   const forRole: [string, Shown<unknown>][] = [['active problems', summary.problems], ['current medicines', medications],
-    ['allergies', summary.allergies], ['latest vitals', summary.latestVitals], ['open lab requests', summary.openLabRequests],
-    ['recent lab results', recentResults]]
+    ['allergies', summary.allergies], ['latest vitals', summary.latestVitals], ['open lab requests', openLabRequests],
+    ['recent lab results', recentResults], ...(importedRecords ? [['older records', importedRecords] as [string, Shown<unknown>]] : [])]
   const hidden = forRole.filter(([, section]) => notForRole(section)).map(([title]) => title)
   const medicine = (item: Medication) => <li key={item.id}>
     <ListRow {...consult(orderPath(item.encounterId, 'pharmacy', item.id))} title={item.medicationDisplay}
-      subtitle={lines([item.doseQuantity ? [decimalText(item.doseQuantity), item.doseUnit].filter(Boolean).join(' ') : '', routeLabel(item.routeCode) ?? '', item.frequency ?? '',
-        courseWords(item.startsOn, item.endsOn, item.createdAt), item.length ? `for ${detailLines({ ...item.length })[0]?.value}` : '']
-        .filter(Boolean).join(' · '), routeLine(item.orderRoute, patient))}
-      trailing={<Trailing status={item.status} progress={ownProgressWords('pharmacy', item)} />} />
+      subtitle={lines(joined(item.doseQuantity ? [decimalText(item.doseQuantity), item.doseUnit].filter(Boolean).join(' ') : null, routeLabel(item.routeCode), item.frequency,
+        courseWords(item.startsOn, item.endsOn, null)),
+      joined(item.length ? `For ${lengthWords(item.length)}` : null, item.refills ? `${item.refills} ${item.refills === 1 ? 'refill' : 'refills'}` : null,
+        item.createdAt ? `Written ${formatDate(item.createdAt)}` : null),
+      item.instructions ? <span className="whitespace-pre-line">{item.instructions}</span> : null,
+      courseNote(item), routeLine(item.orderRoute, patient),
+      medicineSentUnknown(item) ? notLoaded('prescription', consultOpen) : null)}
+      trailing={<Trailing status={item.status} progress={ownProgressWords('pharmacy', item)} caution={notGiven(item)} />} />
   </li>
+  const labRequest = (item: LabRequest) => <li key={item.id}>
+    <ListRow {...consult(orderPath(item.encounterId, 'laboratory', item.id))} title={item.testDisplay}
+      subtitle={lines(item.priority && item.priority !== 'routine' ? priorityLabel(item.priority) : null, routeLine(item.orderRoute, patient),
+        whereNotKnown(item) ? notLoaded('request', consultOpen) : null)}
+      trailing={<Trailing status={item.status} label={orderStatusLabel('laboratory', item.status)}
+        progress={ownProgressWords('laboratory', item, undefined, laboratory)} caution={labHasNoCopy(item) || labIsCorrecting(item)} />} />
+  </li>
+  const resultLink = (request: ReleasedResult['request']) => request ? consult(orderPath(request.encounterId, 'laboratory', request.id)) : {}
+  const notAllRead = openLabRequests.shown && openLabRequests.value.allRead === false
+    ? `Only the newest ${limits.labRequestsRead ? `${limits.labRequestsRead} ` : ''}requests were checked.${consultOpen ? ' Open a visit to see older ones.' : ''}` : null
   return <div className="divide-y divide-line">
     {hidden.length ? <p className="m-0 px-5 py-3 text-[13px] text-ink-3">{`Not shown for your role: ${hidden.join(', ')}.`}</p> : null}
     <Section title="Active problems" section={summary.problems} empty="No active problems recorded at this facility."
@@ -179,8 +211,9 @@ function SummarySections({ summary, child, laboratory, patient, resultsForRole, 
     </Section>
     {medicineParts(medications).map(({ title, section }, at) => <Section key={title} title={title} section={section}
       note={at === 0 ? summary.progressNotes.medications : null} empty={noneCurrent}
-      keep={list => list.items.map(item => routeState(item.orderRoute, patient)?.tone === 'warning')}
-      more={at > 0 ? undefined : list => newest(list, limits.medications, 'prescriptions', consultOpen ? 'Open a visit to see all its prescriptions.' : null)}>
+      keep={list => list.items.map(item => routeState(item.orderRoute, patient)?.tone === 'warning' || notGiven(item))}
+      more={at > 0 ? undefined : list => list.more
+        ? <p className="m-0">{`Only ${limits.medications ?? (medications.shown ? medications.value.items.length : 0)} prescriptions are listed here.${consultOpen ? ' Open a visit to see all its prescriptions.' : ''}`}</p> : null}>
       {list => list.items.map(medicine)}
     </Section>)}
     {/* Shown by the Allergies card above; only a section left out is said here, where it would be. */}
@@ -197,30 +230,42 @@ function SummarySections({ summary, child, laboratory, patient, resultsForRole, 
           subtitle={[formatWhen(bmi.reading.recordedAt), bmi.corrected ? 'Corrected' : '', 'Worked out from weight and height'].filter(Boolean).join(' · ')} />
       </li>)]}
     </Section>
-    <Section title="Open lab requests" section={summary.openLabRequests} note={summary.progressNotes.openLabRequests} empty="No open lab requests from this facility."
-      keep={list => list.items.map(item => routeState(item.orderRoute, patient)?.tone === 'warning' || labHasNoCopy(item))}
-      more={list => newest(list, limits.openLabRequests, 'lab requests', consultOpen ? 'Open a visit to see all its lab requests.' : null)}>
-      {list => list.items.map(item => <li key={item.id}>
-        <ListRow {...consult(orderPath(item.encounterId, 'laboratory', item.id))} title={item.testDisplay}
-          subtitle={lines(item.priority && item.priority !== 'routine' ? priorityLabel(item.priority) : null, routeLine(item.orderRoute, patient),
-            whereNotKnown(item) ? `Where this was sent could not be loaded.${consultOpen ? ' Open the request to check.' : ''}` : null)}
-          trailing={<Trailing status={item.status} label={orderStatusLabel('laboratory', item.status)}
-            progress={ownProgressWords('laboratory', item, undefined, laboratory)} caution={labHasNoCopy(item)} />} />
-      </li>)}
+    <Section title="Open lab requests" section={openLabRequests}
+      note={openLabRequests.shown && openLabRequests.value.finishedKnown === false ? openLabRequests.value.items.length ? NOT_CHECKED_WITH_LAB : null
+        : summary.progressNotes.openLabRequests}
+      empty={openLabRequests.shown && openLabRequests.value.finishedKnown && openLabRequests.value.allRead && !openLabRequests.value.more ? 'No open lab requests from this facility.'
+        : ['No open lab request is listed here, but there may be others.', notAllRead ?? (consultOpen ? 'Open a visit to check.' : null)].filter(Boolean).join(' ')}
+      keep={list => list.items.map(item => routeState(item.orderRoute, patient)?.tone === 'warning' || labHasNoCopy(item) || labIsCorrecting(item))}
+      more={list => list.more || notAllRead ? <>
+        {newest(list, limits.openLabRequests, 'lab requests', consultOpen ? 'Open a visit to see all its lab requests.' : null)}
+        {notAllRead ? <p className="m-0">{notAllRead}</p> : null}
+      </> : null}
+      below={({ finished }) => finished?.count ? <div className="border-t border-line pt-3">
+        <p className="m-0 px-5 text-[13px] font-medium text-ink">{`Results are back for ${finished.count} ${finished.count === 1 ? 'test' : 'tests'}.`}</p>
+        {finished.items.length ? <ul aria-label="Tests with results back" className="m-0 list-none divide-y divide-line p-0">{finished.items.map(labRequest)}</ul> : null}
+        {finished.items.length && (finished.more || finished.count > finished.items.length)
+          ? <p className="m-0 px-5 pb-3 text-[13px] text-ink-3">{`Only the newest ${finished.items.length} are listed here.${consultOpen ? ' Open a visit to see the others.' : ''}`}</p> : null}
+      </div> : null}>
+      {list => list.items.map(labRequest)}
     </Section>
-    <Section title="Recent lab results" section={recentResults} empty={`No results released by this facility’s laboratory yet. ${FROM_ANOTHER_LAB}`}
-      keep={results => results.items.map(item => item.underCorrection || item.flag === 'critical_candidate' || !knownFlag(item.flag))}
+    <Section title="Recent lab results" section={recentResults} empty={recentResults.shown ? noResults(recentResults.value) : ''}
+      above={({ beingCorrected }) => beingCorrected?.items.length || beingCorrected?.more ? <div className="border-b border-line">
+        <ul aria-label="Results being corrected" className="m-0 list-none divide-y divide-line p-0">{beingCorrected.items.map(item => <li key={item.id}>
+          <ListRow {...resultLink(item.request)} title={item.title} subtitle={correctionLines(item)} />
+        </li>)}</ul>
+        {beingCorrected.more ? <p className="m-0 px-5 pb-3 text-[13px] text-ink-3">More results are being corrected than are listed here. Each lab request lists its own results.</p> : null}
+      </div> : null}
+      keep={results => criticalFirst(results.items, flagOf).map(neverFolded)}
       more={results => <>
-        {/* EHR-C4: where Lab had more results than the summary reads, the newest may not be among these. */}
-        {results.complete ? newest(results, limits.recentResults, 'results', 'Each lab request lists its own results.')
-          : <p className="m-0">This patient has more lab results than the summary can read, so newer ones may be missing here. Each lab request lists its own results.</p>}
+        {results.complete ? newest(results, limits.recentResults, 'results', 'Each lab request lists its own results.') : <p className="m-0">{MORE_RESULTS_THAN_READ}</p>}
+        {results.beingCorrected ? null : <p className="m-0">{CORRECTIONS_NOT_KNOWN}</p>}
         <p className="m-0">{FROM_ANOTHER_LAB}</p>
       </>}>
-      {results => results.items.map(item => <li key={item.id}>
-        <ListRow {...(item.request ? consult(orderPath(item.request.encounterId, 'laboratory', item.request.id)) : {})} title={item.title}
-          subtitle={resultLines(item)} />
+      {results => criticalFirst(results.items, flagOf).map(item => <li key={item.id}>
+        <ListRow {...resultLink(item.request)} title={item.title} subtitle={resultLines(item)} />
       </li>)}
     </Section>
+    {importedRecords ? <OlderRecords section={importedRecords} link={oldRecordsShown ? consult('') : {}} /> : null}
   </div>
 }
 
@@ -228,17 +273,60 @@ const FROM_ANOTHER_LAB = 'A result from another laboratory is on its lab request
 
 const notForRole = (section: Shown<unknown>) => !section.shown && section.message === LEFT_OUT_PERMISSION
 
-/** The medicines apart by where their course stands: those current, then each later start under its day, then those that should have ended. */
+/** What is said where no result is listed: that none was released only where the answer shows that none is being corrected. */
+function noResults({ complete, beingCorrected }: RecentResults): string {
+  const said = !complete ? MORE_RESULTS_THAN_READ : beingCorrected === null ? `No result is listed here. ${CORRECTIONS_NOT_KNOWN}`
+    : beingCorrected.items.length || beingCorrected.more ? '' : 'No results released by this facility’s laboratory yet.'
+  return [said, FROM_ANOTHER_LAB].filter(Boolean).join(' ')
+}
+
+/** Old Health ID records and the notes made from paper, only where there are any: this count leaves out uploads and what was read from paper. */
+function OlderRecords({ section, link }: { section: Shown<ImportedRecords>; link: { to?: string; state?: unknown } }) {
+  if (!section.shown) return <Section title="Older records" section={section} empty="">{() => []}</Section>
+  const { count, more, newestAt, paperNotes: { signed, unsigned } } = section.value
+  const paper = [signed ? `${signed} signed ${signed === 1 ? 'note' : 'notes'} from paper records.` : '',
+    !unsigned ? '' : `${unsigned}${signed ? '' : ` ${unsigned === 1 ? 'note' : 'notes'} from paper records`} ${unsigned === 1 ? 'isn’t signed yet: check it' : 'aren’t signed yet: check them'} against the paper.`]
+    .filter(Boolean).join(' ')
+  const rows = [
+    ...(count ? [<li key="old"><ListRow {...link} title={`${more ? 'More than ' : ''}${count} ${count === 1 ? 'record' : 'records'} from the old Health ID system${newestAt ? `, newest ${formatDate(newestAt)}` : ''}.`} /></li>] : []),
+    ...(paper ? [<li key="paper"><ListRow title={paper} /></li>] : []),
+  ]
+  return rows.length ? <Section title="Older records" section={section} empty="">{() => rows}</Section> : null
+}
+
+/** The medicines apart by where they stand: those current, those not started, then those whose prescribed time has passed. */
 function medicineParts(section: Summary['medications']): { title: string; section: Summary['medications'] }[] {
   if (!section.shown) return [{ title: 'Current medicines', section }]
   const { items, more } = section.value
-  const part = (title: string, rows: readonly Medication[]) => ({ title, section: { shown: true as const, value: { items: rows, more } } })
-  const later = items.filter(item => courseState(item) === 'later')
-  const ended = items.filter(item => courseState(item) === 'ended')
-  return [part('Current medicines', items.filter(item => courseState(item) === 'current')),
-    ...[...new Set(later.map(item => item.startsOn))].sort().map(day => part(`Starts ${formatDate(day)}`, later.filter(item => item.startsOn === day))),
-    ...(ended.length ? [part(COURSE_SHOULD_HAVE_ENDED, ended)] : [])]
+  const part = (title: string, state: ReturnType<typeof courseState>) => {
+    const rows = items.filter(item => courseState(item) === state)
+    return state === 'current' || rows.length ? [{ title, section: { shown: true as const, value: { items: rows, more } } }] : []
+  }
+  return [...part('Current medicines', 'current'), ...part('Not started yet', 'later'), ...part(TIME_PASSED, 'passed')]
 }
+
+const lengthWords = (length: NonNullable<Medication['length']>) => detailLines({ ...length })[0]?.value
+
+/** Lane D's words (29 Dec 2026) for a medicine that isn't started, whose prescribed time has passed, or that has no end. */
+function courseNote(item: Medication): ReactNode {
+  const state = courseState(item)
+  const said = state === 'later' ? `Starts ${formatDate(item.startsOn)}. Not started yet.`
+    : state === 'passed' ? [`${item.length ? `Prescribed for ${lengthWords(item.length)}; that time` : item.endsOn ? `Prescribed until ${formatDate(item.endsOn)}; that time` : 'Its prescribed time'} has passed.`,
+      'Ask if the patient still takes it.', item.countedFrom === 'prescribed' ? 'Counted from the day it was prescribed.' : ''].filter(Boolean).join(' ')
+      : noEndRecorded(item) ? 'No end date recorded. Check whether the patient still takes it.' : null
+  return said ? <span className="font-medium text-warn-ink">{said}</span> : null
+}
+
+/** This hospital's pharmacy took back what it dispensed. What another pharmacy didn't give or can't is its route's warning. */
+const notGiven = (item: Medication) => item.ownProgress?.status === 'dispensing_reversed'
+
+/** Whether nothing says where a prescription is: this hospital's pharmacy doesn't show that it has it, and its route could not be read. */
+const medicineSentUnknown = (item: Medication) => readOrderRoute(item.orderRoute) === undefined
+  && !['received', 'accepted', 'dispensed', 'dispensing_reversed', 'withdrawn'].includes(item.ownProgress?.status ?? '')
+
+const notLoaded = (what: 'prescription' | 'request', opens: boolean) => `Where this was sent could not be loaded.${opens ? ` Open the ${what} to check.` : ''}`
+
+const joined = (...said: (string | null)[]) => said.filter(Boolean).join(' · ')
 
 /** A row's lines under its title, none where there is nothing to say. */
 function lines(...said: ReactNode[]): ReactNode {
@@ -263,43 +351,54 @@ function routeLine(value: unknown, patient: string): ReactNode {
  */
 const whereNotKnown = (item: LabRequest) => !labHasCopy(item) && readOrderRoute(item.orderRoute) === undefined
 
-const knownFlag = (flag: string | null) => Object.hasOwn(FLAG_WORDS, flag ?? 'unknown')
+const flagOf = (result: ReleasedResult) => result.flag
+const knownFlag = (flag: string) => Object.hasOwn(FLAG_WORDS, flag)
+const noUnit = (result: ReleasedResult) => result.numeric && result.unit === null
+const neverFolded = (result: ReleasedResult) => !result.flag || ['unknown', 'critical_candidate'].includes(result.flag) || !knownFlag(result.flag) || noUnit(result)
+
+function correctionLines({ releasedInError, recordedAt }: ResultBeingCorrected): ReactNode {
+  return lines(<span className="font-medium text-warn-ink">{releasedInError ? RESULT_RELEASED_IN_ERROR : RESULT_BEING_CORRECTED}</span>, releasedOn(recordedAt))
+}
+
+const releasedOn = (at: string | null) => at ? `Released ${formatWhen(at)}` : null
 
 /**
  * A result as the laboratory's results page shows it: its value with its unit and flag, its range, why it was corrected and
- * when it was released. One being corrected has no value here. A flag Lab may add later is said as flagged, never as its code. One not
- * set says so, and so does a number without a unit: beside rows marked High or Low, a row with no mark reads as normal.
+ * when it was released. A flag Lab may add later is said as flagged, never as its code. One not set says so, and so does a
+ * number without a unit: beside rows marked High or Low, a row with no mark reads as normal.
  */
 function resultLines(result: ReleasedResult): ReactNode {
-  const released = result.recordedAt ? `Released ${formatWhen(result.recordedAt)}` : null
-  if (result.underCorrection) return lines(<span className="font-medium text-warn-ink">{RESULT_BEING_CORRECTED}</span>, released)
   const value = result.value === null ? null : shortText(result.value)
   const flag = result.flag ?? 'unknown'
   return lines(
     <span className="inline-flex flex-wrap items-baseline gap-1.5">
-      <Value value={value?.text} unit={result.unit ?? (result.numeric ? 'unit not recorded' : null)} flag={flagLevel(flag as LabAbnormalFlag)} lines />
-      {knownFlag(flag) ? null : <Flag level="abnormal" text="Flagged" />}
+      <Value value={value?.text} unit={noUnit(result) ? 'unit not recorded' : result.unit} flag={flagLevel(flag as LabAbnormalFlag)}
+        flagText={flag === 'critical_candidate' ? POSSIBLY_CRITICAL : undefined} lines />
+      {knownFlag(flag) ? null : <Flag level="abnormal" text="Flagged. Open the result." />}
       {flag === 'unknown' ? <span className="text-ink-3">Flag not set</span> : null}
     </span>,
     value?.cut ? <span className="font-medium text-ink-2">{RESULT_CUT}</span> : null,
     result.referenceRange ? `Reference range: ${result.referenceRange}` : null,
     result.corrected === null ? null : `Corrected${result.corrected ? `: ${result.corrected}` : ''}`,
-    released,
+    releasedOn(result.recordedAt),
   )
 }
 
 /**
  * One section: its rows, or, where the summary left it out, the contract's sentence in its place; nothing where the role may
  * not see it, which is said once for all. `note` is a sentence said above the rows (ORD-3 progress that could not be read);
- * `more` what is said under them; `keep` the rows never folded away.
+ * `more` what is said under them; `keep` the rows never folded away; `above` and `below` what stands apart from the rows,
+ * also where there are none.
  */
-function Section<Shows>({ title, section, empty, note, more, keep, children }: {
+function Section<Shows>({ title, section, empty, note, more, keep, above, below, children }: {
   title: string
   section: Shown<Shows>
   empty: string
   note?: string | null
   more?: (value: Shows) => ReactNode
   keep?: (value: Shows) => readonly boolean[]
+  above?: (value: Shows) => ReactNode
+  below?: (value: Shows) => ReactNode
   children: (value: Shows) => readonly ReactNode[]
 }) {
   if (notForRole(section)) return null
@@ -310,8 +409,10 @@ function Section<Shows>({ title, section, empty, note, more, keep, children }: {
     {!section.shown ? <p className="m-0 px-5 py-3 text-[13px] text-ink-3">{section.message}</p>
       : <>
         {note ? <p className="m-0 px-5 pt-2 text-[13px] text-ink-3">{note}</p> : null}
+        {above?.(section.value)}
         {rows.length === 0 ? <p className="m-0 px-5 py-3 text-[13px] text-ink-3">{empty}</p> : <Rows title={title} rows={rows} keep={keep?.(section.value)} />}
         {after ? <div className="flex flex-col gap-1 px-5 pb-3 text-[13px] text-ink-3">{after}</div> : null}
+        {below?.(section.value)}
       </>}
   </section>
 }

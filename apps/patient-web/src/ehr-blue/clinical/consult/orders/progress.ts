@@ -1,5 +1,6 @@
 import { formatTimeOrDateTime } from '@hid/ui/display'
 import type { ClinicalRecord } from '../../../../staff/api'
+import { LAB_CORRECTING } from '../../../../staff/labRevisions'
 import { routedElsewhere } from '../../../../staff/orderRoutes'
 import type { OrderKind } from './orders'
 import {
@@ -80,15 +81,20 @@ export function labHasNoCopy(record: ClinicalRecord | { readonly status?: unknow
     && (progress as Record<string, unknown>).status === 'not_received'
 }
 
+/** Whether the laboratory is correcting a released result of it: until it is released again, the status goes back to "Sample taken". */
+export function labIsCorrecting({ ownProgress }: { readonly ownProgress?: unknown }): boolean {
+  return typeof ownProgress === 'object' && ownProgress !== null && (ownProgress as Record<string, unknown>).correctionPending === true
+}
+
 /** What this hospital's own laboratory has done with its copy of the lab request, or null where the read shows none. */
-function labCopyStatus(record: { readonly ownProgress?: unknown }): string | null {
+function labCopyStatus(record: ClinicalRecord | { readonly ownProgress?: unknown }): string | null {
   const progress = record.ownProgress
   const status = typeof progress === 'object' && progress !== null ? (progress as Record<string, unknown>).status : undefined
   return typeof status === 'string' && LAB_STATUSES.has(status) && status !== 'not_received' && status !== 'unknown' ? status : null
 }
 
 /** Whether this hospital's own laboratory has a copy of the lab request, whatever it has done with it since. */
-export const labHasCopy = (record: { readonly ownProgress?: unknown }) => labCopyStatus(record) !== null
+export const labHasCopy = (record: ClinicalRecord | { readonly ownProgress?: unknown }) => labCopyStatus(record) !== null
 
 /** Whether every result of this hospital's own laboratory is ready, as the lab request was read. */
 export const labResultsReady = (record: ClinicalRecord) => labCopyStatus(record) === 'results_ready'
@@ -191,6 +197,7 @@ export function ownProgressWords(kind: OrderKind, record: { readonly status?: un
   const progress = record.ownProgress
   if (progress === undefined || progress === null) return null
   if (typeof progress !== 'object' || Array.isArray(progress)) return PROGRESS_UNAVAILABLE
+  if (kind === 'laboratory' && labIsCorrecting(record)) return LAB_CORRECTING[0]
   const value = progress as Record<string, unknown>
   const status = typeof value.status === 'string' ? value.status : ''
   if (!(kind === 'pharmacy' ? PHARMACY_STATUSES : LAB_STATUSES).has(status)) return PROGRESS_UNAVAILABLE

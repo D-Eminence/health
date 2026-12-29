@@ -3,7 +3,9 @@ import { isHidApiError } from '@hid/http'
 import { EhrBadge, EhrButton, EhrCard } from '@hid/ui/ehr'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { staffApi, type LabOrderReleasedResults, type LabResultRevision } from '../../../../staff/api'
-import { BEING_CORRECTED, LAB_CORRECTING, NOT_PRINTED, correctionOf, revisionValue, sameScientistCheck, skipsVersions } from '../../../../staff/labRevisions'
+import {
+  BEING_CORRECTED, LAB_CORRECTING, NOT_PRINTED, POSSIBLY_CRITICAL, correctionOf, criticalFirst, flagName, releasedFlag, revisionValue, sameScientistCheck, skipsVersions,
+} from '../../../../staff/labRevisions'
 import { labPaperLines, type LabPaperLine } from '../../parts/clinicalPrint'
 import { codeText, MoreDetails } from '../../parts/MoreDetails'
 import { Banner, ErrorBox } from '../../parts/Notices'
@@ -16,7 +18,7 @@ function dateText(value: string | null | undefined) {
 
 /**
  * Today's RevisionList (staff/labRevisions.tsx) in the design's list style, line for line: the value and Lab's flag
- * in its words ("· critical candidate", "· high"), entry and release in classic's dates, the reference range and
+ * in its words ("· high"; "Possibly critical" with a red mark), entry and release in classic's dates, the reference range and
  * correction reason, and the self-check (owner decision 33.3): "Checked by the same scientist who entered it", with the
  * scientist's reason where Lab sends one.
  */
@@ -32,7 +34,8 @@ function Revisions({ revisions }: { revisions: readonly LabResultRevision[] }) {
               <EhrBadge tone={revision.releaseStatus === 'released' ? 'positive' : 'caution'}>{revision.releaseStatus.replaceAll('_', ' ')}</EhrBadge>
               {revision.verificationStatus === 'entered_in_error' ? <EhrBadge tone="critical">Entered in error</EhrBadge> : null}
             </div>
-            <p className={revision.resultType === 'text' ? 'whitespace-pre-line' : undefined}>{revisionValue(revision)} · {revision.abnormalFlag.replaceAll('_', ' ')}</p>
+            <p className={revision.resultType === 'text' ? 'whitespace-pre-line' : undefined}>{revisionValue(revision)} · {revision.abnormalFlag === 'critical_candidate'
+              ? <EhrBadge tone="critical">{POSSIBLY_CRITICAL}</EhrBadge> : flagName(revision.abnormalFlag)}</p>
             <p>Entered {dateText(revision.enteredAt)} · {revision.verificationStatus.replaceAll('_', ' ')}</p>
             {revision.releasedAt ? <p>Released {dateText(revision.releasedAt)}</p> : null}
             {revision.referenceRange ? <p>Reference range: {revision.referenceRange}</p> : null}
@@ -173,7 +176,7 @@ export function ReleasedResults({ facilityId, requestId, revision, onRefresh, on
           <p>{nameOf(released)} · accepted by Lab {dateText(released.acceptedAt)}</p>
           {/* The test's code under More details, not inline (owner decision 33.4). */}
           {named && code ? <MoreDetails about={named}><span>Code: {code}</span></MoreDetails> : null}
-          {released.results.map((result, index) => (
+          {criticalFirst(released.results, releasedFlag).map((result, index) => (
             <div key={result.id} className="hid-ehr-clinical-orders-result">
               <div className="hid-ehr-clinical-orders-row">
                 <strong>Result {index + 1}</strong>

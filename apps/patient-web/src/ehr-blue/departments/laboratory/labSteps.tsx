@@ -488,7 +488,7 @@ export function ResultValue({ result }: { readonly result: LabResult }) {
   const current = result.revisions.find(revision => revision.version === result.currentVersion) ?? result.revisions.at(-1)
   if (!current) return <span className="text-ink-3">Not recorded</span>
   return <span className="flex flex-col gap-0.5">
-    <span className="text-[17px]"><Value value={revisionText(current)} unit={current.unit} flag={flagLevel(current.abnormalFlag)} lines={current.resultType === 'text'} /></span>
+    <span className="text-[17px]"><Value value={revisionText(current)} unit={current.unit} flag={flagLevel(current.abnormalFlag)} flagText={FLAG_WORDS[current.abnormalFlag]} lines={current.resultType === 'text'} /></span>
     {current.referenceRange ? <span className="text-caption text-ink-3">Reference range {current.referenceRange}</span> : null}
   </span>
 }

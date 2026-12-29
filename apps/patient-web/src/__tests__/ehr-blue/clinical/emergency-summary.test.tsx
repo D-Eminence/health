@@ -1015,13 +1015,28 @@ describe('released Lab results in the emergency summary', () => {
     expect(request.textContent).not.toContain('Haemoglobin · LOINC')
     const result = within(request).getByText('Result 1').closest('li')!
     expect(within(result).getByText('Result 1').parentElement!.textContent).toBe('Result 1Released')
-    // Main's labels: a critical candidate is the design's Critical flag; normal, unknown and the verification are not shown as raw values.
-    expect(result.textContent).toMatch(/12\.1\s*g\/dL\s*Critical/)
+    // Main's labels: a critical candidate is "Possibly critical" with the critical mark; normal, unknown and the verification are not shown as raw values.
+    expect(result.textContent).toMatch(/12\.1\s*g\/dL\s*Possibly critical/)
+    expect(within(result).getByText('Possibly critical').className).toContain('text-danger-ink')
     expect(result.textContent).toMatch(/10\.1\s*g\/dL\s*Normal range: /)
     expect(result.textContent).toMatch(/11\.1\s*g\/dL\s*Normal range: /)
     for (const raw of ['· normal', 'unknown', 'critical candidate', 'critical_candidate', 'unverified', '· verified']) {
       expect(result.textContent).not.toContain(raw)
     }
+  })
+
+  it('lists a possibly critical result first, but not one since entered in error', async () => {
+    staff.permissions = [...EVERY_READ, 'lab.result.released.read']
+    const result = (id: string, numericValue: number, abnormalFlag: string, status = 'released') => ({ id, executionId: id, status, verificationStatus: 'verified',
+      currentVersion: 1, currentReleasedVersion: 1, revisions: [{ version: 1, resultType: 'numeric', numericValue, textValue: null, unit: 'g/dL', referenceRange: null,
+        abnormalFlag, entrySource: 'manual', verificationStatus: 'verified', releaseStatus: 'released', enteredAt: '2026-10-01T09:00:00.000Z',
+        releasedAt: '2026-10-01T09:30:00.000Z', correctionReason: null }] })
+    api.labReleasedResultsForOrder.mockResolvedValue(released([result('r1', 12, 'normal'), result('r2', 3, 'critical_candidate', 'entered_in_error'), result('r3', 4, 'critical_candidate')]))
+    await renderSummary()
+    const request = entry('Lab tests', 'Haemoglobin')
+    await act(async () => { fireEvent.click(within(request).getByRole('button', { name: 'Show results' })) })
+    await within(request).findByText('Result 1')
+    expect([1, 2, 3].map(at => /(\d+)\s*g\/dL/.exec(within(request).getByText(`Result ${at}`).closest('li')!.textContent ?? '')?.[1])).toEqual(['4', '12', '3'])
   })
 
   it('says why released results could not be read', async () => {

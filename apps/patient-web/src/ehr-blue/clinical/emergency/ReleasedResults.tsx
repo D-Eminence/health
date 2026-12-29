@@ -1,11 +1,12 @@
 import { isHidApiError } from '@hid/http'
 import { RotateCcw } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Flag, LoadingRows, Value, type FlagLevel } from '../../../kasuwa/parts'
+import { Flag, LoadingRows, Value } from '../../../kasuwa/parts'
 import { Alert, Badge, Button } from '../../../kasuwa/ui'
-import { staffApi, type LabAbnormalFlag, type LabOrderReleasedResults, type LabResultRevision } from '../../../staff/api'
+import { staffApi, type LabOrderReleasedResults, type LabResultRevision } from '../../../staff/api'
 import { refusalText } from '../../../staff/fieldProblem'
-import { BEING_CORRECTED, LAB_CORRECTING, correctionOf, revisionValue, sameScientistCheck, skipsVersions } from '../../../staff/labRevisions'
+import { BEING_CORRECTED, LAB_CORRECTING, correctionOf, criticalFirst, releasedFlag, revisionValue, sameScientistCheck, skipsVersions } from '../../../staff/labRevisions'
+import { FLAG_WORDS, flagLevel } from '../../departments/laboratory/labText'
 import { formatWhen } from '../parts/format'
 import { codeText, MoreDetails } from '../parts/MoreDetails'
 
@@ -23,7 +24,6 @@ function when(value: string | null | undefined) {
   return formatWhen(value) || 'Not available'
 }
 
-const FLAGS: Partial<Record<LabAbnormalFlag, FlagLevel>> = { high: 'high', low: 'low', abnormal: 'abnormal', critical_candidate: 'critical' }
 const RELEASE: Record<LabResultRevision['releaseStatus'], string> = { released: 'Released', verified_not_released: 'Checked, not released', not_released: 'Not released' }
 
 /**
@@ -33,7 +33,7 @@ const RELEASE: Record<LabResultRevision['releaseStatus'], string> = { released: 
 function Revisions({ revisions }: { revisions: readonly LabResultRevision[] }) {
   return (
     <ul className="m-0 flex list-none flex-col gap-2 p-0">
-      {revisions.map(revision => { const same = sameScientistCheck(revision); return (
+      {revisions.map(revision => { const same = sameScientistCheck(revision); const flag = flagLevel(revision.abnormalFlag); return (
         <li key={revision.version} className="flex flex-col gap-1 rounded-lg bg-subtle px-3 py-2.5 text-[13px] text-ink-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium text-ink">Version {revision.version}</span>
@@ -41,8 +41,8 @@ function Revisions({ revisions }: { revisions: readonly LabResultRevision[] }) {
             {revision.verificationStatus === 'entered_in_error' ? <Badge size="sm" tone="danger" solid>Entered in error</Badge> : null}
           </div>
           {revision.resultType === 'numeric'
-            ? <Value value={revision.numericValue} unit={revision.unit} flag={FLAGS[revision.abnormalFlag] ?? null} />
-            : <span className="inline-flex flex-wrap items-baseline gap-1.5"><span className="font-semibold text-ink whitespace-pre-line">{revisionValue(revision)}</span>{FLAGS[revision.abnormalFlag] ? <Flag level={FLAGS[revision.abnormalFlag]!} /> : null}</span>}
+            ? <Value value={revision.numericValue} unit={revision.unit} flag={flag} flagText={FLAG_WORDS[revision.abnormalFlag]} />
+            : <span className="inline-flex flex-wrap items-baseline gap-1.5"><span className="font-semibold text-ink whitespace-pre-line">{revisionValue(revision)}</span>{flag ? <Flag level={flag} text={FLAG_WORDS[revision.abnormalFlag]} /> : null}</span>}
           {revision.referenceRange ? <span>Normal range: {revision.referenceRange}</span> : null}
           <span>Entered {when(revision.enteredAt)}{revision.releasedAt ? ` · released ${when(revision.releasedAt)}` : ''}</span>
           {revision.correctionReason ? <span>Why it changed: {revision.correctionReason}</span> : null}
@@ -102,7 +102,7 @@ export function ReleasedResults({ facilityId, requestId }: { facilityId: string;
                 <MoreDetails about={released.test.name}><span>Code: {codeText(released.test.codeSystem, released.test.code)}</span></MoreDetails>
               ) : null}
               <ul className="m-0 flex list-none flex-col gap-3 p-0">
-                {released.results.map((result, index) => (
+                {criticalFirst(released.results, releasedFlag).map((result, index) => (
                   <li key={result.id} className="flex flex-col gap-2">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium text-ink">Result {index + 1}</span>

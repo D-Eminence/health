@@ -24,6 +24,17 @@ const lab = (ownProgress: unknown, fields: Record<string, unknown> = {}) => ownP
 const pharmacy = (status: string, times: Record<string, unknown> = {}) => ({ status, receivedAt: null, dispensedAt: null, reversedAt: null, ...times })
 const laboratory = (status: string, times: Record<string, unknown> = {}) => ({ status, receivedAt: null, collectedAt: null, lastResultAt: null, ...times })
 
+describe('a result of a lab request being corrected', () => {
+  it.each(['sample_collected', 'results_ready'])('is said in place of %s', status => {
+    expect(lab({ ...laboratory(status, { collectedAt: AT_0930, lastResultAt: AT_1105 }), correctionPending: true })).toBe('The lab is correcting this result.')
+  })
+
+  it.each([false, undefined, 'true'])('is not said for %s, nor on a prescription', correctionPending => {
+    expect(lab({ ...laboratory('sample_collected', { collectedAt: AT_0930 }), correctionPending })).toBe('Sample taken 09:30')
+    expect(rx({ ...pharmacy('received', { receivedAt: AT_1040 }), correctionPending: true })).toBe('Received 10:40')
+  })
+})
+
 describe('a prescription’s own pharmacy progress (ORD-3)', () => {
   it.each([
     ['received', pharmacy('received', { receivedAt: AT_1040 }), 'Received 10:40'],

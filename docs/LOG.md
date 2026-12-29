@@ -3616,25 +3616,35 @@ and still in `HELD_BACK`, and while it is, the page shows no summary card and as
 - **The summary is asked for once, for 15 seconds at most.** Then the card says that it could not be loaded, with Try again. Not less, as the EHR
   reads its own parts first, then waits 10 seconds for a laboratory that doesn't answer and leaves out only the results. Lower it once the EHR
   waits less.
-- **It always says when it was read** ("Read at 08:34", with the day once that is over). A failed Refresh says so right under the title, with that time.
-  Where the EHR refuses it (401, 403 or 404) the chart is taken away.
-- **An order sent to another facility** says where it is in the Orders card's words. The answer has this for lab requests only so far. Where the EHR
-  couldn't read it, the row says that too.
+- **It always says when it was read** ("Read at 08:34", or "Read on 28 Dec at 08:34" once that day is over). A failed Refresh says so right under the
+  title, with that time. Where the EHR refuses it (401, 403 or 404) the chart is taken away.
+- **The words and fields are Lane D's** of 29 Dec (hid-system#258: 8179158655, 8179209732, 8179943389). The EHR doesn't send the new fields yet. **A
+  missing one means "not known", never "none"**, so each is optional in the parser (listed at the top of `patients/chartSummary.ts`), and the numbers
+  said with a list are the answer's own.
+- **A result being corrected** stands apart from the others, without its value, and its request says "The lab is correcting this result." in place of
+  "Sample taken" (also in Orders and Ordered by me). "No results released" is said only where the answer shows that none is being corrected.
 - **A result** shows its value, unit, reference range, the laboratory's own flag and why it was corrected. A long text is cut at a word and says so.
-  A flag not set and a number without a unit are said ("Flag not set", "unit not recorded"); the clinical lead has still to confirm these words.
-- **Each part shows five rows**, then "Show all (n)". Never folded away: a result that is critical, being corrected or has a flag this page doesn't
-  know, and an order with a warning (not to be used, declined, not accepted in time, not received by the laboratory).
+  It opens its request only where the answer names both the request and its visit.
+- **"Possibly critical", never "Critical", for the laboratory's `critical_candidate`**, with the red mark and first in its list: here, in the released
+  results of an order and of the emergency summary, in the laboratory's results and steps, and on the classic pages. A vital sign far outside its
+  range is still "Critical".
+- **Medicines** always show their length, the day they were written and the instructions in full. One not started, and one whose prescribed time the
+  EHR says has passed, are listed apart. Without the EHR's word only an end date before today counts as passed.
+- **An order sent to another facility** says where it is in the Orders card's words. A route that is missing (not `null`) says that it could not be
+  loaded, unless this hospital's own pharmacy or laboratory has the order. Today's EHR sends no route for medicines, so each such medicine says it.
+- **Finished lab requests** stand apart: "Results are back for 12 tests." "No open lab requests" is said only where nothing waits and the EHR says that
+  it read and checked every one, so never with today's EHR.
+- **Older records** are counted, with a link only in a build whose chart lists them (`importedRecordsEnabled`). A count of 0 and a missing section say
+  nothing. In "Visits here" the visit that holds notes made from paper is called "Imported paper records", without a day.
+- **Each part shows five rows**, then "Show all (n)". Never folded away: a result that is possibly critical, being corrected, or has no unit, no flag or
+  a flag this page doesn't know; a medicine that a pharmacy took back, couldn't give or gave to someone else; and an order with a warning.
 - **What the role can't see** is said once, in one line. Results that the laboratory refused to a role that may see them could not be loaded.
-- **"No current medicines" is said only where the answer holds them all.** With more than its 50, and none of them current, the card says that older
-  ones aren't listed.
-- **Ready for what the backend may send** (listed at the top of `patients/chartSummary.ts`; nothing shows until it does): a result the laboratory
-  is correcting, without its value; the request a result belongs to, so that its row opens it; the length of a medicine's course; where a
-  medicine was sent; the medicines still running first within its 50. A medicine that starts later, or whose course should have ended, is listed
-  apart. A length counts only with no refills.
-- **To turn it on,** wait until the EHR answers `recentResults.items[].underCorrection`. Before that a result being corrected drops out of the
-  answer, and the card can say "No results released" of a patient whose only result is in doubt.
-- **Tests:** `chart-summary.test.tsx`, and `chart-summary-wire.test.ts` through the real client and boundary. Looked at in Chromium at 1280 and
-  390 with a full, an empty, a slow and a failing answer.
+- **Names assumed until the EHR sends them:** `limits.labRequestsRead` (without it "Only the newest requests were checked", with no number) and
+  `importedRecords.paperVisits[]` as `{ signedNotes, unsignedNotes }`. Another shape there says that the part could not be loaded.
+- **To turn it on,** wait until the EHR answers these fields, `recentResults.beingCorrected` above all: today a result being corrected drops out of the
+  answer, and the card can only say that one may be missing.
+- **Tests:** `chart-summary.test.tsx`, each also with today's answer, and `chart-summary-wire.test.ts` through the real client and boundary.
+  `order-progress.test.ts`, `consult-orders.test.tsx`, `emergency-summary.test.tsx` and `LabTextLines.test.tsx` for the other pages.
 
 ## 2026-12-29: the allergies an old Health ID kept, for clinicians (hid-system#480)
 

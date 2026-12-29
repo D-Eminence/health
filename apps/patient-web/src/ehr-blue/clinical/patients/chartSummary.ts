@@ -12,16 +12,10 @@ import { lagosDay } from '@hid/ui/display'
  * all be read is not shown in part (a dropped line could be the one that matters): it is said as could not be loaded, in
  * the contract's words. The visits it carries are not read: the page reads them on their own ("Visits here").
  *
- * PROPOSED to the backend, not answered at hid-system 43832dd5. Each is read here once it is sent; without it nothing changes.
- * - `recentResults.items[].underCorrection: true`: the laboratory is correcting this released result. Sent with its `id`,
- *   `title` and `recordedAt` (when the earlier version was released) and no value. A value sent with it is dropped here.
- * - `recentResults.items[].labRequestId` and `.encounterId`: the EHR's lab request the result answers, and its visit (Lab's
- *   sourceEhrOrderId and sourceEncounterId), so that the row opens it. Today's answer carries only Lab's own result id.
- * - `medications.items[].durationValue`, `.durationUnit` ('day', 'week' or 'month') and `.refillsAllowed` (0 for none), as the
- *   prescription's own read names them: `ehr.prescriptions` stores all three, and the summary leaves them out. With refills the
- *   length is one fill's, not the course's, so it counts only where `refillsAllowed` is 0.
- * - `medications.items[].orderRoute`: as `openLabRequests.items[]` carries it, for a medicine sent to another pharmacy.
- * - `medications`: those still running first within its 50, so that finished courses never push a current medicine off it.
+ * Lane D's fields of 29 Dec 2026 (hid-system#258, 8179158655, 8179209732 and 8179943389) are not in the EHR's answer yet, so
+ * each may be missing, which means "not known" and never "none": `recentResults.beingCorrected`, a result's `labRequestId`
+ * with `encounterId`, a medicine's length, `prescribedTimePassed` and `orderRoute`, a request's `correctionPending`,
+ * `openLabRequests.finished`, `finishedKnown` and `allRead`, and `importedRecords`.
  */
 
 /**
@@ -78,6 +72,8 @@ export interface LabProgress {
   readonly receivedAt: string | null
   readonly collectedAt: string | null
   readonly lastResultAt: string | null
+  /** A released result of it is being corrected. False also where the answer doesn't say. */
+  readonly correctionPending: boolean
 }
 
 export interface Problem {
@@ -104,14 +100,19 @@ export interface Medication {
   readonly createdAt: string | null
   /** Absent on an answer without ORD-3: nothing is said then. */
   readonly ownProgress: PharmacyProgress | null
-  /** Proposed: how long the whole course is, null where the answer does not say, or says it for one fill of several. */
+  readonly instructions: string | null
+  /** How long it was prescribed for: one fill's length where `refills` allows more. Null for none recorded, or not known. */
   readonly length: CourseLength | null
-  /** Proposed: its latest route to another pharmacy, as a lab request's. */
+  readonly refills: number | null
+  /** Null where the EHR can't tell; undefined where the answer doesn't say. */
+  readonly prescribedTimePassed: boolean | null | undefined
+  readonly countedFrom: 'dispensed' | 'prescribed' | null
+  /** Its latest route to another pharmacy: null for not sent, undefined where it could not be read. */
   readonly orderRoute?: unknown
 }
 
-const UNIT_DAYS = { day: 1, week: 7, month: 30 } as const
-export interface CourseLength { readonly durationValue: number; readonly durationUnit: keyof typeof UNIT_DAYS }
+const DURATION_UNITS = ['day', 'week', 'month'] as const
+export interface CourseLength { readonly durationValue: number; readonly durationUnit: typeof DURATION_UNITS[number] }
 
 export interface LabRequest {
   readonly id: string
@@ -120,7 +121,7 @@ export interface LabRequest {
   readonly priority: string | null
   readonly status: string
   readonly ownProgress: LabProgress | null
-  /** Its latest route to another laboratory, null for none; undefined while the summary does not send it (hid-system 085797f8). */
+  /** Its latest route to another laboratory: null for not sent, undefined where it could not be read. */
   readonly orderRoute?: unknown
 }
 
@@ -143,8 +144,6 @@ export interface ReleasedResult {
   readonly id: string
   readonly title: string
   readonly recordedAt: string | null
-  /** Proposed: the laboratory is correcting it, so it has no value here. */
-  readonly underCorrection: boolean
   /** The number or text as the laboratory entered it; null for none. */
   readonly value: string | null
   /** The value is a number, which means little without its unit. */
@@ -155,14 +154,51 @@ export interface ReleasedResult {
   readonly flag: string | null
   /** Why it was corrected, '' where no reason was given; null for one that was not. */
   readonly corrected: string | null
-  /** Proposed: the lab request it answers. */
-  readonly request: { readonly id: string; readonly encounterId: string } | null
+  /** The lab request it answers; null where the answer doesn't name both it and its visit, and the row then doesn't open. */
+  readonly request: RequestRef | null
+}
+export interface RequestRef { readonly id: string; readonly encounterId: string }
+
+/** A released result that the laboratory is correcting: never its value. */
+export interface ResultBeingCorrected {
+  readonly id: string
+  readonly title: string
+  /** When its last version was released. */
+  readonly recordedAt: string | null
+  /** The laboratory marked the released version as an error. */
+  readonly releasedInError: boolean
+  readonly request: RequestRef | null
 }
 
 export interface ChartList<Item> {
   readonly items: readonly Item[]
   /** There were more than the summary's limit. */
   readonly more: boolean
+}
+
+export interface RecentResults extends ChartList<ReleasedResult> {
+  /** False: Lab had more released results than the summary reads, so the newest may not be among these. */
+  readonly complete: boolean
+  /** Null: not known, so one may be missing from `items`. */
+  readonly beingCorrected: ChartList<ResultBeingCorrected> | null
+}
+
+export interface OpenLabRequests extends ChartList<LabRequest> {
+  /** Those whose results are all back, the newest listed; null: not known. */
+  readonly finished: (ChartList<LabRequest> & { readonly count: number }) | null
+  /** Whether the laboratory could be asked about every request; null: not known. */
+  readonly finishedKnown: boolean | null
+  /** Whether every request of the patient was read; null: not known. */
+  readonly allRead: boolean | null
+}
+
+/** Records from the old Health ID system, and the notes made from the patient's paper records. */
+export interface ImportedRecords {
+  readonly count: number
+  /** There are more than `count`. */
+  readonly more: boolean
+  readonly newestAt: string | null
+  readonly paperNotes: { readonly signed: number; readonly unsigned: number }
 }
 
 /** A section as the page shows it: its content, or the sentence to show where it would be. */
@@ -174,14 +210,17 @@ export interface ChartSummary {
   /** Shown on the patient page by the Allergies card (its own read, which its changes need): only whether it was answered. */
   readonly allergies: Shown<true>
   readonly latestVitals: Shown<readonly LatestVital[]>
-  readonly openLabRequests: Shown<ChartList<LabRequest>>
-  /** `complete` false: Lab had more released results than the summary reads, so the newest may not be among these. */
-  readonly recentResults: Shown<ChartList<ReleasedResult> & { readonly complete: boolean }>
+  readonly openLabRequests: Shown<OpenLabRequests>
+  readonly recentResults: Shown<RecentResults>
+  /** Null: the answer says nothing of them. */
+  readonly importedRecords: Shown<ImportedRecords> | null
   /** The contract's sentence when the pharmacy or laboratory progress could not be read (ORD-3 `unknown` items). */
   readonly progressNotes: { readonly medications: string | null; readonly openLabRequests: string | null }
   /** The summary's own limits, where the answer gives them, so "the newest 10" says the number the EHR used. */
-  readonly limits: Readonly<Partial<Record<'problems' | 'medications' | 'openLabRequests' | 'recentResults', number>>>
+  readonly limits: Readonly<Partial<Record<typeof LIMITS[number], number>>>
 }
+/** `labRequestsRead`: how many of the newest requests were checked. */
+const LIMITS = ['problems', 'medications', 'openLabRequests', 'labRequestsRead', 'recentResults'] as const
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const id = (value: unknown): value is string => typeof value === 'string' && value.trim() !== ''
@@ -190,6 +229,8 @@ const text = (value: unknown): string | null => typeof value === 'string' && val
 /** A dose as the EHR answers it: text ("1.0000") or a number; anything else is none. */
 const amount = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value.trim() : typeof value === 'number' && Number.isFinite(value) ? String(value) : null
+const whole = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0
+const known = (value: unknown): boolean | null => typeof value === 'boolean' ? value : null
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 
 /** Unreadable: the section is said as could not be loaded. */
@@ -217,9 +258,10 @@ function pharmacyProgress(value: unknown): PharmacyProgress | null {
 
 function labProgress(value: unknown): LabProgress | null {
   if (value === undefined || value === null) return null
-  if (!record(value)) return { status: 'unknown', receivedAt: null, collectedAt: null, lastResultAt: null }
+  if (!record(value)) return { status: 'unknown', receivedAt: null, collectedAt: null, lastResultAt: null, correctionPending: false }
   const status = LAB_STATES.find(state => state === value.status) ?? 'unknown'
-  return { status, receivedAt: time(value.receivedAt), collectedAt: time(value.collectedAt), lastResultAt: time(value.lastResultAt) }
+  return { status, receivedAt: time(value.receivedAt), collectedAt: time(value.collectedAt), lastResultAt: time(value.lastResultAt),
+    correctionPending: value.correctionPending === true }
 }
 
 function problem(row: unknown): Problem {
@@ -237,27 +279,35 @@ function medication(row: unknown): Medication {
     id: row.id, encounterId: row.encounterId, medicationDisplay,
     doseQuantity: amount(row.doseQuantity), doseUnit: text(row.doseUnit), routeCode: text(row.routeCode), frequency: text(row.frequency),
     status: text(row.status) ?? '', startsOn: time(row.startsOn), endsOn: time(row.endsOn), createdAt: time(row.createdAt),
-    ownProgress: pharmacyProgress(row.ownProgress), length: courseLength(row), orderRoute: row.orderRoute,
+    ownProgress: pharmacyProgress(row.ownProgress), instructions: text(row.instructions), length: courseLength(row),
+    refills: whole(row.refillsAllowed) ? row.refillsAllowed : null,
+    prescribedTimePassed: row.prescribedTimePassed === null ? null : known(row.prescribedTimePassed) ?? undefined,
+    countedFrom: row.countedFrom === 'dispensed' || row.countedFrom === 'prescribed' ? row.countedFrom : null, orderRoute: row.orderRoute,
   }
 }
 
-function courseLength({ durationValue, durationUnit, refillsAllowed }: Record<string, unknown>): CourseLength | null {
-  const unit = (Object.keys(UNIT_DAYS) as (keyof typeof UNIT_DAYS)[]).find(known => known === durationUnit)
-  return unit && refillsAllowed === 0 && finite(durationValue) && Number.isInteger(durationValue) && durationValue > 0 ? { durationValue, durationUnit: unit } : null
+function courseLength({ durationValue, durationUnit }: Record<string, unknown>): CourseLength | null {
+  const unit = DURATION_UNITS.find(each => each === durationUnit)
+  return unit && whole(durationValue) && durationValue > 0 ? { durationValue, durationUnit: unit } : null
 }
 
 /**
- * Where a medicine's course stands on a Lagos day (YYYY-MM-DD): one that starts later is not taken yet, and one whose last
- * day or stated length has passed should have ended. One with neither an end nor a length is current until someone ends it.
+ * Where a medicine stands on a Lagos day (YYYY-MM-DD): not started, its prescribed time passed, or current. Whether that time
+ * has passed is the EHR's to say; where its answer doesn't, only an end date before today does.
  */
-export function courseState({ startsOn, endsOn, createdAt, length }: Pick<Medication, 'startsOn' | 'endsOn' | 'createdAt' | 'length'>, today = lagosDay()): 'current' | 'later' | 'ended' {
+export function courseState({ startsOn, endsOn, prescribedTimePassed }: Pick<Medication, 'startsOn' | 'endsOn' | 'prescribedTimePassed'>,
+  today = lagosDay()): 'current' | 'later' | 'passed' {
   if (startsOn && lagosDay(startsOn) > today) return 'later'
-  if (endsOn && lagosDay(endsOn) < today) return 'ended'
-  const from = startsOn ?? createdAt
-  if (!length || !from) return 'current'
-  // The day after its last: seven days from 1 March are over on 8 March.
-  const over = Date.parse(lagosDay(from)) + length.durationValue * UNIT_DAYS[length.durationUnit] * 86_400_000
-  return Date.parse(today) >= over ? 'ended' : 'current'
+  const passed = prescribedTimePassed === undefined ? endsOn !== null && lagosDay(endsOn) < today : prescribedTimePassed
+  return passed ? 'passed' : 'current'
+}
+
+const NO_END_DAYS = 30
+
+/** Whether a medicine has neither an end date nor a known length, and was written more than 30 days ago. */
+export function noEndRecorded({ endsOn, length, createdAt }: Pick<Medication, 'endsOn' | 'length' | 'createdAt'>, today = lagosDay()): boolean {
+  return endsOn === null && length === null && createdAt !== null
+    && Date.parse(today) - Date.parse(lagosDay(createdAt)) > NO_END_DAYS * 86_400_000
 }
 
 function labRequest(row: unknown): LabRequest {
@@ -267,16 +317,20 @@ function labRequest(row: unknown): LabRequest {
     orderRoute: row.orderRoute }
 }
 
+const released = (row: Record<string, unknown>) => ({ id: id(row.id) ? row.id : unreadable(), title: text(row.title) ?? unreadable(), recordedAt: time(row.recordedAt),
+  request: id(row.labRequestId) && id(row.encounterId) ? { id: row.labRequestId, encounterId: row.encounterId } : null })
+
+function beingCorrected(row: unknown): ResultBeingCorrected {
+  return record(row) ? { ...released(row), releasedInError: row.releasedInError === true } : unreadable()
+}
+
 function result(row: unknown): ReleasedResult {
-  if (!record(row) || !id(row.id)) return unreadable()
-  const base = { id: row.id, title: text(row.title) ?? unreadable(), recordedAt: time(row.recordedAt),
-    request: id(row.labRequestId) && id(row.encounterId) ? { id: row.labRequestId, encounterId: row.encounterId } : null }
-  if (row.underCorrection === true) return { ...base, underCorrection: true, value: null, numeric: false, unit: null, referenceRange: null, flag: null, corrected: null }
+  if (!record(row)) return unreadable()
   if (!record(row.fields)) return unreadable()
   const { numericValue, textValue, unit, referenceRange, recordedFlag, revisionKind, correctionReason } = row.fields
   const kind = text(revisionKind)
   const number = amount(numericValue)
-  return { ...base, underCorrection: false, value: number ?? text(textValue), numeric: number !== null, unit: text(unit), referenceRange: text(referenceRange),
+  return { ...released(row), value: number ?? text(textValue), numeric: number !== null, unit: text(unit), referenceRange: text(referenceRange),
     flag: text(recordedFlag), corrected: kind && kind !== 'original' ? text(correctionReason) ?? '' : null }
 }
 
@@ -324,9 +378,25 @@ function allergies(value: unknown): true {
   return record(value) && Array.isArray(value.recorded) && record(value.patientReported) ? true : unreadable()
 }
 
-function recentResults(value: unknown): ChartList<ReleasedResult> & { complete: boolean } {
+function recentResults(value: unknown): RecentResults {
   const page = list(value, result)
-  return { ...page, complete: record(value) && value.complete === false ? false : true }
+  const { complete, beingCorrected: correcting } = value as Record<string, unknown>
+  return { ...page, complete: complete !== false, beingCorrected: correcting === undefined || correcting === null ? null : list(correcting, beingCorrected) }
+}
+
+function openLabRequests(value: unknown): OpenLabRequests {
+  const page = list(value, labRequest)
+  const { finished, finishedKnown, allRead } = value as Record<string, unknown>
+  return { ...page, finishedKnown: known(finishedKnown), allRead: known(allRead),
+    finished: record(finished) ? { ...list(finished, labRequest), count: whole(finished.count) ? finished.count : unreadable() } : null }
+}
+
+function importedRecords(value: unknown): ImportedRecords {
+  if (!record(value) || !whole(value.count) || typeof value.more !== 'boolean') return unreadable()
+  const visits = value.paperVisits ?? []
+  if (!Array.isArray(visits)) return unreadable()
+  const notes = (key: string) => visits.reduce<number>((sum, visit: unknown) => sum + (record(visit) && whole(visit[key]) ? visit[key] : unreadable()), 0)
+  return { count: value.count, more: value.more, newestAt: time(value.newestAt), paperNotes: { signed: notes('signedNotes'), unsigned: notes('unsignedNotes') } }
 }
 
 const READERS = {
@@ -334,8 +404,9 @@ const READERS = {
   medications: (value: unknown) => list(value, medication),
   allergies,
   latestVitals,
-  openLabRequests: (value: unknown) => list(value, labRequest),
+  openLabRequests,
   recentResults,
+  importedRecords,
 } as const
 type Read = typeof READERS
 
@@ -374,9 +445,9 @@ export function parseChartSummary(answer: unknown, patientId: string): ChartSumm
 
   const limits: Record<string, number> = {}
   if (record(answer.limits)) {
-    for (const key of ['problems', 'medications', 'openLabRequests', 'recentResults']) {
+    for (const key of LIMITS) {
       const value = answer.limits[key]
-      if (typeof value === 'number' && Number.isInteger(value) && value > 0) limits[key] = value
+      if (whole(value) && value > 0) limits[key] = value
     }
   }
 
@@ -387,6 +458,7 @@ export function parseChartSummary(answer: unknown, patientId: string): ChartSumm
     latestVitals: section('latestVitals'),
     openLabRequests: section('openLabRequests'),
     recentResults: section('recentResults'),
+    importedRecords: Object.hasOwn(sections, 'importedRecords') || entry('importedRecords') ? section('importedRecords') : null,
     progressNotes: {
       medications: entry('medications.ownProgress') ? PHARMACY_PROGRESS_UNAVAILABLE : null,
       openLabRequests: entry('openLabRequests.ownProgress') ? LAB_PROGRESS_UNAVAILABLE : null,

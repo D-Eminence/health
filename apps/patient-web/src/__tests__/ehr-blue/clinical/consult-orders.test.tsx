@@ -4778,12 +4778,20 @@ describe('Live, View released results: a released result as classic’s Revision
     expect(text).toContain('Entered 11 Nov 2026, 13:31 · verified')
   })
 
-  it.each([['abnormal', 'abnormal'], ['high', 'high'], ['low', 'low'], ['critical_candidate', 'critical candidate'], ['normal', 'normal'], ['unknown', 'unknown']])(
+  it.each([['abnormal', 'abnormal'], ['high', 'high'], ['low', 'low'], ['normal', 'normal'], ['unknown', 'unknown']])(
     'writes the %s flag after the value in Lab’s words, as classic’s line (labRevisions.tsx:47)', async (flag, words) => {
       await view(released(revision(flag)))
       const value = screen.getByText(`Plasmodium falciparum seen (++) · ${words}`)
       expect(value.querySelector('svg')).toBeNull()
     })
+
+  it('says Possibly critical with a red mark, and lists it first', async () => {
+    await view(released(revision('normal', { textValue: 'Film clear' }), revision('critical_candidate')))
+    expect(screen.getByText('Possibly critical').dataset.tone).toBe('critical')
+    const first = screen.getByText('Result 1').closest('.hid-ehr-clinical-orders-result')!
+    expect(first.textContent).toContain('Plasmodium falciparum seen (++) · Possibly critical')
+    expect(document.body.textContent).not.toMatch(/critical.candidate/)
+  })
 
   it('says a revision was checked by the same scientist who entered it, with their reason where Lab sends one (owner decision 33.3)', async () => {
     await view(released(

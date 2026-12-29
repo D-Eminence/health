@@ -364,6 +364,9 @@ function PatientRecord({ chart, onClosed }: { chart: Chart; onClosed: () => void
 
 type HistoryState = { readonly items: readonly Encounter[]; readonly nextCursor: string | null } | { readonly error: string } | null
 
+/** In place of a visit's day: the EHR keeps the notes made from the patient's paper records as a visit, whose day is not one the patient came. */
+export const IMPORTED_PAPER_RECORDS = 'Imported paper records'
+
 /** A row's second line: the kind of visit and, when one was written, the complaint, as today's chart list shows them. */
 function visitSubtitle(item: Pick<Encounter, 'encounterType' | 'chiefComplaint'>): string {
   const complaint = item.chiefComplaint?.trim()
@@ -485,8 +488,8 @@ function EncounterHistory({ chart, canStart }: { chart: Chart; canStart: boolean
       : state.items.length === 0 ? <p className="m-0 px-5 py-5 text-[13px] text-ink-3">No visits at this facility yet.{canStart ? ' Start a consultation to begin one.' : ''}</p>
       : <>
         <ul ref={list} className="m-0 list-none divide-y divide-line p-0">{state.items.map(item => <li key={item.id}>
-          <ListRow onClick={() => navigate(href.to('consult', item.id), { state: fromPatient(href('open')) })} leading={<IconChip size="sm" icon={Stethoscope} />} title={consultationLabel(item)}
-            subtitle={visitSubtitle(item)}
+          <ListRow onClick={() => navigate(href.to('consult', item.id), { state: fromPatient(href('open')) })} leading={<IconChip size="sm" icon={Stethoscope} />} title={item.importedPaperRecords ? IMPORTED_PAPER_RECORDS : consultationLabel(item)}
+            subtitle={item.importedPaperRecords ? undefined : visitSubtitle(item)}
             trailing={<Badge size="sm" tone={item.status === 'in_progress' || item.status === 'open' ? 'brand' : 'neutral'}>{sexText(item.status)}</Badge>} />
         </li>)}</ul>
         {problem ? <div className="border-t border-line px-5 py-3"><Alert intent="error" title={problem.title}>{problem.text}</Alert></div> : null}

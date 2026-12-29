@@ -160,6 +160,19 @@ describe('the lab result paper from the consultation', () => {
   })
 })
 
+describe('a possibly critical value', () => {
+  const critical = numericRevision({ abnormalFlag: 'critical_candidate' })
+
+  it.each([
+    ['the laboratory’s steps', <ResultValue key="steps" result={result([critical])} />, /text-danger-ink/],
+    ['the classic pages', <RevisionList key="classic" revisions={[critical]} />, /text-critical/],
+  ])('has the red mark in %s, and never "Critical" alone', (_where, page, mark) => {
+    const { container } = render(page)
+    expect(`${screen.getByText('Possibly critical').className} ${screen.getByText('Possibly critical').outerHTML}`).toMatch(mark)
+    expect(container.textContent).not.toMatch(/Critical|critical.candidate/)
+  })
+})
+
 describe('the classic staff pages', () => {
   const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../../../staff/style.css'), 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
