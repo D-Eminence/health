@@ -8,7 +8,7 @@ import { staffApi, type RegistrationCapabilities, type RegistrationCase, type Re
 import { CloseRegistration } from '../../../staff/CloseRegistration'
 import { useFocusById } from '../../../staff/focus'
 import {
-  afterRefusedDecision, canBeLinked, isNinTaken, matchesHidden, ninTakenText, NO_LONGER_ACTIVE, registeredAs, REGISTRATION_ALREADY_DECIDED,
+  afterRefusedDecision, canBeLinked, CLOSE_UNKNOWN, isNinTaken, matchesHidden, ninTakenText, NO_LONGER_ACTIVE, NOBODY_TO_LINK, registeredAs, REGISTRATION_ALREADY_DECIDED,
   REGISTRATION_COMPLETED, REGISTRATION_GENDERS, REGISTRATION_UNDECIDED, registrationErrorText, useCommandKey, waitingText,
 } from '../../../staff/registrationFlow'
 import { useDeptAccess } from '../parts/access'
@@ -131,9 +131,10 @@ interface Person { readonly name: string; readonly born: string }
 /**
  * How it `differs` from what staff chose, or from the person registered: the approver is asked first then. '' where it doesn't.
  * `owner`: whose Health ID it is, where that isn't the person who was registered; null where it is another than staff chose and
- * nobody can see whose. `hidden`: linked to one that already existed, and nobody can see here whose.
+ * nobody can see whose. `hidden`: linked to one that already existed, and nobody can see here whose. `byNobody`: no approver
+ * decided it, so there is none to ask: the NIN check found them, after their registration was closed.
  */
-interface Differs { readonly differs: string; readonly owner?: Person | null; readonly hidden?: boolean }
+interface Differs { readonly differs: string; readonly owner?: Person | null; readonly hidden?: boolean; readonly byNobody?: boolean }
 /** A Health ID that staff didn't choose here just now: what is `said` over it, and `why` nothing is added yet. */
 interface Found extends Differs { readonly said: string; readonly why: string; /** An earlier registration of theirs couldn't be read. */ readonly unsure?: boolean }
 /** Whose Health ID it is: the person registered, or the one a colleague linked them to instead; null where nobody can see whose. */
@@ -185,7 +186,7 @@ const alike = (one: Person, other: Person) => one.born === other.born && sameNam
 /** Whether both were typed here, with one NIN. Of one that wasn't typed here a name and a date of birth are all there is, and two people can share both. */
 const sameNin = (one: Who, other: Who) => one.person !== '' && other.person !== '' && samePerson(one, other)
 /** What this form knows of a registration: the possible matches it showed, as a decided one doesn't list them, and whom staff here chose (null: someone new). */
-interface Seen { readonly who: Who; readonly matches: NonNullable<RegistrationCase['candidates']>; readonly chosen?: { readonly patientId: string | null }; readonly noNin: boolean }
+interface Seen { readonly who: Who; readonly matches: NonNullable<RegistrationCase['candidates']>; readonly chosen?: { readonly patientId: string | null }; readonly noNin: boolean; /** Closed or turned down. */ readonly over?: boolean }
 /** Who the form is about, as typed: '' for a name or a NIN that isn't whole yet. `latest`: the whole NIN that was on it last. */
 function identityOf({ firstName, lastName, dateOfBirth, nin }: Draft) {
   const typed = nin.replace(/\s/g, ''), whole = /^\d{11}$/.test(typed) ? typed : ''
@@ -305,7 +306,8 @@ function emailHint(typed: string) {
 const named = (who: Who, { fullName, dateOfBirth }: RegistrationCase): Who =>
   who.person ? who : { ...who, name: fullName ?? who.name, born: dateOfBirth ?? who.born }
 
-const ASK_FIRST = 'Ask the approver who decided it first'
+/** What to do first where it `differs`. */
+const askFirstOf = ({ byNobody }: Differs) => (byNobody ? 'Check with them that it is theirs' : 'Ask the approver who decided it first')
 const NOT_SHOWN = 'We can’t show here whose it is.'
 /** What was decided, where that isn't what staff chose here (`chosen`: the match, or null for someone new). */
 function differsFrom(shown: Seen['matches'], chosen: string | null, now: RegistrationCase): Differs {
@@ -355,12 +357,12 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
   const [phase, setPhase] = useState<Phase>({ kind: 'form' })
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
-  /** What went wrong is that one wasn't closed. */
-  const [closing, setClosing] = useState(false)
+  /** What went wrong is a Close: the title it is said under. */
+  const [closing, setClosing] = useState('')
   /** The registrations whose NIN a patient has already, as a refused decision said: Close is all that is left for them. */
   const [ninTaken, setNinTaken] = useState<ReadonlySet<string>>(new Set())
-  /** Whose registration was closed here just now. */
-  const [closedFor, setClosedFor] = useState('')
+  /** Whose registration was closed here just now, and whether a patient had their NIN already (`taken`). */
+  const [closedFor, setClosedFor] = useState<{ readonly them: string; readonly taken: boolean } | null>(null)
   /** What a Create without an answer may have started, or was refused for, offered beside what went wrong. */
   const [offer, setOffer] = useState<Offer | null>(null)
   /** The registrations started here, the one started last at the end, with those of this member's own that were found again. */
@@ -373,6 +375,11 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     const before = seen.current.get(caseId)
     seen.current.delete(caseId)
     seen.current.set(caseId, { who, matches: [...candidates ?? [], ...before?.matches ?? []], chosen: chosen ?? before?.chosen, noNin: identityEvidence === 'none' })
+  }
+  /** It was closed or turned down: whatever staff chose for it came to nothing, and nobody decided whose Health ID they have. */
+  function nothingCame(caseId: string) {
+    const before = seen.current.get(caseId)
+    if (before) seen.current.set(caseId, { ...before, chosen: undefined, over: true })
   }
   /**
    * Everyone this form has had to do with, whatever came of it: by what was typed of them, or by the Registration ID opened.
@@ -519,7 +526,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     const several = [...people.current].filter(one => !CASE_ID.test(one)).length > 1
     const asked = found?.why ?? (back || (several ? 'More than one set of details was used here' : people.current.size > 1 ? 'Another registration was also opened here' : before ? `A Health ID was started on this ${work} before` : other))
     setPhase({ kind: 'made', made, born: owner.born, caseId, who: theirs, started: back && at ? startedOn(at, true) : '',
-      why: [`${asked}, so nothing has been added yet.`, other && other !== asked ? `${other}.` : '', found?.differs, found?.differs ? `${ASK_FIRST}.` : ''].filter(Boolean).join(' ') })
+      why: [`${asked}, so nothing has been added yet.`, other && other !== asked ? `${other}.` : '', found?.differs, found?.differs ? `${askFirstOf(found)}.` : ''].filter(Boolean).join(' ') })
     focus(`${idBase}-new-whose`)
   }
 
@@ -557,16 +564,18 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
       if (status === 'approved_new_identity') return { differs: '' }
       if (match) {
         const owner = { name: match.fullName, born: match.dateOfBirth ?? '' }
-        return owner.born === who.born && sameName(owner.name, who.name) ? { differs: '' } : { differs: linked, owner }
+        if (owner.born === who.born && sameName(owner.name, who.name)) return { differs: '' }
+        return byNin && own.some(([, one]) => one.over)
+          ? { differs: `Their NIN is already on this Health ID, for ${whose(owner.name, owner.born)}.`, owner, byNobody: true } : { differs: linked, owner }
       }
       if (status === 'linked_existing') return { differs: `${linked} ${NOT_SHOWN}`, hidden: true }
       // Theirs by the NIN, unless staff chose somebody for them, or it was said here before that it is another's.
       const doubtful = now.unsure || chosen?.patientId || Object.values(otherwise).some(one => one.patientId === patient?.patientId)
       return doubtful ? { differs: NOT_SHOWN, hidden: true } : { differs: '' }
     }
-    const { differs, owner, hidden } = (byNin && Object.values(otherwise).find(one => one.patientId === patient?.patientId && samePerson(one.who, who))) || compared()
-    setOtherwise(({ [caseId]: _before, ...others }) => (differs ? { ...others, [caseId]: { differs, owner, hidden, who, patientId: patient?.patientId } } : others))
-    if (differs) return { ...now, differs, owner, hidden }
+    const { differs, owner, hidden, byNobody } = (byNin && Object.values(otherwise).find(one => one.patientId === patient?.patientId && samePerson(one.who, who))) || compared()
+    setOtherwise(({ [caseId]: _before, ...others }) => (differs ? { ...others, [caseId]: { differs, owner, hidden, byNobody, who, patientId: patient?.patientId } } : others))
+    if (differs) return { ...now, differs, owner, hidden, byNobody }
     return status === 'approved_new_identity' ? { ...now, said: `${now.said} A new Health ID was made for them.` }
       : status === 'linked_existing' ? { ...now, said: `${now.said} ${linked}` } : now
   }
@@ -578,9 +587,10 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     let unsure = false
     for (const [at, one] of [...seen.current].reverse()) {
       // One made without a NIN is not what the NIN finds them by, and their Health ID can't be sent from it.
-      if (at === caseId || one.noNin || !samePerson(one.who, who)) continue
+      if (at === caseId || one.noNin || one.over || !samePerson(one.who, who)) continue
       try {
         const earlier = await answerOf(staffApi.registrationCase(facilityId, at))
+        if (earlier.status === 'cancelled') nothingCame(at)
         if ((earlier.status === 'linked_existing' || earlier.status === 'approved_new_identity') && earlier.patient?.patientId === patient?.patientId) return earlier
       } catch { unsure = true }
     }
@@ -730,33 +740,34 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     }
     else if (status !== 'pending_new_identity_approval') {
       // Turned down or closed: nothing is left to do on it here.
-      keep(item, 'closed')
+      keep(item, 'closed'); nothingCame(item.registration.caseId)
       if (status === 'cancelled') resolveKey.clear() // The same Create is a new registration, and not this one answered again.
       if (phase.kind !== 'find') { setPhase({ kind: 'form' }); focus(start, true) }
-      setProblem(status === 'cancelled' ? `This registration was closed, and no Health ID was made. ${againHere}`
+      setProblem(status === 'cancelled' ? `This registration was closed, and no Health ID was made. ${againHere(ninTaken.has(item.registration.caseId))}`
         : 'Health ID can’t make one for them. Send them to the registration desk.')
     } else { see(item); keep(item, 'open'); ask({ ...item, found: null, maybe: false }) }
   }
 
-  /** Whether one that was closed can be started again here now: the NIN check starts it. */
-  const againHere = `They can be registered again here${caps.nin.enabled ? '' : ' once NIN checks are back on'}.`
+  /** What is left after one was closed: the NIN check starts them again, or finds the patient who has their NIN (`taken`). */
+  const againHere = (taken: boolean) => `${taken ? 'Check their NIN again here to find them' : 'They can be registered again here'}${caps.nin.enabled ? '' : ' once NIN checks are back on'}.`
   /** Closed here (hid-system #472): it leaves the form as it was, for a new registration. */
   function closed(item: Case) {
-    keep(item, 'closed')
+    const { caseId } = item.registration
+    keep(item, 'closed'); nothingCame(caseId)
     resolveKey.clear()
     setProblem(''); setField(null); setPhase({ kind: 'form' })
-    setClosedFor(whose(item.who.name, item.who.born) || 'them')
+    setClosedFor({ them: whose(item.who.name, item.who.born) || 'them', taken: ninTaken.has(caseId) })
     focus(`${idBase}-new-closed`)
   }
   /** Not closed: what it says now is shown, and why. */
   async function notClosed(item: Case, text: string, found: RegistrationCase | null) {
-    if (!found) { setProblem(text); setClosing(true); return }
+    if (!found) { setProblem(text); setClosing(text === CLOSE_UNKNOWN ? 'It may be closed' : 'Not closed'); return }
     await follow({ ...item, registration: found, who: named(item.who, found) })
-    if (REGISTRATION_UNDECIDED.has(found.status)) { setProblem(text); setClosing(true) }
+    if (REGISTRATION_UNDECIDED.has(found.status)) { setProblem(text); setClosing('Not closed') }
   }
-  const closeIt = (item: Case) => <CloseRegistration key={item.registration.caseId} facilityId={facilityId} registration={item.registration} whose={whose(item.who.name, item.who.born)}
+  const closeIt = (item: Case) => <CloseRegistration key={item.registration.caseId} facilityId={facilityId} registration={item.registration} whose={whose(item.who.name, item.who.born)} ninTaken={ninTaken.has(item.registration.caseId)}
     onClosed={registration => closed({ ...item, registration })} onRefused={(text, found) => void run(() => notClosed(item, text, found), 'We couldn’t check. Try again.')}
-    button={ask => <Button aria-disabled={busy || undefined} onClick={() => { if (!busy) { setProblem(''); setClosing(false); ask() } }}>Close registration</Button>} />
+    button={ask => <Button aria-disabled={busy || undefined} onClick={() => { if (!busy) { setProblem(''); setClosing(''); ask() } }}>Close registration</Button>} />
 
   /**
    * The one way back to a registration: one left waiting, one opened by its Registration ID, and "Check again". It is read again,
@@ -782,7 +793,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
   /** `offered`: pressed in what went wrong, which then stays until there is an answer, as the focus is in it. */
   async function run(work: () => Promise<void>, fallback: string, statuses?: Readonly<Partial<Record<number, string>>>, offered = false) {
     if (busy) return
-    setBusy(true); setClosing(false); setClosedFor('')
+    setBusy(true); setClosing(''); setClosedFor(null)
     if (!offered) { setProblem(''); setOffer(null) }
     try { await work() } catch (caught) { setProblem(registrationErrorText(caught, fallback, { 409: NOT_DONE, 412: NOT_DONE, ...statuses })) } finally { setBusy(false) }
   }
@@ -886,7 +897,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
       <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{whose(phase.who.name, phase.who.born)}</p>
       {startedLine(phase)}
       <Refusal title="Not done">{ninTakenText(phase.registration)}</Refusal>
-      {problem ? <Refusal title={closing ? 'Not closed' : 'Not done'}>{problem}</Refusal> : null}
+      {problem ? <Refusal title={closing || 'Not done'}>{problem}</Refusal> : null}
       <FormActions sticky={false}>
         <Button onClick={toForm}>Back</Button>
         {closeIt(phase)}
@@ -907,7 +918,8 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
       <h4 id={`${idBase}-new-match`} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">They may already have a Health ID</h4>
       {them ? <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{them}</p> : null}
       {startedLine(phase)}
-      {linkable.length ? <p className="m-0 text-[15px] text-ink-2">Ask them their date of birth and where they registered. Pick them if they’re here.</p> : null}
+      {linkable.length ? <p className="m-0 text-[15px] text-ink-2">Ask them their date of birth and where they registered. Pick them if they’re here.</p>
+        : candidates.length ? <p className="m-0 text-[15px] text-ink-2">{NOBODY_TO_LINK}</p> : null}
       {linkable.length || canBeNew ? <Field label={LINK_REASON_LABEL} htmlFor={`${idBase}-new-why`} error={errorAt('why')} errorId={`${idBase}-new-why-error`}
         hint="What you asked or checked before you decided. 8 to 500 characters." hintId={`${idBase}-new-why-hint`}>
         <Textarea id={`${idBase}-new-why`} value={whyFor(phase)} rows={2} maxLength={500} readOnly={busy} aria-invalid={errorAt('why') ? true : undefined}
@@ -935,7 +947,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
         <RegistrationId caseId={registration.caseId} of={them} /></div> : null}
       {mine === false && candidates.length ? <Alert intent="info" title="None of these is them?">
         Check each possible match first. A new Health ID can’t be undone.</Alert> : null}
-      {problem ? <Refusal title={closing ? 'Not closed' : 'Not done'}>{problem}</Refusal> : null}
+      {problem ? <Refusal title={closing || 'Not done'}>{problem}</Refusal> : null}
       <FormActions sticky={false}>
         <Button onClick={toForm}>Back</Button>
         {closeIt(phase)}
@@ -970,7 +982,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
       <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{forWhom(phase)}</p>
       {startedLine(phase)}
       {found ? <p className="m-0 text-[15px] text-ink-2">{found.said}</p> : null}
-      {found?.differs ? <p className="m-0 text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{found.differs} {ASK_FIRST}, before you send it or use it.</p> : null}
+      {found?.differs ? <p className="m-0 text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{found.differs} {askFirstOf(found)}, before you send it or use it.</p> : null}
       <p className="m-0 text-[15px] text-ink-2">{!sends ? ENROLL_WITHOUT_NIN : !hid ? 'Type their email. Sending also creates their Health ID.'
         : askFirst ? `If they confirm it, ${who.email ? 'check the' : 'type their'} email, then send it.`
         : `${who.email ? 'Check their email, then send it to them.' : 'Type their email to send it to them.'}${!who.person && phase.back === BACK.opened ? ' If someone else started this registration, they can send it instead.' : ''}`}</p>
@@ -979,7 +991,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
         <Input id={`${idBase}-new-finish-email`} type="email" inputMode="email" value={typed} maxLength={254} autoComplete="off" className="h-11" readOnly={busy} aria-invalid={errorAt('email') ? true : undefined}
           aria-describedby={`${idBase}-new-finish-email-${errorAt('email') ? 'error' : 'hint'}`} onChange={event => typeEmail(event.target.value, phase)} />
       </Field> : null}
-      {problem ? <Refusal title={closing ? 'Not closed' : 'Health ID not sent'}>{problem}</Refusal> : null}
+      {problem ? <Refusal title={closing || 'Health ID not sent'}>{problem}</Refusal> : null}
       <FormActions sticky={false}>
         <Button onClick={toForm}>Back</Button>
         {closeIt(phase)}
@@ -1052,7 +1064,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
     {offerSays ? <span className="mt-1 block">{offerSays}</span> : null}</Refusal> : null
   const openOne = <Button id={`${idBase}-new-open`} size="lg" aria-disabled={busy || undefined} onClick={() => { if (busy) return; setProblem(''); setField(null); setPhase({ kind: 'find' }); focus(`${idBase}-new-case`) }}>Open a registration</Button>
   const closedHere = closedFor ? <div id={`${idBase}-new-closed`} tabIndex={-1} className="outline-none">
-    <Alert intent="info" title="Registration closed"><span className="[overflow-wrap:anywhere]">No Health ID was made for {closedFor}.</span> {againHere}</Alert></div> : null
+    <Alert intent="info" title="Registration closed"><span className="[overflow-wrap:anywhere]">No Health ID was made for {closedFor.them}.</span> {againHere(closedFor.taken)}</Alert></div> : null
   // Deciding needs no NIN check, only starting does.
   if (!caps.nin.enabled) return <div className="flex flex-col gap-4">
     {closedHere}

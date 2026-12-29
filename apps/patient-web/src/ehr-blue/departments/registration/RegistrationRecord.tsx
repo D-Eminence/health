@@ -254,7 +254,7 @@ export function RegistrationRecord({ visit, canApprove, busy, caseLoading, messa
                 its line when no action is open to this permission and record state, then Next steps. */}
             {offered.link ? toggle('link', LINK) : null}
             {offered.approve ? toggle('approve', approveLabel) : null}
-            {closes ? <CloseRegistration key={registration.caseId} facilityId={facilityId} registration={registration} whose={visit.name} onClosed={onClosed} onRefused={onNotClosed}
+            {closes ? <CloseRegistration key={registration.caseId} facilityId={facilityId} registration={registration} whose={visit.name} ninTaken={ninTaken} onClosed={onClosed} onRefused={onNotClosed}
               button={ask => (
                 <EhrButton variant="secondary" className="hid-ehr-dept-registration-unavailable" aria-disabled={unavailable || undefined}
                   onClick={() => { if (!unavailable) ask() }}>{CLOSE}</EhrButton>

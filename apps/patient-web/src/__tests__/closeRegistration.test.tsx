@@ -5,7 +5,6 @@ import { HidApiError } from '@hid/http'
 import { renderDept } from './ehr-blue/departments/harness'
 import { formsUsedOn, NewHealthIdForm } from '../ehr-blue/departments/pharmacy/newHealthId'
 import { PatientRegistration } from '../ehr-blue/departments/registration/Registration'
-import { identityCloses } from '../staff/registrationFlow'
 import { Registration } from '../staff/routes/Registration'
 
 /*
@@ -14,16 +13,17 @@ import { Registration } from '../staff/routes/Registration'
  * must be right with that one too (OLD). Every person, case and facility here is fictional.
  */
 
-const session = vi.hoisted(() => ({ permissions: [] as string[] }))
+const session = vi.hoisted(() => ({ permissions: [] as string[], facilityId: 'facility-demo' }))
 vi.mock('../staff/App', async () => {
   const { fakeFacility, staffContext } = await import('./ehr-blue/departments/harness')
-  return { useStaff: () => staffContext(fakeFacility(session.permissions, { name: 'Demo Hospital' })) }
+  return { useStaff: () => staffContext(fakeFacility(session.permissions, { id: session.facilityId, name: 'Demo Hospital' })) }
 })
 const api = vi.hoisted(() => ({
   registrationCapabilities: vi.fn(), listRegistrationCases: vi.fn(), registrationCase: vi.fn(), resolveNin: vi.fn(),
   approveNewRegistration: vi.fn(), linkExistingRegistration: vi.fn(), closeRegistration: vi.fn(), enrollRegistration: vi.fn(),
 }))
-vi.mock('../staff/api', () => ({ staffApi: api }))
+// Each reading of a registration is an answer of its own.
+vi.mock('../staff/api', () => ({ staffApi: { ...api, registrationCase: async (...asked: unknown[]) => ({ ...await api.registrationCase(...asked) }) } }))
 
 const WRITE = 'identity.registration.write', APPROVE = 'identity.registration.approve'
 const CASE = 'c0000000-0000-4000-8000-000000000001'
@@ -42,12 +42,13 @@ const CLOSED = { caseId: CASE, status: 'cancelled', version: 2, candidateCount: 
 const refusal = (status: number, code: string, detail = 'Identity’s own text') => new HidApiError(status, 'Identity’s own text', { code, detail })
 const REASON = 'Their slip was typed for the wrong person.'
 const WHY = 'Checked with the person at the desk'
+const TAKEN = 'A patient already has this NIN, so nobody can be linked and no Health ID can be made here.'
 
 beforeEach(() => {
   vi.resetAllMocks()
   formsUsedOn.clear()
-  identityCloses.now = true
   session.permissions = [WRITE, APPROVE]
+  session.facilityId = 'facility-demo'
   api.registrationCapabilities.mockResolvedValue({ nin: { enabled: true, state: 'test-only' }, newPatientRegistrationRequiresNin: true })
   api.listRegistrationCases.mockImplementation(async (_facility: string, { view }: { view: string }) => ({ view, nextCursor: null,
     cases: view === 'mine' ? [] : [{ ...PENDING, ...WHO, createdAt: '2026-12-01T09:00:00Z', updatedAt: '2026-12-01T09:00:00Z', createdByMe: false }] }))
@@ -83,6 +84,35 @@ async function press(reason = REASON) {
   if (!screen.queryByRole('dialog')) fireEvent.click(await screen.findByRole('button', { name: 'Close registration' }))
   fireEvent.change(within(sheet()).getByRole('textbox'), { target: { value: reason } })
   await act(async () => { fireEvent.click(within(sheet()).getByRole('button', { name: 'Close registration' })) })
+}
+/** Decides it: a link to Patient One, or a new Health ID. */
+async function link(on: Surface) {
+  if (isForm(on)) {
+    fireEvent.change(await screen.findByLabelText(/^Why/), { target: { value: WHY } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'This is them: Patient One' })) })
+    return
+  }
+  if (on !== 'classic registration') fireEvent.click(screen.getByRole('button', { name: 'Link to this person' }))
+  fireEvent.change(await screen.findByLabelText(/^Which person is it/), { target: { value: ONE.patientId } })
+  fireEvent.change(screen.getByLabelText(/^Why/), { target: { value: WHY } })
+  await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Link to this person' }).at(-1)!) })
+}
+async function create(on: Surface) {
+  if (isForm(on)) {
+    fireEvent.change(await screen.findByLabelText(/^Email/), { target: { value: 'ada@example.test' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send their Health ID' })) })
+    return
+  }
+  if (on !== 'classic registration') fireEvent.click(screen.getByRole('button', { name: 'Create Health ID' }))
+  fireEvent.change(await screen.findByLabelText(/^Why/), { target: { value: WHY } })
+  await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Create Health ID' }).at(-1)!) })
+}
+/** Refresh, or Back and open it again. */
+async function readAgain(on: Surface) {
+  if (!isForm(on)) { await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Refresh/ })) }); return }
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Open a registration' }))
+  await act(async () => { fireEvent.click(within(screen.getByLabelText(/^Registration ID/).closest('form') as HTMLElement).getByRole('button', { name: 'Open' })) })
 }
 const noDecision = () => expect(screen.queryAllByRole('button', { name: /^(Link to this person|This is them|Create Health ID|Someone new|Send their Health ID)/ })).toEqual([])
 const plain = () => expect(page()).not.toMatch(/Identity’s own text|REGISTRATION_|_CONFLICT|NIN_ALREADY|cancelled/i)
@@ -143,15 +173,22 @@ describe.each(SURFACES)('closing a registration, on %s', on => {
     expect(closeButton()).toBeNull()
   })
 
-  it.each([['no connection', new HidApiError(0, 'x', { code: 'NETWORK_ERROR' })], ['no answer in time', refusal(504, 'UPSTREAM_TIMEOUT')], ['an answer that says nothing', refusal(503, 'UNAVAILABLE')]])(
+  it.each([['no connection', new HidApiError(0, 'x', { code: 'NETWORK_ERROR' })], ['no answer in time', refusal(504, 'UPSTREAM_TIMEOUT')], ['an answer that says nothing', refusal(503, 'UNAVAILABLE')], ['a request that took too long', refusal(408, 'REQUEST_TIMEOUT')]])(
     '%s: says that it isn’t known, and the same press again is the same request', async (_how, lost) => {
       api.closeRegistration.mockRejectedValueOnce(lost).mockRejectedValueOnce(lost)
       await open(on, REVIEW)
       await press()
       expect(within(sheet()).getByRole('alert').textContent).toContain('We don’t know if it was closed. Press Close registration again. Nothing is done twice.')
       await press()
-      // Also after the question was left and opened again.
-      fireEvent.click(within(sheet()).getByRole('button', { name: 'Cancel' }))
+      // Also after the question was left and opened again. Until then the page says it, where it is seen.
+      expect(document.querySelector('main, body')!.textContent!.match(/We don’t know if it was closed/g)).toHaveLength(1)
+      await act(async () => { fireEvent.click(within(sheet()).getByRole('button', { name: 'Cancel' })) })
+      const said = screen.getAllByRole('alert').find(alert => alert.textContent?.includes('We don’t know if it was closed. Press Close registration again.'))
+      expect(said).toBeTruthy()
+      expect(said!.textContent).not.toContain('Not closed')
+      expect(document.activeElement).not.toBe(closeButton())
+      fireEvent.click(closeButton()!)
+      expect((within(sheet()).getByRole('textbox') as HTMLTextAreaElement).value).toBe(REASON)
       await press()
       const keys = api.closeRegistration.mock.calls.map(call => call[3])
       expect(keys).toHaveLength(3)
@@ -164,7 +201,12 @@ describe.each(SURFACES)('closing a registration, on %s', on => {
     api.closeRegistration.mockRejectedValueOnce(refusal(503, 'UNAVAILABLE'))
     await open(on, REVIEW)
     await press()
+    // Left halfway through it, the first is still not known.
+    fireEvent.change(within(sheet()).getByRole('textbox'), { target: { value: 'Another reason' } })
+    await act(async () => { fireEvent.click(within(sheet()).getByRole('button', { name: 'Cancel' })) })
+    expect(page()).toContain('We don’t know if it was closed.')
     await press('Another reason altogether')
+    expect(page()).not.toContain('We don’t know if it was closed.')
     expect(new Set(api.closeRegistration.mock.calls.map(call => call[3])).size).toBe(2)
   })
 
@@ -186,7 +228,13 @@ describe.each(SURFACES)('closing a registration, on %s', on => {
     api.registrationCase.mockResolvedValue(now)
     await press()
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(screen.getAllByRole('alert').some(alert => alert.textContent?.includes(words))).toBe(true)
+    const alert = screen.getAllByRole('alert').find(one => one.textContent?.includes(words))
+    expect(alert).toBeTruthy()
+    // The button they pressed can still be there, with the page scrolled to it: the focus goes to where it is said why.
+    const at = document.activeElement
+    if (on === 'classic registration') expect(at?.contains(alert!)).toBe(true)
+    else expect(at?.tagName).toBe(isForm(on) ? 'H4' : 'H1')
+    if (isForm(on)) expect(alert!.textContent).toContain('Not closed')
     plain()
     expect(closeButton() !== null).toBe(now.identityEvidence === 'nin')
     if (now.version !== 2) return
@@ -202,6 +250,26 @@ describe.each(SURFACES)('closing a registration, on %s', on => {
     await press()
     expect(page()).toContain('It wasn’t closed. We couldn’t find this registration at this facility.')
     plain()
+  })
+
+  it('refused with 404, and whether it is here can’t be read: can be tried again', async () => {
+    await open(on, REVIEW)
+    api.closeRegistration.mockRejectedValue(refusal(404, 'NOT_FOUND'))
+    api.registrationCase.mockRejectedValue(refusal(503, 'UNAVAILABLE'))
+    await press()
+    expect(within(sheet()).getByRole('alert').textContent).toContain('It wasn’t closed. Try again.')
+    expect(page()).not.toMatch(/couldn’t find|can’t be closed here yet/)
+  })
+
+  it('names the person, or the registration where nobody is named', async () => {
+    await open(on, PENDING)
+    fireEvent.click(await screen.findByRole('button', { name: 'Close registration' }))
+    expect(sheet().textContent).toContain(isForm(on) ? 'Ada Example, born 2 Jan 1990' : `Registration ID ${CASE}`)
+    cleanup()
+    await open(on, REVIEW)
+    fireEvent.click(await screen.findByRole('button', { name: 'Close registration' }))
+    expect(sheet().textContent).toContain('Ada Example')
+    expect(sheet().textContent).not.toContain('Registration ID')
   })
 
   it.each([
@@ -235,7 +303,7 @@ describe.each(SURFACES)('with the Identity that is live today, on %s', on => {
     expect(closeButton()).toBeNull()
   })
 
-  it('with nobody listed: a Close it can’t do says so in plain words, and isn’t offered again', async () => {
+  it('with nobody listed: a Close it can’t do says so in plain words, and is offered again only once it is read again', async () => {
     await open(on, PENDING)
     api.closeRegistration.mockRejectedValue(refusal(404, 'NOT_FOUND'))
     await press()
@@ -245,33 +313,13 @@ describe.each(SURFACES)('with the Identity that is live today, on %s', on => {
     expect(closeButton()).toBeNull()
     // It waits for its decision as before.
     expect(screen.getByRole('button', { name: isForm(on) ? 'Send their Health ID' : 'Create Health ID' })).toBeTruthy()
+    // By then Identity may have it (hid-system #472): the page needn't be loaded again.
+    await readAgain(on)
+    expect(closeButton()).toBeTruthy()
   })
 })
 
 describe.each(SURFACES)('a NIN that a patient has already, on %s', on => {
-  const TAKEN = 'A patient already has this NIN, so nobody can be linked and no Health ID can be made here.'
-  async function link() {
-    if (isForm(on)) {
-      fireEvent.change(await screen.findByLabelText(/^Why/), { target: { value: WHY } })
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'This is them: Patient One' })) })
-      return
-    }
-    if (on !== 'classic registration') fireEvent.click(screen.getByRole('button', { name: 'Link to this person' }))
-    fireEvent.change(await screen.findByLabelText(/^Which person is it/), { target: { value: ONE.patientId } })
-    fireEvent.change(screen.getByLabelText(/^Why/), { target: { value: WHY } })
-    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Link to this person' }).at(-1)!) })
-  }
-  async function create() {
-    if (isForm(on)) {
-      fireEvent.change(await screen.findByLabelText(/^Email/), { target: { value: 'ada@example.test' } })
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send their Health ID' })) })
-      return
-    }
-    if (on !== 'classic registration') fireEvent.click(screen.getByRole('button', { name: 'Create Health ID' }))
-    fireEvent.change(await screen.findByLabelText(/^Why/), { target: { value: WHY } })
-    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Create Health ID' }).at(-1)!) })
-  }
-
   it.each([
     ['a link', 'NIN_ALREADY_LINKED', REVIEW, link],
     ['a new Health ID', 'NIN_ALREADY_LINKED', PENDING, create],
@@ -281,23 +329,50 @@ describe.each(SURFACES)('a NIN that a patient has already, on %s', on => {
     const caught = refusal(409, code, 'This NIN is already linked to a canonical patient')
     api.linkExistingRegistration.mockRejectedValue(caught); api.approveNewRegistration.mockRejectedValue(caught)
     await open(on, item)
-    await decide()
+    await decide(on)
     await waitFor(() => expect(page()).toContain(TAKEN))
     expect(page()).toContain('Close this registration, then check their NIN again to find them.')
     noDecision(); plain()
     expect(page()).not.toMatch(/Pick the right one|You can give them a new Health ID|They can have a new Health ID|Pick them if they’re here|Someone else\?/)
     expect(document.activeElement).not.toBe(document.body)
+    // Nobody can be registered with it: what Close leaves to do is to find them.
+    fireEvent.click(closeButton()!)
+    expect(sheet().textContent).toContain('No Health ID will be made. This can’t be undone. Then check their NIN again to find them.')
     await press()
     expect(api.closeRegistration).toHaveBeenCalledTimes(1)
     expect(page()).not.toContain(TAKEN)
+    expect(page()).toMatch(/No Health ID was made.*Check their NIN again (here )?to find them\./)
+    expect(page()).not.toMatch(/can be registered again/)
+  })
+
+  it('decided by someone else meanwhile: shows that, and nothing of the NIN', async () => {
+    api.linkExistingRegistration.mockRejectedValue(refusal(409, 'NIN_ALREADY_LINKED'))
+    await open(on, REVIEW)
+    api.registrationCase.mockResolvedValue({ ...CLOSED, status: 'linked_existing', patient: { patientId: TWO.patientId, hid: 'HID-ZDEMAA' } })
+    await link(on)
+    await waitFor(() => expect(page()).toContain('HID-ZDEMAA'))
+    expect(page()).toContain('This registration has already been decided.')
+    expect(page()).not.toContain(TAKEN)
+    expect(closeButton()).toBeNull()
+  })
+
+  it('read before Identity could close one, and refused after: Close is offered at once', async () => {
+    api.linkExistingRegistration.mockRejectedValue(refusal(409, 'NIN_ALREADY_LINKED'))
+    await open(on, OLD_REVIEW)
+    api.registrationCase.mockResolvedValue(REVIEW)
+    await link(on)
+    await waitFor(() => expect(page()).toContain(TAKEN))
+    expect(page()).toContain('Close this registration, then check their NIN again to find them.')
+    expect(closeButton()).toBeTruthy()
   })
 
   it('with the Identity that is live today, under review: neither is offered again, and Close isn’t promised', async () => {
     api.linkExistingRegistration.mockRejectedValue(refusal(409, 'NIN_ALREADY_LINKED'))
     await open(on, OLD_REVIEW)
-    await link()
+    await link(on)
     await waitFor(() => expect(page()).toContain(TAKEN))
     expect(page()).not.toContain('Close this registration')
+    expect(page()).toContain('It can’t be closed here yet. Open it again later to try.')
     expect(closeButton()).toBeNull()
     noDecision()
   })
@@ -305,7 +380,7 @@ describe.each(SURFACES)('a NIN that a patient has already, on %s', on => {
   it('another conflict leaves the decision where it was', async () => {
     api.linkExistingRegistration.mockRejectedValue(refusal(409, 'CONFLICT', 'This registration case is not awaiting duplicate review'))
     await open(on, REVIEW)
-    await link()
+    await link(on)
     expect(page()).not.toContain(TAKEN)
     expect(screen.getAllByRole('button', { name: isForm(on) ? 'This is them: Patient One' : 'Link to this person' }).length).toBeGreaterThan(0)
   })
@@ -314,6 +389,7 @@ describe.each(SURFACES)('a NIN that a patient has already, on %s', on => {
 describe.each(SURFACES)('a listed patient who is no longer active, on %s', on => {
   const linkable = () => isForm(on) ? screen.queryAllByRole('button', { name: /^This is them/ }).map(button => button.getAttribute('aria-label')!.replace('This is them: ', ''))
     : screen.queryAllByRole('option').map(option => option.textContent!.split(' · ')[0]!).filter(name => name.startsWith('Patient'))
+  const openLinkIfAny = () => { if (on === 'the hospital’s Patient registration' && screen.queryByRole('button', { name: 'Link to this person' })) openLink() }
   const openLink = () => { if (on === 'the hospital’s Patient registration') fireEvent.click(screen.getByRole('button', { name: 'Link to this person' })) }
 
   it('says so, and offers no link for them', async () => {
@@ -331,8 +407,21 @@ describe.each(SURFACES)('a listed patient who is no longer active, on %s', on =>
     expect(linkable()).toEqual([])
     expect(screen.queryByRole('button', { name: 'Link to this person' })).toBeNull()
     expect(page()).not.toMatch(/Pick the right one|Pick them|Link them only/)
-    if (!isForm(on)) expect(page()).toContain('the records listed here are no longer active, so nobody can be linked.')
+    expect(page()).toContain('the records listed here are no longer active, so nobody can be linked.')
     expect(closeButton()).toBeTruthy()
+  })
+
+  it('one who became so since: the refused link says it, marks them, and suggests no other who is no longer active', async () => {
+    api.linkExistingRegistration.mockRejectedValue(refusal(409, 'PATIENT_NOT_A_REVIEW_CANDIDATE'))
+    await open(on, REVIEW)
+    // The version stays as it was.
+    api.registrationCase.mockResolvedValue({ ...REVIEW, candidates: shown({ active: false }, { active: false }) })
+    await link(on)
+    await waitFor(() => expect(screen.getByText('Patient One').closest('li')?.textContent).toContain('No longer active'))
+    expect(page()).toContain('They were not linked. This record is no longer active.')
+    expect(page()).not.toContain('Check the other matches')
+    openLinkIfAny()
+    expect(linkable()).toEqual([])
   })
 })
 
@@ -346,6 +435,7 @@ describe('who isn’t shown the possible matches', () => {
     await open(on, { ...HIDDEN, createdByName: by })
     await waitFor(() => expect(page()).toContain(`Waiting for an approver at this facility to decide.${by ? ' Started by Staff One.' : ''}`))
     if (!by) expect(page()).not.toContain('Started by')
+    expect(page()).not.toContain('Possible matches')
     expect(page()).not.toMatch(WRONG)
     expect(closeButton()).toBeNull()
     noDecision()
@@ -400,6 +490,55 @@ describe('who isn’t shown the possible matches', () => {
   })
 })
 
+describe('classic registration, at another facility by the time Close is answered', () => {
+  it.each([['closed', null], ['refused', refusal(403, 'PERMISSION_DENIED')]])('%s: says nothing of it there', async (_how, refused) => {
+    api.registrationCase.mockResolvedValue(REVIEW)
+    const view = () => <MemoryRouter><Registration /></MemoryRouter>
+    const { rerender } = render(view())
+    fireEvent.click(await screen.findByText('Continue a registration'))
+    fireEvent.change(screen.getByLabelText(/^Registration ID/), { target: { value: CASE } })
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+    await screen.findByText('Patient One')
+    let answer = () => {}
+    api.closeRegistration.mockReturnValue(new Promise((done, no) => { answer = () => (refused ? no(refused) : done(CLOSED)) }))
+    await press()
+    session.facilityId = 'facility-other'
+    await act(async () => { rerender(view()) })
+    await act(async () => { answer() })
+    expect(page()).not.toMatch(/closed|Patient One|Possible match/i)
+  })
+})
+
+describe('where nobody listed is active, in the hospital’s Patient registration', () => {
+  const GONE = { ...REVIEW, candidateCount: 1, candidates: [{ ...ONE, active: false }] }
+  it.each([
+    ['an approver', [WRITE, APPROVE], false, 'nobody can be linked. If none of these is them, create a new Health ID.'],
+    ['the approver who started it', [WRITE, APPROVE], true, 'nobody can be linked. If none of these is them, another approver at this facility must create their Health ID, because you started this registration.'],
+    ['the colleague who started it', [WRITE], true, 'nobody can be linked. Ask an approver at this facility to open this registration.'],
+  ])('%s reads who can go on', async (_who, permissions, createdByMe, words) => {
+    session.permissions = permissions
+    await open('the hospital’s Patient registration', { ...GONE, createdByMe })
+    await waitFor(() => expect(page()).toContain(words))
+  })
+})
+
+describe('classic registration, after one was closed', () => {
+  it.each([['here', REVIEW], ['already', CLOSED]])('closed %s: the NIN form is one press away', async (how, item) => {
+    await open('classic registration', item)
+    expect(screen.queryByLabelText(/^NIN/)).toBeNull()
+    if (how === 'here') await press()
+    fireEvent.click(await screen.findByRole('button', { name: 'Check a NIN' }))
+    expect(document.activeElement).toBe(screen.getByLabelText(/^NIN/))
+    expect(page()).not.toContain('Registration closed')
+  })
+  it('while NIN checks are off, it isn’t offered', async () => {
+    api.registrationCapabilities.mockResolvedValue({ nin: { enabled: false, state: 'unavailable' }, newPatientRegistrationRequiresNin: true })
+    await open('classic registration', CLOSED)
+    await screen.findByText('Closed')
+    expect(screen.queryByRole('button', { name: 'Check a NIN' })).toBeNull()
+  })
+})
+
 describe('the word for one that was closed', () => {
   it('is “Closed” in the hospital’s list, its filter and its record', async () => {
     api.listRegistrationCases.mockResolvedValue({ view: 'mine', nextCursor: null, cases: [{ ...CLOSED, ...WHO, createdAt: '2026-12-01T09:00:00Z', updatedAt: '2026-12-01T09:00:00Z', createdByMe: true }] })
@@ -430,7 +569,7 @@ describe('the New Health ID form, and one that was closed', () => {
     type(/^Does the patient already have a Health ID/, 'no')
     fireEvent.click(screen.getByRole('checkbox', { name: 'They agree to get a Health ID' }))
   }
-  const create = async () => { await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create Health ID' })) }) }
+  const makeOne = async () => { await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create Health ID' })) }) }
   const SAYS = 'This registration was closed, and no Health ID was made. They can be registered again here.'
 
   it.each(['the form in a pharmacy', 'the form in a lab'] as const)('opened by its ID, on %s: says that it was closed, and that they can be registered again here', async on => {
@@ -456,7 +595,7 @@ describe('the New Health ID form, and one that was closed', () => {
     api.resolveNin.mockResolvedValue({ caseId: CASE, status: 'review_required', version: 1, candidateCount: 2 })
     api.registrationCase.mockResolvedValue({ ...REVIEW, createdByMe: true })
     show('the form in a pharmacy')
-    await fill(); await create()
+    await fill(); await makeOne()
     await screen.findByRole('heading', { name: 'They may already have a Health ID' })
     if (by === 'here') await press()
     else {
@@ -468,11 +607,15 @@ describe('the New Health ID form, and one that was closed', () => {
     // It isn't left waiting.
     expect(page()).not.toContain('registration isn’t finished')
     api.registrationCase.mockResolvedValue({ ...REVIEW, createdByMe: true })
-    await create()
+    await makeOne()
     await screen.findByRole('heading', { name: 'They may already have a Health ID' })
     const [first, second] = api.resolveNin.mock.calls
     expect(second?.[1]).toEqual(first?.[1])
     expect(second?.[2]).not.toBe(first?.[2])
+    // Said once, of the first one.
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    await screen.findByLabelText(/^First name/)
+    expect(page()).not.toContain('Registration closed')
   })
 
   it('a Create refused because their NIN is on a patient already leaves them on that registration, to close it', async () => {
@@ -480,7 +623,7 @@ describe('the New Health ID form, and one that was closed', () => {
     api.registrationCase.mockResolvedValue(PENDING)
     api.approveNewRegistration.mockRejectedValue(refusal(409, 'CONFLICT', 'This NIN is already linked to a canonical patient'))
     show('the form in a pharmacy')
-    await fill(); await create()
+    await fill(); await makeOne()
     const heading = await screen.findByRole('heading', { name: 'This registration can’t be finished' })
     expect(document.activeElement).toBe(heading)
     noDecision()
@@ -490,6 +633,38 @@ describe('the New Health ID form, and one that was closed', () => {
     await screen.findByRole('heading', { name: 'This registration can’t be finished' })
     noDecision()
     await press()
-    expect(page()).toContain('No Health ID was made for Ada Example, born 2 Jan 1990. They can be registered again here.')
+    expect(page()).toContain('No Health ID was made for Ada Example, born 2 Jan 1990. Check their NIN again here to find them.')
+  })
+
+  const HOLDER = { patientId: 'a0000000-0000-4000-8000-000000000009', fullName: 'Ada Example', dateOfBirth: '1990-01-02', active: true }
+  const NEXT = 'c0000000-0000-4000-8000-000000000002'
+  it.each([
+    ['a new Health ID', HOLDER, null], ['a link', HOLDER, null],
+    ['a new Health ID', { ...HOLDER, fullName: 'Adaeze Sample' }, 'Their NIN is already on this Health ID, for Adaeze Sample, born 2 Jan 1990.'],
+    ['a link', { ...HOLDER, fullName: 'Adaeze Sample' }, 'Their NIN is already on this Health ID, for Adaeze Sample, born 2 Jan 1990.'],
+  ] as const)('after %s refused as the NIN is taken: closed and checked again, it finds them, and nobody is said to have decided it (%#)', async (how, holder, differs) => {
+    const FOUND = { caseId: NEXT, status: 'resolved_existing_identity', version: 1, candidateCount: 0, ...NIN, patient: { patientId: holder.patientId, hid: 'HID-ZDEMAA' } }
+    const before = how === 'a link' ? { ...REVIEW, createdByMe: true } : PENDING
+    let first: object = before
+    api.resolveNin.mockResolvedValueOnce({ ...before, candidates: undefined }).mockResolvedValueOnce(FOUND)
+    api.registrationCase.mockImplementation(async (_facility: string, caseId: string) => (caseId === NEXT ? { ...FOUND, candidates: [] } : first))
+    const refuse = async () => { first = { ...REVIEW, version: 2, createdByMe: true, candidates: [...REVIEW.candidates, holder] }; throw refusal(409, how === 'a link' ? 'NIN_ALREADY_LINKED' : 'CONFLICT', 'This NIN is already linked to a canonical patient') }
+    api.approveNewRegistration.mockImplementation(refuse); api.linkExistingRegistration.mockImplementation(refuse)
+    api.closeRegistration.mockImplementation(async () => { first = CLOSED; return CLOSED })
+    show('the form in a pharmacy')
+    await fill(); await makeOne()
+    if (how === 'a link') await link('the form in a pharmacy')
+    await screen.findByRole('heading', { name: 'This registration can’t be finished' })
+    await press()
+    expect(page()).toContain('No Health ID was made for Ada Example, born 2 Jan 1990. Check their NIN again here to find them.')
+    await makeOne()
+    await screen.findByRole('heading', { name: 'Their Health ID is HID-ZDEMAA' })
+    expect(page()).not.toContain('Registration closed')
+    const says = () => { expect(page()).not.toMatch(/approver|not the one you chose|This is not a new Health ID/); if (differs) expect(page()).toContain(`${differs} Check with them that it is theirs`) }
+    says()
+    if (!differs) expect(page()).not.toContain('Check with them')
+    fireEvent.click(screen.getByRole('button', { name: 'Use HID-ZDEMAA without sending' }))
+    await screen.findByRole('button', { name: /^Yes, add this sale/ })
+    says()
   })
 })

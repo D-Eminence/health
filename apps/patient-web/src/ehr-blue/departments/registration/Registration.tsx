@@ -6,7 +6,7 @@ import {
 import { useStaff } from '../../../staff/App'
 import { refusedWorkText } from '../../../staff/refusedWork'
 import { afterRefusedDecision, isNinTaken, REGISTRATION_UNDECIDED } from '../../../staff/registrationFlow'
-import { REGISTRATION_CLOSED } from '../../../staff/CloseRegistration'
+import { closedText } from '../../../staff/CloseRegistration'
 import { focusLost } from '../../../pageFocus'
 import { useDeptAccess } from '../parts/access'
 import { DeptUnavailable } from '../parts/DeptPage'
@@ -476,13 +476,14 @@ function RegistrationAt({ facilityId, canApprove }: { readonly facilityId: strin
   /** hid-system #472: closed by an approver (CloseRegistration), or refused, with what the registration says now. */
   function closed(item: RegistrationCase) {
     remember(item)
-    setError(null); setMessage(REGISTRATION_CLOSED)
+    setError(null); setMessage(closedText(ninTaken.has(item.caseId)))
     setFocusRequest({ ifLost: true })
   }
   function notClosed(text: string, found: RegistrationCase | null) {
     if (found) remember(found)
     setMessage(''); setError({ text, at: 'close' })
-    setFocusRequest({ ifLost: true })
+    // Said at the top of the record: their button, further down, can still be there.
+    setFocusRequest({ ifLost: false })
   }
 
   // Registration.tsx 192-213: a pending patient account for the case's Health ID.

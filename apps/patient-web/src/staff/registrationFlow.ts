@@ -68,12 +68,15 @@ export function waitingText({ createdByMe, createdByName }: RegistrationCase): s
 /**
  * Whether an approver may be offered Close: an undecided registration with a NIN. An Identity before hid-system #472 has no such
  * thing. Under review it is known by an answer without `candidatesShown`, and Close isn't offered. With nobody listed both
- * answer the same: Close is offered, and where it isn't there, closeRefused() says so in plain words, and it isn't offered for any
- * such one again until the page is loaded again (`identityCloses`).
+ * answer the same: Close is offered, and where it isn't there, closeRefused() says so in plain words, and it isn't offered on that
+ * reading of it again (`cannotClose`). Read again, it is: Identity may have it by then.
  */
-export const canBeClosed = ({ status, identityEvidence, candidatesShown }: RegistrationCase) => identityEvidence === 'nin'
-  && (status === 'pending_new_identity_approval' ? identityCloses.now : status === 'review_required' && candidatesShown !== undefined)
-export const identityCloses = { now: true }
+export function canBeClosed(registration: RegistrationCase): boolean {
+  const { status, identityEvidence, candidatesShown } = registration
+  return identityEvidence === 'nin'
+    && (status === 'pending_new_identity_approval' ? !cannotClose.has(registration) : status === 'review_required' && candidatesShown !== undefined)
+}
+const cannotClose = new WeakSet<RegistrationCase>()
 
 /**
  * Whether a decision was refused because a patient has this NIN already: nobody can be linked or made new for it then, so Close is
@@ -83,7 +86,7 @@ export const identityCloses = { now: true }
 export const isNinTaken = (caught: unknown) => caught instanceof HidApiError && caught.status === 409
   && (caught.code === 'NIN_ALREADY_LINKED' || (caught.code === 'CONFLICT' && caught.detail === 'This NIN is already linked to a canonical patient'))
 export const ninTakenText = (registration: RegistrationCase) => 'A patient already has this NIN, so nobody can be linked and no Health ID can be made here.'
-  + (canBeClosed(registration) ? ' Close this registration, then check their NIN again to find them.' : '')
+  + (canBeClosed(registration) ? ' Close this registration, then check their NIN again to find them.' : ' It can’t be closed here yet. Open it again later to try.')
 
 /** Why the person chosen can't be linked (identity-api linkExisting). It stays so, so neither says to try again. */
 const LINK_REFUSED: Readonly<Record<string, string>> = {
@@ -120,10 +123,11 @@ const MAY_HAVE_CHANGED: ReadonlySet<number> = new Set([403, 409, 412])
  * say, or null for the refusal's own words; `seeThem` ends it where the read gave nobody new (it failed). Identity's code
  * picks words only. An Identity that lists nobody later (before 0177, or for one without a NIN) changes nothing here: a
  * refusal keeps its own words, and the screen what it showed, unless it was decided meanwhile. `linkTo`: the patient chosen,
- * or null where the decision was a new Health ID. One is offered past a match to who did not start the registration (0177).
+ * or null where the decision was a new Health ID. One is offered past a match to who did not start the registration (0177),
+ * where the screen has that (`offersNew`).
  */
 export async function afterRefusedDecision(facilityId: string, shown: RegistrationCase, linkTo: string | null, caught: unknown,
-  seeThem: string): Promise<{ readonly found: RegistrationCase | null; readonly text: string | null }> {
+  seeThem: string, offersNew = true): Promise<{ readonly found: RegistrationCase | null; readonly text: string | null }> {
   if (!(caught instanceof HidApiError) || !MAY_HAVE_CHANGED.has(caught.status)) return { found: null, text: null }
   let now: RegistrationCase | null = null
   try { now = await staffApi.registrationCase(facilityId, shown.caseId) } catch { /* said below: nothing was read */ }
@@ -133,16 +137,21 @@ export async function afterRefusedDecision(facilityId: string, shown: Registrati
     && now.candidates?.some(candidate => !seen.has(candidate.patientId)) === true
   // Its version stays as it was when a patient listed for it is no longer active.
   const gone = (item: RegistrationCase | null) => item?.candidates?.filter(candidate => !canBeLinked(candidate)).length ?? 0
-  const found = now && (listed || now.status !== shown.status || now.version !== shown.version || gone(now) !== gone(shown)) ? now : null
+  // Read before Identity could close one (hid-system #472), and it can now.
+  const closes = now !== null && canBeClosed(now) && !canBeClosed(shown)
+  const found = now && (listed || closes || now.status !== shown.status || now.version !== shown.version || gone(now) !== gone(shown)) ? now : null
   // Matches the screen could not show before are not said to be found since.
   const since = listed && (seen.size > 0 || shown.status !== 'review_required')
   if (!since && caught.code !== 'REGISTRATION_NEW_MATCH_FOUND') {
     const onScreen = found ?? shown
-    return { found, text: linkTo === null ? null : linkRefusedText(caught, onScreen, linkTo, onScreen.createdByMe === false) }
+    return { found, text: linkTo === null ? null : linkRefusedText(caught, onScreen, linkTo, offersNew && onScreen.createdByMe === false) }
   }
   const refused = linkTo === null ? 'No Health ID was created.' : linkRefused(caught) ?? 'They were not linked.'
   return { found, text: `${refused} ${seen.size ? 'Another' : 'A'} possible match has been found since, and must be checked first. ${listed ? 'Everyone found is listed here.' : seeThem}` }
 }
+
+/** After a Close without an answer: said over the reason, and on the page once that is left. */
+export const CLOSE_UNKNOWN = 'We don’t know if it was closed. Press Close registration again. Nothing is done twice.'
 
 /**
  * After a refused Close, in plain words. `again`: the same press can still work, so what was written stays. Else the registration is
@@ -153,7 +162,7 @@ export async function closeRefused(facilityId: string, shown: RegistrationCase, 
   readonly again: boolean; readonly found: RegistrationCase | null; readonly text: string
 }> {
   const status = caught instanceof HidApiError ? caught.status : 0
-  if (status < 400 || status === 408 || status >= 500) return { again: true, found: null, text: 'We don’t know if it was closed. Press Close registration again. Nothing is done twice.' }
+  if (status < 400 || status === 408 || status >= 500) return { again: true, found: null, text: CLOSE_UNKNOWN }
   if (status === 400) return { again: true, found: null, text: 'It wasn’t closed. Check what you wrote, then try again.' }
   if (![403, 404, 409, 412].includes(status)) return { again: true, found: null, text: `It wasn’t closed. ${registrationErrorText(caught, 'Try again.')}` }
   let found: RegistrationCase | null = null
@@ -163,7 +172,7 @@ export async function closeRefused(facilityId: string, shown: RegistrationCase, 
   if (found && !REGISTRATION_UNDECIDED.has(found.status)) return { again: false, found, text: alreadyDone(found) }
   const code = caught instanceof HidApiError ? caught.code : ''
   if (status === 404 && found) {
-    identityCloses.now = false
+    cannotClose.add(found)
     return { again: false, found, text: 'Registrations can’t be closed here yet. Nothing was changed.' }
   }
   return { again: false, found, text: code === 'REGISTRATION_CASE_ALREADY_DECIDED' ? 'This registration has already been decided or closed. Nothing was changed now.'
