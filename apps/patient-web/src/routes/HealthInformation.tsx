@@ -275,7 +275,9 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
       if (isHidApiError(cause) && cause.code === 'VERSION_CONFLICT') {
         setError(CONFLICT); setKeepDraft(true)
         await resource.reload()
-        focusAfter(() => heading.current)
+        // At Save, just under what is said about it: the heading shows the time of the other save, as if this one was saved.
+        // The heading only where nothing of the patient's is left to save.
+        focusAfter(() => document.querySelector<HTMLButtonElement>('#health-save:not(:disabled)') ?? heading.current)
         return
       }
       setError(plainErrorText(cause, 'Couldn’t save. Try again.', { statuses: { 400: CHECK_DETAILS, 422: CHECK_DETAILS } }))
@@ -286,6 +288,8 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
 
   /** To the box that was left empty, to write in it. After the question has given focus back to Save, which opened it. */
   const goBack = (field: HealthTextField) => { backTo.current = field; setAsking(null) }
+  /** The second press of a double one on Save, or one too soon to have read the question: it neither answers nor closes it. */
+  const tooSoon = () => performance.now() - askedAt.current < 700
 
   // An old blood group or genotype that isn't one of the choices is said beside it: the first save would lose it unseen.
   const oldFact = (text: string | undefined, choice: string | null) =>
@@ -357,11 +361,10 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
       <Button id="health-save" type="submit" variant="primary" className="self-start" loading={busy} disabled={busy || !changed}>{busy ? 'Saving…' : 'Save health information'}</Button>
     </form>}
     {/* Not after a save made somewhere else meanwhile: the old answers no longer count then. Each question is its own dialog, so that it is read out. */}
-    {asking && old(asking.field) !== null && <Modal key={asking.field} open size="sm" onClose={() => goBack(asking.field)} title={OLD_TEXTS[asking.field].ask}
-      footer={<><Button onClick={() => goBack(asking.field)}>Go back</Button>
+    {asking && old(asking.field) !== null && <Modal key={asking.field} open size="sm" onClose={() => { if (!tooSoon()) goBack(asking.field) }} title={OLD_TEXTS[asking.field].ask}
+      footer={<><Button onClick={event => { if (event.detail === 0 || !tooSoon()) goBack(asking.field) }}>Go back</Button>
         <Button variant="primary" onClick={event => {
-          // The second click of a double one on Save, or a tap too soon to have read the question, is no answer to it.
-          if (event.detail > 1 || (event.detail > 0 && performance.now() - askedAt.current < 700)) return
+          if (event.detail > 1 || (event.detail > 0 && tooSoon())) return
           void save([...asking.answered, asking.field])
         }}>{OLD_TEXTS[asking.field].yes}</Button></>}>
       <p className="m-0 text-body text-ink">{ONLY_WHAT_YOU_WROTE}</p>

@@ -274,6 +274,7 @@ describe('the health form, until the first save', () => {
       const { shown } = await opened({ allergies: whole })
       const box = shown.getByLabelText<HTMLTextAreaElement>('Allergies')
       expect(box.value).toBe('')
+      expect(shown.getByText('Filled in from your old Health ID account, where it fits. Check it, then save to keep it.')).toBeTruthy()
       const said = document.getElementById('health-allergies-old')!
       expect(said.textContent).toBe(`Your old Health ID kept more about your allergies than fits here. All of it is shown below. ${AGAIN}`)
       expect(box.getAttribute('aria-describedby')!.split(' ')).toContain(said.id)
@@ -339,10 +340,33 @@ describe('the health form, until the first save', () => {
       await save()
       expect(await screen.findByRole('dialog', { name: 'Your old Health ID lists allergies. Save that you have none?' })).toBeTruthy()
       expect(saves).toEqual([])
-      await act(async () => { fireEvent.keyDown(document, { key: 'Escape' }) })
+      const close = () => act(async () => { fireEvent.keyDown(document, { key: 'Escape' }) })
+      // The second tap of a double one on Save lands beside the question, and Enter held on Save presses its Close: neither ends it unread.
+      await close()
+      expect(screen.getByRole('dialog')).toBeTruthy()
+      const now = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 1_000)
+      try {
+        await close()
+        expect(screen.queryByRole('dialog')).toBeNull()
+        expect(saves).toEqual([])
+        expect(document.activeElement).toBe(shown.getByLabelText('Allergies'))
+      } finally { now.mockRestore() }
+    })
+
+    it('asks nothing more once a save made somewhere else is shown', async () => {
+      const read = (data: HealthProfile) => ({ data, error: null, loading: false, reload: async () => undefined, replace: () => undefined })
+      const old = { content: { allergies: whole }, updatedAt: null }
+      function SavedElsewhere() {
+        const [data, setData] = useState(never)
+        return <><button type="button" onClick={() => setData(own)}>Saved elsewhere</button><HealthInformationCard resource={read(data)} fromHid1={old} /></>
+      }
+      await renderPortal(<SavedElsewhere />, gateway({ health: never, old: null }), {}, { parityB3: true })
+      const other = screen.getByRole('button', { name: 'Saved elsewhere' })
+      fireEvent.click(tick(within(document.body)))
+      await press(screen.getByRole('button', { name: 'Save health information' }))
+      expect(screen.getByRole('dialog')).toBeTruthy()
+      await press(other)
       expect(screen.queryByRole('dialog')).toBeNull()
-      expect(saves).toEqual([])
-      expect(document.activeElement).toBe(shown.getByLabelText('Allergies'))
     })
 
     it('doesn’t take the second click of a double one on Save, or one too soon to have read it, for the answer', async () => {
@@ -378,6 +402,10 @@ describe('the health form, until the first save', () => {
       const count = shown.getByText(`This has ${whole.length.toLocaleString('en-NG')} characters. Up to 1,000 can be saved.`)
       expect(box.nextElementSibling).toBe(count)
       expect(box.getAttribute('aria-describedby')!.split(' ')).toContain(count.id)
+      // Spaces and empty lines at the ends are not sent, so they don't count.
+      write(shown, label, `${whole} \n\n `)
+      expect(box.nextElementSibling!.textContent).toBe(`This has ${whole.length.toLocaleString('en-NG')} characters. Up to 1,000 can be saved.`)
+      write(shown, label, whole)
       await save()
       expect(saves).toEqual([])
       expect(shown.getByText('This is too long to save. Shorten the longer answers, then save again.')).toBeTruthy()
@@ -396,7 +424,7 @@ describe('the health form, until the first save', () => {
         const [old, setOld] = useState(first)
         return <><button type="button" onClick={() => setOld(second)}>Read again</button><HealthInformationCard resource={resource} fromHid1={old} /></>
       }
-      await renderPortal(<ReadAgain />, gateway({ health: never, old: null }), {}, { parityB3: true })
+      const { sent: requests } = await renderPortal(<ReadAgain />, gateway({ health: never, old: null }), {}, { parityB3: true })
       // Outside the profile page the section is open.
       const shown = within(document.body)
       fireEvent.click(tick(shown))
@@ -404,6 +432,10 @@ describe('the health form, until the first save', () => {
       await press(screen.getByRole('button', { name: 'Read again' }))
       expect(shown.getByRole('region', { name: 'Allergies on your old Health ID' }).textContent).toBe(`${whole}, bees`)
       expect(tick(shown).checked).toBe(false)
+      write(shown, 'Allergies', 'Penicillin')
+      await press(shown.getByRole('button', { name: 'Save health information' }))
+      expect(shown.getByText(FIRST)).toBeTruthy()
+      expect(requests.filter(request => request.method === 'PUT')).toEqual([])
     })
 
     it('needs no tick for the other answers, and asks about each one left empty', async () => {
