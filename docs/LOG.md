@@ -3617,6 +3617,7 @@ Branch `feature/old-allergies-web`. Works with today's backend as before; what i
 - **When the read is refused or fails** the Allergies card stays: "Allergies can’t be shown. Ask the patient about their allergies." A role that doesn't read allergies still has no card. An answer whose patient part is missing or isn't text counts as failed, never as "none entered".
 - **A reason to go ahead** that is stored in several rows shows once, with all it covered. The rows' times differ by milliseconds, so rows with the same reason, step and member count as one up to five seconds apart. It names the old Health ID while that is what the patient's list holds. After the patient's first save the page can't know which text a reason covered, so it says "from the patient’s Health ID".
 - **Test:** `clinical/old-health-id-allergies.test.tsx`, and in each page's own tests. Made-up people only.
+- **While the allergies load,** the patient's page, triage, a new consultation and a new prescription say "Loading allergies. Confirm allergies with the patient." The place was empty before, which reads as none on a slow line.
 
 ## 2026-12-29: what the cashier is told after a slow or lost answer
 

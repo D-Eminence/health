@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { HidApiError } from '@hid/http'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  AllergiesCard, CARD_NOT_SHOWN, NOTHING_REPORTED_ASK, SEVERITY_HINT, SEVERITY_TONES, allergyAlreadyEnteredInError, allergyChangedSinceShown,
+  AllergiesCard, AllergyLines, CARD_NOT_SHOWN, NOTHING_REPORTED_ASK, SEVERITY_HINT, SEVERITY_TONES, allergyAlreadyEnteredInError, allergyChangedSinceShown,
   allergyChangedText,
 } from '../../../ehr-blue/clinical/patients/AllergiesCard'
 import { NOT_A_SUBSTANCE } from '../../../ehr-blue/clinical/parts/allergyWarning'
@@ -95,6 +95,18 @@ describe('Allergies card', () => {
     render(<AllergiesCard chart={chartWith([])} />)
     expect(screen.queryByText('Allergies')).toBeNull()
     expect(api.allergies).not.toHaveBeenCalled()
+  })
+
+  it('says that the allergies are loading, on the card and in the lines of the other pages: never an empty place', async () => {
+    let answer: (value: unknown) => void = () => {}
+    api.allergies.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    render(<><AllergiesCard chart={chartWith(['ehr.note.read', 'ehr.note.write'])} /><AllergyLines allergies={{ status: 'loading' }} /></>)
+    expect(screen.getByRole('heading', { level: 2, name: 'Allergies' })).toBeTruthy()
+    expect(screen.getAllByText('Loading allergies. Confirm allergies with the patient.')).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: 'Add allergy' })).toBeNull()
+    answer({ recorded: [here], patientReported: { allergies: null, updatedAt: null } })
+    expect(await screen.findByText('Penicillin')).toBeTruthy()
+    expect(screen.getAllByText('Loading allergies. Confirm allergies with the patient.')).toHaveLength(1)
   })
 
   it('records an allergy with an idempotency key, then reads the list again', async () => {

@@ -147,8 +147,8 @@ function usePatientCheck(chart: Chart, live?: ReactNode) {
  * page shows the reasons given to go ahead over a warning instead, AllergyOverrides), in the same lines as triage and a
  * new consultation (AllergyLines, Ola's W4):
  * the allergies clinicians recorded, in the EHR's order (the most serious first), and what the patient reported in their
- * Health ID portal, each labelled (hid-system 0117); on a backend before 0117, what the patient reported only. Nothing
- * while it loads; a read that failed, was refused or is not served says so, never "none". Where the EHR checks the
+ * Health ID portal, each labelled (hid-system 0117); on a backend before 0117, what the patient reported only. While it
+ * loads, or where the read failed, was refused or is not served, it says so, never "none". Where the EHR checks the
  * medicine (0117), it says too that no warning does not mean the medicine is safe (Ola, wording #10), warning or not.
  * `allergies` is useAllergies(chart).state, read again by the form whenever it shows an allergy warning.
  */

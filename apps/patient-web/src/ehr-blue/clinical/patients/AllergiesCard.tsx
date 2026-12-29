@@ -29,6 +29,8 @@ export const NOTHING_REPORTED = 'The patient has not entered any allergies in th
 /** AllergyLines' words where nothing can be listed: never silence a reader could take for "no allergies". */
 export const ALLERGIES_NOT_SHOWN = 'The patient’s allergies can’t be shown here. Confirm allergies with the patient.'
 export const ALLERGIES_UNREAD = 'The patient’s allergies could not be loaded. Confirm allergies with the patient.'
+/** While they load: an empty place would read as "none" on a slow line. */
+export const ALLERGIES_LOADING = 'Loading allergies. Confirm allergies with the patient.'
 const CONFIRM_ALLERGIES = 'Confirm allergies with the patient.'
 /** Always with NOTHING_REPORTED: a patient who entered none is still asked. */
 export const NOTHING_REPORTED_ASK = `${NOTHING_REPORTED} ${CONFIRM_ALLERGIES}`
@@ -153,13 +155,13 @@ export function recordedAllergyLine(item: RecordedAllergy): string {
  * active allergies clinicians recorded, in the EHR's order (most serious first, never sorted again here), then what the
  * patient entered in their Health ID portal, labelled as theirs, or what their old Health ID kept, labelled as that,
  * whole and in the lines it was written in. On a backend before 0117 only the patient's text is
- * read, so nothing is said about recorded allergies. Nothing while it loads; otherwise always a line. A read that failed,
+ * read, so nothing is said about recorded allergies. Always a line, also while it loads. A read that failed,
  * was refused or is not served says so and asks to confirm with the patient: an empty answer is the only "none".
  * `allergies` is useAllergies(chart).state.
  */
 export function AllergyLines({ allergies, lineClassName }: { allergies: AllergiesState; lineClassName?: string }) {
   const className = lineClassName ? `hid-ehr-clinical-allergy-line ${lineClassName}` : 'hid-ehr-clinical-allergy-line'
-  if (allergies.status === 'loading') return null
+  if (allergies.status === 'loading') return <p className={className}>{ALLERGIES_LOADING}</p>
   if (allergies.status === 'hidden') return <p className={className}>{ALLERGIES_NOT_SHOWN}</p>
   if (allergies.status === 'failed') {
     return (
@@ -185,8 +187,8 @@ export function AllergyLines({ allergies, lineClassName }: { allergies: Allergie
 
 /**
  * The patient's allergies on the chart: recorded by clinicians, then reported by the patient or kept by their old Health
- * ID, each labelled. Not there for a role that doesn't read them, nor while they load; once they were asked for, always
- * there: a refused or failed read says that they can't be shown, and to ask the patient.
+ * ID, each labelled. Not there for a role that doesn't read them; once they are asked for, always there: it says that they
+ * load, and a refused or failed read says that they can't be shown, and to ask the patient.
  */
 export function AllergiesCard({ chart }: { chart: Chart }) {
   const { state: allergies, reload } = useAllergies(chart)
@@ -202,7 +204,7 @@ export function AllergiesCard({ chart }: { chart: Chart }) {
     setChanged(current => said ? { text: said, scope, seq: (current?.seq ?? 0) + 1 } : null)
     reload()
   }
-  if (allergies.status === 'loading' || (allergies.status === 'hidden' && !allergies.refused)) return null
+  if (allergies.status === 'hidden' && !allergies.refused) return null
   return (
     <Card aria-labelledby="allergies-card-title">
       <CardHeader as="h2" titleId="allergies-card-title" title="Allergies" icon={AlertTriangle} iconTone="danger" />
@@ -211,7 +213,7 @@ export function AllergiesCard({ chart }: { chart: Chart }) {
       ) : null}
       {allergies.status !== 'shown' ? (
         <p className="m-0 px-5 py-4 text-sm text-ink">
-          {CARD_NOT_SHOWN}
+          {allergies.status === 'loading' ? ALLERGIES_LOADING : CARD_NOT_SHOWN}
           {allergies.status === 'failed' ? <>{' '}
             <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-[13px] font-medium text-brand-ink underline underline-offset-2" onClick={allergies.retry}>
               Try again
