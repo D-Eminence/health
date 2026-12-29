@@ -148,4 +148,120 @@ describe('the day, when it can’t be read after a lost answer either', () => {
     expect(await screen.findByText('We don’t know yet if the day was closed')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(NEVER)
   })
+
+  describe('and can be read again later', () => {
+    const closed: Shift = { ...day, closedAt: '2026-11-26T18:00:00.000Z', countedCashKobo: 90000, differenceKobo: -10000 }
+    const NOT_OURS = /Someone else closed it|not saved/
+    const comeBack = () => act(async () => { window.dispatchEvent(new Event('focus')) })
+    const pressClose = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Close day' })) })
+    /** The close is lost and the day can’t be read; then the connection is back, and the day is no longer open. */
+    async function closeUnread(...later: (() => unknown)[]) {
+      now = day
+      const send = vi.fn(async (..._args: unknown[]): Promise<unknown> => lost())
+      send.mockImplementationOnce(async () => { now = 'unread'; return lost() })
+      for (const answer of later) send.mockImplementationOnce(async () => answer())
+      commerceApi.closeShift = send
+      renderDept(<EndOfDay />)
+      await screen.findByLabelText('Cash counted')
+      type('Cash counted', '900')
+      type(/^Note/, 'Change given twice')
+      await click('Close day')
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close day' }))
+      expect(await screen.findByText('We don’t know yet if the day was closed')).toBeTruthy()
+      expect(send).toHaveBeenCalledTimes(1)
+      now = null
+      return send
+    }
+
+    it.each([['Close day', pressClose], ['coming back to the tab', comeBack]] as const)('%s shows how it was closed, by the same request', async (_what, again) => {
+      const send = await closeUnread(() => ok(closed))
+      await again()
+      expect(await screen.findByText('Day closed')).toBeTruthy()
+      expect(document.body.textContent).toContain('₦100.00 short')
+      expect(document.body.textContent).not.toMatch(NOT_OURS)
+      expect(send).toHaveBeenCalledTimes(2)
+      expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
+    })
+
+    it.each([['Close day', pressClose], ['coming back to the tab', comeBack]] as const)('%s says it isn’t known whose count it was when that answer is lost too, and Check again asks', async (_what, again) => {
+      const send = await closeUnread(lost, () => ok(closed))
+      await again()
+      expect((await screen.findByText('This day is closed')).closest('[role]')!.textContent).toContain('We don’t know yet if it was with your count.')
+      expect(document.body.textContent).not.toMatch(NOT_OURS)
+      await click('Check again')
+      expect(await screen.findByText('Day closed')).toBeTruthy()
+      expect(document.body.textContent).toContain('₦100.00 short')
+      expect(send.mock.calls[2]).toEqual(send.mock.calls[0])
+    })
+
+    it('says so too when the day is read as gone at once, and the answer is lost twice', async () => {
+      now = day
+      commerceApi.closeShift = async () => { now = null; return lost() }
+      renderDept(<EndOfDay />)
+      await screen.findByLabelText('Cash counted')
+      type('Cash counted', '1000')
+      await click('Close day')
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close day' }))
+      expect(await screen.findByText('This day is closed')).toBeTruthy()
+      expect(document.body.textContent).not.toMatch(NOT_OURS)
+    })
+
+    it('says someone else closed it only when the server refuses the same request', async () => {
+      await closeUnread(() => refused('TILL_DAY_NOT_OPEN', 'This day is closed already.', 409))
+      await pressClose()
+      expect(await screen.findByText(/Someone else closed it/)).toBeTruthy()
+    })
+
+    it('shows the first count when that is the one that closed the day, though another was sent after it', async () => {
+      now = day
+      const first = { ...closed, countedCashKobo: 100000, differenceKobo: 0 }
+      let landed = false
+      const send = vi.fn(async (...args: unknown[]) => args[2] === 100000 ? landed ? ok(first) : lost()
+        : (landed = true, now = null, refused('TILL_DAY_NOT_OPEN', 'This day is closed already.', 409)))
+      commerceApi.closeShift = send
+      renderDept(<EndOfDay />)
+      await screen.findByLabelText('Cash counted')
+      type('Cash counted', '1000')
+      await click('Close day')
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close day' }))
+      expect(await screen.findByText(/still open/)).toBeTruthy()
+      type('Cash counted', '900')
+      type(/^Note/, 'Change given twice')
+      await click('Close day')
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close day' }))
+      expect((await screen.findByText('Day closed')).closest('[role]')!.textContent).toContain('counted ₦1,000.00')
+      expect(document.body.textContent).not.toMatch(NOT_OURS)
+    })
+
+    it('is not said to be not closed when the day was still open at first, and can’t be read after that', async () => {
+      now = day
+      commerceApi.closeShift = async () => lost()
+      renderDept(<EndOfDay />)
+      await screen.findByLabelText('Cash counted')
+      type('Cash counted', '1000')
+      await click('Close day')
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close day' }))
+      expect((await screen.findByText(/still open/)).textContent).not.toContain('nothing was saved')
+      now = 'unread'
+      await pressClose()
+      expect(await screen.findByText('We don’t know yet if the day was closed')).toBeTruthy()
+      expect(document.body.textContent).not.toMatch(NEVER)
+    })
+
+    it('keeps the question when the next day is opened, and a late answer to it leaves that day as it is', async () => {
+      let answer!: (value: unknown) => void
+      await closeUnread(lost, () => new Promise(resolve => { answer = resolve }))
+      await pressClose()
+      await screen.findByText('This day is closed')
+      await click('Check again')
+      commerceApi.openShift = async () => ok({ ...day, id: 'day-2' })
+      await click('Open day')
+      await screen.findByLabelText('Cash counted')
+      type('Cash counted', '700')
+      expect(screen.getByText('This day is closed')).toBeTruthy()
+      await act(async () => { answer(ok(closed)) })
+      expect(screen.getByText('Day closed')).toBeTruthy()
+      expect(screen.getByLabelText('Cash counted')).toHaveProperty('value', '700')
+    })
+  })
 })

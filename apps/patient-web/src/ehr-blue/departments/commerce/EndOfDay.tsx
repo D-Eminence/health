@@ -93,16 +93,26 @@ export function EndOfDay() {
   )
 }
 
-/** One reading of the day as it now stands, and whether a later one has started since. */
-interface DayRead { readonly result: CommerceResult<Shift | null>; readonly latest: () => boolean }
+/** How a day that is gone was closed: as sent from here (the closed day), by someone else, or not known yet. */
+type HowClosed = Shift | 'other' | 'unknown'
+/** One reading of the day as it now stands, how the day shown was closed when it is gone, and whether a later reading has started since. */
+interface DayRead { readonly result: CommerceResult<Shift | null>; readonly how: HowClosed | null; readonly latest: () => boolean }
 interface DayAgain {
   readonly read: () => Promise<DayRead>
-  readonly show: (now: Shift | null) => boolean
+  readonly show: (now: Shift | null, how: HowClosed | null) => boolean
+  /** The closes sent from here whose answer was lost, by their key: any of them may have closed the day. */
+  readonly unanswered: { readonly current: Map<string, { readonly shiftId: string; readonly send: () => Promise<CommerceResult<Shift>> }> }
   /** Set while a day is being opened or closed, so coming back to the tab changes nothing under it. */
   readonly working: { current: boolean }
 }
 function GoneNote() {
   return <Alert intent="info" title="This day was closed">Someone else closed it, or it was closed in another window. What was typed here was not saved.</Alert>
+}
+/** The day is gone, and the answers to the close sent from here were all lost: whose count closed it isn’t known. */
+function UnsureNote({ onCheck }: { readonly onCheck: () => Promise<void> }) {
+  const [checking, setChecking] = useState(false)
+  return <Alert intent="warning" title="This day is closed" action={<Button size="sm" loading={checking}
+    onClick={() => { setChecking(true); void onCheck().finally(() => setChecking(false)) }}>Check again</Button>}>We don’t know yet if it was with your count.</Alert>
 }
 
 /** One day: open it, or see its totals, count the cash and close it. */
@@ -111,48 +121,70 @@ function DayPanel({ of, onChanged }: { readonly of: DayOf; readonly onChanged?: 
   const tillId = of.kind === 'till' ? of.till.id : undefined
   const shift = useCommerceRead<Shift | null>(facilityId ? `shift:${facilityId}:${tillId ?? of.kind}` : null,
     signal => commerce.currentShift(facilityId!, tillId ? { tillId } : {}, signal))
-  const [closed, setClosed] = useState<Shift | null>(null)
+  /** The day last closed here, and how: said until the next one is opened, or for as long as it isn’t known. */
+  const [last, setLast] = useState<{ readonly id: string; readonly how: HowClosed } | null>(null)
   /** What was expected in the drawer before the day was read again, when that changed. */
   const [movedFrom, setMovedFrom] = useState<number | null>(null)
-  /** The day shown here was closed by someone else, or in another window. */
-  const [gone, setGone] = useState(false)
   const shown = shift.data
   const working = useRef(false)
   const round = useRef(0)
+  const unanswered: DayAgain['unanswered'] = useRef(new Map())
+  /**
+   * How a day that is gone was closed: the closes whose answer was lost are sent again as they were, each with its own key.
+   * The server answers the one that closed the day with that day, and refuses the others: it is closed already.
+   */
+  const howClosed = async (id: string): Promise<HowClosed> => {
+    let how: HowClosed = 'other'
+    for (const sent of unanswered.current.values()) {
+      if (sent.shiftId !== id) continue
+      const result = await sent.send().catch(() => null)
+      if (result?.ok) return result.data
+      if (!result || result.notAvailable || result.code !== 'TILL_DAY_NOT_OPEN') how = 'unknown'
+    }
+    return how
+  }
   const readDay = async (): Promise<DayRead> => {
     const mine = round.current += 1
     const result = await commerce.currentShift(facilityId!, tillId ? { tillId } : {}).catch((): CommerceResult<Shift | null> =>
       ({ ok: false, error: 'Couldn’t reach Health ID. Check the connection and try again.' }))
-    return { result, latest: () => round.current === mine }
+    const how = result.ok && shown && result.data?.id !== shown.id ? await howClosed(shown.id) : null
+    return { result, how, latest: () => round.current === mine }
   }
   /** The day was opened or closed here: a reading asked for before that says nothing any more. */
   const settled = () => { round.current += 1 }
   /** Puts the day as read again in place, and says what changed. True when it is still the same day on the same amount. */
-  const show = (now: Shift | null): boolean => {
+  const show = (now: Shift | null, how: HowClosed | null): boolean => {
     const same = shown !== null && now !== null && now.id === shown.id
-    if (shown && !same) { setGone(true); setMovedFrom(null); onChanged?.() }
+    if (shown && !same) { setLast({ id: shown.id, how: how ?? 'other' }); setMovedFrom(null); onChanged?.() }
     if (same && now.expectedCashKobo !== shown.expectedCashKobo) setMovedFrom(shown.expectedCashKobo)
     shift.replace(now)
     return same && now.expectedCashKobo === shown.expectedCashKobo
   }
-  const again: DayAgain = { read: readDay, show, working }
+  /** Asks again how the last day was closed. Its answer changes the note about that day only. */
+  const checkLast = async () => {
+    if (last?.how !== 'unknown') return
+    const how = await howClosed(last.id)
+    setLast(current => current?.id === last.id && current.how === 'unknown' ? { id: last.id, how } : current)
+  }
+  const again: DayAgain = { read: readDay, show, unanswered, working }
   useTabReturn(() => {
     if (!facilityId || shift.status !== 'ready' || working.current) return
-    void readDay().then(({ result, latest }) => { if (result.ok && latest() && !working.current) show(result.data) })
+    void checkLast()
+    void readDay().then(({ result, how, latest }) => { if (result.ok && latest() && !working.current) show(result.data, how) })
   })
+  const lastNote = last === null ? null : last.how === 'other' ? <GoneNote /> : last.how === 'unknown' ? <UnsureNote onCheck={checkLast} /> : <ClosedSummary shift={last.how} />
   // A day that answers 404: billing is not switched on here.
   return shift.status === 'off' ? <NotSwitchedOn message={BILLING_OFF} />
     : shift.status === 'loading' && shift.data === null ? <LoadingRows rows={3} label="Loading today" />
       : shift.status === 'error' ? <Alert intent="error" title="Couldn’t load today" action={<Button size="sm" onClick={shift.reload}>Try again</Button>}>{shift.error}</Alert>
         : shift.data ? <>
-          {gone ? <GoneNote /> : null}
+          {lastNote}
           <OpenDay key={shift.data.id} of={of} shift={shift.data} again={again} movedFrom={movedFrom} onSeen={() => setMovedFrom(null)}
-            onClosed={done => { settled(); setClosed(done); setGone(false); setMovedFrom(null); shift.replace(null); onChanged?.() }} />
+            onClosed={done => { settled(); setLast({ id: done.id, how: done }); setMovedFrom(null); shift.replace(null); onChanged?.() }} />
         </>
           : <>
-            {gone ? <GoneNote /> : null}
-            {closed ? <ClosedSummary shift={closed} /> : null}
-            <OpenTheDay of={of} again={again} onOpened={opened => { settled(); setClosed(null); setGone(false); shift.replace(opened); onChanged?.() }} />
+            {lastNote}
+            <OpenTheDay of={of} again={again} onOpened={opened => { settled(); setLast(current => current?.how === 'unknown' ? current : null); shift.replace(opened); onChanged?.() }} />
           </>
 }
 
@@ -362,6 +394,9 @@ function OpenDay({ of, shift, again, movedFrom, onSeen, onClosed }: {
   // A day left open overnight holds more than today's: its figures are the day's, since it opened.
   const span = shift.overdue ? 'in this day' : 'today'
 
+  /** A close sent from here got no answer, so while the day can’t be read nobody knows if it is closed. */
+  const waiting = () => [...again.unanswered.current.values()].some(sent => sent.shiftId === shift.id)
+
   /** Reads the day before the count is confirmed: a sale made since it was shown changes what is expected. */
   async function ask() {
     setTried(true); setProblem(null)
@@ -369,11 +404,11 @@ function OpenDay({ of, shift, again, movedFrom, onSeen, onClosed }: {
     if (error || noteError) { focus(`${ids}-${error ? 'counted' : 'note'}`); return }
     onSeen()
     setChecking(true); again.working.current = true
-    const { result } = await again.read()
+    const { result, how } = await again.read()
     setChecking(false); again.working.current = false
-    if (!result.ok) { setProblem(result.notAvailable ? NOT_SWITCHED_ON : lost ? result.error : `The day couldn’t be checked just now, so it is not closed. ${result.error}`); return }
+    if (!result.ok) { setLost(waiting()); setProblem(result.notAvailable ? NOT_SWITCHED_ON : waiting() ? result.error : `The day couldn’t be checked just now, so it is not closed. ${result.error}`); return }
     setLost(false)
-    if (again.show(result.data)) setAsking(true)
+    if (again.show(result.data, how)) setAsking(true)
     else focus(`${ids}-counted`)
   }
 
@@ -385,12 +420,13 @@ function OpenDay({ of, shift, again, movedFrom, onSeen, onClosed }: {
     const version = shift.version ?? 0
     const key = keyFor(JSON.stringify([shift.id, counted, why, version]))
     const send = () => commerce.closeShift(facilityId, shift.id, counted, why, version, key)
-    let result = await send()
-    const now = result.ok || result.notAvailable ? null : (await again.read()).result
-    // The answer was lost and the day is no longer open: the same request with the same key says how it was closed.
-    if (isLostAnswer(result) && now?.ok && now.data?.id !== shift.id) result = await send()
+    const result = await send()
+    if (isLostAnswer(result)) again.unanswered.current.set(key, { shiftId: shift.id, send })
+    // Not closed, or no answer: the day as it now stands and, when it is gone, how it was closed.
+    const read = result.ok || result.notAvailable ? null : await again.read()
+    const now = read?.result
     again.working.current = false
-    setBusy(false); setAsking(false); setLost(isLostAnswer(result) && !now?.ok)
+    setBusy(false); setAsking(false); setLost(waiting() && !now?.ok)
     if (result.ok) {
       toast.success({ title: 'Day closed', message: differenceText(result.data.differenceKobo ?? difference ?? 0) })
       onClosed(result.data)
@@ -399,11 +435,11 @@ function OpenDay({ of, shift, again, movedFrom, onSeen, onClosed }: {
     if (result.notAvailable) { setProblem(NOT_SWITCHED_ON); return }
     const box = namesField(result, 'countedCashKobo') ? 'counted' : namesField(result, 'note') ? 'note' : null
     setRefused(box)
-    const same = now?.ok ? again.show(now.data) : null
+    const same = read && now?.ok ? again.show(now.data, read.how) : null
     if (box) focus(`${ids}-${box}`)
     // A day that changed says so with its new amount; a day that is gone, that it was closed.
     if (same === false) return
-    setProblem(same && isLostAnswer(result) ? `The day is still open: nothing was saved. ${result.error}`
+    setProblem(same && isLostAnswer(result) ? `The day is still open. ${result.error}`
       : same && (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED') ? 'Someone else changed this day. It has been read again: check it, then close it.'
         : result.error)
   }
