@@ -956,10 +956,16 @@ people by account id in localStorage, `noteCleared` in `tabMemory.ts`). A paused
 outreach group, or Outreach switched off for a time (423), is never a refusal:
 everything waits and goes once it is back on.
 What a device can't read just now (it is almost full) is never taken as nothing
-kept (`keptUnreadable`): the page says what to do and shows no count, signing out
-asks first and deletes nothing it couldn't read, and it is read again every 30
-seconds. What is recorded meanwhile is held by the open page and moves to the
-device's own database as soon as that opens (`pageStore` in `offlineDb.ts`).
+kept: the page says so and what to do and shows no count, and signing out asks
+first and deletes nothing it couldn't read (`keptUnreadable`). Where the device's
+own database can't be opened as the page starts, the page's memory keeps what is
+recorded until the page is opened again. That is noted (`noteStandIn` in
+`offlineDb.ts`) only so that the page can say it (`phoneRoom.tsx`): that this work
+is on this page only until it is sent, whoever recorded it and at whichever place
+(said without names), and that what the device kept before is still there. To open
+Outreach again is said only while the page keeps nothing (`onThisPageOnly`), and
+to close it only while nothing is typed on it. What is kept, read and sent, and
+where, never depends on the note.
 Health readings are kept too, under the same rules (owner, 14 December 2026:
 "outreach. suppose to work 100% offline"): at an outreach group and at a
 hospital's outreach team, health

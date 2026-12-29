@@ -73,44 +73,22 @@ export async function holdDatabase(factory: IDBFactory, name: string, storeName:
   }
 }
 
-/** Kept in memory in place of a database that is there and can't be opened: what that one holds isn't here. */
-export interface MayStandIn { readonly standsIn?: true | undefined }
-
-/** The one store a page uses for a queue: `opened` once it was asked for, and set by the tests. */
-export interface PageStore<S> { get(): Promise<S>; set(store: S | null): void; opened(): boolean }
+/** What is kept to be sent, each in a database of its own. */
+export type KeptQueue = 'registrations' | 'checks' | 'results'
+let standIns: readonly KeptQueue[] = []
+const told = new Set<() => void>()
 /**
- * The browser's database, else one in memory. Where the browser has databases and this one can't be opened (a full phone),
- * the one in memory only stands in for it, so nothing blocks recording, and it is opened again when the store is next asked
- * for: once it opens, what was kept in memory meanwhile moves there, and whoever still holds the one in memory uses it too.
+ * Those this page keeps in its own memory, until it is opened again, because this browser's database for them couldn't be
+ * opened (a full phone): what that one holds isn't here. Only ever said (phoneRoom.tsx): what is kept, read and sent, and
+ * where, never depends on it.
  */
-export function pageStore<S extends MayStandIn>(open: () => Promise<S | null>, inMemory: () => S, move: (from: S, to: S) => Promise<unknown>, hasDatabases: () => boolean): PageStore<S> {
-  let shared: Promise<S> | null = null
-  let standingIn: S | null = null
-  const find = async (): Promise<S> => {
-    const memory = standingIn
-    standingIn = null
-    const database = await open().catch(() => null)
-    if (database && !memory) return database
-    if (database && memory && await move(memory, database).then(() => true, () => false)) return Object.assign(memory, { standsIn: undefined }, database)
-    if (!hasDatabases()) return inMemory()
-    standingIn = memory ?? { ...inMemory(), standsIn: true }
-    return standingIn
-  }
-  return {
-    get: () => (shared = !shared || standingIn ? find() : shared),
-    set: store => { shared = store ? Promise.resolve(store) : null; standingIn = null },
-    opened: () => shared !== null,
-  }
+export const standInsNow = () => standIns
+export function noteStandIn(queue: KeptQueue, on: boolean): void {
+  if (standIns.includes(queue) === on) return
+  standIns = on ? [...standIns, queue] : standIns.filter(other => other !== queue)
+  for (const tell of told) tell()
 }
-
-/** Whether what `open` finds kept here can't be read just now: never the same as nothing kept. Never throws. */
-export async function unreadable(open: () => Promise<(MayStandIn & { list(): Promise<unknown> }) | null>): Promise<boolean> {
-  try {
-    const store = await open()
-    if (store?.standsIn) return true
-    await store?.list()
-    return false
-  } catch {
-    return true
-  }
+export function onStandIn(tell: () => void): () => void {
+  told.add(tell)
+  return () => { told.delete(tell) }
 }

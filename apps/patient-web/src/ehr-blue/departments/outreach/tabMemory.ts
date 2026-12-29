@@ -95,6 +95,9 @@ export const unsavedSensitiveTests = { current: false }
 /** Whether test results are typed and not saved on screen now: signing out loses them, so its question asks first. */
 export const unsavedTestResults = (): boolean => unsavedSensitiveTests.current
 
+/** Whether the account has anything typed and not saved in this tab, which closing the page loses. Never throws. */
+export const typedInTab = (accountId: string): boolean => unsavedHealthChecksFor(accountId) || unsavedTestResults() || halfTypedRegistrationFor(accountId)
+
 /**
  * Whether the account has health checks typed and not saved in this tab: on screen now, or kept for a reload on any
  * registration (HealthChecks.tsx keeps them as `health-checks:{account}:{facility}:{registration}`). Signing out deletes

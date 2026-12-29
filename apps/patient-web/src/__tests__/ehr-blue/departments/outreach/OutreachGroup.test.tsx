@@ -56,7 +56,7 @@ beforeEach(() => {
   api.outreachScreening.mockRejectedValue(new HidApiError(404, 'Not found', { code: 'API_ROUTE_NOT_FOUND' }))
   session.roles = ['outreach_organiser']
   session.group = GROUP_ID
-  setOutreachQueueStore(memoryQueueStore())
+  setOutreachQueueStore({ ...memoryQueueStore(), durable: true })
   api.outreachCampaigns.mockResolvedValue([CAMPAIGN])
   api.outreachCases.mockResolvedValue([])
   api.outreachCampaignGovernance.mockResolvedValue({ rule: 'campaign_admins', organiserStatus: 'unverified' })
@@ -489,7 +489,7 @@ describe('registering someone at an outreach group', () => {
   })
 
   it('refuses a phone number Outreach would refuse before anything is sent or kept on this device, and sends one it takes as typed', async () => {
-    const store = memoryQueueStore()
+    const store = { ...memoryQueueStore(), durable: true }
     setOutreachQueueStore(store)
     api.createOutreachCase.mockRejectedValue(new HidApiError(0, 'Network', { code: 'NETWORK_ERROR' }))
     await openNewRegistration()
@@ -560,7 +560,7 @@ describe('the offline queue', () => {
   })
 
   it('shows a registration Health ID refused once sent, with what it said, until it is removed', async () => {
-    const store = memoryQueueStore()
+    const store = { ...memoryQueueStore(), durable: true }
     await store.put({ localCommandId: 'c0000000-0000-4000-8000-000000000001', temporaryPatientId: 'tmp_c0000000-0000-4000-8000-000000000001',
       accountId: 'staff-demo-1', facilityId: GROUP_ID, savedAt: new Date().toISOString(), state: 'waiting',
       input: { campaignId: 'campaign-1', fullName: 'Ibrahim Musa', sex: 'male', ageYears: 61 } })
@@ -576,7 +576,7 @@ describe('the offline queue', () => {
   })
 
   it('keeps a registration waiting while the outreach group is paused (423), and says so', async () => {
-    const store = memoryQueueStore()
+    const store = { ...memoryQueueStore(), durable: true }
     await store.put({ localCommandId: 'c0000000-0000-4000-8000-000000000001', temporaryPatientId: 'tmp_c0000000-0000-4000-8000-000000000001',
       accountId: 'staff-demo-1', facilityId: GROUP_ID, savedAt: new Date().toISOString(), state: 'waiting',
       input: { campaignId: 'campaign-1', fullName: 'Ibrahim Musa', sex: 'male', ageYears: 61 } })
@@ -600,7 +600,7 @@ describe('the offline queue', () => {
   })
 
   it('keeps a registration waiting when the session has ended (401), and sends it once signed in again', async () => {
-    const store = memoryQueueStore()
+    const store = { ...memoryQueueStore(), durable: true }
     const entry = { localCommandId: 'c0000000-0000-4000-8000-000000000003', temporaryPatientId: 'tmp_c3', accountId: 'staff-demo-1',
       facilityId: GROUP_ID, savedAt: new Date().toISOString(), state: 'waiting' as const,
       input: { campaignId: 'campaign-1', fullName: 'Amaka Nwosu', sex: 'female', ageYears: 27 } }
@@ -659,7 +659,7 @@ describe('the offline queue', () => {
   })
 
   it('“Send now” sends the others when one can’t be sent yet, oldest first, and says what happened', async () => {
-    const store = memoryQueueStore()
+    const store = { ...memoryQueueStore(), durable: true }
     await store.put(waitingEntry(2, 'Bola Ade', minutesAgo(50)))
     await store.put(waitingEntry(1, 'Amaka Nwosu', minutesAgo(55)))
     setOutreachQueueStore(store)
@@ -684,7 +684,7 @@ describe('the offline queue', () => {
   })
 
   it('takes down what “Send now” said once a later round has changed what waits', async () => {
-    const store = memoryQueueStore()
+    const store = { ...memoryQueueStore(), durable: true }
     await store.put(waitingEntry(1, 'Amaka Nwosu', minutesAgo(55)))
     setOutreachQueueStore(store)
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
@@ -824,10 +824,12 @@ describe('the offline queue', () => {
     expect(queueSyncText({ sent: 0, waiting: 2, refused: 1, reason: undefined })).toBe('2 registrations couldn’t be sent yet. They stay on this device '
       + 'and will be tried again. 1 registration wasn’t accepted by Health ID: see below.')
     expect(queueSyncText({ sent: 0, waiting: 0, refused: 0 })).toBe('Nothing was waiting to be sent.')
+    // Held by the page alone: never said to be on the device.
+    expect(queueSyncText({ sent: 0, waiting: 2, refused: 0, reason: 'session' }, false)).toBe('2 registrations couldn’t be sent yet. Sign in again to send them: they stay on this page until then.')
   })
 
   it('sends what waits on this device as soon as Health ID takes a new registration', async () => {
-    const store = memoryQueueStore()
+    const store = { ...memoryQueueStore(), durable: true }
     const waiting = waitingEntry(1, 'Amaka Nwosu', new Date().toISOString())
     await store.put(waiting)
     setOutreachQueueStore(store)
@@ -845,7 +847,7 @@ describe('the offline queue', () => {
   })
 
   it('never shows another account’s or another facility’s saved registrations', async () => {
-    const store = memoryQueueStore()
+    const store = { ...memoryQueueStore(), durable: true }
     await store.put({ localCommandId: 'c0000000-0000-4000-8000-000000000002', temporaryPatientId: 'tmp_x', accountId: 'someone-else',
       facilityId: GROUP_ID, savedAt: new Date().toISOString(), state: 'waiting', input: { fullName: 'Not Mine', sex: 'male', ageYears: 40 } })
     setOutreachQueueStore(store)
@@ -870,7 +872,7 @@ describe('a registration is kept on this device before it is sent', () => {
   }
 
   it('is on this device while it is saving, with its command, and goes once Health ID takes it', async () => {
-    const store = memoryQueueStore()
+    const store = { ...memoryQueueStore(), durable: true }
     setOutreachQueueStore(store)
     let answer: (value: unknown) => void = () => undefined
     api.createOutreachCase.mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
@@ -890,7 +892,7 @@ describe('a registration is kept on this device before it is sent', () => {
   })
 
   it('after a reload while saving, is under “Saved on this device” and sent again with the same command', async () => {
-    const store = memoryQueueStore()
+    const store = { ...memoryQueueStore(), durable: true }
     setOutreachQueueStore(store)
     let stop: (reason: unknown) => void = () => undefined
     api.createOutreachCase.mockImplementationOnce(() => new Promise((_, reject) => { stop = reject }))
@@ -920,7 +922,7 @@ describe('a registration is kept on this device before it is sent', () => {
   })
 
   it('is taken off this device when Health ID refuses it, with everything typed still on the form', async () => {
-    const store = memoryQueueStore()
+    const store = { ...memoryQueueStore(), durable: true }
     setOutreachQueueStore(store)
     api.createOutreachCase.mockRejectedValueOnce(new HidApiError(422, 'x', { code: 'OUTREACH_CONSENT_GUARDIAN_REQUIRED' }))
     await fillAndSave()
@@ -932,7 +934,7 @@ describe('a registration is kept on this device before it is sent', () => {
   })
 
   it('is never sent twice at once in a tab: the online and page-shown senders leave it to the form', async () => {
-    const store = memoryQueueStore()
+    const store = { ...memoryQueueStore(), durable: true }
     setOutreachQueueStore(store)
     let answer: (value: unknown) => void = () => undefined
     api.createOutreachCase.mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
@@ -950,7 +952,7 @@ describe('a registration is kept on this device before it is sent', () => {
   })
 
   it('shows a registration the list already holds once, as its row, not under “Saved on this device” too', async () => {
-    const store = memoryQueueStore()
+    const store = { ...memoryQueueStore(), durable: true }
     await store.put({ localCommandId: 'c0000000-0000-4000-8000-000000000021', temporaryPatientId: 'tmp_case-1', accountId: 'staff-demo-1',
       facilityId: GROUP_ID, savedAt: new Date().toISOString(), state: 'waiting',
       input: { campaignId: 'campaign-1', fullName: 'Kemi Balogun', sex: 'female', ageYears: 30 } })

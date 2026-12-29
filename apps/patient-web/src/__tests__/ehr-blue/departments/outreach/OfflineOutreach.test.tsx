@@ -6,7 +6,7 @@ import type * as ProductHostname from '../../../../productHostname'
 import type { HealthChecksStore, OutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { OFFLINE_SIGN_OUT_KEY, OUTREACH_SNAPSHOT_KEY, outreachSnapshotOf, readOutreachSnapshot } from '../../../../ehr-blue/departments/outreach/offlineStart'
 import { NEEDS_SIGNAL_EHR } from '../../../../ehr-blue/departments/outreach/OfflineOutreach'
-import { json, openStaffApp, serve as serveRoutes, SESSION, where, type Answer } from '../../frame/blueHarness'
+import { facility, json, openStaffApp, serve as serveRoutes, SESSION, sessionAt, where, type Answer } from '../../frame/blueHarness'
 import { fakeIndexedDb } from '../../../fakeIndexedDb'
 
 /*
@@ -84,7 +84,7 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', delegate)
   vi.resetModules()
   const { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } = await import('../../../../ehr-blue/departments/outreach/offlineQueue')
-  store = memoryQueueStore()
+  store = { ...memoryQueueStore(), durable: true }
   setOutreachQueueStore(store)
   checksStore = { ...memoryChecksStore(), durable: true }
   setOutreachChecksStore(checksStore)
@@ -998,6 +998,36 @@ describe('the hospital EHR opened with no signal', () => {
       expect(sent.filter(request => request.route === 'POST /api/v1/auth/logout')).toHaveLength(1)
       expect(readOutreachSnapshot()).toBeNull()
       expect(localStorage.getItem(OFFLINE_SIGN_OUT_KEY)).toBeNull()
+    })
+
+    it('asked in a "No signal" mode that is over by the time this device is read, it isn\'t asked of the same account signed in again', async () => {
+      hospitalFacts()
+      await waitingHere()
+      online.value = false
+      const hospital = facility(HOSPITAL.id, HOSPITAL.name, [])
+      const refused = () => json({ status: 401, code: 'AUTHENTICATION_REQUIRED', detail: 'Refresh session is no longer active' }, 401)
+      const sent = serve({ [SESSION]: [refused, refused], 'POST /api/v1/auth/refresh': [refused, refused], 'POST /api/v1/auth/login': [sessionAt(hospital, [hospital])], 'POST /api/v1/auth/logout': [() => new Response(null, { status: 204 })] })
+      await openStaffApp('/provider/outreach')
+      await screen.findByText('Bola Adewale')
+      const list = store.list.bind(store)
+      let release!: () => void
+      const held = new Promise<void>(resolve => { release = resolve })
+      let reads = 0
+      store.list = async () => { reads += 1; await held; return list() }
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sign out of this device' })) })
+      await waitFor(() => expect(reads).toBe(1))
+      online.value = true
+      await act(async () => { window.dispatchEvent(new Event('online')) })
+      await waitFor(() => expect(where()).toBe('/provider/sign-in'))
+      fireEvent.change(await screen.findByRole('textbox', { name: 'Work email' }), { target: { value: 'nurse@example.test' } })
+      fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'correct horse battery staple' } })
+      await act(async () => { release(); await new Promise(resolve => setTimeout(resolve, 50)) })
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+      await waitFor(() => expect(where()).toBe('/provider'))
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+      expect(sent.filter(request => request.route === 'POST /api/v1/auth/logout')).toEqual([])
+      expect(await store.list()).toHaveLength(1)
     })
 
     describe('other tabs of this browser (second review, finding 1)', () => {

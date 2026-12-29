@@ -723,7 +723,7 @@ describe('creating a registration case', () => {
     await press(fill(form, { fullName: 'Patient One', sex: 'female', age: '34' }))
     // Coordinator decision A (owner, 14 Dec 2026): a hospital's outreach team keeps it on this device, as an outreach group does.
     const panel = await screen.findByRole('region', { name: 'Saved on this device' })
-    expect(document.body.textContent).toContain('No connection: Patient One’s registration is saved on this device.')
+    expect(document.body.textContent).toContain('No connection: Patient One’s registration is saved on this page only.')
     expect(document.body.textContent).not.toContain('The network request failed.')
     api.createOutreachCase.mockResolvedValueOnce(createdCase)
     await press(within(panel).getByRole('button', { name: 'Send now' }))
@@ -1421,7 +1421,7 @@ describe('a campaign that refuses the registration', () => {
     await press(fill(form, typed))
     // Coordinator decision B: a 5xx is kept on this device like no signal, at a hospital as at an outreach group.
     const panel = await screen.findByRole('region', { name: 'Saved on this device' })
-    expect(document.body.textContent).toContain('Health ID isn’t available right now. Patient One’s registration is saved on this device and will be sent automatically.')
+    expect(document.body.textContent).toContain('Health ID isn’t available right now. Patient One’s registration is saved on this page only and will be sent automatically.')
     expect(screen.queryByRole('button', { name: 'Save without the campaign' })).toBeNull()
     expect(screen.queryByText(REFUSED)).toBeNull()
     await press(within(panel).getByRole('button', { name: 'Send now' }))

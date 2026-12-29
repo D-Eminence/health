@@ -3,7 +3,7 @@ import { reportHandled } from '@hid/observability'
 import {
   staffApi, type OutreachSensitiveTest, type OutreachSensitiveTestCode, type OutreachSensitiveTestInput, type OutreachSensitiveTests,
 } from '../../../staff/api'
-import { holdDatabase, NeverKept, pageStore, request, type MayStandIn, type WithinStore } from './offlineDb'
+import { holdDatabase, NeverKept, noteStandIn, request, type WithinStore } from './offlineDb'
 import { SENSITIVE_TEST_OFF } from './screening'
 import { caseMadeFor } from './sentRegistrations'
 import { dateKept } from './tabMemory'
@@ -178,7 +178,7 @@ const without = (stopped: Stopped, codes: Codes): Stopped => Object.fromEntries(
 /** What a change writes. `tidy`: it is made only to put right what storage refused before. */
 interface Written { readonly put?: readonly PendingSensitiveTests[]; readonly remove?: readonly string[]; readonly tidy?: true }
 /** Where they are kept. `change` reads every entry and writes what it answers, in one transaction. */
-export interface SensitiveStore extends MayStandIn {
+export interface SensitiveStore {
   readonly durable: boolean
   list(): Promise<PendingSensitiveTests[]>
   change<T>(update: (all: readonly PendingSensitiveTests[]) => Written & { readonly result: T }): Promise<T>
@@ -193,10 +193,11 @@ export function sensitiveFailed(code: 'OUTREACH_SENSITIVE_STORE_UNAVAILABLE' | '
   reportHandled(code, undefined, code === 'OUTREACH_SENSITIVE_STORE_UNAVAILABLE' ? { oncePerPageLoad: true } : undefined)
 }
 
-/** What is kept, or none (reported) when it can't be read. */
-export function listSensitiveOrNone(store: SensitiveStore): Promise<PendingSensitiveTests[]> {
+/** What is kept, or none (reported, and `cannot` told) when it can't be read. */
+export function listSensitiveOrNone(store: SensitiveStore, cannot?: () => void): Promise<PendingSensitiveTests[]> {
   return store.list().catch(() => {
     sensitiveFailed('OUTREACH_SENSITIVE_READ_FAILED')
+    cannot?.()
     return [] as PendingSensitiveTests[]
   })
 }
@@ -273,8 +274,13 @@ export function memorySensitiveStore(): SensitiveStore {
   }
 }
 
-/** Kept in IndexedDB, or null where the browser has none or refuses it (with `existingOnly`, where it was never kept). */
-export async function indexedDbSensitiveStore(factory: IDBFactory | undefined = globalThis.indexedDB,
+/** This browser's databases; undefined where it has none, or lets no page ask for them. */
+export function databases(): IDBFactory | undefined {
+  try { return globalThis.indexedDB } catch { return undefined }
+}
+
+/** Kept in IndexedDB, or null where the browser has none or refuses it (with `existingOnly`, where it was never kept; else it throws). */
+export async function indexedDbSensitiveStore(factory: IDBFactory | undefined = databases(),
   { existingOnly = false }: { existingOnly?: boolean } = {}): Promise<SensitiveStore | null> {
   if (!factory) return null
   let within: WithinStore
@@ -319,22 +325,20 @@ export async function indexedDbSensitiveStore(factory: IDBFactory | undefined = 
   }
 }
 
-const pageSensitive = pageStore<SensitiveStore>(() => indexedDbSensitiveStore(), () => memorySensitiveStore(),
-  async (from, to) => { const put = await from.list(); await to.change(() => ({ put, result: undefined })) }, () => Boolean(globalThis.indexedDB))
+let shared: Promise<SensitiveStore> | null = null
+const inMemory = () => { noteStandIn('results', Boolean(databases())); return memorySensitiveStore() }
 /** The page's: IndexedDB where the browser has it, else memory. Tests replace it with setOutreachSensitiveStore. */
 export function outreachSensitiveStore(): Promise<SensitiveStore> {
-  return pageSensitive.get()
+  shared ??= indexedDbSensitiveStore().then(store => store ?? inMemory(), inMemory)
+  return shared
 }
 export function setOutreachSensitiveStore(store: SensitiveStore | null) {
-  pageSensitive.set(store)
+  shared = store ? Promise.resolve(store) : null
+  noteStandIn('results', false)
 }
-/** The store to sweep: the page's when open, else IndexedDB only where they were ever kept on this browser. */
-export function sensitiveSweepStore(): Promise<SensitiveStore | null> {
-  return sensitiveStoreHere().catch(() => null)
-}
-/** The same, throwing where they were kept and can't be opened. */
-export function sensitiveStoreHere(): Promise<SensitiveStore | null> {
-  return pageSensitive.opened() ? outreachSensitiveStore() : indexedDbSensitiveStore(globalThis.indexedDB, { existingOnly: true })
+/** The store to sweep: the page's when open, else IndexedDB only where they were ever kept on this browser. `cannot`: told where they were and it can't be opened. */
+export function sensitiveSweepStore(cannot?: () => void): Promise<SensitiveStore | null> {
+  return shared ?? indexedDbSensitiveStore(databases(), { existingOnly: true }).catch(() => { cannot?.(); return null })
 }
 
 /** One key per registration: the case, or the registration still waiting here. */
