@@ -1,6 +1,7 @@
 import { isHidApiError } from '@hid/http'
 import type { LabHandoff, OrderRouteSummary } from '../../../../staff/api'
 import { refusalText } from '../../../../staff/fieldProblem'
+import type { OrderKind } from './orders'
 
 /**
  * Today's order wording and rules that staff/routes/Clinical.tsx keeps private (not exported), word for word, so the
@@ -71,8 +72,13 @@ export const CANCEL_REQUEST: StatusOption = { value: 'cancelled', label: 'Cancel
 export const CONTACT_TO_STOP = 'Contact the laboratory if the test should not be done.'
 /** Cancel request, where the page can't tell just before it whether the laboratory has the request. */
 export const CANCEL_NOT_CHECKED = 'This page couldn’t check whether the laboratory has this request now, so it was not cancelled.'
-/** Cancel request, where its answer never came. */
+/** Cancel request, where its answer never came, and where it was refused or never sent (Lane D, 28 Dec 2026). */
 export const CANCEL_UNCONFIRMED = 'Health ID didn’t confirm the cancellation.'
+export const CANCEL_NOT_THROUGH = 'Your cancellation did not go through.'
+export const STILL_STANDS = 'This request still stands.'
+export const CHECK_REQUEST = 'Check the request.'
+/** Cancel request, where its answer never came and the request, read again, is cancelled. */
+export const IS_CANCELLED = 'This lab request is cancelled.'
 
 /**
  * Today's form hints and notes (Clinical.tsx RecordForm and SendToLab). Send to a pharmacy and Send to Lab are on the
@@ -168,6 +174,12 @@ export function labHandoffOutcome(handoff: LabHandoff | null, done: string, canS
   }
 }
 
+/**
+ * A send to another facility from the order's own page that had no answer, where the order doesn't show it yet: Lane D's
+ * words (28 Dec 2026). "Or print": a paper copy of a prescription that went as well could be dispensed twice.
+ */
+export const mayHaveGone = (kind: OrderKind, facility: string) => `Health ID did not answer, so this ${kind === 'pharmacy' ? 'prescription' : 'lab request'} may or may not have been sent to ${facility}. Open it again in a minute to check, before you ${kind === 'pharmacy' ? 'send or print it' : 'send it again'}.`
+
 /** What a records read after a change came to (Clinical.tsx `Reload`). */
 export type Reload = readonly unknown[] | 'failed' | null
 
@@ -185,12 +197,26 @@ export const LAB_SEND_CHANGED = 'This lab request changed while it was being sen
 /** The same where it can't be sent from the page any more, in Lane D's words (28 Dec 2026). */
 export const LAB_SEND_CHANGED_OVER = 'This lab request changed while it was being sent, and Lab did not confirm that it accepted it. Check the request, and contact the laboratory if the test should not be done.'
 
-/** Clinical.tsx `labSendRefusal`: what a refused Send to Lab means. */
-export function labSendRefusal(caught: unknown): LabSendRefusal {
-  if (!isHidApiError(caught)) return { retry: true, text: refusalText(caught, 'The lab request could not be sent to Lab. Send it again.') }
-  if (caught.status === 412 || caught.code === 'LAB_ORDER_NOT_CURRENT') return { reload: true,
-    text: 'This lab request changed since it was loaded, so it was not sent to Lab: check the request, and send it again if it is still needed.',
-    otherwise: 'This lab request changed since it was loaded, so it was not sent to Lab. Check the request.' }
+/**
+ * Lane D's words (28 Dec 2026) where Lab accepted a send, and the request read since is at a later version: a warning, as
+ * there is something left to do. The first sentence alone where the page can't tell that it has changed.
+ */
+export const LAB_ACCEPTED_AS_SENT = 'Lab accepted this lab request as it was when it was sent.'
+export const LAB_ACCEPTED_EARLIER = `${LAB_ACCEPTED_AS_SENT} It has changed since, and Lab isn’t told of the change. Contact the laboratory.`
+
+/**
+ * Clinical.tsx `labSendRefusal`: what a refused Send to Lab means. `asks`: whether it may ask to send again. Not once Lab
+ * has answered that it holds an earlier version, which another send can't help, nor while the request may have been sent to
+ * another facility: the page then says what to do instead.
+ */
+export function labSendRefusal(caught: unknown, asks = true): LabSendRefusal {
+  if (!isHidApiError(caught)) return { retry: true, text: refusalText(caught, `The lab request could not be sent to Lab.${asks ? ' Send it again.' : ''}`) }
+  if (caught.status === 412 || caught.code === 'LAB_ORDER_NOT_CURRENT') {
+    const changed = 'This lab request changed since it was loaded, so it was not sent to Lab. Check the request.'
+    return asks ? { reload: true, otherwise: changed,
+      text: 'This lab request changed since it was loaded, so it was not sent to Lab: check the request, and send it again if it is still needed.' }
+      : { reload: true, text: changed }
+  }
   if (caught.code === 'LAB_REQUEST_NOT_ELIGIBLE') return { reload: true,
     text: 'This lab request is no longer active, so it was not sent to Lab.' }
   if (caught.code === 'LAB_ORDER_ALREADY_ACCEPTED') return { held: true,
@@ -199,9 +225,9 @@ export function labSendRefusal(caught: unknown): LabSendRefusal {
   if (caught.code === 'LAB_REQUEST_ROUTED') return { reload: true,
     text: 'This lab request was sent to a laboratory at another facility, so this facility’s Lab can’t take it.' }
   if (caught.status === 502 || caught.code === 'LAB_HANDOFF_UNCONFIRMED') return { retry: true,
-    text: 'Lab did not confirm that it accepted this request, so the Laboratory may not have it: send again.' }
+    text: `Lab did not confirm that it accepted this request${asks ? ', so the Laboratory may not have it: send again.' : '.'}` }
   if (caught.status === 0 || caught.status === 408 || caught.status >= 500) return { retry: true,
-    text: 'We couldn’t reach the laboratory, so the request may not have been sent. Send it again.' }
+    text: `We couldn’t reach the laboratory${asks ? ', so the request may not have been sent. Send it again.' : '.'}` }
   if (caught.status === 404) return { reload: true,
     text: 'The EHR did not find this lab request to send, or cannot send a saved request to Lab. Contact the laboratory if the test is still needed.' }
   if (caught.status === 401) return { text: refusalText(caught, 'Sign in again to send this request to Lab.') }

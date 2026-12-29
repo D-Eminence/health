@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  PHARMACY_WITHDRAWN, PROGRESS_UNAVAILABLE, SENT_ELSEWHERE, askedBeside, labHasNoCopy, ownProgressText, progressDetail, progressTime,
+  PHARMACY_WITHDRAWN, PROGRESS_UNAVAILABLE, SENT_ELSEWHERE, askedBeside, cancelNotTold, labHasNoCopy, ownProgressText, progressDetail, progressTime,
 } from '../../../ehr-blue/clinical/consult/orders/progress'
 import { labHandoffOutcome } from '../../../ehr-blue/clinical/consult/orders/words'
 import { ENCOUNTER_ID, PATIENT_ID } from './harness'
@@ -180,6 +180,37 @@ describe('progress times', () => {
     expect(progressTime('2026-11-22T23:30:00.000Z', NOW)).toBe('00:30')
     expect(progressTime('2026-11-21T10:05:00.000Z', NOW)).toBe('21 Nov 2026, 11:05')
     expect(progressTime(null, NOW)).toBe('')
+  })
+})
+
+describe('what a cancelled lab request says of the laboratory that has a copy of it', () => {
+  const said = (ownProgress: unknown, name = 'Demo Hospital laboratory') => cancelNotTold(order({ status: 'cancelled', ownProgress }), name)
+  const NOT_TOLD = 'Demo Hospital laboratory has this request, and isn’t told that it was cancelled here. Contact the laboratory if the test should not be done.'
+
+  it.each([
+    ['has received it', laboratory('received', { receivedAt: AT_0930 }), NOT_TOLD],
+    ['has taken the sample', laboratory('sample_collected', { receivedAt: AT_0930, collectedAt: AT_1040 }), NOT_TOLD],
+    ['has some of its results ready', laboratory('some_results_ready', { lastResultAt: AT_1105 }),
+      'This request was cancelled here, but Demo Hospital laboratory has some results ready. Check them, and contact the laboratory if the rest should not be done.'],
+    ['has every result ready', laboratory('results_ready', { lastResultAt: AT_1105 }),
+      'This request was cancelled here, but Demo Hospital laboratory did the test and the results are ready. Check them.'],
+  ])('goes by the results where the laboratory %s', (_what, ownProgress, words) => {
+    expect(said(ownProgress)).toBe(words)
+  })
+
+  it.each([
+    ['has no copy', laboratory('not_received')],
+    ['can’t be asked', laboratory('unknown')],
+    ['answers something this page doesn’t know', laboratory('half_ready')],
+    ['answers no progress', undefined],
+    ['answers something that is no progress', 'results_ready'],
+  ])('says nothing where the laboratory %s', (_what, ownProgress) => {
+    expect(said(ownProgress)).toBeNull()
+  })
+
+  it('names a hospital’s laboratory that has no name of its own at the start of a sentence and inside one', () => {
+    expect(said(laboratory('received'), 'this hospital’s laboratory')).toMatch(/^This hospital’s laboratory has this request,/)
+    expect(said(laboratory('results_ready'), 'this hospital’s laboratory')).toContain('but this hospital’s laboratory did the test')
   })
 })
 

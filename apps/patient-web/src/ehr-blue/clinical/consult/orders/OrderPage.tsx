@@ -3,8 +3,8 @@ import { EhrBackButton, EhrButton, EhrCard, EhrPageHeading } from '@hid/ui/ehr'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  orderRoutesApi, staffApi, type ClinicalRecord, type OrderDestination, type OrderRouteSummary, type OrderRouteWithdrawReason,
-  type PharmacyHandoff,
+  orderRoutesApi, staffApi, type ClinicalRecord, type LabHandoff, type LabOrderReleasedResults, type OrderDestination, type OrderRouteSummary,
+  type OrderRouteWithdrawReason, type PharmacyHandoff,
 } from '../../../../staff/api'
 import { parsePrescriptionAllergyAcknowledgements, type AllergyAcknowledgement } from '../../../../staff/allergies'
 import { refusalText } from '../../../../staff/fieldProblem'
@@ -41,14 +41,15 @@ import {
   readPharmacyHandoff,
 } from './ownPharmacySend'
 import {
-  askedBeside, besideProgress, cancelEndText, canGoToLab, cancelNotTold, labHasCopy, labHasNoCopy, notCancelledText, notReceivedText, onceReceived, ownProgressText,
+  askedBeside, askPatientFirst, besideProgress, canBeCancelled, cancelEndText, canGoToLab, cancelNotTold, labHasCopy, labHasNoCopy, labResultsReady, notCancelledText, notReceivedText,
+  onceReceived, ownProgressText, type CancelEnd,
 } from './progress'
 import { ReleasedResults } from './Results'
 import { RouteCard, SendElsewhere } from './Routing'
 import {
-  CANCEL_NOT_CHECKED, CANCEL_REQUEST, LAB_HAS_NO_COPY, LAB_MAY_LACK_IT, LAB_NOT_TOLD, LAB_SEND_CHANGED, LAB_SEND_CHANGED_OVER, LAB_SEND_HINT,
-  LAB_SENT_BY_OTHERS, labHandoffOutcome, labHasIt, labRequestChoices, labSendRefusal, PHARMACY_ALREADY_HOLDS, PHARMACY_NOT_TOLD, prescriptionChanged,
-  PRESCRIPTION_TRANSITIONS, reloadSentence, ROUTED_LAB_CHOICES, rowVersion, type Reload, type StatusOption,
+  CANCEL_NOT_CHECKED, CANCEL_NOT_THROUGH, CANCEL_REQUEST, IS_CANCELLED, LAB_ACCEPTED_AS_SENT, LAB_ACCEPTED_EARLIER, LAB_HAS_NO_COPY, LAB_NOT_TOLD, LAB_SEND_CHANGED,
+  LAB_SEND_CHANGED_OVER, LAB_SEND_HINT, LAB_SENT_BY_OTHERS, labHandoffOutcome, labHasIt, labRequestChoices, labSendRefusal, mayHaveGone, PHARMACY_ALREADY_HOLDS,
+  PHARMACY_NOT_TOLD, prescriptionChanged, PRESCRIPTION_TRANSITIONS, reloadSentence, ROUTED_LAB_CHOICES, rowVersion, STILL_STANDS, type Reload, type StatusOption,
 } from './words'
 import { detailLines } from '../../../prescriptionDetails'
 
@@ -56,6 +57,7 @@ const TITLE_ID = 'order-title'
 const ERROR_ID = 'order-error'
 const ACTIONS_ID = 'order-actions-title'
 const STATUS_NOT_CHANGED = 'Status could not be changed.'
+const cancelForm = `status-${CANCEL_REQUEST.value}`
 /**
  * The test by its name, with its code under More details (owner decision 33.4): "Haemoglobin", then "Code: LOINC 718-7"
  * behind the disclosure. No code, the name alone; no name, the code alone (it is all that says which test).
@@ -91,9 +93,15 @@ function RouteValue({ code: written }: { readonly code: string }) {
 const ROUTE_TITLE_ID = 'order-route-title'
 const actionId = (id: string) => `order-action-${id}`
 
-/** Today's Send to Lab refusal, and whether pressing again is the same send (the key is kept). */
+/** Today's Send to Lab refusal, whether pressing again is the same send (the key is kept), and whether Lab `held` an earlier version. */
 class LabSendError extends PlainError {
-  constructor(message: string, readonly retry: boolean) { super(message) }
+  constructor(message: string, readonly retry: boolean, readonly held = false) { super(message) }
+}
+
+/** What a form says, told to the page (`shown`) for as long as it is there: the page says it above the actions where the form doesn't. */
+function SaidInForm({ words, shown }: { readonly words: string; readonly shown: (here: boolean) => void }) {
+  useLayoutEffect(() => { shown(true); return () => shown(false) }, [shown])
+  return <>{words}</>
 }
 
 type Loaded =
@@ -122,21 +130,23 @@ const NO_ERROR: PageError = { text: '', again: false }
 const warned = (warning: OrderWarning, read: Reload): PageError =>
   ({ text: '', again: read === 'failed', warning: read === null ? { ...warning, listChanged: false } : warning })
 
-/** The page's error beside the order as last read: the two never contradict each other. */
-function asRead(error: PageError, record: ClinicalRecord | undefined): { readonly success: string; readonly error: string } {
+/** The page's error beside the order as last read: the two never contradict each other. `words`: a warning's own, as said now. */
+function asRead(error: PageError, record: ClinicalRecord | undefined): { readonly success: string; readonly error: string; readonly words?: string } {
   if (!error.warning) return { success: '', error: error.text }
-  const { what, listChanged, instead, reworded } = error.warning
+  const { what, listChanged, instead, reworded, cancelEnd, maybeSent } = error.warning
   const said = record ? instead?.(record) : null
   if (said) return { success: said, error: '' }
-  const words = reworded?.(record) ?? error.warning.text
   // Where the read after the change failed (`again`), the record is from before it.
+  const words = reworded?.(record, error.again) ?? error.warning.text
   const text = record && !error.again ? askedBeside(words, record) : words
-  return { success: '', error: `${record ? besideProgress(text, record) : text}${reloadSentence(error.again ? 'failed' : [], what, listChanged)}` }
+  // An order's own page has no list. These two say themselves what to do, with "Try again" beside them where that read failed.
+  const reloaded = cancelEnd || maybeSent ? '' : reloadSentence(error.again ? 'failed' : [], what, listChanged)
+  return { success: '', error: `${record ? besideProgress(text, record) : text}${reloaded}`, words }
 }
 
 /**
- * What a send to Lab (or a resumed request's) that left open what Lab holds said. `held`: Lab answered that it already
- * holds an earlier version.
+ * What a send to Lab (or a resumed request's) that left open what Lab holds said. `held`: Lab holds an earlier version, by
+ * its answer that it already does, or as the request changed before Lab accepted this send.
  * `first`: the version sent, where the laboratory had no copy of the request before, so that a copy at that version can
  * only be this one.
  */
@@ -215,6 +225,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   // that it has it, whatever another one pressed by then comes to is not said.
   const labSends = useRef({ pressed: 0, over: 0 })
   const labHasOne = () => { labSends.current.over = labSends.current.pressed }
+  // Whether the open Send to Lab form says itself that Lab holds an earlier version.
+  const [heldInForm, setHeldInForm] = useState(false)
   // "Cancel request" is on its way, from its read of the request before it to its answer: nothing else starts meanwhile.
   const [cancelling, setCancelling] = useState(false)
   // The EHR has said that the consultation was marked entered in error: no send of the order is offered or asked for.
@@ -230,8 +242,11 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const chartRef = useRef(chart)
   chartRef.current = chart
   // The page as it is now, for an answer that comes after it has changed.
-  const now = useRef({ selected, version: null as number | null, taken: false, visitOver })
-  now.current = { selected, version: loaded.status === 'ready' ? rowVersion(loaded.record.rowVersion) : null, taken: sent !== null, visitOver }
+  const now = useRef({ selected, record: undefined as ClinicalRecord | undefined, version: null as number | null, reloading, taken: false, held: false,
+    maybeSent: false, visitOver })
+  const shownRecord = loaded.status === 'ready' ? loaded.record : undefined
+  now.current = { selected, record: shownRecord, version: shownRecord ? rowVersion(shownRecord.rowVersion) : null, reloading, taken: sent !== null,
+    held: labSaid?.held === true, maybeSent: pageError.warning?.maybeSent === true, visitOver }
   // Whether the page is still open, for "Cancel request", which goes on without it, and whether that has been sent.
   const open = useRef(true)
   const cancelSent = useRef(false)
@@ -319,9 +334,10 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   /**
    * The order read again after a change, as today's page re-reads its list: the rows, or 'failed' once `failed` is
    * given the sentence. `behind` an open form, which waits for it itself or stays usable meanwhile, it locks nothing, and
-   * a change started meanwhile overtakes it (`overtakeRead`).
+   * a change started meanwhile overtakes it (`overtakeRead`). An order that `tells` nothing new leaves the page as it is.
    */
-  const reload = async (failed: (error: PageError) => void = sayUnread, behind = false): Promise<Reload> => {
+  const reload = async (failed: (error: PageError) => void = sayUnread, behind = false,
+    tells: (record: ClinicalRecord) => boolean = () => true): Promise<Reload> => {
     // Two reads can overlap (a withdrawal while a status change's read is out): an older answer is dropped (null, as
     // today's), and the lock stays until the latest read lands.
     const seq = ++readSeq.current
@@ -332,7 +348,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     try {
       const read = await readOrder(chartRef.current, encounterId, kind, orderId, true)
       if (seq !== readSeq.current) return null
-      return showRead(read)
+      return read.record && !tells(read.record) ? [read.record] : showRead(read)
     } catch (caught) {
       if (seq !== readSeq.current) return null
       failed(reloadFailed(caught))
@@ -427,29 +443,32 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   const laboratory = ownDepartment('laboratory', chart.facilityName)
   const noCopy = lab && labHasNoCopy(record)
   // Where the patient stopped it going to another laboratory, whether they want the test here is theirs to say.
-  const patientStopped = route?.effectiveState === 'withdrawn' && route.endedKind === 'patient'
+  const askPatient = !visitOver && route?.effectiveState === 'withdrawn' && route.endedKind === 'patient'
+  // While the page says that it may have gone to another facility, and to open it again first, nothing here asks for a send.
+  const { maybeSent } = now.current
   const notReceived = noCopy && !taken && !outdated && !sending && !labSaid
-    ? `${notReceivedText(laboratory)}. ${patientStopped && !visitOver ? 'Ask the patient before you send it.'
-      : sendLab ? 'Press Send to Lab, or contact the laboratory.' : 'Contact the laboratory.'}` : null
-  // While its form is open, the form says it, and a warning in the same words is enough. "Send again" is said only where
-  // that is offered.
-  const leftOpen = labSaid && (labSaid.held || sendLab) && selected !== 'lab' && labSaid.text !== pageError.warning?.text
+    ? `${notReceivedText(laboratory)}.${maybeSent ? '' : ` ${askPatient ? askPatientFirst(sendLab)
+      : sendLab ? 'Press Send to Lab, or contact the laboratory.' : 'Contact the laboratory.'}`}` : null
+  // Said once: not where a warning says it in the same words, nor while its form does. "Send again" is said only where that
+  // is offered, and not beside the form that does it; that Lab holds an earlier version stands, whatever the form says since.
+  const leftOpen = labSaid && (labSaid.held ? !heldInForm : sendLab && selected !== 'lab') && labSaid.text !== shown.words
     ? besideProgress(labSaid.text, record) : null
   // From the request as read, so it stands each time a cancelled request is opened, not only just after the cancellation.
-  const notTold = lab && status === 'cancelled' && labHasCopy(record) ? cancelNotTold(laboratory) : null
+  const notTold = lab && status === 'cancelled' ? cancelNotTold(record, laboratory) : null
   // What stands above the actions, once: not beside a warning in the same words.
   const standing = [visitOver ? VISIT_IN_ERROR : null, notReceived ?? notTold ?? leftOpen]
-    .filter((words): words is string => words !== null && words !== pageError.warning?.text)
+    .filter((words): words is string => words !== null && words !== shown.words)
   const changes: readonly StatusOption[] = !canWrite ? []
     : lab ? routed ? ROUTED_LAB_CHOICES[status] ?? [] : notReceived ? [CANCEL_REQUEST] : labRequestChoices(status, rights.canSendToLab)
       : PRESCRIPTION_TRANSITIONS[status] ?? []
   // Activate and Resume send it too, and the EHR completes none there either.
   const choices = changes.filter(option => !visitOver || (option.value !== 'active' && option.value !== 'completed'))
   // Whoever reads that the laboratory has no copy and can't send it from here is told whom to ask, also when they can't
-  // change the request.
+  // change the request; not where the patient is to be asked first, which says it too, nor where it may have gone elsewhere.
   const labNotes = lab && !routed
     ? [canWrite ? notReceived ? LAB_HAS_NO_COPY : LAB_NOT_TOLD[status] : undefined,
-      !visitOver && (notReceived ? !sendLab : canWrite && !rights.canSendToLab) ? LAB_SENT_BY_OTHERS[status] : undefined].filter((note): note is string => Boolean(note)) : []
+      !visitOver && !(maybeSent && status === 'active') && (notReceived ? !sendLab && !askPatient : canWrite && !rights.canSendToLab) ? LAB_SENT_BY_OTHERS[status]
+        : undefined].filter((note): note is string => Boolean(note)) : []
 
   const actions: Action[] = [
     ...choices.map(option => ({ id: `status-${option.value}`, label: statusLabel(option) })),
@@ -511,7 +530,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     // "Cancel request" (CANCEL_REQUEST), offered only while the laboratory has no copy.
     const cancelsRequest = noCopy && next === 'cancelled'
     setSuccess('')
-    if (toLab) setPageError('')
+    // How an earlier cancellation ended is over: this one says its own end.
+    showPageError(current => toLab || (cancelsRequest && current.warning?.cancelEnd) ? NO_ERROR : current)
     await chart.verify()
     if (cancelsRequest) {
       // A cancellation isn't passed to the laboratory: read again just before, so it goes only where there is no copy. Not
@@ -519,7 +539,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       dropRead()
       const read = await readOrder(chart, encounterId, kind, orderId, true).catch(() => { throw new PlainError(`${CANCEL_NOT_CHECKED} Try again.`) })
       const rows = showRead(read)
-      if (!read.record || !labHasNoCopy(read.record) || rowVersion(read.record.rowVersion) !== expectedRowVersion) return sayNotCancelled(rows)
+      if (!read.record || !canBeCancelled(read.record, expectedRowVersion)) return sayNotCancelled(rows)
     }
     let saved: Awaited<ReturnType<typeof staffApi.updateRecord>>
     try {
@@ -531,10 +551,18 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       if (!cancelsRequest || !isHidApiError(caught) || (caught.status !== 409 && caught.status !== 412)) throw caught
       return sayNotCancelled(await reload())
     }
-    const outcome = toLab ? labHandoffOutcome(saved?.labHandoff ?? null, record.status === 'on_hold' ? 'resumed' : 'activated', rights.canSendToLab,
+    // Lab keeps one work item per request: once it has accepted a send from here, or answered that it holds an earlier version,
+    // it holds that one, whatever it makes of this.
+    const answered = saved?.labHandoff ?? null
+    const holdsEarlier = (taken || now.current.held) && answered?.state !== 'accepted'
+    const labHandoff: LabHandoff | null = holdsEarlier ? { state: 'already_accepted', code: 'LAB_ORDER_ALREADY_ACCEPTED' } : answered
+    const outcome = toLab ? labHandoffOutcome(labHandoff, record.status === 'on_hold' ? 'resumed' : 'activated', rights.canSendToLab,
       ownDepartment('laboratory', chart.facilityName)) : null
-    if (toLab && saved?.labHandoff?.state === 'accepted') setSent(sentFrom('lab', saved.labWorkItem, rowVersion(saved.rowVersion)))
-    if (outcome && saved?.labHandoff?.state === 'already_accepted') setLabSaid({ text: outcome.text, held: true, first: null })
+    if (toLab && saved && answered?.state === 'accepted') {
+      setSent(sentFrom('lab', saved.labWorkItem, rowVersion(saved.rowVersion)))
+      setLabSaid(null)
+    }
+    if (outcome && labHandoff?.state === 'already_accepted') setLabSaid({ text: outcome.text, held: true, first: null })
     // Activate or Resume of a prescription says what became of its send to this hospital's pharmacy (0133), when it says.
     const pharmacy = lab ? null : readPharmacyHandoff(saved?.pharmacyHandoff)
     if (pharmacy) setHandoff(pharmacy)
@@ -547,11 +575,26 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       return labWarning({ text: outcome.text, listChanged: outcome.listChanged === true, instead: onceReceived(outcome.received, rowVersion(saved?.rowVersion)) },
         reloaded, outcome)
     }
-    // The laboratory took it between the read before and the change.
-    if (cancelsRequest && Array.isArray(reloaded) && reloaded[0] && labHasCopy(reloaded[0] as ClinicalRecord)) {
-      return labWarning({ text: cancelNotTold(laboratory), listChanged: false }, reloaded)
-    }
+    if (cancelsRequest) return afterCancelled(reloaded)
     setFocusIds([ACTIONS_ID])
+  }
+
+  /** The request is cancelled, as read since: the laboratory may have taken it between the read before and the change. */
+  const afterCancelled = (rows: Reload) => {
+    const notTold = Array.isArray(rows) && rows[0] ? cancelNotTold(rows[0] as ClinicalRecord, laboratory) : null
+    if (notTold) labWarning({ text: notTold, listChanged: false, reworded: read => read ? cancelNotTold(read, laboratory) : null }, rows)
+    else setFocusIds([ACTIONS_ID])
+  }
+
+  /**
+   * Released results are on the page. What it says of a cancelled request goes by them too, so the request is read again
+   * behind it, unless a read is out already or they were all ready by the last one. A read that fails changes nothing, nor
+   * does one of the cancelled request that shows nothing of the laboratory, as where it couldn't be asked.
+   */
+  const resultsShown = ({ results: released }: LabOrderReleasedResults) => {
+    const { record: read, reloading: reading } = now.current
+    if (read?.status !== 'cancelled' || released.length === 0 || reading || labResultsReady(read)) return
+    void reload(() => {}, true, again => again.status !== 'cancelled' || labHasCopy(again))
   }
 
   /** "Cancel request", which never ends without a word: what its form would say is said on the page once the form is closed. */
@@ -561,30 +604,64 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     try {
       await changeStatus(...change)
     } catch (caught) {
-      if (!open.current) {
-        // The page was left: the request says it when it is opened again.
-        const end = !cancelSent.current ? 'unchecked' : unanswered(caught) ? 'unanswered' : 'refused'
-        leaveCancelEnd(read => cancelEndText(end, read, laboratory))
-        return
-      }
-      const { selected: form, version: shownNow } = now.current
-      if (form === `status-${CANCEL_REQUEST.value}` && shownNow === rowVersion(record.rowVersion)) throw caught
-      labWarning({ text: refusalText(caught, STATUS_NOT_CHANGED), listChanged: false }, null, { formOpen: form !== null })
+      const end = !cancelSent.current ? 'unchecked' : unanswered(caught) ? 'unanswered' : 'refused'
+      // The page was left: the request says it when it is opened again.
+      if (!open.current) return leaveCancelEnd(read => cancelEnded(end, read))
+      if (end === 'unanswered') return await sayUnanswered()
+      const { selected: form, record: shownNow, version: versionNow } = now.current
+      if (form === cancelForm && versionNow === rowVersion(record.rowVersion)) throw caught
+      const words = end === 'refused' ? cancelEnded(end, shownNow) || notCancelledText(shownNow, laboratory) : refusalText(caught, STATUS_NOT_CHANGED)
+      labWarning({ text: words, listChanged: false, cancelEnd: true }, null, { formOpen: form !== null })
     } finally {
       setCancelling(false)
     }
   }
 
+  /** What a cancellation that ended so says beside the request as read since (progress.ts cancelEndText). */
+  const cancelEnded = (end: CancelEnd, read: ClinicalRecord | undefined) => cancelEndText(end, read, laboratory, rowVersion(record.rowVersion))
+
+  /**
+   * "Cancel request" had no answer: it may have gone through, so the request is read again first, behind the form. Where it
+   * is as it was, the form says so and keeps the reason; otherwise the page says what the request shows. Where it can't be
+   * read, "Try again" beside that reads it, and the page then says what it shows.
+   */
+  const sayUnanswered = async () => {
+    const rows = await reload(() => setOutdated(true), true)
+    if (!open.current) return leaveCancelEnd(read => cancelEnded('unanswered', read))
+    const read = Array.isArray(rows) ? rows[0] as ClinicalRecord | undefined : undefined
+    const words = cancelEnded('unanswered', read)
+    const { selected: form } = now.current
+    if (read?.status === 'cancelled') {
+      sayChanged(IS_CANCELLED)
+      setSelected(null)
+      return afterCancelled(rows)
+    }
+    if (read && form === cancelForm && canBeCancelled(read, rowVersion(record.rowVersion))) throw new PlainError(words)
+    if (form === cancelForm) setSelected(null)
+    labWarning({ text: words, listChanged: false, cancelEnd: true, ...(rows === 'failed' ? {
+      instead: current => current.status === 'cancelled' ? IS_CANCELLED : null,
+      reworded: (current, stale) => cancelEnded('unanswered', stale ? undefined : current),
+    } : {}) }, rows, { formOpen: form !== null && form !== cancelForm })
+  }
+
   /** "Cancel request" didn't cancel it: the page says why, by the request as read since, or once it is opened again. */
   const sayNotCancelled = (rows: Reload) => {
-    const words = notCancelledText(Array.isArray(rows) ? rows[0] as ClinicalRecord | undefined : undefined, laboratory)
-    if (!open.current) return leaveCancelEnd(read => !read || labHasNoCopy(read) ? words : read.status === 'cancelled' ? '' : notCancelledText(read, laboratory))
+    const last = Array.isArray(rows) ? rows[0] as ClinicalRecord | undefined : undefined
+    const words = notCancelledText(last, laboratory)
+    if (!open.current) {
+      // Where it can't be read then, nothing that this read showed need hold any more, but that a cancelled request stays so.
+      const unread = last?.status === 'cancelled' ? words : cancelEnded('refused', undefined)
+      return leaveCancelEnd(read => !read ? unread : labHasNoCopy(read) ? words : read.status === 'cancelled' ? '' : notCancelledText(read, laboratory))
+    }
     setSelected(null)
-    labWarning({ text: words, listChanged: false }, rows)
+    // Where it couldn't be read, "Try again" beside that reads it, and the page then says what it shows.
+    labWarning({ text: words, listChanged: false, cancelEnd: true,
+      ...(rows === 'failed' ? { reworded: (read, stale) => stale ? null : notCancelledText(read, laboratory) } : {}) }, rows)
   }
-  /** Left for the request opened again, in the words for what it shows then. */
-  const leaveCancelEnd = (reworded: (read: ClinicalRecord | undefined) => string) => {
-    leaveForOrder(chart, { encounterId, kind }, { orderId, warning: { text: reworded(undefined), what: 'request', listChanged: false, reworded } })
+  /** Left for the request opened again, in the words for what it shows then (`undefined`: it can't be read). */
+  const leaveCancelEnd = (words: (read: ClinicalRecord | undefined) => string) => {
+    leaveForOrder(chart, { encounterId, kind }, { orderId, warning: { text: words(undefined), what: 'request', listChanged: false, cancelEnd: true,
+      reworded: (read, stale) => words(stale ? undefined : read) } })
   }
 
   /**
@@ -684,10 +761,10 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
    * meanwhile (the form stood on the version before), the page says so in its place, and the form goes. It goes too
    * where the laboratory has a copy that wasn't known of when the send was pressed (`hadCopy`): the page then says that
    * it has the request, or keeps what the send said where that copy could be an earlier version. Otherwise the form
-   * stands with its own words.
+   * stands with its own words. Once Lab has answered another send that it holds an earlier version, that says it all.
    */
   function afterLabRead(rows: Reload, said: LabSaid, sentVersion: number, hadCopy: boolean) {
-    if (!Array.isArray(rows)) return
+    if (!Array.isArray(rows) || now.current.held) return
     const read = rows[0] as ClinicalRecord | undefined
     if (!read || rowVersion(read.rowVersion) !== sentVersion || routedElsewhere(routeOf(read))) {
       labAttempt.current = null
@@ -726,19 +803,19 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
         return
       }
       if (visitInError(caught)) return sayVisitInError()
-      const refusal = labSendRefusal(caught)
+      // Lab's answer that it holds an earlier version stands, whatever a later send, or one pressed before it, comes to.
+      const { held, maybeSent: elsewhere } = now.current
+      const refusal = labSendRefusal(caught, !held && !elsewhere)
       if (refusal.reload) {
         const formOpen = closeLabForm()
         setLabSaid(said => said?.held ? said : null)
         const reloaded = await reload()
         if (over()) return
         const { text: words, otherwise } = refusal
-        labWarning({ text: words, listChanged: true, reworded: read => otherwise && !labCanBeSent(read) ? otherwise : null }, reloaded,
+        labWarning({ text: words, listChanged: true, reworded: read => otherwise && (now.current.held || !labCanBeSent(read)) ? otherwise : null }, reloaded,
           { formOpen, sendable: otherwise !== undefined })
         return
       }
-      // Lab's answer that it holds an earlier version stands, whatever a later send comes to.
-      const held = labSaid?.held === true
       if (!held && (refusal.retry || refusal.held)) {
         // No clear answer, or Lab holds a version of it: what the page read before may no longer be so.
         const said: LabSaid = { text: refusal.text, held: refusal.held === true,
@@ -748,17 +825,22 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
         // nothing. What Lab itself answered it holds isn't read again: a read could say otherwise for a moment.
         if (refusal.retry) void reload(() => {}, true).then(rows => afterLabRead(rows, said, expectedRowVersion, labHasCopy(record)))
       }
-      throw new LabSendError(held ? refusal.text.replace(LAB_MAY_LACK_IT, '') : besideProgress(refusal.text, record), refusal.retry === true)
+      throw new LabSendError(besideProgress(refusal.text, record), refusal.retry === true, refusal.held)
     }
     labHasOne()
     // A read still running is of before this.
     dropRead()
-    setLabSaid(null)
-    sayChanged(now.current.version === expectedRowVersion ? 'Lab accepted this lab request at its current version.' : 'Lab accepted this lab request as it was when it was sent.')
+    const { version: shownNow } = now.current
+    // The request has changed since: a warning, which stands until the request is opened again, as Lab's own answer that it
+    // holds an earlier version does. Where the request isn't found any more, the page can't tell.
+    const earlier = shownNow !== null && shownNow !== expectedRowVersion
+    setLabSaid(earlier ? { text: LAB_ACCEPTED_EARLIER, held: true, first: null } : null)
+    sayChanged(earlier ? '' : shownNow === null ? LAB_ACCEPTED_AS_SENT : 'Lab accepted this lab request at its current version.')
     setSent(sentFrom('lab', answer, expectedRowVersion))
     setSelected(null)
+    if (earlier) labWarning({ text: LAB_ACCEPTED_EARLIER, listChanged: false }, null)
     // The send is no longer offered (taken), so focus goes to the actions.
-    setFocusIds([ACTIONS_ID])
+    else setFocusIds([ACTIONS_ID])
   }
 
   /**
@@ -775,7 +857,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     overtakeRead()
     setSuccess('')
     setPageError('')
-    await chart.verify()
+    // A check that fails sent nothing: its own words, never that the order may have gone.
+    await chart.verify().catch(caught => { throw new PlainError(refusalText(caught, 'The order could not be sent. Try again.')) })
     try {
       await orderRoutesApi.send(chart.facilityId, chart.patientId, encounterId, info.route, record.id,
         withAllergyAcknowledgement({ expectedRowVersion, receivingFacilityId: destination.facilityId, attestationTextVersion },
@@ -795,7 +878,10 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
         const latest = routeOf(read)
         return refusal.unanswered && latest && latest.id !== route?.id && latest.receivingFacility.id === destination.facilityId ? went : null
       }
-      showPageError(warned({ text: refusal.text, what: info.what, listChanged: true, instead: arrived }, rows))
+      // This page has no list to check: with no answer it says to open the order again, in Lane D's words.
+      const words = refusal.unanswered ? { text: mayHaveGone(kind, destination.facilityName), listChanged: false, maybeSent: true as const }
+        : { text: refusal.text, listChanged: true }
+      showPageError(warned({ ...words, what: info.what, instead: arrived }, rows))
       setFocusIds(Array.isArray(rows) && rows[0] && arrived(rows[0] as ClinicalRecord) ? [ROUTE_TITLE_ID, TITLE_ID] : [TITLE_ID])
       return
     }
@@ -866,7 +952,8 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
           } catch (caught) {
             const retry = caught instanceof LabSendError ? caught.retry : true
             if (!retry) labAttempt.current = null
-            return { formError: plainErrorText(caught, 'The lab request could not be sent to Lab.', { audience: 'facility' }) }
+            const words = plainErrorText(caught, 'The lab request could not be sent to Lab.', { audience: 'facility' })
+            return { formError: caught instanceof LabSendError && caught.held ? <SaidInForm words={words} shown={setHeldInForm} /> : words }
           } finally {
             setSending(count => count - 1)
           }
@@ -970,7 +1057,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
       </DetailGrid>
       {results && resultsOpen ? (
         <ReleasedResults facilityId={chart.facilityId} requestId={record.id} revision={resultsRevision} onRefresh={() => setResultsRevision(count => count + 1)}
-          onPrint={printResult} />
+          onShown={resultsShown} onPrint={printResult} />
       ) : null}
       {rights.novu && route ? (
         <RouteCard
@@ -1035,7 +1122,7 @@ function StatusChange({ option, lab, notice, disabled, confirmCancel, onChange, 
         ack.refuseReason()
         return { formError: ACK_REFUSED_ERROR }
       }
-      return { formError: refusalText(caught, STATUS_NOT_CHANGED) }
+      return { formError: refusalText(caught, option === CANCEL_REQUEST ? `${CANCEL_NOT_THROUGH} ${STILL_STANDS}` : STATUS_NOT_CHANGED) }
     }
   }
 

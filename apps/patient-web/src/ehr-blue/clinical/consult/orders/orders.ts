@@ -153,8 +153,15 @@ export interface OrderWarning {
   readonly listChanged: boolean
   /** What the page says in its place where the order, read since, shows that it no longer holds; null where it stands. */
   readonly instead?: (record: ClinicalRecord) => string | null
-  /** The same warning in other words, where the order as read needs them; null where its own stand. */
-  readonly reworded?: (record: ClinicalRecord | undefined) => string | null
+  /**
+   * The same warning in other words, where the order as read needs them; null where its own stand. `stale`: that read is
+   * of before, as the one after it failed.
+   */
+  readonly reworded?: (record: ClinicalRecord | undefined, stale: boolean) => string | null
+  /** How a cancellation ended: over once it is asked for again, which says its own end. */
+  readonly cancelEnd?: true
+  /** The order may have been sent to another facility: while the page says so, nothing beside it asks for a send. */
+  readonly maybeSent?: true
 }
 
 /**

@@ -341,6 +341,88 @@ describe('a request the laboratory has no copy of, cancelled', () => {
   })
 })
 
+/** Leaves the next change of a lab request's status without an answer, whether Health ID carries it out (`done`) or not. */
+function silentStatusChange() {
+  const real = globalThis.fetch
+  let next: { readonly done: boolean } | null = null
+  vi.stubGlobal('fetch', async (...call: Parameters<typeof fetch>) => {
+    if (!next || call[1]?.method !== 'PATCH') return real(...call)
+    const { done } = next
+    next = null
+    if (done) await real(...call)
+    throw new TypeError('Failed to fetch')
+  })
+  return { next(done: boolean) { next = { done } } }
+}
+
+describe('no answer, on the request’s own page', () => {
+  const cancelIt = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }))
+    fireEvent.change(field('Reason for change'), { target: { value: 'No longer needed (fictional)' } })
+    fireEvent.submit(field('Reason for change').closest('form')!)
+    const dialog = await screen.findByRole('alertdialog', { name: 'Cancel request?' })
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel request' })) })
+  }
+  const GENERAL = /couldn’t reach Health ID|Check your connection/
+
+  it('to a cancellation that went through: the request is read again, and is cancelled', SLOW, async () => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    health.labAnswers('refuses')
+    const silent = silentStatusChange()
+    await atVisit(health)
+    await saveLabRequest('active')
+    silent.next(true)
+    await cancelIt()
+    expect((await screen.findByText('This lab request is cancelled.')).closest('[role="status"]')).not.toBeNull()
+    expect(screen.getByText('Cancelled')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.body.textContent).not.toMatch(GENERAL)
+  })
+
+  it('to a cancellation that did not: the request still stands, and is cancelled from the same form', SLOW, async () => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    health.labAnswers('refuses')
+    const silent = silentStatusChange()
+    await atVisit(health)
+    await saveLabRequest('active')
+    silent.next(false)
+    await cancelIt()
+    const words = 'Health ID didn’t confirm the cancellation. This request still stands. Cancel it again if the test should not be done.'
+    expect((await screen.findByText(words)).closest('[role="alert"]')).not.toBeNull()
+    expect(screen.getByText('Ordered')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(GENERAL)
+    fireEvent.submit(field('Reason for change').closest('form')!)
+    const dialog = await screen.findByRole('alertdialog', { name: 'Cancel request?' })
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel request' })) })
+    expect(await screen.findByText('Lab request status updated.')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('to a send to another laboratory: where it may have gone, and to open it again before anything else', SLOW, async () => {
+    const health = fakeHealthId({ sendsOpenWork: true })
+    await atVisit(health)
+    const saved = await saveLabRequest('draft')
+    health.sendAnswers('does not answer')
+    fireEvent.click(screen.getByRole('button', { name: 'Send to another laboratory' }))
+    fireEvent.change(await screen.findByLabelText(/^Search for the laboratory/), { target: { value: 'Lakeside' } })
+    fireEvent.click(within(screen.getByRole('group', { name: 'Laboratory' })).getByRole('button', { name: 'Search' }))
+    fireEvent.click(await screen.findByRole('radio', { name: /^Lakeside Diagnostics \(fictional\)/ }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: /^I confirm that/ }))
+    await act(async () => { fireEvent.submit(screen.getByRole('checkbox', { name: /^I confirm that/ }).closest('form')!) })
+    const words = `Health ID did not answer, so this lab request may or may not have been sent to ${LAKESIDE.name}. Open it again in a minute to check, before you send it again.`
+    expect((await screen.findByRole('alert')).textContent).toBe(words)
+    expect(document.body.textContent).not.toMatch(/Check the list|list was reloaded/)
+    // Opened again, the request itself says that it did not go.
+    await act(async () => { go(`/provider/clinical/${ENCOUNTER_ID}`) })
+    await screen.findByRole('list', { name: 'Orders from this consultation' })
+    await act(async () => { go(saved) })
+    await orderPage('laboratory', 'Haemoglobin')
+    expect(screen.getAllByText('Draft').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Ordered')).toBeNull()
+    expect(document.body.textContent).not.toContain('may or may not')
+  })
+})
+
 describe('what a save says is said once, for that order and that patient', () => {
   it('is not used up by a page left while it was still loading: the order opened from the list says it', SLOW, async () => {
     const health = fakeHealthId({ sendsOpenWork: true })
