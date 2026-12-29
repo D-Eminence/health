@@ -66,9 +66,11 @@ export interface DiscussionItem {
   readonly resultId: string
   readonly resultVersion: number
   readonly gate: { readonly sensitive: boolean; readonly critical: boolean }
-  readonly finishedVisit: boolean
+  /** Null at the laboratory that did the test for another facility: it can't see that facility's consultation. */
+  readonly finishedVisit: boolean | null
   readonly discussion: Discussion | null
-  readonly visibleToPatient: boolean
+  /** Null there too, while a mark is active: what the patient's chat uses isn't known here. */
+  readonly visibleToPatient: boolean | null
 }
 
 /** One page of the list, or every page read so far (discussedApi.list). */
@@ -85,12 +87,13 @@ export interface DiscussionAnswer {
   readonly state: 'discussed' | 'withdrawn'
   readonly eventNo: number
   readonly at: string
-  readonly visibleToPatient: boolean
+  readonly visibleToPatient: boolean | null
 }
 
 type Raw = Record<string, unknown>
 const isObject = (value: unknown): value is Raw => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
+const isKnownOrNot = (value: unknown): value is boolean | null => typeof value === 'boolean' || value === null
 const isVersion = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1
 
 function readDiscussion(value: unknown): Discussion | null | undefined {
@@ -109,7 +112,7 @@ function readItem(value: unknown): DiscussionItem | null {
   if (!isObject(value) || !isText(value.resultId) || !isVersion(value.resultVersion) || !isObject(value.gate)) return null
   const { sensitive, critical } = value.gate
   if (typeof sensitive !== 'boolean' || typeof critical !== 'boolean') return null
-  if (typeof value.finishedVisit !== 'boolean' || typeof value.visibleToPatient !== 'boolean') return null
+  if (!isKnownOrNot(value.finishedVisit) || !isKnownOrNot(value.visibleToPatient)) return null
   const discussion = readDiscussion(value.discussion)
   if (discussion === undefined) return null
   return { resultId: value.resultId, resultVersion: value.resultVersion, gate: { sensitive, critical }, finishedVisit: value.finishedVisit,
@@ -130,7 +133,7 @@ export function readDiscussionList(value: unknown): DiscussionList | null {
 /** A mark's or a withdrawal's answer; null when it is not that shape (the results are then read again). */
 export function readDiscussionAnswer(value: unknown): DiscussionAnswer | null {
   if (!isObject(value) || !isText(value.resultId) || !isVersion(value.resultVersion) || typeof value.eventNo !== 'number'
-    || typeof value.visibleToPatient !== 'boolean') return null
+    || !isKnownOrNot(value.visibleToPatient)) return null
   if (value.state === 'discussed' && isText(value.discussedAt)) {
     return { resultId: value.resultId, resultVersion: value.resultVersion, state: 'discussed', eventNo: value.eventNo, at: value.discussedAt,
       visibleToPatient: value.visibleToPatient }
@@ -150,7 +153,7 @@ export function afterAnswer(item: DiscussionItem, answer: DiscussionAnswer, reas
       reasonCode: answer.state === 'withdrawn' ? reasonCode : null } }
 }
 
-/** Held back from the patient's chat: a sensitive or critical result the patient does not see. */
+/** Held back from the patient's chat, as far as is known here: a sensitive or critical result the patient does not see. */
 export function isHeld(item: DiscussionItem): boolean {
   return (item.gate.sensitive || item.gate.critical) && !item.visibleToPatient
 }
@@ -175,6 +178,7 @@ export const DISCUSSED_WORDS = {
   mark: 'Mark as discussed with the patient',
   markBody: `${TOLD_FIRST} The patient's chat can then use this result.`,
   markBodyVisitOpen: `${TOLD_FIRST} The patient's chat can use this result only if its consultation is finished. It never uses results from cancelled, imported or wrong-patient ones.`,
+  markBodyNotKnown: `${TOLD_FIRST} The patient's chat may then use this result.`,
   markFailed: 'The result could not be marked as discussed. Try again.',
   withdraw: 'Withdraw',
   withdrawConfirm: 'Withdraw the mark',
@@ -188,6 +192,7 @@ export const DISCUSSED_WORDS = {
   reasonLong: `Keep the reason to ${WITHDRAW_REASON_MAX} characters or fewer.`,
   discussedOn: (date: string) => date ? `Discussed with the patient on ${date}` : 'Discussed with the patient',
   visitOpen: 'The patient\'s chat doesn\'t use this result. It uses results only from finished consultations, never from cancelled, imported or wrong-patient ones.',
+  notKnownHere: 'The patient\'s chat may use this result. It can\'t be checked here, because another facility ordered the test.',
   withdrawnOn: (date: string, discussion: Pick<Discussion, 'actorKind' | 'reasonCode'>) => `Mark withdrawn${date ? ` on ${date}` : ''}${
     discussion.actorKind === 'system' ? ' by Health ID, not by a clinician. Mark it again only if it was discussed with the patient'
       : `: ${reasonWords(discussion.reasonCode).toLowerCase()}`}.`,

@@ -3514,6 +3514,9 @@ live, and the screens show nothing of them until they are served. Tests came fir
   Health ID withdrew says when to mark it again.
 - **A list of marks that can't be read is said**, beside the results, which stay shown. Not served, or not this member's to
   read, still shows nothing.
+- **A test another facility ordered.** The laboratory that did it can't see that facility's consultation, so hid-system#466 will
+  answer `null` for `finishedVisit`, and for `visibleToPatient` while a mark is active. The result is listed and can be marked;
+  the words promise nothing, and after the mark say that the chat's use can't be checked there (words approved, 29 Dec).
 - **One-person laboratory.** When Lab answers that a second person must check after all, the record is read again and the
   self-check goes away, with focus on the step's heading. Verifying a colleague's result there no longer says the person who
   entered it can't. The refusal of a check by the person who entered a result goes by the backend's code,

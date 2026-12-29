@@ -105,6 +105,7 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
+const NOT_KNOWN_HERE = 'The patient\'s chat may use this result. It can\'t be checked here, because another facility ordered the test.'
 const LIST_FAILED = 'Which results were discussed with the patient could not be read. Refresh the released results to try again.'
 
 describe('the shapes of hid-system #404', () => {
@@ -125,6 +126,15 @@ describe('the shapes of hid-system #404', () => {
     expect(marked()).toMatchObject({ state: 'discussed', at: '2026-11-04T09:30:00.000Z', visibleToPatient: true })
     expect(withdrawn()).toMatchObject({ state: 'withdrawn', at: '2026-11-04T11:00:00.000Z', visibleToPatient: false })
     expect(readDiscussionAnswer({ resultId: 'result-1', resultVersion: 1, state: 'discussed', eventNo: 1, visibleToPatient: true })).toBeNull()
+  })
+
+  it('reads a result of a test another facility ordered, where the laboratory can’t know the consultation or what the chat uses', () => {
+    const read = list(row({ finishedVisit: null }), row({ resultId: 'result-2', finishedVisit: null, discussion: DISCUSSION, visibleToPatient: null }),
+      row({ resultId: 'result-3', finishedVisit: 'unknown' }), row({ resultId: 'result-4', visibleToPatient: undefined }))
+    expect([...read!.results.values()].map(({ resultId, finishedVisit, visibleToPatient }) => [resultId, finishedVisit, visibleToPatient]))
+      .toEqual([['result-1', null, false], ['result-2', null, null]])
+    expect(readDiscussionAnswer({ resultId: 'result-1', resultVersion: 1, state: 'discussed', eventNo: 1, discussedAt: DISCUSSION.at, visibleToPatient: null }))
+      .toMatchObject({ state: 'discussed', visibleToPatient: null })
   })
 
   it('counts a reason as the server does: the trimmed text, an emoji as one character', () => {
@@ -262,6 +272,37 @@ describe('Discussed with the patient', () => {
     const dialog = screen.getByRole('alertdialog')
     expect(within(dialog).getByText('Mark this only after you have told the patient the result and what it means. The patient\'s chat can use this result only if its consultation is finished. It never uses results from cancelled, imported or wrong-patient ones.')).toBeTruthy()
     expect(within(dialog).queryByText(/can then use this result/)).toBeNull()
+  })
+
+  it('a test another facility ordered: promises nothing before the mark, and after it says that the chat’s use can’t be checked here', async () => {
+    await show([result()], list(row({ finishedVisit: null })))
+    calls.mark.mockResolvedValue(readDiscussionAnswer({ resultId: 'result-1', resultVersion: 1, state: 'discussed', eventNo: 1, discussedAt: DISCUSSION.at, visibleToPatient: null }))
+    fireEvent.click(screen.getByRole('button', { name: MARK }))
+    const dialog = screen.getByRole('alertdialog')
+    expect(within(dialog).getByText('Mark this only after you have told the patient the result and what it means. The patient\'s chat may then use this result.')).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: MARK }))
+    expect(await screen.findByText(ON_DATE)).toBeTruthy()
+    expect(screen.getByText(NOT_KNOWN_HERE)).toBeTruthy()
+    expect(screen.queryByText(/chat doesn't use this result/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Withdraw' })).toBeTruthy()
+  })
+
+  it.each([
+    ['nothing is known here', { finishedVisit: null, visibleToPatient: null }, true],
+    ['only the consultation isn’t known here', { finishedVisit: null, visibleToPatient: false }, false],
+    ['the chat uses it', { finishedVisit: null, visibleToPatient: true }, false],
+  ])('a marked result never says the chat doesn’t use it where %s', async (_what, known, said) => {
+    await show([result()], list(row({ discussion: DISCUSSION, ...known })))
+    expect(screen.getByText(ON_DATE)).toBeTruthy()
+    expect(screen.queryByText(/chat doesn't use this result/)).toBeNull()
+    expect(screen.queryAllByText(NOT_KNOWN_HERE)).toHaveLength(said ? 1 : 0)
+  })
+
+  it('a withdrawn mark on such a result says so, and offers the mark again', async () => {
+    await show([result()], list(row({ finishedVisit: null, visibleToPatient: false, discussion: { ...DISCUSSION, state: 'withdrawn', reasonCode: 'marked_in_error' } })))
+    expect(screen.getByText('Mark withdrawn on 4 Nov 2026: marked by mistake.')).toBeTruthy()
+    expect(screen.queryByText(NOT_KNOWN_HERE)).toBeNull()
+    expect(screen.getByRole('button', { name: MARK })).toBeTruthy()
   })
 
   it('sends a new Idempotency-Key for each mark asked for', async () => {

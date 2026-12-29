@@ -146,7 +146,8 @@ export function DiscussedWithPatient({ chart, result, item: given, onReadAgain, 
       {discussed ? (
         <>
           <p>{WORDS.discussedOn(at)}</p>
-          {!item.visibleToPatient && !item.finishedVisit ? <p className="hid-ehr-clinical-orders-muted">{WORDS.visitOpen}</p> : null}
+          {item.visibleToPatient === false && item.finishedVisit === false ? <p className="hid-ehr-clinical-orders-muted">{WORDS.visitOpen}</p> : null}
+          {item.visibleToPatient === null ? <p className="hid-ehr-clinical-orders-muted">{WORDS.notKnownHere}</p> : null}
           {withdrawing ? (
             <div className="hid-ehr-clinical-orders-action-form">
               <EhrField label={WORDS.reasonCode} error={codeError || undefined}>
@@ -180,7 +181,8 @@ export function DiscussedWithPatient({ chart, result, item: given, onReadAgain, 
         </>
       )}
       {error ? <ErrorBox>{error}</ErrorBox> : null}
-      <ConfirmAction open={asking === 'mark'} label={WORDS.mark} description={item.finishedVisit ? WORDS.markBody : WORDS.markBodyVisitOpen}
+      <ConfirmAction open={asking === 'mark'} label={WORDS.mark}
+        description={item.finishedVisit === null ? WORDS.markBodyNotKnown : item.finishedVisit ? WORDS.markBody : WORDS.markBodyVisitOpen}
         onConfirm={mark} onCancel={() => setAsking(null)} />
       <ConfirmAction open={asking === 'withdraw'} label={WORDS.withdrawConfirm} description={WORDS.withdrawBody} onConfirm={withdraw} onCancel={() => setAsking(null)} />
     </div>
