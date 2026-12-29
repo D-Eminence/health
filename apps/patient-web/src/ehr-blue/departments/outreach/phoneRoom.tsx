@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Alert } from '../../../kasuwa/ui'
 import { offlineShellHere, offlineShellSite } from '../../../productHostname'
-import { onStandIn, standInsNow, type KeptQueue } from './offlineDb'
+import { onStandIn, standInsNow, writeRefusedNow, type KeptQueue } from './offlineDb'
 import { KEPT_FOR_OTHERS } from './noSignal'
 import { nothingKept, type useOutreachQueue } from './offlineQueue'
 import { databases } from './sensitiveQueue'
@@ -79,7 +79,9 @@ export function StandInNote({ queue }: { readonly queue: KeptQueue }) {
  * of another account's or another place's), what can't be read, else that it is almost full.
  */
 export function PhoneRoomNote({ unread, onPage = false, others = false, accountId = '' }: { readonly unread: boolean | undefined; readonly onPage?: boolean; readonly others?: boolean; readonly accountId?: string }) {
-  const full = usePhoneFull()
+  // Found by the worker once nothing waits, or by this page as soon as a write is refused, while something does.
+  const found = usePhoneFull()
+  const full = useSyncExternalStore(onStandIn, writeRefusedNow) || found
   if (onPage || others) {
     return <Alert intent="warning" title="Keep this page open">{here([onPage ? KEPT_ON_PAGE : '', others ? KEPT_FOR_OTHERS : '', KEPT_STILL_THERE].filter(Boolean).join(' '))}</Alert>
   }

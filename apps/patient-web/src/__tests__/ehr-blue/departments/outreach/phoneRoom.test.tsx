@@ -489,6 +489,51 @@ describe('this phone is almost full', () => {
     expect(screen.queryByText(PHONE_FULL)).toBeNull()
   })
 
+  it.each([['registrations', 0], ['health checks', 1], ['sensitive results', 2]] as const)('says so as soon as the phone refuses a write to the %s, while they wait; once there is room they are sent once each, and it stops', async (_, which) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    online.value = true
+    const here = withWork()
+    const waiting = here.all[which]!
+    waiting.refuses.put = () => true
+    waiting.refuses.delete = () => true
+    api.outreachCampaigns.mockResolvedValue([])
+    api.outreachCasesPage.mockResolvedValue({ items: [], nextCursor: null })
+    api.outreachScreening.mockResolvedValue(null)
+    api.outreachSensitiveTests.mockResolvedValue({ caseId: 'case-2', version: 0, tests: [] })
+    const keys = { registrations: new Set<unknown>(), checks: new Set<unknown>(), results: new Set<unknown>() }
+    api.createOutreachCase.mockImplementation(async (_place, input) => { keys.registrations.add(JSON.stringify(input)); return { id: 'case-new', status: 'identity_resolution_pending', rowVersion: 1 } })
+    api.saveOutreachScreening.mockImplementation(async (_place, caseId, input, sent) => { keys.checks.add(sent.idempotencyKey); return { screening: { ...input, caseId, version: 1 } } })
+    api.saveOutreachSensitiveTests.mockImplementation(async (_place, caseId, tests, sent) => { keys.results.add(sent?.idempotencyKey); return { caseId, version: 1, tests } })
+    renderDept(<Outreach />)
+    expect(await screen.findByText(PHONE_FULL)).toBeTruthy()
+    expect(PHONE_FULL).toBe('Make room, for example by deleting photos or videos, then close this page and open Outreach again with signal. Don’t clear the browser’s data.')
+    expect(screen.queryByText(KEPT_UNREAD)).toBeNull()
+    // Still on the phone, whatever Health ID heard.
+    expect(waiting.rows.size).toBe(1)
+    waiting.refuses.put = () => false
+    waiting.refuses.delete = () => false
+    await act(async () => { await vi.advanceTimersByTimeAsync(31_000) })
+    await waitFor(() => expect(here.all.map(one => one.rows.size)).toEqual([0, 0, 0]))
+    expect(Object.values(keys).map(each => each.size)).toEqual([1, 1, 1])
+    expect(screen.queryByText(PHONE_FULL)).toBeNull()
+  })
+
+  it('says so when the phone refuses what is saved with no signal, and to close the page only once nothing is typed on it', async () => {
+    const here = phone()
+    here.queue.refuses.put = () => true
+    const { result } = renderHook(() => useOutreachQueue(ACCOUNT, GROUP, () => undefined, { offline: true }))
+    render(<PhoneRoomNote unread={false} accountId={ACCOUNT} />)
+    const add = () => act(async () => { await result.current.add({ localCommandId: 'cmd-2', temporaryPatientId: 'tmp-2', input: { fullName: 'Person 2', sex: 'male', ageYears: 41 } }).catch(() => undefined) })
+    keepNewRegistration(ACCOUNT, GROUP, { fields: { fullName: 'Person 2' } } as never)
+    await add()
+    expect(screen.getByText('This phone is almost full')).toBeTruthy()
+    expect(document.body.textContent).toMatch(/, then open Outreach again with signal/)
+    expect(document.body.textContent).not.toContain('close this page')
+    here.queue.refuses.put = () => false
+    await add()
+    expect(screen.queryByText('This phone is almost full')).toBeNull()
+  })
+
   it('one notice at a time, what can’t be read first; “device” on the hospital EHR’s site', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     shell.full = true

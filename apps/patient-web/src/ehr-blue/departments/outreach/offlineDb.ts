@@ -59,7 +59,8 @@ export async function holdDatabase(factory: IDBFactory, name: string, storeName:
   const open = () => openDatabase(factory, name, storeName, keyPath, existingOnly)
   let database = await open()
   let opening: Promise<IDBDatabase> | null = null
-  return async (mode, work) => {
+  noteRefused(name, false)
+  const within: WithinStore = async (mode, work) => {
     let transaction: IDBTransaction
     try {
       transaction = database.transaction(storeName, mode)
@@ -71,6 +72,30 @@ export async function holdDatabase(factory: IDBFactory, name: string, storeName:
     }
     return work(transaction, transaction.objectStore(storeName))
   }
+  return async (mode, work) => {
+    if (mode === 'readonly') return within(mode, work)
+    try {
+      const done = await within(mode, work)
+      noteRefused(name, false)
+      return done
+    } catch (caught) {
+      noteRefused(name, true)
+      throw caught
+    }
+  }
+}
+
+const refused = new Set<string>()
+/**
+ * Whether this browser refused the last write to one of the databases: the phone has no room for it. Nothing is lost (a
+ * write is kept whole or not at all), but what waits there goes on waiting until a write is taken again. Only ever said.
+ */
+export const writeRefusedNow = () => refused.size > 0
+function noteRefused(name: string, on: boolean): void {
+  if (refused.has(name) === on) return
+  if (on) refused.add(name)
+  else refused.delete(name)
+  for (const tell of told) tell()
 }
 
 /** What is kept to be sent, each in a database of its own. */

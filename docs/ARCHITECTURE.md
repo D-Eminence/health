@@ -1413,7 +1413,8 @@ as missing and is fetched again; one that can't be read just now does not. A rel
 takes the place of the one kept only with every file it is known to use, its "No
 signal" page (`OfflineOutreach`, by that name) among them. While the device is too
 full, Outreach says so and what to do (`phoneFull`): the worker tells the pages open,
-and writes nothing for it. Writing and deleting take room themselves, so a worker
+and writes nothing for it. While something waits, when the worker asks for no room, the
+page says it itself once a write to one of its databases is refused (`writeRefusedNow`). Writing and deleting take room themselves, so a worker
 that is not in place yet writes nothing, and what is given back is only what makes
 room, the largest first. Nothing of this touches the queues: they are databases of
 their own.
