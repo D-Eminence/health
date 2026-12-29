@@ -3315,12 +3315,136 @@ Branch `feature/outreach-kept-results`. Website only, against the backend live t
 - **Nothing left empty stops a save**, as before.
 - **Tests.** `SensitiveSaving.test.tsx` plays each case through the page against a stand-in that keeps results by the backend's rules; `SensitiveSignal.test.tsx` covers signal coming and going; `keptOnPhone.test.tsx`, `keptUntilAnswered.test.tsx`, `keptClock.test.tsx` and `keptSaid.test.tsx` cover the 14 days, a wrong clock, a paused group and what the version before this one kept; `sensitiveQueue.test.ts`, `OfflineOutreach.test.tsx`, `HealthChecksAdded.test.tsx` and `OutreachNoSignal.test.tsx` cover the rest. In `outreachShellWorker.test.ts` the page now takes its answer as a browser does, so it can be read once only. Fictional data only.
 
+## 2026-12-28: Registration: a second approver may create a Health ID after a possible match
+
+Branch `feature/create-health-id-second-approver`, for hid-system migration 0177 (hid-system#453, final at a3d503d1). Release
+before that backend or with it, never after: from 0177 on, opening a registration can put it under review, and the page
+before this one then offers an approver only the link. On an Identity before 0177 the page is as it was.
+
+- **Hospital registration** (`registration/RegistrationRecord.tsx`): with a NIN and one or more possible matches, an
+  approver who did not start the registration may link a match, as before, or create a new Health ID, with a written
+  reason. The person's date of birth, as registered, is shown next to the matches. The approver who started it may
+  only link, and is told that another approver must create it; staff who don't approve are told to ask an approver. Opened
+  by its Registration ID, the case says the person's name, date of birth and who started it while it is under review.
+  With the matches not shown, nothing is offered.
+- **Decided on who matches now.** When an approver opens an undecided registration with a NIN, Identity looks again for
+  people who match it, lists them all and puts it under review, also when nobody was listed before. The page shows what
+  that answer says, not what the list said: the matches, the link, and "Create Health ID" for an approver who did not start it.
+- **A match found since** (`staff/registrationFlow.ts` `afterRefusedDecision`, both pages): Identity refuses a new Health ID
+  while someone who matches is not listed (409), and any decision on a registration that someone else's opening changed (412,
+  or 403 for the approver who started it). After any 403, 409 or 412 to a decision the page reads the registration again. If
+  it lists someone not shown before, the page shows them and says that no Health ID was created (or that they were not
+  linked) and that a possible match has been found since and must be checked first. That goes for a registration
+  without a NIN too, whenever its case lists someone new. If someone else has decided it, with a NIN or without, the page shows what they decided and says so. Otherwise the refusal keeps the words it had. The code
+  `REGISTRATION_NEW_MATCH_FOUND` picks words only. If that read fails, the page says how to see them: Refresh, or try again.
+- **Opened again on the same visit** (`Registration.tsx` `openVisit`): a registration under "Continue a registration" is read
+  again before it is shown, as a row of the list is, so nothing is offered on what it said before.
+- **A form goes with the version it was opened on** (`RegistrationRecord.tsx`): once more matches are listed, the open
+  form closes with the reason typed in it, so a second press of the same button decides nothing. Focus goes to the heading.
+- **An Identity before 0177** doesn't say in the case who started it (`createdByMe`): the page then offers the link only,
+  in the words it had, wherever the case was opened from. Reading a case never lists anyone new there, so a refused decision
+  says what it said; the one difference is that one more read.
+- **Pharmacy and lab** (`pharmacy/newHealthId.tsx`): whoever fills in this form started the registration. The form says
+  that another approver must decide, where they do it at a pharmacy, a lab and a hospital, and to write the Registration ID
+  down; "Check again" shows the Health ID once it is made. That approver opens the registration on any sale or request with
+  no Health ID ("Open a registration", also while NIN checks are off), as a pharmacy or a lab of its own has no Registration
+  page: they compare, link or create the Health ID, and send it or leave that to whoever started it. Back keeps a way to every
+  registration started in the form and left waiting, whatever else is opened there. An Identity before 0177 keeps "Someone new".
+  - **Whose it is** (`registeredAs()`): a registration opened by its ID shows the name and date of birth it was registered with. The
+    case leaves them out while it only waits and once it is decided (before 0177, always), so they are read from the facility's
+    list, which approvers may see: only that stage and kind, a page at a time, and no further than the one asked for. Where they
+    can't be read it doesn't open, and nothing can be linked, made or sent. No name is typed for a registration any more.
+  - **Its Registration ID** is on the matches screen of every registration started here, and in each notice that one isn't finished:
+    on its own line, broken only at its hyphens, with a Copy button.
+  - **Why, past a possible match:** whoever links or creates there writes the reason, 8 to 500 characters, as on the hospital's
+    page. It is written again once other people are listed. For one opened by its ID with nobody listed, the reason recorded
+    says that, and no longer that the person asked for it there.
+  - **"New sale" and "New request" ask first** while a registration in the form isn't finished, with its Registration ID, while
+    staff haven't said whose the sale or the request is, and while Health ID hasn't answered. So does the lab's "Open work list".
+    An answer that comes while they are asked is said there, and leaves the focus there.
+    They ask too while a Health ID that was made isn't on the sale or the request yet; one that was sent already asks nothing. The
+    lab's form for the request before this one no longer changes what is asked about this one. What is left is known to the page
+    before the screen shows it (`useLayoutEffect`), so a press in that same moment goes by it.
+- **Whose sale, whose request, and whose email** (Sell, Sales & receipts, the lab's New request): the form sits on one customer's
+  sale or one patient's request, and nothing takes a Health ID off it again. Two rules in `newHealthId.tsx` hold for every way to
+  a Health ID there. The straight way is Create, and then either nobody matches or staff press "This is them" or "Someone new" on
+  the screen that Create opened, with nothing in between.
+  - **The email** (`settle()`): it goes by itself only on the straight way. Every way back to a registration ("Go back to it", "Open
+    a registration", "Check again") goes through one function, `comeBack()`. After a decision made there, one
+    someone else made, or a Health ID the NIN check itself finds, the form shows whose it is, with the date of birth, and the email
+    in its box, and nothing goes until staff press "Send their Health ID". The email shown is the one on the form only while the form still holds that same person (first name, last name,
+    date of birth and NIN), and it isn't kept as theirs by being shown. Otherwise it is the one given with that registration, or
+    none. One put right in the box is theirs from then on.
+  - **The sale or the request** (`give()`): the Health ID goes on it by itself only on the straight way, and only where the form has
+    had to do with one person, nobody was started on that sale or request before, and the name and the age on it are theirs. The name
+    agrees where all of it is in theirs, their first name too; a sale with no name has nothing to compare. Everyone Create was pressed for is counted before Identity is asked, so a start whose answer was lost
+    or refused counts too, and so does everyone whose registration was opened by its ID and shown. In every other case staff are
+    asked, by name and date of birth, whether the sale or the request is theirs, and why they are asked. "No" goes back to the form
+    with nothing added. Putting a mistyped name, date of birth or NIN right costs one such question.
+  - **The way back stays** on the form until their Health ID is sent from it, also after a decision, and where a registration was
+    made but the Health ID couldn't be: typing them again may not find it. It says only what is known: that it is waiting for a
+    decision, that they have a Health ID, or to go back to it to see what is left. One person has one way back, to the
+    registration of theirs started last, while it is open: Identity holds one undecided registration for a NIN, so an earlier one
+    was decided before a later was made. One the NIN check itself finds needs none, as typing them again finds it.
+  - **Two people of the same name:** the notice of a registration left waiting and its button, the possible matches, the Health ID
+    shown and the last question all give the date of birth, where it is known. Each "This is them" says it to a screen reader too.
+  - A new person whom nobody matches, and "This is them" straight after Create, go through as before.
+- **Decided differently meanwhile:** if someone else linked another person or made a new Health ID while staff pressed "This is
+  them" or "Someone new", the form shows that Health ID, says that it is not the one they chose and whose it is, and sends
+  nothing. It says to ask the approver who decided it first, and sending is then not the main button. Where it is another
+  person's Health ID, the screen, the slip and the question about the sale or the request name that person, not the one who was
+  registered; where the matches didn't list them, nobody can see whose it is, so it can't be sent or used there. Sending it is a button of its own, not offered for one made without a NIN.
+- **What was decided is said each time** (`decision()`), whatever way staff come to it: "Go back to it", "Check again", its
+  Registration ID, or the NIN check, which finds a person by the decision on an earlier registration of theirs. A new Health ID
+  is said to be new. A link is said to be to a Health ID that already existed, and whose, by the matches the form showed. It is
+  held against what staff chose there, which is remembered before Identity is asked, as its answer can be lost. If it isn't what
+  they chose, or is for another name or date of birth than was registered, that person is named and the approver is asked first.
+  One opened by its ID in a new form says that whose it is can't be shown there, and to ask the approver first. The question, the
+  panel and the slip then name no owner: "Is HID-… this customer's Health ID?" (patient's, in the lab) and "Registered as (name)".
+  Where the NIN check finds someone whose earlier registration this form showed, that one is read again (`earlierOf()`), so typing
+  them again says the same as going back to it. Not one made without a NIN: nothing can be sent from it.
+- **Another person, another form** (`whoIsIt()`). It is another person once two of the three have changed: their name, their date of
+  birth and their NIN. The email, phone, address, stated Health ID, consent and sex are asked for again then, and the form says
+  so; a NIN that is still the one from before goes too. One of the three alone is a slip put right, and keeps everything. They
+  are held against the details the rest was given with until it is emptied: pressing Create in between changes nothing there. "No,
+  leave this sale as it is" opens an empty form if it still holds the person who was asked about, and else leaves it alone.
+- **Sending it:** while it is sent, the form says so and has the focus. A 409 means that it was sent already, that there is
+  an account, or that the registration has changed: the form says that, offers no Try again, and lets the Health ID be used; Back is to the email, to type another. An email Identity doesn't accept (400, 422) is said as that, in the same way, with Back as the main button.
+  For someone registered there just now it says "Not sent", as nothing had been sent before. The panel and the slip say "Not
+  sent" only when that is known. An approver who opens a registration with no Health ID yet is told that sending creates it. A
+  registration made without a NIN gets no account (0032), so no email is asked for and nothing is sent; the reason is the
+  Registration page's. The form never says to refresh the page, which would lose the sale.
+- **Once it is added** (Sell, Sales & receipts): the Health ID and its slip stay on screen, with the focus, until staff press
+  Close or start a new sale. One added late, once the next customer is being served, no longer brings the earlier sale back.
+- A NIN whose registration is already started and not finished says so, in both places, and that it may be at another facility:
+  there is one open registration per NIN across all of them. An ID that no registration here has says that.
+- Possible matches' dates of birth read as "2 Jan 1990", like every other date.
+- **Tests:** `RegistrationCases.test.tsx`, `Registration.test.tsx`, `NewHealthIdDesk.test.tsx`, and `HealthIdForSale.test.tsx` for
+  each place the form is, with the rules as two tables: every way through a decision, and every way back with everyone else who can
+  have been there and every email that can be on the form. Made-up people only.
+- **Small ones.** The question whose the sale or the request is comes before the Health ID, with the focus, so a phone shows it. Long names wrap. "Copied." is said for a moment only. The lab's form opens with the focus on its title. The panel says "Health ID for (name)", true also for someone who had one. Where they had one and there is an account already, the slip says to sign in with the email they signed up with. With the receipt and the slip both on the page, the browser's own Print prints the receipt alone. "Try again" for a sale or a request that wasn't added keeps the keyboard focus on their Health ID. "Check again" while NIN checks are off moves it to where the work goes on.
+
+## 2026-12-28: two refusals that only test (QA) accounts get are said plainly (hid-system#456)
+- **A platform role for a test account** (409 `SEALED_QA_PLATFORM_ROLE_REFUSED`, Users and roles): "This is a test (QA) account, so it can’t have a platform role. Nothing was changed." It was said as if someone else had changed the item.
+- **A phone number for a test account** (409 `QA_PATIENT_PHONE_NOT_ALLOWED`, the patient's own profile): "This is a test (QA) account, so it can’t have a phone number.", under the phone number.
+- The codes only choose the words. Before the backend sends them, both pages say what they said before.
+
 ## 2026-12-28: staff are named as records name them
 
 Branch `feature/staff-registered-names`, for hid-system release 3 (0173, SX-9 `registeredName`). Safe before that backend: it then shows what it showed.
 
 - Where the website looks a name up itself (appointments, emergency, "Accepted by" in the pharmacy), a member of staff who goes by another name than the one they are registered with reads "Chi Fictional (registered as Chidinma Fictional)", as the backend writes it in every record. The rule is in one place, `recordName` in `staff/api.ts`, and is the backend's own (`identity.staff_record_name`).
 - `STAFF_NAME_CHANGE_ENABLED` stays off until this is live.
+
+## 2026-12-28: what a save says reaches the order's page, and a lab request the laboratory doesn't have says so
+
+Branch `feature/order-message-after-save`. No backend change.
+
+- **After saving a prescription or a lab request**, what the save says is on the page it opens: saved, sent, where it waits, and each warning. The message is kept in memory for the open patient and that order (`leaveForOrder`, `leftForOrder`, `saidOnce` in `consult/orders/orders.ts`), as `parts/chart.tsx` keeps what it keeps. The order's page says it once: a page left while it was still loading has not said it yet, and one that has never says it again, when it may no longer be true. Opening another patient, or the same one again, ends it.
+- **An active lab request that the laboratory has no copy of says so for good** (words agreed with Lane D): "Not received by Demo Hospital laboratory yet", in the caution tone, in the consultation, its history, triage's history and "Ordered by me"; on the request's page with what to do ("Press Send to Lab, or contact the laboratory."). The line that says Lab may already be working on it is not shown beside it, and whoever can't send it from there is told whom to ask. It goes once Lab has accepted the request. After a send with no clear answer the request is read again, and while the page can't tell what the EHR holds now (a read that failed, a send to another laboratory that went or may have gone), it isn't said. What such a send said stays on the page once its form is closed, until a read or another send settles it; where the read settles it, or shows that the request changed meanwhile, the page says so and the form goes. That read locks nothing.
+- **When the laboratory did get it.** After a create that Lab refused or didn't confirm, and after Send to Lab with no clear answer where the laboratory had no copy before, a read that shows the laboratory has the request puts Lane D's words in place of the warning: "Demo Hospital laboratory has this request." The laboratory's progress doesn't say which version it holds, so everywhere else the warning stays, and always the one that Lab holds an earlier version.
+- It is said only when the EHR's answer says that the request went nowhere else (`orderRoute: null`). An answer that leaves the route out says nothing about it: the chart summary sends no route yet, so it stays silent there until it does. A laboratory that couldn't be asked still reads "Progress not available right now". Prescriptions are as they were.
+- **Tests:** `journeys/message-after-save.test.tsx` goes through the whole frame: the laboratory accepting, refusing, not confirming and finding the request changed; another laboratory taking it, refusing it and not answering; a draft; a prescription; a page left while it loads; Back; another patient opened afterwards. Made-up people only.
 
 ## 2026-12-29: Outreach on a phone that is almost full
 

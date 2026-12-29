@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { UserPlus } from 'lucide-react'
 import { Alert, Button } from '../../../kasuwa/ui'
 import { useToast } from '../../../kasuwa/toast'
-import { useFocusById } from '../../../staff/focus'
-import { commerce, type Bill } from '../commerce/api'
-import { MadeHealthIdPanel, NewHealthIdForm } from './newHealthId'
+import { billName, commerce, type Bill } from '../commerce/api'
+import { useDeptAccess } from '../parts/access'
+import { MadeHealthIdPanel, NewHealthIdForm, notOnItYet, useFocusAsAnswered, type Unfinished } from './newHealthId'
 import type { MadeHealthId } from './walkIn'
 
 /*
@@ -20,26 +20,37 @@ import type { MadeHealthId } from './walkIn'
 export const SALE_CHANGED = 'Someone else changed this sale meanwhile. It has been read again: check it, then press Handed over again.'
 
 /** Whether a sale can still be given a Health ID: an anonymous counter sale (BILL-1 §3), and the role may make one. */
-export function canGiveHealthId(bill: Bill, permissions: readonly string[]): boolean {
+function canGiveHealthId(bill: Bill, permissions: readonly string[]): boolean {
   return !bill.patient && bill.counter !== false && bill.source === 'pharmacy' && permissions.includes('identity.registration.write') && permissions.includes('identity.registration.approve')
 }
 
 type Attach = { kind: 'idle' } | { kind: 'busy' } | { kind: 'done' } | { kind: 'kept' } | { kind: 'error'; message: string }
 
 /**
- * "Give them a Health ID": a closed button until asked, then the registration form, then the new Health ID with the
- * sale put on it. `onAttached` hears the bill as it now stands.
+ * "Give them a Health ID", on a sale that can have one: a closed button until asked, then the registration form, then the
+ * new Health ID with the sale put on it (at once, or only once staff say the sale is theirs: the form's one rule). It then
+ * stays, with its slip, until staff close it: `closeTo` is what gets the focus. It is one sale's: another sale in its place
+ * starts it anew. `onAttached` hears the bill as it now stands, `onUnfinished` what another sale in its place would lose.
  */
-export function GiveHealthId({ idBase, facilityId, bill, onAttached }: {
-  readonly idBase: string; readonly facilityId: string; readonly bill: Bill; readonly onAttached: (bill: Bill) => void
-}) {
+export function GiveHealthId(props: GiveHealthIdProps) {
+  return <GiveForSale key={props.bill.id} {...props} />
+}
+
+interface GiveHealthIdProps {
+  readonly idBase: string; readonly facilityId: string; readonly bill: Bill; readonly closeTo: string; readonly onAttached: (bill: Bill) => void
+  readonly onUnfinished?: (left: Partial<Unfinished>) => void
+}
+
+function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinished }: GiveHealthIdProps) {
+  const { permissions } = useDeptAccess()
+  const [closed, setClosed] = useState(false)
   const [open, setOpen] = useState(false)
   const [made, setMade] = useState<MadeHealthId | null>(null)
   const [attach, setAttach] = useState<Attach>({ kind: 'idle' })
   // One key per Health ID put on this sale: a retry after a lost answer sends the same request.
   const key = useRef('')
   const toast = useToast()
-  const focus = useFocusById()
+  const focus = useFocusAsAnswered()
 
   async function attachTo(hid: string) {
     if (attach.kind === 'busy') return
@@ -55,16 +66,25 @@ export function GiveHealthId({ idBase, facilityId, bill, onAttached }: {
     setAttach(result.notAvailable ? { kind: 'kept' } : { kind: 'error', message: result.error })
   }
 
+  // Their Health ID is made: until this sale is on it, or can't be, another sale in its place asks first. Told before the screen shows it, so a press finds it.
+  const adding = made !== null && (attach.kind === 'busy' || attach.kind === 'error')
+  useLayoutEffect(() => { if (made) onUnfinished?.({ question: adding ? notOnItYet('sale') : '' }) }, [made, adding, onUnfinished])
+
+  if (closed || (!made && !canGiveHealthId(bill, permissions))) return null
   if (!open) return <Button icon={UserPlus} onClick={() => { setOpen(true); focus(`${idBase}-hid-title`) }} aria-controls={`${idBase}-hid`}>Give them a Health ID</Button>
   return <section id={`${idBase}-hid`} aria-labelledby={`${idBase}-hid-title`} className="flex flex-col gap-4 rounded-xl bg-surface p-5 ring-1 ring-line">
     <h3 id={`${idBase}-hid-title`} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">Give them a Health ID</h3>
     {made ? <>
       <MadeHealthIdPanel idBase={idBase} made={made} />
       {attach.kind === 'busy' ? <p role="status" className="m-0 text-[14px] text-ink-2">Adding this sale to {made.hid}…</p> : null}
+      {attach.kind === 'done' ? <>
+        <p role="status" className="m-0 text-[14px] font-medium text-success-ink">This sale is on their Health ID.</p>
+        <Button className="self-start" onClick={() => { setClosed(true); focus(closeTo) }}>Close</Button>
+      </> : null}
       {attach.kind === 'kept' ? <p role="status" className="m-0 text-[14px] text-ink-2">This sale stays on its receipt only.</p> : null}
       {attach.kind === 'error' ? <Alert intent="error" title="Sale not added to their Health ID"
-        action={<Button size="sm" onClick={() => void attachTo(made.hid)}>Try again</Button>}>{attach.message}</Alert> : null}
-    </> : <NewHealthIdForm idBase={idBase} facilityId={facilityId} place="pharmacy" otcFallback={false}
+        action={<Button size="sm" onClick={() => { focus(`${idBase}-made`); void attachTo(made.hid) }}>Try again</Button>}>{attach.message}</Alert> : null}
+    </> : <NewHealthIdForm idBase={idBase} facilityId={facilityId} place="pharmacy" billId={bill.id} subject={`${billName(bill)} · Bill ${bill.number}`} subjectPerson={{ name: bill.displayName }} otcFallback={false} onUnfinished={onUnfinished}
       onMade={next => { setMade(next); focus(`${idBase}-made`); key.current = crypto.randomUUID(); void attachTo(next.hid) }} />}
   </section>
 }

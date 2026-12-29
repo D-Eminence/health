@@ -418,7 +418,7 @@ describe('the new record form', () => {
     expect(screen.getByText('Type it as it is on their NIN slip. It isn’t kept here.')).toBeTruthy()
     const distinct = screen.getByRole('button', { name: 'Register reviewed duplicate as distinct person' }) as HTMLButtonElement
     expect(distinct.disabled).toBe(true)
-    expect(described(distinct)).toBe('A new Health ID cannot be given once a possible match has been found.')
+    expect(described(distinct)).toBe('A possible match is reviewed on the registration itself, after the NIN check.')
     expect(screen.getByRole('button', { name: 'Check NIN' })).toBeTruthy()
   })
 
@@ -730,6 +730,7 @@ describe('Continue a registration', () => {
 
   it('opens the case loaded, and lists each case found this visit, in memory', async () => {
     api.registrationCase.mockResolvedValueOnce(pending()).mockResolvedValueOnce(approved).mockResolvedValueOnce(pending(OTHER_CASE, 5))
+      .mockResolvedValueOnce(approved)
     const title = await findCase()
     expect(document.activeElement).toBe(title)
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
@@ -753,11 +754,11 @@ describe('Continue a registration', () => {
     expect(rows.map(item => item.querySelector('.hid-ehr-dept-reference')?.textContent?.startsWith('Reopened '))).toEqual([true, true])
     expect(within(rows[0]!).getByText('No possible existing patients reported.')).toBeTruthy()
     expect(within(rows[1]!).getByText('Health ID: HID-ZDEMAAA2')).toBeTruthy()
-    // Opened from the list, a case is shown as it was last read: nothing is read again.
+    // Opened again from here, a case is read again: it may have changed since.
     fireEvent.click(within(rows[1]!).getByRole('button', { name: /^Open/ }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Earlier registration' })).toBeTruthy()
     expect(screen.getByText('Health ID HID-ZDEMAAA2')).toBeTruthy()
-    expect(api.registrationCase).toHaveBeenCalledTimes(3)
+    expect(api.registrationCase).toHaveBeenCalledTimes(4)
   })
 })
 
@@ -775,7 +776,7 @@ describe('the case record', () => {
     expect(facts.getByText('Possible matches').nextElementSibling?.textContent).toBe('2 possible existing patients.')
     expect(facts.queryByText('Health ID')).toBeNull()
     expect(facts.getByText('Patient One')).toBeTruthy()
-    expect(facts.getByText('Born 1990-01-02')).toBeTruthy()
+    expect(facts.getByText('Born 2 Jan 1990')).toBeTruthy()
     expect(facts.getByText('Born unknown')).toBeTruthy()
     expect(facts.queryByText(new RegExp(PATIENT))).toBeNull()
     const more = facts.getByText('More details').closest('details') as HTMLElement
@@ -890,7 +891,7 @@ describe('the case record', () => {
     expect(screen.queryByRole('combobox', { name: 'Which person is it?' })).toBeNull()
     fireEvent.click(within(actions()).getByRole('button', { name: 'Link to this person' }))
     const candidate = screen.getByRole('combobox', { name: 'Which person is it?' })
-    expect(within(candidate).getAllByRole('option').map(option => option.textContent)).toEqual(['Choose', 'Patient One · 1990-01-02'])
+    expect(within(candidate).getAllByRole('option').map(option => option.textContent)).toEqual(['Choose', 'Patient One · 2 Jan 1990'])
     const reason = screen.getByRole('textbox', { name: 'Why (for the record)' })
     fireEvent.click(within(screen.getByRole('form', { name: 'Link to this person' })).getByRole('button', { name: 'Link to this person' }))
     await waitFor(() => expectRefused(candidate, 'Select a candidate returned by this registration case.'))

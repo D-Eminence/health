@@ -89,6 +89,8 @@ export interface LabRequest {
   readonly priority: string | null
   readonly status: string
   readonly ownProgress: LabProgress | null
+  /** Its latest route to another laboratory, null for none; undefined while the summary does not send it (hid-system 085797f8). */
+  readonly orderRoute?: unknown
 }
 
 /** EHR-C3's measures, as the summary carries them: blood pressure is one pair from one reading. */
@@ -204,7 +206,8 @@ function medication(row: unknown): Medication {
 function labRequest(row: unknown): LabRequest {
   if (!record(row) || !id(row.id) || !id(row.encounterId)) return unreadable()
   const testDisplay = text(row.testDisplay) ?? unreadable()
-  return { id: row.id, encounterId: row.encounterId, testDisplay, priority: text(row.priority), status: text(row.status) ?? '', ownProgress: labProgress(row.ownProgress) }
+  return { id: row.id, encounterId: row.encounterId, testDisplay, priority: text(row.priority), status: text(row.status) ?? '', ownProgress: labProgress(row.ownProgress),
+    orderRoute: row.orderRoute }
 }
 
 function visit(row: unknown): Visit {
