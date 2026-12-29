@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
@@ -155,6 +156,12 @@ describe('the push worker', () => {
     expect(script).not.toMatch(/skipWaiting|clients\.claim/)
     // Its one import is Outreach's offline app shell, behind Outreach's own hosts and the EHR's (outreachShellWorker.test.ts).
     expect([...script.matchAll(/\bimportScripts\b[^\n]*/g)].map(match => match[0])).toEqual(["importScripts('/sw-outreach.js')"])
+  })
+
+  // sw.js names the other file's content, so both change together. When this fails, put the value in sw.js.
+  it('changes whenever the offline app shell does: it names that file\'s content', () => {
+    const shell = readFileSync(fileURLToPath(new URL('../../public/sw-outreach.js', import.meta.url)))
+    expect(/^\/\/ \/sw-outreach\.js: (.*)$/m.exec(script)?.[1]).toBe(createHash('sha256').update(shell).digest('hex'))
   })
 
   it.each(['app.healthidentitydirectory.com', 'lab.healthidentitydirectory.com',

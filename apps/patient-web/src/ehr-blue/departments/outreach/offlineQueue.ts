@@ -8,11 +8,11 @@ import {
   SCREENING_NOT_FOUND, SCREENING_OUT_OF_RANGE, SCREENING_REDACTED, type KeptScreeningForm,
 } from './screening'
 import { claimStorageLock, clearedFor, CLOCK_SLACK_MS, clockRight, clockWasBehind, dateKept, firstLookAt, forgetCleared, KEPT_FOR_MS, noteCleared, noteClock, onForgetOutreachTab, type ClearedCounts } from './tabMemory'
-import { holdDatabase, kept, request, type WithinStore } from './offlineDb'
+import { holdDatabase, kept, NeverKept, pageStore, request, unreadable, type MayStandIn, type WithinStore } from './offlineDb'
 import { caseMadeFor, forgetSentRegistrations, noteRegistrationSent } from './sentRegistrations'
 import {
   attachSensitive, clearLanded, deliverSensitive, listSensitiveOrNone, onSensitiveChange, outreachSensitiveStore, purgeSensitive, refuseSensitive, removeSensitiveEntriesFor,
-  sensitiveChanged, sensitiveFailed, sensitiveSweepStore, settleSensitiveRegistrations, SENSITIVE_INVALID, stopOf, typedAt, type PendingSensitiveTests, type SensitiveOutcome, type SensitiveStore,
+  sensitiveChanged, sensitiveFailed, sensitiveStoreHere, sensitiveSweepStore, settleSensitiveRegistrations, SENSITIVE_INVALID, stopOf, typedAt, type PendingSensitiveTests, type SensitiveOutcome, type SensitiveStore,
 } from './sensitiveQueue'
 
 /**
@@ -88,7 +88,7 @@ export interface PendingRegistration {
 }
 
 /** Where the queue is kept. */
-export interface OutreachQueueStore {
+export interface OutreachQueueStore extends MayStandIn {
   /** Whether entries outlive a reload (IndexedDB), or only this page (memory). */
   readonly durable: boolean
   list(): Promise<PendingRegistration[]>
@@ -127,8 +127,9 @@ function heldNotRefused<T extends { readonly state: string; readonly refusal?: s
 const registrationKept = (entry: PendingRegistration) => heldNotRefused(entry, entry.refusal === GROUP_PAUSED)
 
 /**
- * The queue in IndexedDB, or null where the browser has none or refuses to open it. With `existingOnly`, null too where
- * this browser has never kept a queue: opening it then creates nothing (the sweep outside an outreach group).
+ * The queue in IndexedDB, or null where the browser has none or refuses to open it. With `existingOnly`, null where this
+ * browser has never kept a queue: opening it then creates nothing (the sweep outside an outreach group); one that is there
+ * and can't be opened throws.
  */
 export async function indexedDbQueueStore(factory: IDBFactory | undefined = globalThis.indexedDB,
   { existingOnly = false }: { existingOnly?: boolean } = {}): Promise<OutreachQueueStore | null> {
@@ -136,9 +137,10 @@ export async function indexedDbQueueStore(factory: IDBFactory | undefined = glob
   let within: WithinStore
   try {
     within = await holdDatabase(factory, DATABASE, STORE, 'localCommandId', existingOnly)
-  } catch {
+  } catch (caught) {
     // A sweep's open fails on purpose where no queue was ever kept; the page's own open failing leaves it in memory.
     if (!existingOnly) queueFailed('OUTREACH_QUEUE_STORE_UNAVAILABLE')
+    else if (!(caught instanceof NeverKept)) throw caught
     return null
   }
   return {
@@ -149,18 +151,18 @@ export async function indexedDbQueueStore(factory: IDBFactory | undefined = glob
   }
 }
 
-let shared: Promise<OutreachQueueStore> | null = null
+const pageQueue = pageStore<OutreachQueueStore>(() => indexedDbQueueStore(), () => memoryQueueStore(),
+  async (from, to) => { for (const entry of await from.list()) await to.put(entry) }, () => Boolean(globalThis.indexedDB))
 /**
- * The page's queue: IndexedDB where the browser has it, else memory. Tests replace it with setOutreachQueueStore, which
+ * The page's queue: IndexedDB where the browser has it, else memory (pageStore). Tests replace it with setOutreachQueueStore, which
  * also starts the health checks kept on this device afresh (setOutreachChecksStore sets those).
  */
 export function outreachQueueStore(): Promise<OutreachQueueStore> {
-  shared ??= indexedDbQueueStore().then(store => store ?? memoryQueueStore(), () => memoryQueueStore())
-  return shared
+  return pageQueue.get()
 }
 export function setOutreachQueueStore(store: OutreachQueueStore | null) {
-  shared = store ? Promise.resolve(store) : null
-  sharedChecks = null
+  pageQueue.set(store)
+  pageChecks.set(null)
 }
 
 /*
@@ -216,7 +218,7 @@ export interface PendingHealthChecks {
 const checksKept = (entry: PendingHealthChecks) => heldNotRefused(entry, !entry.judged && (entry.refusal === SCREENING_INVALID || entry.refusal === GROUP_PAUSED))
 
 /** Where the health checks are kept. `change` reads every entry and writes what it answers, in one transaction. */
-export interface HealthChecksStore {
+export interface HealthChecksStore extends MayStandIn {
   readonly durable: boolean
   list(): Promise<PendingHealthChecks[]>
   change<T>(update: (all: readonly PendingHealthChecks[]) => ChecksChange<T>): Promise<T>
@@ -266,8 +268,9 @@ export async function indexedDbChecksStore(factory: IDBFactory | undefined = glo
   let within: WithinStore
   try {
     within = await holdDatabase(factory, CHECKS_DATABASE, CHECKS_STORE, 'entryId', existingOnly)
-  } catch {
+  } catch (caught) {
     if (!existingOnly) checksFailed('OUTREACH_CHECKS_STORE_UNAVAILABLE')
+    else if (!(caught instanceof NeverKept)) throw caught
     return null
   }
   return {
@@ -294,18 +297,22 @@ export async function indexedDbChecksStore(factory: IDBFactory | undefined = glo
   }
 }
 
-let sharedChecks: Promise<HealthChecksStore> | null = null
+const pageChecks = pageStore<HealthChecksStore>(() => indexedDbChecksStore(), () => memoryChecksStore(),
+  async (from, to) => { const put = await from.list(); await to.change(() => ({ put, result: undefined })) }, () => Boolean(globalThis.indexedDB))
 /** The page's health checks: IndexedDB where the browser has it, else memory. Tests replace it with setOutreachChecksStore. */
 export function outreachChecksStore(): Promise<HealthChecksStore> {
-  sharedChecks ??= indexedDbChecksStore().then(store => store ?? memoryChecksStore(), () => memoryChecksStore())
-  return sharedChecks
+  return pageChecks.get()
 }
 export function setOutreachChecksStore(store: HealthChecksStore | null) {
-  sharedChecks = store ? Promise.resolve(store) : null
+  pageChecks.set(store)
 }
 /** The health checks to sweep: the page's when open, else IndexedDB only where they were ever kept on this browser. */
 function checksSweepStore(): Promise<HealthChecksStore | null> {
-  return sharedChecks ?? indexedDbChecksStore(globalThis.indexedDB, { existingOnly: true }).catch(() => null)
+  return checksStoreHere().catch(() => null)
+}
+/** The same, throwing where they were kept and can't be opened. */
+function checksStoreHere(): Promise<HealthChecksStore | null> {
+  return pageChecks.opened() ? outreachChecksStore() : indexedDbChecksStore(globalThis.indexedDB, { existingOnly: true })
 }
 
 /** One key per registration: the case, or the registration still waiting here. */
@@ -453,8 +460,36 @@ function removeChecksQuietly(store: HealthChecksStore, ids: readonly string[]): 
 
 /** The store to sweep: the page's when it has one open, else IndexedDB only where a queue was ever kept on this browser. */
 function sweepStore(): Promise<OutreachQueueStore | null> {
-  return shared ?? indexedDbQueueStore(globalThis.indexedDB, { existingOnly: true }).catch(() => null)
+  return queueStoreHere().catch(() => null)
 }
+/** The same, throwing where a queue was kept and can't be opened. */
+function queueStoreHere(): Promise<OutreachQueueStore | null> {
+  return pageQueue.opened() ? outreachQueueStore() : indexedDbQueueStore(globalThis.indexedDB, { existingOnly: true })
+}
+
+/**
+ * Whether some of what is kept on this device can't be read just now (a full phone may not let it be opened), whoever's it
+ * is: then no page says that nothing waits, and signing out never takes it for nothing. Never throws.
+ */
+export async function keptUnreadable(): Promise<boolean> {
+  const look = async () => (await Promise.all([unreadable(queueStoreHere), unreadable(checksStoreHere), unreadable(sensitiveStoreHere)])).includes(true)
+  if (!await look()) return false
+  // It may be for a moment only (the worker asking whether there is room, sw-outreach.js): looked at again before it is said.
+  await new Promise(resolve => { setTimeout(resolve, LOOK_AGAIN_MS) })
+  return look()
+}
+/** Whether nothing at all is kept on this device to be sent, whoever saved it, and all of it could be read. Never throws. */
+export async function nothingKept(): Promise<boolean> {
+  try {
+    const stores = await Promise.all([queueStoreHere(), checksStoreHere(), sensitiveStoreHere()])
+    const lists: readonly (readonly unknown[])[] = await Promise.all(stores.map(store => store?.list() ?? []))
+    return lists.every(list => list.length === 0) && !stores.some(store => store?.standsIn)
+  } catch {
+    return false
+  }
+}
+/** How long after a first look that failed what is kept is looked at again. */
+const LOOK_AGAIN_MS = 1_500
 
 /** Whether an entry has waited its 14 days (or its date can't be read). */
 export function queueEntryExpired(entry: Pick<PendingRegistration, 'savedAt'>, now = Date.now()): boolean {
@@ -1445,6 +1480,8 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
   const [checks, setChecks] = useState<PendingHealthChecks[]>([])
   // Sensitive results kept here (sensitiveQueue.ts): beside a name only "More results waiting to send", with no count, never their values.
   const [sensitive, setSensitive] = useState<PendingSensitiveTests[]>([])
+  // Whether some of what is kept here can't be read just now; undefined until it was first looked at.
+  const [unread, setUnread] = useState<boolean>()
   const [durable, setDurable] = useState(true)
   const [checksDurable, setChecksDurable] = useState(true)
   // What was cleared past its 14 days, until this account has read it.
@@ -1474,6 +1511,9 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     // Nothing waits longer than 14 days on a device, whoever saved it: this account's is sent first (`sync`).
     await purgeExpiredOutreachQueue(Date.now(), accountId ?? null)
     setCleared(accountId ? clearedFor(accountId) : null)
+    const cannotRead = await keptUnreadable()
+    // Said before anything is listed; that all could be read, after.
+    if (cannotRead) setUnread(true)
     const store = await outreachQueueStore()
     // What the clock reads, before anything is kept here with it.
     if (store.durable) noteClock()
@@ -1510,6 +1550,7 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     const listedSensitive = (sensitiveStore ? await listSensitiveOrNone(sensitiveStore) : []).filter(mine)
       .sort((a, b) => a.savedAt.localeCompare(b.savedAt))
     setSensitive(listedSensitive)
+    setUnread(cannotRead || read === null)
     return { registrations: listed, checks: listedChecks, sensitive: listedSensitive }
   }, [mine, accountId])
 
@@ -1634,5 +1675,12 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
     return () => window.clearInterval(timer)
   }, [accountId, anyWaiting, sync])
 
-  return { entries, checks, sensitive, durable, checksDurable, cleared, dismissCleared, syncing, sync, add, settle, discard, discardChecks }
+  // What can't be read is looked at again while the page is shown: room may have been made since.
+  useEffect(() => {
+    if (!accountId || !unread) return
+    const timer = window.setInterval(() => { if (document.visibilityState !== 'hidden') void reload() }, QUEUE_RETRY_MS)
+    return () => window.clearInterval(timer)
+  }, [accountId, unread, reload])
+
+  return { entries, checks, sensitive, unread, durable, checksDurable, cleared, dismissCleared, syncing, sync, add, settle, discard, discardChecks }
 }

@@ -56,7 +56,7 @@ browser tab, on a phone's home screen and in the installed app: the files in
 meta. For phone and computer notifications (B6): exactly one service worker,
 `/sw.js`, which only shows a fixed notification on a push and opens
 Notifications on a tap (no fetch handler, Cache API, storage or network),
-registered only by the `assets/pushDevice-<hash>.js` chunk. The production
+registered only by the `assets/pushDevice.<hash>.js` chunk. The production
 release serves them from the frontend Worker's assets; hid-system's stager (its
 `main` branch only) must take the same widenings before a Health-id build is
 staged there again.

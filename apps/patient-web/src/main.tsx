@@ -11,7 +11,7 @@ import './index.css'
 import './print.css'
 import { applySavedTheme } from './kasuwa/interactive'
 import { takeSwitchArrival } from './siteSwitch'
-import { offlineShellAtStart } from './productHostname'
+import { offlineShellAtStart, offlineShellSite } from './productHostname'
 
 // Error reports, only when the build carries a DSN (docs/STAGING_DEPLOYMENT.md): without one, nothing listens or sends.
 // Started first, so an error in the rest of the start-up is heard too.
@@ -25,6 +25,10 @@ takeSwitchArrival()
 
 const container = document.getElementById('root')
 if (!container) throw new Error('Missing #root element')
+
+// Where Outreach opens with no signal, the browser's list of what this page loaded names the files the worker keeps
+// (outreachShell.ts): long enough for a page open all day, as every request is on it, and browsers stop at 250.
+if (offlineShellSite(window.location.hostname)) performance.setResourceTimingBufferSize?.(2000)
 
 // Outreach with no signal: on Health ID Outreach's own site, the worker that keeps the app for a reload with no
 // signal (outreachShell.ts), loaded as a chunk of its own so no other site downloads it at start. The hospital EHR's

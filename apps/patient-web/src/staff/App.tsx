@@ -34,7 +34,7 @@ import { useDocumentTitle } from '../authSteps'
 import { focusPageHeading, useFocusOnPageChange } from '../pageFocus'
 import { blueForAll, demoFacilitySiteFrom, resetClassicEhr, showsBlueEhr, useClassicEhrChosen } from '../ehr-blue/blueFacilities'
 import {
-  checksEntriesLeftFor, checksSendable, healthIdUnavailable, noConnection, noConnectionAtAll, outreachEntriesLeftFor, removeOutreachChecksEntries, sensitiveSendable,
+  checksEntriesLeftFor, checksSendable, healthIdUnavailable, keptUnreadable, noConnection, noConnectionAtAll, outreachEntriesLeftFor, removeOutreachChecksEntries, sensitiveSendable,
   removeOutreachQueueEntries, sendWaitingOutreachEntriesFor, sweepOutreachQueue, type PendingHealthChecks, type PendingRegistration,
 } from '../ehr-blue/departments/outreach/offlineQueue'
 import { clearSentSensitive, removeSensitiveEntriesFor, sensitiveEntriesLeftFor, type PendingSensitiveTests } from '../ehr-blue/departments/outreach/sensitiveQueue'
@@ -140,6 +140,15 @@ function knownOffline(): boolean {
   return typeof navigator !== 'undefined' && navigator.onLine === false
 }
 
+/**
+ * Whether some of what Outreach keeps on this device can't be read just now, where this account may have kept something:
+ * on Outreach's own site, and elsewhere where this device keeps its offline facts.
+ */
+async function outreachUnreadFor(accountId: string): Promise<boolean> {
+  if (offlineShellSite(window.location.hostname) !== 'outreach' && readOutreachSnapshot()?.actorId !== accountId) return false
+  return keptUnreadable()
+}
+
 /** What the "Signed out of this device" screen says next, while a sign-out made in "No signal" mode waits for signal. */
 const SIGNED_OUT_ENDS_WITH_SIGNAL = 'Your session ends with Health ID the next time the EHR opens here with signal.'
 /** What it says when the kept facts went (another tab's sign-out, the session's end, 24 hours, a membership change) and closed this tab's "No signal" mode. */
@@ -171,6 +180,8 @@ export interface SignOutQuestion {
   sensitiveWaiting?: number
   /** The same, whose results aren't sent by themselves: someone else recorded another result, or Health ID refused them. */
   sensitiveNeedChecking?: number
+  /** Something is kept on this device that can't be read just now: it can't be sent or counted, and stays when signing out. */
+  unread?: boolean
   healthChecks: boolean
   /** Test results typed on screen, not saved yet. */
   testResults: boolean
@@ -759,6 +770,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
    * nothing needed asking, or "Send now" left nothing), or null to stay signed in.
    */
   async function askBeforeSignOut(accountId: string, noSignal = false): Promise<{ registrations: readonly string[]; checks: readonly string[]; sensitive: readonly string[] } | null> {
+    let unread = await outreachUnreadFor(accountId)
     const question = (left: readonly PendingRegistration[], checks: readonly PendingHealthChecks[], sensitive: readonly PendingSensitiveTests[]) => ({
       waiting: left.filter(entry => entry.state === 'waiting').length,
       refused: left.filter(entry => entry.state === 'refused')
@@ -771,13 +783,14 @@ export function StaffProvider({ children }: { children: ReactNode }) {
       testResults: unsavedTestResults(),
       typing: halfTypedRegistrationFor(accountId),
       ...(noSignal ? { noSignal } : {}),
+      ...(unread ? { unread } : {}),
     })
     // The registrations are read before their health checks (as the Outreach page reads them).
     let left = await outreachEntriesLeftFor(accountId)
     let checks = await checksEntriesLeftFor(accountId)
     let sensitive = await sensitiveEntriesLeftFor(accountId)
     let asked = question(left, checks, sensitive)
-    const nothing = () => left.length === 0 && checks.length === 0 && sensitive.length === 0 && !asked.healthChecks && !asked.testResults && !asked.typing
+    const nothing = () => !unread && left.length === 0 && checks.length === 0 && sensitive.length === 0 && !asked.healthChecks && !asked.testResults && !asked.typing
     if (nothing()) return { registrations: [], checks: [], sensitive: [] }
     let stillWaiting = false
     let sent = 0
@@ -802,13 +815,14 @@ export function StaffProvider({ children }: { children: ReactNode }) {
           if (currentSession.current?.actor.id !== accountId) return null
           sent += 1
         }
+        unread = await outreachUnreadFor(accountId)
         left = await outreachEntriesLeftFor(accountId)
         checks = await checksEntriesLeftFor(accountId)
         sensitive = await sensitiveEntriesLeftFor(accountId)
         asked = question(left, checks, sensitive)
         // Everything went, and nothing else was waiting to be saved: signs out as asked, deleting nothing.
         if (nothing()) return { registrations: [], checks: [], sensitive: [] }
-        stillWaiting = asked.waiting > 0 || asked.healthChecksWaiting > 0 || (asked.sensitiveWaiting ?? 0) > 0
+        stillWaiting = unread || asked.waiting > 0 || asked.healthChecksWaiting > 0 || (asked.sensitiveWaiting ?? 0) > 0
       }
     } finally {
       signOutAnswer.current = null
@@ -904,10 +918,11 @@ function SessionEnded({ reason, accountId }: { reason?: StaffSessionEndReason; a
   const [unsent, setUnsent] = useState('')
   useEffect(() => {
     let open = true
-    void Promise.all([outreachEntriesLeftFor(accountId), checksEntriesLeftFor(accountId), sensitiveEntriesLeftFor(accountId)]).then(([left, checks, sensitive]) => {
+    void Promise.all([outreachEntriesLeftFor(accountId), checksEntriesLeftFor(accountId), sensitiveEntriesLeftFor(accountId), outreachUnreadFor(accountId)]).then(([left, checks, sensitive, unread]) => {
       const kept = [left.some(entry => entry.state === 'waiting') ? 'registrations' : '',
         checks.some(entry => checksSendable(entry, left)) || sensitive.some(entry => sensitiveSendable(entry, left)) ? 'results' : ''].filter(Boolean).join(' and ')
-      if (open && kept) setUnsent(`${kept[0]!.toUpperCase()}${kept.slice(1)} saved on this phone aren’t sent yet. Sign in with the same account to send them.`)
+      if (open && unread) setUnsent('What is saved on this phone can’t be read just now. Make room on the phone, then sign in with the same account.')
+      else if (open && kept) setUnsent(`${kept[0]!.toUpperCase()}${kept.slice(1)} saved on this phone aren’t sent yet. Sign in with the same account to send them.`)
     })
     return () => { open = false }
   }, [accountId])
@@ -993,6 +1008,9 @@ function removeSensitiveListed(accountId: string, entryIds: readonly string[]): 
   return removeSensitiveEntriesFor(accountId, entry => named.has(entry.entryId))
 }
 
+/** Asked before signing out while something kept on this device can't be read: it is never taken for nothing. */
+const UNREAD_HERE = 'What is saved on this device can’t be read just now, and may not be sent yet. Stay signed in, make room on the device, then open Outreach again. If you sign out, it stays here until you sign in again with the same account.'
+
 function SignOutPrompt({ question }: { question: SignOutQuestion }) {
   const { answerSignOut } = useStaff()
   const prompt = useRef<HTMLElement>(null)
@@ -1034,12 +1052,13 @@ function SignOutPrompt({ question }: { question: SignOutQuestion }) {
     typing ? (registrationsLost > 0 ? 'the one you were typing' : 'the registration you were typing') : '',
     unsaved ? `your unsaved ${unsaved}` : ''].filter(Boolean)
   const listed = lost.length > 1 ? `${lost.slice(0, -1).join(', ')} and ${lost.at(-1)}` : lost[0]
-  const deleteLabel = `Sign out and delete ${listed ?? 'them'}`
+  const deleteLabel = question.unread && !listed ? 'Sign out anyway' : `Sign out and delete ${listed ?? 'them'}`
   return <div className="staff-sign-out-prompt-backdrop">
     <section ref={prompt} role="alertdialog" aria-modal="true" aria-labelledby="staff-sign-out-prompt-title" aria-describedby="staff-sign-out-prompt-text" className="staff-sign-out-prompt"
       onKeyDown={event => { if (event.key === 'Escape' && !sending) answerSignOut('stay') }}>
       <h2 id="staff-sign-out-prompt-title">Sign out?</h2>
       <div id="staff-sign-out-prompt-text" className="staff-sign-out-prompt-text">
+        {question.unread && <p>{UNREAD_HERE}</p>}
         {waiting > 0 && <p>{these}</p>}
         {refused.length > 0 && <>
           <p>{notAccepted}</p>
@@ -1091,7 +1110,7 @@ function Gate({ children }: { children: ReactNode }) {
         if (offlineShellSite(window.location.hostname) === 'ehr' && opened !== STAFF_PRODUCT_ROUTES.outreach) {
           const here = (entry: { readonly facilityId: string }) => entry.facilityId === snapshot.facilityId
           const [registrations, checks] = await Promise.all([outreachEntriesLeftFor(snapshot.actorId), checksEntriesLeftFor(snapshot.actorId)])
-          if (registrations.some(here) || checks.some(here)) navigate(STAFF_PRODUCT_ROUTES.outreach, { replace: true })
+          if (registrations.some(here) || checks.some(here) || await outreachUnreadFor(snapshot.actorId)) navigate(STAFF_PRODUCT_ROUTES.outreach, { replace: true })
         }
         await refresh({ afterSignal: true })
       })()
