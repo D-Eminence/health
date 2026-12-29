@@ -5,7 +5,7 @@ import { Drawer, Segmented } from '../../../kasuwa/interactive'
 import { ConfirmSheet, PageState } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Field, FilterTabs, Input, PageHeader, Select, Textarea, cx } from '../../../kasuwa/ui'
 import { useBluePage } from '../../frame/pageContext'
-import { commerce, ITEM_SEARCH_REFUSED, searchForName, searchTextRefused, type CatalogueItem, type ListPage, type StockAdjustment, type StockBatch, type StockLine, type StockMovement } from '../commerce/api'
+import { commerce, isLostAnswer, ITEM_SEARCH_REFUSED, searchForName, searchTextRefused, type CatalogueItem, type ListPage, type StockAdjustment, type StockBatch, type StockLine, type StockMovement } from '../commerce/api'
 import { LIMITS, namesField } from '../commerce/limits'
 import { BILLING_OFF, NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { useCommerceRead } from '../commerce/useCommerceRead'
@@ -296,7 +296,7 @@ function AdjustSheet({ facilityId, line, batch, onClose, onDone }: {
     if (result.ok) { onDone(`Batch ${batch.batchNumber}: ${change > 0 ? `+${change}` : change} ${line.unit}, ${REASON_WORD[reason].toLowerCase()}.`, result.data); return }
     if (result.notAvailable) { setOff(true); return }
     if (namesField(result, 'change')) setBox('amount')
-    setError(result.error)
+    setError(isLostAnswer(result) ? `We don’t know yet if this was saved. ${result.error} Press Save adjustment again: it won’t be done twice.` : result.error)
   }
   return <ConfirmSheet open onClose={onClose} title="Adjust stock" busy={busy} confirmLabel="Save adjustment" onConfirm={() => void save()}
     subject={<p className="m-0 text-[15px] font-medium text-ink">{line.name}{line.strength ? ` ${line.strength}` : ''} · Batch {batch.batchNumber} · {batch.quantity} {line.unit}</p>}

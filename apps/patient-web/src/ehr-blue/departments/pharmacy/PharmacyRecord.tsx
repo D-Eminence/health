@@ -539,7 +539,7 @@ export function PharmacyRecord({ facilityId, item, permissions, undispensable, o
     <div className="flex flex-col gap-3 p-5">
       {acceptError ? <div className="flex flex-col gap-1">
         <div className="hid-ehr-dept-pharmacy-error" role="alert">{acceptError.text}</div>
-        {acceptError.retry ? <small className="hid-ehr-dept-pharmacy-footnote">Try again with the same button. Nothing is saved until it says so.</small> : null}
+        {acceptError.retry ? <small className="hid-ehr-dept-pharmacy-footnote">Try again with the same button: it won’t be recorded twice.</small> : null}
       </div> : null}
       <FormActions sticky={false}>
         <Button variant="primary" size="lg" icon={accepting ? undefined : Check} aria-busy={accepting || undefined} aria-disabled={accepting || undefined}

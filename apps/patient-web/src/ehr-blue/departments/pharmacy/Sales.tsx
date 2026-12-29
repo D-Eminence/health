@@ -11,7 +11,7 @@ import {
   type Bill, type ListPage, type Payment, type PaymentSettings, type ReceiptData, type Till,
 } from '../commerce/api'
 import { useAttemptKey } from '../commerce/attemptKey'
-import { billCleared, onlyWaiting, paymentsHref, refundedSale, waitingForCheckKobo, WAITING_FOR_CHECK } from '../commerce/billState'
+import { billCleared, keptPaymentId, onlyWaiting, paymentsHref, refundedSale, waitingForCheckKobo, WAITING_FOR_CHECK } from '../commerce/billState'
 import { NotKnownNote, RefundedNote, WaitingNote } from '../commerce/ConfirmNote'
 import { namesField } from '../commerce/limits'
 import { naira } from '../commerce/money'
@@ -165,13 +165,13 @@ function SaleRecord({ billId }: { readonly billId: string }) {
   const read = useCommerceRead<Bill>(facilityId ? `bill:${facilityId}:${billId}` : null, signal => readBill(facilityId!, billId, signal))
   const bill = read.data
   const receipt = useCommerceRead<ReceiptData>(facilityId && bill?.receiptNumber ? `receipt:${facilityId}:${billId}:${bill.version}` : null,
-    signal => commerce.receipt(facilityId!, billId, signal))
+    signal => commerce.receipt(facilityId!, billId, signal, keptPaymentId(bill!)))
   const settings = useCommerceRead<PaymentSettings>(facilityId ? `settings:${facilityId}` : null, signal => commerce.paymentSettings(facilityId!, signal))
   const [paying, setPaying] = useState(false)
   const notKnown = useNotKnownYet(facilityId, billId)
   /** The payment being refunded. The sheet goes when that payment is refunded, and never turns to another one by itself. */
   const [refunding, setRefunding] = useState<string | null>(null)
-  const [handing, setHanding] = useState<{ busy: boolean; error: string; key: string }>({ busy: false, error: '', key: '' })
+  const [handing, setHanding] = useState<{ busy: boolean; error: string; key: string; lost?: boolean }>({ busy: false, error: '', key: '' })
   const toast = useToast()
   const focus = useFocusById()
   const { sheet, onUnfinished } = useAskBeforeNext()
@@ -207,6 +207,13 @@ function SaleRecord({ billId }: { readonly billId: string }) {
     if (!result.notAvailable && SALE_MOVED.has(result.code ?? '')) {
       read.reload(); setHanding({ busy: false, error: result.code?.startsWith('PAYMENT') ? result.error : SALE_CHANGED, key: '' }); return
     }
+    if (!result.notAvailable && isLostAnswer(result)) {
+      // It may be recorded: the sale, read again, says. Changed since, but not handed over, it is a new request.
+      const now = await readAgain()
+      const moved = now !== null && now.version !== bill.version
+      setHanding({ busy: false, error: now?.handedOverAt ? '' : moved ? SALE_CHANGED : result.error, key: moved ? '' : key, lost: !moved })
+      return
+    }
     setHanding({ busy: false, error: result.notAvailable ? NOT_SWITCHED_ON : result.error, key })
   }
   /** Reads the sale again, done once it is on the page; null when it can't be read. */
@@ -236,9 +243,9 @@ function SaleRecord({ billId }: { readonly billId: string }) {
       {cancelled.map(payment => <li key={payment.id}>
         {isRefund(payment) ? 'Refunded' : 'Cancelled'} <span className="font-medium text-ink tabular">{naira(payment.amountKobo)}</span> ({METHOD_LABEL[payment.method] ?? 'Payment'}){payment.voidReason ? `: ${payment.voidReason.replace(/^Refund:\s*/i, '')}` : ''}{payment.voidedBy ? ` · ${payment.voidedBy}` : ''}</li>)}
     </ul> : null}
-    {toHandOver ? <Alert intent="warning" title="Not handed over yet"
+    {toHandOver ? <Alert intent="warning" title={handing.lost && handing.error ? 'We don’t know yet if this was recorded' : 'Not handed over yet'}
       action={<Button size="sm" icon={PackageCheck} aria-busy={handing.busy || undefined} aria-disabled={handing.busy || undefined} onClick={() => void handOver()}>
-        {handing.busy ? 'Recording…' : 'Handed over'}</Button>}>{handing.error || 'Give the customer their items, then record it.'}</Alert> : null}
+        {handing.busy ? 'Recording…' : 'Handed over'}</Button>}>{handing.error ? `${handing.error}${handing.lost ? ' Press Handed over again: it won’t be done twice.' : ''}` : 'Give the customer their items, then record it.'}</Alert> : null}
     <GiveHealthId idBase="sale-hid" facilityId={facilityId} bill={bill} closeTo="sale-title" onAttached={read.replace} onUnfinished={onUnfinished} />
     {canPay && notKnown ? <NotKnownNote /> : null}
     <FormActions>

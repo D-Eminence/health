@@ -3617,3 +3617,17 @@ Branch `feature/old-allergies-web`. Works with today's backend as before; what i
 - **When the read is refused or fails** the Allergies card stays: "Allergies can’t be shown. Ask the patient about their allergies." A role that doesn't read allergies still has no card. An answer whose patient part is missing or isn't text counts as failed, never as "none entered".
 - **A reason to go ahead** that is stored in several rows shows once, with all it covered. The rows' times differ by milliseconds, so rows with the same reason, step and member count as one up to five seconds apart. It names the old Health ID while that is what the patient's list holds. After the patient's first save the page can't know which text a reason covered, so it says "from the patient’s Health ID".
 - **Test:** `clinical/old-health-id-allergies.test.tsx`, and in each page's own tests. Made-up people only.
+
+## 2026-12-29: what the cashier is told after a slow or lost answer
+
+Branch `feature/payment-last-words`. No backend change. A lost answer means "we don't know", never "not saved".
+
+- **Change to give stays on screen.** A Check again that answers late, while the payment drawer or a question is open, only puts the newer bill in place. The page moves on when that is closed.
+- **Who took a payment** found after a lost answer is read from its receipt: `payment.receivedBy` against `issuedBy`, both the staff register's name (`commercial.member_name`), and no longer the name signed in with. Not readable or a name missing: the words cover both cases. When a colleague's payment left nothing due: "Give the cash back. Don't take it again".
+- **Payments page:** after a lost answer to a refund, a cancelled line or cover, an added item and the like, the bill is read again. If it is there, the sheet closes and the page says it was saved, or who cancelled the payment first. Pressing again is the same request.
+- **Hand over**, from Sell and from Sales, reads the sale again after a lost answer.
+- **A sale's receipt** is asked for the payment whose money was kept, not a refunded one.
+- **End of day:** a close whose answer was lost is kept as it was sent. Once the day is read as closed (Close day, or coming back to the tab), the same request goes again with its own key, and the page shows how it was closed, over or short. "Someone else closed it" is said only when the server refuses that request (`TILL_DAY_NOT_OPEN`). No answer again: "This day is closed. We don't know yet if it was with your count", with Check again.
+- **The same words** ("We don't know yet if ...", `commerce/NotSaved.tsx`) on the price list, payment setup, opening and closing the day, receiving and adjusting stock, a new sale, a lab request, a sale put on a Health ID, accepting a prescription and a Health ID decision.
+- **Left for later:** the short success notes (toasts) still don't show on the staff pages, as no provider is around them. Two members with the same registered name can't be told apart; a "recorded by you" flag from the backend would settle that.
+- **Tests:** `commerce/LostSaves.test.tsx`, `commerce/WaitingForCheck.test.tsx` and `pharmacy/CounterLateAnswers.test.tsx`. Made-up people only.

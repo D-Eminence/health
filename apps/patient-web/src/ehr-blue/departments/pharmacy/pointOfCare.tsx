@@ -60,7 +60,9 @@ const REASON_WORD: Readonly<Record<'emergency' | 'inpatient', string>> = { emerg
  * its version, which a hand-over sends), and the work goes on. `onBill` hears the bill each time a payment or a check
  * brings it, also when it is not cleared, so a page that shows the bill itself shows what was recorded; such a page
  * gives its own copy as `held`, and the newer of the two is used here. A check that answers once this step is gone (the
- * next customer's sale is open) or is on another bill is dropped, and one older than the bill shown changes nothing.
+ * next customer's sale is open) or is on another bill is dropped, and one older than the bill shown changes nothing. One
+ * that answers while a drawer or a sheet is open over this step only puts its bill in place: the work goes on once that is
+ * closed, so the change to give stays on screen.
  */
 export function PaymentStep({ facilityId, summary, settings, permissions, subject, verb, headingId, onCleared, onBill, held = null, counterSale = false }: {
   readonly facilityId: string
@@ -94,11 +96,23 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
   // One key per Bill follows sheet opened: a retry after a lost answer sends the same request again.
   const deferKey = useRef('')
   /** The bill this step is on now, and as it shows it: what a check that answers late is held against. */
-  const now = useRef<{ billId: string | null; bill: Bill | null }>({ billId: null, bill: null })
-  useEffect(() => { now.current = { billId: summary.billId, bill }; return () => { now.current = { billId: null, bill: null } } }, [summary.billId, bill])
+  const open = paying || deferring
+  const now = useRef<{ billId: string | null; bill: Bill | null; open: boolean }>({ billId: null, bill: null, open: false })
+  useEffect(() => { now.current = { billId: summary.billId, bill, open }; return () => { now.current = { billId: null, bill: null, open: false } } }, [summary.billId, bill, open])
   const focus = useFocusById()
-  // The bill as the payment drawer saved it, until the drawer closes.
+  // The bill as the payment drawer saved it, or as a late check found it, until what is open over this step closes.
   const paid = useRef<Bill | null>(null)
+  /** Puts a bill in place behind what is open: the newest one heard of. */
+  function keep(next: Bill) {
+    if (!paid.current || next.version >= paid.current.version) paid.current = next
+    read.replace(paid.current)
+  }
+  /** What was open is closed: the work goes on from the bill kept meanwhile. */
+  function goOn() {
+    const next = paid.current
+    paid.current = null
+    if (next) cleared(next)
+  }
 
   const counter = settings.wherePaid !== 'cashier'
   const cashier = settings.wherePaid !== 'counter'
@@ -126,6 +140,7 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
     if (result.ok) {
       const shown = now.current.bill
       const newest = shown && shown.version > result.data.version ? shown : result.data
+      if (now.current.open) { keep(newest); return }
       read.replace(newest); cleared(newest)
       // What was pressed goes where the step turns to a transfer waiting for its check.
       focus(headingId, true)
@@ -145,8 +160,8 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
     setDeferBusy(true); setDeferError('')
     const result = await commerce.deferBill(facilityId, summary.billId, reason, deferKey.current)
     setDeferBusy(false)
-    if (result.ok) { setDeferring(false); read.replace(result.data); onCleared(summaryOf(result.data), result.data); return }
-    if (result.notAvailable) { setDeferring(false); setDeferOff(true); return }
+    if (result.ok) { paid.current = null; setDeferring(false); read.replace(result.data); onCleared(summaryOf(result.data), result.data); return }
+    if (result.notAvailable) { setDeferring(false); setDeferOff(true); goOn(); return }
     setDeferError(result.error)
   }
 
@@ -157,7 +172,7 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
     aria-busy={checking || undefined} aria-disabled={checking || undefined} onClick={() => void checkAgain()}>{checking ? 'Checking…' : 'Check again'}</Button> : null
   const follows = canDefer && !deferOff ? <Button icon={Clock} onClick={openDefer}>Bill follows</Button> : null
 
-  if (waiting > 0 && !paying) return <Card>
+  if (waiting > 0 && !open) return <Card>
     <CardHeader as="h2" title={heading(WAITING_FOR_CHECK)} icon={Hourglass} iconTone="warn"
       description={`The transfer must be confirmed first, then ${verb}.`} />
     <div className="flex flex-col gap-4 p-5">
@@ -197,9 +212,9 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
       <FormActions sticky={false}>{follows}{take ? check : null}{take ?? check}</FormActions>
     </div>
     {/* The drawer shows the receipt after saving: the work goes on once it is closed (Done), not under it. */}
-    <TakePayment open={paying} bill={bill ?? summary} onPaid={next => { paid.current = next; read.replace(next) }}
-      onClose={() => { setPaying(false); const next = paid.current; paid.current = null; if (next) cleared(next); focus(headingId, true) }} />
-    <ConfirmSheet open={deferring} onClose={() => setDeferring(false)} title="Serve now, bill follows" subject={subject}
+    <TakePayment open={paying} bill={bill ?? summary} onPaid={keep}
+      onClose={() => { setPaying(false); goOn(); focus(headingId, true) }} />
+    <ConfirmSheet open={deferring} onClose={() => { setDeferring(false); goOn() }} title="Serve now, bill follows" subject={subject}
       effect={<>Serve now and bill afterwards? Bill {number ?? ''} for <strong className="tabular">{naira(due)}</strong> stays open.</>}
       undo="The bill stays on the patient’s account and shows under Bill follows until it is paid."
       confirmLabel="Serve now" busy={deferBusy} onConfirm={() => void defer()}>
