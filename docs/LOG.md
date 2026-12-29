@@ -3445,3 +3445,11 @@ Branch `feature/order-message-after-save`. No backend change.
 - **When the laboratory did get it.** After a create that Lab refused or didn't confirm, and after Send to Lab with no clear answer where the laboratory had no copy before, a read that shows the laboratory has the request puts Lane D's words in place of the warning: "Demo Hospital laboratory has this request." The laboratory's progress doesn't say which version it holds, so everywhere else the warning stays, and always the one that Lab holds an earlier version.
 - It is said only when the EHR's answer says that the request went nowhere else (`orderRoute: null`). An answer that leaves the route out says nothing about it: the chart summary sends no route yet, so it stays silent there until it does. A laboratory that couldn't be asked still reads "Progress not available right now". Prescriptions are as they were.
 - **Tests:** `journeys/message-after-save.test.tsx` goes through the whole frame: the laboratory accepting, refusing, not confirming and finding the request changed; another laboratory taking it, refusing it and not answering; a draft; a prescription; a page left while it loads; Back; another patient opened afterwards. Made-up people only.
+
+## 2026-12-29: the patient's chat says again which records could not be read
+
+Branch `feature/chat-lab-unread-words`. No backend change.
+
+- Under an answer, the chat says what could not be read: "Your lab results could not be checked just now. This does not mean that
+  you have none. Please ask again later." (Lane D's words) and "Some scanned documents could not be read." The backend has worded
+  its notes differently since 11 November, so only the general line showed. Both wordings are known now (`routes/PatientRecordChat.tsx`).
