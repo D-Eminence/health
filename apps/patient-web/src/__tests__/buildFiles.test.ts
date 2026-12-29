@@ -1,7 +1,8 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { build, normalizePath, type Rolldown } from 'vite'
+import { build, normalizePath, type Plugin, type Rolldown } from 'vite'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 /**
@@ -10,8 +11,8 @@ import { beforeAll, describe, expect, it } from 'vitest'
  */
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const OUTREACH = 'src/ehr-blue/departments/outreach'
-/** What the offline worker takes for a file of the build (HASHED_ASSET in public/sw-outreach.js), of what the build makes. */
-const KEPT_OFFLINE = /^assets\/[A-Za-z0-9][A-Za-z0-9_.-]*-[A-Za-z0-9_-]{8,}\.(?:js|css|png|webp|woff2)$/
+/** What the offline worker takes for a file of the build, as it says itself. */
+const KEPT_OFFLINE = new RegExp(/^const HASHED_ASSET = \/(.+)\/$/m.exec(readFileSync(join(root, 'public/sw-outreach.js'), 'utf8'))![1]!)
 
 interface Built {
   readonly files: ReadonlyMap<string, string>
@@ -22,24 +23,29 @@ interface Built {
 
 /** The portal's files, with `word` in one source file (its path ends with `file`) written differently. */
 async function built(number: string, change?: { file: string; word: string; to: string }): Promise<Built> {
-  const variables: Record<string, string> = { NODE_ENV: 'production', VITE_HID_ENVIRONMENT: 'local', VITE_HID_API_BASE_URL: 'http://127.0.0.1:54321',
-    VITE_HID_APP_ORIGIN: 'http://localhost:3200', VITE_HID_BUILD: number }
-  const before = Object.fromEntries(Object.keys(variables).map(key => [key, process.env[key]]))
-  Object.assign(process.env, variables)
   const sources = new Map<string, readonly string[]>()
   let changed = 0
+  const output = await outputOf('vite.config.ts', { VITE_HID_BUILD: number }, { name: 'one-word', enforce: 'pre', transform(code, id) {
+    if (!change || !normalizePath(id).endsWith(change.file) || !code.includes(change.word)) return null
+    changed += 1
+    return { code: code.replace(change.word, change.to), map: null }
+  }, buildEnd() {
+    for (const id of this.getModuleIds()) sources.set(id, this.getModuleInfo(id)?.importedIds ?? [])
+  } })
+  if (change && changed !== 1) throw new Error(`${change.file} was not changed: it no longer says ${change.word}`)
+  return { sources, files: new Map(output.map(file => [file.fileName, text(file)])),
+    chunks: new Map(output.flatMap(file => file.type === 'chunk' ? [[file.fileName, file] as const] : [])) }
+}
+
+/** What a build makes with that configuration, written nowhere. */
+async function outputOf(configFile: string, environment: Record<string, string>, plugin?: Plugin): Promise<Rolldown.RolldownOutput['output']> {
+  const variables: Record<string, string> = { NODE_ENV: 'production', VITE_HID_ENVIRONMENT: 'local', VITE_HID_API_BASE_URL: 'http://127.0.0.1:54321',
+    VITE_HID_APP_ORIGIN: 'http://localhost:3200', ...environment }
+  const before = Object.fromEntries(Object.keys(variables).map(key => [key, process.env[key]]))
+  Object.assign(process.env, variables)
   try {
-    const { output } = await build({ root, configFile: join(root, 'vite.config.ts'), logLevel: 'silent', build: { write: false, reportCompressedSize: false },
-      plugins: [{ name: 'one-word', enforce: 'pre', transform(code, id) {
-        if (!change || !normalizePath(id).endsWith(change.file) || !code.includes(change.word)) return null
-        changed += 1
-        return { code: code.replace(change.word, change.to), map: null }
-      }, buildEnd() {
-        for (const id of this.getModuleIds()) sources.set(id, this.getModuleInfo(id)?.importedIds ?? [])
-      } }] }) as Rolldown.RolldownOutput
-    if (change && changed !== 1) throw new Error(`${change.file} was not changed: it no longer says ${change.word}`)
-    return { sources, files: new Map(output.map(file => [file.fileName, text(file)])),
-      chunks: new Map(output.flatMap(file => file.type === 'chunk' ? [[file.fileName, file] as const] : [])) }
+    return (await build({ root, configFile: join(root, configFile), logLevel: 'silent', build: { write: false, reportCompressedSize: false },
+      plugins: [plugin] }) as Rolldown.RolldownOutput).output
   } finally {
     for (const [key, value] of Object.entries(before)) {
       if (value === undefined) delete process.env[key]
@@ -54,7 +60,7 @@ function text(file: Rolldown.OutputChunk | Rolldown.OutputAsset): string {
 
 /** The files a phone that has `one` loads for `other`, without their hashes. */
 const loadedAgain = (one: Built, other: Built) => [...other.files].filter(([file, content]) => one.files.get(file) !== content)
-  .map(([file]) => file.replace(/^assets\/(.+)-[\w-]{8}(\.\w+)$/, '$1$2')).sort()
+  .map(([file]) => file.replace(/^assets\/(.+)[-.][\w-]{8}(\.\w+)$/, '$1$2')).sort()
 
 /** All that is reached from `first`, itself left out unless something there leads back to it. */
 function reached(first: string, next: (one: string) => readonly string[]): Set<string> {
@@ -94,7 +100,7 @@ describe('the files of a release', () => {
   })
 
   it('names every file so that the offline worker keeps it', () => {
-    expect([...first.files.keys()].filter(file => file.startsWith('assets/') && !KEPT_OFFLINE.test(file))).toEqual([])
+    expect([...first.files.keys()].filter(file => file.startsWith('assets/') && !KEPT_OFFLINE.test(`/${file}`))).toEqual([])
   })
 
   // One file that imports another in a circle can run before what it needs is there: a blank page.
@@ -122,4 +128,14 @@ describe('the files of a release', () => {
       expect(tooSoon, page.fileName).toEqual([])
     }
   })
+})
+
+// dev/preview/vite.config.ts builds on this configuration, and has to undo how it divides the code.
+describe('the preview in one file (PREVIEW_SINGLE)', () => {
+  it('has the pages in it that the portal opens with an import()', async () => {
+    const files = (await outputOf('../../dev/preview/vite.config.ts', { PREVIEW_SINGLE: '1' })).filter(file => /\.(?:html|js|css)$/.test(file.fileName))
+    expect(files.map(file => file.fileName)).toEqual(['index.html'])
+    const page = text(files[0]!)
+    for (const words of ['Campaign created', 'Sign in with your work account.', 'Platform administrator']) expect(page.includes(words), words).toBe(true)
+  }, 120_000)
 })
