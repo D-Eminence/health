@@ -5,6 +5,7 @@ import { formatTimeOrDateTime } from '@hid/ui/display'
 import { Alert, Badge, Button, Card, CardHeader, FilterTabs, Input, PageHeader, Select } from '../../../kasuwa/ui'
 import { LoadingRows, PageState } from '../../../kasuwa/parts'
 import { Drawer, Segmented } from '../../../kasuwa/interactive'
+import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
 import {
   commerce, DEFERRED_LABEL, SOURCE_LABEL, billName, healthIdEnding, searchTextRefused, BILLING_WORDS,
@@ -84,7 +85,7 @@ export function Payments({ takePayment = false }: { readonly takePayment?: boole
   const canReport = permissions.includes('billing.report.read') && !takePayment
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title={takePayment ? 'Take payment' : 'Payments'} description={takePayment ? 'Find the bill by its number, receipt number or the patient’s name, then select Take payment.'
+      <PageHeader title={<span id="payments-title" tabIndex={-1} className="outline-none">{takePayment ? 'Take payment' : 'Payments'}</span>} description={takePayment ? 'Find the bill by its number, receipt number or the patient’s name, then select Take payment.'
         : area === 'bills' ? 'Bills waiting to be paid.' : 'Money still owed, oldest first.'} />
       {canReport ? <Segmented<Area> ariaLabel="Show" value={area} onChange={setArea} className="self-start"
         options={[{ value: 'bills', label: 'Bills' }, { value: 'outstanding', label: 'Outstanding balances' }]} /> : null}
@@ -117,6 +118,8 @@ function Bills({ facilityId, focusSearch = false }: { readonly facilityId: strin
   const [viewingId, setViewingId] = useState<string | null>(null)
   const [saved, setSaved] = useState<ReadonlyMap<string, Bill>>(new Map())
 
+  // A bill paid in full leaves To pay, and the button pressed with it.
+  const focus = useFocusById()
   const canTake = permissions.includes('billing.payment.record')
   // The tab's list as read (with the pages before it), with each bill saved here since put in its place, so a card
   // changes the moment it is paid; a copy read since that is newer wins.
@@ -191,7 +194,8 @@ function Bills({ facilityId, focusSearch = false }: { readonly facilityId: strin
     {read.data?.nextPage ? <Button className="self-center" loading={read.status === 'loading'}
       onClick={() => { setEarlier(all); setPage(read.data!.nextPage!) }}>Show older bills</Button> : null}
 
-    <TakePayment open={paying !== null} bill={paying} onPaid={remember} onClose={() => setPaying(null)} />
+    <TakePayment open={paying !== null} bill={paying} onPaid={remember}
+      onClose={() => { setPaying(null); focus('payments-title', true) }} />
     <BillDrawer facilityId={facilityId} bill={viewing} facilityName={facility?.name} settings={settings.data}
       onChanged={remember} onClose={() => setViewingId(null)} onPay={canTake ? bill => { setViewingId(null); setPaying(bill) } : null} />
   </>

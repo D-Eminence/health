@@ -174,6 +174,32 @@ describe('End of day while the counter still sells', () => {
     expect(screen.getByRole('button', { name: 'Open day' })).toBeTruthy()
   })
 
+  it('takes a return to the tab as it shows what changed, never as it was before: the close is still this person’s', async () => {
+    const closed = day(500000, { closedAt: '2026-11-26T18:00:00Z', countedCashKobo: 500000, differenceKobo: 0 })
+    commerceApi.closeShift = async () => { now = null; return ok(closed) }
+    renderDept(<EndOfDay />)
+    await count('5000')
+    press()
+    const sheet = await screen.findByRole('dialog')
+    const read = vi.fn(async () => ok(now))
+    commerceApi.currentShift = read
+    // The window takes focus in the same turn as the closed day appears.
+    let back = false
+    const watch = new MutationObserver(() => {
+      if (back || !screen.queryByText('Day closed')) return
+      back = true
+      window.dispatchEvent(new Event('focus'))
+    })
+    watch.observe(document.body, { childList: true, subtree: true })
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close day' }))
+    await waitFor(() => expect(back).toBe(true))
+    watch.disconnect()
+    await waitFor(() => expect(read).toHaveBeenCalled())
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+    expect(screen.getByText('Day closed')).toBeTruthy()
+    expect(screen.queryByText(/This day was closed/)).toBeNull()
+  })
+
   it('goes to the day already open when opening one is refused', async () => {
     now = null
     commerceApi.openShift = async () => { now = day(500000); return refused('SHIFT_ALREADY_OPEN', 'A day is already open here.') }

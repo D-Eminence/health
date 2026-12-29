@@ -3782,3 +3782,35 @@ Branch `feature/chart-summary-card` (health#461), beside hid-system#486. The car
   whose chart lists them (`importedRecordsEnabled`) and where the role can open it. No launch build does, so there it says "Ask the patient about past illnesses, medicines and allergies."
 - **To turn it on,** ehr-api and lab-api of hid-system#486 must be live first, with the first two keys above, which its head bdf18f27 doesn't send yet.
 - **Tests:** `chart-summary.test.tsx`, `order-progress.test.ts`, `ordered-by-me.test.tsx` and `consult-orders.test.tsx`. Made-up data only.
+
+## 2026-12-29: Paid and the change at once, and what a new sale or a second send to Lab asks
+
+Branch `fix/pay-and-send`, on health#455. No backend change. From a look at the whole release in a real browser.
+
+- **Paid shows as soon as the payment is answered**, with the change to give. The receipt loads inside it: a line while it does, "Try again" if it fails, and Print once it is there. Before, the drawer could be closed while the receipt loaded, and Sell went to Hand over with no change shown. The same drawer serves the counter, the cashier, the laboratory and the pharmacy. A payment found after a lost answer still waits for its receipt, which says whose it is.
+- **The change is said only once a bill from the server holds the payment as it was sent.** The answer to a new payment always does today. If it doesn't, the drawer can't be closed until the receipt is read; if that doesn't hold it either, the drawer says that the change isn't known. A payment sent again whose first try was saved and given back since is said to be cancelled or refunded, not recorded.
+- **Done, Close, Escape and Print wait 0.8 seconds once Paid (or its change) shows**, so a second press on Take payment, which lands on Done or Print, doesn't close it unread or start printing. For half a second after the drawer closes, a press by hand on the page behind does nothing: the second tap of a double tap on Done landed on the phone's menu (`pressesBehind.ts`).
+- **After two lost answers the change is for the payment the bill holds, and names the cash it is from:** "Change to give: ₦100.00 (from ₦600.00)". Of two tries that look the same on the bill, it is the one with the bill's paper receipt number, else the last one sent (`findSent` in `unanswered.ts`). Before, it was the first.
+- **A payment that was not saved, on a bill settled another way meanwhile, is said so:** "Your payment was not saved. This bill is already paid. If you took money for it too, give it back." Before, the drawer said only "Nothing to pay". The same where the bill was cancelled or waits for a transfer's check, and where the payment was saved and given back since.
+- **The keyboard stays in the payment drawer.** Take payment and Check the bill again are marked unavailable while they run, not disabled. Where the button pressed has gone, the focus goes to what is said, or to the drawer's title. It also leaves Take payment where the payment was given back, so a second Enter doesn't take the money again.
+- **End of day takes a return to the tab as the page is then** (`useTabReturn.ts`). A return in the moment the page changed ran what the page before it said: nothing was read, or a day just closed was said to be closed by someone else. That was also why one End of day test failed now and then.
+- **In Payments the keyboard goes to the page's heading** when a bill paid in full has left To pay. A waiver whose receipt fails is called a waiver, not a payment.
+- **Start again in Sell**, after a payment with no good answer, reads the bill first. If the payment has landed, the payment drawer shows it with the change. If not, or if the bill can't be read, it asks: the payment may still arrive, and a new sale would take the money twice. Where the bill has changed without it, that payment can't arrive any more: it says so, with what is still due, and asks too. After Cancel the page goes on saying that the payment is not on the bill yet, and Take payment says what its check found. Where no payment was sent, or it was plainly refused, it starts again at once as before.
+- **Send to Lab goes** where this hospital's laboratory holds the request as it is now (`labHoldsThisVersion` in `orders/progress.ts`): it received it after the request last changed. It stays where the request changed since, where the laboratory couldn't be asked, and where a time is missing.
+- **Tests:** `commerce/WaitingForCheck.test.tsx`, `commerce/EndOfDayAgain.test.tsx`, `pharmacy/CounterLateAnswers.test.tsx`, `clinical/consult-orders.test.tsx` and `clinical/order-progress.test.ts`. Fictional data only.
+
+## 2026-12-29: a release can leave the portal pages exactly as they are live (`page_build`)
+
+Branch `fix/held-page-number`. Release tools only: no page and no backend changes. First used for the public website's first-visit chooser (#463).
+
+- **Why.** Every portal page carries the first 12 characters of a commit as its number, so each release changed every portal page, also one that only changes the public website.
+- **`page_build` in `config/production.json`** (optional, the whole 40-character commit): the seven portal sites are built with that commit's number. The public website, the manifest, the candidate and the deployment keep the release's own commit.
+- **The build refuses it** as soon as anything that goes into a portal page differs from that commit: any file outside the public website, the documents, the tools and the edge (and the two logos the portal takes from the website's folder), the rest of `config/production.json`, or the settings the build gives a portal app. That one commit is fetched by its full name; if it can't be fetched, the build refuses.
+- **The proof.** The build job of `production-frontends.yml`, on pull requests and on main, compares every file of the seven portal archives with those of the release that put that commit live. GitHub keeps those for 14 days (for `decbc734` until 11 January 2027). After that a release with `page_build` is refused.
+- **To take it out**, delete the line. Any change to the portal, the shared packages or the dependencies has to do that in the same pull request. A release without it is as before and needs no network for this.
+- **Pins:** the nine backend pins are at what is live since 29 December (hid-system#461, #473 and #482).
+- **Tests:** `scripts/test_production_deployment_held_pages.py` (`production_deployment_held_pages.py`).
+
+## 2026-12-29: the next website release takes `page_build` out again
+
+This release changes portal pages, so the line that held them at `decbc734` for health#465 is gone from `config/production.json`. All sites carry the release's own number again. The guard and the comparison stay for later use.

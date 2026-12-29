@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { Link } from 'react-router-dom'
 import { Check, CircleCheck, FileText, PackageCheck, Pencil, Plus, Printer, Search, ShoppingBag, Trash2, UserRound, Wallet, X } from 'lucide-react'
 import { Modal } from '../../../kasuwa/interactive'
-import { ConfirmSheet, FormActions, PageState } from '../../../kasuwa/parts'
+import { FormActions, PageState } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, PageHeader } from '../../../kasuwa/ui'
 import { useFocusById } from '../../../staff/focus'
 import { billName, commerce, type Bill, type CatalogueItem, type ListPage, type PaymentSettings, type ReceiptData, type StockLine as StockRow, type WalkInOrder } from '../commerce/api'
@@ -17,7 +17,7 @@ import { useOrderPhotoUpload } from '../commerce/orderPhoto'
 import { Receipt } from '../commerce/Receipt'
 import { BillSummary, TakePayment } from '../commerce/TakePayment'
 import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
-import { useNotKnownYet } from '../commerce/unanswered'
+import { billReadSince, hasLanded, unansweredOn } from '../commerce/unanswered'
 import { newerBill } from '../commerce/useBillRead'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
@@ -459,9 +459,30 @@ function PayStage({ facilityId, sale, settings, permissions, paying, onPayingCha
 }) {
   const paid = useRef<Bill | null>(null)
   const focus = useFocusById()
-  /** The last payment may have been saved: a new sale is asked about first, as it takes this one off the page. */
-  const notKnown = useNotKnownYet(facilityId, sale.id)
-  const [leaving, setLeaving] = useState(false)
+  /** Start again is asked about: the bill is being read, can't be, doesn't hold the payment sent on it, or has changed without it. */
+  const [leaving, setLeaving] = useState<'checking' | 'unread' | 'not-there' | 'changed' | null>(null)
+  const look = useRef(0)
+  // An answer that comes once this page is gone starts nothing.
+  useEffect(() => () => { look.current += 1 }, [])
+  function stay() { look.current += 1; setLeaving(null) }
+  /**
+   * A payment sent on this sale with no good answer can still land after the basket is emptied: the bill is read first.
+   * Paid by now, the payment drawer shows it, with the change to give; else a new sale is asked about.
+   */
+  async function leave() {
+    if (unansweredOn(facilityId, sale.id).length === 0) { onStartAgain(); return }
+    const asked = look.current += 1
+    setLeaving('checking')
+    const result = await commerce.bill(facilityId, sale.id).catch(() => null)
+    if (look.current !== asked) return
+    if (!result?.ok) { setLeaving('unread'); return }
+    if (hasLanded(facilityId, result.data) || result.data.status === 'paid') { setLeaving(null); onPayingChange(true); return }
+    billReadSince(facilityId, result.data)
+    onSale(result.data)
+    // The bill moved on without it: the server refuses it now, so it can't arrive any more.
+    setLeaving(unansweredOn(facilityId, sale.id).length === 0 ? 'changed' : 'not-there')
+  }
+  const stillDue = sale.status !== 'void' && !refundedSale(sale) && sale.dueKobo > 0
   const waiting = sale.dueKobo <= 0 && waitingForCheckKobo(sale) > 0
   return <div data-layout="column" className="mx-auto flex w-full max-w-2xl flex-col gap-4">
     <PageHeader title={<span id="sell-pay-title" tabIndex={-1} className="outline-none">Pay</span>} description={`${billName(sale)} · Bill ${sale.number}`} />
@@ -470,15 +491,22 @@ function PayStage({ facilityId, sale, settings, permissions, paying, onPayingCha
       subject={null} verb="hand over" headingId="sell-payment" held={sale} onBill={onSale} onCleared={onCleared} counterSale />
       : <NotSwitchedOn />}
     <FormActions sticky={false} align="start">
-      {waiting ? <Button icon={Plus} onClick={onStartAgain}>New sale</Button> : <Button variant="ghost" onClick={() => notKnown ? setLeaving(true) : onStartAgain()}>Start again</Button>}
+      {waiting ? <Button icon={Plus} onClick={onStartAgain}>New sale</Button> : <Button variant="ghost" onClick={() => void leave()}>Start again</Button>}
     </FormActions>
     {waiting ? <p className="m-0 text-[14px] text-ink-2">You can serve the next customer now. This sale stays in Sales &amp; receipts: hand the items over from there once the transfer is confirmed.</p> : null}
     {/* Opened at once when the counter takes payment: the quickest way through. */}
     <TakePayment open={paying} bill={sale} onPaid={bill => { paid.current = bill; onSale(bill) }}
       onClose={() => { onPayingChange(false); const bill = paid.current; paid.current = null; focus('sell-pay-title', true); if (bill && billCleared(bill)) onCleared() }} />
-    <ConfirmSheet open={leaving} onClose={() => setLeaving(false)} title="Start again?" confirmLabel="Start again" onConfirm={onStartAgain}
-      effect={<>The last payment on Bill {sale.number} may have been saved. Choose Cancel and check it first, so the money isn’t taken twice.</>}
-      undo="This sale stays in Sales & receipts." />
+    <Modal open={leaving !== null} onClose={stay} title="Start again?" size="sm"
+      footer={<><Button onClick={stay}>Cancel</Button><Button variant="primary" loading={leaving === 'checking'} onClick={onStartAgain}>Start again</Button></>}>
+      <div className="flex flex-col gap-4">
+        <p role="status" className="m-0 text-body text-ink">{leaving === 'checking' ? `Checking Bill ${sale.number}. The last payment may have been saved.`
+          : leaving === 'changed' ? <>The last payment was not saved. Bill {sale.number} {sale.status === 'void' ? 'was cancelled' : 'has changed'}{stillDue ? <>: {naira(sale.dueKobo)} is still due</> : null}.</>
+          : <>{leaving === 'unread' ? `We couldn’t check Bill ${sale.number}. The last payment may have been saved, or may still arrive.`
+            : `The last payment is not on Bill ${sale.number} yet, but it may still arrive.`} If you take the money again on a new sale, it is taken twice.</>}</p>
+        <p className="m-0 text-caption text-ink-3">{leaving === 'checking' || leaving === 'changed' ? '' : 'To check again, choose Cancel, then Take payment. '}This sale stays in Sales &amp; receipts.</p>
+      </div>
+    </Modal>
   </div>
 }
 

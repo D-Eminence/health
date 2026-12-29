@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 
 /**
  * Runs `again` when the person comes back to this tab or window. Coming back often says so twice (the tab is shown, then
@@ -6,7 +6,9 @@ import { useEffect, useRef } from 'react'
  */
 export function useTabReturn(again: () => void) {
   const latest = useRef(again)
-  useEffect(() => { latest.current = again })
+  // In the commit that changes the page, not an effect a task later: a return in between would run what the page before said,
+  // and the second word of that return is not listened to.
+  useLayoutEffect(() => { latest.current = again })
   useEffect(() => {
     let last = -Infinity
     const back = () => {

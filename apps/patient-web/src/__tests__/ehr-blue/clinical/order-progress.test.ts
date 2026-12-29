@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  PHARMACY_WITHDRAWN, PROGRESS_UNAVAILABLE, SENT_ELSEWHERE, askedBeside, cancelNotTold, labHasNoCopy, labResultsReady, ownProgressText, progressDetail, progressTime,
+  PHARMACY_WITHDRAWN, PROGRESS_UNAVAILABLE, SENT_ELSEWHERE, askedBeside, cancelNotTold, labHasNoCopy, labHoldsThisVersion, labResultsReady, ownProgressText, progressDetail,
+  progressTime,
 } from '../../../ehr-blue/clinical/consult/orders/progress'
 import { labHandoffOutcome } from '../../../ehr-blue/clinical/consult/orders/words'
 import { ENCOUNTER_ID, PATIENT_ID } from './harness'
@@ -254,6 +255,24 @@ describe('what a cancelled lab request says of the laboratory that has a copy of
   it('names a hospital’s laboratory that has no name of its own at the start of a sentence and inside one', () => {
     expect(said(laboratory('received'), 'this hospital’s laboratory')).toMatch(/^This hospital’s laboratory has this request,/)
     expect(said(laboratory('results_ready'), 'this hospital’s laboratory')).toContain('but this hospital’s laboratory did the test')
+  })
+})
+
+describe('whether the laboratory holds the lab request as it is now', () => {
+  const holds = (ownProgress: unknown, updatedAt: unknown = AT_0930) => labHoldsThisVersion(order({ status: 'active', updatedAt, ownProgress }))
+  it.each(['received', 'sample_collected', 'some_results_ready', 'results_ready'])('it does where nothing changed after it received it: %s', status => {
+    expect(holds(laboratory(status, { receivedAt: AT_1040 }))).toBe(true)
+  })
+  it.each([
+    ['the request changed after it was received', laboratory('results_ready', { receivedAt: AT_1040 }), AT_1052],
+    ['both have the same time', laboratory('received', { receivedAt: AT_1040 }), AT_1040],
+    ['the read doesn’t say when it was received', laboratory('results_ready', { lastResultAt: AT_1105 }), AT_0930],
+    ['the read doesn’t say when the request last changed', laboratory('received', { receivedAt: AT_1040 }), null],
+    ['the laboratory couldn’t be asked', laboratory('unknown'), AT_0930],
+    ['the laboratory has no copy', laboratory('not_received'), AT_0930],
+    ['the backend says nothing of it', undefined, AT_0930],
+  ])('not known, or not so, where %s', (_why, progress, updatedAt) => {
+    expect(holds(progress, updatedAt)).toBe(false)
   })
 })
 

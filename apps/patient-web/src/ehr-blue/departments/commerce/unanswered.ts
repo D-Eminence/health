@@ -8,9 +8,10 @@ import { commerce, type Bill, type CommerceResult, type Payment, type PaymentInp
  * that sent them; never stored. A page reads its bill with `readBill`, which settles them on what it finds.
  */
 
-/** One payment as sent: what it was, its Idempotency-Key, what the bill held before it, and the change its cash called for. */
+/** One payment as sent: what it was, its Idempotency-Key, what the bill held before it, the cash given and the change it called for. */
 export interface Attempt {
-  readonly payment: PaymentInput; readonly key: string; readonly known: ReadonlySet<string>; readonly change: number | null
+  readonly payment: PaymentInput; readonly key: string; readonly known: ReadonlySet<string>
+  readonly given: number | null; readonly change: number | null
 }
 interface Held { readonly generation: number; readonly attempts: readonly Attempt[]; /** The bill has not been read since. */ readonly unread: boolean
   /** How many answers had been lost when this one was: only a reading asked for after that says whether it was saved. */
@@ -39,11 +40,15 @@ export const unansweredOn = (facilityId: string, billId: string): readonly Attem
 /** Whether a payment on this bill was sent and not answered, and the bill has not been read since: nobody knows if it was saved. */
 export const notKnownYet = (facilityId: string, billId: string): boolean => current(facilityId, billId)?.unread ?? false
 
-/** Keeps one sent in the staff session `sentIn`; one whose session has ended since is nobody's to see. */
+/**
+ * Keeps one sent in the staff session `sentIn`; one whose session has ended since is nobody's to see. The same payment
+ * sent again (its key) takes the place of the try before it: the amount given may have been put right, and the change is
+ * for the last one.
+ */
 export function holdUnanswered(facilityId: string, billId: string, attempt: Attempt, sentIn: number) {
   if (sentIn !== staffSessionGeneration()) return
   losses += 1
-  put(facilityId, billId, { generation: sentIn, attempts: [...unansweredOn(facilityId, billId), attempt], unread: true, loss: losses })
+  put(facilityId, billId, { generation: sentIn, attempts: [...unansweredOn(facilityId, billId).filter(({ key }) => key !== attempt.key), attempt], unread: true, loss: losses })
 }
 /**
  * The bill was read and does not hold them: said as not saved, but still looked for, as one may land late. Not one sent
@@ -75,8 +80,21 @@ export function findPayment(bill: Bill, { payment, known }: Attempt, undone = fa
   return made ? { made } : null
 }
 
+/**
+ * Which of the payments sent a bill holds. Two can look the same there and differ in the cash given: the one with the
+ * paper receipt number the bill has, else the one sent last.
+ */
+export function findSent(bill: Bill, attempts: readonly Attempt[], undone = false): { readonly sent: Attempt; readonly made: Payment | null } | null {
+  const found = [...attempts].reverse().flatMap(sent => { const on = findPayment(bill, sent, undone); return on ? [{ sent, made: on.made }] : [] })
+  const samePaper = ({ sent, made }: (typeof found)[number]) => made?.paperReceiptNumber === undefined
+    || (made.paperReceiptNumber ?? '').trim() === (sent.payment.paperReceiptNumber ?? '').trim()
+  return found.find(samePaper) ?? found[0] ?? null
+}
+
 /** Whether a bill holds one of these, also one cancelled or refunded since. */
 const holdsOneOf = (bill: Bill, attempts: readonly Attempt[]) => attempts.some(sent => findPayment(bill, sent) ?? findPayment(bill, sent, true))
+/** Whether one of the payments sent on this bill whose answer never came is on it, as it is here. */
+export const hasLanded = (facilityId: string, bill: Bill): boolean => holdsOneOf(bill, unansweredOn(facilityId, bill.id))
 /** Whether nobody was told yet how a payment on this bill ended: not known, or on the bill as it is here (it may have landed late). */
 export function notShownYet(facilityId: string, bill: Bill): boolean {
   const entry = current(facilityId, bill.id)
@@ -99,4 +117,8 @@ const subscribe = (listener: () => void) => { listeners.add(listener); return ()
 /** `notKnownYet`, for the page behind the payment drawer. */
 export function useNotKnownYet(facilityId: string | null | undefined, billId: string): boolean {
   return useSyncExternalStore(subscribe, useCallback(() => Boolean(facilityId) && notKnownYet(facilityId!, billId), [facilityId, billId]))
+}
+/** Whether a payment on this bill is still being looked for: not known yet, or not on the bill when it was last read. */
+export function useStillLookedFor(facilityId: string, billId: string): boolean {
+  return useSyncExternalStore(subscribe, useCallback(() => unansweredOn(facilityId, billId).length > 0, [facilityId, billId]))
 }

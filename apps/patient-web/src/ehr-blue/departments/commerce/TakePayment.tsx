@@ -1,10 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Banknote, BadgeCheck, CreditCard, Landmark, Printer, ShieldCheck, Wallet } from 'lucide-react'
 import { Drawer } from '../../../kasuwa/interactive'
 import { Alert, Button, Field, Input, Select, Textarea, cx, type Icon } from '../../../kasuwa/ui'
 import { LoadingRows } from '../../../kasuwa/parts'
 import { useToast } from '../../../kasuwa/toast'
+import { focusLost } from '../../../pageFocus'
 import { useFocusById } from '../../../staff/focus'
 import { staffSessionGeneration } from '../../../staff/session'
 import { useDeptAccess } from '../parts/access'
@@ -17,8 +18,9 @@ import { LIMITS, NOT_ACCEPTED } from './limits'
 import { NotSaved } from './NotSaved'
 import { NotSwitchedOn } from './NotSwitchedOn'
 import { billingOnly } from './served'
+import { ignorePressesBehind } from './pressesBehind'
 import { Receipt } from './Receipt'
-import { billReadSince, findPayment, forgetUnanswered, holdUnanswered, notKnownYet, notShownYet, unansweredOn, type Attempt } from './unanswered'
+import { billReadSince, findPayment, findSent, forgetUnanswered, holdUnanswered, notShownYet, unansweredOn, type Attempt } from './unanswered'
 import { useBillRead } from './useBillRead'
 import { useCommerceRead } from './useCommerceRead'
 import { printReceipt } from '../../../print/printPaper'
@@ -87,6 +89,8 @@ const BILL_MOVED: ReadonlySet<string> = new Set(['VERSION_CONFLICT', 'PRECONDITI
 const SAVED_THEN_UNDONE = 'SAVED_THEN_UNDONE'
 /** A payment's answer was lost and the bill couldn't be read since. */
 const NOT_KNOWN = 'NOT_KNOWN'
+/** How long Paid stays before Done, Close and Print work: a second press on Take payment lands on what takes its place. */
+const READ_FIRST_MS = 800
 const CHANGED_MEANWHILE = 'This bill changed meanwhile. It has been read again: check what is due, then take the payment.'
 type Box = 'line' | 'amount' | 'given' | 'hmo' | 'reference' | 'reason' | 'till' | 'paper'
 /** The box each request field is typed in, for a refusal that names one. */
@@ -115,14 +119,16 @@ const PAYMENT_ORDER: readonly PaymentMethod[] = ['cash', 'pos', 'transfer', 'hmo
  * HMO (which HMO, the approval code and the line it covers) or a waiver (a reason, the line it waives, and
  * billing.payment.waive), only the methods this facility's payment setup allows. An HMO cover or a waiver is for one
  * live line of the bill (owner, 26 November 2026, item 8): at most what is left on that line (its total less its cover
- * and waivers), and never more than the bill's due. After saving, the receipt with Print and Done. A 404 says payments aren't switched on,
- * and nothing pretends to save. Health ID records the payment; it never moves money.
+ * and waivers), and never more than the bill's due. Once saved, Paid with the change to give shows at once, and the
+ * receipt loads inside it, with Print once it is there. A 404 says payments aren't switched on, and nothing pretends to
+ * save. Health ID records the payment; it never moves money.
  *
  * Money a transfer brought is never called paid before someone else confirms it. A payment whose answer was lost is
  * looked for on the bill, read again, before anything more can be sent: found, it is shown as recorded; not found, the
  * same payment goes again with the same key, and another amount on the version read, so it can't be taken twice. That is
  * remembered when the drawer is closed (unanswered.ts): opened again, it reads the bill before it asks for anything. Only
- * while a payment is being sent can the drawer not be closed; a reading that ends after it is closed changes nothing.
+ * while a payment is being sent, its change to give can't be shown yet, or Paid has only just appeared, can the drawer not
+ * be closed; a reading that ends after it is closed changes nothing.
  *
  * `onPaid` hears the bill as saved (the queue can show "Paid" at once), and a bill that turned out newer than the one
  * given, at the latest as the drawer closes; `onClose` closes the drawer (Done, Cancel, Esc).
@@ -142,6 +148,15 @@ type Stage =
   /** A payment's answer was lost and the bill can't be read: nothing more is sent until it is. */
   | { kind: 'unknown' }
   | { kind: 'receipt'; bill: Bill; receipt: ReceiptData | null; method: PaymentMethod; pending: boolean; change: number | null
+    /** The cash that change is from. */
+    given: number | null
+    /** The payment whose receipt it is, where the answer names it. */
+    paymentId: string | undefined
+    reading: 'loading' | 'failed' | 'done'
+    /** The payment as sent, while no bill read since holds it: its change to give is not known until the receipt's does. */
+    awaits: Attempt | null
+    /** The receipt was read and doesn't hold it either: the drawer can be closed, and says that the change isn't known. */
+    noChange: boolean
     /** The payment was found on the bill after its answer was lost. */
     found: number | null
     /** Whose the one found is (takerOf), and the name on it. */
@@ -166,6 +181,8 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   useEffect(() => { shown.current = true; return () => { shown.current = false } }, [])
   const [problem, setProblem] = useState<string | null>(null)
   const [problemCode, setProblemCode] = useState<string | null>(null)
+  /** How the last payment sent from here, or looked for, was to be paid, once it is known that it was not saved. */
+  const [unsaved, setUnsaved] = useState<PaymentMethod | null>(null)
   const [tried, setTried] = useState(false)
   const keyFor = useAttemptKey()
   /** The version of the bill the page behind this drawer holds; null when it holds a summary only. */
@@ -257,6 +274,13 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   // The receipt's heading takes focus as it replaces the form, so a screen reader hears it and a key lands in it.
   const receiptRef = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => { if (stage.kind === 'receipt') receiptRef.current?.focus() }, [stage.kind])
+  /** Closing waits for the change to give, where only the receipt can say it. */
+  const changeToCome = stage.kind === 'receipt' && stage.awaits !== null
+  const shownAt = useRef(0)
+  useLayoutEffect(() => { if (stage.kind === 'receipt') shownAt.current = performance.now() }, [stage.kind, changeToCome])
+
+  /** Paid, or its change, has only just appeared: a press now was meant for what stood there before. */
+  const justShown = () => stage.kind === 'receipt' && performance.now() - shownAt.current < READ_FIRST_MS
 
   /** The bill as it now stands, in this drawer and on the page behind it; null when it can't be read. */
   async function readAgain(): Promise<Bill | null> {
@@ -272,23 +296,56 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   function close() {
     // Not a payment this drawer hasn’t shown: a page must not go on before it has.
     if (read.data && !notShownYet(facilityId!, read.data)) tell(read.data)
+    ignorePressesBehind()
     onClose()
   }
+  /** Done, Close, Escape and a press beside the drawer. */
+  function leave() {
+    if (sending || changeToCome || justShown()) return
+    close()
+  }
+  /** Nothing was kept of the payment sent: it was saved, and is cancelled or refunded on `now`. */
+  function sayUndone(now: Bill, made: Payment | null) {
+    forgetUnanswered(facilityId!, billId)
+    setSaving(false); setStage({ kind: 'form' })
+    setProblem(`${made?.voidedBy ?? 'Someone'} has cancelled or refunded it since. Ask them before you take the money again.`)
+    setProblemCode(SAVED_THEN_UNDONE); setUnsaved(null)
+    tell(read.replace(now))
+  }
+  const readReceipt = (paymentId: string | undefined) => commerce.receipt(facilityId!, billId, undefined, paymentId).catch(() => null)
+  /** The receipt of the payment on screen, read behind it. */
+  async function loadReceipt(paymentId: string | undefined, awaits: Attempt | null) {
+    const answer = await readReceipt(paymentId)
+    const receipt = answer?.ok ? answer.data : null
+    if (receipt && awaits && !findPayment(receipt.bill, awaits)) {
+      const undone = findPayment(receipt.bill, awaits, true)
+      if (undone) { if (shown.current) sayUndone(receipt.bill, undone.made); return }
+      setStage(now => now.kind === 'receipt' ? { ...now, receipt, reading: 'done', awaits: null, noChange: true } : now)
+      return
+    }
+    setStage(now => now.kind !== 'receipt' ? now : !receipt ? { ...now, reading: 'failed' }
+      : { ...now, receipt, reading: 'done', change: awaits ? awaits.change : now.change, awaits: null })
+  }
   async function finish(saved: Bill, sent: Attempt, made: Payment | null, found: boolean) {
-    const settle = () => { told.current = saved.version; onPaid?.(saved); forgetUnanswered(facilityId!, billId) }
-    if (!found) settle()
+    // Sent again, a payment the server knows is answered with the bill as it is now: it may have been given back since.
+    const undone = found || findPayment(saved, sent) ? null : findPayment(saved, sent, true)
+    if (undone) { sayUndone(saved, undone.made); return }
     // HMO cover is owed by the HMO, not paid: it has no receipt (BILL-8). A payment's own receipt otherwise.
     const { method: way, amountKobo } = sent.payment
-    const receipt = way === 'hmo' ? null : await commerce.receipt(facilityId!, billId, undefined, made?.id).catch(() => null)
-    if (found) {
-      // Closed before it was shown: kept, so the next look shows whose it is and the change to give.
-      if (!shown.current) return
-      settle()
-    }
+    // Whose a payment found is, its receipt says: read first. One just answered is this person's, and shows at once.
+    const receipt = found && way !== 'hmo' ? await readReceipt(made?.id) : null
+    // Closed before it was shown: kept, so the next look shows whose it is and the change to give.
+    if (found && !shown.current) return
+    told.current = saved.version; onPaid?.(saved); forgetUnanswered(facilityId!, billId)
     setSaving(false)
     const taker = found && made ? takerOf(receipt?.ok ? receipt.data : null, made) : 'you'
-    setStage({ kind: 'receipt', bill: saved, receipt: receipt?.ok ? receipt.data : null, method: way, change: sent.change, found: found ? amountKobo : null, taker, by: realName(made?.receivedBy) || null,
+    const loads = !found && way !== 'hmo'
+    // The change is for the amount sent, so it is known once the bill as answered holds that payment.
+    const awaits = !found && sent.change !== null && !findPayment(saved, sent) ? sent : null
+    setStage({ kind: 'receipt', bill: saved, receipt: receipt?.ok ? receipt.data : null, method: way, found: found ? amountKobo : null, taker, by: realName(made?.receivedBy) || null,
+      paymentId: made?.id, reading: loads ? 'loading' : 'done', change: awaits ? null : sent.change, given: sent.given, awaits, noChange: false,
       pending: way === 'transfer' && (made ? made.status === 'pending_check' : waitingForCheckKobo(saved) > 0) })
+    if (loads) void loadReceipt(made?.id, awaits)
     // Not over the next customer's drawer, once this one was closed.
     if (taker === 'you' && shown.current) toast.success({ title: way === 'transfer' ? 'Transfer recorded' : way === 'waiver' ? 'Waiver recorded' : way === 'hmo' ? 'HMO cover recorded' : 'Payment recorded',
       message: `Bill ${saved.number}${way === 'transfer' ? '. It shows “Waiting for check” until someone else confirms the money arrived.'
@@ -310,35 +367,30 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
       setSaving(false); setStage({ kind: 'unknown' })
       return 'shown'
     }
-    for (const sent of unanswered) {
-      const found = findPayment(now, sent)
-      if (found) { await finish(now, sent, found.made, true); return 'shown' }
-    }
+    const found = findSent(now, unanswered)
+    if (found) { await finish(now, found.sent, found.made, true); return 'shown' }
+    const undone = findSent(now, unanswered, true)
+    if (undone) { sayUndone(now, undone.made); return 'shown' }
     tell(now)
-    const undone = unanswered.map(sent => findPayment(now, sent, true)).find(Boolean)
-    if (undone) {
-      forgetUnanswered(facilityId!, billId)
-      setSaving(false); setStage({ kind: 'form' })
-      setProblem(`${undone.made?.voidedBy ?? 'Someone'} has cancelled or refunded it since. Ask them before you take the money again.`)
-      setProblemCode(SAVED_THEN_UNDONE)
-      return 'shown'
-    }
     billReadSince(facilityId!, now)
     return 'read'
   }
   async function checkAgain() {
     if (!facilityId || saving) return
-    const unsure = notKnownYet(facilityId, billId)
+    // Also one looked for before: whoever opens this again asks what became of it.
+    const unsure = unansweredOn(facilityId, billId).at(-1)
     setSaving(true)
     if (await lookAgain() === 'shown') return
     setSaving(false); setStage({ kind: 'form' })
-    if (unsure) setProblem('It was not saved. The payment is not on the bill. Send it again: it can’t be taken twice.'); setProblemCode(null)
+    setProblemCode(null)
+    if (unsure) { setProblem('It was not saved. The payment is not on the bill. Send it again: it can’t be taken twice.'); setUnsaved(unsure.payment.method) }
   }
 
   // Opened again on a payment nobody knows the end of: the bill is read before anything is asked for.
   useEffect(() => { if (stage.kind === 'unknown') void checkAgain() }, [])
 
   async function save() {
+    if (saving) return
     setTried(true)
     if (blocked) {
       const first = fieldOrder.find(([field]) => errors[field])
@@ -362,7 +414,8 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
     // The same payment as one whose answer was lost, also before the drawer was closed, goes with the key it had.
     const signature = JSON.stringify(payment)
     const key = unansweredOn(facilityId, billId).find(entry => JSON.stringify(entry.payment) === signature)?.key ?? keyFor(signature)
-    const sent: Attempt = { payment, key, known: knownOn(bill), change: method === 'cash' && cashGiven !== null && cashGiven > amount ? cashGiven - amount : null }
+    const sent: Attempt = { payment, key, known: knownOn(bill), given: method === 'cash' ? cashGiven : null,
+      change: method === 'cash' && cashGiven !== null && cashGiven > amount ? cashGiven - amount : null }
     const sentIn = staffSessionGeneration()
     setSending(true)
     const result = await commerce.recordPayment(facilityId, bill.id, payment, key)
@@ -380,6 +433,8 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
       const looked = lost || moved || unansweredOn(facilityId, billId).length > 0 ? await lookAgain() : null
       if (looked === 'shown') return
       setSaving(false)
+      const unsure = lost && looked !== 'read'
+      if (!unsure) setUnsaved(method)
       if (needsLine && lineRefused) {
         const at = result.code === 'OVERPAYMENT' && method === 'hmo' ? 'amount' : 'line'
         if (result.code === 'BILL_NOT_FOUND' && line) { setLinePicked(''); setGoneLines(gone => [...gone, line.id]) }
@@ -393,13 +448,12 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
         setRefusedBox(box)
         focus(fieldOrder.find(([field]) => field === box)![1])
       }
-      const unsure = lost && looked !== 'read'
       setProblem(lost && !unsure ? `It was not saved. ${result.error}`
         : looked === 'read' && (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED') ? CHANGED_MEANWHILE : result.error)
       setProblemCode(unsure ? NOT_KNOWN : result.code ?? null)
       return
     }
-    await finish(result.data, sent, result.data.payments.find(entry => !sent.known.has(entry.id)) ?? null, false)
+    await finish(result.data, sent, findPayment(result.data, sent)?.made ?? result.data.payments.find(entry => !sent.known.has(entry.id)) ?? null, false)
   }
 
   const off = stage.kind === 'off' || settings.status === 'off' || read.status === 'off'
@@ -411,36 +465,63 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   const title = stage.kind !== 'receipt' ? 'Take payment' : stage.method === 'hmo' ? 'HMO cover recorded' : stage.method === 'waiver' ? 'Waiver recorded'
     : stage.pending ? 'Waiting for check' : waiting > 0 || stage.bill.dueKobo > 0 ? 'Payment recorded' : 'Paid'
   const refunded = bill !== null && refundedSale(bill)
+  const nothingToTake = bill !== null && (bill.status === 'void' || refunded || due <= 0)
   const description = bill ? `${billName(bill)} · Bill ${bill.number}` : undefined
+
+  // The button pressed can be gone with the form it stood under, and a second press while it is unavailable lands on the
+  // page behind: the keyboard goes to what is said instead, else to the title. Not left on Take payment where the payment
+  // was given back: a second Enter would take the money again.
+  const noteRef = useRef<HTMLDivElement>(null)
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  useLayoutEffect(() => {
+    if (stage.kind === 'receipt') return
+    const at = document.activeElement
+    if (focusLost() || !titleRef.current?.closest('[role="dialog"]')?.contains(at) || (problemCode === SAVED_THEN_UNDONE && at?.id === `${ids}-send`))
+      (noteRef.current ?? titleRef.current)?.focus()
+  }, [stage.kind, problem, problemCode, nothingToTake, loading, ids])
+
+  async function receiptAgain() {
+    if (stage.kind !== 'receipt' || stage.reading === 'loading') return
+    setStage({ ...stage, reading: 'loading' })
+    // Try again goes: the heading over the receipt takes the focus it had.
+    receiptRef.current?.focus()
+    await loadReceipt(stage.paymentId, stage.awaits)
+  }
 
   let footer
   if (stage.kind === 'receipt') footer = <>
-    {stage.method === 'hmo' ? null : <Button icon={Printer} onClick={event => printReceipt(event.currentTarget)}>Print</Button>}
-    <Button variant="primary" onClick={close}>Done</Button>
+    {stage.method === 'hmo' || stage.reading !== 'done' ? null : <Button icon={Printer} onClick={event => { if (!justShown()) printReceipt(event.currentTarget) }}>Print</Button>}
+    <Button variant="primary" onClick={leave} disabled={changeToCome}>Done</Button>
   </>
   else if (stage.kind === 'unknown') footer = <>
     <Button onClick={close}>Close</Button>
-    <Button variant="primary" loading={saving} onClick={() => { void checkAgain() }}>Check the bill again</Button>
+    <Button id={`${ids}-send`} variant="primary" aria-busy={saving || undefined} aria-disabled={saving || undefined} onClick={() => { void checkAgain() }}>Check the bill again</Button>
   </>
-  else if (off || loading || readError || !bill || !method || due <= 0 || refunded || bill.status === 'void') footer = <Button onClick={close}>Close</Button>
+  else if (off || loading || readError || !bill || !method || nothingToTake) footer = <Button onClick={close}>Close</Button>
   else footer = <>
     {/* Once the payment is sent, nothing here cancels it. */}
     <Button onClick={close} disabled={sending}>{saving && !sending ? 'Close' : 'Cancel'}</Button>
-    <Button variant="primary" loading={saving} onClick={() => { void save() }}>
+    {/* Unavailable while it is sent, not disabled: a disabled button loses the keyboard to the top of the page. */}
+    <Button id={`${ids}-send`} variant="primary" aria-busy={saving || undefined} aria-disabled={saving || undefined} onClick={() => { void save() }}>
       {method === 'waiver' ? chosenLine ? <>Record waiver <span className="tabular">{naira(lineCap)}</span></> : 'Record waiver' : method === 'hmo' ? 'Record HMO cover'
         : amount !== null && amount > 0 ? <>Take payment <span className="tabular">{naira(amount)}</span></> : 'Take payment'}
     </Button>
   </>
 
+  const problemNote = !problem ? null : problemCode === NOT_KNOWN ? <NotSaved lost unknown="We don’t know yet if this payment was saved" again="Don’t take the money again before you check the bill.">{problem}</NotSaved>
+    : <Alert intent={problemCode === SAVED_THEN_UNDONE ? 'warning' : 'error'} title={problemCode === SAVED_THEN_UNDONE ? 'The payment was saved' : 'Not saved'}
+      action={problemCode === 'TILL_DAY_NOT_OPEN' && tillPage ? <Button size="sm" to={tillPage}>Open your till</Button> : undefined}>{problem}</Alert>
+  const note = (what: ReactNode) => <div ref={noteRef} tabIndex={-1} className="flex flex-col gap-3 outline-none">{what}</div>
+
   return (
-    <Drawer open onClose={() => { if (!sending) close() }} title={title} description={description}
+    <Drawer open onClose={leave} title={title} titleRef={titleRef} description={description}
       icon={<span aria-hidden="true" className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-subtle text-ink-2 ring-1 ring-line"><Wallet className="size-5" /></span>}
       footer={footer}>
       {off ? <NotSwitchedOn />
-        : stage.kind === 'unknown' ? (
+        : stage.kind === 'unknown' ? note(
           <Alert intent="warning" title="We don’t know yet if this payment was saved">
             Health ID didn’t answer. Don’t take the money again and don’t type another amount: check the bill first.
-          </Alert>
+          </Alert>,
         ) : loading ? <LoadingRows rows={3} label="Loading the bill" />
           : readError ? <Alert intent="error" title="Couldn’t load the bill" action={<Button size="sm" onClick={() => { settings.reload(); read.reload() }}>Try again</Button>}>{readError}</Alert>
             : !bill ? null
@@ -452,22 +533,34 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                       : stage.bill.dueKobo > 0 ? <>Recorded. <span className="tabular">{naira(stage.bill.dueKobo)}</span> still to pay.</> : 'Recorded'}
                   </h3>
                   {stage.found !== null ? stage.taker !== 'you' ? <Alert size="sm" intent="warning" title={<>A payment of <span className="tabular">{naira(stage.found)}</span> was recorded{stage.by ? ` by ${stage.by}` : ''}</>}>
-                    {foundWords(stage.method, stage.taker, stage.bill.dueKobo > 0, stage.change)}</Alert> : <Alert size="sm" intent="success" title="The payment was saved">
+                    {foundWords(stage.method, stage.taker, stage.bill.dueKobo > 0, stage.change, stage.given)}</Alert> : <Alert size="sm" intent="success" title="The payment was saved">
                     The answer was lost on the way, but <span className="tabular">{naira(stage.found)}</span> is on the bill. Don’t take it again.</Alert> : null}
                   <WaitingNote bill={stage.bill} />
                   {stage.method === 'hmo' ? <Alert size="sm" intent="info" title="Recorded as owed by the HMO, not paid">
                     It waits for the HMO’s claim, and is not part of today’s cash. There is no receipt for HMO cover.</Alert> : null}
                   {stage.change !== null && stage.taker === 'you'
-                    ? <p className="m-0 rounded-lg bg-subtle px-4 py-3 text-title-3 text-ink ring-1 ring-inset ring-line">Change to give: <span className="tabular">{naira(stage.change)}</span></p> : null}
+                    ? <p className="m-0 rounded-lg bg-subtle px-4 py-3 text-title-3 text-ink ring-1 ring-inset ring-line">Change to give: <span className="tabular">{naira(stage.change)}</span>
+                      {stage.given !== null ? <span className="text-sm font-normal text-ink-2"> (from <span className="tabular">{naira(stage.given)}</span>)</span> : null}</p> : null}
+                  {stage.noChange ? <Alert size="sm" intent="warning">We can’t show the change to give. Work it out from the cash you were given.</Alert> : null}
                   {/* HMO cover has no receipt: the bill as it now stands instead, with what the HMO is to pay. */}
-                  {stage.method === 'hmo' ? <BillSummary bill={stage.bill} />
+                  {stage.method === 'hmo' ? <BillSummary bill={stage.bill} /> : null}
+                  <div role="status" className="empty:hidden">{stage.reading === 'loading' ? <p className="m-0 text-[14px] text-ink-2">
+                    {changeToCome ? 'Loading the receipt. Wait here: it says how much change to give.' : 'Loading the receipt…'}</p> : null}</div>
+                  {stage.reading === 'failed' ? <Alert size="sm" intent="warning" title="Couldn’t load the receipt" action={<Button size="sm" onClick={() => { void receiptAgain() }}>Try again</Button>}>
+                    {stage.method === 'waiver' ? 'The waiver is saved. Don’t record it again.' : 'The payment is saved. Don’t take it again.'}{changeToCome ? ' The receipt says how much change to give.' : ''}</Alert> : null}
+                  {stage.method === 'hmo' || stage.reading !== 'done' ? null
                     : <Receipt bill={stage.bill} receipt={stage.receipt} facilityName={facility?.name} hmos={hmos} footer={settings.data?.receiptFooter} />}
                 </div>
               ) : (
                 <div className="flex flex-col gap-5">
                   <BillSummary bill={bill} />
-                  {bill.status === 'void' ? <CancelledNote /> : refunded ? <RefundedNote canCancel={permissions.includes('billing.bill.adjust')} /> : due <= 0 ? waitingForCheckKobo(bill) > 0 ? <WaitingNote bill={bill} />
-                    : <Alert intent="success" title="Nothing to pay">This bill is already paid.</Alert>
+                  {nothingToTake ? note(<>
+                    {unsaved ? <UnsavedNote method={unsaved} paid={bill.status !== 'void' && !refunded && waitingForCheckKobo(bill) <= 0} /> : null}
+                    {bill.status === 'void' ? <CancelledNote /> : refunded ? <RefundedNote canCancel={permissions.includes('billing.bill.adjust')} /> : <>
+                      {problemCode === SAVED_THEN_UNDONE ? problemNote : null}
+                      {waitingForCheckKobo(bill) > 0 ? <WaitingNote bill={bill} /> : unsaved ? null : <Alert intent="success" title="Nothing to pay">This bill is already paid.</Alert>}
+                    </>}
+                  </>)
                     : allowed.length === 0 ? <Alert intent="info" title="No way to pay is set up">Choose how people pay here in Payment setup.</Alert>
                       : <>
                         <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
@@ -600,9 +693,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                           </Field>
                         ) : null}
 
-                        {problem ? problemCode === NOT_KNOWN ? <NotSaved lost unknown="We don’t know yet if this payment was saved" again="Don’t take the money again before you check the bill.">{problem}</NotSaved>
-                          : <Alert intent={problemCode === SAVED_THEN_UNDONE ? 'warning' : 'error'} title={problemCode === SAVED_THEN_UNDONE ? 'The payment was saved' : 'Not saved'}
-                          action={problemCode === 'TILL_DAY_NOT_OPEN' && tillPage ? <Button size="sm" to={tillPage}>Open your till</Button> : undefined}>{problem}</Alert> : null}
+                        {problemNote ? note(problemNote) : null}
                       </>}
                 </div>
               )}
@@ -610,15 +701,23 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   )
 }
 
+/** A payment that was not saved, on a bill that takes no more: what was taken for it can't be recorded, so it goes back. */
+function UnsavedNote({ method, paid }: { readonly method: PaymentMethod; readonly paid: boolean }) {
+  const what = method === 'waiver' ? 'waiver' : method === 'hmo' ? 'HMO cover' : 'payment'
+  return <Alert intent="warning" title={`Your ${what} was not saved`}>
+    {paid ? 'This bill is already paid. ' : ''}{what === 'payment' ? `If you took money for it${paid ? ' too' : ''}, give it back.` : 'Don’t record it again.'}
+  </Alert>
+}
+
 /**
  * What to do about a payment found on the bill after a lost answer that may be (`unknown`), or is (`other`), a colleague's.
  * With the same reference it is the same money, whoever recorded it. Cash a colleague's payment left no room for goes back.
  */
-function foundWords(method: PaymentMethod, taker: 'other' | 'unknown', due: boolean, change: number | null): string {
+function foundWords(method: PaymentMethod, taker: 'other' | 'unknown', due: boolean, change: number | null, given: number | null): string {
   if (method === 'pos' || method === 'transfer') return 'It has the reference you typed, so it is the same payment. Don’t take it again.'
   const waiver = method === 'waiver'
   const yours = waiver ? 'If that is the waiver you recorded, don’t record it again.'
-    : `If that is the payment you took, don’t take it again${change === null ? '' : `, and give ${naira(change)} change`}.`
+    : `If that is the payment you took, don’t take it again${change === null ? '' : `, and give ${naira(change)} change${given === null ? '' : ` (from ${naira(given)})`}`}.`
   if (!due) {
     const back = waiver ? 'Nothing more is due. Don’t record it again.' : 'Give the cash back. Don’t take it again: nothing more is due.'
     return taker === 'other' ? `Yours was not saved. ${back}` : `${yours} If it isn’t, yours was not saved. ${back}`

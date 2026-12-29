@@ -16,8 +16,13 @@ import { AUDIENCE_CHOOSER, AUDIENCES } from '@/content/site'
  * address, never shows it again. Without JavaScript it never shows and the page works as before.
  */
 
-/** Runs in <head> before paint: marks <html data-chooser> when a visit starts at the home address. */
-export const CHOOSER_SCRIPT = `try{if(location.pathname==='/'){var r=document.referrer,own=false;try{own=!!r&&new URL(r).host===location.host}catch(e){}if(!own){document.documentElement.setAttribute('data-chooser','')}}}catch(e){}`
+/**
+ * Runs in <head> before paint: marks <html data-chooser> when a visit starts at the main website's home address.
+ * The same pages are also the front pages of each product's own site (ehr., lab., pharmacy., migrate., outreach.) and of
+ * the patient app (app., staging.), served there by the edge at "/": the chooser never shows on those hosts, and a visitor
+ * coming from any Health ID address is moving around the site, not starting a visit (owner, 2026-12-29).
+ */
+export const CHOOSER_SCRIPT = `try{var h=location.hostname,d='healthidentitydirectory.com',ours=function(x){return x===d||x.slice(-d.length-1)==='.'+d},main=!ours(h)||h===d||h.indexOf('www.')===0;if(main&&location.pathname==='/'){var r=document.referrer,own=false;try{var rh=r?new URL(r).hostname:'';own=!!rh&&(rh===h||ours(rh))}catch(e){}if(!own){document.documentElement.setAttribute('data-chooser','')}}}catch(e){}`
 
 type Id = (typeof AUDIENCES)[number]['id']
 const EASE = 'cubic-bezier(.22,.8,.22,1)'

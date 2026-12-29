@@ -10,7 +10,7 @@ import { Pharmacy } from '../../../../ehr-blue/departments/pharmacy/Pharmacy'
 import { PharmacyRecord, type PharmacyRecordProps } from '../../../../ehr-blue/departments/pharmacy/PharmacyRecord'
 import { Sell } from '../../../../ehr-blue/departments/pharmacy/Sell'
 import { DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
-import { billOf, off, ok, refused, settingsOf } from '../commerce/billingFixtures'
+import { billOf, off, ok, readThenDone, refused, settingsOf } from '../commerce/billingFixtures'
 import { accepted, ALL, AMOXICILLIN, PRESCRIPTIONS, routed } from './fixtures'
 
 /**
@@ -171,7 +171,7 @@ describe('Take payment on a prescription', () => {
     expect(recordPayment.mock.calls[0]!.slice(0, 3)).toEqual([DEMO_PHARMACY_ID, BILL_ID, { method: 'cash', amountKobo: 250_000, expectedVersion: 2 }])
     // Until the drawer closes, the record behind it is left as it was.
     expect(takePayment()).toBeTruthy()
-    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Done' }))
+    await readThenDone()
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(takePayment()).toBeNull()
     expect(screen.getByText('Paid')).toBeTruthy()
