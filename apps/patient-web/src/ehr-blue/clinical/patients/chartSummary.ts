@@ -1,3 +1,6 @@
+import { assertEndpointAllowed } from '@hid/contracts'
+import { lagosDay } from '@hid/ui/display'
+
 /**
  * The chart summary (EHR-C4, GET /ehr/patients/:patientId/chart-summary, live at hid-system 4c843270): one call for
  * what a doctor's chart opens with. Each section is answered only when the caller holds the permission of the route
@@ -5,10 +8,28 @@
  * here reads or writes the network or the browser's storage.
  *
  * The parser keeps what the patient page shows and nothing else (no code, no id is ever shown). An answer that is not a
- * chart summary for this patient throws, and the page then reads today's separate lists instead. A section whose items
- * can't all be read is not shown in part (a dropped line could be the one that matters): it is said as could not be
- * loaded, in the contract's words.
+ * chart summary for this patient throws, and the card then says that it could not be loaded. A section whose items can't
+ * all be read is not shown in part (a dropped line could be the one that matters): it is said as could not be loaded, in
+ * the contract's words. The visits it carries are not read: the page reads them on their own ("Visits here").
+ *
+ * PROPOSED to the backend, not answered at hid-system 43832dd5. Each is read here once it is sent; without it nothing changes.
+ * - `recentResults.items[].underCorrection: true`: the laboratory is correcting this released result. Sent with its `id`,
+ *   `title` and `recordedAt` (when the earlier version was released) and no value. A value sent with it is dropped here.
+ * - `recentResults.items[].labRequestId` and `.encounterId`: the EHR's lab request the result answers, and its visit (Lab's
+ *   sourceEhrOrderId and sourceEncounterId), so that the row opens it. Today's answer carries only Lab's own result id.
+ * - `medications.items[].durationValue`, `.durationUnit` ('day', 'week' or 'month') and `.refillsAllowed` (0 for none), as the
+ *   prescription's own read names them: `ehr.prescriptions` stores all three, and the summary leaves them out. With refills the
+ *   length is one fill's, not the course's, so it counts only where `refillsAllowed` is 0.
+ * - `medications.items[].orderRoute`: as `openLabRequests.items[]` carries it, for a medicine sent to another pharmacy.
  */
+
+/**
+ * Whether the staff site may make the call at all (packages/contracts/src/boundaries.ts). While 'ehr.chartSummary' is not
+ * there, the client refuses it before it is sent: the page then has no card, rather than one that says it failed.
+ */
+export function chartSummaryAllowed(): boolean {
+  try { assertEndpointAllowed('staff-web', 'ehr.chartSummary'); return true } catch { return false }
+}
 
 /** The sections in the order the contract lists them (chart-summary.service.ts CHART_SECTIONS). */
 export const CHART_SECTIONS = ['demographics', 'problems', 'medications', 'allergies', 'latestVitals',
@@ -34,9 +55,6 @@ export const LEFT_OUT_UNAVAILABLE = 'This part of the chart could not be loaded 
 export const PHARMACY_PROGRESS_UNAVAILABLE = 'Pharmacy progress could not be loaded just now. The medicines are shown without it.'
 export const LAB_PROGRESS_UNAVAILABLE = 'Laboratory progress could not be loaded just now. The lab requests are shown without it.'
 const CONTRACT_SENTENCES: readonly string[] = [LEFT_OUT_EMERGENCY, LEFT_OUT_UNAVAILABLE]
-
-/** ORD-3's words for a progress the pharmacy or laboratory could not tell. */
-export const PROGRESS_UNKNOWN = 'Progress not available right now'
 
 export interface PharmacyProgress {
   /**
@@ -85,7 +103,14 @@ export interface Medication {
   readonly createdAt: string | null
   /** Absent on an answer without ORD-3: nothing is said then. */
   readonly ownProgress: PharmacyProgress | null
+  /** Proposed: how long the whole course is, null where the answer does not say, or says it for one fill of several. */
+  readonly length: CourseLength | null
+  /** Proposed: its latest route to another pharmacy, as a lab request's. */
+  readonly orderRoute?: unknown
 }
+
+const UNIT_DAYS = { day: 1, week: 7, month: 30 } as const
+export interface CourseLength { readonly durationValue: number; readonly durationUnit: keyof typeof UNIT_DAYS }
 
 export interface LabRequest {
   readonly id: string
@@ -113,18 +138,22 @@ export interface LatestVital {
   readonly corrected: boolean
 }
 
-export interface Visit {
-  readonly id: string
-  readonly encounterType: string
-  readonly status: string
-  readonly startedAt: string
-  readonly chiefComplaint: string | null
-}
-
 export interface ReleasedResult {
   readonly id: string
   readonly title: string
   readonly recordedAt: string | null
+  /** Proposed: the laboratory is correcting it, so it has no value here. */
+  readonly underCorrection: boolean
+  /** The number or text as the laboratory entered it; null for none. */
+  readonly value: string | null
+  readonly unit: string | null
+  readonly referenceRange: string | null
+  /** The laboratory's own flag (staff/api.ts LabAbnormalFlag), null for none: never worked out here. */
+  readonly flag: string | null
+  /** Why it was corrected, '' where no reason was given; null for one that was not. */
+  readonly corrected: string | null
+  /** Proposed: the lab request it answers. */
+  readonly request: { readonly id: string; readonly encounterId: string } | null
 }
 
 export interface ChartList<Item> {
@@ -142,14 +171,13 @@ export interface ChartSummary {
   /** Shown on the patient page by the Allergies card (its own read, which its changes need): only whether it was answered. */
   readonly allergies: Shown<true>
   readonly latestVitals: Shown<readonly LatestVital[]>
-  readonly recentVisits: Shown<ChartList<Visit>>
   readonly openLabRequests: Shown<ChartList<LabRequest>>
   /** `complete` false: Lab had more released results than the summary reads, so the newest may not be among these. */
   readonly recentResults: Shown<ChartList<ReleasedResult> & { readonly complete: boolean }>
   /** The contract's sentence when the pharmacy or laboratory progress could not be read (ORD-3 `unknown` items). */
   readonly progressNotes: { readonly medications: string | null; readonly openLabRequests: string | null }
   /** The summary's own limits, where the answer gives them, so "the newest 10" says the number the EHR used. */
-  readonly limits: Readonly<Partial<Record<'problems' | 'medications' | 'recentVisits' | 'openLabRequests' | 'recentResults', number>>>
+  readonly limits: Readonly<Partial<Record<'problems' | 'medications' | 'openLabRequests' | 'recentResults', number>>>
 }
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -206,8 +234,27 @@ function medication(row: unknown): Medication {
     id: row.id, encounterId: row.encounterId, medicationDisplay,
     doseQuantity: amount(row.doseQuantity), doseUnit: text(row.doseUnit), routeCode: text(row.routeCode), frequency: text(row.frequency),
     status: text(row.status) ?? '', startsOn: time(row.startsOn), endsOn: time(row.endsOn), createdAt: time(row.createdAt),
-    ownProgress: pharmacyProgress(row.ownProgress),
+    ownProgress: pharmacyProgress(row.ownProgress), length: courseLength(row), orderRoute: row.orderRoute,
   }
+}
+
+function courseLength({ durationValue, durationUnit, refillsAllowed }: Record<string, unknown>): CourseLength | null {
+  const unit = (Object.keys(UNIT_DAYS) as (keyof typeof UNIT_DAYS)[]).find(known => known === durationUnit)
+  return unit && refillsAllowed === 0 && finite(durationValue) && Number.isInteger(durationValue) && durationValue > 0 ? { durationValue, durationUnit: unit } : null
+}
+
+/**
+ * Where a medicine's course stands on a Lagos day (YYYY-MM-DD): one that starts later is not taken yet, and one whose last
+ * day or stated length has passed should have ended. One with neither an end nor a length is current until someone ends it.
+ */
+export function courseState({ startsOn, endsOn, createdAt, length }: Pick<Medication, 'startsOn' | 'endsOn' | 'createdAt' | 'length'>, today = lagosDay()): 'current' | 'later' | 'ended' {
+  if (startsOn && lagosDay(startsOn) > today) return 'later'
+  if (endsOn && lagosDay(endsOn) < today) return 'ended'
+  const from = startsOn ?? createdAt
+  if (!length || !from) return 'current'
+  // The day after its last: seven days from 1 March are over on 8 March.
+  const over = Date.parse(lagosDay(from)) + length.durationValue * UNIT_DAYS[length.durationUnit] * 86_400_000
+  return Date.parse(today) >= over ? 'ended' : 'current'
 }
 
 function labRequest(row: unknown): LabRequest {
@@ -217,15 +264,33 @@ function labRequest(row: unknown): LabRequest {
     orderRoute: row.orderRoute }
 }
 
-function visit(row: unknown): Visit {
-  if (!record(row) || !id(row.id) || typeof row.startedAt !== 'string') return unreadable()
-  // The emergency read's visits carry no chief complaint; direct care's may be null.
-  return { id: row.id, encounterType: text(row.encounterType) ?? '', status: text(row.status) ?? '', startedAt: row.startedAt, chiefComplaint: text(row.chiefComplaint) }
-}
-
 function result(row: unknown): ReleasedResult {
   if (!record(row) || !id(row.id)) return unreadable()
-  return { id: row.id, title: text(row.title) ?? unreadable(), recordedAt: time(row.recordedAt) }
+  const base = { id: row.id, title: text(row.title) ?? unreadable(), recordedAt: time(row.recordedAt),
+    request: id(row.labRequestId) && id(row.encounterId) ? { id: row.labRequestId, encounterId: row.encounterId } : null }
+  if (row.underCorrection === true) return { ...base, underCorrection: true, value: null, unit: null, referenceRange: null, flag: null, corrected: null }
+  if (!record(row.fields)) return unreadable()
+  const { numericValue, textValue, unit, referenceRange, recordedFlag, revisionKind, correctionReason } = row.fields
+  const kind = text(revisionKind)
+  return { ...base, underCorrection: false, value: amount(numericValue) ?? text(textValue), unit: text(unit), referenceRange: text(referenceRange),
+    flag: text(recordedFlag), corrected: kind && kind !== 'original' ? text(correctionReason) ?? '' : null }
+}
+
+const TEXT_LINES = 3
+const TEXT_LENGTH = 160
+
+/**
+ * The start of a result written as text, for its row: at most three lines and 160 characters, never cut inside a word or a
+ * number, with an ellipsis. `cut` says that there is more, which the row must say too: what follows may change its meaning.
+ */
+export function shortText(value: string): { readonly text: string; readonly cut: boolean } {
+  const lines = value.split(/\r?\n/)
+  let start = lines.slice(0, TEXT_LINES).join('\n').trimEnd()
+  if ([...start].length > TEXT_LENGTH) {
+    const whole = [...start].slice(0, TEXT_LENGTH + 1).join('')
+    start = /\s/.test(whole) ? whole.replace(/\s+\S*$/, '') : [...start].slice(0, TEXT_LENGTH).join('')
+  } else if (lines.length <= TEXT_LINES) return { text: value, cut: false }
+  return { text: `${start} …`, cut: true }
 }
 
 /** EHR-C3's measures in the order the page lists them; a measure not known here is left out, never shown raw. */
@@ -265,7 +330,6 @@ const READERS = {
   medications: (value: unknown) => list(value, medication),
   allergies,
   latestVitals,
-  recentVisits: (value: unknown) => list(value, visit),
   openLabRequests: (value: unknown) => list(value, labRequest),
   recentResults,
 } as const
@@ -281,7 +345,7 @@ function leftOutMessage(entry: Record<string, unknown> | undefined): string {
 
 /**
  * The answer for this patient, read as the page shows it. Throws when it is not a chart summary for this patient: the
- * page then reads today's lists instead, so nothing is lost on an answer it can't read.
+ * card then says that it could not be loaded.
  */
 export function parseChartSummary(answer: unknown, patientId: string): ChartSummary {
   if (!record(answer) || !record(answer.sections) || answer.patientId !== patientId) {
@@ -306,7 +370,7 @@ export function parseChartSummary(answer: unknown, patientId: string): ChartSumm
 
   const limits: Record<string, number> = {}
   if (record(answer.limits)) {
-    for (const key of ['problems', 'medications', 'recentVisits', 'openLabRequests', 'recentResults']) {
+    for (const key of ['problems', 'medications', 'openLabRequests', 'recentResults']) {
       const value = answer.limits[key]
       if (typeof value === 'number' && Number.isInteger(value) && value > 0) limits[key] = value
     }
@@ -317,7 +381,6 @@ export function parseChartSummary(answer: unknown, patientId: string): ChartSumm
     medications: section('medications'),
     allergies: section('allergies'),
     latestVitals: section('latestVitals'),
-    recentVisits: section('recentVisits'),
     openLabRequests: section('openLabRequests'),
     recentResults: section('recentResults'),
     progressNotes: {

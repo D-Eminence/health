@@ -3606,3 +3606,22 @@ Branch `feature/chart-summary-allowed` (health#458). No backend change. Nothing 
   how sure it is. A medicine says its dates. For someone under 18 no vital is marked High or Low and no BMI is worked out.
 - **Test:** `routesAllowed.test.ts` looks up every address that `staff/api.ts` and `api.ts` name, as the client does, so that a refused one is
   a decision and never an oversight.
+
+## 2026-12-29: the website's part of the patient page's chart summary (still off)
+
+Branch `feature/chart-summary-card`. No backend change. Nothing changes on screen: `ehr.chartSummary` is still not among the staff site's calls
+and still in `HELD_BACK`, and while it is, the page shows no summary card and asks for nothing.
+
+- **The visits have their own card and read**, first under Next steps. A slow or failed summary never takes them away, and it no longer repeats them.
+- **The summary is asked for once, for 12 seconds at most.** Then the card says that it could not be loaded, with Try again. Not less, as the EHR
+  waits 10 seconds for a laboratory that doesn't answer and then leaves out only the results.
+- **It always says when it was read** ("Read at 08:34", with the day once that is over). A failed Refresh says so right under the title, with that time.
+- **An order sent to another facility** says where it is in the Orders card's words. The answer has this for lab requests only so far.
+- **A result** shows its value, unit, reference range, the laboratory's own flag and why it was corrected. A long text is cut at a word and says so.
+- **Each part shows five rows**, then "Show all (n)". A result that is critical or being corrected is never folded away.
+- **What the role can't see** is said once, in one line.
+- **Ready for what the backend may send** (listed at the top of `patients/chartSummary.ts`; nothing shows until it does): a result the laboratory
+  is correcting, without its value; the request a result belongs to, so that its row opens it; the length of a medicine's course; where a
+  medicine was sent. A medicine that starts later, or whose course should have ended, is listed apart. A length counts only with no refills.
+- **Tests:** `chart-summary.test.tsx`, and `chart-summary-wire.test.ts` through the real client and boundary. Looked at in Chromium at 1280 and
+  390 with a full, an empty, a slow and a failing answer.

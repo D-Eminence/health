@@ -32,7 +32,7 @@ import { scanAccess } from '../../../scanAccess'
 import { AllergiesCard } from './AllergiesCard'
 import { PatientAppointmentsCard } from '../../departments/appointments/PatientAppointmentsCard'
 import { ChartSummary } from './ChartSummary'
-import { CHART_SUMMARY_PERMISSIONS } from './chartSummary'
+import { CHART_SUMMARY_PERMISSIONS, chartSummaryAllowed } from './chartSummary'
 
 /** Said where a lab's or a pharmacy's site hides every next step: those pages are the hospital EHR's alone. */
 export const ON_HOSPITAL_EHR = 'Charts, visits and emergency access are on the Hospital EHR.'
@@ -351,14 +351,12 @@ function PatientRecord({ chart, onClosed }: { chart: Chart; onClosed: () => void
             </li>
           </ul>}
         </Card>}
-        {/* The chart in one call (EHR-C4): each section with its link to the visit or order, a section the role may not
-            see said where it would be. Its rows open in Consultation, so it shows only where Consultation opens, and only
-            to a role the call is open to. Should the call fail as a whole (an EHR before EHR-C4, a 5xx), today's visits
-            list is read instead, as before. */}
-        {!emergency && opens('consult') && CHART_SUMMARY_PERMISSIONS.some(permission => chart.can(permission))
-          ? <ChartSummary chart={chart} canStart={showStart} opens={opens}
-            fallback={chart.can('ehr.encounter.read') ? <EncounterHistory chart={chart} canStart={showStart} /> : null} />
-          : null}
+        {/* The visits first, on their own read: a slow or failed summary never takes them away. Their rows open in
+            Consultation, so they show only where Consultation opens. */}
+        {!emergency && showChart ? <EncounterHistory chart={chart} canStart={showStart} /> : null}
+        {/* The rest of the chart in one call (EHR-C4): to a role the call is open to, and only while the staff site may make it. */}
+        {!emergency && opens('consult') && chartSummaryAllowed() && CHART_SUMMARY_PERMISSIONS.some(permission => chart.can(permission))
+          ? <ChartSummary chart={chart} opens={opens} /> : null}
       </div>
     </div>
   )
