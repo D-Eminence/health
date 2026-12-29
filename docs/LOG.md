@@ -3606,3 +3606,16 @@ Branch `feature/chart-summary-allowed` (health#458). No backend change. Nothing 
   how sure it is. A medicine says its dates. For someone under 18 no vital is marked High or Low and no BMI is worked out.
 - **Test:** `routesAllowed.test.ts` looks up every address that `staff/api.ts` and `api.ts` name, as the client does, so that a refused one is
   a decision and never an oversight.
+
+## 2026-12-29: what the cashier is told after a slow or lost answer
+
+Branch `feature/payment-last-words`. No backend change. A lost answer means "we don't know", never "not saved".
+
+- **Change to give stays on screen.** A Check again that answers late, while the payment drawer or a question is open, only puts the newer bill in place. The page moves on when that is closed.
+- **Who took a payment** found after a lost answer is read from its receipt: `payment.receivedBy` against `issuedBy`, both the staff register's name (`commercial.member_name`), and no longer the name signed in with. Not readable or a name missing: the words cover both cases. When a colleague's payment left nothing due: "Give the cash back. Don't take it again".
+- **Payments page:** after a lost answer to a refund, a cancelled line or cover, an added item and the like, the bill is read again. If it is there, the sheet closes and the page says it was saved, or who cancelled the payment first. Pressing again is the same request.
+- **Hand over**, from Sell and from Sales, reads the sale again after a lost answer.
+- **A sale's receipt** is asked for the payment whose money was kept, not a refunded one.
+- **The same words** ("We don't know yet if ...", `commerce/NotSaved.tsx`) on the price list, payment setup, opening and closing the day, receiving and adjusting stock, a new sale, a lab request, a sale put on a Health ID, accepting a prescription and a Health ID decision.
+- **Left for later:** the short success notes (toasts) still don't show on the staff pages, as no provider is around them. Two members with the same registered name can't be told apart; a "recorded by you" flag from the backend would settle that.
+- **Tests:** `commerce/LostSaves.test.tsx`, `commerce/WaitingForCheck.test.tsx` and `pharmacy/CounterLateAnswers.test.tsx`. Made-up people only.

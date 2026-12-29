@@ -740,7 +740,7 @@ describe('what staff chose, though its answer was lost', () => {
     await start('Ada')
     api.linkExistingRegistration.mockRejectedValueOnce(new HidApiError(504, 'lost'))
     await decide('This is them: Ada Y Example')
-    await screen.findByText('Not done')
+    await screen.findByText('We don’t know yet if this was done')
     return decidedByOther
   }
   const again = async (way: string) => { if (way === 'Go back to it') await press('Back'); await press(way === 'Check again' ? way : /^Go back to it/) }
@@ -911,7 +911,7 @@ describe('the same person started again after a colleague decided', () => {
     if (how !== 'they had only seen the matches') {
       api.linkExistingRegistration.mockRejectedValueOnce(new HidApiError(504, 'lost'))
       await decide('This is them: Ada Y Example')
-      await screen.findByText('Not done')
+      await screen.findByText('We don’t know yet if this was done')
     }
     await press('Back')
     await createAgain('X')
@@ -942,7 +942,7 @@ describe('the same person started again after a colleague decided', () => {
       await start('Ada')
       api.linkExistingRegistration.mockRejectedValueOnce(new HidApiError(503, 'busy'))
       await decide('This is them: Ada Y Example')
-      await screen.findByText('Not done')
+      await screen.findByText('We don’t know yet if this was done')
       decidedByOther('Ada', 'new')
       await press('Back')
       await createAgain('new')
@@ -977,7 +977,7 @@ describe('the same person started again after a colleague decided', () => {
     await start('Ada')
     api.linkExistingRegistration.mockRejectedValueOnce(new HidApiError(503, 'busy'))
     await decide('This is them: Ada Y Example')
-    await screen.findByText('Not done')
+    await screen.findByText('We don’t know yet if this was done')
     decidedByOther('Ada', 'new')
     await press('Back')
     await createAgain('new', undefined, () => { throw new HidApiError(504, 'lost') })
@@ -1754,6 +1754,8 @@ describe.each(PLACES)('on %s', (_where, work, bill, _subject, open) => {
     await open()
     await start('Bola')
     const again = await screen.findByRole('button', { name: 'Try again' })
+    // No answer came, so it is not said that it wasn't added.
+    expect(document.body.textContent).not.toContain('Sale not added to their Health ID')
     again.focus()
     await act(async () => { fireEvent.click(again) })
     expect(document.activeElement?.textContent).toBe('Health ID for Bola Example')
@@ -3095,8 +3097,8 @@ describe('a refusal is brought into view', () => {
     await start('Ada')
     api.linkExistingRegistration.mockRejectedValueOnce(new HidApiError(503, 'x'))
     await decide('This is them: Ada Y Example')
-    await screen.findByText('Not done')
-    expect(shown.at(-1)).toContain('Not done')
+    await screen.findByText('We don’t know yet if this was done')
+    expect(shown.at(-1)).toContain('We don’t know yet if this was done')
     api.enrollRegistration.mockRejectedValueOnce(refusal(422))
     attachPatient.mockResolvedValueOnce({ ok: false, error: 'It couldn’t be added.' })
     await decide('This is them: Ada Y Example')

@@ -9,13 +9,14 @@ import { useDeptAccess } from '../parts/access'
 import { DrugTile } from '../pharmacy/DrugTile'
 import type { DrugForm } from '../pharmacy/drugForm'
 import {
-  ITEM_SEARCH_REFUSED, KIND_LABEL, commerce, searchForName, searchTextRefused,
+  ITEM_SEARCH_REFUSED, KIND_LABEL, commerce, isLostAnswer, searchForName, searchTextRefused,
   type CatalogueForm, type CatalogueItem, type CatalogueItemInput, type CatalogueItemPatch, type CatalogueKind, type Hmo, type ListPage,
   type NationalCodeSystem, type PaymentSettings, type UnpricedCode,
 } from './api'
 import { useAttemptKey } from './attemptKey'
 import { LIMITS, NOT_ACCEPTED } from './limits'
 import { naira, parseNaira } from './money'
+import { NotSaved } from './NotSaved'
 import { BILLING_OFF, NOT_SET_UP_UNSAVED, NotSwitchedOn } from './NotSwitchedOn'
 import { useCommerceRead } from './useCommerceRead'
 
@@ -297,6 +298,7 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  const [lost, setLost] = useState(false)
   const [off, setOff] = useState(false)
   const keyFor = useAttemptKey()
   /** The request field the server refused, whose box is marked until something is changed. */
@@ -334,7 +336,7 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
     setTried(true)
     // Refused as changed meanwhile: nothing more is sent until the item is read again (the drawer opens afresh).
     if (!facilityId || blocked || cashKobo === null || stale) return
-    setBusy(true); setProblem(null); setRefused(null)
+    setBusy(true); setProblem(null); setRefused(null); setLost(false)
     // Strength, form and pack size are a drug's only (BILL-1 §2); the national code is both or neither.
     const input: CatalogueItemInput = {
       kind, name: name.trim(),
@@ -376,6 +378,7 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
       ? kindCanChange ? `This is not one of this facility’s ${kind === 'drug' ? 'medicines' : 'lab tests'} in use. Check whether it is a drug or a lab test.`
         : `This is no longer one of this facility’s ${kind === 'drug' ? 'medicines' : 'lab tests'} in use. Set “Linked to” to None to save it without the link.`
       : result.error)
+    setLost(isLostAnswer(result))
   }
 
   return (
@@ -467,7 +470,7 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
           ) : <p className="m-0 text-caption text-ink-3">{allHmos.length ? 'No HMO is accepted now.' : 'Add HMOs in Payment setup to give each its own price.'}</p>}
 
           {item ? <Switch checked={active} onChange={setActive} label="Offered now" description={active ? 'Shows when making a bill.' : 'Withdrawn: hidden when making a bill; past bills keep it.'} /> : null}
-          {problem ? <Alert intent="error" title="Not saved">{problem}</Alert> : null}
+          {problem ? <NotSaved lost={lost} again={`Press ${item ? 'Save' : 'Add item'} again: it won’t be done twice.`}>{problem}</NotSaved> : null}
           <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
         </form>
       )}

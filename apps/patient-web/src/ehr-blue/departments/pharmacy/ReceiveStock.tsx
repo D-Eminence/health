@@ -2,11 +2,12 @@ import { lagosDay } from '@hid/ui/display'
 import { useState } from 'react'
 import { CircleCheck, PackagePlus, Plus, Search, Trash2 } from 'lucide-react'
 import { FormActions, FormPage, Step } from '../../../kasuwa/parts'
-import { Alert, Button, Card, EmptyState, Field, Input } from '../../../kasuwa/ui'
+import { Button, Card, EmptyState, Field, Input } from '../../../kasuwa/ui'
 import { useFocusById } from '../../../staff/focus'
 import { commerce, isLostAnswer, type CatalogueItem, type StockReceipt } from '../commerce/api'
 import { LIMITS, namesField, NOT_ACCEPTED } from '../commerce/limits'
 import { naira, parseNaira } from '../commerce/money'
+import { NotSaved } from '../commerce/NotSaved'
 import { NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { useDeptAccess } from '../parts/access'
 import { ItemCover } from './pointOfCare'
@@ -148,7 +149,7 @@ function ReceiveForm({ facilityId }: { readonly facilityId: string }) {
       {totalCost > 0 ? <p className="m-0 text-[15px] text-ink-2">Delivery cost: <strong className="text-ink tabular">{naira(totalCost)}</strong></p> : null}
     </Step>
     {off ? <div id="receive-off" tabIndex={-1} className="outline-none"><NotSwitchedOn message={NOT_SET_UP_UNSAVED} /></div> : null}
-    {error ? <Alert intent="error" title="The stock wasn’t saved">{error}{sendAgain ? ' Try again: the same delivery won’t be added twice.' : ''}</Alert> : null}
+    {error ? <NotSaved lost={sendAgain} title="The stock wasn’t saved" unknown="We don’t know yet if the stock was saved" again="Try again: the same delivery won’t be added twice.">{error}</NotSaved> : null}
     <FormActions>
       <Button to="/provider/pharmacy/stock">Cancel</Button>
       <Button variant="primary" size="lg" icon={PackagePlus} aria-busy={busy || undefined} aria-disabled={busy || off || undefined}

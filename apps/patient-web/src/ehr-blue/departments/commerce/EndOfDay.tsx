@@ -9,6 +9,7 @@ import { commerce, isLostAnswer, METHOD_LABEL, type CommerceResult, type DayClos
 import { useAttemptKey } from './attemptKey'
 import { namesField, NOT_ACCEPTED } from './limits'
 import { naira, parseNaira } from './money'
+import { NotSaved } from './NotSaved'
 import { BILLING_OFF, NOT_SWITCHED_ON, NotSwitchedOn } from './NotSwitchedOn'
 import { useCommerceRead } from './useCommerceRead'
 import { useTabReturn } from './useTabReturn'
@@ -274,6 +275,8 @@ function OpenTheDay({ of, again, onOpened }: { readonly of: DayOf; readonly agai
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  /** The answer was lost, and the day couldn’t be read since. */
+  const [lost, setLost] = useState(false)
   const [refused, setRefused] = useState(false)
   const keyFor = useAttemptKey()
   const toast = useToast()
@@ -285,7 +288,7 @@ function OpenTheDay({ of, again, onOpened }: { readonly of: DayOf; readonly agai
   async function open() {
     setTried(true)
     if (!facilityId || busy || opening === null || error) return
-    setBusy(true); setProblem(null); setRefused(false)
+    setBusy(true); setProblem(null); setRefused(false); setLost(false)
     again.working.current = true
     const result = await commerce.openShift(facilityId, opening, of.kind === 'till' ? { tillId: of.till.id } : {}, keyFor(String(opening)))
     // Already open, or no answer: the day as it now stands says which, and an open one is gone to.
@@ -300,7 +303,7 @@ function OpenTheDay({ of, again, onOpened }: { readonly of: DayOf; readonly agai
     if (result.ok) { toast.success({ title: of.kind === 'till' ? `${of.till.name} opened` : 'Day opened', message: `Opening cash ${naira(opening)}` }); onOpened(result.data); return }
     if (result.notAvailable) { setProblem(NOT_SWITCHED_ON); return }
     if (namesField(result, 'openingCashKobo')) setRefused(true)
-    setProblem(result.error)
+    setProblem(result.error); setLost(isLostAnswer(result) && !now?.ok)
   }
 
   return (
@@ -311,7 +314,7 @@ function OpenTheDay({ of, again, onOpened }: { readonly of: DayOf; readonly agai
           <Input id={`${ids}-open`} prefix="₦" inputMode="decimal" autoComplete="off" value={text} placeholder="0.00"
             onChange={event => { setText(event.target.value); setRefused(false) }} aria-invalid={Boolean(errorShown)} aria-describedby={errorShown ? `${ids}-open-error` : undefined} />
         </Field>
-        {problem ? <Alert intent="error" title="Not opened">{problem}</Alert> : null}
+        {problem ? <NotSaved lost={lost} title="Not opened" unknown="We don’t know yet if the day was opened" again="Press the button again: it won’t be opened twice.">{problem}</NotSaved> : null}
         <FormActions sticky={false}><Button type="submit" variant="primary" loading={busy}>{of.kind === 'till' ? `Open ${of.till.name}` : 'Open day'}</Button></FormActions>
       </form>
     </Card>
@@ -333,6 +336,8 @@ function OpenDay({ of, shift, again, movedFrom, onSeen, onClosed }: {
   const [busy, setBusy] = useState(false)
   const [checking, setChecking] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  /** The answer was lost, and the day couldn’t be read since. */
+  const [lost, setLost] = useState(false)
   /** The box the server refused, until it is typed in again. */
   const [refused, setRefused] = useState<'counted' | 'note' | null>(null)
   const keyFor = useAttemptKey()
@@ -366,7 +371,8 @@ function OpenDay({ of, shift, again, movedFrom, onSeen, onClosed }: {
     setChecking(true); again.working.current = true
     const { result } = await again.read()
     setChecking(false); again.working.current = false
-    if (!result.ok) { setProblem(result.notAvailable ? NOT_SWITCHED_ON : `The day couldn’t be checked just now, so it is not closed. ${result.error}`); return }
+    if (!result.ok) { setProblem(result.notAvailable ? NOT_SWITCHED_ON : lost ? result.error : `The day couldn’t be checked just now, so it is not closed. ${result.error}`); return }
+    setLost(false)
     if (again.show(result.data)) setAsking(true)
     else focus(`${ids}-counted`)
   }
@@ -384,7 +390,7 @@ function OpenDay({ of, shift, again, movedFrom, onSeen, onClosed }: {
     // The answer was lost and the day is no longer open: the same request with the same key says how it was closed.
     if (isLostAnswer(result) && now?.ok && now.data?.id !== shift.id) result = await send()
     again.working.current = false
-    setBusy(false); setAsking(false)
+    setBusy(false); setAsking(false); setLost(isLostAnswer(result) && !now?.ok)
     if (result.ok) {
       toast.success({ title: 'Day closed', message: differenceText(result.data.differenceKobo ?? difference ?? 0) })
       onClosed(result.data)
@@ -445,7 +451,7 @@ function OpenDay({ of, shift, again, movedFrom, onSeen, onClosed }: {
           <Textarea id={`${ids}-note`} rows={2} maxLength={500} value={note} onChange={event => { setNote(event.target.value); setRefused(null) }}
             aria-invalid={Boolean(noteShown)} aria-describedby={noteShown ? `${ids}-note-error` : undefined} />
         </Field>
-        {problem ? <Alert intent="error" title="Not closed">{problem}</Alert> : null}
+        {problem ? <NotSaved lost={lost} title="Not closed" unknown="We don’t know yet if the day was closed" again="Press Close day again: it checks the day first.">{problem}</NotSaved> : null}
         <FormActions sticky={false}><Button type="submit" variant="primary" loading={checking}>Close day</Button></FormActions>
       </form>
     </Card>

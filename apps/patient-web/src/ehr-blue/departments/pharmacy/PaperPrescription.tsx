@@ -5,9 +5,10 @@ import { ArrowRight, FileText, Trash2 } from 'lucide-react'
 import { FormActions, FormPage, Step } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, EmptyState, Field, Input } from '../../../kasuwa/ui'
 import { useFocusById } from '../../../staff/focus'
-import { BILLING_WORDS, commerce, type CatalogueItem, type WalkInOrder } from '../commerce/api'
+import { BILLING_WORDS, commerce, isLostAnswer, type CatalogueItem, type WalkInOrder } from '../commerce/api'
 import { LIMITS } from '../commerce/limits'
 import { naira } from '../commerce/money'
+import { NotSaved } from '../commerce/NotSaved'
 import { NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { useOrderPhotoUpload } from '../commerce/orderPhoto'
 import { useDeptAccess } from '../parts/access'
@@ -63,6 +64,7 @@ function PaperForm({ facilityId, withStock }: { readonly facilityId: string; rea
   const [phoneProblem, setPhoneProblem] = useState('')
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
+  const [lost, setLost] = useState(false)
   const [off, setOff] = useState(false)
   const keyFor = useAttemptKey()
   const total = lines.reduce((sum, line) => sum + line.item.prices.cashKobo * line.quantity, 0)
@@ -113,7 +115,7 @@ function PaperForm({ facilityId, withStock }: { readonly facilityId: string; rea
       return
     }
     if (result.notAvailable) { setOff(true); return }
-    setSendError(result.error)
+    setSendError(result.error); setLost(isLostAnswer(result))
   }
 
   return <FormPage title="Paper prescription" back={BACK} wide>
@@ -161,7 +163,7 @@ function PaperForm({ facilityId, withStock }: { readonly facilityId: string; rea
     </Step>
 
     {off ? <NotSwitchedOn message={NOT_SET_UP_UNSAVED} /> : null}
-    {sendError ? <Alert intent="error" title="Not added">{sendError} Try again: it won’t be added twice.</Alert> : null}
+    {sendError ? <NotSaved lost={lost} title="Not added" unknown="We don’t know yet if this was added">{sendError} Try again: it won’t be added twice.</NotSaved> : null}
     {QUEUE_OFF ? <Alert intent="info" title="Not available yet" action={<Button size="sm" to="/provider/pharmacy/sell">Sell at the counter</Button>}>
       {BILLING_WORDS.WALK_IN_QUEUE_NOT_AVAILABLE}</Alert> : null}
     <FormActions>
