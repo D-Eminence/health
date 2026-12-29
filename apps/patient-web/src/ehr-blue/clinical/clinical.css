@@ -1299,6 +1299,11 @@
   margin: 6px 0;
 }
 
+/* A result that the laboratory is correcting says so between its badges and its value. */
+.hid-ehr .hid-ehr-clinical-orders-result > .hid-ehr-clinical-banner {
+  margin: 8px 0;
+}
+
 .hid-ehr .hid-ehr-clinical-orders-row {
   display: flex;
   flex-wrap: wrap;
