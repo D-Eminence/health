@@ -1,7 +1,7 @@
 import { normalizeHealthIdInput } from '@hid/contracts'
 import { Bell, ChevronRight, IdCard, RotateCcw, Search, ShieldAlert } from 'lucide-react'
 import { isValidElement, useEffect, useState, type FormEvent, type MouseEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   EhrButton, EhrCard, EhrDrawer, EhrField, EhrIcon, EhrInput, EhrPopover, EhrSampleBanner, EhrSelect, EhrTextarea,
 } from '@hid/ui/ehr'
@@ -63,11 +63,14 @@ export function WorkspaceSearch({ pages }: { readonly pages: readonly EhrBluePag
   const hid = canFind ? typedHealthId(query) : null
   const close = () => { setOpen(false); setQuery('') }
   const go = (to: string, state?: unknown) => { close(); navigate(to, state === undefined ? undefined : { state }) }
-  // Enter takes the first offer: the patient when the text is a Health ID, otherwise the first page.
+  const { pathname, search } = useLocation()
+  // Enter takes the first offer: the patient when the text is a Health ID, otherwise the first page. The page that is open
+  // already isn't left, so it isn't asked, as with a press on it.
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const first = found[0]
     if (hid) leaveFor(() => go('/provider/patients', { hid }))
+    else if (first && pageHrefOf(first) === `${pathname}${search}`) go(pageHrefOf(first))
     else if (first) leaveFor(() => go(pageHrefOf(first)))
   }
   const followLink = (to: string, state?: unknown) => (event: MouseEvent<HTMLAnchorElement>) => {
@@ -171,7 +174,12 @@ export function DemoChip({ facility }: { readonly facility: string }) {
       {close => <>
         <p><strong>{facility} is a Health ID demo facility.</strong></p>
         <p className="hid-ehr-blue-muted">Live pages use Health ID. Pages marked as samples are not connected yet: their data is fictional and is gone when you reload.</p>
-        <EhrButton variant="secondary" size="sm" onClick={() => { close(false); leaveFor(() => navigate('/provider/whats-left')) }}>See what’s left</EhrButton>
+        <EhrButton variant="secondary" size="sm" onClick={() => {
+          let went = false
+          leaveFor(() => { went = true; close(false); navigate('/provider/whats-left') })
+          // A page that asks first: any press outside closes this, so its button has the focus to be given back.
+          if (!went) close()
+        }}>See what’s left</EhrButton>
       </>}
     </EhrPopover>
   )
@@ -223,7 +231,7 @@ export function AccountMenu({ onSample }: {
             <EhrButton variant="secondary" onClick={() => { close(false); onSample('help') }}>Help</EhrButton>
           </> : null}
           {actor.facilities.length > 1 ? (
-            <EhrButton variant="secondary" onClick={() => { close(false); leaveFor(() => navigate('/provider/institutions')) }}>Switch facility</EhrButton>
+            <EhrButton variant="secondary" onClick={() => { close(false); navigate('/provider/institutions') }}>Switch facility</EhrButton>
           ) : null}
           <EhrButton variant="secondary" busy={signingOut} onClick={leave}>
             {signingOut ? 'Signing out…' : 'Sign out'}

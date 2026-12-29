@@ -2734,13 +2734,13 @@ describe('the list of the ones they started', () => {
     expect(screen.getByText('For Ada Example, born 2 Jan 1990')).toBeTruthy()
   })
 
-  it('two of one name and one date of birth: each button says which, as the list does', async () => {
+  it('two of one name and one date of birth: each button says which, as the list does, the newest first', async () => {
     identity('new', ['Ada', 'Ada twin'])
     begun.set(IDS.Ada!, EARLIER); begun.set(IDS['Ada twin']!, new Date().toISOString())
     await toList()
     await screen.findByRole('button', { name: OPEN_ADAS })
     expect(within(own()!).getAllByRole('button').map(one => one.getAttribute('aria-label'))).toEqual([
-      'Open the registration of Ada Example, born 2 Jan 1990, started 5 Jan 2026, 10:15', expect.stringMatching(OPEN_ADAS)])
+      expect.stringMatching(OPEN_ADAS), 'Open the registration of Ada Example, born 2 Jan 1990, started 5 Jan 2026, 10:15'])
   })
 
   it.each(['listed', 'opened by its ID'] as const)('their own without a NIN, on an Identity that doesn’t say who started it (%s): another approver must decide, and here is its Registration ID', async how => {

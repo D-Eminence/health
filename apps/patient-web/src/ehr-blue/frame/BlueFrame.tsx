@@ -483,8 +483,9 @@ function BlueFrameBody({ drawer, closed }: { drawer: RouteDrawerState | null; cl
                   </div></li> : null}
                 {/* My profile is a sample that saves nothing: the demo facilities' alone. */}
                 {isDemoFacility(facility?.id) ? <li><button type="button" onClick={() => { close(); setSamplePanel('profile') }} className="flex w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-sm text-ink-2 hover:bg-hover"><UserRound className="size-4" aria-hidden />My profile</button></li> : null}
-                {/* Help: the Help page, with the support assistant where this build offers it. */}
-                <li><button type="button" onClick={() => { close(); if (supportChatOffered()) setSamplePanel('help'); else leaveFor(() => navigate('/provider/help')) }} className="flex w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-sm text-ink-2 hover:bg-hover"><CircleHelp className="size-4" aria-hidden />Help</button></li>
+                {/* Help: the Help page, with the support assistant where this build offers it. The menu closes as the page opens:
+                    a page that asks first gives the focus back to what was pressed. */}
+                <li><button type="button" onClick={() => { if (supportChatOffered()) { close(); setSamplePanel('help') } else leaveFor(() => { close(); navigate('/provider/help') }) }} className="flex w-full cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-sm text-ink-2 hover:bg-hover"><CircleHelp className="size-4" aria-hidden />Help</button></li>
               </ul>,
             }}
             nav={nav}
@@ -557,7 +558,7 @@ function BlueFrameBody({ drawer, closed }: { drawer: RouteDrawerState | null; cl
             {/* Help opens the support assistant, never the sample panel: the menu offers Help only where the chat is served. */}
             <AccountSamplePanel panel={samplePanel === 'help' && supportChatOffered() ? null : samplePanel} onClose={() => setSamplePanel(null)} />
             <SupportChatDrawer open={samplePanel === 'help' && supportChatOffered()} onClose={() => setSamplePanel(null)}
-              onGuides={location.pathname.startsWith('/provider/help') ? undefined : () => { setSamplePanel(null); leaveFor(() => navigate('/provider/help')) }} />
+              onGuides={location.pathname.startsWith('/provider/help') ? undefined : () => leaveFor(() => { setSamplePanel(null); navigate('/provider/help') })} />
           </AppShell>
         </EhrAppShell>
       </OpenPagesProvider></BluePagesProvider>
