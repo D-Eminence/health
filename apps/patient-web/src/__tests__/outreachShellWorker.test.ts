@@ -773,7 +773,9 @@ describe('on a full phone, whatever its browser calls that', () => {
   it('gives back only what makes room: the largest first, and nothing small or empty on its own, as taking a file away needs room too', async () => {
     const run = await phone(100 * KB)
     const cache = run.cache()
-    const now = () => ({ headers: { 'content-type': 'text/javascript', 'x-hid-kept-at': String(Date.now()) } })
+    // Kept at one moment, as files that come together are: none is older than another by a millisecond.
+    const at = String(Date.now())
+    const now = () => ({ headers: { 'content-type': 'text/javascript', 'x-hid-kept-at': at } })
     const [big, small, empty] = ['/assets/index-BetWeen1.js', '/assets/Outreach-BetWeen1.js', '/assets/Export-BetWeen1.js']
     cache.bytes += 520 * KB
     await cache.put(NEXT, new Response(shellHtml(small), { headers: { 'content-type': 'text/html', 'x-hid-kept-at': String(Date.now()) } }))
@@ -938,6 +940,61 @@ describe('while something waits on the phone to be sent', () => {
     expect(run.cache().left()).toBe(left)
   })
 
+  /**
+   * The copies the browser itself has of what it loaded: Health ID's site has it ask about each one at every use, unless
+   * it is told that the one it has will do. `site.files`: whether the site's files can be reached at all.
+   */
+  function browserCopies(run: Run) {
+    const site = { files: true }
+    const held = new Map<string, () => Response>()
+    const answers = run.network.getMockImplementation() as (input: string | { url: string }) => Promise<Response>
+    run.network.mockImplementation(async (input: string | { url: string }, init?: { cache?: string }) => {
+      const path = new URL(typeof input === 'string' ? input : input.url, ORIGIN).pathname
+      const copy = held.get(path)
+      if (copy && init?.cache === 'force-cache') return copy()
+      if (!path.startsWith('/assets/')) return answers(input)
+      if (!site.files) throw new TypeError('Failed to fetch')
+      const answer = await answers(input)
+      const body = await answer.clone().text()
+      held.set(path, () => basic(new Response(body, { headers: answer.headers })))
+      return answer
+    })
+    return { site, held }
+  }
+
+  it.each([['with room for it', 50 * MB], ['on a phone nearly full', 1 * MB]])('opened again where the page comes and its files don’t: they are the copies the browser has, never a blank page, %s', async (_, left) => {
+    const run = await phone({ left })
+    const { site } = browserCopies(run)
+    await open(run)
+    await message(run, waits)
+    site.files = false
+    for (let i = 0; i < 2; i += 1) {
+      expect(await (await request(run, '/provider/outreach', { mode: 'navigate' }).answer)!.text()).toBe(shellHtml())
+      for (const path of [ENTRY, CHUNK]) expect(await (await request(run, path).answer)!.text()).toBe(sized(450 * KB))
+      expect(await (await request(run, STYLE).answer)!.text()).toBe('body{}')
+    }
+    // Still nothing of it written on the phone, and what was kept is as it was.
+    expect(written(run)).toEqual([])
+    expect(run.cache().paths()).toEqual([...OLD_KEPT].sort())
+    expect(await (await run.cache().match('/provider/outreach'))!.text()).toBe(OLD)
+  })
+
+  it('a file the browser has no copy of any more comes from the network, as does one it has a page or an error in place of', async () => {
+    const run = await phone()
+    const { site, held } = browserCopies(run)
+    await open(run)
+    await message(run, waits)
+    held.delete(ENTRY)
+    held.set(CHUNK, () => html(shellHtml()))
+    held.set(STYLE, () => basic(new Response('no', { status: 404, headers: { 'content-type': 'text/css' } })))
+    for (const path of [ENTRY, CHUNK]) expect(await (await request(run, path).answer)!.text()).toBe(sized(450 * KB))
+    expect(await (await request(run, STYLE).answer)!.text()).toBe('body{}')
+    // With none and no signal, it fails as it did before.
+    held.clear()
+    site.files = false
+    await expect(request(run, ENTRY).answer).rejects.toThrow('Failed to fetch')
+  })
+
   it('once all is sent, the page says so, and the new release takes its place in that same opening', async () => {
     const run = await phone()
     await open(run)
@@ -954,6 +1011,12 @@ describe('while something waits on the phone to be sent', () => {
     expect(run.cache().paths()).toEqual([...OLD_KEPT].sort())
     expect(run.cache().left()).toBe(3 * MB)
     expect(run.said.at(-1)).toEqual({ type: 'hid-outreach-full', full: true })
+    // Opened again at once, still with no room: that it is full is said as the page comes, when it may not listen yet, and
+    // again once it speaks.
+    await open(run)
+    run.said.length = 0
+    await message(run, nothing)
+    expect(run.said).toEqual([{ type: 'hid-outreach-full', full: true }])
     run.cache().bytes += 20 * MB
     await open(run)
     await message(run, waits)
@@ -1431,7 +1494,9 @@ describe('a build file', () => {
   })
 
   it('is never kept when the network answers a page in its place (the site\'s fallback) or an error', async () => {
-    const run = worker({ [ENTRY]: [html(shellHtml()), basic(new Response('no', { status: 404, headers: { 'content-type': 'text/plain' } }))] })
+    const no = () => basic(new Response('no', { status: 404, headers: { 'content-type': 'text/plain' } }))
+    // Each is asked for once more: it may have been a copy the browser had.
+    const run = worker({ [ENTRY]: [html(shellHtml()), html(shellHtml()), no(), no()] })
     for (let i = 0; i < 2; i += 1) {
       const sent = request(run, ENTRY)
       await sent.answer

@@ -14,7 +14,7 @@ import { ContinueRegistration, OutreachNew, type CaseAttempt, type OutreachGroup
 import { checksMovedText, KeptHealthChecksPage, PendingHealthChecksPage } from './HealthChecks'
 import type { PendingRegistration } from './offlineQueue'
 import { showKeptResults } from './SensitiveTests'
-import { PhoneRoomNote, useWhatWaitsTold } from './phoneRoom'
+import { PhoneRoomNote, staysAfterReload, useWhatWaitsTold } from './phoneRoom'
 import { keptChecksProps, OutreachClearedNote, OutreachQueuePanel, queuedText } from './outreachGroup'
 import { campaignOpenNow } from './outreachParts'
 
@@ -128,7 +128,7 @@ export function OfflineOutreach({ snapshot, onSignal, onSignOut }: {
               {note?.moved ? <Alert intent="success" title="Health checks moved">{note.said(queue.durable)}</Alert>
                 : note ? <Alert intent="warning" title={queue.durable ? 'Saved on this device' : 'Saved on this page only'}>{note.said(queue.durable)}</Alert> : null}
               {note && !note.moved && noted && addChecks ? <Button className="self-start" onClick={() => addChecks(noted)}>Add health checks</Button> : null}
-              <OutreachQueuePanel entries={queue.entries} durable={queue.durable && queue.checksDurable && !queue.onPage} onPage={queue.onPage} syncing={false} offline onSync={() => undefined}
+              <OutreachQueuePanel entries={queue.entries} durable={staysAfterReload(queue)} onPage={queue.onPage} syncing={false} offline onSync={() => undefined}
                 onDiscard={id => void queue.discard(id)} checks={queue.checks} onAddChecks={addChecks} onDiscardChecks={id => void queue.discardChecks(id)}
                 onShowChecks={entry => setView({ kept: entry.entryId })} sensitive={queue.sensitive} showResults={showKeptResults} />
               {/* Never said of what can't be read (PhoneRoomNote), or before it was looked at. */}

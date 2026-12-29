@@ -1046,7 +1046,7 @@ function unreadHere(listed: boolean, { own, others }: OnPage, typed: boolean): s
   const todo = own ? 'What is listed here may be on this page only: stay signed in, and keep this page open until it is sent. Make room on the device.'
     : others ? 'Make room on the device.'
       : `Stay signed in${listed ? ' until what is listed here is sent' : ''}, make room on the device, then ${typed ? '' : 'close this page and '}open Outreach again.`
-  return `What is saved on this device can’t be read just now, and may not be sent yet. ${todo} If you sign out, ${own ? 'what can’t be read' : 'it'} stays here until you sign in again with the same account.`
+  return `What is saved on this device can’t be read just now, and may not be sent yet. ${todo} If you sign out, what can’t be read stays here until you sign in again with the same account.`
 }
 
 function SignOutPrompt({ question }: { question: SignOutQuestion }) {

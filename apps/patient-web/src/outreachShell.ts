@@ -57,8 +57,9 @@ export function keepLoadedAssets(): Promise<void> {
  */
 export function keepOpenedApp(nothingWaits?: boolean): Promise<void> {
   opened = true
-  // That something waits is said once: a worker that finds this phone unable to open with no signal asks for room then, only once.
-  const said = nothingWaits === false && clear !== undefined
+  // That something waits is said once, until nothing does: a worker that finds this phone unable to open with no signal asks
+  // for room then, only once.
+  const said = nothingWaits === false && clear === false
   clear = nothingWaits ?? clear
   return said ? Promise.resolve() : keepLoadedAssets()
 }

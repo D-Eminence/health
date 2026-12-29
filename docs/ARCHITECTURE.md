@@ -962,7 +962,7 @@ own database can't be opened as the page starts, the page's memory keeps what is
 recorded until the page is opened again. That is noted (`noteStandIn` in
 `offlineDb.ts`) only so that the page can say it (`phoneRoom.tsx`): that this work
 is on this page only until it is sent, whoever recorded it and at whichever place
-(said without names), and that what the device kept before is still there. To open
+(said without names), and that what the device kept before can't be read now. To open
 Outreach again is said only while the page keeps nothing (`onThisPageOnly`), and
 to close it only while nothing is typed on it. What is kept, read and sent, and
 where, never depends on the note.
@@ -1398,7 +1398,11 @@ device too full for both keeps the old one alone, with the files it is known to
 use (listed on it once Outreach has opened with it), and all the rest is given back.
 While anything waits on the device to be sent, no other release is kept beside one
 that opens: the page says when nothing does (`useWhatWaitsTold` in `phoneRoom.tsx`),
-and the new release takes its place then. One real write says first whether there is
+and the new release takes its place then. Until then its files come from the copies
+the browser itself has (`fileFromNetwork`), so that opening it again on weak signal
+isn't blank. An older release may so open with no signal while newer ones have saved
+something here: a change to what is saved must stay readable by any release still
+kept (up to 14 days). One real write says first whether there is
 room for a whole release, as no browser says how full the device itself is; each
 opening with signal asks again, once, and where it is refused nothing more is written. Where the release kept no longer opens, the new one
 is kept while something waits too, once in an opening and only if there is room.
@@ -1406,7 +1410,9 @@ The build's files are named `Name.hash`, and its page's root div isn't empty
 (`vite.config.ts`, `index.html`), so an offline worker from before 29 December 2026
 keeps nothing of a newer release and leaves the one it has as it is until the new
 release's own worker is in place; the launch build check refuses a build named the
-earlier way.
+earlier way. For the same reason such a release is only ever put right by a newer
+one: a phone given back the one before it opens blank with no signal until it has
+opened Outreach with signal (docs/LOG.md, 29 December 2026).
 A write that fails, for whatever reason, leaves nothing behind and the page kept
 before as it was. A file kept with fewer bytes than were written, or none, counts
 as missing and is fetched again; one that can't be read just now does not. A release
@@ -1414,7 +1420,8 @@ takes the place of the one kept only with every file it is known to use, its "No
 signal" page (`OfflineOutreach`, by that name) among them. While the device is too
 full, Outreach says so and what to do (`phoneFull`): the worker tells the pages open,
 and writes nothing for it. While something waits, when the worker asks for no room, the
-page says it itself once a write to one of its databases is refused (`writeRefusedNow`). Writing and deleting take room themselves, so a worker
+page says it itself once a write to one of its databases is refused
+(`writeRefusedNow`). Writing and deleting take room themselves, so a worker
 that is not in place yet writes nothing, and what is given back is only what makes
 room, the largest first. Nothing of this touches the queues: they are databases of
 their own.

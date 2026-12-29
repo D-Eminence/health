@@ -11,9 +11,9 @@ import { typedInTab } from './tabMemory'
 export const KEPT_UNREAD = 'What is saved on this phone can’t be read just now. Make room on the phone, then close this page and open Outreach again. Don’t sign out or clear the browser until then.'
 /** The same, while this page alone holds something recorded since (`onPage`), or something of someone else's (KEPT_FOR_OTHERS): never to open Outreach again then. */
 export const KEPT_ON_PAGE = 'Some of what you recorded is on this page only. Keep this page open until it is sent, and don’t sign out or clear the browser.'
-export const KEPT_STILL_THERE = 'Make room on the phone. What was saved on it before can’t be read just now, and is still there.'
+export const KEPT_BEFORE = 'Make room on the phone. What was saved on it before can’t be read just now.'
 /** In the health checks and results sections, while this page's own memory stands in for the phone's storage. */
-export const KEPT_HERE_ON_PAGE = 'What is saved on this phone can’t be read just now, and is still there. What you record here is on this page only until it is sent.'
+export const KEPT_HERE_ON_PAGE = 'What is saved on this phone can’t be read just now. What you record here is on this page only until it is sent.'
 /** This device has no room for a new release of Outreach beside the one kept, or for any to open with no signal. */
 export const PHONE_FULL = 'Make room, for example by deleting photos or videos, then close this page and open Outreach again with signal. Don’t clear the browser’s data.'
 /** The same on the hospital EHR's site, which is opened on the hospital's computers too. */
@@ -50,6 +50,8 @@ function usePhoneFull(): boolean {
     if (!offlineShellHere(window.location.hostname)) return
     let open = true
     const look = () => { void import('../../../outreachShell').then(shell => shell.phoneFull()).then(now => { if (open) setFull(now) }, () => undefined) }
+    // At once too: it may have said so before this page of Outreach was opened.
+    look()
     const first = window.setTimeout(look, FIRST_LOOK_MS)
     const timer = window.setInterval(look, LOOK_MS)
     return () => {
@@ -69,6 +71,9 @@ const here = (words: string) => (onEhr() ? words.replaceAll('phone', 'device') :
 const useStandsIn = (queue: KeptQueue) => useSyncExternalStore(onStandIn, standInsNow).includes(queue)
 /** Where what is saved is, in words. */
 export const useWhereKept = (queue: KeptQueue) => (useStandsIn(queue) ? 'on this page only' : 'on this device')
+/** Whether everything listed as saved here is still there after a reload: a queue that can't be opened, with none of it listed, changes nothing. */
+export const staysAfterReload = ({ entries, checks, durable, checksDurable, onPage }: Pick<ReturnType<typeof useOutreachQueue>, 'entries' | 'checks' | 'durable' | 'checksDurable' | 'onPage'>) =>
+  !onPage && (durable || entries.length === 0) && (checksDurable || checks.length === 0)
 /** Said in a section that records, while it does. */
 export function StandInNote({ queue }: { readonly queue: KeptQueue }) {
   return useStandsIn(queue) ? <Alert intent="warning" live={false}>{here(KEPT_HERE_ON_PAGE)}</Alert> : null
@@ -83,10 +88,12 @@ export function PhoneRoomNote({ unread, onPage = false, others = false, accountI
   const found = usePhoneFull()
   const full = useSyncExternalStore(onStandIn, writeRefusedNow) || found
   if (onPage || others) {
-    return <Alert intent="warning" title="Keep this page open">{here([onPage ? KEPT_ON_PAGE : '', others ? KEPT_FOR_OTHERS : '', KEPT_STILL_THERE].filter(Boolean).join(' '))}</Alert>
+    return <Alert intent="warning" title="Keep this page open">{here([onPage ? KEPT_ON_PAGE : '', others ? KEPT_FOR_OTHERS : '', KEPT_BEFORE].filter(Boolean).join(' '))}</Alert>
   }
   // To close this page is said only where nothing goes with it: something typed, or kept by a browser with no databases.
   const text = (words: string) => (typedInTab(accountId) || !databases() ? words.replace('close this page and ', '') : words)
-  if (unread) return <Alert intent="warning" title={here('Can’t read what is saved on this phone')}>{here(text(KEPT_UNREAD))}</Alert>
+  // A phone too full to keep any release opens Outreach only with signal.
+  const unreadHere = full ? KEPT_UNREAD.replace('open Outreach again', 'open Outreach again with signal') : KEPT_UNREAD
+  if (unread) return <Alert intent="warning" title={here('Can’t read what is saved on this phone')}>{here(text(unreadHere))}</Alert>
   return full ? <Alert intent="warning" title={here('This phone is almost full')}>{text(onEhr() ? COMPUTER_FULL : PHONE_FULL)}</Alert> : null
 }

@@ -682,7 +682,7 @@ describe('what is saved on this device can’t be read just now', () => {
   const on = (site: string) => jsdom.reconfigure({ url: `https://${site}.healthidentitydirectory.com/provider/outreach` })
   afterEach(() => { jsdom.reconfigure({ url: servedFrom }) })
   const SAVED = 'What is saved on this device can’t be read just now, and may not be sent yet.'
-  const STAYS = 'If you sign out, it stays here until you sign in again with the same account.'
+  const STAYS = 'If you sign out, what can’t be read stays here until you sign in again with the same account.'
   const closeAndOpen = (until = '') => `${SAVED} Stay signed in${until}, make room on the device, then close this page and open Outreach again. ${STAYS}`
   const OWN_ON_PAGE = `${SAVED} What is listed here may be on this page only: stay signed in, and keep this page open until it is sent. Make room on the device. If you sign out, what can’t be read stays here until you sign in again with the same account.`
   const FOR_OTHERS = 'Something recorded here by someone else, or at another place, is on this page only. Keep this page open, and don’t clear the browser: it is sent once the person who recorded it is signed in here again at the same place.'

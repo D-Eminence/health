@@ -22,7 +22,7 @@ import { OutreachNumbers, useOutreachTotals, type OutreachTotals } from './outre
 import { GetHealthIdNow } from './GetHealthIdNow'
 import { OutreachExport } from './OutreachExport'
 import { ContinueRegistration, OutreachNew, type CaseAttempt, type OutreachDeviceQueue, type OutreachGroupForm } from './OutreachNew'
-import { PhoneRoomNote, useWhatWaitsTold } from './phoneRoom'
+import { PhoneRoomNote, staysAfterReload, useWhatWaitsTold } from './phoneRoom'
 import { isOrganiser, isOutreachGroup, keptChecksProps, NOTHING_WAITING, OutreachClearedNote, OutreachGroupBanner, OutreachQueuePanel, OutreachTeam, queuedText, queueSyncText } from './outreachGroup'
 import { checksSendable, claimSend, noConnection, useOutreachQueue, type PendingHealthChecks, type PendingRegistration, type QueueSyncResult } from './offlineQueue'
 import type { PendingSensitiveTests } from './sensitiveQueue'
@@ -602,7 +602,7 @@ export function Outreach() {
               {queueSyncText(sendNote.result, !queue.onPage)}
             </Alert>
           ) : null}
-          <OutreachQueuePanel entries={queueShown} durable={queue.durable && queue.checksDurable && !queue.onPage} onPage={queue.onPage} syncing={queue.syncing} onSync={sendNow}
+          <OutreachQueuePanel entries={queueShown} durable={staysAfterReload(queue)} onPage={queue.onPage} syncing={queue.syncing} onSync={sendNow}
             onDiscard={id => void queue.discard(id)} checks={queue.checks} onAddChecks={addChecks} onOpenChecks={openChecks}
             canOpenChecks={entry => listedCase(entry) !== undefined} onShowChecks={entry => open({ kind: 'kept', entryId: entry.entryId })}
             onDiscardChecks={id => void queue.discardChecks(id)} hospital={!group} opensOffline={opensOffline} sensitive={queue.sensitive} showResults={showKeptResults} />

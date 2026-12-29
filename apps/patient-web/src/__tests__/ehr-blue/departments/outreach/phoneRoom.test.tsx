@@ -21,11 +21,11 @@ vi.mock('../../../../staff/App', async () => {
 import { fakeIndexedDb } from '../../../fakeIndexedDb'
 import { renderDept, staffContext, fakeFacility } from '../harness'
 import {
-  memoryChecksStore, memoryQueueStore, outreachQueueStore, setOutreachChecksStore, setOutreachQueueStore, useOutreachQueue, type PendingHealthChecks, type PendingRegistration,
+  memoryChecksStore, memoryQueueStore, outreachChecksStore, outreachQueueStore, setOutreachChecksStore, setOutreachQueueStore, useOutreachQueue, type PendingHealthChecks, type PendingRegistration,
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
-import { memorySensitiveStore, setOutreachSensitiveStore, type PendingSensitiveTests } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
+import { memorySensitiveStore, outreachSensitiveStore, setOutreachSensitiveStore, type PendingSensitiveTests } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { formOfInput, keptForm } from '../../../../ehr-blue/departments/outreach/screening'
-import { COMPUTER_FULL, KEPT_HERE_ON_PAGE, KEPT_ON_PAGE, KEPT_STILL_THERE, KEPT_UNREAD, PHONE_FULL, PhoneRoomNote } from '../../../../ehr-blue/departments/outreach/phoneRoom'
+import { COMPUTER_FULL, KEPT_HERE_ON_PAGE, KEPT_ON_PAGE, KEPT_BEFORE, KEPT_UNREAD, PHONE_FULL, PhoneRoomNote } from '../../../../ehr-blue/departments/outreach/phoneRoom'
 import { forgetLastReadChecks, HealthChecks, SCREENING_KEEP_FAILED, SCREENING_QUEUED, SCREENING_QUEUED_PAGE } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { KEPT_FOR_OTHERS } from '../../../../ehr-blue/departments/outreach/noSignal'
 import { forgetOutreachTab, keepNewRegistration } from '../../../../ehr-blue/departments/outreach/tabMemory'
@@ -93,8 +93,12 @@ beforeEach(() => {
   forgetOutreachTab()
   openedAgain()
 })
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers()
+  // Opened anew on a phone that takes writes, as after a reload: that one refused a write is forgotten.
+  openedAgain()
+  phone()
+  await Promise.all([outreachQueueStore(), outreachChecksStore(), outreachSensitiveStore()])
   vi.unstubAllGlobals()
   Reflect.deleteProperty(navigator, 'onLine')
   openedAgain()
@@ -265,9 +269,9 @@ describe('recorded while what is saved on this phone can’t be read', () => {
     fireEvent.change(document.getElementById('outreach-case-name')!, { target: { value: 'Person 2' } })
     fireEvent.change(document.getElementById('outreach-case-age')!, { target: { value: '41' } })
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save registration' })) })
-    expect(await screen.findByText(`${KEPT_ON_PAGE} ${KEPT_STILL_THERE}`)).toBeTruthy()
+    expect(await screen.findByText(`${KEPT_ON_PAGE} ${KEPT_BEFORE}`)).toBeTruthy()
     expect(KEPT_ON_PAGE).toBe('Some of what you recorded is on this page only. Keep this page open until it is sent, and don’t sign out or clear the browser.')
-    expect(KEPT_STILL_THERE).toBe('Make room on the phone. What was saved on it before can’t be read just now, and is still there.')
+    expect(KEPT_BEFORE).toBe('Make room on the phone. What was saved on it before can’t be read just now.')
     expect(document.body.textContent).not.toMatch(REOPEN)
     expect(screen.getByText('Keep this page open')).toBeTruthy()
     expect(screen.queryByText(KEPT_UNREAD)).toBeNull()
@@ -276,7 +280,7 @@ describe('recorded while what is saved on this phone can’t be read', () => {
     expect(document.body.textContent).not.toMatch(/saved on this device|stays on this phone/i)
   })
 
-  it('health checks: the section says that they are on this page only, and what the phone keeps is still there', async () => {
+  it('health checks: the section says that they are on this page only, and what the phone keeps can’t be read', async () => {
     const here = phone()
     here.healthChecks.rows.set('h-1', older())
     const before = here.bytes()
@@ -284,7 +288,7 @@ describe('recorded while what is saved on this phone can’t be read', () => {
     here.refuse()
     await opened()
     expect(within(region()).getByText(KEPT_HERE_ON_PAGE)).toBeTruthy()
-    expect(KEPT_HERE_ON_PAGE).toBe('What is saved on this phone can’t be read just now, and is still there. What you record here is on this page only until it is sent.')
+    expect(KEPT_HERE_ON_PAGE).toBe('What is saved on this phone can’t be read just now. What you record here is on this page only until it is sent.')
     expect(region().textContent).not.toMatch(/(kept|saved) on this device/)
     type(/^Weight/, '70')
     await save()
@@ -386,7 +390,7 @@ describe('something on this page only that isn’t this volunteer’s, or was re
     phone().refuse()
     await recordedBy(account, place)
     offlinePage()
-    expect(await notice()).toContain(`${KEPT_FOR_OTHERS} ${KEPT_STILL_THERE}`)
+    expect(await notice()).toContain(`${KEPT_FOR_OTHERS} ${KEPT_BEFORE}`)
     expect(KEPT_FOR_OTHERS).toBe('Something recorded here by someone else, or at another place, is on this page only. Keep this page open, and don’t clear the browser: it is sent once the person who recorded it is signed in here again at the same place.')
     expect(document.body.textContent).not.toMatch(REOPEN)
     expect(document.body.textContent).not.toMatch(/Person 9|Nothing is waiting/)
@@ -408,7 +412,7 @@ describe('something on this page only that isn’t this volunteer’s, or was re
     await recordedBy('someone-else', GROUP)
     await outreachQueueStore().then(store => store.put(registration(2)))
     offlinePage()
-    expect(await notice()).toContain(`${KEPT_ON_PAGE} ${KEPT_FOR_OTHERS} ${KEPT_STILL_THERE}`)
+    expect(await notice()).toContain(`${KEPT_ON_PAGE} ${KEPT_FOR_OTHERS} ${KEPT_BEFORE}`)
     expect(screen.getByText('Person 2')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(REOPEN)
   })
@@ -484,9 +488,36 @@ describe('this phone is almost full', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(5_500) })
     const notice = (await screen.findByText(PHONE_FULL)).closest('[role]')!
     expect(within(notice as HTMLElement).getByText('This phone is almost full')).toBeTruthy()
+    // Back from another page of Outreach, it is there at once: it hasn't gone.
+    cleanup()
+    offlinePage()
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    expect(screen.getByText(PHONE_FULL)).toBeTruthy()
     shell.full = false
     await act(async () => { await vi.advanceTimersByTimeAsync(16_000) })
     expect(screen.queryByText(PHONE_FULL)).toBeNull()
+  })
+
+  it('a registration on the phone is said to stay there when only the health checks, of which none are listed, can’t be read', async () => {
+    const here = phone()
+    here.queue.rows.set('cmd-1', registration(1))
+    here.refuse([here.healthChecks])
+    offlinePage()
+    expect(await screen.findByText('Person 1')).toBeTruthy()
+    expect(await screen.findByText(KEPT_UNREAD)).toBeTruthy()
+    expect(document.body.textContent).toContain('even after a reload')
+    expect(document.body.textContent).not.toContain('stay on this page until they are sent')
+  })
+
+  it('what is listed is never said to stay after a reload where the phone doesn’t keep it', async () => {
+    phone().refuse()
+    offlinePage()
+    await screen.findByText(KEPT_UNREAD)
+    await act(async () => { await (await outreachQueueStore()).put(registration(1)) })
+    cleanup()
+    offlinePage()
+    expect(await screen.findByText('Person 1')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('even after a reload')
   })
 
   it.each([['registrations', 0], ['health checks', 1], ['sensitive results', 2]] as const)('says so as soon as the phone refuses a write to the %s, while they wait; once there is room they are sent once each, and it stops', async (_, which) => {
@@ -540,7 +571,8 @@ describe('this phone is almost full', () => {
     vi.stubGlobal('indexedDB', {})
     const { rerender } = render(<PhoneRoomNote unread />)
     await act(async () => { await vi.advanceTimersByTimeAsync(5_500) })
-    expect(screen.getByText(KEPT_UNREAD)).toBeTruthy()
+    // Too full for Outreach to open without signal, maybe: only with signal, then.
+    expect(screen.getByText(KEPT_UNREAD.replace('open Outreach again.', 'open Outreach again with signal.'))).toBeTruthy()
     expect(screen.queryByText(PHONE_FULL)).toBeNull()
     host.site = 'ehr'
     rerender(<PhoneRoomNote unread={false} />)
@@ -548,11 +580,11 @@ describe('this phone is almost full', () => {
     // It may be the hospital's computer: nobody is asked to delete photos there.
     expect(screen.getByText(COMPUTER_FULL)).toBeTruthy()
     rerender(<PhoneRoomNote unread onPage />)
-    expect(screen.getByText(`${KEPT_ON_PAGE} ${KEPT_STILL_THERE}`.replaceAll('phone', 'device'))).toBeTruthy()
+    expect(screen.getByText(`${KEPT_ON_PAGE} ${KEPT_BEFORE}`.replaceAll('phone', 'device'))).toBeTruthy()
     rerender(<PhoneRoomNote unread onPage others />)
-    expect(screen.getByText(`${KEPT_ON_PAGE} ${KEPT_FOR_OTHERS} ${KEPT_STILL_THERE}`.replaceAll('phone', 'device'))).toBeTruthy()
+    expect(screen.getByText(`${KEPT_ON_PAGE} ${KEPT_FOR_OTHERS} ${KEPT_BEFORE}`.replaceAll('phone', 'device'))).toBeTruthy()
     rerender(<PhoneRoomNote unread others />)
-    expect(screen.getByText(`${KEPT_FOR_OTHERS} ${KEPT_STILL_THERE}`.replaceAll('phone', 'device'))).toBeTruthy()
+    expect(screen.getByText(`${KEPT_FOR_OTHERS} ${KEPT_BEFORE}`.replaceAll('phone', 'device'))).toBeTruthy()
   })
 
   it('to close this page is said only where nothing on it would be lost: not while something is typed in this tab', async () => {
@@ -563,7 +595,7 @@ describe('this phone is almost full', () => {
     const { rerender } = render(note(true))
     await act(async () => { await vi.advanceTimersByTimeAsync(5_500) })
     const says = () => document.body.textContent
-    expect(says()).toContain('then close this page and open Outreach again.')
+    expect(says()).toContain('can’t be read just now. Make room on the phone, then close this page and open Outreach again with signal.')
     rerender(note(false))
     expect(says()).toContain('then close this page and open Outreach again with signal.')
     keepNewRegistration(ACCOUNT, GROUP, { fields: { fullName: 'Person 2' } } as never)

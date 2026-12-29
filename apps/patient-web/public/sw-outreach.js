@@ -456,7 +456,8 @@ async function keepShell(text, fetchFiles, quiet) {
     const first = !self.registration.active && (await cache.keys()).length === 0
     const here = !old && !first && await allKept(cache, files)
     if (!first && !here && !nothingWaits() && !(old && !protectedPage(old)) && (copy || !quiet)) return false
-    if (full) return false
+    // Said again: it may have been said before the page was there to hear it.
+    if (full) { await tellPages(true); return false }
     // The time it first came stays with it: what was kept since is its own (takePlace).
     const next = await keptText(cache, NEXT_PATH)
     const waits = next === text && timeOf(await noted(cache, NEXT_PATH)) >= timeOf(copy)
@@ -580,12 +581,25 @@ function onNavigate(event) {
     .catch(() => undefined))
 }
 
+/** Whether a build file's answer is the file: not an error, nor the page the site gives in place of a file it hasn't got. */
+const isFile = response => response.ok && !/^text\/html\b/i.test(response.headers.get('content-type') || '')
+
+/**
+ * A build file not kept here: the copy the browser has will do, as its name never changes content. Without it each opening
+ * asks the site about every file again, and one that doesn't answer leaves the page blank, for as long as nothing of that
+ * page's release is kept (something waits to be sent, or the phone is full).
+ */
+async function fileFromNetwork(request) {
+  const response = await fetch(request, { cache: 'force-cache' })
+  return isFile(response) ? response : fetch(request)
+}
+
 async function answerAsset(event) {
   const path = pathOf(event.request)
   // Where what is kept can't be opened just now, the network's will do.
   const cache = await caches.open(SHELL_CACHE).catch(() => null)
   const copy = cache && await whole(cache, path)
-  const response = copy || await fetch(event.request)
+  const response = copy || await fileFromNetwork(event.request)
   if (event.clientId && response.ok) handed.set(event.clientId, (handed.get(event.clientId) || new Set()).add(path))
   if (cache && !copy) event.waitUntil(keepAsset(cache, path, response.clone()).catch(() => undefined))
   return response

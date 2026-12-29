@@ -76,6 +76,11 @@ describe('starting the offline app shell', () => {
     await somethingWaits()
     await keepOpenedApp(false)
     expect(posted.splice(5)).toEqual([{ type: 'hid-outreach-keep', assets: files, clear: false }])
+    await keepOpenedApp(true)
+    // Something waits after all that this page doesn't list itself (somebody else's, or it can't be read any more).
+    await keepOpenedApp(false)
+    await keepOpenedApp(false)
+    expect(posted.splice(5)).toEqual([true, false].map(clear => ({ type: 'hid-outreach-keep', assets: files, opened: true, clear })))
     expect(posted.slice(1)).toEqual([{ type: 'hid-outreach-keep', assets: files, clear: false }, { type: 'hid-outreach-keep', assets: files, opened: true },
       { type: 'hid-outreach-keep', assets: files, opened: true, clear: true }, { type: 'hid-outreach-keep', assets: files, opened: true, clear: true }])
   })
