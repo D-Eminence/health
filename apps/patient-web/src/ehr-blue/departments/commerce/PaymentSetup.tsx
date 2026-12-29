@@ -10,9 +10,10 @@ import { useCommerceRead } from './useCommerceRead'
 import { FormActions, FormPage, LoadingRows, Step } from '../../../kasuwa/parts'
 import { useToast } from '../../../kasuwa/toast'
 import { useDeptAccess } from '../parts/access'
-import { commerce, isLostAnswer, METHOD_LABEL, PAYMENT_METHODS, type CatalogueItem, type DayCloseBy, type ListPage, type PaymentMethod, type PaymentSettings } from './api'
+import { commerce, METHOD_LABEL, PAYMENT_METHODS, type CatalogueItem, type DayCloseBy, type ListPage, type PaymentMethod, type PaymentSettings } from './api'
 import { NotSaved } from './NotSaved'
 import { BILLING_OFF, NOT_SWITCHED_ON, NotSwitchedOn } from './NotSwitchedOn'
+import { reasonOf, useStillUnsure } from './stillUnsure'
 
 const WHERE: readonly { value: PaymentSettings['wherePaid']; title: string; hint: string }[] = [
   { value: 'cashier', title: 'At the cashier', hint: 'Patients pay at one desk, then bring the receipt to the pharmacy or lab.' },
@@ -109,6 +110,7 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
   const [problem, setProblem] = useState<string | null>(null)
   const [lost, setLost] = useState(false)
   const keyFor = useAttemptKey()
+  const stillUnsure = useStillUnsure()
   /** The request field the server refused, whose boxes are marked until something is changed. */
   const [refused, setRefused] = useState<string | null>(null)
 
@@ -169,9 +171,12 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
       hmos: hmos.map(entry), receiptFooter: footer.trim() || null, dayCloseBy: closeBy, tills: tills.map(entry),
       checkInChargeItemId: checkInItem || null, expectedVersion: initial.version,
     }
-    const result = await commerce.savePaymentSettings(facilityId, next, keyFor(JSON.stringify(next)))
+    const key = keyFor(JSON.stringify(next))
+    const result = await commerce.savePaymentSettings(facilityId, next, key)
     setBusy(false)
+    const unsure = stillUnsure(key, result)
     if (result.ok) { toast.success({ title: 'Payment setup saved' }); onSaved(result.data); return }
+    if (unsure) { setProblem(reasonOf(result)); setLost(true); return }
     if (result.notAvailable) { setProblem(NOT_SWITCHED_ON); return }
     if (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED') {
       // Nothing was saved: read again, and the next press is a new request with the version read.
@@ -179,7 +184,7 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
       return
     }
     setRefused(result.code === 'VALIDATION_FAILED' ? result.field ?? null : null)
-    setProblem(result.error); setLost(isLostAnswer(result))
+    setProblem(result.error)
   }
 
   return (

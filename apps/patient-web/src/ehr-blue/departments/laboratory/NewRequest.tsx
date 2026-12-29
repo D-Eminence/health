@@ -9,11 +9,12 @@ import { isAllowedPatientLookup, staffApi, type LabAccession } from '../../../st
 import { useFocusById } from '../../../staff/focus'
 import { LAB_WORK, refusedWorkText, type RefusedWork } from '../../../staff/refusedWork'
 import {
-  commerce, isLostAnswer, type BillPatient, type CatalogueItem, type LabWalkInPatient, type ListPage, type OutsideOrder, type WalkInAnswer, type WalkInLabRequest, type WorkItemBill,
+  commerce, type BillPatient, type CatalogueItem, type LabWalkInPatient, type ListPage, type OutsideOrder, type WalkInAnswer, type WalkInLabRequest, type WorkItemBill,
 } from '../commerce/api'
 import { naira } from '../commerce/money'
 import { NotSaved } from '../commerce/NotSaved'
 import { NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
+import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useOrderPhotoUpload, type UploadedPhoto } from '../commerce/orderPhoto'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
@@ -118,6 +119,7 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
   const [collected, setCollected] = useState<readonly LabAccession[] | null>(null)
   const [collectLater, setCollectLater] = useState(false)
   const keyFor = useAttemptKey()
+  const stillUnsure = useStillUnsure()
   const total = tests.reduce((sum, test) => sum + test.prices.cashKobo, 0)
 
   function go(next: StepNo) {
@@ -158,17 +160,20 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
   }
   async function send() {
     if (sending || created) return
-    setSending(true); setSendError('')
-    const result = await commerce.labWalkIn(facilityId, request, keyFor(JSON.stringify([facilityId, request])))
+    setSending(true); setSendError(''); setLost(false)
+    const key = keyFor(JSON.stringify([facilityId, request]))
+    const result = await commerce.labWalkIn(facilityId, request, key)
     setSending(false)
+    const unsure = stillUnsure(key, result)
     if (result.ok) {
       setCreated(result.data)
       if (!billHoldsWork(summaryOf(result.data.bill))) setCleared(summaryOf(result.data.bill))
       focus(['lab-new-pay', 'lab-new-collect-title'])
       return
     }
+    if (unsure) { setSendError(reasonOf(result)); setLost(true); return }
     if (result.notAvailable) { setOff(true); focus('lab-new-off'); return }
-    setSendError(result.error); setLost(isLostAnswer(result))
+    setSendError(result.error)
   }
   const { ask, sheet, onUnfinished } = useAskBeforeNext('New request')
   function again() {

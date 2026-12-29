@@ -6,7 +6,7 @@ import { Modal } from '../../../kasuwa/interactive'
 import { ConfirmSheet, FormActions, PageState } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, PageHeader } from '../../../kasuwa/ui'
 import { useFocusById } from '../../../staff/focus'
-import { billName, commerce, isLostAnswer, type Bill, type CatalogueItem, type ListPage, type PaymentSettings, type ReceiptData, type StockLine as StockRow, type WalkInOrder } from '../commerce/api'
+import { billName, commerce, type Bill, type CatalogueItem, type ListPage, type PaymentSettings, type ReceiptData, type StockLine as StockRow, type WalkInOrder } from '../commerce/api'
 import { billCleared, keptPaymentId, refundedSale, waitingForCheckKobo } from '../commerce/billState'
 import { CancelledNote, RefundedNote } from '../commerce/ConfirmNote'
 import { LIMITS, namesField, NOT_ACCEPTED } from '../commerce/limits'
@@ -16,7 +16,9 @@ import { NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { useOrderPhotoUpload } from '../commerce/orderPhoto'
 import { Receipt } from '../commerce/Receipt'
 import { BillSummary, TakePayment } from '../commerce/TakePayment'
+import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useNotKnownYet } from '../commerce/unanswered'
+import { newerBill } from '../commerce/useBillRead'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
 import { ItemCover, PaymentStep, usePaymentSettings } from './pointOfCare'
@@ -118,6 +120,7 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
   const [off, setOff] = useState(false)
   const [paying, setPaying] = useState(false)
   const keyFor = useAttemptKey()
+  const stillUnsure = useStillUnsure()
   const photoUpload = useOrderPhotoUpload(facilityId)
 
   // The search has focus as the counter opens, before the frame's own page-change focus looks.
@@ -190,16 +193,19 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
     const badPhone = healthId ? null : phoneError(customer.phone)
     if (badPhone) { setCustomerOpen('details'); setDetailsError({ box: 'phone', words: badPhone }); focus('sell-phone'); return }
     setSending(true); setSendError(''); setSendAgain(false); setOff(false)
-    const result = await commerce.pharmacyWalkIn(facilityId, order, keyFor(JSON.stringify([facilityId, order])))
+    const key = keyFor(JSON.stringify([facilityId, order]))
+    const result = await commerce.pharmacyWalkIn(facilityId, order, key)
     setSending(false)
+    const unsure = stillUnsure(key, result)
     if (!result.ok) {
+      if (unsure) { setSendError(reasonOf(result)); setSendAgain(true); return }
       if (result.notAvailable) { setOff(true); return }
       // The box the server refused is opened and marked.
       if (namesField(result, 'patient')) {
         if (healthId) { setCustomerOpen('hid'); setHidError(NOT_ACCEPTED); focus('sell-hid') }
         else { setCustomerOpen('details'); setDetailsError({ box: customer.phone.trim() ? 'phone' : 'name', words: NOT_ACCEPTED }); focus(customer.phone.trim() ? 'sell-phone' : 'sell-name') }
       } else if (namesField(result, 'outside') || result.code === 'PRESCRIPTION_REQUIRED') setAsking({ entry: null })
-      setSendError(result.error); setSendAgain(isLostAnswer(result))
+      setSendError(result.error)
       return
     }
     setSale(result.data.bill)
@@ -220,13 +226,13 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
   }
 
   // A check, or a Health ID being made, can take a while: by the time it answers, the next customer's sale may be the one on
-  // screen, which it never replaces.
-  const sameSale = (bill: Bill) => setSale(current => current?.id === bill.id ? bill : current)
+  // screen, which it never replaces; nor a newer copy of the same sale.
+  const sameSale = (bill: Bill) => setSale(current => current?.id === bill.id ? newerBill(current, bill) : current)
   if (sale && stage === 'pay') return <PayStage facilityId={facilityId} sale={sale} settings={settings} permissions={permissions}
     paying={paying} onPayingChange={setPaying} onSale={sameSale} onStartAgain={startAgain}
     onCleared={() => { setStage('handover'); focus('sell-handover-title') }} />
   if (sale && stage === 'handover') return <HandOverStage facilityId={facilityId} sale={sale} lines={lines} permissions={permissions}
-    onSale={bill => { setSale(bill); if (!billCleared(bill)) { setStage('pay'); focus('sell-pay-title') } }} onHandedOver={bill => { setSale(bill); setStage('done'); focus('sell-done-title') }} />
+    onSale={next => { const bill = newerBill(sale, next); setSale(bill); if (!billCleared(bill)) { setStage('pay'); focus('sell-pay-title') } }} onHandedOver={bill => { setSale(bill); setStage('done'); focus('sell-done-title') }} />
   if (sale && stage === 'done') return <DoneStage facilityId={facilityId} sale={sale} settings={settings}
     onSale={sameSale} onNext={startAgain} />
 
@@ -456,24 +462,21 @@ function PayStage({ facilityId, sale, settings, permissions, paying, onPayingCha
   /** The last payment may have been saved: a new sale is asked about first, as it takes this one off the page. */
   const notKnown = useNotKnownYet(facilityId, sale.id)
   const [leaving, setLeaving] = useState(false)
-  /** The question is open, so a late answer that the sale is paid takes nothing off the page until it is closed. */
-  const asking = useRef<'no' | 'open' | 'paid'>('no')
-  const ask = (open: boolean) => { asking.current = open ? 'open' : 'no'; setLeaving(open) }
   const waiting = sale.dueKobo <= 0 && waitingForCheckKobo(sale) > 0
   return <div data-layout="column" className="mx-auto flex w-full max-w-2xl flex-col gap-4">
     <PageHeader title={<span id="sell-pay-title" tabIndex={-1} className="outline-none">Pay</span>} description={`${billName(sale)} · Bill ${sale.number}`} />
     <BillSummary bill={sale} />
     {sale.status === 'void' ? <CancelledNote /> : refundedSale(sale) ? <RefundedNote canCancel={permissions.includes('billing.bill.adjust')} /> : settings ? <PaymentStep key={sale.id} facilityId={facilityId} summary={summaryOf(sale)} settings={settings} permissions={permissions}
-      subject={null} verb="hand over" headingId="sell-payment" held={sale} onBill={onSale} onCleared={() => { if (asking.current === 'no') onCleared(); else asking.current = 'paid' }} counterSale />
+      subject={null} verb="hand over" headingId="sell-payment" held={sale} onBill={onSale} onCleared={onCleared} counterSale />
       : <NotSwitchedOn />}
     <FormActions sticky={false} align="start">
-      {waiting ? <Button icon={Plus} onClick={onStartAgain}>New sale</Button> : <Button variant="ghost" onClick={() => notKnown ? ask(true) : onStartAgain()}>Start again</Button>}
+      {waiting ? <Button icon={Plus} onClick={onStartAgain}>New sale</Button> : <Button variant="ghost" onClick={() => notKnown ? setLeaving(true) : onStartAgain()}>Start again</Button>}
     </FormActions>
     {waiting ? <p className="m-0 text-[14px] text-ink-2">You can serve the next customer now. This sale stays in Sales &amp; receipts: hand the items over from there once the transfer is confirmed.</p> : null}
     {/* Opened at once when the counter takes payment: the quickest way through. */}
     <TakePayment open={paying} bill={sale} onPaid={bill => { paid.current = bill; onSale(bill) }}
       onClose={() => { onPayingChange(false); const bill = paid.current; paid.current = null; focus('sell-pay-title', true); if (bill && billCleared(bill)) onCleared() }} />
-    <ConfirmSheet open={leaving} onClose={() => { const paidMeanwhile = asking.current === 'paid'; ask(false); if (paidMeanwhile) onCleared() }} title="Start again?" confirmLabel="Start again" onConfirm={onStartAgain}
+    <ConfirmSheet open={leaving} onClose={() => setLeaving(false)} title="Start again?" confirmLabel="Start again" onConfirm={onStartAgain}
       effect={<>The last payment on Bill {sale.number} may have been saved. Choose Cancel and check it first, so the money isn’t taken twice.</>}
       undo="This sale stays in Sales & receipts." />
   </div>
@@ -494,22 +497,25 @@ function HandOverStage({ facilityId, sale, lines, permissions, onSale, onHandedO
   const [lost, setLost] = useState(false)
   const [off, setOff] = useState(false)
   const [key, setKey] = useState(() => crypto.randomUUID())
+  const stillUnsure = useStillUnsure()
   const may = permissions.includes('pharmacy.dispensing.create')
   async function handOver() {
     if (busy) return
     setBusy(true); setError(''); setOff(false)
     const result = await commerce.handOverSale(facilityId, sale.id, key, sale.version)
     if (result.ok) { setBusy(false); onHandedOver(result.data.bill); return }
-    if (result.notAvailable) { setBusy(false); setOff(true); return }
-    const unsure = isLostAnswer(result)
+    const unsure = stillUnsure(key, result)
     setLost(unsure)
-    if (!unsure && !SALE_MOVED.has(result.code ?? '')) { setBusy(false); setError(result.error); return }
-    if (!unsure) setKey(crypto.randomUUID())
+    if (!unsure) {
+      if (result.notAvailable) { setBusy(false); setOff(true); return }
+      if (!SALE_MOVED.has(result.code ?? '')) { setBusy(false); setError(result.error); return }
+      setKey(crypto.randomUUID())
+    }
     const fresh = await commerce.bill(facilityId, sale.id)
     setBusy(false)
-    if (!fresh.ok) { setError(result.error); return }
+    if (!fresh.ok) { setError(reasonOf(result)); return }
     if (fresh.data.handedOverAt) { onHandedOver(fresh.data); return }
-    if (unsure && fresh.data.version === sale.version) { setError(result.error); return }
+    if (unsure && fresh.data.version <= sale.version) { setError(reasonOf(result)); return }
     setLost(false); setKey(crypto.randomUUID()); onSale(fresh.data); setError(SALE_CHANGED)
   }
   return <div data-layout="column" className="mx-auto flex w-full max-w-2xl flex-col gap-4">

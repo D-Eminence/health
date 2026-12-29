@@ -8,7 +8,7 @@ import { useToast } from '../../../kasuwa/toast'
 import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
 import {
-  BILL_LINE_WORDS, commerce, dayTills, isLostAnswer, KIND_LABEL, METHOD_LABEL, billName, lineHoldsCover, voidTakesTill,
+  BILL_LINE_WORDS, commerce, dayTills, KIND_LABEL, METHOD_LABEL, billName, lineHoldsCover, voidTakesTill,
   type Bill, type BillLine, type CatalogueItem, type CommerceResult, type HmoCover, type ListPage, type Payment, type PaymentSettings, type Till,
 } from './api'
 import { useAttemptKey } from './attemptKey'
@@ -18,6 +18,7 @@ import { LIMITS, namesField, NOT_ACCEPTED } from './limits'
 import { naira } from './money'
 import { NotSaved } from './NotSaved'
 import { NOT_SET_UP_UNSAVED } from './NotSwitchedOn'
+import { reasonOf, useStillUnsure } from './stillUnsure'
 import { useCommerceRead } from './useCommerceRead'
 
 /**
@@ -202,13 +203,14 @@ function ActionSheet({ bill, sheet, tills, onStale, onClose, onDone, onFound }: 
   const toast = useToast()
   const focus = useFocusById()
   const keyFor = useAttemptKey()
+  const stillUnsure = useStillUnsure()
   /**
-   * The request whose answer was lost. The bill is read again behind the sheet, which may move its version on; pressed
-   * again, the same request goes with the version and key it had, so the server answers it as saved instead of doing it
-   * twice (an item added to the bill a second time).
+   * The request whose answer was lost, until an answer settles it (stillUnsure.ts). The bill is read again behind the
+   * sheet, which may move its version on; pressed again, the same request goes with the version and key it had, so the
+   * server answers it as saved instead of doing it twice (an item added to the bill a second time).
    */
   const unanswered = useRef<Sent | null>(null)
-  /** After a lost answer: whether the bill could be read since, and doesn't have it. */
+  /** While it isn’t known: whether the bill could be read since, and doesn't have it. */
   const [lost, setLost] = useState<'unread' | 'not on it' | null>(null)
   /** The server refused what was typed in a box, until it is typed in again. */
   const [refused, setRefused] = useState<'reason' | 'till' | 'item' | null>(null)
@@ -261,8 +263,9 @@ function ActionSheet({ bill, sheet, tills, onStale, onClose, onDone, onFound }: 
       case 'defer': result = await commerce.deferBill(facilityId, bill.id, 'emergency', key); break
       case 'add-line': result = await commerce.addLine(facilityId, bill.id, { catalogueItemId: item!.id, quantity: count, expectedVersion: version }, key); break
     }
-    unanswered.current = isLostAnswer(result) ? sent : null
-    if (unanswered.current) {
+    const unsure = stillUnsure(key, result)
+    unanswered.current = unsure ? sent : null
+    if (unsure) {
       // Not clear if it was saved: the bill, read again, says.
       const now = await onStale?.() ?? null
       const found = now && savedOn(now, sheet, sent)
@@ -271,6 +274,7 @@ function ActionSheet({ bill, sheet, tills, onStale, onClose, onDone, onFound }: 
     }
     setBusy(false)
     if (result.ok) { toast.success({ title: sheet.kind === 'void-payment' && !moneyVoid ? WAIVER_DONE : DONE[sheet.kind], message: `Bill ${result.data.number}` }); onDone(result.data); return }
+    if (unsure) { setProblem(reasonOf(result)); return }
     if (!result.notAvailable && (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED')) {
       // Nothing was saved: the bill is read again, and the next press is a new request with the version read.
       setProblem(BILL_CHANGED); void onStale?.()

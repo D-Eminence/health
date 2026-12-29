@@ -233,6 +233,20 @@ function Reopening({ bill, onPaid }: { bill: TakePaymentBill; onPaid?: (bill: Bi
 const closeDrawer = () => fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!)
 const openIt = () => fireEvent.click(screen.getByRole('button', { name: 'Open it' }))
 
+describe('a slow first reading of the bill', () => {
+  it('never takes the place of the newer one read since', async () => {
+    let answer!: (value: unknown) => void
+    const changed = unpaidBill({ version: 8, totalKobo: 700000, dueKobo: 700000 })
+    commerceApi.bill = vi.fn().mockImplementationOnce(() => new Promise(resolve => { answer = resolve })).mockImplementation(async () => ok(changed))
+    commerceApi.recordPayment = async () => refused('VERSION_CONFLICT', 'Changed.', 412)
+    renderDept(<TakePayment open bill={unpaidBill()} onClose={() => {}} />)
+    fireEvent.click(await screen.findByRole('button', { name: /^Take payment ₦6,500\.00/ }))
+    await screen.findByRole('button', { name: /^Take payment ₦7,000\.00/ })
+    await act(async () => { answer(ok(unpaidBill())) })
+    expect(screen.getByRole('button', { name: /^Take payment ₦7,000\.00/ })).toBeTruthy()
+  })
+})
+
 describe('closing the payment drawer', () => {
   it('passes on a bill that is newer than the one it was given, once, before it closes', async () => {
     const newer = unpaidBill({ status: 'paid', paidKobo: 650000, dueKobo: 0, version: 6 })
@@ -623,6 +637,45 @@ describe('an action on a bill, with the answer lost', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add to bill' }))
     await waitFor(() => expect(add).toHaveBeenCalledTimes(2))
     expect(add.mock.calls[1]).toEqual(add.mock.calls[0])
+  })
+
+  const tooMany = async () => refused('RATE_LIMITED', 'Too many tries. Wait a minute, then try again.', 429)
+  it.each([['can’t be read', null], ['was read again, changed by someone else', () => unpaidBill({ version: 6 })]] as const)(
+    'is still not known when the second press is refused before the server looked at it, and the bill %s', async (_what, later) => {
+      const add = vi.fn().mockImplementationOnce(async () => { now = later?.() ?? null; return lost() }).mockImplementationOnce(tooMany).mockImplementation(async () => ok(unpaidBill({ version: 7 })))
+      commerceApi.addLine = add
+      await openBill(unpaidBill())
+      await addGloves()
+      const words = later ? 'Not on the bill yet' : 'We don’t know yet if this was saved'
+      await screen.findByText(words)
+      fireEvent.click(screen.getByRole('button', { name: 'Add to bill' }))
+      const said = (await screen.findByText(/Too many tries/)).closest('[data-intent]')!
+      expect(said.textContent).toContain(words)
+      expect(said.textContent).toContain('Press Add to bill again: it won’t be done twice.')
+      expect(screen.queryByText('Not saved')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Add to bill' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add an item to this bill' })).toBeNull())
+      expect(add.mock.calls[1]).toEqual(add.mock.calls[0])
+      expect(add.mock.calls[2]).toEqual(add.mock.calls[0])
+    })
+
+  it('is found on the bill when only the second press is refused', async () => {
+    commerceApi.addLine = vi.fn().mockImplementationOnce(async () => { now = null; return lost() })
+      .mockImplementation(async () => { now = unpaidBill({ version: 6, lines: [...unpaidBill().lines, glovesLine()] }); return tooMany() })
+    await openBill(unpaidBill())
+    await addGloves()
+    await screen.findByText('We don’t know yet if this was saved')
+    fireEvent.click(screen.getByRole('button', { name: 'Add to bill' }))
+    expect(await screen.findByText(/1 × Gloves is on the bill. Don’t add it again/)).toBeTruthy()
+  })
+
+  it('is not saved once the server refuses that request itself', async () => {
+    commerceApi.addLine = vi.fn().mockImplementationOnce(async () => { now = null; return lost() }).mockImplementation(async () => refused('BILL_VOID', 'This bill was cancelled.', 409))
+    await openBill(unpaidBill())
+    await addGloves()
+    await screen.findByText('We don’t know yet if this was saved')
+    fireEvent.click(screen.getByRole('button', { name: 'Add to bill' }))
+    expect(await screen.findByText('Not saved')).toBeTruthy()
   })
 
   it('a refusal still says that it was not saved', async () => {

@@ -9,7 +9,7 @@ import { useDeptAccess } from '../parts/access'
 import { DrugTile } from '../pharmacy/DrugTile'
 import type { DrugForm } from '../pharmacy/drugForm'
 import {
-  ITEM_SEARCH_REFUSED, KIND_LABEL, commerce, isLostAnswer, searchForName, searchTextRefused,
+  ITEM_SEARCH_REFUSED, KIND_LABEL, commerce, searchForName, searchTextRefused,
   type CatalogueForm, type CatalogueItem, type CatalogueItemInput, type CatalogueItemPatch, type CatalogueKind, type Hmo, type ListPage,
   type NationalCodeSystem, type PaymentSettings, type UnpricedCode,
 } from './api'
@@ -18,6 +18,7 @@ import { LIMITS, NOT_ACCEPTED } from './limits'
 import { naira, parseNaira } from './money'
 import { NotSaved } from './NotSaved'
 import { BILLING_OFF, NOT_SET_UP_UNSAVED, NotSwitchedOn } from './NotSwitchedOn'
+import { reasonOf, useStillUnsure } from './stillUnsure'
 import { useCommerceRead } from './useCommerceRead'
 
 type Kind = 'all' | CatalogueKind
@@ -301,6 +302,7 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
   const [lost, setLost] = useState(false)
   const [off, setOff] = useState(false)
   const keyFor = useAttemptKey()
+  const stillUnsure = useStillUnsure()
   /** The request field the server refused, whose box is marked until something is changed. */
   const [refused, setRefused] = useState<string | null>(null)
   const [stale, setStale] = useState(false)
@@ -347,6 +349,7 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
       nationalCodeSystem: chosenSystem || null, nationalCode: chosenSystem ? codeSent : null,
       prices: { cashKobo, hmo: hmoPrices.map(price => ({ hmoId: price.hmoId, amountKobo: price.amountKobo! })) },
     }
+    let key: string
     let result
     if (item) {
       // Only what changed, with the version read (BILL-1 §2). An HMO no longer accepted keeps no price.
@@ -358,12 +361,16 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
       if (input.prices.cashKobo !== item.prices.cashKobo || !same(input.prices.hmo, beforeHmo) || beforeHmo.length !== (item.prices.hmo ?? []).length) patch.prices = input.prices
       if (active !== item.active) patch.active = active
       if (Object.keys(patch).length === 1) { setBusy(false); onClose(); return }
-      result = await commerce.updateCatalogueItem(facilityId, item.id, patch, keyFor(JSON.stringify(patch)))
+      key = keyFor(JSON.stringify(patch))
+      result = await commerce.updateCatalogueItem(facilityId, item.id, patch, key)
     } else {
-      result = await commerce.createCatalogueItem(facilityId, input, keyFor(JSON.stringify(input)))
+      key = keyFor(JSON.stringify(input))
+      result = await commerce.createCatalogueItem(facilityId, input, key)
     }
     setBusy(false)
+    const unsure = stillUnsure(key, result)
     if (result.ok) { toast.success({ title: item ? 'Price saved' : 'Item added', message: result.data.name }); onSaved(result.data); return }
+    if (unsure) { setProblem(reasonOf(result)); setLost(true); return }
     if (result.notAvailable) { setOff(true); return }
     if (item && (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED')) {
       // Nothing was saved: the item is read again, and the next save is a new request with the version read.
@@ -378,7 +385,6 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
       ? kindCanChange ? `This is not one of this facility’s ${kind === 'drug' ? 'medicines' : 'lab tests'} in use. Check whether it is a drug or a lab test.`
         : `This is no longer one of this facility’s ${kind === 'drug' ? 'medicines' : 'lab tests'} in use. Set “Linked to” to None to save it without the link.`
       : result.error)
-    setLost(isLostAnswer(result))
   }
 
   return (

@@ -9,7 +9,8 @@ import { naira } from '../commerce/money'
 import { NotKnownNote } from '../commerce/ConfirmNote'
 import { NOT_SWITCHED_ON, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { TakePayment } from '../commerce/TakePayment'
-import { readBill, useNotKnownYet } from '../commerce/unanswered'
+import { notShownYet, readBill, unansweredOn, useNotKnownYet } from '../commerce/unanswered'
+import { useBillRead } from '../commerce/useBillRead'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useFocusById } from '../../../staff/focus'
 import { DrugTile } from './DrugTile'
@@ -62,7 +63,9 @@ const REASON_WORD: Readonly<Record<'emergency' | 'inpatient', string>> = { emerg
  * gives its own copy as `held`, and the newer of the two is used here. A check that answers once this step is gone (the
  * next customer's sale is open) or is on another bill is dropped, and one older than the bill shown changes nothing. One
  * that answers while a drawer or a sheet is open over this step only puts its bill in place: the work goes on once that is
- * closed, so the change to give stays on screen.
+ * closed, so the change to give stays on screen. While a payment whose answer was lost is still looked for (one said as not
+ * saved may land late), Check again opens the payment drawer, which says whose it is and what change to give; the work
+ * never goes on before that.
  */
 export function PaymentStep({ facilityId, summary, settings, permissions, subject, verb, headingId, onCleared, onBill, held = null, counterSale = false }: {
   readonly facilityId: string
@@ -80,7 +83,7 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
   /** A counter sale: always paid first, whatever pay-before says, and never "Bill follows" (BILL-1 §8). */
   readonly counterSale?: boolean
 }) {
-  const read = useCommerceRead<Bill>(`bill:${facilityId}:${summary.billId}`, signal => readBill(facilityId, summary.billId, signal))
+  const read = useBillRead(`bill:${facilityId}:${summary.billId}`, signal => readBill(facilityId, summary.billId, signal))
   const bill = held && (!read.data || held.version > read.data.version) ? held : read.data
   const notKnown = useNotKnownYet(facilityId, summary.billId)
   const [paying, setPaying] = useState(false)
@@ -111,7 +114,7 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
   function goOn() {
     const next = paid.current
     paid.current = null
-    if (next) cleared(next)
+    if (next && !notShownYet(facilityId, next)) cleared(next)
   }
 
   const counter = settings.wherePaid !== 'cashier'
@@ -132,7 +135,10 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
 
   async function checkAgain() {
     if (checking) return
-    setChecking(true); setSaid('')
+    setSaid('')
+    // The payment drawer looks for one whose answer was lost, and says whose it is and what change to give.
+    if (canTake && unansweredOn(facilityId, summary.billId).length > 0) { setPaying(true); return }
+    setChecking(true)
     const asked = summary.billId
     const result = await readBill(facilityId, asked)
     setChecking(false)
@@ -140,6 +146,8 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
     if (result.ok) {
       const shown = now.current.bill
       const newest = shown && shown.version > result.data.version ? shown : result.data
+      // Never past a payment whose answer was lost since: the drawer shows it first.
+      if (notShownYet(facilityId, newest)) return
       if (now.current.open) { keep(newest); return }
       read.replace(newest); cleared(newest)
       // What was pressed goes where the step turns to a transfer waiting for its check.

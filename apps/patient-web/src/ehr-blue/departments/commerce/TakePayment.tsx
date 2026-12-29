@@ -18,7 +18,8 @@ import { NotSaved } from './NotSaved'
 import { NotSwitchedOn } from './NotSwitchedOn'
 import { billingOnly } from './served'
 import { Receipt } from './Receipt'
-import { billReadSince, findPayment, forgetUnanswered, holdUnanswered, notKnownYet, unansweredOn, type Attempt } from './unanswered'
+import { billReadSince, findPayment, forgetUnanswered, holdUnanswered, notKnownYet, notShownYet, unansweredOn, type Attempt } from './unanswered'
+import { useBillRead } from './useBillRead'
 import { useCommerceRead } from './useCommerceRead'
 import { printReceipt } from '../../../print/printPaper'
 
@@ -155,7 +156,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   const settings = useCommerceRead<PaymentSettings>(facilityId ? `settings:${facilityId}` : null,
     signal => commerce.paymentSettings(facilityId!, signal))
   // A summary is read in full; a full bill is read again so the amount due is today's.
-  const read = useCommerceRead<Bill>(facilityId ? `bill:${facilityId}:${billId}` : null, signal => commerce.bill(facilityId!, billId, signal))
+  const read = useBillRead(facilityId ? `bill:${facilityId}:${billId}` : null, signal => commerce.bill(facilityId!, billId, signal), 'billId' in given ? null : given)
   const bill: Bill | null = read.data ?? ('billId' in given ? null : given)
   const [stage, setStage] = useState<Stage>(() => facilityId && unansweredOn(facilityId, billId).length > 0 ? { kind: 'unknown' } : { kind: 'form' })
   const [saving, setSaving] = useState(false)
@@ -260,9 +261,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   /** The bill as it now stands, in this drawer and on the page behind it; null when it can't be read. */
   async function readAgain(): Promise<Bill | null> {
     const result = await commerce.bill(facilityId!, billId).catch(() => null)
-    if (!result?.ok) return null
-    read.replace(result.data)
-    return result.data
+    return result?.ok ? read.replace(result.data) : null
   }
   /** Passes a bill on to the page when it is newer than the one the page holds. */
   function tell(now: Bill) {
@@ -271,16 +270,21 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
     onPaid?.(now)
   }
   function close() {
-    if (read.data) tell(read.data)
+    // Not a payment this drawer hasn’t shown: a page must not go on before it has.
+    if (read.data && !notShownYet(facilityId!, read.data)) tell(read.data)
     onClose()
   }
   async function finish(saved: Bill, sent: Attempt, made: Payment | null, found: boolean) {
-    told.current = saved.version
-    onPaid?.(saved)
-    forgetUnanswered(facilityId!, billId)
+    const settle = () => { told.current = saved.version; onPaid?.(saved); forgetUnanswered(facilityId!, billId) }
+    if (!found) settle()
     // HMO cover is owed by the HMO, not paid: it has no receipt (BILL-8). A payment's own receipt otherwise.
     const { method: way, amountKobo } = sent.payment
     const receipt = way === 'hmo' ? null : await commerce.receipt(facilityId!, billId, undefined, made?.id).catch(() => null)
+    if (found) {
+      // Closed before it was shown: kept, so the next look shows whose it is and the change to give.
+      if (!shown.current) return
+      settle()
+    }
     setSaving(false)
     const taker = found && made ? takerOf(receipt?.ok ? receipt.data : null, made) : 'you'
     setStage({ kind: 'receipt', bill: saved, receipt: receipt?.ok ? receipt.data : null, method: way, change: sent.change, found: found ? amountKobo : null, taker, by: realName(made?.receivedBy) || null,

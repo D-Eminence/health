@@ -1,14 +1,16 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { EndOfDay } from '../../../../ehr-blue/departments/commerce/EndOfDay'
 import { PaymentSetup } from '../../../../ehr-blue/departments/commerce/PaymentSetup'
 import { PriceList } from '../../../../ehr-blue/departments/commerce/PriceList'
 import { NewRequest } from '../../../../ehr-blue/departments/laboratory/NewRequest'
+import { Sell } from '../../../../ehr-blue/departments/pharmacy/Sell'
 import { ReceiveStock } from '../../../../ehr-blue/departments/pharmacy/ReceiveStock'
 import { StockPage } from '../../../../ehr-blue/departments/pharmacy/Stock'
 import type { CatalogueItem, Shift } from '../../../../ehr-blue/departments/commerce/api'
+import { useStillUnsure } from '../../../../ehr-blue/departments/commerce/stillUnsure'
 import { DEMO_LABORATORY_ID, DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
-import { ok, refused, settingsOf } from './billingFixtures'
+import { off, ok, refused, settingsOf } from './billingFixtures'
 
 /**
  * A save whose answer was lost, on every page that saves to billing, stock or the lab's counter: it is never called "not
@@ -28,7 +30,9 @@ vi.mock('../../../../staff/env', () => ({ getEnvironment: () => ({ apiBaseUrl: '
 vi.mock('../../../../ehr-blue/frame/pageContext', () => ({ useBluePage: () => ({ rest: '' }) }))
 
 const lost = () => refused('NETWORK_ERROR', 'Couldn’t reach Health ID. Check the connection and try again.', 0)
-const NEVER = /Not saved|Not opened|Not closed|wasn’t saved|wasn’t made|is not closed|nothing was saved/
+/** Refused before the server looked at the key, so it says nothing about the press before it. */
+const tooMany = () => refused('RATE_LIMITED', 'Too many tries. Wait a minute, then try again.', 429)
+const NEVER = /Not saved|Not opened|Not closed|wasn’t saved|wasn’t made|Not added|is not closed|nothing was saved/
 const DRUG: CatalogueItem = { id: 'cat-cipro', kind: 'drug', name: 'Ciprofloxacin', strength: '500 mg', form: 'tablet', prescriptionOnly: false,
   prices: { cashKobo: 20000, hmo: [] }, stockKept: true, active: true, version: 1 }
 const TEST: CatalogueItem = { ...DRUG, id: 'cat-fbc', kind: 'lab_test', name: 'Full blood count', strength: null, form: null, stockKept: false }
@@ -43,7 +47,7 @@ beforeEach(() => {
   commerceApi.catalogueItems = async () => ok({ items: [], nextPage: null })
 })
 
-it.each([
+const SAVES = [
   ['an item on the price list', 'createCatalogueItem', 'We don’t know yet if this was saved', async () => {
     renderDept(<PriceList />)
     await click('Add item')
@@ -95,7 +99,17 @@ it.each([
     const make = await screen.findByRole('button', { name: /^Make request/ })
     return () => fireEvent.click(make)
   }],
-] as const)('%s: not known, and safe to press again', async (_what, call, words, open) => {
+  ['a new sale', 'pharmacyWalkIn', 'We don’t know yet if the sale was made', async () => {
+    as(DEMO_PHARMACY_ID, ['billing.bill.read', 'billing.payment.record', 'pharmacy.stock.read', 'pharmacy.walk-in.create'])
+    commerceApi.catalogueItems = async () => ok({ items: [{ ...DRUG, stockKept: false }], nextPage: null })
+    commerceApi.stock = async () => ok({ items: [], nextPage: null })
+    renderDept(<Sell />)
+    await click(/^Add: Ciprofloxacin/)
+    return () => fireEvent.click(screen.getAllByRole('button', { name: /^Take payment/ })[0]!)
+  }],
+] as const
+
+it.each(SAVES)('%s: not known, and safe to press again', async (_what, call, words, open) => {
   const send = vi.fn(async (..._args: unknown[]) => lost())
   commerceApi[call] = send
   const press = await open()
@@ -107,6 +121,52 @@ it.each([
   press()
   await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
   expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
+})
+
+it.each(SAVES)('%s: still not known when the second press is refused before the server looked at it, until one settles it', async (_what, call, words, open) => {
+  const send = vi.fn().mockImplementationOnce(async () => lost()).mockImplementationOnce(async () => tooMany()).mockImplementationOnce(async () => off())
+    .mockImplementation(async () => refused('VALIDATION_FAILED', 'This wasn’t accepted.', 400))
+  commerceApi[call] = send
+  const press = await open()
+  press()
+  expect(await screen.findByText(words)).toBeTruthy()
+  for (const [presses, reason] of [[2, 'Too many tries'], [3, 'This isn’t set up for your facility. Contact support.']] as const) {
+    press()
+    await waitFor(() => expect(document.body.textContent).toContain(reason))
+    expect(send).toHaveBeenCalledTimes(presses)
+    expect(screen.getByText(words)).toBeTruthy()
+    expect(document.body.textContent).toMatch(/won’t be (done|made|added) twice/)
+    expect(document.body.textContent).not.toMatch(NEVER)
+  }
+  press()
+  await waitFor(() => expect(screen.queryByText(words)).toBeNull())
+  expect(document.body.textContent).toMatch(/wasn’t accepted/)
+  expect(send).toHaveBeenCalledTimes(4)
+  for (const again of send.mock.calls) expect(again).toEqual(send.mock.calls[0])
+})
+
+it('a first press refused before the server looked at it says that nothing was saved', async () => {
+  commerceApi.savePaymentSettings = async () => tooMany()
+  renderDept(<PaymentSetup />)
+  await click('Save setup')
+  expect(await screen.findByText('Not saved')).toBeTruthy()
+})
+
+describe('what settles a request whose answer was lost', () => {
+  const after = (answer: unknown, key = 'key-1') => {
+    const { result } = renderHook(() => useStillUnsure())
+    expect(result.current('key-1', lost())).toBe(true)
+    return result.current(key, answer as never)
+  }
+  it.each([
+    ['VERSION_CONFLICT', 412], ['PRECONDITION_FAILED', 412], ['VALIDATION_FAILED', 400], ['OUT_OF_STOCK', 409], ['SECOND_PERSON_REQUIRED', 403], ['PAYMENT_NOT_FOUND', 404], ['IDEMPOTENCY_KEY_REUSED', 409],
+  ])('the server’s own check of it does: %s', (code, status) => { expect(after(refused(code, 'Refused.', status))).toBe(false) })
+  it('success does', () => { expect(after(ok({}))).toBe(false) })
+  it.each([
+    ['RATE_LIMITED', 429], ['AUTHENTICATION_REQUIRED', 401], ['REQUEST_TIMEOUT', 408], ['ACCESS_DENIED', 403], ['BILLING_NOT_ALLOWED', 403], ['BAD_REQUEST', 400], ['CONFLICT', 409], ['BILLING_UNAVAILABLE', 503],
+  ])('a refusal before that does not: %s', (code, status) => { expect(after(refused(code, 'Refused.', status))).toBe(true) })
+  it('nor does "not switched on"', () => { expect(after(off())).toBe(true) })
+  it('and another request’s refusal is its own', () => { expect(after(tooMany(), 'key-2')).toBe(false) })
 })
 
 it('a refusal still says that nothing was saved', async () => {
@@ -131,6 +191,17 @@ describe('the day, when it can’t be read after a lost answer either', () => {
     renderDept(<EndOfDay />)
     await click('Open day')
     expect(await screen.findByText('We don’t know yet if the day was opened')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(NEVER)
+  })
+
+  it('nor when Open day pressed again is refused before the server looked at it', async () => {
+    now = null
+    commerceApi.openShift = vi.fn().mockImplementationOnce(async () => { now = 'unread'; return lost() }).mockImplementation(async () => tooMany())
+    renderDept(<EndOfDay />)
+    await click('Open day')
+    await screen.findByText('We don’t know yet if the day was opened')
+    await click('Open day')
+    expect((await screen.findByText(/Too many tries/)).closest('[data-intent]')!.textContent).toContain('We don’t know yet if the day was opened')
     expect(document.body.textContent).not.toMatch(NEVER)
   })
 
