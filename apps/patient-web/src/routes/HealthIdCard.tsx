@@ -30,14 +30,14 @@ import { QrCode } from '../mfa/OtpauthQr'
  * medallion says so. The actions sit under the card, not on it, so the card reads as a card. `links` leaves out the link
  * to the page it is on; Profile passes none.
  */
-export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergies, healthUnavailable = false, shareTo, links = ['share', 'profile'], sharePrimary = true, onChanged, className }: {
+export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergies, healthNote = null, shareTo, links = ['share', 'profile'], sharePrimary = true, onChanged, className }: {
   profile: PatientProfile
   verified: boolean | null
   bloodGroup?: string | null
   genotype?: string | null
   allergies?: string | null
-  /** Blood group, genotype and allergies could not be read: the card says so, never reading as if none is recorded (HCS-04). */
-  healthUnavailable?: boolean
+  /** While blood group, genotype and allergies aren't known: what the card says in their place, never reading as if none is recorded (HCS-04). */
+  healthNote?: string | null
   shareTo: string
   links?: ReadonlyArray<'share' | 'profile'>
   /** Share is the screen's one primary action, unless something else on it is (a request waiting on Home). */
@@ -125,7 +125,7 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
   const [back, setBack] = useState(false)
 
   return <div className={cx('flex flex-col gap-3', className)}>
-    {back ? <CardBack name={profile.fullName} hid={profile.hid} /> : <CardFace name={profile.fullName} hid={<HealthIdCode code={profile.hid} adviceIn={adviceHost} />} verified={verified} facts={facts} allergies={allergyList} factsUnavailable={healthUnavailable}
+    {back ? <CardBack name={profile.fullName} hid={profile.hid} /> : <CardFace name={profile.fullName} hid={<HealthIdCode code={profile.hid} adviceIn={adviceHost} />} verified={verified} facts={facts} allergies={allergyList} factsNote={healthNote}
       onAllergies={() => setAllergiesOpen(true)} medallion={editable ? <label className="group/photo absolute inset-0 cursor-pointer rounded-full">
         <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-full bg-[#071a3d] ring-[.5cqw] ring-white/25 group-focus-within/photo:ring-white">{face}</span>
         {/* Seen as a control: a pill that says what it does; the whole medallion (well over 44px) is its target. */}
@@ -184,14 +184,14 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
  * follows it (through CSS variables, never React state). `medallion` replaces the portrait with a control (the photo
  * picker); `onAllergies` makes the allergies a button.
  */
-export function CardFace({ name, hid, verified, facts, allergies, factsUnavailable = false, onAllergies, medallion, face, label = 'Patient card', still = false }: {
+export function CardFace({ name, hid, verified, facts, allergies, factsNote = null, onAllergies, medallion, face, label = 'Patient card', still = false }: {
   name: string
   hid: ReactNode
   verified: boolean | null
   facts: ReadonlyArray<readonly [string, string]>
   allergies: readonly string[]
-  /** Blood group, genotype and allergies could not be read: printed as such in their place, not left blank (HCS-04). */
-  factsUnavailable?: boolean
+  /** Printed in the place of blood group, genotype and allergies while they aren't known: that is never left blank (HCS-04). */
+  factsNote?: string | null
   onAllergies?: () => void
   medallion?: ReactNode
   face: ReactNode
@@ -252,8 +252,8 @@ export function CardFace({ name, hid, verified, facts, allergies, factsUnavailab
         {medallion ?? <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-full bg-[#071a3d] ring-[.5cqw] ring-white/25">{face}</span>}
       </div>
 
-      {/* What an emergency team needs first, printed under the chip; when it could not be read, the card says so. */}
-      {factsUnavailable ? <p className="absolute top-[31cqw] left-[7.5cqw] m-0 w-[59cqw] text-[3.4cqw] leading-tight font-medium tracking-[.02em] text-white/90">Health details unavailable</p>
+      {/* What an emergency team needs first, printed under the chip; while it isn't known, the card says so. */}
+      {factsNote ? <p className="absolute top-[31cqw] left-[7.5cqw] m-0 w-[59cqw] text-[3.4cqw] leading-tight font-medium tracking-[.02em] text-white/90">{factsNote}</p>
         : (facts.length > 0 || firstAllergy) && <dl className="absolute top-[30.5cqw] left-[7.5cqw] m-0 flex w-[59cqw] gap-[3.5cqw]">
         {facts.map(([factLabel, value]) => <div key={factLabel} className="min-w-0 shrink-0">
           <dt className="text-[3cqw] leading-none font-medium tracking-[.06em] text-white/80 uppercase">{factLabel}</dt>

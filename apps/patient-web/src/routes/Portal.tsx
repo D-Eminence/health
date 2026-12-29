@@ -45,7 +45,7 @@ import { NotificationBell, UnreadNotificationsProvider, useOnNotificationChange,
 import { ProfileChangeProvider, useOnProfileChange } from '../profileChange'
 import { useFocusSectionFromHash, useOpenSections } from './sectionFocus'
 import { OpenSectionsContext, ProfileSection } from './ProfileSection'
-import { completionOf, useProfileSources } from './profileSources'
+import { cardHealth, completionOf, oldDetailsAwaited, useOldDetails, useProfileSources } from './profileSources'
 import { ProfileCompletionCard, ProfileCompletionPending } from './ProfileCompletion'
 import { completionServed } from './profileCompletion'
 import { ContactDetails } from './ProfileContact'
@@ -192,9 +192,6 @@ const HEALTH_LABELS: Readonly<Record<ImportedHealthField, string>> = {
   chronic_conditions: 'Long-term conditions', medical_notes: 'Medical notes',
 }
 
-/** hid-system main sends no hid-1.0 health details with the records, so the profile reads none there. */
-const noRecords = async (): Promise<PatientRecords | null> => null
-
 /** A migrated patient's hid-1.0 health details, as they were: read-only, and only the ones they filled in. */
 function ImportedHealthCard({ profile }: { profile: ImportedHealthProfile }) {
   return <ProfileSection id="hid1-health-details" title="From your old Health ID account" state="Read only">
@@ -227,12 +224,16 @@ const PROFILE_SECTION_PARTS: Readonly<Record<string, string>> = {
  * and one to a part of one (PROFILE_SECTION_PARTS) opens its section.
  */
 export function ProfilePage() {
-  const { api } = useSession()
   useDocumentTitle('Your profile · Health ID')
   const { profile, details, health, contacts } = useProfileSources()
   // Novu sends a migrated patient's hid-1.0 health details with the records (importedHealthProfile), null for anyone else.
-  const records = usePatientResource<PatientRecords | null>(usesNovuBackend() ? api.records : noRecords)
-  const imported = records.error ? null : records.data?.importedHealthProfile ?? null
+  const records = useOldDetails()
+  // They don't change: once read they stay, also when a later read fails.
+  const imported = records.data?.importedHealthProfile ?? null
+  // The form starts from the hid-1.0 details until the first save, and that save then counts as all the patient has to say:
+  // so until they are read it is not offered, and says so when they can't be.
+  const awaited = oldDetailsAwaited(health, records)
+  const healthForm = awaited ? { ...health, data: null, loading: awaited.loading, error: awaited.error, reload: awaited.reload } : health
   const heading = useRef<HTMLHeadingElement>(null)
   const sections = useOpenSections(PROFILE_SECTION_PARTS)
   useFocusSectionFromHash(heading)
@@ -259,8 +260,7 @@ export function ProfilePage() {
       {/* The card first, as on Home: on a phone it is the top of the page; on a computer it stays in view beside the sections. */}
       <div className="mx-auto flex w-full max-w-[460px] min-w-0 flex-col gap-6 @3xl:sticky @3xl:top-24 @3xl:max-w-none">
         <HealthIdCard profile={shown} onChanged={profile.reload} verified={typeof shown.ninVerified === 'boolean' ? ninVerifiedOf(shown) : null}
-          bloodGroup={health.error ? null : health.data?.bloodGroup} genotype={health.error ? null : health.data?.genotype}
-          allergies={health.error ? null : health.data?.allergies} shareTo="/access" links={[]} />
+          {...cardHealth(health, records).printed} shareTo="/access" links={[]} />
         {/* Its place is held while the reads it counts are out, so the sections under it on a phone do not jump. */}
         {completion ? <ProfileCompletionCard completion={completion} /> : completionServed(shown) && <ProfileCompletionPending />}
       </div>
@@ -283,7 +283,7 @@ export function ProfilePage() {
               backends: main's patient-safety routes, and hid-system #109's on Novu. They read availability first, and
               show nothing where the routes are not served (Novu's 404), or while delivery is off for a patient without
               contacts. */}
-          <HealthInformationCard resource={health} fromHid1={imported} contacts={alone => <EmergencyContactsCard alone={alone} />} />
+          <HealthInformationCard resource={healthForm} fromHid1={imported} contacts={alone => <EmergencyContactsCard alone={alone} />} />
           {imported && <ImportedHealthCard profile={imported} />}
           {/* Once verified, the card's badge says so; the section is only for doing it. */}
           {(ninOffered || !ninVerifiedOf(shown)) && <NinVerificationCard profile={shown} onVerified={profile.reload} />}
