@@ -229,8 +229,9 @@ function filler(size) {
 /**
  * Whether the phone has this much room, asked with one real write: no browser says beforehand how much a phone has
  * (navigator.storage.estimate is how much a site may use). One write that is refused takes nothing, on any browser; every one
- * that is accepted, and every one taken away, makes some browsers write more beside it. So a phone with next to no room is
- * asked once, and nothing is written there after that. Where what was written can't be taken away again, there is none.
+ * that is accepted, and every one taken away, makes some browsers write more beside it. So it is asked as seldom as can be:
+ * once in an opening for a release, and for the files of the page that brought this worker where they are fetched
+ * (fillBrowser). Where what was written can't be taken away again, there is none.
  */
 async function room(cache, size) {
   const there = await keepWhole(cache, ROOM_PATH, filler(size)).then(() => true, () => false)
@@ -638,7 +639,8 @@ async function sendsNow() {
  * there is no room. A copy that is there costs no network. It isn't done at all where the browser says that it has every one;
  * the last is asked for first, as it is fetched after all others (src/outreachShell.ts askToFill). That a browser asks the
  * network whatever it is told shows with /sw.js, which none has (asked each time, and at the end, as signal may have come back
- * in between). Else only where there is room for them, asked once: they take less than a release is given (RELEASE_ROOM). What
+ * in between). Else only where there is room for them: where there isn't, `tell` says so and the page doesn't ask again. Where
+ * a release was being kept and that broke off, what is still missing is fetched too, once that is over (`hearing`). What
  * waits here goes first: nothing is fetched while a page is sending what is kept here, and anything a page sends, or reads to
  * send it, stops it (`stop`), as does a page opened, which asks for the same files. What starts the app comes after the others:
  * until all is there, that release opens as it would have without this.
@@ -648,7 +650,7 @@ async function fillBrowser(files, { signal }, foundRoom, tell) {
   const there = await Promise.all([...files.keys()].map(async path => earlier.files.has(path) || await noted(cache, path)))
   const paths = [...files.keys()].filter((_, at) => !there[at])
   if (!paths.length) return tell({ done: true })
-  if (making || await sendsNow()) return undefined
+  if (await sendsNow()) return undefined
   const honest = async () => !await answersAlone('/sw.js', signal, 'HEAD')
   let has = true
   for (const path of [...paths].reverse()) has = has && await honest() && await answersAlone(path, signal)

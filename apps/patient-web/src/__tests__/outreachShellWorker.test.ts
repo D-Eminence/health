@@ -1690,13 +1690,6 @@ describe('what a page loaded before this worker took over, while something waits
     expect([at.site.sent, at.cache.asked.includes(ROOM), at.run.told.at(-1)]).toEqual([[CHUNK], false, DONE])
   })
 
-  it('while a release is being kept, nothing is fetched beside it', async () => {
-    const at = await phone()
-    runInContext('making = "another"', at.run.context as never)
-    await at.asks()
-    nothingDone(at)
-  })
-
   it('a worker still on its way does nothing', async () => {
     const at = await phone({ over: false })
     at.run.self.registration.waiting = {}
@@ -1790,6 +1783,17 @@ describe('what a page loaded before this worker took over, while something waits
       at.site.hold = null
       await at.pass(60)
       expect(LOADED.map(path => at.site.sent.filter(sent => sent === path).length)).toEqual(LOADED.map(() => 1))
+    })
+
+    it.each([['', false], [', and the browser has stopped the worker meanwhile', true]])('nothing waits, there is room, and the signal goes for a minute as the release is being kept%s: the next opening on weak signal is whole', async (_, stopped) => {
+      const at = await both()
+      at.site.files = false
+      at.quiet(true)
+      await at.pass(60)
+      if (stopped) at.restarted()
+      at.site.files = true
+      await at.pass(60)
+      expect(await at.missing()).toEqual([])
     })
 
     it.each([['3 MB', 3, true], ['5 MB, and the files don\'t come', 5, false]])('nothing waits, %s free, and the browser stops the worker every half minute: room for a release is asked for once', async (_free, left, files) => {
