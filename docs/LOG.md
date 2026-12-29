@@ -3584,3 +3584,13 @@ For Payments, End of day, Payment setup, the pharmacy's Sell, Sales, Stock and p
 - **Boxes** use the server's limits, and the box it names is marked. A paper prescription can't be dated in the future.
 - **Left for later:** billing of a dispensed prescription, and the rules for a person who works alone; both need the backend.
 - **Tests:** the commerce and pharmacy folders and `frame/BillingOnEverySite.test.tsx`. Made-up people only.
+
+## 2026-12-29: the patient page shows the chart summary
+
+Branch `feature/chart-summary-allowed`. No backend change.
+
+- The patient page's one-call chart summary (problems, current medicines, latest vitals, open lab requests, recent lab results, visits)
+  never showed: `ehr.chartSummary` was not among the calls the staff site may make (`packages/contracts/src/boundaries.ts`), so the
+  client refused it before it was sent and the page fell back to "Visits here". It is allowed now.
+- **Test:** `routesAllowed.test.ts` looks up every address that `staff/api.ts` and `api.ts` name, as the client does. The page's own tests
+  replace the client, so they could not see this.
