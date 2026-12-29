@@ -158,8 +158,15 @@ export interface RegistrationCase {
   status: 'pending_new_identity_approval' | 'review_required' | 'resolved_existing_identity' |
     'linked_existing' | 'approved_new_identity' | 'rejected' | 'cancelled'
   version: number
-  candidateCount: number
-  candidates?: Array<{ patientId: string; fullName: string; dateOfBirth: string | null }>
+  /** Left out for whoever isn't shown the possible matches (`candidatesShown`): never read as none. */
+  candidateCount?: number
+  /** `active` (hid-system #472) is false for one whose record is no longer active: they can't be linked. */
+  candidates?: Array<{ patientId: string; fullName: string; dateOfBirth: string | null; active?: boolean }>
+  /**
+   * hid-system #472, while the case is under review: whether `candidates` holds the possible matches, or they aren't shown to
+   * the caller. Read before `candidateCount`. An Identity that doesn't say so can't close a registration either.
+   */
+  candidatesShown?: boolean
   patient?: { patientId: string; hid: string }
   /** hid-system ID-0: shown as "NIN Verified" or "NIN Not Verified". */
   ninStatus?: 'verified' | 'not_verified'
@@ -170,6 +177,8 @@ export interface RegistrationCase {
    * started it, and the person's name and date of birth as registered (YYYY-MM-DD).
    */
   createdByMe?: boolean
+  /** The name of the member who started it, as in the list. */
+  createdByName?: string | null
   fullName?: string
   dateOfBirth?: string | null
 }
@@ -2889,6 +2898,11 @@ export const staffApi = {
   linkExistingRegistration: (facilityId: string, registrationCase: RegistrationCase, patientId: string, reason: string, idempotencyKey: string) =>
     client.post<RegistrationCase>(`/api/v1/identity/registration-cases/${encodeURIComponent(registrationCase.caseId)}/link-existing`,
       { patientId, expectedVersion: registrationCase.version, reason, purpose: 'healthcare-operations' },
+      { headers: { ...facilityHeaders(facilityId, 'healthcare-operations'), ...keyHeaders(idempotencyKey) } }),
+  // hid-system #472: an undecided registration with a NIN, ended by an approver without a Health ID. Its NIN can be registered again.
+  closeRegistration: (facilityId: string, registrationCase: RegistrationCase, reason: string, idempotencyKey: string) =>
+    client.post<RegistrationCase>(`/api/v1/identity/registration-cases/${encodeURIComponent(registrationCase.caseId)}/close`,
+      { expectedVersion: registrationCase.version, reason, purpose: 'healthcare-operations' },
       { headers: { ...facilityHeaders(facilityId, 'healthcare-operations'), ...keyHeaders(idempotencyKey) } }),
   enrollRegistration: (facilityId: string, registrationCase: RegistrationCase, email: string, reason: string, idempotencyKey: string) =>
     client.post<RegistrationEnrollment>(`/api/v1/identity/registration-cases/${encodeURIComponent(registrationCase.caseId)}/enroll`,

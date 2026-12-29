@@ -796,7 +796,7 @@ describe('the case record', () => {
     ['linked_existing', 'Linked'],
     ['approved_new_identity', 'New Health ID'],
     ['rejected', 'Rejected'],
-    ['cancelled', 'Cancelled'],
+    ['cancelled', 'Closed'],
   ])('says %s as "%s"', async (state, words) => {
     api.registrationCase.mockResolvedValue({ caseId: CASE, status: state, version: 1, candidateCount: 0 })
     await findCase()
@@ -843,7 +843,7 @@ describe('the case record', () => {
 
   it.each([
     ['rejected', 'Rejected'],
-    ['cancelled', 'Cancelled'],
+    ['cancelled', 'Closed'],
   ])('offers no decision or enrollment on a %s case', async (state) => {
     api.registrationCase.mockResolvedValue({ caseId: CASE, status: state, version: 2, candidateCount: 0 })
     await findCase()
