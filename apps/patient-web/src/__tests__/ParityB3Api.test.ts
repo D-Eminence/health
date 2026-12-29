@@ -155,8 +155,13 @@ describe('what is typed and shown', () => {
   it('takes hid-1.0\'s free-text blood groups and genotypes as a choice only when they are one', () => {
     expect(['O+', 'o positive', 'AB -ve', 'B neg', 'A Rh+'].map(bloodGroupOf)).toEqual(['O+', 'O+', 'AB-', 'B-', 'A+'])
     expect(['O Rhesus negative', 'a rhesus positive', 'AB RhD neg', 'B Rh -ve', 'O RH(D) POSITIVE', 'A Rh D +'].map(bloodGroupOf)).toEqual(['O-', 'A+', 'AB-', 'B-', 'O+', 'A+'])
+    expect(['O-positive', 'AB-NEGATIVE', 'A Rh-positive', 'B rhesus-negative', 'Group O+', 'Blood group: AB neg', 'Blood type A-', 'type B positive'].map(bloodGroupOf)).toEqual(['O+', 'AB-', 'A+', 'B-', 'O+', 'AB-', 'A-', 'B+'])
+    // Two signs, or none: not guessed.
+    expect(['O- positive', 'O-+', 'O+ negative', 'O -/+', 'O--', 'Group O', 'Group', 'Blood -', 'O negative?'].map(bloodGroupOf)).toEqual(Array(9).fill(null))
     expect([undefined, 'Unknown', 'O', 'O Rhesus', 'Rh negative', 'Not O negative'].map(bloodGroupOf)).toEqual([null, null, null, null, null, null])
     expect(['as', 'A S', 'S/C', 'cc', 'AO'].map(genotypeOf)).toEqual(['AS', 'AS', 'SC', 'CC', null])
+    expect(['HbSS', 'Hb AS', 'haemoglobin s/c', 'Hemoglobin AA', 'Genotype: AS', 'Geno SS', 'Hb genotype AC'].map(genotypeOf)).toEqual(['SS', 'AS', 'SC', 'AA', 'AS', 'SS', 'AC'])
+    expect(['Hb', 'HbS', 'Genotype', 'Haemoglobin SS disease', 'Not SS', 'AS, SS', 'AS trait'].map(genotypeOf)).toEqual(Array(7).fill(null))
   })
 
   it('masks an email and a phone number, keeping a known country code', () => {

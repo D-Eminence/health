@@ -18,6 +18,9 @@ import { useActionFocus } from './actionFocus'
 import { initialsOf, useObjectUrl, usePatientPhoto } from './ProfilePhoto'
 import { QrCode } from '../mfa/OtpauthQr'
 
+/** As long as a blood group or genotype of the form's choices is ("AB+"): a longer one is an old answer in the patient's own words. */
+const SHORT = 3
+
 const OLD_ALLERGIES = 'From your old Health ID account. Check it and save it in your profile, so that clinicians you share your records with see it.'
 
 /**
@@ -259,12 +262,12 @@ export function CardFace({ name, hid, verified, facts, allergies, factsNote = nu
 
       {/* What an emergency team needs first, printed under the chip; while it isn't known, the card says so. */}
       {factsNote ? <p className="absolute top-[31cqw] left-[7.5cqw] m-0 w-[59cqw] text-[3.4cqw] leading-tight font-medium tracking-[.02em] text-white/90">{factsNote}</p>
-        : (facts.length > 0 || firstAllergy) && <dl className="absolute top-[30.5cqw] left-[7.5cqw] m-0 flex w-[59cqw] gap-[3.5cqw]">
+        : (facts.length > 0 || firstAllergy) && <dl className={cx('absolute top-[30.5cqw] left-[7.5cqw] m-0 flex w-[59cqw]', facts.some(([, value]) => value.length > SHORT) ? 'gap-[2.5cqw]' : 'gap-[3.5cqw]')}>
         {/* Never wider than this: an old answer in the patient's own words leaves the allergies their place. */}
-        {facts.map(([factLabel, value]) => <div key={factLabel} className="max-w-[18cqw] min-w-0 shrink-0">
+        {facts.map(([factLabel, value]) => <div key={factLabel} className={cx('min-w-0 shrink-0', factLabel === 'Blood' ? 'max-w-[15cqw]' : 'max-w-[18cqw]')}>
           <dt className="text-[3cqw] leading-none font-medium tracking-[.06em] text-white/80 uppercase">{factLabel}</dt>
-          {/* One of the choices is short; an old answer in the patient's own words is smaller, over two lines, so that its end isn't cut off. */}
-          <dd title={value} className={cx('m-0 mt-[1.4cqw] font-semibold tracking-[.02em] text-white', value.length > 8 ? 'line-clamp-2 text-[2.7cqw] leading-[1.2] break-words' : 'truncate text-[3.6cqw] leading-none')}>{value}</dd></div>)}
+          {/* An old answer in the patient's own words is smaller, over two lines, so that its end isn't cut off. */}
+          <dd title={value} className={cx('m-0 mt-[1.4cqw] font-semibold tracking-[.02em] text-white', value.length > SHORT ? 'line-clamp-2 text-[2.6cqw] leading-[1.2] break-words' : 'truncate text-[3.6cqw] leading-none')}>{value}</dd></div>)}
         {firstAllergy && <div className="min-w-0 flex-1">
           <dt className="text-[3cqw] leading-none font-medium tracking-[.06em] text-white/80 uppercase">{allergies.length > 1 ? 'Allergies' : 'Allergy'}</dt>
           <dd className="m-0 mt-[.8cqw]">{onAllergies

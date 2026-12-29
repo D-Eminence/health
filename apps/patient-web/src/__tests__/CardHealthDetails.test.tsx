@@ -180,13 +180,13 @@ describe('an old blood group and genotype', () => {
     await waitFor(() => expect(facts()).toEqual([['Blood', 'O+'], ['Genotype', 'AS'], ['Allergy', 'Penicillin']]))
     view.unmount()
     // Not one of the choices: as it was written, and never wider than its part of the card.
-    await PAGES.Profile({ health: never, old: old('O, Rhesus not known', 'Haemoglobin SS') })
-    await waitFor(() => expect(facts()).toEqual([['Blood', 'O, Rhesus not known'], ['Genotype', 'Haemoglobin SS'], ['Allergy', 'Penicillin']]))
-    for (const fact of ['O, Rhesus not known', 'Haemoglobin SS']) {
+    await PAGES.Profile({ health: never, old: old('O, Rhesus not known', 'Sickle cell trait') })
+    await waitFor(() => expect(facts()).toEqual([['Blood', 'O, Rhesus not known'], ['Genotype', 'Sickle cell trait'], ['Allergy', 'Penicillin']]))
+    for (const fact of ['O, Rhesus not known', 'Sickle cell trait']) {
       const shown = within(card()).getByText(fact)
       expect(shown.getAttribute('title')).toBe(fact)
       expect(shown.parentElement!.className).toMatch(/max-w-/)
-      // Over two lines, smaller: what it ends with (SS) isn't cut off, as on a phone nothing gives the rest.
+      // Over two lines, smaller: what it ends with isn't cut off, as on a phone nothing gives the rest.
       expect(shown.className).toMatch(/line-clamp-2/)
       expect(shown.className).not.toMatch(/truncate/)
     }
