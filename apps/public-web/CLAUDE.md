@@ -16,7 +16,8 @@ looks (colours, type, spacing, borders, radii, imagery) but must not change how 
 - First visit (owner, 2026-12-27): on a first visit to the home address a chooser fixed to the window asks who the visitor
   is, patients in the top half, providers in the bottom half, nothing to scroll. The picked half's illustration and words
   glide up and shrink into their place in the audience bar while the rest fades (`AudienceChooser.tsx`). It shows when a visit
-  starts at the home address from outside the site, never while moving around the site; nothing is stored in the browser.
+  starts at the main website's home address from outside the site, never while moving around the site (any Health ID
+  address counts as the site), and never on a product's own site or the patient app (owner, 2026-12-29); nothing is stored in the browser.
 - Phone: the menu opens full screen and each group expands and collapses on tap.
 - On phones the Search button in the bar opens the search palette; on wider screens the bar shows no Search button (owner, 2026-12-19) and ⌘ K / Ctrl K from anywhere on the page opens it. While search is
   open, Escape closes only the search.
