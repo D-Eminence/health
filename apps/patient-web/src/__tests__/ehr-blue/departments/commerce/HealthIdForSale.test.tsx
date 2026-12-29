@@ -95,7 +95,7 @@ beforeEach(() => {
   Object.assign(customer, { name: 'Bola Example', born: '1990-01-02' })
   for (const key of Object.keys(commerceApi)) delete commerceApi[key]
   commerceApi.attachPatient = attachPatient
-  attachPatient.mockResolvedValue(ok({ ...bolas, patient: { patientId: PATIENT, displayName: 'Ada Example', healthIdLast4: 'EMAA' }, version: 2 }))
+  attachPatient.mockResolvedValue(ok({ ...bolas, patient: { patientId: PATIENT, displayName: 'Ada Example', healthIdLast4: 'EMAA' }, version: bolas.version + 1 }))
   session.rest = ''
   session.facility = fakeFacility(['identity.registration.write', 'identity.registration.approve', 'billing.bill.read', 'billing.bill.create',
     'billing.catalogue.read', 'pharmacy.walk-in.create', 'pharmacy.dispensing.create', 'lab.walk-in.create'])
@@ -2072,7 +2072,7 @@ describe.each(NEXT)('%s: “%s” asks first', ([, work, bill, , open], next, fi
   it('goes on at once from the very moment it is said to be on their Health ID', async () => {
     identity('live', ['Ada'])
     let add: () => void = () => {}
-    attachPatient.mockReturnValueOnce(new Promise(resolve => { add = () => resolve(ok({ ...bolas, patient: { patientId: PATIENT, displayName: 'Ada Example', healthIdLast4: 'EMAA' }, version: 2 })) }))
+    attachPatient.mockReturnValueOnce(new Promise(resolve => { add = () => resolve(ok({ ...bolas, patient: { patientId: PATIENT, displayName: 'Ada Example', healthIdLast4: 'EMAA' }, version: bolas.version + 1 })) }))
     await open()
     await start('Ada'); await decide('This is them: Ada Y Example')
     await waitFor(() => expect(attachPatient).toHaveBeenCalled())

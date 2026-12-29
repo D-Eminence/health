@@ -19,6 +19,7 @@ import { NotSwitchedOn } from './NotSwitchedOn'
 import { billingOnly } from './served'
 import { Receipt } from './Receipt'
 import { billReadSince, findPayment, forgetUnanswered, holdUnanswered, notKnownYet, unansweredOn, type Attempt } from './unanswered'
+import { useBillRead } from './useBillRead'
 import { useCommerceRead } from './useCommerceRead'
 import { printReceipt } from '../../../print/printPaper'
 
@@ -155,7 +156,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   const settings = useCommerceRead<PaymentSettings>(facilityId ? `settings:${facilityId}` : null,
     signal => commerce.paymentSettings(facilityId!, signal))
   // A summary is read in full; a full bill is read again so the amount due is today's.
-  const read = useCommerceRead<Bill>(facilityId ? `bill:${facilityId}:${billId}` : null, signal => commerce.bill(facilityId!, billId, signal))
+  const read = useBillRead(facilityId ? `bill:${facilityId}:${billId}` : null, signal => commerce.bill(facilityId!, billId, signal), 'billId' in given ? null : given)
   const bill: Bill | null = read.data ?? ('billId' in given ? null : given)
   const [stage, setStage] = useState<Stage>(() => facilityId && unansweredOn(facilityId, billId).length > 0 ? { kind: 'unknown' } : { kind: 'form' })
   const [saving, setSaving] = useState(false)
@@ -260,9 +261,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   /** The bill as it now stands, in this drawer and on the page behind it; null when it can't be read. */
   async function readAgain(): Promise<Bill | null> {
     const result = await commerce.bill(facilityId!, billId).catch(() => null)
-    if (!result?.ok) return null
-    read.replace(result.data)
-    return result.data
+    return result?.ok ? read.replace(result.data) : null
   }
   /** Passes a bill on to the page when it is newer than the one the page holds. */
   function tell(now: Bill) {
@@ -271,7 +270,8 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
     onPaid?.(now)
   }
   function close() {
-    if (read.data) tell(read.data)
+    // Not while a payment isn’t known: a page must not go on before this drawer has shown it.
+    if (read.data && stage.kind !== 'unknown') tell(read.data)
     onClose()
   }
   async function finish(saved: Bill, sent: Attempt, made: Payment | null, found: boolean) {

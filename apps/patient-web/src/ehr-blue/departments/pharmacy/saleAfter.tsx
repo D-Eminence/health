@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { UserPlus } from 'lucide-react'
 import { Button } from '../../../kasuwa/ui'
 import { useToast } from '../../../kasuwa/toast'
-import { billName, commerce, healthIdEnding, isLostAnswer, type Bill, type BillPatient, type CommerceResult } from '../commerce/api'
+import { billName, commerce, healthIdEnding, type Bill, type BillPatient, type CommerceResult } from '../commerce/api'
+import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useDeptAccess } from '../parts/access'
 import { useAnswers } from '../parts/answers'
 import { MadeHealthIdPanel, NewHealthIdForm, notOnItYet, Refusal, useFocusAsAnswered, type Unfinished } from './newHealthId'
@@ -71,6 +72,7 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
   const [attach, setAttach] = useState<Attach>({ kind: 'idle' })
   // One key per Health ID put on this sale: a retry after a lost answer sends the same request.
   const key = useRef('')
+  const stillUnsure = useStillUnsure()
   const toast = useToast()
   const focus = useFocusAsAnswered()
   const answerOf = useAnswers()
@@ -79,6 +81,7 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
     if (attach.kind === 'busy') return
     setAttach({ kind: 'busy' })
     const result = await answerOf(commerce.attachPatient(facilityId, bill.id, hid, key.current))
+    const unsure = stillUnsure(key.current, result)
     if (result.ok) {
       setAttach({ kind: 'done' })
       onAttached(result.data)
@@ -88,7 +91,7 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
     const taken = await answerOf(onOneAlready(facilityId, bill.id, result))
     if (taken) { setAttach({ kind: 'taken', patient: taken.patient }); onAttached(taken); return }
     // The Health ID stands either way; the sale keeps its receipt.
-    setAttach(result.notAvailable ? { kind: 'kept' } : { kind: 'error', message: result.error, lost: isLostAnswer(result) })
+    setAttach(result.notAvailable && !unsure ? { kind: 'kept' } : { kind: 'error', message: reasonOf(result), lost: unsure })
   }
 
   // Their Health ID is made: until this sale is on it, or can't be, another sale in its place asks first. Told before the screen shows it, so a press finds it.

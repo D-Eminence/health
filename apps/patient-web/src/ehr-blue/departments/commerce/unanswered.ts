@@ -80,9 +80,10 @@ export async function readBill(facilityId: string, billId: string, signal?: Abor
   const asked = losses
   const result = await (signal ? commerce.bill(facilityId, billId, signal) : commerce.bill(facilityId, billId))
   const entry = current(facilityId, billId)
-  if (!result.ok || !entry) return result
+  // One lost after this reading was asked for stays: only the payment drawer, or a later reading, may settle it.
+  if (!result.ok || !entry || entry.loss > asked) return result
   if (entry.attempts.some(sent => findPayment(result.data, sent) ?? findPayment(result.data, sent, true))) forgetUnanswered(facilityId, billId)
-  else if (entry.loss <= asked) billReadSince(facilityId, result.data)
+  else billReadSince(facilityId, result.data)
   return result
 }
 

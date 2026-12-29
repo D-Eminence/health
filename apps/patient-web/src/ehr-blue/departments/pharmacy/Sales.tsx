@@ -7,7 +7,7 @@ import { Alert, Badge, Button, Field, FilterTabs, Input, PageHeader, Select, Tex
 import { useToast } from '../../../kasuwa/toast'
 import { useBluePage } from '../../frame/pageContext'
 import {
-  commerce, dayTills, isLostAnswer, METHOD_LABEL, billName, healthIdEnding, voidTakesTill,
+  commerce, dayTills, METHOD_LABEL, billName, healthIdEnding, voidTakesTill,
   type Bill, type ListPage, type Payment, type PaymentSettings, type ReceiptData, type Till,
 } from '../commerce/api'
 import { useAttemptKey } from '../commerce/attemptKey'
@@ -15,10 +15,12 @@ import { billCleared, keptPaymentId, onlyWaiting, paymentsHref, refundedSale, wa
 import { NotKnownNote, RefundedNote, WaitingNote } from '../commerce/ConfirmNote'
 import { namesField } from '../commerce/limits'
 import { naira } from '../commerce/money'
-import { BILLING_OFF, NOT_SWITCHED_ON, NotSwitchedOn } from '../commerce/NotSwitchedOn'
+import { BILLING_OFF, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { Receipt } from '../commerce/Receipt'
+import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { TakePayment } from '../commerce/TakePayment'
 import { readBill, useNotKnownYet } from '../commerce/unanswered'
+import { useBillRead } from '../commerce/useBillRead'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
@@ -162,7 +164,7 @@ function SaleCard({ bill, today }: { readonly bill: Bill; readonly today: boolea
 function SaleRecord({ billId }: { readonly billId: string }) {
   const { facilityId, facility, permissions } = useDeptAccess()
   const back = { to: LIST, label: 'Back to sales' }
-  const read = useCommerceRead<Bill>(facilityId ? `bill:${facilityId}:${billId}` : null, signal => readBill(facilityId!, billId, signal))
+  const read = useBillRead(facilityId ? `bill:${facilityId}:${billId}` : null, signal => readBill(facilityId!, billId, signal))
   const bill = read.data
   const receipt = useCommerceRead<ReceiptData>(facilityId && bill?.receiptNumber ? `receipt:${facilityId}:${billId}:${bill.version}` : null,
     signal => commerce.receipt(facilityId!, billId, signal, keptPaymentId(bill!)))
@@ -171,7 +173,10 @@ function SaleRecord({ billId }: { readonly billId: string }) {
   const notKnown = useNotKnownYet(facilityId, billId)
   /** The payment being refunded. The sheet goes when that payment is refunded, and never turns to another one by itself. */
   const [refunding, setRefunding] = useState<string | null>(null)
-  const [handing, setHanding] = useState<{ busy: boolean; error: string; key: string; lost?: boolean }>({ busy: false, error: '', key: '' })
+  /** The hand over: `lost` is the version of the sale it was sent on while nobody knows if it was recorded. */
+  const [handing, setHanding] = useState<{ busy: boolean; error: string; lost: number | null }>({ busy: false, error: '', lost: null })
+  const keyFor = useAttemptKey()
+  const stillUnsure = useStillUnsure()
   const toast = useToast()
   const focus = useFocusById()
   const { sheet, onUnfinished } = useAskBeforeNext()
@@ -197,29 +202,31 @@ function SaleRecord({ billId }: { readonly billId: string }) {
   // A counter sale paid but not yet handed over: finish it here. A counter sale is always paid first (BILL-1 §8), and a
   // transfer nobody has confirmed is not paid: the items stay until it is.
   const toHandOver = bill.counter !== false && bill.source === 'pharmacy' && !bill.handedOverAt && billCleared(bill) && permissions.includes('pharmacy.dispensing.create')
+  // Not known only while the sale is as it was sent: read again changed and not handed over, that one was not recorded.
+  const handLost = handing.lost !== null && handing.lost === bill.version
+  const handError = handing.lost === null || handLost ? handing.error : ''
   async function handOver() {
     if (!bill || !facilityId || handing.busy) return
-    const key = handing.key || crypto.randomUUID()
-    setHanding({ busy: true, error: '', key })
+    const key = keyFor(String(bill.version))
+    setHanding(handLost ? { ...handing, busy: true } : { busy: true, error: '', lost: null })
     const result = await commerce.handOverSale(facilityId, bill.id, key, bill.version)
-    if (result.ok) { read.replace(result.data.bill); setHanding({ busy: false, error: '', key: '' }); toast.success({ title: 'Handed over', message: `Bill ${bill.number}` }); return }
-    // Refused because the sale is not as it was read (nothing was recorded): read it again, and press again anew.
-    if (!result.notAvailable && SALE_MOVED.has(result.code ?? '')) {
-      read.reload(); setHanding({ busy: false, error: result.code?.startsWith('PAYMENT') ? result.error : SALE_CHANGED, key: '' }); return
-    }
-    if (!result.notAvailable && isLostAnswer(result)) {
+    if (result.ok) { read.replace(result.data.bill); setHanding({ busy: false, error: '', lost: null }); toast.success({ title: 'Handed over', message: `Bill ${bill.number}` }); return }
+    if (stillUnsure(key, result)) {
       // It may be recorded: the sale, read again, says. Changed since, but not handed over, it is a new request.
       const now = await readAgain()
       const moved = now !== null && now.version !== bill.version
-      setHanding({ busy: false, error: now?.handedOverAt ? '' : moved ? SALE_CHANGED : result.error, key: moved ? '' : key, lost: !moved })
+      setHanding({ busy: false, error: now?.handedOverAt ? '' : moved ? SALE_CHANGED : reasonOf(result), lost: moved ? null : bill.version })
       return
     }
-    setHanding({ busy: false, error: result.notAvailable ? NOT_SWITCHED_ON : result.error, key })
+    // Refused because the sale is not as it was read (nothing was recorded): it is read again.
+    const changed = !result.notAvailable && SALE_MOVED.has(result.code ?? '')
+    if (changed) read.reload()
+    setHanding({ busy: false, error: changed && !result.code?.startsWith('PAYMENT') ? SALE_CHANGED : reasonOf(result), lost: null })
   }
-  /** Reads the sale again, done once it is on the page; null when it can't be read. */
+  /** Reads the sale again, done once it is on the page: the newest known. Null when it can't be read. */
   async function readAgain(): Promise<Bill | null> {
     const now = await readBill(facilityId!, billId).catch(() => null)
-    if (now?.ok) { read.replace(now.data); return now.data }
+    if (now?.ok) return read.replace(now.data)
     read.reload()
     return null
   }
@@ -243,9 +250,9 @@ function SaleRecord({ billId }: { readonly billId: string }) {
       {cancelled.map(payment => <li key={payment.id}>
         {isRefund(payment) ? 'Refunded' : 'Cancelled'} <span className="font-medium text-ink tabular">{naira(payment.amountKobo)}</span> ({METHOD_LABEL[payment.method] ?? 'Payment'}){payment.voidReason ? `: ${payment.voidReason.replace(/^Refund:\s*/i, '')}` : ''}{payment.voidedBy ? ` · ${payment.voidedBy}` : ''}</li>)}
     </ul> : null}
-    {toHandOver ? <Alert intent="warning" title={handing.lost && handing.error ? 'We don’t know yet if this was recorded' : 'Not handed over yet'}
+    {toHandOver ? <Alert intent="warning" title={handLost ? 'We don’t know yet if this was recorded' : 'Not handed over yet'}
       action={<Button size="sm" icon={PackageCheck} aria-busy={handing.busy || undefined} aria-disabled={handing.busy || undefined} onClick={() => void handOver()}>
-        {handing.busy ? 'Recording…' : 'Handed over'}</Button>}>{handing.error ? `${handing.error}${handing.lost ? ' Press Handed over again: it won’t be done twice.' : ''}` : 'Give the customer their items, then record it.'}</Alert> : null}
+        {handing.busy ? 'Recording…' : 'Handed over'}</Button>}>{handError ? `${handError}${handLost ? ' Press Handed over again: it won’t be done twice.' : ''}` : 'Give the customer their items, then record it.'}</Alert> : null}
     <GiveHealthId idBase="sale-hid" facilityId={facilityId} bill={bill} closeTo="sale-title" onAttached={read.replace} onUnfinished={onUnfinished} />
     {canPay && notKnown ? <NotKnownNote /> : null}
     <FormActions>
@@ -287,6 +294,7 @@ function RefundSheet({ picked, onPick, facilityId, bill, payments, tills, onClos
   const [problem, setProblem] = useState('')
   /** The answer was lost and the sale can't be read: nobody knows if the refund was saved. */
   const [notKnown, setNotKnown] = useState(false)
+  const stillUnsure = useStillUnsure()
   const toast = useToast()
   const payment = payments.find(entry => entry.id === picked)!
   const tillShown = voidTakesTill(payment) && tills.length > 0
@@ -298,20 +306,21 @@ function RefundSheet({ picked, onPick, facilityId, bill, payments, tills, onClos
     if (tillShown && !till) { setTillError('Choose the till the money is given back from.'); document.getElementById('refund-till')?.focus(); return }
     setBusy(true); setError(''); setProblem('')
     const why = `Refund: ${reason.trim()}`
-    const result = await commerce.voidPayment(facilityId, bill.id, payment.id, why, bill.version, keyFor(JSON.stringify([payment.id, why, bill.version, till?.id ?? null])), till?.id)
+    const key = keyFor(JSON.stringify([payment.id, why, bill.version, till?.id ?? null]))
+    const result = await commerce.voidPayment(facilityId, bill.id, payment.id, why, bill.version, key, till?.id)
     // Read again before the next press, which goes on the version read.
-    const lost = isLostAnswer(result)
-    const now = !result.ok && !result.notAvailable && (lost || STALE.has(result.code ?? '')) ? await onStale() : null
+    const unsure = stillUnsure(key, result)
+    const now = unsure || (!result.ok && !result.notAvailable && STALE.has(result.code ?? '')) ? await onStale() : null
     setBusy(false)
     const undone = now?.payments.find(entry => entry.id === payment.id && entry.voided)
     if (undone) {
-      toast.success({ title: lost && undone.voidReason === why ? 'The refund was saved' : isRefund(undone) ? 'Already refunded' : 'Already cancelled', message: `${naira(payment.amountKobo)} · Bill ${bill.number}` })
+      toast.success({ title: unsure && undone.voidReason === why ? 'The refund was saved' : isRefund(undone) ? 'Already refunded' : 'Already cancelled', message: `${naira(payment.amountKobo)} · Bill ${bill.number}` })
       onRefunded(now!)
       return
     }
-    setNotKnown(lost && !now)
+    setNotKnown(unsure && !now)
     if (result.ok) { toast.success({ title: 'Refund recorded', message: `${naira(payment.amountKobo)} · Bill ${bill.number}` }); onRefunded(result.data); return }
-    if (result.notAvailable) { setProblem(NOT_SWITCHED_ON); return }
+    if (unsure || result.notAvailable) { setProblem(reasonOf(result)); return }
     if (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED') { setProblem(REFUND_CHANGED); return }
     if (namesField(result, 'reason')) { setError('This wasn’t accepted. Say why in other words.'); document.getElementById('refund-reason')?.focus(); return }
     if (namesField(result, 'tillId')) { setTillError('Choose the till again.'); document.getElementById('refund-till')?.focus(); return }

@@ -11,6 +11,7 @@ import { namesField, NOT_ACCEPTED } from './limits'
 import { naira, parseNaira } from './money'
 import { NotSaved } from './NotSaved'
 import { BILLING_OFF, NOT_SWITCHED_ON, NotSwitchedOn } from './NotSwitchedOn'
+import { reasonOf, useStillUnsure } from './stillUnsure'
 import { useCommerceRead } from './useCommerceRead'
 import { useTabReturn } from './useTabReturn'
 import { useFocusById } from '../../../staff/focus'
@@ -311,6 +312,7 @@ function OpenTheDay({ of, again, onOpened }: { readonly of: DayOf; readonly agai
   const [lost, setLost] = useState(false)
   const [refused, setRefused] = useState(false)
   const keyFor = useAttemptKey()
+  const stillUnsure = useStillUnsure()
   const toast = useToast()
   const opening = text.trim() === '' ? 0 : parseNaira(text)
   const error = opening === null ? 'Type an amount like 20,000 or 0.' : opening > CASH_MAX_KOBO ? CASH_TOO_MUCH : null
@@ -322,9 +324,11 @@ function OpenTheDay({ of, again, onOpened }: { readonly of: DayOf; readonly agai
     if (!facilityId || busy || opening === null || error) return
     setBusy(true); setProblem(null); setRefused(false); setLost(false)
     again.working.current = true
-    const result = await commerce.openShift(facilityId, opening, of.kind === 'till' ? { tillId: of.till.id } : {}, keyFor(String(opening)))
-    // Already open, or no answer: the day as it now stands says which, and an open one is gone to.
-    const now = !result.ok && (isLostAnswer(result) || (!result.notAvailable && result.code === 'SHIFT_ALREADY_OPEN')) ? (await again.read()).result : null
+    const key = keyFor(String(opening))
+    const result = await commerce.openShift(facilityId, opening, of.kind === 'till' ? { tillId: of.till.id } : {}, key)
+    const unsure = stillUnsure(key, result)
+    // Already open, or not known: the day as it now stands says which, and an open one is gone to.
+    const now = !result.ok && (unsure || (!result.notAvailable && result.code === 'SHIFT_ALREADY_OPEN')) ? (await again.read()).result : null
     again.working.current = false
     setBusy(false)
     if (now?.ok && now.data) {
@@ -333,9 +337,8 @@ function OpenTheDay({ of, again, onOpened }: { readonly of: DayOf; readonly agai
       return
     }
     if (result.ok) { toast.success({ title: of.kind === 'till' ? `${of.till.name} opened` : 'Day opened', message: `Opening cash ${naira(opening)}` }); onOpened(result.data); return }
-    if (result.notAvailable) { setProblem(NOT_SWITCHED_ON); return }
     if (namesField(result, 'openingCashKobo')) setRefused(true)
-    setProblem(result.error); setLost(isLostAnswer(result) && !now?.ok)
+    setProblem(reasonOf(result)); setLost(unsure && !now?.ok)
   }
 
   return (
