@@ -11,10 +11,12 @@ import './clinicalPrint.css'
 
 /*
  * Printing clinical paper from the consultation: a prescription, a discharge summary and a lab result. Each is built
- * only from what the page already read; nothing is fetched to print. The paper is put on the page only while it
- * prints, straight under <body> so it is in normal flow and its named page size applies (clinicalPrint.css hides it on
- * screen and prints it alone); it prints in the commit that shows it (usePaperPrint), and goes once it has printed. Where the record holds nothing for a line (the prescriber's licence,
- * follow-up), the paper leaves a line to write on by hand rather than inventing it.
+ * only from what the page has read: a discharge summary's press reads what the page has not read yet, and a lab
+ * result's reads the results again (consult/orders/Results.tsx). The paper is put on the page only while it prints,
+ * straight under <body> so it is in normal flow and its named page size applies (clinicalPrint.css hides it on screen
+ * and prints it alone); it prints in the commit that shows it (usePaperPrint), and goes once it has printed. Where the
+ * record holds nothing for a line (the prescriber's licence, follow-up), the paper leaves a line to write on by hand
+ * rather than inventing it.
  */
 
 export type PaperKind = 'prescription' | 'discharge' | 'lab-result'
@@ -30,7 +32,8 @@ const PAPERS: Readonly<Record<PaperKind, PaperPrint>> = {
  * Prints a paper: Chrome, Edge and Firefox print the page, Safari a PDF of the paper (printPaper.ts), so no browser
  * prints its web address on it. The print starts in the click; the paper is on the page until it has printed. A click
  * whose paper is ready only later (a read still loading) `start`s the print in the click and passes that job to `print`
- * once the paper is ready, so Safari's PDF tab is still opened in the click; a job not printed after all is cancelled.
+ * once the paper is ready, so Safari's PDF tab is still opened in the click; a job not printed after all is cancelled,
+ * also where the page is left first.
  */
 export function usePaperPrint() {
   const [paper, setPaper] = useState<{ kind: PaperKind; node: ReactNode; round: number; job: PrintJob } | null>(null)
@@ -39,7 +42,10 @@ export function usePaperPrint() {
     if (!paper) return
     return paper.job.run(area.current, () => setPaper(current => current?.round === paper.round ? null : current))
   }, [paper])
-  const start = useCallback((kind: PaperKind): PrintJob => startPrint(PAPERS[kind]), [])
+  // Cancelling a job that has run does nothing.
+  const last = useRef<PrintJob | null>(null)
+  useLayoutEffect(() => () => last.current?.cancel(), [])
+  const start = useCallback((kind: PaperKind): PrintJob => (last.current = startPrint(PAPERS[kind])), [])
   const print = useCallback((kind: PaperKind, node: ReactNode, started?: PrintJob) => {
     const job = started ?? startPrint(PAPERS[kind])
     setPaper(current => ({ kind, node, round: (current?.round ?? 0) + 1, job }))

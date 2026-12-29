@@ -3487,3 +3487,15 @@ Branch `feature/orders-small-points`, on the change above and the same-medicine 
   on the paper. With nothing else to print, the button isn't offered.
 - A result entered in error keeps "do not use it": it gets the badge, and not the sentence that says to ask the lab before using it.
 - Orders sent to another laboratory don't carry the field yet.
+
+## 2026-12-29: "Print result" reads the results again before it prints
+
+- A paper lasts longer than a page that was left open. On the order's page, **Print result** reads the released results again
+  first, and prints only what the page shows (`consult/orders/Results.tsx`). Each print is one more audited read.
+- Where what the paper would hold has changed since they were opened (a corrected or added result, or one now entered in error or
+  being corrected), nothing is printed: the page shows them as they are now, and says "These results have changed since you opened them, so they were not
+  printed. Check them, then press Print result again."
+- Where they can't be read again, nothing is printed, and the page says so. A refused read hides them, as "Refresh released
+  results" does. Leaving the page or refreshing drops the print, and so does a read with no answer after 15 seconds.
+- The print still starts in the press, as Safari opens the paper's tab only then. Every paper's tab now says from the start that
+  the paper is being made ready (`print/printPaper.ts`), and closes where its page is left first (`parts/clinicalPrint.tsx`).

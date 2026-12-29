@@ -35,6 +35,8 @@ import { COLLEAGUE, DEMO_HOSPITAL_ID, ENCOUNTER_ID, FACILITY_ID, FACILITY_NAME, 
  * Laboratory) and what the receiving side reported. Everything is fictional.
  */
 
+const paperPdf = vi.hoisted(() => vi.fn<(root: Element) => Promise<Blob>>())
+vi.mock('../../../print/paperPdf', () => ({ paperPdf }))
 const api = vi.hoisted(() => ({
   lookupPatient: vi.fn(), consentStatus: vi.fn(), records: vi.fn(), createRecord: vi.fn(), updateRecord: vi.fn(),
   acceptPrescription: vi.fn(), sendLabRequestToLab: vi.fn(), labReleasedResultsForOrder: vi.fn(), reportedHealthProfile: vi.fn(),
@@ -1237,7 +1239,7 @@ describe('A lab request’s page', () => {
   it('names released results for a test with no name by its code, with no More details, and prints it by its code', async () => {
     staff.permissions = [...READ_WRITE, 'lab.result.released.read']
     setLists([], [labRequest({ status: 'active', rowVersion: 3 })])
-    api.labReleasedResultsForOrder.mockResolvedValueOnce({ workItemId: 'w1', sourceEhrOrderId: LAB, sourceEhrOrderVersion: 3, patientId: PATIENT_ID,
+    api.labReleasedResultsForOrder.mockResolvedValue({ workItemId: 'w1', sourceEhrOrderId: LAB, sourceEhrOrderVersion: 3, patientId: PATIENT_ID,
       acceptedAt: '2026-10-30T10:00:00.000Z', test: { codeSystem: 'LOINC', code: '718-7', name: '' },
       results: [{ id: 'r1', executionId: 'x1', status: 'released', verificationStatus: 'verified', currentVersion: 1, currentReleasedVersion: 1, revisions: [
         { version: 1, resultType: 'numeric', numericValue: 9.8, textValue: null, unit: 'g/dL', referenceRange: '12.0-15.5', abnormalFlag: 'low', entrySource: 'manual',
@@ -1252,7 +1254,7 @@ describe('A lab request’s page', () => {
     // The printed result names the test the same way.
     let printed = ''
     vi.spyOn(window, 'print').mockImplementation(() => { printed = document.querySelector('[data-clinical-print="lab-result"]')?.textContent ?? '' })
-    fireEvent.click(screen.getByRole('button', { name: 'Print result' }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print result' })) })
     expect(printed).toContain('LOINC 718-7')
     act(() => { window.dispatchEvent(new Event('afterprint')) })
   })
@@ -1274,11 +1276,108 @@ describe('A lab request’s page', () => {
     // No print until a result is read and shown.
     expect(screen.queryByRole('button', { name: 'Print result' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'View released results' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Print result' }))
+    const button = await screen.findByRole('button', { name: 'Print result' })
+    await act(async () => { fireEvent.click(button) })
     expect(printSpy).toHaveBeenCalledTimes(1)
     for (const words of [FACILITY_NAME, PATIENT_NAME, PATIENT_HID, 'Laboratory result', 'Haemoglobin', '9.8 g/dL', '12.0-15.5', 'Low']) expect(printed).toContain(words)
-    // Printing reads nothing more.
-    expect(api.labReleasedResultsForOrder).toHaveBeenCalledTimes(1)
+    // The results were read again first, once.
+    expect(api.labReleasedResultsForOrder).toHaveBeenCalledTimes(2)
+  })
+
+  it('never prints a value the laboratory has corrected since the page was opened: the new one is shown, and the next press prints it', async () => {
+    staff.permissions = [...READ_WRITE, 'lab.result.released.read']
+    setLists([], [labRequest({ status: 'active', rowVersion: 3 })])
+    const version = (number: number, value: number) => ({ version: number, resultType: 'numeric', numericValue: value, textValue: null, unit: 'g/dL', referenceRange: '12.0-15.5',
+      abnormalFlag: 'low', entrySource: 'manual', verificationStatus: 'verified', releaseStatus: 'released', enteredAt: '2026-10-30T11:00:00.000Z',
+      releasedAt: '2026-10-30T11:30:00.000Z', correctionReason: number > 1 ? 'Wrong tube' : null })
+    const released = (...revisions: ReturnType<typeof version>[]) => ({ workItemId: 'w1', sourceEhrOrderId: LAB, sourceEhrOrderVersion: 3, patientId: PATIENT_ID,
+      acceptedAt: '2026-10-30T10:00:00.000Z', test: { codeSystem: 'LOINC', code: '718-7', name: 'Haemoglobin' },
+      results: [{ id: 'r1', executionId: 'x1', status: 'released', verificationStatus: 'verified', currentVersion: revisions.length, currentReleasedVersion: revisions.length, revisions }] })
+    api.labReleasedResultsForOrder.mockResolvedValue(released(version(1, 7.1)))
+    let printed = ''
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => { printed = document.querySelector('[data-clinical-print="lab-result"]')?.textContent ?? '' })
+    await openOrder('laboratory', LAB)
+    fireEvent.click(screen.getByRole('button', { name: 'View released results' }))
+    const button = await screen.findByRole('button', { name: 'Print result' })
+    api.labReleasedResultsForOrder.mockResolvedValue(released(version(1, 7.1), version(2, 9.8)))
+    await act(async () => { fireEvent.click(button) })
+    expect(printSpy).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert').textContent).toBe('These results have changed since you opened them, so they were not printed. Check them, then press Print result again.')
+    expect(screen.getByText(/9\.8 g\/dL/)).toBeTruthy()
+    await act(async () => { fireEvent.click(button) })
+    expect(printSpy).toHaveBeenCalledTimes(1)
+    expect(printed).toContain('9.8 g/dL')
+    expect(printed).not.toContain('7.1')
+    act(() => { window.dispatchEvent(new Event('afterprint')) })
+  })
+
+  describe('in Safari, which prints a PDF in a tab opened in the press', () => {
+    /** Each tab as window.open gives it: its own page, and an address the PDF is put at. */
+    const tabs: { document: Document; location: { replace: ReturnType<typeof vi.fn> }; close: ReturnType<typeof vi.fn>; closed: boolean; opener: unknown }[] = []
+    const released = (value: number) => ({ workItemId: 'w1', sourceEhrOrderId: LAB, sourceEhrOrderVersion: 3, patientId: PATIENT_ID,
+      acceptedAt: '2026-10-30T10:00:00.000Z', test: { codeSystem: 'LOINC', code: '718-7', name: 'Haemoglobin' },
+      results: [{ id: 'r1', executionId: 'x1', status: 'released', verificationStatus: 'verified', currentVersion: 1, currentReleasedVersion: 1,
+        revisions: [{ version: 1, resultType: 'numeric', numericValue: value, textValue: null, unit: 'g/dL', referenceRange: '12.0-15.5', abnormalFlag: 'low', entrySource: 'manual',
+          verificationStatus: 'verified', releaseStatus: 'released', enteredAt: '2026-10-30T11:00:00.000Z', releasedAt: '2026-10-30T11:30:00.000Z', correctionReason: null }] }] })
+    const made: string[] = []
+    beforeEach(() => {
+      tabs.length = 0; made.length = 0
+      staff.permissions = [...READ_WRITE, 'lab.result.released.read']
+      setLists([], [labRequest({ status: 'active', rowVersion: 3 })])
+      api.labReleasedResultsForOrder.mockResolvedValue(released(7.1))
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15')
+      vi.spyOn(window, 'open').mockImplementation(() => {
+        const tab = { document: document.implementation.createHTMLDocument(''), location: { replace: vi.fn() }, close: vi.fn(), closed: false, opener: null }
+        tabs.push(tab)
+        return tab as unknown as Window
+      })
+      paperPdf.mockImplementation((root: Element) => { made.push(root.textContent ?? ''); return Promise.resolve(new Blob(['%PDF-1.3'])) })
+      vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:https://ehr.example.test/0b7c4c4e'), revokeObjectURL: vi.fn() }))
+    })
+    afterEach(() => { vi.unstubAllGlobals() })
+    /** The results shown, then "Print result" pressed; its read is answered with `answer`. */
+    async function pressPrint() {
+      const page = open(orderPath(ENCOUNTER_ID, 'laboratory', LAB))
+      fireEvent.click(await screen.findByRole('button', { name: 'View released results' }))
+      const button = await screen.findByRole('button', { name: 'Print result' })
+      let settle!: (value: unknown) => void
+      api.labReleasedResultsForOrder.mockImplementationOnce(() => new Promise(resolve => { settle = resolve }))
+      fireEvent.click(button)
+      return { page, button, answer: (value: unknown) => act(async () => { settle(value) }) }
+    }
+
+    it('opens the tab before the read is answered, saying what is coming, and puts the PDF in it', async () => {
+      const { answer } = await pressPrint()
+      expect(tabs).toHaveLength(1)
+      expect(tabs[0]!.document.title).toBe('Lab result')
+      expect(tabs[0]!.document.body.textContent).toBe('Getting the paper ready to print…')
+      expect(made).toEqual([])
+      await answer(released(7.1))
+      await waitFor(() => expect(tabs[0]!.location.replace).toHaveBeenCalledTimes(1))
+      expect(made).toEqual([expect.stringContaining('7.1 g/dL')])
+      expect(tabs).toHaveLength(1)
+      expect(tabs[0]!.close).not.toHaveBeenCalled()
+    })
+
+    it('closes the tab where the results have changed, and the next press opens one more for the new ones', async () => {
+      const { button, answer } = await pressPrint()
+      await answer(released(9.8))
+      expect(tabs[0]!.close).toHaveBeenCalledTimes(1)
+      expect(made).toEqual([])
+      api.labReleasedResultsForOrder.mockResolvedValue(released(9.8))
+      await act(async () => { fireEvent.click(button) })
+      await waitFor(() => expect(tabs[1]!.location.replace).toHaveBeenCalledTimes(1))
+      expect(made).toEqual([expect.stringContaining('9.8 g/dL')])
+      expect(tabs).toHaveLength(2)
+    })
+
+    it('closes the tab where the page is left before the answer, and makes nothing of a late one', async () => {
+      const { page, answer } = await pressPrint()
+      page.unmount()
+      expect(tabs[0]!.close).toHaveBeenCalledTimes(1)
+      await answer(released(7.1))
+      expect(made).toEqual([])
+    })
   })
 
   it('offers no result print when nothing is released', async () => {

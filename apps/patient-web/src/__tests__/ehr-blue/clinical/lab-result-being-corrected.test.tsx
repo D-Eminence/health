@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LabOrderReleasedResults, LabResult, LabResultRevision } from '../../../staff/api'
 import { ReleasedResults as OrderResults } from '../../../ehr-blue/clinical/consult/orders/Results'
@@ -34,7 +34,7 @@ const inError = (overrides: Partial<LabResult> = {}) => result('wrong', { status
 const onPrint = vi.fn<(test: string, lines: readonly LabPaperLine[]) => void>()
 async function onTheOrder(value: LabOrderReleasedResults, print = true) {
   api.labReleasedResultsForOrder.mockResolvedValue(value)
-  render(<OrderResults facilityId="facility-1" requestId="lab-1" revision={0} onRefresh={() => {}} onPrint={print ? onPrint : undefined} />)
+  render(<OrderResults facilityId="facility-1" requestId="lab-1" revision={0} onRefresh={() => {}} onPrint={print ? () => ({ print: onPrint, cancel: vi.fn() }) : undefined} />)
   await screen.findByText('Result 1')
 }
 async function inTheEmergencySummary(value: LabOrderReleasedResults) {
@@ -95,7 +95,7 @@ describe('printing a request’s released results', () => {
     await onTheOrder(answer(result('r1', { correctionPending: true }), result('r2', {}, 9.8)))
     expect(within(about(1)).getByText(NOT_PRINTED)).toBeTruthy()
     expect(within(about(2)).queryByText(NOT_PRINTED)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Print result' }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Print result' })) })
     const [test, lines] = onPrint.mock.calls[0]!
     const { container } = render(<LabResultPaper facility="Demo Hospital" patient={{ name: 'Ada Example', hid: 'HID-AB12CD', ageSex: null }}
       test={test} lines={lines} printedAt="9 Oct 2026, 13:00" />)

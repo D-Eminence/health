@@ -44,7 +44,7 @@ import {
   askedBeside, askPatientFirst, besideProgress, canBeCancelled, cancelEndText, canGoToLab, cancelNotTold, labHasCopy, labHasNoCopy, labResultsReady, notCancelledText, notReceivedText,
   onceReceived, ownProgressText, type CancelEnd,
 } from './progress'
-import { ReleasedResults } from './Results'
+import { ReleasedResults, type ResultPrint } from './Results'
 import { RouteCard, SendElsewhere } from './Routing'
 import {
   CANCEL_NOT_CHECKED, CANCEL_NOT_THROUGH, CANCEL_REQUEST, IS_CANCELLED, LAB_ACCEPTED_AS_SENT, LAB_ACCEPTED_EARLIER, LAB_HAS_NO_COPY, LAB_NOT_TOLD, LAB_SEND_CHANGED,
@@ -253,7 +253,7 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   useEffect(() => { open.current = true; return () => { open.current = false } }, [])
   const wrongPatientServed = useWrongPatientServed() === true
   const lateCorrectionServed = useLateCorrectionServed() === true
-  const { print, area: printArea } = usePaperPrint()
+  const { print, start: startPaper, area: printArea } = usePaperPrint()
   const { state: staffState } = useClinical()
   const actor = staffState.status === 'ready' ? staffState.session.actor : null
 
@@ -484,9 +484,15 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
     <PrescriptionPaper facility={chart.facilityName} patient={paperPatient(chart.facts)} drugs={[drugLine(record)]}
       prescriber={prescriberName([record], actor, chart.facilityId)} printedAt={printedAt()} />
   ))
-  const printResult = (test: string, lines: Parameters<typeof LabResultPaper>[0]['lines']) => print('lab-result', (
-    <LabResultPaper facility={chart.facilityName} patient={paperPatient(chart.facts)} test={test} lines={lines} printedAt={printedAt()} />
-  ))
+  const printResult = (): ResultPrint => {
+    const job = startPaper('lab-result')
+    return {
+      print: (test, lines) => print('lab-result', (
+        <LabResultPaper facility={chart.facilityName} patient={paperPatient(chart.facts)} test={test} lines={lines} printedAt={printedAt()} />
+      ), job),
+      cancel: job.cancel,
+    }
+  }
 
   const confirm = (label: string, description?: string) => new Promise<boolean>(answer => setAsking({ label, description, answer }))
 
