@@ -14,6 +14,7 @@ import { ContinueRegistration, OutreachNew, type CaseAttempt, type OutreachGroup
 import { checksMovedText, KeptHealthChecksPage, PendingHealthChecksPage } from './HealthChecks'
 import type { PendingRegistration } from './offlineQueue'
 import { showKeptResults } from './SensitiveTests'
+import { PhoneRoomNote, useWhatWaitsTold } from './phoneRoom'
 import { keptChecksProps, OutreachClearedNote, OutreachQueuePanel, queuedText } from './outreachGroup'
 import { campaignOpenNow } from './outreachParts'
 
@@ -63,6 +64,7 @@ export function OfflineOutreach({ snapshot, onSignal, onSignOut }: {
   const [, setTick] = useState(0)
   const attempt = useRef<CaseAttempt>(null)
   const queue = useOutreachQueue(snapshot.actorId, snapshot.facilityId, useCallback(() => undefined, []), { offline: true })
+  useWhatWaitsTold(queue, false)
   const signal = useSignalBack()
   // On the hospital EHR's site, Outreach alone opens with no signal, and everything else in the EHR needs it.
   const hospital = offlineShellSite(window.location.hostname) === 'ehr'
@@ -119,6 +121,7 @@ export function OfflineOutreach({ snapshot, onSignal, onSignOut }: {
           <DeptPage title="Outreach" description={`${snapshot.facilityName}${snapshot.displayName ? ` · ${snapshot.displayName}` : ''}`}
             primaryAction={<Button variant="primary" icon={UserPlus} onClick={() => setView('new')}>New registration</Button>}>
             <div className="flex flex-col gap-6">
+              <PhoneRoomNote unread={queue.unread} />
               <OutreachClearedNote cleared={queue.cleared} onRead={queue.dismissCleared} />
               {/* A New registration left with "Keep it for later", or kept for a reload: the way back to it. */}
               <ContinueRegistration accountId={snapshot.actorId} facilityId={snapshot.facilityId} where="tab" onContinue={() => setView('new')} />
@@ -127,8 +130,9 @@ export function OfflineOutreach({ snapshot, onSignal, onSignOut }: {
               {note && !note.moved && noted && addChecks ? <Button className="self-start" onClick={() => addChecks(noted)}>Add health checks</Button> : null}
               <OutreachQueuePanel entries={queue.entries} durable={queue.durable && queue.checksDurable} syncing={false} offline onSync={() => undefined}
                 onDiscard={id => void queue.discard(id)} checks={queue.checks} onAddChecks={addChecks} onDiscardChecks={id => void queue.discardChecks(id)}
-                onShowChecks={entry => setView({ kept: entry.entryId })} sensitive={queue.sensitive} showResults={showKeptResults} />
-              {queue.entries.length === 0 && queue.checks.length === 0 && queue.sensitive.length === 0 ? <p className="m-0 text-body text-ink-2">Nothing is waiting on this device.</p> : null}
+                onShowChecks={entry => setView({ kept: entry.entryId })} sensitive={queue.sensitive} showResults={showKeptResults} unread={queue.unread} />
+              {/* Never said of what can't be read (PhoneRoomNote), or before it was looked at. */}
+              {queue.unread === false && queue.entries.length === 0 && queue.checks.length === 0 && queue.sensitive.length === 0 ? <p className="m-0 text-body text-ink-2">Nothing is waiting on this device.</p> : null}
               <section aria-labelledby="outreach-offline-needs-heading">
                 <Card>
                   <CardHeader as="h2" icon={CloudOff} iconTone="warn" title="Needs signal" titleId="outreach-offline-needs-heading"

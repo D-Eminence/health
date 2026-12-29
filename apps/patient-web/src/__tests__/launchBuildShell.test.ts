@@ -29,8 +29,8 @@ const script = join(repository, 'scripts', 'check-launch-build.mjs')
 const sourceShell = readFileSync(join(repository, 'apps', 'patient-web', 'index.html'), 'utf8')
 const publicFiles = join(repository, 'apps', 'patient-web', 'public')
 
-const ENTRY = 'assets/index-AbCdEf12.js'
-const STYLE = 'assets/index-GhIjKl34.css'
+const ENTRY = 'assets/index.AbCdEf12.js'
+const STYLE = 'assets/index.GhIjKl34.css'
 const SOURCE_ENTRY = '<script type="module" src="/src/main.tsx"></script>'
 
 /** The shell as Vite writes it: the source entry swapped for the hashed bundle, with its stylesheet. */
@@ -103,7 +103,7 @@ describe('the launch build check refuses a shell staging refuses', () => {
 
 const PUSH_WORKER = readFileSync(join(publicFiles, 'sw.js'), 'utf8')
 // What Vite makes of apps/patient-web/src/pushDevice.ts, minified as it is: the one chunk allowed the worker API.
-const PUSH_DEVICE_CHUNK = 'assets/pushDevice-Qr5tUv78.js'
+const PUSH_DEVICE_CHUNK = 'assets/pushDevice.Qr5tUv78.js'
 const PUSH_DEVICE = 'async function t(){return"serviceWorker"in navigator?navigator.serviceWorker.getRegistration("/"):void 0}'
   + 'async function r(){await navigator.serviceWorker.register("/sw.js",{scope:"/",updateViaCache:"none"});return navigator.serviceWorker.ready}export{t,r};\n'
 /** The real sw.js with `extra` added after its listeners. */
@@ -136,7 +136,7 @@ describe('the push worker (B6)', () => {
       /does not open '\/notifications'/],
     ['a worker anywhere but the root', { 'icons/sw.js': PUSH_WORKER }, /icons\/sw\.js is a service worker/],
     ['the worker API outside pushDevice\'s chunk', { [ENTRY]: 'navigator.serviceWorker.register("/sw.js")\n' },
-      /index-AbCdEf12\.js registers a service worker/],
+      /index\.AbCdEf12\.js registers a service worker/],
     ['a chunk that registers another script', { [PUSH_DEVICE_CHUNK]: PUSH_DEVICE.replace('"/sw.js"', '"/firebase-messaging-sw.js"') },
       /registers \/firebase-messaging-sw\.js; only \/sw\.js may be registered/],
     ['a chunk that registers a script it names at run time', { [PUSH_DEVICE_CHUNK]: `${PUSH_DEVICE}navigator.serviceWorker.register(e.url)\n` },
@@ -171,13 +171,23 @@ describe('the launch build check refuses a build staging refuses', () => {
 describe('Outreach\'s offline app shell (owner, 13 November 2026; on the hospital EHR\'s sites too, 14 December 2026)', () => {
   const SHELL = readFileSync(join(publicFiles, 'sw-outreach.js'), 'utf8')
   // What Vite makes of apps/patient-web/src/outreachShell.ts: the other chunk allowed the worker API, registering /sw.js only.
-  const SHELL_CHUNK = 'assets/outreachShell-Wx9yZa12.js'
+  const SHELL_CHUNK = 'assets/outreachShell.Wx9yZa12.js'
   const SHELL_CODE = 'async function s(){await navigator.serviceWorker.register("/sw.js",{scope:"/",updateViaCache:"none"});await navigator.serviceWorker.ready}export{s};\n'
 
   it('accepts the real public files with outreachShell\'s chunk registering the same worker', () => {
     const result = launchBuildCheck(built, { [PUSH_DEVICE_CHUNK]: PUSH_DEVICE, [SHELL_CHUNK]: SHELL_CODE })
     expect(result.output).not.toMatch(/failed/)
     expect(result.status).toBe(0)
+  })
+
+  it('a page a worker from before 28 December 2026 keeps is refused: such a worker leaves this build alone, and the release it has as it is', () => {
+    const theirs = (page: string) => /<div id="root"><\/div>/.test(page) && /<script type="module"[^>]*\ssrc="\/assets\//.test(page)
+    expect(theirs(built)).toBe(false)
+    const before = built.replace(/<div id="root">[^]*?<\/div>/, '<div id="root"></div>')
+    expect(theirs(before)).toBe(true)
+    const result = launchBuildCheck(before)
+    expect(result.status).toBe(1)
+    expect(result.output).toMatch(/index\.html has the root div as builds before 28 December 2026 had it/)
   })
 
   it.each([
@@ -200,7 +210,11 @@ describe('Outreach\'s offline app shell (owner, 13 November 2026; on the hospita
       /sw\.js imports \/sw-outreach\.js other than on Outreach's own sites and the EHR's/],
     ['a push worker that is put in place without the shell when it cannot load', { 'sw.js': PUSH_WORKER.replace("  importScripts('/sw-outreach.js')", "  try { importScripts('/sw-outreach.js') } catch { /* online only */ }") },
       /sw\.js imports \/sw-outreach\.js other than on Outreach's own sites and the EHR's/],
+    ['a shell changed without the push worker, which a browser may then never fetch again', { 'sw-outreach.js': `${SHELL}\n// changed\n` },
+      /sw\.js does not name the content of sw-outreach\.js: its line must be "\/\/ \/sw-outreach\.js: [0-9a-f]{64}"/],
+    ['a push worker that doesn\'t name the shell\'s content', { 'sw.js': PUSH_WORKER.replace(/^\/\/ \/sw-outreach\.js: .*\n/m, '') }, /sw\.js does not name the content of sw-outreach\.js/],
     ['another worker beside them', { 'sw-other.js': SHELL }, /sw-other\.js is a service worker/],
+    ['a file named as builds before 28 December 2026 named theirs, which their worker keeps', { 'assets/Outreach-MnOpQr56.js': 'export {}' }, /assets\/Outreach-MnOpQr56\.js is outside the expected set/],
     ['outreachShell\'s chunk registering another script', { [SHELL_CHUNK]: SHELL_CODE.replace('"/sw.js"', '"/sw-outreach.js"') },
       /registers \/sw-outreach\.js; only \/sw\.js may be registered/],
   ])('refuses %s', (_name, files, reason) => {

@@ -228,8 +228,10 @@ Pick<QueueSyncResult, 'sent' | 'waiting' | 'refused' | 'reason'>
   }
   if (sensitiveNotSent > 0) said.push(`Sensitive results for ${people(sensitiveNotSent)} couldn’t be sent: see below.`)
   if (sensitivePassed > 0) said.push(`What you added to ${people(sensitivePassed)}’s sensitive results wasn’t saved: someone else has recorded another result since.`)
-  return said.length > 0 ? said.join(' ') : 'Nothing was waiting to be sent.'
+  return said.length > 0 ? said.join(' ') : NOTHING_WAITING
 }
+/** Said only where all that is kept here could be read. */
+export const NOTHING_WAITING = 'Nothing was waiting to be sent.'
 
 /** What was cleared from this device past its 14 days: counts only, never whose. */
 export function clearedText({ registrations: many, checks, sensitive }: ClearedCounts): string {
@@ -293,7 +295,7 @@ export function openFromListText(name: string): string {
  * first) can be shown, read only, to write down or move to the person's new registration (`onShowChecks`).
  */
 export function OutreachQueuePanel({ entries, durable, syncing, offline = false, hospital = false, opensOffline = false, onSync, onDiscard, checks = [], onAddChecks, onOpenChecks,
-  canOpenChecks, onShowChecks, onDiscardChecks, sensitive = [], showResults }: {
+  canOpenChecks, onShowChecks, onDiscardChecks, sensitive = [], showResults, unread }: {
   readonly entries: readonly PendingRegistration[]
   readonly durable: boolean
   readonly syncing: boolean
@@ -332,6 +334,8 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
   readonly sensitive?: readonly PendingSensitiveTests[]
   /** Them, read only (SensitiveTests.tsx KeptResults). */
   readonly showResults?: (entry: PendingSensitiveTests) => ReactNode
+  /** Some of what is kept here can't be read just now: a registration isn't removed then, as what else goes with it can't be said. */
+  readonly unread?: boolean
 }) {
   // Of the registrations not accepted: the one whose other results are shown, and the one asked about before it goes.
   const [shown, setShown] = useState('')
@@ -376,12 +380,12 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
                         {itsChecks && onShowChecks ? <Button size="sm" onClick={() => onShowChecks(itsChecks)}>Show health checks</Button> : null}
                         {itsResults && showResults ? <Button size="sm" aria-expanded={isShown} onClick={() => setShown(isShown ? '' : entry.localCommandId)}>
                           {isShown ? 'Hide other results' : 'Show other results'}</Button> : null}
-                        <Button size="sm" className="max-w-full !h-auto min-h-8 !shrink py-1.5 text-left !whitespace-normal" {...(itsChecks || itsResults ? { 'aria-expanded': isAsked } : {})}
+                        {unread ? null : <Button size="sm" className="max-w-full !h-auto min-h-8 !shrink py-1.5 text-left !whitespace-normal" {...(itsChecks || itsResults ? { 'aria-expanded': isAsked } : {})}
                           onClick={() => { if (itsChecks || itsResults) setAsked(isAsked ? '' : entry.localCommandId); else onDiscard(entry.localCommandId) }}>
-                          {removeText(Boolean(itsChecks), Boolean(itsResults))}</Button>
+                          {removeText(Boolean(itsChecks), Boolean(itsResults))}</Button>}
                       </span>
                       {itsResults && isShown ? showResults?.(itsResults) : null}
-                      {(itsChecks || itsResults) && isAsked ? <div className="flex flex-col items-start gap-2">
+                      {(itsChecks || itsResults) && isAsked && !unread ? <div className="flex flex-col items-start gap-2">
                         <Alert intent="warning">{removeAskText(entry.input.fullName, Boolean(itsChecks), Boolean(itsResults))}</Alert>
                         <span className="flex flex-wrap gap-2">
                           <Button size="sm" onClick={() => { setAsked(''); onDiscard(entry.localCommandId) }}>Yes, remove them</Button>

@@ -169,9 +169,10 @@ export default tseslint.config(
     // Outreach with no signal (owner, 13 November 2026): on Health ID Outreach's own site (as the app starts) and on the
     // hospital EHR's (from the Outreach page, for a hospital outreach team member; owner, 14 December 2026), registers
     // the same /sw.js as pushDevice.ts, for the offline app shell, and names the build files the page has loaded.
-    // Every other restriction stays, the Cache API and browser storage among them.
+    // It also looks in that worker's cache for its note that the phone is full; it keeps nothing there (28 December 2026).
+    // Every other restriction stays, browser storage among them.
     files: ['apps/patient-web/src/outreachShell.ts'],
-    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_CACHE_STORAGE, NO_CONSOLE, NO_DEFERRED_FOCUS] },
+    rules: { 'no-restricted-syntax': ['error', NO_RAW_FETCH, NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_CONSOLE, NO_DEFERRED_FOCUS] },
   },
   {
     // Outreach with no signal: the one module allowed sessionStorage and localStorage beyond the portal hint, for the last
@@ -221,7 +222,7 @@ export default tseslint.config(
     // IndexedDB or push (scripts/check-launch-build.mjs checks the build too).
     files: ['apps/patient-web/public/sw-outreach.js'],
     languageOptions: { sourceType: 'script', globals: { self: 'readonly', URL: 'readonly', caches: 'readonly', fetch: 'readonly',
-      Response: 'readonly', setTimeout: 'readonly', clearTimeout: 'readonly' } },
+      Response: 'readonly', setTimeout: 'readonly', clearTimeout: 'readonly', TextEncoder: 'readonly', crypto: 'readonly' } },
     rules: { 'no-restricted-syntax': ['error', NO_BROWSER_STORAGE, NO_INDEXED_DB, NO_SERVICE_WORKER, NO_CONSOLE, NO_DEFERRED_FOCUS] },
   },
   {
