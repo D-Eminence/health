@@ -322,10 +322,14 @@ const refillWords = (refills: number) => `${refills} ${refills === 1 ? 'refill' 
 
 const onHold = (item: Medication) => item.status === 'on_hold'
 
-/** A medicine whose length may be over. Its refills are part of that length; an end date that isn't over yet is said as such, as the two disagree. */
+/**
+ * A medicine whose length may be over, but not its end date: both are said, as they disagree. With refills the length only
+ * may be over: it is counted from the start, and a refill given late still runs.
+ */
 function mayHavePassedWords({ endsOn, length, refills }: Medication): string {
   if (length === null || endsOn === null || lagosDay(endsOn) < lagosDay()) return TIME_MAY_HAVE_PASSED
-  return `Its length (${lengthWords(length)}${refills ? ` and ${refillWords(refills)}` : ''}) is over, but not its end date. ${ASK_IF_TAKEN}`
+  const over = refills ? `(${lengthWords(length)} and ${refillWords(refills)}) may be over, but its end date isn’t.` : `(${lengthWords(length)}) is over, but not its end date.`
+  return `Its length ${over} ${ASK_IF_TAKEN}`
 }
 
 /**

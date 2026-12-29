@@ -3741,12 +3741,14 @@ Branch `feature/chart-summary-card` (health#461). No backend change. The card st
 
 Branch `feature/chart-summary-card` (health#461). No backend change. The card stays off.
 
-- **A length that is over before the end date:** "Its length (7 days) is over, but not its end date. Ask if the patient still takes it." With refills,
-  "(7 days and 2 refills)": the refills are part of what is over.
+- **A length that is over before the end date:** "Its length (7 days) is over, but not its end date. Ask if the patient still takes it." With refills:
+  "Its length (7 days and 2 refills) may be over, but its end date isn’t." It is counted from the start, and a refill given late still runs.
 - **"Current medicines" shows the first 20 rows.** The other lists stay at five.
 - **A medicine on hold** is never folded away, and nothing is guessed of its time. Where the EHR says that its prescribed time has passed, that still shows.
 - **New, optional `ownProgress.resultPending`:** a test that the laboratory has started has no released result yet. "Some results ready" is then said for
   "Results ready", on the card and in Orders, History and "Ordered by me", and for a cancelled request (`orders/progress.ts`). Missing: today's words.
 - **An open lab request that another laboratory answered** said "Results released by …" on the card, although that laboratory may have marked them all as
   errors. It now says "Sent back by … on …". A finished request, and the Orders page, keep their words.
+- **Still open, for the clinical lead:** whether Orders, "Ordered by me" and the classic page should say "Sent back by …" too: the route they read
+  doesn't say that all its results were errors. And whether "is over" is right without refills where another pharmacy dispensed it later than it was written.
 - **Tests:** `chart-summary.test.tsx`, `order-progress.test.ts`, `consult-orders.test.tsx`, `ordered-by-me.test.tsx` and `orderRoutes.test.ts`.

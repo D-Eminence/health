@@ -1113,8 +1113,10 @@ describe('The chart summary on the patient page', () => {
     it.each([
       ['its end date is still to come', { endsOn: '2027-01-05' }, 'Its length (7 days) is over, but not its end date. Ask if the patient still takes it.'],
       ['its end date is today', { endsOn: '2026-12-28' }, 'Its length (7 days) is over, but not its end date. Ask if the patient still takes it.'],
-      ['a refill is over too', { endsOn: '2027-01-05', refillsAllowed: 1 }, 'Its length (7 days and 1 refill) is over, but not its end date. Ask if the patient still takes it.'],
-      ['its refills are over too', { endsOn: '2027-01-05', refillsAllowed: 2 }, 'Its length (7 days and 2 refills) is over, but not its end date. Ask if the patient still takes it.'],
+      ['its one refill may be too', { endsOn: '2027-01-05', refillsAllowed: 1 }, 'Its length (7 days and 1 refill) may be over, but its end date isn’t. Ask if the patient still takes it.'],
+      // Given two days ago for 7 days: the last fill still runs.
+      ['its last refill was given late', { endsOn: '2027-01-05', refillsAllowed: 2, ownProgress: { status: 'dispensed', dispensedAt: '2026-12-26T12:30:00.000Z' } },
+        'Its length (7 days and 2 refills) may be over, but its end date isn’t. Ask if the patient still takes it.'],
       ['its end date is over', { endsOn: '2026-12-27' }, 'Its prescribed time may have passed. Ask if the patient still takes it.'],
     ])('says which of the two is over where its length is and %s', async (_case, change, words) => {
       await shown([{ durationValue: 7, durationUnit: 'day', refillsAllowed: 0, prescribedTimePassed: null, createdAt: '2026-12-01T08:00:00.000Z', ...change }])
