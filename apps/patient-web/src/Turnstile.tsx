@@ -51,6 +51,8 @@ export function loadTurnstileScript(): Promise<void> {
 export function Turnstile({ action, onTokenChange, resetKey }: {
   action: 'patient-enrollment' | 'patient-login' | 'patient-reset-start' | 'staff-reset' | 'admin-reset' | 'provider-enrollment'
     | 'clinician-application' | 'clinician-application-status' | 'staff-invitation' | 'outreach-organiser-signup' | 'outreach-invitation'
+    // The Partner Hub on earn. (hid-system EARN-1, contract section 3): sign-in, password reset and opening an invitation.
+    | 'partner-login' | 'partner-reset' | 'partner-invitation'
   onTokenChange: (token: string | null) => void
   resetKey: number
 }) {

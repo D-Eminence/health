@@ -31,6 +31,8 @@ describe('siteOf', () => {
 
   it.each(['localhost', '127.0.0.1', 'healthidentitydirectory.com', 'www.healthidentitydirectory.com',
     'admin.healthidentitydirectory.com', 'admin.staging.healthidentitydirectory.com', 'lab.healthidentitydirectory.com.example.test',
+    // The Partner Hub's hosts open partner-web (productHostname.ts isPartnerHostname), not a staff product's site.
+    'earn.healthidentitydirectory.com', 'earn.staging.healthidentitydirectory.com',
     'evil-lab.healthidentitydirectory.com', 'lab.preview.healthidentitydirectory.com', 'api.healthidentitydirectory.com'])('is no site for %s', hostname => {
     expect(siteOf(hostname)).toBeNull()
   })

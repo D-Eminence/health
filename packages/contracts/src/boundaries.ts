@@ -22,6 +22,7 @@ export type HidApp =
   | 'ocr-web'
   | 'outreach-web'
   | 'admin-web'
+  | 'partner-web'
 
 export interface AppBoundary {
   readonly app: HidApp
@@ -94,6 +95,14 @@ export const APP_BOUNDARIES = {
     purpose: 'Platform administration: users, roles, billing, platform controls.',
     services: ['auth', 'admin', 'platform'],
     handlesPhi: true,
+  },
+  // The Partner Hub on earn. (hid-system EARN-1, contract Q-O13 A): a host mode of patient-web, still its own boundary.
+  // No patient data: partners see their own network, facilities (leads) and earnings.
+  'partner-web': {
+    app: 'partner-web',
+    purpose: 'Health ID partners (aggregators): their facilities, team, earnings and payment history.',
+    services: ['auth', 'partners'],
+    handlesPhi: false,
   },
 } as const satisfies Record<HidApp, AppBoundary>
 
@@ -275,6 +284,11 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
     // staff sign-in, refresh and sign-out are not platform routes.
     auth: ['auth.adminLogin', 'auth.adminMfaVerify', 'auth.adminMfaEnrollStart', 'auth.adminMfaEnrollActivate',
       'auth.adminRefresh', 'auth.adminLogout', 'auth.otpStart', 'auth.otpVerify', 'auth.otpComplete'],
+  },
+  'partner-web': {
+    // Password sign-in and code recovery only (contract Q-O3 A): no second factor, no facility, no patient sign-in.
+    auth: ['auth.staffLogin', 'auth.session', 'auth.refresh', 'auth.logout', 'auth.otpStart', 'auth.otpVerify',
+      'auth.otpComplete'],
   },
 }
 

@@ -23,7 +23,7 @@ export interface WorkEmailRecoveryLayoutProps {
 }
 
 export interface WorkEmailRecoveryProps {
-  /** Whose reset: a staff account's (staff-reset) or a platform administrator's (admin-reset). */
+  /** Whose reset: a staff account's (staff-reset), a platform administrator's (admin-reset) or a partner's (partner-reset). */
   readonly audience: RecoveryAudience
   /** The browser tab's name. */
   readonly documentTitle: string
@@ -48,6 +48,8 @@ function SignInLink({ href, className, children }: { readonly href: string; read
  */
 export function WorkEmailRecovery({ audience, documentTitle, signInHref, Layout }: WorkEmailRecoveryProps) {
   const api = useMemo(() => createPrincipalRecoveryApi(audience), [audience])
+  // A partner signs in with the email the invitation went to, which need not be a work address.
+  const emailLabel = audience === 'partner' ? 'Email' : 'Work email'
   useDocumentTitle(documentTitle)
   const stepFocus = useStepFocus()
   const [step, setStep] = useState<Step>('start')
@@ -78,8 +80,9 @@ export function WorkEmailRecovery({ audience, documentTitle, signInHref, Layout 
     try { await operation() } catch (reason) {
       if (isHidApiError(reason) && reason.code === 'OTP_INVALID_OR_EXPIRED') budget.refused(identifier)
       const aboutField = isFieldProblem(reason, stepCodes)
-      // A staff reset is said in plain words (owner's rule, 1 Nov 2026); the admin console's wording is its own.
-      setError(audience === 'staff' ? recoveryRefusal(reason, 'facility')
+      // A staff reset is said in plain words (owner's rule, 1 Nov 2026); the admin console's wording is its own. A
+      // partner has no facility, so its words name none.
+      setError(audience === 'staff' ? recoveryRefusal(reason, 'facility') : audience === 'partner' ? recoveryRefusal(reason)
         : isHidApiError(reason) ? reason.message : 'We could not complete that step. Please try again.')
       setFieldError(aboutField)
       setErrorAlert(!aboutField || fromField)
@@ -93,7 +96,7 @@ export function WorkEmailRecovery({ audience, documentTitle, signInHref, Layout 
     event.preventDefault()
     if (busy || !turnstileToken) return
     if (!identifier.trim()) {
-      setError('Enter your work email.'); setFieldError(true); setErrorAlert(stepFocus.onTarget()); stepFocus.focus(); return
+      setError(`Enter your ${emailLabel.toLowerCase()}.`); setFieldError(true); setErrorAlert(stepFocus.onTarget()); stepFocus.focus(); return
     }
     void run(async () => {
       try {
@@ -163,13 +166,13 @@ export function WorkEmailRecovery({ audience, documentTitle, signInHref, Layout 
     <div className="flex flex-col gap-5">
       {error && !fieldError && <Alert intent="error" id="work-recovery-error" live={errorAlert}>{error}</Alert>}
       {step === 'start' && <form onSubmit={start} className="flex flex-col gap-4">
-        <Field label="Work email" htmlFor="work-recovery-email" hintId="work-recovery-start-hint"
+        <Field label={emailLabel} htmlFor="work-recovery-email" hintId="work-recovery-start-hint"
           hint="We’ll send a code to the verified email on your account." errorId={errorId} error={fieldError ? problem : undefined}>
           <InputR id="work-recovery-email" ref={stepFocus.target} required type="email" autoComplete="username" maxLength={254} value={identifier}
             onChange={event => setIdentifier(event.target.value)}
             aria-invalid={invalid} aria-describedby={describedBy('work-recovery-start-hint', errorId)} />
         </Field>
-        <Turnstile action={audience === 'staff' ? 'staff-reset' : 'admin-reset'} onTokenChange={setTurnstileToken} resetKey={turnstileResetKey} />
+        <Turnstile action={`${audience}-reset`} onTokenChange={setTurnstileToken} resetKey={turnstileResetKey} />
         {/* Why Send code waits, as on app. */}
         {!turnstileToken && !busy && <Hint id="work-recovery-check-needed">Complete the security check to continue.</Hint>}
         <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={busy || !turnstileToken}
