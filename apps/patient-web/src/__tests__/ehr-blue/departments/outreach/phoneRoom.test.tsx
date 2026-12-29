@@ -95,10 +95,11 @@ beforeEach(() => {
 })
 afterEach(async () => {
   vi.useRealTimers()
-  // Opened anew on a phone that takes writes, as after a reload: that one refused a write is forgotten.
+  // A phone that takes writes, as after a reload: that one refused a write is forgotten.
   openedAgain()
   phone()
-  await Promise.all([outreachQueueStore(), outreachChecksStore(), outreachSensitiveStore()])
+  const [queue, healthChecks, sensitive] = await Promise.all([outreachQueueStore(), outreachChecksStore(), outreachSensitiveStore()])
+  await Promise.all([queue.put(registration(1)), healthChecks.change(() => ({ put: [checks()], result: undefined })), sensitive.change(() => ({ put: [results()], result: undefined }))])
   vi.unstubAllGlobals()
   Reflect.deleteProperty(navigator, 'onLine')
   openedAgain()
@@ -541,6 +542,11 @@ describe('this phone is almost full', () => {
     expect(screen.queryByText(KEPT_UNREAD)).toBeNull()
     // Still on the phone, whatever Health ID heard.
     expect(waiting.rows.size).toBe(1)
+    // And goes on saying so for as long as it is so, whatever else the page looks up or finds nothing to write for.
+    for (let second = 0; second < 40; second += 1) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+      expect(screen.queryByText(PHONE_FULL), `after ${second + 1} s`).toBeTruthy()
+    }
     waiting.refuses.put = () => false
     waiting.refuses.delete = () => false
     await act(async () => { await vi.advanceTimersByTimeAsync(31_000) })

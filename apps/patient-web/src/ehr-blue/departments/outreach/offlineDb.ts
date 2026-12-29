@@ -48,7 +48,7 @@ export async function openDatabase(factory: IDBFactory, name: string, storeName:
 }
 
 /** Runs `work` in a transaction on the database's one store, as soon as it is begun. */
-export type WithinStore = <T>(mode: IDBTransactionMode, work: (transaction: IDBTransaction, store: IDBObjectStore) => Promise<T>) => Promise<T>
+export type WithinStore = <T>(mode: IDBTransactionMode, work: (transaction: IDBTransaction, store: Pick<IDBObjectStore, 'getAll' | 'put' | 'delete'>) => Promise<T>) => Promise<T>
 
 /**
  * One of the queues' databases, held for the page's life. The browser may close it at any time (its storage failed, a full
@@ -59,7 +59,6 @@ export async function holdDatabase(factory: IDBFactory, name: string, storeName:
   const open = () => openDatabase(factory, name, storeName, keyPath, existingOnly)
   let database = await open()
   let opening: Promise<IDBDatabase> | null = null
-  noteRefused(name, false)
   const within: WithinStore = async (mode, work) => {
     let transaction: IDBTransaction
     try {
@@ -74,9 +73,15 @@ export async function holdDatabase(factory: IDBFactory, name: string, storeName:
   }
   return async (mode, work) => {
     if (mode === 'readonly') return within(mode, work)
+    // Only a write taken says that there is room: finding nothing to write ends well on a full phone too, and so may opening it.
+    let wrote = false
     try {
-      const done = await within(mode, work)
-      noteRefused(name, false)
+      const done = await within(mode, (transaction, store) => work(transaction, {
+        getAll: () => store.getAll(),
+        put: row => { wrote = true; return store.put(row) },
+        delete: id => { wrote = true; return store.delete(id) },
+      }))
+      if (wrote) noteRefused(name, false)
       return done
     } catch (caught) {
       noteRefused(name, true)
