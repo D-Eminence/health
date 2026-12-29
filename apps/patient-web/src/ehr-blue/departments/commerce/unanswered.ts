@@ -77,6 +77,8 @@ export function findPayment(bill: Bill, { payment, known }: Attempt, undone = fa
 
 /** Whether a bill holds one of these, also one cancelled or refunded since. */
 const holdsOneOf = (bill: Bill, attempts: readonly Attempt[]) => attempts.some(sent => findPayment(bill, sent) ?? findPayment(bill, sent, true))
+/** Whether one of the payments sent on this bill whose answer never came is on it, as it is here. */
+export const hasLanded = (facilityId: string, bill: Bill): boolean => holdsOneOf(bill, unansweredOn(facilityId, bill.id))
 /** Whether nobody was told yet how a payment on this bill ended: not known, or on the bill as it is here (it may have landed late). */
 export function notShownYet(facilityId: string, bill: Bill): boolean {
   const entry = current(facilityId, bill.id)

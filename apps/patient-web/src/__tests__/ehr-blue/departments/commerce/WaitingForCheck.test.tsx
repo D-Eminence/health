@@ -522,8 +522,84 @@ describe('a payment whose answer was lost', () => {
   })
 })
 
+describe('a payment just answered, while its receipt loads', () => {
+  const cash = transfer({ id: 'pay-c', method: 'cash', reference: null, status: 'recorded', receivedBy: 'Bola Cashier' })
+  const paid = (patch: Partial<Bill> = {}) => unpaidBill({ status: 'paid', dueKobo: 0, paidKobo: 650000, version: 6, payments: [cash], receiptNumber: 'R-2026-000777', ...patch })
+  const receiptFor = (bill: Bill) => ok({ receiptNumber: 'R-2026-000777', facility: { name: 'Demo Hospital' }, bill, payment: bill.payments[0], issuedAt: '2026-11-26T09:06:00Z', issuedBy: 'Bola Cashier' })
+  const noAnswer = refused('NETWORK_ERROR', 'Couldn’t reach Health ID.', 0)
+  /** ₦10,000.00 in cash for ₦6,500.00, answered with `answer`; each receipt asked for waits for its turn in `receipts`. */
+  async function pay(answer: Bill, onClose = vi.fn()) {
+    const receipts: ((value: unknown) => Promise<void>)[] = []
+    commerceApi.bill = async () => ok(unpaidBill())
+    commerceApi.recordPayment = vi.fn(async () => ok(answer))
+    commerceApi.receipt = vi.fn(() => { let come!: (value: unknown) => void; const wait = new Promise(resolve => { come = resolve }); receipts.push(value => act(async () => { come(value); await wait })); return wait })
+    renderDept(<TakePayment open bill={unpaidBill()} onClose={onClose} />)
+    fireEvent.change(await screen.findByLabelText(/^Amount given/), { target: { value: '10000' } })
+    fireEvent.click(screen.getByRole('button', { name: /^Take payment ₦6,500\.00/ }))
+    await waitFor(() => expect(receipts).toHaveLength(1))
+    return { receipts, onClose }
+  }
+  const paper = () => document.querySelector('[data-receipt-print]')
+
+  it('shows Paid and the change to give at once, then the receipt and Print', async () => {
+    const { receipts } = await pay(paid())
+    const drawer = screen.getByRole('dialog', { name: 'Paid' })
+    expect(drawer.textContent).toContain('Change to give: ₦3,500.00')
+    expect(document.activeElement?.textContent).toBe('Paid in full')
+    expect(within(drawer).getByText('Loading the receipt…').closest('[role="status"]')).not.toBeNull()
+    expect(paper()).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Print' })).toBeNull()
+    await receipts[0]!(receiptFor(paid()))
+    expect(paper()!.textContent).toContain('R-2026-000777')
+    expect(screen.getByRole('button', { name: 'Print' })).toBeTruthy()
+    expect(screen.queryByText('Loading the receipt…')).toBeNull()
+    expect(drawer.textContent).toContain('Change to give: ₦3,500.00')
+  })
+
+  it('can be closed then, by Escape too', async () => {
+    const { onClose } = await pay(paid())
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(onClose).toHaveBeenCalledTimes(2)
+  })
+
+  it('says when the receipt can’t be loaded, and reads that payment’s again on Try again', async () => {
+    const { receipts } = await pay(paid())
+    await receipts[0]!(noAnswer)
+    const failed = screen.getByText('Couldn’t load the receipt').closest('[role]')!
+    expect(failed.textContent).toContain('The payment is saved. Don’t take it again.')
+    expect(screen.queryByRole('button', { name: 'Print' })).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Paid' }).textContent).toContain('Change to give: ₦3,500.00')
+    fireEvent.click(within(failed as HTMLElement).getByRole('button', { name: 'Try again' }))
+    expect(screen.queryByText('Couldn’t load the receipt')).toBeNull()
+    expect(document.activeElement?.textContent).toBe('Paid in full')
+    await receipts[1]!(receiptFor(paid()))
+    expect(paper()).not.toBeNull()
+    for (const call of vi.mocked(commerceApi.receipt!).mock.calls as unknown[][]) expect(call[3]).toBe('pay-c')
+    expect(commerceApi.recordPayment).toHaveBeenCalledTimes(1)
+  })
+
+  it('stays open where the answer doesn’t show the payment, until the receipt’s bill does: only then is the change known', async () => {
+    const { receipts, onClose } = await pay(paid({ payments: [] }))
+    const drawer = screen.getByRole('dialog', { name: 'Paid' })
+    expect(drawer.textContent).not.toContain('Change to give:')
+    expect(drawer.textContent).toContain('Wait here: it says how much change to give.')
+    const tryToClose = () => { fireEvent.keyDown(document, { key: 'Escape' }); fireEvent.click(screen.getByRole('button', { name: 'Close' })); fireEvent.click(screen.getByRole('button', { name: 'Done' })) }
+    tryToClose()
+    await receipts[0]!(noAnswer)
+    tryToClose()
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await receipts[1]!(receiptFor(paid()))
+    expect(drawer.textContent).toContain('Change to give: ₦3,500.00')
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('the note that a payment was recorded', () => {
-  it('names its bill, and is not shown over the next customer once the drawer is closed', async () => {
+  it('names its bill and shows with Paid, never late over the next customer once the drawer is closed', async () => {
     const both = unpaidBill({ status: 'paid', dueKobo: 0, paidKobo: 650000, version: 6, payments: [transfer({ method: 'cash', reference: null, status: 'recorded' })] })
     let come!: () => void
     commerceApi.bill = async () => ok(unpaidBill())
@@ -533,14 +609,16 @@ describe('the note that a payment was recorded', () => {
     renderDept(<ToastProvider><Reopening bill={unpaidBill()} /></ToastProvider>)
     fireEvent.click(await screen.findByRole('button', { name: /^Take payment ₦6,500\.00/ }))
     await waitFor(() => expect(come).toBeTruthy())
+    // The receipt has not come yet.
+    const note = screen.getByText('Payment recorded').closest('[role]')!
+    expect(note.textContent).toContain('Bill B-000412')
+    fireEvent.click(within(note as HTMLElement).getByRole('button'))
+    await waitFor(() => expect(screen.queryByText('Payment recorded')).toBeNull())
     closeDrawer()
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    openIt()
     await act(async () => { come() })
     expect(screen.queryByText('Payment recorded')).toBeNull()
-    openIt()
-    commerceApi.receipt = async () => lostReceipt
-    fireEvent.click(await screen.findByRole('button', { name: /^Take payment ₦6,500\.00/ }))
-    expect((await screen.findByText('Payment recorded')).closest('[role]')!.textContent).toContain('Bill B-000412')
   })
 })
 
