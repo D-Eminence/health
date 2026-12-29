@@ -16,8 +16,8 @@ import { lagosDay } from '@hid/ui/display'
  *
  * Lane D's fields of 29 Dec 2026 (hid-system#258, 8179158655, 8179209732 and 8179943389) are not in the EHR's answer yet, so
  * each may be missing, which means "not known" and never "none": `recentResults.beingCorrected`, a result's `labRequestId`
- * with `encounterId`, a medicine's length, `prescribedTimePassed` and `orderRoute`, a request's `correctionPending`,
- * `openLabRequests.finished`, `finishedKnown` and `allRead`, `importedRecords`, and its `paperVisits`.
+ * with `encounterId`, a medicine's length, `prescribedTimePassed` and `orderRoute`, a request's `correctionPending`
+ * and `resultPending`, `openLabRequests.finished`, `finishedKnown` and `allRead`, `importedRecords`, and its `paperVisits`.
  */
 
 /**
@@ -76,6 +76,8 @@ export interface LabProgress {
   readonly lastResultAt: string | null
   /** A released result of it is being corrected. False also where the answer doesn't say. */
   readonly correctionPending: boolean
+  /** A test that the laboratory has started has no released result yet. False also where the answer doesn't say. */
+  readonly resultPending: boolean
 }
 
 export interface Problem {
@@ -271,10 +273,10 @@ function pharmacyProgress(value: unknown): PharmacyProgress | null {
 
 function labProgress(value: unknown): LabProgress | null {
   if (value === undefined || value === null) return null
-  if (!record(value)) return { status: 'unknown', receivedAt: null, collectedAt: null, lastResultAt: null, correctionPending: false }
+  if (!record(value)) return { status: 'unknown', receivedAt: null, collectedAt: null, lastResultAt: null, correctionPending: false, resultPending: false }
   const status = LAB_STATES.find(state => state === value.status) ?? 'unknown'
   return { status, receivedAt: time(value.receivedAt), collectedAt: time(value.collectedAt), lastResultAt: time(value.lastResultAt),
-    correctionPending: value.correctionPending === true }
+    correctionPending: value.correctionPending === true, resultPending: value.resultPending === true }
 }
 
 function problem(row: unknown): Problem {

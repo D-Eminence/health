@@ -86,10 +86,13 @@ export function labIsCorrecting({ ownProgress }: { readonly ownProgress?: unknow
   return typeof ownProgress === 'object' && ownProgress !== null && (ownProgress as Record<string, unknown>).correctionPending === true
 }
 
+/** The laboratory's status of a request. While a test it has started has no released result yet (`resultPending`), only some are ready. */
+const labStatus = ({ status, resultPending }: Record<string, unknown>) => status === 'results_ready' && resultPending === true ? 'some_results_ready' : status
+
 /** What this hospital's own laboratory has done with its copy of the lab request, or null where the read shows none. */
 function labCopyStatus(record: ClinicalRecord | { readonly ownProgress?: unknown }): string | null {
   const progress = record.ownProgress
-  const status = typeof progress === 'object' && progress !== null ? (progress as Record<string, unknown>).status : undefined
+  const status = typeof progress === 'object' && progress !== null ? labStatus(progress as Record<string, unknown>) : undefined
   return typeof status === 'string' && LAB_STATUSES.has(status) && status !== 'not_received' && status !== 'unknown' ? status : null
 }
 
@@ -231,7 +234,9 @@ export function ownProgressWords(kind: OrderKind, record: { readonly status?: un
 }
 
 /** What a lab request's progress says of results that are ready, or null where none are. */
-function readyWords({ status, lastResultAt }: Record<string, unknown>, now: Date): string | null {
+function readyWords(progress: Record<string, unknown>, now: Date): string | null {
+  const status = labStatus(progress)
+  const { lastResultAt } = progress
   return status === 'results_ready' ? at('Results ready', lastResultAt, now) : status === 'some_results_ready' ? at('Some results ready', lastResultAt, now) : null
 }
 

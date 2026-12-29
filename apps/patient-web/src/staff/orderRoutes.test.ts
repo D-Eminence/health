@@ -12,7 +12,7 @@ import {
   acceptedCheckText, acceptRefusal, correctableFindRefusal, correctableRoutes, fillAttestation, forgetReceiving, handOverCheckText,
   holdsReceivePermission, lagosDay, lateCorrectionLines, lateEndedText, lateReportNotice, lateWrongPatientRefusal, RECEIVING_MEMORY_MS,
   receivingAnswer, receivingHere, rememberedReceiving, rememberReceiving, returnedDays, routeClosedForWork, routedChangeWarning,
-  routedElsewhere, routedWorkEndedText, routeGuidance, routeStatusText, sampleCheckText, sendRefusal, unavailableText,
+  routedElsewhere, routedWorkEndedText, routeGuidance, routeSentBackText, routeStatusText, sampleCheckText, sendRefusal, unavailableText,
   withdrawRefusal, WRONG_PATIENT_REASONS, wrongPatientEndedLines, wrongPatientNotice, wrongPatientOffered, wrongPatientRefusal,
 } from './orderRoutes'
 
@@ -48,6 +48,11 @@ describe('the line under an order sent to another facility', () => {
     [{ effectiveState: 'cancelled', endedKind: 'support' }, /^Cancelled at Yaba Diagnostics by Health ID support\.$/],
   ] as Array<[Partial<OrderRouteSummary>, RegExp]>)('says %o', (overrides, says) => {
     expect(routeStatusText(route(overrides), 'Ada Patient').text).toMatch(says)
+  })
+
+  it('says of a lab request still open only that it was sent back, with its day where that is known', () => {
+    expect(routeSentBackText(route({ effectiveState: 'completed', completedAt: '2026-10-22T10:00:00.000Z' }))).toBe('Sent back by Yaba Diagnostics on 22 Oct 2026.')
+    expect(routeSentBackText(route({ effectiveState: 'completed', receivingFacility: { id: 'f1', name: ' ', available: true } }))).toBe('Sent back by the other facility.')
   })
 
   it('says when the receiving facility is not available now, only while the route is in force', () => {

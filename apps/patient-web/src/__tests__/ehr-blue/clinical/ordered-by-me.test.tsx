@@ -405,6 +405,7 @@ describe('Ordered by me', () => {
     ['lab_request', { status: 'sample_collected', collectedAt: '2026-11-20T08:30:00.000Z' }, /^Sample taken/],
     ['lab_request', { status: 'some_results_ready', lastResultAt: '2026-11-20T10:05:00.000Z' }, /^Some results ready/],
     ['lab_request', { status: 'results_ready', lastResultAt: '2026-11-20T10:05:00.000Z' }, /^Results ready/],
+    ['lab_request', { status: 'results_ready', lastResultAt: '2026-11-20T10:05:00.000Z', resultPending: true }, /^Some results ready/],
     ['prescription', { status: 'accepted', acceptedAt: '2026-11-20T09:52:00.000Z', receivedAt: '2026-11-20T09:40:00.000Z' }, /^Accepted/],
     ['prescription', { status: 'accepted', acceptedAt: null, receivedAt: '2026-11-20T09:40:00.000Z' }, /^Received/],
     ['prescription', { status: 'dispensing_reversed', reversedAt: '2026-11-20T12:00:00.000Z' }, /^Dispensing reversed/],

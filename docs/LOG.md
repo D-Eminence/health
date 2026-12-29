@@ -3736,3 +3736,17 @@ Branch `feature/chart-summary-card` (health#461). No backend change. The card st
 - **On the card,** a medicine whose prescribed time may have passed is never folded away; "Notes from paper records aren’t shown for your role." is also
   said where the older records themselves are missing or couldn't be loaded; and "at least" is said unless the EHR says that every test was checked.
 - **Tests:** `consult-orders.test.tsx` checks the class that carries the colour, and `chart-summary.test.tsx` has the other three.
+
+## 2026-12-29: The clinical lead's five answers on the chart summary
+
+Branch `feature/chart-summary-card` (health#461). No backend change. The card stays off.
+
+- **A length that is over before the end date:** "Its length (7 days) is over, but not its end date. Ask if the patient still takes it." With refills,
+  "(7 days and 2 refills)": the refills are part of what is over.
+- **"Current medicines" shows the first 20 rows.** The other lists stay at five.
+- **A medicine on hold** is never folded away, and nothing is guessed of its time. Where the EHR says that its prescribed time has passed, that still shows.
+- **New, optional `ownProgress.resultPending`:** a test that the laboratory has started has no released result yet. "Some results ready" is then said for
+  "Results ready", on the card and in Orders, History and "Ordered by me", and for a cancelled request (`orders/progress.ts`). Missing: today's words.
+- **An open lab request that another laboratory answered** said "Results released by …" on the card, although that laboratory may have marked them all as
+  errors. It now says "Sent back by … on …". A finished request, and the Orders page, keep their words.
+- **Tests:** `chart-summary.test.tsx`, `order-progress.test.ts`, `consult-orders.test.tsx`, `ordered-by-me.test.tsx` and `orderRoutes.test.ts`.

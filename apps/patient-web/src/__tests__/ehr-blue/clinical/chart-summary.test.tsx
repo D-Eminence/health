@@ -721,7 +721,9 @@ describe('The chart summary on the patient page', () => {
     it.each([
       ['sent', {}, 'Sent to Corner Laboratory: waiting for it to accept, until 25 Nov 2026, 09:00.', false],
       ['accepted', { ...accepted, effectiveState: 'accepted' }, 'Accepted by Corner Laboratory on 19 Nov 2026.', false],
-      ['released', ended, 'Results released by Corner Laboratory on 20 Nov 2026.', false],
+      // Still open: the other laboratory may have marked all its results as errors.
+      ['sent back', ended, 'Sent back by Corner Laboratory on 20 Nov 2026.', false],
+      ['sent back on a day not known', { ...ended, completedAt: null }, 'Sent back by Corner Laboratory.', false],
       ['released for someone else', { ...ended, endedKind: 'wrong_patient' }, 'Corner Laboratory reports that the results it released belong to someone else, and has ended it. Do not use them.', true],
       ['declined', { effectiveState: 'declined', declineReason: 'test_not_offered' }, 'Declined by Corner Laboratory: This test isn’t offered. Send it elsewhere.', true],
     ])('says a lab request %s in the Orders card’s words', async (_state, change, words, caution) => {
@@ -733,6 +735,21 @@ describe('The chart summary on the patient page', () => {
       const row = within(section('Open lab requests')).getByRole('link', { name: /^Malaria parasite smear/ })
       expect(within(row).getByText(words).className.includes('text-warn-ink')).toBe(caution)
       expect(row.textContent).not.toContain('AB12CD34')
+    })
+
+    it('never says that results are back on an open request whose route is completed, and says so on a finished one', async () => {
+      const answer = fullAnswer()
+      const [first] = answer.sections.openLabRequests.items
+      const orderRoute = { ...ROUTE, ...ended }
+      Object.assign(answer.sections.openLabRequests, { ...ALL_CHECKED, items: [{ ...first!, ownProgress: NONE, orderRoute }],
+        finished: { items: [{ ...first!, id: 'done-1', testDisplay: 'Finished 1', ownProgress: NONE, orderRoute }], count: 1, more: false } })
+      api.chartSummary.mockResolvedValue(answer)
+      openPatient()
+      await summaryShown()
+      const open = within(section('Open lab requests')).getByRole('link', { name: /^Malaria parasite smear/ })
+      expect(open.textContent).toContain('Sent back by Corner Laboratory on 20 Nov 2026.')
+      expect(open.textContent).not.toMatch(/results? (released|ready|are back)/i)
+      expect(within(section('Open lab requests')).getByRole('link', { name: /^Finished 1/ }).textContent).toContain('Results released by Corner Laboratory on 20 Nov 2026.')
     })
 
     it.each([['no route', null], ['a route left out', undefined], ['a route it can’t read', { effectiveState: 'sent' }]])('says nothing of another facility for %s', async (_case, orderRoute) => {
@@ -774,12 +791,12 @@ describe('The chart summary on the patient page', () => {
     it('never folds away a medicine that another pharmacy gave to someone else', async () => {
       const answer = fullAnswer()
       const [first] = answer.sections.medications.items
-      answer.sections.medications.items = Array.from({ length: 7 }, (_, at) => ({ ...first!, id: `medicine-${at}`,
-        orderRoute: at === 6 ? { ...ROUTE, ...ended, kind: 'prescription', endedKind: 'wrong_patient' } : null }))
+      answer.sections.medications.items = Array.from({ length: 22 }, (_, at) => ({ ...first!, id: `medicine-${at}`,
+        orderRoute: at === 21 ? { ...ROUTE, ...ended, kind: 'prescription', endedKind: 'wrong_patient' } : null }))
       api.chartSummary.mockResolvedValue(answer)
       openPatient()
       await summaryShown()
-      expect(within(section('Current medicines')).getAllByRole('listitem')).toHaveLength(6)
+      expect(within(section('Current medicines')).getAllByRole('listitem')).toHaveLength(21)
       expect(section('Current medicines').textContent).toContain('dispensed this to someone who was not')
     })
 
@@ -993,6 +1010,10 @@ describe('The chart summary on the patient page', () => {
       await summaryShown()
     }
 
+    /** The numbers of the medicines a list shows. */
+    const listed = (list: HTMLElement) => within(list).getAllByRole('listitem').map(row => Number(row.querySelector('a')!.textContent!.match(/^Medicine (\d+?)(?=4 tablet)/)![1]))
+    const FIRST_20 = Array.from({ length: 20 }, (_, at) => at + 1)
+
     it('shows its length, the day it was written and its instructions in full', async () => {
       const instructions = `Take with food.\n${'Drink plenty of water. '.repeat(20)}Stop if a rash appears.`
       await shown([{ durationValue: 7, durationUnit: 'day', refillsAllowed: 0, instructions }, { durationValue: 1, durationUnit: 'month', refillsAllowed: 2 }])
@@ -1029,7 +1050,6 @@ describe('The chart summary on the patient page', () => {
         ['the EHR says nothing, as today’s backend', { ...week, prescribedTimePassed: undefined }, false],
       ]
       await shown(cases.map(([, change]) => change))
-      fireEvent.click(within(section('Current medicines')).getByRole('button', { name: /^Show all \(9\)/ }))
       const rows = within(section('Current medicines')).getAllByRole('listitem')
       expect(rows.map((row, at) => [cases[at]![0], row.textContent?.includes(words)])).toEqual(cases.map(([name, , said]) => [name, said]))
       expect(within(rows[0]!).getByText(words).className).toContain('text-warn-ink')
@@ -1072,21 +1092,67 @@ describe('The chart summary on the patient page', () => {
 
     it('is never folded away where a pharmacy did not give it, or can’t', async () => {
       const route = { id: 'route-1', kind: 'prescription', receivingFacility: { id: 'facility-2', name: 'Corner Pharmacy', available: true }, acceptedAt: '2026-12-21T08:00:00.000Z', endedAt: '2026-12-22T08:00:00.000Z' }
-      await shown([...Array.from({ length: 6 }, () => ({})), { ownProgress: { status: 'dispensing_reversed', reversedAt: '2026-12-21T08:00:00.000Z' } },
+      await shown([...Array.from({ length: 21 }, () => ({})), { ownProgress: { status: 'dispensing_reversed', reversedAt: '2026-12-21T08:00:00.000Z' } },
         { orderRoute: { ...route, effectiveState: 'cancelled', endedKind: 'receiving_unable' } }, { orderRoute: { ...route, effectiveState: 'declined', declineReason: 'out_of_stock' } }])
       const medicines = section('Current medicines')
-      expect(within(medicines).getAllByRole('listitem').map(row => row.textContent?.slice(0, 10))).toEqual(
-        ['Medicine 1', 'Medicine 2', 'Medicine 3', 'Medicine 4', 'Medicine 5', 'Medicine 7', 'Medicine 8', 'Medicine 9'])
+      expect(listed(medicines)).toEqual([...FIRST_20, 22, 23, 24])
       expect(within(medicines).getByText(/^Dispensing reversed/).className).toContain('text-warn-ink')
       expect(medicines.textContent).toContain('couldn’t complete it.')
     })
 
     it('is never folded away where its prescribed time may have passed', async () => {
       const week = { durationValue: 7, durationUnit: 'day', refillsAllowed: 0, prescribedTimePassed: null, createdAt: '2026-12-27T08:00:00.000Z' }
-      await shown([...Array.from({ length: 6 }, () => week), { ...week, createdAt: '2026-01-01T08:00:00.000Z' }])
+      const old = { ...week, createdAt: '2026-01-01T08:00:00.000Z' }
+      await shown([...Array.from({ length: 21 }, () => week), old, { ...old, endsOn: '2027-01-05' }])
+      expect(listed(section('Current medicines'))).toEqual([...FIRST_20, 22, 23])
       const rows = within(section('Current medicines')).getAllByRole('listitem')
-      expect(rows.map(row => row.textContent?.slice(0, 10))).toEqual(['Medicine 1', 'Medicine 2', 'Medicine 3', 'Medicine 4', 'Medicine 5', 'Medicine 7'])
-      expect(rows[5]!.textContent).toContain('Its prescribed time may have passed. Ask if the patient still takes it.')
+      expect(rows[20]!.textContent).toContain('Its prescribed time may have passed. Ask if the patient still takes it.')
+      expect(rows[21]!.textContent).toContain('is over, but not its end date.')
+    })
+
+    it.each([
+      ['its end date is still to come', { endsOn: '2027-01-05' }, 'Its length (7 days) is over, but not its end date. Ask if the patient still takes it.'],
+      ['its end date is today', { endsOn: '2026-12-28' }, 'Its length (7 days) is over, but not its end date. Ask if the patient still takes it.'],
+      ['a refill is over too', { endsOn: '2027-01-05', refillsAllowed: 1 }, 'Its length (7 days and 1 refill) is over, but not its end date. Ask if the patient still takes it.'],
+      ['its refills are over too', { endsOn: '2027-01-05', refillsAllowed: 2 }, 'Its length (7 days and 2 refills) is over, but not its end date. Ask if the patient still takes it.'],
+      ['its end date is over', { endsOn: '2026-12-27' }, 'Its prescribed time may have passed. Ask if the patient still takes it.'],
+    ])('says which of the two is over where its length is and %s', async (_case, change, words) => {
+      await shown([{ durationValue: 7, durationUnit: 'day', refillsAllowed: 0, prescribedTimePassed: null, createdAt: '2026-12-01T08:00:00.000Z', ...change }])
+      const row = section('Current medicines').querySelector('li') as HTMLElement
+      expect(within(row).getByText(words).className).toContain('text-warn-ink')
+      expect(row.textContent?.match(/Ask if the patient still takes it/g)).toHaveLength(1)
+      expect(row.textContent).toMatch(/until \d+ (Dec|Jan) \d{4}/)
+    })
+
+    it('shows the first 20 current ones, then all; the other lists stay at five', async () => {
+      const passed = { durationValue: 7, durationUnit: 'day', prescribedTimePassed: true }
+      await shown([...Array.from({ length: 21 }, () => ({})), ...Array.from({ length: 6 }, () => passed)])
+      const medicines = section('Current medicines')
+      expect(listed(medicines)).toEqual(FIRST_20)
+      expect(listed(section('Prescribed time has passed'))).toEqual([22, 23, 24, 25, 26])
+      fireEvent.click(within(medicines).getByRole('button', { name: /^Show all \(21\)/ }))
+      expect(listed(medicines)).toEqual([...FIRST_20, 21])
+      expect(document.activeElement?.textContent).toMatch(/^Medicine 21/)
+      cleanup()
+      await shown(Array.from({ length: 20 }, () => ({})))
+      expect(within(section('Current medicines')).queryByRole('button')).toBeNull()
+    })
+
+    it('says nothing of its time while it is on hold, and is never folded away then', async () => {
+      const over = { durationValue: 7, durationUnit: 'day', refillsAllowed: 0, prescribedTimePassed: null, createdAt: '2026-11-01T08:00:00.000Z' }
+      const held = [over, { ...over, endsOn: '2027-01-05' }, { createdAt: '2026-11-01T08:00:00.000Z' }].map(change => ({ ...change, status: 'on_hold' }))
+      await shown([...Array.from({ length: 21 }, () => ({})), ...held])
+      const medicines = section('Current medicines')
+      expect(listed(medicines)).toEqual([...FIRST_20, 22, 23, 24])
+      expect(medicines.textContent).not.toMatch(/may have passed|is over|No end date recorded|still takes it/)
+    })
+
+    it('says that its prescribed time has passed also on hold, where the EHR says so, and never folds it away', async () => {
+      const passed = { durationValue: 7, durationUnit: 'day', prescribedTimePassed: true }
+      await shown([...Array.from({ length: 6 }, () => passed), { ...passed, status: 'on_hold' }])
+      const list = section('Prescribed time has passed')
+      expect(listed(list)).toEqual([1, 2, 3, 4, 5, 7])
+      expect(within(list).getAllByRole('listitem')[5]!.textContent).toContain('Prescribed for 7 days; that time has passed. Ask if the patient still takes it.')
     })
   })
 
@@ -1123,6 +1189,17 @@ describe('The chart summary on the patient page', () => {
       const labs = await shown({ items: [], more: false, ...change })
       expect(labs.textContent?.includes('No open lab requests')).toBe(none)
       expect(labs.textContent?.includes('No open lab request is listed here, but there may be others.')).toBe(!none)
+    })
+
+    it.each([
+      ['some are back', { resultPending: true }, 'Some results ready 18 Nov 2026, 11:00'],
+      ['and one of those is being corrected', { resultPending: true, correctionPending: true }, 'Some results ready 18 Nov 2026, 11:00. The lab is correcting another result of this request.'],
+      ['the answer doesn’t say, as today’s backend', {}, 'Results ready 18 Nov 2026, 11:00'],
+      ['the answer can’t be read', { resultPending: 'yes' }, 'Results ready 18 Nov 2026, 11:00'],
+    ])('never say that all results are back while a test still waits for one: %s', async (_case, change, words) => {
+      const labs = await shown({ ...ALL_CHECKED, items: [{ ...REQUEST!, ownProgress: { status: 'results_ready', lastResultAt: '2026-11-18T10:00:00.000Z', ...change } }] })
+      expect(within(labs).getByText(words)).toBeTruthy()
+      expect(labs.textContent).not.toContain('Results are back')
     })
 
     it('still say how many results are back where none waits', async () => {

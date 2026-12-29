@@ -139,6 +139,11 @@ export function routeStatusText(route: OrderRouteSummary, patient: string): { te
   }
 }
 
+/** A completed route of a lab request that is still open: that something came back, never that results are there to use. */
+export function routeSentBackText(route: OrderRouteSummary): string {
+  return `Sent back by ${named(route.receivingFacility.name)}${route.completedAt ? ` on ${routeDay(route.completedAt)}` : ''}.`
+}
+
 function withdrawnText(route: OrderRouteSummary, facility: string, patient: string): string {
   switch (route.endedKind) {
     case 'patient': return `${patient} stopped it in the Health ID app.`

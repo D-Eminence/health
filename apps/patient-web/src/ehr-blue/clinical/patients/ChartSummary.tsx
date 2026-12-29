@@ -9,7 +9,7 @@ import { foundTarget, useRetryOnce } from '../../../routes/actionFocus'
 import { staffApi, type LabAbnormalFlag } from '../../../staff/api'
 import { refusalText } from '../../../staff/fieldProblem'
 import { BEING_CORRECTED, LAB_CORRECTING, POSSIBLY_CRITICAL, criticalFirst } from '../../../staff/labRevisions'
-import { routeStatusText } from '../../../staff/orderRoutes'
+import { routeSentBackText, routeStatusText } from '../../../staff/orderRoutes'
 import { importedRecordsEnabled } from '../../../staff/stagingOnlyFeatures'
 import { FLAG_WORDS, flagLevel } from '../../departments/laboratory/labText'
 import { detailLines } from '../../prescriptionDetails'
@@ -48,7 +48,8 @@ export const CORRECTIONS_NOT_KNOWN = 'A result that the lab is correcting may be
 export const RESULT_CUT = 'Only the start is shown. Read all of it on its lab request.'
 
 export const TIME_PASSED = 'Prescribed time has passed'
-const TIME_MAY_HAVE_PASSED = 'Its prescribed time may have passed. Ask if the patient still takes it.'
+const ASK_IF_TAKEN = 'Ask if the patient still takes it.'
+const TIME_MAY_HAVE_PASSED = `Its prescribed time may have passed. ${ASK_IF_TAKEN}`
 export const NOT_CHECKED_WITH_LAB = 'We couldn’t check every test with the laboratory, so some of these may already have results.'
 const FINISHED_NOT_READ = 'Tests with results back could not be loaded just now.'
 const PAPER_NOTES_NOT_READ = 'Notes from paper records could not be loaded just now.'
@@ -187,16 +188,16 @@ function SummarySections({ summary, child, laboratory, patient, resultsForRole, 
     <ListRow {...consult(orderPath(item.encounterId, 'pharmacy', item.id))} title={item.medicationDisplay}
       subtitle={lines(joined(item.doseQuantity ? [decimalText(item.doseQuantity), item.doseUnit].filter(Boolean).join(' ') : null, routeLabel(item.routeCode), item.frequency,
         courseWords(item.startsOn, item.endsOn, null)),
-      joined(item.length ? `For ${lengthWords(item.length)}` : null, item.refills ? `${item.refills} ${item.refills === 1 ? 'refill' : 'refills'}` : null,
+      joined(item.length ? `For ${lengthWords(item.length)}` : null, item.refills ? refillWords(item.refills) : null,
         item.createdAt ? `Written ${formatDate(item.createdAt)}` : null),
       item.instructions ? <span className="whitespace-pre-line">{item.instructions}</span> : null,
       courseNote(item), routeLine(item.orderRoute, patient),
       medicineSentUnknown(item) ? notLoaded('prescription', consultOpen) : null)}
       trailing={<Trailing status={item.status} progress={ownProgressWords('pharmacy', item)} caution={notGiven(item)} />} />
   </li>
-  const labRequest = (item: LabRequest) => <li key={item.id}>
+  const labRequest = (item: LabRequest, open: boolean) => <li key={item.id}>
     <ListRow {...consult(orderPath(item.encounterId, 'laboratory', item.id))} title={item.testDisplay}
-      subtitle={lines(item.priority && item.priority !== 'routine' ? priorityLabel(item.priority) : null, routeLine(item.orderRoute, patient),
+      subtitle={lines(item.priority && item.priority !== 'routine' ? priorityLabel(item.priority) : null, routeLine(item.orderRoute, patient, open),
         whereNotKnown(item) ? notLoaded('request', consultOpen) : null)}
       trailing={<Trailing status={item.status} label={orderStatusLabel('laboratory', item.status)}
         progress={ownProgressWords('laboratory', item, undefined, laboratory)} caution={labHasNoCopy(item) || labIsCorrecting(item)} />} />
@@ -215,7 +216,8 @@ function SummarySections({ summary, child, laboratory, patient, resultsForRole, 
     </Section>
     {medicineParts(medications).map(({ title, section }, at) => <Section key={title} title={title} section={section}
       note={at === 0 ? summary.progressNotes.medications : null} empty={noneCurrent}
-      keep={list => list.items.map(item => routeState(item.orderRoute, patient)?.tone === 'warning' || notGiven(item) || timeMayHavePassed(item))}
+      first={at === 0 ? FIRST_CURRENT_MEDICINES : undefined}
+      keep={list => list.items.map(item => routeState(item.orderRoute, patient)?.tone === 'warning' || notGiven(item) || onHold(item) || timeMayHavePassed(item))}
       more={at > 0 ? undefined : list => list.more
         ? <p className="m-0">{`Only ${limits.medications ?? (medications.shown ? medications.value.items.length : 0)} prescriptions are listed here.${consultOpen ? ' Open a visit to see all its prescriptions.' : ''}`}</p> : null}>
       {list => list.items.map(medicine)}
@@ -246,11 +248,11 @@ function SummarySections({ summary, child, laboratory, patient, resultsForRole, 
       </> : null}
       below={({ finished, finishedKnown }) => finished === 'unread' ? <p className="m-0 border-t border-line px-5 py-3 text-[13px] text-ink-3">{FINISHED_NOT_READ}</p> : finished?.count ? <div className="border-t border-line pt-3">
         <p className="m-0 px-5 text-[13px] font-medium text-ink">{`Results are back for ${finishedKnown ? '' : 'at least '}${finished.count} ${finished.count === 1 ? 'test' : 'tests'}.`}</p>
-        {finished.items.length ? <ul aria-label="Tests with results back" className="m-0 list-none divide-y divide-line p-0">{finished.items.map(labRequest)}</ul> : null}
+        {finished.items.length ? <ul aria-label="Tests with results back" className="m-0 list-none divide-y divide-line p-0">{finished.items.map(item => labRequest(item, false))}</ul> : null}
         {finished.items.length && (finished.more || finished.count > finished.items.length)
           ? <p className="m-0 px-5 pb-3 text-[13px] text-ink-3">{`Only the newest ${finished.items.length} are listed here.${consultOpen ? ' Open a visit to see the others.' : ''}`}</p> : null}
       </div> : null}>
-      {list => list.items.map(labRequest)}
+      {list => list.items.map(item => labRequest(item, true))}
     </Section>
     <Section title="Recent lab results" section={recentResults} empty={recentResults.shown ? noResults(recentResults.value) : ''}
       above={({ beingCorrected }) => beingCorrected?.items.length || beingCorrected?.more ? <div className="border-b border-line">
@@ -316,14 +318,26 @@ function medicineParts(section: Summary['medications']): { title: string; sectio
 }
 
 const lengthWords = (length: NonNullable<Medication['length']>) => detailLines({ ...length })[0]?.value
+const refillWords = (refills: number) => `${refills} ${refills === 1 ? 'refill' : 'refills'}`
 
-/** Lane D's words (29 Dec 2026) for a medicine that isn't started, whose prescribed time has or may have passed, or that has no end. */
+const onHold = (item: Medication) => item.status === 'on_hold'
+
+/** A medicine whose length may be over. Its refills are part of that length; an end date that isn't over yet is said as such, as the two disagree. */
+function mayHavePassedWords({ endsOn, length, refills }: Medication): string {
+  if (length === null || endsOn === null || lagosDay(endsOn) < lagosDay()) return TIME_MAY_HAVE_PASSED
+  return `Its length (${lengthWords(length)}${refills ? ` and ${refillWords(refills)}` : ''}) is over, but not its end date. ${ASK_IF_TAKEN}`
+}
+
+/**
+ * Lane D's words (29 Dec 2026) for a medicine that isn't started, whose prescribed time has or may have passed, or that has no
+ * end. One on hold isn't being taken, so nothing is guessed of its time.
+ */
 function courseNote(item: Medication): ReactNode {
   const state = courseState(item)
   const said = state === 'later' ? `Starts ${formatDate(item.startsOn)}. Not started yet.`
     : state === 'passed' ? [`${item.length ? `Prescribed for ${lengthWords(item.length)}; that time` : item.endsOn ? `Prescribed until ${formatDate(item.endsOn)}; that time` : 'Its prescribed time'} has passed.`,
-      'Ask if the patient still takes it.', item.countedFrom === 'prescribed' ? 'Counted from the day it was prescribed.' : ''].filter(Boolean).join(' ')
-      : timeMayHavePassed(item) ? TIME_MAY_HAVE_PASSED : noEndRecorded(item) ? 'No end date recorded. Check whether the patient still takes it.' : null
+      ASK_IF_TAKEN, item.countedFrom === 'prescribed' ? 'Counted from the day it was prescribed.' : ''].filter(Boolean).join(' ')
+      : onHold(item) ? null : timeMayHavePassed(item) ? mayHavePassedWords(item) : noEndRecorded(item) ? 'No end date recorded. Check whether the patient still takes it.' : null
   return said ? <span className="font-medium text-warn-ink">{said}</span> : null
 }
 
@@ -344,14 +358,19 @@ function lines(...said: ReactNode[]): ReactNode {
   return shown.length ? shown.map((line, at) => <span key={at} className="block">{line}</span>) : undefined
 }
 
-/** An order sent to another facility: where it went and where it stands, as the Orders card says it; nothing without a route. */
-function routeState(value: unknown, patient: string) {
+/**
+ * An order sent to another facility: where it went and where it stands, as the Orders card says it; nothing without a route.
+ * A lab request still `open` isn't said to have its results released: the other laboratory may have marked them all as errors.
+ */
+function routeState(value: unknown, patient: string, open = false) {
   const route = readOrderRoute(value)
-  return route ? routeStatusText(route, patient) : null
+  if (!route) return null
+  const state = routeStatusText(route, patient)
+  return open && route.effectiveState === 'completed' && state.tone === 'success' ? { ...state, text: routeSentBackText(route) } : state
 }
 
-function routeLine(value: unknown, patient: string): ReactNode {
-  const state = routeState(value, patient)
+function routeLine(value: unknown, patient: string, open = false): ReactNode {
+  const state = routeState(value, patient, open)
   return state ? <span className={state.tone === 'warning' ? 'font-medium text-warn-ink' : undefined}>{state.text}</span> : null
 }
 
@@ -397,15 +416,16 @@ function resultLines(result: ReleasedResult): ReactNode {
 /**
  * One section: its rows, or, where the summary left it out, the contract's sentence in its place; nothing where the role may
  * not see it, which is said once for all. `note` is a sentence said above the rows (ORD-3 progress that could not be read);
- * `more` what is said under them; `keep` the rows never folded away; `above` and `below` what stands apart from the rows,
- * also where there are none.
+ * `more` what is said under them; `first` how many rows show at first; `keep` the rows never folded away; `above`
+ * and `below` what stands apart from the rows, also where there are none.
  */
-function Section<Shows>({ title, section, empty, note, more, keep, above, below, children }: {
+function Section<Shows>({ title, section, empty, note, more, first, keep, above, below, children }: {
   title: string
   section: Shown<Shows>
   empty: string
   note?: string | null
   more?: (value: Shows) => ReactNode
+  first?: number
   keep?: (value: Shows) => readonly boolean[]
   above?: (value: Shows) => ReactNode
   below?: (value: Shows) => ReactNode
@@ -420,7 +440,7 @@ function Section<Shows>({ title, section, empty, note, more, keep, above, below,
       : <>
         {note ? <p className="m-0 px-5 pt-2 text-[13px] text-ink-3">{note}</p> : null}
         {above?.(section.value)}
-        {rows.length === 0 ? <p className="m-0 px-5 py-3 text-[13px] text-ink-3">{empty}</p> : <Rows title={title} rows={rows} keep={keep?.(section.value)} />}
+        {rows.length === 0 ? <p className="m-0 px-5 py-3 text-[13px] text-ink-3">{empty}</p> : <Rows title={title} rows={rows} first={first} keep={keep?.(section.value)} />}
         {after ? <div className="flex flex-col gap-1 px-5 pb-3 text-[13px] text-ink-3">{after}</div> : null}
         {below?.(section.value)}
       </>}
@@ -428,12 +448,14 @@ function Section<Shows>({ title, section, empty, note, more, keep, above, below,
 }
 
 const FIRST_ROWS = 5
+/** What a patient takes now is read as one list: five would hide most of a long one. */
+const FIRST_CURRENT_MEDICINES = 20
 
-/** The first five rows, and any marked `keep`; the rest after "Show all (n)", with the focus on the first it adds. */
-function Rows({ title, rows, keep }: { title: string; rows: readonly ReactNode[]; keep?: readonly boolean[] }) {
+/** The `first` rows, and any marked `keep`; the rest after "Show all (n)", with the focus on the first it adds. */
+function Rows({ title, rows, first = FIRST_ROWS, keep }: { title: string; rows: readonly ReactNode[]; first?: number; keep?: readonly boolean[] }) {
   const [all, setAll] = useState(false)
   const list = useRef<HTMLUListElement>(null)
-  const folded = rows.findIndex((_, at) => at >= FIRST_ROWS && !keep?.[at])
+  const folded = rows.findIndex((_, at) => at >= first && !keep?.[at])
   const moveFocus = useRef(false)
   useLayoutEffect(() => {
     if (!all || !moveFocus.current) return
@@ -444,7 +466,7 @@ function Rows({ title, rows, keep }: { title: string; rows: readonly ReactNode[]
     target?.focus()
   }, [all, folded])
   return <>
-    <ul ref={list} className="m-0 list-none divide-y divide-line p-0">{all ? rows : rows.filter((_, at) => at < FIRST_ROWS || keep?.[at])}</ul>
+    <ul ref={list} className="m-0 list-none divide-y divide-line p-0">{all ? rows : rows.filter((_, at) => at < first || keep?.[at])}</ul>
     {folded < 0 ? null : <div className="px-5 py-3">
       <Button size="sm" aria-expanded={all} onClick={() => { moveFocus.current = !all; setAll(!all) }}>
         {all ? 'Show less' : `Show all (${rows.length})`}{' '}<span className="sr-only">{title}</span>
@@ -454,7 +476,7 @@ function Rows({ title, rows, keep }: { title: string; rows: readonly ReactNode[]
 }
 
 /**
- * Under a list cut at the summary's limit, whether all its rows show or the first five: how many it holds, and where the
+ * Under a list cut at the summary's limit, whether all its rows show or only the first: how many it holds, and where the
  * rest are (none where Consultation does not open for this role). Nothing when none were cut.
  */
 function newest<Item>(list: ChartList<Item>, limit: number | undefined, what: string, rest: string | null): ReactNode {
