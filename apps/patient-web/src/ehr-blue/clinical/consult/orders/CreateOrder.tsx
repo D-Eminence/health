@@ -374,7 +374,7 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
         confirm={confirmSave} onFieldChange={fieldChanged} onFieldLeft={fieldLeft} describedBy={detailsNote ? detailsNoteId : undefined}>
         <p className="hid-ehr-clinical-note">{routable ? PRESCRIPTION_ROUTING_HINT : PRESCRIPTION_HINT}</p>
         {detailsNote ? <p id={detailsNoteId} className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution">{ROUTED_DETAILS_NOT_SENT}</p> : null}
-        {ack.warning ? <AllergyWarningPanel idPrefix="rx" headingLevel={2} warning={ack.warning} ticked={ack.ticked} reason={ack.reason}
+        {ack.warning ? <AllergyWarningPanel idPrefix="rx" headingLevel={2} allergies={allergies.state} warning={ack.warning} ticked={ack.ticked} reason={ack.reason}
           errors={ack.errors} focus={ack.focus} onTickedChange={ack.setTicked} onReasonChange={ack.setReason} /> : null}
         <MedicineNotes check={same.check} unclearSave={unclear} />
       </RecordForm>

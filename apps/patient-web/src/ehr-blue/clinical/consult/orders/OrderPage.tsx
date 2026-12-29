@@ -17,7 +17,6 @@ import {
   ALLERGY_GO_AHEAD_ERROR, acknowledgementRefused, readAllergyRefusal, useAllergyAcknowledgement, withAllergyAcknowledgement,
   type AllergyAcknowledgementState, type AllergyRefusal,
 } from '../../parts/allergyWarning'
-import { AllergyWarningPanel } from '../../parts/AllergyWarningPanel'
 import type { Chart } from '../../parts/chart'
 import { LabResultPaper, PrescriptionPaper, drugLine, isPrintable, paperPatient, prescriberName, usePaperPrint } from '../../parts/clinicalPrint'
 import { ActionList, ConfirmAction, DetailGrid, DetailMeta, SavedRecord } from '../../parts/Detail'
@@ -35,6 +34,7 @@ import {
   sentFrom, text, type OrderKind, type OrderRead, type OrderWarning, type Sent,
 } from './orders'
 import { AllergyOverrides, OVERRIDES_NOT_SHOWN, membershipAt } from './AllergyOverrides'
+import { OrderAllergyWarning } from './OrderAllergyWarning'
 import { ACK_REFUSED_ERROR, storedMedicine, warnAfterRefusal } from './prescribingAllergies'
 import {
   handoffRetryable, handoffText, OWN_SEND_FAILED, OWN_SEND_NOT_FOUND, OWN_SEND_UNAVAILABLE, ownSendConsentEnded, ownSendOffered,
@@ -1146,7 +1146,7 @@ function StatusChange({ option, lab, notice, disabled, confirmCancel, onChange, 
         onSubmit={submit}
       >
         {notice ? <div id={noticeId} className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-danger">{notice}</div> : null}
-        {ack.warning ? <AllergyWarningPanel idPrefix="rx-status" headingLevel={3} warning={ack.warning} ticked={ack.ticked} reason={ack.reason}
+        {ack.warning ? <OrderAllergyWarning idPrefix="rx-status" headingLevel={3} warning={ack.warning} ticked={ack.ticked} reason={ack.reason}
           errors={ack.errors} focus={ack.focus} onTickedChange={ack.setTicked} onReasonChange={ack.setReason} /> : null}
       </RecordForm>
     </div>
@@ -1199,7 +1199,7 @@ function PharmacyHandoff({ disabled, onSend, warnAboutAllergies }: {
         disabled={disabled}
         onSubmit={submit}
       >
-        {ack.warning ? <AllergyWarningPanel idPrefix="rx-pharmacy" headingLevel={3} warning={ack.warning} ticked={ack.ticked} reason={ack.reason}
+        {ack.warning ? <OrderAllergyWarning idPrefix="rx-pharmacy" headingLevel={3} warning={ack.warning} ticked={ack.ticked} reason={ack.reason}
           errors={ack.errors} focus={ack.focus} onTickedChange={ack.setTicked} onReasonChange={ack.setReason} /> : null}
       </RecordForm>
     </div>
@@ -1241,7 +1241,7 @@ function OwnPharmacySend({ disabled, onSend, warnAboutAllergies }: {
     <div className="hid-ehr-clinical-orders-action-form">
       <RecordForm fields={[]} submitLabel="Send to pharmacy" busyLabel="Sending…" disabled={disabled} onSubmit={submit}>
         <p className="hid-ehr-clinical-orders-muted">Sends this prescription, as shown, to this hospital’s pharmacy.</p>
-        {ack.warning ? <AllergyWarningPanel idPrefix="rx-own-pharmacy" headingLevel={3} warning={ack.warning} ticked={ack.ticked} reason={ack.reason}
+        {ack.warning ? <OrderAllergyWarning idPrefix="rx-own-pharmacy" headingLevel={3} warning={ack.warning} ticked={ack.ticked} reason={ack.reason}
           errors={ack.errors} focus={ack.focus} onTickedChange={ack.setTicked} onReasonChange={ack.setReason} /> : null}
       </RecordForm>
     </div>
