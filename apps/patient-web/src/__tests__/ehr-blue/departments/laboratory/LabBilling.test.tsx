@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LabWorkItem } from '../../../../staff/api'
 import type { PaymentSettings, WorkItemBill } from '../../../../ehr-blue/departments/commerce/api'
@@ -389,6 +389,31 @@ describe('a referred test ended while it is on a bill', () => {
     expect(await screen.findByText(STILL)).toBeTruthy()
   })
 
+  it('wrong patient, said in the panel of an order just accepted: says so too, until that notice is closed', async () => {
+    const incoming = { ...ROUTE, kind: 'lab_request', version: 1, effectiveState: 'sent', orderingFacilityName: 'Hilltop Clinic (fictional)', orderer: { name: 'Dr Sample Doctor', licenceBody: 'mdcn' },
+      attemptsLeft: 5, acceptLocked: false, sentAt: new Date().toISOString(), respondBy: new Date(Date.now() + 86_400_000).toISOString(), test: { name: 'Full blood count' }, priority: 'routine' }
+    routes.incoming.mockResolvedValueOnce({ items: [incoming], crossFacilityOrders: true, crossFacilityWork: true }).mockResolvedValue({ items: [], crossFacilityOrders: true, crossFacilityWork: true })
+    routes.accept.mockResolvedValue({ route: { ...ROUTE, version: 2, effectiveState: 'accepted' }, patient: { fullName: PERSON.fullName, sex: 'female', dateOfBirth: PERSON.dateOfBirth },
+      clinicalInformation: null, instructions: null, orderer: { licenceBody: 'mdcn', licenceNumber: '1' }, replayed: false })
+    api.labWorkItems.mockResolvedValue({ items: [routed({ bill: unpaid })], crossFacilityOrders: true, crossFacilityWork: true, cannotComplete: true })
+    commerceApi.bill = async () => ok(referredLabBill())
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept' }))
+    fireEvent.change(screen.getByLabelText(/^Patient’s Health ID/), { target: { value: 'HID-7KQ2M9' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Accept order' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^This isn’t the order’s patient/ }))
+    const form = document.querySelector('form.staff-wrong-patient') as HTMLFormElement
+    fireEvent.click(within(form).getAllByRole('radio')[0]!)
+    for (const box of within(form).queryAllByRole('checkbox')) fireEvent.click(box)
+    for (const text of within(form).queryAllByRole('textbox')) fireEvent.change(text, { target: { value: 'Two people were mixed up at the counter' } })
+    fireEvent.submit(form)
+    await waitFor(() => expect(routes.reportWrongPatient).toHaveBeenCalledTimes(1))
+    const said = await screen.findByText(STILL)
+    const panel = said.closest('.staff-incoming') as HTMLElement
+    fireEvent.click(within(panel).getByRole('button', { name: /^Close/ }))
+    expect(screen.queryByText(STILL)).toBeNull()
+  })
+
   it.each([['the test was on none', RECEIVES, routed()],
     ['the role reads no bills', RECEIVES.filter(permission => permission !== 'billing.bill.read'), routed({ bill: unpaid })]])('asks for no bill where %s', async (_when, permissions, item) => {
     working(permissions)
@@ -464,16 +489,87 @@ describe('a referred test on no bill', () => {
     expect(createBill).not.toHaveBeenCalled()
   })
 
-  it.each([['REFERRAL_CLOSED', 'The referral for this test has closed, so it can’t be billed here now.'],
-    ['WORK_ITEM_ALREADY_BILLED', 'This test is already on a bill. Open that bill instead.']])('%s: said, and the list is read again', async (code, words) => {
+  it('REFERRAL_CLOSED: said, the list is read again, and only Close is left', async () => {
+    const words = 'The referral for this test has closed, so it can’t be billed here now.'
     listing(routed())
-    commerceApi.createBill = async () => refused(code, words)
+    commerceApi.createBill = async () => refused('REFERRAL_CLOSED', words)
     const sheet = await choose()
     const reads = api.labWorkItems.mock.calls.length
     make(sheet)
-    expect(await within(sheet).findByText('No bill was made')).toBeTruthy()
-    expect(within(sheet).getByText(words)).toBeTruthy()
+    const said = (await screen.findByText(words)).closest('[role="dialog"]') as HTMLElement
+    expect(within(said).getByText('No bill was made')).toBeTruthy()
+    expect(within(said).queryByRole('button', { name: 'Make bill' })).toBeNull()
     await waitFor(() => expect(api.labWorkItems.mock.calls.length).toBeGreaterThan(reads))
+  })
+
+  it('WORK_ITEM_ALREADY_BILLED: the drawer closes and the request shows the bill the list now has', async () => {
+    listing(routed())
+    commerceApi.createBill = async () => { listing(routed({ bill: unpaid })); return refused('WORK_ITEM_ALREADY_BILLED', 'This test is already on a bill. Open that bill instead.') }
+    make(await choose())
+    expect(await screen.findByText('This test is on a bill now.')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect(puts()).toBeNull())
+    expect(requestCard().contains(document.activeElement)).toBe(true)
+  })
+
+  it('on a cancelled bill, it can be put on another, which then shows in place of the cancelled one', async () => {
+    const voided = { ...unpaid, billId: 'd4444444-4444-4444-8444-4444444444ff', status: 'void' as const, dueKobo: 0 }
+    listing(routed({ bill: voided }))
+    commerceApi.createBill = async () => ok({ ...referredLabBill({ referral: { open: true, patientWithheld: false } }), merged: false })
+    working(BILLS.filter(permission => permission !== 'billing.payment.record'))
+    renderPage()
+    await openRecord()
+    expect(requestCard().textContent).toContain('Not billed')
+    press(puts()!)
+    const sheet = await screen.findByRole('dialog', { name: 'Put this test on a bill' })
+    await within(sheet).findByRole('option', { name: /^Full blood count/ })
+    fireEvent.change(within(sheet).getByRole('combobox', { name: 'Choose the item' }), { target: { value: 'cat-fbc' } })
+    make(sheet)
+    expect(await screen.findByText('Bill made: B-000811.')).toBeTruthy()
+    await act(async () => {})
+    expect(requestCard().textContent).toContain('Unpaid')
+    expect(puts()).toBeNull()
+  })
+
+  it('asks once whether such tests are billed, on a page that has read no bill yet', async () => {
+    for (const [bills, offered] of [[true, true], [false, false]] as const) {
+      forgetReferredBilling(); learnBillingServed(session.facility!.id, true)
+      listing(routed())
+      const read = vi.fn(async () => { learnReferredBilling(bills); return ok({ items: [referredLabBill()], nextPage: null }) })
+      commerceApi.bills = read
+      renderPage()
+      await openRecord()
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(1))
+      await act(async () => {})
+      expect(puts() !== null).toBe(offered)
+      expect(read).toHaveBeenCalledTimes(1)
+      cleanup()
+    }
+  })
+
+  it('searches the price list with as many words of a long name as it takes', async () => {
+    const long = 'Extended comprehensive metabolic and electrolyte panel with estimated glomerular filtration'
+    listing(routed({ testName: long }))
+    const search = vi.fn(async (..._args: unknown[]) => ok({ items: [FBC], nextPage: null }))
+    commerceApi.catalogueItems = search
+    renderPage()
+    await openRecord(long)
+    press(puts()!)
+    await screen.findByRole('dialog', { name: 'Put this test on a bill' })
+    await waitFor(() => expect(search).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ kind: 'lab_test', active: true }), expect.anything()))
+    const asked = search.mock.calls.map(call => call[1] as { q: string; active?: boolean }).find(filter => filter.active)!
+    expect(asked.q).toBe('Extended comprehensive metabolic and electrolyte panel with')
+  })
+
+  it('leaves the keyboard on the bill once the payment drawer that opened after it is closed', async () => {
+    listing(routed())
+    commerceApi.createBill = async () => { listing(routed({ bill: unpaid })); return ok({ ...referredLabBill({ referral: { open: true, patientWithheld: false } }), merged: false }) }
+    make(await choose())
+    const drawer = await screen.findByRole('dialog', { name: 'Take payment' })
+    await within(drawer).findByRole('button', { name: /^Take payment/ })
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(requestCard().contains(document.activeElement)).toBe(true)
   })
 
   it('a lost answer: not known, the same request again, and closed once the list shows a bill', async () => {

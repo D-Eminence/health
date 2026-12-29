@@ -31,7 +31,7 @@ import {
 } from '../parts/routedWork'
 import { usePaymentSettings } from '../pharmacy/pointOfCare'
 import { billHoldsWork, billNow, billOf, billOwing, counterTakesPayment, paysFirst, summaryOf, type TakenBill } from '../pharmacy/pocFields'
-import { StillOnBill, type BilledTest } from './labBill'
+import { liveBill, StillOnBill, type BilledTest } from './labBill'
 import { LabRequest } from './LabRequest'
 import {
   ageSex, byUrgencyThenWait, factsOfItem, listSaysStage, nextAction, personOf, requestOf, stageOf, STAGE_LABEL, STAGES, waitedText, type LabStage,
@@ -128,7 +128,9 @@ export function Laboratory() {
     const next = paidInDrawer.current
     paidInDrawer.current = null
     setPaying(null)
-    if (!was || !next) return
+    if (!was) return
+    // Opened as a bill was made, the drawer has no button to give the keyboard back to.
+    if (!next) { focus(was.returnTo, true); return }
     setTaken(current => new Map(current).set(was.listed.billId, { before: current.get(was.listed.billId)?.before ?? was.listed, after: summaryOf(next) }))
     void list.refresh()
     focus(was.returnTo, true)
@@ -138,7 +140,7 @@ export function Laboratory() {
   const [billed, setBilled] = useState<ReadonlyMap<string, NonNullable<WorkItemBill>>>(() => new Map())
   const listItems = list.items
   useLayoutEffect(() => {
-    const carried = new Set(listItems?.filter(item => billOf(item)).map(item => item.id))
+    const carried = new Set(listItems?.filter(item => liveBill(billOf(item))).map(item => item.id))
     setBilled(current => [...current.keys()].some(id => carried.has(id)) ? new Map([...current].filter(([id]) => !carried.has(id))) : current)
   }, [listItems])
   function billMade(item: LabWorkItem, bill: Bill, returnTo: string) {
@@ -153,7 +155,7 @@ export function Laboratory() {
   const [endedBilled, setEndedBilled] = useState<ReadonlyMap<string, BilledTest>>(() => new Map())
   function keepBill(routeId: string, workItem?: LabWorkItem) {
     const item = workItem ?? list.items?.find(entry => entry.orderRoute?.id === routeId)
-    const bill = item && (billOf(item) ?? billed.get(item.id))
+    const bill = item && (liveBill(billOf(item)) ?? billed.get(item.id))
     if (!item || !bill || !permissions.includes('billing.bill.read')) return
     setEndedBilled(current => new Map(current).set(routeId, { billId: bill.billId, workItemId: item.id }))
   }
@@ -280,7 +282,7 @@ export function Laboratory() {
           ? 'use their Access PIN or ask them in the Health ID app' : 'ask them to approve your access in the Health ID app'}.</DeptNotice> : null}
       {mounted && facility ? <DeptEmbedded className="hid-ehr-dept-laboratory-embedded"><IncomingOrders service="lab" facilityId={workFacility}
         facilityName={facility.name} probe={probe} watch={watch} membershipId={facility.membershipId} onFound={onFound} onAnswer={onAnswer}
-        onAccepted={() => void list.refresh()} onEnded={() => void list.refresh()} closedRouteId={notCompleted.lastRouteId}
+        onAccepted={() => void list.refresh()} onEnded={routeId => { keepBill(routeId); void list.refresh() }} besideEnded={routeId => stillOnBill(routeId)} closedRouteId={notCompleted.lastRouteId}
         cannotCompleteBeside="opened" /></DeptEmbedded> : null}
       <SaidAboveTheList service="lab" said={ended} facilityId={workFacility} onClose={() => setEnded(null)} />
       {ended?.facilityId === workFacility ? stillOnBill((ended.correction ?? ended.ending).result.route.id) : null}

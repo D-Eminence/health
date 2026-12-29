@@ -1,15 +1,18 @@
 import { useId, useState } from 'react'
-import { ConfirmSheet } from '../../../kasuwa/parts'
+import { ClosedSheet, ConfirmSheet } from '../../../kasuwa/parts'
 import { Alert } from '../../../kasuwa/ui'
 import { useFocusById } from '../../../staff/focus'
 import { AddLineFields } from '../commerce/BillActions'
-import { commerce, isLostAnswer, type Bill, type CatalogueItem } from '../commerce/api'
+import { commerce, isLostAnswer, searchForName, type Bill, type CatalogueItem, type WorkItemBill } from '../commerce/api'
 import { useAttemptKey } from '../commerce/attemptKey'
 import { namesField, NOT_ACCEPTED } from '../commerce/limits'
 import { NotSaved } from '../commerce/NotSaved'
 import { NOT_SET_UP_UNSAVED } from '../commerce/NotSwitchedOn'
 import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useCommerceRead } from '../commerce/useCommerceRead'
+
+/** A work item's bill, unless it was cancelled: a cancelled bill bills nothing, and the test can be put on another. */
+export const liveBill = (bill: WorkItemBill | undefined): NonNullable<WorkItemBill> | null => bill && bill.status !== 'void' ? bill : null
 
 /** A test ended here that was on a bill before: which bill, and the work item its line names. */
 export interface BilledTest { readonly billId: string; readonly workItemId: string }
@@ -26,18 +29,20 @@ export function StillOnBill({ facilityId, test, className }: { readonly facility
   return <Alert intent="warning" className={className}>This test is still on bill {bill.number}. Ask a billing officer or an administrator to take it off.</Alert>
 }
 
-/** What a refusal means for the test on screen: the work list is read again. */
-const MOVED: ReadonlySet<string> = new Set(['WORK_ITEM_ALREADY_BILLED', 'REFERRAL_CLOSED', 'PATIENT_NOT_FOUND'])
+/** Refused for good: the test can't be billed here, so only Close is left, and the work list is read again. */
+const OVER: ReadonlySet<string> = new Set(['REFERRAL_CLOSED', 'PATIENT_NOT_FOUND'])
 
 /**
  * Puts a referred test that is on no bill yet on one (0184: POST bills on the lab work item): only which test of the price
- * list it is, the first words of its name searched for at once. Who pays is chosen on the payment drawer or on the bill.
+ * list it is, searched for at once by as many words of its name as a search takes. Who pays is chosen on the payment drawer or on the bill.
  * A lost answer is sent again with the same key, and the work list, read again, shows the bill if there is one.
  */
-export function BillTest({ facilityId, workItemId, test, onClose, onMade, onListChanged, onLost }: {
+export function BillTest({ facilityId, workItemId, test, onClose, onMade, onAlready, onListChanged, onLost }: {
   readonly facilityId: string; readonly workItemId: string; readonly test: string
   readonly onClose: () => void
   readonly onMade: (bill: Bill & { merged?: boolean }) => void
+  /** Somebody has put it on a bill meanwhile. */
+  readonly onAlready: () => void
   readonly onListChanged: () => void
   /** Nobody knows if the bill was made: the page closes this once the work list shows one. */
   readonly onLost: () => void
@@ -50,7 +55,7 @@ export function BillTest({ facilityId, workItemId, test, onClose, onMade, onList
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
   const [refused, setRefused] = useState(false)
-  const [problem, setProblem] = useState<{ words: string; lost: boolean } | null>(null)
+  const [problem, setProblem] = useState<{ words: string; lost: boolean; over?: boolean } | null>(null)
   const error = tried && !item ? 'Choose the test from the price list.' : refused ? NOT_ACCEPTED : null
 
   async function make() {
@@ -64,16 +69,21 @@ export function BillTest({ facilityId, workItemId, test, onClose, onMade, onList
     setBusy(false)
     if (result.ok) { onMade(result.data); return }
     if (lost) { onLost(); onListChanged(); setProblem({ words: reasonOf(result), lost: true }); return }
-    if (!result.notAvailable && MOVED.has(result.code ?? '')) onListChanged()
+    if (!result.notAvailable && result.code === 'WORK_ITEM_ALREADY_BILLED') { onAlready(); return }
+    const over = !result.notAvailable && OVER.has(result.code ?? '')
+    if (over) onListChanged()
     if (namesField(result, 'lines')) { setRefused(true); return }
-    setProblem({ words: result.notAvailable ? NOT_SET_UP_UNSAVED : result.error, lost: isLostAnswer(result) })
+    setProblem({ words: result.notAvailable ? NOT_SET_UP_UNSAVED : result.error, lost: isLostAnswer(result), over })
   }
 
-  return <ConfirmSheet open onClose={() => { if (!busy) onClose() }} busy={busy} title="Put this test on a bill" confirmLabel="Make bill" onConfirm={() => { void make() }}
+  const title = 'Put this test on a bill'
+  if (problem?.over) return <ClosedSheet onClose={onClose} title={title}><p className="m-0 text-sm text-ink-2">{test}</p>
+    <NotSaved size="sm" lost={false} title="No bill was made">{problem.words}</NotSaved></ClosedSheet>
+  return <ConfirmSheet open onClose={() => { if (!busy) onClose() }} busy={busy} title={title} confirmLabel="Make bill" onConfirm={() => { void make() }}
     subject={<p className="m-0 text-sm text-ink-2">{test}</p>}
     effect="At today’s cash price from the price list. If the patient was checked in here today, the test goes on that bill.">
     <div className="flex flex-col gap-4">
-      <AddLineFields id={ids} kind="lab_test" start={test} item={item} onItem={next => { setItem(next); setRefused(false) }} error={error} />
+      <AddLineFields id={ids} kind="lab_test" start={searchForName(test) ?? ''} item={item} onItem={next => { setItem(next); setRefused(false) }} error={error} />
       {problem ? <NotSaved size="sm" lost={problem.lost} title="No bill was made" unknown="We don’t know yet if the bill was made"
         again="Press Make bill again: it won’t be made twice.">{problem.words}</NotSaved> : null}
     </div>
