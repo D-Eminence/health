@@ -1,0 +1,227 @@
+import { isHidApiError } from '@hid/http'
+import type { Chart } from '../../parts/chart'
+
+/*
+ * "Discussed with the patient" (owner Q24, 4 Nov): a doctor or clinician with write access marks a released sensitive
+ * or critical lab result as discussed, so the patient's chat may then use it, or withdraws that mark with a reason.
+ * The server is hid-system #404 (lab-api, migration 0180, not live; it replaces #177); the shapes below are read from
+ * its code (result-discussions.service.ts, dto/result-discussion.dto.ts) and its contract (docs/INTERFACE_CONTRACT.md,
+ * the section "Discussed with the patient"):
+ *   - GET  /api/v1/lab/patients/:patientId/result-discussions?cursor=&limit=: the patient's gated results, each at its
+ *     last released version, with the latest mark on that version (`discussion`), a page at a time. A page can be short,
+ *     or empty, while `nextCursor` is set: only a null `nextCursor` ends the list;
+ *   - POST .../results/:resultId/discussion, body { resultVersion }, with an Idempotency-Key;
+ *   - POST .../results/:resultId/discussion/withdrawal, body { resultVersion, reasonCode, reason }, with an
+ *     Idempotency-Key.
+ * A mark covers one result version: a corrected result released again is held again until it is discussed.
+ * Until a backend serves the routes (a 404), or for a member who may not read them (403), nothing at all is shown. A list
+ * that is served and can't be read is said (`listFailed`), since a mark, or the button for one, is then missing.
+ */
+
+/** The permission to mark or withdraw (doctor and clinician, hid-system 0180). */
+export const DISCUSSED_PERMISSION = 'lab.result.discuss'
+
+/** Why a mark is withdrawn (lab-api WITHDRAWAL_REASON_CODES), each in plain words. */
+export const WITHDRAWAL_REASONS = [
+  { code: 'marked_in_error', words: 'Marked by mistake' },
+  { code: 'not_yet_discussed', words: 'Not discussed with the patient yet' },
+  { code: 'wrong_patient', words: 'Marked for the wrong patient' },
+  { code: 'other', words: 'Another reason' },
+] as const
+export type WithdrawalReasonCode = (typeof WITHDRAWAL_REASONS)[number]['code']
+
+/** A withdrawal reason code in plain words; an unknown code is said as "Another reason". */
+export function reasonWords(code: string | null | undefined): string {
+  return WITHDRAWAL_REASONS.find(reason => reason.code === code)?.words ?? 'Another reason'
+}
+
+/** The reason's length the server takes, trimmed (lab-api WithdrawResultDiscussionDto), in characters (reasonLength). */
+export const WITHDRAW_REASON_MIN = 8
+export const WITHDRAW_REASON_MAX = 500
+
+/** A reason's length as the server counts it: the trimmed text's code points, so an emoji is one character, not two. */
+export function reasonLength(reason: string): number {
+  return [...reason.trim()].length
+}
+
+/** The latest mark on the result's last released version. */
+export interface Discussion {
+  readonly state: 'discussed' | 'withdrawn'
+  readonly eventNo: number
+  readonly at: string
+  /**
+   * Who wrote it: a clinician ('staff', named by membership), or Health ID itself ('system': the owner-signed undo of
+   * 0180, or two joined records separated again; always a withdrawal, which names no member). Its own words (`bySystem`) name a migration, so the screen says
+   * who withdrew the mark in plain words instead.
+   */
+  readonly actorKind: 'staff' | 'system'
+  /** Null for a 'system' event, and for one just made here (the answer names no member). */
+  readonly byMembershipId: string | null
+  /** Only for a withdrawal. */
+  readonly reasonCode: string | null
+}
+
+/** One gated result of the list (lab-api ResultDiscussionItem). */
+export interface DiscussionItem {
+  readonly resultId: string
+  readonly resultVersion: number
+  /** Why it is held back; any of the three on its own. `earlierVersion`: a version released before this one was (hid-system #466). */
+  readonly gate: { readonly sensitive: boolean; readonly critical: boolean; readonly earlierVersion: boolean }
+  /** Null at the laboratory that did the test for another facility: it can't see that facility's consultation. */
+  readonly finishedVisit: boolean | null
+  readonly discussion: Discussion | null
+  /** Null there too, while a mark is active: what the patient's chat uses isn't known here. */
+  readonly visibleToPatient: boolean | null
+}
+
+/** One page of the list, or every page read so far (discussedApi.list). */
+export interface DiscussionList {
+  readonly results: ReadonlyMap<string, DiscussionItem>
+  /** The next page's cursor, whatever this page held; null at the end of the list. */
+  readonly nextCursor: string | null
+}
+
+/** The answer to a mark or a withdrawal. */
+export interface DiscussionAnswer {
+  readonly resultId: string
+  readonly resultVersion: number
+  readonly state: 'discussed' | 'withdrawn'
+  readonly eventNo: number
+  readonly at: string
+  readonly visibleToPatient: boolean | null
+}
+
+type Raw = Record<string, unknown>
+const isObject = (value: unknown): value is Raw => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
+const isKnownOrNot = (value: unknown): value is boolean | null => typeof value === 'boolean' || value === null
+const isVersion = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1
+
+function readDiscussion(value: unknown): Discussion | null | undefined {
+  if (value === null) return null
+  if (!isObject(value)) return undefined
+  const { state, eventNo, at, actorKind, byMembershipId, reasonCode } = value
+  if ((state !== 'discussed' && state !== 'withdrawn') || typeof eventNo !== 'number' || !isText(at)) return undefined
+  const given = { state, eventNo, at, reasonCode: state === 'withdrawn' && isText(reasonCode) ? reasonCode : null } as const
+  if (actorKind === 'staff' && isText(byMembershipId)) return { ...given, actorKind, byMembershipId }
+  // The undo only withdraws: a mark that names no member is not that shape.
+  if (actorKind === 'system' && state === 'withdrawn') return { ...given, actorKind, byMembershipId: null }
+  return undefined
+}
+
+function readItem(value: unknown): DiscussionItem | null {
+  if (!isObject(value) || !isText(value.resultId) || !isVersion(value.resultVersion) || !isObject(value.gate)) return null
+  // An older answer has no `earlierVersion`: nothing is known to have been held back before.
+  const { sensitive, critical, earlierVersion = false } = value.gate
+  if (typeof sensitive !== 'boolean' || typeof critical !== 'boolean' || typeof earlierVersion !== 'boolean') return null
+  if (!isKnownOrNot(value.finishedVisit) || !isKnownOrNot(value.visibleToPatient)) return null
+  const discussion = readDiscussion(value.discussion)
+  if (discussion === undefined) return null
+  return { resultId: value.resultId, resultVersion: value.resultVersion, gate: { sensitive, critical, earlierVersion }, finishedVisit: value.finishedVisit,
+    discussion, visibleToPatient: value.visibleToPatient }
+}
+
+/** One page of the list; null when it is not that shape (it can't be read). A malformed row is left out. */
+export function readDiscussionList(value: unknown): DiscussionList | null {
+  if (!isObject(value) || !Array.isArray(value.results)) return null
+  const results = new Map<string, DiscussionItem>()
+  for (const row of value.results) {
+    const item = readItem(row)
+    if (item) results.set(item.resultId, item)
+  }
+  return { results, nextCursor: isText(value.nextCursor) ? value.nextCursor : null }
+}
+
+/** A mark's or a withdrawal's answer; null when it is not that shape (the results are then read again). */
+export function readDiscussionAnswer(value: unknown): DiscussionAnswer | null {
+  if (!isObject(value) || !isText(value.resultId) || !isVersion(value.resultVersion) || typeof value.eventNo !== 'number'
+    || !isKnownOrNot(value.visibleToPatient)) return null
+  if (value.state === 'discussed' && isText(value.discussedAt)) {
+    return { resultId: value.resultId, resultVersion: value.resultVersion, state: 'discussed', eventNo: value.eventNo, at: value.discussedAt,
+      visibleToPatient: value.visibleToPatient }
+  }
+  if (value.state === 'withdrawn' && isText(value.withdrawnAt)) {
+    return { resultId: value.resultId, resultVersion: value.resultVersion, state: 'withdrawn', eventNo: value.eventNo, at: value.withdrawnAt,
+      visibleToPatient: value.visibleToPatient }
+  }
+  return null
+}
+
+/** The list item once it is marked: the new mark on the same version. After a withdrawal the results are read again. */
+export function afterMark(item: DiscussionItem, answer: DiscussionAnswer): DiscussionItem {
+  // The answer names no member; the list read next names the one who made the change.
+  return { ...item, visibleToPatient: answer.visibleToPatient,
+    discussion: { state: answer.state, eventNo: answer.eventNo, at: answer.at, actorKind: 'staff', byMembershipId: null, reasonCode: null } }
+}
+
+/**
+ * Held back from the patient's chat, as far as is known here: a sensitive or critical result, or one an earlier version of
+ * which was held back, that the patient does not see.
+ */
+export function isHeld(item: DiscussionItem): boolean {
+  return (item.gate.sensitive || item.gate.critical || item.gate.earlierVersion) && !item.visibleToPatient
+}
+
+/**
+ * Only a member who may mark or withdraw sees any of this: direct care (never emergency access), write access to the
+ * patient (never read-only), and lab.result.discuss.
+ */
+export function mayMarkDiscussed(chart: Chart | undefined): boolean {
+  return !!chart && chart.purpose === 'direct-care' && chart.canWrite && chart.can(DISCUSSED_PERMISSION)
+}
+
+/** First in both confirms: the last step before a sensitive or critical result can reach the patient's chat (clinical wording, approved). */
+const TOLD_FIRST = 'Mark this only after you have told the patient the result and what it means.'
+
+/**
+ * A consultation that isn't finished may never be: `finishedVisit` is false too for a cancelled, imported or wrong-patient
+ * one and for a cancelled request, and the answer doesn't say which. So no words promise that the chat will use the result.
+ */
+export const DISCUSSED_WORDS = {
+  listFailed: 'Which results were discussed with the patient could not be read. Refresh the released results to try again.',
+  mark: 'Mark as discussed with the patient',
+  markBody: `${TOLD_FIRST} The patient's chat can then use this result.`,
+  markBodyVisitOpen: `${TOLD_FIRST} The patient's chat can use this result only if its consultation is finished. It never uses results from cancelled, imported or wrong-patient ones.`,
+  markBodyNotKnown: `${TOLD_FIRST} The patient's chat may then use this result.`,
+  earlierHeld: 'An earlier version of this result was held back. Mark this one only after you have discussed the correction.',
+  markFailed: 'The result could not be marked as discussed. Try again.',
+  withdraw: 'Withdraw',
+  withdrawConfirm: 'Withdraw the mark',
+  withdrawBody: 'Without the mark, the patient\'s chat doesn\'t use this result.',
+  withdrawFailed: 'The mark could not be withdrawn. Try again.',
+  withdrawnNow: (result: number, version: number) => `Result ${result}, version ${version}: the mark was withdrawn.`,
+  reasonCode: 'Why are you withdrawing it?',
+  reasonCodeMissing: 'Choose why you are withdrawing the mark.',
+  choose: 'Choose a reason',
+  reason: 'Reason for withdrawing',
+  reasonShort: `Give a reason of at least ${WITHDRAW_REASON_MIN} characters.`,
+  reasonLong: `Keep the reason to ${WITHDRAW_REASON_MAX} characters or fewer.`,
+  discussedOn: (date: string) => date ? `Discussed with the patient on ${date}` : 'Discussed with the patient',
+  visitOpen: 'The patient\'s chat doesn\'t use this result. It uses results only from finished consultations, never from cancelled, imported or wrong-patient ones.',
+  notKnownHere: 'The patient\'s chat may use this result. It can\'t be checked here, because another facility ordered the test.',
+  withdrawnOn: (date: string, discussion: Pick<Discussion, 'actorKind' | 'reasonCode'>) => `Mark withdrawn${date ? ` on ${date}` : ''}${
+    discussion.actorKind === 'system' ? ' by Health ID, not by a clinician. Mark it again only if it was discussed with the patient'
+      : `: ${reasonWords(discussion.reasonCode).toLowerCase()}`}.`,
+} as const
+
+/** A refused mark or withdrawal in plain words: never the server's own text or code. */
+export function discussedProblem(caught: unknown, fallback: string): string {
+  if (!isHidApiError(caught)) return fallback
+  if (caught.status === 403) {
+    return caught.code === 'PATIENT_ACCESS_DENIED'
+      ? 'Your access to this patient does not let you change this. Open the patient again, or ask for write access.'
+      : 'Your account cannot mark results as discussed with the patient here.'
+  }
+  if (caught.status === 409) {
+    switch (caught.code) {
+      case 'RESULT_VERSION_CHANGED': return 'This result has a newer version. Refresh the results and check it before you try again.'
+      case 'RESULT_NOT_RELEASED': return 'This version of the result is not released. Refresh the results.'
+      case 'RESULT_ENTERED_IN_ERROR': return 'This result was entered in error. Do not use it.'
+      case 'RESULT_NOT_DISCUSSED': return 'This result is no longer marked as discussed. Refresh the results.'
+      case 'RESULT_DISCUSSION_CHANGED': return 'The mark on this result was changed since this page was read. Refresh the results.'
+      default: return 'This could not be saved because the result changed. Refresh the results and try again.'
+    }
+  }
+  if (caught.status === 404) return 'This result could not be found. Refresh the results.'
+  return fallback
+}

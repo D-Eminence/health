@@ -4,15 +4,16 @@ import { findEndpoint } from '../registry'
 import { BrowserRouteError, assertRegisteredBrowserRequest } from '../browser-routes'
 
 /**
- * "Add a record" (BACKEND-NEEDS.md §1): the entry, each photo or file's upload link and confirm, and the removal.
- * Proposed, for the patient portal only: the registered browser client refuses a path that is not here. The entries are
- * listed in ehr.myRecords' own answer, so there is no list route.
+ * "Add a record" (BACKEND-NEEDS.md §1; hid-system 0181, PR #380): the entry, its list a page at a time, the removal, and
+ * the staff chart's read of them; each photo or file's upload link and confirm (0183, PR #381). For the patient portal
+ * only, apart from the staff read: the registered browser client refuses a path that is not here.
  */
 describe('a record the patient adds themselves', () => {
   const entryId = '7b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d'
   const documentId = '0f2b6d0e-6a55-4b4c-9a7e-2f4b8c1d3e5a'
   const routes = [
     ['ehr.myPatientEntries', 'POST', '/api/v1/ehr/me/patient-entries'],
+    ['ehr.myPatientEntries', 'GET', '/api/v1/ehr/me/patient-entries'],
     ['ehr.myPatientEntryUploadIntent', 'POST', `/api/v1/ehr/me/patient-entries/${entryId}/documents/upload-intents`],
     ['ehr.myPatientEntryDocumentComplete', 'POST', `/api/v1/ehr/me/patient-entries/${entryId}/documents/${documentId}/complete`],
     ['ehr.myPatientEntryWithdraw', 'POST', `/api/v1/ehr/me/patient-entries/${entryId}/withdraw`],
@@ -35,13 +36,15 @@ describe('a record the patient adds themselves', () => {
   })
 
   it('takes only the methods the contract names', () => {
-    for (const name of ['ehr.myPatientEntries', 'ehr.myPatientEntryUploadIntent', 'ehr.myPatientEntryDocumentComplete', 'ehr.myPatientEntryWithdraw']) {
+    for (const name of ['ehr.myPatientEntryUploadIntent', 'ehr.myPatientEntryDocumentComplete', 'ehr.myPatientEntryWithdraw']) {
       expect(findEndpoint(name)?.methods, name).toEqual(['POST'])
     }
-    // No list read of its own: the entries come in the records answer, which stays the patient's one read of them.
-    expect(() => assertRegisteredBrowserRequest('GET', '/api/v1/ehr/me/patient-entries')).toThrow(BrowserRouteError)
+    // The list read (0181): the first page comes in the records answer, the pages after it from here with `before`.
+    expect(findEndpoint('ehr.myPatientEntries')?.methods).toEqual(['GET', 'POST'])
+    expect(assertRegisteredBrowserRequest('GET', '/api/v1/ehr/me/patient-entries', { before: 'abcdefghijklmnop' }).name).toBe('ehr.myPatientEntries')
     expect(assertRegisteredBrowserRequest('GET', '/api/v1/ehr/me/records').name).toBe('ehr.myRecords')
-    expect(findEndpoint('ehr.myPatientEntries')?.note).toContain('ehr.myRecords lists the entries under patientEntries')
+    expect(findEndpoint('ehr.myPatientEntries')?.note).toContain('ehr.myRecords lists the first page under patientEntries')
+    expect(findEndpoint('ehr.myPatientEntries')?.note).toContain('patientEntriesNextBefore')
     // No delete anywhere: nothing is erased, an entry is withdrawn. No document is read back through these routes.
     expect(() => assertRegisteredBrowserRequest('DELETE', `/api/v1/ehr/me/patient-entries/${entryId}`)).toThrow(BrowserRouteError)
     expect(() => assertRegisteredBrowserRequest('GET', `/api/v1/ehr/me/patient-entries/${entryId}/documents/upload-intents`)).toThrow(BrowserRouteError)
@@ -51,6 +54,23 @@ describe('a record the patient adds themselves', () => {
   it('no longer describes file bytes in the Save', () => {
     expect(findEndpoint('ehr.myPatientEntries')?.note).not.toMatch(/contentBase64|attachments/)
     expect(findEndpoint('ehr.myPatientEntries')?.note).toContain('8000 bytes')
+  })
+
+  it('names every kind the Save takes, a scan or X-ray included', () => {
+    expect(findEndpoint('ehr.myPatientEntries')?.note).toContain('kind (visit, test, imaging, medicine, diagnosis, vaccination or other)')
+  })
+
+  it('says 0183 serves the upload link and the confirm, and names the refusals the same file would get again', () => {
+    const intent = findEndpoint('ehr.myPatientEntryUploadIntent')?.note
+    const complete = findEndpoint('ehr.myPatientEntryDocumentComplete')?.note
+    for (const note of [intent, complete]) {
+      expect(note).toContain('hid-system 0183 (PR #381)')
+      expect(note).not.toContain('no backend serves it')
+    }
+    for (const code of ['400 VALIDATION_FAILED', '400 PATIENT_DOCUMENT_INVALID', '404 PATIENT_ENTRY_NOT_FOUND', '409 PATIENT_DOCUMENT_ENTRY_LIMIT']) {
+      expect(intent, code).toContain(code)
+    }
+    expect(complete).toContain('404 PATIENT_DOCUMENT_NOT_FOUND')
   })
 
   it('names the replayed upload link’s answer once its file is confirmed', () => {
@@ -82,10 +102,54 @@ describe('a record the patient adds themselves', () => {
     expect(findEndpoint('ehr.myPatientEntryWithdraw')?.note).toContain('404 PATIENT_ENTRY_NOT_FOUND')
   })
 
-  it('says switched off looks exactly as not built, and uploads have their own flag that waits for NDPA clearance', () => {
+  it('says where it is served, that it is on by default, and that switched off looks exactly as not built', () => {
     const note = findEndpoint('ehr.myPatientEntries')?.note
+    expect(note).toContain('hid-system 0181 (PR #380)')
+    expect(note).toContain('on by default')
+    expect(note).toContain('PATIENT_ENTRIES_ENABLED=false')
+    expect(note).toContain('every patient-entry route answers 404 NOT_FOUND')
     expect(note).toContain('every patient-entry route answers exactly as if it were not built (404 NOT_FOUND)')
+    expect(note).not.toMatch(/must not send patientEntries until uploads/)
+  })
+
+  it('says uploads have their own flag, which 0181 alone never sends and which waits for NDPA clearance', () => {
+    const note = findEndpoint('ehr.myPatientEntries')?.note
+    expect(note).toContain('turns on text entries only')
+    expect(note).toContain('a separate signal, which 0181 alone never sends')
     expect(note).toContain('offers uploads only once the records answer carries patientEntryFiles: true')
     expect(note).toContain('must not send patientEntryFiles: true until uploads are cleared under the NDPA')
+  })
+
+  it('names the Save’s refusals the portal says in its own words', () => {
+    const note = findEndpoint('ehr.myPatientEntries')?.note
+    for (const code of ['429 PATIENT_ENTRY_LIMITED', '422 PATIENT_ENTRY_FILES_NOT_READY', '409 IDEMPOTENCY_KEY_REUSED', '400 VALIDATION_FAILED',
+      '400 INVALID_CURSOR', 'notes at most 1000']) expect(note, code).toContain(code)
+  })
+})
+
+/** The staff chart's read of the records the patient added (0181): read-only, direct care, ehr.note.read. */
+describe('the staff chart’s read of what the patient added', () => {
+  const patientId = '11111111-1111-4111-8111-111111111111'
+  it('is registered as a GET with ehr.note.read, for staff and the EHR only', () => {
+    expect(findEndpoint('ehr.patientEntries')).toMatchObject({ service: 'ehr', status: 'proposed', methods: ['GET'],
+      path: '/api/v1/ehr/patients/:patientId/patient-entries', permissions: { GET: ['ehr.note.read'] } })
+    expect(assertRegisteredBrowserRequest('GET', `/api/v1/ehr/patients/${patientId}/patient-entries`).name).toBe('ehr.patientEntries')
+    expect(() => assertRegisteredBrowserRequest('POST', `/api/v1/ehr/patients/${patientId}/patient-entries`)).toThrow(BrowserRouteError)
+    for (const app of ['staff-web', 'ehr-web'] as const) expect(() => assertEndpointAllowed(app, 'ehr.patientEntries')).not.toThrow()
+    for (const app of ['patient-web', 'admin-web', 'public-web'] as const) {
+      expect(() => assertEndpointAllowed(app, 'ehr.patientEntries'), app).toThrow(BoundaryViolationError)
+    }
+    expect(findEndpoint('ehr.patientEntries')?.note).toContain('X-Purpose-Of-Use: direct-care')
+    expect(findEndpoint('ehr.patientEntries')?.note).toContain('{ items, more, nextBefore }')
+  })
+
+  it('and the link to one file on them (0183) as a GET with ehr.note.read and ehr.document.read, for the same apps', () => {
+    const path = `/api/v1/ehr/patients/${patientId}/patient-entries/${patientId}/documents/${patientId}/download`
+    expect(findEndpoint('ehr.patientEntryFile')).toMatchObject({ service: 'ehr', status: 'proposed', methods: ['GET'], permissions: { GET: ['ehr.note.read', 'ehr.document.read'] } })
+    expect(assertRegisteredBrowserRequest('GET', path).name).toBe('ehr.patientEntryFile')
+    expect(() => assertRegisteredBrowserRequest('POST', path)).toThrow(BrowserRouteError)
+    for (const app of ['staff-web', 'ehr-web'] as const) expect(() => assertEndpointAllowed(app, 'ehr.patientEntryFile')).not.toThrow()
+    for (const app of ['patient-web', 'admin-web', 'public-web'] as const) expect(() => assertEndpointAllowed(app, 'ehr.patientEntryFile'), app).toThrow(BoundaryViolationError)
+    expect(findEndpoint('ehr.patientEntryFile')?.note).toContain('X-Purpose-Of-Use: direct-care')
   })
 })

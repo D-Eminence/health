@@ -2,6 +2,7 @@ import { stagingChatQuestion, parseStagingPatientChat, parseStagingChatHistory, 
   parsePatientChatAvailability, parsePatientChatHistory, parsePatientChatCleared } from '@hid/contracts'
 import { parseImportedHistory, type ImportedRecordsResponse, type ImportedAttachmentDownload, type ImportedHistoryPage } from '../importedRecords'
 import { parseReportedHealthProfile, type ReportedHealthProfile } from '../profileParity'
+import { parsePatientEntriesPage, type PatientEntriesPage } from '../patientEntries'
 import { parseAllergyCheck, parseAllergyList, parseRecordedAllergy, type AllergyAcknowledgement, type AllergyCheck, type AllergyList, type AllergySeverity, type RecordedAllergy } from './allergies'
 import {
   parseShareInvitationAccepted, parseSharedWithMe, parseStaffShareInvitations,
@@ -43,6 +44,12 @@ export interface Facility {
    * Copy only: Identity decides every request (see staffAccess.selfServiceReview).
    */
   selfService?: { review: string; organizationType: string }
+  /**
+   * QA item 17 (hid-system #433): 'demo' for the sealed demo tenant's facility, 'qa' for the sealed QA tenant's, null for
+   * a real one. An Identity before #433, or one whose read failed, sends none: not known, never "real". A label only
+   * (testFacility.ts); nothing else reads it, and a 'qa' facility is never treated as a demo one.
+   */
+  sealed?: 'demo' | 'qa' | null
 }
 
 export interface Actor {
@@ -512,7 +519,7 @@ export function isRequestLogEvent(event: { readonly action: string; readonly res
 }
 
 /**
- * Whether a lab.result.verify event was a One-person lab self-check (hid-system 0111): its details carry selfCheck: true.
+ * Whether a lab.result.verify event was a One-person lab self-check (hid-system 0179): its details carry selfCheck: true.
  * Nothing else of the details is kept.
  */
 function wasSelfCheck(event: FacilityAuditEvent): boolean {
@@ -985,7 +992,7 @@ export interface LabResultRevision {
   releasedAt?: string | null
   correctionReason: string | null
   /**
-   * One-person lab (owner decision 33.3, hid-system 0111). Lab staff reads only: whether the reader entered this
+   * One-person lab (owner decision 33.3, hid-system 0179). Lab staff reads only: whether the reader entered this
    * revision, and the typed reason of a self-check (null otherwise). Missing on an older image.
    */
   enteredByYou?: boolean
@@ -1003,7 +1010,7 @@ export interface LabResult {
   currentReleasedVersion: number | null
   revisions: LabResultRevision[]
   /**
-   * Whether the reader's own facility works as a one-person lab (hid-system 0111), on Lab staff reads only. Missing on an
+   * Whether the reader's own facility works as a one-person lab (hid-system 0179), on Lab staff reads only. Missing on an
    * older image, which is read as off with today's screen.
    */
   onePersonLab?: boolean
@@ -2590,7 +2597,7 @@ export const outreachOrganiserApi = {
 export type StaffDeliveryOutcome = 'accepted' | 'definitive_failure' | 'unknown' | 'pending'
 
 /**
- * GET /api/v1/identity/facility-settings (hid-system 0111): the facility's One-person lab switch (owner decision 33.3),
+ * GET /api/v1/identity/facility-settings (hid-system 0179): the facility's One-person lab switch (owner decision 33.3),
  * off until its administrator turns it on, with who last changed it, when and why.
  */
 export interface FacilitySettings {
@@ -2811,8 +2818,8 @@ export const staffApi = {
     } catch (error) { if (endsStaffSession(error)) reportStaffSessionEnded(sentIn); throw error }
   },
 
-  // The facility's own settings (hid-system 0111): today One-person lab. organization.manage at the facility; a 404 is an
-  // image before 0111, and the page then shows nothing of it.
+  // The facility's own settings (hid-system 0179): today One-person lab. organization.manage at the facility; a 404 is an
+  // image before 0179, and the page then shows nothing of it.
   facilitySettings: (facilityId: string) =>
     client.get<FacilitySettings>('/api/v1/identity/facility-settings',
       { headers: facilityHeaders(facilityId, 'healthcare-operations'), dedupe: false }),
@@ -3018,6 +3025,18 @@ export const staffApi = {
   reportedHealthProfile: async (facilityId: string, patientId: string, signal?: AbortSignal): Promise<ReportedHealthProfile | null> =>
     parseReportedHealthProfile(await client.get<unknown>(`/api/v1/ehr/patients/${encodeURIComponent(patientId)}/reported-health-profile`,
       { headers: facilityHeaders(facilityId, 'direct-care'), signal, dedupe: false })),
+  // The records the patient added themselves (hid-system 0181; 404 NOT_FOUND from main, or while switched off): read-only,
+  // at the selected facility for direct care, a page at a time (`before`, the cursor a page answered), audited as a view.
+  patientEntries: async (facilityId: string, patientId: string, before: string | null, signal?: AbortSignal): Promise<PatientEntriesPage> => {
+    const page = parsePatientEntriesPage(await client.get<unknown>(`/api/v1/ehr/patients/${encodeURIComponent(patientId)}/patient-entries`,
+      { headers: facilityHeaders(facilityId, 'direct-care'), signal, dedupe: false, ...(before ? { query: { before } } : {}) }))
+    if (!page) throw new HidApiError(502, 'The records the patient added could not be read.', { code: 'INVALID_RESPONSE', retryable: false })
+    return page
+  },
+  // A link to one photo or file on such a record (hid-system 0183), good for 60 seconds: asked for at the click, never kept.
+  patientEntryFile: (facilityId: string, patientId: string, entryId: string, documentId: string, signal?: AbortSignal) =>
+    client.get<DocumentLink>(`/api/v1/ehr/patients/${encodeURIComponent(patientId)}/patient-entries/${encodeURIComponent(entryId)}/documents/${encodeURIComponent(documentId)}/download`,
+      { headers: facilityHeaders(facilityId, 'direct-care'), signal, dedupe: false }),
   // Allergies (hid-system 0124; 404 from a backend before it, which the chart takes as "not offered": the patient-reported
   // text is shown from reportedHealthProfile instead and nothing can be added). Direct care, at the selected facility.
   allergies: async (facilityId: string, patientId: string, signal?: AbortSignal): Promise<AllergyList> =>
@@ -3207,8 +3226,8 @@ export const staffApi = {
       { expectedExecutionVersion: execution.version, expectedResultVersion: result.currentVersion,
         ...value, reason, revisionKind },
       { headers: { ...facilityHeaders(facilityId), ...keyHeaders() } }),
-  // A self-check (One-person lab, hid-system 0111) sends selfCheck: true with the reason exactly as typed. An image
-  // before 0111 refuses the field, so it is sent only when the result read says onePersonLab: true.
+  // A self-check (One-person lab, hid-system 0179) sends selfCheck: true with the reason exactly as typed. An image
+  // before 0179 refuses the field, so it is sent only when the result read says onePersonLab: true.
   verifyLabResult: (facilityId: string, result: LabResult, reason: string, options?: { selfCheck: true }) =>
     client.post<LabResult>(`/api/v1/lab/results/${encodeURIComponent(result.id)}/verify`,
       { expectedResultVersion: result.currentVersion, occurredAt: new Date().toISOString(), reason,

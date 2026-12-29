@@ -143,7 +143,10 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       'identity.contactChangeVerify',
       // Sharing with a clinician and invitations by email (hid-system 0095, Novu only; a backend before it answers 404).
       'identity.shareProviderSearch', 'identity.shares', 'identity.shareInvitations', 'identity.shareInvitationCancel',
-      'identity.shareInvitationConfirm', 'identity.sharedCard'],
+      'identity.shareInvitationConfirm',
+      // Sending the card by email, and opening it with a code (step 8, hid-system 0182; 404 while off).
+      'identity.myCardShares', 'identity.myCardShareEnd', 'identity.cardShareAvailability', 'identity.cardShareCode',
+      'identity.cardShareVerify', 'identity.cardShareView', 'identity.cardShareEndView', 'identity.cardShareStop'],
     access: ['access.patientRequests', 'access.approve', 'access.deny', 'access.revokeMyGrant'],
     // Imported history (#94) and patient record chat (#95, ADR-068) are patient-only routes.
     ehr: ['ehr.myRecords', 'ehr.myPatientEntries', 'ehr.myImportedHistory', 'ehr.patientChatAvailability', 'ehr.patientChat', 'ehr.patientChatHistory',
@@ -155,6 +158,8 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       'ehr.myOrderRoutes', 'ehr.myOrderRouteWithdraw',
       // The health information the patient enters (hid-system 0094, Novu only; a backend before it answers 404).
       'ehr.myHealthProfile',
+      // The records a card link opened with a code shows (step 8, hid-system 0182; 404 while off).
+      'ehr.cardShareRecords',
       // "My appointments", read only (hid-system APPT-1, 0156; 404 before it, 503 while it is off).
       'ehr.myAppointments'],
   },
@@ -206,7 +211,7 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       'identity.facilityStaff', 'identity.facilityAdministratorLicence', 'identity.staffInvitationCreate',
       'identity.staffInvitationResend', 'identity.staffInvitationRevoke', 'identity.facilityStaffEnd',
       'identity.facilityStaffRole', 'identity.staffInvitationSignedInPreview', 'identity.staffInvitationSignedInAccept',
-      // The facility administrator's One-person lab switch on the Facility profile (hid-system 0111; 404 until served).
+      // The facility administrator's One-person lab switch on the Facility profile (hid-system 0179; 404 until served).
       'identity.facilitySettings', 'identity.facilityOnePersonLab',
       // The facility's details, read and saved by Facility setup's administrator (hid-system 0114; Novu only).
       'identity.facilityProfile',
@@ -238,6 +243,8 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       'ehr.orderRoutesWrongPatient',
       // The health information the patient entered, on the chart as reported by the patient (hid-system 0094; 404 until served).
       'ehr.patientReportedHealthProfile',
+      // The records the patient added themselves, read-only on the chart (hid-system 0181; 404 until served or while off).
+      'ehr.patientEntries', 'ehr.patientEntryFile',
       // Allergies on the chart and the allergy check at prescribing (hid-system 0117; 404 until served, which the chart
       // takes as not offered). Without these the staff client refuses the calls before they are sent.
       'ehr.allergies', 'ehr.allergyEnteredInError', 'ehr.allergyCheck',
@@ -320,6 +327,11 @@ export function assertEndpointAllowed(app: HidApp, endpointName: string): void {
   if ((endpointName === 'ehr.myHealthProfile' && app !== 'patient-web')
     || (endpointName === 'ehr.patientReportedHealthProfile' && !['staff-web', 'ehr-web'].includes(app))) {
     throw new BoundaryViolationError('Patient-reported health information is available only in its patient or provider context.')
+  }
+  // Records patients add themselves (0181): the patient adds and removes them in the portal; a clinician reads them in the chart.
+  if ((['ehr.myPatientEntries', 'ehr.myPatientEntryWithdraw'].includes(endpointName) && app !== 'patient-web')
+    || (['ehr.patientEntries', 'ehr.patientEntryFile'].includes(endpointName) && !['staff-web', 'ehr-web'].includes(app))) {
+    throw new BoundaryViolationError('Records the patient added are available only in their patient or provider context.')
   }
   // Appointments (APPT-1): the patient's own list is the portal's alone; staff book and change them in the provider portal.
   if (endpointName === 'ehr.myAppointments' && app !== 'patient-web') {

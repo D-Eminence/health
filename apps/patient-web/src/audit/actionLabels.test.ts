@@ -5,8 +5,8 @@ import { AUDIT_ACTION_LABELS, LEGACY_ACTION_LABELS, LEGACY_ACTIVITY } from './ac
 /**
  * Every audit action the backend writes has its words in docs/AUDIT_ACTION_LABELS.md (D-Eminence/health#75): 335 rows
  * in its main table (two of them rules, not codes: the hid-1.0 catch-all and the request log) and 3 hid-1.0 actions,
- * and 63 rows added on #265 for the actions hid-system afec3f75 writes that the spec did not list yet (398 rows, 396
- * codes); admin/__tests__/AuditActionOptions.test.ts checks every action the backend writes has one.
+ * 63 rows added on #265 for the actions hid-system afec3f75 writes that the spec did not list yet, and 3 for "Discussed
+ * with the patient" (hid-system 0180, not live), whose words the spec needs too (401 rows, 399 codes); admin/__tests__/AuditActionOptions.test.ts checks every action the backend writes has one.
  * actionLabels.spec-tables.md holds those two tables' code and label columns as the spec writes them; actionLabels.ts
  * must hold exactly the same labels, none reworded, none missing, none invented.
  */
@@ -26,15 +26,21 @@ const RULES = ['<hid-1.0 legacy action>', 'api.<route action or method.path>']
 
 describe('the audit action labels', () => {
   it('reads the spec’s tables in full', () => {
-    expect(labels).toHaveLength(398)
+    expect(labels).toHaveLength(401)
     expect(legacy).toHaveLength(3)
     expect(labels.filter(([code]) => RULES.includes(code)).map(([code]) => code)).toEqual(RULES)
   })
 
   it('holds every code of the spec’s main table with its label as written, and nothing else', () => {
     const codes = labels.filter(([code]) => !RULES.includes(code))
-    expect(codes).toHaveLength(396)
+    expect(codes).toHaveLength(399)
     expect(Object.entries(AUDIT_ACTION_LABELS)).toEqual(codes)
+  })
+
+  it('words the three actions of "Discussed with the patient"', () => {
+    expect(AUDIT_ACTION_LABELS['lab.result.discussion.list']).toBe('Viewed which lab results were discussed with the patient')
+    expect(AUDIT_ACTION_LABELS['lab.result.discussion.record']).toBe('Marked a lab result as discussed with the patient')
+    expect(AUDIT_ACTION_LABELS['lab.result.discussion.withdraw']).toBe('Withdrew the mark that a lab result was discussed with the patient')
   })
 
   it('holds the three hid-1.0 actions, and the hid-1.0 catch-all as the spec words it', () => {

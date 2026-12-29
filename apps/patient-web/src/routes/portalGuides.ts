@@ -33,6 +33,15 @@ const PORTAL_GUIDES: Readonly<Record<string, PageGuide>> = {
     ],
     tips: ['You can end their access at any time on Access & sharing.'],
   },
+  '/access/share/card': {
+    purpose: 'Send your Health ID card to anyone by email. They don’t need a Health ID.',
+    steps: [
+      'Who: type their email address, and a name to help you remember them if you like.',
+      'What they can see: choose your card only, or your card and records, and for how long.',
+      'Check: read it through, then send.',
+    ],
+    tips: ['To open it, they type a code we send to that email address.', 'You can end the link at any time on Access & sharing.'],
+  },
   '/access': {
     purpose: 'Who can see your records. No healthcare facility or person can see them without your approval. You can withdraw approval at any time.',
     steps: [

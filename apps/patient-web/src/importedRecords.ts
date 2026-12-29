@@ -117,7 +117,7 @@ export interface ImportedHealthProfile {
  * A field kept only when it holds text. hid-1.0 gave every patient a blood group of 'Unknown' until they chose one
  * (20260407130000_secure_backend_foundation.sql), which says nothing about them and is not shown.
  */
-function healthText(field: ImportedHealthField, value: unknown): string | null {
+export function healthText(field: ImportedHealthField, value: unknown): string | null {
   if (typeof value !== 'string') return null
   const text = value.trim()
   if (!text || (field === 'blood_group' && /^unknown$/i.test(text))) return null

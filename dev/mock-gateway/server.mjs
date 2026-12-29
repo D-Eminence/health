@@ -26,7 +26,7 @@ import { CSRF, EXPECTED_404, configure, notServed, respond, workspaceFor } from 
 const PORT = Number(process.env.MOCK_PORT ?? 3000)
 const HERE = dirname(fileURLToPath(import.meta.url))
 const NEEDS_LOG = join(HERE, 'backend-needs.log')
-configure({ facility: process.env.MOCK_FACILITY === 'classic' ? 'classic' : process.env.MOCK_FACILITY === 'outreach' ? 'outreach' : 'blue' })
+configure({ facility: process.env.MOCK_FACILITY === 'classic' ? 'classic' : process.env.MOCK_FACILITY === 'outreach' ? 'outreach' : 'blue', cardShares: process.env.MOCK_CARD_SHARES === '1' })
 
 const seen = new Set()
 function logNeed(method, path, workspace) {
@@ -52,14 +52,17 @@ createServer((req, res) => {
   if (!url.pathname.startsWith('/api/v1/')) return send(res, 404, { code: 'NOT_FOUND', detail: 'Not a gateway path' })
   const path = url.pathname.slice('/api/v1'.length).replace(/\/$/, '')
   const method = req.method ?? 'GET'
-  req.resume() // bodies are ignored
+  // The request's JSON body, query and headers, for the answers that use them (a record the patient adds, a card link's address and code).
+  const chunks = []
+  req.on('data', chunk => chunks.push(chunk))
   req.on('end', () => {
+    let body
+    try { body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : undefined } catch { body = undefined }
     let pagePath = ''
     try { pagePath = new URL(req.headers.referer ?? '').pathname } catch { /* no referer */ }
     const workspace = workspaceFor(path, pagePath, process.env.MOCK_ROLE)
-    // Bodies are ignored; the query and headers are read (the outreach organisers' status, and If-Match on support's
-    // outreach commands).
-    const hit = respond(method, path, workspace, { query: url.searchParams, headers: { get: name => req.headers[String(name).toLowerCase()] ?? null } })
+    // The headers read as the in-page preview's do (the outreach organisers' If-Match, a record's Idempotency-Key).
+    const hit = respond(method, path, workspace, { body, query: url.searchParams, headers: { get: name => req.headers[String(name).toLowerCase()] ?? null } })
     if (hit) {
       console.log(`  ${workspace.padEnd(8)} ${method} ${path} → ${hit.status}`)
       return send(res, hit.status, hit.body, hit.headers)

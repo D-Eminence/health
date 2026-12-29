@@ -2,7 +2,8 @@
 
 The first two columns of the spec's two tables (D-Eminence/health#75), copied as written. actionLabels.test.ts
 checks that actionLabels.ts holds exactly these labels. Change both together when the spec changes. 63 rows were added
-on #265 for actions the backend (hid-system afec3f75) writes that the spec did not list yet; the spec needs them too.
+on #265 for actions the backend (hid-system afec3f75) writes that the spec did not list yet, and 3 for "Discussed with the
+patient" (hid-system 0180, not live); the spec needs them too.
 
 ## Labels
 
@@ -334,6 +335,9 @@ on #265 for actions the backend (hid-system afec3f75) writes that the spec did n
 | `lab.order-route.wrong-patient-correction` | Withdrew lab results for wrong patient |
 | `lab.patient.released-results.read` | Patient viewed their lab results |
 | `lab.result.correct` | Corrected a lab result |
+| `lab.result.discussion.list` | Viewed which lab results were discussed with the patient |
+| `lab.result.discussion.record` | Marked a lab result as discussed with the patient |
+| `lab.result.discussion.withdraw` | Withdrew the mark that a lab result was discussed with the patient |
 | `lab.result.enter` | Entered a lab result |
 | `lab.result.history.read` | Viewed a lab result's full history |
 | `lab.result.release` | Released a lab result |

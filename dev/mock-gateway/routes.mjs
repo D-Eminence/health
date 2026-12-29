@@ -3,8 +3,12 @@
  * in-page preview shim (browser-shim.mjs). Sample data only. UI work only.
  */
 export const CSRF = 'mock-csrf'
-const options = { facility: 'blue' }
-/** `facility`: 'blue' (Demo Hospital, blue EHR), 'classic', or 'outreach' (a fictional outreach group, open sign-up on outreach.). */
+const options = { facility: 'blue', cardShares: false }
+/**
+ * `facility`: 'blue' (Demo Hospital, blue EHR), 'classic', or 'outreach' (a fictional outreach group, open sign-up on
+ * outreach.). `cardShares`: serve the card link routes (step 8, hid-system 0182), off unless asked for
+ * (MOCK_CARD_SHARES=1, or ?cardShares=1 in the preview), as the backend is.
+ */
 export function configure(next) { Object.assign(options, next) }
 
 const now = () => new Date()
@@ -63,6 +67,47 @@ const patient = {
 }
 
 /*
+ * Records the patient added themselves (hid-system 0181, switched on): text only, newest occurredOn first, 50 a page in
+ * the backend and 3 a page here, so "Show older" can be tried. Fictional. Kept in memory for the page's life, with what
+ * the preview adds and removes; removed ones are kept and hidden, as the backend keeps them.
+ */
+const PATIENT_ENTRY_PAGE = 3
+const patientEntries = [
+  ['visit', 'Antenatal check-up', 'Ikeja Medical Centre', '2026-10-28', 'Blood pressure fine. Next visit in four weeks.'],
+  ['test', 'Malaria test', 'Lagos General Hospital', '2026-10-18', 'Rapid test positive. Given artemether-lumefantrine.'],
+  ['medicine', 'Amoxicillin 500 mg', null, '2026-09-30', 'Three times a day for a week.'],
+  ['vaccination', 'Hepatitis B, dose 2', 'Reddington Clinic', '2026-08-12', null],
+  ['diagnosis', 'Mild anaemia', 'Lagos General Hospital', '2026-06-03', 'Iron tablets for three months.'],
+].map(([kind, title, facilityName, occurredOn, notes], index) => ({
+  id: `e0000000-0000-4000-8000-00000000000${index + 1}`, source: 'patient', kind, title, facilityName, occurredOn, notes,
+  createdAt: `${occurredOn}T12:00:00.000Z`, documents: [], status: 'active',
+}))
+const entryOrder = (a, b) => b.occurredOn.localeCompare(a.occurredOn) || b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)
+const shownEntry = ({ status: _status, ...entry }) => entry
+/** A page of the active entries after the cursor `before` (here, plainly, the index to start from). */
+function patientEntryPage(before) {
+  const active = patientEntries.filter(entry => entry.status === 'active').sort(entryOrder)
+  const start = before ? Number(String(before).replace(/^p/, '')) : 0
+  const items = active.slice(start, start + PATIENT_ENTRY_PAGE).map(shownEntry)
+  const more = active.length > start + PATIENT_ENTRY_PAGE
+  return { items, more, nextBefore: more ? `p${String(start + PATIENT_ENTRY_PAGE).padStart(16, '0')}` : null }
+}
+const entryKeys = new Map()
+function addPatientEntry(body, key) {
+  const title = String(body?.title ?? '').trim()
+  if (Array.from(title).length < 2 || title.length > 160) {
+    return [400, { type: 'about:blank', title: 'VALIDATION_FAILED', status: 400, code: 'VALIDATION_FAILED', detail: 'One or more request fields are invalid.',
+      errors: [{ field: 'title', messages: ['Use 2 to 160 characters, on one line.'] }] }]
+  }
+  if (key && entryKeys.has(key)) return [200, { entry: shownEntry(entryKeys.get(key)), replayed: true }]
+  const entry = { id: crypto.randomUUID(), source: 'patient', kind: body.kind, title, facilityName: body.facilityName ?? null,
+    occurredOn: body.occurredOn, notes: body.notes ?? null, createdAt: iso(), documents: [], status: 'active' }
+  patientEntries.push(entry)
+  if (key) entryKeys.set(key, entry)
+  return [201, { entry: shownEntry(entry), replayed: false }]
+}
+
+/*
  * What the patient did in this preview, kept in memory for the page's life (never stored): a decided request, an ended
  * grant, a share. The bodies are not read here, so a share goes to the first sample clinician for 7 days.
  */
@@ -75,7 +120,20 @@ const SHARE_PROVIDERS = [
   { membershipId: 'm-3', clinicianName: 'Nurse Bisi Adeyemi', role: 'nurse', facilityName: 'Reddington Clinic', organizationName: '', newOnHealthId: false },
 ]
 
-function patientRoute(method, path) {
+function patientRoute(method, path, request = {}) {
+  if (method === 'POST' && path === '/ehr/me/patient-entries') return addPatientEntry(request.body, request.headers?.get?.('idempotency-key'))
+  const withdraw = method === 'POST' && /^\/ehr\/me\/patient-entries\/([^/]+)\/withdraw$/.exec(path)
+  if (withdraw) {
+    const entry = patientEntries.find(item => item.id === decodeURIComponent(withdraw[1]))
+    if (!entry) return [404, { type: 'about:blank', title: 'PATIENT_ENTRY_NOT_FOUND', status: 404, code: 'PATIENT_ENTRY_NOT_FOUND', detail: 'This record could not be found.' }]
+    const replayed = entry.status === 'withdrawn'
+    if (!replayed) Object.assign(entry, { status: 'withdrawn', withdrawnAt: iso() })
+    return [200, { entry: { id: entry.id, status: 'withdrawn', withdrawnAt: entry.withdrawnAt }, replayed }]
+  }
+  if (method === 'GET' && path === '/ehr/me/patient-entries') {
+    const { items, nextBefore } = patientEntryPage(request.query?.get?.('before'))
+    return [200, { items, nextBefore }]
+  }
   if (method !== 'GET') {
     if (/^\/identity\/me\/notifications\/[^/]+\/read$/.test(path)) return [200, { id: path.split('/')[4], readAt: iso() }]
     const decision = path.match(/^\/identity\/access-requests\/([^/]+)\/(approve|deny)$/)
@@ -95,7 +153,10 @@ function patientRoute(method, path) {
     case '/identity/me': return [200, patient.me]
     case '/identity/me/profile-details': return [200, patient.profileDetails]
     case '/ehr/me/health-profile': return [200, patient.healthProfile]
-    case '/ehr/me/records': return [200, patient.records]
+    case '/ehr/me/records': {
+      const { items, more, nextBefore } = patientEntryPage(null)
+      return [200, { ...patient.records, patientEntries: items, patientEntriesMore: more, patientEntriesNextBefore: nextBefore }]
+    }
     case '/identity/me/access-history': return [200, patient.accessHistory()]
     case '/identity/me/access-requests': return [200, patient.accessRequests()]
     case '/identity/me/notifications': return [200, patient.notifications()]
@@ -481,6 +542,8 @@ function staffRoute(method, path, request = {}) {
   if (visit && visit[1] && !visit[2]) return [200, TODAY_VISIT]
   if (visit && visit[2] === 'vitals') return [200, { items: [TODAY_VITALS], nextCursor: null }]
   if (/^\/ehr\/patients\/[^/]+\/encounters(\/[^/]+\/[a-z-]+)?$/.test(path) || path === '/ehr/documents') return [200, { items: [], nextCursor: null }]
+  // The records the patient added themselves, read-only on the chart (hid-system 0181): the sample patient's own.
+  if (/^\/ehr\/patients\/[^/]+\/patient-entries$/.test(path)) return [200, patientEntryPage(request.query?.get?.('before'))]
   switch (path) {
     case '/identity/access-requests': return [200, [
       { accessRequestId: 'ar-1', patientId: DEMO_PATIENT_ID, scope: 'read_records', purposeOfUse: 'direct-care', reason: 'Follow-up', status: 'pending', requestedDurationMinutes: 60, requestedAt: iso(-20 * MIN), approvedAt: null, deniedAt: null, deniedReason: null, consentGrantId: null, grantExpiresAt: null, effectiveStatus: 'pending', authorizationMethod: null },
@@ -697,8 +760,8 @@ export function workspaceFor(path, pagePath, forced) {
 // docs/POINT_OF_CARE_SPEC.md (proposed, not served by hid-system yet): payment setup, the price list, bills and their
 // payments, receipts and end of day, for the provider workspace. Payments, items and the day are kept in this process's
 // memory for the session (a reload of the preview starts again). Health ID records payments; it never moves money.
-// A write needs its JSON body: the in-page preview passes it; the Node server reads none, so there a write is refused
-// 400 MOCK_BODY_NOT_RECEIVED rather than saving something that was not sent.
+// A write needs its JSON body, which the in-page preview and the Node server both pass; one that arrives without it is
+// refused 400 MOCK_BODY_NOT_RECEIVED rather than saving something that was not sent.
 const pocKobo = naira => Math.round(naira * 100)
 const pocSettings = {
   wherePaid: 'both', methods: ['cash', 'pos', 'transfer', 'hmo', 'waiver'],
@@ -1389,6 +1452,73 @@ function labRoute(method, path, { body } = {}) {
   return null
 }
 
+// ------------------------------------------------------------ card links --
+// Step 8 (hid-system 0182, proposed): only with `cardShares` on. Fictional data. Any six digits open the card except
+// 000000, which is refused as a wrong code. Links sent here live in memory only. An address starting `blocked@` is never
+// emailed: its link is recorded already ended (`not_sent`), as the backend does. For one starting `pending@` it isn't known
+// whether the email arrived. Neither ends an earlier link to the same address.
+const cardShares = []
+const CARD_VIEW = {
+  viewId: 'view-demo', card: { fullName: 'Adaeze Okafor', healthId: 'HID-ADA2345', ninVerified: true },
+  scope: 'card_and_records', sharedByFirstName: 'Adaeze', recipientHint: 'd•••@example.test', reference: 'K7P2-QX9M',
+}
+const cardHint = email => `${String(email)[0] ?? '?'}•••@${String(email).split('@')[1] ?? 'example.test'}`
+const cardProblem = (status, code, extra = {}) => [status, { type: 'about:blank', title: code, status, code, detail: code, ...extra }]
+
+function cardShareRoute(method, path, request) {
+  if (!options.cardShares) return null
+  const body = request.body ?? {}
+  if (path === '/identity/me/card-shares' && method === 'GET') {
+    return [200, { items: cardShares, createdToday: cardShares.length, dailyLimit: 5, liveCount: cardShares.filter(x => x.status === 'active').length, liveLimit: 20 }]
+  }
+  if (path === '/identity/me/card-shares' && method === 'POST') {
+    const email = typeof body.email === 'string' ? body.email.trim() : 'dr.bello@example.test'
+    const blocked = /^blocked@/i.test(email), pending = /^pending@/i.test(email)
+    let replacedId = null
+    for (const old of blocked || pending ? [] : cardShares) {
+      if (old.status === 'active' && old.recipientEmail?.toLowerCase() === email.toLowerCase()) {
+        Object.assign(old, { status: 'ended', endedAt: iso(), endedReason: 'replaced', recipientEmail: null, label: null }); replacedId = old.id
+      }
+    }
+    const duration = body.duration === '7d' ? '7d' : '24h'
+    const share = { id: `cs-${cardShares.length + 1}`, reference: `K7P${cardShares.length + 2}-QX9M`, recipientEmail: email, label: body.label ?? null,
+      recipientHint: cardHint(email), scope: body.scope === 'card' ? 'card' : 'card_and_records', duration, createdAt: iso(),
+      expiresAt: iso(duration === '7d' ? 7 * DAY : DAY), status: 'active', endedAt: null, endedReason: null, lockedUntil: null, delivery: pending ? 'pending' : 'sent',
+      openCount: 0, lastOpenedAt: null,
+      ...(blocked ? { recipientEmail: null, label: null, status: 'ended', endedAt: iso(), endedReason: 'not_sent', delivery: 'not_sent' } : {}) }
+    cardShares.unshift(share)
+    return [201, { share, delivery: share.delivery, replacedId, replayed: false }]
+  }
+  const end = path.match(/^\/identity\/me\/card-shares\/([^/]+)\/end$/)
+  if (end && method === 'POST') {
+    const share = cardShares.find(x => x.id === end[1])
+    if (!share) return cardProblem(404, 'CARD_SHARE_NOT_FOUND')
+    if (share.status === 'active') Object.assign(share, { status: 'ended', endedAt: iso(), endedReason: 'patient_ended', recipientEmail: null, label: null })
+    return [200, { share }]
+  }
+  if (path === '/card-share/availability') return [204, null]
+  if (path === '/card-share/code' && method === 'POST') return [202, { sentTo: 'd•••@example.test', expiresInSeconds: 600, resendAfterSeconds: 60 }]
+  if (path === '/card-share/verify' && method === 'POST') {
+    if (body.code === '000000') return cardProblem(400, 'CARD_SHARE_CODE_WRONG', { attemptsLeft: 4 })
+    return [200, { ...CARD_VIEW, expiresAt: iso(DAY), viewExpiresAt: iso(30 * MIN) }]
+  }
+  if (path === '/card-share/view') return [200, { ...CARD_VIEW, expiresAt: iso(DAY), viewExpiresAt: iso(30 * MIN) }]
+  if (path === '/card-share/records') {
+    return [200, { encounters: patient.records.encounters, encountersMore: false, notes: patient.records.notes, notesMore: false,
+      importedRecords: [], importedRecordsMore: false, importedHealthProfile: null,
+      // ehr-api's names: medications and notes (hid-system 0182 card-share-records.service.ts).
+      healthProfile: { bloodGroup: patient.healthProfile.bloodGroup, genotype: patient.healthProfile.genotype, allergies: patient.healthProfile.allergies,
+        chronicConditions: patient.healthProfile.chronicConditions, medications: patient.healthProfile.currentMedications, notes: patient.healthProfile.medicalNotes },
+      patientEntries: [], patientEntriesMore: false, diagnoses: [], prescriptions: [], labRequests: [],
+      vitals: [], documents: [], limit: 50 }]
+  }
+  if (path === '/card-share/end-view') return [204, null]
+  if (path === '/card-share/stop' && method === 'POST') {
+    return /^[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/.test(String(body.stopToken ?? '')) ? [204, null] : cardProblem(400, 'CARD_SHARE_LINK_INVALID')
+  }
+  return null
+}
+
 export function respond(method, path, workspace, request = {}) {
   const csrfCookie = { 'Set-Cookie': `hid_access_csrf=${CSRF}; Path=/; SameSite=Lax` }
   if (path === '/auth/session' && method === 'GET') return { status: 200, body: workspace === 'provider' ? staffSession() : patientSession(), headers: csrfCookie }
@@ -1402,6 +1532,7 @@ export function respond(method, path, workspace, request = {}) {
   const hit = (workspace === 'admin' ? adminOutreachRoute(method, path, request) : null)
     ?? (workspace === 'provider' ? registrationRoute(method, path, request) ?? labRoute(method, path, request)
     ?? outreachCampaignRoute(method, path, request) ?? outreachSignupRoute(method, path, request) ?? pointOfCareRoute(method, path, request) : null)
+    ?? (workspace === 'patient' ? cardShareRoute(method, path, request) : null)
     ?? handler(method, path, request)
   return hit ? { status: hit[0], body: hit[1], headers: {} } : null
 }

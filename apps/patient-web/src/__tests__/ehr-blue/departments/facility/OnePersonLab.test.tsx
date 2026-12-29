@@ -5,9 +5,9 @@ import { FacilityProfile } from '../../../../ehr-blue/departments/facility/Facil
 import { DEMO_LABORATORY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 
 /**
- * One-person lab on the Facility profile (owner decision 33.3, hid-system 0111): the facility administrator reads the
+ * One-person lab on the Facility profile (owner decision 33.3, hid-system 0179): the facility administrator reads the
  * switch and turns it on or off with a typed reason of 10 to 500 characters, confirmed. Offered only to holders of
- * organization.manage, and only where Identity answers the read: a 404 (an image before 0111) shows nothing.
+ * organization.manage, and only where Identity answers the read: a 404 (an image before 0179) shows nothing.
  */
 const session = vi.hoisted(() => ({ facility: undefined as unknown }))
 vi.mock('../../../../staff/App', async () => {
@@ -54,7 +54,7 @@ describe('One-person lab on the Facility profile', () => {
     expect(api.facilitySettings).not.toHaveBeenCalled()
   })
 
-  it('shows nothing when Identity has no such read (404, an image before 0111)', async () => {
+  it('shows nothing when Identity has no such read (404, an image before 0179)', async () => {
     api.facilitySettings.mockRejectedValue(problem(404, 'API_ROUTE_NOT_FOUND'))
     renderDept(<FacilityProfile />)
     await waitFor(() => expect(api.facilitySettings).toHaveBeenCalledWith(DEMO_LABORATORY_ID))

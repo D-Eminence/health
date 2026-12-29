@@ -53,8 +53,21 @@ const control = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/
 const label = (value: unknown, max: number): value is string => text(value, max) && !control.test(value)
 const date = (value: unknown): value is string | null => value === null || (text(value, 100) && Number.isFinite(Date.parse(value)))
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
-const KINDS: readonly string[] = ['note', 'encounter', 'diagnosis', 'prescription', 'investigation', 'vital', 'import',
-  'import_version', 'health_profile', 'lab_result', 'attachment', 'document', 'profile']
+/**
+ * Every kind of source the answer may cite, so the viewer opens each one: typed by the answer's own kinds
+ * (stagingChat.ts), so a kind added there and missed here fails the type check. The words are the service's (hid-system
+ * f11c9ec9, patient-chat-safety.ts and patient-evidence.types.ts; `patient_entry`, #380; `patient_entry_document`, #381), used only to read a source from
+ * a service before #167, which sends the record's raw fields instead of a view.
+ */
+const KIND_LABELS: Readonly<Record<StagingTypedPatientChatSource['kind'], string>> = {
+  note: 'Clinic note', encounter: 'Visit', diagnosis: 'Diagnosis', prescription: 'Prescription',
+  investigation: 'Test request', lab_result: 'Lab result', vital: 'Vital signs', document: 'Clinical document',
+  attachment: 'Imported document', import: 'Imported history', import_version: 'Earlier version of imported history',
+  health_profile: 'Imported health profile', profile: 'Age and sex', patient_entry: 'Record you added',
+  patient_entry_document: 'File you added',
+}
+const isKind = (value: unknown): value is StagingTypedPatientChatSource['kind'] =>
+  typeof value === 'string' && Object.hasOwn(KIND_LABELS, value)
 
 /**
  * The staging rules for the answer (stagingChat.ts), plus each source's `originLabel` when it is plain text. A label
@@ -83,14 +96,6 @@ export function parseNovuPatientChatHistory(value: unknown): NovuPatientChatHist
   })) }
 }
 
-// The service's words (hid-system f11c9ec9, patient-chat-safety.ts and patient-evidence.types.ts), used only to read a
-// source from a service before #167, which sends the record's raw fields instead of a view.
-const KIND_LABELS: Readonly<Record<string, string>> = {
-  note: 'Clinic note', encounter: 'Visit', diagnosis: 'Diagnosis', prescription: 'Prescription',
-  investigation: 'Test request', lab_result: 'Lab result', vital: 'Vital signs', document: 'Clinical document',
-  attachment: 'Imported document', import: 'Imported history', import_version: 'Earlier version of imported history',
-  health_profile: 'Imported health profile', profile: 'Age and sex',
-}
 const ORIGIN_LABELS: Readonly<Record<string, string>> = {
   patient: 'You added this', health_worker: 'Recorded by a health worker',
   scanned_paper: 'From a scanned paper record', health_id_profile: 'Your Health ID profile',
@@ -134,7 +139,7 @@ function legacySourceView(value: Record<string, unknown>, asked: { kind: string;
   const origin = label(value.originLabel, 200) ? value.originLabel
     : typeof value.origin === 'string' && Object.hasOwn(ORIGIN_LABELS, value.origin) ? ORIGIN_LABELS[value.origin]! : 'Not recorded'
   return parseNovuPatientChatSource({
-    kind: value.kind, id: value.id, kindLabel: typeof value.kind === 'string' ? KIND_LABELS[value.kind] : undefined,
+    kind: value.kind, id: value.id, kindLabel: isKind(value.kind) ? KIND_LABELS[value.kind] : undefined,
     title: value.title, recordedAt: value.recordedAt ?? null, effectiveAt: value.effectiveAt ?? null, originLabel: origin,
     provenance: value.provenance, items: fieldItems(fields), notices,
   }, asked)
@@ -149,7 +154,7 @@ export function parseNovuPatientChatSource(value: unknown, asked: { kind: string
   const invalid = () => new Error('Record chat returned an invalid source.')
   if (object(value) && !('items' in value) && !('notices' in value) && 'fields' in value
     && (value.fields === null || object(value.fields))) return legacySourceView(value, asked)
-  if (!object(value) || typeof value.kind !== 'string' || !KINDS.includes(value.kind) || value.kind !== asked.kind
+  if (!object(value) || !isKind(value.kind) || value.kind !== asked.kind
     || typeof value.id !== 'string' || !uuid.test(value.id) || value.id.toLowerCase() !== asked.id.toLowerCase()
     || !label(value.kindLabel, 100) || !text(value.title, 500) || !date(value.recordedAt) || !date(value.effectiveAt)
     || !label(value.originLabel, 200) || !text(value.provenance, 500)
@@ -161,7 +166,7 @@ export function parseNovuPatientChatSource(value: unknown, asked: { kind: string
     return { label: item.label, value: fit(item.value) }
   })
   if (!value.notices.every(notice => label(notice, 500))) throw invalid()
-  return { kind: value.kind as NovuPatientChatSourceView['kind'], id: value.id, kindLabel: value.kindLabel, title: value.title,
+  return { kind: value.kind, id: value.id, kindLabel: value.kindLabel, title: value.title,
     recordedAt: value.recordedAt, effectiveAt: value.effectiveAt, originLabel: value.originLabel, provenance: value.provenance,
     items, notices: value.notices as string[] }
 }

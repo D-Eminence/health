@@ -930,6 +930,15 @@ describe('Laboratory result verification and release', () => {
     expect(api.labExecutions).toHaveBeenCalledTimes(1)
   })
 
+  it('says who can check a result when the person who entered it is refused', async () => {
+    api.labExecutions.mockResolvedValue({ items: [execution({ result: unverifiedResult() })] })
+    api.verifyLabResult.mockRejectedValue(problem(409, 'LAB_RESULT_VERIFIER_NOT_INDEPENDENT', 'Result verifier must be independent'))
+    const panel = await openExecutionPanel([...EXECUTION_READ, 'lab.result.verify'])
+    fireEvent.change(await within(panel).findByRole('textbox', { name: 'Verification reason' }), { target: { value: 'Independent review against QC run' } })
+    fireEvent.click(within(panel).getByRole('button', { name: 'Verify result version' }))
+    expect((await within(panel).findByRole('alert')).textContent).toBe('The person who entered a result can’t check it. Ask a colleague to check it.')
+  })
+
   it('shows the API error when a release is refused', async () => {
     const verified = verifiedResult()
     api.labExecutions.mockResolvedValue({ items: [execution({ result: verified })] })

@@ -38,8 +38,9 @@ export type EndpointAuth = { readonly kind: 'public' | 'authenticated' }
  * the push keys as well; Outreach campaign management's governance and
  * campaign staff reads (hid-system#222, migration 0111); and Migrate learning's
  * "Reading quality" counts, Session B's per-facility OCR quality summary, on a
- * hid-system branch and not on main yet: callers treat a 404 as "not available
- * yet" and show nothing.
+ * hid-system branch and not on main yet; and "Discussed with the patient" on
+ * held lab results (hid-system #404, migration 0180, not live): callers treat a
+ * 404 as "not available yet" and show nothing.
  */
 export type ContractStatus = 'surface-verified' | 'proposed'
 export interface EndpointDescriptor {
@@ -82,6 +83,15 @@ const one = (method: EndpointMethod, ...permissions: string[]): Partial<Record<E
  * served by main (#94, #95) under the contracts in the entries further down.
  */
 const NOT_ON_MAIN = 'Served by a hid-system staging branch; not served by hid-system main (41542fc).'
+/** Step 8 (hid-system 0182): sending the card by email, opened with a one-time code. */
+const CARD_SHARES = 'PROPOSED, hid-system 0182 (PR #375; BACKEND-NEEDS.md §2; INTERFACE_CONTRACT.md §59 there); not served by '
+  + 'hid-system main; 404 NOT_FOUND while off (CARD_LINKS_ENABLED=false; on unless it is exactly that, since legal approved).'
+/** What every route the person who received a card link calls has in common. */
+const CARD_SHARE_PUBLIC = 'Public: ignores and never refreshes a patient\'s session, never 401. Cache-Control: no-store.'
+/** The same, for the reads and the end of a view opened with a code. */
+const CARD_SHARE_VIEW = `${CARD_SHARE_PUBLIC} X-Card-View names the view (the viewId from verify), and each view has a cookie of its `
+  + 'own. 410 CARD_SHARE_VIEW_ENDED for every way a view is over alike: its link ended, its 30 minutes are up, it was closed or '
+  + 'opened again elsewhere.'
 /** hid-1.0 patient parity B2 (owner decisions of 2026-10-28): served once hid-system 0093 is, and only by Novu. */
 const PARITY_B2 = 'Served by hid-system staging-novu-ci-20261005 from migration 0093 (patient parity B2); not served by hid-system main, '
   + 'and an Identity before 0093 answers 404, which the portal takes as not offered.'
@@ -226,19 +236,43 @@ const SELF_SIGN_UP_CLOSED = 'On Novu every route answers 423 PROVIDER_ENROLLMENT
  */
 const STAFF_P4B_NOVU = 'Served by staging-novu-ci-20261005 from full access after review and staff invitations (P4b); '
   + 'not served by hid-system main (404).'
-/** The session field P4b adds to each facility of a staff session (Identity's current-staff-context). */
+/**
+ * QA item 17 (hid-system #433, not merged yet): the seal each facility of a staff session answer carries, which the
+ * staff frame shows as " · Test facility" for 'qa'. Only the session answers give it; Identity's per-request staff
+ * context does not.
+ */
+const SEALED_SESSION = "With hid-system #433 (QA item 17, not merged yet) each of actor.facilities and actor.facility "
+  + "also carries sealed: 'demo' | 'qa' | null (the sealed demo tenant, the sealed QA tenant, a real facility), a label "
+  + 'only; it is left out when Identity cannot read it, and an earlier Identity sends none.'
+/**
+ * The two fields a staff session answer (session, refresh, facility) adds to each facility: selfService (P4b) and
+ * sealed (QA item 17).
+ */
 const SELF_SERVICE_SESSION = 'On Novu since P4b each facility that signed itself up carries selfService { review: '
-  + "'pending' | 'reviewed', organizationType }; governed and legacy facilities carry none."
+  + `'pending' | 'reviewed', organizationType }; governed and legacy facilities carry none. ${SEALED_SESSION}`
+/**
+ * QA item 16 (hid-system #433, not merged yet): support's lists that mark the demo tenant's rows with demo also mark the
+ * sealed QA tenant's with qa, which the admin site shows as a "Test" badge.
+ */
+const QA_ROWS = "With hid-system #433 (QA item 16, not merged yet) each row also carries qa: boolean beside demo, true for "
+  + "the sealed QA tenant's; an earlier Identity sends none."
 /** The staff routes' shared rules (P4b SPEC 6.3-6.5). */
 const STAFF_ROUTE = `${STAFF_P4B_NOVU} Staff session with X-Facility-ID (healthcare-operations) and workforce.manage, `
   + 'CSRF on POST; only at a self-signed-up facility (403 STAFF_MANAGEMENT_NOT_AVAILABLE otherwise).'
 /**
- * One-person lab (owner decision 33.3, hid-system 0111): a facility's own settings, read and switched by its
+ * One-person lab (owner decision 33.3, hid-system 0179): a facility's own settings, read and switched by its
  * administrator. Off at every facility until switched on.
  */
-const FACILITY_SETTINGS_ROUTE = 'hid-system 0111 (claude/ehr-e-lab-one-person-release); not served by hid-system main (404, '
+const FACILITY_SETTINGS_ROUTE = 'hid-system 0179 (One-person lab); not served by hid-system main (404, '
   + 'which the Facility profile takes as "show nothing"). Staff session with X-Facility-ID (healthcare-operations) and '
   + 'organization.manage there; CSRF on POST.'
+/** Records patients add themselves (Akos step 6, owner decision 25): text only. Their photos and files are 0183's, below. */
+const PATIENT_ENTRIES_0181 = 'hid-system 0181 (PR #380); not served by hid-system main (404 NOT_FOUND, '
+  + 'which the portal reads as not served). Served on by default (the owner\'s decision of 4 Nov 2026, after legal approval); '
+  + 'PATIENT_ENTRIES_ENABLED=false for ehr-api switches it off, and then every patient-entry route answers 404 NOT_FOUND.'
+/** Photos and files on those records (step 7): served only while the records themselves are. */
+const PATIENT_ENTRY_FILES_0183 = 'hid-system 0183 (PR #381); not served by hid-system main (404 NOT_FOUND). Answers 404 NOT_FOUND too '
+  + 'while PATIENT_ENTRY_FILES_ENABLED or PATIENT_ENTRIES_ENABLED is false for ehr-api.'
 const STAFF_INVITATIONS_CLOSED = '423 STAFF_INVITATIONS_UNAVAILABLE while invitations are switched off.'
 /**
  * Cross-facility orders (P4c, owner's fifth and sixth decisions): a clinician sends a lab request or prescription to a
@@ -478,7 +512,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     'Requires Origin and a workforce Turnstile action. Since hid-system #71 returns an MFA status, not a session.'),
   r('auth.googleNonce','auth','/api/v1/auth/google/nonce',G,true),
   r('auth.googleOnboarding','auth','/api/v1/auth/google/onboarding',G,true),
-  r('auth.googleExchange','auth','/api/v1/auth/oidc/exchange',P,true),
+  r('auth.googleExchange','auth','/api/v1/auth/oidc/exchange',P,true,undefined,`A sign-in answers a session. ${SEALED_SESSION}`),
   r('auth.googleLink','auth','/api/v1/auth/google/link',P),
   r('auth.session','auth','/api/v1/auth/session',G,false,undefined,SELF_SERVICE_SESSION),
   r('auth.refresh','auth','/api/v1/auth/refresh',P,true,undefined,`Requires refresh cookie and CSRF header. ${SELF_SERVICE_SESSION}`),
@@ -750,7 +784,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + '403 PATIENT_SCOPE_DENIED), read as healthcare-operations whatever X-Purpose-Of-Use says. Query membershipIds: up to 100 '
     + 'comma-separated UUIDs (400 VALIDATION_FAILED). 200 { facilityId, staff [{ membershipId, name (null for a deleted '
     + 'login: "Former staff member"), current }], complete }.')),
-  // One-person lab (owner decision 33.3, hid-system 0111): the facility administrator's switch.
+  // One-person lab (owner decision 33.3, hid-system 0179): the facility administrator's switch.
   proposed(r('identity.facilitySettings','identity','/api/v1/identity/facility-settings',G,false,one('GET','organization.manage'),
     `${FACILITY_SETTINGS_ROUTE} 200 { onePersonLab { enabled, changedAt, changedByName, reason } } (null until first `
     + 'changed). 403 PERMISSION_DENIED or FACILITY_SETTING_PERMISSION_DENIED; 503 FACILITY_SETTINGS_UNAVAILABLE.')),
@@ -986,32 +1020,93 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     'Patient sessions only. GET { shared, updatedAt }; POST { shared } answers { shared, changed, updatedAt }. Turning sharing on '
     + 'needs a recent sign-in (403 PATIENT_RECENT_AUTH_REQUIRED) and no recovery in the last 24 hours (403 PATIENT_RECENT_RECOVERY_HOLD); '
     + '503 IMPORTED_HISTORY_SHARING_DISABLED while the switch is off.'),
-  proposed(r('identity.sharedCard','identity','/api/v1/identity/shared-cards/:token',G,true,undefined,
-    'PROPOSED by the patient-portal redesign (BACKEND-NEEDS.md §2); no backend serves it. Public: the link in the email a provider '
-    + 'receives when a patient shares. Answers { card, sharedBy, recipientEmail, level, duration, expiresAt, records } while the share '
-    + 'is active, 404 once it has ended or been revoked. Every read is audited to the patient\'s access log as the recipient.')),
-  // A record the patient adds themselves ("Add a record", BACKEND-NEEDS.md §1): the entry is saved first, with no file bytes
-  // in it, then each photo or file goes up under it as staff uploads do (an upload link, a PUT of the exact bytes to it, a
-  // confirm). Until a backend serves them, and while they are off, each answers 404 NOT_FOUND (off looks the same as not
-  // built), and the portal sends no file at all. The entries are listed in ehr.myRecords' own answer, under
-  // `patientEntries`: there is no list route. Uploads have a switch of their own: the portal offers them only once that
-  // answer carries `patientEntryFiles: true`. The portal says each refusal in its own fixed words, by status and code
-  // alone, and never shows the server's.
-  proposed(r('ehr.myPatientEntries','ehr','/api/v1/ehr/me/patient-entries',P,false,undefined,
-    'PROPOSED by the patient-portal redesign (BACKEND-NEEDS.md §1); no backend serves it. Patient sessions only, no facility. POST '
-    + '(Idempotency-Key, one per Save) { kind, title, facilityName, occurredOn, notes }, a JSON body of at most 8000 bytes with no file '
-    + 'in it, answers 201 { entry }; the same key with the same body replays it. A record the patient adds themselves, kept apart from '
-    + 'clinicians\' and shown as "added by you". Not read back here: ehr.myRecords lists the entries under patientEntries [{ id, source: '
-    + '\'patient\', kind, title, facilityName, occurredOn, notes, createdAt, documents[] }], newest first, removed entries left out; that '
-    + 'key, or a 201, says served and turns on text entries only. Until then the Save answers 404 NOT_FOUND and nothing is saved. While '
-    + 'patient entries are off (before migration 0110) the records answer leaves out patientEntries and every patient-entry route answers '
-    + 'exactly as if it were not built (404 NOT_FOUND): off must look the same as not built. Photos and files are a separate signal: the '
+  // Step 8 (hid-system 0182, PR #375; BACKEND-NEEDS.md §2): the patient sends their card by email and whoever has the link opens it
+  // with a one-time code emailed to the same address. Switched on since legal approved it (D13; owner, 4 Nov 2026): every
+  // route answers 404 NOT_FOUND while off or not deployed, exactly as if unrouted. The patient's three routes are under identity/me; everything
+  // the person who received it calls is under one gateway prefix, /api/v1/card-share/, so its cookies can be scoped there
+  // (Path=/api/v1/card-share). The link's secret goes in POST bodies only, never a path or query. The old open read with
+  // the secret in its path (identity.sharedCard) is retired.
+  proposed(r('identity.myCardShares','identity','/api/v1/identity/me/card-shares',GP,false,undefined,
+    `${CARD_SHARES} Patient sessions only. GET (the portal's check that it is served) answers { items: CardShare[], createdToday, `
+    + 'dailyLimit, liveCount, liveLimit }: live links and those ended in the last 30 days, CardShare = { id, reference, recipientEmail '
+    + '(null once ended), label (private to the patient, null once ended), recipientHint, scope, duration, createdAt, expiresAt, status: '
+    + 'active | locked | ended | expired, endedAt, endedReason, lockedUntil, delivery: sent | not_sent | pending, openCount, lastOpenedAt }. '
+    + 'POST (CSRF, Idempotency-Key, recent sign-in) { email, label?, scope: card | card_and_records, duration: 24h | 7d } and no other '
+    + 'field (an unknown one is a 400; the backend records the check step\'s version itself) answers 201 { share, delivery, replacedId, '
+    + 'replayed: false }, or 200 with replayed: true for the same key and body, whose link can still be pending or have ended since. '
+    + 'A live link to the same address ends (replacedId) only once the new link\'s email is accepted: not_sent leaves it as it was, '
+    + 'and with delivery pending (the email\'s outcome isn\'t known) both may work until the new one is first used. '
+    + '400 CARD_SHARE_EMAIL_INVALID, CARD_SHARE_OWN_EMAIL, CARD_SHARE_DESTINATION_NOT_ALLOWED (demo and QA test accounts only), '
+    + 'VALIDATION_FAILED (a bad scope, duration or label, or an unknown field), IDEMPOTENCY_KEY_REQUIRED; 403 '
+    + 'PATIENT_RECENT_AUTH_REQUIRED, PATIENT_RECENT_RECOVERY_HOLD; 409 IDEMPOTENCY_KEY_REUSED, CARD_SHARE_LIVE_LIMIT (20); 429 '
+    + 'CARD_SHARE_CREATE_LIMITED (5 a day), CARD_SHARE_ADDRESS_LIMITED (2 a day to one address). A blocked or capped address, and an '
+    + 'email refused for good, all answer delivery not_sent alike, and the link is already ended '
+    + '(status ended, endedReason not_sent, address erased), replaces nothing and is never said to be sent.')),
+  proposed(r('identity.myCardShareEnd','identity','/api/v1/identity/me/card-shares/:shareId/end',P,false,undefined,
+    `${CARD_SHARES} Patient sessions only, CSRF, no body: 200 { share }, the same when it has already ended. Ends any open view at once. `
+    + '404 CARD_SHARE_NOT_FOUND. The person it was sent to is not told.')),
+  proposed(r('identity.cardShareAvailability','identity','/api/v1/card-share/availability',G,true,undefined,
+    `${CARD_SHARES} ${CARD_SHARE_PUBLIC} 204 while on; the page a link opens stays dormant otherwise and sends nothing else.`)),
+  proposed(r('identity.cardShareCode','identity','/api/v1/card-share/code',P,true,undefined,
+    `${CARD_SHARES} ${CARD_SHARE_PUBLIC} { token (43 characters, base64url), turnstileToken } (Turnstile action card-share-code), at most 1 KB: `
+    + '202 { sentTo: the masked address, expiresInSeconds: 600, resendAfterSeconds: 60 }, and an HttpOnly session cookie binding the code '
+    + 'to this browser. 400 CARD_SHARE_LINK_INVALID, TURNSTILE_*; 410 CARD_SHARE_ENDED for an unknown, ended or expired link alike; 429 '
+    + 'CARD_SHARE_LOCKED { retryAfterSeconds }, CARD_SHARE_CODE_LIMITED { retryAfterSeconds } (1 a minute, 3 an hour, 6 a Lagos day per '
+    + 'link): the wait is in the problem body, with no Retry-After header; and the gateway\'s own 429.')),
+  proposed(r('identity.cardShareVerify','identity','/api/v1/card-share/verify',P,true,undefined,
+    `${CARD_SHARES} ${CARD_SHARE_PUBLIC} { token, code: 6 digits }: 200 CardView { viewId, card: { fullName, healthId, ninVerified }, `
+    + 'scope, sharedByFirstName, recipientHint, reference, expiresAt, viewExpiresAt } (no photo) and the view cookie '
+    + 'hid_cv_<viewId> (HttpOnly, Secure, SameSite=Strict, Path=/api/v1/card-share, no Max-Age; the server ends the view after 30 '
+    + 'minutes). One live view per link. viewId is not a secret: every later read names it in X-Card-View. 400 CARD_SHARE_CODE_FORMAT '
+    + '(no try used), CARD_SHARE_CODE_WRONG { attemptsLeft }: a right code from another browser counts as wrong; 410 '
+    + 'CARD_SHARE_CODE_EXPIRED, CARD_SHARE_ENDED (also when a second lock ends the link); 429 CARD_SHARE_LOCKED { retryAfterSeconds } '
+    + '(3 dead codes lock the link for an hour).')),
+  proposed(r('identity.cardShareView','identity','/api/v1/card-share/view',G,true,undefined,
+    `${CARD_SHARES} ${CARD_SHARE_VIEW} 200 the same CardView; the page asks every 30 seconds while the card is shown.`)),
+  proposed(r('identity.cardShareEndView','identity','/api/v1/card-share/end-view',P,true,undefined,
+    `${CARD_SHARES} ${CARD_SHARE_VIEW} No body: 204, and the view cookie cleared; 204 too when it had already ended.`)),
+  proposed(r('identity.cardShareStop','identity','/api/v1/card-share/stop',P,true,undefined,
+    `${CARD_SHARES} ${CARD_SHARE_PUBLIC} { stopToken } (the link id, a dot, 43 base64url characters: the stop token in E5 and E6's `
+    + '/card/stop#<stopToken>, never the card\'s token), no security check: 204 for any well-formed token, known or not, so nothing is '
+    + 'learned from it; a genuine one blocks card emails to the address, ends its live links and tells the patient (SHARED_CARD_STOPPED). '
+    + '400 CARD_SHARE_LINK_INVALID for a malformed one.')),
+  proposed(r('ehr.cardShareRecords','ehr','/api/v1/card-share/records',G,true,undefined,
+    `${CARD_SHARES} ${CARD_SHARE_VIEW} 200, every key present: { encounters, notes, importedRecords, importedHealthProfile, healthProfile: `
+    + '{ bloodGroup, genotype, allergies, chronicConditions, medications, notes } | null (ehr-api\'s names: the profile\'s currentMedications '
+    + 'and medicalNotes), patientEntries (active; [] while PATIENT_ENTRIES_ENABLED is off), encountersMore, notesMore, importedRecordsMore, '
+    + 'patientEntriesMore (each list holds the newest 50, and its More is true when there are more, which the page says), diagnoses: [], '
+    + 'prescriptions: [], labRequests: [], vitals: [], documents: [], limit: 50 }. An encounter with importedPaperRecords true holds a '
+    + 'hospital\'s scanned papers and is not a visit. An older record\'s files { id, fileName, mediaType } carry nothing else: no '
+    + 'download. For a card-only link every list is empty and healthProfile holds blood group, genotype and allergies only.')),
+  // A record the patient adds themselves ("Add a record", BACKEND-NEEDS.md §1): text only by hid-system 0181 (PR #380),
+  // on by default since the owner's decision of 4 Nov 2026 after legal approval. The first page is listed in
+  // ehr.myRecords' own answer, under `patientEntries`; the pages after it come from ehr.myPatientEntries' GET. Switched off
+  // (PATIENT_ENTRIES_ENABLED=false), and on a backend before 0181, every route answers 404 NOT_FOUND, which the portal reads
+  // as "not served". Photos and files go up under a saved entry as staff uploads do (an upload link, a PUT of the exact
+  // bytes to it, a confirm), through the upload routes below (0183, PR #381), and have a switch of their own: the portal offers them only
+  // once the records answer carries `patientEntryFiles: true`. The portal says each refusal in its own fixed words, by
+  // status and code alone, and never shows the server's.
+  proposed(r('ehr.myPatientEntries','ehr','/api/v1/ehr/me/patient-entries',GP,false,undefined,
+    `${PATIENT_ENTRIES_0181} Patient sessions only, no facility, no-store. POST (optional Idempotency-Key, one per Save and sent `
+    + 'again when it is retried) { kind, title, facilityName, occurredOn, notes }, a JSON body of at most 8000 bytes with no file in it '
+    + '(kind (visit, test, imaging, medicine, diagnosis, vaccination or other); title 2 to 160 characters, two of them ones that show, place at most 160, notes at most 1000, counted in UTF-16 units after CRLF and CR read as a newline '
+    + 'and trimming; the newline the only control character), answers 201 { entry, replayed: false }; the same key and values '
+    + '(or, without a key, the same values within 60 seconds) 200 { entry, replayed: true }. 400 VALIDATION_FAILED with '
+    + 'errors[{ field, messages }], 400 PATIENT_ENTRY_INVALID, 409 IDEMPOTENCY_KEY_REUSED (the portal makes a new key), 422 '
+    + 'PATIENT_ENTRY_FILES_NOT_READY (any file listed in the body, which the portal never sends), 429 '
+    + 'PATIENT_ENTRY_LIMITED (30 added in 24 hours). ehr.myRecords lists the first page under patientEntries [{ id, source: '
+    + '\'patient\', kind, title, facilityName, occurredOn, notes, createdAt, documents[] }], newest occurredOn first, removed entries '
+    + 'left out, at most 50, with patientEntriesMore and patientEntriesNextBefore; that key, or a 201, says served and turns on text '
+    + 'entries only. GET ?before= answers { items, nextBefore }, the next 50 in the same order; 400 INVALID_CURSOR for a cursor not '
+    + 'as issued (the portal reads the list again from the start). While switched off every patient-entry route answers exactly as if '
+    + 'it were not built (404 NOT_FOUND), before authentication, and the records answer has exactly its old keys: off looks the same as '
+    + 'not built. Photos and files are a separate signal, which 0181 alone never sends (its documents lists are empty): the '
     + 'portal offers uploads only once the records answer carries patientEntryFiles: true (exactly true; anything else says nothing, and '
     + 'nothing turns it off for the page\'s life). Without it the drawer offers no picker and sends no upload request. While patient '
     + 'uploads are off (before NDPA sign-off) the records answer leaves out patientEntryFiles (or sends false) and the upload-intent and complete routes '
-    + 'answer 404 NOT_FOUND. The backend must not send patientEntryFiles: true until uploads are cleared under the NDPA.')),
+    + 'answer 404 NOT_FOUND. The backend must not send patientEntryFiles: true until uploads are cleared under the NDPA. (BACKEND-NEEDS.md §1)')),
   proposed(r('ehr.myPatientEntryUploadIntent','ehr','/api/v1/ehr/me/patient-entries/:entryId/documents/upload-intents',P,false,undefined,
-    'PROPOSED (BACKEND-NEEDS.md §1); no backend serves it. Patient sessions only. Idempotency-Key, one per file. Body { fileName, '
+    `${PATIENT_ENTRY_FILES_0183} Patient sessions only. Idempotency-Key, one per file. Body { fileName, `
     + 'mediaType: application/pdf | image/jpeg | image/png, sizeBytes (1 to 10485760 bytes; at most 5 files per entry), sha256Hex }; the server '
     + 'sets the patient, classification and retention. 201 { document: { id, status: \'initiated\', scanStatus: \'pending\' }, upload: '
     + '{ method: \'PUT\', url, requiredHeaders, expiresInSeconds } }, the staff shape: the exact bytes are PUT to upload.url, no cookies. '
@@ -1020,21 +1115,35 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'and no confirm. At most 10 files per patient per Lagos calendar day (Africa/Lagos), across all their entries: each new key answered '
     + '201 counts once, confirmed or not, and a removed entry\'s files still count. A new key past them answers 429 '
     + 'PATIENT_DOCUMENT_DAILY_LIMIT and opens no document, with Retry-After (the seconds until the next Lagos midnight; the portal does not '
-    + 'depend on it); a replayed key is never refused for it. The portal checks each file\'s first 8 bytes against its type before it is '
+    + 'depend on it); a replayed key is never refused for it. 400 VALIDATION_FAILED, 400 PATIENT_DOCUMENT_INVALID, 404 PATIENT_ENTRY_NOT_FOUND '
+    + '(removed meanwhile, say) and 409 PATIENT_DOCUMENT_ENTRY_LIMIT (5 opened on that entry, whatever became of them): the portal offers '
+    + 'no Try again for these, or for a plain 404 NOT_FOUND. The portal checks each file\'s first 8 bytes against its type before it is '
     + 'listed (JPEG FF D8 FF, PNG 89 50 4E 47 0D 0A 1A 0A, PDF %PDF-). A photo arrives without its metadata (EXIF and GPS, XMP, IPTC, '
-    + 'C2PA, comments, text chunks), taken out in the browser without re-encoding; the server must not rely on that.')),
+    + 'C2PA, comments, text chunks), taken out in the browser without re-encoding; the server must not rely on that. (BACKEND-NEEDS.md §1)')),
   proposed(r('ehr.myPatientEntryDocumentComplete','ehr','/api/v1/ehr/me/patient-entries/:entryId/documents/:documentId/complete',P,false,undefined,
-    'PROPOSED (BACKEND-NEEDS.md §1); no backend serves it. Patient sessions only; only the account that asked for the link. No body. '
+    `${PATIENT_ENTRY_FILES_0183} Patient sessions only; only the account that asked for the link. No body. `
     + 'The server checks the stored object\'s size and SHA-256 against sizeBytes and sha256Hex, and its leading bytes against mediaType '
     + '(JPEG FF D8 FF, PNG 89 50 4E 47 0D 0A 1A 0A, PDF %PDF-), not the request\'s Content-Type: 200 { document: { id, status, '
     + 'scanStatus } }; 409 PATIENT_DOCUMENT_UPLOAD_INCOMPLETE for a missing object or a size or SHA-256 that does not match (the portal '
     + 'offers Try again); 409 PATIENT_DOCUMENT_TYPE_MISMATCH for leading bytes that are not mediaType\'s (the portal says the file isn\'t a '
-    + 'JPEG, PNG or PDF, with no Try again).')),
+    + 'JPEG, PNG or PDF, with no Try again); 404 PATIENT_DOCUMENT_NOT_FOUND, no Try again either. (BACKEND-NEEDS.md §1)')),
   proposed(r('ehr.myPatientEntryWithdraw','ehr','/api/v1/ehr/me/patient-entries/:entryId/withdraw',P,false,undefined,
-    'PROPOSED (BACKEND-NEEDS.md §1); no backend serves it. Patient sessions only. No body. 200 { entry: { id, status: \'withdrawn\', '
-    + 'withdrawnAt } }, and a replay answers the same: the entry and its files are gone from the list, the patient chat and every staff '
-    + 'read. Nothing is erased, so the portal says "Removed from your records", never "deleted". An id that is not one of the patient\'s '
-    + 'entries answers 404 PATIENT_ENTRY_NOT_FOUND: the portal says the record has already been removed and reads the records again.')),
+    `${PATIENT_ENTRIES_0181} Patient sessions only. No body. 200 { entry: { id, status: 'withdrawn', withdrawnAt }, replayed }, `
+    + 'and a repeat answers the first withdrawnAt: the entry is gone from the list, both chats, saved chat answers that cite it and '
+    + 'every staff read. Nothing is erased, so the portal says "Removed from your records", never "deleted". An id that is not one '
+    + 'of the patient\'s entries answers 404 PATIENT_ENTRY_NOT_FOUND (never the plain 404): the portal says the record has already '
+    + 'been removed and reads the records again. (BACKEND-NEEDS.md §1)')),
+  // The staff chart's read-only list of what the patient added (0181), "Added by the patient. Not checked by a health worker."
+  proposed(r('ehr.patientEntries','ehr','/api/v1/ehr/patients/:patientId/patient-entries',G,false,one('GET','ehr.note.read'),
+    `${PATIENT_ENTRIES_0181} Staff session with ehr.note.read, X-Facility-ID and X-Purpose-Of-Use: direct-care, and the patient's `
+    + 'read access at that facility. Optional ?before=. 200 { items, more, nextBefore }, the same items and pages as the patient\'s '
+    + 'list, 50 at a time. 400 PURPOSE_OF_USE_REQUIRED, INVALID_CURSOR; 403 CONSENT_REQUIRED, PERMISSION_DENIED, '
+    + 'FACILITY_ACCESS_DENIED, PATIENT_SCOPE_DENIED. Audited ehr.record.read, shown to the patient as a view.')),
+  // One file on such a record, opened by a clinician.
+  proposed(r('ehr.patientEntryFile','ehr','/api/v1/ehr/patients/:patientId/patient-entries/:entryId/documents/:documentId/download',G,false,one('GET','ehr.note.read','ehr.document.read'),
+    `${PATIENT_ENTRY_FILES_0183} Staff session with both codes, X-Facility-ID and X-Purpose-Of-Use: direct-care. `
+    + '200 { url, expiresInSeconds: 60 }: asked for at the click, opened and never kept. Only a file whose scanStatus is clean; '
+    + '409 PATIENT_DOCUMENT_NOT_AVAILABLE otherwise. Audited ehr.document.download, shown to the patient as a view.')),
   proposed(r('ehr.myImportedAttachment','ehr','/api/v1/ehr/me/imported-attachments/:fileId/download',G,false,undefined,
     `${NOT_ON_MAIN} Offered only when ehr.myRecords carries importedRecords, which main's does not.`)),
   proposed(r('ehr.importedRecords','ehr','/api/v1/ehr/patients/:patientId/imported-records',G,false,one('GET','ehr.note.read'),
@@ -1294,7 +1403,8 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   r('lab.results','lab','/api/v1/lab/executions/:executionId/results',P,false,one('POST','lab.result.enter')),
   r('lab.correctResult','lab','/api/v1/lab/executions/:executionId/results/:resultId/corrections',P,false,one('POST','lab.result.correct')),
   r('lab.verifyResult','lab','/api/v1/lab/results/:resultId/verify',P,false,one('POST','lab.result.verify'),
-    'Body { expectedResultVersion, occurredAt, reason }. From hid-system 0111 (One-person lab, not on main yet) also '
+    'Body { expectedResultVersion, occurredAt, reason }. 409 LAB_RESULT_VERIFIER_NOT_INDEPENDENT for the person who entered '
+    + 'the result. From hid-system 0179 (One-person lab, not on main yet) also '
     + 'selfCheck?: true, sent only when the result read says onePersonLab: true (an older image refuses the field); 409 '
     + 'LAB_RESULT_SECOND_CHECK_REQUIRED, LAB_RESULT_SELF_CHECK_REASON_REQUIRED, LAB_RESULT_SELF_CHECK_NOT_YOURS; 400 '
     + 'LAB_RESULT_SELF_CHECK_REASON_INVALID.'),
@@ -1302,6 +1412,31 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   r('lab.resultHistory','lab','/api/v1/lab/results/:resultId/history',G,false,one('GET','lab.result.released.read')),
   // hid-system #51: the released results of the Lab work item accepted from one EHR lab request.
   r('lab.releasedResultsForOrder','lab','/api/v1/lab/ehr-orders/:sourceEhrOrderId/released-results',G,false,one('GET','lab.result.released.read')),
+  // "Discussed with the patient" (hid-system #404, migration 0180, not live; it replaces #177. 404 until served, and the
+  // list 503 LAB_SERVICE_UNAVAILABLE before 0180 is applied): a doctor or clinician with write access marks a released
+  // sensitive or critical result as discussed, one result version at a time, or withdraws the mark with a reason. Direct
+  // care only (X-Purpose-Of-Use), facility scoped; both commands need an Idempotency-Key. Each of the three answers also
+  // says fromMergedRecord (true: the result came from a record joined to this one). Nothing reads it yet: it is needed
+  // before joining records is switched on (BACKEND-NEEDS.md).
+  proposed(r('lab.resultDiscussions','lab','/api/v1/lab/patients/:patientId/result-discussions',G,false,
+    one('GET','lab.result.released.read'),
+    'Query cursor (the page before\'s nextCursor) and limit (1 to 100, 50 when omitted). Answers { results: [{ resultId, '
+    + 'resultVersion, fromMergedRecord, test: { codeSystem, code, name }, releasedAt, gate: { sensitive, critical, '
+    + 'earlierVersion }, finishedVisit, '
+    + 'discussion: null | { state: discussed | withdrawn, eventNo, at, actorKind: staff | system, byMembershipId, '
+    + 'bySystem, reasonCode }, visibleToPatient }], nextCursor }: gated results only, newest first. A page may be short or '
+    + 'empty while nextCursor is set: follow it until it is null. A system event (0180\'s owner-signed undo) names no member.')),
+  proposed(r('lab.resultDiscussion','lab','/api/v1/lab/patients/:patientId/results/:resultId/discussion',P,false,
+    one('POST','lab.result.discuss'),
+    'Body { resultVersion }; 201 { resultId, resultVersion, state: discussed, eventNo, discussedAt, visibleToPatient, '
+    + 'fromMergedRecord, replayed }. 403 PERMISSION_DENIED, PATIENT_ACCESS_DENIED; 404 RESULT_NOT_FOUND; 409 RESULT_VERSION_CHANGED, '
+    + 'RESULT_NOT_RELEASED, RESULT_ENTERED_IN_ERROR, RESULT_DISCUSSION_CHANGED, IDEMPOTENCY_KEY_REUSED.')),
+  proposed(r('lab.resultDiscussionWithdrawal','lab','/api/v1/lab/patients/:patientId/results/:resultId/discussion/withdrawal',P,false,
+    one('POST','lab.result.discuss'),
+    'Body { resultVersion, reasonCode: marked_in_error | not_yet_discussed | wrong_patient | other, reason (8 to 500 '
+    + 'characters) }; 200 { resultId, resultVersion, state: withdrawn, eventNo, withdrawnAt, visibleToPatient, '
+    + 'fromMergedRecord, replayed }. '
+    + 'As the mark, and 409 RESULT_NOT_DISCUSSED.')),
   // P4c: lab requests other facilities send to this laboratory (Incoming and Recent), one of them, accept and decline.
   { ...proposed(r('lab.orderRoutes','lab','/api/v1/lab/order-routes',G,false,one('GET','lab.order-route.receive'),RECEIVE_ROUTE)),
     forbiddenQuery: { GET: ['healthId'] } },
@@ -1633,9 +1768,9 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'admins only; audited.')),
   r('admin.controls','admin','/api/v1/admin/controls',GP,false,{GET:['platform.control.read'],POST:['platform.control.manage']},
     'On Novu since P4c controlKey also takes cross_facility_orders_enabled and cross_facility_route_access_enabled.'),
-  r('admin.facilities','admin','/api/v1/admin/facilities',G,false,one('GET','platform.facility.read')),
+  r('admin.facilities','admin','/api/v1/admin/facilities',G,false,one('GET','platform.facility.read'),QA_ROWS),
   r('admin.facility','admin','/api/v1/admin/facilities/:facilityId',G,false,one('GET','platform.facility.read'),
-    'On staging-novu-ci-20261005 since hid-system #109 the read also answers alertPhoneE164 and alertPhoneUpdatedAt.'),
+    `On staging-novu-ci-20261005 since hid-system #109 the read also answers alertPhoneE164 and alertPhoneUpdatedAt. ${QA_ROWS}`),
   r('admin.facilityStatus','admin','/api/v1/admin/facilities/:facilityId/status',P,false,one('POST','platform.facility.manage')),
   // hid-system #109: the phone an emergency-contact alert gives for a facility, and support's opt-out of a recipient.
   proposed(r('admin.facilityAlertPhone','admin','/api/v1/admin/facilities/:facilityId/alert-phone',P,false,
@@ -1654,15 +1789,16 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   // URLs and access logs. The deprecated GET forms (GET /principals and GET /principals/export) are not
   // registered, so the browser cannot put a name, an email address or a reason in a URL.
   r('admin.principalsSearch','admin','/api/v1/admin/principals/search',P,false,one('POST','platform.principal.read'),
-    'Body { query, page, pageSize, status? }; answers as GET /principals did. CSRF; no step-up, reason, If-Match or Idempotency-Key.'),
+    `Body { query, page, pageSize, status? }; answers as GET /principals did. CSRF; no step-up, reason, If-Match or Idempotency-Key. ${QA_ROWS}`),
   { ...r('admin.principalsExport','admin','/api/v1/admin/principals/export',P,false,one('POST','platform.principal.export'),
-    'Body { reason, query?, status? }. CSV response; use a dedicated download transport. Requires step-up; at most 5,000 rows.'),
+    'Body { reason, query?, status? }. CSV response; use a dedicated download transport. Requires step-up; at most 5,000 rows. '
+    + 'With hid-system #433 (QA item 16) a last qa column (true or false) follows demo.'),
     responseKind: 'download' },
   r('admin.principalStatus','admin','/api/v1/admin/principals/:accountId/status',P,false,one('POST','platform.principal.manage')),
   r('admin.principalRoles','admin','/api/v1/admin/principals/:accountId/platform-roles',P,false,one('POST','platform.role.manage')),
   r('admin.principalRevokeSessions','admin','/api/v1/admin/principals/:accountId/sessions/revoke',P,false,one('POST','platform.session.revoke')),
-  r('admin.identityReviews','admin','/api/v1/admin/identity/reviews',G,false,one('GET','platform.identity-review.read')),
-  r('admin.audit','admin','/api/v1/admin/audit/events',G,false,one('GET','platform.audit.read')),
+  r('admin.identityReviews','admin','/api/v1/admin/identity/reviews',G,false,one('GET','platform.identity-review.read'),QA_ROWS),
+  r('admin.audit','admin','/api/v1/admin/audit/events',G,false,one('GET','platform.audit.read'),QA_ROWS),
   r('admin.services','admin','/api/v1/admin/operations/services',G,false,one('GET','platform.operations.read')),
   r('admin.events','admin','/api/v1/admin/operations/events',G,false,one('GET','platform.operations.read')),
   r('admin.pricing','admin','/api/v1/admin/pricing',G,false,one('GET','platform.pricing.read')),
@@ -1670,7 +1806,8 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   r('admin.updatePrice','admin','/api/v1/admin/pricing/products/:productSlug/prices/:context',P,false,one('POST','platform.pricing.manage')),
   r('admin.demoRequests','admin','/api/v1/admin/demo-requests',G,false,one('GET','platform.demo.read')),
   r('admin.demoStatus','admin','/api/v1/admin/demo-requests/:requestId/status',P,false,one('POST','platform.demo.manage')),
-  r('admin.organizationApplications','admin','/api/v1/admin/organization-applications',G,false,one('GET','platform.identity-review.read')),
+  r('admin.organizationApplications','admin','/api/v1/admin/organization-applications',G,false,one('GET','platform.identity-review.read'),
+    QA_ROWS),
   // Support's review of facilities that signed themselves up (P4, owner decision "alert + daily review").
   proposed(r('admin.selfServiceFacilities','admin','/api/v1/admin/self-service-facilities',G,false,
     one('GET','platform.identity-review.read'),
@@ -1746,7 +1883,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'late } | null, and the answer lateCorrection: true (as does admin.orderRoutesSearch\'s); an earlier Identity sends '
     + 'none of these. With "We can\'t complete this order" (D18, hid-system 0091) endedKind may be receiving_unable '
     + '(cancelled, closable false, correction correctable), and the answer also carries cannotComplete: true (as does '
-    + 'admin.orderRoutesSearch\'s); an earlier Identity sends no such field.')),
+    + `admin.orderRoutesSearch's); an earlier Identity sends no such field. ${QA_ROWS}`)),
   requiredQuery: { GET: ['reference'] }, forbiddenQuery: { GET: ['healthId'] } },
   proposed(r('admin.orderRoutesSearch','admin','/api/v1/admin/order-routes/search',P,false,one('POST','platform.principal.read'),
     `${ORDER_ROUTES_P4C_NOVU} P4c review: finds orders as admin.orderRoutesFind, with the same permissions, audit row `
@@ -1772,7 +1909,7 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
     + 'endedKindBefore, discoveredBy, discoveredOn, reporterLateReportsLast30Days, orderingSenderActive and requiredActions '
     + '(referred_to_dpo, ordering_facility_told, or none: what the review requires), stateBefore may be cancelled, flags '
     + 'may also hold late_correction, patient_prompted and patient_reported_before, and the answer carries '
-    + 'lateCorrection: true; an earlier Identity sends none of these.')),
+    + `lateCorrection: true; an earlier Identity sends none of these. ${QA_ROWS}`)),
   requiredQuery: { GET: ['status'] } },
   proposed(r('admin.wrongPatientReportReview','admin','/api/v1/admin/wrong-patient-reports/:reportId/review',P,false,
     one('POST','platform.facility.manage'),

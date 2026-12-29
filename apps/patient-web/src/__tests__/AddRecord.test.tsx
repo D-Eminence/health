@@ -8,15 +8,18 @@ import {
   PATIENT_DOCUMENT_DAILY_LIMIT_CODE, PATIENT_DOCUMENT_DAILY_LIMIT_FILES, PATIENT_ENTRY_MAX_FILE_BYTES, PATIENT_ENTRY_MAX_FILES, PATIENT_ENTRY_MEDIA_TYPES,
 } from '../api'
 import { forgetPatientEntriesServed, learnPatientEntryFilesServed, patientEntriesServed } from '../patientEntriesServed'
-import { json, press, problem, renderPortal, shownText, type Handler, type Sent } from './portalHarness'
+import { described, json, press, problem, renderPortal, shownText, type Handler, type Sent } from './portalHarness'
 import { NEVER_LEFT, PLAIN_JPEG, contains, gpsTaggedJpeg, metadataPng } from './photoFixtures'
 
 vi.mock('../env', () => ({ getEnvironment: () => ({ name: 'staging' }) }))
 
 /**
- * "Add a record" (BACKEND-NEEDS.md §1): the entry is saved with no file bytes in it, then each photo or file goes up
- * under it as staff uploads do (an upload link, a PUT of the very File to it, a confirm). Dormant until a backend serves
- * it: today's 404 NOT_FOUND on the Save keeps today's words, and nothing of a file leaves the device.
+ * "Add a record" (BACKEND-NEEDS.md §1, hid-system 0181): the entry is saved with no file bytes in it. hid-system 0181 is
+ * text only, so with it alone the drawer has no photo step (the last describe here, and AddRecordFiles.test.tsx); the
+ * other tests are of the drawer once a records answer has said photos and files are taken (patientEntryFilesServed):
+ * each goes up under the saved entry as staff uploads do (an upload link, a PUT of the very File to it, a confirm). A
+ * backend that does not serve the entries (404 NOT_FOUND on the Save) keeps its own words, and nothing of a file leaves
+ * the device.
  */
 
 const ENTRY_ID = '7b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d'
@@ -143,6 +146,8 @@ const SAVED_BODY = { kind: 'test', title: 'Malaria test', facilityName: 'Lagos G
 /** The drawer's own words for a refused Save. */
 const NOT_SAVED = 'Your record couldn’t be saved. Please try again.'
 const TOO_LONG = 'It’s too long to send. Shorten the notes, then save again. What you entered is still here.'
+/** Its words for a Save the backend had already taken (a retry whose first answer was lost). */
+const ALREADY_SAVED = 'This record was already saved. Your list shows what is in your records now.'
 /** Its words for a file whose bytes aren't its type's. */
 const NOT_ITS_TYPE = 'This file isn’t a JPEG, PNG or PDF.'
 
@@ -253,14 +258,13 @@ describe('Add a record, before a backend serves it', () => {
     expect(screen.getByRole('button', { name: 'Save record' })).toHaveProperty('disabled', false)
   })
 
-  it('does not send a Save over the edge limit of 8000 bytes, and says so plainly', async () => {
+  it('sends a pasted control character as a space, as the backend reads it, so the Save is not refused for it', async () => {
     const { sent } = renderDrawer()
     fill()
-    // Pasted text whose characters JSON escapes (6 bytes each): within the field's 2000 characters, over 8000 bytes.
-    fireEvent.change(screen.getByLabelText(/Anything else to note/), { target: { value: `Copied from the slip ${'\u0002'.repeat(1970)}` } })
+    fireEvent.change(screen.getByLabelText(/Anything else to note/), { target: { value: `Copied\tfrom the slip\u0002 ` } })
     await press(screen.getByRole('button', { name: 'Save record' }))
-    expect(await screen.findByText(TOO_LONG)).toBeTruthy()
-    expect(entryRequests(sent)).toEqual([])
+    await screen.findByText('Record added')
+    expect(entryRequests(sent)).toEqual([{ path: ENTRIES, method: 'POST', body: { ...SAVED_BODY, notes: 'Copied from the slip' } }])
   })
 })
 
@@ -802,7 +806,7 @@ describe('a photo’s metadata, taken out before it leaves the device (NDPA data
 })
 
 describe('the day’s limit of 10 files, which the backend enforces', () => {
-  const DAILY_WORDS = 'You can add up to 10 photos or files a day. Your record is saved; add the rest tomorrow.'
+  const DAILY_WORDS = 'You can add up to 10 photos or files a day. Your record is saved. You can add the rest tomorrow in a new record.'
   const dailyLimit = () => json({ type: 'about:blank', title: 'Daily limit', status: 429, code: PATIENT_DOCUMENT_DAILY_LIMIT_CODE,
     detail: 'Patient 3f2a has opened 10 of 10 documents since 2026-11-02T00:00:00+01:00.' }, 429)
   const row = (name: string) => within(dialog()).getByText(name).parentElement?.textContent ?? ''
@@ -819,7 +823,7 @@ describe('the day’s limit of 10 files, which the backend enforces', () => {
 
     // The limit's words say the record is saved, so the alert doesn't say it twice; the server's words are never shown.
     const alert = await notEverything()
-    expect(shownText(alert)).toBe(`Not everything uploaded1 of your photos or files didn’t upload. ${DAILY_WORDS} Close to keep your record without them.`)
+    expect(shownText(alert)).toBe(`Not everything uploaded1 of your photos or files didn’t upload. ${DAILY_WORDS} Close to finish without them.`)
     expect(document.body.textContent).not.toMatch(/3f2a|10 of 10|opened/)
     expect(row('discharge.pdf').split(' · ').at(-1)).toBe('Over today’s limit')
     expect(row('result-slip.jpg').split(' · ').at(-1)).toBe('Uploaded')
@@ -854,7 +858,7 @@ describe('the day’s limit of 10 files, which the backend enforces', () => {
     await pick(uploadInput(), pdf())
     await press(screen.getByRole('button', { name: 'Save record' }))
     const alert = await notEverything()
-    expect(shownText(alert)).toBe(`Not everything uploaded2 of your photos or files didn’t upload. ${DAILY_WORDS} Try again, or close to keep your record without them.`)
+    expect(shownText(alert)).toBe(`Not everything uploaded2 of your photos or files didn’t upload. ${DAILY_WORDS} Try again, or close to finish without them.`)
     expect([row('result-slip.jpg'), row('discharge.pdf')].map(text => text.split(' · ').at(-1))).toEqual(['Didn’t upload', 'Over today’s limit'])
 
     failing = false
@@ -862,7 +866,7 @@ describe('the day’s limit of 10 files, which the backend enforces', () => {
     // Only the photo was sent again; the record isn't complete without the PDF, so the drawer stays, with no Try again.
     await waitFor(() => expect(row('result-slip.jpg').split(' · ').at(-1)).toBe('Uploaded'))
     const again = await notEverything()
-    expect(shownText(again)).toBe(`Not everything uploaded1 of your photos or files didn’t upload. ${DAILY_WORDS} Close to keep your record without them.`)
+    expect(shownText(again)).toBe(`Not everything uploaded1 of your photos or files didn’t upload. ${DAILY_WORDS} Close to finish without them.`)
     expect([row('result-slip.jpg'), row('discharge.pdf')].map(text => text.split(' · ').at(-1))).toEqual(['Uploaded', 'Over today’s limit'])
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     expect(screen.queryByText('Record added')).toBeNull()
@@ -882,7 +886,7 @@ describe('the day’s limit of 10 files, which the backend enforces', () => {
       await pick(cameraInput(), photo())
       await press(screen.getByRole('button', { name: 'Save record' }))
       const alert = await notEverything()
-      expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Try again, or close to keep your record without them.')
+      expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Try again, or close to finish without them.')
       expect(shownText(alert)).not.toMatch(/a day|tomorrow/)
       expect(document.body.textContent).not.toMatch(/Too many|Refused|only starts/)
       expect(row('result-slip.jpg').split(' · ').at(-1)).toBe('Didn’t upload')
@@ -890,6 +894,59 @@ describe('the day’s limit of 10 files, which the backend enforces', () => {
       view.unmount()
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('a file the server won’t take however often it is sent', () => {
+  const row = (name: string) => within(dialog()).getByText(name).parentElement?.textContent ?? ''
+  const notEverything = async () => (await screen.findByText('Not everything uploaded')).closest('[role]') as HTMLElement
+
+  it.each([
+    ['the upload link', 400, 'VALIDATION_FAILED'], ['the upload link', 400, 'PATIENT_DOCUMENT_INVALID'],
+    ['the upload link', 409, 'PATIENT_DOCUMENT_ENTRY_LIMIT'], ['the upload link', 404, 'NOT_FOUND'],
+    ['the upload link', 404, 'PATIENT_ENTRY_NOT_FOUND'], ['the confirm', 404, 'PATIENT_DOCUMENT_NOT_FOUND'],
+  ])('offers no Try again when %s answers %s %s', async (step, status, code) => {
+    storage()
+    const refusal = () => problem(status, code, 'Server words that are never shown.')
+    const { onSaved } = renderDrawer(step === 'the confirm' ? { complete: refusal } : { intent: refusal })
+    fill()
+    await pick(cameraInput(), photo())
+    await press(screen.getByRole('button', { name: 'Save record' }))
+    expect(shownText(await notEverything())).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Close to finish without them.')
+    expect(row('result-slip.jpg').split(' · ').at(-1)).toBe('Can’t be added')
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(document.body.textContent).not.toMatch(/Server words/)
+    // The form sent again sends nothing.
+    const sentSoFar = [...log]
+    await act(async () => { fireEvent.submit(dialog().querySelector('form')!) })
+    expect(log).toEqual(sentSoFar)
+    await press(within(dialog()).getAllByRole('button', { name: 'Close' }).at(-1)!)
+    expect(await screen.findByText('Your record was saved')).toBeTruthy()
+    expect(onSaved).toHaveBeenCalledTimes(1)
+  })
+
+  it('decides by the code: the storage’s own 400 is a file that didn’t upload, with Try again', async () => {
+    storage(() => new Response('<Error><Code>RequestTimeout</Code></Error>', { status: 400 }))
+    renderDrawer()
+    fill()
+    await pick(cameraInput(), photo())
+    await press(screen.getByRole('button', { name: 'Save record' }))
+    await notEverything()
+    expect(row('result-slip.jpg').split(' · ').at(-1)).toBe('Didn’t upload')
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+  })
+
+  it('says a replayed Save was already saved when its files can’t go up under it, in the drawer and as it closes', async () => {
+    storage()
+    const { onSaved } = renderDrawer({ save: () => json({ entry: { id: ENTRY_ID }, replayed: true }), intent: () => problem(404, 'PATIENT_ENTRY_NOT_FOUND', 'Server words.') })
+    fill()
+    await pick(cameraInput(), photo())
+    await press(screen.getByRole('button', { name: 'Save record' }))
+    expect(shownText(await notEverything())).toBe(`Not everything uploaded${ALREADY_SAVED} 1 of your photos or files didn’t upload. Close to finish without them.`)
+    await press(within(dialog()).getAllByRole('button', { name: 'Close' }).at(-1)!)
+    expect(await screen.findByText(`${ALREADY_SAVED} 1 of your photos or files didn’t upload.`)).toBeTruthy()
+    expect(screen.queryByText('Your record was saved')).toBeNull()
+    expect(onSaved).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -906,7 +963,7 @@ describe('a file the server refuses at its confirm', () => {
     await press(screen.getByRole('button', { name: 'Save record' }))
 
     const alert = (await screen.findByText('Not everything uploaded')).closest('[role]') as HTMLElement
-    expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Close to keep your record without them.')
+    expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Close to finish without them.')
     expect(row('discharge.pdf').split(' · ').at(-1)).toBe(NOT_ITS_TYPE)
     expect(row('result-slip.jpg').split(' · ').at(-1)).toBe('Uploaded')
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
@@ -935,7 +992,7 @@ describe('a file the server refuses at its confirm', () => {
     await pick(uploadInput(), pdf())
     await press(screen.getByRole('button', { name: 'Save record' }))
     const alert = (await screen.findByText('Not everything uploaded')).closest('[role]') as HTMLElement
-    expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 2 of your photos or files didn’t upload. Try again, or close to keep your record without them.')
+    expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 2 of your photos or files didn’t upload. Try again, or close to finish without them.')
     expect([row('result-slip.jpg'), row('discharge.pdf')].map(text => text.split(' · ').at(-1))).toEqual(['Didn’t upload', NOT_ITS_TYPE])
 
     failing = false
@@ -943,7 +1000,7 @@ describe('a file the server refuses at its confirm', () => {
     // Only the photo went again; without the PDF the record isn't complete, so the drawer stays, with no Try again.
     await waitFor(() => expect(row('result-slip.jpg').split(' · ').at(-1)).toBe('Uploaded'))
     const again = (await screen.findByText('Not everything uploaded')).closest('[role]') as HTMLElement
-    expect(shownText(again)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Close to keep your record without them.')
+    expect(shownText(again)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Close to finish without them.')
     expect(row('discharge.pdf').split(' · ').at(-1)).toBe(NOT_ITS_TYPE)
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     expect(screen.queryByText('Record added')).toBeNull()
@@ -959,7 +1016,7 @@ describe('a file the server refuses at its confirm', () => {
     await pick(cameraInput(), photo())
     await press(screen.getByRole('button', { name: 'Save record' }))
     const alert = (await screen.findByText('Not everything uploaded')).closest('[role]') as HTMLElement
-    expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Try again, or close to keep your record without them.')
+    expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Try again, or close to finish without them.')
     expect(row('result-slip.jpg').split(' · ').at(-1)).toBe('Didn’t upload')
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/Unprocessable|isn’t a JPEG/)
@@ -974,7 +1031,7 @@ describe('a file the server refuses at its confirm', () => {
     await pick(cameraInput(), photo())
     await press(screen.getByRole('button', { name: 'Save record' }))
     const alert = (await screen.findByText('Not everything uploaded')).closest('[role]') as HTMLElement
-    expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Try again, or close to keep your record without them.')
+    expect(shownText(alert)).toBe('Not everything uploadedYour record was saved. 1 of your photos or files didn’t upload. Try again, or close to finish without them.')
     expect(row('result-slip.jpg').split(' · ').at(-1)).toBe('Didn’t upload')
     expect(document.body.textContent).not.toMatch(/clinical\/objects|1234 bytes/)
 
@@ -984,5 +1041,178 @@ describe('a file the server refuses at its confirm', () => {
     expect(onSaved).toHaveBeenCalledTimes(1)
     expect(puts).toHaveLength(2)
     expect(headerOf(headers, intentPath, 1)).toBe(headerOf(headers, intentPath, 0))
+  })
+})
+
+/** hid-system 0181, switched on: text only, its limits counted as the backend counts them, and its refusals in plain words. */
+describe('Add a record as hid-system 0181 serves it (text only)', () => {
+  // Its records answer carries no `patientEntryFiles`: photos and files are not taken.
+  beforeEach(() => { forgetPatientEntriesServed() })
+  const textOnly = (options: Options = {}) => renderDrawer(options)
+  const notesField = () => screen.getByLabelText(/Anything else to note/) as HTMLTextAreaElement
+  const saveButton = () => screen.getByRole('button', { name: 'Save record' })
+
+  it('shows no photo step while photos and files are not served, and saves the text alone', async () => {
+    const { sent, onSaved } = textOnly()
+    expect(screen.queryByRole('button', { name: 'Take a photo' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Upload a file' })).toBeNull()
+    expect(dialog().querySelector('input[type=file]')).toBeNull()
+    expect(shownText(dialog())).not.toMatch(/photo|PDF|10 MB/i)
+    expect(screen.getByRole('heading', { name: /Notes/ })).toBeTruthy()
+    fill()
+    await press(saveButton())
+    expect(await screen.findByText('Record added')).toBeTruthy()
+    expect(entryRequests(sent)).toEqual([{ path: ENTRIES, method: 'POST', body: SAVED_BODY }])
+    expect(onSaved).toHaveBeenCalledTimes(1)
+  })
+
+  it('says a replayed Save (200, replayed) was already saved, never that it was added, and has the list read again', async () => {
+    const { onSaved } = textOnly({ save: () => json({ entry: { id: ENTRY_ID, source: 'patient' }, replayed: true }) })
+    fill()
+    await press(saveButton())
+    expect(await screen.findByText(ALREADY_SAVED)).toBeTruthy()
+    expect(screen.queryByText('Record added')).toBeNull()
+    expect(screen.queryByText(/is in your records, marked/)).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(onSaved).toHaveBeenCalledTimes(1)
+  })
+
+  it('says who can see the record: health workers who can open the records, not only when they are shared', () => {
+    textOnly()
+    expect(shownText(dialog())).toContain('Marked “added by you”, so a clinician knows it came from you. Health workers who can open your records can see it.')
+    expect(shownText(dialog())).not.toContain('Shared only')
+  })
+
+  it('caps the notes at 1000 characters, counted as the backend counts them, and says how many are left near the end', async () => {
+    const { sent } = textOnly()
+    fill()
+    expect(notesField().maxLength).toBe(1000)
+    expect(described(notesField())).toContain('Up to 1,000 characters')
+    // A Windows line break counts once, as the backend reads it; spaces at the ends are not counted.
+    fireEvent.change(notesField(), { target: { value: `  ${'x'.repeat(997)}\r\ny ` } })
+    expect(described(notesField())).toContain('1 character left')
+    await press(saveButton())
+    await screen.findByText('Record added')
+    expect((entryRequests(sent)[0]?.body as { notes: string }).notes).toBe(`${'x'.repeat(997)}\ny`)
+  })
+
+  it('does not send notes over 1000 characters, says so under the field, and moves focus there', async () => {
+    const { sent } = textOnly()
+    fill()
+    fireEvent.change(notesField(), { target: { value: 'x'.repeat(1001) } })
+    await press(saveButton())
+    expect(described(notesField())).toContain('Use at most 1,000 characters. Shorten the notes, then save again.')
+    expect(notesField().getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(notesField())
+    expect(entryRequests(sent)).toEqual([])
+  })
+
+  it('counts the name’s two characters as the backend does: one emoji is not enough', async () => {
+    const { sent } = textOnly()
+    fill()
+    fireEvent.change(screen.getByLabelText('Name it'), { target: { value: ' 💊 ' } })
+    await press(saveButton())
+    expect(described(screen.getByLabelText('Name it'))).toContain('Give it a name of at least 2 letters.')
+    expect(document.activeElement).toBe(screen.getByLabelText('Name it'))
+    expect(entryRequests(sent)).toEqual([])
+  })
+
+  it('leaves characters that don’t show out of the name’s two, as the backend does', async () => {
+    const { sent } = textOnly()
+    fill()
+    // A zero-width space, a word joiner, a soft hyphen and a direction mark show nothing.
+    for (const name of ['A\u200b', '\u2060A\u00ad', '\u202aA\u202c']) {
+      fireEvent.change(screen.getByLabelText('Name it'), { target: { value: name } })
+      await press(saveButton())
+      expect(described(screen.getByLabelText('Name it')), JSON.stringify(name)).toContain('Give it a name of at least 2 letters.')
+      expect(document.activeElement).toBe(screen.getByLabelText('Name it'))
+    }
+    expect(entryRequests(sent)).toEqual([])
+  })
+
+  it('sends a line or paragraph separator in the name or the place as a space', async () => {
+    const { sent } = textOnly()
+    fill()
+    fireEvent.change(screen.getByLabelText('Name it'), { target: { value: 'Malaria\u2028test' } })
+    fireEvent.change(screen.getByLabelText(/Where were you treated/), { target: { value: 'Lagos\u2029General Hospital' } })
+    await press(saveButton())
+    await screen.findByText('Record added')
+    expect(entryRequests(sent)[0]?.body).toEqual(SAVED_BODY)
+  })
+
+  it('takes a day from 1 January 1900 to today only, and says so under the field', async () => {
+    const { sent } = textOnly()
+    fill()
+    const when = screen.getByLabelText('When') as HTMLInputElement
+    expect(when.min).toBe('1900-01-01')
+    for (const day of ['1899-12-31', '2999-01-01', '']) {
+      fireEvent.change(when, { target: { value: day } })
+      await press(saveButton())
+      expect(described(when), day).toContain('Use a real date from 1 January 1900 to today.')
+      expect(document.activeElement).toBe(when)
+    }
+    expect(entryRequests(sent)).toEqual([])
+  })
+
+  it.each([
+    [429, 'PATIENT_ENTRY_LIMITED', 'You’ve added a lot of records in the last 24 hours. Try again later. What you entered is still here.'],
+    [422, 'PATIENT_ENTRY_FILES_NOT_READY', 'Photos can’t be added yet. Save the record without them. What you entered is still here.'],
+    [409, 'IDEMPOTENCY_KEY_REUSED', 'Your record wasn’t saved. Please save it again. What you entered is still here.'],
+    [400, 'PATIENT_ENTRY_INVALID', 'Check the record’s details and try again. What you entered is still here.'],
+  ])('says a %s %s in its own words, never the server’s, and keeps what was entered', async (status, code, words) => {
+    textOnly({ save: () => problem(status, code, 'Server words that are never shown (request 7f3c-fictional).') })
+    fill()
+    await press(saveButton())
+    expect(await screen.findByText(words)).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/Server words|7f3c/)
+    expect(notesField().value).toBe('Positive, given ACT')
+    expect(saveButton()).toHaveProperty('disabled', false)
+  })
+
+  it('makes a new key after 409 IDEMPOTENCY_KEY_REUSED, and keeps it for a retry of the same values', async () => {
+    let answer = () => problem(409, 'IDEMPOTENCY_KEY_REUSED', 'This request was already used for a different record.')
+    const { sent, headers } = textOnly({ save: () => answer() })
+    fill()
+    await press(saveButton())
+    await screen.findByText(/Your record wasn’t saved/)
+    answer = () => problem(503, 'EHR_UNAVAILABLE', 'Down.')
+    await press(saveButton())
+    await screen.findByText(NOT_SAVED)
+    await press(saveButton())
+    await waitFor(() => expect(entryRequests(sent)).toHaveLength(3))
+    const keys = [0, 1, 2].map(at => headerOf(headers, ENTRIES, at))
+    expect(keys[1]).not.toBe(keys[0])
+    expect(keys[2]).toBe(keys[1])
+  })
+
+  it('says which field the backend refused (400 VALIDATION_FAILED) in its own words, under that field', async () => {
+    textOnly({ save: () => json({ type: 'about:blank', title: 'VALIDATION_FAILED', status: 400, code: 'VALIDATION_FAILED',
+      detail: 'One or more request fields are invalid.', errors: [
+        { field: 'facilityName', messages: ['Server words for the place.'] }, { field: 'notes', messages: ['Server words for the notes.'] },
+        { field: 'secret', messages: ['Server words for another field.'] }] }, 400) })
+    fill()
+    await press(saveButton())
+    expect(await screen.findByText('Check the details marked below, then save again. What you entered is still here.')).toBeTruthy()
+    expect(described(screen.getByLabelText(/Where were you treated/))).toContain('Use at most 160 characters, on one line.')
+    expect(described(notesField())).toContain('Use at most 1,000 characters. Shorten the notes, then save again.')
+    expect(document.body.textContent).not.toMatch(/Server words/)
+    // Changing a field clears what was said of it.
+    fireEvent.change(notesField(), { target: { value: 'Shorter' } })
+    expect(described(notesField())).not.toContain('Use at most 1,000')
+  })
+
+  it('sends one Save however often it is pressed while it goes', async () => {
+    let release: (response: Response) => void = () => {}
+    const { sent } = textOnly({ save: () => new Promise<Response>(resolve => { release = resolve }) })
+    fill()
+    const button = saveButton()
+    await press(button)
+    fireEvent.click(button)
+    fireEvent.submit(dialog().querySelector('form')!)
+    expect(entryRequests(sent)).toHaveLength(1)
+    expect(button.getAttribute('aria-busy') === 'true' || (button as HTMLButtonElement).disabled).toBe(true)
+    await act(async () => { release(json({ entry: { id: ENTRY_ID }, replayed: false }, 201)) })
+    expect(await screen.findByText('Record added')).toBeTruthy()
+    expect(entryRequests(sent)).toHaveLength(1)
   })
 })

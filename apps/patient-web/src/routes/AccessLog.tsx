@@ -7,6 +7,7 @@ import { LoadingRows } from '../kasuwa/parts'
 import { LoadProblem, Problem } from './profileParts'
 import { isHidApiError, plainErrorText } from '@hid/http'
 import type { AccessLogAction, AccessLogEvent, AccessLogPage } from '../accessLog'
+import { CARD_SHARE_ENDED_WORDS } from '../cardShares'
 import { useSession } from '../session'
 import { useOnNotificationChange } from '../notificationBadge'
 import { usePatientResource } from './usePatientResource'
@@ -23,6 +24,29 @@ export const WHAT: Readonly<Record<AccessLogAction, string>> = {
   access_granted: 'Got access to your record',
   access_ended: 'Access to your record ended',
   emergency_access: 'Opened your record in an emergency',
+  card_opened: 'Opened your shared card',
+  card_shared: 'Sent your card by email',
+  card_ended: 'Ended a card link',
+}
+
+/** What happened, without naming where a card went: a card that was never emailed is not said to be sent. */
+export const accessLogDid = (event: AccessLogEvent) => event.notSent ? 'Tried to send your card by email, but it wasn’t sent' : WHAT[event.action]
+
+/**
+ * What happened, in words. A card link's events (step 8) name the masked address it was sent to. An open is worded "using
+ * the link sent to a•••" (owner answer 4): whoever has the link can open it, so it is never said to be that person's. An
+ * ending says why, in the words of the patient's list of links, but not again that the patient did it.
+ */
+export function accessLogWhat(event: AccessLogEvent): string {
+  const hint = event.recipientHint ?? (event.actorKind === 'card_recipient' ? event.actorName : null)
+  const why = event.endedReason && event.endedReason !== 'patient_ended' ? `: ${CARD_SHARE_ENDED_WORDS[event.endedReason]}` : ''
+  if (!hint) return `${accessLogDid(event)}${why}`
+  switch (event.action) {
+    case 'card_opened': return `Opened your shared card using the link sent to ${hint}`
+    case 'card_shared': return event.notSent ? `Tried to send your card to ${hint}, but it wasn’t sent` : `Sent your card to ${hint}`
+    case 'card_ended': return `Ended the card link sent to ${hint}${why}`
+    default: return WHAT[event.action]
+  }
 }
 
 function when(value: string) {
@@ -34,6 +58,7 @@ export function accessLogActor(event: AccessLogEvent): string {
   switch (event.actorKind) {
     case 'patient': return 'You'
     case 'support': return 'Health ID support'
+    case 'card_recipient': return 'Someone'
     case 'system': return event.facilityName ?? 'Health ID'
     case 'facility': return event.facilityName ?? event.actorName ?? 'A health facility'
     case 'clinician': {
@@ -177,7 +202,7 @@ export function AccessLogCard() {
         <div className="min-w-0 flex-1">
           {eventSentence(event) ? <p className="m-0 text-sm font-medium [overflow-wrap:anywhere] text-ink">{eventSentence(event)}</p> : <>
             <p className="m-0 text-sm font-medium [overflow-wrap:anywhere] text-ink">{accessLogActor(event)}</p>
-            <p className="m-0 text-[13px] text-ink-3">{WHAT[event.action]}</p></>}
+            <p className="m-0 text-[13px] text-ink-3">{accessLogWhat(event)}</p></>}
           {event.action === 'emergency_access' && <p className="m-0 mt-1 text-[13px] text-ink-2">Don’t recognise this? <a href={supportHref()}
             className="font-medium text-brand-ink">Contact Health ID support</a>.</p>}
         </div>

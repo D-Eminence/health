@@ -3,7 +3,20 @@
 The redesign changes the frontend only. Where a screen needs something the backend doesn't serve yet, it's
 listed here instead. The UI calls the proposed endpoint and says plainly when it isn't served.
 
-## 1. Patient-added records, with photos and files (proposed)
+## 1. Patient-added records: text (hid-system 0181), photos and files (0183)
+
+**Where this stands (28 Dec 2026).** hid-system 0181 (PR #380, not merged) serves the records as
+text only: the Save, the list (its first page in the records answer, the pages after it from
+`GET /api/v1/ehr/me/patient-entries?before=`), the removal, both chats (source kind `patient_entry`, and `patient_entry_document` for a file on one, #381; origin `patient`)
+and the staff chart's read-only list (`GET /api/v1/ehr/patients/:patientId/patient-entries`). The owner switched it
+on after legal approval: on by default, `PATIENT_ENTRIES_ENABLED=false` for ehr-api switches it off, and then every
+route answers `404 NOT_FOUND` and the records answer has exactly its old keys, which the website reads as "not served".
+There is no website switch. hid-system main does not serve it yet. Photos and files (steps 2 to 4 below) are served by
+0183 (PR #381, not merged) while `PATIENT_ENTRY_FILES_ENABLED` is not `false`; 0181 answers a Save that lists files
+`422 PATIENT_ENTRY_FILES_NOT_READY`, and the website shows no photo step until a records answer says they are taken
+(`patientEntryFiles: true`, "Served or not" below), which 0181 alone never does. Where their contract
+(`docs/INTERFACE_CONTRACT.md` sections 58 and 59 there) and this section differ, theirs holds; the differences are marked
+"0181" or "0183" below.
 
 Patients record their own care: a visit, test result, medicine, diagnosis or vaccine from any hospital, clinic, lab
 or pharmacy, with photos or PDFs of the paper. The entry is saved first, with no file bytes in it. Then each file goes
@@ -38,9 +51,21 @@ reused when that Save is retried. The body is at most 8000 bytes of JSON:
 }
 ```
 
-`title` 2–160 characters; `facilityName` up to 160 characters or null, free text that gives that facility no access;
-`occurredOn` not after today in Lagos; `notes` ("Anything else to note?") up to 2000 characters or null. Answers
-`201 { entry }`; the same key with the same body replays the 201.
+`imaging` is "Scan or X-ray" on screen; 0181 takes it as it takes the other six.
+
+`title` 2–160 characters, two of them ones that show (0181: white space and what fonts leave blank, a zero-width space
+say, don't count); `facilityName` up to 160 characters or null, free text that gives that facility no access;
+`occurredOn` from 1900-01-01 to today in Lagos; `notes` ("Anything else to note?") up to 1000 characters or null
+(0181: CRLF, CR, U+2028 and U+2029 read as a newline, trimmed, the newline the only control character; the upper limits
+count UTF-16 units, the title's two characters count code points). The website sends what the backend reads: a pasted tab
+or other control character, and U+2028 or U+2029 in a title or place, as a space, each field trimmed, and checks every limit as the backend counts it before sending.
+Answers `201 { entry, replayed: false }`; the same key with the same values answers `200 { entry, replayed: true }`
+(0181; without a key, the same values within 60 seconds too). That record may have been removed since, so the website says
+"This record was already saved. Your list shows what is in your records now." and reads the list again. 0181's other
+refusals: `400 VALIDATION_FAILED` with `errors[{ field, messages }]` (the website says, under each field it names,
+its own words), `400 PATIENT_ENTRY_INVALID`, `409 IDEMPOTENCY_KEY_REUSED` (the website makes a new key for the next
+Save), `422 PATIENT_ENTRY_FILES_NOT_READY` and `429 PATIENT_ENTRY_LIMITED` (30 in the last 24
+hours, removed ones included).
 
 **2. Ask for an upload link.** `POST /api/v1/ehr/me/patient-entries/:entryId/documents/upload-intents`, with an
 `Idempotency-Key` header, one per file. Body `{ fileName, mediaType, sizeBytes, sha256Hex }`: `mediaType` is
@@ -52,8 +77,13 @@ file is confirmed, it answers `201` again for the same document, with a link tha
 expired). The same key asked again once that file is confirmed (a confirm that went through though its answer
 was lost) answers `409 PATIENT_DOCUMENT_ALREADY_UPLOADED` with `document: { id, status, scanStatus }`: the UI counts
 that file as uploaded and sends no PUT and no confirm for it. The UI goes by the 409 and its `code` alone and does not
-read `document`. Any other 409 (but `409 PATIENT_DOCUMENT_TYPE_MISMATCH`, step 4), or that code with another status, is
-a failed upload.
+read `document`. Any other 409 (but `409 PATIENT_DOCUMENT_TYPE_MISMATCH`, step 4, and the refusals below), or that code with
+another status, is a failed upload.
+
+*Refusals the same file would get again (0183).* `VALIDATION_FAILED`, `PATIENT_DOCUMENT_INVALID`,
+`PATIENT_DOCUMENT_ENTRY_LIMIT` (5 files opened on that entry, whatever became of them), `PATIENT_ENTRY_NOT_FOUND`,
+`PATIENT_DOCUMENT_NOT_FOUND` (step 4) and a plain `NOT_FOUND`: the UI says "Can't be added" beside the file and offers no
+Try again for it. It goes by the code, as the storage a file is PUT to has 400s and 404s of its own.
 
 *The day's limit.* At most 10 files per patient per calendar day in Lagos (`Africa/Lagos`), across all the patient's
 entries. What counts: each new upload-intent key answered `201` counts once, whether or not its file is then confirmed,
@@ -61,7 +91,7 @@ and a removed entry's files still count. An upload intent with a new key, once 1
 `429` with `code: 'PATIENT_DOCUMENT_DAILY_LIMIT'` (the usual problem shape) and opens no document. A replayed key is
 never refused for the limit: it answers its `201` or `409` as above. The server sends `Retry-After` with the seconds
 until the next Lagos midnight; the UI does not depend on it. The UI reads the status and `code` alone: it says "You can
-add up to 10 photos or files a day. Your record is saved; add the rest tomorrow.", sends nothing more for that file and
+add up to 10 photos or files a day. Your record is saved. You can add the rest tomorrow in a new record.", sends nothing more for that file and
 offers no Try again for it, and closing the drawer keeps the saved entry without it. It still asks for each of that
 Save's other files, and goes by each answer. A `429` with any other code (the edge's rate limit, for one) is an
 ordinary failed upload, which Try again may send again with the same key.
@@ -108,12 +138,15 @@ failed upload, which Try again sends again. One whose leading bytes aren't `medi
 `409 PATIENT_DOCUMENT_TYPE_MISMATCH`: the UI says "This file isn't a JPEG, PNG or PDF." beside it and offers no Try
 again for it, since the same bytes would be refused again.
 
-**List.** No route of its own: the records answer the Records page already reads, `GET /api/v1/ehr/me/records`,
-carries a new key
+**List.** The records answer the Records page already reads, `GET /api/v1/ehr/me/records`, carries the first page
 `patientEntries: [{ id, source: 'patient', kind, title, facilityName, occurredOn, notes, createdAt, documents: [{ id, fileName, mediaType, sizeBytes, status, scanStatus, createdAt }] }]`,
-newest first. Only confirmed documents are listed, and removed entries are left out. The UI lists these as "Added by
-you" on the Records page from that answer, and reads the records again after a Save or a removal. An entry or file
-missing what it needs is left out, and a status the UI does not know never reads as clean. Each file shows its name,
+newest `occurredOn` first, at most 50 (0181 alone: `documents` is always `[]`), with `patientEntriesMore` and
+`patientEntriesNextBefore`. The pages after it come from `GET /api/v1/ehr/me/patient-entries?before=<cursor>`,
+answering `{ items, nextBefore }`; the website offers "Show older", moves focus to the first record it added and says
+how many, and reads the list again from the start on `400 INVALID_CURSOR` ("Your list changed, so it was loaded again
+from the start."). Each new records answer (after a Save, a removal or a reload) starts again from its first page. Only
+confirmed documents are listed, and removed entries are left out. The UI lists these as "Added by you" on the Records
+page from that answer, and reads the records again after a Save or a removal. An entry or file missing what it needs is left out, and a status the UI does not know never reads as clean. Each file shows its name,
 type, size and virus check ("Checking for viruses" while `scanStatus` is `pending`; "This file couldn't be added" when
 rejected, with no word of a virus); no file can be opened there yet, since this contract has no patient download.
 
@@ -125,18 +158,37 @@ the UI says "This record has already been removed." and reads the records again.
 
 **What the UI says of a refusal.** Its own fixed words, chosen by the status and `code` alone. It never shows the
 server's `detail`, `title` or any other text from an answer to any of these routes. The Save: `404 NOT_FOUND`,
-"Adding your own records isn't available yet. What you entered is still here."; `413`, or the UI's own
+"Adding your own records isn't available yet. What you entered is still here."; `429 PATIENT_ENTRY_LIMITED`, "You've
+added a lot of records in the last 24 hours. Try again later."; `422 PATIENT_ENTRY_FILES_NOT_READY`, "Photos can't be added yet.
+Save the record without them."; `409 IDEMPOTENCY_KEY_REUSED`, "Your record wasn't saved. Please save it again.";
+`400 PATIENT_ENTRY_INVALID` (and a `400 VALIDATION_FAILED` naming no field it has), "Check the record's details and
+try again."; `400 VALIDATION_FAILED` naming fields, "Check the details marked below, then save again." with its own
+words under each (each of these ends "What you entered is still here."); `413`, or the UI's own
 `PATIENT_ENTRY_TOO_LARGE` (a body over 8000 bytes, refused before it is sent), "It's too long to send. Shorten the
 notes, then save again. What you entered is still here."; anything else, "Your record couldn't be saved. Please try
 again." A file's upload link, PUT and confirm: `429 PATIENT_DOCUMENT_DAILY_LIMIT`,
-`409 PATIENT_DOCUMENT_ALREADY_UPLOADED`, `409 PATIENT_DOCUMENT_TYPE_MISMATCH` and
-`409 PATIENT_DOCUMENT_UPLOAD_INCOMPLETE` as above; anything else is a file that didn't upload (counted in "2 of your
+`409 PATIENT_DOCUMENT_ALREADY_UPLOADED`, `409 PATIENT_DOCUMENT_TYPE_MISMATCH`,
+`409 PATIENT_DOCUMENT_UPLOAD_INCOMPLETE` and the refusals the same file would get again as above; anything else is a file that didn't upload (counted in "2 of your
 photos or files didn't upload."), which Try again sends again. Remove: `404 PATIENT_ENTRY_NOT_FOUND` as above; anything
 else, "This record couldn't be removed. Please try again."
 
-**Who reads.** The patient, always. Staff only as they read the patient's imported history: at a facility whose own
-membership holds an active consent grant for the patient (a share at any level, an approved access request, the desk
-PIN, or emergency access); a deny overrides it, and revoking or expiry ends it. The facility name the patient types
+**The staff chart (0181).** `GET /api/v1/ehr/patients/:patientId/patient-entries?before=` (`ehr.note.read`,
+`X-Facility-ID`, `X-Purpose-Of-Use: direct-care`, the patient's read access there) answers `{ items, more, nextBefore }`.
+The classic chart and the blue EHR's consultation sections list them read-only under "Added by the patient", labelled
+"Added by the patient. Not checked by a health worker.", with Show older; nothing is shown on `404` (main, or switched
+off) or `403`, and any other failure says "The records the patient added could not be loaded." with Retry.
+
+Under each record, "Files the patient added" lists its `documents` by name, with the same label: Open for a `scanStatus` of
+`clean`, "Not available yet. Its safety check hasn't finished." for `pending`, and "This file did not pass its safety check
+and can't be opened." for `rejected`. Open asks `GET .../patient-entries/:entryId/documents/:documentId/download`
+(`ehr.note.read` and `ehr.document.read`, the same headers) for `{ url, expiresInSeconds: 60 }` at the click and keeps
+nothing. Without `ehr.document.read`, or after a `403`, the names show without Open.
+
+**Who reads.** The patient, always. Staff who can open the patient's records, as they read the imported history: at a
+facility whose own membership holds an active grant for the patient (a share at any level, an approved access request, the
+desk PIN, or own-facility access, 0131), and for direct care only; a deny overrides it, and revoking or expiry ends it. So
+the drawer says "Marked “added by you”, so a clinician knows it came from you. Health workers who can open your records can
+see it.", not that a record is seen only when it is shared. The facility name the patient types
 gives that facility nothing. Every staff read is logged and raises "Your records were opened". Nobody but the patient
 writes, at any share level.
 
@@ -170,45 +222,140 @@ Save's 201 says nothing of it. So:
 
 No file leaves the device until the Save and that file's upload link have both been answered.
 
-*Switched off.* While patient entries are off (before migration 0110), the records answer leaves out `patientEntries`,
-and every patient-entry route answers exactly as if it were not built (`404 NOT_FOUND`). While patient uploads are off
-(before NDPA sign-off), the records answer leaves out `patientEntryFiles` (or sends `false`), and the upload-link and
-confirm routes (steps 2 and 4) answer `404 NOT_FOUND`; the Save, the list and the removal may already be served. Off
-must look the same as not built, never a code of its own (a `404 PATIENT_ENTRIES_DISABLED`, say, would only read "Your
-record couldn't be saved. Please try again."). The backend must not send `patientEntryFiles: true` until uploads are
-cleared under the NDPA. It may send `patientEntries` before then: that turns on text entries only.
+*Switched off.* While patient entries are off (0181: `PATIENT_ENTRIES_ENABLED=false`; or a backend before it), the
+records answer leaves out `patientEntries`, and every patient-entry route answers exactly as if it were not built
+(`404 NOT_FOUND`). While patient uploads are off (before NDPA sign-off), the records answer leaves out
+`patientEntryFiles` (or sends `false`), and the upload-link and confirm routes (steps 2 and 4) answer `404 NOT_FOUND`;
+the Save, the list and the removal may already be served. Off must look the same as not built, never a code of its own
+(a `404 PATIENT_ENTRIES_DISABLED`, say, would only read "Your record couldn't be saved. Please try again."). The backend
+must not send `patientEntryFiles: true` until uploads are cleared under the NDPA. It may send `patientEntries` before
+then: that turns on text entries only.
 
-Registered as `ehr.myPatientEntries` (POST), `ehr.myPatientEntryUploadIntent`, `ehr.myPatientEntryDocumentComplete`
-and `ehr.myPatientEntryWithdraw` (status `proposed`) in `packages/contracts/src/registry.ts`; the list is part of
-`ehr.myRecords`.
+Registered in `packages/contracts/src/registry.ts` as `ehr.myPatientEntries` (GET for the list's later pages, POST
+for the Save), `ehr.myPatientEntryWithdraw` and `ehr.patientEntries` (the staff read), each `proposed` with a note that
+hid-system 0181 serves it and main does not; and `ehr.myPatientEntryUploadIntent`,
+`ehr.myPatientEntryDocumentComplete` and `ehr.patientEntryFile` (`proposed`, 0183). The first page is part of `ehr.myRecords`.
 
-## 2. Sharing by card: the email and the link it carries
+## 2. Send my card by email, opened with a one-time code (step 8, hid-system 0182, PR #375; proposed)
 
-The product decision (30 Oct 2026): when a patient shares, the provider receives the patient's **Health ID card by email**,
-in full (photo, name, Health ID, blood group, genotype, allergies). The **Open records** link under it opens the records the
-share allows, **with no sign-in or code**. This works whether or not the provider is on Health ID.
+**Status:** the website is built and switched on (`VITE_HID_CARD_SHARES`, true in `config/staging.json` and
+`config/production.json` since legal approved it and the owner said so, 4 Nov 2026), and every page waits for the backend: a
+plain `404 NOT_FOUND` (as if unrouted), from a backend without it or with `CARD_LINKS_ENABLED=false` (identity-api, ehr-api
+and notification-api; on unless it is exactly that), shows nothing of it.
+Design: Akos step 8 design and critique (4 Nov 2026), with the owner's answers to all 13 questions (the recommended
+options) and every critique fix. The backend is hid-system PR #375 (migration 0182, not merged; its
+`docs/INTERFACE_CONTRACT.md` §59 is the full contract, and this section follows it as of `dd263d74`). This replaces the old
+open link (`GET /identity/shared-cards/:token`, registered as `identity.sharedCard`), which carried the secret in its path
+and is retired.
 
-**What the backend needs to do**
+**What the website does.** The patient sends their card to any email address from Access and sharing ("Send my card"):
+the address, an optional private label (only the patient sees it), **Card only** (chosen first) or **Card and records**, and
+**24 hours** or **7 days** (no 30 days in v1). The check step is the consent record; it says what is shared, that records can
+include sensitive things, or that allergies show exactly as written, that records
+added while the link is open are included, that the person can keep a copy of what they see, that anyone who can read
+that inbox can open it, and that an earlier link to the same address ends once the new email is sent. Email only: the website never shows a link to
+copy. The person who receives it opens `/card#<token>`, presses **Email me a code**, enters the 6 digits and sees the card
+(and the records, if allowed), read only.
 
-1. On `POST /identity/me/shares` (and on a confirmed invitation), email the recipient using `docs/email/share-card.html`.
-   - Render the card as an image (PNG, 1200 × 756), because email clients drop CSS gradients.
-   - Fill the template's placeholders.
-   - Include a link `https://<patient host>/card/<token>`.
-2. `GET /api/v1/identity/shared-cards/:token` (public, proposed; registered as `identity.sharedCard`) answers:
-   `{ card: { fullName, hid, ninVerified, bloodGroup, genotype, allergies, photoUrl }, sharedBy, recipientEmail, level, duration, expiresAt, records }`,
-   where `records` has the `GET /ehr/me/records` shape, limited to what `level` allows.
+### Patient routes (identity-api, patient session, CSRF)
 
-**Safeguards that stand in for a sign-in**
+| Route | Body and answer |
+|---|---|
+| `GET /api/v1/identity/me/card-shares` | 200 `{ items: CardShare[], createdToday, dailyLimit, liveCount, liveLimit }`: live links and those ended in the last 30 days. Also the website's check that the feature is served. |
+| `POST /api/v1/identity/me/card-shares` | `Idempotency-Key` required; recent sign-in. Body `{ email, label?, scope: 'card' \| 'card_and_records', duration: '24h' \| '7d' }` and **no other field**: the backend refuses unknown fields (400), and records the check step's version itself. The website's `CARD_SHARE_CONSENT_VERSION` is now `card-share-v2` (new wording, 28 Dec 2026); it is never sent, so **the backend's constant has to go up with it** (`card-share-v1` at `dd263d74`). 201 `{ share, delivery, replacedId, replayed: false }`; 200 with `replayed: true` for the same key and body (that link can be pending still, or have ended since: the website says which). A live link to the same address ends (`replaced`, named in `replacedId`) only once the new link's email is accepted: `not_sent` leaves it as it was, and with `pending` both may work until the new one is first used, so the website then says the link sent before still works. The website makes a new key for each send (kept only to retry one that failed). |
+| `POST /api/v1/identity/me/card-shares/:id/end` | No body. 200 `{ share }`, the same when it had already ended. The person it was sent to is not told. |
 
-- The token is random and single-share. It works only while the grant is active, and answers 404 once the grant expires
-  or the patient revokes it.
-- Every successful read is written to the patient's access log as "Opened by <recipientEmail>", and notifies the patient.
-- The answer carries `Cache-Control: no-store`, the page is read-only, and the page shows the recipient's email.
-- Rate limit per token, and alert on opens from many networks (a sign of forwarding).
+`CardShare = { id, reference, recipientEmail (null once ended), label (null once ended), recipientHint, scope, duration,
+createdAt, expiresAt, status: 'active' | 'locked' | 'ended' | 'expired', endedAt, endedReason, lockedUntil, delivery:
+'sent' | 'not_sent' | 'pending', openCount, lastOpenedAt }`. `endedReason` is one of `patient_ended`, `replaced`,
+`expired`, `account_deleted`, `patient_inactive`, `address_blocked`, `too_many_wrong_codes`, `not_sent`.
 
-**Risk the product owner accepted:** anyone the email reaches can read the card and open the records, including on
-forwarding or misdelivery. Health data is sensitive personal data under the NDPA 2023, so legal or compliance sign-off is
-recommended before launch.
+Refusals the website words: 400 `CARD_SHARE_EMAIL_INVALID`, `CARD_SHARE_OWN_EMAIL`, `CARD_SHARE_DESTINATION_NOT_ALLOWED`
+(demo and QA test accounts only); 403 `PATIENT_RECENT_AUTH_REQUIRED`, `PATIENT_RECENT_RECOVERY_HOLD`;
+409 `IDEMPOTENCY_KEY_REUSED`, `CARD_SHARE_LIVE_LIMIT` (20 live); 429 `CARD_SHARE_CREATE_LIMITED` (5 a day),
+`CARD_SHARE_ADDRESS_LIMITED` (2 a day to one address, owner answer 10); 404 `CARD_SHARE_NOT_FOUND` on end.
+
+- **Limits per address across all patients** are a high cap with an ops alert, not a silent refusal, so a clinic inbox
+  is never blocked (critique 14). A blocked address, a capped one and an email refused for good all answer
+  `delivery: 'not_sent'` alike (critique 15), with the link ended at once (`endedReason: 'not_sent'`); the list says "We
+  couldn't email this one, so nobody can open it." `pending`: "We don't know yet if the email arrived."
+- **Email the patient on every new link** (E8, owner answer 9): a security notice with no health data, to a verified
+  address only. A patient without one gets none, so the done step doesn't promise it: it says every card link sent is in
+  their shared links and in Activity.
+
+### Receiver routes: one gateway prefix, `/api/v1/card-share/` (critique fix 2)
+
+All public, `Cache-Control: no-store`, **never 401** (a patient's session in the same browser is never read, refreshed
+or ended), and the token only ever in a POST body. Cookies are scoped `Path=/api/v1/card-share`. The website calls
+them with its own client outside the patient session, sends no `X-CSRF-Token`, and never retries.
+
+| Route | Body and answer |
+|---|---|
+| `GET availability` | 204 while on. 404 keeps the page dormant. |
+| `POST code` | `{ token (43 chars, base64url), turnstileToken }`, Turnstile action **`card-share-code`**. 202 `{ sentTo, expiresInSeconds: 600, resendAfterSeconds: 60 }`, plus an HttpOnly session cookie binding the code to this browser (critique 6). |
+| `POST verify` | `{ token, code }`. 200 `CardView` and the view cookie (HttpOnly, Secure, SameSite=Strict, **no Max-Age**: a session cookie; the server ends the view after 30 minutes). |
+| `GET view` | `X-Card-View: <viewId>`. 200 `CardView`. The page asks every 30 seconds while the card is shown (critique 4). |
+| `GET records` (ehr-api) | `X-Card-View`. 200, every key present (below). |
+| `POST end-view` | `X-Card-View`, no body. 204 and the cookie cleared; 204 too when already ended. |
+| `POST stop` | `{ stopToken }`: the separate stop token from E5 and E6's `/card/stop#<stopToken>` (the link's id, a dot, 43 base64url characters), never the card's token. No security check. 204 for any well-formed token, known or not; a genuine one blocks card emails to the address, ends its live links and tells the patient (`SHARED_CARD_STOPPED`). 400 `CARD_SHARE_LINK_INVALID` for a malformed one. The website's `/card/stop` sends it only when the person presses **Stop these emails**; the card page itself has no stop button (it holds only the card's token) and points to the link in the email. |
+
+`CardView = { viewId, card: { fullName, healthId, ninVerified }, scope, sharedByFirstName, recipientHint, reference,
+expiresAt, viewExpiresAt }`. **No photo** is shared: the website promises none, and the receiver's card face and the
+patient's preview show initials. One live view per link. **`viewId` is not a secret**: every later read names it in `X-Card-View`, and
+each view has a cookie of its own (`hid_cv_<viewId without dashes>`), so two links opened in one browser can never show one
+patient's records under another's card (critique 1). A view that is over, whatever the cause (its link ended, its 30 minutes are
+up, it was closed or opened again elsewhere), answers one **410 `CARD_SHARE_VIEW_ENDED`**: the website says "This card has
+closed", with how to open it again if it is still shared. It takes a 404 on the 30-second check as the end too, and clears the
+page at `viewExpiresAt` by itself, with no answer needed.
+
+Records answer: `{ encounters, encountersMore, notes, notesMore, importedRecords, importedRecordsMore, importedHealthProfile,
+healthProfile: { bloodGroup, genotype, allergies, chronicConditions, medications, notes } | null, patientEntries (active),
+patientEntriesMore, diagnoses: [], prescriptions: [], labRequests: [], vitals: [], documents: [], limit: 50 }`. For a
+**card-only** link every list is empty and `healthProfile` holds blood group, genotype and allergies only. Each list holds the
+newest 50, and the website says so where its `…More` is true. An encounter with `importedPaperRecords: true` reads "Imported paper
+records", with the day it was added, and no status. An older record's files carry `id`, `fileName` and `mediaType` only: no
+download. Older records the website can't read are said ("We couldn't show older records."). `medications` and `notes` are ehr-api's names for the profile's `currentMedications` and
+`medicalNotes`; the website reads either, and shows "Not available" (not "Not stated") for a field the answer leaves out.
+
+Refusals the website words: 400 `CARD_SHARE_LINK_INVALID`, `TURNSTILE_*`, `CARD_SHARE_CODE_WRONG` (with `attemptsLeft`);
+410 `CARD_SHARE_ENDED` (unknown, ended or expired alike: one constant answer), `CARD_SHARE_CODE_EXPIRED`,
+`CARD_SHARE_VIEW_ENDED`; 429
+`CARD_SHARE_LOCKED { retryAfterSeconds }`, `CARD_SHARE_CODE_LIMITED { retryAfterSeconds }`, and the gateway's own 429. The
+backend names the wait in the problem body only; the website reads a `Retry-After` header first and the body's
+`retryAfterSeconds` otherwise. A right code entered in a browser other than the one that asked for it counts as
+**wrong** (`CARD_SHARE_CODE_WRONG`, a try used), so the website's words for a wrong code say to enter it in the browser
+where it was asked for. After the last try (`attemptsLeft: 0`) and for `CARD_SHARE_CODE_EXPIRED` it offers a new code at once.
+A wait for a new code of more than 90 minutes is the day's limit, and reads "Try again tomorrow". The website never shows a
+server's own words.
+
+### Inbox and Activity
+
+- Inbox codes, resource type `card-share`, metadata `{ recipientHint, reference }`: `SHARED_CARD_OPENED` ("Someone
+  opened your card using the link sent to a•••"), `SHARED_CARD_LOCKED` (the first lock), **`SHARED_CARD_ENDED`** with
+  `reason: 'too_many_wrong_codes'`, sent once when the second 1-hour lock ends the link (owner answer 11), and
+  **`SHARED_CARD_STOPPED`** when the address asked to stop card emails.
+- Activity (0093's access log): actions `card_opened` (actor kind `card_recipient`), `card_shared`, `card_ended` (actor
+  `patient` or `system`), each with **`recipientHint`** on the event. The website reads "Opened your shared card using the link
+  sent to a•••", "Sent your card to a•••" and "Ended the card link sent to a•••", with why from `reason`, in the words of the
+  patient's own list. An older website drops unknown kinds.
+
+### Emails, retention and the receiver's notice
+
+- E5 (link) and E6 (code) are plain text and carry nothing but the link, the code, the reference, the address that stops the
+  emails ("To stop getting these emails, go to: `<patient host>/card/stop#<stopToken>`", its own token) and the privacy
+  notice's (`<patient host>/card/privacy`). The website's preview of E5 and its words for stopping follow that text. Click and open
+  tracking off (owner answer 13). E6 says who asked and that the code must never be given to anyone.
+- Hosts: production `https://app.healthidentitydirectory.com/card`; staging `https://staging.healthidentitydirectory.com/card`
+  (the `web` host in `config/staging.json`).
+- Retention (owner answer 13): network data, from each code asked for and each opening, 30 days; hint and address hash 12
+  months after the link ends, then null; a stopped address, scrambled, for as long as the stop lasts (it is lifted for whoever
+  asks from that mailbox with the reference from one of the emails, as the page after stopping says); card-share rows anonymised when an account deletion completes. Processors named: Amazon SES,
+  Brevo, Cloudflare Turnstile, Sentry. The website's notice at `/card/privacy` says exactly this.
+
+### Not in the website (backend or later)
+
+- The 30-day choice and its day-7 reminder (not offered in v1). The E8 email itself. The ops alerts.
+- `docs/email/share-card.html` still shows the old card-face email; replacing it with E5 is W0's.
 
 ## 3. Patient ID review: medical history in Health information (proposed)
 
@@ -348,3 +495,17 @@ The admin's new Growth page (platform figures, the facility and patient funnels,
 price proposals on Pricing need a growth role, three reads and four proposal routes. Full shapes and rules:
 [docs/GROWTH_DASHBOARD_SPEC.md](docs/GROWTH_DASHBOARD_SPEC.md). Until they are served, each part says "Not set up yet"
 and shows no number, and no proposal form is offered.
+
+## Lab results discussed with the patient, and joined records: what the screens wait for (28 Dec 2026)
+
+"Discussed with the patient" (hid-system 0180, PR #404) and the one-person laboratory check (hid-system 0179) are on the
+screens, each shown only where the backend serves it. Two things are not built yet:
+
+1. **A result sent back by another laboratory has no "Discussed with the patient" control.** It is read on the order's own
+   page from the route (`OrderPage.tsx`, `RouteCard`), not with this hospital's released results, where the control is. A
+   sensitive or critical one therefore stays out of the patient's chat until the page offers the mark there too.
+2. **Rows that come from a joined record are not marked.** Once two records of one person can be joined (hid-system ID-8b, off
+   today), the chart summary answers `mergedRecords: { included, count }` and each row that came from the other record, lab
+   results included, `fromMergedRecord: true`. The chart then has to say "Includes records from a merged record" and mark each
+   of those rows, and offer on them only the corrections the backend still takes. **This is needed before joining records is
+   switched on.** Today the website reads neither field.

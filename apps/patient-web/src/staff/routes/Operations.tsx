@@ -48,7 +48,7 @@ const SERVICE_AUTH_UNAVAILABLE: ReadonlySet<string> = new Set(['EHR_SERVICE_AUTH
  */
 /** Refusals whose meaning a step must keep, in plain words (never the service's own text or code). */
 const STEP_REFUSALS: Readonly<Record<string, string>> = {
-  LAB_RESULT_SELF_VERIFICATION: 'The person who entered a result can’t check it. Ask a colleague to check it.',
+  LAB_RESULT_VERIFIER_NOT_INDEPENDENT: 'The person who entered a result can’t check it. Ask a colleague to check it.',
   OCR_DOCUMENT_NOT_READY: 'This document hasn’t finished its virus check yet. Try again once it has.',
 }
 

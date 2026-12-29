@@ -2847,6 +2847,171 @@ An independent review found that a line in a Chrome stack that starts with "at" 
 - **Fix.** `packages/observability/src/errorReporting.ts`: a Chrome line is a frame only when it ends in a real location (`url:line:col`, an eval location, `native`, `<anonymous>` or Promise.all's `index N`), as Firefox and Safari lines already were. A function name may hold a space only where an engine puts one (`new `, `async `, ` [as alias]`, Safari's `global code`); anything else is sent as `?`.
 - **Tests first.** `errorReporting.test.ts` checks that such lines give no frame, that names with stray spaces become `?`, and that neither stack sends the name or place in a report.
 
+## 2026-11-04: records patients add themselves, switched on (hid-system 0116)
+
+The owner switched patient records on after legal approved patient uploads (4 Nov 2026). hid-system 0116 (PR #163,
+`claude/patient-entries-0116`) serves them as text only, on by default; `PATIENT_ENTRIES_ENABLED=false` for ehr-api
+switches them off, and then every route answers `404 NOT_FOUND`, which the website reads as not served. There is no
+website switch.
+
+- **Chats.** `packages/contracts/src/stagingChat.ts` accepts the source kind `patient_entry` (origin `patient`), so an
+  answer, and a saved conversation, that cites one stays readable; the source shows "You added this" to the patient and
+  "Added by the patient" to staff (ChatSource.tsx, as for every `patient` origin).
+- **Add a record.** No photo step until photos and files are served (`patientEntryFilesServed`, which only step 7 will
+  set). What a Save sends is what the backend reads (`patientEntries.ts cleanOwnRecord`): control characters as spaces,
+  CRLF and CR as a newline, each field trimmed. The name (2 to 160, an emoji counts one), place (160), day (1 January
+  1900 to today in Lagos) and notes (1000, UTF-16 units, with the count of what is left from 100 left) are checked as
+  the backend counts them before anything is sent, under the field, with focus there. One Idempotency-Key per Save,
+  reused while the values are the same; a new one after `409 IDEMPOTENCY_KEY_REUSED`. A replayed Save (200,
+  `replayed: true`) is saved. Plain words for `429 PATIENT_ENTRY_LIMITED`, `422 PATIENT_ENTRY_FILES_NOT_READY`,
+  `409 IDEMPOTENCY_KEY_REUSED`, `400 PATIENT_ENTRY_INVALID`, and `400 VALIDATION_FAILED` under each field it names.
+- **Records.** "Added by you" lists the first page from the records answer and offers Show older
+  (`GET ehr/me/patient-entries?before=`): focus moves to the first record shown and how many is said; an older page
+  that fails says so under the button, which takes focus back; `400 INVALID_CURSOR` reads the list again from the
+  start and says so. Remove is as before (confirm, focus and announcement), and starts the list again from its first
+  page. The page's search covers only the records loaded so far (nothing is sent, and the backend has no search):
+  while older ones are left to load, "Added by you" stays with Show older, its count says "of the N shown so far"
+  (or "None of the N shown so far match"), and each older page is searched as it comes, focus going to the first
+  match it added.
+- **Staff chart.** The classic chart and the blue EHR's consultation sections list them read-only under "Added by the
+  patient", labelled "Added by the patient. Not checked by a health worker." (`GET ehr/patients/:id/patient-entries`,
+  direct care, `ehr.note.read`), with Show older; hidden on `404` and `403`, Retry on any other failure.
+- **Registry.** `ehr.myPatientEntries` (GET and POST), `ehr.myPatientEntryWithdraw` and `ehr.patientEntries` are
+  recorded as served by hid-system 0116 and not by main (`proposed`, which this registry keeps for routes main does not
+  serve). No separate `ehr.myPatientEntriesList`: the list is the GET of `ehr.myPatientEntries`, one path, and
+  the registry names no two endpoints at one route and method (`staff-record-chat.test.ts`), so a second name for that
+  GET is refused by its own check. For the owner to confirm: that this GET under `ehr.myPatientEntries` is acceptable
+  in place of the separate name the brief asked for; a separate name would need a documented exception to that check.
+- **Mock gateway.** Five fictional records, three a page, with Save, Remove, Show older and the staff read; the Node
+  server now passes the body, query and headers to the answers, as the in-page preview did.
+- **Checked in the preview** (mock gateway, Chromium) at 320, 360, 390 and 1366px: no page or drawer wider than the
+  window, no photo step, the notes count, Show older's focus, and the staff list in the blue EHR. Not checked here:
+  hid-system 0116 itself (the contract was read from PR #163), a real phone, and production.
+
+## 2026-11-04: Send my card by email, opened with a one-time code (step 8, switched on)
+
+Akos handover step 8 (hid-system migration 0118), built against the design and critique of 4 Nov 2026 with the owner's
+answers to all 13 questions (the recommended options) and every critique fix. **Switched on**: legal approved and the
+owner said "switch on" (4 Nov 2026). `VITE_HID_CARD_SHARES` is true in `config/staging.json` and `config/production.json`
+(false switches the pages off again), `staging_release.py` requires an exact boolean, and the build sets it on the
+patient portal's host only. On, every page still waits for the backend: the patient's list answering 200, or the receiver's availability
+answering 204. Off, or 404, nothing is shown and no card request is sent. Contract in BACKEND-NEEDS.md §2.
+
+- **Patient, `/access/share/card`.** The address, an optional private label, Card only or Card and records, 24 hours
+  (first) or 7 days. Check and send says what is shared, that records added while the link is open are included, that
+  the person can save or screenshot what they see, that anyone who can read the inbox can open it, that an earlier link
+  to the same address ends, and asks about a mistyped domain (gmial.com). One `Idempotency-Key` per send; the wording's
+  version (`card-share-check-v1`) goes with it. The done step says the patient was emailed too, and what "not sent"
+  means. Email only: no link to copy.
+- **Who has access.** "Your card, shared by email": each link's recipient (label and address, the masked address once
+  ended), what it shows, until when, opens, reference and state (Active, Paused for now, Ended: reason, Expired), with
+  End now, asked once. Entry points: Access and sharing's header, the create menu, the share search step and the Health
+  ID card.
+- **The page the link opens, `/card#<token>`,** outside the patient session (its own client: never 401 handling, no
+  refresh, no CSRF token, no retries). The token leaves the address bar at once and goes only in POST bodies; nothing is
+  sent until Email me a code (Turnstile `card-share-code`, on that step only); 6 boxes for the code; the card and, if
+  allowed, the records, read only, no downloads; every read names its view (`X-Card-View`) and 409
+  `CARD_SHARE_VIEW_CHANGED` clears the screen; checked every 30 seconds; covered after 5 minutes idle; cleared on
+  leaving the page; End view; a reload needs the link and a new code. Plain words for each refusal, never the server's.
+  `/card/stop#<token>` and a link on the page: Stop these emails (this link, or every card email to the address;
+  Turnstile `card-share-stop`). `/card/privacy`: the receiver's notice (30 days, 12 months, the processors, how to ask).
+  `/card/:token` stays dormant always.
+- **Inbox and Activity.** `SHARED_CARD_OPENED`, `SHARED_CARD_LOCKED`, `SHARED_CARD_ENDED_WRONG_CODES`; subject "Shared
+  card". Activity's `card_opened` (by "Someone"), `card_shared`, `card_ended`, each "using the link sent to a•••".
+- **Registry.** Ten routes `proposed` (three patient, seven under `/api/v1/card-share/`, the photo a download), all
+  patient-web only; `identity.sharedCard` retired. Edge: the `/card` pages send `frame-ancestors 'none'` and no referrer.
+- **Mock.** Opt-in only: `MOCK_CARD_SHARES=1` (or `?cardShares=1` in the preview) with `VITE_HID_CARD_SHARES=true`.
+- **Checked** in Chromium against the mock at 320, 360, 390 and 1366px: the whole receiver and patient flow, no sideways
+  scroll, no console errors, the token in no address or header. That walk found the records never read under React
+  StrictMode (its rehearsal unmount aborted the reads); fixed test first. Not checked against a real backend: none
+  serves these routes yet.
+
+### Card link: reconciled with the backend after review (4 Nov 2026)
+
+The review compared the website with the backend that serves card links (hid-system `claude/card-links-0118`,
+`docs/INTERFACE_CONTRACT.md` §33). Each finding was reproduced with a failing test first, then fixed on the website side,
+taking the backend's contract as the one in force:
+
+- **F1, every send refused.** The website sent `consentVersion`, which the backend's strict validation refuses. The body is
+  now `{ email, label?, scope, duration }` only, and the website's `CARD_SHARE_CONSENT_VERSION` names the backend's own
+  `card-share-v1`, which the backend records with each link.
+- **F2, Stop these emails.** `/card/stop#<stopToken>` now takes the backend's separate stop token (the link id, a dot, 43
+  characters), sends `POST card-share/stop { stopToken }` only when the person presses the button, and treats 204 as
+  done. No security check (the route takes none) and no link-or-address choice. The card page has no stop button: it
+  holds only the card's token, so it points to the link in the email. Turnstile action `card-share-stop` is gone.
+- **F3, medicines shown as "Not stated".** The records answer names them `medications` and `notes`; the website reads
+  those (and the profile names), and says "Not available" for a field the answer leaves out.
+- **F4, sending again replayed the old link.** The `Idempotency-Key` is kept only to retry one failed send: it is
+  dropped after a send that worked and on going back to the first step. A `replayed: true` answer says "Your card was
+  already sent".
+- **F5, the photo.** The backend shares none, so no photo is asked for, promised or shown in the preview, and the sharer's
+  first name comes from `sharedByFirstName`. `identity.cardSharePhoto` is removed from the registry.
+- **F6.** The wait for `CARD_SHARE_LOCKED` and `CARD_SHARE_CODE_LIMITED` is read from the problem body's
+  `retryAfterSeconds` when there is no `Retry-After` header (`@hid/http`, for any route). A right code from another
+  browser counts as wrong, so the words for a wrong code say to enter it in the browser that asked for it. The switch is
+  named `CARD_LINKS_ENABLED`. Inbox codes are the backend's: `SHARED_CARD_ENDED` (reason `too_many_wrong_codes`) and
+  `SHARED_CARD_STOPPED`.
+
+Still the backend's to decide: a contract test there that posts the website's exact body; and whether `card-share-v1`
+stays the name of the check step's wording.
+
+### Card link: every page waits for the backend, after merging main (27 Dec 2026)
+
+With the switch on, two pages were shown without asking the backend first. Both now wait, so this can be released before
+the backend serves card links and nothing of it is shown.
+
+- **`/card/preview`** reads the patient's list (`GET identity/me/card-shares`) before it shows the preview. A 404 goes to
+  Access and sharing, as it does while the switch is off. A list, profile or records that cannot be read says so, with Try
+  again, as main's preview does (HCS-18).
+- **`/card/privacy`** asks `GET card-share/availability` first: 204 shows the notice, 404 the dormant page, and anything else
+  "We couldn’t reach Health ID" with Try again.
+- **With the merge:** dates come from `@hid/ui/display`, `stop` and `privacy` are in `PORTAL_ROUTE_WORDS`, and
+  `/access/share/card` has its own Guide instead of the one for sharing with a healthcare provider.
+- **Tests first** (`CardReceiver.test.tsx`, `CardShares.test.tsx`): each page on 404, on a failed read and served.
+
+A second look at the merge found five more things in the card link pages, each fixed with a test that failed first:
+
+- **A card that was never emailed is not said to be sent.** For an address that is blocked or past its daily limit, the backend
+  answers a link that has already ended (`endedReason: 'not_sent'`). The done step said "Your card link is on its way"; it now
+  says "Your card wasn’t sent", and the list and Activity say the same. The mock does this for an address starting `blocked@`.
+- **Activity names the masked address** from `actorName`, where the backend puts it for every card event.
+- **"Your card, shared by email" stays hidden** once the backend has said it does not serve card links, even when a later read
+  fails. A failed read before any answer is said, with Try again, but offers no send.
+- **An old sign-in** on Send my card now has the Sign in again button main gives the other sharing pages, and each card notice
+  leads to the list where the link can be ended.
+- **The preview** says when the health information could not be read, instead of "They haven’t entered any."
+
+### Card link: matched to the backend as it now stands (28 Dec 2026)
+
+hid-system PR #375 (`dd263d74`), whose migration is now 0182 (was 0118) and contract §59 (was §33). Tests came first.
+
+- **Before sending.** Card only is chosen first, and "See what they’ll see" shows the option that is chosen. The check step says
+  what records can include, or that allergies show exactly as written, and that an earlier link to the address ends once the new
+  email is sent. The wording is version 2 (`CARD_SHARE_CONSENT_VERSION`, `card-share-v2`). The website never sends it, so the
+  backend's own has to go up with it.
+- **After sending.** An email that wasn't accepted, or whose outcome isn't known yet (`pending`), says so, and says when the
+  link sent before still works. A send already made that has ended since says that. The page no longer says the patient was emailed too: only
+  a verified address gets one. "The same address" is the same mailbox, as the backend compares them: without a +tag, and for
+  Gmail without dots (`mailboxOf`).
+- **The list and Activity.** The time a link ends; a second live link to the same address, when one is ended; why each link
+  ended, in the same words in both places; "Sent your card to a•••".
+- **The card, for whoever opens it.** Blood group, genotype and allergies stand in full under the card for both choices, as the
+  patient wrote them and not checked. Allergies are said to be not stated only from a read that worked, and never as none. When
+  they can't be loaded, the page and the card say so. With records: what is not shown, which lists hold only the newest 50,
+  imported paper records by their own name, and older records whose files carry just a name and a type. A part of the answer
+  that is missing or can't be read is said ("We couldn’t show visits. This does not mean there are none."), never shown as empty (`CardRecords.unread`).
+- **The end of a view.** One answer for every cause, so the page says "This card has closed" and how to open it again. It also
+  closes by itself when its time is up, connection or not, and the time is on the page: 30 minutes after it was opened, or when
+  the link ends if that is sooner. It counts from the opening, so a device whose clock is wrong closes it at the right moment.
+  Both times on the page say "(Lagos time)", as in the email.
+- **A patient who has saved no health information here.** Their own Home card shows what their old Health ID account held, so
+  the card they send does too, each fact with where it is from: "Allergies, from their old Health ID account". Once they have
+  saved anything, only that shows. Card only needs the backend to send `importedHealthProfile` as well (hid-system PR #375); the
+  preview reads it from the patient's own records. An old profile that holds only blood group "Unknown" is an empty one.
+- **Codes and emails.** After the last try the page still waits for the minute the backend asks for between two codes; the day's
+  limit reads "tomorrow". The preview of the email is
+  plain text with addresses, as the email is, and the pages name the address that stops the emails.
+
 ## 2026-11-04: patient shell and shared parts, launch fixes
 
 The launch audit's findings about the shell every signed-in product shares (patient portal, provider EHR, platform admin) and the Kasuwa parts every page uses. Tests came first and were committed failing; each fix was then checked in Chromium at 320, 360, 390 and 1366px against the mock gateway, and the admin and EHR shells were checked the same way.
@@ -3314,6 +3479,55 @@ Branch `feature/outreach-kept-results`. Website only, against the backend live t
 - **The session ended.** The page that says so also says when something this account saved on this phone isn't sent yet, never what or for whom. The sign-out question names test results typed and not saved.
 - **Nothing left empty stops a save**, as before.
 - **Tests.** `SensitiveSaving.test.tsx` plays each case through the page against a stand-in that keeps results by the backend's rules; `SensitiveSignal.test.tsx` covers signal coming and going; `keptOnPhone.test.tsx`, `keptUntilAnswered.test.tsx`, `keptClock.test.tsx` and `keptSaid.test.tsx` cover the 14 days, a wrong clock, a paused group and what the version before this one kept; `sensitiveQueue.test.ts`, `OfflineOutreach.test.tsx`, `HealthChecksAdded.test.tsx` and `OutreachNoSignal.test.tsx` cover the rest. In `outreachShellWorker.test.ts` the page now takes its answer as a browser does, so it can be read once only. Fictional data only.
+
+## 2026-12-27: records patients add themselves, brought up to date with main
+
+Branch `feature/patient-entries-website` (PR #363; the entry above headed "2026-11-04: records patients add themselves").
+Merged main at f4e76402. Nothing is switched on: the website still goes by what the backend answers.
+
+- **Main's own version kept** where both had one: the separate signal for photos and files (`patientEntryFiles: true` in
+  the records answer, `usePatientEntryFilesServed`), so this branch's `photos` prop is gone; the kind "Scan or X-ray"
+  (`imaging`); the "any healthcare facility" wording; the empty states; dates through `@hid/ui/display`.
+- **Still added by this branch**: the chats' source kind `patient_entry`, the limits and refusals as the backend counts
+  and sends them, Show older, the staff chart's read-only list, the registry entries and the mock gateway's samples.
+- **Backend.** hid-system PR #380 (was #163) and PR #381 (photos and files) are not merged; their migrations are now 0181
+  and 0183 (were 0116 and 0117), and both take the kind `imaging`. The website has to be live before, or with, the ehr-api
+  that serves these records.
+- **Matched to those two** (28 December). The drawer says who can see a record: "Health workers who can open your records
+  can see it." Past the day's 10 files, the rest go tomorrow "in a new record". A Save the backend had already taken says so,
+  and the list is read again. A file the backend would refuse again the same way has no Try again (told by the code). In a
+  name, characters that don't show aren't counted, and a line separator is sent as a space. The limit of 30 records is of the
+  last 24 hours, so its words name no day.
+- **Files on those records** are a source of their own in both chats (`patient_entry_document`, "File you added"; hid-system PR #381):
+  a website without the kind can't read an answer, or a saved conversation, that cites one. So this goes live before that backend too.
+  The staff chart lists them under each record, "Files the patient added": Open where the safety check passed, else why not
+  (`PatientAddedRecords.tsx`, `ehr.patientEntryFile`). Open asks for a link at the click and never keeps it.
+
+## 2026-12-28: "Discussed with the patient" and the one-person laboratory check, matched to the backend
+
+Branch `feature/discussed-with-patient` (PR #366), for hid-system 0180 (PR #404), and the laboratory check of 0179. Neither is
+live, and the screens show nothing of them until they are served. Tests came first.
+
+- **The clinical owner's words.** Both confirms start "Mark this only after you have told the patient the result and what it
+  means." Under a mark on a consultation that isn't finished, and before one, the words no longer promise that the chat will use
+  the result: the consultation may have been cancelled, imported or the wrong patient's, and the answer doesn't say which. A mark
+  Health ID withdrew says when to mark it again.
+- **A list of marks that can't be read is said**, beside the results, which stay shown. Not served, or not this member's to
+  read, still shows nothing.
+- **A test another facility ordered.** The laboratory that did it can't see that facility's consultation, so hid-system#466 will
+  answer `null` for `finishedVisit`, and for `visibleToPatient` while a mark is active. The result is listed and can be marked;
+  the words promise nothing, and after the mark say that the chat's use can't be checked there (words approved, 29 Dec).
+- **A corrected result whose earlier version was held back** is listed too (`gate.earlierVersion`, hid-system#466), also where the new
+  version is ordinary. It has the button, and above it, until this version is marked, that an earlier one was held back and the
+  correction is to be discussed first (words approved, 29 Dec).
+- **Once a mark is withdrawn, the results are read again** and the panel says which mark it was ("Result 1, version 1: the mark was
+  withdrawn."). The answer is about that version only, and a colleague may have marked a newer one, which the patient then sees.
+- **One-person laboratory.** When Lab answers that a second person must check after all, the record is read again and the
+  self-check goes away, with focus on the step's heading. Verifying a colleague's result there no longer says the person who
+  entered it can't. The refusal of a check by the person who entered a result goes by the backend's code,
+  `LAB_RESULT_VERIFIER_NOT_INDEPENDENT`.
+- **Activity** has words for the three `lab.result.discussion.*` actions (401 rows; the label table of PR #75 needs them too).
+- **Waiting, in BACKEND-NEEDS.md:** the mark on a result another laboratory sent back, and rows from a joined record.
 
 ## 2026-12-28: Registration: a second approver may create a Health ID after a possible match
 

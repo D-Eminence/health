@@ -4,6 +4,7 @@ import { usesNovuBackend } from '../../backendContract'
 import { ImportedPatientHistory } from './ImportedPatientHistory'
 import { PatientReportedHealth } from './PatientReportedHealth'
 import { StaffImportedHistory } from './StaffImportedHistory'
+import { PatientAddedRecords } from './PatientAddedRecords'
 import { importedRecordsEnabled, staffPatientChatEnabled } from '../stagingOnlyFeatures'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
@@ -1827,6 +1828,10 @@ export function Clinical() {
     {permissions.includes('ehr.note.read') && activePatient.purpose === 'direct-care' && <PatientReportedHealth
       key={JSON.stringify([state.status === 'ready' ? state.session.actor.id : '', facility.id, patientId, activePatient.purpose, permissions])}
       facilityId={facility.id} patientId={patientId!} />}
+    {/* hid-system 0181: the records the patient added themselves, read-only; 404 (main, or switched off) shows nothing. */}
+    {permissions.includes('ehr.note.read') && activePatient.purpose === 'direct-care' && <PatientAddedRecords
+      key={JSON.stringify([state.status === 'ready' ? state.session.actor.id : '', facility.id, patientId, activePatient.purpose, permissions])}
+      facilityId={facility.id} patientId={patientId!} verify={verify} canOpenFiles={permissions.includes('ehr.document.read')} />}
     {permissions.includes('ehr.note.read') && importedRecordsEnabled() && <ImportedPatientHistory
       key={JSON.stringify([state.status === 'ready' ? state.session.actor.id : '', facility.id, patientId, activePatient.purpose, permissions])}
       facilityId={facility.id} patientId={patientId!} purpose="direct-care" verify={verify}

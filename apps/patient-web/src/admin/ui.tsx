@@ -109,6 +109,15 @@ export function Status({ value, text }: { value: string; text?: string }) {
 }
 
 /**
+ * "Test" beside a row of the sealed QA tenant (QA item 16, hid-system #433): every support list that marks the demo
+ * tenant's rows with `demo` also answers `qa`, true for a QA facility, login, case, event, order or application. Read
+ * from the served field only; a row without it (an Identity before #433) or with `qa: false` shows nothing.
+ */
+export function TestBadge({ qa, className }: { qa?: boolean; className?: string }) {
+  return qa === true ? <Badge size="sm" tone="info" className={className ?? 'ml-1.5 align-middle'}>Test</Badge> : null
+}
+
+/**
  * A table on a computer; on phones each row reads as a card, every value under its column's name (owner, 2026-10-31:
  * no sideways scrolling). Rows are written by each page, so the column names are put on their cells here.
  */
