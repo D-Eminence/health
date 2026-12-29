@@ -63,6 +63,8 @@ export function Receipt({ bill, receipt, facilityName, hmos = [], footer, onDone
   const over = shown.status === 'void'
   const word = refunded ? 'Refunded' : onlyWaiting(shown) ? WAITING_FOR_CHECK : BILL_STATUS_LABEL[shown.status]
   const settled = shown.status === 'paid' && waiting === 0
+  // Who took the money this receipt is for: `issuedBy` is only who is looking at it or printing it.
+  const takenBy = receipt?.payment?.receivedBy ?? (receipt ? payments.find(payment => payment.receiptNumber === receipt.receiptNumber)?.receivedBy : null)
   const paperNumber = receipt?.paperReceiptNumber ?? receipt?.payment?.paperReceiptNumber ?? null
   return (
     <div className={cx('flex flex-col gap-4', className)}>
@@ -114,7 +116,7 @@ export function Receipt({ bill, receipt, facilityName, hmos = [], footer, onDone
             {word}
           </Badge>
           {over && moneyGivenBack(shown) ? <p className="m-0 text-[13px] text-ink-2">The money was given back.</p> : null}
-          {receipt?.issuedBy ? <p className="m-0 text-caption text-ink-3">{unconfirmed ? 'Recorded' : 'Received'} by {receipt.issuedBy}</p> : null}
+          {takenBy ? <p className="m-0 text-caption text-ink-3">{unconfirmed ? 'Recorded' : 'Received'} by {takenBy}</p> : null}
           {closing ? <p className="m-0 text-caption text-ink-3">{closing}</p> : null}
           <p className="m-0 text-[11px] text-ink-3">Recorded on Health ID</p>
         </div>

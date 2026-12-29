@@ -83,6 +83,21 @@ describe('End of day while the counter still sells', () => {
     expect(screen.getByText('₦200.00 short')).toBeTruthy()
   })
 
+  it('keeps the day just opened when a reading asked for before it answers late', async () => {
+    now = null
+    let answer!: (value: unknown) => void
+    renderDept(<EndOfDay />)
+    await screen.findByRole('button', { name: 'Open day' })
+    commerceApi.currentShift = (() => new Promise(resolve => { answer = resolve })) as never
+    await comeBack()
+    commerceApi.openShift = async () => ok(day(100000))
+    fireEvent.click(screen.getByRole('button', { name: 'Open day' }))
+    expect(await screen.findByLabelText('Cash counted')).toBeTruthy()
+    await act(async () => { answer(ok(null)) })
+    expect(screen.getByLabelText('Cash counted')).toBeTruthy()
+    expect(screen.queryByText('This day was closed')).toBeNull()
+  })
+
   it('reads it before confirming: a day that changed is not confirmed on the old amount', async () => {
     const close = vi.fn()
     commerceApi.closeShift = close

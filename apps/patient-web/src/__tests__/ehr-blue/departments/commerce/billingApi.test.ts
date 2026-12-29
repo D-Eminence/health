@@ -116,7 +116,7 @@ describe('a billing request', () => {
       'Your role here does not include this. Ask a billing officer or administrator.',
       'Someone else changed this. Reload it and try again.', 'Not enough in stock.',
       // The server does not always name the field: no "highlighted fields".
-      'Something typed here wasn’t accepted. Check the amounts, names and dates, then try again.'])
+      'This wasn’t accepted, and nothing was changed. Check anything you typed here, then try again.'])
     expect(words.join(' ')).not.toMatch(/permission/i)
   })
 
@@ -220,7 +220,7 @@ describe('a waiver or HMO cover for one bill line (item 8)', () => {
       // The server says OVERPAYMENT for the bill's due as well as for the line, so the words name both.
       error: 'That is more than is left on this line or due on the bill. The bill has been read again: check what is left.' })
     // Another field, and a payment without a line: the general words.
-    expect(await commerce.recordPayment(FACILITY, BILL, hmo)).toMatchObject({ ok: false, error: 'Something typed here wasn’t accepted. Check the amounts, names and dates, then try again.', field: 'hmoId' })
+    expect(await commerce.recordPayment(FACILITY, BILL, hmo)).toMatchObject({ ok: false, error: 'This wasn’t accepted, and nothing was changed. Check anything you typed here, then try again.', field: 'hmoId' })
     expect(await commerce.recordPayment(FACILITY, BILL, { method: 'cash', amountKobo: 100 })).toMatchObject({ ok: false, error: 'This was not found at this facility.' })
     expect(await commerce.recordPayment(FACILITY, BILL, { method: 'cash', amountKobo: 100 })).toMatchObject({ ok: false,
       error: 'That is more than is due. Enter the amount due or less.' })

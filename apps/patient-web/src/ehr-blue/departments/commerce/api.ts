@@ -208,6 +208,7 @@ export interface ReceiptData {
   cancelled?: boolean
   paperReceiptNumber?: string | null
   issuedAt: string
+  /** Who asked for this receipt, not who took the money (the payment's `receivedBy`). */
   issuedBy: string
   footer?: string | null
 }
@@ -421,7 +422,7 @@ const BUSY = 'Health ID couldn’t do this just now. Wait a minute, then try aga
 /** The words staff see for each refusal (BILL-1's error table). None says "permission". */
 export const BILLING_WORDS: Readonly<Record<string, string>> = {
   // These words promise no highlight: the server does not always name the field, and then no box can be marked.
-  VALIDATION_FAILED: 'Something typed here wasn’t accepted. Check the amounts, names and dates, then try again.',
+  VALIDATION_FAILED: 'This wasn’t accepted, and nothing was changed. Check anything you typed here, then try again.',
   BILLING_SEARCH_TEXT_NOT_ALLOWED: 'Search by bill number, receipt number or name. Do not type a Health ID or NIN here.',
   BILLING_NOT_ALLOWED: 'Your role here does not include this. Ask a billing officer or administrator.',
   SECOND_PERSON_REQUIRED: 'Another member of staff must do this, not the person who recorded the payment.',

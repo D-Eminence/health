@@ -25,38 +25,52 @@ export interface LabRecordState {
 
 const EMPTY: LabRecordState = { accession: null, executions: [], loading: true, error: '', hidden: null, executionsRead: false, reads: 0 }
 
-/** Reads the record; `reload` reads it again; `recheck` reads again after a refusal that leaves access in doubt. */
+type RecordRead = Omit<LabRecordState, 'reads'>
+async function readRecord(facilityId: string, accessionId: string, canReadExecutions: boolean): Promise<RecordRead> {
+  try {
+    const accession = await staffApi.labAccession(facilityId, accessionId)
+    const received = canReadExecutions ? accession.specimens.filter(specimen => specimen.status === 'received') : []
+    let executions: LabExecution[] = []
+    let hidden: LabResultsHiddenReason | null = null
+    try {
+      const lists = await Promise.all(received.map(specimen => staffApi.labExecutions(facilityId, specimen.id)))
+      executions = lists.flatMap(list => list.items)
+    } catch (caught) { hidden = labResultsReadDoubt(caught) ?? 'unverified' }
+    return { accession, executions: hidden ? [] : executions, loading: false, error: '', hidden, executionsRead: received.length > 0 && !hidden }
+  } catch (caught) {
+    return { ...EMPTY, loading: false, error: errorText(caught, 'This request could not be loaded. Refresh to try again.'),
+      hidden: labResultsReadDoubt(caught) === 'denied' ? 'denied' : null }
+  }
+}
+
+/**
+ * Reads the record; `reload` reads it again; `recheck` reads again after a refusal that leaves access in doubt; `readNow`
+ * reads it again, puts what it read on the page and answers it (null when a later read, or leaving the page, dropped it).
+ */
 export function useLabRecord(facilityId: string, accessionId: string | null | undefined, canReadAccession: boolean, canReadExecutions: boolean) {
   const key = `${facilityId}:${accessionId ?? ''}`
   const [state, setState] = useState<{ key: string; value: LabRecordState }>({ key: '', value: EMPTY })
   const [round, setRound] = useState(0)
   const request = useRef(0)
+  const put = useCallback((next: RecordRead) =>
+    setState(previous => ({ key, value: { ...next, reads: (previous.key === key ? previous.value.reads : 0) + 1 } })), [key])
   useEffect(() => {
     if (!accessionId || !canReadAccession) return
     const mine = ++request.current
     setState(previous => ({ key, value: { ...(previous.key === key ? previous.value : EMPTY), loading: true } }))
-    void (async () => {
-      let next: Omit<LabRecordState, 'reads'>
-      try {
-        const accession = await staffApi.labAccession(facilityId, accessionId)
-        const received = canReadExecutions ? accession.specimens.filter(specimen => specimen.status === 'received') : []
-        let executions: LabExecution[] = []
-        let hidden: LabResultsHiddenReason | null = null
-        try {
-          const lists = await Promise.all(received.map(specimen => staffApi.labExecutions(facilityId, specimen.id)))
-          executions = lists.flatMap(list => list.items)
-        } catch (caught) { hidden = labResultsReadDoubt(caught) ?? 'unverified' }
-        next = { accession, executions: hidden ? [] : executions, loading: false, error: '', hidden, executionsRead: received.length > 0 && !hidden }
-      } catch (caught) {
-        next = { ...EMPTY, loading: false, error: errorText(caught, 'This request could not be loaded. Refresh to try again.'),
-          hidden: labResultsReadDoubt(caught) === 'denied' ? 'denied' : null }
-      }
-      if (request.current === mine) setState(previous => ({ key, value: { ...next, reads: (previous.key === key ? previous.value.reads : 0) + 1 } }))
-    })()
+    void readRecord(facilityId, accessionId, canReadExecutions).then(next => { if (request.current === mine) put(next) })
     return () => { request.current += 1 }
-  }, [key, facilityId, accessionId, canReadAccession, canReadExecutions, round])
+  }, [key, facilityId, accessionId, canReadAccession, canReadExecutions, round, put])
   const reload = useCallback(() => setRound(value => value + 1), [])
+  const readNow = useCallback(async (): Promise<RecordRead | null> => {
+    if (!accessionId || !canReadAccession) return null
+    const mine = ++request.current
+    const next = await readRecord(facilityId, accessionId, canReadExecutions)
+    if (request.current !== mine) return null
+    put(next)
+    return next
+  }, [facilityId, accessionId, canReadAccession, canReadExecutions, put])
   const recheck = useCallback((caught: unknown) => { if (labResultsReadDoubt(caught)) setRound(value => value + 1) }, [])
   const value = !accessionId || !canReadAccession ? { ...EMPTY, loading: false } : state.key === key ? state.value : EMPTY
-  return { ...value, reload, recheck }
+  return { ...value, reload, readNow, recheck }
 }

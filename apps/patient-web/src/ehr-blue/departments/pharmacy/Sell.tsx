@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { Link } from 'react-router-dom'
 import { Check, CircleCheck, FileText, PackageCheck, Pencil, Plus, Printer, Search, ShoppingBag, Trash2, UserRound, Wallet, X } from 'lucide-react'
 import { Modal } from '../../../kasuwa/interactive'
-import { FormActions, PageState } from '../../../kasuwa/parts'
+import { ConfirmSheet, FormActions, PageState } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, PageHeader } from '../../../kasuwa/ui'
 import { useFocusById } from '../../../staff/focus'
 import { billName, commerce, isLostAnswer, type Bill, type CatalogueItem, type ListPage, type PaymentSettings, type ReceiptData, type StockLine as StockRow, type WalkInOrder } from '../commerce/api'
@@ -15,6 +15,7 @@ import { NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { useOrderPhotoUpload } from '../commerce/orderPhoto'
 import { Receipt } from '../commerce/Receipt'
 import { BillSummary, TakePayment } from '../commerce/TakePayment'
+import { useNotKnownYet } from '../commerce/unanswered'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
 import { ItemCover, PaymentStep, usePaymentSettings } from './pointOfCare'
@@ -217,14 +218,16 @@ function Counter({ facilityId, permissions }: { readonly facilityId: string; rea
     focus(SEARCH_ID)
   }
 
+  // A check, or a Health ID being made, can take a while: by the time it answers, the next customer's sale may be the one on
+  // screen, which it never replaces.
+  const sameSale = (bill: Bill) => setSale(current => current?.id === bill.id ? bill : current)
   if (sale && stage === 'pay') return <PayStage facilityId={facilityId} sale={sale} settings={settings} permissions={permissions}
-    paying={paying} onPayingChange={setPaying} onSale={setSale} onStartAgain={startAgain}
+    paying={paying} onPayingChange={setPaying} onSale={sameSale} onStartAgain={startAgain}
     onCleared={() => { setStage('handover'); focus('sell-handover-title') }} />
   if (sale && stage === 'handover') return <HandOverStage facilityId={facilityId} sale={sale} lines={lines} permissions={permissions}
     onSale={bill => { setSale(bill); if (!billCleared(bill)) { setStage('pay'); focus('sell-pay-title') } }} onHandedOver={bill => { setSale(bill); setStage('done'); focus('sell-done-title') }} />
-  // A Health ID can take a while to make: by the time it is on its sale, the next customer's may be the one on screen.
   if (sale && stage === 'done') return <DoneStage facilityId={facilityId} sale={sale} settings={settings}
-    onSale={bill => setSale(current => current?.id === bill.id ? bill : current)} onNext={startAgain} />
+    onSale={sameSale} onNext={startAgain} />
 
   const primary = (where: 'side' | 'bar') => <Button variant="primary" size="lg" icon={Wallet} block={where === 'side'}
     aria-busy={sending || undefined} aria-disabled={sending || undefined} className={where === 'bar' ? 'min-w-[12rem] flex-1 whitespace-nowrap' : undefined}
@@ -448,6 +451,10 @@ function PayStage({ facilityId, sale, settings, permissions, paying, onPayingCha
   readonly onCleared: () => void; readonly onStartAgain: () => void
 }) {
   const paid = useRef<Bill | null>(null)
+  const focus = useFocusById()
+  /** The last payment may have been saved: a new sale is asked about first, as it takes this one off the page. */
+  const notKnown = useNotKnownYet(facilityId, sale.id)
+  const [leaving, setLeaving] = useState(false)
   const waiting = sale.dueKobo <= 0 && waitingForCheckKobo(sale) > 0
   return <div data-layout="column" className="mx-auto flex w-full max-w-2xl flex-col gap-4">
     <PageHeader title={<span id="sell-pay-title" tabIndex={-1} className="outline-none">Pay</span>} description={`${billName(sale)} · Bill ${sale.number}`} />
@@ -456,12 +463,15 @@ function PayStage({ facilityId, sale, settings, permissions, paying, onPayingCha
       subject={null} verb="hand over" headingId="sell-payment" held={sale} onBill={onSale} onCleared={onCleared} counterSale />
       : <NotSwitchedOn />}
     <FormActions sticky={false} align="start">
-      {waiting ? <Button icon={Plus} onClick={onStartAgain}>New sale</Button> : <Button variant="ghost" onClick={onStartAgain}>Start again</Button>}
+      {waiting ? <Button icon={Plus} onClick={onStartAgain}>New sale</Button> : <Button variant="ghost" onClick={() => notKnown ? setLeaving(true) : onStartAgain()}>Start again</Button>}
     </FormActions>
     {waiting ? <p className="m-0 text-[14px] text-ink-2">You can serve the next customer now. This sale stays in Sales &amp; receipts: hand the items over from there once the transfer is confirmed.</p> : null}
     {/* Opened at once when the counter takes payment: the quickest way through. */}
     <TakePayment open={paying} bill={sale} onPaid={bill => { paid.current = bill; onSale(bill) }}
-      onClose={() => { onPayingChange(false); const bill = paid.current; paid.current = null; if (bill && billCleared(bill)) onCleared() }} />
+      onClose={() => { onPayingChange(false); const bill = paid.current; paid.current = null; focus('sell-pay-title', true); if (bill && billCleared(bill)) onCleared() }} />
+    <ConfirmSheet open={leaving} onClose={() => setLeaving(false)} title="Start again?" confirmLabel="Start again" onConfirm={onStartAgain}
+      effect={<>The last payment on Bill {sale.number} may have been saved. Choose Cancel and check it first, so the money isn’t taken twice.</>}
+      undo="This sale stays in Sales & receipts." />
   </div>
 }
 

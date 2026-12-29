@@ -18,8 +18,9 @@ import { naira } from '../commerce/money'
 import { BILLING_OFF, NOT_SWITCHED_ON, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { Receipt } from '../commerce/Receipt'
 import { TakePayment } from '../commerce/TakePayment'
-import { useNotKnownYet } from '../commerce/unanswered'
+import { readBill, useNotKnownYet } from '../commerce/unanswered'
 import { useCommerceRead } from '../commerce/useCommerceRead'
+import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
 import { useAskBeforeNext } from './newHealthId'
 import { GiveHealthId, SALE_CHANGED, SALE_MOVED } from './saleAfter'
@@ -161,7 +162,7 @@ function SaleCard({ bill, today }: { readonly bill: Bill; readonly today: boolea
 function SaleRecord({ billId }: { readonly billId: string }) {
   const { facilityId, facility, permissions } = useDeptAccess()
   const back = { to: LIST, label: 'Back to sales' }
-  const read = useCommerceRead<Bill>(facilityId ? `bill:${facilityId}:${billId}` : null, signal => commerce.bill(facilityId!, billId, signal))
+  const read = useCommerceRead<Bill>(facilityId ? `bill:${facilityId}:${billId}` : null, signal => readBill(facilityId!, billId, signal))
   const bill = read.data
   const receipt = useCommerceRead<ReceiptData>(facilityId && bill?.receiptNumber ? `receipt:${facilityId}:${billId}:${bill.version}` : null,
     signal => commerce.receipt(facilityId!, billId, signal))
@@ -172,6 +173,7 @@ function SaleRecord({ billId }: { readonly billId: string }) {
   const [refunding, setRefunding] = useState<string | null>(null)
   const [handing, setHanding] = useState<{ busy: boolean; error: string; key: string }>({ busy: false, error: '', key: '' })
   const toast = useToast()
+  const focus = useFocusById()
   const { sheet, onUnfinished } = useAskBeforeNext()
 
   if (!facilityId || !permissions.includes('billing.bill.read')) return <div className="flex flex-col gap-6">
@@ -207,11 +209,12 @@ function SaleRecord({ billId }: { readonly billId: string }) {
     }
     setHanding({ busy: false, error: result.notAvailable ? NOT_SWITCHED_ON : result.error, key })
   }
-  /** Reads the sale again, done once it is on the page. */
-  async function readAgain() {
-    const now = await commerce.bill(facilityId!, billId).catch(() => null)
-    if (now?.ok) read.replace(now.data)
-    else read.reload()
+  /** Reads the sale again, done once it is on the page; null when it can't be read. */
+  async function readAgain(): Promise<Bill | null> {
+    const now = await readBill(facilityId!, billId).catch(() => null)
+    if (now?.ok) { read.replace(now.data); return now.data }
+    read.reload()
+    return null
   }
   // Only money taken is given back: a waiver took none (it is cancelled on the bill in Payments, never refunded).
   const refundable = bill.payments.filter(payment => !payment.voided && voidTakesTill(payment))
@@ -243,9 +246,9 @@ function SaleRecord({ billId }: { readonly billId: string }) {
       <Button variant={canPay ? 'secondary' : 'primary'} size={canPay ? 'md' : 'lg'} icon={Printer} onClick={event => printReceipt(event.currentTarget)}>Print receipt</Button>
       {canPay ? <Button variant="primary" size="lg" icon={Wallet} onClick={() => setPaying(true)}>Take payment <span className="tabular">{naira(bill.dueKobo)}</span></Button> : null}
     </FormActions>
-    <TakePayment open={paying} bill={bill} onPaid={read.replace} onClose={() => setPaying(false)} />
+    <TakePayment open={paying} bill={bill} onPaid={read.replace} onClose={() => { setPaying(false); focus('sale-title', true) }} />
     {refunding && refundable.some(payment => payment.id === refunding) ? <RefundSheet picked={refunding} onPick={setRefunding} facilityId={facilityId} bill={bill} payments={refundable} tills={dayTills(settings.data)} onClose={() => setRefunding(null)} onStale={readAgain}
-      onRefunded={next => { read.replace(next); setRefunding(null) }} /> : null}
+      onRefunded={next => { read.replace(next); setRefunding(null); focus('sale-title', true) }} /> : null}
     {sheet}
   </div>
 }
@@ -265,7 +268,7 @@ function RefundSheet({ picked, onPick, facilityId, bill, payments, tills, onClos
   readonly facilityId: string; readonly bill: Bill; readonly payments: readonly Payment[]; readonly tills: readonly Till[]
   readonly onClose: () => void
   /** The sale is not as it was read, or the answer was lost: read it again. */
-  readonly onStale: () => Promise<void>
+  readonly onStale: () => Promise<Bill | null>
   readonly onRefunded: (bill: Bill) => void
 }) {
   const [reason, setReason] = useState('')
@@ -275,6 +278,8 @@ function RefundSheet({ picked, onPick, facilityId, bill, payments, tills, onClos
   const [busy, setBusy] = useState(false)
   const keyFor = useAttemptKey()
   const [problem, setProblem] = useState('')
+  /** The answer was lost and the sale can't be read: nobody knows if the refund was saved. */
+  const [notKnown, setNotKnown] = useState(false)
   const toast = useToast()
   const payment = payments.find(entry => entry.id === picked)!
   const tillShown = voidTakesTill(payment) && tills.length > 0
@@ -288,8 +293,16 @@ function RefundSheet({ picked, onPick, facilityId, bill, payments, tills, onClos
     const why = `Refund: ${reason.trim()}`
     const result = await commerce.voidPayment(facilityId, bill.id, payment.id, why, bill.version, keyFor(JSON.stringify([payment.id, why, bill.version, till?.id ?? null])), till?.id)
     // Read again before the next press, which goes on the version read.
-    if (!result.ok && !result.notAvailable && (isLostAnswer(result) || STALE.has(result.code ?? ''))) await onStale()
+    const lost = isLostAnswer(result)
+    const now = !result.ok && !result.notAvailable && (lost || STALE.has(result.code ?? '')) ? await onStale() : null
     setBusy(false)
+    const undone = now?.payments.find(entry => entry.id === payment.id && entry.voided)
+    if (undone) {
+      toast.success({ title: lost && undone.voidReason === why ? 'The refund was saved' : isRefund(undone) ? 'Already refunded' : 'Already cancelled', message: `${naira(payment.amountKobo)} · Bill ${bill.number}` })
+      onRefunded(now!)
+      return
+    }
+    setNotKnown(lost && !now)
     if (result.ok) { toast.success({ title: 'Refund recorded', message: `${naira(payment.amountKobo)} · Bill ${bill.number}` }); onRefunded(result.data); return }
     if (result.notAvailable) { setProblem(NOT_SWITCHED_ON); return }
     if (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED') { setProblem(REFUND_CHANGED); return }
@@ -323,6 +336,7 @@ function RefundSheet({ picked, onPick, facilityId, bill, payments, tills, onClos
         {tills.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
       </Select>
     </Field> : null}
-    {problem ? <Alert intent="error" size="sm" title="Not refunded">{problem}</Alert> : null}
+    {!problem ? null : notKnown ? <Alert intent="warning" size="sm" title="We don’t know yet if the refund was saved">
+      {problem} Press Refund again: it won’t be done twice.</Alert> : <Alert intent="error" size="sm" title="Not refunded">{problem}</Alert>}
   </ConfirmSheet>
 }

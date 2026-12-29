@@ -186,7 +186,8 @@ describe('the Pay page and what was already recorded', () => {
 describe('a payment saved while its answer was lost, and the drawer closed', () => {
   const lost = () => refused('NETWORK_ERROR', 'Couldn’t reach Health ID. Check the connection and try again.', 0)
   const paid = () => sale({ status: 'paid', paidKobo: 20000, dueKobo: 0, version: 2, receiptNumber: 'R-2026-000601',
-    payments: [payment({ method: 'cash', reference: null, status: 'recorded' })] })
+    // Recorded by the person signed in here (harness.tsx).
+    payments: [payment({ method: 'cash', reference: null, status: 'recorded', receivedBy: 'Demo Scientist' })] })
   let online = true
   let bill = sale()
   beforeEach(() => {

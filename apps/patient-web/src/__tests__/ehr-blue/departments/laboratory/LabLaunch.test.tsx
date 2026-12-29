@@ -445,6 +445,46 @@ describe('lab launch: results (warn before saving, reasons Lab keeps, correct be
       printing.mockRestore()
     })
 
+    describe('printed from a page left open', () => {
+      const print = async () => {
+        const printing = vi.spyOn(window, 'print').mockImplementation(() => {})
+        await openResult(publishedResult())
+        const button = await screen.findByRole('button', { name: 'Print' })
+        return { printing, press: () => fireEvent.click(button) }
+      }
+
+      it('reads the result again, and prints nothing while a correction is waiting: the page then says so', async () => {
+        const { printing, press } = await print()
+        api.labExecutions.mockResolvedValue({ items: [execution({ result: correctionOfReleased() })] })
+        press()
+        expect(await screen.findByText('A correction is waiting to be checked')).toBeTruthy()
+        expect(screen.getByText(/have changed since you opened them, so they were not printed/)).toBeTruthy()
+        expect(screen.queryByRole('button', { name: 'Print' })).toBeNull()
+        expect(printing).not.toHaveBeenCalled()
+      })
+
+      it('shows a corrected value first, and prints it at the next press', async () => {
+        const { printing, press } = await print()
+        const released = { verificationStatus: 'verified' as const, releaseStatus: 'released' as const, releasedAt: '2026-10-09T14:00:00.000Z' }
+        api.labExecutions.mockResolvedValue({ items: [execution({ result: draftResult({ status: 'released', verificationStatus: 'verified', currentVersion: 2,
+          currentReleasedVersion: 2, revisions: [revision({ version: 2, numericValue: 11.7, ...released })] }) })] })
+        press()
+        expect(await screen.findByText('11.7')).toBeTruthy()
+        expect(printing).not.toHaveBeenCalled()
+        fireEvent.click(screen.getByRole('button', { name: 'Print' }))
+        await waitFor(() => expect(printing).toHaveBeenCalledTimes(1))
+        expect(document.querySelector('[data-lab-print="slip"]')!.textContent).toContain('11.7 g/dL')
+      })
+
+      it('prints nothing when the result can’t be read again, and says so', async () => {
+        const { printing, press } = await print()
+        api.labExecutions.mockRejectedValue(problem(503, 'SERVICE_UNAVAILABLE', 'Unavailable'))
+        press()
+        expect(await screen.findByText(/could not be read again.*Nothing was printed/)).toBeTruthy()
+        expect(printing).not.toHaveBeenCalled()
+      })
+    })
+
     it('warns and offers no Print while a correction of the released result waits to be checked', async () => {
       await openResult(correctionOfReleased())
       expect(await screen.findByText('A correction is waiting to be checked')).toBeTruthy()

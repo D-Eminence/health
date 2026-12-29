@@ -13,10 +13,12 @@ import {
 import { BillActions } from './BillActions'
 import { BillBadge } from './BillBadge'
 import { billCleared, DONT_ASK_AGAIN, onlyWaiting, refundedSale, waitingForCheckKobo, WAITING_FOR_CHECK } from './billState'
+import { NotKnownNote } from './ConfirmNote'
 import { naira } from './money'
 import { BILLING_OFF, NotSwitchedOn } from './NotSwitchedOn'
 import { Receipt } from './Receipt'
 import { TakePayment } from './TakePayment'
+import { readBill, useNotKnownYet } from './unanswered'
 import { useCommerceRead } from './useCommerceRead'
 
 type View = 'to_pay' | 'checking' | 'follows' | 'paid'
@@ -134,7 +136,7 @@ function Bills({ facilityId, focusSearch = false }: { readonly facilityId: strin
   // A link to one bill (?bill=, from a sale's page) opens it, whichever tab it would be on, once.
   const [params, setParams] = useSearchParams()
   const linked = params.get('bill')
-  const linkedBill = useCommerceRead<Bill>(linked ? `bill-link:${facilityId}:${linked}` : null, signal => commerce.bill(facilityId, linked!, signal))
+  const linkedBill = useCommerceRead<Bill>(linked ? `bill-link:${facilityId}:${linked}` : null, signal => readBill(facilityId, linked!, signal))
   useEffect(() => {
     if (!linked || !linkedBill.data || linkedBill.data.id !== linked) return
     remember(linkedBill.data); setViewingId(linked)
@@ -178,7 +180,7 @@ function Bills({ facilityId, focusSearch = false }: { readonly facilityId: strin
       } : null}>
       <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
         {shown.map(bill => (
-          <BillCard key={bill.id} bill={bill}
+          <BillCard key={bill.id} facilityId={facilityId} bill={bill}
             onPay={canTake && canBePaid(bill) && view !== 'checking' ? () => setPaying(bill) : null}
             onView={() => setViewingId(bill.id)} />
         ))}
@@ -208,7 +210,7 @@ function BillDrawer({ facilityId, bill, facilityName, settings, onChanged, onClo
     signal => commerce.receipt(facilityId, bill!.id, signal, printing!.id))
   const billId = bill?.id
   useEffect(() => { setPrinting(null) }, [billId])
-  const fresh = useCommerceRead<Bill>(billId ? `bill-open:${facilityId}:${billId}` : null, signal => commerce.bill(facilityId, billId!, signal))
+  const fresh = useCommerceRead<Bill>(billId ? `bill-open:${facilityId}:${billId}` : null, signal => readBill(facilityId, billId!, signal))
   const changed = useRef(onChanged)
   useEffect(() => { changed.current = onChanged })
   // Only a newer copy than the one shown is put in place: a bill reopened shows its last read for a moment, which may be
@@ -235,14 +237,15 @@ function BillDrawer({ facilityId, bill, facilityName, settings, onChanged, onClo
   </Drawer>
 }
 
-function BillCard({ bill, onPay, onView }: {
-  readonly bill: Bill; readonly onPay: (() => void) | null; readonly onView: () => void
+function BillCard({ facilityId, bill, onPay, onView }: {
+  readonly facilityId: string; readonly bill: Bill; readonly onPay: (() => void) | null; readonly onView: () => void
 }) {
   const lines = bill.lines.filter(line => !line.cancelled)
   const what = lines.map(line => line.quantity > 1 ? `${line.name} × ${line.quantity}` : line.name).join(', ')
   const waiting = waitingForCheckKobo(bill)
   const refunded = refundedSale(bill)
   const ending = healthIdEnding(bill.patient)
+  const notKnown = useNotKnownYet(facilityId, bill.id)
   return (
     <Card as="li" className="flex min-w-0 flex-col">
       <div className="flex flex-1 flex-col gap-3 p-4">
@@ -265,6 +268,7 @@ function BillCard({ bill, onPay, onView }: {
         {waiting > 0 && amountWord(bill) !== WAITING_FOR_CHECK ? <p className="m-0 text-[13px] text-ink-2"><Hourglass className="mr-1 inline size-4 align-[-3px] text-ink-3" aria-hidden />
           Transfer not confirmed <span className="font-medium text-ink tabular">{naira(waiting)}</span></p> : null}
         {refunded ? <p className="m-0 text-[13px] text-ink-2">{DONT_ASK_AGAIN} Open the bill to cancel it.</p> : null}
+        {onPay && notKnown ? <NotKnownNote /> : null}
         <div className="mt-auto flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="m-0 text-caption text-ink-3">{amountWord(bill)}</p>

@@ -124,6 +124,8 @@ function DayPanel({ of, onChanged }: { readonly of: DayOf; readonly onChanged?: 
       ({ ok: false, error: 'Couldn’t reach Health ID. Check the connection and try again.' }))
     return { result, latest: () => round.current === mine }
   }
+  /** The day was opened or closed here: a reading asked for before that says nothing any more. */
+  const settled = () => { round.current += 1 }
   /** Puts the day as read again in place, and says what changed. True when it is still the same day on the same amount. */
   const show = (now: Shift | null): boolean => {
     const same = shown !== null && now !== null && now.id === shown.id
@@ -144,12 +146,12 @@ function DayPanel({ of, onChanged }: { readonly of: DayOf; readonly onChanged?: 
         : shift.data ? <>
           {gone ? <GoneNote /> : null}
           <OpenDay key={shift.data.id} of={of} shift={shift.data} again={again} movedFrom={movedFrom} onSeen={() => setMovedFrom(null)}
-            onClosed={done => { setClosed(done); setGone(false); setMovedFrom(null); shift.replace(null); onChanged?.() }} />
+            onClosed={done => { settled(); setClosed(done); setGone(false); setMovedFrom(null); shift.replace(null); onChanged?.() }} />
         </>
           : <>
             {gone ? <GoneNote /> : null}
             {closed ? <ClosedSummary shift={closed} /> : null}
-            <OpenTheDay of={of} again={again} onOpened={opened => { setClosed(null); setGone(false); shift.replace(opened); onChanged?.() }} />
+            <OpenTheDay of={of} again={again} onOpened={opened => { settled(); setClosed(null); setGone(false); shift.replace(opened); onChanged?.() }} />
           </>
 }
 

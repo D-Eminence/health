@@ -1,21 +1,25 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import { staffSessionGeneration } from '../../../staff/session'
-import type { PaymentInput } from './api'
+import { commerce, type Bill, type CommerceResult, type Payment, type PaymentInput } from './api'
 
 /**
  * The payments sent whose answer never came, by bill, kept while the page is open: closing the payment drawer must not
  * forget them, or the bill's money could be asked for a second time. In this module's memory only, for the staff session
- * that sent them; never stored.
+ * that sent them; never stored. A page reads its bill with `readBill`, which settles them on what it finds.
  */
 
 /** One payment as sent: what it was, its Idempotency-Key, what the bill held before it, and the change its cash called for. */
 export interface Attempt {
   readonly payment: PaymentInput; readonly key: string; readonly known: ReadonlySet<string>; readonly change: number | null
 }
-interface Held { readonly generation: number; readonly attempts: readonly Attempt[]; /** The bill has not been read since. */ readonly unread: boolean }
+interface Held { readonly generation: number; readonly attempts: readonly Attempt[]; /** The bill has not been read since. */ readonly unread: boolean
+  /** How many answers had been lost when this one was: only a reading asked for after that says whether it was saved. */
+  readonly loss: number
+}
 
 const held = new Map<string, Held>()
 const listeners = new Set<() => void>()
+let losses = 0
 const NONE: readonly Attempt[] = []
 const keyOf = (facilityId: string, billId: string) => `${facilityId}|${billId}`
 
@@ -35,16 +39,51 @@ export const unansweredOn = (facilityId: string, billId: string): readonly Attem
 /** Whether a payment on this bill was sent and not answered, and the bill has not been read since: nobody knows if it was saved. */
 export const notKnownYet = (facilityId: string, billId: string): boolean => current(facilityId, billId)?.unread ?? false
 
-export function holdUnanswered(facilityId: string, billId: string, attempt: Attempt) {
-  put(facilityId, billId, { generation: staffSessionGeneration(), attempts: [...unansweredOn(facilityId, billId), attempt], unread: true })
+/** Keeps one sent in the staff session `sentIn`; one whose session has ended since is nobody's to see. */
+export function holdUnanswered(facilityId: string, billId: string, attempt: Attempt, sentIn: number) {
+  if (sentIn !== staffSessionGeneration()) return
+  losses += 1
+  put(facilityId, billId, { generation: sentIn, attempts: [...unansweredOn(facilityId, billId), attempt], unread: true, loss: losses })
 }
-/** The bill was read and does not hold them: said as not saved, but still looked for, as one may land late. */
-export function billReadSince(facilityId: string, billId: string) {
-  const entry = current(facilityId, billId)
-  if (entry?.unread) put(facilityId, billId, { ...entry, unread: false })
+/**
+ * The bill was read and does not hold them: said as not saved, but still looked for, as one may land late. Not one sent
+ * on an earlier version of the bill: the server refuses it now, so an equal payment made later is not it.
+ */
+export function billReadSince(facilityId: string, bill: Bill) {
+  const entry = current(facilityId, bill.id)
+  if (!entry) return
+  const attempts = entry.attempts.filter(({ payment }) => payment.expectedVersion === undefined || payment.expectedVersion >= bill.version)
+  if (entry.unread || attempts.length < entry.attempts.length) put(facilityId, bill.id, attempts.length ? { ...entry, attempts, unread: false } : null)
 }
 export function forgetUnanswered(facilityId: string, billId: string) {
   if (current(facilityId, billId)) put(facilityId, billId, null)
+}
+
+/**
+ * Whether a bill holds this payment: one it did not hold before, the same way, for the same amount and with the same
+ * reference (an HMO cover: the same HMO and approval code). Its receipt when it is a payment. `undone` looks for one
+ * that was cancelled or refunded since instead.
+ */
+export function findPayment(bill: Bill, { payment, known }: Attempt, undone = false): { readonly made: Payment | null } | null {
+  const same = (reference: string | null | undefined) => (reference ?? '').trim().toLowerCase() === (payment.reference ?? '').trim().toLowerCase()
+  if (payment.method === 'hmo') {
+    return (bill.hmoCovers ?? []).some(cover => !known.has(cover.id) && (cover.status === 'cancelled') === undone && cover.hmoId === payment.hmoId
+      && cover.amountKobo === payment.amountKobo && same(cover.approvalCode)) ? { made: null } : null
+  }
+  const made = bill.payments.find(entry => !known.has(entry.id) && entry.voided === undone && entry.method === payment.method
+    && entry.amountKobo === payment.amountKobo && same(entry.reference))
+  return made ? { made } : null
+}
+
+/** Reads a bill for the page that shows it: what it holds is then known, so the page no longer says that it isn't. */
+export async function readBill(facilityId: string, billId: string, signal?: AbortSignal): Promise<CommerceResult<Bill>> {
+  const asked = losses
+  const result = await (signal ? commerce.bill(facilityId, billId, signal) : commerce.bill(facilityId, billId))
+  const entry = current(facilityId, billId)
+  if (!result.ok || !entry) return result
+  if (entry.attempts.some(sent => findPayment(result.data, sent) ?? findPayment(result.data, sent, true))) forgetUnanswered(facilityId, billId)
+  else if (entry.loss <= asked) billReadSince(facilityId, result.data)
+  return result
 }
 
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }

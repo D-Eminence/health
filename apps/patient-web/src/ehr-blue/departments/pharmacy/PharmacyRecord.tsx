@@ -39,7 +39,7 @@ import { BillBadge } from '../commerce/BillBadge'
 import { pointOfCareOpen } from '../commerce/served'
 import { TakePayment } from '../commerce/TakePayment'
 import { PaidLine, PaymentStep, StockLine } from './pointOfCare'
-import { billNow, billOf, billOwing, counterTakesPayment, paysFirst, stockOf, summaryOf, type TakenBill } from './pocFields'
+import { billHoldsWork, billNow, billOf, billOwing, counterTakesPayment, paysFirst, stockOf, summaryOf, type TakenBill } from './pocFields'
 
 /**
  * What a failed dispensing or reversal says, as classic's PharmacyAction says it (staff/routes/Operations.tsx): errorText
@@ -383,7 +383,7 @@ export function PharmacyRecord({ facilityId, item, permissions, undispensable, o
   // The bill as Take payment at the counter last left it, until the work item's own summary has moved on.
   const [taken, setTaken] = useState<ReadonlyMap<string, TakenBill>>(() => new Map())
   const bill = cleared ?? billNow(billOf(item), taken)
-  const waitsForPayment = canDispense && !done && paysFirst(settings, 'pharmacy') && billOwing(bill)
+  const waitsForPayment = canDispense && !done && paysFirst(settings, 'pharmacy') && billHoldsWork(bill)
   // Take payment at the counter (2A), never in the way of dispensing: on a prescription whose bill is owing, drawn only
   // where the work item carries its bill (Pharmacy sends it on the facility's own prescriptions, not on referred ones),
   // to a role that records payments, where the payment setup the facility answered has the counter take payment (counter

@@ -513,6 +513,15 @@ describe('payment first', () => {
     expect(bill).not.toHaveBeenCalled()
   })
 
+  it('offers no Dispense while the transfer that paid the bill waits for its check', async () => {
+    working(ALL)
+    const checking = { ...accepted, bill: { billId: 'bill-1', status: 'paid', dueKobo: 0, pendingCheckKobo: 250_000, receiptNumber: 'R-0001' } } as PharmacyWorkItem
+    commerceApi.bill = async () => ({ ok: false, notAvailable: true })
+    renderRecord(checking, ALL, { settings: settings as never })
+    expect(await screen.findByRole('heading', { name: 'Waiting for check' })).toBeTruthy()
+    expect(screen.queryByRole('form', { name: 'Dispense' })).toBeNull()
+  })
+
   // The record's payment step, once the list passes the payment setup and pay before is switched on.
   it('waits for payment on the record where it comes first: no Dispense until the bill is paid, then the picking view', async () => {
     working(ALL)
