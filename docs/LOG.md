@@ -3499,3 +3499,11 @@ Branch `feature/orders-small-points`, on the change above and the same-medicine 
   results" does. Leaving the page or refreshing drops the print, and so does a read with no answer after 15 seconds.
 - The print still starts in the press, as Safari opens the paper's tab only then. Every paper's tab now says from the start that
   the paper is being made ready (`print/printPaper.ts`), and closes where its page is left first (`parts/clinicalPrint.tsx`).
+
+## 2026-12-29: the patient's chat says again which records could not be read
+
+Branch `feature/chat-lab-unread-words`. No backend change.
+
+- Under an answer, the chat says what could not be read: "Your lab results could not be checked just now. This does not mean that
+  you have none. Please ask again later." (Lane D's words) and "Some scanned documents could not be read." The backend has worded
+  its notes differently since 11 November, so only the general line showed. Both wordings are known now (`routes/PatientRecordChat.tsx`).
