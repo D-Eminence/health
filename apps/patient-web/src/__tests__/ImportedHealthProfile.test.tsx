@@ -76,6 +76,11 @@ describe('reading the hid-1.0 health details', () => {
       .toEqual({ content: { genotype: 'AA' }, updatedAt: '2025-01-01' })
   })
 
+  it('joins a field kept as a list of texts', () => {
+    expect(parseImportedHealthProfile({ content: { allergies: [' Penicillin', 'Latex ', '', null], chronic_conditions: [], medical_notes: [''] } }))
+      .toEqual({ content: { allergies: 'Penicillin, Latex' }, updatedAt: null })
+  })
+
   it('is null when there is nothing to show, or the answer cannot be read', () => {
     expect(parseImportedHealthProfile(null)).toBeNull()
     expect(parseImportedHealthProfile(undefined)).toBeNull()

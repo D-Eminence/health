@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { isHidApiError } from '@hid/http'
 import type { PatientApi, PatientProfile, PatientRecords } from '../api'
 import { usesNovuBackend } from '../backendContract'
-import type { HealthProfile, ProfileDetails } from '../profileParity'
+import { bloodGroupOf, genotypeOf, type HealthProfile, type ProfileDetails } from '../profileParity'
 import { useSession } from '../session'
 import { usePatientResource } from './usePatientResource'
 import { neverSaved } from './HealthInformation'
@@ -59,36 +59,50 @@ export function useOldDetails() {
 
 export type Read<T> = Pick<ReturnType<typeof usePatientResource<T>>, 'data' | 'loading' | 'error' | 'reload'>
 
-/** The read of the hid-1.0 details, while the patient's own have never been saved and they are not known; null when nothing waits for them. */
+/** Reads both again with one press, where neither came: one of them alone would only change what is missing. */
+const both = (a: Read<unknown>, b: Read<unknown>) => async () => { await Promise.all([a.reload(), b.reload()]) }
+
+/** The read of the hid-1.0 details while they are not known; null once they are. */
+const oldDetailsMissing = (health: Read<HealthProfile | null>, records: Read<PatientRecords | null>) =>
+  usesNovuBackend() && records.data === null && (records.loading || records.error) ? { ...records, reload: health.error ? both(health, records) : records.reload } : null
+
+/**
+ * The same, while the patient's own have never been saved: null when nothing waits for them. That they never were stays so
+ * when a later read of their own fails.
+ */
 export function oldDetailsAwaited(health: Read<HealthProfile | null>, records: Read<PatientRecords | null>): Read<PatientRecords | null> | null {
-  const starts = health.data !== null && !health.error && neverSaved(health.data)
-  return starts && usesNovuBackend() && records.data === null && (records.loading || records.error) ? records : null
+  return health.data !== null && neverSaved(health.data) ? oldDetailsMissing(health, records) : null
 }
 
 /**
  * What in the hid-1.0 details says that there is nothing: not printed on the card, where it would read as an answer of
- * today (Lane D's list, the same as the backend's); nor is a text without a single letter ("-", "?").
+ * today (Lane D's list, and "NA"); nor is a text without a single letter ("-", "?").
  */
-const SAYS_NOTHING = new Set(['none', 'nil', 'no', 'nothing', 'nkda', 'nka', 'n/a', 'not applicable', 'unknown', 'not known', 'none known', 'no allergy',
+const SAYS_NOTHING = new Set(['none', 'nil', 'no', 'nothing', 'nkda', 'nka', 'n/a', 'na', 'not applicable', 'unknown', 'not known', 'none known', 'no allergy',
   'no allergies', 'no known allergy', 'no known allergies', 'no known drug allergy', 'no known drug allergies', 'no allergies known'])
 const saysSomething = (text: string) => /\p{L}/u.test(text) && !SAYS_NOTHING.has(text.trim().replace(/\s*\.+$/, '').replace(/\s+/g, ' ').toLowerCase())
 const oldFact = (text: string | undefined) => text && saysSomething(text) ? text : null
 
 /**
  * The patient's health as the Health ID card prints it, the same on every page: what they saved here, or what they kept
- * in hid-1.0 until they first save; nothing rather than "Not added". An empty place means that it was read and there is
- * nothing to print: until then `healthNote` stands there, as a blank card reads as if no allergy is recorded. `failed`
- * is the read without which it isn't known.
+ * in hid-1.0 until they first save (also where Health ID keeps none of their own, a 404); nothing rather than "Not added".
+ * An empty place means that it was read and there is nothing to print: until then `healthNote` stands there, as a blank
+ * card reads as if no allergy is recorded. `failed` is the read without which it isn't known, and its `reload` reads all
+ * that is missing. An old blood group or genotype is printed as the form has it, where it is one of its choices.
  */
 export function cardHealth(health: Read<HealthProfile | null>, records: Read<PatientRecords | null>) {
-  const awaited = oldDetailsAwaited(health, records)
-  const failed = health.error ? health : awaited?.error ? awaited : null
+  const never = health.data === null ? !health.loading && !health.error : neverSaved(health.data)
+  const awaited = never ? oldDetailsMissing(health, records) : null
+  const failed = health.error ? { ...health, reload: records.error ? both(health, records) : health.reload } : awaited?.error ? awaited : null
   const loading = !failed && (awaited !== null || (health.loading && health.data === null))
-  const saved = failed || loading ? null : health.data
-  const old = saved && neverSaved(saved) ? records.data?.importedHealthProfile?.content : undefined
+  const known = !failed && !loading
+  const saved = known ? health.data : null
+  const old = known && never ? records.data?.importedHealthProfile?.content : undefined
+  const oldAllergies = allergyItems(old?.allergies).filter(saysSomething).join(', ')
   return { failed, printed: {
-    bloodGroup: saved?.bloodGroup || oldFact(old?.blood_group), genotype: saved?.genotype || oldFact(old?.genotype),
-    allergies: saved?.allergies || allergyItems(old?.allergies).filter(saysSomething).join(', ') || null,
+    bloodGroup: saved?.bloodGroup || bloodGroupOf(old?.blood_group) || oldFact(old?.blood_group),
+    genotype: saved?.genotype || genotypeOf(old?.genotype) || oldFact(old?.genotype),
+    allergies: saved?.allergies || oldAllergies || null, oldAllergies: !saved?.allergies && oldAllergies !== '',
     healthNote: failed ? 'Health details unavailable' : loading ? 'Loading health details…' : null,
   } }
 }

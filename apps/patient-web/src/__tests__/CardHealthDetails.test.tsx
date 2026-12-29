@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import type { PatientProfile } from '../api'
 import type { HealthProfile } from '../profileParity'
@@ -30,8 +30,11 @@ const OLD = { content: { blood_group: 'O+', genotype: 'AS', allergies: 'Penicill
 const failure = () => json({ type: 'about:blank', title: 'Unavailable', status: 503, code: 'UPSTREAM_UNAVAILABLE',
   detail: 'This information is unavailable right now.', retryable: false }, 503)
 /** Both answers can be changed while a page is open. */
-interface Answers { health: HealthProfile | 'fails' | 'not served'; old: unknown; wait?: { path: string; until: Promise<void> } }
+interface Answers { health: HealthProfile | 'fails' | 'not served'; old: unknown; wait?: { path: string; until: Promise<void> }
+  /** Answered late with what is there as it is asked. */
+  late?: { path: string; until: Promise<void> } }
 const gateway = (answers: Answers, more?: Handler): Handler => async (path, method, body) => {
+  if (method === 'GET' && answers.late?.path === path) { const { health } = answers; await answers.late.until; return json(health) }
   if (answers.wait?.path === path) await answers.wait.until
   if (path === '/identity/me') return json(patient)
   if (path === HEALTH && method === 'GET') return answers.health === 'fails' ? failure()
@@ -116,6 +119,20 @@ describe.each(Object.entries(PAGES))('the health details on the card: %s', (page
     expect(within(card()).queryByText(UNAVAILABLE)).toBeNull()
   })
 
+  it('are the old ones also where Health ID keeps none of their own', async () => {
+    const { view } = await open({ health: 'not served', old: OLD })
+    await waitFor(() => expect(facts()).toEqual([['Blood', 'O+'], ['Genotype', 'AS'], ['Allergy', 'Penicillin']]))
+    view.unmount()
+    await open({ health: 'not served', old: 'fails' })
+    await unavailable()
+  })
+
+  it('name every old allergy kept as a list', async () => {
+    await open({ health: never, old: { content: { blood_group: 'O+', allergies: ['Penicillin', ' Latex ', '', 'none'] }, updatedAt: null } })
+    await waitFor(() => expect(facts()).toEqual([['Blood', 'O+'], ['Allergies', 'Penicillin+1']]))
+    expect(card().textContent).toContain('all allergies: Penicillin, Latex.')
+  })
+
   it('are not said to be unavailable on a backend that sends no old ones', async () => {
     novu.on = false
     const { sent } = await open({ health: never, old: 'fails' })
@@ -126,12 +143,12 @@ describe.each(Object.entries(PAGES))('the health details on the card: %s', (page
   })
 })
 
-/** Lane D's list, the same as the backend's: an old "NKDA" on the card would read as an answer of today. */
+/** Lane D's list: an old "NKDA" on the card would read as an answer of today. */
 describe('an old answer that says there is nothing', () => {
   const old = (allergies: string) => ({ content: { blood_group: 'O+', genotype: 'Unknown', allergies }, updatedAt: null })
   it.each(['None', 'nil.', 'No', 'nothing', 'NKDA', 'nka', 'N/A', 'Not applicable', 'unknown', 'Not known.', 'none known', 'no allergy', 'No Allergies',
     'No known allergy', 'no known allergies.', 'No known drug allergy', 'NO KNOWN DRUG ALLERGIES', 'no  known   allergies', 'No allergies known', '-', '?', '...',
-    'None, no known drug allergies'])('is not printed: %s', async allergies => {
+    'None, no known drug allergies', 'NA'])('is not printed: %s', async allergies => {
     await PAGES.Profile({ health: never, old: old(allergies) })
     await waitFor(() => expect(facts()).toEqual([['Blood', 'O+']]))
   })
@@ -144,9 +161,46 @@ describe('an old answer that says there is nothing', () => {
     await waitFor(() => expect(facts()).toEqual([['Blood', 'O+'], ['Allergy', 'No penicillin please']]))
   })
 
-  it('stays as they wrote it when the patient saved it here', async () => {
-    await PAGES.Profile({ health: { ...own, allergies: 'NKDA' }, old: OLD })
-    await waitFor(() => expect(facts()).toEqual([['Blood', 'B+'], ['Genotype', 'AA'], ['Allergy', 'NKDA']]))
+  it.each(['NKDA', 'None', 'Nil', 'N/A', 'No known allergy', 'No known allergies'])('stays as they wrote it when the patient saved it here: %s', async allergies => {
+    await PAGES.Profile({ health: { ...own, allergies }, old: OLD })
+    await waitFor(() => expect(facts()).toEqual([['Blood', 'B+'], ['Genotype', 'AA'], ['Allergy', allergies]]))
+  })
+
+  it('beside an allergy the patient saved here, never stands in its place', async () => {
+    await PAGES.Profile({ health: { ...own, allergies: 'None, except latex' }, old: OLD })
+    await waitFor(() => expect(facts()).toEqual([['Blood', 'B+'], ['Genotype', 'AA'], ['Allergy', 'Except latex']]))
+  })
+})
+
+describe('an old blood group and genotype', () => {
+  const old = (blood_group: string, genotype: string) => ({ content: { blood_group, genotype, allergies: 'Penicillin' }, updatedAt: null })
+  it('are printed as the form has them, so that the allergy keeps its place', async () => {
+    const { view } = await PAGES.Profile({ health: never, old: old('O positive', 'a s') })
+    await waitFor(() => expect(facts()).toEqual([['Blood', 'O+'], ['Genotype', 'AS'], ['Allergy', 'Penicillin']]))
+    view.unmount()
+    // Not one of the choices: as it was written, and never wider than its part of the card.
+    await PAGES.Profile({ health: never, old: old('O Rhesus positive', 'AS (carrier)') })
+    await waitFor(() => expect(facts()).toEqual([['Blood', 'O Rhesus positive'], ['Genotype', 'AS (carrier)'], ['Allergy', 'Penicillin']]))
+    for (const fact of ['O Rhesus positive', 'AS (carrier)']) {
+      const shown = within(card()).getByText(fact)
+      expect(shown.getAttribute('title')).toBe(fact)
+      expect(shown.parentElement!.className).toMatch(/max-w-/)
+    }
+  })
+})
+
+describe('the list of allergies the card opens', () => {
+  it('says where they come from, and what to do with old ones', async () => {
+    const { view } = await PAGES.Profile({ health: never, old: OLD })
+    await waitFor(() => expect(facts()).toHaveLength(3))
+    await press(within(card()).getByRole('button', { name: /all allergies: Penicillin/ }))
+    expect(screen.getByText('From your old Health ID account. Check it and save it in your profile, so that clinicians you share your records with see it.')).toBeTruthy()
+    expect(screen.queryByText('On your card, and shown to clinicians you share your records with.')).toBeNull()
+    view.unmount()
+    await PAGES.Profile({ health: own, old: OLD })
+    await waitFor(() => expect(facts()).toHaveLength(3))
+    await press(within(card()).getByRole('button', { name: /all allergies: Shellfish/ }))
+    expect(screen.getByText('On your card, and shown to clinicians you share your records with.')).toBeTruthy()
   })
 })
 
@@ -159,6 +213,15 @@ describe('the health details on the card, read again', () => {
     await press(screen.getByRole('button', { name: 'Try again loading your blood group, genotype and allergies' }))
     await waitFor(() => expect(facts()).toEqual([['Blood', 'O+'], ['Genotype', 'AS'], ['Allergy', 'Penicillin']]))
     await waitFor(() => expect(document.activeElement).toBe(card()))
+  })
+
+  it('on Home, both with one press where neither could be read', async () => {
+    const answers: Answers = { health: 'fails', old: 'fails' }
+    await PAGES.Home(answers)
+    await unavailable()
+    answers.health = never; answers.old = OLD
+    await press(screen.getByRole('button', { name: 'Try again loading your blood group, genotype and allergies' }))
+    await waitFor(() => expect(facts()).toEqual([['Blood', 'O+'], ['Genotype', 'AS'], ['Allergy', 'Penicillin']]))
   })
 })
 
@@ -211,14 +274,78 @@ describe('the health form, until the first save', () => {
     expect(shown.queryByRole('button', { name: 'Save health information' })).toBeNull()
   })
 
-  it('keeps the old details, and so does the card, once they were read and a later read fails', async () => {
-    const answers: Answers = { health: never, old: OLD }
-    const { api } = patientApi(gateway(answers), { parityB3: true })
+  /** Pages opened one after the other in one visit: what one read, the next shows from memory while it reads again. */
+  function visit(answers: Answers) {
+    const { api, sent } = patientApi(gateway(answers, (path, method, body) => {
+      if (path !== HEALTH || method !== 'PUT') return problem(404, 'NOT_FOUND', `${method} ${path}`)
+      const { expectedVersion, ...fields } = body as HealthProfile & { expectedVersion: number }
+      const saved = { ...never, ...fields, rowVersion: expectedVersion + 1, updatedAt: '2026-12-29T10:00:00.000Z' }
+      answers.health = saved
+      return json(saved)
+    }), { parityB3: true, parityB4: true })
     const cache = createPatientResourceCache('patient:subject')
     const session = createTestSessionValue({ kind: 'patient', subjectId: 'patient:subject', appRole: 'patient', assuranceLevel: 'aal1' }, api)
-    const profilePage = () => render(<MemoryRouter><SessionContext.Provider value={session}>
-      <PatientResourcesContext.Provider value={{ account: 'patient:subject', cache }}><ProfilePage /></PatientResourcesContext.Provider>
+    const open = (page: React.ReactElement) => render(<MemoryRouter><SessionContext.Provider value={session}>
+      <PatientResourcesContext.Provider value={{ account: 'patient:subject', cache }}>{page}</PatientResourcesContext.Provider>
     </SessionContext.Provider></MemoryRouter>)
+    return { open, sent }
+  }
+  const save = () => screen.queryByRole('button', { name: 'Save health information' })
+  const settled = () => act(async () => { await new Promise(done => setTimeout(done, 80)) })
+
+  it.each([['can’t be read', 'fails'], ['are still being read', 'waits']])('still waits where their own can’t be read again either, while the old details %s', async (_what, how) => {
+    let answer!: () => void
+    const answers: Answers = { health: never, old: how === 'fails' ? 'fails' : OLD, wait: how === 'fails' ? undefined : { path: RECORDS, until: new Promise(() => undefined) } }
+    const { open, sent } = visit(answers)
+    const home = open(<Overview />)
+    await waitFor(() => expect(within(card()).getByText(how === 'fails' ? UNAVAILABLE : LOADING)).toBeTruthy())
+    home.unmount()
+    // "Never saved" is known from Home; the read again fails.
+    answers.health = 'fails'
+    if (how === 'waits') answers.wait = { path: RECORDS, until: new Promise(done => { answer = done }) }
+    open(<ProfilePage />)
+    const shown = await form()
+    await settled()
+    expect(shown.queryByLabelText('Allergies')).toBeNull()
+    expect(save()).toBeNull()
+    if (how === 'waits') answer()
+    else {
+      // One press reads both.
+      answers.health = never; answers.old = OLD
+      await press(shown.getByRole('button', { name: /^Try again/ }))
+    }
+    const allergies = await shown.findByLabelText<HTMLTextAreaElement>('Allergies')
+    expect(allergies.value).toBe('Penicillin')
+    fireEvent.change(shown.getByLabelText('Blood group'), { target: { value: 'O-' } })
+    await press(save()!)
+    await waitFor(() => expect(facts()).toEqual([['Blood', 'O-'], ['Genotype', 'AS'], ['Allergy', 'Penicillin']]))
+    expect(sent.filter(request => request.path === HEALTH && request.method === 'PUT')).toHaveLength(1)
+  })
+
+  it('shows what was saved, also when the page’s own read again answers after it', async () => {
+    let answer!: () => void
+    const answers: Answers = { health: never, old: OLD }
+    const { open } = visit(answers)
+    const first = open(<ProfilePage />)
+    await waitFor(() => expect(facts()).toHaveLength(3))
+    first.unmount()
+    // The read again is asked for before the save, and answered after it with what was there before.
+    answers.late = { path: HEALTH, until: new Promise(done => { answer = done }) }
+    open(<ProfilePage />)
+    const shown = await form()
+    fireEvent.change(shown.getByLabelText('Allergies'), { target: { value: 'Latex' } })
+    await press(save()!)
+    await waitFor(() => expect(facts()[2]).toEqual(['Allergy', 'Latex']))
+    answer()
+    await settled()
+    expect(facts()[2]).toEqual(['Allergy', 'Latex'])
+    expect(shown.getByLabelText<HTMLTextAreaElement>('Allergies').value).toBe('Latex')
+  })
+
+  it('keeps the old details, and so does the card, once they were read and a later read fails', async () => {
+    const answers: Answers = { health: never, old: OLD }
+    const { open } = visit(answers)
+    const profilePage = () => open(<ProfilePage />)
     const first = profilePage()
     await waitFor(() => expect(facts()).toHaveLength(3))
     first.unmount()

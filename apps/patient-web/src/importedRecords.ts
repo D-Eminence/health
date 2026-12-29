@@ -114,12 +114,13 @@ export interface ImportedHealthProfile {
 }
 
 /**
- * A field kept only when it holds text. hid-1.0 gave every patient a blood group of 'Unknown' until they chose one
+ * A field kept only when it holds text, or a list of texts, which are joined. hid-1.0 gave every patient a blood group of 'Unknown' until they chose one
  * (20260407130000_secure_backend_foundation.sql), which says nothing about them and is not shown.
  */
 function healthText(field: ImportedHealthField, value: unknown): string | null {
-  if (typeof value !== 'string') return null
-  const text = value.trim()
+  const kept = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map(item => item.trim()).join(', ') : value
+  if (typeof kept !== 'string') return null
+  const text = kept.trim()
   if (!text || (field === 'blood_group' && /^unknown$/i.test(text))) return null
   return text
 }
