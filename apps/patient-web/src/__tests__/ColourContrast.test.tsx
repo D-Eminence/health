@@ -298,6 +298,12 @@ describe('faint small text is at least 4.5:1 (WCAG 1.4.3)', () => {
 })
 
 describe('the opt-in dark palette keeps the new pairs', () => {
+  it.each([['light', light], ['dark', dark]] as const)('the text of a staff notice of danger, on its tint, in the %s palette', (_, palette) => {
+    // The tint is mixed with the surface it stands on: mixed with white, the dark palette's near-white text stood on pink.
+    const [, share, base] = /var\(--color-critical\) (\d+)%, var\(--color-([a-z-]+)\)\)/.exec(valueAt(staffCss, '.staff-danger', 'background', DESKTOP)!)!
+    expect(ratio(token('ink', palette), over(token('critical', palette), Number(share) / 100, token(base!, palette)))).toBeGreaterThanOrEqual(TEXT)
+  })
+
   it('control boundaries', () => {
     for (const surface of CONTROL_SURFACES) expect(ratio(token('line-control', dark), token(surface, dark)), surface).toBeGreaterThanOrEqual(BOUNDARY)
   })
