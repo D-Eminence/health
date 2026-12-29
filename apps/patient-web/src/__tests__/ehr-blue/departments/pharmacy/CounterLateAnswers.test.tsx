@@ -450,6 +450,102 @@ describe('a payment nobody knew the end of, once the bill is read', () => {
       await done(open)
     })
 
+    /** ₦1,000.00 given for ₦200.00 and the answer lost; the bill then holds what `after` says and can be read, or not. */
+    async function payLost(after: () => Bill, readable = false) {
+      commerceApi.recordPayment = vi.fn(async () => { online = readable; bill = after(); return lost() })
+      fireEvent.change(await screen.findByLabelText(/^Amount given/), { target: { value: '1000' } })
+      fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦200\.00/ }))
+    }
+    /** The payment is on the bill, and its receipt takes a while. */
+    function slowReceipt(by: string) {
+      const slow = late<unknown>()
+      const receipt = vi.fn(() => slow.answer)
+      commerceApi.receipt = receipt
+      const taken = paid({ payments: [cash({ receivedBy: by })] })
+      return { taken, receipt, come: () => slow.come(ok(receiptOf(taken, 'Demo Scientist'))) }
+    }
+    const stillPay = () => {
+      expect(screen.queryByRole('button', { name: 'Handed over' })).toBeNull()
+      expect(document.getElementById('sell-pay-title')).toBeTruthy()
+    }
+
+    it.each([['the change to give', 'Demo Scientist', /Change to give: ₦800\.00/], ['whose it was', 'Sade Till', /recorded by Sade Till.*Give the cash back/]] as const)(
+      'stays when the drawer is closed before the receipt came, and then shows %s', async (_what, by, words) => {
+        const { taken, receipt, come } = slowReceipt(by)
+        renderDept(<Sell />)
+        await makeSale()
+        await payLost(() => taken)
+        await screen.findByText(/We don’t know yet if this payment was saved/)
+        online = true
+        // In the drawer the sale opened, then in the one Check again opens.
+        fireEvent.click(within(await drawer()).getByRole('button', { name: /Check the bill again/ }))
+        for (const looked of [1, 2]) {
+          await waitFor(() => expect(receipt).toHaveBeenCalledTimes(looked))
+          closeDrawer()
+          stillPay()
+          expect(screen.getByText(NOTE)).toBeTruthy()
+          fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+        }
+        await come()
+        const open = await screen.findByRole('dialog', { name: 'Paid' })
+        expect(open.textContent).toMatch(words)
+        stillPay()
+        await done(open)
+      })
+
+    it('stays too when a second press found it and the drawer was closed before the receipt came', async () => {
+      const { taken, receipt, come } = slowReceipt('Demo Scientist')
+      renderDept(<Sell />)
+      await makeSale()
+      await payLost(() => sale(), true)
+      await screen.findByText(/It was not saved/)
+      commerceApi.recordPayment = async () => { bill = taken; return refused('VERSION_CONFLICT', 'Changed.', 412) }
+      fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦200\.00/ }))
+      await waitFor(() => expect(receipt).toHaveBeenCalledTimes(1))
+      closeDrawer()
+      stillPay()
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+      await come()
+      expect((await screen.findByRole('dialog', { name: 'Paid' })).textContent).toContain('Change to give: ₦800.00')
+    })
+
+    it('shows the change to give for a payment that landed after "It was not saved"', async () => {
+      commerceApi.receipt = async () => ok(receiptOf(paid(), 'Demo Scientist'))
+      renderDept(<Sell />)
+      await makeSale()
+      await payLost(() => sale(), true)
+      await screen.findByText(/It was not saved/)
+      closeDrawer('Cancel')
+      expect(screen.queryByText(NOTE)).toBeNull()
+      bill = paid()
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+      const open = await screen.findByRole('dialog', { name: 'Paid' })
+      expect(open.textContent).toContain('Change to give: ₦800.00')
+      await done(open)
+    })
+
+    it('nor does an earlier check go past one that landed after "It was not saved"', async () => {
+      commerceApi.receipt = async () => ok(receiptOf(paid(), 'Demo Scientist'))
+      renderDept(<Sell />)
+      await makeSale()
+      await screen.findByLabelText('Amount to pay')
+      closeDrawer('Cancel')
+      const slow = late<CommerceResult<Bill>>()
+      const read = commerceApi.bill!
+      commerceApi.bill = (() => slow.answer) as never
+      fireEvent.click(await screen.findByRole('button', { name: 'Check again' }))
+      commerceApi.bill = read
+      fireEvent.click(screen.getByRole('button', { name: 'Take payment' }))
+      await payLost(() => sale(), true)
+      await screen.findByText(/It was not saved/)
+      closeDrawer('Cancel')
+      bill = paid()
+      await slow.come(ok(paid()))
+      stillPay()
+      fireEvent.click(await screen.findByRole('button', { name: 'Check again' }))
+      expect((await screen.findByRole('dialog', { name: 'Paid' })).textContent).toContain('Change to give: ₦800.00')
+    })
+
     it('still doesn’t know while the bill can’t be read', async () => {
       renderDept(<Sell />)
       await makeSale()

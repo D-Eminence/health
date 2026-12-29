@@ -18,7 +18,7 @@ import { NotSaved } from './NotSaved'
 import { NotSwitchedOn } from './NotSwitchedOn'
 import { billingOnly } from './served'
 import { Receipt } from './Receipt'
-import { billReadSince, findPayment, forgetUnanswered, holdUnanswered, notKnownYet, unansweredOn, type Attempt } from './unanswered'
+import { billReadSince, findPayment, forgetUnanswered, holdUnanswered, notKnownYet, notShownYet, unansweredOn, type Attempt } from './unanswered'
 import { useBillRead } from './useBillRead'
 import { useCommerceRead } from './useCommerceRead'
 import { printReceipt } from '../../../print/printPaper'
@@ -270,17 +270,21 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
     onPaid?.(now)
   }
   function close() {
-    // Not while a payment isn’t known: a page must not go on before this drawer has shown it.
-    if (read.data && stage.kind !== 'unknown') tell(read.data)
+    // Not a payment this drawer hasn’t shown: a page must not go on before it has.
+    if (read.data && !notShownYet(facilityId!, read.data)) tell(read.data)
     onClose()
   }
   async function finish(saved: Bill, sent: Attempt, made: Payment | null, found: boolean) {
-    told.current = saved.version
-    onPaid?.(saved)
-    forgetUnanswered(facilityId!, billId)
+    const settle = () => { told.current = saved.version; onPaid?.(saved); forgetUnanswered(facilityId!, billId) }
+    if (!found) settle()
     // HMO cover is owed by the HMO, not paid: it has no receipt (BILL-8). A payment's own receipt otherwise.
     const { method: way, amountKobo } = sent.payment
     const receipt = way === 'hmo' ? null : await commerce.receipt(facilityId!, billId, undefined, made?.id).catch(() => null)
+    if (found) {
+      // Closed before it was shown: kept, so the next look shows whose it is and the change to give.
+      if (!shown.current) return
+      settle()
+    }
     setSaving(false)
     const taker = found && made ? takerOf(receipt?.ok ? receipt.data : null, made) : 'you'
     setStage({ kind: 'receipt', bill: saved, receipt: receipt?.ok ? receipt.data : null, method: way, change: sent.change, found: found ? amountKobo : null, taker, by: realName(made?.receivedBy) || null,

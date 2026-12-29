@@ -75,6 +75,14 @@ export function findPayment(bill: Bill, { payment, known }: Attempt, undone = fa
   return made ? { made } : null
 }
 
+/** Whether a bill holds one of these, also one cancelled or refunded since. */
+const holdsOneOf = (bill: Bill, attempts: readonly Attempt[]) => attempts.some(sent => findPayment(bill, sent) ?? findPayment(bill, sent, true))
+/** Whether nobody was told yet how a payment on this bill ended: not known, or on the bill as it is here (it may have landed late). */
+export function notShownYet(facilityId: string, bill: Bill): boolean {
+  const entry = current(facilityId, bill.id)
+  return entry !== null && (entry.unread || holdsOneOf(bill, entry.attempts))
+}
+
 /** Reads a bill for the page that shows it: what it holds is then known, so the page no longer says that it isn't. */
 export async function readBill(facilityId: string, billId: string, signal?: AbortSignal): Promise<CommerceResult<Bill>> {
   const asked = losses
@@ -82,7 +90,7 @@ export async function readBill(facilityId: string, billId: string, signal?: Abor
   const entry = current(facilityId, billId)
   // One lost after this reading was asked for stays: only the payment drawer, or a later reading, may settle it.
   if (!result.ok || !entry || entry.loss > asked) return result
-  if (entry.attempts.some(sent => findPayment(result.data, sent) ?? findPayment(result.data, sent, true))) forgetUnanswered(facilityId, billId)
+  if (holdsOneOf(result.data, entry.attempts)) forgetUnanswered(facilityId, billId)
   else billReadSince(facilityId, result.data)
   return result
 }
