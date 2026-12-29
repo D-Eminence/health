@@ -3454,3 +3454,29 @@ Branch `feature/build-number-in-the-page`. No backend change.
 - It is in none of the code, so two releases that hold the same code have the same files with the same names. A phone that keeps the Outreach pages fetches only the files it doesn't have, so such a release costs it the page alone.
 - The release's own checks are unchanged: `check-launch-build.mjs` already takes a comment in the page, and refuses any new meta name.
 - **Tests:** `publicEnvironment.test.ts` and `ErrorReporting.test.tsx`. Two builds with different numbers differ in `index.html` alone.
+
+## 2026-12-29: a changed word on one page no longer makes phones load a third of the portal again
+
+Branch `feature/smaller-page-files`, on `feature/build-number-in-the-page`. No backend change, and nothing looks or works differently.
+
+- **Why.** Pages imported shared code from the files that also name every page, so one word on one page gave 26 of 109 files a new name (3.46 of 8.14 MB). Now `vite.config.ts` keeps what names the pages apart from what they share, and Outreach's own code apart from the EHR's other pages. `useStaff` moved to `staff/staffContext.ts` for that; pages still take it from `staff/App`.
+- **What a phone loads again** (the outreach site; files, and MB before compression):
+
+  | Change | Before | Now |
+  |---|---|---|
+  | Only the build number | 1 file, 0.003 | 1 file, 0.003 |
+  | One word on an Outreach page | 26 files, 3.46 | 5 files, 0.16 |
+  | One word on the registration form | 26 files, 3.46 | 7 files, 0.29 |
+  | One word on the sign-in page | 26 files, 3.46 | 4 files, 0.06 |
+  | An icon no page had, on an Outreach page (all icons are in the EHR's file) | 26 files, 3.46 | 6 files, 1.56 |
+  | One word on another EHR page (Lab) | 26 files, 3.46 | 6 files, 1.56 |
+  | One word in the shared kit | 29 files, 3.51 | 38 files, 3.51 |
+  | A large branch (58675d99) against main | 55 files, 4.23 | 64 files, 4.24 |
+
+- **It helps small changes only.** Of the last six changes to the portal on main, one would now cost a phone that keeps Outreach 376 KB (as sent, brotli) in place of 796, one 572 in place of 788, and the other four 13 KB more than before (about 0.8 to 0.9 MB): they touched code that nearly every page uses, whose new name spreads to all that import it. A release that joins several changes is like those four. Only an import map in `index.html` would stop that. Vite can write one (`build.chunkImportMap`, still experimental), but it is an inline script, which the launch build check refuses.
+- **The EHR's other pages stay in one file** (1.4 MB). A file for each department was tried: a word on a Lab page would then cost far less, but the EHR and Outreach would open with 16 more files, and it saved nothing over the last six changes.
+- **The first release with this loads everything but React, the router, fonts and pictures once more**: 1.02 MB (compressed) on a phone that keeps Outreach, about what most releases cost it today.
+- **First openings:** 1 to 6 more files and 1 to 12 KB more as sent (about 1.1% at most). Nothing loads sooner than it did. The stylesheets are the same files; on staff pages two of them (`collected.css`, `departments.css`) load in the other order. No element is drawn by both: on Facility setup, the one page there with both, every element keeps the same style.
+- **Names:** the offline worker keeps files by the same name pattern, so names stay `Name-hash`; most are now `shared-hash`.
+- **A file never changes under a name it had:** none of the words, styles and settings tried did it. What still can is a change to how Vite lists the files to load ahead of a page, as that list is written in after the name is made.
+- **Tests:** `buildFiles.test.ts` builds the portal five times, about 10 seconds; the last is the preview in one file (`PREVIEW_SINGLE=1`), which has to undo this division.

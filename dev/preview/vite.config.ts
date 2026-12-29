@@ -39,9 +39,9 @@ export default defineConfig(async env => {
   })
   if (!single) return merged
   const { viteSingleFile } = await import('vite-plugin-singlefile')
-  // One file means one chunk: the portal's vendor split has to go.
+  // One file means one chunk: the way the portal divides its code has to go, or the pages opened with import() are left out.
   const output = merged.build?.rollupOptions?.output
-  if (output && !Array.isArray(output)) delete output.manualChunks
+  if (output && !Array.isArray(output)) delete output.codeSplitting
   merged.plugins = [...(merged.plugins ?? []), viteSingleFile({ removeViteModuleLoader: true })]
   merged.build = { ...merged.build, assetsInlineLimit: 100_000_000, chunkSizeWarningLimit: 100_000 }
   return merged

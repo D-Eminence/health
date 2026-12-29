@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { NavLink, Navigate, Outlet, Route, Routes, useHref, useLinkClickHandler, useLocation, useNavigate } from 'react-router-dom'
 import { BrandLogo } from '../BrandLogo'
 import { Badge, Button, ButtonLink, Card, EmptyState, Select } from '@hid/ui'
@@ -26,6 +26,7 @@ import { ReviewBanner } from './routes/ReviewBanner'
 import { StaffPage } from './routes/Staff'
 import { StaffJoin } from './routes/StaffJoin'
 import { captureStaffInvitationFragment } from './invitationCapture'
+import { StaffContext, useStaff } from './staffContext'
 import { roleLabels } from './staffAccess'
 import { usesNovuBackend } from '../backendContract'
 import { offlineShellSite, resolveStaffProductHostname, STAFF_JOIN_PATH, STAFF_PRODUCT_ROUTES } from '../productHostname'
@@ -183,7 +184,7 @@ export interface SignOutQuestion {
   noSignal?: boolean
 }
 
-interface StaffContextValue {
+export interface StaffContextValue {
   state: SessionState
   lock: SessionLock
   /** Asks the server again whether the session holds, locking the workspace meanwhile. */
@@ -247,13 +248,7 @@ interface StaffContextValue {
   setActivePatient(patient: ActivePatient | null): boolean
 }
 
-const StaffContext = createContext<StaffContextValue | null>(null)
-
-export function useStaff() {
-  const context = useContext(StaffContext)
-  if (!context) throw new Error('Staff workspace context is unavailable')
-  return context
-}
+export { useStaff }
 
 export function StaffProvider({ children }: { children: ReactNode }) {
   const [state, setSessionState] = useState<SessionState>({ status: 'loading', session: null })

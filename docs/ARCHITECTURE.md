@@ -1360,6 +1360,15 @@ the one before stays, and the next opening tries again): a page opened is the ne
 comes within 4 seconds (8 while a new release waits), else the app's page last
 kept; the build's
 content-hashed `/assets/` files are kept as they load and served from that copy.
+A release that changes one page changes that page's file and the few small ones that
+name it, so a phone loads only those again (`vite.config.ts`, `fileOfModule`, divides
+the code; `buildFiles.test.ts` holds it). Outreach's own code is in files of its own;
+the EHR's other pages share one. A change to something most pages share (the kit, the
+contracts, a list of routes) still changes most files, as each names the ones it
+imports. The build number is in `index.html` alone. A file's name follows from
+what is in it, except for the list of files to load ahead of a page, which Vite writes
+in after the name is made: a change of Vite or of `build.modulePreload` can change a
+file under its old name, and phones would keep the old one.
 On the hospital EHR's site (ehr. in production and staging; owner, 14 December
 2026) the same worker and shell run, but the page registers them only from the
 Outreach page once it has kept the offline facts for a hospital outreach team
