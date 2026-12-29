@@ -12,12 +12,13 @@ import {
 } from '../commerce/api'
 import { useAttemptKey } from '../commerce/attemptKey'
 import { billCleared, onlyWaiting, paymentsHref, refundedSale, waitingForCheckKobo, WAITING_FOR_CHECK } from '../commerce/billState'
-import { RefundedNote, WaitingNote } from '../commerce/ConfirmNote'
+import { NotKnownNote, RefundedNote, WaitingNote } from '../commerce/ConfirmNote'
 import { namesField } from '../commerce/limits'
 import { naira } from '../commerce/money'
 import { BILLING_OFF, NOT_SWITCHED_ON, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { Receipt } from '../commerce/Receipt'
 import { TakePayment } from '../commerce/TakePayment'
+import { useNotKnownYet } from '../commerce/unanswered'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
 import { GiveHealthId, SALE_CHANGED, SALE_MOVED } from './saleAfter'
@@ -165,6 +166,7 @@ function SaleRecord({ billId }: { readonly billId: string }) {
     signal => commerce.receipt(facilityId!, billId, signal))
   const settings = useCommerceRead<PaymentSettings>(facilityId ? `settings:${facilityId}` : null, signal => commerce.paymentSettings(facilityId!, signal))
   const [paying, setPaying] = useState(false)
+  const notKnown = useNotKnownYet(facilityId, billId)
   /** The payment being refunded. The sheet goes when that payment is refunded, and never turns to another one by itself. */
   const [refunding, setRefunding] = useState<string | null>(null)
   const [handing, setHanding] = useState<{ busy: boolean; error: string; key: string }>({ busy: false, error: '', key: '' })
@@ -200,6 +202,12 @@ function SaleRecord({ billId }: { readonly billId: string }) {
     }
     setHanding({ busy: false, error: result.notAvailable ? NOT_SWITCHED_ON : result.error, key })
   }
+  /** Reads the sale again, done once it is on the page. */
+  async function readAgain() {
+    const now = await commerce.bill(facilityId!, billId).catch(() => null)
+    if (now?.ok) read.replace(now.data)
+    else read.reload()
+  }
   // Only money taken is given back: a waiver took none (it is cancelled on the bill in Payments, never refunded).
   const refundable = bill.payments.filter(payment => !payment.voided && voidTakesTill(payment))
   const canRefund = refundable.length > 0 && permissions.includes('billing.payment.void')
@@ -224,19 +232,22 @@ function SaleRecord({ billId }: { readonly billId: string }) {
       action={<Button size="sm" icon={PackageCheck} aria-busy={handing.busy || undefined} aria-disabled={handing.busy || undefined} onClick={() => void handOver()}>
         {handing.busy ? 'Recording…' : 'Handed over'}</Button>}>{handing.error || 'Give the customer their items, then record it.'}</Alert> : null}
     <GiveHealthId idBase="sale-hid" facilityId={facilityId} bill={bill} closeTo="sale-title" onAttached={read.replace} />
+    {canPay && notKnown ? <NotKnownNote /> : null}
     <FormActions>
       {canRefund ? <Button variant="danger" icon={RotateCcw} onClick={() => setRefunding(refundable[0]!.id)}>Refund</Button> : null}
       <Button variant={canPay ? 'secondary' : 'primary'} size={canPay ? 'md' : 'lg'} icon={Printer} onClick={event => printReceipt(event.currentTarget)}>Print receipt</Button>
       {canPay ? <Button variant="primary" size="lg" icon={Wallet} onClick={() => setPaying(true)}>Take payment <span className="tabular">{naira(bill.dueKobo)}</span></Button> : null}
     </FormActions>
     <TakePayment open={paying} bill={bill} onPaid={read.replace} onClose={() => setPaying(false)} />
-    {refunding && refundable.some(payment => payment.id === refunding) ? <RefundSheet picked={refunding} onPick={setRefunding} facilityId={facilityId} bill={bill} payments={refundable} tills={dayTills(settings.data)} onClose={() => setRefunding(null)} onStale={read.reload}
+    {refunding && refundable.some(payment => payment.id === refunding) ? <RefundSheet picked={refunding} onPick={setRefunding} facilityId={facilityId} bill={bill} payments={refundable} tills={dayTills(settings.data)} onClose={() => setRefunding(null)} onStale={readAgain}
       onRefunded={next => { read.replace(next); setRefunding(null) }} /> : null}
   </div>
 }
 
 /** A refund refused because the sale changed: it is read again at once, and the next press is a new request. */
 const REFUND_CHANGED = 'Someone else changed this sale meanwhile. It has been read again: check it, then press Refund again.'
+/** Refusals that say the sale is not as it was read. */
+const STALE: ReadonlySet<string> = new Set(['VERSION_CONFLICT', 'PRECONDITION_FAILED', 'PAYMENT_ALREADY_VOIDED', 'IDEMPOTENCY_KEY_REUSED'])
 
 /**
  * Refund: one payment on the sale taken back, with the reason (POST …/payments/:paymentId/void, billing.payment.void, as
@@ -248,7 +259,7 @@ function RefundSheet({ picked, onPick, facilityId, bill, payments, tills, onClos
   readonly facilityId: string; readonly bill: Bill; readonly payments: readonly Payment[]; readonly tills: readonly Till[]
   readonly onClose: () => void
   /** The sale is not as it was read, or the answer was lost: read it again. */
-  readonly onStale: () => void
+  readonly onStale: () => Promise<void>
   readonly onRefunded: (bill: Bill) => void
 }) {
   const [reason, setReason] = useState('')
@@ -270,11 +281,12 @@ function RefundSheet({ picked, onPick, facilityId, bill, payments, tills, onClos
     setBusy(true); setError(''); setProblem('')
     const why = `Refund: ${reason.trim()}`
     const result = await commerce.voidPayment(facilityId, bill.id, payment.id, why, bill.version, keyFor(JSON.stringify([payment.id, why, bill.version, till?.id ?? null])), till?.id)
+    // Read again before the next press, which goes on the version read.
+    if (!result.ok && !result.notAvailable && (isLostAnswer(result) || STALE.has(result.code ?? ''))) await onStale()
     setBusy(false)
     if (result.ok) { toast.success({ title: 'Refund recorded', message: `${naira(payment.amountKobo)} · Bill ${bill.number}` }); onRefunded(result.data); return }
     if (result.notAvailable) { setProblem(NOT_SWITCHED_ON); return }
-    if (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED') { setProblem(REFUND_CHANGED); onStale(); return }
-    if (isLostAnswer(result) || result.code === 'PAYMENT_ALREADY_VOIDED' || result.code === 'IDEMPOTENCY_KEY_REUSED') onStale()
+    if (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED') { setProblem(REFUND_CHANGED); return }
     if (namesField(result, 'reason')) { setError('This wasn’t accepted. Say why in other words.'); document.getElementById('refund-reason')?.focus(); return }
     if (namesField(result, 'tillId')) { setTillError('Choose the till again.'); document.getElementById('refund-till')?.focus(); return }
     setProblem(result.error)

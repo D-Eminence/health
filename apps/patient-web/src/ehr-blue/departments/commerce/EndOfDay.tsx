@@ -28,8 +28,12 @@ export function differenceText(kobo: number): string {
   return kobo > 0 ? `${naira(kobo)} over` : `${naira(-kobo)} short`
 }
 
-/** Money taken in the day, less what was cancelled in it: waivers and HMO cover left out. */
-function takenOf(shift: Shift): number {
+/** What the day says where a transfer is in its figures: the day has no figure of its own for the ones nobody has confirmed. */
+const MAY_WAIT = 'Includes any transfers still waiting for check'
+const hasTransfers = (shift: Shift) => shift.totals.some(total => total.method === 'transfer' && total.count > 0)
+
+/** Money recorded in the day, less what was cancelled in it: waivers and HMO cover left out. */
+function recordedIn(shift: Shift): number {
   return shift.totals.filter(total => total.method !== 'waiver').reduce((sum, total) => sum + total.amountKobo, 0)
 }
 /** Today, the Lagos day. */
@@ -50,7 +54,8 @@ const dayName = (of: DayOf) => of.kind === 'till' ? `${of.till.name}’s day` : 
  * paying; at close, count the cash, see the difference, and close through a confirmation. Payment setup says whose day it
  * is: the whole facility's (one day for everyone), each cashier's (their own, with an overview of all cashiers for those
  * who manage the days), or each till's (pick the till; every till's state is shown to those who manage the days). Nothing
- * here counts money for anyone: the totals are what was recorded on Health ID.
+ * here counts money for anyone: the totals are what was recorded on Health ID, with the transfers nobody has confirmed
+ * among them (the day has no figure for those apart), which the page says.
  *
  * Who sees what follows the backend: opening and closing a day is billing.shift.own; the overview of every day
  * (GET shifts) is billing.shift.manage. Those who manage the days without a day of their own (an administrator) see the
@@ -67,10 +72,10 @@ export function EndOfDay() {
   const closeBy: DayCloseBy = settings.status === 'ready' ? settings.data.dayCloseBy ?? 'facility' : 'facility'
   const canManage = permissions.includes('billing.shift.manage')
   const ownDay = permissions.includes('billing.shift.own')
-  const description = !ownDay ? 'Every day opened today, and what was taken in it. The staff who work a day count its cash and close it.'
-    : closeBy === 'cashier' ? 'Your day: what you took, by way of paying, and your cash count before you close.'
+  const description = !ownDay ? 'Every day opened today, and what was recorded in it. The staff who work a day count its cash and close it.'
+    : closeBy === 'cashier' ? 'Your day: what you recorded, by way of paying, and your cash count before you close.'
       : closeBy === 'till' ? 'Each till has its own day. Pick a till to open it, or to count its cash and close it.'
-        : 'What was taken today, by way of paying, and the cash count before you close.'
+        : 'What was recorded today, by way of paying, and the cash count before you close.'
 
   return (
     <div className="flex flex-col gap-5">
@@ -198,7 +203,7 @@ function TillDays({ tills, canManage, ownDay }: { readonly tills: readonly Till[
   const state = (entry: Till) => {
     const day = openBy.get(entry.id)
     return {
-      line: !canManage ? null : day ? <>Opened {clock(day.openedAt)} by {day.openedBy} · <span className="tabular">{naira(takenOf(day))}</span> taken</>
+      line: !canManage ? null : day ? <>Opened {clock(day.openedAt)} by {day.openedBy} · <span className="tabular">{naira(recordedIn(day))}</span> recorded{hasTransfers(day) ? `. ${MAY_WAIT}` : ''}</>
         : open.data ? 'Not open' : open.status === 'off' || open.status === 'error' ? null : 'Checking…',
       badge: canManage && open.data ? <Badge size="sm" tone={day ? 'success' : 'neutral'}>{day ? 'Open' : 'Closed'}</Badge> : null,
     }
@@ -251,7 +256,8 @@ function DayCard({ title, shift }: { readonly title: string; readonly shift: Shi
       <Badge size="sm" tone={closed ? 'neutral' : 'success'}>{closed ? 'Closed' : 'Open'}</Badge>
     </div>
     <dl className="m-0 grid grid-cols-[1fr_auto] gap-y-1 text-sm">
-      <dt className="text-ink-2">Taken</dt><dd className="m-0 text-right text-ink tabular">{naira(takenOf(shift))}</dd>
+      <dt className="text-ink-2">Recorded</dt><dd className="m-0 text-right text-ink tabular">{naira(recordedIn(shift))}</dd>
+      {hasTransfers(shift) ? <dd className="col-span-2 m-0 text-caption text-ink-3">{MAY_WAIT}</dd> : null}
       <dt className="text-ink-2">Difference</dt><dd className="m-0 text-right font-medium text-ink tabular">
         {closed ? differenceText(shift.differenceKobo ?? 0) : 'Not counted yet'}</dd>
     </dl>
@@ -345,7 +351,7 @@ function OpenDay({ of, shift, again, movedFrom, onSeen, onClosed }: {
     .filter(total => total.method !== 'online' || total.count > 0)
   const waivers = shift.waivers ?? shift.totals.find(total => total.method === 'waiver') ?? { count: 0, amountKobo: 0 }
   const covered = shift.hmoCovered ?? { count: 0, amountKobo: 0 }
-  const taken = takenOf(shift)
+  const recorded = recordedIn(shift)
   // A day left open overnight holds more than today's: its figures are the day's, since it opened.
   const span = shift.overdue ? 'in this day' : 'today'
 
@@ -397,19 +403,19 @@ function OpenDay({ of, shift, again, movedFrom, onSeen, onClosed }: {
   return <>
     <p className="m-0 text-sm text-ink-2">{of.kind === 'till' ? `${of.till.name} opened` : 'Opened'} {clock(shift.openedAt)} by {of.kind === 'cashier' ? 'you' : shift.openedBy} with <span className="tabular">{naira(shift.openingCashKobo)}</span> in the drawer.</p>
     {shift.overdue ? <Alert intent="warning" size="sm" title="Left open overnight">This day was opened before today. Count the cash and close it, then open today’s.</Alert> : null}
-    <StatGroup cols={totals.length >= 4 ? 4 : 3} label={`Taken ${span} by way of paying`}>
+    <StatGroup cols={totals.length >= 4 ? 4 : 3} label={`Recorded ${span} by way of paying`}>
       {totals.map(total => (
         <StatCard key={total.method} icon={METHOD_ICON[total.method]} label={METHOD_LABEL[total.method]} value={naira(total.amountKobo)}
-          hint={`${total.count} ${total.count === 1 ? 'payment' : 'payments'}`} />
+          hint={`${total.count} ${total.count === 1 ? 'payment' : 'payments'}${total.method === 'transfer' && total.count > 0 ? '. Includes any still waiting for check' : ''}`} />
       ))}
     </StatGroup>
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">
-      <SummaryLine label={`Recorded ${span}`} value={naira(taken)} />
+      <SummaryLine label={`Recorded ${span}`} value={naira(recorded)} hint={hasTransfers(shift) ? MAY_WAIT : undefined} />
       <SummaryLine label="Still unpaid" value={naira(shift.unpaidBills.amountKobo)} hint={`${shift.unpaidBills.count} ${shift.unpaidBills.count === 1 ? 'bill' : 'bills'}${shift.unpaidBills.count > 0 ? '. A refunded sale counts here until its bill is cancelled.' : ''}`} />
       <SummaryLine label="Bill follows" value={naira(shift.deferredBills.amountKobo)} hint={`${shift.deferredBills.count} ${shift.deferredBills.count === 1 ? 'bill' : 'bills'} (emergency, unknown patient)`} />
     </div>
     <section aria-labelledby={`eod-apart-${shift.id}`} className="flex flex-col gap-2">
-      <h3 id={`eod-apart-${shift.id}`} className="m-0 text-[13px] font-medium text-ink-2">Not money taken, so not in the cash</h3>
+      <h3 id={`eod-apart-${shift.id}`} className="m-0 text-[13px] font-medium text-ink-2">Not payments, so not in the cash</h3>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">
         <SummaryLine label="Waived" value={naira(waivers.amountKobo)} hint={`${waivers.count} ${waivers.count === 1 ? 'waiver' : 'waivers'}`} />
         <SummaryLine label="HMO to pay" value={naira(covered.amountKobo)} hint={`${covered.count} recorded ${span}, owed by the HMO`} />

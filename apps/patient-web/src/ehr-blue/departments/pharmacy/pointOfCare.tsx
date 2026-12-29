@@ -6,8 +6,10 @@ import { commerce, type Bill, type PaymentSettings, type WorkItemBill } from '..
 import { BillBadge } from '../commerce/BillBadge'
 import { billCleared, KEEP_THE_ITEMS, waitingForCheckKobo, WAITING_FOR_CHECK, WHO_CONFIRMS } from '../commerce/billState'
 import { naira } from '../commerce/money'
+import { NotKnownNote } from '../commerce/ConfirmNote'
 import { NOT_SWITCHED_ON, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { TakePayment } from '../commerce/TakePayment'
+import { useNotKnownYet } from '../commerce/unanswered'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { DrugTile } from './DrugTile'
 import type { DrugForm } from './drugForm'
@@ -54,9 +56,11 @@ const REASON_WORD: Readonly<Record<'emergency' | 'inpatient', string>> = { emerg
  * A transfer nobody has confirmed is not paid: the step then says what waits and who confirms it, takes no more money, and
  * "Check again" goes on once it is confirmed.
  * Once the bill is paid or set to follow, `onCleared` hears its summary, and the bill as it now stands (a payment changes
- * its version, which a hand-over sends), and the work goes on.
+ * its version, which a hand-over sends), and the work goes on. `onBill` hears the bill each time a payment or a check
+ * brings it, also when it is not cleared, so a page that shows the bill itself shows what was recorded; such a page
+ * gives its own copy as `held`, and the newer of the two is used here.
  */
-export function PaymentStep({ facilityId, summary, settings, permissions, subject, verb, headingId, onCleared, counterSale = false }: {
+export function PaymentStep({ facilityId, summary, settings, permissions, subject, verb, headingId, onCleared, onBill, held = null, counterSale = false }: {
   readonly facilityId: string
   readonly summary: NonNullable<WorkItemBill>
   readonly settings: PaymentSettings
@@ -67,11 +71,14 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
   readonly verb: string
   readonly headingId: string
   readonly onCleared: (summary: NonNullable<WorkItemBill>, bill: Bill) => void
+  readonly onBill?: (bill: Bill) => void
+  readonly held?: Bill | null
   /** A counter sale: always paid first, whatever pay-before says, and never "Bill follows" (BILL-1 §8). */
   readonly counterSale?: boolean
 }) {
   const read = useCommerceRead<Bill>(`bill:${facilityId}:${summary.billId}`, signal => commerce.bill(facilityId, summary.billId, signal))
-  const bill = read.data
+  const bill = held && (!read.data || held.version > read.data.version) ? held : read.data
+  const notKnown = useNotKnownYet(facilityId, summary.billId)
   const [paying, setPaying] = useState(false)
   const [checking, setChecking] = useState(false)
   const [said, setSaid] = useState('')
@@ -97,6 +104,7 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
   const waiting = due <= 0 ? waitingForCheckKobo(bill ?? summary) : 0
 
   function cleared(next: Bill) {
+    onBill?.(next)
     if (billCleared(next) || (!counterSale && (next.status === 'deferred' || next.status === 'void'))) onCleared(summaryOf(next), next)
     else if (next.dueKobo <= 0) setSaid('Not confirmed yet.')
     else setSaid(next.status === 'part_paid' ? `Part paid. ${naira(next.dueKobo)} still due.` : `Not paid yet. ${naira(next.dueKobo)} still due.`)
@@ -167,6 +175,7 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
         <p className="m-0 mt-1 text-[19px] font-semibold text-ink tabular">Bill {number ?? '…'} · {naira(due)}</p>
         <p className="m-0 mt-1 text-[14px] text-ink-2">Ask the patient to pay at the cashier with this bill number. Then check again.</p>
       </div> : null}
+      {notKnown && canTake ? <NotKnownNote newSale={counterSale} /> : null}
       {!counter || canTake ? null : <p className="m-0 text-[14px] text-ink-2">Your role can’t take payments. Ask a colleague who can, then check again.</p>}
       {deferOff ? <NotSwitchedOn compact /> : null}
       <div role="status" aria-live="polite">{said ? <p className="m-0 text-[14px] font-medium text-warn-ink">{said}</p> : null}</div>

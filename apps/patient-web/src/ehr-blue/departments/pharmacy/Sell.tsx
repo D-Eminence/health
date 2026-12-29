@@ -8,7 +8,7 @@ import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, PageH
 import { useFocusById } from '../../../staff/focus'
 import { billName, commerce, isLostAnswer, type Bill, type CatalogueItem, type ListPage, type PaymentSettings, type ReceiptData, type StockLine as StockRow, type WalkInOrder } from '../commerce/api'
 import { billCleared, refundedSale, waitingForCheckKobo } from '../commerce/billState'
-import { RefundedNote } from '../commerce/ConfirmNote'
+import { CancelledNote, RefundedNote } from '../commerce/ConfirmNote'
 import { LIMITS, namesField, NOT_ACCEPTED } from '../commerce/limits'
 import { naira } from '../commerce/money'
 import { NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
@@ -439,7 +439,7 @@ function PrescriptionForm({ drug, start, photoUpload, onClose, onSave }: {
 /**
  * Pay: the bill, and the payment step (Take payment, Send to cashier, Bill follows, by the payment setup). However it
  * was paid (this drawer, the payment step's own, or at the cashier and then Check again), the sale as paid is kept: the
- * hand-over sends its version. A transfer nobody has confirmed keeps the sale here, and never opens the hand-over; the
+ * hand-over sends its version. What was recorded shows here whenever it is less than the whole. A transfer nobody has confirmed keeps the sale here, and never opens the hand-over; the
  * next customer can be served meanwhile, as the sale stays in Sales & receipts.
  */
 function PayStage({ facilityId, sale, settings, permissions, paying, onPayingChange, onSale, onCleared, onStartAgain }: {
@@ -452,8 +452,8 @@ function PayStage({ facilityId, sale, settings, permissions, paying, onPayingCha
   return <div data-layout="column" className="mx-auto flex w-full max-w-2xl flex-col gap-4">
     <PageHeader title={<span id="sell-pay-title" tabIndex={-1} className="outline-none">Pay</span>} description={`${billName(sale)} · Bill ${sale.number}`} />
     <BillSummary bill={sale} />
-    {refundedSale(sale) ? <RefundedNote canCancel={permissions.includes('billing.bill.adjust')} /> : settings ? <PaymentStep key={sale.version} facilityId={facilityId} summary={summaryOf(sale)} settings={settings} permissions={permissions}
-      subject={null} verb="hand over" headingId="sell-payment" onCleared={(_summary, bill) => { onSale(bill); onCleared() }} counterSale />
+    {sale.status === 'void' ? <CancelledNote /> : refundedSale(sale) ? <RefundedNote canCancel={permissions.includes('billing.bill.adjust')} /> : settings ? <PaymentStep key={sale.id} facilityId={facilityId} summary={summaryOf(sale)} settings={settings} permissions={permissions}
+      subject={null} verb="hand over" headingId="sell-payment" held={sale} onBill={onSale} onCleared={onCleared} counterSale />
       : <NotSwitchedOn />}
     <FormActions sticky={false} align="start">
       {waiting ? <Button icon={Plus} onClick={onStartAgain}>New sale</Button> : <Button variant="ghost" onClick={onStartAgain}>Start again</Button>}

@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PharmacyWorkItem } from '../../../../staff/api'
 import type { PaymentSettings } from '../../../../ehr-blue/departments/commerce/api'
@@ -176,6 +177,25 @@ describe('Take payment on a prescription', () => {
     expect(screen.getByText('Paid')).toBeTruthy()
     expect(screen.getByRole('form', { name: 'Dispense' })).toBeTruthy()
     await waitFor(() => expect(document.activeElement?.id).toBe(`pharmacy-${owing.id}-bill`))
+  })
+
+  it('says a part payment found on closing, then what the prescription itself says once that has moved on', async () => {
+    commerceApi.paymentSettings = async () => ok(counterSettings('counter'))
+    commerceApi.bill = async () => ok({ ...owingBill(), status: 'part_paid', paidKobo: 200_000, dueKobo: 50_000, version: 3 })
+    const noop = () => {}
+    function Record() {
+      const [item, setItem] = useState<PharmacyWorkItem>(owing)
+      return <><button type="button" onClick={() => setItem({ ...owing, bill: { billId: BILL_ID, status: 'paid', dueKobo: 0, receiptNumber: 'R-1' } } as PharmacyWorkItem)}>Paid at the cashier</button>
+        <PharmacyRecord facilityId={DEMO_PHARMACY_ID} item={item} permissions={[...ALL, ...PAYS]} undispensable={false} settings={counterSettings('counter')}
+          onUndispensable={noop} said={null} holds={false} onChanged={async () => {}} onBusy={noop} onEnded={noop} onNotCompleted={noop} onReread={async () => {}} /></>
+    }
+    renderDept(<Record />, { route: `${PRESCRIPTIONS}/${owing.id}` })
+    fireEvent.click(takePayment()!)
+    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByText(/Part paid/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Paid at the cashier' }))
+    expect(screen.getByText('Paid')).toBeTruthy()
+    expect(takePayment()).toBeNull()
   })
 
   it('offers “Open your till” when the payment is refused because no day is open', async () => {

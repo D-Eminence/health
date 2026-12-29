@@ -17,6 +17,21 @@ export function WaitingNote({ bill, canConfirm = false, action }: { readonly bil
   </Alert>
 }
 
+/** A bill that was cancelled: nobody pays it. */
+export function CancelledNote() {
+  return <Alert size="sm" intent="info" live={false} title="Nothing to pay">This bill was cancelled. Don’t take payment for it.</Alert>
+}
+
+/**
+ * Behind a payment drawer closed while nobody knows if the payment was saved: the page still shows what was due before.
+ * Take payment reads the bill first (unanswered.ts).
+ */
+export function NotKnownNote({ newSale = false }: { /** The page also starts a new sale. */ readonly newSale?: boolean }) {
+  return <Alert size="sm" intent="warning" title="We don’t know yet if the last payment was saved">
+    Don’t take the money again{newSale ? ' and don’t start again' : ''}. Choose Take payment: it checks the bill first.
+  </Alert>
+}
+
 /** A counter sale whose payment was given back: nobody pays it again, and Cancel bill takes it off what is owed. */
 export function RefundedNote({ here = false, canCancel = false, action }: {
   /** Whether Cancel bill is on this page. */

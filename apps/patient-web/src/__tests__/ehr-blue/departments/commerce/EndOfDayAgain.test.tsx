@@ -39,6 +39,36 @@ const count = async (text: string) => fireEvent.change(await screen.findByLabelT
 const press = () => fireEvent.click(screen.getByRole('button', { name: 'Close day' }))
 const comeBack = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')) })
 
+describe('End of day and transfers nobody has confirmed', () => {
+  const both = { totals: [{ method: 'cash' as const, count: 2, amountKobo: 400000 }, { method: 'transfer' as const, count: 2, amountKobo: 71500 }] }
+
+  it('says what was recorded, never "taken", and that transfers still waiting for check are in it', async () => {
+    now = day(500000, both)
+    renderDept(<EndOfDay />)
+    const day1 = await screen.findByRole('group', { name: 'Recorded today by way of paying' })
+    expect(day1.textContent).toContain('2 payments. Includes any still waiting for check')
+    expect(document.body.textContent).toContain('What was recorded today')
+    expect(document.body.textContent).toMatch(/Recorded today.*transfers still waiting for check.*₦4,715\.00/)
+    expect(document.body.textContent).not.toMatch(/What was taken|Taken today/)
+  })
+
+  it('says nothing about a check where no transfer was recorded', async () => {
+    renderDept(<EndOfDay />)
+    await screen.findByLabelText('Cash counted')
+    expect(document.body.textContent).not.toContain('waiting for check')
+  })
+
+  it('says it in the overview of every day too', async () => {
+    session.facility = fakeFacility(['billing.shift.manage', 'billing.bill.read'], { id: DEMO_PHARMACY_ID, name: 'Demo Pharmacy', roles: ['org_admin'] })
+    commerceApi.shifts = async () => ok({ items: [day(500000, both)], nextPage: null })
+    renderDept(<EndOfDay />)
+    const card = (await screen.findByText('Opened by Ade Pharmacist')).closest('li')!
+    expect(card.textContent).toContain('Recorded₦4,715.00')
+    expect(card.textContent).toContain('Includes any transfers still waiting for check')
+    expect(card.textContent).not.toContain('Taken')
+  })
+})
+
 describe('End of day while the counter still sells', () => {
   it('reads the day again when the tab comes back: the new expected amount, with what was typed kept', async () => {
     renderDept(<EndOfDay />)

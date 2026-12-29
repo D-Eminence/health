@@ -30,16 +30,19 @@ export function billCleared(bill: Waiting): boolean {
 }
 
 const REFUND_REASON = /^\s*refund:/i
+/** All that was paid on a bill was given back as a refund, not only cancelled as recorded by mistake. */
+export function moneyGivenBack(bill: Bill): boolean {
+  return bill.paidKobo === 0 && bill.payments.length > 0 && bill.payments.every(payment => payment.voided)
+    && bill.payments.some(payment => REFUND_REASON.test(payment.voidReason ?? ''))
+}
 /**
  * A counter sale whose whole payment was given back. The server says `unpaid` with the full price due; nobody is to pay
  * it again. Not one whose lines were changed since (part of the sale was kept, and that part is owed), nor one whose
  * payment was cancelled as recorded by mistake.
  */
 export function refundedSale(bill: Bill): boolean {
-  return bill.counter === true && bill.status !== 'void' && bill.status !== 'paid' && bill.paidKobo === 0
+  return bill.counter === true && bill.status !== 'void' && bill.status !== 'paid' && moneyGivenBack(bill)
     && waitingForCheckKobo(bill) === 0 && (bill.waivedKobo ?? 0) === 0 && (bill.hmoCoveredKobo ?? 0) === 0
-    && bill.payments.length > 0 && bill.payments.every(payment => payment.voided)
-    && bill.payments.some(payment => REFUND_REASON.test(payment.voidReason ?? ''))
     && !bill.lines.some(line => line.cancelled)
 }
 

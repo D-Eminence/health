@@ -4,7 +4,7 @@ import { Badge, Button, cx } from '../../../kasuwa/ui'
 import { FormActions } from '../../../kasuwa/parts'
 import { BILL_STATUS_LABEL, METHOD_LABEL, SOURCE_LABEL, billName, type Bill, type Hmo, type HmoCover, type Payment, type ReceiptData } from './api'
 import { naira } from './money'
-import { onlyWaiting, refundedSale, waitingForCheckKobo, WAITING_FOR_CHECK } from './billState'
+import { moneyGivenBack, onlyWaiting, refundedSale, waitingForCheckKobo, WAITING_FOR_CHECK } from './billState'
 import { PrintHeader } from '../../frame/PrintHeader'
 import './commerce.css'
 import { printReceipt } from '../../../print/printPaper'
@@ -59,6 +59,8 @@ export function Receipt({ bill, receipt, facilityName, hmos = [], footer, onDone
   const waiting = waitingForCheckKobo(shown)
   const unconfirmed = receipt?.payment ? receipt.payment.status === 'pending_check' && !receipt.payment.voided : onlyWaiting(shown)
   const refunded = refundedSale(shown)
+  // A cancelled bill asks for nothing either, though the server still counts its lines as due.
+  const over = shown.status === 'void'
   const word = refunded ? 'Refunded' : onlyWaiting(shown) ? WAITING_FOR_CHECK : BILL_STATUS_LABEL[shown.status]
   const settled = shown.status === 'paid' && waiting === 0
   const paperNumber = receipt?.paperReceiptNumber ?? receipt?.payment?.paperReceiptNumber ?? null
@@ -103,7 +105,7 @@ export function Receipt({ bill, receipt, facilityName, hmos = [], footer, onDone
           {waiting > 0 && shown.paidKobo === 0 ? null : <><dt className="text-ink-2">Paid</dt><dd className="m-0 text-right text-ink tabular">{naira(shown.paidKobo)}</dd></>}
           {waivers.map(payment => <PaymentRow key={payment.id} payment={payment} hmos={hmos} />)}
           {covers.map(cover => <CoverRow key={cover.id} cover={cover} />)}
-          {shown.dueKobo > 0 && !refunded ? <><dt className="font-semibold text-ink">{shown.status === 'deferred' ? 'Bill follows' : 'Still to pay'}</dt>
+          {shown.dueKobo > 0 && !refunded && !over ? <><dt className="font-semibold text-ink">{shown.status === 'deferred' ? 'Bill follows' : 'Still to pay'}</dt>
             <dd className="m-0 text-right font-semibold text-ink tabular">{naira(shown.dueKobo)}</dd></> : null}
         </dl>
 
@@ -111,6 +113,7 @@ export function Receipt({ bill, receipt, facilityName, hmos = [], footer, onDone
           <Badge size="sm" tone={settled ? 'success' : refunded ? 'neutral' : shown.status === 'deferred' || onlyWaiting(shown) ? 'info' : 'warn'} icon={settled ? CircleCheck : onlyWaiting(shown) ? Hourglass : undefined}>
             {word}
           </Badge>
+          {over && moneyGivenBack(shown) ? <p className="m-0 text-[13px] text-ink-2">The money was given back.</p> : null}
           {receipt?.issuedBy ? <p className="m-0 text-caption text-ink-3">{unconfirmed ? 'Recorded' : 'Received'} by {receipt.issuedBy}</p> : null}
           {closing ? <p className="m-0 text-caption text-ink-3">{closing}</p> : null}
           <p className="m-0 text-[11px] text-ink-3">Recorded on Health ID</p>

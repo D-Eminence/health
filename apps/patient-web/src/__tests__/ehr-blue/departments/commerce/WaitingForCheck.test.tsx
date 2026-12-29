@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { BillActions } from '../../../../ehr-blue/departments/commerce/BillActions'
 import { Payments } from '../../../../ehr-blue/departments/commerce/Payments'
-import { TakePayment } from '../../../../ehr-blue/departments/commerce/TakePayment'
+import { TakePayment, type TakePaymentBill } from '../../../../ehr-blue/departments/commerce/TakePayment'
 import { Receipt } from '../../../../ehr-blue/departments/commerce/Receipt'
 import { BillBadge } from '../../../../ehr-blue/departments/commerce/BillBadge'
 import type { Bill, CatalogueItem, Payment } from '../../../../ehr-blue/departments/commerce/api'
@@ -177,6 +177,69 @@ describe('a counter sale whose payment was given back', () => {
   })
 })
 
+describe('a cancelled bill', () => {
+  const cancelled = (patch: Partial<Bill> = {}) => unpaidBill({ status: 'void', version: 8, ...patch })
+
+  it('prints no "Still to pay", and says the money was given back only when it was', () => {
+    const { rerender } = renderDept(<Receipt bill={cancelled()} />)
+    const paper = () => document.querySelector('[data-receipt-print]')!.textContent!
+    expect(paper()).toContain('Cancelled')
+    expect(paper()).not.toMatch(/Still to pay|Bill follows|given back/)
+    rerender(<Receipt bill={refundedSale({ status: 'void' })} />)
+    expect(paper()).not.toContain('Still to pay')
+    expect(paper()).toContain('The money was given back.')
+    rerender(<Receipt bill={cancelled({ payments: [transfer({ voided: true, voidReason: 'Typed twice by mistake' })] })} />)
+    expect(paper()).not.toContain('given back')
+  })
+
+  it('is not asked for in the payment drawer', async () => {
+    commerceApi.bill = async () => ok(cancelled())
+    renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />)
+    expect(await screen.findByText(/This bill was cancelled/)).toBeTruthy()
+    expect(screen.queryByRole('radio')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Take payment/ })).toBeNull()
+    expect(screen.queryByText('Amount due')).toBeNull()
+  })
+})
+
+/** A page that opens the drawer again and again on a bill. */
+function Reopening({ bill, onPaid }: { bill: TakePaymentBill; onPaid?: (bill: Bill) => void }) {
+  const [open, setOpen] = useState(true)
+  return <><button type="button" onClick={() => setOpen(true)}>Open it</button><TakePayment open={open} bill={bill} onPaid={onPaid} onClose={() => setOpen(false)} /></>
+}
+const closeDrawer = () => fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!)
+const openIt = () => fireEvent.click(screen.getByRole('button', { name: 'Open it' }))
+
+describe('closing the payment drawer', () => {
+  it('passes on a bill that is newer than the one it was given, once, before it closes', async () => {
+    const newer = unpaidBill({ status: 'paid', paidKobo: 650000, dueKobo: 0, version: 6 })
+    commerceApi.bill = async () => ok(newer)
+    const heard: string[] = []
+    renderDept(<TakePayment open bill={unpaidBill()} onPaid={bill => heard.push(`paid ${bill.version}`)} onClose={() => heard.push('closed')} />)
+    await screen.findByText('This bill is already paid.')
+    closeDrawer()
+    expect(heard).toEqual(['paid 6', 'closed'])
+  })
+
+  it('says nothing when the bill is as it was, whether it was given in full or as a work item’s summary', async () => {
+    commerceApi.bill = async () => ok(unpaidBill())
+    const onPaid = vi.fn()
+    const { unmount } = renderDept(<Reopening bill={unpaidBill()} onPaid={onPaid} />)
+    await screen.findByLabelText('Amount to pay')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    unmount()
+    renderDept(<Reopening bill={{ billId: unpaidBill().id, status: 'unpaid', dueKobo: 650000 }} onPaid={onPaid} />)
+    await screen.findByLabelText('Amount to pay')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onPaid).not.toHaveBeenCalled()
+    commerceApi.bill = async () => ok(unpaidBill({ status: 'paid', paidKobo: 650000, dueKobo: 0, version: 6 }))
+    openIt()
+    await screen.findByText('This bill is already paid.')
+    closeDrawer()
+    expect(onPaid).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('a payment whose answer was lost', () => {
   const lost = () => ({ ok: false as const, error: 'Couldn’t reach Health ID. Check the connection and try again.', status: 0, code: 'NETWORK_ERROR' })
   const cashPaid = billOf({ ...unpaidBill(), status: 'part_paid', paidKobo: 200000, dueKobo: 450000, version: 6, receiptNumber: 'R-2026-000801',
@@ -217,6 +280,28 @@ describe('a payment whose answer was lost', () => {
     await waitFor(() => expect(record).toHaveBeenCalledTimes(2))
     expect(record.mock.calls[1]![3]).toBe(record.mock.calls[0]![3])
     expect(record.mock.calls[1]![2]).toEqual(record.mock.calls[0]![2])
+  })
+
+  it('is remembered when the drawer is closed and opened again, and the same payment then goes with the same key', async () => {
+    const other = unpaidBill({ id: 'bill-reopened' })
+    let online = true
+    commerceApi.bill = async () => online ? ok(other) : lost()
+    const record = vi.fn(async (..._args: unknown[]) => { online = false; return lost() })
+    commerceApi.recordPayment = record
+    renderDept(<Reopening bill={other} />)
+    await send('2000')
+    await screen.findByText(/We don’t know yet if this payment was saved/)
+    closeDrawer()
+    openIt()
+    expect(await screen.findByText(/We don’t know yet if this payment was saved/)).toBeTruthy()
+    expect(screen.queryByLabelText('Amount to pay')).toBeNull()
+    online = true
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Check the bill again' })).toHaveProperty('disabled', false))
+    fireEvent.click(screen.getByRole('button', { name: 'Check the bill again' }))
+    expect(await screen.findByText(/It was not saved/)).toBeTruthy()
+    await send('2000')
+    await waitFor(() => expect(record).toHaveBeenCalledTimes(2))
+    expect(record.mock.calls[1]![3]).toBe(record.mock.calls[0]![3])
   })
 
   it('sends a different amount as a new payment only after the bill was read again, still on the version read', async () => {

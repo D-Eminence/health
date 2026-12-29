@@ -26,7 +26,9 @@ vi.mock('../../../../staff/env', () => ({ getEnvironment: () => ({ apiBaseUrl: '
 const ADMIN = ['workforce.manage', 'billing.settings.manage', 'billing.catalogue.read', 'billing.catalogue.manage', 'billing.bill.read', 'billing.payment.confirm', 'billing.payment.record']
 const member = (name: string, roles: string[], patch: object = {}) => ({ membershipId: name, version: 1, accountId: name, name, email: 'x@example.test', roles,
   isAdministrator: roles.includes('org_admin'), isSelf: false, joinedAt: null, licence: null, ...patch })
-const team = (...members: object[]) => ({ facility: { id: DEMO_PHARMACY_ID }, members, invitations: [] })
+/** What a pharmacy or a lab may invite, and what a hospital may (hid-system staff-licence.ts). */
+const roles = (...codes: string[]) => ({ inviteOptions: { roles: codes.map(code => ({ code, licenceBody: null })), attestation: null } })
+const team = (...members: object[]) => ({ facility: { id: DEMO_PHARMACY_ID }, members, invitations: [], ...roles('pharmacist', 'receptionist', 'cashier') })
 const GENERAL = /If only one person here can confirm, transfers they record themselves can’t be confirmed/
 
 beforeEach(() => {
@@ -52,6 +54,31 @@ describe('who can confirm transfers, in Payment setup', () => {
     expect((await screen.findByText(/Only Ade Owner can confirm transfers here/)).closest('[role]')!.textContent).toContain('Transfers Ade Owner records can’t be confirmed')
   })
 
+  it('at a pharmacy, which can’t have a billing officer, never says to make one: a cashier records them, or Transfer goes off', async () => {
+    staff.read.mockResolvedValue(team(member('Ade Owner', ['org_admin', 'pharmacist'], { isSelf: true })))
+    renderDept(<PaymentSetup />)
+    const said = (await screen.findByText(/Only you can confirm transfers here/)).closest('[role]')!.textContent
+    expect(said).toContain('Let a cashier record transfers, so you can confirm them. If you work alone, switch Transfer off.')
+    expect(said).toContain('You also can’t refund or cancel a payment you took yourself')
+    expect(document.body.textContent).not.toMatch(/make .*billing officer/i)
+  })
+
+  it('at a hospital, which can, still says so', async () => {
+    staff.read.mockResolvedValue({ ...team(member('Ade Owner', ['org_admin'], { isSelf: true })), ...roles('doctor', 'cashier', 'billing_officer') })
+    renderDept(<PaymentSetup />)
+    expect((await screen.findByText(/Only you can confirm transfers here/)).closest('[role]')!.textContent).toMatch(/Make another member of staff a billing officer/)
+  })
+
+  it('with transfers off, still says the same one person can’t refund what they took', async () => {
+    staff.read.mockResolvedValue(team(member('Ade Owner', ['org_admin', 'pharmacist'], { isSelf: true })))
+    renderDept(<PaymentSetup />)
+    await screen.findByText(/Only you can confirm transfers here/)
+    fireEvent.click(screen.getByRole('switch', { name: /^Transfer/ }))
+    const said = (await screen.findByText(/Only you can refund payments here/)).closest('[role]')!.textContent
+    expect(said).toContain('You can’t refund or cancel a payment you took yourself')
+    expect(said).not.toContain('confirm')
+  })
+
   it('says only how it works when two people can confirm', async () => {
     staff.read.mockResolvedValue(team(member('Ade Owner', ['org_admin'], { isSelf: true }), member('Chi Officer', ['billing_officer'])))
     renderDept(<PaymentSetup />)
@@ -64,7 +91,7 @@ describe('who can confirm transfers, in Payment setup', () => {
   it('says it in general words where the staff can’t be read, and nothing where transfers are off', async () => {
     session.facility = fakeFacility(ADMIN, { id: DEMO_PHARMACY_ID, name: 'Demo Pharmacy', roles: ['org_admin'] })
     renderDept(<PaymentSetup />)
-    expect(await screen.findByText(GENERAL)).toBeTruthy()
+    expect((await screen.findByText(GENERAL)).textContent).not.toContain('make a second person a billing officer')
     expect(staff.read).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('switch', { name: /^Transfer/ }))
     expect(screen.queryByText(GENERAL)).toBeNull()

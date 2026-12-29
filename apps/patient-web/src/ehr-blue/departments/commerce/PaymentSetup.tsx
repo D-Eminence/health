@@ -203,7 +203,7 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
         <Step n={2} title="Ways to pay" hint="Only these show when someone takes payment.">
           {PAYMENT_METHODS.map(method => <Switch key={method} checked={has(method)} onChange={on => toggle(method, on)} label={METHOD_LABEL[method]} description={METHOD_HINT[method]} />)}
           {shown.methods ? <p className="m-0 text-xs font-medium text-danger-ink">{shown.methods}</p> : null}
-          {has('transfer') ? <TransferCheckNote /> : null}
+          <TransferCheckNote transfers={has('transfer')} />
         </Step>
 
         <Step n={3} title="Pay before" hint="Whether work waits for payment.">
