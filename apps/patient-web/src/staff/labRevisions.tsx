@@ -1,6 +1,6 @@
 import { formatDateTime } from '@hid/ui/display'
 import { Badge } from '@hid/ui'
-import type { LabResult, LabResultRevision } from './api'
+import type { LabAbnormalFlag, LabResult, LabResultRevision } from './api'
 
 function dateText(value: string | null | undefined) {
   return formatDateTime(value, 'Not available')
@@ -41,12 +41,32 @@ export function skipsVersions(revisions: readonly LabResultRevision[]) {
  */
 export const BEING_CORRECTED = 'Being corrected'
 export const LAB_CORRECTING = ['The lab is correcting this result.', 'The value below is the earlier one. Check with the lab before you use it.'] as const
+/** Beside results of the same lab request that are ready. */
+export const LAB_CORRECTING_ANOTHER = 'The lab is correcting another result of this request.'
 export const NOT_PRINTED = 'Not printed: the lab is correcting this result.'
 
 /** Whether a result is being corrected, and whether its value may be used after asking the lab: never one entered in error. */
 export function correctionOf(result: Pick<LabResult, 'status' | 'correctionPending'>): { readonly pending: boolean; readonly ask: boolean } {
   const pending = result.correctionPending === true
   return { pending, ask: pending && result.status !== 'entered_in_error' }
+}
+
+/** Lab's `critical_candidate`, in the clinical lead's words (29 Dec 2026): nobody has confirmed the value, so never "Critical" alone. */
+export const POSSIBLY_CRITICAL = 'Possibly critical'
+
+/** Lab's flag in its own words. */
+export const flagName = (flag: LabAbnormalFlag) => flag === 'critical_candidate' ? 'possibly critical' : flag.replaceAll('_', ' ')
+
+/** Those marked possibly critical first, the rest in the order given. */
+export function criticalFirst<Item>(items: readonly Item[], flagOf: (item: Item) => string | null | undefined): Item[] {
+  const critical = (item: Item) => flagOf(item) === 'critical_candidate'
+  return [...items.filter(critical), ...items.filter(item => !critical(item))]
+}
+
+/** The flag of a result's latest released version; null where that was entered in error. */
+export function releasedFlag({ status, revisions }: Pick<LabResult, 'status' | 'revisions'>): LabAbnormalFlag | null {
+  const latest = revisions.filter(revision => revision.releaseStatus === 'released').at(-1)
+  return !latest || status === 'entered_in_error' || latest.verificationStatus === 'entered_in_error' ? null : latest.abnormalFlag
 }
 
 /**
@@ -59,7 +79,7 @@ export function RevisionList({ revisions }: { revisions: readonly LabResultRevis
   return <div className="staff-list">{revisions.map(revision => { const same = sameScientistCheck(revision); return <div className="staff-list-item" key={revision.version}>
     <div className="staff-row"><strong>Version {revision.version}</strong><Badge tone={revision.releaseStatus === 'released' ? 'success' : 'warning'}>{revision.releaseStatus.replaceAll('_', ' ')}</Badge>
       {revision.verificationStatus === 'entered_in_error' && <Badge tone="danger">Entered in error</Badge>}</div>
-    <p className={revision.resultType === 'text' ? 'staff-multiline' : undefined}>{revisionValue(revision)} · {revision.abnormalFlag.replaceAll('_', ' ')}</p>
+    <p className={revision.resultType === 'text' ? 'staff-multiline' : undefined}>{revisionValue(revision)} · {revision.abnormalFlag === 'critical_candidate' ? <Badge tone="danger">{POSSIBLY_CRITICAL}</Badge> : flagName(revision.abnormalFlag)}</p>
     <p>Entered {dateText(revision.enteredAt)} · {revision.verificationStatus.replaceAll('_', ' ')}</p>
     {revision.releasedAt && <p>Released {dateText(revision.releasedAt)}</p>}
     {revision.referenceRange && <p>Reference range: {revision.referenceRange}</p>}

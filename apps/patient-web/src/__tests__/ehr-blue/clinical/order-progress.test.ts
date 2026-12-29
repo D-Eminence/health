@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  PHARMACY_WITHDRAWN, PROGRESS_UNAVAILABLE, SENT_ELSEWHERE, askedBeside, cancelNotTold, labHasNoCopy, labHoldsThisVersion, ownProgressText, progressDetail, progressTime,
+  PHARMACY_WITHDRAWN, PROGRESS_UNAVAILABLE, SENT_ELSEWHERE, askedBeside, cancelNotTold, labHasNoCopy, labHoldsThisVersion, labResultsReady, ownProgressText, progressDetail,
+  progressTime,
 } from '../../../ehr-blue/clinical/consult/orders/progress'
 import { labHandoffOutcome } from '../../../ehr-blue/clinical/consult/orders/words'
 import { ENCOUNTER_ID, PATIENT_ID } from './harness'
@@ -23,6 +24,49 @@ const rx = (ownProgress: unknown, fields: Record<string, unknown> = {}) => ownPr
 const lab = (ownProgress: unknown, fields: Record<string, unknown> = {}) => ownProgressText('laboratory', order({ status: 'active', ownProgress, ...fields }), NOW)
 const pharmacy = (status: string, times: Record<string, unknown> = {}) => ({ status, receivedAt: null, dispensedAt: null, reversedAt: null, ...times })
 const laboratory = (status: string, times: Record<string, unknown> = {}) => ({ status, receivedAt: null, collectedAt: null, lastResultAt: null, ...times })
+
+describe('a result of a lab request being corrected', () => {
+  it.each([
+    ['sample_collected', 'The lab is correcting this result.'],
+    ['received', 'The lab is correcting this result.'],
+    ['unknown', 'The lab is correcting this result.'],
+    ['some_results_ready', 'Some results ready 11:05. The lab is correcting another result of this request.'],
+    ['results_ready', 'Results ready 11:05. The lab is correcting another result of this request.'],
+  ])('is said in place of "Sample taken", and beside results that are ready: %s', (status, words) => {
+    expect(lab({ ...laboratory(status, { collectedAt: AT_0930, lastResultAt: AT_1105 }), correctionPending: true })).toBe(words)
+  })
+
+  it.each([false, undefined, 'true'])('is not said for %s, nor on a prescription', correctionPending => {
+    expect(lab({ ...laboratory('sample_collected', { collectedAt: AT_0930 }), correctionPending })).toBe('Sample taken 09:30')
+    expect(rx({ ...pharmacy('received', { receivedAt: AT_1040 }), correctionPending: true })).toBe('Received 10:40')
+  })
+})
+
+describe('a lab request with another sample that has no released result yet', () => {
+  const pending = (status: string, more: Record<string, unknown> = {}) => ({ ...laboratory(status, { collectedAt: AT_0930, lastResultAt: AT_1105 }), resultPending: true, ...more })
+
+  it('says that its results are ready and that one is still to come, also beside a correction', () => {
+    expect(lab(pending('results_ready'))).toBe('Results ready 11:05. Another sample of this test has no released result yet.')
+    expect(lab(pending('results_ready', { lastResultAt: null }))).toBe('Results ready. Another sample of this test has no released result yet.')
+    expect(lab(pending('results_ready', { correctionPending: true }))).toBe('Results ready 11:05. Another sample of this test has no released result yet. The lab is correcting another result of this request.')
+    expect(labResultsReady(order({ status: 'active', ownProgress: pending('results_ready') }))).toBe(false)
+    expect(cancelNotTold(order({ status: 'cancelled', ownProgress: pending('results_ready') }), 'Demo Hospital laboratory'))
+      .toBe('This request was cancelled here, but Demo Hospital laboratory did the test and the results are ready. Check them. Another sample of this test has no released result yet. Contact the laboratory if you don’t need that result.')
+  })
+
+  it('keeps the words of every step before a result', () => {
+    expect(lab(pending('sample_collected'))).toBe('Sample taken 09:30')
+    expect(lab(pending('some_results_ready'))).toBe('Some results ready 11:05')
+    expect(lab(pending('unknown'))).toBe(PROGRESS_UNAVAILABLE)
+    expect(lab(pending('sample_collected', { correctionPending: true }))).toBe('The lab is correcting this result.')
+  })
+
+  it.each([false, undefined, null, 'true'])('is not known for %s: today’s words stay', resultPending => {
+    const ownProgress = pending('results_ready', { resultPending })
+    expect(lab(ownProgress)).toBe('Results ready 11:05')
+    expect(labResultsReady(order({ status: 'active', ownProgress }))).toBe(true)
+  })
+})
 
 describe('a prescription’s own pharmacy progress (ORD-3)', () => {
   it.each([

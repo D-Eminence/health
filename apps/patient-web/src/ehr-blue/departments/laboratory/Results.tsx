@@ -6,7 +6,7 @@ import { FormPage, PageState, Value } from '../../../kasuwa/parts'
 import { Alert, Button, Card, CardHeader, EmptyState, Input, PageHeader } from '../../../kasuwa/ui'
 import { staffApi, type LabExecution, type LabResultRevision, type LabWorkItem } from '../../../staff/api'
 import { useFocusById } from '../../../staff/focus'
-import { SAME_SCIENTIST, sameScientistCheck } from '../../../staff/labRevisions'
+import { SAME_SCIENTIST, criticalFirst, sameScientistCheck } from '../../../staff/labRevisions'
 import { LAB_WORK, refusedWorkText } from '../../../staff/refusedWork'
 import { labCounterOpen } from '../commerce/served'
 import { useDeptAccess } from '../parts/access'
@@ -17,7 +17,7 @@ import { personBanner, subjectOf } from './LabRequest'
 import type { PrintJob } from '../../../print/printPaper'
 import { useLabRecord } from './labRecord'
 import { ResultSlip, usePrint, type SlipLine } from './labPrint'
-import { correctionWaiting, flagLevel, LAB_RESULTS_HIDDEN, revisionText, stampText } from './labText'
+import { correctionWaiting, FLAG_WORDS, flagLevel, LAB_RESULTS_HIDDEN, revisionText, stampText } from './labText'
 import { ShareResult } from './ShareResult'
 import { ageSex, listSaysStage, personOf, releasedAtOf, requestOf, stageOf } from './stage'
 
@@ -181,9 +181,9 @@ function ResultView({ facilityId, item, permissions }: { readonly facilityId: st
         {record.loading && released.length === 0 ? <p role="status" className="m-0 text-[14px] text-ink-3">Loading…</p> : null}
         {!record.loading && !record.error && !record.hidden && released.length === 0 ? <p className="m-0 text-[15px] text-ink-2">No released result to show.</p> : null}
         {released.length > 0 ? <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
-          {released.map(({ execution, revision }) => <li key={execution.id} className="flex flex-col gap-0.5 py-3 first:pt-0 last:pb-0">
+          {criticalFirst(released, ({ revision }) => revision.abnormalFlag).map(({ execution, revision }) => <li key={execution.id} className="flex flex-col gap-0.5 py-3 first:pt-0 last:pb-0">
             <span className="text-[15px] font-medium text-ink">{execution.test.name}</span>
-            <span className="text-[19px]"><Value value={revisionText(revision)} unit={revision.unit} flag={flagLevel(revision.abnormalFlag)} lines={revision.resultType === 'text'} /></span>
+            <span className="text-[19px]"><Value value={revisionText(revision)} unit={revision.unit} flag={flagLevel(revision.abnormalFlag)} flagText={FLAG_WORDS[revision.abnormalFlag]} lines={revision.resultType === 'text'} /></span>
             <span className="text-caption text-ink-3">{[revision.referenceRange ? `Reference range ${revision.referenceRange}` : null,
               revision.releasedAt ? `Released ${stampText(revision.releasedAt)}` : null].filter(Boolean).join(' · ')}</span>
             {sameScientistCheck(revision) ? <span className="text-caption text-ink-2">{SAME_SCIENTIST}</span> : null}

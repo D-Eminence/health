@@ -1680,6 +1680,24 @@ describe('Sending to another facility, and what it reported', () => {
     expect(screen.getByRole('button', { name: 'Hide details' }).getAttribute('aria-expanded')).toBe('true')
   })
 
+  it('marks what came back possibly critical in red, once in words, and lists it first', async () => {
+    const done = { effectiveState: 'completed', acceptedAt: '2026-10-21T10:00:00.000Z', completedAt: '2026-10-22T10:00:00.000Z' }
+    const result = { resultId: 'res-1', resultVersion: 1, kind: 'released', test: { codeSystem: 'LOINC', code: '718-7', name: 'Haemoglobin' }, resultType: 'numeric',
+      numericValue: 9.8, textValue: null, unit: 'g/dL', referenceRange: '12.0-15.5', abnormalFlag: 'low', revisionKind: 'original', correctionReason: null, occurredAt: '2026-10-22T10:00:00.000Z' }
+    setLists([], [labRequest({ status: 'active', rowVersion: 2, orderRoute: route(done) })], { crossFacilityOrders: true })
+    routes.routes.mockResolvedValue({ items: [{ ...route(done), events: [],
+      attestation: { textVersion: 'v1', attestedByName: 'Demo Clinician', attestedAt: '2026-10-20T10:00:00.000Z', receivingFacilityName: 'Demo Laboratory' },
+      results: [result, { ...result, resultId: 'res-2', test: { codeSystem: 'LOINC', code: '2823-3', name: 'Potassium' }, numericValue: 7.9, unit: 'mmol/L', referenceRange: '3.5-5.1',
+        abnormalFlag: 'critical_candidate', occurredAt: '2026-10-23T10:00:00.000Z' }] }] })
+    await openOrder('laboratory', LAB)
+    fireEvent.click(screen.getByRole('button', { name: 'Show details and results' }))
+    const mark = await screen.findByText('Possibly critical')
+    expect(mark.className).toContain('text-danger-ink')
+    const [first, second] = within(mark.closest('ul')!).getAllByRole('listitem')
+    expect(first!.textContent).toMatch(/^Potassium: Released by Demo Laboratory on .*: 7\.9 mmol\/L · Possibly critical, reference 3\.5-5\.1$/)
+    expect(second!.textContent).toMatch(/^Haemoglobin: .*, flagged low, /)
+  })
+
   describe('a text result typed one value per line', () => {
     const counted = 'Haemoglobin 12.1 g/dL\nWBC 6.2 x10^9/L'
     const attestation = { textVersion: 'v1', attestedByName: 'Demo Clinician', attestedAt: '2026-10-20T10:00:00.000Z', receivingFacilityName: 'Demo Laboratory' }
@@ -1760,7 +1778,7 @@ describe('Where each order stands, under its row in the orders list', () => {
     ['can’t complete', { effectiveState: 'cancelled', acceptedAt: ACCEPTED_AT, endedAt: ENDED_AT, endedKind: 'receiving_unable',
       notCompleted: { reason: 'sample_unusable', sampleTaken: true, resultRecorded: false } },
     /^Accepted by Demo Laboratory on .+; ended on .+: Demo Laboratory couldn’t complete it\.$/, 'caution'],
-    ['results back', { effectiveState: 'completed', acceptedAt: ACCEPTED_AT, completedAt: ENDED_AT }, /^Results released by Demo Laboratory on .+\.$/, 'positive'],
+    ['results back', { effectiveState: 'completed', acceptedAt: ACCEPTED_AT, completedAt: ENDED_AT }, /^Results came back from Demo Laboratory on .+\.$/, 'neutral'],
     ['the wrong patient', { effectiveState: 'completed', acceptedAt: ACCEPTED_AT, completedAt: ENDED_AT, endedAt: ENDED_AT, endedKind: 'wrong_patient' },
       /^Demo Laboratory reports that the results it released belong to someone else, and has ended it\. Do not use them\.$/, 'caution'],
     ['withdrawn by the patient', { effectiveState: 'withdrawn', endedAt: ENDED_AT, endedKind: 'patient' }, /^Patient One stopped it in the Health ID app\.$/, 'neutral'],
@@ -4778,12 +4796,21 @@ describe('Live, View released results: a released result as classic’s Revision
     expect(text).toContain('Entered 11 Nov 2026, 13:31 · verified')
   })
 
-  it.each([['abnormal', 'abnormal'], ['high', 'high'], ['low', 'low'], ['critical_candidate', 'critical candidate'], ['normal', 'normal'], ['unknown', 'unknown']])(
+  it.each([['abnormal', 'abnormal'], ['high', 'high'], ['low', 'low'], ['normal', 'normal'], ['unknown', 'unknown']])(
     'writes the %s flag after the value in Lab’s words, as classic’s line (labRevisions.tsx:47)', async (flag, words) => {
       await view(released(revision(flag)))
       const value = screen.getByText(`Plasmodium falciparum seen (++) · ${words}`)
       expect(value.querySelector('svg')).toBeNull()
     })
+
+  it('says Possibly critical with a red mark, and lists it first', async () => {
+    await view(released(revision('normal', { textValue: 'Film clear' }), revision('critical_candidate')))
+    // The class that carries the colour: an EhrBadge is blue whatever its tone.
+    expect(screen.getByText('Possibly critical').className).toContain('text-danger-ink')
+    const first = screen.getByText('Result 1').closest('.hid-ehr-clinical-orders-result')!
+    expect(first.textContent).toContain('Plasmodium falciparum seen (++) · Possibly critical')
+    expect(document.body.textContent).not.toMatch(/critical.candidate/)
+  })
 
   it('says a revision was checked by the same scientist who entered it, with their reason where Lab sends one (owner decision 33.3)', async () => {
     await view(released(
@@ -5032,6 +5059,8 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
     ['received', labProgress('received', { receivedAt: AT_1040 }), `Sent to ${FACILITY_NAME} laboratory at 30 Oct 2026, 10:40`],
     ['results ready', labProgress('results_ready', { collectedAt: AT_0930, lastResultAt: AT_1105 }), 'Results ready 30 Oct 2026, 11:05'],
     ['some results ready', labProgress('some_results_ready', { collectedAt: AT_0930, lastResultAt: AT_1105 }), 'Some results ready 30 Oct 2026, 11:05'],
+    ['a result ready while another sample still waits for one', { ...labProgress('results_ready', { collectedAt: AT_0930, lastResultAt: AT_1105 }), resultPending: true },
+      'Results ready 30 Oct 2026, 11:05. Another sample of this test has no released result yet.'],
     ['unknown', labProgress('unknown'), 'Progress not available right now'],
   ])('says a lab request %s on its row', async (_name, ownProgress, words) => {
     setLists([], [labRequest({ status: 'active', ownProgress })])
@@ -5733,6 +5762,7 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
       const HAS_IT_NOW = `${FACILITY_NAME} laboratory has this request now, so it was not cancelled here. Contact the laboratory if the test should not be done.`
       const NOT_TOLD = `${FACILITY_NAME} laboratory has this request, and isn’t told that it was cancelled here. Contact the laboratory if the test should not be done.`
       const SOME_READY = `This request was cancelled here, but ${FACILITY_NAME} laboratory has some results ready. Check them, and contact the laboratory if the rest should not be done.`
+      const ONE_TO_COME = `This request was cancelled here, but ${FACILITY_NAME} laboratory did the test and the results are ready. Check them. Another sample of this test has no released result yet. Contact the laboratory if you don’t need that result.`
       const ALL_READY = `This request was cancelled here, but ${FACILITY_NAME} laboratory did the test and the results are ready. Check them.`
       const NOT_CONFIRMED = 'Health ID didn’t confirm the cancellation.'
       const NOT_THROUGH = 'Your cancellation did not go through.'
@@ -5915,6 +5945,8 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
         ['took the sample', labProgress('sample_collected', { receivedAt: AT_0930, collectedAt: AT_1040 }), NOT_TOLD],
         ['has some results ready', labProgress('some_results_ready', { receivedAt: AT_0930, collectedAt: AT_0930, lastResultAt: AT_1040 }), SOME_READY],
         ['has every result ready', labProgress('results_ready', { receivedAt: AT_0930, collectedAt: AT_0930, lastResultAt: AT_1040 }), ALL_READY],
+        ['has a result ready while another sample still waits for one',
+          { ...labProgress('results_ready', { receivedAt: AT_0930, collectedAt: AT_0930, lastResultAt: AT_1040 }), resultPending: true }, ONE_TO_COME],
       ]
 
       it.each(HAS_COPY)('says what the laboratory has, where it took the request at the same moment as it was cancelled: by then it %s', async (_what, ownProgress, words) => {

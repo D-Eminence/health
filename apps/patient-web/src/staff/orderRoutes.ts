@@ -2,7 +2,7 @@ import { formatDate, formatDateTime, lagosDay as lagosCalendarDay } from '@hid/u
 import { isHidApiError, isPlainError } from '@hid/http'
 import type {
   CorrectableOrderRoute, CorrectableOrderRouteDetails, Facility, LabCannotCompleteReason, OrderRouteDeclineReason,
-  OrderRouteDiscoveredBy, OrderRouteKind, OrderRouteNotCompleted, OrderRouteNotCompletedFacts, OrderRoutePatient, OrderRouteSummary,
+  OrderRouteDiscoveredBy, OrderRouteKind, OrderRouteNotCompleted, OrderRouteNotCompletedFacts, OrderRoutePatient, OrderRouteResult, OrderRouteSummary,
   OrderRouteWithdrawReason, OrderRouteWrongPatientReason, PharmacyCannotCompleteReason, ReceivingAnswer, ReceivingService,
   WorkItemOrderRoute,
 } from './api'
@@ -31,6 +31,19 @@ export function routeMoment(value: string | null | undefined): string {
  */
 export function calendarDate(value: string | null | undefined): string {
   return value ? routeDay(value) : 'Not recorded'
+}
+
+/** A returned result's versions in the order the laboratory made them. */
+export function byVersion(first: OrderRouteResult, second: OrderRouteResult): number {
+  const versions = (first.resultVersion ?? 0) - (second.resultVersion ?? 0)
+  return versions !== 0 ? versions : (first.occurredAt ?? '').localeCompare(second.occurredAt ?? '')
+}
+
+/** The flag of a returned result's latest version, from its reports; null where that was entered in error (naming no version voids all). */
+export function routedFlag(reports: readonly OrderRouteResult[]): string | null {
+  const latest = reports.filter(report => report.kind !== 'entered_in_error').sort(byVersion).at(-1)
+  const voided = reports.some(report => report.kind === 'entered_in_error' && (report.resultVersion === null || report.resultVersion === latest?.resultVersion))
+  return latest && !voided ? latest.abnormalFlag : null
 }
 
 /** The stored states with a route in force (SPEC-FINAL §3.2). */
@@ -106,9 +119,9 @@ export function routeStatusText(route: OrderRouteSummary, patient: string): { te
       if (wrongPatientReportOf(route)) return { tone: 'warning', text: route.kind === 'lab_request'
         ? `${facility} reports that the results it released belong to someone else, and has withdrawn them. Do not use them.`
         : `${facility} reports that it dispensed this to someone who was not ${patient}, and has reversed it.` }
-      return { tone: 'success', text: route.kind === 'lab_request'
-        ? `Results released by ${facility}${route.completedAt ? ` on ${routeDay(route.completedAt)}` : ''}.`
-        : `Dispensed by ${facility}${route.completedAt ? ` on ${routeDay(route.completedAt)}` : ''}.` }
+      // Neutral, and not that results were released: that laboratory may have marked them all as errors since, which the route doesn't say.
+      if (route.kind === 'lab_request') return { tone: 'neutral', text: `Results came back from ${facility}${route.completedAt ? ` on ${routeDay(route.completedAt)}` : ''}.` }
+      return { tone: 'success', text: `Dispensed by ${facility}${route.completedAt ? ` on ${routeDay(route.completedAt)}` : ''}.` }
     case 'declined':
       return { tone: 'warning', text: `Declined by ${facility}: ${declineReasonLabel(route.declineReason)}. Send it elsewhere.` }
     case 'withdrawn':

@@ -1,5 +1,6 @@
 import { formatTimeOrDateTime } from '@hid/ui/display'
 import type { ClinicalRecord } from '../../../../staff/api'
+import { LAB_CORRECTING, LAB_CORRECTING_ANOTHER } from '../../../../staff/labRevisions'
 import { routedElsewhere } from '../../../../staff/orderRoutes'
 import type { OrderKind } from './orders'
 import {
@@ -80,15 +81,30 @@ export function labHasNoCopy(record: ClinicalRecord | { readonly status?: unknow
     && (progress as Record<string, unknown>).status === 'not_received'
 }
 
+/** Whether the laboratory is correcting a released result of it: until it is released again, the status goes back to "Sample taken". */
+export function labIsCorrecting({ ownProgress }: { readonly ownProgress?: unknown }): boolean {
+  return typeof ownProgress === 'object' && ownProgress !== null && (ownProgress as Record<string, unknown>).correctionPending === true
+}
+
+/**
+ * Beside results that are ready, where the laboratory has started a test that has no released result yet (`resultPending`).
+ * A request holds one test, and the laboratory starts it once for each sample (hid-system 0018, 0020), so with a result ready
+ * it is always another sample's. "Released", as one may be entered and not released yet.
+ */
+export const ANOTHER_SAMPLE_WAITS = 'Another sample of this test has no released result yet.'
+
+/** Whether results are ready while another sample's is still to come. */
+const anotherSampleWaits = ({ status, resultPending }: Record<string, unknown>) => status === 'results_ready' && resultPending === true
+
 /** What this hospital's own laboratory has done with its copy of the lab request, or null where the read shows none. */
-function labCopyStatus(record: ClinicalRecord): string | null {
+function labCopyStatus(record: ClinicalRecord | { readonly ownProgress?: unknown }): string | null {
   const progress = record.ownProgress
   const status = typeof progress === 'object' && progress !== null ? (progress as Record<string, unknown>).status : undefined
   return typeof status === 'string' && LAB_STATUSES.has(status) && status !== 'not_received' && status !== 'unknown' ? status : null
 }
 
 /** Whether this hospital's own laboratory has a copy of the lab request, whatever it has done with it since. */
-export const labHasCopy = (record: ClinicalRecord) => labCopyStatus(record) !== null
+export const labHasCopy = (record: ClinicalRecord | { readonly ownProgress?: unknown }) => labCopyStatus(record) !== null
 
 /**
  * Whether this hospital's own laboratory holds the lab request as it is now. Its progress doesn't say which version it
@@ -103,6 +119,7 @@ export function labHoldsThisVersion(record: ClinicalRecord): boolean {
 
 /** Whether every result of this hospital's own laboratory is ready, as the lab request was read. */
 export const labResultsReady = (record: ClinicalRecord) => labCopyStatus(record) === 'results_ready'
+  && !anotherSampleWaits(record.ownProgress as Record<string, unknown>)
 
 /** Whether the lab request, as read, is one that can go to this hospital's own laboratory: active, and not with another facility. */
 export const canGoToLab = (record: ClinicalRecord) => record.status === 'active' && !routedElsewhere(readOrderRoute(record.orderRoute))
@@ -162,7 +179,8 @@ export function cancelEndText(end: CancelEnd, record: ClinicalRecord | undefined
 export function cancelNotTold(record: ClinicalRecord, laboratory: string): string | null {
   switch (labCopyStatus(record)) {
     case null: return null
-    case 'results_ready': return `This request was cancelled here, but ${laboratory} did the test and the results are ready. Check them.`
+    case 'results_ready': return `This request was cancelled here, but ${laboratory} did the test and the results are ready. Check them.${labResultsReady(record) ? ''
+      : ` ${ANOTHER_SAMPLE_WAITS} Contact the laboratory if you don’t need that result.`}`
     case 'some_results_ready': return `This request was cancelled here, but ${laboratory} has some results ready. Check them, and contact the laboratory if the rest should not be done.`
     default: return `${named(laboratory)} has this request, and isn’t told that it was cancelled here. ${CONTACT_TO_STOP}`
   }
@@ -202,6 +220,11 @@ export function ownProgressWords(kind: OrderKind, record: { readonly status?: un
   const progress = record.ownProgress
   if (progress === undefined || progress === null) return null
   if (typeof progress !== 'object' || Array.isArray(progress)) return PROGRESS_UNAVAILABLE
+  // In place of "Sample taken", but beside results that are ready: the request's other results can still be read.
+  if (kind === 'laboratory' && labIsCorrecting(record)) {
+    const ready = readyWords(progress as Record<string, unknown>, now)
+    return ready ? `${ready}${ready.endsWith('.') ? '' : '.'} ${LAB_CORRECTING_ANOTHER}` : LAB_CORRECTING[0]
+  }
   const value = progress as Record<string, unknown>
   const status = typeof value.status === 'string' ? value.status : ''
   if (!(kind === 'pharmacy' ? PHARMACY_STATUSES : LAB_STATUSES).has(status)) return PROGRESS_UNAVAILABLE
@@ -227,11 +250,14 @@ export function ownProgressWords(kind: OrderKind, record: { readonly status?: un
       }
     }
   }
-  switch (status) {
-    case 'sample_collected': return at('Sample taken', value.collectedAt, now)
-    case 'some_results_ready': return at('Some results ready', value.lastResultAt, now)
-    default: return at('Results ready', value.lastResultAt, now)
-  }
+  return readyWords(value, now) ?? at('Sample taken', value.collectedAt, now)
+}
+
+/** What a lab request's progress says of results that are ready, or null where none are. */
+function readyWords(progress: Record<string, unknown>, now: Date): string | null {
+  const { status, lastResultAt } = progress
+  if (anotherSampleWaits(progress)) return `${at('Results ready', lastResultAt, now)}. ${ANOTHER_SAMPLE_WAITS}`
+  return status === 'results_ready' ? at('Results ready', lastResultAt, now) : status === 'some_results_ready' ? at('Some results ready', lastResultAt, now) : null
 }
 
 /**

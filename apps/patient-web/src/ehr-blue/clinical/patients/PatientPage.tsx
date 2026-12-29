@@ -32,7 +32,7 @@ import { scanAccess } from '../../../scanAccess'
 import { AllergiesCard } from './AllergiesCard'
 import { PatientAppointmentsCard } from '../../departments/appointments/PatientAppointmentsCard'
 import { ChartSummary } from './ChartSummary'
-import { CHART_SUMMARY_PERMISSIONS } from './chartSummary'
+import { CHART_SUMMARY_PERMISSIONS, chartSummaryAllowed } from './chartSummary'
 
 /** Said where a lab's or a pharmacy's site hides every next step: those pages are the hospital EHR's alone. */
 export const ON_HOSPITAL_EHR = 'Charts, visits and emergency access are on the Hospital EHR.'
@@ -351,20 +351,21 @@ function PatientRecord({ chart, onClosed }: { chart: Chart; onClosed: () => void
             </li>
           </ul>}
         </Card>}
-        {/* The chart in one call (EHR-C4): each section with its link to the visit or order, a section the role may not
-            see said where it would be. Its rows open in Consultation, so it shows only where Consultation opens, and only
-            to a role the call is open to. Should the call fail as a whole (an EHR before EHR-C4, a 5xx), today's visits
-            list is read instead, as before. */}
-        {!emergency && opens('consult') && CHART_SUMMARY_PERMISSIONS.some(permission => chart.can(permission))
-          ? <ChartSummary chart={chart} canStart={showStart} opens={opens}
-            fallback={chart.can('ehr.encounter.read') ? <EncounterHistory chart={chart} canStart={showStart} /> : null} />
-          : null}
+        {/* The visits first, on their own read: a slow or failed summary never takes them away. Their rows open in
+            Consultation, so they show only where Consultation opens. */}
+        {!emergency && showChart ? <EncounterHistory chart={chart} canStart={showStart} /> : null}
+        {/* The rest of the chart in one call (EHR-C4): to a role the call is open to, and only while the staff site may make it. */}
+        {!emergency && opens('consult') && chartSummaryAllowed() && CHART_SUMMARY_PERMISSIONS.some(permission => chart.can(permission))
+          ? <ChartSummary chart={chart} opens={opens} /> : null}
       </div>
     </div>
   )
 }
 
 type HistoryState = { readonly items: readonly Encounter[]; readonly nextCursor: string | null } | { readonly error: string } | null
+
+/** In place of a visit's day: the EHR keeps the notes made from the patient's paper records as a visit, whose day is not one the patient came. */
+export const IMPORTED_PAPER_RECORDS = 'Imported paper records'
 
 /** A row's second line: the kind of visit and, when one was written, the complaint, as today's chart list shows them. */
 function visitSubtitle(item: Pick<Encounter, 'encounterType' | 'chiefComplaint'>): string {
@@ -487,8 +488,8 @@ function EncounterHistory({ chart, canStart }: { chart: Chart; canStart: boolean
       : state.items.length === 0 ? <p className="m-0 px-5 py-5 text-[13px] text-ink-3">No visits at this facility yet.{canStart ? ' Start a consultation to begin one.' : ''}</p>
       : <>
         <ul ref={list} className="m-0 list-none divide-y divide-line p-0">{state.items.map(item => <li key={item.id}>
-          <ListRow onClick={() => navigate(href.to('consult', item.id), { state: fromPatient(href('open')) })} leading={<IconChip size="sm" icon={Stethoscope} />} title={consultationLabel(item)}
-            subtitle={visitSubtitle(item)}
+          <ListRow onClick={() => navigate(href.to('consult', item.id), { state: fromPatient(href('open')) })} leading={<IconChip size="sm" icon={Stethoscope} />} title={item.importedPaperRecords ? IMPORTED_PAPER_RECORDS : consultationLabel(item)}
+            subtitle={item.importedPaperRecords ? undefined : visitSubtitle(item)}
             trailing={<Badge size="sm" tone={item.status === 'in_progress' || item.status === 'open' ? 'brand' : 'neutral'}>{sexText(item.status)}</Badge>} />
         </li>)}</ul>
         {problem ? <div className="border-t border-line px-5 py-3"><Alert intent="error" title={problem.title}>{problem.text}</Alert></div> : null}

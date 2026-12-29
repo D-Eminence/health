@@ -16,7 +16,7 @@ import { refusalText, refusedFields } from '../fieldProblem'
 import { BUSY, QUIET_UNAVAILABLE, UNAVAILABLE, useFocusById } from '../focus'
 import { GroupError, useFieldProblems } from '../useFieldProblems'
 import { staffSessionGeneration, untilStaffSessionReady } from '../session'
-import { BEING_CORRECTED, LAB_CORRECTING, RevisionList, correctionOf, skipsVersions } from '../labRevisions'
+import { BEING_CORRECTED, LAB_CORRECTING, RevisionList, correctionOf, criticalFirst, releasedFlag, skipsVersions } from '../labRevisions'
 import { routedChangeWarning, routedElsewhere, sendRefusal, withdrawRefusal } from '../orderRoutes'
 import { learnWrongPatientServed, useWrongPatientServed } from '../../wrongPatientServed'
 import { learnLateCorrectionFrom, useLateCorrectionServed } from '../../lateCorrectionServed'
@@ -930,7 +930,7 @@ function ReleasedResults({ facilityId, requestId, purpose = 'direct-care' }: { f
       {error && <p className="staff-error" role="alert">{error}</p>}
       {released && (released.results.length === 0 ? <p>No result released yet.</p> : <>
         <p>{released.test.name} · {released.test.codeSystem} {released.test.code} · accepted by Lab {formatDateTime(released.acceptedAt)}</p>
-        {released.results.map((result, index) => <div className="staff-stack" key={result.id}>
+        {criticalFirst(released.results, releasedFlag).map((result, index) => <div className="staff-stack" key={result.id}>
           <div className="staff-row"><strong>Result {index + 1}</strong>
             <Badge tone={result.status === 'entered_in_error' ? 'danger' : 'success'}>{result.status === 'entered_in_error' ? 'Entered in error' : 'Released'}</Badge>
             {correctionOf(result).pending && <Badge tone="warning">{BEING_CORRECTED}</Badge>}</div>

@@ -93,7 +93,7 @@ describe('results that came back from another laboratory', () => {
     await openDetails()
     await waitFor(() => expect(lines()).toHaveLength(3))
     expect(lines()).toEqual([
-      'Haemoglobin (current result): Released by Yaba Diagnostics on 23 Oct 2026: 10.1 g/dL, flagged possibly critical, '
+      'Haemoglobin (current result): Released by Yaba Diagnostics on 23 Oct 2026: 10.1 g/dL · Possibly critical, '
         + 'reference 12.0-15.5. Corrected on 23 Oct 2026: Sample re-run on a calibrated analyser',
       'Haemoglobin (replaced): Released by Yaba Diagnostics on 22 Oct 2026: 9.8 g/dL, flagged low, reference 12.0-15.5. '
         + 'Replaced by the correction of 23 Oct 2026: do not use it.',
@@ -151,6 +151,40 @@ describe('results that came back from another laboratory', () => {
       'Haemoglobin: Released by Yaba Diagnostics on 22 Oct 2026: 9.8 g/dL, flagged low, reference 12.0-15.5',
       'Haemoglobin: Released by Yaba Diagnostics on 23 Oct 2026: 12.4 g/dL, reference 12.0-15.5',
     ])
+  })
+
+  it('marks a possibly critical value in red, once in words, and lists its result first', async () => {
+    const sodium = { codeSystem: 'LOINC', code: '2951-2', name: 'Sodium' }
+    const potassium = { codeSystem: 'LOINC', code: '2823-3', name: 'Potassium' }
+    routes.routes.mockResolvedValue({ items: [{ ...summary(), attestation: attestation('Dr Ade Okon', 'Yaba Diagnostics'), events: [],
+      results: [
+        result({}),
+        // Its critical value was corrected, so it is not one to list first.
+        result({ resultId: 'r2', test: sodium, numericValue: '99', abnormalFlag: 'critical_candidate', occurredAt: '2026-10-22T11:00:00.000Z' }),
+        result({ resultId: 'r2', test: sodium, resultVersion: 2, numericValue: '139', abnormalFlag: 'normal', revisionKind: 'correction',
+          occurredAt: '2026-10-22T12:00:00.000Z' }),
+        result({ resultId: 'r3', test: potassium, numericValue: '7.9', unit: 'mmol/L', referenceRange: null, abnormalFlag: 'critical_candidate',
+          occurredAt: '2026-10-23T10:00:00.000Z' }),
+      ] }] })
+    await openDetails()
+    await waitFor(() => expect(lines()).toHaveLength(4))
+    expect(lines().map(line => /^\w+/.exec(line ?? '')?.[0])).toEqual(['Potassium', 'Haemoglobin', 'Sodium', 'Sodium'])
+    expect(lines()[0]).toBe('Potassium: Released by Yaba Diagnostics on 23 Oct 2026: 7.9 mmol/L · Possibly critical')
+    const [mark] = screen.getAllByText('Possibly critical')
+    expect(mark!.className).toContain('text-critical')
+    expect(lines()[0]!.match(/critical/gi)).toHaveLength(1)
+  })
+
+  it('does not list first a possibly critical result that was entered in error', async () => {
+    routes.routes.mockResolvedValue({ items: [{ ...summary(), attestation: attestation('Dr Ade Okon', 'Yaba Diagnostics'), events: [],
+      results: [
+        result({}),
+        result({ resultId: 'r2', abnormalFlag: 'critical_candidate', occurredAt: '2026-10-23T10:00:00.000Z' }),
+        result({ resultId: 'r2', kind: 'entered_in_error', abnormalFlag: null, occurredAt: '2026-10-24T10:00:00.000Z' }),
+      ] }] })
+    await openDetails()
+    await waitFor(() => expect(lines()).toHaveLength(2))
+    expect(lines()[1]).toContain('Haemoglobin (do not use)')
   })
 
   it('says nothing has come back yet from a laboratory that accepted it', async () => {
@@ -361,7 +395,7 @@ describe('a late report, and the guidance with the order’s own date (D17)', ()
     serve(summary({ endedKind: 'support', endedAt: '2026-11-01T09:00:00.000Z' }), {})
     render(<MemoryRouter><Clinical /></MemoryRouter>)
     fireEvent.click(await screen.findByRole('tab', { name: 'Lab requests' }))
-    expect(await screen.findByText(/^Results released by Yaba Diagnostics on /)).toBeTruthy()
+    expect(await screen.findByText(/^Results came back from Yaba Diagnostics on /)).toBeTruthy()
     const panel = document.querySelector('.staff-order-route') as HTMLElement
     expect(panel.textContent).not.toMatch(/phone Yaba Diagnostics|record that in|reported .* after it came back|withdrawn them/)
     expect(panel.querySelector('.staff-danger')).toBeNull()

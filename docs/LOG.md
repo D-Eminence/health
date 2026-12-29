@@ -3607,6 +3607,63 @@ Branch `feature/chart-summary-allowed` (health#458). No backend change. Nothing 
 - **Test:** `routesAllowed.test.ts` looks up every address that `staff/api.ts` and `api.ts` name, as the client does, so that a refused one is
   a decision and never an oversight.
 
+## 2026-12-29: the website's part of the patient page's chart summary (still off)
+
+Branch `feature/chart-summary-card`. No backend change. The card stays off: `ehr.chartSummary` is still not among the staff site's calls
+and still in `HELD_BACK`, and while it is, the page shows no summary card and asks for nothing.
+
+**These pages, which are on today, do change:**
+- **"Possibly critical" with the red mark**, for a value the laboratory flagged so: in the released results of an order (Consultation and the classic
+  page) and of the emergency summary, on the laboratory's results page and steps, and on the classic laboratory page. Where several released results
+  are listed, those come first. In the emergency summary and the laboratory's pages a flag also stays where no value is recorded.
+- **"Visits here"** calls the visit that holds notes made from paper "Imported paper records", without a day.
+- **A lab request whose result is being corrected** says so in Orders, in the history of a visit and of triage, and in Ordered by me, once the EHR
+  sends `correctionPending` there.
+
+The rest is about the card.
+
+- **The visits have their own card and read**, first under Next steps. A slow or failed summary never takes them away, and it no longer repeats them.
+- **The summary is asked for once, for 15 seconds at most.** Then the card says that it could not be loaded, with Try again. Not less, as the EHR
+  reads its own parts first, then waits 10 seconds for a laboratory that doesn't answer and leaves out only the results. Lower it once the EHR
+  waits less.
+- **It always says when it was read** ("Read at 08:34", or "Read on 28 Dec at 08:34" once that day is over). A failed Refresh says so right under the
+  title, with that time. Where the EHR refuses it (401, 403 or 404) the chart is taken away.
+- **The words and fields are Lane D's** of 29 Dec (hid-system#258: 8179158655, 8179209732, 8179943389). The EHR doesn't send the new fields yet. **A
+  missing one means "not known", never "none"**, so each is optional in the parser (listed at the top of `patients/chartSummary.ts`), and the numbers
+  said with a list are the answer's own.
+- **A part inside a section is read on its own.** Where the results being corrected, the finished tests or the notes from paper can't be read, the card
+  says so and shows none of them. The released results, the waiting requests and the count of old records stay.
+- **A result being corrected** stands apart from the others, without its value, and its request says "The lab is correcting this result." in place of
+  "Sample taken". Where some or all of its results are ready it says both. "No results released" is said only where the answer shows that all were read
+  and none is being corrected.
+- **A result** shows its value, unit, reference range, the laboratory's own flag and why it was corrected. A long text is cut at a word and says so.
+  It opens its request only where the answer names both the request and its visit.
+- **"Possibly critical", never "Critical", for the laboratory's `critical_candidate`**, with the red mark and first in its list: here, in the released
+  results of an order and of the emergency summary, in the laboratory's results and steps, and on the classic pages. A vital sign far outside its
+  range is still "Critical".
+- **Medicines** always show their length, the day they were written and the instructions in full. One not started, and one whose prescribed time the
+  EHR says has passed, are listed apart. Without the EHR's word only an end date before today counts as passed.
+- **An order sent to another facility** says where it is in the Orders card's words. A route that is missing (not `null`) says that it could not be
+  loaded, unless this hospital's own pharmacy or laboratory has the order. Today's EHR sends no route for medicines, so each such medicine says it.
+- **Finished lab requests** stand apart: "Results are back for 12 tests." "No open lab requests" is said only where nothing waits and the EHR says that
+  it read and checked every one, so never with today's EHR.
+- **Older records** are counted, with a link only in a build whose chart lists them (`importedRecordsEnabled`). A count of 0 and a missing section say
+  nothing (changed since: see the last entry of this branch). In "Visits here" the visit that holds notes made from paper is called "Imported paper records", without a day.
+- **Each part shows five rows**, then "Show all (n)". Never folded away: a result that is possibly critical, being corrected, or has no unit, no flag or
+  a flag this page doesn't know; a medicine that a pharmacy took back, couldn't give or gave to someone else; and an order with a warning.
+- **What the role can't see** is said once, in one line. Results that the laboratory refused to a role that may see them could not be loaded.
+- **Names assumed until the EHR sends them:** `limits.labRequestsRead` (without it "Only the newest requests were checked", with no number) and
+  `importedRecords.paperVisits[]` as `{ signedNotes, unsignedNotes }`, and `title` on a result being corrected. Another shape says that these could not
+  be loaded, or that a result being corrected may be missing.
+- **Still open, for Lane D:** a medicine whose length or end date is over, but for which the EHR answers `prescribedTimePassed: null` (refills, on
+  hold, or sent and not dispensed), stands under "Current medicines" without a caution. It needs words of its own.
+- **Still to do:** a result sent back by another facility's laboratory says "flagged possibly critical" as plain text, without the red mark
+  (`orders/routeLines.ts` and the classic `OrderRoutes.tsx`). Draw the mark when those pages are next changed.
+- **To turn it on,** wait until the EHR answers these fields, `recentResults.beingCorrected` above all: today a result being corrected drops out of the
+  answer, and the card can only say that one may be missing.
+- **Tests:** `chart-summary.test.tsx`, each also with today's answer, and `chart-summary-wire.test.ts` through the real client and boundary.
+  `order-progress.test.ts`, `consult-orders.test.tsx`, `emergency-summary.test.tsx` and `LabTextLines.test.tsx` for the other pages.
+
 ## 2026-12-29: the allergies an old Health ID kept, for clinicians (hid-system#480)
 
 Branch `feature/old-allergies-web`. Works with today's backend as before; what is new shows once hid-system#480 is live. Until a patient who moved from the old Health ID first saves their health details here, the EHR answers the allergies that old Health ID kept.
@@ -3648,6 +3705,84 @@ Branch `feature/patient-card-old-details`. Website only. Words agreed with Lane 
 - **Sharing says what the email holds.** The picture of an email with the patient's card is taken out, and so is "Your card is on its way": the email Health ID sends names no patient and holds no card and no health details. The page says that before sharing, and after it who is emailed and that they sign in to see the record; both times "If you have an allergy, tell them yourself too." The email with the card is still to be built (`BACKEND-NEEDS.md` §2, `docs/email/share-card.html`).
 - **Tests:** new `CardHealthDetails.test.tsx` (each case on each page, the form, the contacts under it), `ImportedHealthProfile.test.tsx`, `ShareRecords.test.tsx`. Fictional data only.
 
+## 2026-12-29: Lane D's answers for the chart summary, and the red mark on another laboratory's results
+
+Branch `feature/chart-summary-card` (health#461). No backend change. The card stays off. The words are Lane D's.
+
+**These change on pages that are on today:**
+- **A result from another facility's laboratory** that is flagged `critical_candidate` has the red mark "Possibly critical", in Orders and on the
+  classic page, in place of "flagged possibly critical". Its result comes first in the list, unless its latest version is not flagged so or was
+  entered in error. `routeLines.ts` is now `routeLines.tsx`.
+- **Results ready while another is corrected** say "The lab is correcting another result of this request." (`orders/progress.ts`), once the EHR sends
+  `correctionPending`.
+
+**On the card:**
+- **A medicine the EHR can't tell about** (`prescribedTimePassed: null`) says "Its prescribed time may have passed. Ask if the patient still takes it."
+  once its length, times one more than its refills, is over. It stays under "Current medicines". Counted in Lagos days, a month as the EHR's 30 days, and
+  over only after the last day. Where the refills aren't known nothing is said: the EHR answers 0 for none, so a missing number isn't 0.
+- **Notes from paper** are never read as none. `importedRecords.paperVisits` in `leftOut` with `permission` says "Notes from paper records aren’t shown
+  for your role.", also with no old records. Missing without that, they could not be loaded. Today's EHR sends no `importedRecords`, so nothing is said.
+- **"Results are back for at least 3 tests."** where not every test could be checked (`finishedKnown: false`).
+- **New words** where not all results could be read, and where a result being corrected may be missing.
+- **Tests:** `chart-summary.test.tsx`, `order-progress.test.ts`, `consult-orders.test.tsx` and the classic `RoutedReturns.test.tsx`.
+
+## 2026-12-29: The mark on a possibly critical result is really red, and three gaps on the chart summary
+
+Branch `feature/chart-summary-card` (health#461). No backend change. The card stays off.
+
+- **"Possibly critical" in Orders was blue,** on a page that is on today: an `EhrBadge` has one colour whatever its tone (owner decision). Another
+  laboratory's results and "Released results" now have the red `Flag` that the chart summary has (`orders/routeLines.tsx`, `orders/Results.tsx`). Every
+  other badge stays as it is.
+- **On the card,** a medicine whose prescribed time may have passed is never folded away; "Notes from paper records aren’t shown for your role." is also
+  said where the older records themselves are missing or couldn't be loaded; and "at least" is said unless the EHR says that every test was checked.
+- **Tests:** `consult-orders.test.tsx` checks the class that carries the colour, and `chart-summary.test.tsx` has the other three.
+
+## 2026-12-29: The clinical lead's five answers on the chart summary
+
+Branch `feature/chart-summary-card` (health#461). No backend change. The card stays off.
+
+- **A length that may be over before the end date:** "Its length (7 days) may be over, but its end date isn’t. Ask if the patient still takes it.", with
+  the refills in the brackets where there are any. It only may be: the page knows the day it was written, not the day it was given.
+- **"Current medicines" shows the first 20 rows.** The other lists stay at five.
+- **A medicine on hold** is never folded away, and nothing is guessed of its time. Where the EHR says that its prescribed time has passed, that still shows.
+- **New, optional `ownProgress.resultPending`:** a test that the laboratory has started has no released result yet. "Some results ready" is then said for
+  "Results ready", on the card and in Orders, History and "Ordered by me", and for a cancelled request (`orders/progress.ts`). Missing: today's words.
+- **Lab work another laboratory has completed** said "Results released by …" in green, although that laboratory may have marked them all as errors, which
+  the route doesn't say. Orders, "Ordered by me", the classic page and the card now say "Results came back from … on …", in a neutral tone. A request still
+  open on the card adds "Open the request to check them." The wrong-patient warnings and "Dispensed by" stay (`staff/orderRoutes.ts`).
+- **A recent result says "Sample taken (date)"** where that was another day than its release, and "Sample date not recorded" where the laboratory recorded
+  none (`effectiveAt`; `collectedAt` of one being corrected). The newest release stands first, so an old sample corrected today would read as today's.
+- **"No released lab result to show from this facility’s laboratory."** replaces "No results released … yet.", which was untrue where the only one was
+  withdrawn since.
+- **Tests:** `chart-summary.test.tsx`, `order-progress.test.ts`, `consult-orders.test.tsx`, `ordered-by-me.test.tsx` and `orderRoutes.test.ts`.
+
+## 2026-12-29: What the check of the chart summary with real services found, the website's part
+
+Branch `feature/chart-summary-card` (health#461), beside hid-system#486. The card stays off. Each new key is optional: a missing one says nothing.
+
+**This changes on pages that are on today,** once the EHR sends `ownProgress.resultPending` there:
+- **"Results ready 11:05. Another sample of this test has no released result yet."** replaces "Some results ready" for `results_ready` with
+  `resultPending: true`, in Orders, History, "Ordered by me" and on the card (`orders/progress.ts`). A request holds one test, and the laboratory starts it
+  once for each sample, so what is still to come is always another sample's. It says "released", as a result may be entered and not released yet. A
+  cancelled request says the same after "did the test and the results are ready". `some_results_ready` keeps its words.
+
+**On the card:**
+- **`requestInError: true` on a result,** also on one being corrected: "The request or visit for this result was marked as entered in error. Check that it
+  is this patient’s result before you use it." It is a warning, has no link and is never folded away. A missing `labRequestId` alone is no sign of it.
+- **`routeDispensingReversed: true` on a medicine:** "Dispensing reversed. Contact Corner Pharmacy. The patient may not have this medicine." replaces "Dispensed by …", as a warning that is never
+  folded away. Where the pharmacy's name is missing: "Dispensing reversed at another pharmacy. Contact that pharmacy.", and the same last sentence, as this hospital has its own. A
+  report that it was given to someone else stays as it was. The last
+  sentence is left out where this hospital's own pharmacy dispensed the medicine.
+- **"Flagged. Open the result."** is said only on a row that opens, else "Flagged. Ask the lab." A role that can't open a lab request is told to ask the
+  lab for the rest of a long result.
+- **`fromMergedRecord: true` on any row:** "From a linked record of this patient", and no link, as the page would say "Record not found". Before merging is
+  switched on, the visit, order and vitals pages must accept such a record.
+- **A list of medicines that was cut** says that older ones, long-term medicines included, may be missing.
+- **`importedRecords` missing** for a role that may read them: "Older records were not checked. Open the chart to see if there are any.", with the link, only in a build
+  whose chart lists them (`importedRecordsEnabled`) and where the role can open it. No launch build does, so there it says "Ask the patient about past illnesses, medicines and allergies."
+- **To turn it on,** ehr-api and lab-api of hid-system#486 must be live first, with the first two keys above, which its head bdf18f27 doesn't send yet.
+- **Tests:** `chart-summary.test.tsx`, `order-progress.test.ts`, `ordered-by-me.test.tsx` and `consult-orders.test.tsx`. Made-up data only.
+
 ## 2026-12-29: Paid and the change at once, and what a new sale or a second send to Lab asks
 
 Branch `fix/pay-and-send`, on health#455. No backend change. From a look at the whole release in a real browser.
@@ -3679,3 +3814,15 @@ Branch `fix/held-page-number`. Release tools only: no page and no backend change
 ## 2026-12-29: the next website release takes `page_build` out again
 
 This release changes portal pages, so the line that held them at `decbc734` for health#465 is gone from `config/production.json`. All sites carry the release's own number again. The guard and the comparison stay for later use.
+
+## 2026-12-29: The chart summary says when a dispensing couldn't be checked
+
+Branch `feature/chart-summary-card` (health#461), beside hid-system#488. The card stays off; no page that is on today changes.
+
+- **`routeDispensingReversed: null` on a medicine:** another pharmacy completed the prescription, and nobody can tell whether its dispensing still stands.
+  "Dispensed by Yaba Pharmacy on 22 Oct 2026. We couldn’t check whether that was reversed since. Ask the patient whether they have this medicine." replaces
+  "Dispensed by …" alone, as a warning that is never folded away. Without a name: "Dispensed at another pharmacy.", and the same after it. The last sentence
+  is left out where this hospital's own pharmacy dispensed the medicine too. The words are the clinical lead's.
+- **`true` and no key** keep their words. Any other value is read as `null`, never as checked. A route that says something else than completed keeps its line.
+- **To turn it on,** hid-system#488, which sends this value, must be live too.
+- **Tests:** `chart-summary.test.tsx`. Made-up data only.

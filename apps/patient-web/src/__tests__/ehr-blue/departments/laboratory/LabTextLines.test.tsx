@@ -74,6 +74,11 @@ describe('the shared Value part', () => {
 })
 
 describe('the lab’s screens', () => {
+  it('a flagged result without a value keeps its flag', () => {
+    const { container } = render(<ResultValue result={result([numericRevision({ numericValue: null, referenceRange: null, abnormalFlag: 'critical_candidate' })])} />)
+    expect(container.textContent).toBe('Not recordedPossibly critical')
+  })
+
   it('the current result (the second check, the request) keeps a text result’s line breaks', () => {
     render(<ResultValue result={result([textRevision()])} />)
     expect(theText().className).toMatch(/\bwhitespace-pre-line\b/)
@@ -157,6 +162,19 @@ describe('the lab result paper from the consultation', () => {
     expect(value.children).toHaveLength(0)
     expect(declarations('.hid-clinical-paper-lines')).toMatch(/white-space:\s*pre-line/)
     expect(within(container).getByText('9.8 g/dL').className).toBe('')
+  })
+})
+
+describe('a possibly critical value', () => {
+  const critical = numericRevision({ abnormalFlag: 'critical_candidate' })
+
+  it.each([
+    ['the laboratory’s steps', <ResultValue key="steps" result={result([critical])} />, /text-danger-ink/],
+    ['the classic pages', <RevisionList key="classic" revisions={[critical]} />, /text-critical/],
+  ])('has the red mark in %s, and never "Critical" alone', (_where, page, mark) => {
+    const { container } = render(page)
+    expect(`${screen.getByText('Possibly critical').className} ${screen.getByText('Possibly critical').outerHTML}`).toMatch(mark)
+    expect(container.textContent).not.toMatch(/Critical|critical.candidate/)
   })
 })
 
