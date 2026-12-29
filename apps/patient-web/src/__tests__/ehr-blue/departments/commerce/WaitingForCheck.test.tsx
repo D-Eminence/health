@@ -11,7 +11,7 @@ import type { Bill, CatalogueItem, Payment, ReceiptData } from '../../../../ehr-
 import { unansweredOn } from '../../../../ehr-blue/departments/commerce/unanswered'
 import { startStaffSessionGeneration } from '../../../../staff/session'
 import { DEMO_HOSPITAL_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
-import { billOf, ok, refused, settingsOf, unpaidBill } from './billingFixtures'
+import { billOf, letPaidBeRead, ok, refused, settingsOf, unpaidBill } from './billingFixtures'
 
 /**
  * Money recorded but not yet confirmed (a transfer waiting for its check) is never called paid; a counter sale whose
@@ -467,6 +467,23 @@ describe('a payment whose answer was lost', () => {
     })
   })
 
+  it('gives the change for the amount given last, when the same payment went twice and both answers were lost', async () => {
+    const inFull = { ...cashPaid, status: 'paid' as const, dueKobo: 0 }
+    let sent = 0
+    commerceApi.bill = async () => ok(sent > 1 ? inFull : unpaidBill())
+    const record = vi.fn(async (..._args: unknown[]) => { sent += 1; return lost() })
+    commerceApi.recordPayment = record
+    commerceApi.receipt = async () => ok(receiptOf(inFull, 'Demo Scientist'))
+    renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />)
+    fireEvent.change(await screen.findByLabelText(/^Amount given/), { target: { value: '5000' } })
+    await send('2000')
+    await screen.findByText(/It was not saved/)
+    fireEvent.change(screen.getByLabelText(/^Amount given/), { target: { value: '2100' } })
+    await send('2000')
+    expect((await screen.findByRole('dialog', { name: 'Paid' })).textContent).toContain('Change to give: ₦100.00')
+    expect(record.mock.calls[1]![3]).toBe(record.mock.calls[0]![3])
+  })
+
   it('forgets one that can no longer land: the bill moved on without it, so a later equal payment is not taken for it', async () => {
     const other = unpaidBill({ id: 'bill-moved' })
     let now = other
@@ -556,8 +573,23 @@ describe('a payment just answered, while its receipt loads', () => {
     expect(drawer.textContent).toContain('Change to give: ₦3,500.00')
   })
 
-  it('can be closed then, by Escape too', async () => {
+  it('ignores a second press that lands on Done, Close or beside the drawer as Paid appears', async () => {
     const { onClose } = await pay(paid())
+    const done = screen.getByRole('button', { name: 'Done' })
+    fireEvent.click(done)
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    fireEvent.click(screen.getByRole('dialog').previousElementSibling!)
+    expect(onClose).not.toHaveBeenCalled()
+    // It looks and is announced as it will be: nothing jumps.
+    expect(done).toHaveProperty('disabled', false)
+    letPaidBeRead()
+    fireEvent.click(done)
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('can be closed once it could be read, by Escape too', async () => {
+    const { onClose } = await pay(paid())
+    letPaidBeRead()
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(onClose).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
@@ -580,11 +612,70 @@ describe('a payment just answered, while its receipt loads', () => {
     expect(commerceApi.recordPayment).toHaveBeenCalledTimes(1)
   })
 
+  it('says that the waiver is saved, not a payment, when a waiver’s receipt can’t be loaded', async () => {
+    as([...CASHIER, 'billing.payment.waive'])
+    const oneLine = unpaidBill({ lines: [unpaidBill().lines[1]!], totalKobo: 150000, dueKobo: 150000 })
+    commerceApi.bill = async () => ok(oneLine)
+    commerceApi.recordPayment = async () => ok({ ...oneLine, status: 'paid', dueKobo: 0, waivedKobo: 150000, version: 6,
+      payments: [transfer({ id: 'pay-w', method: 'waiver', amountKobo: 150000, reference: null, status: 'recorded' })] })
+    commerceApi.receipt = async () => noAnswer
+    renderDept(<TakePayment open bill={oneLine} onClose={() => undefined} />)
+    fireEvent.click(await screen.findByRole('radio', { name: /^Waiver/ }))
+    fireEvent.change(screen.getByLabelText('Why is this waived?'), { target: { value: 'Staff member’s child' } })
+    fireEvent.click(screen.getByRole('button', { name: /^Record waiver/ }))
+    const failed = (await screen.findByText('Couldn’t load the receipt')).closest('[role]')!
+    expect(failed.textContent).toContain('The waiver is saved. Don’t record it again.')
+    expect(failed.textContent).not.toMatch(/payment|take it/)
+  })
+
+  describe('and the same payment, sent again, was cancelled or refunded before', () => {
+    const undone = unpaidBill({ version: 7, payments: [{ ...cash, voided: true, voidedBy: 'Ola Officer', voidReason: 'Refund: Customer left' }] })
+
+    it('says so and can be closed, never that it is recorded: the server answers a key it knows with the bill as it is now', async () => {
+      commerceApi.bill = async () => ok(unpaidBill())
+      commerceApi.recordPayment = vi.fn().mockResolvedValueOnce(noAnswer).mockResolvedValue(ok(undone))
+      commerceApi.receipt = vi.fn(async () => receiptFor(undone))
+      const onClose = vi.fn()
+      const onPaid = vi.fn()
+      renderDept(<TakePayment open bill={unpaidBill()} onPaid={onPaid} onClose={onClose} />)
+      fireEvent.change(await screen.findByLabelText(/^Amount given/), { target: { value: '10000' } })
+      fireEvent.click(screen.getByRole('button', { name: /^Take payment ₦6,500\.00/ }))
+      await screen.findByText(/It was not saved/)
+      fireEvent.click(screen.getByRole('button', { name: /^Take payment ₦6,500\.00/ }))
+      expect(await screen.findByText('Ola Officer has cancelled or refunded it since. Ask them before you take the money again.')).toBeTruthy()
+      expect(screen.getByRole('dialog').textContent).not.toMatch(/Payment recorded|Recorded\.|Change to give: ₦3,500\.00.*Done/)
+      expect(onPaid).toHaveBeenCalledWith(expect.objectContaining({ version: 7 }))
+      expect(unansweredOn(DEMO_HOSPITAL_ID, undone.id)).toEqual([])
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(onClose).toHaveBeenCalledTimes(1)
+    })
+
+    it('says so too where only the receipt’s bill shows it', async () => {
+      const { receipts, onClose } = await pay(paid({ payments: [] }))
+      await receipts[0]!(receiptFor(undone))
+      expect(screen.getByText(/Ola Officer has cancelled or refunded it since/)).toBeTruthy()
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(onClose).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it('can be closed once the receipt was read, also where that doesn’t hold the payment: it says that the change isn’t known', async () => {
+    const { receipts, onClose } = await pay(paid({ payments: [] }))
+    await receipts[0]!(ok({ receiptNumber: 'R-2026-000777', facility: { name: 'Demo Hospital' }, bill: paid({ payments: [] }), payment: null, issuedAt: '2026-11-26T09:06:00Z', issuedBy: 'Bola Cashier' }))
+    const drawer = screen.getByRole('dialog')
+    expect(drawer.textContent).toContain('We can’t show the change to give. Work it out from the cash you were given.')
+    expect(drawer.textContent).not.toMatch(/Couldn’t load the receipt|Change to give:/)
+    letPaidBeRead()
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
   it('stays open where the answer doesn’t show the payment, until the receipt’s bill does: only then is the change known', async () => {
     const { receipts, onClose } = await pay(paid({ payments: [] }))
     const drawer = screen.getByRole('dialog', { name: 'Paid' })
     expect(drawer.textContent).not.toContain('Change to give:')
     expect(drawer.textContent).toContain('Wait here: it says how much change to give.')
+    letPaidBeRead()
     const tryToClose = () => { fireEvent.keyDown(document, { key: 'Escape' }); fireEvent.click(screen.getByRole('button', { name: 'Close' })); fireEvent.click(screen.getByRole('button', { name: 'Done' })) }
     tryToClose()
     await receipts[0]!(noAnswer)
@@ -593,6 +684,10 @@ describe('a payment just answered, while its receipt loads', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await receipts[1]!(receiptFor(paid()))
     expect(drawer.textContent).toContain('Change to give: ₦3,500.00')
+    // The change came only now: the time to read it starts now.
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(onClose).not.toHaveBeenCalled()
+    letPaidBeRead()
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(onClose).toHaveBeenCalledTimes(1)
   })
@@ -614,6 +709,7 @@ describe('the note that a payment was recorded', () => {
     expect(note.textContent).toContain('Bill B-000412')
     fireEvent.click(within(note as HTMLElement).getByRole('button'))
     await waitFor(() => expect(screen.queryByText('Payment recorded')).toBeNull())
+    letPaidBeRead()
     closeDrawer()
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     openIt()
@@ -781,5 +877,34 @@ describe('an action on a bill, with the answer lost', () => {
     const note = await screen.findByText(/it was saved. Don’t do it again/)
     expect(note.closest('[data-intent]')!.textContent).toContain(done)
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('where the keyboard goes as the payment drawer closes in Payments', () => {
+  async function payOnList(answer: Bill) {
+    commerceApi.bills = async () => ok({ items: [unpaidBill()], nextPage: null })
+    commerceApi.bill = async () => ok(unpaidBill())
+    commerceApi.recordPayment = async () => ok(answer)
+    renderDept(<Payments />)
+    const take = await screen.findByRole('button', { name: 'Take payment' })
+    take.focus()
+    fireEvent.click(take)
+    fireEvent.click(await screen.findByRole('button', { name: /^Take payment ₦6,500\.00/ }))
+    await screen.findByRole('button', { name: 'Done' })
+    letPaidBeRead()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  }
+  const recorded = (amountKobo: number) => [transfer({ id: 'pay-c', method: 'cash', amountKobo, reference: null, status: 'recorded' })]
+
+  it('to the page’s heading once the bill is paid in full, as its card has left To pay', async () => {
+    await payOnList(unpaidBill({ status: 'paid', dueKobo: 0, paidKobo: 650000, version: 6, payments: recorded(650000) }))
+    expect(screen.queryByRole('button', { name: 'Take payment' })).toBeNull()
+    expect(document.activeElement?.textContent).toBe('Payments')
+  })
+
+  it('back to that bill’s button after a part payment', async () => {
+    await payOnList(unpaidBill({ status: 'part_paid', dueKobo: 450000, paidKobo: 200000, version: 6, payments: recorded(200000) }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Take payment' }))
   })
 })

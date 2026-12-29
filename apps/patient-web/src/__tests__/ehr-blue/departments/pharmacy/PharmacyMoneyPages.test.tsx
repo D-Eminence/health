@@ -9,7 +9,7 @@ import { pharmacyPages } from '../../../../ehr-blue/departments/pharmacy/page'
 import type { StaffSession } from '../../../../staff/api'
 import type { Bill, CatalogueItem, Payment } from '../../../../ehr-blue/departments/commerce/api'
 import { DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
-import { billOf, ok, refused, settingsOf } from '../commerce/billingFixtures'
+import { billOf, ok, readThenDone, refused, settingsOf } from '../commerce/billingFixtures'
 
 /**
  * A pharmacy's day at the counter: a transfer nobody has confirmed never opens the hand-over, a refunded sale is never
@@ -71,7 +71,7 @@ describe('a counter sale paid by a transfer nobody has confirmed yet', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Take payment ₦200\.00/ }))
     const drawer = await screen.findByRole('dialog', { name: 'Waiting for check' })
     expect(drawer.textContent).toContain('Don’t give the items yet')
-    fireEvent.click(within(drawer).getByRole('button', { name: 'Done' }))
+    await readThenDone()
     const step = await screen.findByRole('heading', { name: 'Waiting for check' })
     expect(step).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Handed over' })).toBeNull()
@@ -176,7 +176,7 @@ describe('the Pay page and what was already recorded', () => {
     }
     fireEvent.click(await screen.findByRole('button', { name: 'Take payment' }))
     fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: /^Take payment ₦150\.00/ }))
-    fireEvent.click(await within(await screen.findByRole('dialog', { name: 'Payment recorded' })).findByRole('button', { name: 'Done' }))
+    await readThenDone()
     expect(await screen.findByRole('button', { name: 'New sale' })).toBeTruthy()
     expect(document.body.textContent).toContain('Paid₦150.00')
     expect(document.body.textContent).toContain('Due (of ₦200.00)₦0.00')
@@ -221,7 +221,7 @@ describe('a payment saved while its answer was lost, and the drawer closed', () 
     fireEvent.click(await screen.findByRole('button', { name: 'Take payment' }))
     const drawer = await screen.findByRole('dialog', { name: 'Paid' })
     expect(within(drawer).getByText('The payment was saved')).toBeTruthy()
-    fireEvent.click(within(drawer).getByRole('button', { name: 'Done' }))
+    await readThenDone()
     expect(await screen.findByRole('button', { name: 'Handed over' })).toBeTruthy()
     expect(commerceApi.recordPayment).toHaveBeenCalledTimes(1)
   })
@@ -234,7 +234,7 @@ describe('a payment saved while its answer was lost, and the drawer closed', () 
     expect(screen.getByText(/We don’t know yet if the last payment was saved/)).toBeTruthy()
     online = true
     fireEvent.click(screen.getByRole('button', { name: /^Take payment/ }))
-    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Paid' })).getByRole('button', { name: 'Done' }))
+    await readThenDone()
     expect(await screen.findByRole('button', { name: 'Handed over' })).toBeTruthy()
     expect(screen.queryByText(/We don’t know yet/)).toBeNull()
     expect(screen.queryByRole('button', { name: /^Take payment/ })).toBeNull()

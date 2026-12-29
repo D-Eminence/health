@@ -39,11 +39,15 @@ export const unansweredOn = (facilityId: string, billId: string): readonly Attem
 /** Whether a payment on this bill was sent and not answered, and the bill has not been read since: nobody knows if it was saved. */
 export const notKnownYet = (facilityId: string, billId: string): boolean => current(facilityId, billId)?.unread ?? false
 
-/** Keeps one sent in the staff session `sentIn`; one whose session has ended since is nobody's to see. */
+/**
+ * Keeps one sent in the staff session `sentIn`; one whose session has ended since is nobody's to see. The same payment
+ * sent again (its key) takes the place of the try before it: the amount given may have been put right, and the change is
+ * for the last one.
+ */
 export function holdUnanswered(facilityId: string, billId: string, attempt: Attempt, sentIn: number) {
   if (sentIn !== staffSessionGeneration()) return
   losses += 1
-  put(facilityId, billId, { generation: sentIn, attempts: [...unansweredOn(facilityId, billId), attempt], unread: true, loss: losses })
+  put(facilityId, billId, { generation: sentIn, attempts: [...unansweredOn(facilityId, billId).filter(({ key }) => key !== attempt.key), attempt], unread: true, loss: losses })
 }
 /**
  * The bill was read and does not hold them: said as not saved, but still looked for, as one may land late. Not one sent
@@ -101,4 +105,8 @@ const subscribe = (listener: () => void) => { listeners.add(listener); return ()
 /** `notKnownYet`, for the page behind the payment drawer. */
 export function useNotKnownYet(facilityId: string | null | undefined, billId: string): boolean {
   return useSyncExternalStore(subscribe, useCallback(() => Boolean(facilityId) && notKnownYet(facilityId!, billId), [facilityId, billId]))
+}
+/** Whether a payment on this bill is still being looked for: not known yet, or not on the bill when it was last read. */
+export function useStillLookedFor(facilityId: string, billId: string): boolean {
+  return useSyncExternalStore(subscribe, useCallback(() => unansweredOn(facilityId, billId).length > 0, [facilityId, billId]))
 }

@@ -6,10 +6,10 @@ import { commerce, type Bill, type PaymentSettings, type WorkItemBill } from '..
 import { BillBadge } from '../commerce/BillBadge'
 import { billCleared, KEEP_THE_ITEMS, waitingForCheckKobo, WAITING_FOR_CHECK, WHO_CONFIRMS } from '../commerce/billState'
 import { naira } from '../commerce/money'
-import { NotKnownNote } from '../commerce/ConfirmNote'
+import { NotKnownNote, NotThereNote } from '../commerce/ConfirmNote'
 import { NOT_SWITCHED_ON, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { TakePayment } from '../commerce/TakePayment'
-import { notShownYet, readBill, unansweredOn, useNotKnownYet } from '../commerce/unanswered'
+import { notShownYet, readBill, unansweredOn, useNotKnownYet, useStillLookedFor } from '../commerce/unanswered'
 import { useBillRead } from '../commerce/useBillRead'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useFocusById } from '../../../staff/focus'
@@ -86,6 +86,7 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
   const read = useBillRead(`bill:${facilityId}:${summary.billId}`, signal => readBill(facilityId, summary.billId, signal))
   const bill = held && (!read.data || held.version > read.data.version) ? held : read.data
   const notKnown = useNotKnownYet(facilityId, summary.billId)
+  const lookedFor = useStillLookedFor(facilityId, summary.billId)
   const [paying, setPaying] = useState(false)
   const [checking, setChecking] = useState(false)
   const [said, setSaid] = useState('')
@@ -213,7 +214,7 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
         <p className="m-0 mt-1 text-[19px] font-semibold text-ink tabular">Bill {number ?? '…'} · {naira(due)}</p>
         <p className="m-0 mt-1 text-[14px] text-ink-2">Ask the patient to pay at the cashier with this bill number. Then check again.</p>
       </div> : null}
-      {notKnown && canTake ? <NotKnownNote newSale={counterSale} /> : null}
+      {!canTake ? null : notKnown ? <NotKnownNote newSale={counterSale} /> : lookedFor ? <NotThereNote /> : null}
       {!counter || canTake ? null : <p className="m-0 text-[14px] text-ink-2">Your role can’t take payments. Ask a colleague who can, then check again.</p>}
       {deferOff ? <NotSwitchedOn compact /> : null}
       <div role="status" aria-live="polite">{said ? <p className="m-0 text-[14px] font-medium text-warn-ink">{said}</p> : null}</div>

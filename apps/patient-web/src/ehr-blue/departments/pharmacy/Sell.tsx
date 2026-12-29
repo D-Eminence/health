@@ -459,8 +459,8 @@ function PayStage({ facilityId, sale, settings, permissions, paying, onPayingCha
 }) {
   const paid = useRef<Bill | null>(null)
   const focus = useFocusById()
-  /** Start again is asked about: the bill is being read, can't be, or doesn't hold the payment sent on it. */
-  const [leaving, setLeaving] = useState<'checking' | 'unread' | 'not-there' | null>(null)
+  /** Start again is asked about: the bill is being read, can't be, doesn't hold the payment sent on it, or has changed without it. */
+  const [leaving, setLeaving] = useState<'checking' | 'unread' | 'not-there' | 'changed' | null>(null)
   const look = useRef(0)
   // An answer that comes once this page is gone starts nothing.
   useEffect(() => () => { look.current += 1 }, [])
@@ -478,10 +478,11 @@ function PayStage({ facilityId, sale, settings, permissions, paying, onPayingCha
     if (!result?.ok) { setLeaving('unread'); return }
     if (hasLanded(facilityId, result.data) || result.data.status === 'paid') { setLeaving(null); onPayingChange(true); return }
     billReadSince(facilityId, result.data)
+    onSale(result.data)
     // The bill moved on without it: the server refuses it now, so it can't arrive any more.
-    if (unansweredOn(facilityId, sale.id).length === 0) { onStartAgain(); return }
-    setLeaving('not-there')
+    setLeaving(unansweredOn(facilityId, sale.id).length === 0 ? 'changed' : 'not-there')
   }
+  const stillDue = sale.status !== 'void' && !refundedSale(sale) && sale.dueKobo > 0
   const waiting = sale.dueKobo <= 0 && waitingForCheckKobo(sale) > 0
   return <div data-layout="column" className="mx-auto flex w-full max-w-2xl flex-col gap-4">
     <PageHeader title={<span id="sell-pay-title" tabIndex={-1} className="outline-none">Pay</span>} description={`${billName(sale)} · Bill ${sale.number}`} />
@@ -500,9 +501,10 @@ function PayStage({ facilityId, sale, settings, permissions, paying, onPayingCha
       footer={<><Button onClick={stay}>Cancel</Button><Button variant="primary" loading={leaving === 'checking'} onClick={onStartAgain}>Start again</Button></>}>
       <div className="flex flex-col gap-4">
         <p role="status" className="m-0 text-body text-ink">{leaving === 'checking' ? `Checking Bill ${sale.number}. The last payment may have been saved.`
+          : leaving === 'changed' ? <>The last payment was not saved. Bill {sale.number} {sale.status === 'void' ? 'was cancelled' : 'has changed'}{stillDue ? <>: {naira(sale.dueKobo)} is still due</> : null}.</>
           : <>{leaving === 'unread' ? `We couldn’t check Bill ${sale.number}. The last payment may have been saved, or may still arrive.`
             : `The last payment is not on Bill ${sale.number} yet, but it may still arrive.`} If you take the money again on a new sale, it is taken twice.</>}</p>
-        <p className="m-0 text-caption text-ink-3">{leaving === 'checking' ? '' : 'To check again, choose Cancel, then Take payment. '}This sale stays in Sales &amp; receipts.</p>
+        <p className="m-0 text-caption text-ink-3">{leaving === 'checking' || leaving === 'changed' ? '' : 'To check again, choose Cancel, then Take payment. '}This sale stays in Sales &amp; receipts.</p>
       </div>
     </Modal>
   </div>

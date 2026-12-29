@@ -1,3 +1,5 @@
+import { fireEvent, screen, within } from '@testing-library/react'
+import { vi } from 'vitest'
 import type { Bill, PaymentSettings } from '../../../../ehr-blue/departments/commerce/api'
 
 /*
@@ -49,3 +51,18 @@ export const unpaidBill = (patch: Partial<Bill> = {}) => billOf({ status: 'unpai
 export const ok = <T,>(data: T) => ({ ok: true as const, data })
 export const off = () => ({ ok: false as const, notAvailable: true as const })
 export const refused = (code: string, error: string, status = 409, field?: string) => ({ ok: false as const, error, code, status, ...(field ? { field } : {}) })
+
+const clock = performance.now.bind(performance)
+let ahead = 0
+/** Time enough to read Paid and the change goes by: until then the payment drawer ignores Done and Close. */
+export function letPaidBeRead() {
+  ahead += 1000
+  vi.spyOn(performance, 'now').mockImplementation(() => clock() + ahead)
+}
+/** Reads what the payment drawer shows once the payment is recorded, then presses Done as a person does (it has the focus first). */
+export async function readThenDone() {
+  const done = await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Done' })
+  letPaidBeRead()
+  done.focus()
+  fireEvent.click(done)
+}
