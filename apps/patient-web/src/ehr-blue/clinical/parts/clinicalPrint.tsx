@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import type { ClinicalRecord, LabAbnormalFlag, LabResultRevision } from '../../../staff/api'
+import type { ClinicalRecord, LabAbnormalFlag, LabResult, LabResultRevision } from '../../../staff/api'
+import { NOT_PRINTED, correctionOf } from '../../../staff/labRevisions'
 import { routeLabel } from '../../../plainLabels'
 import { ageInYears, decimalText, formatDate, formatWhen } from './format'
 import type { PatientFacts } from './PatientHeader'
@@ -417,6 +418,8 @@ export interface LabPaperLine {
   readonly range: string
   readonly flag: string
   readonly released: string
+  /** A result left off the paper: the line says why in its place, and nothing of the result. */
+  readonly withheld?: true
 }
 
 /** A flag worth calling out on paper; normal and not set print nothing. */
@@ -424,10 +427,14 @@ const FLAG_WORDS: Readonly<Partial<Record<LabAbnormalFlag, string>>> = {
   high: 'High', low: 'Low', abnormal: 'Abnormal', critical_candidate: 'Possibly critical',
 }
 
-/** The latest released revision of each result that is not entered in error. */
-export function labPaperLines(results: ReadonlyArray<{ readonly id: string; readonly status: string; readonly revisions: readonly LabResultRevision[] }>): LabPaperLine[] {
+/**
+ * The latest released revision of each result that is not entered in error. Of one that the lab is correcting, only that it
+ * isn't printed, and why.
+ */
+export function labPaperLines(results: ReadonlyArray<Pick<LabResult, 'id' | 'status' | 'correctionPending'> & { readonly revisions: readonly LabResultRevision[] }>): LabPaperLine[] {
   return results.flatMap(result => {
     if (result.status === 'entered_in_error') return []
+    if (correctionOf(result).pending) return [{ key: result.id, value: NOT_PRINTED, text: false, range: '', flag: '', released: '', withheld: true }]
     const revision = [...result.revisions].reverse().find(item => item.releaseStatus === 'released' && item.verificationStatus !== 'entered_in_error')
     if (!revision) return []
     const value = revision.resultType === 'numeric'
@@ -454,7 +461,7 @@ export function LabResultPaper({ facility, patient, test, lines, printedAt }: {
       <section>
         <table>
           <thead><tr><th>Result</th><th>Normal range</th><th>Flag</th><th>Released</th></tr></thead>
-          <tbody>{lines.map(line => (
+          <tbody>{lines.map(line => line.withheld ? <tr key={line.key}><td colSpan={4}>{line.value}</td></tr> : (
             <tr key={line.key}><td><strong className={line.text ? 'hid-clinical-paper-lines' : undefined}>{line.value}</strong></td><td>{line.range}</td><td>{line.flag}</td><td>{line.released}</td></tr>
           ))}</tbody>
         </table>

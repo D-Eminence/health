@@ -1001,6 +1001,11 @@ export interface LabResult {
   verificationStatus: LabResultRevision['verificationStatus']
   currentVersion: number
   currentReleasedVersion: number | null
+  /**
+   * On released-only reads: whether a newer version of this released result waits to be checked and released, with nothing
+   * of that version (INTERFACE_CONTRACT.md, "The released view of a result"). Missing on an older image: nothing is said.
+   */
+  correctionPending?: boolean
   revisions: LabResultRevision[]
   /**
    * Whether the reader's own facility works as a one-person lab (hid-system 0111), on Lab staff reads only. Missing on an

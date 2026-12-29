@@ -3445,3 +3445,15 @@ Branch `feature/order-message-after-save`. No backend change.
 - **When the laboratory did get it.** After a create that Lab refused or didn't confirm, and after Send to Lab with no clear answer where the laboratory had no copy before, a read that shows the laboratory has the request puts Lane D's words in place of the warning: "Demo Hospital laboratory has this request." The laboratory's progress doesn't say which version it holds, so everywhere else the warning stays, and always the one that Lab holds an earlier version.
 - It is said only when the EHR's answer says that the request went nowhere else (`orderRoute: null`). An answer that leaves the route out says nothing about it: the chart summary sends no route yet, so it stays silent there until it does. A laboratory that couldn't be asked still reads "Progress not available right now". Prescriptions are as they were.
 - **Tests:** `journeys/message-after-save.test.tsx` goes through the whole frame: the laboratory accepting, refusing, not confirming and finding the request changed; another laboratory taking it, refusing it and not answering; a draft; a prescription; a page left while it loads; Back; another patient opened afterwards. Made-up people only.
+
+## 2026-12-29: a lab result that the laboratory is correcting says so
+
+- `correctionPending` (hid-system `docs/INTERFACE_CONTRACT.md`, "The released view of a result") is read wherever a clinician
+  opens a request's released results: the order's page, the emergency summary, and the older clinical page (`staff/labRevisions.tsx`,
+  `correctionOf`). The words are the clinical lead's.
+- Before the value: "The lab is correcting this result. The value below is the earlier one. Check with the lab before you use it."
+  Beside "Released": "Being corrected". The other results of the request stay as they are. Without the field nothing is said.
+- **Print result** leaves that result out and says "Not printed: the lab is correcting this result.", on the page and in its place
+  on the paper. With nothing else to print, the button isn't offered.
+- A result entered in error keeps "do not use it": it gets the badge, and not the sentence that says to ask the lab before using it.
+- Orders sent to another laboratory don't carry the field yet.

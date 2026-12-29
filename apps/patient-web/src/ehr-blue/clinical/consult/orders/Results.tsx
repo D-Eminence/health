@@ -2,10 +2,10 @@ import { formatDateTime } from '@hid/ui/display'
 import { EhrBadge, EhrButton, EhrCard } from '@hid/ui/ehr'
 import { useEffect, useState } from 'react'
 import { staffApi, type LabOrderReleasedResults, type LabResultRevision } from '../../../../staff/api'
-import { revisionValue, sameScientistCheck, skipsVersions } from '../../../../staff/labRevisions'
+import { BEING_CORRECTED, LAB_CORRECTING, NOT_PRINTED, correctionOf, revisionValue, sameScientistCheck, skipsVersions } from '../../../../staff/labRevisions'
 import { labPaperLines, type LabPaperLine } from '../../parts/clinicalPrint'
 import { codeText, MoreDetails } from '../../parts/MoreDetails'
-import { ErrorBox } from '../../parts/Notices'
+import { Banner, ErrorBox } from '../../parts/Notices'
 import { releasedResultsRefusal } from './words'
 
 /** A date as classic's released results print it (staff/labRevisions.tsx dateText, Clinical.tsx:931). */
@@ -53,7 +53,7 @@ export function ReleasedResults({ facilityId, requestId, revision, onRefresh, on
   requestId: string
   revision: number
   onRefresh: () => void
-  /** Prints the released results shown (their latest released versions, none entered in error). */
+  /** Prints the released results shown (their latest released versions, none entered in error, none being corrected). */
   onPrint?: (test: string, lines: readonly LabPaperLine[]) => void
 }) {
   const [released, setReleased] = useState<LabOrderReleasedResults | null>(null)
@@ -80,7 +80,7 @@ export function ReleasedResults({ facilityId, requestId, revision, onRefresh, on
     <EhrCard title="Released results">
       <p>
         <EhrButton variant="quiet" size="sm" busy={loading} onClick={() => { if (!loading) onRefresh() }}>Refresh released results</EhrButton>
-        {onPrint && released && printable.length > 0 && !loading ? (
+        {onPrint && released && printable.some(line => !line.withheld) && !loading ? (
           <EhrButton variant="secondary" size="sm" onClick={() => onPrint(testName, printable)}>Print result</EhrButton>
         ) : null}
       </p>
@@ -97,8 +97,13 @@ export function ReleasedResults({ facilityId, requestId, revision, onRefresh, on
               <div className="hid-ehr-clinical-orders-row">
                 <strong>Result {index + 1}</strong>
                 <EhrBadge tone={result.status === 'entered_in_error' ? 'critical' : 'positive'}>{result.status === 'entered_in_error' ? 'Entered in error' : 'Released'}</EhrBadge>
+                {correctionOf(result).pending ? <EhrBadge tone="caution">{BEING_CORRECTED}</EhrBadge> : null}
               </div>
               {result.status === 'entered_in_error' ? <p>The latest released version was marked entered in error: do not use it.</p> : null}
+              {correctionOf(result).ask ? <>
+                <Banner tone="warning" title={LAB_CORRECTING[0]}>{LAB_CORRECTING[1]}</Banner>
+                {onPrint ? <p>{NOT_PRINTED}</p> : null}
+              </> : null}
               {skipsVersions(result.revisions) ? <p className="hid-ehr-clinical-orders-muted">Version numbers skip revisions that were never released; those are not shown.</p> : null}
               <Revisions revisions={result.revisions} />
             </div>
