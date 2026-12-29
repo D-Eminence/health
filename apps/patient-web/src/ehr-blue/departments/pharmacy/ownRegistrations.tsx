@@ -10,17 +10,25 @@ import { birthDateText } from '../parts/format'
  * The registrations a member started at this facility that nobody has decided yet, for the "Create Health ID" form (newHealthId.tsx).
  * One that has a Health ID isn't listed: Identity's list doesn't say whether it was sent, so it can't be told from a finished one, and
  * its Registration ID opens it. Identity lists them to whoever started them, and keeps a record of each read with the people it shows: so they are read only
- * when staff ask for them, once, and never on a timer or as the form opens.
+ * when staff ask for them, once for each state they wait in, and never on a timer or as the form opens.
  */
 
 /** One without a name is left out: staff must see whose it is before they open it. */
 const isUnfinished = ({ status, fullName }: RegistrationCaseListItem) => REGISTRATION_UNDECIDED.has(status) && fullName.trim() !== ''
 
 export interface OwnUnfinished { readonly cases: readonly RegistrationCaseListItem[]; /** Whether there are older ones, not read. */ readonly more: boolean }
-/** The newest page only, newest first. */
+/**
+ * The newest page of each state one waits in, newest first: ones decided since don't push an older one that still waits out of it.
+ * Matches can be found for one meanwhile, which moves it from the first state to the second: so one is read after the other, and
+ * one that both show is as the second says.
+ */
 export async function readOwnUnfinished(facilityId: string, signal?: AbortSignal): Promise<OwnUnfinished> {
-  const { cases, nextCursor } = await staffApi.listRegistrationCases(facilityId, { view: 'mine', limit: 100 }, signal)
-  return { cases: cases.filter(isUnfinished), more: nextCursor !== null }
+  const read = (status: RegistrationCaseListItem['status']) => staffApi.listRegistrationCases(facilityId, { view: 'mine', status, limit: 100 }, signal)
+  const waiting = await read('pending_new_identity_approval')
+  const matched = await read('review_required')
+  const seen = new Set(matched.cases.map(one => one.caseId))
+  const cases = [...matched.cases, ...waiting.cases.filter(one => !seen.has(one.caseId))].filter(isUnfinished)
+  return { cases: cases.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)), more: waiting.nextCursor !== null || matched.nextCursor !== null }
 }
 
 /** "today, 10:15" or "5 Jan 2026, 10:15": when it was started, with its time where there is room for it. */
