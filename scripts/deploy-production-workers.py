@@ -27,6 +27,10 @@ REQUIRED_BACKEND_SERVICES = {"novu-v1": frozenset({
     "outreach-api", "support-api",
 })}
 
+# These two sites keep themselves on staff's phones for work without signal. A phone that has the new release can open blank
+# without signal once an older one is put back, so they go out last: another site's failure can't take them back.
+KEPT_ON_PHONES = ("ehr","outreach")
+
 def entries():
     folder = ROOT/"build/production"
     manifest = json.loads((folder/"manifest.json").read_text())
@@ -518,7 +522,7 @@ def deploy(mode):
             selected = entries()
             require(file_sha(ROOT/"build/production/manifest.json") == release["manifest_sha256"], "APPROVED_MANIFEST_CHANGED")
             configs = {row["app"]:row for row in prepared_configs()}
-            for entry in selected:
+            for entry in sorted(selected,key=lambda entry: entry["app"] in KEPT_ON_PHONES):
                 app = entry["app"]
                 require(entry["sha256"] == release["evidence"][app]["sha256"], "APPROVED_ARCHIVE_CHANGED")
                 config = json.loads(pathlib.Path(configs[app]["path"]).read_text())

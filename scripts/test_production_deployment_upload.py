@@ -21,6 +21,8 @@ from test_production_deployment_core import ctx, index
 spec = importlib.util.spec_from_file_location('upload_workers', pathlib.Path(__file__).with_name('deploy-production-workers.py'))
 w = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(w)
+# The sites kept on staff's phones go out last.
+ORDER = sorted(w.HOSTS, key=lambda app: app in w.KEPT_ON_PHONES)
 PRIOR = '11111111-1111-1111-1111-111111111111'
 TARGET = '22222222-2222-2222-2222-222222222222'
 RETRIED = '33333333-3333-3333-3333-333333333333'
@@ -175,7 +177,7 @@ class UploadTests(unittest.TestCase):
                 c.atomic_json(path, config)
                 configs.append({'app': app, 'path': str(path)})
             evidence = {row['app']: {'sha256': row['sha256']} for row in selected}
-            release = c.make_candidate(ctx('frontend'), list(w.HOSTS), evidence, {'build': 'success'},
+            release = c.make_candidate(ctx('frontend'), ORDER, evidence, {'build': 'success'},
                                        dependencies=dependencies() if declaration is None else declaration)
             release['manifest_sha256'] = c.file_sha(root / 'build/production/manifest.json')
             value = dict(release); value.pop('release_id')
@@ -252,8 +254,8 @@ class UploadTests(unittest.TestCase):
     def test_successful_upload_selects_top_level_tag_verifies_and_records_all_portals(self):
         result = self.execute()
         self.assertIsNone(result.error)
-        self.assertEqual(result.uploaded, list(w.HOSTS))
-        self.assertEqual(result.health, list(w.HOSTS))
+        self.assertEqual(result.uploaded, ORDER)
+        self.assertEqual(result.health, ORDER)
         self.assertTrue(all(version == TARGET for version in result.current.values()))
         self.assertEqual((result.sleeps, result.reads), ([], {app: 1 for app in w.HOSTS}))
         self.assertTrue(result.lease.released)
@@ -314,7 +316,7 @@ class UploadTests(unittest.TestCase):
         result = self.execute(version_case='lagging', case_app='web')
         self.assertIsNone(result.error)
         self.assertEqual((result.reads['web'], result.sleeps), (3, list(w.UPLOAD_VERSION_LIST_WAITS[:2])))
-        self.assertEqual(result.deployments, [(app, TARGET) for app in w.HOSTS])
+        self.assertEqual(result.deployments, [(app, TARGET) for app in ORDER])
         self.assertEqual(self.diagnostics(result), [])
         receipt = result.objects['production/releases/' + result.release_id + '/complete.json']
         self.assertTrue(all(row['version_id'] == TARGET for row in receipt['after'].values()))
@@ -350,7 +352,7 @@ class UploadTests(unittest.TestCase):
         self.assertIsNone(result.error)
         self.assertEqual((result.reads['web'], result.sleeps),
                          (len(w.UPLOAD_VERSION_LIST_WAITS) + 1, list(w.UPLOAD_VERSION_LIST_WAITS)))
-        self.assertEqual(result.deployments, [(app, TARGET) for app in w.HOSTS])
+        self.assertEqual(result.deployments, [(app, TARGET) for app in ORDER])
         self.assertEqual(self.diagnostics(result), [])
         self.assertEqual(self.list_progress(result),
                          [{'app': 'web', 'version_list_attempt': n} for n in range(2, len(w.UPLOAD_VERSION_LIST_WAITS) + 2)])
@@ -394,7 +396,7 @@ class UploadTests(unittest.TestCase):
     def test_duplicate_tag_rows_deploy_exactly_the_version_wrangler_printed(self):
         result = self.execute(version_case='retried')
         self.assertIsNone(result.error)
-        self.assertEqual(result.deployments, [(app, TARGET) for app in w.HOSTS])
+        self.assertEqual(result.deployments, [(app, TARGET) for app in ORDER])
         self.assertEqual((result.sleeps, self.diagnostics(result)), ([], []))
         receipt = result.objects['production/releases/' + result.release_id + '/complete.json']
         self.assertTrue(all(row['version_id'] == TARGET for row in receipt['after'].values()))
@@ -446,14 +448,14 @@ class UploadTests(unittest.TestCase):
             with self.subTest(route=route):
                 result = self.execute(faults={('web', route, TARGET): [404, 404]})
                 self.assertIsNone(result.error)
-                self.assertEqual(result.deployments, [(app, TARGET) for app in w.HOSTS])
+                self.assertEqual(result.deployments, [(app, TARGET) for app in ORDER])
                 self.assertEqual(result.sleeps, [w.UPLOAD_LIST_RETRY_SECONDS] * 2)
                 self.assertEqual(self.refusals(result), [{'app': 'web', 'cloudflare_call': route, 'status': 404}] * 2)
 
     def test_deploy_detail_read_of_a_new_version_is_asked_again(self):
         result = self.execute(faults={('web', 'GET versions/:id', TARGET): [None, 404, 404]})
         self.assertIsNone(result.error)
-        self.assertEqual(result.deployments, [(app, TARGET) for app in w.HOSTS])
+        self.assertEqual(result.deployments, [(app, TARGET) for app in ORDER])
         self.assertEqual(result.sleeps, [w.UPLOAD_LIST_RETRY_SECONDS] * 2)
 
     def test_lease_lost_between_404s_stops_the_deployment_retry(self):
@@ -517,6 +519,15 @@ class UploadTests(unittest.TestCase):
                 for value in ['a' * 32, 'synthetic-token', 'token=', 'ORIGIN_AUTH_TOKEN', 'bindings', 'errors', 'Not Found',
                               'timed out', 'Bad gateway', 'api.cloudflare.com']:
                     self.assertNotIn(value, result.output)
+
+    def test_the_sites_kept_on_phones_go_out_last(self):
+        self.assertEqual(ORDER[-2:], ['ehr', 'outreach'])
+        self.assertEqual(self.execute().deployments, [(app, TARGET) for app in ORDER])
+        first = ORDER[:-2]
+        # The last of the other sites fails: neither was changed, so neither is put back.
+        failed = self.execute(failure_app=first[-1])
+        self.assertEqual(self.stages(failed), [{'stage': 'rollback', 'status': 'restored', 'apps_changed': first}])
+        self.assertFalse({app for app, _version in failed.deployments} & set(w.KEPT_ON_PHONES))
 
     def test_a_clean_rollback_says_so(self):
         result = self.execute(failure_app='web')
@@ -638,7 +649,7 @@ class UploadTests(unittest.TestCase):
                 with self.subTest(key=key, fault=fault):
                     result = self.execute(faults={key: [fault] * 2})
                     self.assertIsNone(result.error)
-                    self.assertEqual(result.deployments, [(app, TARGET) for app in w.HOSTS])
+                    self.assertEqual(result.deployments, [(app, TARGET) for app in ORDER])
                     self.assertEqual(result.sleeps, [w.READ_RETRY_SECONDS] * 2)
 
     def test_a_read_that_never_answers_fails_closed_after_bounded_attempts(self):
