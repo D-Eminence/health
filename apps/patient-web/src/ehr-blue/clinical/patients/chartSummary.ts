@@ -148,6 +148,8 @@ export interface ReleasedResult {
   readonly id: string
   readonly title: string
   readonly recordedAt: string | null
+  /** When its sample was taken: null where the laboratory recorded none, undefined where the answer doesn't say. */
+  readonly sampleAt: string | null | undefined
   /** The number or text as the laboratory entered it; null for none. */
   readonly value: string | null
   /** The value is a number, which means little without its unit. */
@@ -169,6 +171,8 @@ export interface ResultBeingCorrected {
   readonly title: string
   /** When its last version was released. */
   readonly recordedAt: string | null
+  /** As a released result's. */
+  readonly sampleAt: string | null | undefined
   /** The laboratory marked the released version as an error. */
   readonly releasedInError: boolean
   readonly request: RequestRef | null
@@ -348,11 +352,12 @@ function labRequest(row: unknown): LabRequest {
     orderRoute: row.orderRoute }
 }
 
-const released = (row: Record<string, unknown>) => ({ id: id(row.id) ? row.id : unreadable(), title: text(row.title) ?? unreadable(), recordedAt: time(row.recordedAt),
+const released = (row: Record<string, unknown>, sampleAt: unknown) => ({ id: id(row.id) ? row.id : unreadable(), title: text(row.title) ?? unreadable(), recordedAt: time(row.recordedAt),
+  sampleAt: sampleAt === null ? null : time(sampleAt) ?? undefined,
   request: id(row.labRequestId) && id(row.encounterId) ? { id: row.labRequestId, encounterId: row.encounterId } : null })
 
 function beingCorrected(row: unknown): ResultBeingCorrected {
-  return record(row) ? { ...released(row), releasedInError: row.releasedInError === true } : unreadable()
+  return record(row) ? { ...released(row, row.collectedAt), releasedInError: row.releasedInError === true } : unreadable()
 }
 
 function result(row: unknown): ReleasedResult {
@@ -361,7 +366,7 @@ function result(row: unknown): ReleasedResult {
   const { numericValue, textValue, unit, referenceRange, recordedFlag, revisionKind, correctionReason } = row.fields
   const kind = text(revisionKind)
   const number = amount(numericValue)
-  return { ...released(row), value: number ?? text(textValue), numeric: number !== null, unit: text(unit), referenceRange: text(referenceRange),
+  return { ...released(row, row.effectiveAt), value: number ?? text(textValue), numeric: number !== null, unit: text(unit), referenceRange: text(referenceRange),
     flag: text(recordedFlag), corrected: kind && kind !== 'original' ? text(correctionReason) ?? '' : null }
 }
 

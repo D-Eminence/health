@@ -3750,4 +3750,8 @@ Branch `feature/chart-summary-card` (health#461). No backend change. The card st
 - **Lab work another laboratory has completed** said "Results released by …" in green, although that laboratory may have marked them all as errors, which
   the route doesn't say. Orders, "Ordered by me", the classic page and the card now say "Results came back from … on …", in a neutral tone. A request still
   open on the card adds "Open the request to check them." The wrong-patient warnings and "Dispensed by" stay (`staff/orderRoutes.ts`).
+- **A recent result says "Sample taken (date)"** where that was another day than its release, and "Sample date not recorded" where the laboratory recorded
+  none (`effectiveAt`; `collectedAt` of one being corrected). The newest release stands first, so an old sample corrected today would read as today's.
+- **"No released lab result to show from this facility’s laboratory."** replaces "No results released … yet.", which was untrue where the only one was
+  withdrawn since.
 - **Tests:** `chart-summary.test.tsx`, `order-progress.test.ts`, `consult-orders.test.tsx`, `ordered-by-me.test.tsx` and `orderRoutes.test.ts`.

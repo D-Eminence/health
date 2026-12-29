@@ -1,5 +1,5 @@
 import { isHidApiError } from '@hid/http'
-import { formatTime, lagosDay } from '@hid/ui/display'
+import { formatTime, lagosDay, sameLagosDay } from '@hid/ui/display'
 import { ClipboardList, RotateCcw } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Flag, PageState, Value, type FlagLevel } from '../../../kasuwa/parts'
@@ -279,10 +279,10 @@ const FROM_ANOTHER_LAB = 'A result from another laboratory is on its lab request
 
 const notForRole = (section: Shown<unknown>) => !section.shown && section.message === LEFT_OUT_PERMISSION
 
-/** What is said where no result is listed: that none was released only where the answer shows that all were read and none is being corrected. */
+/** What is said where no result is listed. Never that none was released: one that was withdrawn since leaves no trace in the answer. */
 function noResults({ complete, beingCorrected }: RecentResults): string {
   const said = beingCorrected === null ? `${complete === false ? NOT_ALL_RESULTS_READ : 'No result is listed here.'} ${CORRECTIONS_NOT_KNOWN}` : complete === false ? NOT_ALL_RESULTS_READ
-    : beingCorrected.items.length || beingCorrected.more ? '' : complete ? 'No results released by this facility’s laboratory yet.' : 'No result is listed here.'
+    : beingCorrected.items.length || beingCorrected.more ? '' : complete ? 'No released lab result to show from this facility’s laboratory.' : 'No result is listed here.'
   return [said, FROM_ANOTHER_LAB].filter(Boolean).join(' ')
 }
 
@@ -388,15 +388,18 @@ const knownFlag = (flag: string) => Object.hasOwn(FLAG_WORDS, flag)
 const noUnit = (result: ReleasedResult) => result.numeric && result.unit === null
 const neverFolded = (result: ReleasedResult) => !result.flag || ['unknown', 'critical_candidate'].includes(result.flag) || !knownFlag(result.flag) || noUnit(result)
 
-function correctionLines({ releasedInError, recordedAt }: ResultBeingCorrected): ReactNode {
-  return lines(<span className="font-medium text-warn-ink">{releasedInError ? RESULT_RELEASED_IN_ERROR : RESULT_BEING_CORRECTED}</span>, releasedOn(recordedAt))
+function correctionLines({ releasedInError, ...result }: ResultBeingCorrected): ReactNode {
+  return lines(<span className="font-medium text-warn-ink">{releasedInError ? RESULT_RELEASED_IN_ERROR : RESULT_BEING_CORRECTED}</span>, sampleTaken(result), releasedOn(result.recordedAt))
 }
 
 const releasedOn = (at: string | null) => at ? `Released ${formatWhen(at)}` : null
+/** The day the sample was taken, unless it was released the same day: an old one corrected today stands first, and would read as today's. */
+const sampleTaken = ({ sampleAt, recordedAt }: Pick<ReleasedResult, 'sampleAt' | 'recordedAt'>) => sampleAt === undefined ? null
+  : sampleAt === null ? 'Sample date not recorded' : sameLagosDay(sampleAt, recordedAt) ? null : `Sample taken ${formatDate(sampleAt)}`
 
 /**
- * A result as the laboratory's results page shows it: its value with its unit and flag, its range, why it was corrected and
- * when it was released. A flag Lab may add later is said as flagged, never as its code. One not set says so, and so does a
+ * A result as the laboratory's results page shows it: its value with its unit and flag, its range, why it was corrected, when
+ * its sample was taken and when it was released. A flag Lab may add later is said as flagged, never as its code. One not set says so, and so does a
  * number without a unit: beside rows marked High or Low, a row with no mark reads as normal.
  */
 function resultLines(result: ReleasedResult): ReactNode {
@@ -412,6 +415,7 @@ function resultLines(result: ReleasedResult): ReactNode {
     value?.cut ? <span className="font-medium text-ink-2">{RESULT_CUT}</span> : null,
     result.referenceRange ? `Reference range: ${result.referenceRange}` : null,
     result.corrected === null ? null : `Corrected${result.corrected ? `: ${result.corrected}` : ''}`,
+    sampleTaken(result),
     releasedOn(result.recordedAt),
   )
 }

@@ -87,7 +87,7 @@ function fullAnswer() {
       } },
       recentVisits: { items: [{ id: ENCOUNTER_ID, encounterNumber: 'ENC-0001', encounterType: 'ambulatory', status: 'in_progress', startedAt: ENCOUNTER.startedAt, endedAt: null, chiefComplaint: 'Fever for two days', importedPaperRecords: false }], more: false },
       openLabRequests: { items: [{ id: LAB_ID, encounterId: ENCOUNTER_ID, testCodeSystem: 'HID-LAB', testCode: 'MP-SMEAR', testDisplay: 'Malaria parasite smear', priority: 'urgent', status: 'active', specimenTypeCode: null, clinicalInformation: null, createdAt: '2026-11-18T08:15:00.000Z', ownProgress: { status: 'sample_collected', receivedAt: '2026-11-18T08:30:00.000Z', collectedAt: '2026-11-18T09:30:00.000Z', lastResultAt: null } as Progress }], more: false },
-      recentResults: { items: [{ id: RESULT_ID, version: '1', title: 'Full blood count', recordedAt: '2026-11-17T11:05:00.000Z', effectiveAt: null, fields: { test: 'Full blood count', codeSystem: 'HID-LAB', code: 'FBC', specimen: 'blood', resultType: 'numeric', numericValue: '12.1' as string | null, textValue: null as string | null, unit: 'g/dL' as string | null, referenceRange: '12 to 16' as string | null, recordedFlag: 'normal', revisionKind: 'original', correctionReason: null as string | null } }], more: false, complete: true },
+      recentResults: { items: [{ id: RESULT_ID, version: '1', title: 'Full blood count', recordedAt: '2026-11-17T11:05:00.000Z', effectiveAt: '2026-11-17T08:05:00.000Z' as string | null, fields: { test: 'Full blood count', codeSystem: 'HID-LAB', code: 'FBC', specimen: 'blood', resultType: 'numeric', numericValue: '12.1' as string | null, textValue: null as string | null, unit: 'g/dL' as string | null, referenceRange: '12 to 16' as string | null, recordedFlag: 'normal', revisionKind: 'original', correctionReason: null as string | null } }], more: false, complete: true },
     },
     leftOut: [] as { section: string; reason: string; message: string }[],
   }
@@ -209,7 +209,7 @@ describe('The chart summary on the patient page', () => {
     expect(section('Latest vitals').textContent).toBe('Latest vitalsNo vitals recorded at this facility yet.')
     expect(section('Open lab requests').textContent).toBe('Open lab requestsNo open lab requests from this facility.')
     expect(section('Recent lab results').textContent)
-      .toBe('Recent lab resultsNo results released by this facility’s laboratory yet. A result from another laboratory is on its lab request.')
+      .toBe('Recent lab resultsNo released lab result to show from this facility’s laboratory. A result from another laboratory is on its lab request.')
   })
 
   it.each([['unconfirmed', 'Unconfirmed'], ['provisional', 'Provisional'], ['differential', 'Differential']])('says that a problem is %s', async (verificationStatus, words) => {
@@ -826,6 +826,19 @@ describe('The chart summary on the patient page', () => {
       return section('Recent lab results').querySelector('li') as HTMLElement
     }
 
+    it.each([
+      ['another day', '2026-11-12T11:05:00.000Z', /Sample taken 12 Nov 2026Released 17 Nov 2026/],
+      ['the day before by the clock in Lagos, the same day in UTC', '2026-11-16T22:30:00.000Z', /Sample taken 16 Nov 2026Released 17 Nov 2026/],
+      ['no recorded day', null, /Sample date not recordedReleased 17 Nov 2026/],
+      ['the day of its release', '2026-11-16T23:30:00.000Z', null],
+      ['a day the answer doesn’t say', undefined, null],
+      ['a day that can’t be read', 'soon', null],
+    ])('says when its sample was taken: %s', async (_case, effectiveAt, words) => {
+      const row = await shown({}, { effectiveAt })
+      if (words) expect(row.textContent).toMatch(words)
+      else expect(row.textContent).not.toMatch(/sample/i)
+    })
+
     it.each([['critical_candidate', 'Possibly critical'], ['high', 'High'], ['low', 'Low'], ['abnormal', 'Abnormal'], ['panic', 'Flagged. Open the result.']])(
       'shows its value, unit, range and the laboratory’s own flag: %s', async (recordedFlag, words) => {
         const row = await shown({ numericValue: '7.9', unit: 'mmol/L', referenceRange: '3.5 to 5.1', recordedFlag })
@@ -911,12 +924,18 @@ describe('The chart summary on the patient page', () => {
       expect(results.textContent).not.toMatch(/6\.9|critical|may be missing/i)
     })
 
+    it.each([['2026-11-12T11:05:00.000Z', /Sample taken 12 Nov 2026Released 16 Nov 2026/], [null, /Sample date not recordedReleased 16 Nov 2026/]])(
+      'says when its sample was taken: %s', async (collectedAt, words) => {
+        const results = await shown({ beingCorrected: { items: [{ ...CORRECTING, collectedAt }], more: false } })
+        expect(within(results).getByRole('list', { name: 'Results being corrected' }).textContent).toMatch(words)
+      })
+
     it('says that a released version marked as an error is not to be used', async () => {
       const results = await shown({ beingCorrected: { items: [{ ...CORRECTING, releasedInError: true }], more: true } })
       expect(results.textContent).toContain('PotassiumThe lab has marked this result as an error and is preparing a new one. Don’t use the old one.')
       expect(results.textContent).toContain('More results are being corrected than are listed here.')
       cleanup()
-      expect((await shown({ items: [], beingCorrected: { items: [], more: true } })).textContent).toMatch(/More results are being corrected than are listed here\.(?!.*No results released)/)
+      expect((await shown({ items: [], beingCorrected: { items: [], more: true } })).textContent).toMatch(/More results are being corrected than are listed here\.(?!.*No released lab result)/)
     })
 
     it.each([
@@ -924,10 +943,10 @@ describe('The chart summary on the patient page', () => {
       ['while the answer doesn’t say, as today’s backend', {}, 'No result is listed here. A result that the lab is correcting may be missing here. If one you expect isn’t listed, ask the lab.'],
       ['while the laboratory had more than could be read', { ...CORRECTING_NONE, complete: false }, 'Not all lab results could be read, so newer ones may be missing here. Each lab request lists its own results.'],
       ['while neither is known', { complete: false }, 'Each lab request lists its own results. A result that the lab is correcting may be missing here. If one you expect isn’t listed, ask the lab.'],
-    ])('never says that no results were released %s', async (_case, change, words) => {
+    ])('never says that there is no released result to show %s', async (_case, change, words) => {
       const results = await shown({ items: [], more: false, ...change })
       expect(results.textContent).toContain(words)
-      expect(results.textContent).not.toContain('No results released')
+      expect(results.textContent).not.toContain('No released lab result')
     })
 
     it('says beside the released ones that today’s backend may leave one out', async () => {
@@ -950,15 +969,15 @@ describe('The chart summary on the patient page', () => {
       expect(results.textContent).not.toMatch(/Potassium|Calcium/)
       expect(results.textContent).not.toContain(LEFT_OUT_UNAVAILABLE)
       cleanup()
-      expect((await shown({ items: [], ...unread })).textContent).toMatch(/No result is listed here\. A result that the lab is correcting may be missing here\. If one(?!.*No results released)/)
+      expect((await shown({ items: [], ...unread })).textContent).toMatch(/No result is listed here\. A result that the lab is correcting may be missing here\. If one(?!.*No released lab result)/)
     })
 
-    it('says that no results were released only where the answer says that all were read', async () => {
-      expect((await shown({ items: [], ...CORRECTING_NONE, complete: true })).textContent).toContain('No results released')
+    it('says that there is no released result to show only where the answer says that all were read', async () => {
+      expect((await shown({ items: [], ...CORRECTING_NONE, complete: true })).textContent).toContain('No released lab result to show from this facility’s laboratory.')
       cleanup()
       const results = await shown({ items: [], ...CORRECTING_NONE, complete: undefined })
       expect(results.textContent).toContain('No result is listed here.')
-      expect(results.textContent).not.toMatch(/No results released|Not all lab results/)
+      expect(results.textContent).not.toMatch(/No released lab result|Not all lab results/)
     })
 
     it('is said on its open request in place of Sample taken, which is never folded away', async () => {
