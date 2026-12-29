@@ -73,7 +73,8 @@ export async function holdDatabase(factory: IDBFactory, name: string, storeName:
   }
   return async (mode, work) => {
     if (mode === 'readonly') return within(mode, work)
-    // Only a write taken says that there is room: finding nothing to write ends well on a full phone too, and so may opening it.
+    // Only a write says whether there is room. Finding nothing to write ends well on a full phone too, as may opening it, and the
+    // browser may give that up on one with room.
     let wrote = false
     try {
       const done = await within(mode, (transaction, store) => work(transaction, {
@@ -84,7 +85,7 @@ export async function holdDatabase(factory: IDBFactory, name: string, storeName:
       if (wrote) noteRefused(name, false)
       return done
     } catch (caught) {
-      noteRefused(name, true)
+      if (wrote) noteRefused(name, true)
       throw caught
     }
   }

@@ -555,6 +555,25 @@ describe('this phone is almost full', () => {
     expect(screen.queryByText(PHONE_FULL)).toBeNull()
   })
 
+  it.each([['health checks', 1], ['sensitive results', 2]] as const)('says nothing on a phone with room when the browser gives up a look through the %s that had nothing to write', async (_, which) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    online.value = true
+    const here = phone()
+    const looked = here.all[which]!
+    api.outreachCampaigns.mockResolvedValue([CAMPAIGN])
+    api.outreachCasesPage.mockResolvedValue({ items: [], nextCursor: null })
+    renderDept(<Outreach />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
+    let givenUp = 0
+    looked.refuses.begun = () => (givenUp += 1) === 1
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    for (let second = 0; second < 40; second += 1) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+      expect(screen.queryByText(PHONE_FULL), `after ${second + 1} s`).toBeNull()
+    }
+    expect(givenUp).toBeGreaterThan(0)
+  })
+
   it('says so when the phone refuses what is saved with no signal, and to close the page only once nothing is typed on it', async () => {
     const here = phone()
     here.queue.refuses.put = () => true
