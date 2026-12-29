@@ -46,6 +46,15 @@ export function refundedSale(bill: Bill): boolean {
     && !bill.lines.some(line => line.cancelled)
 }
 
+/**
+ * The payment a sale's receipt is for: the latest money taken that was not cancelled, the one `receiptNumber` names. Asked
+ * for no payment, the server gives the latest one of all, also when it was given back. Undefined when no money was kept.
+ */
+export function keptPaymentId(bill: Bill): string | undefined {
+  const kept = bill.payments.filter(payment => !payment.voided && payment.method !== 'waiver')
+  return (kept.find(payment => payment.receiptNumber && payment.receiptNumber === bill.receiptNumber) ?? kept.at(-1))?.id
+}
+
 /** Whether a bill's one word is "Waiting for check": what was recorded on it is all still to be confirmed. */
 export function onlyWaiting(bill: Bill): boolean {
   return waitingForCheckKobo(bill) > 0 && (bill.dueKobo === 0 || bill.paidKobo === 0)

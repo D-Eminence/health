@@ -16,7 +16,9 @@ import {
 import { useAttemptKey } from './attemptKey'
 import { LIMITS, NOT_ACCEPTED } from './limits'
 import { naira, parseNaira } from './money'
+import { NotSaved } from './NotSaved'
 import { BILLING_OFF, NOT_SET_UP_UNSAVED, NotSwitchedOn } from './NotSwitchedOn'
+import { reasonOf, useStillUnsure } from './stillUnsure'
 import { useCommerceRead } from './useCommerceRead'
 
 type Kind = 'all' | CatalogueKind
@@ -297,8 +299,10 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  const [lost, setLost] = useState(false)
   const [off, setOff] = useState(false)
   const keyFor = useAttemptKey()
+  const stillUnsure = useStillUnsure()
   /** The request field the server refused, whose box is marked until something is changed. */
   const [refused, setRefused] = useState<string | null>(null)
   const [stale, setStale] = useState(false)
@@ -334,7 +338,7 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
     setTried(true)
     // Refused as changed meanwhile: nothing more is sent until the item is read again (the drawer opens afresh).
     if (!facilityId || blocked || cashKobo === null || stale) return
-    setBusy(true); setProblem(null); setRefused(null)
+    setBusy(true); setProblem(null); setRefused(null); setLost(false)
     // Strength, form and pack size are a drug's only (BILL-1 §2); the national code is both or neither.
     const input: CatalogueItemInput = {
       kind, name: name.trim(),
@@ -345,6 +349,7 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
       nationalCodeSystem: chosenSystem || null, nationalCode: chosenSystem ? codeSent : null,
       prices: { cashKobo, hmo: hmoPrices.map(price => ({ hmoId: price.hmoId, amountKobo: price.amountKobo! })) },
     }
+    let key: string
     let result
     if (item) {
       // Only what changed, with the version read (BILL-1 §2). An HMO no longer accepted keeps no price.
@@ -356,12 +361,16 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
       if (input.prices.cashKobo !== item.prices.cashKobo || !same(input.prices.hmo, beforeHmo) || beforeHmo.length !== (item.prices.hmo ?? []).length) patch.prices = input.prices
       if (active !== item.active) patch.active = active
       if (Object.keys(patch).length === 1) { setBusy(false); onClose(); return }
-      result = await commerce.updateCatalogueItem(facilityId, item.id, patch, keyFor(JSON.stringify(patch)))
+      key = keyFor(JSON.stringify(patch))
+      result = await commerce.updateCatalogueItem(facilityId, item.id, patch, key)
     } else {
-      result = await commerce.createCatalogueItem(facilityId, input, keyFor(JSON.stringify(input)))
+      key = keyFor(JSON.stringify(input))
+      result = await commerce.createCatalogueItem(facilityId, input, key)
     }
     setBusy(false)
+    const unsure = stillUnsure(key, result)
     if (result.ok) { toast.success({ title: item ? 'Price saved' : 'Item added', message: result.data.name }); onSaved(result.data); return }
+    if (unsure) { setProblem(reasonOf(result)); setLost(true); return }
     if (result.notAvailable) { setOff(true); return }
     if (item && (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED')) {
       // Nothing was saved: the item is read again, and the next save is a new request with the version read.
@@ -467,7 +476,7 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
           ) : <p className="m-0 text-caption text-ink-3">{allHmos.length ? 'No HMO is accepted now.' : 'Add HMOs in Payment setup to give each its own price.'}</p>}
 
           {item ? <Switch checked={active} onChange={setActive} label="Offered now" description={active ? 'Shows when making a bill.' : 'Withdrawn: hidden when making a bill; past bills keep it.'} /> : null}
-          {problem ? <Alert intent="error" title="Not saved">{problem}</Alert> : null}
+          {problem ? <NotSaved lost={lost} again={`Press ${item ? 'Save' : 'Add item'} again: it won’t be done twice.`}>{problem}</NotSaved> : null}
           <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
         </form>
       )}

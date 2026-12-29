@@ -7,8 +7,6 @@ import { COMPLETION_ITEMS, completionServed, type CompletionKey } from './profil
 import { Link } from 'react-router-dom'
 import type { AccessHistory, AccessRequest, PatientNotification, PatientProfile, PatientRecords } from '../api'
 import type { AccessLogEvent, AccessLogPage } from '../accessLog'
-import type { ImportedHealthProfile } from '../importedRecords'
-import type { HealthProfile } from '../profileParity'
 import { useSession } from '../session'
 import { WORDS } from '../copy'
 import { usePatientResource } from './usePatientResource'
@@ -16,13 +14,12 @@ import { useDocumentTitle } from '../authSteps'
 import { foundTarget, useRetryOnce } from './actionFocus'
 import { ItemName } from '../ItemName'
 import { HealthIdCard } from './HealthIdCard'
-import { completionOf, servedOrNull, useProfileSources } from './profileSources'
+import { cardHealth, completionOf, servedOrNull, useProfileSources } from './profileSources'
 import type { ProfileCompletion } from './profileCompletion'
 import { contactsToCount } from './AccountSafety'
 import { WHAT, accessLogActor, eventSentence } from './AccessLog'
 import { notificationTitle } from './notificationTitles'
 import { ninVerifiedOf } from './NinVerificationCard'
-import { neverSaved } from './HealthInformation'
 import { useOnNotificationChange } from '../notificationBadge'
 import { useShareProbe } from './ShareRecords'
 import { ButtonR, LoadProblem } from './profileParts'
@@ -149,10 +146,6 @@ export function recordCounts(records: PatientRecords) {
   }
 }
 
-/** What the card prints: the patient's own value, or hid-1.0's until they save one; nothing rather than "Not added". */
-const cardFact = (entered: string | null | undefined, fromHid1: string | undefined, saved: HealthProfile | null) =>
-  entered || (saved && neverSaved(saved) && fromHid1) || null
-
 /** Whether a read has answered, with data or with a failure, at least once since the page opened. */
 const answered = (read: { data: unknown; loading: boolean; error: string | null }) => !read.loading || read.data !== null || read.error !== null
 
@@ -205,12 +198,11 @@ export function Overview() {
   const shown = profile.data && !profile.error ? profile.data : null
   const completion = completionOf(shown, { details, health, contacts })
   const counted = contacts.error ? null : contactsToCount(contacts.data)
-  const fromHid1: ImportedHealthProfile | null = records.error ? null : records.data?.importedHealthProfile ?? null
   const attention = attentionItems({ profile: shown, requests: requests.error ? null : requests.data, completion, contacts: counted })
   const activity = useMemo(() => recentActivity(log.error ? null : log.data, notifications.error ? null : notifications.data),
     [log.data, log.error, notifications.data, notifications.error])
   const contributions = useMemo(() => providerContributions(records.error ? null : records.data), [records.data, records.error])
-  const savedHealth = health.error ? null : health.data
+  const { printed: onCard, failed: healthFailed } = cardHealth(health, records)
 
   const pending = (requests.error ? [] : list<AccessRequest>(requests.data)).filter(item => typeof item?.status === 'string' && item.status.toLowerCase() === 'pending')
   const firstName = shown?.firstName?.trim() || shown?.fullName?.split(' ')[0] || ''
@@ -263,12 +255,10 @@ export function Overview() {
       <div id="overview-card" className="flex w-full max-w-[460px] min-w-0 flex-col gap-3 self-start justify-self-center @3xl:max-w-none @3xl:col-start-2 @3xl:row-start-1">
         <HealthIdCard className="w-full" profile={shown} onChanged={profile.reload}
           verified={typeof shown.ninVerified === 'boolean' ? ninVerifiedOf(shown) : null} shareTo={shareTo} sharePrimary={pending.length === 0}
-          allergies={cardFact(savedHealth?.allergies, fromHid1?.content.allergies, savedHealth)}
-          bloodGroup={cardFact(savedHealth?.bloodGroup, fromHid1?.content.blood_group, savedHealth)} genotype={cardFact(savedHealth?.genotype, fromHid1?.content.genotype, savedHealth)}
-          healthUnavailable={health.error !== null} />
+          {...onCard} />
         {/* A card shown to a front desk or an emergency team must not read as if no allergy is recorded (HCS-04). */}
-        {health.error && <LoadProblem what="your blood group, genotype and allergies" error={health.error} buttonRef={healthRetry.button}
-          onRetry={() => healthRetry.retry(health.reload)} name={<ItemName>loading your blood group, genotype and allergies</ItemName>} />}
+        {healthFailed?.error && <LoadProblem what="your blood group, genotype and allergies" error={healthFailed.error} buttonRef={healthRetry.button}
+          onRetry={() => healthRetry.retry(healthFailed.reload)} name={<ItemName>loading your blood group, genotype and allergies</ItemName>} />}
       </div>
 
       <div className="flex min-w-0 flex-col gap-6 @3xl:col-start-1 @3xl:row-span-2 @3xl:row-start-1">

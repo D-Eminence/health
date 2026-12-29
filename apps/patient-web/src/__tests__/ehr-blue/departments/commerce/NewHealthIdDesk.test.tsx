@@ -835,7 +835,8 @@ describe('a possible match at the pharmacy or the lab', () => {
     await toMatch()
     api.linkExistingRegistration.mockRejectedValueOnce(new HidApiError(503, 'x', { code: 'UNAVAILABLE' })).mockResolvedValueOnce({ ...made, status: 'linked_existing' })
     await decide('This is them: Patient One')
-    await screen.findByText('Not done')
+    // No answer that says: it may be done.
+    await screen.findByText('We don’t know yet if this was done')
     expect((screen.getByLabelText(/^Why/) as HTMLTextAreaElement).value).toBe(WHY)
     fireEvent.click(button('This is them: Patient One'))
     await waitFor(() => expect(api.linkExistingRegistration).toHaveBeenCalledTimes(2))

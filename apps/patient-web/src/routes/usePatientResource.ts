@@ -18,6 +18,12 @@ export function usePatientResource<T>(load: (signal?: AbortSignal) => Promise<T>
   // finished only when its outcome is on screen.
   const requested = useRef(0)
   const waiting = useRef<Array<{ version: number; settle: () => void }>>([])
+  const settle = useCallback((version: number) => {
+    const settled = waiting.current.filter(entry => entry.version <= version)
+    waiting.current = waiting.current.filter(entry => entry.version > version)
+    for (const entry of settled) entry.settle()
+  }, [])
+  const reading = useRef<{ controller: AbortController; version: number } | null>(null)
   const reload = useCallback(() => new Promise<void>(settle => {
     requested.current += 1
     waiting.current.push({ version: requested.current, settle })
@@ -26,6 +32,7 @@ export function usePatientResource<T>(load: (signal?: AbortSignal) => Promise<T>
 
   useEffect(() => {
     const controller = new AbortController()
+    reading.current = { controller, version }
     setLoading(true)
     setError(null)
     void load(controller.signal).then(value => {
@@ -37,19 +44,24 @@ export function usePatientResource<T>(load: (signal?: AbortSignal) => Promise<T>
     }).finally(() => {
       if (controller.signal.aborted) return
       setLoading(false)
-      const settled = waiting.current.filter(entry => entry.version <= version)
-      waiting.current = waiting.current.filter(entry => entry.version > version)
-      for (const entry of settled) entry.settle()
+      settle(version)
     })
     return () => controller.abort()
-  }, [load, version, resources, key, account])
+  }, [load, version, resources, key, account, settle])
 
-  // What an action's own answer says the resource now is (a save answers the saved row): shown, and kept, at once.
+  // What an action's own answer says the resource now is (a save answers the saved row): shown, and kept, at once. A read
+  // still on its way was asked before it, and may answer with what was there before: it is left.
   const replace = useCallback((value: T) => {
+    const read = reading.current
+    if (read && !read.controller.signal.aborted) {
+      read.controller.abort()
+      setLoading(false)
+      settle(read.version)
+    }
     setData(value)
     setError(null)
     resources?.cache.write(key, account, value)
-  }, [resources, key, account])
+  }, [resources, key, account, settle])
 
   return { data, loading, error, reload, replace }
 }

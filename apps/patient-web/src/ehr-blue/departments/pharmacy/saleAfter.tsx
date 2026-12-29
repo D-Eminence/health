@@ -3,6 +3,7 @@ import { UserPlus } from 'lucide-react'
 import { Button } from '../../../kasuwa/ui'
 import { useToast } from '../../../kasuwa/toast'
 import { billName, commerce, healthIdEnding, type Bill, type BillPatient, type CommerceResult } from '../commerce/api'
+import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useDeptAccess } from '../parts/access'
 import { useAnswers } from '../parts/answers'
 import { MadeHealthIdPanel, NewHealthIdForm, notOnItYet, Refusal, useFocusAsAnswered, type Unfinished } from './newHealthId'
@@ -46,7 +47,7 @@ export function OnOneAlready({ work, patient, onClose }: { readonly work: 'sale'
     It is on the record of {[patient.displayName, healthIdEnding(patient)].filter(Boolean).join(', ')}.</Refusal>
 }
 
-type Attach = { kind: 'idle' } | { kind: 'busy' } | { kind: 'done' } | { kind: 'kept' } | { kind: 'taken'; patient: BillPatient } | { kind: 'error'; message: string }
+type Attach = { kind: 'idle' } | { kind: 'busy' } | { kind: 'done' } | { kind: 'kept' } | { kind: 'taken'; patient: BillPatient } | { kind: 'error'; message: string; lost: boolean }
 
 /**
  * "Give them a Health ID", on a sale that can have one: a closed button until asked, then the registration form, then the
@@ -71,6 +72,7 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
   const [attach, setAttach] = useState<Attach>({ kind: 'idle' })
   // One key per Health ID put on this sale: a retry after a lost answer sends the same request.
   const key = useRef('')
+  const stillUnsure = useStillUnsure()
   const toast = useToast()
   const focus = useFocusAsAnswered()
   const answerOf = useAnswers()
@@ -79,6 +81,7 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
     if (attach.kind === 'busy') return
     setAttach({ kind: 'busy' })
     const result = await answerOf(commerce.attachPatient(facilityId, bill.id, hid, key.current))
+    const unsure = stillUnsure(key.current, result)
     if (result.ok) {
       setAttach({ kind: 'done' })
       onAttached(result.data)
@@ -88,7 +91,7 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
     const taken = await answerOf(onOneAlready(facilityId, bill.id, result))
     if (taken) { setAttach({ kind: 'taken', patient: taken.patient }); onAttached(taken); return }
     // The Health ID stands either way; the sale keeps its receipt.
-    setAttach(result.notAvailable ? { kind: 'kept' } : { kind: 'error', message: result.error })
+    setAttach(result.notAvailable && !unsure ? { kind: 'kept' } : { kind: 'error', message: reasonOf(result), lost: unsure })
   }
 
   // Their Health ID is made: until this sale is on it, or can't be, another sale in its place asks first. Told before the screen shows it, so a press finds it.
@@ -109,7 +112,7 @@ function GiveForSale({ idBase, facilityId, bill, closeTo, onAttached, onUnfinish
       </> : null}
       {attach.kind === 'kept' ? <p role="status" className="m-0 text-[14px] text-ink-2">This sale stays on its receipt only.</p> : null}
       {attach.kind === 'taken' ? <OnOneAlready work="sale" patient={attach.patient} onClose={close} /> : null}
-      {attach.kind === 'error' ? <Refusal title="Sale not added to their Health ID"
+      {attach.kind === 'error' ? <Refusal title={attach.lost ? 'We don’t know yet if this sale is on their Health ID' : 'Sale not added to their Health ID'}
         action={<Button size="sm" onClick={() => { focus(`${idBase}-made`); void attachTo(made.hid) }}>Try again</Button>}>{attach.message}</Refusal> : null}
     </> : <NewHealthIdForm idBase={idBase} facilityId={facilityId} place="pharmacy" billId={bill.id} subject={`${billName(bill)} · Bill ${bill.number}`} subjectPerson={{ name: bill.displayName }} otcFallback={false} onUnfinished={onUnfinished}
       onMade={next => { setMade(next); focus(`${idBase}-made`); key.current = crypto.randomUUID(); void attachTo(next.hid) }} />}

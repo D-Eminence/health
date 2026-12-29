@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '../../../../kasuwa/toast'
 import { Sell } from '../../../../ehr-blue/departments/pharmacy/Sell'
 import { Sales } from '../../../../ehr-blue/departments/pharmacy/Sales'
-import type { Bill, CatalogueItem, CommerceResult, Payment } from '../../../../ehr-blue/departments/commerce/api'
+import { PaymentStep } from '../../../../ehr-blue/departments/pharmacy/pointOfCare'
+import { summaryOf } from '../../../../ehr-blue/departments/pharmacy/pocFields'
+import type { Bill, CatalogueItem, CommerceResult, Payment, ReceiptData } from '../../../../ehr-blue/departments/commerce/api'
 import { DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
-import { billOf, ok, refused, settingsOf } from '../commerce/billingFixtures'
+import { billOf, off, ok, refused, settingsOf } from '../commerce/billingFixtures'
 
 /**
  * Slow and lost answers at the counter: an answer about one customer's sale never changes the next one's, a page never
@@ -44,7 +46,11 @@ const second = (patch: Partial<Bill> = {}) => sale({ id: 'sale-next', number: 'B
 const paid = (patch: Partial<Bill> = {}) => sale({ status: 'paid', paidKobo: 20000, dueKobo: 0, payments: [cash()], version: 2, ...patch })
 const part = (patch: Partial<Bill> = {}) => sale({ status: 'part_paid', paidKobo: 5000, dueKobo: 15000, payments: [cash({ amountKobo: 5000 })], version: 2, ...patch })
 const waiting = (patch: Partial<Bill> = {}) => sale({ status: 'paid', dueKobo: 0, pendingCheckKobo: 20000, payments: [transfer()], version: 2, ...patch })
+const tooMany = () => refused('RATE_LIMITED', 'Too many tries. Wait a minute, then try again.', 429)
 const lost = () => refused('NETWORK_ERROR', 'Couldn’t reach Health ID. Check the connection and try again.', 0)
+
+const receiptOf = (bill: Bill, issuedBy: string): ReceiptData => ({ receiptNumber: 'R-2026-000601', facility: { name: 'Demo Pharmacy' }, bill, payment: bill.payments[0]!,
+  issuedAt: '2026-11-26T09:06:00Z', issuedBy })
 
 /** An answer that comes only when it is let go. */
 function late<T>() {
@@ -135,6 +141,235 @@ describe('Check again answering after the next customer’s sale was started', (
   })
 })
 
+describe('Check again answering while something is open over the payment step', () => {
+  /** Check again pressed, its answer held. */
+  async function checkSlowly() {
+    const slow = late<CommerceResult<Bill>>()
+    const read = commerceApi.bill!
+    commerceApi.bill = (() => slow.answer) as never
+    fireEvent.click(await screen.findByRole('button', { name: 'Check again' }))
+    commerceApi.bill = read
+    return slow
+  }
+
+  it.each([['the old unpaid bill', () => sale()], ['the paid bill', () => paid()]])(
+    'keeps Change to give on screen when it answers %s, until Done', async (_what, answer) => {
+      let bill = sale()
+      commerceApi.bill = async () => ok(bill)
+      commerceApi.recordPayment = async () => { bill = paid(); return ok(bill) }
+      renderDept(<Sell />)
+      await makeSale()
+      await screen.findByLabelText('Amount to pay')
+      closeDrawer('Cancel')
+      const slow = await checkSlowly()
+      fireEvent.click(screen.getByRole('button', { name: 'Take payment' }))
+      fireEvent.change(await screen.findByLabelText(/^Amount given/), { target: { value: '1000' } })
+      fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦200\.00/ }))
+      await screen.findByRole('dialog', { name: 'Paid' })
+      await slow.come(ok(answer()))
+      expect((await screen.findByRole('dialog', { name: 'Paid' })).textContent).toContain('Change to give: ₦800.00')
+      expect(screen.queryByRole('button', { name: 'Handed over' })).toBeNull()
+      fireEvent.click(within(await drawer()).getByRole('button', { name: 'Done' }))
+      expect(await screen.findByRole('button', { name: 'Handed over' })).toBeTruthy()
+    })
+
+  it('does not move on when it was asked for before a payment nobody knows the end of: Check again then shows it', async () => {
+    commerceApi.bill = async () => ok(sale())
+    renderDept(<Sell />)
+    await makeSale()
+    await screen.findByLabelText('Amount to pay')
+    closeDrawer('Cancel')
+    const slow = await checkSlowly()
+    let online = true
+    let bill = sale()
+    commerceApi.bill = async () => online ? ok(bill) : lost()
+    commerceApi.recordPayment = async () => { online = false; bill = paid(); return lost() }
+    commerceApi.receipt = async () => ok(receiptOf(paid(), 'Demo Scientist'))
+    fireEvent.click(screen.getByRole('button', { name: 'Take payment' }))
+    fireEvent.change(await screen.findByLabelText(/^Amount given/), { target: { value: '1000' } })
+    fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦200\.00/ }))
+    await screen.findByText(/We don’t know yet if this payment was saved/)
+    closeDrawer()
+    fireEvent.click(screen.getByRole('button', { name: 'Start again' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Start again?' })
+    await slow.come(ok(paid()))
+    expect(screen.getByRole('dialog', { name: 'Start again?' })).toBeTruthy()
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('button', { name: 'Handed over' })).toBeNull()
+    online = true
+    fireEvent.click(await screen.findByRole('button', { name: 'Check again' }))
+    expect(await within(await drawer()).findByText(/Change to give/)).toBeTruthy()
+    fireEvent.click(within(await drawer()).getByRole('button', { name: 'Done' }))
+    expect(await screen.findByRole('button', { name: 'Handed over' })).toBeTruthy()
+  })
+})
+
+describe('Check again answering under the Bill follows question', () => {
+  it.each([['paid', () => paid(), true], ['waiting for check', () => waiting(), false]] as const)(
+    'keeps the question when the bill turns out %s, and goes on once it is cancelled', async (_what, answer, cleared) => {
+      commerceApi.bill = async () => ok(sale())
+      const onCleared = vi.fn()
+      renderDept(<><h1 id="step" tabIndex={-1}>Step</h1><PaymentStep facilityId={DEMO_PHARMACY_ID} summary={summaryOf(sale())} settings={settingsOf()}
+        permissions={['billing.payment.record', 'billing.bill.defer']} subject={null} verb="dispense" headingId="step-payment" onCleared={onCleared} /></>)
+      const slow = late<CommerceResult<Bill>>()
+      await screen.findByRole('button', { name: 'Bill follows' })
+      commerceApi.bill = (() => slow.answer) as never
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Bill follows' }))
+      const sheet = await screen.findByRole('dialog', { name: 'Serve now, bill follows' })
+      await slow.come(ok(answer()))
+      expect(screen.getByRole('dialog', { name: 'Serve now, bill follows' })).toBeTruthy()
+      expect(onCleared).not.toHaveBeenCalled()
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+      if (cleared) await waitFor(() => expect(onCleared).toHaveBeenCalledTimes(1))
+      else expect(await screen.findByText('Not confirmed yet.')).toBeTruthy()
+    })
+})
+
+describe('a hand-over whose answer was lost', () => {
+  const handed = () => paid({ version: 3, handedOverAt: '2026-11-26T09:10:00Z' })
+  const UNKNOWN = 'We don’t know yet if this was recorded'
+  let bill: Bill | null = paid()
+  beforeEach(() => {
+    bill = paid()
+    session.rest = `sale-${first}`
+    commerceApi.pharmacyWalkIn = async () => ok({ workItemIds: [], bill: paid() })
+    commerceApi.bill = async () => bill ? ok(bill) : lost()
+  })
+  const places = [['Sell', async () => { renderDept(<Sell />); await makeSale() }], ['the sale’s page', async () => { renderDept(<Sales />) }]] as const
+  const hand = async () => fireEvent.click(await screen.findByRole('button', { name: 'Handed over' }))
+
+  it.each(places)('is finished on %s when the sale, read again, shows it', async (_where, open) => {
+    const handOver = vi.fn(async () => { bill = handed(); return lost() })
+    commerceApi.handOverSale = handOver
+    await open()
+    await hand()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Handed over' })).toBeNull())
+    expect(document.body.textContent).not.toMatch(/Not recorded|Not handed over yet|Couldn’t reach/)
+    expect(handOver).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(places)('is not known on %s while the sale can’t be read, and the next press is the same request', async (_where, open) => {
+    const handOver = vi.fn(async (..._args: unknown[]) => { bill = null; return lost() as CommerceResult<{ handedOverAt: string; bill: Bill }> })
+    commerceApi.handOverSale = handOver
+    await open()
+    await hand()
+    const said = (await screen.findByText(UNKNOWN)).closest('[data-intent]')!
+    expect(said.textContent).toContain('Press Handed over again: it won’t be done twice.')
+    expect(document.body.textContent).not.toMatch(/Not recorded|Not handed over yet/)
+    handOver.mockImplementation(async () => ok({ handedOverAt: '2026-11-26T09:10:00Z', bill: handed() }))
+    await hand()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Handed over' })).toBeNull())
+    expect(handOver.mock.calls[1]).toEqual(handOver.mock.calls[0])
+  })
+
+  it.each(places)('is still not known on %s when the second press is refused before the server looked at it', async (_where, open) => {
+    const handOver = vi.fn().mockImplementationOnce(async () => { bill = null; return lost() }).mockImplementationOnce(async () => tooMany())
+      .mockImplementationOnce(async () => off()).mockImplementation(async () => refused('OUT_OF_STOCK', 'Not enough in stock.', 409))
+    commerceApi.handOverSale = handOver
+    await open()
+    await hand()
+    await screen.findByText(UNKNOWN)
+    for (const reason of [/Too many tries/, /This isn’t set up for your facility/]) {
+      await hand()
+      const said = (await screen.findByText(reason)).closest('[data-intent]')!
+      expect(said.textContent).toContain(UNKNOWN)
+      expect(said.textContent).toContain('Press Handed over again: it won’t be done twice.')
+      expect(document.body.textContent).not.toMatch(/Not recorded|Not handed over yet|nothing was saved/)
+    }
+    // The server's own check of that request settles it.
+    await hand()
+    expect(await screen.findByText(/Not enough in stock/)).toBeTruthy()
+    expect(screen.queryByText(UNKNOWN)).toBeNull()
+    for (const again of handOver.mock.calls) expect(again).toEqual(handOver.mock.calls[0])
+  })
+
+  it('is settled on the sale’s page once the sale is read again, changed and not handed over', async () => {
+    const slow = late<CommerceResult<Bill>>()
+    const handOver = vi.fn().mockImplementationOnce(async () => {
+      // The reading at once after it fails; the one that follows does not.
+      commerceApi.bill = vi.fn().mockImplementationOnce(async () => lost()).mockImplementation(() => slow.answer)
+      return lost()
+    }).mockImplementation(async () => ok({ handedOverAt: '2026-11-26T09:10:00Z', bill: handed() }))
+    commerceApi.handOverSale = handOver
+    renderDept(<Sales />)
+    await hand()
+    await screen.findByText(UNKNOWN)
+    await slow.come(ok(paid({ version: 3 })))
+    expect(screen.queryByText(UNKNOWN)).toBeNull()
+    expect(screen.getByText('Not handed over yet')).toBeTruthy()
+    await hand()
+    await waitFor(() => expect(handOver).toHaveBeenCalledTimes(2))
+    expect(handOver.mock.calls[1]![3]).toBe(3)
+    expect(handOver.mock.calls[1]![2]).not.toBe(handOver.mock.calls[0]![2])
+  })
+})
+
+describe('a slow reading of a sale changed meanwhile', () => {
+  const refunded = () => sale({ payments: [cash({ voided: true, voidReason: 'Refund: Customer brought it back', voidedBy: 'Demo Scientist' })], version: 3 })
+  beforeEach(() => { as([...PHARMACIST, 'billing.payment.void']); session.rest = `sale-${first}` })
+
+  it.each([['its answer was lost', lost], ['the sale had changed', () => refused('VERSION_CONFLICT', 'Changed.', 412)]] as const)(
+    'never puts the paid sale back over a refund, after a hand over when %s', async (_why, answer) => {
+      const slow = late<CommerceResult<Bill>>()
+      commerceApi.bill = async () => ok(paid())
+      commerceApi.handOverSale = async () => { commerceApi.bill = (() => slow.answer) as never; return answer() }
+      commerceApi.voidPayment = async () => ok(refunded())
+      renderDept(<Sales />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Handed over' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Refund' }))
+      const sheet = await screen.findByRole('dialog', { name: 'Refund' })
+      fireEvent.change(within(sheet).getByLabelText('Why?'), { target: { value: 'Customer brought it back' } })
+      fireEvent.click(within(sheet).getByRole('button', { name: /^Refund ₦/ }))
+      const state = () => document.getElementById('sale-title')!.closest('header, div')!.parentElement!.textContent
+      await waitFor(() => expect(state()).toContain('Refunded'))
+      await slow.come(ok(paid()))
+      expect(state()).toContain('Refunded')
+      expect(screen.queryByRole('button', { name: 'Refund' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Handed over' })).toBeNull()
+      expect(screen.queryByText('We don’t know yet if this was recorded')).toBeNull()
+    })
+
+  it('never puts the whole amount back over a part payment on a prescription', async () => {
+    const slow = late<CommerceResult<Bill>>()
+    commerceApi.bill = vi.fn().mockImplementationOnce(() => slow.answer).mockImplementation(async () => ok(sale({ counter: false })))
+    commerceApi.recordPayment = async () => ok(part({ counter: false }))
+    renderDept(<PaymentStep facilityId={DEMO_PHARMACY_ID} summary={summaryOf(sale())} settings={settingsOf({ methods: ['cash'] })}
+      permissions={PHARMACIST} subject={null} verb="dispense" headingId="step-payment" onCleared={() => {}} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Take payment' }))
+    fireEvent.change(await screen.findByLabelText('Amount to pay'), { target: { value: '50' } })
+    fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦50\.00/ }))
+    fireEvent.click(await within(await drawer()).findByRole('button', { name: 'Done' }))
+    expect(await screen.findByText('Part paid. ₦150.00 still due.')).toBeTruthy()
+    await slow.come(ok(sale({ counter: false })))
+    expect(screen.getByText('Amount due').parentElement!.textContent).toContain('₦150.00')
+  })
+})
+
+describe('the receipt of a sale with a refunded payment', () => {
+  it('is asked for the payment whose money is kept, on the sale’s page and once it is handed over', async () => {
+    const kept = cash({ id: 'pay-kept', receivedBy: 'Sade Till', receiptNumber: 'R-2026-000602' })
+    const bill = paid({ receiptNumber: 'R-2026-000602', payments: [kept,
+      cash({ id: 'pay-back', receivedBy: 'Uche Orderpharm', receiptNumber: 'R-2026-000603', voided: true, voidReason: 'Refund: Fictional' })] })
+    commerceApi.bill = async () => ok(bill)
+    const receipt = vi.fn(async (..._args: unknown[]) => lost())
+    commerceApi.receipt = receipt
+    session.rest = `sale-${first}`
+    const { unmount } = renderDept(<Sales />)
+    await waitFor(() => expect(receipt).toHaveBeenCalled())
+    expect(receipt.mock.calls.at(-1)![3]).toBe('pay-kept')
+    unmount()
+    commerceApi.pharmacyWalkIn = async () => ok({ workItemIds: [], bill })
+    commerceApi.handOverSale = async () => ok({ handedOverAt: '2026-11-26T09:10:00Z', bill: { ...bill, version: 3, handedOverAt: '2026-11-26T09:10:00Z' } })
+    renderDept(<Sell />)
+    await makeSale()
+    fireEvent.click(await screen.findByRole('button', { name: 'Handed over' }))
+    await screen.findByText('Sale complete')
+    await waitFor(() => expect(receipt).toHaveBeenCalledTimes(2))
+    expect(receipt.mock.calls.at(-1)![3]).toBe('pay-kept')
+  })
+})
+
 describe('a payment nobody knew the end of, once the bill is read', () => {
   const NOTE = /We don’t know yet if the last payment was saved/
   let online = true
@@ -160,6 +395,7 @@ describe('a payment nobody knew the end of, once the bill is read', () => {
     await loseIt()
     online = true
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    fireEvent.click(await within(await drawer()).findByRole('button', { name: 'Done' }))
     expect(await screen.findByText('Part paid. ₦150.00 still due.')).toBeTruthy()
     expect(screen.queryByText(NOTE)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Take payment' }))
@@ -172,8 +408,153 @@ describe('a payment nobody knew the end of, once the bill is read', () => {
     await loseIt()
     online = true; bill = sale()
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
-    expect(await screen.findByText('Not paid yet. ₦200.00 still due.')).toBeTruthy()
+    expect(await within(await drawer()).findByText(/It was not saved. The payment is not on the bill/)).toBeTruthy()
     expect(screen.queryByText(NOTE)).toBeNull()
+  })
+
+  describe('and Check again on the Pay page', () => {
+    /** ₦200.00 due, ₦1,000.00 given, the answer lost and the bill unreadable, the drawer closed; then the connection is back. */
+    async function checkAfter(by: string) {
+      commerceApi.recordPayment = vi.fn(async () => { online = false; bill = paid({ payments: [cash({ receivedBy: by })] }); return lost() })
+      commerceApi.receipt = async () => ok(receiptOf(bill, 'Demo Scientist'))
+      renderDept(<Sell />)
+      await makeSale()
+      fireEvent.change(await screen.findByLabelText(/^Amount given/), { target: { value: '1000' } })
+      fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦200\.00/ }))
+      await screen.findByText(/We don’t know yet if this payment was saved/)
+      closeDrawer()
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      online = true
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+      const open = await screen.findByRole('dialog', { name: 'Paid' })
+      expect(screen.queryByRole('button', { name: 'Handed over' })).toBeNull()
+      return open
+    }
+    const done = async (open: HTMLElement) => {
+      fireEvent.click(within(open).getByRole('button', { name: 'Done' }))
+      expect(await screen.findByRole('button', { name: 'Handed over' })).toBeTruthy()
+      expect(commerceApi.recordPayment).toHaveBeenCalledTimes(1)
+    }
+
+    it('shows the change to give before the items are handed over', async () => {
+      const open = await checkAfter('Demo Scientist')
+      expect(open.textContent).toContain('Change to give: ₦800.00')
+      await done(open)
+    })
+
+    it('says that a colleague took it, and to give the cash back', async () => {
+      const open = await checkAfter('Sade Till')
+      expect(open.textContent).toContain('was recorded by Sade Till')
+      expect(open.textContent).toContain('Give the cash back')
+      expect(open.textContent).not.toContain('Change to give: ₦800.00')
+      await done(open)
+    })
+
+    /** ₦1,000.00 given for ₦200.00 and the answer lost; the bill then holds what `after` says and can be read, or not. */
+    async function payLost(after: () => Bill, readable = false) {
+      commerceApi.recordPayment = vi.fn(async () => { online = readable; bill = after(); return lost() })
+      fireEvent.change(await screen.findByLabelText(/^Amount given/), { target: { value: '1000' } })
+      fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦200\.00/ }))
+    }
+    /** The payment is on the bill, and its receipt takes a while. */
+    function slowReceipt(by: string) {
+      const slow = late<unknown>()
+      const receipt = vi.fn(() => slow.answer)
+      commerceApi.receipt = receipt
+      const taken = paid({ payments: [cash({ receivedBy: by })] })
+      return { taken, receipt, come: () => slow.come(ok(receiptOf(taken, 'Demo Scientist'))) }
+    }
+    const stillPay = () => {
+      expect(screen.queryByRole('button', { name: 'Handed over' })).toBeNull()
+      expect(document.getElementById('sell-pay-title')).toBeTruthy()
+    }
+
+    it.each([['the change to give', 'Demo Scientist', /Change to give: ₦800\.00/], ['whose it was', 'Sade Till', /recorded by Sade Till.*Give the cash back/]] as const)(
+      'stays when the drawer is closed before the receipt came, and then shows %s', async (_what, by, words) => {
+        const { taken, receipt, come } = slowReceipt(by)
+        renderDept(<Sell />)
+        await makeSale()
+        await payLost(() => taken)
+        await screen.findByText(/We don’t know yet if this payment was saved/)
+        online = true
+        // In the drawer the sale opened, then in the one Check again opens.
+        fireEvent.click(within(await drawer()).getByRole('button', { name: /Check the bill again/ }))
+        for (const looked of [1, 2]) {
+          await waitFor(() => expect(receipt).toHaveBeenCalledTimes(looked))
+          closeDrawer()
+          stillPay()
+          expect(screen.getByText(NOTE)).toBeTruthy()
+          fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+        }
+        await come()
+        const open = await screen.findByRole('dialog', { name: 'Paid' })
+        expect(open.textContent).toMatch(words)
+        stillPay()
+        await done(open)
+      })
+
+    it('stays too when a second press found it and the drawer was closed before the receipt came', async () => {
+      const { taken, receipt, come } = slowReceipt('Demo Scientist')
+      renderDept(<Sell />)
+      await makeSale()
+      await payLost(() => sale(), true)
+      await screen.findByText(/It was not saved/)
+      commerceApi.recordPayment = async () => { bill = taken; return refused('VERSION_CONFLICT', 'Changed.', 412) }
+      fireEvent.click(within(await drawer()).getByRole('button', { name: /^Take payment ₦200\.00/ }))
+      await waitFor(() => expect(receipt).toHaveBeenCalledTimes(1))
+      closeDrawer()
+      stillPay()
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+      await come()
+      expect((await screen.findByRole('dialog', { name: 'Paid' })).textContent).toContain('Change to give: ₦800.00')
+    })
+
+    it('shows the change to give for a payment that landed after "It was not saved"', async () => {
+      commerceApi.receipt = async () => ok(receiptOf(paid(), 'Demo Scientist'))
+      renderDept(<Sell />)
+      await makeSale()
+      await payLost(() => sale(), true)
+      await screen.findByText(/It was not saved/)
+      closeDrawer('Cancel')
+      expect(screen.queryByText(NOTE)).toBeNull()
+      bill = paid()
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+      const open = await screen.findByRole('dialog', { name: 'Paid' })
+      expect(open.textContent).toContain('Change to give: ₦800.00')
+      await done(open)
+    })
+
+    it('nor does an earlier check go past one that landed after "It was not saved"', async () => {
+      commerceApi.receipt = async () => ok(receiptOf(paid(), 'Demo Scientist'))
+      renderDept(<Sell />)
+      await makeSale()
+      await screen.findByLabelText('Amount to pay')
+      closeDrawer('Cancel')
+      const slow = late<CommerceResult<Bill>>()
+      const read = commerceApi.bill!
+      commerceApi.bill = (() => slow.answer) as never
+      fireEvent.click(await screen.findByRole('button', { name: 'Check again' }))
+      commerceApi.bill = read
+      fireEvent.click(screen.getByRole('button', { name: 'Take payment' }))
+      await payLost(() => sale(), true)
+      await screen.findByText(/It was not saved/)
+      closeDrawer('Cancel')
+      bill = paid()
+      await slow.come(ok(paid()))
+      stillPay()
+      fireEvent.click(await screen.findByRole('button', { name: 'Check again' }))
+      expect((await screen.findByRole('dialog', { name: 'Paid' })).textContent).toContain('Change to give: ₦800.00')
+    })
+
+    it('still doesn’t know while the bill can’t be read', async () => {
+      renderDept(<Sell />)
+      await makeSale()
+      await loseIt()
+      fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+      expect(await within(await drawer()).findByText(/We don’t know yet if this payment was saved/)).toBeTruthy()
+      closeDrawer()
+      expect(await screen.findByText(NOTE)).toBeTruthy()
+    })
   })
 
   it('but still says so when the reading was asked for before the payment was sent', async () => {
@@ -244,6 +625,22 @@ describe('a refund whose answer was lost', () => {
     expect(await within(sheet).findByText('We don’t know yet if the refund was saved')).toBeTruthy()
     expect(sheet.textContent).toContain('it won’t be done twice')
     expect(sheet.textContent).not.toContain('Not refunded')
+  })
+
+  it('nor when the second press is refused before the server looked at it, and the press after is the same request', async () => {
+    const send = vi.fn().mockImplementationOnce(async () => { online = false; return lost() }).mockImplementationOnce(async () => tooMany()).mockImplementation(async () => ok(back()))
+    commerceApi.voidPayment = send
+    renderDept(<Sales />)
+    const sheet = await refund()
+    await within(sheet).findByText('We don’t know yet if the refund was saved')
+    const again = () => fireEvent.click(within(sheet).getByRole('button', { name: /^Refund ₦/ }))
+    again()
+    expect((await within(sheet).findByText(/Too many tries/)).closest('[data-intent]')!.textContent).toContain('We don’t know yet if the refund was saved')
+    expect(sheet.textContent).not.toContain('Not refunded')
+    again()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
+    expect(send.mock.calls[2]).toEqual(send.mock.calls[0])
   })
 
   it('says it was saved once the sale shows it, and the keyboard goes to the sale', async () => {

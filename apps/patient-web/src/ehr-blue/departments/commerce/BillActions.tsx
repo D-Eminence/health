@@ -8,7 +8,7 @@ import { useToast } from '../../../kasuwa/toast'
 import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
 import {
-  BILL_LINE_WORDS, commerce, dayTills, isLostAnswer, KIND_LABEL, METHOD_LABEL, billName, lineHoldsCover, voidTakesTill,
+  BILL_LINE_WORDS, commerce, dayTills, KIND_LABEL, METHOD_LABEL, billName, lineHoldsCover, voidTakesTill,
   type Bill, type BillLine, type CatalogueItem, type CommerceResult, type HmoCover, type ListPage, type Payment, type PaymentSettings, type Till,
 } from './api'
 import { useAttemptKey } from './attemptKey'
@@ -16,7 +16,9 @@ import { refundedSale } from './billState'
 import { RefundedNote, WaitingNote } from './ConfirmNote'
 import { LIMITS, namesField, NOT_ACCEPTED } from './limits'
 import { naira } from './money'
+import { NotSaved } from './NotSaved'
 import { NOT_SET_UP_UNSAVED } from './NotSwitchedOn'
+import { reasonOf, useStillUnsure } from './stillUnsure'
 import { useCommerceRead } from './useCommerceRead'
 
 /**
@@ -27,7 +29,8 @@ import { useCommerceRead } from './useCommerceRead'
  * the person who took a payment from cancelling or confirming it (SECOND_PERSON_REQUIRED); its words are shown as they
  * come. With a day per till, a payment is cancelled or refunded at a till, whose day records it. An action refused
  * because someone changed the bill meanwhile has the bill read again (`onStale`), and is sent again only when pressed
- * again, with the version read.
+ * again, with the version read. One whose answer was lost is looked for on the bill read again (savedOn): found there, its
+ * sheet closes and the page says it was saved; it is never called "not saved" only because no answer came.
  */
 
 type Sheet =
@@ -59,11 +62,14 @@ export function BillActions({ bill, settings = null, onChanged, onPrint, onStale
   readonly onChanged: (bill: Bill) => void
   /** Print one payment's receipt. */
   readonly onPrint?: (payment: Payment) => void
-  /** An action was refused because the bill changed since it was read: read it again. */
-  readonly onStale?: () => void
+  /** The bill may not be as it was read (changed since, or an answer was lost): read it again, null when it can't be. */
+  readonly onStale?: () => Promise<Bill | null>
 }) {
   const { permissions } = useDeptAccess()
-  const [sheet, setSheet] = useState<Sheet | null>(null)
+  const [sheet, setSheetTo] = useState<Sheet | null>(null)
+  /** What became of an action whose answer was lost, until the next one is opened. */
+  const [outcome, setOutcome] = useState<Outcome | null>(null)
+  const setSheet = (next: Sheet | null) => { setSheetTo(next); setOutcome(null) }
   const can = (code: string) => permissions.includes(code)
   const open = bill.status !== 'void'
   const payments = bill.payments.filter(payment => !payment.voided)
@@ -76,6 +82,7 @@ export function BillActions({ bill, settings = null, onChanged, onPrint, onStale
 
   return <section aria-labelledby={`bill-actions-${bill.id}`} className="flex flex-col gap-4">
     <h3 id={`bill-actions-${bill.id}`} className="m-0 text-title-3 text-ink">On this bill</h3>
+    {outcome ? <Alert size="sm" intent={outcome.saved ? 'success' : 'warning'} title={outcome.title}>{outcome.text}</Alert> : null}
     {bill.deferred ? <Alert size="sm" intent="info" title="Bill follows">
       {bill.deferred.reason === 'unknown_patient' ? 'An unknown patient: served first, billed when they are identified.'
         : bill.deferred.reason === 'emergency' ? 'An emergency: served first, billed later. It can still be paid.' : 'Admitted: billed at discharge.'}
@@ -139,29 +146,72 @@ export function BillActions({ bill, settings = null, onChanged, onPrint, onStale
     </div> : <p className="m-0 text-sm text-ink-2">This bill was cancelled. It keeps its number.</p>}
 
     {sheet ? <ActionSheet bill={bill} sheet={sheet} tills={dayTills(settings)} onStale={onStale}
-      onClose={() => setSheet(null)} onDone={next => { setSheet(null); onChanged(next) }} /> : null}
+      onClose={() => setSheet(null)} onDone={next => { setSheet(null); onChanged(next) }}
+      onFound={found => { setSheet(null); setOutcome(found) }} /> : null}
   </section>
+}
+
+/** What the bill, read again after a lost answer, says of the action that was sent. */
+interface Outcome { readonly saved: boolean; readonly title: string; readonly text: string }
+/** An action as it was sent, and the lines the bill had before it. */
+interface Sent {
+  readonly what: string; readonly version: number; readonly known: ReadonlySet<string>
+  readonly reason: string; readonly item: CatalogueItem | null; readonly quantity: number
+}
+/** Finds an action on the bill read since it was sent; null when the bill doesn't have it. */
+function savedOn(bill: Bill, sheet: Sheet, sent: Sent): Outcome | null {
+  const lost = 'The answer was lost on the way, but it was saved.'
+  const saved = (text = `${lost} Don’t do it again.`): Outcome => ({ saved: true, title: DONE[sheet.kind], text })
+  switch (sheet.kind) {
+    case 'confirm':
+    case 'void-payment': {
+      const payment = bill.payments.find(entry => entry.id === sheet.payment.id)
+      if (payment?.voided) {
+        const refund = sent.reason.startsWith(REFUND_PREFIX)
+        if (sheet.kind === 'void-payment' && payment.voidReason?.trim() === sent.reason) return { ...saved(refund ? `${lost} Don’t give the money back twice.` : undefined),
+          title: voidTakesTill(payment) ? DONE['void-payment'] : WAIVER_DONE }
+        const who = payment.voidedBy ?? 'Someone'
+        return { saved: false, title: 'This payment was already cancelled', text: `${who} has cancelled or refunded it.${refund ? ' Ask them before you give any money back.' : ''}` }
+      }
+      return sheet.kind === 'confirm' && payment?.status === 'confirmed' ? saved() : null
+    }
+    case 'cancel-cover': return bill.hmoCovers?.some(cover => cover.id === sheet.cover.id && cover.status === 'cancelled') ? saved() : null
+    case 'cancel-line': return bill.lines.some(line => line.id === sheet.line.id && line.cancelled) ? saved() : null
+    case 'void-bill': return bill.status === 'void' ? saved() : null
+    case 'defer': return bill.deferred ? saved() : null
+    case 'add-line': {
+      const line = bill.lines.find(entry => !sent.known.has(entry.id) && entry.catalogueItemId === sent.item?.id && entry.quantity === sent.quantity)
+      if (!line) return null
+      return line.cancelled ? { saved: false, title: 'Someone took this item off again', text: `${line.name} was added, and its line has been cancelled since.` }
+        : saved(`The answer was lost on the way, but ${line.quantity} × ${line.name} is on the bill. Don’t add it again.`)
+    }
+  }
 }
 
 /**
  * One action's confirmation, with its reason where it needs one. The same action sent again (its answer was lost) goes
  * with the same Idempotency-Key, so it is done once; one with other words, or on the version read since, gets its own.
  */
-function ActionSheet({ bill, sheet, tills, onStale, onClose, onDone }: {
-  readonly bill: Bill; readonly sheet: Sheet; readonly tills: readonly Till[]; readonly onStale?: () => void
+function ActionSheet({ bill, sheet, tills, onStale, onClose, onDone, onFound }: {
+  readonly bill: Bill; readonly sheet: Sheet; readonly tills: readonly Till[]; readonly onStale?: () => Promise<Bill | null>
   readonly onClose: () => void; readonly onDone: (bill: Bill) => void
+  /** The answer was lost, and the bill read again says what became of it. */
+  readonly onFound: (outcome: Outcome) => void
 }) {
   const { facilityId } = useDeptAccess()
   const ids = useId()
   const toast = useToast()
   const focus = useFocusById()
   const keyFor = useAttemptKey()
+  const stillUnsure = useStillUnsure()
   /**
-   * The request whose answer was lost. The bill is read again behind the sheet, which may move its version on; pressed
-   * again, the same request goes with the version and key it had, so the server answers it as saved instead of doing it
-   * twice (an item added to the bill a second time).
+   * The request whose answer was lost, until an answer settles it (stillUnsure.ts). The bill is read again behind the
+   * sheet, which may move its version on; pressed again, the same request goes with the version and key it had, so the
+   * server answers it as saved instead of doing it twice (an item added to the bill a second time).
    */
-  const unanswered = useRef<{ readonly what: string; readonly version: number } | null>(null)
+  const unanswered = useRef<Sent | null>(null)
+  /** While it isn’t known: whether the bill could be read since, and doesn't have it. */
+  const [lost, setLost] = useState<'unread' | 'not on it' | null>(null)
   /** The server refused what was typed in a box, until it is typed in again. */
   const [refused, setRefused] = useState<'reason' | 'till' | 'item' | null>(null)
   const [reason, setReason] = useState('')
@@ -195,15 +245,17 @@ function ActionSheet({ bill, sheet, tills, onStale, onClose, onDone }: {
     if (reasonError) { focus(`${ids}-reason`); return }
     if (tillError) { focus(`${ids}-till`); return }
     if (!facilityId || lineError) return
-    setBusy(true); setProblem(null); setRefused(null)
+    setBusy(true); setProblem(null); setRefused(null); setLost(null)
     const why = reason.trim()
     const what = JSON.stringify([sheet.kind, refunding, why, till?.id ?? null, item?.id ?? null, count])
-    const version = unanswered.current?.what === what ? unanswered.current.version : bill.version
+    const sent: Sent = unanswered.current?.what === what ? unanswered.current
+      : { what, version: bill.version, known: new Set(bill.lines.map(line => line.id)), reason: refunding ? `${REFUND_PREFIX}${why}` : why, item, quantity: count }
+    const { version } = sent
     const key = keyFor(`${version} ${what}`)
     let result: CommerceResult<Bill>
     switch (sheet.kind) {
       case 'confirm': result = await commerce.confirmPayment(facilityId, bill.id, sheet.payment.id, version, key); break
-      case 'void-payment': result = await commerce.voidPayment(facilityId, bill.id, sheet.payment.id, refunding ? `${REFUND_PREFIX}${why}` : why,
+      case 'void-payment': result = await commerce.voidPayment(facilityId, bill.id, sheet.payment.id, sent.reason,
         version, key, till?.id); break
       case 'cancel-cover': result = await commerce.cancelHmoCover(facilityId, bill.id, sheet.cover.id, why, version, key); break
       case 'cancel-line': result = await commerce.cancelLine(facilityId, bill.id, sheet.line.id, why, version, key); break
@@ -211,16 +263,25 @@ function ActionSheet({ bill, sheet, tills, onStale, onClose, onDone }: {
       case 'defer': result = await commerce.deferBill(facilityId, bill.id, 'emergency', key); break
       case 'add-line': result = await commerce.addLine(facilityId, bill.id, { catalogueItemId: item!.id, quantity: count, expectedVersion: version }, key); break
     }
-    unanswered.current = isLostAnswer(result) ? { what, version } : null
+    const unsure = stillUnsure(key, result)
+    unanswered.current = unsure ? sent : null
+    if (unsure) {
+      // Not clear if it was saved: the bill, read again, says.
+      const now = await onStale?.() ?? null
+      const found = now && savedOn(now, sheet, sent)
+      if (found) { onFound(found); return }
+      setLost(now ? 'not on it' : 'unread')
+    }
     setBusy(false)
-    if (result.ok) { toast.success({ title: sheet.kind === 'void-payment' && !moneyVoid ? 'Waiver cancelled' : DONE[sheet.kind], message: `Bill ${result.data.number}` }); onDone(result.data); return }
+    if (result.ok) { toast.success({ title: sheet.kind === 'void-payment' && !moneyVoid ? WAIVER_DONE : DONE[sheet.kind], message: `Bill ${result.data.number}` }); onDone(result.data); return }
+    if (unsure) { setProblem(reasonOf(result)); return }
     if (!result.notAvailable && (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED')) {
       // Nothing was saved: the bill is read again, and the next press is a new request with the version read.
-      setProblem(BILL_CHANGED); onStale?.()
+      setProblem(BILL_CHANGED); void onStale?.()
       return
     }
-    // Not clear if it was saved, or something else was: the bill behind the sheet says.
-    if (isLostAnswer(result) || (!result.notAvailable && result.code === 'IDEMPOTENCY_KEY_REUSED')) onStale?.()
+    // Something else was saved with this key: the bill behind the sheet says.
+    if (!result.notAvailable && result.code === 'IDEMPOTENCY_KEY_REUSED') void onStale?.()
     const box = namesField(result, 'reason') ? 'reason' : namesField(result, 'tillId') ? 'till' : namesField(result, 'catalogueItemId', 'quantity') ? 'item' : null
     if (box) { setRefused(box); if (box !== 'item') focus(`${ids}-${box}`) }
     // A line holding HMO cover or a waiver cannot be cancelled by hand (item 8): the same code as a line paid for beyond
@@ -256,7 +317,8 @@ function ActionSheet({ bill, sheet, tills, onStale, onClose, onDone }: {
         </Select>
       </Field> : null}
       {sheet.kind === 'add-line' ? <AddLineFields item={item} onItem={setItem} quantity={quantity} onQuantity={setQuantity} error={(tried ? lineError : null) ?? (refused === 'item' ? NOT_ACCEPTED : null)} /> : null}
-      {problem ? <Alert intent="error" size="sm" title="Not saved">{problem}</Alert> : null}
+      {problem ? <NotSaved size="sm" lost={lost !== null} unknown={lost === 'not on it' ? 'Not on the bill yet' : undefined}
+        again={`${lost === 'not on it' ? 'The bill was read again, and it doesn’t show this. ' : ''}Press ${words.confirm} again: it won’t be done twice.`}>{problem}</NotSaved> : null}
     </div>
   </ConfirmSheet>
 }
@@ -265,6 +327,7 @@ const DONE: Readonly<Record<Sheet['kind'], string>> = {
   confirm: 'Transfer confirmed', 'void-payment': 'Payment cancelled', 'cancel-cover': 'HMO cover cancelled',
   'cancel-line': 'Line cancelled', 'void-bill': 'Bill cancelled', defer: 'Bill follows', 'add-line': 'Item added',
 }
+const WAIVER_DONE = 'Waiver cancelled'
 /** Cancelling a waiver: no money was taken, so none is given back. */
 const WAIVER_WORDS = { title: 'Cancel this waiver?', confirm: 'Cancel waiver',
   effect: 'The waiver stays on the bill as cancelled, with your name and the reason. What it waived goes back on what is owed.',

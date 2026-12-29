@@ -187,20 +187,29 @@ export const multiLine = (value: string): string => value.replace(/\r\n?/g, '\n'
 export const sentText = (value: string): string | null => value.trim() === '' ? null : value.trim()
 
 /**
- * A blood group hid-1.0 kept as free text ("O+", "o positive", "AB -ve"), as one of the choices, or null when it is
+ * What says that there is nothing, as somebody answers a question about their health (Lane D's list, and "NA"), or a text
+ * without a single letter ("-", "?").
+ */
+const SAYS_NOTHING = new Set(['none', 'nil', 'no', 'nothing', 'nkda', 'nka', 'n/a', 'na', 'not applicable', 'unknown', 'not known', 'none known', 'no allergy',
+  'no allergies', 'no known allergy', 'no known allergies', 'no known drug allergy', 'no known drug allergies', 'no allergies known'])
+export const saysSomething = (text: string) => /\p{L}/u.test(text) && !SAYS_NOTHING.has(text.trim().replace(/\s*\.+$/, '').replace(/\s+/g, ' ').toLowerCase())
+
+/**
+ * A blood group hid-1.0 kept as free text ("O+", "o positive", "AB -ve", "O Rhesus negative", "Group O-positive"), as one of the choices, or null when it is
  * not one: the patient then chooses.
  */
 export function bloodGroupOf(text: string | undefined): BloodGroup | null {
   if (!text) return null
-  const compact = text.toUpperCase().replace(/\s+/g, '')
-    .replace(/(POSITIVE|POS|\+VE|RH\+)$/, '+').replace(/(NEGATIVE|NEG|-VE|RH-)$/, '-')
+  // A hyphen right before a word only joins it ("O-positive"); one that stands alone is a sign, and with another it isn't known which.
+  const compact = text.toUpperCase().replace(/-(?=RH|POS|NEG)/g, '').replace(/^\s*(BLOOD\s*)?(GROUP|TYPE)?\s*:?/, '').replace(/\s+/g, '')
+    .replace(/(RHESUS|RH\(?D?\)?)?(POSITIVE|POS|\+VE|\+)$/, '+').replace(/(RHESUS|RH\(?D?\)?)?(NEGATIVE|NEG|-VE|-)$/, '-')
   return isOneOf(BLOOD_GROUPS, compact) ? compact : null
 }
 
-/** A genotype hid-1.0 kept as free text ("as", "A S"), as one of the choices, or null. */
+/** A genotype hid-1.0 kept as free text ("as", "A S", "S/C", "HbSS"), as one of the choices, or null. A mark after it may mean "no" ("SS: -"): then the patient chooses. */
 export function genotypeOf(text: string | undefined): Genotype | null {
   if (!text) return null
-  const compact = text.toUpperCase().replace(/[\s/-]+/g, '')
+  const compact = text.trim().toUpperCase().replace(/[\s/:-]+(?=[A-Z])/g, '').replace(/^(HA?EMOGLOBIN|HB)?(GENOTYPE|GENO)?(HA?EMOGLOBIN|HB)?/, '')
   return isOneOf(GENOTYPES, compact) ? compact : null
 }
 

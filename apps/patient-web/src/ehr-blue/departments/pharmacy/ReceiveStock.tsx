@@ -2,12 +2,14 @@ import { lagosDay } from '@hid/ui/display'
 import { useState } from 'react'
 import { CircleCheck, PackagePlus, Plus, Search, Trash2 } from 'lucide-react'
 import { FormActions, FormPage, Step } from '../../../kasuwa/parts'
-import { Alert, Button, Card, EmptyState, Field, Input } from '../../../kasuwa/ui'
+import { Button, Card, EmptyState, Field, Input } from '../../../kasuwa/ui'
 import { useFocusById } from '../../../staff/focus'
-import { commerce, isLostAnswer, type CatalogueItem, type StockReceipt } from '../commerce/api'
+import { commerce, type CatalogueItem, type StockReceipt } from '../commerce/api'
 import { LIMITS, namesField, NOT_ACCEPTED } from '../commerce/limits'
 import { naira, parseNaira } from '../commerce/money'
+import { NotSaved } from '../commerce/NotSaved'
 import { NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
+import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useDeptAccess } from '../parts/access'
 import { ItemCover } from './pointOfCare'
 import { drugFormFromCatalogue } from './pocFields'
@@ -52,6 +54,7 @@ export function ReceiveStock() {
 function ReceiveForm({ facilityId }: { readonly facilityId: string }) {
   const focus = useFocusById()
   const keyFor = useAttemptKey()
+  const stillUnsure = useStillUnsure()
   const [supplier, setSupplier] = useState('')
   const [invoice, setInvoice] = useState('')
   const [lines, setLines] = useState<LineDraft[]>(() => [newLine()])
@@ -92,9 +95,12 @@ function ReceiveForm({ facilityId }: { readonly facilityId: string }) {
         quantity: Number(line.quantity), unitCostKobo: line.cost.trim() ? parseNaira(line.cost) : null })),
     }
     setBusy(true)
-    const result = await commerce.receiveStock(facilityId, receipt, keyFor(JSON.stringify([facilityId, receipt])))
+    const key = keyFor(JSON.stringify([facilityId, receipt]))
+    const result = await commerce.receiveStock(facilityId, receipt, key)
     setBusy(false)
+    const unsure = stillUnsure(key, result)
     if (result.ok) { setSaved(receipt.lines.length); focus('receive-done'); return }
+    if (unsure) { setError(reasonOf(result)); setSendAgain(true); return }
     if (result.notAvailable) { setOff(true); focus('receive-off'); return }
     // The server names `supplier` for the supplier or the invoice number, and `expiresOn` or `lines` for the items.
     if (namesField(result, 'supplier', 'invoiceNumber')) { setSupplierRefused(true); focus('receive-supplier') }
@@ -102,7 +108,7 @@ function ReceiveForm({ facilityId }: { readonly facilityId: string }) {
       setErrors(Object.fromEntries(lines.map(line => [line.key, { expires: 'Check the expiry date on the pack.' }])))
       focus(`receive-${lines[0]!.key}-expires`)
     }
-    setError(result.error); setSendAgain(isLostAnswer(result))
+    setError(result.error)
   }
   function again() {
     // Another delivery is a new one, even if it is typed exactly like this one: its own Idempotency-Key.
@@ -148,7 +154,7 @@ function ReceiveForm({ facilityId }: { readonly facilityId: string }) {
       {totalCost > 0 ? <p className="m-0 text-[15px] text-ink-2">Delivery cost: <strong className="text-ink tabular">{naira(totalCost)}</strong></p> : null}
     </Step>
     {off ? <div id="receive-off" tabIndex={-1} className="outline-none"><NotSwitchedOn message={NOT_SET_UP_UNSAVED} /></div> : null}
-    {error ? <Alert intent="error" title="The stock wasn’t saved">{error}{sendAgain ? ' Try again: the same delivery won’t be added twice.' : ''}</Alert> : null}
+    {error ? <NotSaved lost={sendAgain} title="The stock wasn’t saved" unknown="We don’t know yet if the stock was saved" again="Try again: the same delivery won’t be added twice.">{error}</NotSaved> : null}
     <FormActions>
       <Button to="/provider/pharmacy/stock">Cancel</Button>
       <Button variant="primary" size="lg" icon={PackagePlus} aria-busy={busy || undefined} aria-disabled={busy || off || undefined}

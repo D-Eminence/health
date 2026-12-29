@@ -2,6 +2,7 @@ import type {
   AcknowledgementStage, PrescriptionAllergyAcknowledgement, PrescriptionAllergyAcknowledgements, RecordedAllergy,
 } from '../../../../staff/allergies'
 import type { Actor } from '../../../../staff/api'
+import { fromOldHealthIdWords } from '../../parts/allergyWarning'
 import type { Chart } from '../../parts/chart'
 import { formatWhen } from '../../parts/format'
 import { ClinicalIcon } from '../../parts/icons'
@@ -104,11 +105,58 @@ export function coveredLine(ids: readonly string[], state: AllergiesState): stri
   return `${head}${named.join('; ')}.`
 }
 
-/** What the patient wrote that it covered, labelled as the patient's own words (lower case, as the EHR matched them). */
-export function patientWordsLine(terms: readonly string[]): string {
-  return terms.length > 0
-    ? `The patient’s own words it covered, from their Health ID portal: ${terms.map(term => `“${term}”`).join(', ')}.`
-    : 'It covered allergies the patient entered in their Health ID portal.'
+/**
+ * The terms it covered that no clinician recorded (lower case, as the EHR matched them), by where they come from. The
+ * stored reason doesn't say, the patient's list does (`state`):
+ * - what their old Health ID kept (hid-system#480), and so it was when any reason here was given: said, with its date;
+ * - an EHR before hid-system#480, which knows only what the patient entered: the patient's own words;
+ * - otherwise (what the patient saved since, or a list that can't be read) either may be true: from their Health ID.
+ */
+export function patientWordsLine(terms: readonly string[], state: AllergiesState | null): string {
+  const quoted = terms.map(term => `“${term}”`).join(', ')
+  if (state?.status === 'shown' && state.fromOldHealthId) {
+    const source = fromOldHealthIdWords(state.reportedAt)
+    return quoted ? `${source}, it covered: ${quoted}.` : `${source}, it covered allergies kept there.`
+  }
+  if (state?.status === 'shown' && state.fromOldHealthId === undefined) {
+    return quoted ? `The patient’s own words it covered, from their Health ID portal: ${quoted}.`
+      : 'It covered allergies the patient entered in their Health ID portal.'
+  }
+  return quoted ? `Allergies it covered from the patient’s Health ID: ${quoted}.` : 'It covered allergies from the patient’s Health ID.'
+}
+
+/** Rows of one reason are saved one after the other: their times differ by milliseconds, more on a busy server. */
+export const ONE_REASON_MS = 5000
+
+/**
+ * One item per reason given. The EHR stores a reason that covers more than 50 allergies or terms in several rows with
+ * the same reason, step and member, saved one after the other, never at exactly the same time (hid-system#480): they are
+ * one line, with the first row's time and all that they covered. The same reason given again later is a line of its own,
+ * and so is a row whose time can't be read.
+ */
+export function oneItemPerReason(items: readonly PrescriptionAllergyAcknowledgement[]): PrescriptionAllergyAcknowledgement[] {
+  const given: PrescriptionAllergyAcknowledgement[] = []
+  /** Where the line of each reason, step and member stands in `given`, and the time of the last row it took. */
+  const open = new Map<string, { at: number; index: number }>()
+  for (const item of items) {
+    const at = item.createdAt === null ? null : Date.parse(item.createdAt)
+    const key = JSON.stringify([item.reason, item.stage, item.createdBy, item.createdByMembershipId])
+    const line = open.get(key)
+    const first = line && given[line.index]
+    if (at === null || !line || !first || Math.abs(at - line.at) > ONE_REASON_MS) {
+      given.push(item)
+      if (at !== null) open.set(key, { at, index: given.length - 1 })
+      continue
+    }
+    given[line.index] = {
+      ...first,
+      matchedRecordedAllergyIds: [...new Set([...first.matchedRecordedAllergyIds, ...item.matchedRecordedAllergyIds])],
+      patientReportedMatched: first.patientReportedMatched || item.patientReportedMatched,
+      patientReportedTerms: [...new Set([...first.patientReportedTerms, ...item.patientReportedTerms])],
+    }
+    line.at = at
+  }
+  return given
 }
 
 /**
@@ -121,16 +169,19 @@ export function unreadLine(count: number, anyShown: boolean): string {
   return `${count === 1 ? 'An' : count} allergy warning ${overrides} on this prescription can’t be shown here.`
 }
 
-export function AllergyOverrides({ chart, overrides, membershipId }: {
+export function AllergyOverrides({ chart, overrides: stored, membershipId }: {
   chart: Chart
+  /** As the EHR stored them: a reason in several rows is shown once (oneItemPerReason). */
   overrides: PrescriptionAllergyAcknowledgements
   /** The signed-in member's membership at this facility (membershipAt), said as "you". */
   membershipId: string | null
 }) {
+  const overrides = { items: oneItemPerReason(stored.items), unread: stored.unread }
   const ids = [...new Set(overrides.items.flatMap(item => item.matchedRecordedAllergyIds))]
-  // The allergy list is read only when there is an allergy to name, and afresh whenever the allergies to name change
-  // (a reason given since on this page may cover an allergy recorded since the list was read).
-  return ids.length > 0
+  // The allergy list is read only when there is an allergy to name or a patient's term whose source it says, and afresh
+  // whenever the allergies to name change (a reason given since on this page may cover an allergy recorded since the
+  // list was read).
+  return ids.length > 0 || overrides.items.some(item => item.patientReportedMatched)
     ? <NamedOverrides key={ids.join(',')} chart={chart} overrides={overrides} membershipId={membershipId} />
     : <OverrideList overrides={overrides} membershipId={membershipId} allergies={null} />
 }
@@ -159,13 +210,13 @@ function OverrideList({ overrides, membershipId, allergies: state }: {
               <p>{overrideLine(item, membershipId)}</p>
               <p className="hid-ehr-clinical-allergy-override-reason">{reasonLine(item.reason)}</p>
               {state && item.matchedRecordedAllergyIds.length > 0 ? <p>{coveredLine(item.matchedRecordedAllergyIds, state)}</p> : null}
-              {item.patientReportedMatched ? <p>{patientWordsLine(item.patientReportedTerms)}</p> : null}
+              {item.patientReportedMatched ? <p>{patientWordsLine(item.patientReportedTerms, state)}</p> : null}
             </li>
           ))}
         </ul>
       ) : null}
       {overrides.unread > 0 ? <p>{unreadLine(overrides.unread, overrides.items.length > 0)}</p> : null}
-      {state?.status === 'failed' ? (
+      {state?.status === 'failed' && overrides.items.some(item => item.matchedRecordedAllergyIds.length > 0) ? (
         <p><button type="button" className="hid-ehr-clinical-link hid-ehr-clinical-link-button" onClick={state.retry}>Try again</button></p>
       ) : null}
     </section>

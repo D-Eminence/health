@@ -8,7 +8,9 @@ import { useFocusById } from '../../../staff/focus'
 import { BILLING_WORDS, commerce, type CatalogueItem, type WalkInOrder } from '../commerce/api'
 import { LIMITS } from '../commerce/limits'
 import { naira } from '../commerce/money'
+import { NotSaved } from '../commerce/NotSaved'
 import { NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
+import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useOrderPhotoUpload } from '../commerce/orderPhoto'
 import { useDeptAccess } from '../parts/access'
 import { walkInQueueServed } from '../commerce/served'
@@ -63,8 +65,10 @@ function PaperForm({ facilityId, withStock }: { readonly facilityId: string; rea
   const [phoneProblem, setPhoneProblem] = useState('')
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
+  const [lost, setLost] = useState(false)
   const [off, setOff] = useState(false)
   const keyFor = useAttemptKey()
+  const stillUnsure = useStillUnsure()
   const total = lines.reduce((sum, line) => sum + line.item.prices.cashKobo * line.quantity, 0)
 
   function add(entry: PickItem) {
@@ -104,14 +108,17 @@ function PaperForm({ facilityId, withStock }: { readonly facilityId: string; rea
     if (hid && !/^HID-[A-Z0-9]{4,}$/.test(hid)) { setHidError('Type the Health ID on their card, like HID-ADA2345.'); return focus('paper-hid') }
     const badPhone = byHealthId ? null : phoneError(phone)
     if (badPhone) { setPhoneProblem(badPhone); return focus('paper-phone') }
-    setSending(true); setSendError(''); setOff(false)
-    const result = await commerce.pharmacyWalkIn(facilityId, order, keyFor(JSON.stringify([facilityId, order])))
+    setSending(true); setSendError(''); setLost(false); setOff(false)
+    const key = keyFor(JSON.stringify([facilityId, order]))
+    const result = await commerce.pharmacyWalkIn(facilityId, order, key)
     setSending(false)
+    const unsure = stillUnsure(key, result)
     if (result.ok) {
       const first = result.data.workItemIds[0]
       navigate(first ? `${LIST}/${encodeURIComponent(first)}` : LIST, { replace: true })
       return
     }
+    if (unsure) { setSendError(reasonOf(result)); setLost(true); return }
     if (result.notAvailable) { setOff(true); return }
     setSendError(result.error)
   }
@@ -161,7 +168,7 @@ function PaperForm({ facilityId, withStock }: { readonly facilityId: string; rea
     </Step>
 
     {off ? <NotSwitchedOn message={NOT_SET_UP_UNSAVED} /> : null}
-    {sendError ? <Alert intent="error" title="Not added">{sendError} Try again: it won’t be added twice.</Alert> : null}
+    {sendError ? <NotSaved lost={lost} title="Not added" unknown="We don’t know yet if this was added">{sendError} Try again: it won’t be added twice.</NotSaved> : null}
     {QUEUE_OFF ? <Alert intent="info" title="Not available yet" action={<Button size="sm" to="/provider/pharmacy/sell">Sell at the counter</Button>}>
       {BILLING_WORDS.WALK_IN_QUEUE_NOT_AVAILABLE}</Alert> : null}
     <FormActions>

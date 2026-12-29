@@ -4,11 +4,11 @@ import { Link, Navigate, useLocation } from 'react-router-dom'
 import { ClipboardList, Clock, Eye, FileText, FlaskConical, HeartPulse, Lock, Mail, NotebookPen, Pill, Stethoscope } from 'lucide-react'
 import type { PatientRecords } from '../api'
 import { Card, CardHeader, EmptyState, buttonClass, type Icon } from '../kasuwa/ui'
-import { shareDurationLabel, shareLevelLabel } from '../shareRecords'
+import { shareLevelLabel } from '../shareRecords'
 import { useSession } from '../session'
 import { useDocumentTitle } from '../authSteps'
 import { usePatientResource } from './usePatientResource'
-import { useProfileSources } from './profileSources'
+import { cardHealth, useProfileSources, type Read } from './profileSources'
 import { LoadProblem } from './profileParts'
 import { foundTarget, useRetryOnce } from './actionFocus'
 import { ItemName } from '../ItemName'
@@ -26,8 +26,10 @@ import logoSrc from '../../../public-web/public/brand/logo.png'
  * patient ends it; every open is recorded in the patient's activity with the address it was sent to; the records are
  * read-only and carry that address.
  *
- * Three views of it here: the email as the provider receives it (shown to the patient before they share), the page the
- * link opens (/card/:token, proposed: BACKEND-NEEDS.md §2), and the patient's own preview of that page (/card/preview).
+ * That email is not sent yet: what Health ID sends names no patient and holds no card or health details, so no page
+ * promises the card, and the picture of it shown before sharing is taken out until it is sent (BACKEND-NEEDS.md §2; its
+ * design is docs/email/share-card.html). Here are the page the link opens (/card/:token, proposed) and the patient's own
+ * preview of that page (/card/preview).
  *
  * The owner's decisions of 2026-11-01 (decision 25) replace the open link: the link opens the card only after a one-time
  * code, emailed to the address the patient shared with, and the link's secret is never in the address path. Health ID
@@ -42,35 +44,16 @@ import logoSrc from '../../../public-web/public/brand/logo.png'
  */
 export const CARD_LINK_OPENS = false
 
-export interface CardData { name: string; hid: string; verified: boolean | null; bloodGroup: string | null; genotype: string | null; allergies: string | null; photoUrl: string | null }
+export interface CardData { name: string; hid: string; verified: boolean | null; bloodGroup: string | null; genotype: string | null; allergies: string | null; healthNote: string | null; photoUrl: string | null }
 
 function Face({ card, still }: { card: CardData; still?: boolean }) {
   const face = card.photoUrl ? <img src={card.photoUrl} alt="" className="size-full object-cover" />
     : <span className="text-[5.4cqw] font-light tracking-[.12em] text-white/85" aria-hidden="true">{initialsOf({ fullName: card.name })}</span>
   return <CardFace name={card.name} hid={card.hid} verified={card.verified} facts={cardFacts(card.bloodGroup, card.genotype)}
-    allergies={allergyItems(card.allergies)} face={face} label="Shared with you" still={still} />
+    allergies={allergyItems(card.allergies)} factsNote={card.healthNote} face={face} label="Shared with you" still={still} />
 }
 
 const until = (iso: string) => formatDate(iso)
-
-/** The email a provider receives, drawn as it will look in their inbox. Its design is also handed over as a template. */
-export function ShareEmailPreview({ card, to, level, duration, expiresAt }: { card: CardData; to: string; level: string; duration: string; expiresAt?: string | null }) {
-  const first = card.name.split(' ')[0] ?? card.name
-  return <figure className="m-0 overflow-hidden rounded-2xl bg-surface ring-1 ring-line" aria-label={`Preview of the email ${to} receives`}>
-    <div className="flex flex-col gap-0.5 border-b border-line bg-subtle px-4 py-3 text-[12px] text-ink-3">
-      <p className="m-0"><span className="text-ink-2">From</span> Health ID · <span className="text-ink-2">To</span> {to}</p>
-      <p className="m-0 text-[13px] font-semibold text-ink">{card.name} shared their Health ID card with you</p>
-    </div>
-    <div className="flex flex-col items-center gap-4 bg-[#f5f7fa] px-4 py-6">
-      <img src={logoSrc} alt="Health ID" className="h-6 w-auto" />
-      <div className="w-full max-w-[340px]"><Face card={card} still /></div>
-      <p className="m-0 max-w-[340px] text-center text-[13px] text-ink-2">{first} shared their records with you: <strong className="font-semibold text-ink">{shareLevelLabel(level) ?? level}</strong>,
-        {expiresAt ? ` until ${until(expiresAt)}` : ` ${(shareDurationLabel(duration) ?? duration).toLowerCase()}`}.</p>
-      <span className="inline-flex h-10 items-center rounded-[10px] bg-brand-fill px-5 text-sm font-semibold text-white">Open records</span>
-      <p className="m-0 max-w-[340px] text-center text-[11px] text-ink-3">This link is for {to} only. Every time it’s opened, {first} is told. It stops working when the share ends.</p>
-    </div>
-  </figure>
-}
 
 const SECTIONS: ReadonlyArray<{ key: keyof Pick<PatientRecords, 'encounters' | 'notes' | 'diagnoses' | 'prescriptions' | 'labRequests' | 'vitals' | 'documents'>; title: string; icon: Icon }> = [
   { key: 'diagnoses', title: 'Diagnoses', icon: ClipboardList },
@@ -176,18 +159,13 @@ export function SharedCardPage() {
       action={<a href={`${publicSiteHref()}patients`} className={buttonClass()}>About Health ID</a>} /></div></main>
 }
 
-/** The patient's own card as the email and the provider's page will show it. */
-export function useMyCard(): CardData | null {
-  return useCardOf(useProfileSources())
-}
-
 /** The card from the profile sources a page already reads, so it asks for nothing twice. */
-function useCardOf({ profile, health }: ReturnType<typeof useProfileSources>): CardData | null {
+function useCardOf({ profile, health }: ReturnType<typeof useProfileSources>, records: Read<PatientRecords | null>): CardData | null {
   const shown = profile.data && !profile.error ? profile.data : null
   const photo = usePatientPhoto(shown?.hasPhoto === true)
-  const saved = health.error ? null : health.data
+  const { bloodGroup, genotype, allergies, healthNote } = cardHealth(health, records).printed
   return useMemo(() => shown ? { name: shown.fullName, hid: shown.hid, verified: typeof shown.ninVerified === 'boolean' ? ninVerifiedOf(shown) : null,
-    bloodGroup: saved?.bloodGroup ?? null, genotype: saved?.genotype ?? null, allergies: saved?.allergies ?? null, photoUrl: photo.url } : null, [shown, saved, photo.url])
+    bloodGroup, genotype, allergies, healthNote, photoUrl: photo.url } : null, [shown, bloodGroup, genotype, allergies, healthNote, photo.url])
 }
 
 /** /card/preview: the patient's preview of the provider's page, off while the link cannot open it (CARD_LINK_OPENS). */
@@ -214,8 +192,8 @@ export function CardPreview() {
   const { api } = useSession()
   useDocumentTitle('Preview of your card · Health ID')
   const sources = useProfileSources()
-  const card = useCardOf(sources)
   const records = usePatientResource(api.records)
+  const card = useCardOf(sources, records)
   const share = shareOf(useLocation().state)
   const profileRetry = useRetryOnce(recordsHeading)
   const recordsRetry = useRetryOnce(recordsHeading)

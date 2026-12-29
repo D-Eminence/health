@@ -8,6 +8,7 @@ import { useBluePage } from '../../frame/pageContext'
 import { commerce, ITEM_SEARCH_REFUSED, searchForName, searchTextRefused, type CatalogueItem, type ListPage, type StockAdjustment, type StockBatch, type StockLine, type StockMovement } from '../commerce/api'
 import { LIMITS, namesField } from '../commerce/limits'
 import { BILLING_OFF, NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
+import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
 import { ItemCover } from './pointOfCare'
@@ -274,6 +275,7 @@ function AdjustSheet({ facilityId, line, batch, onClose, onDone }: {
   const [busy, setBusy] = useState(false)
   const [off, setOff] = useState(false)
   const key = useRef('')
+  const stillUnsure = useStillUnsure()
   const batchId = batch?.batchId
   useEffect(() => {
     if (!batchId) return
@@ -293,7 +295,9 @@ function AdjustSheet({ facilityId, line, batch, onClose, onDone }: {
     const change = direction === 'remove' ? -quantity : quantity
     const result = await commerce.adjustStock(facilityId, { catalogueItemId: line.catalogueItemId, batchId: batch.batchId, change, reason, note: note.trim() || null }, key.current)
     setBusy(false)
+    const unsure = stillUnsure(key.current, result)
     if (result.ok) { onDone(`Batch ${batch.batchNumber}: ${change > 0 ? `+${change}` : change} ${line.unit}, ${REASON_WORD[reason].toLowerCase()}.`, result.data); return }
+    if (unsure) { setError(`We don’t know yet if this was saved. ${reasonOf(result)} Press Save adjustment again: it won’t be done twice.`); return }
     if (result.notAvailable) { setOff(true); return }
     if (namesField(result, 'change')) setBox('amount')
     setError(result.error)

@@ -357,7 +357,8 @@ describe('a counter sale', () => {
     // The first customer: one Paracetamol, no name or phone. The first press is lost and pressed again.
     fireEvent.click(await screen.findByRole('button', { name: /^Add: Paracetamol 500 mg/ }))
     fireEvent.click((await screen.findAllByRole('button', { name: /Take payment/ }))[0]!)
-    expect(await screen.findByText(/The sale wasn’t made/)).toBeTruthy()
+    expect(await screen.findByText('We don’t know yet if the sale was made')).toBeTruthy()
+    expect(screen.queryByText(/The sale wasn’t made/)).toBeNull()
     fireEvent.click(screen.getAllByRole('button', { name: /Take payment/ })[0]!)
     fireEvent.click(await screen.findByRole('button', { name: 'Handed over' }))
     fireEvent.click(await screen.findByRole('button', { name: 'New sale' }))

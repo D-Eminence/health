@@ -3,10 +3,11 @@ import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { BillActions } from '../../../../ehr-blue/departments/commerce/BillActions'
 import { Payments } from '../../../../ehr-blue/departments/commerce/Payments'
+import { ToastProvider } from '../../../../kasuwa/toast'
 import { TakePayment, type TakePaymentBill } from '../../../../ehr-blue/departments/commerce/TakePayment'
 import { Receipt } from '../../../../ehr-blue/departments/commerce/Receipt'
 import { BillBadge } from '../../../../ehr-blue/departments/commerce/BillBadge'
-import type { Bill, CatalogueItem, Payment } from '../../../../ehr-blue/departments/commerce/api'
+import type { Bill, CatalogueItem, Payment, ReceiptData } from '../../../../ehr-blue/departments/commerce/api'
 import { unansweredOn } from '../../../../ehr-blue/departments/commerce/unanswered'
 import { startStaffSessionGeneration } from '../../../../staff/session'
 import { DEMO_HOSPITAL_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
@@ -232,6 +233,20 @@ function Reopening({ bill, onPaid }: { bill: TakePaymentBill; onPaid?: (bill: Bi
 const closeDrawer = () => fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!)
 const openIt = () => fireEvent.click(screen.getByRole('button', { name: 'Open it' }))
 
+describe('a slow first reading of the bill', () => {
+  it('never takes the place of the newer one read since', async () => {
+    let answer!: (value: unknown) => void
+    const changed = unpaidBill({ version: 8, totalKobo: 700000, dueKobo: 700000 })
+    commerceApi.bill = vi.fn().mockImplementationOnce(() => new Promise(resolve => { answer = resolve })).mockImplementation(async () => ok(changed))
+    commerceApi.recordPayment = async () => refused('VERSION_CONFLICT', 'Changed.', 412)
+    renderDept(<TakePayment open bill={unpaidBill()} onClose={() => {}} />)
+    fireEvent.click(await screen.findByRole('button', { name: /^Take payment ₦6,500\.00/ }))
+    await screen.findByRole('button', { name: /^Take payment ₦7,000\.00/ })
+    await act(async () => { answer(ok(unpaidBill())) })
+    expect(screen.getByRole('button', { name: /^Take payment ₦7,000\.00/ })).toBeTruthy()
+  })
+})
+
 describe('closing the payment drawer', () => {
   it('passes on a bill that is newer than the one it was given, once, before it closes', async () => {
     const newer = unpaidBill({ status: 'paid', paidKobo: 650000, dueKobo: 0, version: 6 })
@@ -264,7 +279,9 @@ describe('closing the payment drawer', () => {
 
 describe('a payment whose answer was lost', () => {
   const lost = () => ({ ok: false as const, error: 'Couldn’t reach Health ID. Check the connection and try again.', status: 0, code: 'NETWORK_ERROR' })
-  /** Recorded by the person signed in here (harness.tsx). */
+  /** A payment's receipt: `receivedBy` took it, and `issuedBy` is whoever reads it, both as the staff register names them. */
+  const receiptOf = (bill: Bill, issuedBy: string): ReceiptData => ({ receiptNumber: 'R-2026-000801', facility: { name: 'Demo Hospital' }, bill,
+    payment: bill.payments.at(-1)!, issuedAt: '2026-11-26T09:06:00Z', issuedBy })
   const cashPaid = billOf({ ...unpaidBill(), status: 'part_paid', paidKobo: 200000, dueKobo: 450000, version: 6, receiptNumber: 'R-2026-000801',
     payments: [transfer({ id: 'pay-new', method: 'cash', amountKobo: 200000, reference: null, status: 'recorded', receivedBy: 'Demo Scientist', receiptNumber: 'R-2026-000801' })] })
   async function send(amount: string) {
@@ -277,6 +294,7 @@ describe('a payment whose answer was lost', () => {
     commerceApi.bill = async () => ok(saved ? cashPaid : unpaidBill())
     const record = vi.fn(async (..._args: unknown[]) => { saved = true; return lost() })
     commerceApi.recordPayment = record
+    commerceApi.receipt = async () => ok(receiptOf(cashPaid, 'Demo Scientist'))
     const onPaid = vi.fn()
     renderDept(<TakePayment open bill={unpaidBill()} onPaid={onPaid} onClose={() => undefined} />)
     await send('2000')
@@ -347,6 +365,7 @@ describe('a payment whose answer was lost', () => {
     commerceApi.recordPayment = vi.fn()
       .mockResolvedValueOnce(lost())
       .mockImplementationOnce(async () => { landed = true; return refused('VERSION_CONFLICT', 'Someone else changed this. Reload it and try again.', 412) })
+    commerceApi.receipt = async () => ok(receiptOf(cashPaid, 'Demo Scientist'))
     renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />)
     await send('2000')
     expect(await screen.findByText(/It was not saved/)).toBeTruthy()
@@ -397,11 +416,55 @@ describe('a payment whose answer was lost', () => {
     await screen.findByText(/It was not saved/)
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     now = { ...cashPaid, id: 'bill-equal', payments: [{ ...cashPaid.payments[0]!, receivedBy: 'Someone Else' }] }
+    commerceApi.receipt = async () => ok(receiptOf(now, 'Demo Scientist'))
     openIt()
     expect(await screen.findByText(/recorded by Someone Else/)).toBeTruthy()
     const open = screen.getByRole('dialog')
     expect(open.textContent).not.toContain('The payment was saved')
     expect(open.textContent).not.toContain('Change to give')
+  })
+
+  describe('and who took the one found', () => {
+    const found = (receivedBy: string, patch: Partial<Bill> = {}) => ({ ...cashPaid, ...patch, payments: [{ ...cashPaid.payments[0]!, receivedBy }] })
+    const inFull = { status: 'paid' as const, dueKobo: 0, paidKobo: 200000, totalKobo: 200000 }
+    /** ₦2,000.00 with ₦2,500.00 given and the answer lost; the bill then holds `bill`, and its receipt answers `receipt`. */
+    async function find(bill: Bill, receipt: () => Promise<unknown>) {
+      let sent = false
+      commerceApi.bill = async () => ok(sent ? bill : unpaidBill())
+      commerceApi.recordPayment = async () => { sent = true; return lost() }
+      commerceApi.receipt = receipt
+      renderDept(<TakePayment open bill={unpaidBill()} onClose={() => undefined} />)
+      fireEvent.change(await screen.findByLabelText(/^Amount given/), { target: { value: '2500' } })
+      await send('2000')
+      await screen.findByRole('button', { name: 'Done' })
+      return screen.getByRole('dialog').textContent!
+    }
+
+    it('is theirs when the receipt names the same person twice, whatever name they sign in with', async () => {
+      const bill = found('Uche Orderpharm')
+      const words = await find(bill, async () => ok(receiptOf(bill, 'Uche Orderpharm')))
+      expect(words).toContain('The payment was saved')
+      expect(words).toContain('Change to give: ₦500.00')
+      expect(words).not.toContain('Yours was not saved')
+    })
+
+    it('is a colleague’s when the names differ: cash for a bill now paid in full goes back, and is not taken again', async () => {
+      const bill = found('Sade Till', inFull)
+      const words = await find(bill, async () => ok(receiptOf(bill, 'Uche Orderpharm')))
+      expect(words).toContain('A payment of ₦2,000.00 was recorded by Sade Till')
+      expect(words).toContain('Yours was not saved. Give the cash back. Don’t take it again: nothing more is due.')
+      expect(words).not.toMatch(/then take it again|Change to give|The payment was saved/)
+    })
+
+    it.each([
+      ['the receipt can’t be read', 'Demo Scientist', async () => lost()],
+      ['the reader has no name', 'Demo Scientist', async () => ok(receiptOf(found('Demo Scientist', inFull), ''))],
+      ['nobody has a name in the register', 'Staff member', async () => ok(receiptOf(found('Staff member', inFull), 'Staff member'))],
+    ])('is not known when %s: says both, and never that it was theirs', async (_why, receivedBy, receipt) => {
+      const words = await find(found(receivedBy, inFull), receipt)
+      expect(words).toContain('If that is the payment you took, don’t take it again, and give ₦500.00 change. If it isn’t, yours was not saved. Give the cash back.')
+      expect(words).not.toMatch(/The payment was saved|Change to give/)
+    })
   })
 
   it('forgets one that can no longer land: the bill moved on without it, so a later equal payment is not taken for it', async () => {
@@ -459,6 +522,28 @@ describe('a payment whose answer was lost', () => {
   })
 })
 
+describe('the note that a payment was recorded', () => {
+  it('names its bill, and is not shown over the next customer once the drawer is closed', async () => {
+    const both = unpaidBill({ status: 'paid', dueKobo: 0, paidKobo: 650000, version: 6, payments: [transfer({ method: 'cash', reference: null, status: 'recorded' })] })
+    let come!: () => void
+    commerceApi.bill = async () => ok(unpaidBill())
+    commerceApi.recordPayment = async () => ok(both)
+    commerceApi.receipt = () => new Promise(resolve => { come = () => resolve(lostReceipt) })
+    const lostReceipt = refused('NETWORK_ERROR', 'Couldn’t reach Health ID.', 0)
+    renderDept(<ToastProvider><Reopening bill={unpaidBill()} /></ToastProvider>)
+    fireEvent.click(await screen.findByRole('button', { name: /^Take payment ₦6,500\.00/ }))
+    await waitFor(() => expect(come).toBeTruthy())
+    closeDrawer()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await act(async () => { come() })
+    expect(screen.queryByText('Payment recorded')).toBeNull()
+    openIt()
+    commerceApi.receipt = async () => lostReceipt
+    fireEvent.click(await screen.findByRole('button', { name: /^Take payment ₦6,500\.00/ }))
+    expect((await screen.findByText('Payment recorded')).closest('[role]')!.textContent).toContain('Bill B-000412')
+  })
+})
+
 describe('the box the server names', () => {
   it('is marked in the payment drawer', async () => {
     commerceApi.bill = async () => ok(unpaidBill())
@@ -473,28 +558,150 @@ describe('the box the server names', () => {
   })
 })
 
-describe('an item added to a bill, with the answer lost', () => {
-  it('goes again as the same request though the bill was read again meanwhile, so it is never added twice', async () => {
+describe('an action on a bill, with the answer lost', () => {
+  const GLOVES: CatalogueItem = { id: 'cat-gloves', kind: 'other', name: 'Gloves', prescriptionOnly: false, prices: { cashKobo: 5000, hmo: [] }, stockKept: false, active: true, version: 1 }
+  const glovesLine = (patch: Partial<Bill['lines'][number]> = {}) => ({ ...unpaidBill().lines[1]!, id: 'line-gloves', catalogueItemId: 'cat-gloves', name: 'Gloves', quantity: 1, unitKobo: 5000, totalKobo: 5000, ...patch })
+  const lost = async () => refused('NETWORK_ERROR', 'Couldn’t reach Health ID.', 0)
+  const paidCash = transfer({ id: 'pay-c', method: 'cash', reference: null, status: 'recorded' })
+  const paid = (patch: Partial<Bill> = {}) => unpaidBill({ status: 'paid', dueKobo: 0, paidKobo: 650000, payments: [paidCash], version: 5, ...patch })
+  const voided = (voidReason: string, voidedBy: string) => unpaidBill({ version: 6, payments: [{ ...paidCash, voided: true, voidReason, voidedBy }] })
+  /** The bill as the server has it, or null while it can't be read. */
+  let now: Bill | null
+  beforeEach(() => {
     as(OFFICER)
-    const gloves: CatalogueItem = { id: 'cat-gloves', kind: 'other', name: 'Gloves', prescriptionOnly: false, prices: { cashKobo: 5000, hmo: [] }, stockKept: false, active: true, version: 1 }
-    commerceApi.catalogueItems = async () => ok({ items: [gloves], nextPage: null })
-    const addLine = vi.fn().mockImplementationOnce(async () => refused('NETWORK_ERROR', 'Couldn’t reach Health ID.', 0)).mockImplementation(async () => ok(unpaidBill({ version: 6 })))
-    commerceApi.addLine = addLine
-    function Page() {
-      const [bill, setBill] = useState(unpaidBill({ version: 5 }))
-      return <BillActions bill={bill} onChanged={setBill} onPrint={() => undefined} onStale={() => setBill(unpaidBill({ version: 6 }))} />
-    }
-    renderDept(<Page />)
+    commerceApi.catalogueItems = async () => ok({ items: [GLOVES], nextPage: null })
+    commerceApi.bill = async () => now ? ok(now) : lost()
+  })
+  /** Payments with this one bill, opened. */
+  async function openBill(bill: Bill, tab?: RegExp) {
+    now = bill
+    commerceApi.bills = async () => ok({ items: [bill], nextPage: null })
+    renderDept(<Payments />)
+    if (tab) fireEvent.click(await screen.findByRole('button', { name: tab }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Open bill' }))
+  }
+  async function refund() {
+    fireEvent.click(await screen.findByRole('button', { name: /^Cancel or refund/ }))
+    const sheet = await screen.findByRole('dialog', { name: 'Cancel this payment?' })
+    fireEvent.change(within(sheet).getByLabelText('Why is it refunded?'), { target: { value: 'Fictional wrong item' } })
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel payment' }))
+  }
+  async function addGloves() {
     fireEvent.click(await screen.findByRole('button', { name: 'Add an item' }))
-    const sheet = await screen.findByRole('dialog')
+    const sheet = await screen.findByRole('dialog', { name: 'Add an item to this bill' })
     fireEvent.change(within(sheet).getByLabelText('Item'), { target: { value: 'glo' } })
     await within(sheet).findByRole('option', { name: /Gloves/ })
     fireEvent.change(within(sheet).getByLabelText('Choose the item'), { target: { value: 'cat-gloves' } })
-    const press = () => fireEvent.click(within(sheet).getAllByRole('button').at(-1)!)
-    press()
-    await within(sheet).findByText('Not saved')
-    press()
-    await waitFor(() => expect(addLine).toHaveBeenCalledTimes(2))
-    expect(addLine.mock.calls[1]).toEqual(addLine.mock.calls[0])
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Add to bill' }))
+  }
+
+  it('a refund that is on the bill read again: the sheet closes and says it was saved', async () => {
+    commerceApi.voidPayment = async () => { now = voided('Refund: Fictional wrong item', 'Demo Scientist'); return lost() }
+    await openBill(paid(), /^Paid/)
+    await refund()
+    expect(await screen.findByText(/it was saved. Don’t give the money back twice/)).toBeTruthy()
+    expect(screen.queryByRole('dialog', { name: 'Cancel this payment?' })).toBeNull()
+    expect(screen.queryByText('Not saved')).toBeNull()
+  })
+
+  it('one a colleague cancelled first: names them, before any money is given back', async () => {
+    commerceApi.voidPayment = async () => { now = voided('Recorded by mistake', 'Ola Officer'); return lost() }
+    await openBill(paid(), /^Paid/)
+    await refund()
+    expect(await screen.findByText('Ola Officer has cancelled or refunded it. Ask them before you give any money back.')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/Not saved|it was saved/)
+  })
+
+  it('while the bill can’t be read: it isn’t known, and the same press again is the same request', async () => {
+    const add = vi.fn(async (..._args: unknown[]) => { now = null; return lost() })
+    commerceApi.addLine = add
+    await openBill(unpaidBill())
+    await addGloves()
+    expect(await screen.findByText('We don’t know yet if this was saved')).toBeTruthy()
+    expect(document.body.textContent).toContain('Press Add to bill again: it won’t be done twice.')
+    expect(screen.queryByText('Not saved')).toBeNull()
+    // Saved after all: the second press looks again.
+    add.mockImplementation(async () => { now = unpaidBill({ version: 6, lines: [...unpaidBill().lines, glovesLine()] }); return lost() })
+    fireEvent.click(screen.getByRole('button', { name: 'Add to bill' }))
+    expect(await screen.findByText(/1 × Gloves is on the bill. Don’t add it again/)).toBeTruthy()
+    expect(screen.queryByRole('dialog', { name: 'Add an item to this bill' })).toBeNull()
+    expect(add.mock.calls[1]).toEqual(add.mock.calls[0])
+  })
+
+  it('goes again as the same request though the bill was read again meanwhile, so it is never added twice', async () => {
+    const add = vi.fn().mockImplementationOnce(async () => { now = unpaidBill({ version: 6 }); return lost() }).mockImplementation(async () => ok(unpaidBill({ version: 7 })))
+    commerceApi.addLine = add
+    await openBill(unpaidBill())
+    await addGloves()
+    expect(await screen.findByText('Not on the bill yet')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Add to bill' }))
+    await waitFor(() => expect(add).toHaveBeenCalledTimes(2))
+    expect(add.mock.calls[1]).toEqual(add.mock.calls[0])
+  })
+
+  const tooMany = async () => refused('RATE_LIMITED', 'Too many tries. Wait a minute, then try again.', 429)
+  it.each([['can’t be read', null], ['was read again, changed by someone else', () => unpaidBill({ version: 6 })]] as const)(
+    'is still not known when the second press is refused before the server looked at it, and the bill %s', async (_what, later) => {
+      const add = vi.fn().mockImplementationOnce(async () => { now = later?.() ?? null; return lost() }).mockImplementationOnce(tooMany).mockImplementation(async () => ok(unpaidBill({ version: 7 })))
+      commerceApi.addLine = add
+      await openBill(unpaidBill())
+      await addGloves()
+      const words = later ? 'Not on the bill yet' : 'We don’t know yet if this was saved'
+      await screen.findByText(words)
+      fireEvent.click(screen.getByRole('button', { name: 'Add to bill' }))
+      const said = (await screen.findByText(/Too many tries/)).closest('[data-intent]')!
+      expect(said.textContent).toContain(words)
+      expect(said.textContent).toContain('Press Add to bill again: it won’t be done twice.')
+      expect(screen.queryByText('Not saved')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Add to bill' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add an item to this bill' })).toBeNull())
+      expect(add.mock.calls[1]).toEqual(add.mock.calls[0])
+      expect(add.mock.calls[2]).toEqual(add.mock.calls[0])
+    })
+
+  it('is found on the bill when only the second press is refused', async () => {
+    commerceApi.addLine = vi.fn().mockImplementationOnce(async () => { now = null; return lost() })
+      .mockImplementation(async () => { now = unpaidBill({ version: 6, lines: [...unpaidBill().lines, glovesLine()] }); return tooMany() })
+    await openBill(unpaidBill())
+    await addGloves()
+    await screen.findByText('We don’t know yet if this was saved')
+    fireEvent.click(screen.getByRole('button', { name: 'Add to bill' }))
+    expect(await screen.findByText(/1 × Gloves is on the bill. Don’t add it again/)).toBeTruthy()
+  })
+
+  it('is not saved once the server refuses that request itself', async () => {
+    commerceApi.addLine = vi.fn().mockImplementationOnce(async () => { now = null; return lost() }).mockImplementation(async () => refused('BILL_VOID', 'This bill was cancelled.', 409))
+    await openBill(unpaidBill())
+    await addGloves()
+    await screen.findByText('We don’t know yet if this was saved')
+    fireEvent.click(screen.getByRole('button', { name: 'Add to bill' }))
+    expect(await screen.findByText('Not saved')).toBeTruthy()
+  })
+
+  it('a refusal still says that it was not saved', async () => {
+    commerceApi.addLine = async () => refused('BILL_VOID', 'This bill was cancelled.', 409)
+    await openBill(unpaidBill())
+    await addGloves()
+    expect(await screen.findByText('Not saved')).toBeTruthy()
+  })
+
+  it.each([
+    ['confirm', (bill: Bill) => ({ ...bill, payments: [transfer({ status: 'confirmed' })] }), 'Confirm transfer', 'Money arrived', 'confirmPayment', 'Transfer confirmed'],
+    ['defer', (bill: Bill) => ({ ...bill, deferred: { reason: 'emergency' as const, by: 'staff' as const, at: '2026-11-26T09:10:00Z' } }), 'Emergency: bill follows', 'Bill follows', 'deferBill', 'Bill follows'],
+    ['cancel-line', (bill: Bill) => ({ ...bill, lines: bill.lines.map((line, index) => index ? line : { ...line, cancelled: true }) }), /^Cancel line: Consultation/, 'Cancel line', 'cancelLine', 'Line cancelled'],
+  ] as const)('%s: is looked for on the bill too', async (_kind, change, button, confirm, call, done) => {
+    as([...OFFICER, 'billing.bill.defer'])
+    const bill = unpaidBill({ payments: [transfer({ amountKobo: 100000 })], pendingCheckKobo: 100000, dueKobo: 550000 })
+    commerceApi[call] = async () => { now = { ...change(bill), version: 6 }; return lost() }
+    let known = bill
+    renderDept(<BillActions bill={bill} onChanged={next => { known = next }} onStale={async () => { known = now!; return known }} />)
+    fireEvent.click(screen.getByRole('button', { name: button }))
+    const sheet = await screen.findByRole('dialog')
+    const why = within(sheet).queryByLabelText('Why?')
+    if (why) fireEvent.change(why, { target: { value: 'Fictional mistake' } })
+    fireEvent.click(within(sheet).getByRole('button', { name: confirm }))
+    const note = await screen.findByText(/it was saved. Don’t do it again/)
+    expect(note.closest('[data-intent]')!.textContent).toContain(done)
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

@@ -12,7 +12,9 @@ import {
   commerce, type BillPatient, type CatalogueItem, type LabWalkInPatient, type ListPage, type OutsideOrder, type WalkInAnswer, type WalkInLabRequest, type WorkItemBill,
 } from '../commerce/api'
 import { naira } from '../commerce/money'
+import { NotSaved } from '../commerce/NotSaved'
 import { NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
+import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useOrderPhotoUpload, type UploadedPhoto } from '../commerce/orderPhoto'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
@@ -109,6 +111,7 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
   const photoUpload = useOrderPhotoUpload(facilityId)
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
+  const [lost, setLost] = useState(false)
   const [off, setOff] = useState(false)
   const [created, setCreated] = useState<WalkInAnswer | null>(null)
   const [cleared, setCleared] = useState<NonNullable<WorkItemBill> | null>(null)
@@ -116,6 +119,7 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
   const [collected, setCollected] = useState<readonly LabAccession[] | null>(null)
   const [collectLater, setCollectLater] = useState(false)
   const keyFor = useAttemptKey()
+  const stillUnsure = useStillUnsure()
   const total = tests.reduce((sum, test) => sum + test.prices.cashKobo, 0)
 
   function go(next: StepNo) {
@@ -156,15 +160,18 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
   }
   async function send() {
     if (sending || created) return
-    setSending(true); setSendError('')
-    const result = await commerce.labWalkIn(facilityId, request, keyFor(JSON.stringify([facilityId, request])))
+    setSending(true); setSendError(''); setLost(false)
+    const key = keyFor(JSON.stringify([facilityId, request]))
+    const result = await commerce.labWalkIn(facilityId, request, key)
     setSending(false)
+    const unsure = stillUnsure(key, result)
     if (result.ok) {
       setCreated(result.data)
       if (!billHoldsWork(summaryOf(result.data.bill))) setCleared(summaryOf(result.data.bill))
       focus(['lab-new-pay', 'lab-new-collect-title'])
       return
     }
+    if (unsure) { setSendError(reasonOf(result)); setLost(true); return }
     if (result.notAvailable) { setOff(true); focus('lab-new-off'); return }
     setSendError(result.error)
   }
@@ -253,7 +260,7 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
         <span className="text-[28px] font-semibold text-ink tabular">{naira(total)}</span>
       </div>
       {off ? <div id="lab-new-off" tabIndex={-1} className="outline-none"><NotSwitchedOn message={NOT_SET_UP_UNSAVED} /></div> : null}
-      {sendError ? <Alert intent="error" title="The request wasn’t made">{sendError} Check it and try again: the same request won’t be made twice.</Alert> : null}
+      {sendError ? <NotSaved lost={lost} title="The request wasn’t made" unknown="We don’t know yet if the request was made">{sendError} Check it and try again: the same request won’t be made twice.</NotSaved> : null}
       {!off ? <FormActions sticky={false}>
         <Button onClick={() => go(3)}>Back</Button>
         <Button variant="primary" size="lg" loading={sending} onClick={() => void send()}>

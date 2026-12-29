@@ -775,9 +775,11 @@
 }
 
 /* The patient's allergies in a line or two (patients/AllergiesCard.tsx AllergyLines): the patient's own words can be one
-   long run with no space, so they wrap at phone width; the second line sits just under the first. */
+   long run with no space, so they wrap at phone width, and they keep the lines they were written in; the second line
+   sits just under the first. */
 .hid-ehr .hid-ehr-clinical-allergy-line {
   overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 .hid-ehr .hid-ehr-clinical-allergy-line + .hid-ehr-clinical-allergy-line {

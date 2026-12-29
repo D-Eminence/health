@@ -412,14 +412,15 @@ describe('allergies under emergency access', () => {
     expectNoDirectCareRead()
   })
 
-  it('with no words from the patient, says they entered none; with nothing from anyone, asks about allergies too', async () => {
+  it('with no words from the patient, says they entered none, and to ask about allergies, whether or not a clinician recorded one', async () => {
     // A profile row with its Allergies field empty still has a date: no date or "not checked" line is said for nothing.
     api.emergencyRecords.mockResolvedValue(summary({ allergies: allergies([PENICILLIN], null) }))
     await renderSummary()
     expect(within(reportedPart()).getByText(NOTHING_ENTERED)).toBeTruthy()
     expect(within(reportedPart()).queryByText(new RegExp(PATIENT_SOURCE))).toBeNull()
     expect(within(recordedList()).getByText('Penicillin')).toBeTruthy()
-    expect(screen.queryByText(ASK)).toBeNull()
+    // The clinician is asked to ask, also beside a recorded allergy: "none entered" is never the whole answer.
+    expect(within(section('Allergies')).getByText(ASK)).toBeTruthy()
 
     api.emergencyRecords.mockResolvedValue(summary({ allergies: allergies([], '  ', null) }))
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })) })
@@ -428,6 +429,20 @@ describe('allergies under emergency access', () => {
     expect(within(reportedPart()).getByText(NOTHING_ENTERED)).toBeTruthy()
     expect(within(section('Allergies')).getByText(ASK)).toBeTruthy()
     expect(screen.queryByText(NOT_SHOWN)).toBeNull()
+    expectNoDirectCareRead()
+  })
+
+  it('says that words their old Health ID kept are from there, whole and with that record’s date, never entered or reported by the patient', async () => {
+    const text = `${'Rash after a meal, cause not known. '.repeat(60)}PENICILLIN: throat swelling`
+    const answer = allergies([], text, '2024-03-02T09:00:00.000Z')
+    api.emergencyRecords.mockResolvedValue(summary({ allergies: { ...answer, patientReported: { ...answer.patientReported, fromOldHealthId: true } } }))
+    await renderSummary()
+    const card = section('Allergies')
+    const part = within(card).getByRole('heading', { level: 3, name: 'From the patient’s old Health ID' }).closest('section')!
+    expect(within(part).getByText('Old Health ID')).toBeTruthy()
+    expect(within(part).getByText(`Kept from the old Health ID, not checked by a clinician. Old record last updated ${formatWhen('2024-03-02T09:00:00.000Z')}.`)).toBeTruthy()
+    expect(within(part).getByText(text)).toBeTruthy()
+    expect(card.textContent).not.toMatch(/reported by the patient|patient-reported|entered by the patient/i)
     expectNoDirectCareRead()
   })
 

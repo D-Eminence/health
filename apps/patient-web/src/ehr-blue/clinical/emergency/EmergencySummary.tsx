@@ -10,7 +10,9 @@ import { staffApi, type EmergencyRecords, type EmergencySection } from '../../..
 import { refusalText } from '../../../staff/fieldProblem'
 import { priorityLabel } from '../../../staff/orderRoutes'
 import { selfServiceReview } from '../../../staff/staffAccess'
-import { NOTHING_REPORTED, RecordedAllergyFacts, RecordedHeading, ReportedHeading, profileUpdated } from '../patients/AllergiesCard'
+import {
+  NOTHING_REPORTED, OLD_HEALTH_ID_SOURCE, RecordedAllergyFacts, RecordedHeading, ReportedHeading, oldRecordUpdated, profileUpdated,
+} from '../patients/AllergiesCard'
 import { oldVitalsLine } from '../nursing/observations'
 import { ChartGate, EMERGENCY_REDIRECTED, isEmergencyRedirect, readEndsAccess, type Chart } from '../parts/chart'
 import { formatWhen } from '../parts/format'
@@ -26,7 +28,7 @@ import { plainErrorText } from '@hid/http'
 export const SUMMARY_EYEBROW = 'Emergency summary'
 export const SUMMARY_LEDE = 'View only. This facility’s finished visits, signed notes, diagnoses, prescriptions, lab tests and documents that your role may see. Every opening is recorded.'
 export const VITALS_NOTICE = 'Vital signs aren’t shown here: a recorded value may have been corrected since.'
-/** Before any medicine, wherever the allergies can't be shown or none are listed (Ola, W5). */
+/** Before any medicine, wherever the allergies can't be shown or the patient's own list is empty (Ola, W5). */
 export const ASK_ABOUT_ALLERGIES = 'Ask the patient, or the person with them, about allergies before giving any medicine.'
 /**
  * The emergency read carries no allergies (an EHR before hid-system#218 at 7fbb04aa), or carries some that can't be
@@ -169,7 +171,8 @@ function Text({ children }: { children: ReactNode }) {
  * The patient's allergies under emergency access (Ola, W5; hid-system#218 at 7fbb04aa), first: those clinicians recorded,
  * at this facility or another, in the EHR's order (most serious first, never sorted again here), then the patient's own
  * words, each labelled by its source with the chart card's headings and badges (RecordedHeading, ReportedHeading). The
- * date beside the patient's words is their health profile's (profileUpdated). Reading only: nothing here adds, marks or
+ * date beside the patient's words is their health profile's (profileUpdated); words their old Health ID kept are labelled
+ * as that, with the old record's date. Reading only: nothing here adds, marks or
  * reads anything; the allergy routes are direct care only. `allergies` null: the answer has none that can be shown, said
  * plainly, never as "none".
  */
@@ -199,13 +202,14 @@ function AllergiesSection({ allergies }: { allergies: EmergencyAllergies | null 
               </ul>}
         </section>
         <section aria-labelledby={reportedId}>
-          <ReportedHeading id={reportedId} />
+          <ReportedHeading id={reportedId} fromOldHealthId={patientReported.fromOldHealthId} />
           {patientReported.allergies ? <>
-            <p className="m-0 mt-1 text-[12px] text-ink-3">{PATIENT_REPORTED_SOURCE}{profileUpdated(patientReported.updatedAt)}</p>
-            <p className="m-0 mt-1 text-sm break-words whitespace-pre-line text-ink">{patientReported.allergies}</p>
+            <p className="m-0 mt-1 text-[12px] text-ink-3">{patientReported.fromOldHealthId
+              ? `${OLD_HEALTH_ID_SOURCE}${oldRecordUpdated(patientReported.updatedAt)}` : `${PATIENT_REPORTED_SOURCE}${profileUpdated(patientReported.updatedAt)}`}</p>
+            <p className="m-0 mt-1 text-sm whitespace-pre-line text-ink [overflow-wrap:anywhere]">{patientReported.allergies}</p>
           </> : <p className="m-0 mt-1 text-sm text-ink-3">{NOTHING_REPORTED}</p>}
         </section>
-        {recorded.length === 0 && !patientReported.allergies ? <p className="m-0 text-sm text-ink">{ASK_ABOUT_ALLERGIES}</p> : null}
+        {!patientReported.allergies ? <p className="m-0 text-sm text-ink">{ASK_ABOUT_ALLERGIES}</p> : null}
       </div>
     </Card>
   )

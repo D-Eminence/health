@@ -11,7 +11,9 @@ import { FormActions, FormPage, LoadingRows, Step } from '../../../kasuwa/parts'
 import { useToast } from '../../../kasuwa/toast'
 import { useDeptAccess } from '../parts/access'
 import { commerce, METHOD_LABEL, PAYMENT_METHODS, type CatalogueItem, type DayCloseBy, type ListPage, type PaymentMethod, type PaymentSettings } from './api'
+import { NotSaved } from './NotSaved'
 import { BILLING_OFF, NOT_SWITCHED_ON, NotSwitchedOn } from './NotSwitchedOn'
+import { reasonOf, useStillUnsure } from './stillUnsure'
 
 const WHERE: readonly { value: PaymentSettings['wherePaid']; title: string; hint: string }[] = [
   { value: 'cashier', title: 'At the cashier', hint: 'Patients pay at one desk, then bring the receipt to the pharmacy or lab.' },
@@ -106,7 +108,9 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  const [lost, setLost] = useState(false)
   const keyFor = useAttemptKey()
+  const stillUnsure = useStillUnsure()
   /** The request field the server refused, whose boxes are marked until something is changed. */
   const [refused, setRefused] = useState<string | null>(null)
 
@@ -156,7 +160,7 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
   async function save() {
     setTried(true)
     if (!facilityId || blocked) return
-    setBusy(true); setProblem(null); setRefused(null)
+    setBusy(true); setProblem(null); setRefused(null); setLost(false)
     // An HMO or till is never deleted: one taken off is sent as not active, and keeps its history (BILL-1 §1).
     const entry = ({ id, name, active }: Entry) => ({ ...(id ? { id } : {}), name, active })
     const next = {
@@ -167,9 +171,12 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
       hmos: hmos.map(entry), receiptFooter: footer.trim() || null, dayCloseBy: closeBy, tills: tills.map(entry),
       checkInChargeItemId: checkInItem || null, expectedVersion: initial.version,
     }
-    const result = await commerce.savePaymentSettings(facilityId, next, keyFor(JSON.stringify(next)))
+    const key = keyFor(JSON.stringify(next))
+    const result = await commerce.savePaymentSettings(facilityId, next, key)
     setBusy(false)
+    const unsure = stillUnsure(key, result)
     if (result.ok) { toast.success({ title: 'Payment setup saved' }); onSaved(result.data); return }
+    if (unsure) { setProblem(reasonOf(result)); setLost(true); return }
     if (result.notAvailable) { setProblem(NOT_SWITCHED_ON); return }
     if (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED') {
       // Nothing was saved: read again, and the next press is a new request with the version read.
@@ -307,7 +314,7 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
         </Step>
 
         {tried && blocked ? <Alert intent="error" title="Not saved yet">Check the steps marked above.</Alert> : null}
-        {problem ? <Alert intent="error" title="Not saved">{refused && marked ? 'Check the steps marked above, then save again.' : problem}</Alert>
+        {problem ? <NotSaved lost={lost} again="Press Save setup again: it won’t be done twice.">{refused && marked ? 'Check the steps marked above, then save again.' : problem}</NotSaved>
           : changedMeanwhile ? <Alert intent="warning" title="Not saved">{SETUP_CHANGED}</Alert> : null}
         <FormActions><Button type="submit" variant="primary" loading={busy}>Save setup</Button></FormActions>
       </form>
