@@ -197,7 +197,11 @@ export function ownProgressWords(kind: OrderKind, record: { readonly status?: un
   const progress = record.ownProgress
   if (progress === undefined || progress === null) return null
   if (typeof progress !== 'object' || Array.isArray(progress)) return PROGRESS_UNAVAILABLE
-  if (kind === 'laboratory' && labIsCorrecting(record)) return LAB_CORRECTING[0]
+  // In place of "Sample taken", but beside results that are ready: the request's other results can still be read.
+  if (kind === 'laboratory' && labIsCorrecting(record)) {
+    const ready = readyWords(progress as Record<string, unknown>, now)
+    return ready ? `${ready}. ${LAB_CORRECTING[0]}` : LAB_CORRECTING[0]
+  }
   const value = progress as Record<string, unknown>
   const status = typeof value.status === 'string' ? value.status : ''
   if (!(kind === 'pharmacy' ? PHARMACY_STATUSES : LAB_STATUSES).has(status)) return PROGRESS_UNAVAILABLE
@@ -223,11 +227,12 @@ export function ownProgressWords(kind: OrderKind, record: { readonly status?: un
       }
     }
   }
-  switch (status) {
-    case 'sample_collected': return at('Sample taken', value.collectedAt, now)
-    case 'some_results_ready': return at('Some results ready', value.lastResultAt, now)
-    default: return at('Results ready', value.lastResultAt, now)
-  }
+  return readyWords(value, now) ?? at('Sample taken', value.collectedAt, now)
+}
+
+/** What a lab request's progress says of results that are ready, or null where none are. */
+function readyWords({ status, lastResultAt }: Record<string, unknown>, now: Date): string | null {
+  return status === 'results_ready' ? at('Results ready', lastResultAt, now) : status === 'some_results_ready' ? at('Some results ready', lastResultAt, now) : null
 }
 
 /**

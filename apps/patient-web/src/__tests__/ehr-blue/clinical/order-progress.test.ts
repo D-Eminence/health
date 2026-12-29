@@ -25,8 +25,14 @@ const pharmacy = (status: string, times: Record<string, unknown> = {}) => ({ sta
 const laboratory = (status: string, times: Record<string, unknown> = {}) => ({ status, receivedAt: null, collectedAt: null, lastResultAt: null, ...times })
 
 describe('a result of a lab request being corrected', () => {
-  it.each(['sample_collected', 'results_ready'])('is said in place of %s', status => {
-    expect(lab({ ...laboratory(status, { collectedAt: AT_0930, lastResultAt: AT_1105 }), correctionPending: true })).toBe('The lab is correcting this result.')
+  it.each([
+    ['sample_collected', 'The lab is correcting this result.'],
+    ['received', 'The lab is correcting this result.'],
+    ['unknown', 'The lab is correcting this result.'],
+    ['some_results_ready', 'Some results ready 11:05. The lab is correcting this result.'],
+    ['results_ready', 'Results ready 11:05. The lab is correcting this result.'],
+  ])('is said in place of "Sample taken", and beside results that are ready: %s', (status, words) => {
+    expect(lab({ ...laboratory(status, { collectedAt: AT_0930, lastResultAt: AT_1105 }), correctionPending: true })).toBe(words)
   })
 
   it.each([false, undefined, 'true'])('is not said for %s, nor on a prescription', correctionPending => {

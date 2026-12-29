@@ -3609,8 +3609,18 @@ Branch `feature/chart-summary-allowed` (health#458). No backend change. Nothing 
 
 ## 2026-12-29: the website's part of the patient page's chart summary (still off)
 
-Branch `feature/chart-summary-card`. No backend change. Nothing changes on screen: `ehr.chartSummary` is still not among the staff site's calls
+Branch `feature/chart-summary-card`. No backend change. The card stays off: `ehr.chartSummary` is still not among the staff site's calls
 and still in `HELD_BACK`, and while it is, the page shows no summary card and asks for nothing.
+
+**These pages, which are on today, do change:**
+- **"Possibly critical" with the red mark**, for a value the laboratory flagged so: in the released results of an order (Consultation and the classic
+  page) and of the emergency summary, on the laboratory's results page and steps, and on the classic laboratory page. Where several released results
+  are listed, those come first. In the emergency summary and the laboratory's pages a flag also stays where no value is recorded.
+- **"Visits here"** calls the visit that holds notes made from paper "Imported paper records", without a day.
+- **A lab request whose result is being corrected** says so in Orders, in the history of a visit and of triage, and in Ordered by me, once the EHR
+  sends `correctionPending` there.
+
+The rest is about the card.
 
 - **The visits have their own card and read**, first under Next steps. A slow or failed summary never takes them away, and it no longer repeats them.
 - **The summary is asked for once, for 15 seconds at most.** Then the card says that it could not be loaded, with Try again. Not less, as the EHR
@@ -3621,8 +3631,11 @@ and still in `HELD_BACK`, and while it is, the page shows no summary card and as
 - **The words and fields are Lane D's** of 29 Dec (hid-system#258: 8179158655, 8179209732, 8179943389). The EHR doesn't send the new fields yet. **A
   missing one means "not known", never "none"**, so each is optional in the parser (listed at the top of `patients/chartSummary.ts`), and the numbers
   said with a list are the answer's own.
+- **A part inside a section is read on its own.** Where the results being corrected, the finished tests or the notes from paper can't be read, the card
+  says so and shows none of them. The released results, the waiting requests and the count of old records stay.
 - **A result being corrected** stands apart from the others, without its value, and its request says "The lab is correcting this result." in place of
-  "Sample taken" (also in Orders and Ordered by me). "No results released" is said only where the answer shows that none is being corrected.
+  "Sample taken". Where some or all of its results are ready it says both. "No results released" is said only where the answer shows that all were read
+  and none is being corrected.
 - **A result** shows its value, unit, reference range, the laboratory's own flag and why it was corrected. A long text is cut at a word and says so.
   It opens its request only where the answer names both the request and its visit.
 - **"Possibly critical", never "Critical", for the laboratory's `critical_candidate`**, with the red mark and first in its list: here, in the released
@@ -3640,7 +3653,12 @@ and still in `HELD_BACK`, and while it is, the page shows no summary card and as
   a flag this page doesn't know; a medicine that a pharmacy took back, couldn't give or gave to someone else; and an order with a warning.
 - **What the role can't see** is said once, in one line. Results that the laboratory refused to a role that may see them could not be loaded.
 - **Names assumed until the EHR sends them:** `limits.labRequestsRead` (without it "Only the newest requests were checked", with no number) and
-  `importedRecords.paperVisits[]` as `{ signedNotes, unsignedNotes }`. Another shape there says that the part could not be loaded.
+  `importedRecords.paperVisits[]` as `{ signedNotes, unsignedNotes }`, and `title` on a result being corrected. Another shape says that these could not
+  be loaded, or that a result being corrected may be missing.
+- **Still open, for Lane D:** a medicine whose length or end date is over, but for which the EHR answers `prescribedTimePassed: null` (refills, on
+  hold, or sent and not dispensed), stands under "Current medicines" without a caution. It needs words of its own.
+- **Still to do:** a result sent back by another facility's laboratory says "flagged possibly critical" as plain text, without the red mark
+  (`orders/routeLines.ts` and the classic `OrderRoutes.tsx`). Draw the mark when those pages are next changed.
 - **To turn it on,** wait until the EHR answers these fields, `recentResults.beingCorrected` above all: today a result being corrected drops out of the
   answer, and the card can only say that one may be missing.
 - **Tests:** `chart-summary.test.tsx`, each also with today's answer, and `chart-summary-wire.test.ts` through the real client and boundary.

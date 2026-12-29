@@ -825,6 +825,12 @@ describe('The chart summary on the patient page', () => {
       expect((await shown({ numericValue: null, textValue: 'Not seen', unit: null })).textContent).toMatch(/^Full blood countNot seenReference range/)
     })
 
+    it('keeps its red mark without a value', async () => {
+      const row = await shown({ numericValue: null, textValue: null, recordedFlag: 'critical_candidate' })
+      expect(row.textContent).toMatch(/^Full blood countNot recordedPossibly criticalReference range/)
+      expect(within(row).getByText('Possibly critical').className).toContain('text-danger-ink')
+    })
+
     it('says that it was corrected, and why', async () => {
       const row = await shown({ revisionKind: 'correction', correctionReason: 'Sample was mislabelled' })
       expect(row.textContent).toContain('Corrected: Sample was mislabelled')
@@ -908,8 +914,25 @@ describe('The chart summary on the patient page', () => {
       expect((await shown({})).textContent).toContain('A result that the lab is correcting may be missing here.')
     })
 
-    it('shows no part of a list it can’t read', async () => {
-      expect((await shown({ beingCorrected: { items: [{ id: 'c1' }], more: false } })).textContent).toBe(`Recent lab results${LEFT_OUT_UNAVAILABLE}`)
+    it('is never shown in part where its list can’t be read, and never takes a released result with it', async () => {
+      const [first] = fullAnswer().sections.recentResults.items
+      const critical = { ...first!, title: 'Sodium', fields: { ...first!.fields, numericValue: '7.9', recordedFlag: 'critical_candidate' } }
+      const unread = { beingCorrected: { items: [CORRECTING, { id: 'c2', test: 'Calcium' }], more: false } }
+      const results = await shown({ items: [critical], ...unread })
+      expect(results.textContent).toMatch(/Sodium7\.9g\/dLPossibly critical/)
+      expect(results.textContent).toContain('A result that the lab is correcting may be missing here. Check the lab request.')
+      expect(results.textContent).not.toMatch(/Potassium|Calcium/)
+      expect(results.textContent).not.toContain(LEFT_OUT_UNAVAILABLE)
+      cleanup()
+      expect((await shown({ items: [], ...unread })).textContent).toMatch(/No result is listed here\. A result that the lab is correcting may be missing here\.(?!.*No results released)/)
+    })
+
+    it('says that no results were released only where the answer says that all were read', async () => {
+      expect((await shown({ items: [], ...CORRECTING_NONE, complete: true })).textContent).toContain('No results released')
+      cleanup()
+      const results = await shown({ items: [], ...CORRECTING_NONE, complete: undefined })
+      expect(results.textContent).toContain('No result is listed here.')
+      expect(results.textContent).not.toMatch(/No results released|more lab results than/)
     })
 
     it('is said on its open request in place of Sample taken, which is never folded away', async () => {
@@ -1061,6 +1084,21 @@ describe('The chart summary on the patient page', () => {
       expect(labs.textContent).toMatch(/No open lab requests from this facility\.Results are back for 2 tests\./)
     })
 
+    it.each([
+      ['without a count', { items: [], count: null, more: false }, false],
+      ['with a row that can’t be read', { ...finished(2), items: [...finished(2).items, { id: 'done-9' }] }, true],
+    ])('keep the ones waiting where the finished tests come %s', async (_case, unread, finishedKnown) => {
+      const labs = await shown({ ...ALL_CHECKED, finished: unread, finishedKnown })
+      expect(labs.textContent).toContain('Malaria parasite smear')
+      expect(labs.textContent).toContain('Tests with results back could not be loaded just now.')
+      expect(labs.textContent).not.toMatch(/Finished 1|Results are back for/)
+      expect(labs.textContent?.includes('We couldn’t check every test with the laboratory')).toBe(!finishedKnown)
+      cleanup()
+      const none = await shown({ items: [], ...ALL_CHECKED, finished: unread, finishedKnown })
+      expect(none.textContent).toContain('No open lab request is listed here, but there may be others.')
+      expect(none.textContent).not.toContain('No open lab requests')
+    })
+
     it('say what could not be checked, with the number the answer gives', async () => {
       const change = { ...ALL_CHECKED, finishedKnown: false, allRead: false }
       const labs = await shown(change, { labRequestsRead: 200 })
@@ -1103,6 +1141,12 @@ describe('The chart summary on the patient page', () => {
     ])('are said as they are: %o', async (importedRecords, words) => {
       expect((await shown(importedRecords))!.textContent).toBe(`Older records${words}`)
     })
+
+    it.each([[[{ signed: 2, unsigned: 1 }]], [[{ signedNotes: 2, unsignedNotes: 0 }, { signedNotes: 1 }]], [{ signedNotes: 2 }]])(
+      'keep their count where the notes from paper can’t be read: %o', async paperVisits => {
+        expect((await shown({ ...IMPORTED, paperVisits }))!.textContent).toBe('Older records3 records from the old Health ID system, newest 12 Sep 2025.'
+          + 'Notes from paper records could not be loaded just now.')
+      })
 
     it.each([['a count of 0', { count: 0, more: false, newestAt: null, paperVisits: [] }], ['today’s backend', null]])('are not spoken of for %s', async (_case, importedRecords) => {
       expect(await shown(importedRecords)).toBeNull()

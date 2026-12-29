@@ -10,7 +10,9 @@ import { lagosDay } from '@hid/ui/display'
  * The parser keeps what the patient page shows and nothing else (no code, no id is ever shown). An answer that is not a
  * chart summary for this patient throws, and the card then says that it could not be loaded. A section whose items can't
  * all be read is not shown in part (a dropped line could be the one that matters): it is said as could not be loaded, in
- * the contract's words. The visits it carries are not read: the page reads them on their own ("Visits here").
+ * the contract's words. A list inside a section that stands apart from its rows (`beingCorrected`, `finished`, `paperVisits`)
+ * is read on its own: one that can't be read is said to be missing, and the rest of the section stays. The visits it carries
+ * are not read: the page reads them on their own ("Visits here").
  *
  * Lane D's fields of 29 Dec 2026 (hid-system#258, 8179158655, 8179209732 and 8179943389) are not in the EHR's answer yet, so
  * each may be missing, which means "not known" and never "none": `recentResults.beingCorrected`, a result's `labRequestId`
@@ -177,16 +179,16 @@ export interface ChartList<Item> {
 }
 
 export interface RecentResults extends ChartList<ReleasedResult> {
-  /** False: Lab had more released results than the summary reads, so the newest may not be among these. */
-  readonly complete: boolean
-  /** Null: not known, so one may be missing from `items`. */
+  /** False: Lab had more released results than the summary reads, so the newest may not be among these; null: not known. */
+  readonly complete: boolean | null
+  /** Null: not known, or it could not be read, so one may be missing from `items`. */
   readonly beingCorrected: ChartList<ResultBeingCorrected> | null
 }
 
 export interface OpenLabRequests extends ChartList<LabRequest> {
-  /** Those whose results are all back, the newest listed; null: not known. */
-  readonly finished: (ChartList<LabRequest> & { readonly count: number }) | null
-  /** Whether the laboratory could be asked about every request; null: not known. */
+  /** Those whose results are all back, the newest listed; null: not known; 'unread': the answer's could not be read. */
+  readonly finished: (ChartList<LabRequest> & { readonly count: number }) | 'unread' | null
+  /** Whether the laboratory could be asked about every request; null: not known, as also where `finished` could not be read. */
   readonly finishedKnown: boolean | null
   /** Whether every request of the patient was read; null: not known. */
   readonly allRead: boolean | null
@@ -198,7 +200,8 @@ export interface ImportedRecords {
   /** There are more than `count`. */
   readonly more: boolean
   readonly newestAt: string | null
-  readonly paperNotes: { readonly signed: number; readonly unsigned: number }
+  /** Null: they could not be read. */
+  readonly paperNotes: { readonly signed: number; readonly unsigned: number } | null
 }
 
 /** A section as the page shows it: its content, or the sentence to show where it would be. */
@@ -236,6 +239,14 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 /** Unreadable: the section is said as could not be loaded. */
 class Unreadable extends Error {}
 const unreadable = (): never => { throw new Unreadable('This part of the chart could not be read.') }
+
+/** What `read` gives, or null where it can't be read. */
+function readable<Value>(read: () => Value): Value | null {
+  try { return read() } catch (caught) {
+    if (!(caught instanceof Unreadable)) throw caught
+    return null
+  }
+}
 
 function list<Item>(value: unknown, item: (row: unknown) => Item): ChartList<Item> {
   if (!record(value) || !Array.isArray(value.items) || typeof value.more !== 'boolean') unreadable()
@@ -381,22 +392,24 @@ function allergies(value: unknown): true {
 function recentResults(value: unknown): RecentResults {
   const page = list(value, result)
   const { complete, beingCorrected: correcting } = value as Record<string, unknown>
-  return { ...page, complete: complete !== false, beingCorrected: correcting === undefined || correcting === null ? null : list(correcting, beingCorrected) }
+  return { ...page, complete: known(complete), beingCorrected: readable(() => list(correcting, beingCorrected)) }
 }
 
 function openLabRequests(value: unknown): OpenLabRequests {
   const page = list(value, labRequest)
-  const { finished, finishedKnown, allRead } = value as Record<string, unknown>
-  return { ...page, finishedKnown: known(finishedKnown), allRead: known(allRead),
-    finished: record(finished) ? { ...list(finished, labRequest), count: whole(finished.count) ? finished.count : unreadable() } : null }
+  const { finished: done, finishedKnown, allRead } = value as Record<string, unknown>
+  const finished = done === undefined || done === null ? null
+    : readable(() => ({ ...list(done, labRequest), count: record(done) && whole(done.count) ? done.count : unreadable() })) ?? 'unread'
+  return { ...page, finished, finishedKnown: finished === 'unread' && finishedKnown === true ? null : known(finishedKnown), allRead: known(allRead) }
 }
 
 function importedRecords(value: unknown): ImportedRecords {
   if (!record(value) || !whole(value.count) || typeof value.more !== 'boolean') return unreadable()
   const visits = value.paperVisits ?? []
-  if (!Array.isArray(visits)) return unreadable()
-  const notes = (key: string) => visits.reduce<number>((sum, visit: unknown) => sum + (record(visit) && whole(visit[key]) ? visit[key] : unreadable()), 0)
-  return { count: value.count, more: value.more, newestAt: time(value.newestAt), paperNotes: { signed: notes('signedNotes'), unsigned: notes('unsignedNotes') } }
+  const notes = (key: string) => Array.isArray(visits)
+    ? visits.reduce<number>((sum, visit: unknown) => sum + (record(visit) && whole(visit[key]) ? visit[key] : unreadable()), 0) : unreadable()
+  return { count: value.count, more: value.more, newestAt: time(value.newestAt),
+    paperNotes: readable(() => ({ signed: notes('signedNotes'), unsigned: notes('unsignedNotes') })) }
 }
 
 const READERS = {
@@ -432,12 +445,8 @@ export function parseChartSummary(answer: unknown, patientId: string): ChartSumm
 
   function section<Key extends keyof Read>(key: Key): Shown<ReturnType<Read[Key]>> {
     if (Object.hasOwn(sections, key)) {
-      try {
-        return { shown: true, value: READERS[key](sections[key]) as ReturnType<Read[Key]> }
-      } catch (caught) {
-        if (!(caught instanceof Unreadable)) throw caught
-        return { shown: false, message: LEFT_OUT_UNAVAILABLE }
-      }
+      const value = readable(() => READERS[key](sections[key]) as ReturnType<Read[Key]>)
+      return value === null ? { shown: false, message: LEFT_OUT_UNAVAILABLE } : { shown: true, value }
     }
     // Neither answered nor listed as left out (an answer this page does not know): said as could not be loaded.
     return { shown: false, message: leftOutMessage(entry(key)) }

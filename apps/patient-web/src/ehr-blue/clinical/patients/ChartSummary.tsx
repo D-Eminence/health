@@ -49,6 +49,8 @@ export const RESULT_CUT = 'Only the start is shown. Read all of it on its lab re
 
 export const TIME_PASSED = 'Prescribed time has passed'
 export const NOT_CHECKED_WITH_LAB = 'We couldn’t check every test with the laboratory, so some of these may already have results.'
+const FINISHED_NOT_READ = 'Tests with results back could not be loaded just now.'
+const PAPER_NOTES_NOT_READ = 'Notes from paper records could not be loaded just now.'
 const MORE_RESULTS_THAN_READ = 'This patient has more lab results than the summary can read, so newer ones may be missing here. Each lab request lists its own results.'
 
 /** "at 08:34" today in Lagos, else "on 28 Dec at 08:34", with the year where that is over too. */
@@ -240,7 +242,7 @@ function SummarySections({ summary, child, laboratory, patient, resultsForRole, 
         {newest(list, limits.openLabRequests, 'lab requests', consultOpen ? 'Open a visit to see all its lab requests.' : null)}
         {notAllRead ? <p className="m-0">{notAllRead}</p> : null}
       </> : null}
-      below={({ finished }) => finished?.count ? <div className="border-t border-line pt-3">
+      below={({ finished }) => finished === 'unread' ? <p className="m-0 border-t border-line px-5 py-3 text-[13px] text-ink-3">{FINISHED_NOT_READ}</p> : finished?.count ? <div className="border-t border-line pt-3">
         <p className="m-0 px-5 text-[13px] font-medium text-ink">{`Results are back for ${finished.count} ${finished.count === 1 ? 'test' : 'tests'}.`}</p>
         {finished.items.length ? <ul aria-label="Tests with results back" className="m-0 list-none divide-y divide-line p-0">{finished.items.map(labRequest)}</ul> : null}
         {finished.items.length && (finished.more || finished.count > finished.items.length)
@@ -257,7 +259,7 @@ function SummarySections({ summary, child, laboratory, patient, resultsForRole, 
       </div> : null}
       keep={results => criticalFirst(results.items, flagOf).map(neverFolded)}
       more={results => <>
-        {results.complete ? newest(results, limits.recentResults, 'results', 'Each lab request lists its own results.') : <p className="m-0">{MORE_RESULTS_THAN_READ}</p>}
+        {results.complete === false ? <p className="m-0">{MORE_RESULTS_THAN_READ}</p> : newest(results, limits.recentResults, 'results', 'Each lab request lists its own results.')}
         {results.beingCorrected ? null : <p className="m-0">{CORRECTIONS_NOT_KNOWN}</p>}
         <p className="m-0">{FROM_ANOTHER_LAB}</p>
       </>}>
@@ -273,18 +275,19 @@ const FROM_ANOTHER_LAB = 'A result from another laboratory is on its lab request
 
 const notForRole = (section: Shown<unknown>) => !section.shown && section.message === LEFT_OUT_PERMISSION
 
-/** What is said where no result is listed: that none was released only where the answer shows that none is being corrected. */
+/** What is said where no result is listed: that none was released only where the answer shows that all were read and none is being corrected. */
 function noResults({ complete, beingCorrected }: RecentResults): string {
-  const said = !complete ? MORE_RESULTS_THAN_READ : beingCorrected === null ? `No result is listed here. ${CORRECTIONS_NOT_KNOWN}`
-    : beingCorrected.items.length || beingCorrected.more ? '' : 'No results released by this facility’s laboratory yet.'
+  const said = complete === false ? MORE_RESULTS_THAN_READ : beingCorrected === null ? `No result is listed here. ${CORRECTIONS_NOT_KNOWN}`
+    : beingCorrected.items.length || beingCorrected.more ? '' : complete ? 'No results released by this facility’s laboratory yet.' : 'No result is listed here.'
   return [said, FROM_ANOTHER_LAB].filter(Boolean).join(' ')
 }
 
 /** Old Health ID records and the notes made from paper, only where there are any: this count leaves out uploads and what was read from paper. */
 function OlderRecords({ section, link }: { section: Shown<ImportedRecords>; link: { to?: string; state?: unknown } }) {
   if (!section.shown) return <Section title="Older records" section={section} empty="">{() => []}</Section>
-  const { count, more, newestAt, paperNotes: { signed, unsigned } } = section.value
-  const paper = [signed ? `${signed} signed ${signed === 1 ? 'note' : 'notes'} from paper records.` : '',
+  const { count, more, newestAt, paperNotes } = section.value
+  const { signed, unsigned } = paperNotes ?? { signed: 0, unsigned: 0 }
+  const paper = paperNotes === null ? PAPER_NOTES_NOT_READ : [signed ? `${signed} signed ${signed === 1 ? 'note' : 'notes'} from paper records.` : '',
     !unsigned ? '' : `${unsigned}${signed ? '' : ` ${unsigned === 1 ? 'note' : 'notes'} from paper records`} ${unsigned === 1 ? 'isn’t signed yet: check it' : 'aren’t signed yet: check them'} against the paper.`]
     .filter(Boolean).join(' ')
   const rows = [

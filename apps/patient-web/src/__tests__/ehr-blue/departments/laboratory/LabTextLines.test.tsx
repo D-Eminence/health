@@ -74,6 +74,11 @@ describe('the shared Value part', () => {
 })
 
 describe('the lab’s screens', () => {
+  it('a flagged result without a value keeps its flag', () => {
+    const { container } = render(<ResultValue result={result([numericRevision({ numericValue: null, referenceRange: null, abnormalFlag: 'critical_candidate' })])} />)
+    expect(container.textContent).toBe('Not recordedPossibly critical')
+  })
+
   it('the current result (the second check, the request) keeps a text result’s line breaks', () => {
     render(<ResultValue result={result([textRevision()])} />)
     expect(theText().className).toMatch(/\bwhitespace-pre-line\b/)
