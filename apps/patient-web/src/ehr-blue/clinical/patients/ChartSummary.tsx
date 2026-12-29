@@ -1,3 +1,4 @@
+import { isHidApiError } from '@hid/http'
 import { ClipboardList, RotateCcw } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Flag, PageState, Value, type FlagLevel } from '../../../kasuwa/parts'
@@ -12,7 +13,7 @@ import { FLAG_WORDS, flagLevel } from '../../departments/laboratory/labText'
 import { detailLines } from '../../prescriptionDetails'
 import { orderPath } from '../consult/orders'
 import { orderStatusLabel, ownDepartment, patientWord } from '../consult/orders/orders'
-import { labHasNoCopy, ownProgressWords, progressTime } from '../consult/orders/progress'
+import { labHasCopy, labHasNoCopy, ownProgressWords, progressTime } from '../consult/orders/progress'
 import { readOrderRoute } from '../consult/orders/words'
 import { fromPatient } from '../parts/cameFrom'
 import type { Chart } from '../parts/chart'
@@ -22,8 +23,8 @@ import { recordKey } from '../triage/records'
 import { vitalFlag, worstFlag } from '../triage/ranges'
 import { VITAL_FIELDS, bodyMassIndex, vitalNumber } from '../triage/vitals'
 import {
-  LEFT_OUT_PERMISSION, courseState, parseChartSummary, shortText, type ChartList, type ChartSummary as Summary, type LatestVital,
-  type Medication, type ReleasedResult, type Shown,
+  LEFT_OUT_PERMISSION, LEFT_OUT_UNAVAILABLE, courseState, parseChartSummary, shortText, type ChartList, type ChartSummary as Summary,
+  type LabRequest, type LatestVital, type Medication, type ReleasedResult, type Shown,
 } from './chartSummary'
 
 /** Where the chart summary's own Refresh could not read it again: the summary shown stays, and this stands right under its title. */
@@ -54,7 +55,8 @@ interface Read { readonly summary: Summary; readonly at: string }
  * own read (adding one and marking one entered in error need what that read gives), so they are not said twice: only when
  * the summary leaves them out does its sentence show.
  *
- * It always says when it was read. Should the call fail, the card says so and offers Try again. The first read is the
+ * It always says when it was read. Should the call fail, the card says so and offers Try again; one shown before stays, but
+ * not where the EHR refuses it, which is its answer that this chart may not be read. The first read is the
  * summary alone (the EHR checks the patient's consent on it); Refresh and Try again re-check access first, which closes the
  * patient where it has ended.
  */
@@ -81,7 +83,7 @@ export function ChartSummary({ chart, opens }: {
   }, [])
   const { button, retry } = useRetryOnce(foundTarget(() => document.getElementById(titleId)))
 
-  /** Reads the summary; one already shown stays while it loads, and where it can't be read again. */
+  /** Reads the summary; one already shown stays while it loads, and where it can't be read again but for a refusal. */
   async function load(first?: AbortSignal) {
     const current = ++reads.current
     setBusy(true)
@@ -92,7 +94,9 @@ export function ChartSummary({ chart, opens }: {
       const summary = parseChartSummary(await staffApi.chartSummary(facilityId, patientId, first), patientId)
       if (current === reads.current) setRead({ summary, at })
     } catch (caught) {
-      if (current === reads.current) setProblem(refusalText(caught, 'Please try again.'))
+      if (current !== reads.current) return
+      if (isHidApiError(caught) && [401, 403, 404].includes(caught.status ?? 0)) setRead(null)
+      setProblem(refusalText(caught, 'Please try again.'))
     } finally {
       if (current === reads.current) setBusy(false)
     }
@@ -117,14 +121,14 @@ export function ChartSummary({ chart, opens }: {
         {`The chart below was read at ${progressTime(read.at)}. ${problem}`}
       </Alert></div> : null}
       <SummarySections summary={read.summary} child={(ageInYears(chart.facts.dateOfBirth) ?? 18) < 18} laboratory={ownDepartment('laboratory', chart.facilityName)}
-        patient={patientWord(chart)} consultOpen={opens('consult') && chart.can('ehr.encounter.read')} vitalsOpen={opens('triage')} />
+        patient={patientWord(chart)} resultsForRole={chart.can('lab.result.released.read')} consultOpen={opens('consult') && chart.can('ehr.encounter.read')} vitalsOpen={opens('triage')} />
     </> : <div className={problem ? 'p-5' : undefined}>
       <PageState loading={busy} error={problem} hasData={false} what="the chart summary" onRetry={() => retry(() => load())} retryRef={button}>{null}</PageState>
     </div>}
   </Card>
 }
 
-function SummarySections({ summary, child, laboratory, patient, consultOpen, vitalsOpen }: {
+function SummarySections({ summary, child, laboratory, patient, resultsForRole, consultOpen, vitalsOpen }: {
   summary: Summary
   /** Known to be under 18. */
   child: boolean
@@ -132,6 +136,8 @@ function SummarySections({ summary, child, laboratory, patient, consultOpen, vit
   laboratory: string
   /** The patient as the Orders card's words name them. */
   patient: string
+  /** Whether the role may see the laboratory's released results. */
+  resultsForRole: boolean
   /**
    * Whether Consultation opens here for this role (it needs ehr.encounter.read). The summary is shown to a role holding
    * any one of its reads (EHR-C4), so a lab or diagnosis-only role sees these rows without a link, as TriageRecord does.
@@ -141,12 +147,19 @@ function SummarySections({ summary, child, laboratory, patient, consultOpen, vit
 }) {
   const href = useWorkspaceHref()
   const back = fromPatient(href('open'))
-  const { limits } = summary
+  const { limits, medications } = summary
+  // The EHR says 'permission' for any refusal of Lab's, one for this patient alone included: only the role's own is said as such.
+  const recentResults: Summary['recentResults'] = resultsForRole && notForRole(summary.recentResults)
+    ? { shown: false, message: LEFT_OUT_UNAVAILABLE } : summary.recentResults
+  // Finished courses stay active until someone closes them, so an older medicine still taken may not be among the newest.
+  const noneCurrent = medications.shown && medications.value.more
+    ? `None of the newest ${limits.medications ?? medications.value.items.length} prescriptions is current. Older ones are not listed here. ${consultOpen ? 'Open a visit to see them, and ask' : 'Ask'} what the patient is taking.`
+    : 'No current medicines prescribed at this facility. Ask what the patient is taking.'
   /** A row's link into Consultation, or none where Consultation does not open for this role. */
   const consult = (path: string) => consultOpen ? { to: href.to('consult', path), state: back } : {}
-  const forRole: [string, Shown<unknown>][] = [['active problems', summary.problems], ['current medicines', summary.medications],
+  const forRole: [string, Shown<unknown>][] = [['active problems', summary.problems], ['current medicines', medications],
     ['allergies', summary.allergies], ['latest vitals', summary.latestVitals], ['open lab requests', summary.openLabRequests],
-    ['recent lab results', summary.recentResults]]
+    ['recent lab results', recentResults]]
   const hidden = forRole.filter(([, section]) => notForRole(section)).map(([title]) => title)
   const medicine = (item: Medication) => <li key={item.id}>
     <ListRow {...consult(orderPath(item.encounterId, 'pharmacy', item.id))} title={item.medicationDisplay}
@@ -164,9 +177,10 @@ function SummarySections({ summary, child, laboratory, patient, consultOpen, vit
           subtitle={[statusWords(item.clinicalStatus), statusWords(item.verificationStatus), item.createdAt ? `Recorded ${formatDate(item.createdAt)}` : ''].filter(Boolean).join(' · ')} />
       </li>)}
     </Section>
-    {medicineParts(summary.medications).map(({ title, section }, at, parts) => <Section key={title} title={title} section={section}
-      note={at === 0 ? summary.progressNotes.medications : null} empty="No current medicines prescribed at this facility. Ask what the patient is taking."
-      more={at < parts.length - 1 ? undefined : list => newest(list, limits.medications, 'prescriptions', consultOpen ? 'Open a visit to see all its prescriptions.' : null)}>
+    {medicineParts(medications).map(({ title, section }, at) => <Section key={title} title={title} section={section}
+      note={at === 0 ? summary.progressNotes.medications : null} empty={noneCurrent}
+      keep={list => list.items.map(item => routeState(item.orderRoute, patient)?.tone === 'warning')}
+      more={at > 0 ? undefined : list => newest(list, limits.medications, 'prescriptions', consultOpen ? 'Open a visit to see all its prescriptions.' : null)}>
       {list => list.items.map(medicine)}
     </Section>)}
     {/* Shown by the Allergies card above; only a section left out is said here, where it would be. */}
@@ -184,20 +198,22 @@ function SummarySections({ summary, child, laboratory, patient, consultOpen, vit
       </li>)]}
     </Section>
     <Section title="Open lab requests" section={summary.openLabRequests} note={summary.progressNotes.openLabRequests} empty="No open lab requests from this facility."
+      keep={list => list.items.map(item => routeState(item.orderRoute, patient)?.tone === 'warning' || labHasNoCopy(item))}
       more={list => newest(list, limits.openLabRequests, 'lab requests', consultOpen ? 'Open a visit to see all its lab requests.' : null)}>
       {list => list.items.map(item => <li key={item.id}>
         <ListRow {...consult(orderPath(item.encounterId, 'laboratory', item.id))} title={item.testDisplay}
-          subtitle={lines(item.priority && item.priority !== 'routine' ? priorityLabel(item.priority) : null, routeLine(item.orderRoute, patient))}
+          subtitle={lines(item.priority && item.priority !== 'routine' ? priorityLabel(item.priority) : null, routeLine(item.orderRoute, patient),
+            whereNotKnown(item) ? `Where this was sent could not be loaded.${consultOpen ? ' Open the request to check.' : ''}` : null)}
           trailing={<Trailing status={item.status} label={orderStatusLabel('laboratory', item.status)}
             progress={ownProgressWords('laboratory', item, undefined, laboratory)} caution={labHasNoCopy(item)} />} />
       </li>)}
     </Section>
-    <Section title="Recent lab results" section={summary.recentResults} empty={`No results released by this facility’s laboratory yet. ${FROM_ANOTHER_LAB}`}
-      keep={results => results.items.map(item => item.underCorrection || item.flag === 'critical_candidate')}
+    <Section title="Recent lab results" section={recentResults} empty={`No results released by this facility’s laboratory yet. ${FROM_ANOTHER_LAB}`}
+      keep={results => results.items.map(item => item.underCorrection || item.flag === 'critical_candidate' || !knownFlag(item.flag))}
       more={results => <>
-        {newest(results, limits.recentResults, 'results', 'Each lab request lists its own results.')}
-        {/* EHR-C4: Lab had more results than the summary reads, so the newest may not be among these. */}
-        {results.complete ? null : <p className="m-0">This patient has more lab results than the summary can read, so newer results may not be shown here.</p>}
+        {/* EHR-C4: where Lab had more results than the summary reads, the newest may not be among these. */}
+        {results.complete ? newest(results, limits.recentResults, 'results', 'Each lab request lists its own results.')
+          : <p className="m-0">This patient has more lab results than the summary can read, so newer ones may be missing here. Each lab request lists its own results.</p>}
         <p className="m-0">{FROM_ANOTHER_LAB}</p>
       </>}>
       {results => results.items.map(item => <li key={item.id}>
@@ -231,26 +247,39 @@ function lines(...said: ReactNode[]): ReactNode {
 }
 
 /** An order sent to another facility: where it went and where it stands, as the Orders card says it; nothing without a route. */
-function routeLine(value: unknown, patient: string): ReactNode {
+function routeState(value: unknown, patient: string) {
   const route = readOrderRoute(value)
-  if (!route) return null
-  const { text, tone } = routeStatusText(route, patient)
-  return <span className={tone === 'warning' ? 'font-medium text-warn-ink' : undefined}>{text}</span>
+  return route ? routeStatusText(route, patient) : null
+}
+
+function routeLine(value: unknown, patient: string): ReactNode {
+  const state = routeState(value, patient)
+  return state ? <span className={state.tone === 'warning' ? 'font-medium text-warn-ink' : undefined}>{state.text}</span> : null
 }
 
 /**
+ * Whether nothing says where a lab request is: this hospital's laboratory shows no copy, and its route is left out, as the
+ * EHR does for every row where it couldn't read them. Without a word it looks like one that is only waiting.
+ */
+const whereNotKnown = (item: LabRequest) => !labHasCopy(item) && readOrderRoute(item.orderRoute) === undefined
+
+const knownFlag = (flag: string | null) => Object.hasOwn(FLAG_WORDS, flag ?? 'unknown')
+
+/**
  * A result as the laboratory's results page shows it: its value with its unit and flag, its range, why it was corrected and
- * when it was released. One being corrected has no value here. A flag Lab may add later is said as flagged, never as its code.
+ * when it was released. One being corrected has no value here. A flag Lab may add later is said as flagged, never as its code. One not
+ * set says so, and so does a number without a unit: beside rows marked High or Low, a row with no mark reads as normal.
  */
 function resultLines(result: ReleasedResult): ReactNode {
   const released = result.recordedAt ? `Released ${formatWhen(result.recordedAt)}` : null
   if (result.underCorrection) return lines(<span className="font-medium text-warn-ink">{RESULT_BEING_CORRECTED}</span>, released)
   const value = result.value === null ? null : shortText(result.value)
-  const known = result.flag === null || Object.hasOwn(FLAG_WORDS, result.flag)
+  const flag = result.flag ?? 'unknown'
   return lines(
     <span className="inline-flex flex-wrap items-baseline gap-1.5">
-      <Value value={value?.text} unit={result.unit} flag={known && result.flag ? flagLevel(result.flag as LabAbnormalFlag) : null} lines />
-      {known ? null : <Flag level="abnormal" text="Flagged" />}
+      <Value value={value?.text} unit={result.unit ?? (result.numeric ? 'unit not recorded' : null)} flag={flagLevel(flag as LabAbnormalFlag)} lines />
+      {knownFlag(flag) ? null : <Flag level="abnormal" text="Flagged" />}
+      {flag === 'unknown' ? <span className="text-ink-3">Flag not set</span> : null}
     </span>,
     value?.cut ? <span className="font-medium text-ink-2">{RESULT_CUT}</span> : null,
     result.referenceRange ? `Reference range: ${result.referenceRange}` : null,

@@ -44,14 +44,14 @@ describe('the chart summary on the wire', () => {
     expect(fetched).toHaveBeenCalledTimes(1)
   })
 
-  it('ends after 12 seconds with no answer', async () => {
+  it('ends after 15 seconds with no answer', async () => {
     const { fetched, read } = await staffClient(true, init => new Promise((_, reject) => {
       init.signal!.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
     }))
     vi.useFakeTimers()
     let ended: unknown
     void read().catch((caught: unknown) => { ended = caught })
-    await vi.advanceTimersByTimeAsync(11_900)
+    await vi.advanceTimersByTimeAsync(14_900)
     expect(ended).toBeUndefined()
     await vi.advanceTimersByTimeAsync(200)
     expect(ended).toMatchObject({ status: 408 })

@@ -81,14 +81,14 @@ export function labHasNoCopy(record: ClinicalRecord | { readonly status?: unknow
 }
 
 /** What this hospital's own laboratory has done with its copy of the lab request, or null where the read shows none. */
-function labCopyStatus(record: ClinicalRecord): string | null {
+function labCopyStatus(record: { readonly ownProgress?: unknown }): string | null {
   const progress = record.ownProgress
   const status = typeof progress === 'object' && progress !== null ? (progress as Record<string, unknown>).status : undefined
   return typeof status === 'string' && LAB_STATUSES.has(status) && status !== 'not_received' && status !== 'unknown' ? status : null
 }
 
 /** Whether this hospital's own laboratory has a copy of the lab request, whatever it has done with it since. */
-export const labHasCopy = (record: ClinicalRecord) => labCopyStatus(record) !== null
+export const labHasCopy = (record: { readonly ownProgress?: unknown }) => labCopyStatus(record) !== null
 
 /** Whether every result of this hospital's own laboratory is ready, as the lab request was read. */
 export const labResultsReady = (record: ClinicalRecord) => labCopyStatus(record) === 'results_ready'

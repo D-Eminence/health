@@ -21,6 +21,7 @@ import { lagosDay } from '@hid/ui/display'
  *   prescription's own read names them: `ehr.prescriptions` stores all three, and the summary leaves them out. With refills the
  *   length is one fill's, not the course's, so it counts only where `refillsAllowed` is 0.
  * - `medications.items[].orderRoute`: as `openLabRequests.items[]` carries it, for a medicine sent to another pharmacy.
+ * - `medications`: those still running first within its 50, so that finished courses never push a current medicine off it.
  */
 
 /**
@@ -146,6 +147,8 @@ export interface ReleasedResult {
   readonly underCorrection: boolean
   /** The number or text as the laboratory entered it; null for none. */
   readonly value: string | null
+  /** The value is a number, which means little without its unit. */
+  readonly numeric: boolean
   readonly unit: string | null
   readonly referenceRange: string | null
   /** The laboratory's own flag (staff/api.ts LabAbnormalFlag), null for none: never worked out here. */
@@ -268,11 +271,12 @@ function result(row: unknown): ReleasedResult {
   if (!record(row) || !id(row.id)) return unreadable()
   const base = { id: row.id, title: text(row.title) ?? unreadable(), recordedAt: time(row.recordedAt),
     request: id(row.labRequestId) && id(row.encounterId) ? { id: row.labRequestId, encounterId: row.encounterId } : null }
-  if (row.underCorrection === true) return { ...base, underCorrection: true, value: null, unit: null, referenceRange: null, flag: null, corrected: null }
+  if (row.underCorrection === true) return { ...base, underCorrection: true, value: null, numeric: false, unit: null, referenceRange: null, flag: null, corrected: null }
   if (!record(row.fields)) return unreadable()
   const { numericValue, textValue, unit, referenceRange, recordedFlag, revisionKind, correctionReason } = row.fields
   const kind = text(revisionKind)
-  return { ...base, underCorrection: false, value: amount(numericValue) ?? text(textValue), unit: text(unit), referenceRange: text(referenceRange),
+  const number = amount(numericValue)
+  return { ...base, underCorrection: false, value: number ?? text(textValue), numeric: number !== null, unit: text(unit), referenceRange: text(referenceRange),
     flag: text(recordedFlag), corrected: kind && kind !== 'original' ? text(correctionReason) ?? '' : null }
 }
 

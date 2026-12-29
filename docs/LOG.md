@@ -3613,15 +3613,25 @@ Branch `feature/chart-summary-card`. No backend change. Nothing changes on scree
 and still in `HELD_BACK`, and while it is, the page shows no summary card and asks for nothing.
 
 - **The visits have their own card and read**, first under Next steps. A slow or failed summary never takes them away, and it no longer repeats them.
-- **The summary is asked for once, for 12 seconds at most.** Then the card says that it could not be loaded, with Try again. Not less, as the EHR
-  waits 10 seconds for a laboratory that doesn't answer and then leaves out only the results.
+- **The summary is asked for once, for 15 seconds at most.** Then the card says that it could not be loaded, with Try again. Not less, as the EHR
+  reads its own parts first, then waits 10 seconds for a laboratory that doesn't answer and leaves out only the results. Lower it once the EHR
+  waits less.
 - **It always says when it was read** ("Read at 08:34", with the day once that is over). A failed Refresh says so right under the title, with that time.
-- **An order sent to another facility** says where it is in the Orders card's words. The answer has this for lab requests only so far.
+  Where the EHR refuses it (401, 403 or 404) the chart is taken away.
+- **An order sent to another facility** says where it is in the Orders card's words. The answer has this for lab requests only so far. Where the EHR
+  couldn't read it, the row says that too.
 - **A result** shows its value, unit, reference range, the laboratory's own flag and why it was corrected. A long text is cut at a word and says so.
-- **Each part shows five rows**, then "Show all (n)". A result that is critical or being corrected is never folded away.
-- **What the role can't see** is said once, in one line.
+  A flag not set and a number without a unit are said ("Flag not set", "unit not recorded"); the clinical lead has still to confirm these words.
+- **Each part shows five rows**, then "Show all (n)". Never folded away: a result that is critical, being corrected or has a flag this page doesn't
+  know, and an order with a warning (not to be used, declined, not accepted in time, not received by the laboratory).
+- **What the role can't see** is said once, in one line. Results that the laboratory refused to a role that may see them could not be loaded.
+- **"No current medicines" is said only where the answer holds them all.** With more than its 50, and none of them current, the card says that older
+  ones aren't listed.
 - **Ready for what the backend may send** (listed at the top of `patients/chartSummary.ts`; nothing shows until it does): a result the laboratory
   is correcting, without its value; the request a result belongs to, so that its row opens it; the length of a medicine's course; where a
-  medicine was sent. A medicine that starts later, or whose course should have ended, is listed apart. A length counts only with no refills.
+  medicine was sent; the medicines still running first within its 50. A medicine that starts later, or whose course should have ended, is listed
+  apart. A length counts only with no refills.
+- **To turn it on,** wait until the EHR answers `recentResults.items[].underCorrection`. Before that a result being corrected drops out of the
+  answer, and the card can say "No results released" of a patient whose only result is in doubt.
 - **Tests:** `chart-summary.test.tsx`, and `chart-summary-wire.test.ts` through the real client and boundary. Looked at in Chromium at 1280 and
   390 with a full, an empty, a slow and a failing answer.

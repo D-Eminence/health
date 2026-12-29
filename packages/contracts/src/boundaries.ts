@@ -240,6 +240,8 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       'ehr.patientReportedHealthProfile',
       // Not here on purpose: 'ehr.chartSummary', the patient page's chart in one call (EHR-C4). Its card has never been
       // shown and isn't ready to be (docs/LOG.md, 29 December 2026), so the page shows "Visits here" instead.
+      // Not before the EHR answers recentResults.items[].underCorrection: until then a result being corrected drops out, and
+      // the card can say that there is none.
       // Allergies on the chart and the allergy check at prescribing (hid-system 0117; 404 until served, which the chart
       // takes as not offered). Without these the staff client refuses the calls before they are sent.
       'ehr.allergies', 'ehr.allergyEnteredInError', 'ehr.allergyCheck',

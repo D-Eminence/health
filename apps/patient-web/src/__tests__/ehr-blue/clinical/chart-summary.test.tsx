@@ -437,6 +437,22 @@ describe('The chart summary on the patient page', () => {
     expect(summaryCard().textContent).toContain('Not shown for your role: active problems, current medicines, allergies, latest vitals, open lab requests, recent lab results.')
   })
 
+  it('says that the results could not be loaded where the laboratory refused them to a role that may see them', async () => {
+    // The EHR says 'permission' for any refusal of Lab's, one for this patient alone included.
+    api.chartSummary.mockResolvedValue(without(fullAnswer(), 'recentResults', 'permission'))
+    openPatient()
+    await summaryShown()
+    expect(section('Recent lab results').textContent).toBe(`Recent lab results${LEFT_OUT_UNAVAILABLE}`)
+    expect(summaryCard().textContent).not.toContain('Not shown for your role')
+    cleanup()
+
+    staff.permissions = READS
+    openPatient()
+    await summaryShown()
+    expect(within(summaryCard()).queryByRole('region', { name: 'Recent lab results' })).toBeNull()
+    expect(summaryCard().textContent).toContain('Not shown for your role: recent lab results.')
+  })
+
   it('says a section that failed in the contract’s words, and progress that could not be read', async () => {
     const answer = without(fullAnswer(), 'recentResults', 'unavailable')
     answer.sections.medications!.items[0]!.ownProgress = { status: 'unknown', receivedAt: null, dispensedAt: null, reversedAt: null }
@@ -463,14 +479,22 @@ describe('The chart summary on the patient page', () => {
   it('says when a list holds only the newest, and where the rest are', async () => {
     const answer = fullAnswer()
     answer.sections.problems.more = true
-    answer.sections.recentResults = { ...answer.sections.recentResults, more: true, complete: false }
+    answer.sections.recentResults.more = true
     api.chartSummary.mockResolvedValue(answer)
     openPatient()
     await summaryShown()
     expect(section('Active problems').textContent).toContain('Only the newest 50 problems are listed here. Open a visit to see all its diagnoses.')
     expect(section('Recent lab results').textContent).toContain('Only the newest 10 results are listed here. Each lab request lists its own results.')
-    expect(section('Recent lab results').textContent).toContain('newer results may not be shown here')
     expect(section('Current medicines').textContent).not.toContain('Only the newest')
+    cleanup()
+
+    // Where Lab had more than the summary reads, those listed may not be the newest: never said to be.
+    answer.sections.recentResults.complete = false
+    openPatient()
+    await summaryShown()
+    expect(section('Recent lab results').textContent)
+      .toContain('This patient has more lab results than the summary can read, so newer ones may be missing here. Each lab request lists its own results.')
+    expect(section('Recent lab results').textContent).not.toContain('Only the newest')
   })
 
   it('shows five rows of a part, and the rest from the keyboard', async () => {
@@ -571,6 +595,17 @@ describe('The chart summary on the patient page', () => {
       act(() => { vi.advanceTimersByTime(60_000) })
       expect(within(summaryCard()).getByText('Read at 18 Nov 2026, 08:34')).toBeTruthy()
     } finally { vi.useRealTimers() }
+  })
+
+  it.each([['CONSENT_REQUIRED', 403], ['NOT_FOUND', 404]])('takes the chart away where Refresh is refused: %s', async (code, status) => {
+    openPatient()
+    await summaryShown()
+    api.chartSummary.mockRejectedValue(new HidApiError(status, 'Refused', { code }))
+    fireEvent.click(within(summaryCard()).getByRole('button', { name: 'Refresh' }))
+    expect(await screen.findByText('Couldn’t load the chart summary')).toBeTruthy()
+    expect(within(summaryCard()).queryAllByRole('region')).toEqual([])
+    expect(summaryCard().textContent).not.toContain('Read at')
+    expect(within(summaryCard()).getByRole('button', { name: 'Try again' })).toBeTruthy()
   })
 
   it('asks nothing of a role the call is not open to, and keeps today’s page for it', async () => {
@@ -678,6 +713,45 @@ describe('The chart summary on the patient page', () => {
       expect(section('Open lab requests').textContent).toMatch(/^Open lab requestsMalaria parasite smearUrgentSample taken [^S]*Ordered$/)
     })
 
+    it.each([['left out', undefined], ['it can’t read', { effectiveState: 'sent' }]])(
+      'says that where it was sent could not be loaded for a route %s, unless this hospital’s laboratory has it', async (_case, orderRoute) => {
+        const answer = fullAnswer()
+        const [first] = answer.sections.openLabRequests.items
+        answer.sections.openLabRequests.items = [NONE, { ...NONE, status: 'unknown' }, { ...NONE, status: 'received' }]
+          .map((ownProgress, at) => ({ ...first!, id: `request-${at}`, ownProgress, ...(orderRoute ? { orderRoute } : {}) }))
+        api.chartSummary.mockResolvedValue(answer)
+        openPatient()
+        await summaryShown()
+        const rows = within(section('Open lab requests')).getAllByRole('listitem')
+        expect(rows.map(row => row.textContent?.includes('Where this was sent could not be loaded. Open the request to check.'))).toEqual([true, true, false])
+      })
+
+    it('never folds away a lab request with a warning', async () => {
+      const answer = fullAnswer()
+      const [first] = answer.sections.openLabRequests.items
+      const change: Record<number, object> = { 6: { ownProgress: NONE, orderRoute: { ...ROUTE, ...ended, endedKind: 'wrong_patient' } }, 7: { ownProgress: NONE, orderRoute: null } }
+      answer.sections.openLabRequests.items = Array.from({ length: 8 }, (_, at) => ({ ...first!, id: `request-${at}`, testDisplay: `Test ${at + 1}`, ...change[at] }))
+      api.chartSummary.mockResolvedValue(answer)
+      openPatient()
+      await summaryShown()
+      const labs = section('Open lab requests')
+      expect(within(labs).getAllByRole('listitem').map(row => /^Test \d/.exec(row.textContent ?? '')?.[0])).toEqual(['Test 1', 'Test 2', 'Test 3', 'Test 4', 'Test 5', 'Test 7', 'Test 8'])
+      expect(labs.textContent).toContain('Do not use them.')
+      expect(within(labs).getByRole('button', { name: /^Show all \(8\)/ })).toBeTruthy()
+    })
+
+    it('never folds away a medicine that another pharmacy gave to someone else', async () => {
+      const answer = fullAnswer()
+      const [first] = answer.sections.medications.items
+      answer.sections.medications.items = Array.from({ length: 7 }, (_, at) => ({ ...first!, id: `medicine-${at}`,
+        orderRoute: at === 6 ? { ...ROUTE, ...ended, kind: 'prescription', endedKind: 'wrong_patient' } : null }))
+      api.chartSummary.mockResolvedValue(answer)
+      openPatient()
+      await summaryShown()
+      expect(within(section('Current medicines')).getAllByRole('listitem')).toHaveLength(6)
+      expect(section('Current medicines').textContent).toContain('dispensed this to someone who was not')
+    })
+
     it('says where a medicine went once the answer carries its route', async () => {
       const answer = fullAnswer()
       Object.assign(answer.sections.medications.items[0]!, { ownProgress: { status: 'sent_elsewhere' },
@@ -708,9 +782,15 @@ describe('The chart summary on the patient page', () => {
         expect(row.textContent).toMatch(new RegExp(`^Full blood count7.9mmol/L${words}Reference range: 3.5 to 5.1Released 17 Nov 2026, \\d\\d:05$`))
       })
 
-    it.each(['normal', 'unknown'])('has no flag for one the laboratory marked %s, whatever its value', async recordedFlag => {
+    it.each([['normal', ''], ['unknown', 'Flag not set'], [undefined, 'Flag not set']])('never works out a flag of its own: %s', async (recordedFlag, words) => {
       const row = await shown({ numericValue: '99', recordedFlag })
-      expect(row.textContent).toMatch(/^Full blood count99g\/dLReference range: 12 to 16Released/)
+      expect(row.textContent).toMatch(new RegExp(`^Full blood count99g/dL${words}Reference range: 12 to 16Released`))
+    })
+
+    it('says that a number has no unit, and nothing of it for a text', async () => {
+      expect((await shown({ numericValue: '7.9', unit: null })).textContent).toMatch(/^Full blood count7.9unit not recordedReference range/)
+      cleanup()
+      expect((await shown({ numericValue: null, textValue: 'Not seen', unit: null })).textContent).toMatch(/^Full blood countNot seenReference range/)
     })
 
     it('says that it was corrected, and why', async () => {
@@ -739,11 +819,11 @@ describe('The chart summary on the patient page', () => {
       expect(row.textContent).not.toContain('Critical')
     })
 
-    it('never folds away a critical one', async () => {
+    it.each(['critical_candidate', 'critical_high'])('never folds away one that is critical, or has a flag not known here: %s', async recordedFlag => {
       const answer = fullAnswer()
       const [first] = answer.sections.recentResults.items
       answer.sections.recentResults.items = Array.from({ length: 8 }, (_, at) => ({ ...first!, id: `result-${at}`, title: `Test ${at + 1}`,
-        fields: { ...first!.fields, recordedFlag: at === 6 ? 'critical_candidate' : 'normal' } }))
+        fields: { ...first!.fields, recordedFlag: at === 6 ? recordedFlag : 'normal' } }))
       api.chartSummary.mockResolvedValue(answer)
       openPatient()
       await summaryShown()
@@ -770,9 +850,23 @@ describe('The chart summary on the patient page', () => {
       const over = section('Course should have ended')
       expect(within(over).getByRole('link', { name: /^Ended/ })).toBeTruthy()
       expect(over.textContent).toContain('written 4 Nov 2025 · for 7 days')
-      // Said once, under the last of them.
+      // Said once, where one not listed would matter.
       expect(summaryCard().textContent?.match(/Only the newest 50 prescriptions are listed here/g)).toHaveLength(1)
-      expect(over.textContent).toContain('Only the newest 50 prescriptions are listed here')
+      expect(section('Current medicines').textContent).toContain('Only the newest 50 prescriptions are listed here')
+      cleanup()
+
+      // With none current among them, an older one may be: never said as none.
+      answer.sections.medications.items = answer.sections.medications.items.filter(item => item.id !== 'Now')
+      openPatient()
+      await summaryShown()
+      expect(section('Current medicines').textContent).toBe('Current medicinesNone of the newest 50 prescriptions is current. Older ones are not listed here. '
+        + 'Open a visit to see them, and ask what the patient is taking.')
+      cleanup()
+
+      answer.sections.medications.more = false
+      openPatient()
+      await summaryShown()
+      expect(section('Current medicines').textContent).toContain('No current medicines prescribed at this facility.')
     } finally { vi.useRealTimers() }
   })
 

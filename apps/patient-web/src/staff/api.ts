@@ -2987,12 +2987,12 @@ export const staffApi = {
     client.get<Encounter>(encounterPath(patientId, encounterId), { headers: facilityHeaders(facilityId), dedupe: false }),
   // The chart summary (EHR-C4, hid-system 4c843270): one call for what the chart opens with, direct care at the selected
   // facility, never cached (the EHR answers no-store). Passed through unparsed: the patient page reads it
-  // (ehr-blue/clinical/patients/chartSummary.ts). Sent once, for 12 seconds at most, as the card then says that it could not
-  // be loaded and offers Try again. No less: the EHR waits 10 seconds for a laboratory that doesn't answer, and then leaves
-  // out only the results.
+  // (ehr-blue/clinical/patients/chartSummary.ts). Sent once, for 15 seconds at most, as the card then says that it could not
+  // be loaded and offers Try again. No less: the EHR first reads its own parts (up to 4 seconds for a long chart), then waits
+  // 10 for a laboratory that doesn't answer, and then leaves out only the results. Lower it once the EHR waits less.
   chartSummary: (facilityId: string, patientId: string, signal?: AbortSignal) =>
     client.get<unknown>(`/api/v1/ehr/patients/${encodeURIComponent(patientId)}/chart-summary`,
-      { headers: facilityHeaders(facilityId, 'direct-care'), signal, dedupe: false, retry: NO_RETRY, timeoutMs: 12_000 }),
+      { headers: facilityHeaders(facilityId, 'direct-care'), signal, dedupe: false, retry: NO_RETRY, timeoutMs: 15_000 }),
   patientChat: async (facilityId:string,patientId:string,question:string,signal?:AbortSignal) =>
     parseStagingPatientChat(await client.post<unknown>(`/api/v1/ehr/patients/${encodeURIComponent(patientId)}/chat`,
       {question:stagingChatQuestion(question)},{headers:facilityHeaders(facilityId),signal,timeoutMs:65_000})),
