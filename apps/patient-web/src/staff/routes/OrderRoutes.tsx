@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from 'react'
 import { isHidApiError } from '@hid/http'
 import { Badge, Button, Field, Select } from '@hid/ui'
 import {
@@ -6,9 +6,10 @@ import {
   type OrderRouteResult, type OrderRouteSummary, type OrderRouteView, type OrderRouteWithdrawReason,
 } from '../api'
 import { OrderDestinationPicker } from '../components/OrderDestinationPicker'
+import { POSSIBLY_CRITICAL, criticalFirst } from '../labRevisions'
 import {
-  attestedText, controlledMedicineNote, destinationWord, fillAttestation, lateReportNotice, notCompletedText, ORDERS_NOT_AVAILABLE,
-  ORDERS_PAUSED, orderWord, paused, routeDay, routeGuidance, routeMissing, routeStatusText, routeWaiting, sendRefusal, sensitiveTestNote,
+  attestedText, byVersion, controlledMedicineNote, destinationWord, fillAttestation, lateReportNotice, notCompletedText, ORDERS_NOT_AVAILABLE,
+  ORDERS_PAUSED, orderWord, paused, routeDay, routedFlag, routeGuidance, routeMissing, routeStatusText, routeWaiting, sendRefusal, sensitiveTestNote,
   unavailableText, urgentNote, WITHDRAW_REASONS, withdrawRefusal, wrongPatientNotice,
 } from '../orderRoutes'
 import { UNAVAILABLE } from '../focus'
@@ -181,18 +182,14 @@ export function SendToFacility({ id, kind, context, priority, onSend }: {
   </form>
 }
 
-/** "120 mmol/L, flagged high, reference 70-110" from a result copied back. */
-function resultValue(result: OrderRouteResult): string {
+/** "120 mmol/L, flagged high, reference 70-110" from a result copied back; "Possibly critical" has its red mark. */
+function resultValue(result: OrderRouteResult): ReactNode {
   const value = result.resultType === 'text' ? result.textValue ?? '' : result.numericValue === null ? '' : String(result.numericValue)
-  const flag = result.abnormalFlag && !['normal', 'unknown'].includes(result.abnormalFlag)
-    ? `, flagged ${result.abnormalFlag === 'critical_candidate' ? 'possibly critical' : result.abnormalFlag}` : ''
-  return `${[value, result.unit ?? ''].filter(Boolean).join(' ')}${flag}${result.referenceRange ? `, reference ${result.referenceRange}` : ''}`
-}
-
-/** A result's versions in the order the laboratory made them. */
-function byVersion(first: OrderRouteResult, second: OrderRouteResult): number {
-  const versions = (first.resultVersion ?? 0) - (second.resultVersion ?? 0)
-  return versions !== 0 ? versions : (first.occurredAt ?? '').localeCompare(second.occurredAt ?? '')
+  const measured = [value, result.unit ?? ''].filter(Boolean).join(' ')
+  const range = result.referenceRange ? `, reference ${result.referenceRange}` : ''
+  if (result.abnormalFlag === 'critical_candidate') return <>{measured && `${measured} · `}<Badge tone="danger">{POSSIBLY_CRITICAL}</Badge>{range}</>
+  const flag = result.abnormalFlag && !['normal', 'unknown'].includes(result.abnormalFlag) ? `, flagged ${result.abnormalFlag}` : ''
+  return `${measured}${flag}${range}`
 }
 
 /** When a result first came back, to put results in the order they arrived. */
@@ -206,7 +203,7 @@ function firstReturned(reports: readonly OrderRouteResult[]): string {
  * entered in error, that no value of the result stands and which value is void. Each earlier version follows, newest
  * first, marked as replaced by the correction that followed it, so a superseded value never reads as a plain release.
  */
-function resultGroupLines(reports: readonly OrderRouteResult[], facility: string): string[] {
+function resultGroupLines(reports: readonly OrderRouteResult[], facility: string): ReactNode[] {
   const named = reports.find(report => report.test.name)?.test.name
   const releases = reports.filter(report => report.kind !== 'entered_in_error').sort(byVersion)
   const voids = reports.filter(report => report.kind === 'entered_in_error')
@@ -217,7 +214,7 @@ function resultGroupLines(reports: readonly OrderRouteResult[], facility: string
   // "Haemoglobin (replaced): …", or "Replaced: …" for a result whose test has no name.
   const label = (state: string) => named ? `${named}${state ? ` (${state})` : ''}: `
     : state ? `${state.charAt(0).toUpperCase()}${state.slice(1)}: ` : ''
-  const released = (release: OrderRouteResult) => `Released by ${facility} on ${routeDay(release.occurredAt)}: ${resultValue(release)}`
+  const released = (release: OrderRouteResult) => <>{`Released by ${facility} on ${routeDay(release.occurredAt)}: `}{resultValue(release)}</>
   if (releases.length === 0) {
     // A version marked entered in error whose release never came back here: there is no value to name.
     return voids.map(report => `${label('do not use')}Marked entered in error by ${facility} on ${routeDay(report.occurredAt)}: do not use it.`)
@@ -225,22 +222,22 @@ function resultGroupLines(reports: readonly OrderRouteResult[], facility: string
   const latest = releases[releases.length - 1]!
   const latestVoid = voidOf(latest)
   const corrected = latest.revisionKind !== null && latest.revisionKind !== 'original'
-  const lines: string[] = []
+  const lines: ReactNode[] = []
   if (latestVoid) {
-    lines.push(`${label('do not use')}Marked entered in error by ${facility} on ${routeDay(latestVoid.occurredAt)}: the value released on `
-      + `${routeDay(latest.occurredAt)}, ${resultValue(latest)}. No value of this result stands: contact ${facility}.`)
+    lines.push(<>{`${label('do not use')}Marked entered in error by ${facility} on ${routeDay(latestVoid.occurredAt)}: the value released on `
+      + `${routeDay(latest.occurredAt)}, `}{resultValue(latest)}{`. No value of this result stands: contact ${facility}.`}</>)
   } else if (releases.length === 1) {
-    lines.push(`${label('')}${released(latest)}${corrected && latest.correctionReason
-      ? `. Corrected on ${routeDay(latest.occurredAt)}: ${latest.correctionReason}` : ''}`)
+    lines.push(<>{label('')}{released(latest)}{corrected && latest.correctionReason
+      ? `. Corrected on ${routeDay(latest.occurredAt)}: ${latest.correctionReason}` : ''}</>)
   } else {
-    lines.push(`${label('current result')}${released(latest)}. Corrected on ${routeDay(latest.occurredAt)}`
-      + `${latest.correctionReason ? `: ${latest.correctionReason}` : '.'}`)
+    lines.push(<>{label('current result')}{released(latest)}{`. Corrected on ${routeDay(latest.occurredAt)}`
+      + `${latest.correctionReason ? `: ${latest.correctionReason}` : '.'}`}</>)
   }
   for (let index = releases.length - 2; index >= 0; index -= 1) {
     const earlier = releases[index]!
     const voided = voidOf(earlier)
-    lines.push(`${label('replaced')}${released(earlier)}. Replaced by the correction of ${routeDay(releases[index + 1]!.occurredAt)}`
-      + `${voided && voided !== latestVoid ? `, and marked entered in error on ${routeDay(voided.occurredAt)}` : ''}: do not use it.`)
+    lines.push(<>{label('replaced')}{released(earlier)}{`. Replaced by the correction of ${routeDay(releases[index + 1]!.occurredAt)}`
+      + `${voided && voided !== latestVoid ? `, and marked entered in error on ${routeDay(voided.occurredAt)}` : ''}: do not use it.`}</>)
   }
   return lines
 }
@@ -256,15 +253,16 @@ function resultGroups(results: readonly OrderRouteResult[]): OrderRouteResult[][
 }
 
 /**
- * What came back from the laboratory (SPEC-FINAL §13.1 "Returns"), result by result in the order they first came back.
+ * What came back from the laboratory (SPEC-FINAL §13.1 "Returns"), result by result in the order they first came back,
+ * those possibly critical first.
  * A correction is a new version of the same result, so the reports are grouped by result: see resultGroupLines.
  */
-function resultLines(results: readonly OrderRouteResult[], facility: string): string[] {
-  return resultGroups(results).flatMap(reports => resultGroupLines(reports, facility))
+function resultLines(results: readonly OrderRouteResult[], facility: string): ReactNode[] {
+  return criticalFirst(resultGroups(results), routedFlag).flatMap(reports => resultGroupLines(reports, facility))
 }
 
 /** A result line of an order the laboratory ended as accepted for the wrong person, and the value it withdrew. */
-interface WithdrawnLine { readonly key: string; readonly text: string; readonly value: string | null }
+interface WithdrawnLine { readonly key: string; readonly text: string; readonly value: ReactNode }
 
 /**
  * The results of a route the laboratory ended as accepted for someone who was not the patient (item 3, D19, §9.2), or
@@ -287,7 +285,7 @@ function withdrawnResultLines(results: readonly OrderRouteResult[], facility: st
     }
     return releases.map((release, index) => ({ key: `${group}-${release.resultVersion ?? index}`,
       text: withdrawn(voidOf(release)?.occurredAt),
-      value: `Released by ${facility} on ${routeDay(release.occurredAt)}: ${resultValue(release)}` }))
+      value: <>{`Released by ${facility} on ${routeDay(release.occurredAt)}: `}{resultValue(release)}</> }))
   })
 }
 

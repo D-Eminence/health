@@ -25,8 +25,8 @@ import { recordKey } from '../triage/records'
 import { vitalFlag, worstFlag } from '../triage/ranges'
 import { VITAL_FIELDS, bodyMassIndex, vitalNumber } from '../triage/vitals'
 import {
-  LEFT_OUT_PERMISSION, LEFT_OUT_UNAVAILABLE, courseState, noEndRecorded, parseChartSummary, shortText, type ChartList, type ChartSummary as Summary,
-  type ImportedRecords, type LabRequest, type LatestVital, type Medication, type RecentResults, type ReleasedResult, type ResultBeingCorrected, type Shown,
+  LEFT_OUT_PERMISSION, LEFT_OUT_UNAVAILABLE, courseState, noEndRecorded, parseChartSummary, shortText, timeMayHavePassed, type ChartList,
+  type ChartSummary as Summary, type ImportedRecords, type LabRequest, type LatestVital, type Medication, type RecentResults, type ReleasedResult, type ResultBeingCorrected, type Shown,
 } from './chartSummary'
 
 /** Where the chart summary's own Refresh could not read it again: the summary shown stays, and this stands right under its title. */
@@ -42,16 +42,18 @@ export const NO_MARKS_FOR_A_CHILD = 'High and Low aren’t marked for a child, a
 export const RESULT_BEING_CORRECTED = `${BEING_CORRECTED}. ${LAB_CORRECTING[0]} Check with the lab before you use it.`
 export const RESULT_RELEASED_IN_ERROR = 'The lab has marked this result as an error and is preparing a new one. Don’t use the old one.'
 /** The EHR's answer doesn't say whether a result is being corrected, and leaves such a one out of the others. */
-export const CORRECTIONS_NOT_KNOWN = 'A result that the lab is correcting may be missing here. Check the lab request.'
+export const CORRECTIONS_NOT_KNOWN = 'A result that the lab is correcting may be missing here. If one you expect isn’t listed, ask the lab.'
 
 /** Under a text result of which only the start is shown. */
 export const RESULT_CUT = 'Only the start is shown. Read all of it on its lab request.'
 
 export const TIME_PASSED = 'Prescribed time has passed'
+const TIME_MAY_HAVE_PASSED = 'Its prescribed time may have passed. Ask if the patient still takes it.'
 export const NOT_CHECKED_WITH_LAB = 'We couldn’t check every test with the laboratory, so some of these may already have results.'
 const FINISHED_NOT_READ = 'Tests with results back could not be loaded just now.'
 const PAPER_NOTES_NOT_READ = 'Notes from paper records could not be loaded just now.'
-const MORE_RESULTS_THAN_READ = 'This patient has more lab results than the summary can read, so newer ones may be missing here. Each lab request lists its own results.'
+const PAPER_NOTES_NOT_FOR_ROLE = 'Notes from paper records aren’t shown for your role.'
+const NOT_ALL_RESULTS_READ = 'Not all lab results could be read, so newer ones may be missing here. Each lab request lists its own results.'
 
 /** "at 08:34" today in Lagos, else "on 28 Dec at 08:34", with the year where that is over too. */
 function readTime(at: string): string {
@@ -242,8 +244,8 @@ function SummarySections({ summary, child, laboratory, patient, resultsForRole, 
         {newest(list, limits.openLabRequests, 'lab requests', consultOpen ? 'Open a visit to see all its lab requests.' : null)}
         {notAllRead ? <p className="m-0">{notAllRead}</p> : null}
       </> : null}
-      below={({ finished }) => finished === 'unread' ? <p className="m-0 border-t border-line px-5 py-3 text-[13px] text-ink-3">{FINISHED_NOT_READ}</p> : finished?.count ? <div className="border-t border-line pt-3">
-        <p className="m-0 px-5 text-[13px] font-medium text-ink">{`Results are back for ${finished.count} ${finished.count === 1 ? 'test' : 'tests'}.`}</p>
+      below={({ finished, finishedKnown }) => finished === 'unread' ? <p className="m-0 border-t border-line px-5 py-3 text-[13px] text-ink-3">{FINISHED_NOT_READ}</p> : finished?.count ? <div className="border-t border-line pt-3">
+        <p className="m-0 px-5 text-[13px] font-medium text-ink">{`Results are back for ${finishedKnown === false ? 'at least ' : ''}${finished.count} ${finished.count === 1 ? 'test' : 'tests'}.`}</p>
         {finished.items.length ? <ul aria-label="Tests with results back" className="m-0 list-none divide-y divide-line p-0">{finished.items.map(labRequest)}</ul> : null}
         {finished.items.length && (finished.more || finished.count > finished.items.length)
           ? <p className="m-0 px-5 pb-3 text-[13px] text-ink-3">{`Only the newest ${finished.items.length} are listed here.${consultOpen ? ' Open a visit to see the others.' : ''}`}</p> : null}
@@ -259,7 +261,7 @@ function SummarySections({ summary, child, laboratory, patient, resultsForRole, 
       </div> : null}
       keep={results => criticalFirst(results.items, flagOf).map(neverFolded)}
       more={results => <>
-        {results.complete === false ? <p className="m-0">{MORE_RESULTS_THAN_READ}</p> : newest(results, limits.recentResults, 'results', 'Each lab request lists its own results.')}
+        {results.complete === false ? <p className="m-0">{NOT_ALL_RESULTS_READ}</p> : newest(results, limits.recentResults, 'results', 'Each lab request lists its own results.')}
         {results.beingCorrected ? null : <p className="m-0">{CORRECTIONS_NOT_KNOWN}</p>}
         <p className="m-0">{FROM_ANOTHER_LAB}</p>
       </>}>
@@ -277,17 +279,17 @@ const notForRole = (section: Shown<unknown>) => !section.shown && section.messag
 
 /** What is said where no result is listed: that none was released only where the answer shows that all were read and none is being corrected. */
 function noResults({ complete, beingCorrected }: RecentResults): string {
-  const said = complete === false ? MORE_RESULTS_THAN_READ : beingCorrected === null ? `No result is listed here. ${CORRECTIONS_NOT_KNOWN}`
+  const said = beingCorrected === null ? `${complete === false ? NOT_ALL_RESULTS_READ : 'No result is listed here.'} ${CORRECTIONS_NOT_KNOWN}` : complete === false ? NOT_ALL_RESULTS_READ
     : beingCorrected.items.length || beingCorrected.more ? '' : complete ? 'No results released by this facility’s laboratory yet.' : 'No result is listed here.'
   return [said, FROM_ANOTHER_LAB].filter(Boolean).join(' ')
 }
 
-/** Old Health ID records and the notes made from paper, only where there are any: this count leaves out uploads and what was read from paper. */
+/** Old Health ID records and the notes made from paper, only where there are any or they aren't known: this count leaves out uploads and what was read from paper. */
 function OlderRecords({ section, link }: { section: Shown<ImportedRecords>; link: { to?: string; state?: unknown } }) {
   if (!section.shown) return <Section title="Older records" section={section} empty="">{() => []}</Section>
   const { count, more, newestAt, paperNotes } = section.value
-  const { signed, unsigned } = paperNotes ?? { signed: 0, unsigned: 0 }
-  const paper = paperNotes === null ? PAPER_NOTES_NOT_READ : [signed ? `${signed} signed ${signed === 1 ? 'note' : 'notes'} from paper records.` : '',
+  const { signed, unsigned } = paperNotes === null || paperNotes === 'forRole' ? { signed: 0, unsigned: 0 } : paperNotes
+  const paper = paperNotes === null ? PAPER_NOTES_NOT_READ : paperNotes === 'forRole' ? PAPER_NOTES_NOT_FOR_ROLE : [signed ? `${signed} signed ${signed === 1 ? 'note' : 'notes'} from paper records.` : '',
     !unsigned ? '' : `${unsigned}${signed ? '' : ` ${unsigned === 1 ? 'note' : 'notes'} from paper records`} ${unsigned === 1 ? 'isn’t signed yet: check it' : 'aren’t signed yet: check them'} against the paper.`]
     .filter(Boolean).join(' ')
   const rows = [
@@ -310,13 +312,13 @@ function medicineParts(section: Summary['medications']): { title: string; sectio
 
 const lengthWords = (length: NonNullable<Medication['length']>) => detailLines({ ...length })[0]?.value
 
-/** Lane D's words (29 Dec 2026) for a medicine that isn't started, whose prescribed time has passed, or that has no end. */
+/** Lane D's words (29 Dec 2026) for a medicine that isn't started, whose prescribed time has or may have passed, or that has no end. */
 function courseNote(item: Medication): ReactNode {
   const state = courseState(item)
   const said = state === 'later' ? `Starts ${formatDate(item.startsOn)}. Not started yet.`
     : state === 'passed' ? [`${item.length ? `Prescribed for ${lengthWords(item.length)}; that time` : item.endsOn ? `Prescribed until ${formatDate(item.endsOn)}; that time` : 'Its prescribed time'} has passed.`,
       'Ask if the patient still takes it.', item.countedFrom === 'prescribed' ? 'Counted from the day it was prescribed.' : ''].filter(Boolean).join(' ')
-      : noEndRecorded(item) ? 'No end date recorded. Check whether the patient still takes it.' : null
+      : timeMayHavePassed(item) ? TIME_MAY_HAVE_PASSED : noEndRecorded(item) ? 'No end date recorded. Check whether the patient still takes it.' : null
   return said ? <span className="font-medium text-warn-ink">{said}</span> : null
 }
 

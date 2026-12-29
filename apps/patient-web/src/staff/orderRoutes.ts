@@ -2,7 +2,7 @@ import { formatDate, formatDateTime, lagosDay as lagosCalendarDay } from '@hid/u
 import { isHidApiError, isPlainError } from '@hid/http'
 import type {
   CorrectableOrderRoute, CorrectableOrderRouteDetails, Facility, LabCannotCompleteReason, OrderRouteDeclineReason,
-  OrderRouteDiscoveredBy, OrderRouteKind, OrderRouteNotCompleted, OrderRouteNotCompletedFacts, OrderRoutePatient, OrderRouteSummary,
+  OrderRouteDiscoveredBy, OrderRouteKind, OrderRouteNotCompleted, OrderRouteNotCompletedFacts, OrderRoutePatient, OrderRouteResult, OrderRouteSummary,
   OrderRouteWithdrawReason, OrderRouteWrongPatientReason, PharmacyCannotCompleteReason, ReceivingAnswer, ReceivingService,
   WorkItemOrderRoute,
 } from './api'
@@ -31,6 +31,19 @@ export function routeMoment(value: string | null | undefined): string {
  */
 export function calendarDate(value: string | null | undefined): string {
   return value ? routeDay(value) : 'Not recorded'
+}
+
+/** A returned result's versions in the order the laboratory made them. */
+export function byVersion(first: OrderRouteResult, second: OrderRouteResult): number {
+  const versions = (first.resultVersion ?? 0) - (second.resultVersion ?? 0)
+  return versions !== 0 ? versions : (first.occurredAt ?? '').localeCompare(second.occurredAt ?? '')
+}
+
+/** The flag of a returned result's latest version, from its reports; null where that was entered in error (naming no version voids all). */
+export function routedFlag(reports: readonly OrderRouteResult[]): string | null {
+  const latest = reports.filter(report => report.kind !== 'entered_in_error').sort(byVersion).at(-1)
+  const voided = reports.some(report => report.kind === 'entered_in_error' && (report.resultVersion === null || report.resultVersion === latest?.resultVersion))
+  return latest && !voided ? latest.abnormalFlag : null
 }
 
 /** The stored states with a route in force (SPEC-FINAL §3.2). */

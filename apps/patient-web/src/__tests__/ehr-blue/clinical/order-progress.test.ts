@@ -29,8 +29,8 @@ describe('a result of a lab request being corrected', () => {
     ['sample_collected', 'The lab is correcting this result.'],
     ['received', 'The lab is correcting this result.'],
     ['unknown', 'The lab is correcting this result.'],
-    ['some_results_ready', 'Some results ready 11:05. The lab is correcting this result.'],
-    ['results_ready', 'Results ready 11:05. The lab is correcting this result.'],
+    ['some_results_ready', 'Some results ready 11:05. The lab is correcting another result of this request.'],
+    ['results_ready', 'Results ready 11:05. The lab is correcting another result of this request.'],
   ])('is said in place of "Sample taken", and beside results that are ready: %s', (status, words) => {
     expect(lab({ ...laboratory(status, { collectedAt: AT_0930, lastResultAt: AT_1105 }), correctionPending: true })).toBe(words)
   })

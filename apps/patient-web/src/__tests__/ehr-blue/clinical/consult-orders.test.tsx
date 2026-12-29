@@ -1680,6 +1680,24 @@ describe('Sending to another facility, and what it reported', () => {
     expect(screen.getByRole('button', { name: 'Hide details' }).getAttribute('aria-expanded')).toBe('true')
   })
 
+  it('marks what came back possibly critical in red, once in words, and lists it first', async () => {
+    const done = { effectiveState: 'completed', acceptedAt: '2026-10-21T10:00:00.000Z', completedAt: '2026-10-22T10:00:00.000Z' }
+    const result = { resultId: 'res-1', resultVersion: 1, kind: 'released', test: { codeSystem: 'LOINC', code: '718-7', name: 'Haemoglobin' }, resultType: 'numeric',
+      numericValue: 9.8, textValue: null, unit: 'g/dL', referenceRange: '12.0-15.5', abnormalFlag: 'low', revisionKind: 'original', correctionReason: null, occurredAt: '2026-10-22T10:00:00.000Z' }
+    setLists([], [labRequest({ status: 'active', rowVersion: 2, orderRoute: route(done) })], { crossFacilityOrders: true })
+    routes.routes.mockResolvedValue({ items: [{ ...route(done), events: [],
+      attestation: { textVersion: 'v1', attestedByName: 'Demo Clinician', attestedAt: '2026-10-20T10:00:00.000Z', receivingFacilityName: 'Demo Laboratory' },
+      results: [result, { ...result, resultId: 'res-2', test: { codeSystem: 'LOINC', code: '2823-3', name: 'Potassium' }, numericValue: 7.9, unit: 'mmol/L', referenceRange: '3.5-5.1',
+        abnormalFlag: 'critical_candidate', occurredAt: '2026-10-23T10:00:00.000Z' }] }] })
+    await openOrder('laboratory', LAB)
+    fireEvent.click(screen.getByRole('button', { name: 'Show details and results' }))
+    const mark = await screen.findByText('Possibly critical')
+    expect(mark.dataset.tone).toBe('critical')
+    const [first, second] = within(mark.closest('ul')!).getAllByRole('listitem')
+    expect(first!.textContent).toMatch(/^Potassium: Released by Demo Laboratory on .*: 7\.9 mmol\/L · Possibly critical, reference 3\.5-5\.1$/)
+    expect(second!.textContent).toMatch(/^Haemoglobin: .*, flagged low, /)
+  })
+
   describe('a text result typed one value per line', () => {
     const counted = 'Haemoglobin 12.1 g/dL\nWBC 6.2 x10^9/L'
     const attestation = { textVersion: 'v1', attestedByName: 'Demo Clinician', attestedAt: '2026-10-20T10:00:00.000Z', receivingFacilityName: 'Demo Laboratory' }

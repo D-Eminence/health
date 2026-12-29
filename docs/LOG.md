@@ -3704,3 +3704,24 @@ Branch `feature/patient-card-old-details`. Website only. Words agreed with Lane 
 - **Health information waits for the old details until the first save.** The form starts from them, and a save counts as all the patient has to say from then on. An old answer longer than the 1,000 characters that fit is no longer cut: its box starts empty, the whole old text is shown under it, and the patient writes it again. Where that is the allergies nothing is saved until the patient ticks that every one is written, and a box left empty is asked about first. While they are being read, or can't be, there is no form and no Save: it is shown as loading, or "Couldn't load your health information" with "Try again", also when what the patient saved can't be read again either. The emergency contacts under it go on working. Once read, they stay for as long as the portal is open, also when a later read fails. A save is no longer undone on that page by a read it had asked for before (`usePatientResource.ts` `replace`).
 - **Sharing says what the email holds.** The picture of an email with the patient's card is taken out, and so is "Your card is on its way": the email Health ID sends names no patient and holds no card and no health details. The page says that before sharing, and after it who is emailed and that they sign in to see the record; both times "If you have an allergy, tell them yourself too." The email with the card is still to be built (`BACKEND-NEEDS.md` §2, `docs/email/share-card.html`).
 - **Tests:** new `CardHealthDetails.test.tsx` (each case on each page, the form, the contacts under it), `ImportedHealthProfile.test.tsx`, `ShareRecords.test.tsx`. Fictional data only.
+
+## 2026-12-29: Lane D's answers for the chart summary, and the red mark on another laboratory's results
+
+Branch `feature/chart-summary-card` (health#461). No backend change. The card stays off. The words are Lane D's.
+
+**These change on pages that are on today:**
+- **A result from another facility's laboratory** that is flagged `critical_candidate` has the red mark "Possibly critical", in Orders and on the
+  classic page, in place of "flagged possibly critical". Its result comes first in the list, unless its latest version is not flagged so or was
+  entered in error. `routeLines.ts` is now `routeLines.tsx`.
+- **Results ready while another is corrected** say "The lab is correcting another result of this request." (`orders/progress.ts`), once the EHR sends
+  `correctionPending`.
+
+**On the card:**
+- **A medicine the EHR can't tell about** (`prescribedTimePassed: null`) says "Its prescribed time may have passed. Ask if the patient still takes it."
+  once its length, times one more than its refills, is over. It stays under "Current medicines". Counted in Lagos days, a month as the EHR's 30 days, and
+  over only after the last day. Where the refills aren't known nothing is said: the EHR answers 0 for none, so a missing number isn't 0.
+- **Notes from paper** are never read as none. `importedRecords.paperVisits` in `leftOut` with `permission` says "Notes from paper records aren’t shown
+  for your role.", also with no old records. Missing without that, they could not be loaded. Today's EHR sends no `importedRecords`, so nothing is said.
+- **"Results are back for at least 3 tests."** where not every test could be checked (`finishedKnown: false`).
+- **New words** where not all results could be read, and where a result being corrected may be missing.
+- **Tests:** `chart-summary.test.tsx`, `order-progress.test.ts`, `consult-orders.test.tsx` and the classic `RoutedReturns.test.tsx`.

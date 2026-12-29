@@ -17,7 +17,7 @@ import { lagosDay } from '@hid/ui/display'
  * Lane D's fields of 29 Dec 2026 (hid-system#258, 8179158655, 8179209732 and 8179943389) are not in the EHR's answer yet, so
  * each may be missing, which means "not known" and never "none": `recentResults.beingCorrected`, a result's `labRequestId`
  * with `encounterId`, a medicine's length, `prescribedTimePassed` and `orderRoute`, a request's `correctionPending`,
- * `openLabRequests.finished`, `finishedKnown` and `allRead`, and `importedRecords`.
+ * `openLabRequests.finished`, `finishedKnown` and `allRead`, `importedRecords`, and its `paperVisits`.
  */
 
 /**
@@ -200,8 +200,8 @@ export interface ImportedRecords {
   /** There are more than `count`. */
   readonly more: boolean
   readonly newestAt: string | null
-  /** Null: they could not be read. */
-  readonly paperNotes: { readonly signed: number; readonly unsigned: number } | null
+  /** Null: missing, or they could not be read; 'forRole': the EHR left them out for the role. Never read as none. */
+  readonly paperNotes: { readonly signed: number; readonly unsigned: number } | 'forRole' | null
 }
 
 /** A section as the page shows it: its content, or the sentence to show where it would be. */
@@ -313,6 +313,22 @@ export function courseState({ startsOn, endsOn, prescribedTimePassed }: Pick<Med
   return passed ? 'passed' : 'current'
 }
 
+/** The EHR's own count (0154, a refill's last day): a month is 30 days. */
+const UNIT_DAYS: Readonly<Record<CourseLength['durationUnit'], number>> = { day: 1, week: 7, month: 30 }
+
+/**
+ * Whether the length of a medicine, for its first fill and each refill, is over since it started (or was written), where the
+ * EHR can't tell. Like an end date it is over only once its last day is. Not said where the refills aren't known: the EHR
+ * answers 0 for none.
+ */
+export function timeMayHavePassed({ prescribedTimePassed, length, refills, startsOn, createdAt }:
+  Pick<Medication, 'prescribedTimePassed' | 'length' | 'refills' | 'startsOn' | 'createdAt'>, today = lagosDay()): boolean {
+  const start = startsOn ?? createdAt
+  if (prescribedTimePassed !== null || length === null || refills === null || start === null) return false
+  const days = length.durationValue * UNIT_DAYS[length.durationUnit] * (refills + 1)
+  return Date.parse(today) - Date.parse(lagosDay(start)) > days * 86_400_000
+}
+
 const NO_END_DAYS = 30
 
 /** Whether a medicine has neither an end date nor a known length, and was written more than 30 days ago. */
@@ -405,7 +421,7 @@ function openLabRequests(value: unknown): OpenLabRequests {
 
 function importedRecords(value: unknown): ImportedRecords {
   if (!record(value) || !whole(value.count) || typeof value.more !== 'boolean') return unreadable()
-  const visits = value.paperVisits ?? []
+  const visits = value.paperVisits
   const notes = (key: string) => Array.isArray(visits)
     ? visits.reduce<number>((sum, visit: unknown) => sum + (record(visit) && whole(visit[key]) ? visit[key] : unreadable()), 0) : unreadable()
   return { count: value.count, more: value.more, newestAt: time(value.newestAt),
@@ -452,6 +468,15 @@ export function parseChartSummary(answer: unknown, patientId: string): ChartSumm
     return { shown: false, message: leftOutMessage(entry(key)) }
   }
 
+  /** The older records; what `leftOut` says of the notes from paper goes before any list of them. */
+  function olderRecords(): ChartSummary['importedRecords'] {
+    const paper = entry('importedRecords.paperVisits')
+    if (!Object.hasOwn(sections, 'importedRecords') && !entry('importedRecords') && !paper) return null
+    const older = section('importedRecords')
+    return older.shown && paper
+      ? { shown: true, value: { ...older.value, paperNotes: leftOutMessage(paper) === LEFT_OUT_PERMISSION ? 'forRole' : null } } : older
+  }
+
   const limits: Record<string, number> = {}
   if (record(answer.limits)) {
     for (const key of LIMITS) {
@@ -467,7 +492,7 @@ export function parseChartSummary(answer: unknown, patientId: string): ChartSumm
     latestVitals: section('latestVitals'),
     openLabRequests: section('openLabRequests'),
     recentResults: section('recentResults'),
-    importedRecords: Object.hasOwn(sections, 'importedRecords') || entry('importedRecords') ? section('importedRecords') : null,
+    importedRecords: olderRecords(),
     progressNotes: {
       medications: entry('medications.ownProgress') ? PHARMACY_PROGRESS_UNAVAILABLE : null,
       openLabRequests: entry('openLabRequests.ownProgress') ? LAB_PROGRESS_UNAVAILABLE : null,

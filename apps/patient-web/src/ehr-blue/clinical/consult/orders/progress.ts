@@ -1,6 +1,6 @@
 import { formatTimeOrDateTime } from '@hid/ui/display'
 import type { ClinicalRecord } from '../../../../staff/api'
-import { LAB_CORRECTING } from '../../../../staff/labRevisions'
+import { LAB_CORRECTING, LAB_CORRECTING_ANOTHER } from '../../../../staff/labRevisions'
 import { routedElsewhere } from '../../../../staff/orderRoutes'
 import type { OrderKind } from './orders'
 import {
@@ -200,7 +200,7 @@ export function ownProgressWords(kind: OrderKind, record: { readonly status?: un
   // In place of "Sample taken", but beside results that are ready: the request's other results can still be read.
   if (kind === 'laboratory' && labIsCorrecting(record)) {
     const ready = readyWords(progress as Record<string, unknown>, now)
-    return ready ? `${ready}. ${LAB_CORRECTING[0]}` : LAB_CORRECTING[0]
+    return ready ? `${ready}. ${LAB_CORRECTING_ANOTHER}` : LAB_CORRECTING[0]
   }
   const value = progress as Record<string, unknown>
   const status = typeof value.status === 'string' ? value.status : ''

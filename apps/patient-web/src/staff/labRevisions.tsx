@@ -41,6 +41,8 @@ export function skipsVersions(revisions: readonly LabResultRevision[]) {
  */
 export const BEING_CORRECTED = 'Being corrected'
 export const LAB_CORRECTING = ['The lab is correcting this result.', 'The value below is the earlier one. Check with the lab before you use it.'] as const
+/** Beside results of the same lab request that are ready. */
+export const LAB_CORRECTING_ANOTHER = 'The lab is correcting another result of this request.'
 export const NOT_PRINTED = 'Not printed: the lab is correcting this result.'
 
 /** Whether a result is being corrected, and whether its value may be used after asking the lab: never one entered in error. */
