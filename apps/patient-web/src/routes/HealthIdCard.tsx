@@ -11,11 +11,14 @@ import { Button, IconChip, cx } from '../kasuwa/ui'
 import { ButtonR } from './profileParts'
 import { PHOTO_SIDE, PhotoProblem, base64Of, reencodePhoto } from '../photoImage'
 import { useAnnounceProfileChange } from '../profileChange'
+import { saysSomething } from '../profileParity'
 import { useSession } from '../session'
 import { HealthIdCode } from './HealthIdCode'
 import { useActionFocus } from './actionFocus'
 import { initialsOf, useObjectUrl, usePatientPhoto } from './ProfilePhoto'
 import { QrCode } from '../mfa/OtpauthQr'
+
+const OLD_ALLERGIES = 'From your old Health ID account. Check it and save it in your profile, so that clinicians you share your records with see it.'
 
 /**
  * The patient's Health ID as the card they would carry: a bank-card shape (ISO ID-1, 85.6 × 54 mm) in the brand blue, the
@@ -30,8 +33,6 @@ import { QrCode } from '../mfa/OtpauthQr'
  * medallion says so. The actions sit under the card, not on it, so the card reads as a card. `links` leaves out the link
  * to the page it is on; Profile passes none.
  */
-const OLD_ALLERGIES = 'From your old Health ID account. Check it and save it in your profile, so that clinicians you share your records with see it.'
-
 export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergies, oldAllergies = false, healthNote = null, shareTo, links = ['share', 'profile'], sharePrimary = true, onChanged, className }: {
   profile: PatientProfile
   verified: boolean | null
@@ -262,7 +263,8 @@ export function CardFace({ name, hid, verified, facts, allergies, factsNote = nu
         {/* Never wider than this: an old answer in the patient's own words leaves the allergies their place. */}
         {facts.map(([factLabel, value]) => <div key={factLabel} className="max-w-[18cqw] min-w-0 shrink-0">
           <dt className="text-[3cqw] leading-none font-medium tracking-[.06em] text-white/80 uppercase">{factLabel}</dt>
-          <dd title={value} className="m-0 mt-[1.4cqw] truncate text-[3.6cqw] leading-none font-semibold tracking-[.02em] text-white">{value}</dd></div>)}
+          {/* One of the choices is short; an old answer in the patient's own words is smaller, over two lines, so that its end isn't cut off. */}
+          <dd title={value} className={cx('m-0 mt-[1.4cqw] font-semibold tracking-[.02em] text-white', value.length > 8 ? 'line-clamp-2 text-[2.7cqw] leading-[1.2] break-words' : 'truncate text-[3.6cqw] leading-none')}>{value}</dd></div>)}
         {firstAllergy && <div className="min-w-0 flex-1">
           <dt className="text-[3cqw] leading-none font-medium tracking-[.06em] text-white/80 uppercase">{allergies.length > 1 ? 'Allergies' : 'Allergy'}</dt>
           <dd className="m-0 mt-[.8cqw]">{onAllergies
@@ -334,7 +336,7 @@ export function allergyItems(text: string | null | undefined): string[] {
     if (!item || seen.has(key)) return false
     seen.add(key); return true
   }).map(item => item.charAt(0).toUpperCase() + item.slice(1))
-  const allergies = items.filter(item => !/^(none|nil|n\/a|no known allerg(y|ies))$/i.test(item))
+  const allergies = items.filter(saysSomething)
   return allergies.length > 0 ? allergies : items.slice(0, 1)
 }
 

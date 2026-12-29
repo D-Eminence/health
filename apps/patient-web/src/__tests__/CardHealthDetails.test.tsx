@@ -166,9 +166,10 @@ describe('an old answer that says there is nothing', () => {
     await waitFor(() => expect(facts()).toEqual([['Blood', 'B+'], ['Genotype', 'AA'], ['Allergy', allergies]]))
   })
 
-  it('beside an allergy the patient saved here, never stands in its place', async () => {
-    await PAGES.Profile({ health: { ...own, allergies: 'None, except latex' }, old: OLD })
-    await waitFor(() => expect(facts()).toEqual([['Blood', 'B+'], ['Genotype', 'AA'], ['Allergy', 'Except latex']]))
+  it.each([['None, except latex', 'Except latex'], ['NKDA, peanuts', 'Peanuts'], ['No known drug allergies, peanuts', 'Peanuts'], ['none known; latex', 'Latex'],
+    ['No, latex', 'Latex'], ['Unknown and latex.', 'Latex']])('beside an allergy the patient saved here, never stands in its place: %s', async (allergies, printed) => {
+    await PAGES.Profile({ health: { ...own, allergies }, old: OLD })
+    await waitFor(() => expect(facts()).toEqual([['Blood', 'B+'], ['Genotype', 'AA'], ['Allergy', printed]]))
   })
 })
 
@@ -179,12 +180,15 @@ describe('an old blood group and genotype', () => {
     await waitFor(() => expect(facts()).toEqual([['Blood', 'O+'], ['Genotype', 'AS'], ['Allergy', 'Penicillin']]))
     view.unmount()
     // Not one of the choices: as it was written, and never wider than its part of the card.
-    await PAGES.Profile({ health: never, old: old('O Rhesus positive', 'AS (carrier)') })
-    await waitFor(() => expect(facts()).toEqual([['Blood', 'O Rhesus positive'], ['Genotype', 'AS (carrier)'], ['Allergy', 'Penicillin']]))
-    for (const fact of ['O Rhesus positive', 'AS (carrier)']) {
+    await PAGES.Profile({ health: never, old: old('O, Rhesus not known', 'Haemoglobin SS') })
+    await waitFor(() => expect(facts()).toEqual([['Blood', 'O, Rhesus not known'], ['Genotype', 'Haemoglobin SS'], ['Allergy', 'Penicillin']]))
+    for (const fact of ['O, Rhesus not known', 'Haemoglobin SS']) {
       const shown = within(card()).getByText(fact)
       expect(shown.getAttribute('title')).toBe(fact)
       expect(shown.parentElement!.className).toMatch(/max-w-/)
+      // Over two lines, smaller: what it ends with (SS) isn't cut off, as on a phone nothing gives the rest.
+      expect(shown.className).toMatch(/line-clamp-2/)
+      expect(shown.className).not.toMatch(/truncate/)
     }
   })
 })
@@ -228,6 +232,17 @@ describe('the health details on the card, read again', () => {
 /** Until the first save the form starts from the old details; a save counts as all the patient has to say from then on. */
 describe('the health form, until the first save', () => {
   const form = async () => within(await openSection('Health information'))
+
+  it('is there after one press where neither what they saved nor the old details could be read', async () => {
+    const answers: Answers = { health: 'fails', old: 'fails' }
+    await PAGES.Profile(answers)
+    const shown = await form()
+    const again = await shown.findByRole('button', { name: /^Try again/ })
+    answers.health = never; answers.old = OLD
+    await press(again)
+    await waitFor(() => expect(shown.getByLabelText<HTMLTextAreaElement>('Allergies').value).toBe('Penicillin'))
+    expect(shown.queryByRole('button', { name: /^Try again/ })).toBeNull()
+  })
 
   it('waits for the old details, and offers no save while they can’t be read', async () => {
     const answers: Answers = { health: never, old: 'fails' }

@@ -154,7 +154,8 @@ describe('what is typed and shown', () => {
 
   it('takes hid-1.0\'s free-text blood groups and genotypes as a choice only when they are one', () => {
     expect(['O+', 'o positive', 'AB -ve', 'B neg', 'A Rh+'].map(bloodGroupOf)).toEqual(['O+', 'O+', 'AB-', 'B-', 'A+'])
-    expect([undefined, 'Unknown', 'O'].map(bloodGroupOf)).toEqual([null, null, null])
+    expect(['O Rhesus negative', 'a rhesus positive', 'AB RhD neg', 'B Rh -ve', 'O RH(D) POSITIVE', 'A Rh D +'].map(bloodGroupOf)).toEqual(['O-', 'A+', 'AB-', 'B-', 'O+', 'A+'])
+    expect([undefined, 'Unknown', 'O', 'O Rhesus', 'Rh negative', 'Not O negative'].map(bloodGroupOf)).toEqual([null, null, null, null, null, null])
     expect(['as', 'A S', 'S/C', 'cc', 'AO'].map(genotypeOf)).toEqual(['AS', 'AS', 'SC', 'CC', null])
   })
 

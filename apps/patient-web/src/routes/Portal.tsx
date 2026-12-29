@@ -233,7 +233,9 @@ export function ProfilePage() {
   // The form starts from the hid-1.0 details until the first save, and that save then counts as all the patient has to say:
   // so until they are read it is not offered, and says so when they can't be.
   const awaited = oldDetailsAwaited(health, records)
-  const healthForm = awaited ? { ...health, data: null, loading: awaited.loading, error: awaited.error, reload: awaited.reload } : health
+  const card = cardHealth(health, records)
+  const healthForm = awaited ? { ...health, data: null, loading: awaited.loading, error: awaited.error, reload: awaited.reload }
+    : { ...health, reload: card.failed?.reload ?? health.reload }
   const heading = useRef<HTMLHeadingElement>(null)
   const sections = useOpenSections(PROFILE_SECTION_PARTS)
   useFocusSectionFromHash(heading)
@@ -260,7 +262,7 @@ export function ProfilePage() {
       {/* The card first, as on Home: on a phone it is the top of the page; on a computer it stays in view beside the sections. */}
       <div className="mx-auto flex w-full max-w-[460px] min-w-0 flex-col gap-6 @3xl:sticky @3xl:top-24 @3xl:max-w-none">
         <HealthIdCard profile={shown} onChanged={profile.reload} verified={typeof shown.ninVerified === 'boolean' ? ninVerifiedOf(shown) : null}
-          {...cardHealth(health, records).printed} shareTo="/access" links={[]} />
+          {...card.printed} shareTo="/access" links={[]} />
         {/* Its place is held while the reads it counts are out, so the sections under it on a phone do not jump. */}
         {completion ? <ProfileCompletionCard completion={completion} /> : completionServed(shown) && <ProfileCompletionPending />}
       </div>

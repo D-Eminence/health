@@ -187,13 +187,21 @@ export const multiLine = (value: string): string => value.replace(/\r\n?/g, '\n'
 export const sentText = (value: string): string | null => value.trim() === '' ? null : value.trim()
 
 /**
- * A blood group hid-1.0 kept as free text ("O+", "o positive", "AB -ve"), as one of the choices, or null when it is
+ * What says that there is nothing, as somebody answers a question about their health (Lane D's list, and "NA"), or a text
+ * without a single letter ("-", "?").
+ */
+const SAYS_NOTHING = new Set(['none', 'nil', 'no', 'nothing', 'nkda', 'nka', 'n/a', 'na', 'not applicable', 'unknown', 'not known', 'none known', 'no allergy',
+  'no allergies', 'no known allergy', 'no known allergies', 'no known drug allergy', 'no known drug allergies', 'no allergies known'])
+export const saysSomething = (text: string) => /\p{L}/u.test(text) && !SAYS_NOTHING.has(text.trim().replace(/\s*\.+$/, '').replace(/\s+/g, ' ').toLowerCase())
+
+/**
+ * A blood group hid-1.0 kept as free text ("O+", "o positive", "AB -ve", "O Rhesus negative"), as one of the choices, or null when it is
  * not one: the patient then chooses.
  */
 export function bloodGroupOf(text: string | undefined): BloodGroup | null {
   if (!text) return null
   const compact = text.toUpperCase().replace(/\s+/g, '')
-    .replace(/(POSITIVE|POS|\+VE|RH\+)$/, '+').replace(/(NEGATIVE|NEG|-VE|RH-)$/, '-')
+    .replace(/(RHESUS|RH\(?D?\)?)?(POSITIVE|POS|\+VE|\+)$/, '+').replace(/(RHESUS|RH\(?D?\)?)?(NEGATIVE|NEG|-VE|-)$/, '-')
   return isOneOf(BLOOD_GROUPS, compact) ? compact : null
 }
 

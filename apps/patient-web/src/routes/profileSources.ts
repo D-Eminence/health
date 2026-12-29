@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { isHidApiError } from '@hid/http'
 import type { PatientApi, PatientProfile, PatientRecords } from '../api'
 import { usesNovuBackend } from '../backendContract'
-import { bloodGroupOf, genotypeOf, type HealthProfile, type ProfileDetails } from '../profileParity'
+import { bloodGroupOf, genotypeOf, saysSomething, type HealthProfile, type ProfileDetails } from '../profileParity'
 import { useSession } from '../session'
 import { usePatientResource } from './usePatientResource'
 import { neverSaved } from './HealthInformation'
@@ -74,13 +74,7 @@ export function oldDetailsAwaited(health: Read<HealthProfile | null>, records: R
   return health.data !== null && neverSaved(health.data) ? oldDetailsMissing(health, records) : null
 }
 
-/**
- * What in the hid-1.0 details says that there is nothing: not printed on the card, where it would read as an answer of
- * today (Lane D's list, and "NA"); nor is a text without a single letter ("-", "?").
- */
-const SAYS_NOTHING = new Set(['none', 'nil', 'no', 'nothing', 'nkda', 'nka', 'n/a', 'na', 'not applicable', 'unknown', 'not known', 'none known', 'no allergy',
-  'no allergies', 'no known allergy', 'no known allergies', 'no known drug allergy', 'no known drug allergies', 'no allergies known'])
-const saysSomething = (text: string) => /\p{L}/u.test(text) && !SAYS_NOTHING.has(text.trim().replace(/\s*\.+$/, '').replace(/\s+/g, ' ').toLowerCase())
+/** Printed only where it says something: an old "NKDA" on the card would read as an answer of today. */
 const oldFact = (text: string | undefined) => text && saysSomething(text) ? text : null
 
 /**
