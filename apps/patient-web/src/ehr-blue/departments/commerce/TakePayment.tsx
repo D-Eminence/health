@@ -17,7 +17,8 @@ import { refundedSale, waitingForCheckKobo } from './billState'
 import { CancelledNote, RefundedNote, WaitingNote } from './ConfirmNote'
 import { LIMITS, NOT_ACCEPTED } from './limits'
 import { NotSaved } from './NotSaved'
-import { canChoosePayer, CHOOSE_FIRST, choosePayerFirst, NO_PATIENT_NAME, payerNote } from './payer'
+import { canChoosePayer, choosePayerFirst, NO_PATIENT_NAME, otherPayer, PAYER_NOT_KNOWN, payerNote, payerOf } from './payer'
+import { payerLosses, payerUnsure, settlePayer, usePayerUnsure } from './payerUnsure'
 import { NotSwitchedOn } from './NotSwitchedOn'
 import { billingOnly } from './served'
 import { ignorePressesBehind } from './pressesBehind'
@@ -94,6 +95,7 @@ const NOT_KNOWN = 'NOT_KNOWN'
 /** How long Paid stays before Done, Close and Print work: a second press on Take payment lands on what takes its place. */
 const READ_FIRST_MS = 800
 const CHANGED_MEANWHILE = 'This bill changed meanwhile. It has been read again: check what is due, then take the payment.'
+const PAYER_CHANGED_MEANWHILE = 'Who pays this bill changed meanwhile. It has been read again: check who pays and what is due, then take the payment.'
 type Box = 'line' | 'amount' | 'given' | 'hmo' | 'reference' | 'reason' | 'till' | 'paper'
 /** The box each request field is typed in, for a refusal that names one. */
 const BOX_OF: Readonly<Record<string, Box>> = {
@@ -147,7 +149,7 @@ export function TakePayment({ bill, onPaid, onClose, open }: {
 
 type Stage =
   | { kind: 'form' }
-  /** A payment's answer was lost and the bill can't be read: nothing more is sent until it is. */
+  /** A payment's answer, or a choice of who pays, was lost and the bill can't be read: nothing more is sent until it is. */
   | { kind: 'unknown' }
   | { kind: 'receipt'; bill: Bill; receipt: ReceiptData | null; method: PaymentMethod; pending: boolean; change: number | null
     /** The cash that change is from. */
@@ -175,7 +177,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   // A summary is read in full; a full bill is read again so the amount due is today's.
   const read = useBillRead(facilityId ? `bill:${facilityId}:${billId}` : null, signal => commerce.bill(facilityId!, billId, signal), 'billId' in given ? null : given)
   const bill: Bill | null = read.data ?? ('billId' in given ? null : given)
-  const [stage, setStage] = useState<Stage>(() => facilityId && unansweredOn(facilityId, billId).length > 0 ? { kind: 'unknown' } : { kind: 'form' })
+  const [stage, setStage] = useState<Stage>(() => facilityId && (unansweredOn(facilityId, billId).length > 0 || payerUnsure(facilityId, billId)) ? { kind: 'unknown' } : { kind: 'form' })
   const [saving, setSaving] = useState(false)
   /** The payment is on its way; the readings after it (`saving` too) are only readings. */
   const [sending, setSending] = useState(false)
@@ -230,13 +232,16 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   const amount = method === 'waiver' ? (chosenLine ? lineCap : 0) : typed
   const cashGiven = givenText.trim() === '' ? null : parseNaira(givenText)
   const hmos = (settings.data?.hmos ?? []).filter(entry => entry.active !== false)
-  const chosenHmo = hmos.find(entry => entry.id === hmoId) ?? (hmos.length === 1 ? hmos[0]! : null)
+  // The HMO that pays the bill is the one meant, until another is chosen.
+  const chosenHmo = hmos.find(entry => entry.id === hmoId) ?? hmos.find(entry => entry.id === payerOf(bill)?.hmo?.id) ?? (hmos.length === 1 ? hmos[0]! : null)
   const guide = useHmoGuide(facilityId, bill, method === 'hmo' ? chosenHmo?.id ?? null : null, chosenLine)
   // With a day per till, a payment is taken in the open day of the till it is taken at (a waiver and HMO cover need none).
   const tills = dayTills(settings.data)
   const till = tills.find(entry => entry.id === tillPicked) ?? (tills.length === 1 ? tills[0]! : null)
   const needsTill = tills.length > 0 && (method === 'cash' || method === 'pos' || method === 'transfer')
 
+  /** Whose phone a transfer comes from: the patient's, unless somebody else pays the bill. */
+  const from = bill && otherPayer(bill) ? 'payer’s' : 'patient’s'
   const ids = useId()
   const errors = {
     line: needsLine && !chosenLine ? openLines.length === 0 ? 'Nothing is left to cover or waive on any line of this bill.' : 'Choose the line this is for.' : null,
@@ -249,7 +254,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
     given: method === 'cash' && cashGiven !== null && amount !== null && cashGiven < amount ? `That is ${naira(amount - cashGiven)} short.`
       : method === 'cash' && givenText.trim() !== '' && cashGiven === null ? 'Type an amount like 5,000.' : null,
     reference: method === 'pos' && !/^[A-Za-z0-9]{6,20}$/.test(reference.trim()) ? 'Type the reference (RRN) printed on the POS slip: 6 to 20 letters and digits.'
-      : method === 'transfer' && (reference.trim().length < 4 || reference.trim().length > 60) ? 'Type the transfer reference from the bank alert or the patient’s phone (4 to 60 characters).'
+      : method === 'transfer' && (reference.trim().length < 4 || reference.trim().length > 60) ? `Type the transfer reference from the bank alert or the ${from} phone (4 to 60 characters).`
         : method === 'hmo' && (reference.trim().length < 3 || reference.trim().length > 60) ? 'Type the approval code the HMO gave (3 to 60 characters).' : null,
     hmo: method === 'hmo' && !chosenHmo ? 'Choose the HMO.' : null,
     reason: method === 'waiver' && (reason.trim().length < 8 || reason.trim().length > 500) ? 'Say why this is waived (8 to 500 characters).' : null,
@@ -284,10 +289,15 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   /** Paid, or its change, has only just appeared: a press now was meant for what stood there before. */
   const justShown = () => stage.kind === 'receipt' && performance.now() - shownAt.current < READ_FIRST_MS
 
+  const lastRead = useRef<Bill | null>(null)
   /** The bill as it now stands, in this drawer and on the page behind it; null when it can't be read. */
   async function readAgain(): Promise<Bill | null> {
+    const asked = payerLosses()
     const result = await commerce.bill(facilityId!, billId).catch(() => null)
-    return result?.ok ? read.replace(result.data) : null
+    if (!result?.ok) return null
+    settlePayer(facilityId!, billId, asked)
+    lastRead.current = read.replace(result.data)
+    return lastRead.current
   }
   /** Passes a bill on to the page when it is newer than the one the page holds. */
   function tell(now: Bill) {
@@ -365,7 +375,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
     const now = await readAgain()
     if (!shown.current) return 'shown'
     if (!now) {
-      if (unanswered.length === 0) return 'unread'
+      if (unanswered.length === 0 && !payerUnsure(facilityId!, billId)) return 'unread'
       setSaving(false); setStage({ kind: 'unknown' })
       return 'shown'
     }
@@ -451,7 +461,8 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
         focus(fieldOrder.find(([field]) => field === box)![1])
       }
       setProblem(lost && !unsure ? `It was not saved. ${result.error}`
-        : looked === 'read' && (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED') ? CHANGED_MEANWHILE : result.error)
+        : looked === 'read' && (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED')
+          ? otherPayer(lastRead.current) === otherPayer(bill) ? CHANGED_MEANWHILE : PAYER_CHANGED_MEANWHILE : result.error)
       setProblemCode(unsure ? NOT_KNOWN : result.code ?? null)
       return
     }
@@ -460,15 +471,18 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
 
   const off = stage.kind === 'off' || settings.status === 'off' || read.status === 'off'
   const loading = !off && (settings.status === 'loading' || (!bill && read.status === 'loading'))
-  const readError = settings.status === 'error' ? settings.error : !bill && read.status === 'error' ? read.error : null
+  const readError = settings.status === 'error' && !settings.data ? settings.error : !bill && read.status === 'error' ? read.error : null
   // HMO cover is owed by the HMO, not paid, and a waiver is no charge: neither is "Paid" (BILL-8).
   // Nor is a transfer nobody has confirmed, or a bill that still waits for one.
   const waiting = stage.kind === 'receipt' ? waitingForCheckKobo(stage.bill) : 0
   const title = stage.kind !== 'receipt' ? 'Take payment' : stage.method === 'hmo' ? 'HMO cover recorded' : stage.method === 'waiver' ? 'Waiver recorded'
     : stage.pending ? 'Waiting for check' : waiting > 0 || stage.bill.dueKobo > 0 ? 'Payment recorded' : 'Paid'
   const refunded = bill !== null && refundedSale(bill)
-  // Who pays (payer.ts): said over the form where it is not the patient, and before the first payment on a referred test.
+  // Who pays (payer.ts): said above the payment button where it is not the patient, and before the first payment on a
+  // referred test. One place for both, so who was chosen is seen where it was asked for, and can be changed again.
   const payer = bill ? payerNote(bill) : null
+  const chooseFirst = bill ? choosePayerFirst(bill) : null
+  const payerNotKnown = usePayerUnsure(facilityId, billId)
   const referred = Boolean(bill?.referral)
   const [choosing, setChoosing] = useState(false)
   /** Who pays was saved though its answer was lost: said until the drawer closes. */
@@ -480,13 +494,14 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   // page behind: the keyboard goes to what is said instead, else to the title. Not left on Take payment where the payment
   // was given back: a second Enter would take the money again.
   const noteRef = useRef<HTMLDivElement>(null)
+  const payerRef = useRef<HTMLDivElement>(null)
   const titleRef = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => {
-    if (stage.kind === 'receipt') return
+    if (stage.kind === 'receipt' || choosing) return
     const at = document.activeElement
     if (focusLost() || !titleRef.current?.closest('[role="dialog"]')?.contains(at) || (problemCode === SAVED_THEN_UNDONE && at?.id === `${ids}-send`))
-      (noteRef.current ?? titleRef.current)?.focus()
-  }, [stage.kind, problem, problemCode, nothingToTake, loading, ids])
+      (noteRef.current ?? payerRef.current ?? titleRef.current)?.focus()
+  }, [stage.kind, problem, problemCode, nothingToTake, loading, choosing, ids])
 
   async function receiptAgain() {
     if (stage.kind !== 'receipt' || stage.reading === 'loading') return
@@ -511,8 +526,8 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   else if (off || loading || readError || !bill || !method || nothingToTake) footer = <Button onClick={close}>Close</Button>
   else footer = <>
     {/* In the footer, so it stands above the button however far the form is scrolled. */}
-    {choosePayerFirst(bill) ? <div className="sm:basis-full"><Alert size="sm" intent="warning" live={false}
-      action={canChoosePayer(bill, permissions) ? <Button size="sm" disabled={saving} onClick={() => { setPayerFound(false); setChoosing(true) }}>Choose who pays</Button> : undefined}>{CHOOSE_FIRST}</Alert></div> : null}
+    {chooseFirst || payer ? <div ref={payerRef} tabIndex={-1} className="outline-none sm:basis-full"><Alert size="sm" intent={chooseFirst || payer?.check ? 'warning' : 'info'} live={false}
+      action={canChoosePayer(bill, permissions) ? <Button size="sm" disabled={saving} onClick={() => { setPayerFound(false); setChoosing(true) }}>{chooseFirst ? 'Choose who pays' : 'Change who pays'}</Button> : undefined}>{chooseFirst ?? payer?.words}</Alert></div> : null}
     {/* Once the payment is sent, nothing here cancels it. */}
     <Button onClick={close} disabled={sending}>{saving && !sending ? 'Close' : 'Cancel'}</Button>
     {/* Unavailable while it is sent, not disabled: a disabled button loses the keyboard to the top of the page. */}
@@ -533,9 +548,11 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
       footer={footer}>
       {off ? <NotSwitchedOn />
         : stage.kind === 'unknown' ? note(
-          <Alert intent="warning" title="We don’t know yet if this payment was saved">
-            Health ID didn’t answer. Don’t take the money again and don’t type another amount: check the bill first.
-          </Alert>,
+          payerNotKnown && unansweredOn(facilityId!, billId).length === 0
+            ? <Alert intent="warning" title={PAYER_NOT_KNOWN}>Health ID didn’t answer. Don’t take any money before you check the bill.</Alert>
+            : <Alert intent="warning" title="We don’t know yet if this payment was saved">
+              Health ID didn’t answer. Don’t take the money again and don’t type another amount: check the bill first.
+            </Alert>,
         ) : loading ? <LoadingRows rows={3} label="Loading the bill" />
           : readError ? <Alert intent="error" title="Couldn’t load the bill" action={<Button size="sm" onClick={() => { settings.reload(); read.reload() }}>Try again</Button>}>{readError}</Alert>
             : !bill ? null
@@ -569,7 +586,6 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                 <div className="flex flex-col gap-5">
                   <BillSummary bill={bill} />
                   {payerFound ? <Alert size="sm" intent="success" title="Who pays is saved">The answer was lost on the way, but it was saved. Don’t do it again.</Alert> : null}
-                  {payer && !nothingToTake ? <Alert size="sm" intent={payer.check ? 'warning' : 'info'} live={false}>{payer.words}</Alert> : null}
                   {nothingToTake ? note(<>
                     {unsaved ? <UnsavedNote method={unsaved} paid={bill.status !== 'void' && !refunded && waitingForCheckKobo(bill) <= 0} /> : null}
                     {bill.status === 'void' ? <CancelledNote /> : refunded ? <RefundedNote canCancel={permissions.includes('billing.bill.adjust')} /> : <>
@@ -629,7 +645,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                         ) : null}
 
                         {method === 'cash' ? <>
-                          <Field label="Amount given" optional htmlFor={`${ids}-given`} error={errors.given} errorId={`${ids}-given-error`} hint="What the patient handed over, to work out the change.">
+                          <Field label="Amount given" optional htmlFor={`${ids}-given`} error={errors.given} errorId={`${ids}-given-error`} hint={`${bill && otherPayer(bill) ? 'What was' : 'What the patient'} handed over, to work out the change.`}>
                             <Input id={`${ids}-given`} prefix="₦" inputMode="decimal" autoComplete="off" value={givenText} onChange={event => setGivenText(event.target.value)}
                               aria-invalid={Boolean(errors.given)} aria-describedby={errors.given ? `${ids}-given-error` : undefined} />
                           </Field>
@@ -656,10 +672,11 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                               <p className="m-0 text-[13px] text-ink-2">{settings.data.transferAccount.bankName}</p>
                             </div>
                           ) : <Alert size="sm" intent="info">No account is set up for transfers yet. Add it in Payment setup.</Alert>}
-                          <Field label="Transfer reference" htmlFor={`${ids}-ref`} error={referenceError} errorId={`${ids}-ref-error`}
-                            hint={`From the bank alert or the patient’s banking app.${referred ? ` ${NO_PATIENT_NAME}` : ''}`}>
+                          <Field label="Transfer reference" htmlFor={`${ids}-ref`} error={referenceError} errorId={`${ids}-ref-error`} hintId={`${ids}-ref-hint`}
+                            hint={`From the bank alert or the ${from} banking app.`}>
                             <Input id={`${ids}-ref`} autoComplete="off" maxLength={LIMITS.reference} value={reference} onChange={event => { setReference(event.target.value); setRefusedBox(null) }}
-                              aria-invalid={Boolean(referenceError)} aria-describedby={referenceError ? `${ids}-ref-error` : undefined} />
+                              aria-invalid={Boolean(referenceError)} aria-describedby={`${referred ? `${ids}-ref-name ` : ''}${ids}-ref-${referenceError ? 'error' : 'hint'}`} />
+                            {referred ? <NoPatientName id={`${ids}-ref-name`} /> : null}
                           </Field>
                           <p className="m-0 text-[13px] text-ink-2">It will show “Waiting for check” until someone confirms the money arrived.</p>
                         </> : null}
@@ -702,10 +719,11 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                         ) : null}
 
                         {method && method !== 'hmo' ? (
-                          <Field label="Paper receipt number" optional htmlFor={`${ids}-paper`} error={paperError} errorId={`${ids}-paper-error`}
-                            hint={`Only for a payment written in the paper receipt book while Health ID was down.${referred ? ` ${NO_PATIENT_NAME}` : ''}`}>
+                          <Field label="Paper receipt number" optional htmlFor={`${ids}-paper`} error={paperError} errorId={`${ids}-paper-error`} hintId={`${ids}-paper-hint`}
+                            hint="Only for a payment written in the paper receipt book while Health ID was down.">
                             <Input id={`${ids}-paper`} autoComplete="off" maxLength={LIMITS.paperReceipt} value={paperNumber} onChange={event => { setPaperNumber(event.target.value); setRefusedBox(null) }}
-                              aria-invalid={Boolean(paperError)} aria-describedby={paperError ? `${ids}-paper-error` : undefined} />
+                              aria-invalid={Boolean(paperError)} aria-describedby={`${referred ? `${ids}-paper-name ` : ''}${ids}-paper-${paperError ? 'error' : 'hint'}`} />
+                            {referred ? <NoPatientName id={`${ids}-paper-name`} /> : null}
                           </Field>
                         ) : null}
 
@@ -713,10 +731,19 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                       </>}
                 </div>
               )}
-      {choosing && bill ? <WhoPaysSheet bill={bill} settings={settings.data} onStale={readAgain} onClose={() => setChoosing(false)}
+      {choosing && bill ? <WhoPaysSheet bill={bill} settings={settings.data} onSettingsStale={settings.reload} onStale={readAgain} onClose={() => {
+        setChoosing(false)
+        // A choice nobody knows the end of: the bill is read before any money is asked for.
+        if (facilityId && payerUnsure(facilityId, billId)) { setStage({ kind: 'unknown' }); void checkAgain() }
+      }}
         onDone={next => { setChoosing(false); read.replace(next) }} onFound={() => { setChoosing(false); setPayerFound(true) }} /> : null}
     </Drawer>
   )
+}
+
+/** Under a box of free text on a bill with a referred test, also while the box shows what is wrong with it. */
+function NoPatientName({ id }: { readonly id: string }) {
+  return <p id={id} className="m-0 text-xs text-ink-3">{NO_PATIENT_NAME}</p>
 }
 
 /** A payment that was not saved, on a bill that takes no more: what was taken for it can't be recorded, so it goes back. */

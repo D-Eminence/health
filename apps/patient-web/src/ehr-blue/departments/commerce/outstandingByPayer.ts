@@ -30,12 +30,28 @@ function daysSince(createdAt: string, now: Date): number {
 const sumOf = (bills: readonly OutstandingBill[]) => bills.reduce((sum, bill) => sum + bill.dueKobo, 0)
 const oldestOf = (bills: readonly OutstandingBill[], now: Date) => bills.reduce((most, bill) => Math.max(most, daysSince(bill.createdAt, now)), 0)
 
+/**
+ * Each patient and each bill once, as read last: the pages are read one after another, so one can come again on a later
+ * page when the bills changed meanwhile. A patient's entry holds all their open bills, so the later one takes its place.
+ */
+function onceEach(owing: readonly Owing[]): Owing[] {
+  const patients = new Set<string>()
+  const bills = new Set<string>()
+  return [...owing].reverse().flatMap(entry => {
+    const patient = entry.patient?.patientId
+    if (patient && patients.has(patient)) return []
+    if (patient) patients.add(patient)
+    const left = entry.bills.filter(bill => !bills.has(bill.billId) && Boolean(bills.add(bill.billId)))
+    return left.length === 0 ? [] : [left.length === entry.bills.length ? entry : { ...entry, bills: left, dueKobo: sumOf(left), oldestDays: oldestOf(left, new Date()) }]
+  }).reverse()
+}
+
 /** The rows of both lists; null where the answer doesn't say who pays every bill: the list then stays as it was before. */
 export function byPayer(owing: readonly Owing[], now = new Date()): { patients: OwingRow[]; others: OwingRow[] } | null {
   if (owing.length === 0 || !owing.every(entry => entry.bills.every(bill => payerOf(bill)))) return null
   const patients: OwingRow[] = []
   const others = new Map<string, { name: string; detail: string; bills: OutstandingBill[] }>()
-  owing.forEach((entry, index) => {
+  onceEach(owing).forEach((entry, index) => {
     const own = entry.bills.filter(bill => otherPayer(bill) === null)
     if (own.length > 0) patients.push({
       key: entry.patient?.patientId ?? `nobody-${index}`, name: entry.patient?.displayName ?? null, detail: healthIdEnding(entry.patient), bills: own,

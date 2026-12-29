@@ -1,6 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import { staffSessionGeneration } from '../../../staff/session'
 import { commerce, type Bill, type CommerceResult, type Payment, type PaymentInput } from './api'
+import { payerLosses, settlePayer } from './payerUnsure'
 
 /**
  * The payments sent whose answer never came, by bill, kept while the page is open: closing the payment drawer must not
@@ -104,7 +105,9 @@ export function notShownYet(facilityId: string, bill: Bill): boolean {
 /** Reads a bill for the page that shows it: what it holds is then known, so the page no longer says that it isn't. */
 export async function readBill(facilityId: string, billId: string, signal?: AbortSignal): Promise<CommerceResult<Bill>> {
   const asked = losses
+  const payerAsked = payerLosses()
   const result = await (signal ? commerce.bill(facilityId, billId, signal) : commerce.bill(facilityId, billId))
+  if (result.ok) settlePayer(facilityId, billId, payerAsked)
   const entry = current(facilityId, billId)
   // One lost after this reading was asked for stays: only the payment drawer, or a later reading, may settle it.
   if (!result.ok || !entry || entry.loss > asked) return result

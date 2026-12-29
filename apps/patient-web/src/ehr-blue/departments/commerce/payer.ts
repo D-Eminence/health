@@ -22,7 +22,7 @@ export function otherPayer(bill: { readonly payer?: BillPayer | null } | null | 
 }
 
 /** Said wherever money is asked for on a bill a facility or an HMO pays. */
-export const dontAskPatient = (name: string) => `${name} pays this bill. Don’t ask the patient for this money.`
+const dontAskPatient = (name: string) => `${name} pays this bill. Don’t ask the patient for this money.`
 
 /** Whether a payment was ever recorded on it: a cancelled one and a waiver count, HMO cover does not, as the server counts. */
 const moneyRecorded = (bill: Bill) => bill.payments.length > 0
@@ -47,29 +47,40 @@ export function referredTest(bill: Bill): 'none' | 'on' | 'off' | 'perhaps' {
 }
 
 /** The clinical lead's words, before the first payment on a bill with a referred test (29 December 2026, point 6). */
-export const CHOOSE_FIRST = 'Choose who pays for the referred test before you take the first payment. After that, the referring facility can’t be chosen on this bill.'
-/** Whether to say so: a referred test is on the bill, something is due, nothing was recorded, and the patient is still the one named. */
-export function choosePayerFirst(bill: Bill): boolean {
+const CHOOSE_FIRST = 'Choose who pays for the referred test before you take the first payment. After that, the referring facility can’t be chosen on this bill.'
+/** The same where some lab tests came off the bill and others not (`perhaps`): a referred one may not be on it any more. */
+const CHOOSE_FIRST_IF = 'A lab test was taken off this bill. If a referred test is still on it, choose who pays before you take the first payment. After that, the referring facility can’t be chosen on this bill.'
+/** What to say before the first payment, else null: a referred test is on the bill, something is due, nothing was recorded, and the patient is still the one named. */
+export function choosePayerFirst(bill: Bill): string | null {
   const test = referredTest(bill)
-  return payerOf(bill)?.kind === 'patient' && (test === 'on' || test === 'perhaps') && bill.status !== 'void' && bill.dueKobo > 0 && !moneyRecorded(bill)
+  if (payerOf(bill)?.kind !== 'patient' || bill.status === 'void' || bill.dueKobo <= 0 || moneyRecorded(bill)) return null
+  return test === 'on' ? CHOOSE_FIRST : test === 'perhaps' ? CHOOSE_FIRST_IF : null
 }
 
-/** The facility still named as payer after its last test came off a bill that has something left on it, else null (point 8). */
-export function payerLeftBehind(bill: Bill): string | null {
+/**
+ * What to say where the facility is still named as payer after its last test came off a bill that has something left on it
+ * (the clinical lead's words, point 8), else null. Where only some lab tests came off it may be that test or another, so
+ * the words say no more than is known, and still ask to check.
+ */
+function leftBehindWords(bill: Bill): string | null {
   const payer = payerOf(bill)
-  return payer?.kind === 'referring_facility' && bill.status !== 'void' && referredTest(bill) === 'off' && bill.lines.some(line => !line.cancelled)
-    ? payer.facility!.name : null
+  if (payer?.kind !== 'referring_facility' || bill.status === 'void' || !bill.lines.some(line => !line.cancelled)) return null
+  const facility = payer.facility!.name
+  const test = referredTest(bill)
+  return test === 'off' ? `The referred test is off this bill. ${facility} is still named as the payer. Check who pays for the rest.`
+    : test === 'perhaps' ? `A lab test was taken off this bill. ${facility} is named as the payer. Check who pays for the rest.` : null
 }
-export const leftBehindWords = (facility: string) => `The referred test is off this bill. ${facility} is still named as the payer. Check who pays for the rest.`
 
 /** What to say of who pays where money is asked for on a bill, or null where the patient pays or it is not known. */
 export function payerNote(bill: Bill): { readonly words: string; readonly check: boolean } | null {
-  const left = payerLeftBehind(bill)
-  if (left) return { words: leftBehindWords(left), check: true }
+  const left = leftBehindWords(bill)
+  if (left) return { words: left, check: true }
   const other = otherPayer(bill)
   return other ? { words: dontAskPatient(other), check: false } : null
 }
 
+/** Until a bill whose choice of payer was never answered has been read again (payerUnsure.ts). */
+export const PAYER_NOT_KNOWN = 'We don’t know yet who pays this bill'
 /** Under each box of free text on a bill with a referred test ("From Texts only"). */
 export const NO_PATIENT_NAME = 'Don’t write the patient’s name here.'
 

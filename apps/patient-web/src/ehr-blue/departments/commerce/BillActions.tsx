@@ -2,7 +2,7 @@ import { formatDateTime } from '@hid/ui/display'
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { Ban, CircleCheck, Clock, Plus, Printer, Undo2, UserRound, X } from 'lucide-react'
 import { Segmented } from '../../../kasuwa/interactive'
-import { ConfirmSheet } from '../../../kasuwa/parts'
+import { ConfirmSheet, ClosedSheet } from '../../../kasuwa/parts'
 import { Alert, Button, Field, Input, Select, Textarea, cx } from '../../../kasuwa/ui'
 import { useToast } from '../../../kasuwa/toast'
 import { useFocusById } from '../../../staff/focus'
@@ -20,8 +20,9 @@ import { NotSaved } from './NotSaved'
 import { NOT_SET_UP_UNSAVED } from './NotSwitchedOn'
 import { reasonOf, useStillUnsure } from './stillUnsure'
 import {
-  canChoosePayer, HMO_REFERENCE_WORDS, hmoReferenceOk, leftBehindWords, otherPayer, payerLeftBehind, payerOf, paysAsSent, referredTest,
+  canChoosePayer, HMO_REFERENCE_WORDS, hmoReferenceOk, otherPayer, PAYER_NOT_KNOWN, payerNote, payerOf, paysAsSent, referredTest,
 } from './payer'
+import { holdPayerUnsure, payerUnsure, settlePayer, usePayerUnsure } from './payerUnsure'
 import { useCommerceRead } from './useCommerceRead'
 
 /**
@@ -59,10 +60,12 @@ const voidWord = (payment: Pick<Payment, 'method'>) => voidTakesTill(payment) ? 
 /** Refused because the bill changed since it was read: it is read again at once, so the words say so. */
 const BILL_CHANGED = 'Someone else changed this bill meanwhile. It has been read again: check it, then try again.'
 
-export function BillActions({ bill, settings = null, onChanged, onPrint, onStale }: {
+export function BillActions({ bill, settings = null, onSettingsStale, onChanged, onPrint, onStale }: {
   readonly bill: Bill
   /** The payment setup: with a day per till, the tills a cancelled payment is recorded at. */
   readonly settings?: PaymentSettings | null
+  /** The payment setup may not be as it was read: an HMO chosen from it is no longer in use. */
+  readonly onSettingsStale?: () => void
   /** The bill as saved, put in its place at once. */
   readonly onChanged: (bill: Bill) => void
   /** Print one payment's receipt. */
@@ -70,7 +73,10 @@ export function BillActions({ bill, settings = null, onChanged, onPrint, onStale
   /** The bill may not be as it was read (changed since, or an answer was lost): read it again, null when it can't be. */
   readonly onStale?: () => Promise<Bill | null>
 }) {
-  const { permissions } = useDeptAccess()
+  const { facilityId, permissions } = useDeptAccess()
+  const unsure = usePayerUnsure(facilityId, bill.id)
+  const focus = useFocusById()
+  const payerId = `bill-payer-${bill.id}`
   const [sheet, setSheetTo] = useState<Sheet | null>(null)
   /** What became of an action whose answer was lost, until the next one is opened. */
   const [outcome, setOutcome] = useState<Outcome | null>(null)
@@ -105,7 +111,9 @@ export function BillActions({ bill, settings = null, onChanged, onPrint, onStale
       it and record the right amount.
     </Alert> : null}
 
-    <WhoPays bill={bill} onChoose={canChoosePayer(bill, permissions) ? () => setSheet({ kind: 'payer' }) : null} />
+    {/* The button pressed can be gone after it: the keyboard then goes to what is said of who pays. */}
+    <WhoPays id={payerId} bill={bill} onChoose={canChoosePayer(bill, permissions) ? () => setSheet({ kind: 'payer' }) : null}
+      unsure={unsure} onReadAgain={async () => { await onStale?.(); focus(payerId, true) }} />
 
     {payments.length > 0 ? <ul aria-label="Payments" className="m-0 flex list-none flex-col divide-y divide-line rounded-lg p-0 ring-1 ring-line">
       {payments.map(payment => <li key={payment.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
@@ -152,30 +160,42 @@ export function BillActions({ bill, settings = null, onChanged, onPrint, onStale
       {can('billing.bill.adjust') && nothingTaken ? <Button icon={Ban} onClick={() => setSheet({ kind: 'void-bill' })}>Cancel bill</Button> : null}
     </div> : <p className="m-0 text-sm text-ink-2">This bill was cancelled. It keeps its number.</p>}
 
-    {sheet ? <ActionSheet bill={bill} sheet={sheet} tills={dayTills(settings)} hmos={settings?.hmos} onStale={onStale}
-      onClose={() => setSheet(null)} onDone={next => { setSheet(null); onChanged(next) }}
-      onFound={found => { setSheet(null); setOutcome(found) }} /> : null}
+    {sheet ? <ActionSheet bill={bill} sheet={sheet} tills={dayTills(settings)} hmos={settings?.hmos} onStale={onStale} onSettingsStale={onSettingsStale}
+      onClose={() => {
+        setSheet(null)
+        if (sheet.kind !== 'payer') return
+        focus(payerId, true)
+        if (facilityId && payerUnsure(facilityId, bill.id)) void onStale?.()
+      }} onDone={next => { setSheet(null); onChanged(next); if (sheet.kind === 'payer') focus(payerId, true) }}
+      onFound={found => { setSheet(null); setOutcome(found); if (sheet.kind === 'payer') focus(payerId, true) }} /> : null}
   </section>
 }
 
 /**
  * Who pays the bill, where the answer says so, and the button that changes it. A bill a facility or an HMO pays says not to
- * ask the patient; one whose referred test came off while the facility is still named says to check (point 8).
+ * ask the patient; one whose referred test came off, or may have, while the facility is still named says to check (point 8).
+ * While a choice was sent and never answered (`unsure`), nobody is named until the bill is read.
  */
-function WhoPays({ bill, onChoose }: { readonly bill: Bill; readonly onChoose: (() => void) | null }) {
+function WhoPays({ id, bill, onChoose, unsure, onReadAgain }: {
+  readonly id: string; readonly bill: Bill; readonly onChoose: (() => void) | null; readonly unsure: boolean; readonly onReadAgain: () => void
+}) {
   const payer = payerOf(bill)
   if (!payer) return null
+  if (unsure) return <div id={id} role="group" aria-label="Who pays" tabIndex={-1} className="outline-none">
+    <Alert size="sm" intent="warning" title={PAYER_NOT_KNOWN} action={<Button size="sm" onClick={onReadAgain}>Try again</Button>}>
+      Health ID didn’t answer. Don’t ask for this money before the bill is read again.</Alert>
+  </div>
   const other = otherPayer(bill)
-  const left = payerLeftBehind(bill)
+  const note = payerNote(bill)
   return <>
-    {left ? <Alert size="sm" intent="warning" live={false}>{leftBehindWords(left)}</Alert> : null}
-    <div role="group" aria-label="Who pays" className="flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2.5 ring-1 ring-line">
+    {note?.check ? <Alert size="sm" intent="warning" live={false}>{note.words}</Alert> : null}
+    <div id={id} role="group" aria-label="Who pays" tabIndex={-1} className="outline-none flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2.5 ring-1 ring-line">
       <span className="min-w-0 flex-[1_1_10rem] text-sm">
         <span className="block text-caption text-ink-3">Who pays</span>
         <span className="block break-words font-medium text-ink">{other ?? 'The patient'}</span>
         {payer.kind === 'referring_facility' ? <span className="block text-caption text-ink-3">The facility that referred the test</span> : null}
         {payer.kind === 'hmo' ? <span className="block break-words text-caption text-ink-3">HMO{payer.hmo?.reference ? ` · reference ${payer.hmo.reference}` : ''}</span> : null}
-        {other && !left && bill.status !== 'void' && bill.dueKobo > 0 ? <span className="mt-1 block text-ink-2">Don’t ask the patient for this money.</span> : null}
+        {other && !note?.check && bill.status !== 'void' && bill.dueKobo > 0 ? <span className="mt-1 block text-ink-2">Don’t ask the patient for this money.</span> : null}
       </span>
       {onChoose ? <Button size="sm" icon={UserRound} onClick={onChoose}>Change who pays</Button> : null}
     </div>
@@ -185,13 +205,13 @@ function WhoPays({ bill, onChoose }: { readonly bill: Bill; readonly onChoose: (
 /**
  * The same sheet as "Change who pays" on the bill, over the payment drawer.
  */
-export function WhoPaysSheet({ bill, settings, onClose, onDone, onStale, onFound }: {
-  readonly bill: Bill; readonly settings: PaymentSettings | null; readonly onClose: () => void; readonly onDone: (bill: Bill) => void
+export function WhoPaysSheet({ bill, settings, onSettingsStale, onClose, onDone, onStale, onFound }: {
+  readonly bill: Bill; readonly settings: PaymentSettings | null; readonly onSettingsStale: () => void; readonly onClose: () => void; readonly onDone: (bill: Bill) => void
   readonly onStale: () => Promise<Bill | null>
   /** Saved after all, though its answer was lost: the bill read again names the payer that was sent. */
   readonly onFound: () => void
 }) {
-  return <ActionSheet bill={bill} sheet={{ kind: 'payer' }} tills={[]} hmos={settings?.hmos} onStale={onStale} onClose={onClose} onDone={onDone} onFound={onFound} />
+  return <ActionSheet bill={bill} sheet={{ kind: 'payer' }} tills={[]} hmos={settings?.hmos} onStale={onStale} onSettingsStale={onSettingsStale} onClose={onClose} onDone={onDone} onFound={onFound} />
 }
 
 /** What the bill, read again after a lost answer, says of the action that was sent. */
@@ -236,11 +256,12 @@ function savedOn(bill: Bill, sheet: Sheet, sent: Sent): Outcome | null {
  * One action's confirmation, with its reason where it needs one. The same action sent again (its answer was lost) goes
  * with the same Idempotency-Key, so it is done once; one with other words, or on the version read since, gets its own.
  */
-function ActionSheet({ bill, sheet, tills, hmos = [], onStale, onClose, onDone, onFound }: {
+function ActionSheet({ bill, sheet, tills, hmos = [], onStale, onSettingsStale, onClose, onDone, onFound }: {
   readonly bill: Bill; readonly sheet: Sheet; readonly tills: readonly Till[]
   /** The payment setup's HMOs, for who pays: only those in use are offered. */
   readonly hmos?: readonly Hmo[]
   readonly onStale?: () => Promise<Bill | null>
+  readonly onSettingsStale?: () => void
   readonly onClose: () => void; readonly onDone: (bill: Bill) => void
   /** The answer was lost, and the bill read again says what became of it. */
   readonly onFound: (outcome: Outcome) => void
@@ -265,6 +286,8 @@ function ActionSheet({ bill, sheet, tills, hmos = [], onStale, onClose, onDone, 
   const [refund, setRefund] = useState<'refund' | 'cancel'>('refund')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  /** Refused for good: no other choice of payer would be taken either, so only Close is left. */
+  const [over, setOver] = useState(false)
   const [tried, setTried] = useState(false)
   const [item, setItem] = useState<CatalogueItem | null>(null)
   const [quantity, setQuantity] = useState('1')
@@ -332,7 +355,8 @@ function ActionSheet({ bill, sheet, tills, hmos = [], onStale, onClose, onDone, 
       const found = now && savedOn(now, sheet, sent)
       if (found) { onFound(found); return }
       setLost(now ? 'not on it' : 'unread')
-    }
+      if (sheet.kind === 'payer' && !now) holdPayerUnsure(facilityId, bill.id)
+    } else if (sheet.kind === 'payer') settlePayer(facilityId, bill.id)
     setBusy(false)
     if (result.ok) { toast.success({ title: sheet.kind === 'void-payment' && !moneyVoid ? WAIVER_DONE : DONE[sheet.kind], message: `Bill ${result.data.number}` }); onDone(result.data); return }
     if (unsure) { setProblem(reasonOf(result)); return }
@@ -343,6 +367,7 @@ function ActionSheet({ bill, sheet, tills, hmos = [], onStale, onClose, onDone, 
     }
     // Something else was saved with this key, or the bill is not as it was read: the bill behind the sheet says.
     if (!result.notAvailable && (result.code === 'IDEMPOTENCY_KEY_REUSED' || (sheet.kind === 'payer' && PAYER_MOVED.has(result.code ?? '')))) void onStale?.()
+    if (!result.notAvailable && sheet.kind === 'payer') { setOver(PAYER_OVER.has(result.code ?? '')); if (result.code === 'HMO_NOT_FOUND') onSettingsStale?.() }
     const box = namesField(result, 'reason') ? 'reason' : namesField(result, 'tillId') ? 'till' : namesField(result, 'catalogueItemId', 'quantity') ? 'item'
       : namesField(result, 'payer') ? 'payer' : null
     if (box) { setRefused(box); if (box === 'reason' || box === 'till') focus(`${ids}-${box}`) }
@@ -362,6 +387,7 @@ function ActionSheet({ bill, sheet, tills, hmos = [], onStale, onClose, onDone, 
   if (sheet.kind === 'cancel-cover') subject = <p className="m-0 text-sm text-ink-2">{sheet.cover.hmoName} · <span className="tabular">{naira(sheet.cover.amountKobo)}</span> · code {sheet.cover.approvalCode}</p>
   if (sheet.kind === 'cancel-line') subject = <p className="m-0 text-sm text-ink-2">{sheet.line.name} · <span className="tabular">{naira(sheet.line.totalKobo)}</span></p>
 
+  if (over && problem) return <ClosedSheet onClose={onClose} title={words.title}>{subject}<NotSaved size="sm" lost={false}>{problem}</NotSaved></ClosedSheet>
   return <ConfirmSheet open onClose={() => { if (!busy) onClose() }} busy={busy} title={words.title} confirmLabel={words.confirm}
     destructive={sheet.kind === 'void-bill' || sheet.kind === 'void-payment'} subject={subject} effect={words.effect} undo={words.undo}
     onConfirm={() => { void run() }}>
@@ -396,6 +422,8 @@ const DONE: Readonly<Record<Sheet['kind'], string>> = {
 }
 /** A choice of payer refused because of what is on the bill now: it is read again. */
 const PAYER_MOVED: ReadonlySet<string> = new Set(['PAYER_LOCKED', 'PAYER_NOT_REFERRED', 'BILL_VOID'])
+/** After these nobody can be chosen any more. */
+const PAYER_OVER: ReadonlySet<string> = new Set(['PAYER_LOCKED', 'BILL_VOID'])
 const WAIVER_DONE = 'Waiver cancelled'
 /** Cancelling a waiver: no money was taken, so none is given back. */
 const WAIVER_WORDS = { title: 'Cancel this waiver?', confirm: 'Cancel waiver',

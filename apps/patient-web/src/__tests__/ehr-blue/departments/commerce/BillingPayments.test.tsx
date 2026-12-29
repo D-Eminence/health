@@ -118,7 +118,7 @@ describe('Payments', () => {
     const row = (await screen.findByText('Health ID ending 7Q2K')).closest('tr')!
     expect(row.textContent).toContain('Ada Test')
     expect(within(row).getByText('12 days')).toBeTruthy()
-    expect(within(row).getByText('₦1,500.00')).toBeTruthy()
+    expect(within(row).getByRole('cell', { name: '₦1,500.00' })).toBeTruthy()
     expect(screen.getByText('Demo HMO')).toBeTruthy()
     expect(screen.getByText('HMO cover waiting for a claim. Not money received.')).toBeTruthy()
   })

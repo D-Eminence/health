@@ -1,10 +1,11 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Payments } from '../../../../ehr-blue/departments/commerce/Payments'
 import { Receipt } from '../../../../ehr-blue/departments/commerce/Receipt'
 import { TakePayment } from '../../../../ehr-blue/departments/commerce/TakePayment'
 import { PaymentStep } from '../../../../ehr-blue/departments/pharmacy/pointOfCare'
 import type { Bill, BillLine, BillPayer } from '../../../../ehr-blue/departments/commerce/api'
+import { forgetPayerUnsure } from '../../../../ehr-blue/departments/commerce/payerUnsure'
 import { DEMO_HOSPITAL_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
 import { billOf, HMO_ID, off, ok, refused, settingsOf, unpaidBill } from './billingFixtures'
 
@@ -39,13 +40,21 @@ const TEST: BillLine = { id: 'line-test', catalogueItemId: 'cat-fbc', name: 'Ful
 const referredBill = (patch: Partial<Bill> = {}) => unpaidBill({ lines: [...unpaidBill().lines, TEST], totalKobo: 950000, dueKobo: 950000, payer: PATIENT, referral: OPEN, ...patch })
 const testOff = (patch: Partial<Bill> = {}) => referredBill({ lines: [...unpaidBill().lines, { ...TEST, cancelled: true }], totalKobo: 650000, dueKobo: 650000, ...patch })
 
+const mixed = (patch: Partial<Bill> = {}) => testOff({ lines: [{ ...TEST, cancelled: true }, { ...TEST, id: 'line-2', name: 'Blood sugar', workItemId: 'lab-work-2' }], ...patch })
+
 const FIRST = 'Choose who pays for the referred test before you take the first payment. After that, the referring facility can’t be chosen on this bill.'
 const LEFT = 'The referred test is off this bill. Example Clinic is still named as the payer. Check who pays for the rest.'
+/** Some lab tests were taken off and others not: the answer doesn't say which was the referred one. */
+const MIXED_FIRST = 'A lab test was taken off this bill. If a referred test is still on it, choose who pays before you take the first payment. After that, the referring facility can’t be chosen on this bill.'
+const MIXED_LEFT = 'A lab test was taken off this bill. Example Clinic is named as the payer. Check who pays for the rest.'
+const CLINIC_PAYS = 'Example Clinic pays this bill. Don’t ask the patient for this money.'
+const UNSURE = 'We don’t know yet who pays this bill'
 const NO_NAME = 'Don’t write the patient’s name here.'
 const lost = () => refused('NETWORK_ERROR', 'Couldn’t reach Health ID. Check the connection and try again.', 0)
 
 beforeEach(() => {
   for (const key of Object.keys(commerceApi)) delete commerceApi[key]
+  forgetPayerUnsure()
   as(CASHIER)
   commerceApi.paymentSettings = async () => ok(settingsOf({ hmos: [{ id: HMO_ID, name: 'Demo HMO', active: true }, { id: 'hmo-old', name: 'Old HMO', active: false }] }))
 })
@@ -153,7 +162,7 @@ describe('who pays, on a bill', () => {
     expect(setPayer).not.toHaveBeenCalled()
   })
 
-  it.each(['PAYER_LOCKED', 'PAYER_NOT_REFERRED', 'BILL_VOID', 'HMO_NOT_FOUND', 'BILLING_NOT_ALLOWED'])('%s: says so, saves nothing and closes nothing', async code => {
+  it.each(['PAYER_NOT_REFERRED', 'BILLING_NOT_ALLOWED'])('%s: says so, saves nothing and closes nothing', async code => {
     const { BILLING_WORDS } = await import('../../../../ehr-blue/departments/commerce/api')
     commerceApi.setPayer = async () => refused(code, BILLING_WORDS[code]!)
     const sheet = await openChoice(referredBill())
@@ -192,6 +201,57 @@ describe('who pays, on a bill', () => {
     await waitFor(() => expect(setPayer).toHaveBeenCalledTimes(2))
     expect(setPayer.mock.calls[1]).toEqual(setPayer.mock.calls[0])
   })
+  it.each(['PAYER_LOCKED', 'BILL_VOID'])('%s: nothing more can be chosen, so only Close is left', async code => {
+    const { BILLING_WORDS } = await import('../../../../ehr-blue/departments/commerce/api')
+    const setPayer = vi.fn(async () => refused(code, BILLING_WORDS[code]!))
+    commerceApi.setPayer = setPayer
+    const sheet = await openChoice(referredBill())
+    fireEvent.click(within(sheet).getByLabelText('The facility that referred the test'))
+    save(sheet)
+    const said = await screen.findByText(BILLING_WORDS[code]!)
+    const closed = said.closest('[role="dialog"]') as HTMLElement
+    expect(within(closed).queryByRole('radio')).toBeNull()
+    expect(within(closed).queryByRole('button', { name: 'Save who pays' })).toBeNull()
+    expect(closed.contains(document.activeElement)).toBe(true)
+    fireEvent.click(within(closed).getAllByRole('button', { name: 'Close' }).at(-1)!)
+    expect(screen.queryByText(BILLING_WORDS[code]!)).toBeNull()
+    expect(setPayer).toHaveBeenCalledTimes(1)
+  })
+
+  it('HMO_NOT_FOUND: the HMOs are read again, so the one switched off is not offered again', async () => {
+    const { BILLING_WORDS } = await import('../../../../ehr-blue/departments/commerce/api')
+    commerceApi.setPayer = async () => {
+      commerceApi.paymentSettings = async () => ok(settingsOf({ hmos: [{ id: HMO_ID, name: 'Demo HMO', active: false }, { id: 'hmo-2', name: 'Second HMO', active: true }] }))
+      return refused('HMO_NOT_FOUND', BILLING_WORDS.HMO_NOT_FOUND!, 404)
+    }
+    const sheet = await openChoice(referredBill({ payer: HMO }))
+    save(sheet)
+    expect(await within(sheet).findByText(BILLING_WORDS.HMO_NOT_FOUND!)).toBeTruthy()
+    await waitFor(() => expect(within(sheet).getAllByRole('option').map(option => option.textContent)).toEqual(['Choose the HMO', 'Second HMO']))
+  })
+
+  it('a lost answer the bill couldn’t be read after: the page doesn’t know who pays until it is read, also with the sheet closed', async () => {
+    const read = vi.fn(async () => lost() as unknown)
+    commerceApi.setPayer = async () => { commerceApi.bill = read; return lost() }
+    const sheet = await openChoice(referredBill())
+    fireEvent.click(within(sheet).getByLabelText('The facility that referred the test'))
+    save(sheet)
+    await within(sheet).findByText('We don’t know yet if this was saved')
+    const reads = read.mock.calls.length
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    // Read again as the sheet closes.
+    await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(reads))
+    const drawer = screen.getByRole('dialog')
+    expect(await within(drawer).findByText(UNSURE)).toBeTruthy()
+    expect(whoPays(drawer).textContent).not.toContain('The patient')
+    expect(within(drawer).queryByRole('button', { name: 'Change who pays' })).toBeNull()
+    expect(drawer.contains(document.activeElement)).toBe(true)
+    read.mockResolvedValue(ok(referredBill({ payer: CLINIC, version: 6 })))
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(whoPays(drawer).textContent).toContain('Example Clinic'))
+    expect(drawer.textContent).not.toContain(UNSURE)
+    expect(drawer.contains(document.activeElement)).toBe(true)
+  })
 })
 
 describe('after the referred test is off the bill', () => {
@@ -212,6 +272,27 @@ describe('after the referred test is off the bill', () => {
   })
 })
 
+describe('a bill with one lab test off and another on it, which may be the referred one', () => {
+  it('asks to check who pays, and doesn’t say that the patient owes nothing', async () => {
+    const drawer = await openBill(mixed({ payer: CLINIC }))
+    expect(within(drawer).getByText(MIXED_LEFT)).toBeTruthy()
+    expect(drawer.textContent).not.toContain('Don’t ask the patient')
+    cleanup()
+    commerceApi.bill = async () => ok(mixed({ payer: CLINIC }))
+    renderDept(<TakePayment open bill={mixed({ payer: CLINIC })} onClose={() => {}} />)
+    expect(await screen.findByText(MIXED_LEFT)).toBeTruthy()
+    expect(document.body.textContent).not.toContain('Don’t ask the patient')
+  })
+
+  it('doesn’t say as a fact that a referred test is on it, before the first payment', async () => {
+    commerceApi.bill = async () => ok(mixed())
+    renderDept(<TakePayment open bill={mixed()} onClose={() => {}} />)
+    expect(await screen.findByText(MIXED_FIRST)).toBeTruthy()
+    expect(screen.queryByText(FIRST)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Choose who pays' })).toBeTruthy()
+  })
+})
+
 describe('Take payment', () => {
   const open = (bill: Bill) => { commerceApi.bill = async () => ok(bill); renderDept(<TakePayment open bill={bill} onClose={() => {}} />); return screen.findByRole('dialog') }
 
@@ -227,8 +308,72 @@ describe('Take payment', () => {
     const sheet = await screen.findByRole('dialog', { name: 'Who pays this bill?' })
     fireEvent.click(within(sheet).getByLabelText('The facility that referred the test'))
     save(sheet)
-    expect(await screen.findByText('Example Clinic pays this bill. Don’t ask the patient for this money.')).toBeTruthy()
+    // In the same place, so it is seen however far the form is scrolled, and it can be changed again from there.
+    const now = await screen.findByText(CLINIC_PAYS)
+    expect(now.closest('.sm\\:basis-full')!.parentElement).toBe(within(drawer).getByRole('button', { name: /^Take payment/ }).parentElement)
     expect(screen.queryByText(FIRST)).toBeNull()
+    expect(within(drawer).getByRole('button', { name: 'Change who pays' })).toBeTruthy()
+  })
+
+  it('keeps the keyboard in the drawer after who pays was chosen, also where the answer was lost', async () => {
+    for (const answer of [() => ok(referredBill({ payer: CLINIC, version: 6 })), lost]) {
+      commerceApi.setPayer = async () => { commerceApi.bill = async () => ok(referredBill({ payer: CLINIC, version: 6 })); return answer() }
+      const drawer = await open(referredBill())
+      const choose = await within(drawer).findByRole('button', { name: 'Choose who pays' })
+      choose.focus(); fireEvent.click(choose)
+      const sheet = await screen.findByRole('dialog', { name: 'Who pays this bill?' })
+      fireEvent.click(within(sheet).getByLabelText('The facility that referred the test'))
+      save(sheet)
+      expect(await screen.findByText(CLINIC_PAYS)).toBeTruthy()
+      expect(drawer.contains(document.activeElement)).toBe(true)
+      expect(document.activeElement!.textContent).toBe('Change who pays')
+      cleanup()
+    }
+  })
+
+  it('takes no money while nobody knows who pays: the bill is read first', async () => {
+    commerceApi.setPayer = async () => { commerceApi.bill = async () => lost(); return lost() }
+    const drawer = await open(referredBill())
+    fireEvent.click(await within(drawer).findByRole('button', { name: 'Choose who pays' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Who pays this bill?' })
+    fireEvent.click(within(sheet).getByLabelText('The facility that referred the test'))
+    save(sheet)
+    await within(sheet).findByText('We don’t know yet if this was saved')
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    expect(await within(drawer).findByText(UNSURE)).toBeTruthy()
+    expect(within(drawer).queryByRole('button', { name: /^Take payment/ })).toBeNull()
+    expect(drawer.contains(document.activeElement)).toBe(true)
+    await act(async () => {})
+    // Closed and opened again, it is still not known.
+    cleanup()
+    renderDept(<TakePayment open bill={referredBill()} onClose={() => {}} />)
+    const again = await screen.findByRole('dialog')
+    expect(await within(again).findByText(UNSURE)).toBeTruthy()
+    await act(async () => {})
+    commerceApi.bill = async () => ok(referredBill({ payer: CLINIC, version: 6 }))
+    fireEvent.click(within(again).getByRole('button', { name: 'Check the bill again' }))
+    expect(await within(again).findByText(CLINIC_PAYS)).toBeTruthy()
+    expect(within(again).getByRole('button', { name: /^Take payment/ })).toBeTruthy()
+  })
+
+  it('refused because somebody else is to pay it now: says that, not only that the bill changed', async () => {
+    const drawer = await open(referredBill())
+    commerceApi.recordPayment = async () => { commerceApi.bill = async () => ok(referredBill({ payer: CLINIC, version: 6 })); return refused('PRECONDITION_FAILED', 'Someone else changed this.', 412) }
+    fireEvent.click(await within(drawer).findByRole('button', { name: /^Take payment/ }))
+    expect(await within(drawer).findByText('Who pays this bill changed meanwhile. It has been read again: check who pays and what is due, then take the payment.')).toBeTruthy()
+    expect(within(drawer).getByText(CLINIC_PAYS)).toBeTruthy()
+  })
+
+  it('speaks of the payer, not the patient, where somebody else pays, and starts from the bill’s HMO', async () => {
+    commerceApi.paymentSettings = async () => ok(settingsOf({ hmos: [{ id: 'hmo-1', name: 'First HMO', active: true }, { id: HMO_ID, name: 'Demo HMO', active: true }] }))
+    const drawer = await open(referredBill({ payer: HMO }))
+    expect(await within(drawer).findByText('What was handed over, to work out the change.')).toBeTruthy()
+    fireEvent.click(within(drawer).getByRole('radio', { name: /^Transfer/ }))
+    expect(within(drawer).getByText('From the bank alert or the payer’s banking app.')).toBeTruthy()
+    fireEvent.click(within(drawer).getByRole('button', { name: /^Take payment/ }))
+    expect(within(drawer).getByText('Type the transfer reference from the bank alert or the payer’s phone (4 to 60 characters).')).toBeTruthy()
+    fireEvent.click(within(drawer).getByRole('radio', { name: /^HMO/ }))
+    expect((within(drawer).getByLabelText('HMO') as HTMLSelectElement).value).toBe(HMO_ID)
   })
 
   it.each([
@@ -245,9 +390,13 @@ describe('Take payment', () => {
 
   it('asks for no patient’s name in the transfer reference and paper receipt number of a referred test, and only there', async () => {
     const drawer = await open(referredBill())
-    expect((await within(drawer).findByText(/paper receipt book/)).textContent).toContain(NO_NAME)
+    const reads = (box: HTMLElement) => (box.getAttribute('aria-describedby') ?? '').split(' ').map(id => document.getElementById(id)?.textContent).join(' ')
+    expect(reads(await within(drawer).findByLabelText(/^Paper receipt number/))).toBe(`${NO_NAME} Only for a payment written in the paper receipt book while Health ID was down.`)
     fireEvent.click(within(drawer).getByRole('radio', { name: /^Transfer/ }))
-    expect(within(drawer).getByText(/From the bank alert/).textContent).toContain(NO_NAME)
+    expect(reads(within(drawer).getByLabelText('Transfer reference'))).toBe(`${NO_NAME} From the bank alert or the patient’s banking app.`)
+    // Also beside what is wrong with it: the box is typed in again then.
+    fireEvent.click(within(drawer).getByRole('button', { name: /^Take payment/ }))
+    expect(reads(within(drawer).getByLabelText('Transfer reference'))).toBe(`${NO_NAME} Type the transfer reference from the bank alert or the patient’s phone (4 to 60 characters).`)
     document.body.innerHTML = ''
     const other = await open(unpaidBill({ payer: PATIENT, referral: null }))
     await within(other).findByText(/paper receipt book/)
@@ -286,13 +435,15 @@ describe('Outstanding, by who pays', () => {
   const owed = (number: string, dueKobo: number, payer?: BillPayer, days = 4) => ({ billId: `id-${number}`, number, createdAt: new Date(Date.now() - days * DAY).toISOString(), dueKobo, deferred: false,
     ...(payer ? { payer, patientWithheld: false } : {}) })
   const ada = { patientId: 'p-1', displayName: 'Ada Test', healthIdLast4: '7Q2K' }
-  async function show(...pages: { items: unknown[]; totalDueKobo: number }[]) {
+  async function show(...pages: ({ items: unknown[]; totalDueKobo: number } | 'fails' | 'waits')[]) {
     as(OFFICER)
     commerceApi.bills = async () => ok({ items: [], nextPage: null })
     commerceApi.hmoReceivables = async () => ok({ items: [] })
     commerceApi.outstanding = async (...args: never[]) => {
       const { page = 1 } = (args[1] ?? {}) as { page?: number }
-      return ok({ ...pages[page - 1]!, nextPage: page < pages.length ? page + 1 : null })
+      const now = pages[page - 1]!
+      if (now === 'waits') return new Promise(() => {})
+      return now === 'fails' ? lost() : ok({ ...now, nextPage: page < pages.length ? page + 1 : null })
     }
     renderDept(<Payments />)
     fireEvent.click(await screen.findByRole('radio', { name: 'Outstanding balances' }))
@@ -337,7 +488,7 @@ describe('Outstanding, by who pays', () => {
     expect(row.textContent).toContain('2,990 more')
     expect(row.textContent).toContain('₦30,000.00')
     fireEvent.click(within(row).getByRole('button', { name: /^Show more bills/ }))
-    expect(rowOf('Counter sales and closed referrals').textContent!.match(/B-\d+/g)).toHaveLength(110)
+    expect(rowOf('Counter sales and closed referrals').textContent!.match(/B-\d+/g)).toHaveLength(100)
   })
 
   it('adds up a facility over the pages, and says while more are to be read', async () => {
@@ -350,5 +501,47 @@ describe('Outstanding, by who pays', () => {
     await waitFor(() => expect(rowOf('Example Clinic').textContent).toContain('₦5,000.00'))
     expect(screen.queryByText(/^This counts only/)).toBeNull()
     expect(await screen.findByText('No patient owes anything')).toBeTruthy()
+  })
+
+  it.each([['waits', 'The rest is being read.'], ['fails', 'Choose Try again to read the rest.']] as const)('goes on saying what is not counted while the next page %s', async (next, rest) => {
+    await show({ totalDueKobo: 500000, items: [{ patient: ada, bills: [owed('B-1', 200000, CLINIC)], dueKobo: 200000, oldestDays: 4 }] }, next)
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    expect(await screen.findByText(`No patient owes on the bills read so far. ${rest}`)).toBeTruthy()
+    expect(screen.getByText(`This counts only the bills read so far. ${rest.replace('Try again', 'Try again under Patients who owe')}`)).toBeTruthy()
+    if (next === 'fails') expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+  })
+
+  it('a first page with only patients paid meanwhile doesn’t say that nobody owes, and the rest can be read', async () => {
+    as(OFFICER)
+    commerceApi.bills = async () => ok({ items: [], nextPage: null })
+    commerceApi.hmoReceivables = async () => ok({ items: [] })
+    commerceApi.outstanding = async (...args: never[]) => (args[1] as unknown as { page: number }).page === 1
+      ? ok({ items: [{ patient: ada, bills: null, dueKobo: null, oldestDays: null }], totalDueKobo: 500000, nextPage: 2 })
+      : ok({ items: [{ patient: { patientId: 'p-2', displayName: 'Chidi Test' }, bills: [owed('B-2', 500000, PATIENT)], dueKobo: 500000, oldestDays: 4 }], totalDueKobo: 500000, nextPage: null })
+    renderDept(<Payments />)
+    fireEvent.click(await screen.findByRole('radio', { name: 'Outstanding balances' }))
+    expect(await screen.findByText('No patient owes on the bills read so far. Choose Show more to read the rest.')).toBeTruthy()
+    expect(screen.queryByText('Nobody owes anything')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    expect(await screen.findByText('Chidi Test')).toBeTruthy()
+  })
+
+  it('counts a patient or a bill met again on a later page once, as it was read last', async () => {
+    await show({ totalDueKobo: 600000, items: [{ patient: ada, bills: [owed('B-1', 200000, CLINIC), owed('B-3', 100000, PATIENT)], dueKobo: 300000, oldestDays: 4 }] },
+      { totalDueKobo: 550000, items: [{ patient: ada, bills: [owed('B-1', 200000, CLINIC), owed('B-3', 50000, PATIENT)], dueKobo: 250000, oldestDays: 4 },
+        { patient: { patientId: 'p-2', displayName: 'Chidi Test' }, bills: [owed('B-2', 300000, CLINIC)], dueKobo: 300000, oldestDays: 4 }] })
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    await waitFor(() => expect(rowOf('Example Clinic').textContent).toContain('B-2'))
+    expect(rowOf('Example Clinic').textContent).toContain('₦5,000.00')
+    expect(rowOf('Example Clinic').textContent!.match(/B-1/g)).toHaveLength(1)
+    expect(screen.getAllByText('Ada Test')).toHaveLength(1)
+    expect(rowOf('Ada Test').textContent).toContain('₦500.00')
+  })
+
+  it('leaves the keyboard on the bill numbers once the last of them are shown', async () => {
+    await show({ totalDueKobo: 20000, items: [{ patient: null, bills: Array.from({ length: 20 }, (_, at) => owed(`B-${at}`, 1000, PATIENT)), dueKobo: 20000, oldestDays: 4 }] })
+    const button = screen.getByRole('button', { name: /^Show more bills/ })
+    button.focus(); fireEvent.click(button)
+    expect(document.activeElement!.closest('tr')?.textContent).toContain('B-19')
   })
 })
