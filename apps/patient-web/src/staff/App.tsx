@@ -921,8 +921,12 @@ function SessionEnded({ reason, accountId }: { reason?: StaffSessionEndReason; a
     void Promise.all([outreachEntriesLeftFor(accountId), checksEntriesLeftFor(accountId), sensitiveEntriesLeftFor(accountId), outreachUnreadFor(accountId)]).then(([left, checks, sensitive, unread]) => {
       const kept = [left.some(entry => entry.state === 'waiting') ? 'registrations' : '',
         checks.some(entry => checksSendable(entry, left)) || sensitive.some(entry => sensitiveSendable(entry, left)) ? 'results' : ''].filter(Boolean).join(' and ')
-      if (open && unread) setUnsent('What is saved on this phone can’t be read just now. Make room on the phone, then sign in with the same account.')
-      else if (open && kept) setUnsent(`${kept[0]!.toUpperCase()}${kept.slice(1)} saved on this phone aren’t sent yet. Sign in with the same account to send them.`)
+      // The hospital EHR's site is opened on computers too.
+      const here = offlineShellSite(window.location.hostname) === 'ehr' ? 'device' : 'phone'
+      const Kept = kept.replace(/^./, first => first.toUpperCase())
+      if (open && unread) setUnsent(`${kept ? `${Kept} not sent yet may be on this page only. Keep this page open, and sign in here with the same account to send them. ` : ''
+        }What is saved on this ${here} can’t be read just now. Make room on the ${here}, then open Outreach again${kept ? ' once they are sent' : ' and sign in with the same account'}.`)
+      else if (open && kept) setUnsent(`${Kept} saved on this ${here} aren’t sent yet. Sign in with the same account to send them.`)
     })
     return () => { open = false }
   }, [accountId])
@@ -1008,8 +1012,8 @@ function removeSensitiveListed(accountId: string, entryIds: readonly string[]): 
   return removeSensitiveEntriesFor(accountId, entry => named.has(entry.entryId))
 }
 
-/** Asked before signing out while something kept on this device can't be read: it is never taken for nothing. */
-const UNREAD_HERE = 'What is saved on this device can’t be read just now, and may not be sent yet. Stay signed in, make room on the device, then open Outreach again. If you sign out, it stays here until you sign in again with the same account.'
+/** Asked before signing out while something kept on this device can't be read: it is never taken for nothing. `listed`: other things that wait are said too. */
+const unreadHere = (listed: boolean) => `What is saved on this device can’t be read just now, and may not be sent yet. Stay signed in${listed ? ' until what is listed here is sent' : ''}, make room on the device, then open Outreach again. If you sign out, it stays here until you sign in again with the same account.`
 
 function SignOutPrompt({ question }: { question: SignOutQuestion }) {
   const { answerSignOut } = useStaff()
@@ -1022,6 +1026,8 @@ function SignOutPrompt({ question }: { question: SignOutQuestion }) {
     const focusOn = sent === 0 && startsOnSend.current ? 'send' : 'stay'
     prompt.current?.querySelector<HTMLButtonElement>(`button[data-answer="${focusOn}"]`)?.focus()
   }, [sent])
+  // Where some of what is kept can't be read, this page may hold these alone: they aren't said to be on this device then.
+  const said = (text: string) => (question.unread ? text.replace(' saved on this device and', '') : text)
   // In "No signal" mode nothing can be sent: what waits is said, and that signing out deletes it.
   const these = noSignal
     ? (waiting === 1 ? '1 registration is saved on this device and not sent yet. It needs signal to be sent, and will be deleted when you sign out.'
@@ -1058,18 +1064,18 @@ function SignOutPrompt({ question }: { question: SignOutQuestion }) {
       onKeyDown={event => { if (event.key === 'Escape' && !sending) answerSignOut('stay') }}>
       <h2 id="staff-sign-out-prompt-title">Sign out?</h2>
       <div id="staff-sign-out-prompt-text" className="staff-sign-out-prompt-text">
-        {question.unread && <p>{UNREAD_HERE}</p>}
-        {waiting > 0 && <p>{these}</p>}
+        {question.unread && <p>{unreadHere(waiting + healthChecksWaiting + sensitiveWaiting > 0)}</p>}
+        {waiting > 0 && <p>{said(these)}</p>}
         {refused.length > 0 && <>
           <p>{notAccepted}</p>
           <ul>{refused.map(entry => <li key={entry.localCommandId}><strong>{entry.name}</strong>{entry.refusal ? `: ${entry.refusal}` : ''}</li>)}</ul>
         </>}
-        {healthChecksWaiting > 0 && <p>{checksWaiting}</p>}
+        {healthChecksWaiting > 0 && <p>{said(checksWaiting)}</p>}
         {healthChecksNeedChecking.length > 0 && <>
           <p>{checksNotSent}</p>
           <ul>{healthChecksNeedChecking.map(entry => <li key={entry.entryId}><strong>{entry.name || 'Someone registered'}</strong></li>)}</ul>
         </>}
-        {sensitiveWaiting > 0 && <p>{sensitiveText}</p>}
+        {sensitiveWaiting > 0 && <p>{said(sensitiveText)}</p>}
         {sensitiveNeedChecking > 0 && <p>{sensitiveNotSent}</p>}
         {typing && <p>You were typing a registration that isn’t saved. It will be deleted when you sign out. Stay signed in to finish it first.</p>}
         {unsaved && <p>You have {unsaved} that aren’t saved. They will be deleted when you sign out. Stay signed in to save them first.</p>}

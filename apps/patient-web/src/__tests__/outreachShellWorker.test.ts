@@ -897,15 +897,37 @@ describe('while something waits on the phone to be sent', () => {
   }
   const written = (run: Run) => [...run.cache().written.keys()]
 
-  it.each([['with room for it', 50 * MB, false], ['on a phone nearly full', 1 * MB, false], ['on one known to be full', 1 * MB, true]])('nothing of another release is written, and no room is asked for, %s', async (_, left, full) => {
-    const run = await phone({ left, full })
+  it.each([['with room for it', 50 * MB], ['on a phone nearly full', 1 * MB]])('nothing of another release is written, and no room is asked for, %s', async (_, left) => {
+    const run = await phone({ left })
     await open(run)
     await message(run, opened)
     await message(run, waits)
     await message(run, { type: 'hid-outreach-keep', assets: [CHUNK] })
-    expect(written(run).filter(path => path !== FULL)).toEqual([])
-    expect(run.cache().paths()).toEqual([...OLD_KEPT, ...(full ? [FULL] : [])].sort())
+    expect(written(run)).toEqual([])
+    expect(run.cache().paths()).toEqual([...OLD_KEPT].sort())
     expect(run.cache().left()).toBe(left)
+  })
+
+  it('on a phone known to be full, room is asked for once in an opening; the note goes as soon as there is room, whatever waits, and no other release is kept until nothing does', async () => {
+    const run = await phone({ left: 1 * MB, full: true })
+    const cache = run.cache()
+    const asked = () => cache.asked.splice(0).filter(path => path === ROOM).length
+    asked()
+    await open(run)
+    await message(run, opened)
+    expect(asked()).toBe(0)
+    await message(run, waits)
+    await message(run, { type: 'hid-outreach-keep', assets: [CHUNK] })
+    expect(asked()).toBe(1)
+    expect([cache.paths(), cache.left()]).toEqual([[...OLD_KEPT, FULL].sort(), 1 * MB])
+    cache.bytes += 20 * MB
+    await message(run, waits)
+    expect([cache.paths(), cache.left()]).toEqual([[...OLD_KEPT].sort(), 21 * MB])
+    asked()
+    await message(run, waits)
+    expect(asked()).toBe(0)
+    await message(run, nothing)
+    expect(cache.paths()).toEqual(NEW_KEPT)
   })
 
   it('once all is sent, the page says so, and the new release takes its place in that same opening', async () => {
@@ -924,8 +946,6 @@ describe('while something waits on the phone to be sent', () => {
     expect(run.cache().paths()).toEqual([...OLD_KEPT, FULL].sort())
     expect(run.cache().left()).toBe(3 * MB)
     run.cache().bytes += 20 * MB
-    await message(run, waits)
-    expect(run.cache().paths()).toEqual([...OLD_KEPT, FULL].sort())
     await message(run, nothing)
     expect(run.cache().paths()).toEqual(NEW_KEPT)
   })

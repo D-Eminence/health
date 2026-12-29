@@ -84,7 +84,7 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', delegate)
   vi.resetModules()
   const { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } = await import('../../../../ehr-blue/departments/outreach/offlineQueue')
-  store = memoryQueueStore()
+  store = { ...memoryQueueStore(), durable: true }
   setOutreachQueueStore(store)
   checksStore = { ...memoryChecksStore(), durable: true }
   setOutreachChecksStore(checksStore)

@@ -17,6 +17,7 @@ import { dateText } from '../parts/format'
 import { controlProps, ErrorBox, OutreachField, type FieldErrors } from './outreachParts'
 import { SENSITIVE_TEST_OFF } from './screening'
 import { healthIdUnavailable, noConnection, sendSensitiveNow, sensitiveLock, waitedLimit } from './offlineQueue'
+import { StandInNote } from './phoneRoom'
 import { unsavedSensitiveTests } from './tabMemory'
 import {
   changeSensitive, clashingTests, heldRow, incompleteNamed, memorySensitiveStore, onSensitiveChange, outreachSensitiveStore, ownRecorded, ownRows, removeSensitiveTests, sameAgreement, sameTestResult,
@@ -1406,7 +1407,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       said = [mineSent ? together || over.length ? sensitiveSavedOverText(labelsOf(over)) : SENSITIVE_SAVED : '', outcome.left.length ? theirsStaysText(labelsOf(outcome.left)) : ''].filter(Boolean).join(' ')
     } else if (outcome.kind === 'waiting' && phone && settledHere.length + (body.length === 0 ? 1 : 0) > 0) {
       const { why } = outcome
-      said = [why === 'crowded' ? SENSITIVE_KEPT_CROWDED : why === 'sending' ? SENSITIVE_WAITING
+      said = [!phone.durable ? SENSITIVE_KEPT_PAGE : why === 'crowded' ? SENSITIVE_KEPT_CROWDED : why === 'sending' ? SENSITIVE_WAITING
         : sensitiveKeptText(why !== 'later' ? why : left && 'localCommandId' in left.target ? 'after-registration' : (read.kind === 'ready' && read.offlineWhy) || 'connection', phone.durable),
       over.length ? overKeptText(labelsOf(over)) : ''].filter(Boolean).join(' ')
     }
@@ -1543,7 +1544,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     const methods = minor ? SENSITIVE_CONSENT_METHODS.filter(option => option.value === 'guardian') : SENSITIVE_CONSENT_METHODS
     body = (
       <form className="flex flex-col gap-4" noValidate aria-labelledby={headingId} onSubmit={event => void save(event)}>
-        {earlierUnknown ? <Alert intent="info" live={false}>{SENSITIVE_EARLIER_UNKNOWN}</Alert> : null}
+        {earlierUnknown ? <Alert intent="info" live={false}>{lasting ? SENSITIVE_EARLIER_UNKNOWN : SENSITIVE_EARLIER_UNKNOWN.replace('saved on this phone', 'kept on this page only')}</Alert> : null}
         {/* No test to do here now: only the results already saved are drawn. */}
         {shown.length === 0 ? null : <>
         <Alert intent="info" title="Read this to them first">
@@ -1609,6 +1610,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
           title={notice.bySelf && typedHere.length ? `${notice.text} ${notSavedYetText(labelsOf(typedHere))}` : notice.text}>{null}</Alert> : null}
           {!notice?.waiting && waitingHere.some(code => !behind.has(code)) ? <Alert intent={lasting ? 'info' : 'warning'} live={false} title={lasting ? SENSITIVE_WAITING : SENSITIVE_KEPT_PAGE}>{null}</Alert> : null}</div>
         {earlierSent.length > 0 ? <Alert intent="warning" live={false}>{earlierSentText(labelsOf(earlierSent))}</Alert> : null}
+        {keeps ? <StandInNote queue="results" /> : null}
         {unread ? <Alert intent="warning" live={false}>{SENSITIVE_UNREADABLE}</Alert> : null}
         {notSentOff.length > 0 ? <Alert intent="warning" live={false}>{notSentOff.map(test => keptOffText(test.test, test.result)).join(' ')}</Alert> : null}
         {body}

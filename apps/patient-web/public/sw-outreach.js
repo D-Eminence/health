@@ -374,9 +374,11 @@ async function keepShell(response, fetchFiles, quiet) {
     const old = await whole(cache, SHELL_PATH)
     there = old ? await old.clone().text() : null
     const full = Boolean(await noted(cache, FULL_PATH))
+    // The note of a full phone goes as soon as there is room again, asked for once Outreach is sending nothing, whatever waits.
+    const freed = async () => { if (full && (quiet || nothingWaits()) && await room(cache, RELEASE_ROOM)) await cache.delete(FULL_PATH) }
     if (copy && there === text) {
       await cache.delete(NEXT_PATH)
-      if (full && nothingWaits() && await room(cache, RELEASE_ROOM)) await cache.delete(FULL_PATH)
+      await freed()
       return false
     }
     // Nothing here yet at all: a first visit. A phone that was too full may have lost its page, and still hold what waits.
@@ -384,6 +386,7 @@ async function keepShell(response, fetchFiles, quiet) {
     if (!first && !nothingWaits() && !(old && !protectedPage(old)) && (copy || !quiet)) {
       // What is left of another release here goes too.
       if (copy) await giveBack(cache, false)
+      await freed()
       return false
     }
     // The time it first came stays with it: what was kept since is its own (takePlace).

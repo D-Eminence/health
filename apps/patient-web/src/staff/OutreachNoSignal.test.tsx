@@ -680,13 +680,12 @@ describe('what is saved on this device can’t be read just now', () => {
   const servedFrom = window.location.href
   const on = (site: string) => jsdom.reconfigure({ url: `https://${site}.healthidentitydirectory.com/provider/outreach` })
   afterEach(() => { jsdom.reconfigure({ url: servedFrom }) })
-  const UNREAD = 'What is saved on this device can’t be read just now, and may not be sent yet. Stay signed in, make room on the device, then open Outreach again. If you sign out, it stays here until you sign in again with the same account.'
-  /** What this account keeps can't be read until `readable`. */
+  const unreadText = (until = '') => `What is saved on this device can’t be read just now, and may not be sent yet. Stay signed in${until}, make room on the device, then open Outreach again. If you sign out, it stays here until you sign in again with the same account.`
+  /** What this account keeps can't be read. */
   async function unreadQueue() {
     const { store, queue } = await queueWith([{ localCommandId: 'c-1', accountId: 'staff-1' }])
-    const here = { readable: false }
-    queue.setOutreachQueueStore({ ...store, durable: true, list: () => (here.readable ? store.list() : Promise.reject(new Error('IndexedDB request failed'))) })
-    return { store, here }
+    queue.setOutreachQueueStore({ ...store, durable: true, list: () => Promise.reject(new Error('IndexedDB request failed')) })
+    return { store }
   }
 
   it('signing out asks first, never as if nothing were kept, and deletes none of it', async () => {
@@ -696,7 +695,7 @@ describe('what is saved on this device can’t be read just now', () => {
     await open('/provider/outreach')
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     let prompt = await screen.findByRole('alertdialog', { name: 'Sign out?' })
-    expect(within(prompt).getByText(UNREAD)).toBeTruthy()
+    expect(within(prompt).getByText(unreadText())).toBeTruthy()
     expect(within(prompt).getAllByRole('button').map(button => button.textContent)).toEqual(['Stay signed in', 'Sign out anyway'])
     expect(document.activeElement).toBe(within(prompt).getByRole('button', { name: 'Stay signed in' }))
     fireEvent.click(within(prompt).getByRole('button', { name: 'Stay signed in' }))
@@ -710,6 +709,27 @@ describe('what is saved on this device can’t be read just now', () => {
     expect(await store.list()).toHaveLength(1)
   })
 
+  /** Health checks the page alone holds, as the phone's own can't be opened. */
+  async function pageHolds(queue: Awaited<ReturnType<typeof queueWith>>['queue']) {
+    const store = queue.memoryChecksStore()
+    await store.change(() => ({ put: [{ entryId: 'h-1', accountId: 'staff-1', facilityId: facility.id, target: { caseId: 'case-1' }, savedAt: new Date().toISOString(), state: 'waiting' }] as never, result: undefined }))
+    queue.setOutreachChecksStore(store)
+    const { noteStandIn } = await import('../ehr-blue/departments/outreach/offlineDb')
+    noteStandIn('checks', true)
+  }
+
+  it('signing out never says that what the page alone holds is saved on this device', async () => {
+    on('outreach')
+    serve({ [SESSION]: [sessionOf()], [LOGOUT]: [() => new Response(null, { status: 204 })] })
+    await pageHolds((await queueWith([])).queue)
+    await open('/provider/outreach')
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    const prompt = await screen.findByRole('alertdialog', { name: 'Sign out?' })
+    expect(within(prompt).getByText(unreadText(' until what is listed here is sent'))).toBeTruthy()
+    expect(within(prompt).getByText('Health checks for 1 person are not sent yet. Send them now, or they will be deleted when you sign out.')).toBeTruthy()
+    fireEvent.click(within(prompt).getByRole('button', { name: 'Stay signed in' }))
+  })
+
   it('on any other site, where this account keeps nothing for Outreach, signing out asks nothing', async () => {
     on('lab')
     serve({ [SESSION]: [sessionOf()], [LOGOUT]: [() => new Response(null, { status: 204 })] })
@@ -719,18 +739,34 @@ describe('what is saved on this device can’t be read just now', () => {
     await waitFor(() => expect(where()).toBe('/provider/sign-in'))
   })
 
-  it('once the session has ended: says so, and to make room before signing in again', async () => {
+  it.each([['', false], [', and what the page may hold alone', true]] as const)('once the session has ended: says so, to make room, and to open Outreach again%s', async (_, held) => {
     on('outreach')
     serve({
       [SESSION]: [sessionOf(), () => problem(401, 'AUTHENTICATION_REQUIRED', 'Valid authentication is required')],
       [REFRESH]: [() => problem(401, 'AUTHENTICATION_REQUIRED', 'Refresh session is no longer active')],
     })
-    await unreadQueue()
+    if (held) await pageHolds((await queueWith([])).queue)
+    else await unreadQueue()
     await open('/provider/outreach')
     screenOffFor(5)
     const page = (await screen.findByRole('heading', { name: SESSION_ENDED })).closest('section')!
     await waitFor(() => expect(within(page).getByRole('status').textContent)
-      .toBe('What is saved on this phone can’t be read just now. Make room on the phone, then sign in with the same account.'))
+      .toBe(held ? 'Results not sent yet may be on this page only. Keep this page open, and sign in here with the same account to send them. What is saved on this phone can’t be read just now. Make room on the phone, then open Outreach again once they are sent.'
+        : 'What is saved on this phone can’t be read just now. Make room on the phone, then open Outreach again and sign in with the same account.'))
+  })
+
+  it('once the session has ended on the hospital EHR’s site, which computers open too: “device”, not “phone”', async () => {
+    on('ehr')
+    serve({
+      [SESSION]: [sessionOf(), () => problem(401, 'AUTHENTICATION_REQUIRED', 'Valid authentication is required')],
+      [REFRESH]: [() => problem(401, 'AUTHENTICATION_REQUIRED', 'Refresh session is no longer active')],
+    })
+    await queueWith([{ localCommandId: 'c-1', accountId: 'staff-1' }])
+    await open('/provider/outreach')
+    screenOffFor(5)
+    const page = (await screen.findByRole('heading', { name: SESSION_ENDED })).closest('section')!
+    await waitFor(() => expect(within(page).getByRole('status').textContent)
+      .toBe('Registrations saved on this device aren’t sent yet. Sign in with the same account to send them.'))
   })
 })
 
