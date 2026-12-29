@@ -24,6 +24,10 @@ export const PATIENT = {
   id: 'a0000000-0000-4000-8000-00000000c0de', hid: 'HID-ZDEMAAA2', name: 'Ngozi Example (fictional)', dateOfBirth: '1990-04-12', sex: 'female',
 }
 export const ENCOUNTER_ID = 'e0000000-0000-4000-8000-00000000c0de'
+/** Another patient the doctor can open, with no consultation here. */
+export const OTHER_PATIENT = {
+  id: 'a0000000-0000-4000-8000-00000000d00d', hid: 'HID-ZDEMAAB4', name: 'Tola Example (fictional)', dateOfBirth: '1984-09-02', sex: 'female',
+}
 
 const LAB_WORK = ['lab.work-item.read', 'lab.accession.create', 'lab.accession.read', 'lab.specimen.collect', 'lab.specimen.receive',
   'lab.specimen.reject', 'lab.execution.read', 'lab.execution.start', 'lab.execution.complete', 'lab.result.enter', 'lab.result.correct',
@@ -42,6 +46,10 @@ export const PEOPLE = {
   bello: { account: 'staff-bello', name: 'Dr Ade Bello (fictional)', facility: RIVERSIDE, roles: ['doctor'],
     permissions: ['identity.patient.read', 'ehr.encounter.read', 'ehr.lab-request.read', 'ehr.lab-request.write', 'lab.work-item.accept',
       'lab.result.released.read', 'ehr.order-route.send'] },
+  /** A doctor who prescribes, and orders tests without the right to send them to the laboratory. */
+  dada: { account: 'staff-dada', name: 'Dr Ife Dada (fictional)', facility: RIVERSIDE, roles: ['doctor'],
+    permissions: ['identity.patient.read', 'ehr.encounter.read', 'ehr.lab-request.read', 'ehr.lab-request.write', 'ehr.prescription.read',
+      'ehr.prescription.write'] },
   scientistA: { account: 'staff-lab-a', name: 'Ada Scientist (fictional)', facility: RIVERSIDE, roles: ['lab_scientist'],
     permissions: ['identity.patient.read', ...LAB_WORK] },
   scientistB: { account: 'staff-lab-b', name: 'Bayo Scientist (fictional)', facility: RIVERSIDE, roles: ['lab_scientist'],
@@ -77,6 +85,12 @@ interface LabRequest {
   clinicalInformation: string | null; status: string; rowVersion: number; createdAt: string
 }
 
+interface Prescription { id: string; medicationDisplay: string; status: string; rowVersion: number; createdAt: string }
+/** What this hospital's own Lab makes of a request the EHR hands it (lab-requests.service.ts, 409 or 502 on a create). */
+type LabAnswer = 'accepts' | 'refuses' | 'does not confirm' | 'takes it but does not confirm' | 'finds it changed'
+/** What becomes of a send to another facility: accepted for sending, refused, or no answer at all. */
+type SendAnswer = 'sends' | 'refuses' | 'does not answer'
+
 const NOW = () => new Date().toISOString()
 const TEST = { codeSystem: 'LOINC', code: '718-7', name: 'Hemoglobin' }
 
@@ -87,6 +101,11 @@ export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
   const requests: LabRequest[] = []
   const work: Work[] = []
   const routes: Route[] = []
+  const prescriptions: Prescription[] = []
+  /** Lab requests by the key they were created with: sent again under it, the EHR answers for the one it saved. */
+  const created = new Map<string, LabRequest>()
+  let labAnswer: LabAnswer = 'accepts'
+  let sendAnswer: SendAnswer = 'sends'
   /** Every request sent, as "account METHOD path". */
   const sent: string[] = []
   /** Requests this fake has no answer for (answered 418): the journey checks Lab and the EHR asked nothing it doesn't know. */
@@ -149,7 +168,23 @@ export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
       testCode: request.testCode, testDisplay: request.testDisplay, priority: request.priority, specimenTypeCode: request.specimenTypeCode,
       clinicalInformation: request.clinicalInformation, status: request.status, rowVersion: request.rowVersion,
       // The order's latest route rides on the list (ehr-api, P4c).
-      ...(latest ? { orderRoute: routeSummary(latest) } : {}) }
+      orderRoute: latest ? routeSummary(latest) : null, ownProgress: ownProgress(request) }
+  }
+  /** ORD-3, as ehr-api asks this facility's own Lab: `not_received` for a draft, a request sent elsewhere, or no work here. */
+  function ownProgress(request: LabRequest) {
+    const item = work.find(entry => entry.sourceEhrOrderId === request.id && entry.routeId === null)
+    const none = { receivedAt: null, collectedAt: null, lastResultAt: null }
+    if (!item) return { status: 'not_received', ...none }
+    const released = releasedVersions(item).at(-1)
+    if (released) return { status: 'results_ready', receivedAt: item.acceptedAt, collectedAt: item.acceptedAt, lastResultAt: released.releasedAt }
+    const taken = item.accession?.specimens.some(specimen => specimen.status === 'collected' || specimen.status === 'received')
+    return { status: taken ? 'sample_collected' : 'received', ...none, receivedAt: item.acceptedAt, collectedAt: taken ? item.acceptedAt : null }
+  }
+  function acceptHere(request: LabRequest) {
+    const item: Work = { id: next('w'), facilityId: RIVERSIDE.id, sourceEhrOrderId: request.id, priority: request.priority, acceptedAt: NOW(),
+      testName: request.testDisplay, routeId: null, accession: null, execution: null, result: null }
+    work.push(item)
+    return item
   }
   function routeSummary(route: Route) {
     return { id: route.id, reference: route.reference, kind: 'lab_request', version: route.version, effectiveState: route.effectiveState,
@@ -184,10 +219,15 @@ export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
     return item
   }
 
-  function answer(method: string, path: string, query: URLSearchParams, body: Record<string, unknown> | undefined): Response {
+  function answer(method: string, path: string, query: URLSearchParams, body: Record<string, unknown> | undefined, key = ''): Response {
     const route = `${method} ${path}`
     // ---------------------------------------------------------------------------------------------- identity
     if (route === 'POST /api/v1/identity/patient-lookup') {
+      if (body?.hid === OTHER_PATIENT.hid) {
+        return json({ authorization: { decision: 'allow', consentGrantId: `grant-other-${person.account}`, scope: 'write_records',
+          expiresAt: new Date(Date.now() + 3_600_000).toISOString(), breakGlass: false },
+        patient: { patientId: OTHER_PATIENT.id, hid: OTHER_PATIENT.hid, fullName: OTHER_PATIENT.name, dateOfBirth: OTHER_PATIENT.dateOfBirth, gender: OTHER_PATIENT.sex } })
+      }
       if (body?.hid !== PATIENT.hid) return problem(404, 'PATIENT_NOT_FOUND', 'Patient not found')
       // Finding the patient here stands in for their Access PIN: the grant is this member's (0072, 0095).
       grant(person)
@@ -196,6 +236,7 @@ export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
       patient: { patientId: PATIENT.id, hid: PATIENT.hid, fullName: PATIENT.name, dateOfBirth: PATIENT.dateOfBirth, gender: PATIENT.sex } })
     }
     if (route === 'POST /api/v1/identity/consent-status') {
+      if (body?.patientId === OTHER_PATIENT.id) return json({ patientId: OTHER_PATIENT.id, facilityId: person.facility.id, purpose: 'direct-care', readAllowed: true, writeAllowed: true })
       return json({ patientId: PATIENT.id, facilityId: person.facility.id, purpose: 'direct-care', readAllowed: granted(person), writeAllowed: granted(person) })
     }
     if (route === 'GET /api/v1/identity/order-destinations') {
@@ -208,18 +249,48 @@ export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
       startedAt: '2026-11-03T08:00:00.000Z', chiefComplaint: 'Tired for a month (fictional)', rowVersion: 1 }
     if (route === `GET ${encounters}`) return json({ items: [encounter], nextCursor: null })
     if (route === `GET ${encounters}/${ENCOUNTER_ID}`) return json(encounter)
+    if (method === 'GET' && path.startsWith(`/api/v1/ehr/patients/${OTHER_PATIENT.id}/encounters`)) {
+      return /\/encounters(\/[^/]+\/[^/]+)?$/.test(path) ? json({ items: [], nextCursor: null, crossFacilityOrders: true })
+        : problem(404, 'ENCOUNTER_NOT_FOUND', 'Encounter not found')
+    }
+    const prescribed = `${encounters}/${ENCOUNTER_ID}/prescriptions`
+    const prescriptionView = (item: Prescription) => ({ ...item, patientId: PATIENT.id, encounterId: ENCOUNTER_ID, orderRoute: null,
+      ownProgress: { status: 'not_received', receivedAt: null, dispensedAt: null, reversedAt: null } })
+    if (route === `GET ${prescribed}`) return json({ items: prescriptions.map(prescriptionView), nextCursor: null, crossFacilityOrders: true })
+    if (route === `POST ${prescribed}`) {
+      const item: Prescription = { id: next('9'), medicationDisplay: String(body?.medicationDisplay), status: 'draft', rowVersion: 1, createdAt: NOW() }
+      prescriptions.push(item)
+      return json(prescriptionView(item), 201)
+    }
+    // No recorded allergy matches what is prescribed here: every answer carries a token, matches or not (0124).
+    if (route === `POST /api/v1/ehr/patients/${PATIENT.id}/allergy-check`) {
+      return json({ matches: [], acknowledgementRequired: false, warningToken: 'a'.repeat(64) })
+    }
     const labRequests = `${encounters}/${ENCOUNTER_ID}/lab-requests`
     if (route === `GET ${labRequests}`) return json({ items: requests.map(labRequestView), nextCursor: null, crossFacilityOrders: true })
     if (route === `POST ${labRequests}`) {
-      const request: LabRequest = { id: next('c'), testCodeSystem: String(body?.testCodeSystem), testCode: String(body?.testCode),
+      const request: LabRequest = created.get(key) ?? { id: next('c'), testCodeSystem: String(body?.testCodeSystem), testCode: String(body?.testCode),
         testDisplay: String(body?.testDisplay), priority: String(body?.priority ?? 'routine'), specimenTypeCode: (body?.specimenTypeCode as string) ?? null,
         clinicalInformation: (body?.clinicalInformation as string) ?? null, status: String(body?.status), rowVersion: 1, createdAt: NOW() }
-      requests.push(request)
-      if (request.status !== 'active') return json(labRequestView(request), 201)
+      if (!requests.includes(request)) requests.push(request)
+      if (key) created.set(key, request)
+      // As the EHR's create answers: the row, with no progress (only its reads carry it).
+      const { ownProgress: _progress, ...row } = labRequestView(request)
+      if (request.status !== 'active') return json(row, 201)
       // An active request is handed to this facility's Lab under the clinician's own context (lab-requests.service.ts:189-196).
-      work.push({ id: next('w'), facilityId: RIVERSIDE.id, sourceEhrOrderId: request.id, priority: request.priority, acceptedAt: NOW(),
-        testName: request.testDisplay, routeId: null, accession: null, execution: null, result: null })
-      return json({ ...labRequestView(request), labHandoff: { state: 'accepted' } }, 201)
+      if (labAnswer === 'refuses') return problem(409, 'LAB_HANDOFF_REFUSED', `Lab request ${request.id} is saved and active in the EHR, but Lab refused it (LAB_ACCESS_DENIED)`)
+      if (labAnswer === 'takes it but does not confirm') acceptHere(request)
+      if (labAnswer === 'does not confirm' || labAnswer === 'takes it but does not confirm') return problem(502, 'LAB_HANDOFF_UNCONFIRMED', 'The service could not complete the request.')
+      if (labAnswer === 'finds it changed') return json({ ...row, labHandoff: { state: 'failed', status: 409, code: 'LAB_ORDER_NOT_CURRENT' } }, 201)
+      const item = acceptHere(request)
+      return json({ ...row, labWorkItem: { id: item.id, sourceEhrOrderVersion: request.rowVersion, acceptedAt: item.acceptedAt }, labHandoff: { state: 'accepted' } }, 201)
+    }
+    const toLab = new RegExp(`^${labRequests}/([^/]+)/lab-work-item$`).exec(path)
+    if (method === 'POST' && toLab) {
+      const request = requests.find(entry => entry.id === toLab[1])
+      if (!request) return problem(404, 'LAB_REQUEST_NOT_FOUND', 'Lab request not found')
+      const item = work.find(entry => entry.sourceEhrOrderId === request.id) ?? acceptHere(request)
+      return json({ id: item.id, sourceEhrOrderVersion: request.rowVersion, acceptedAt: item.acceptedAt }, 201)
     }
     if (route === 'GET /api/v1/ehr/order-route-attestation') {
       return json({ kind: query.get('kind'), version: 'order-route-lab-attestation-v1',
@@ -231,6 +302,8 @@ export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
       if (!request) return problem(404, 'LAB_REQUEST_NOT_FOUND', 'Lab request not found')
       if (method === 'GET') return json({ items: routes.filter(entry => entry.orderId === request.id).reverse().map(routeView) })
       if (method === 'POST') {
+        if (sendAnswer === 'refuses') return problem(409, 'ORDER_ROUTE_DESTINATION_BUSY', 'The destination has too many orders waiting')
+        if (sendAnswer === 'does not answer') throw new TypeError('Failed to fetch')
         request.status = 'active'
         request.rowVersion += 1
         const sentRoute = send(request, String(body?.receivingFacilityId))
@@ -391,18 +464,25 @@ export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
     const address = new URL(String(url))
     sent.push(`${person.account} ${method} ${address.pathname}`)
     if (method === 'GET' && address.pathname === '/api/v1/auth/session') return sessionOf(person)
-    return answer(method, address.pathname, address.searchParams, typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : undefined)
+    return answer(method, address.pathname, address.searchParams, typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : undefined,
+      new Headers(init?.headers).get('Idempotency-Key') ?? '')
   }))
 
   return {
     sent, unexpected,
     /** Who is signed in from the next request on. */
     as(who: Person) { person = who },
+    /** What this hospital's own Lab makes of the requests it is handed from now on. */
+    labAnswers(answer: LabAnswer) { labAnswer = answer },
+    /** What becomes of the sends to another facility from now on. */
+    sendAnswers(answer: SendAnswer) { sendAnswer = answer },
     /** A member who already holds their own grant to the patient (their Access PIN used earlier). */
     grant(who: Person) { grant(who) },
     /** What Lab holds, for the journey's checks: the work items, and each one's latest result value. */
     work: () => work.map(item => ({ id: item.id, facilityId: item.facilityId, routed: item.routeId !== null, latest: current(item)?.value ?? null })),
     /** The orders sent between facilities, as the EHR keeps them. */
+    /** A colleague sends the hospital's own Lab the requests it has no copy of, meanwhile. */
+    colleagueSendsToLab() { for (const request of requests) if (!work.some(item => item.sourceEhrOrderId === request.id)) acceptHere(request) },
     routes: () => routes.map(route => ({ id: route.id, reference: route.reference, effectiveState: route.effectiveState, endedKind: route.endedKind })),
     /**
      * A Haemoglobin request Dr Bello sent to Lakeside Diagnostics, which accepted it with the patient's Health ID: what

@@ -71,6 +71,8 @@ export interface HistoryItem {
   readonly open?: { readonly onOpen: () => void; readonly disabled?: boolean; readonly busy?: boolean }
   /** Lines under the label (a document's type, size and scan), which also describe its button. */
   readonly detail?: readonly string[]
+  /** The lines say something is still to be done about the record (a lab request the laboratory has no copy of). */
+  readonly caution?: boolean
   /** Controls after the status (a document's "Extract with OCR"). */
   readonly extra?: ReactNode
 }
@@ -113,7 +115,7 @@ export function HistoryCard({ items, empty = 'Nothing else for this patient yet.
                 {detailIds.length > 0 ? (
                   <span>
                     {label}
-                    {item.detail?.map((line, at) => <span key={detailIds[at]} id={detailIds[at]} className="hid-ehr-clinical-cell-sub">{line}</span>)}
+                    {item.detail?.map((line, at) => <span key={detailIds[at]} id={detailIds[at]} className={`hid-ehr-clinical-cell-sub${item.caution ? ' hid-ehr-clinical-caution-line' : ''}`}>{line}</span>)}
                   </span>
                 ) : label}
                 {item.extra ? <span className="hid-ehr-clinical-consult-document-actions">{status}{item.extra}</span> : status}

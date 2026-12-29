@@ -38,7 +38,7 @@ import { useShareConsultations } from './chartConsultations'
 import { NotesCard } from './Notes'
 import { EncounterOrders, orderPath } from './orders'
 import { KINDS, learnFrom, orderStatusLabel, ownDepartment } from './orders/orders'
-import { progressDetail } from './orders/progress'
+import { labHasNoCopy, progressDetail } from './orders/progress'
 import { useDocumentList, useRecordList, useRevisions, type RecordList } from './records'
 import { VitalsCard } from './Vitals'
 
@@ -964,10 +964,11 @@ type Lists = { readonly [K in 'notes' | 'diagnoses' | 'vitals' | 'prescriptions'
  */
 function historyItems(href: ReturnType<typeof useWorkspaceHref>, encounterId: string, others: readonly Encounter[], lists: Lists, laboratory: string): HistoryItem[] {
   const rows = (records: readonly ClinicalRecord[], kind: string, title: (record: ClinicalRecord) => string, status: (record: ClinicalRecord) => string, link: (record: ClinicalRecord) => string,
-    detail?: (record: ClinicalRecord) => readonly string[] | undefined, statusLabel?: (status: string) => string | undefined) =>
+    detail?: (record: ClinicalRecord) => readonly string[] | undefined, statusLabel?: (status: string) => string | undefined,
+    caution?: (record: ClinicalRecord) => boolean) =>
     records.map(record => ({
       key: `${kind}-${record.id}`, label: `${kind} · ${title(record)}`, status: status(record), statusLabel: statusLabel?.(status(record)), href: link(record),
-      detail: detail?.(record),
+      detail: detail?.(record), caution: caution?.(record),
     }))
   const notes = lists.notes.items ?? []
   return [
@@ -979,7 +980,7 @@ function historyItems(href: ReturnType<typeof useWorkspaceHref>, encounterId: st
     ...rows(lists.prescriptions.items ?? [], 'Pharmacy', record => field(record, 'medicationDisplay') || 'Prescription', record => recordStatus(record), record => href(orderPath(encounterId, 'pharmacy', record.id)),
       record => progressDetail('pharmacy', record), status => orderStatusLabel('pharmacy', status)),
     ...rows(lists.labs.items ?? [], 'Laboratory', record => field(record, 'testDisplay') || 'Lab request', record => recordStatus(record), record => href(orderPath(encounterId, 'laboratory', record.id)),
-      record => progressDetail('laboratory', record, laboratory), status => orderStatusLabel('laboratory', status)),
+      record => progressDetail('laboratory', record, laboratory), status => orderStatusLabel('laboratory', status), labHasNoCopy),
   ]
 }
 
