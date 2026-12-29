@@ -1,6 +1,6 @@
 import { formatDateTime } from '@hid/ui/display'
 import { Badge } from '@hid/ui'
-import type { LabResultRevision } from './api'
+import type { LabResult, LabResultRevision } from './api'
 
 function dateText(value: string | null | undefined) {
   return formatDateTime(value, 'Not available')
@@ -33,6 +33,20 @@ export function sameScientistCheck(revision: LabResultRevision): { readonly text
  */
 export function skipsVersions(revisions: readonly LabResultRevision[]) {
   return revisions.some((revision, index) => revision.version !== (index === 0 ? 1 : revisions[index - 1]!.version + 1))
+}
+
+/**
+ * A released result that the laboratory is correcting, in the clinical lead's words (29 Dec 2026): a badge beside its state,
+ * what to do before its value is used, and why it isn't on a printout.
+ */
+export const BEING_CORRECTED = 'Being corrected'
+export const LAB_CORRECTING = ['The lab is correcting this result.', 'The value below is the earlier one. Check with the lab before you use it.'] as const
+export const NOT_PRINTED = 'Not printed: the lab is correcting this result.'
+
+/** Whether a result is being corrected, and whether its value may be used after asking the lab: never one entered in error. */
+export function correctionOf(result: Pick<LabResult, 'status' | 'correctionPending'>): { readonly pending: boolean; readonly ask: boolean } {
+  const pending = result.correctionPending === true
+  return { pending, ask: pending && result.status !== 'entered_in_error' }
 }
 
 /**

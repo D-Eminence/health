@@ -30,7 +30,7 @@ import {
   readsKept, useLearnLateCorrectionServed, useLearnWrongPatientServed, useNotCompletedEndings, useReceiving, useRowSaid, WorkListCap, WorkListSince, type Said,
 } from '../parts/routedWork'
 import { usePaymentSettings } from '../pharmacy/pointOfCare'
-import { billNow, billOf, billOwing, counterTakesPayment, paysFirst, summaryOf, type TakenBill } from '../pharmacy/pocFields'
+import { billHoldsWork, billNow, billOf, billOwing, counterTakesPayment, paysFirst, summaryOf, type TakenBill } from '../pharmacy/pocFields'
 import { LabRequest } from './LabRequest'
 import {
   ageSex, byUrgencyThenWait, factsOfItem, listSaysStage, nextAction, personOf, requestOf, stageOf, STAGE_LABEL, STAGES, waitedText, type LabStage,
@@ -299,7 +299,7 @@ function RequestCard({ group, settings, onOpen, below, taken, onTakePayment }: {
   const urgent = group.items.some(item => isUrgent(item.priority))
   const listed = billOf(first)
   const bill = billNow(listed, taken)
-  const owing = group.stage === 'collect' && paysFirst(settings, 'lab') && billOwing(bill)
+  const owing = group.stage === 'collect' && paysFirst(settings, 'lab') && billHoldsWork(bill)
   // An ended order from another facility is read only: its card names no step. Neither it nor finished work is waiting.
   const ended = group.items.every(item => routeClosedForWork(item.orderRoute))
   const action = ended ? 'See what was recorded' : nextAction(group.stage, factsOfItem(first), owing)

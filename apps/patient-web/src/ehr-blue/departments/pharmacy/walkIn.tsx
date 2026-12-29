@@ -1,9 +1,10 @@
 import { lagosDay } from '@hid/ui/display'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Camera, Check, FlaskConical, Minus, Plus, Search, X } from 'lucide-react'
 import { Step } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Field, Input, cx } from '../../../kasuwa/ui'
 import { commerce, type CatalogueItem, type CatalogueKind, type StockLine as StockRow } from '../commerce/api'
+import { LIMITS } from '../commerce/limits'
 import { naira } from '../commerce/money'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { ItemCover } from './pointOfCare'
@@ -36,14 +37,23 @@ export function normalizeHealthId(text: string): string {
   return compact.startsWith('HID') ? `HID-${compact.slice(3)}` : compact
 }
 
-/** A Nigerian phone number with or without +234, as digits with its country code: "0803 123 4567" → "+2348031234567". */
+/**
+ * A Nigerian phone number however it is typed, with its country code: "0803 123 4567", "803 123 4567", "+234 0803 123
+ * 4567" and "00 234 803 123 4567" → "+2348031234567". Another country's keeps its own code.
+ */
 export function normalizePhone(text: string): string {
-  const digits = text.replace(/[^\d+]/g, '')
-  if (digits.startsWith('+')) return digits
-  if (digits.startsWith('234')) return `+${digits}`
+  const typed = text.replace(/[^\d+]/g, '')
+  const digits = typed.startsWith('00') ? `+${typed.slice(2)}` : typed
+  if (digits.startsWith('+')) return digits.replace(/^\+2340/, '+234')
+  if (digits.startsWith('234')) return `+${digits}`.replace(/^\+2340/, '+234')
   if (digits.startsWith('0')) return `+234${digits.slice(1)}`
-  return digits
+  return /^[789]\d{9}$/.test(digits) ? `+234${digits}` : digits
 }
+/** A phone number the server takes: empty (it is never needed), or one with its country code. */
+export const phoneError = (text: string): string | null =>
+  !text.trim() || /^\+[1-9]\d{7,14}$/.test(normalizePhone(text)) ? null : 'Type a phone number like 0803 123 4567, or leave it empty.'
+/** A date box's answer: a real day with a four-digit year (a browser lets a year of five digits be typed). */
+export const isDay = (value: string): boolean => /^[12]\d{3}-\d{2}-\d{2}$/.test(value)
 
 const fieldProps = (id: string, error?: string, hint = false) => ({
   id, 'aria-invalid': error ? true : undefined,
@@ -57,15 +67,24 @@ export interface OutsideDraft {
   photo: UploadedPhoto | null
 }
 export const EMPTY_OUTSIDE: OutsideDraft = { prescriberName: '', facilityName: '', writtenOn: '', email: '', phone: '', photo: null }
-export type OutsideErrors = Partial<Record<'prescriberName' | 'email' | 'writtenOn', string>>
+export type OutsideErrors = Partial<Record<'prescriberName' | 'facilityName' | 'email' | 'writtenOn', string>>
 
 export function checkOutside(outside: OutsideDraft, used: boolean, today = lagosDay()): OutsideErrors {
   if (!used) return {}
   const errors: OutsideErrors = {}
-  if (!outside.prescriberName.trim()) errors.prescriberName = 'Type the doctor’s name as written.'
+  const prescriber = outside.prescriberName.trim()
+  if (!prescriber) errors.prescriberName = 'Type the doctor’s name as written.'
+  else if (prescriber.length < LIMITS.prescriberMin || prescriber.length > LIMITS.prescriber) errors.prescriberName = `Type the doctor’s name in ${LIMITS.prescriberMin} to ${LIMITS.prescriber} letters.`
+  if (outside.facilityName.trim().length > LIMITS.prescriberFacility) errors.facilityName = `Keep the name to ${LIMITS.prescriberFacility} letters.`
   if (outside.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(outside.email.trim())) errors.email = 'Type an email like dr.bello@clinic.ng.'
-  if (outside.writtenOn && outside.writtenOn > today) errors.writtenOn = 'The date can’t be after today.'
+  if (outside.writtenOn && !isDay(outside.writtenOn)) errors.writtenOn = 'Type the date as written, with a four-digit year.'
+  else if (outside.writtenOn && outside.writtenOn > today) errors.writtenOn = 'The date can’t be after today.'
   return errors
+}
+/** The box to go to first for what checkOutside found, under the fields' id base. */
+export function outsideBox(errors: OutsideErrors, idBase: string): string | null {
+  const box = errors.prescriberName ? 'prescriber' : errors.facilityName ? 'facility' : errors.writtenOn ? 'written' : null
+  return box && `${idBase}-${box}`
 }
 
 /** Whether anything of the outside order was filled in. */
@@ -104,12 +123,12 @@ export function OutsideFields({ idBase, outside, errors, contact, paper, photoUp
   // Its own container: two fields side by side by the room it has (in a dialog too), not by the window.
   return <div className="@container flex flex-col gap-4">
     <Field label={contact ? 'Doctor’s name' : 'Prescriber’s name'} htmlFor={`${idBase}-prescriber`} error={errors.prescriberName} errorId={`${idBase}-prescriber-error`}>
-      <Input {...fieldProps(`${idBase}-prescriber`, errors.prescriberName)} value={outside.prescriberName} maxLength={200} autoComplete="off" className="h-11"
+      <Input {...fieldProps(`${idBase}-prescriber`, errors.prescriberName)} value={outside.prescriberName} maxLength={LIMITS.prescriber} autoComplete="off" className="h-11"
         placeholder="Dr Funmi Adeyemi" onChange={event => set({ prescriberName: event.target.value })} />
     </Field>
     <div className="grid gap-4 @md:grid-cols-2">
-      <Field label="Hospital or clinic" htmlFor={`${idBase}-facility`} optional>
-        <Input id={`${idBase}-facility`} value={outside.facilityName} maxLength={200} autoComplete="off" className="h-11" onChange={event => set({ facilityName: event.target.value })} />
+      <Field label="Hospital or clinic" htmlFor={`${idBase}-facility`} optional error={errors.facilityName} errorId={`${idBase}-facility-error`}>
+        <Input {...fieldProps(`${idBase}-facility`, errors.facilityName)} value={outside.facilityName} maxLength={LIMITS.prescriberFacility} autoComplete="off" className="h-11" onChange={event => set({ facilityName: event.target.value })} />
       </Field>
       <Field label="Date written" htmlFor={`${idBase}-written`} optional error={errors.writtenOn} errorId={`${idBase}-written-error`}>
         <Input {...fieldProps(`${idBase}-written`, errors.writtenOn)} type="date" max={today} value={outside.writtenOn} className="h-11"
@@ -246,21 +265,8 @@ export function Stepper({ id, label, value, max, onChange }: {
   </div>
 }
 
-/**
- * One Idempotency-Key per order as typed: sending the same order again (after a lost answer, a refusal) reuses it, so
- * nothing is made twice; a changed order gets a new one. `next()` starts the next order: a new sale or delivery has its
- * own key even when it is typed exactly like the one before (two customers each buying one pack of the same drug), so
- * the server makes it rather than answering with the first. In memory only.
- */
-export function useAttemptKey() {
-  const attempt = useRef<{ signature: string; key: string } | null>(null)
-  const keyFor = (signature: string) => {
-    if (attempt.current?.signature !== signature) attempt.current = { signature, key: crypto.randomUUID() }
-    return attempt.current.key
-  }
-  keyFor.next = () => { attempt.current = null }
-  return keyFor
-}
+/** One Idempotency-Key per order as typed (commerce/attemptKey.ts), under the name the counter knows it by. */
+export { useAttemptKey } from '../commerce/attemptKey'
 
 /** A finished step, folded to one line with a way back into it. */
 export function StepSummary({ children, onChange, label }: { readonly children: ReactNode; readonly onChange?: () => void; readonly label: string }) {

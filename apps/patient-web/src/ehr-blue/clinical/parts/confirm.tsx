@@ -15,8 +15,9 @@ export interface ConfirmRequest {
 /**
  * Ask before a consequential save (confirm the patient: wrong-patient prevention). `ask` resolves true only when
  * Confirm is pressed; Cancel, Escape and the backdrop resolve false, and nothing is sent. Render `sheet` once.
+ * `live` follows the question and can change while it is open (a check still out when it was asked), unlike `effect`.
  */
-export function useConfirm() {
+export function useConfirm(live?: ReactNode) {
   const [asking, setAsking] = useState<(ConfirmRequest & { readonly answer: (yes: boolean) => void }) | null>(null)
   const ask = useCallback((request: ConfirmRequest) => new Promise<boolean>(answer => setAsking({ ...request, answer })), [])
   const close = (yes: boolean) => {
@@ -29,7 +30,7 @@ export function useConfirm() {
       onClose={() => close(false)}
       title={asking?.title ?? 'Confirm the patient'}
       subject={asking?.subject}
-      effect={asking?.effect ?? ''}
+      effect={<>{asking?.effect ?? ''}{live}</>}
       undo={asking?.undo}
       confirmLabel={asking?.confirmLabel ?? 'Confirm'}
       onConfirm={() => close(true)}

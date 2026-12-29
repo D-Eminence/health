@@ -194,7 +194,7 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       'identity.registrationCapabilities', 'identity.resolveNin', 'identity.registrationCase',
       // SX-10: the registration list (mine, or the facility's for approvers).
       'identity.registrationCases',
-      'identity.registrationApprove', 'identity.registrationEnroll', 'identity.registrationLink',
+      'identity.registrationApprove', 'identity.registrationEnroll', 'identity.registrationLink', 'identity.registrationClose',
       // hid-system 0130: registration at the desk without a NIN.
       'identity.registrationWithoutNin',
       // hid-system 0138 (ID-6): Verify NIN later, for this facility's own patient registered without one.
@@ -241,6 +241,8 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       // Allergies on the chart and the allergy check at prescribing (hid-system 0117; 404 until served, which the chart
       // takes as not offered). Without these the staff client refuses the calls before they are sent.
       'ehr.allergies', 'ehr.allergyEnteredInError', 'ehr.allergyCheck',
+      // The same-medicine check at prescribing (ORD-10 phase 1).
+      'ehr.duplicateMedicineCheck',
       // New consultation's one-call save (EHR-C5; 404 before it, when the page saves with the separate routes).
       'ehr.consultations',
       // The waiting list: check-in by a search's matchRef, the list, and each row's stage, triage level and who will see

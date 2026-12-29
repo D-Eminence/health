@@ -1,6 +1,6 @@
 import { counterPageListed, counterPriceListListed } from '../commerce/page'
 import { Navigate, useLocation } from 'react-router-dom'
-import { CalendarCheck, PackageOpen, ReceiptText, ShoppingBag, SlidersHorizontal, Tags } from 'lucide-react'
+import { CalendarCheck, PackageOpen, ReceiptText, ShoppingBag, SlidersHorizontal, Tags, Wallet } from 'lucide-react'
 import { useStaff } from '../../../staff/App'
 import type { EhrBluePage } from '../types'
 import { pageAllowed } from '../../frame/pageAccess'
@@ -10,6 +10,7 @@ import { DeptUnavailable } from '../parts/DeptPage'
 import { PillIcon } from '../parts/icons'
 import { useDeptAccess } from '../parts/access'
 import { EndOfDay } from '../commerce/EndOfDay'
+import { Payments } from '../commerce/Payments'
 import { PaymentSetup } from '../commerce/PaymentSetup'
 import { PriceList } from '../commerce/PriceList'
 import { BillingHidden } from '../commerce/BillingHidden'
@@ -22,9 +23,9 @@ import { Sell } from './Sell'
 import { StockPage } from './Stock'
 
 /**
- * Pharmacy (the owner's order of 2026-10-31: work first, identity optional). Seven pages, in this order, under one
+ * Pharmacy (the owner's order of 2026-10-31: work first, identity optional). Eight pages, in this order, under one
  * group: in a pharmacy on its own they are the menu; in a hospital they are the Pharmacy group of the sidebar.
- * Sell, Sales & receipts, Stock, Products & prices, Till and Settings are patient billing release 1 with pharmacy
+ * Sell, Sales & receipts, Payments, Stock, Products & prices, Till and Settings are patient billing release 1 with pharmacy
  * point-of-care stock (hid-system BILL-1, 0157-0162): they show at the demo facilities, and wherever billing's routes
  * answer (commerce/served.ts); until then their addresses say why (commerce/BillingHidden.tsx). Prescriptions is
  * today's pharmacy, at every facility.
@@ -80,6 +81,11 @@ export const pharmacyPages: EhrBluePage[] = [
     icon: <PillIcon />, element: <Prescriptions />, refusal: <PharmacyUnavailable /> },
   { path: 'pharmacy/sales/*', group: GROUP, label: 'Sales & receipts', permission: 'billing.bill.read', status: 'partial', keepsState: true,
     icon: icon(ReceiptText), element: <Sales />, visible: pointOfCareShown, whyHidden: <BillingHidden label="Sales & receipts" /> },
+  // Payments, where a transfer is confirmed: listed for whoever may confirm one (an administrator), who had no way to it
+  // from the pharmacy's own menu. A cashier or billing officer has Finance's; the address opens for every role that reads bills.
+  { path: 'pharmacy/payments', group: GROUP, label: 'Payments', permission: 'billing.bill.read', status: 'partial', icon: icon(Wallet), element: <Payments />,
+    visible: pointOfCareShown, whyHidden: <BillingHidden label="Payments" />,
+    listed: session => counterPageListed(session) && (session.actor.facility?.permissions ?? []).includes('billing.payment.confirm') },
   { path: 'pharmacy/stock/*', group: GROUP, label: 'Stock', permission: 'pharmacy.stock.read', status: 'partial', icon: icon(PackageOpen), element: <StockPage />,
     visible: pointOfCareShown, whyHidden: <BillingHidden label="Stock" /> },
   { path: 'pharmacy/products', group: GROUP, label: 'Products & prices', permission: 'billing.catalogue.read', status: 'partial', icon: icon(Tags),

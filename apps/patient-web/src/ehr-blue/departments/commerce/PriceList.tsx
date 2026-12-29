@@ -13,6 +13,8 @@ import {
   type CatalogueForm, type CatalogueItem, type CatalogueItemInput, type CatalogueItemPatch, type CatalogueKind, type Hmo, type ListPage,
   type NationalCodeSystem, type PaymentSettings, type UnpricedCode,
 } from './api'
+import { useAttemptKey } from './attemptKey'
+import { LIMITS, NOT_ACCEPTED } from './limits'
 import { naira, parseNaira } from './money'
 import { BILLING_OFF, NOT_SET_UP_UNSAVED, NotSwitchedOn } from './NotSwitchedOn'
 import { useCommerceRead } from './useCommerceRead'
@@ -256,7 +258,7 @@ function HmoPrice({ name, kobo }: { readonly name: string; readonly kobo: number
 }
 
 const kobo = (value: number | undefined) => value === undefined ? '' : (value / 100).toFixed(2)
-const MAX_PRICE = 100_000_000
+const MAX_PRICE = LIMITS.priceKobo
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 
 /** A save refused because the item changed since it was read: it is read again at once, so the words say so. */
@@ -296,7 +298,9 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [off, setOff] = useState(false)
-  const [key, setKey] = useState(() => crypto.randomUUID())
+  const keyFor = useAttemptKey()
+  /** The request field the server refused, whose box is marked until something is changed. */
+  const [refused, setRefused] = useState<string | null>(null)
   const [stale, setStale] = useState(false)
 
   const systems: readonly NationalCodeSystem[] = facilityLink && kind !== 'other' ? [...CODE_SYSTEMS[kind], 'HID-FACILITY'] : CODE_SYSTEMS[kind]
@@ -319,12 +323,18 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
     text: kind === 'drug' && (strength.trim().length > 80 || packSize.trim().length > 80) ? 'Keep the strength and pack size to 80 characters each.' : null,
   }
   const blocked = Object.values(errors).some(Boolean)
+  const at = (error: string | null, ...fields: string[]) => (tried ? error : null) ?? (refused && fields.includes(refused) ? NOT_ACCEPTED : null)
+  // The server names `strength` for the strength, the form or the pack size.
+  const shown = {
+    name: at(errors.name, 'name'), text: at(errors.text, 'strength', 'packSize', 'form'), code: at(errors.code, 'nationalCode', 'nationalCodeSystem'),
+    cash: at(errors.cash, 'prices', 'prices.cashKobo'), hmo: at(errors.hmo, 'prices.hmo'),
+  }
 
   async function save() {
     setTried(true)
     // Refused as changed meanwhile: nothing more is sent until the item is read again (the drawer opens afresh).
     if (!facilityId || blocked || cashKobo === null || stale) return
-    setBusy(true); setProblem(null)
+    setBusy(true); setProblem(null); setRefused(null)
     // Strength, form and pack size are a drug's only (BILL-1 §2); the national code is both or neither.
     const input: CatalogueItemInput = {
       kind, name: name.trim(),
@@ -346,18 +356,19 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
       if (input.prices.cashKobo !== item.prices.cashKobo || !same(input.prices.hmo, beforeHmo) || beforeHmo.length !== (item.prices.hmo ?? []).length) patch.prices = input.prices
       if (active !== item.active) patch.active = active
       if (Object.keys(patch).length === 1) { setBusy(false); onClose(); return }
-      result = await commerce.updateCatalogueItem(facilityId, item.id, patch, key)
+      result = await commerce.updateCatalogueItem(facilityId, item.id, patch, keyFor(JSON.stringify(patch)))
     } else {
-      result = await commerce.createCatalogueItem(facilityId, input, key)
+      result = await commerce.createCatalogueItem(facilityId, input, keyFor(JSON.stringify(input)))
     }
     setBusy(false)
     if (result.ok) { toast.success({ title: item ? 'Price saved' : 'Item added', message: result.data.name }); onSaved(result.data); return }
     if (result.notAvailable) { setOff(true); return }
     if (item && (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED')) {
       // Nothing was saved: the item is read again, and the next save is a new request with the version read.
-      setKey(crypto.randomUUID()); setStale(true); setProblem(ITEM_CHANGED); onStale(item)
+      setStale(true); setProblem(ITEM_CHANGED); onStale(item)
       return
     }
+    setRefused(result.code === 'VALIDATION_FAILED' ? result.field ?? null : null)
     // Not one of this facility's own items of this kind, in use: in words for a facility item, not "the national list".
     // Checking the kind is asked for only where it can be changed: a new item that may be a drug or a test.
     const kindCanChange = !item && kindChoices.includes('drug') && kindChoices.includes('lab_test')
@@ -375,7 +386,7 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
         <Button variant="primary" loading={busy} onClick={() => { void save() }}>{item ? 'Save' : 'Add item'}</Button>
       </>}>
       {off ? <NotSwitchedOn message={NOT_SET_UP_UNSAVED} /> : (
-        <form className="@container flex flex-col gap-4" onSubmit={event => { event.preventDefault(); void save() }}>
+        <form className="@container flex flex-col gap-4" onSubmit={event => { event.preventDefault(); void save() }} onChange={() => setRefused(null)}>
           {changedMeanwhile ? <Alert intent="warning" title="Not saved">{ITEM_READ_AGAIN}</Alert> : null}
           {!item && kindChoices.length > 1 ? (
             <div className="flex flex-col gap-1.5">
@@ -390,16 +401,16 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
             <p className="m-0 min-w-0 flex-1 text-caption text-ink-3">Pictures come later: the price list shows each drug’s form for now.</p>
           </div>
 
-          <Field label="Name" htmlFor={`${ids}-name`} error={tried ? errors.name : null} errorId={`${ids}-name-error`}>
+          <Field label="Name" htmlFor={`${ids}-name`} error={shown.name} errorId={`${ids}-name-error`}>
             <Input id={`${ids}-name`} autoComplete="off" maxLength={200} value={name} onChange={event => setName(event.target.value)} data-autofocus=""
               placeholder={kind === 'drug' ? 'Amoxicillin' : kind === 'lab_test' ? 'Full blood count' : 'Consultation'}
-              aria-invalid={Boolean(tried && errors.name)} aria-describedby={tried && errors.name ? `${ids}-name-error` : undefined} />
+              aria-invalid={Boolean(shown.name)} aria-describedby={shown.name ? `${ids}-name-error` : undefined} />
           </Field>
 
           {kind === 'drug' ? <>
             <div className="grid gap-4 @md:grid-cols-2">
               <Field label="Strength" optional htmlFor={`${ids}-strength`}>
-                <Input id={`${ids}-strength`} autoComplete="off" maxLength={80} value={strength} onChange={event => setStrength(event.target.value)} placeholder="500 mg" />
+                <Input id={`${ids}-strength`} autoComplete="off" maxLength={80} value={strength} onChange={event => setStrength(event.target.value)} aria-invalid={Boolean(shown.text)} aria-describedby={shown.text ? `${ids}-text-error` : undefined} placeholder="500 mg" />
               </Field>
               <Field label="Form" optional htmlFor={`${ids}-form`}>
                 <Select id={`${ids}-form`} value={form} onChange={event => setForm(event.target.value as CatalogueForm | '')}>
@@ -408,8 +419,9 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
                 </Select>
               </Field>
             </div>
-            <Field label="Pack size" optional htmlFor={`${ids}-pack`} hint="What one unit of this price is: “Strip of 10”, “100 ml bottle”." error={tried ? errors.text : null}>
-              <Input id={`${ids}-pack`} autoComplete="off" maxLength={80} value={packSize} onChange={event => setPackSize(event.target.value)} />
+            <Field label="Pack size" optional htmlFor={`${ids}-pack`} hint="What one unit of this price is: “Strip of 10”, “100 ml bottle”." error={shown.text} errorId={`${ids}-text-error`}>
+              <Input id={`${ids}-pack`} autoComplete="off" maxLength={80} value={packSize} onChange={event => setPackSize(event.target.value)}
+                aria-invalid={Boolean(shown.text)} aria-describedby={shown.text ? `${ids}-text-error` : undefined} />
             </Field>
             <Switch checked={prescriptionOnly} onChange={setPrescriptionOnly} label="Prescription only"
               description={prescriptionOnly ? 'Sold only against a prescription.' : 'Can be sold over the counter, without a prescription.'} />
@@ -427,17 +439,17 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
                 {linkedHere ? <p className="m-0 self-center text-sm text-ink [overflow-wrap:anywhere]">
                   This facility’s own {kind === 'drug' ? 'medicine' : 'lab test'}{facilityLink.name ? <>: <span className="font-medium">{facilityLink.name}</span></> : null}</p>
                   : chosenSystem ? <Input aria-label="Code" autoComplete="off" spellCheck={false} maxLength={100} value={code} onChange={event => setCode(event.target.value)}
-                    placeholder={chosenSystem === 'HID-MED' ? 'MED-00042' : ''} aria-invalid={Boolean(tried && errors.code)}
+                    placeholder={chosenSystem === 'HID-MED' ? 'MED-00042' : ''} aria-invalid={Boolean(shown.code)}
                     aria-describedby={`${ids}-code-hint`} /> : null}
               </div>
-              {chosenSystem ? <p id={`${ids}-code-hint`} className={cx('m-0 text-xs', tried && errors.code ? 'font-medium text-danger-ink' : 'text-ink-3')}>
-                {tried && errors.code ? errors.code : CODE_HINT[chosenSystem]}</p> : null}
+              {chosenSystem ? <p id={`${ids}-code-hint`} className={cx('m-0 text-xs', shown.code ? 'font-medium text-danger-ink' : 'text-ink-3')}>
+                {shown.code ?? CODE_HINT[chosenSystem]}</p> : null}
             </fieldset>
           ) : null}
 
-          <Field label="Cash price" htmlFor={`${ids}-cash`} error={tried ? errors.cash : null} errorId={`${ids}-cash-error`}>
+          <Field label="Cash price" htmlFor={`${ids}-cash`} error={shown.cash} errorId={`${ids}-cash-error`}>
             <Input id={`${ids}-cash`} prefix="₦" inputMode="decimal" autoComplete="off" value={cash} onChange={event => setCash(event.target.value)}
-              aria-invalid={Boolean(tried && errors.cash)} aria-describedby={tried && errors.cash ? `${ids}-cash-error` : undefined} />
+              aria-invalid={Boolean(shown.cash)} aria-describedby={shown.cash ? `${ids}-cash-error` : undefined} />
           </Field>
 
           {hmos.length > 0 ? (
@@ -450,7 +462,7 @@ function ItemDrawer({ item, prefill, hmos, allHmos, kinds = ALL_KINDS, changedMe
                     onChange={event => setHmoText(previous => ({ ...previous, [hmo.id]: event.target.value }))} />
                 </div>
               ))}
-              {tried && errors.hmo ? <p className="m-0 text-xs font-medium text-danger-ink">{errors.hmo}</p> : null}
+              {shown.hmo ? <p className="m-0 text-xs font-medium text-danger-ink">{shown.hmo}</p> : null}
             </fieldset>
           ) : <p className="m-0 text-caption text-ink-3">{allHmos.length ? 'No HMO is accepted now.' : 'Add HMOs in Payment setup to give each its own price.'}</p>}
 

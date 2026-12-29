@@ -106,6 +106,18 @@ describe('released Lab results of a lab request', () => {
   describe('read', () => {
     beforeEach(() => { staff.permissions = [...SENDER, 'lab.result.released.read'] })
 
+    it.each([['is being corrected', true, 1], ['isn’t being corrected', false, 0], ['doesn’t say (an older backend)', undefined, 0]])(
+      'says before the value that the lab is correcting a result that %s', async (_, correctionPending, times) => {
+        api.labReleasedResultsForOrder.mockResolvedValue(released([{ id: 'result-1', executionId: 'execution-1', status: 'released',
+          verificationStatus: 'verified', currentVersion: 1, currentReleasedVersion: 1, correctionPending, revisions: [revision(1)] }]))
+        await openResults()
+        const value = await screen.findByText('13.4 g/dL · normal')
+        expect(screen.queryAllByText('Being corrected')).toHaveLength(times)
+        const said = screen.queryAllByText('The lab is correcting this result. The value below is the earlier one. Check with the lab before you use it.')
+        expect(said).toHaveLength(times)
+        for (const one of said) expect(one.compareDocumentPosition(value) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      })
+
     it('shows each released revision: value, unit, flag, range and when it was released', async () => {
       api.labReleasedResultsForOrder.mockResolvedValue(released([{ id: 'result-1', executionId: 'execution-1', status: 'released',
         verificationStatus: 'verified', currentVersion: 1, currentReleasedVersion: 1, revisions: [revision(1, { abnormalFlag: 'high', numericValue: 17.2 })] }]))

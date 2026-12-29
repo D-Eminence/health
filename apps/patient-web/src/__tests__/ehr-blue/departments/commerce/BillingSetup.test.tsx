@@ -380,7 +380,7 @@ describe('End of day', () => {
     const close = vi.fn(async (..._args: unknown[]) => ok({ ...openDay, closedAt: '2026-11-26T18:00:00Z', countedCashKobo: 1400000, differenceKobo: -50000 }))
     commerceApi.closeShift = close
     renderDept(<EndOfDay />)
-    expect(await screen.findByText('Not money taken, so not in the cash')).toBeTruthy()
+    expect(await screen.findByText('Not payments, so not in the cash')).toBeTruthy()
     expect(screen.getByText('Waived')).toBeTruthy()
     expect(screen.getByText('HMO to pay')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Cash counted'), { target: { value: '14000' } })
@@ -433,7 +433,7 @@ describe('End of day', () => {
     commerceApi.currentShift = async () => ok({ ...openDay, overdue: true })
     renderDept(<EndOfDay />)
     expect(await screen.findByText('Left open overnight')).toBeTruthy()
-    expect(screen.getByRole('group', { name: 'Taken in this day by way of paying' })).toBeTruthy()
+    expect(screen.getByRole('group', { name: 'Recorded in this day by way of paying' })).toBeTruthy()
     expect(screen.getByText('Recorded in this day')).toBeTruthy()
     expect(screen.getByText('2 recorded in this day, owed by the HMO')).toBeTruthy()
     expect(screen.queryByText('Recorded today')).toBeNull()

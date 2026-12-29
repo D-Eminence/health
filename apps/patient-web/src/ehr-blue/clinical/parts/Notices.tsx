@@ -1,6 +1,6 @@
 import { OpenPatientName, backLabel as backName, cameFrom } from './cameFrom'
 import { EhrBackButton, EhrButton, EhrPageHeading, EhrSkeleton } from '@hid/ui/ehr'
-import { useContext, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 /** The design's generic failure line, for an operation whose own message would be technical. */
@@ -30,6 +30,13 @@ export function Banner({ tone = 'info', title, children, actions }: {
 /** The design's operation error box (`.error`, role alert). */
 export function ErrorBox({ children }: { children: ReactNode }) {
   return <div className="hid-ehr-clinical-alert" role="alert">{typeof children === 'string' ? <p>{children}</p> : children}</div>
+}
+
+/** A live region filled in once it is on the page: one that arrives with its words already in it may not be announced. */
+export function Announced({ children }: { children: ReactNode }) {
+  const [here, setHere] = useState(false)
+  useEffect(() => setHere(true), [])
+  return <div role="status">{here ? children : null}</div>
 }
 
 /** A loading placeholder; its label is announced. */

@@ -2776,7 +2776,7 @@ describe('the list of the ones they started', () => {
     const list = api.listRegistrationCases.getMockImplementation()!
     api.listRegistrationCases.mockImplementation(async (facility: string, query: { status?: string }) => ({ ...await list(facility, query), nextCursor: query.status === longer ? 'more' : null }))
     await toList()
-    expect(await screen.findByText('Older ones, and ones already decided, aren’t shown. Open them by their Registration ID.')).toBeTruthy()
+    expect(await screen.findByText('Some older ones, and ones already decided, aren’t shown. Open them by their Registration ID.')).toBeTruthy()
     expect(button(OPEN_ADAS)).toBeTruthy()
     expect(api.listRegistrationCases).toHaveBeenCalledTimes(2)
   })
@@ -2793,7 +2793,7 @@ describe('the list of the ones they started', () => {
     await toList()
     await waitFor(() => expect(own()).toBeTruthy())
     expect(within(own()!).getAllByRole('listitem').map(item => /^\w+ Example/.exec(item.textContent!)?.[0])).toEqual(['Efe Example', 'Bola Example', 'Ada Example'])
-    expect(screen.queryByText(/^Older ones/)).toBeNull()
+    expect(screen.queryByText(/[Oo]lder ones/)).toBeNull()
   })
 
   it('one for which a match is found between the two reads is there once', async () => {

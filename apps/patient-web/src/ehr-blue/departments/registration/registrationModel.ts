@@ -85,7 +85,7 @@ export interface Availability {
 export type ReviewAction = 'approve' | 'link'
 
 /** Where a refusal belongs: the form or view whose request it answered. */
-export type ErrorAt = 'find' | 'list' | 'refresh' | 'resolve' | 'without' | ReviewAction | 'enroll' | 'verifyNin'
+export type ErrorAt = 'find' | 'list' | 'refresh' | 'resolve' | 'without' | ReviewAction | 'close' | 'enroll' | 'verifyNin'
 /**
  * Which case read is running (Registration.tsx 55: one at a time), so only the control that asked says "Loading…": a
  * row of the list (SX-10) names its row by its case, so it stays with that case if the list is read again meanwhile.

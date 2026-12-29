@@ -101,7 +101,8 @@ describe('the page entry', () => {
    */
   it('names the other pages’ permissions as the classic Pharmacy reads them, and where they open, so both refusals name the same work', () => {
     const others = pharmacyPages.filter(page => page !== pharmacyPage && page.permission !== undefined)
-    expect([...OTHER_PHARMACY_PAGE_PERMISSIONS].sort()).toEqual(others.map(page => page.permission).sort())
+    // Payments and Sales & receipts are both opened by the reading of bills: each permission is named once.
+    expect([...OTHER_PHARMACY_PAGE_PERMISSIONS].sort()).toEqual([...new Set(others.map(page => page.permission))].sort())
     for (const page of others) expect(page.visible).toBe(pointOfCareShown)
   })
 })

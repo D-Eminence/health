@@ -1,6 +1,7 @@
 import { CircleCheck, CircleDashed, Clock, Hourglass, Undo2, Wallet } from 'lucide-react'
 import { Badge } from '../../../kasuwa/ui'
 import type { WorkItemBill } from './api'
+import { WAITING_FOR_CHECK, waitingForCheckKobo } from './billState'
 import { naira } from './money'
 
 /**
@@ -16,8 +17,10 @@ export function BillBadge({ bill, size = 'sm', className }: { readonly bill: Wor
     return <Badge size={size} tone="warn" icon={Undo2} className={className}>Refund due <span className="tabular">{naira(bill.refundDueKobo!)}</span></Badge>
   }
   if (bill.status !== 'void' && bill.status !== 'paid' && bill.deferred) return <Badge size={size} tone="info" icon={Clock} className={className}>Bill follows</Badge>
-  if (bill.status !== 'void' && bill.status !== 'paid' && (bill.pendingCheckKobo ?? 0) > 0 && bill.dueKobo === 0) {
-    return <Badge size={size} tone="info" icon={Hourglass} className={className}>Waiting for check</Badge>
+  // Money nobody has confirmed is never "Paid", nor "Part paid", whatever the server's status word.
+  if (waitingForCheckKobo(bill) > 0 && (bill.status === 'paid' || bill.status === 'part_paid')) {
+    return <Badge size={size} tone="info" icon={Hourglass} className={className}>{WAITING_FOR_CHECK}
+      {bill.dueKobo > 0 ? <> · <span className="tabular">{naira(bill.dueKobo)}</span> due</> : null}</Badge>
   }
   switch (bill.status) {
     case 'paid':

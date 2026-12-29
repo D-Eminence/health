@@ -57,7 +57,7 @@ export function OwnRegistrations({ facilityId, titleId, busy, onOpen }: {
     <h5 id={titleId} ref={title} tabIndex={-1} className="m-0 text-[15px] font-semibold text-ink outline-none">Started by you, waiting for a decision</h5>
     <p role="status" className="m-0 text-[14px] text-ink-2 empty:hidden">{own === 'reading' ? 'Looking for the ones you started…'
       : own === 'failed' ? 'We couldn’t show the ones you started. You can still open one by its Registration ID.'
-        : own.more ? 'Older ones, and ones already decided, aren’t shown. Open them by their Registration ID.'
+        : own.more ? 'Some older ones, and ones already decided, aren’t shown. Open them by their Registration ID.'
           : `${own.cases.length ? '' : 'None of the ones you started here is waiting for a decision. '}Ones already decided aren’t shown. Open them by their Registration ID.`}</p>
     {own === 'failed' ? <Button size="sm" className="self-start" onClick={() => { title.current?.focus(); setRound(round + 1) }}>Try again</Button> : null}
     {typeof own === 'object' && own.cases.length ? <ul aria-labelledby={titleId} className="m-0 flex list-none flex-col gap-2 p-0">

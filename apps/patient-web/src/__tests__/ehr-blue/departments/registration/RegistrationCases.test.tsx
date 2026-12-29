@@ -137,7 +137,7 @@ describe('My registrations', () => {
     api.listRegistrationCases.mockResolvedValueOnce(page([]))
     const status = screen.getByRole('combobox', { name: 'Status' }) as HTMLSelectElement
     expect([...status.options].map(option => option.textContent)).toEqual(['All statuses', 'Needs approval', 'Possible match',
-      'New Health ID', 'Linked', 'Already on Health ID', 'Rejected', 'Cancelled'])
+      'New Health ID', 'Linked', 'Already on Health ID', 'Rejected', 'Closed'])
     fireEvent.change(status, { target: { value: 'pending_new_identity_approval' } })
     expect(await screen.findByText('No matching registrations')).toBeTruthy()
     expect(screen.getByText('Change the filters to see more registrations.')).toBeTruthy()
