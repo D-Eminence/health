@@ -492,7 +492,7 @@ function PayerFields({ ids, options, hmos, value, onChange, problem, refused }: 
         </Select>
       </Field>
       <Field label="HMO reference" htmlFor={`${ids}-payer-reference`} error={referenceError} errorId={`${ids}-payer-reference-error`} hintId={`${ids}-payer-reference-hint`}
-        hint="The member number or approval code. At least 3 letters or digits.">
+        hint="The member number or approval code. At least three letters or digits.">
         <Input id={`${ids}-payer-reference`} autoComplete="off" maxLength={LIMITS.reference} value={value.reference} onChange={event => onChange({ ...value, reference: event.target.value })}
           aria-invalid={Boolean(referenceError)} aria-describedby={referenceError ? `${ids}-payer-reference-error` : `${ids}-payer-reference-hint`} />
       </Field>

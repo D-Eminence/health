@@ -85,7 +85,7 @@ export const PAYER_NOT_KNOWN = 'We don’t know yet who pays this bill'
 export const NO_PATIENT_NAME = 'Don’t write the patient’s name here.'
 
 /** What an HMO's reference must have, as the server checks it: 3 to 60 characters, at least three of them letters or digits. */
-export const HMO_REFERENCE_WORDS = 'Type the HMO’s reference: at least 3 letters or digits.'
+export const HMO_REFERENCE_WORDS = 'Type the HMO number as on the card. It needs at least three letters or digits.'
 export function hmoReferenceOk(reference: string): boolean {
   const typed = reference.trim()
   return typed.length <= 60 && (typed.match(/[0-9A-Za-z]/g) ?? []).length >= 3

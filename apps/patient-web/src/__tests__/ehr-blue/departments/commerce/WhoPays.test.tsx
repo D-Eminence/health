@@ -144,7 +144,7 @@ describe('who pays, on a bill', () => {
     for (const typed of ['', 'A-1', '- / -']) {
       fireEvent.change(reference, { target: { value: typed } })
       save(sheet)
-      expect(within(sheet).getByText('Type the HMO’s reference: at least 3 letters or digits.')).toBeTruthy()
+      expect(within(sheet).getByText('Type the HMO number as on the card. It needs at least three letters or digits.')).toBeTruthy()
     }
     expect(setPayer).not.toHaveBeenCalled()
     fireEvent.change(reference, { target: { value: '  AUTH-77 ' } })
