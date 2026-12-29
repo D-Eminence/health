@@ -244,6 +244,21 @@ describe('the health form, until the first save', () => {
     expect(shown.queryByRole('button', { name: /^Try again/ })).toBeNull()
   })
 
+  it('says that an old answer is longer than fits, and shows the rest of it', async () => {
+    const [fits, rest] = [`Penicillin, ${'x'.repeat(988)}`, 'peanuts, latex']
+    await PAGES.Profile({ health: never, old: { content: { allergies: fits + rest, medical_notes: 'y'.repeat(1000) }, updatedAt: null } })
+    const shown = await form()
+    const allergies = await shown.findByLabelText<HTMLTextAreaElement>('Allergies')
+    expect(allergies.value).toBe(fits)
+    const said = shown.getByText('Your old Health ID account has more here than fits. Shorten this so that everything important is in it, then save.')
+    expect(allergies.getAttribute('aria-describedby')!.split(' ')).toContain(said.id)
+    expect(shown.getAllByText('Show what doesn’t fit')).toHaveLength(1)
+    expect(shown.getByText(rest)).toBeTruthy()
+    // Said until it is saved, not only until it is typed in.
+    fireEvent.change(allergies, { target: { value: 'Penicillin, peanuts, latex' } })
+    expect(shown.getByText(rest)).toBeTruthy()
+  })
+
   it('waits for the old details, and offers no save while they can’t be read', async () => {
     const answers: Answers = { health: never, old: 'fails' }
     await PAGES.Profile(answers)

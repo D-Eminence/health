@@ -87,6 +87,9 @@ const draftOf = (saved: HealthFields): Draft => ({
 })
 
 const imported = (text: string | undefined) => multiLine(text ?? '').slice(0, HEALTH_TEXT_LIMIT)
+/** What of an old answer doesn't fit in its box: hid-1.0 had no limit. */
+const restOf = (text: string | undefined) => multiLine(text ?? '').slice(HEALTH_TEXT_LIMIT).trim()
+const OLD_TEXTS = { allergies: 'allergies', currentMedications: 'current_medications', chronicConditions: 'chronic_conditions', medicalNotes: 'medical_notes' } as const
 
 /** A first draft from what the patient kept in hid-1.0 (free text there): a blood group or genotype only when it is one of the choices. */
 export function draftFromImported(profile: ImportedHealthProfile): Draft {
@@ -256,13 +259,21 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
           </Select>
         </Field>
       </div>
-      {HEALTH_TEXT_FIELDS.map(field => <Field key={field} label={HEALTH_LABELS[field]} htmlFor={`health-${field}`} hintId={`health-${field}-hint`}
-        hint={`${TEXT_HINTS[field]} ${LIMIT_HINT}`}>
-        <Textarea id={`health-${field}`} rows={3} maxLength={HEALTH_TEXT_LIMIT} value={draft[field]}
-          onChange={event => set(field, multiLine(event.target.value).slice(0, HEALTH_TEXT_LIMIT))}
-          aria-invalid={tooLong === field && error ? true : undefined}
-          aria-describedby={describedBy(`health-${field}-hint`, tooLong === field && error && 'health-error')} />
-      </Field>)}
+      {HEALTH_TEXT_FIELDS.map(field => {
+        const rest = seeded && restOf(fromHid1.content[OLD_TEXTS[field]])
+        return <Field key={field} label={HEALTH_LABELS[field]} htmlFor={`health-${field}`} hintId={`health-${field}-hint`}
+          hint={`${TEXT_HINTS[field]} ${LIMIT_HINT}`}>
+          <Textarea id={`health-${field}`} rows={3} maxLength={HEALTH_TEXT_LIMIT} value={draft[field]}
+            onChange={event => set(field, multiLine(event.target.value).slice(0, HEALTH_TEXT_LIMIT))}
+            aria-invalid={tooLong === field && error ? true : undefined}
+            aria-describedby={describedBy(`health-${field}-hint`, rest && `health-${field}-rest`, tooLong === field && error && 'health-error')} />
+          {rest && <div className="mt-1 text-[13px] text-ink">
+            <p id={`health-${field}-rest`} className="m-0">Your old Health ID account has more here than fits. Shorten this so that everything important is in it, then save.</p>
+            <details className="mt-1"><summary className="cursor-pointer font-medium">Show what doesn’t fit</summary>
+              <p className="m-0 mt-1 max-h-60 overflow-y-auto break-words whitespace-pre-wrap">{rest}</p></details>
+          </div>}
+        </Field>
+      })}
       {history && <fieldset className="m-0 flex flex-col gap-4 border-0 border-t border-line p-0 pt-4">
         <legend className="float-left mb-1 p-0 text-title-3 text-ink">Medical history</legend>
         {HISTORY_FIELDS.map(field => <Field key={field} label={HISTORY_LABELS[field]} htmlFor={`health-${field}`} hintId={`health-${field}-hint`} optional
