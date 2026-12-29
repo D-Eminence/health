@@ -351,3 +351,18 @@ describe('who pays a bill (0183)', () => {
     expect(billingServed(FACILITY)).toBe(true)
   })
 })
+
+it('learns from each bill whether tests referred here are billed (0184): a missing key is an older server', async () => {
+  const bill = { id: BILL, version: 6, lines: [], payments: [] }
+  const { commerce } = await client(answer({ ...bill, referral: null }), answer(bill), answer({ items: [{ ...bill, referral: { open: true, patientWithheld: false } }], nextPage: null }))
+  const { useReferredBilling } = await import('../../../../ehr-blue/departments/commerce/referredBilling')
+  const { renderHook, act } = await import('@testing-library/react')
+  const { result } = renderHook(() => useReferredBilling())
+  expect(result.current).toBeNull()
+  await act(async () => { await commerce.bill(FACILITY, BILL) })
+  expect(result.current).toBe(true)
+  await act(async () => { await commerce.bill(FACILITY, BILL) })
+  expect(result.current).toBe(false)
+  await act(async () => { await commerce.bills(FACILITY) })
+  expect(result.current).toBe(true)
+})

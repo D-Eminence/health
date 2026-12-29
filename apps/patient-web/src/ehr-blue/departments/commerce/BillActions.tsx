@@ -472,17 +472,19 @@ function PayerFields({ ids, options, hmos, value, onChange, problem, refused }: 
   </>
 }
 
-/** The price list searched by name (2 letters or more), and how many. */
-function AddLineFields({ item, onItem, quantity, onQuantity, error }: {
+/** The price list searched by name (2 letters or more), from `start` and for one `kind` where given, and how many where asked. */
+export function AddLineFields({ id, kind, start = '', item, onItem, quantity, onQuantity, error }: {
+  readonly id?: string; readonly kind?: CatalogueItem['kind']; readonly start?: string
   readonly item: CatalogueItem | null; readonly onItem: (item: CatalogueItem | null) => void
-  readonly quantity: string; readonly onQuantity: (value: string) => void; readonly error: string | null
+  readonly quantity?: string; readonly onQuantity?: (value: string) => void; readonly error: string | null
 }) {
   const { facilityId } = useDeptAccess()
-  const ids = useId()
-  const [q, setQ] = useState('')
+  const own = useId()
+  const ids = id ?? own
+  const [q, setQ] = useState(start)
   const term = q.trim()
-  const found = useCommerceRead<ListPage<CatalogueItem>>(facilityId && term.length >= 2 ? `add-line:${facilityId}:${term}` : null,
-    signal => commerce.catalogueItems(facilityId!, { q: term, active: true }, signal))
+  const found = useCommerceRead<ListPage<CatalogueItem>>(facilityId && term.length >= 2 ? `add-line:${facilityId}:${kind ?? ''}:${term}` : null,
+    signal => commerce.catalogueItems(facilityId!, { q: term, active: true, ...(kind ? { kind } : {}) }, signal))
   const items = found.data?.items ?? []
   return <>
     <Field label="Item" htmlFor={`${ids}-q`} hint="Type at least 2 letters of its name.">
@@ -493,9 +495,9 @@ function AddLineFields({ item, onItem, quantity, onQuantity, error }: {
         <option value="">{found.status === 'loading' ? 'Searching…' : items.length ? 'Choose the item' : 'Nothing on the price list matches'}</option>
         {items.map(entry => <option key={entry.id} value={entry.id}>{entry.name}{entry.strength ? ` ${entry.strength}` : ''} · {KIND_LABEL[entry.kind]} · {naira(entry.prices.cashKobo)}</option>)}
       </Select> : null}
-    <Field label="How many" htmlFor={`${ids}-n`}>
+    {onQuantity ? <Field label="How many" htmlFor={`${ids}-n`}>
       <Input id={`${ids}-n`} type="number" inputMode="numeric" min={1} max={10000} value={quantity} onChange={event => onQuantity(event.target.value)} />
-    </Field>
+    </Field> : null}
     {error ? <p role="alert" className="m-0 text-xs font-medium text-danger-ink">{error}</p> : null}
   </>
 }

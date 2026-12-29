@@ -3,6 +3,7 @@ import { createRegisteredBrowserClient } from '@hid/api'
 import { getEnvironment } from '../../../staff/env'
 import { staffSessionGeneration, staffSessionSignal, untilStaffSessionReady } from '../../../staff/session'
 import { refusalText } from '../../../staff/fieldProblem'
+import { learnReferredBilling } from './referredBilling'
 import { learnBillingServed } from './served'
 import { reportProbeFailure } from '../../../probeFailure'
 
@@ -612,12 +613,14 @@ const unreadable = <T,>(): CommerceResult<T> => ({ ok: false, error: BILL_UNREAD
 function billAnswer<T extends Bill>(result: CommerceResult<T>): CommerceResult<T> {
   if (!result.ok) return result
   const bill = readBill(result.data)
+  if (bill) learnReferredBilling(bill.referral !== undefined)
   return bill ? { ok: true, data: bill } : unreadable()
 }
 /** A page of bills, each read by readBill: one that can't be read refuses the page. */
 function billsAnswer(result: CommerceResult<ListPage<Bill>>): CommerceResult<ListPage<Bill>> {
   if (!result.ok) return result
   const items = result.data.items.map(bill => readBill(bill))
+  if (items[0]) learnReferredBilling(items[0].referral !== undefined)
   return items.every(bill => bill !== null) ? { ok: true, data: { ...result.data, items: items as Bill[] } } : unreadable()
 }
 

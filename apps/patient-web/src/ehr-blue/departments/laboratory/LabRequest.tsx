@@ -1,7 +1,7 @@
 import { formatPhone } from '@hid/ui/display'
 import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Check, Pencil, Printer, RotateCcw, Wallet } from 'lucide-react'
+import { ArrowRight, Check, Pencil, Printer, Receipt as ReceiptIcon, RotateCcw, Wallet } from 'lucide-react'
 import { FormPage, PatientBanner } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Card, CardHeader, DescriptionList, cx } from '../../../kasuwa/ui'
 import type { LabAccession, LabExecution, LabWorkItem } from '../../../staff/api'
@@ -12,8 +12,9 @@ import { OrderEndingActions, type CannotCompleteEnding, type OrderEndingMode } f
 import type { WrongPatientEnding } from '../../../staff/routes/WrongPatient'
 import { ImportedFromPaper, IMPORTS_PERMISSION } from '../../../staff/routes/ImportedFromPaper'
 import { useCannotCompleteServed } from '../../../cannotCompleteServed'
-import { commerce, type CatalogueItem, type ListPage, type PaymentSettings, type WorkItemBill } from '../commerce/api'
+import { commerce, type Bill, type CatalogueItem, type ListPage, type PaymentSettings, type WorkItemBill } from '../commerce/api'
 import { BillBadge } from '../commerce/BillBadge'
+import { useReferredBilling } from '../commerce/referredBilling'
 import { pointOfCareOpen } from '../commerce/served'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { DeptEmbedded } from '../parts/DeptEmbedded'
@@ -22,6 +23,7 @@ import { RoutedWorkLines } from '../parts/routedWork'
 import { WorkItemDocuments } from '../parts/WorkItemDocuments'
 import { PaidLine, PaymentStep } from '../pharmacy/pointOfCare'
 import { billHoldsWork, billNow, billOf, billOwing, outsideOf, paysFirst, type TakenBill } from '../pharmacy/pocFields'
+import { BillTest } from './labBill'
 import { useLabRecord } from './labRecord'
 import { Labels, usePrint } from './labPrint'
 import { CheckStep, CollectStep, ResultForm, ResultHistory, ResultValue, TestingStep, type LabSubject } from './labSteps'
@@ -73,7 +75,7 @@ function StageTrack({ stage }: { readonly stage: LabStage }) {
  * comes before the sample, and what is known of it. Work from an order another facility sent keeps its checks and
  * endings (wrong patient, can't complete), and is read only once the order has closed.
  */
-export function LabRequest({ facilityId, item, siblings, permissions: granted, settings, taken = NONE_TAKEN, onTakePayment, said, ended = false, backTo,
+export function LabRequest({ facilityId, item, siblings, permissions: granted, settings, taken = NONE_TAKEN, billed = null, onBilled, onTakePayment, said, ended = false, backTo,
   onListChanged, onEnded, onNotCompleted, onReread }: {
   readonly facilityId: string
   readonly item: LabWorkItem
@@ -83,6 +85,10 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
   readonly settings: PaymentSettings | null
   /** Bills paid here at the counter, by bill: the request shows its bill as the payment left it. */
   readonly taken?: ReadonlyMap<string, TakenBill>
+  /** The bill this page has just put the test on, until the work list carries it. */
+  readonly billed?: NonNullable<WorkItemBill> | null
+  /** The test was put on this bill. */
+  readonly onBilled?: (bill: Bill, returnTo: string) => void
   /**
    * Given where this session takes payment at the counter (2A): opens Take payment on the work item's bill, focus coming
    * back to `returnTo`. Without it, the bill is shown and nothing is offered.
@@ -115,13 +121,20 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
   const stage = stageFrom(facts)
   // Payment first (POINT_OF_CARE_SPEC §3): collecting waits for the bill to be paid or set to follow.
   const [cleared, setCleared] = useState<NonNullable<WorkItemBill> | null>(null)
-  const listed = billOf(item)
+  const onList = billOf(item)
+  const listed = onList ?? billed ?? onList
   const bill = cleared ?? billNow(listed, taken)
   const collects = permissions.includes('lab.accession.create') || permissions.includes('lab.specimen.collect')
   const waitsForPayment = stage === 'collect' && collects && !closed && paysFirst(settings, 'lab') && billHoldsWork(bill)
   // Take payment beside an owing bill (2A, 3A), never in the way of the work: not while payment first already leads to
   // it, nor on an order from another facility that has ended. Drawn only where the work item carries its bill.
   const takeHere = onTakePayment && listed && !cleared && !waitsForPayment && !closed && billOwing(bill)
+  // A test another facility referred here is billed as it is accepted, where the price list has it (0184). One that is on no
+  // bill is put on one here, once a bill read here has said that Health ID bills such tests.
+  const billsReferred = useReferredBilling() === true
+  const [billing, setBilling] = useState<'open' | 'lost' | null>(null)
+  const billHere = onBilled && route && !closed && !listed && billsReferred
+    && permissions.includes('billing.bill.create') && permissions.includes('billing.catalogue.read')
   // The price list's sample for this test ("Blood, EDTA tube"), as the first guess at collection. The price list is
   // BILL-1's, so it is read only where billing has answered (commerce/served.ts).
   const guesses = stage === 'collect' && !accessionId && pointOfCareOpen(facilityId)
@@ -134,6 +147,12 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
   const focus = useFocusById()
   const { print, area } = usePrint()
   const cannotServed = useCannotCompleteServed()
+  // Nobody knew if the bill was made, and the work list read since shows one.
+  const found = billing === 'lost' && Boolean(listed)
+  useLayoutEffect(() => {
+    if (!found) return
+    setBilling(null); setNotice('This test is on a bill now.'); focus(RECORD_BILL, true)
+  }, [found, focus])
   const cannotComplete = cannotCompleteOffered(route, permissions, 'lab', cannotServed)
 
   // After a step, focus goes to the stage heading once the record has been read again, so it names the new stage.
@@ -250,9 +269,10 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
       <ResultHistory key={execution.id} facilityId={facilityId} execution={execution} onRefused={record.recheck} />) : null}
 
     <Card>
-      <CardHeader as="h2" title="Request" actions={bill !== undefined ? <span id={RECORD_BILL} tabIndex={-1} className="inline-flex flex-wrap items-center gap-2 outline-none">
-        <BillBadge bill={bill} />
+      <CardHeader as="h2" title="Request" actions={bill !== undefined || billHere ? <span id={RECORD_BILL} tabIndex={-1} className="inline-flex flex-wrap items-center gap-2 outline-none">
+        {bill !== undefined ? <BillBadge bill={bill} /> : null}
         {takeHere ? <Button size="sm" icon={Wallet} onClick={() => onTakePayment(listed, RECORD_BILL)}>Take payment</Button> : null}
+        {billHere ? <Button size="sm" icon={ReceiptIcon} onClick={() => setBilling('open')}>Put on a bill</Button> : null}
       </span> : undefined} />
       <DescriptionList items={[
         ['Test', test],
@@ -269,6 +289,13 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
         stage === 'done' || closed ? null : ['Waiting', waited ?? 'Not known'],
       ]} />
     </Card>
+
+    {billing && onBilled ? <BillTest facilityId={facilityId} workItemId={item.id} test={test} onClose={() => setBilling(null)} onLost={() => setBilling('lost')}
+      onListChanged={onListChanged} onMade={made => {
+        setBilling(null)
+        setNotice(`${made.merged ? 'The test is on the bill the patient already has' : 'Bill made'}: ${made.number}.`)
+        onBilled(made, RECORD_BILL)
+      }} /> : null}
 
     {/* Its result documents, beside what is known of the request, once the backend serves them (dormant until then):
         never written once its order from another facility has closed. */}
