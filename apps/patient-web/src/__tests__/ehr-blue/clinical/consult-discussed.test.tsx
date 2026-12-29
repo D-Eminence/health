@@ -305,6 +305,56 @@ describe('Discussed with the patient', () => {
     expect(screen.getByRole('button', { name: MARK })).toBeTruthy()
   })
 
+  describe('a corrected result, an earlier version of which was held back', () => {
+    const EARLIER_HELD = 'An earlier version of this result was held back. Mark this one only after you have discussed the correction.'
+    const corrected = (overrides: Record<string, unknown> = {}) => row({ resultVersion: 2, gate: { sensitive: false, critical: false, earlierVersion: true }, ...overrides })
+
+    it('is offered though this version is ordinary, says why above the button, and calls it neither sensitive nor critical', async () => {
+      await show([result(CORRECTED)], list(corrected()))
+      const button = screen.getByRole('button', { name: MARK })
+      expect(screen.getByText(EARLIER_HELD).compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      // A screen reader hears it at the button, after the result's heading.
+      const describedBy = (button.getAttribute('aria-describedby') ?? '').split(' ').map(id => document.getElementById(id)?.textContent)
+      expect(describedBy).toEqual(['Result 1', EARLIER_HELD])
+      expect(document.body.textContent).not.toMatch(/sensitive|critical/i)
+    })
+
+    it('can be marked and withdrawn: the sentence stands until it is marked, and again once the mark is withdrawn', async () => {
+      await show([result(CORRECTED)], list(corrected()))
+      calls.mark.mockResolvedValue(marked(2))
+      fireEvent.click(screen.getByRole('button', { name: MARK }))
+      const dialog = screen.getByRole('alertdialog')
+      // With the sentence before every mark, not in its place.
+      expect(within(dialog).getByText('Mark this only after you have told the patient the result and what it means. The patient\'s chat can then use this result.')).toBeTruthy()
+      expect(screen.getByText(EARLIER_HELD)).toBeTruthy()
+      fireEvent.click(within(dialog).getByRole('button', { name: MARK }))
+      expect(await screen.findByText(ON_DATE)).toBeTruthy()
+      expect(calls.mark).toHaveBeenCalledWith(FACILITY_ID, PATIENT_ID, 'result-1', 2, expect.stringMatching(UUID))
+      expect(screen.queryByText(EARLIER_HELD)).toBeNull()
+
+      calls.withdraw.mockResolvedValue(withdrawn(2))
+      openWithdraw('marked_in_error', 'Marked by mistake')
+      fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Withdraw the mark' }))
+      expect(await screen.findByRole('button', { name: MARK })).toBeTruthy()
+      expect(screen.getByText(EARLIER_HELD)).toBeTruthy()
+    })
+
+    it('says it beside a sensitive or critical version too, and says nothing of it once marked or where none was held back', async () => {
+      await show([result({ id: 'result-1', ...CORRECTED }), result({ id: 'result-2', ...CORRECTED }), result({ id: 'result-3' })], list(
+        corrected({ resultId: 'result-1', gate: { sensitive: true, critical: false, earlierVersion: true } }),
+        corrected({ resultId: 'result-2', ...DISCUSSED }),
+        row({ resultId: 'result-3', gate: { sensitive: true, critical: false, earlierVersion: false } }),
+      ))
+      expect(screen.getAllByText(EARLIER_HELD)).toHaveLength(1)
+      expect(screen.getAllByRole('button', { name: MARK })).toHaveLength(2)
+    })
+
+    it('reads a list from before the field as none held back, and leaves out a row where it is malformed', () => {
+      const read = list(row(), corrected({ resultId: 'result-2' }), corrected({ resultId: 'result-3', gate: { sensitive: false, critical: false, earlierVersion: 'yes' } }))
+      expect([...read!.results.values()].map(({ resultId, gate }) => [resultId, gate.earlierVersion])).toEqual([['result-1', false], ['result-2', true]])
+    })
+  })
+
   it('sends a new Idempotency-Key for each mark asked for', async () => {
     await show([result()], list(row()))
     calls.mark.mockRejectedValue(new Error('network down'))

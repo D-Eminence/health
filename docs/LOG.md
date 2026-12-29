@@ -3517,6 +3517,9 @@ live, and the screens show nothing of them until they are served. Tests came fir
 - **A test another facility ordered.** The laboratory that did it can't see that facility's consultation, so hid-system#466 will
   answer `null` for `finishedVisit`, and for `visibleToPatient` while a mark is active. The result is listed and can be marked;
   the words promise nothing, and after the mark say that the chat's use can't be checked there (words approved, 29 Dec).
+- **A corrected result whose earlier version was held back** is listed too (`gate.earlierVersion`, hid-system#466), also where the new
+  version is ordinary. It has the button, and above it, until this version is marked, that an earlier one was held back and the
+  correction is to be discussed first (words approved, 29 Dec).
 - **One-person laboratory.** When Lab answers that a second person must check after all, the record is read again and the
   self-check goes away, with focus on the step's heading. Verifying a colleague's result there no longer says the person who
   entered it can't. The refusal of a check by the person who entered a result goes by the backend's code,

@@ -1421,7 +1421,8 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   proposed(r('lab.resultDiscussions','lab','/api/v1/lab/patients/:patientId/result-discussions',G,false,
     one('GET','lab.result.released.read'),
     'Query cursor (the page before\'s nextCursor) and limit (1 to 100, 50 when omitted). Answers { results: [{ resultId, '
-    + 'resultVersion, fromMergedRecord, test: { codeSystem, code, name }, releasedAt, gate: { sensitive, critical }, finishedVisit, '
+    + 'resultVersion, fromMergedRecord, test: { codeSystem, code, name }, releasedAt, gate: { sensitive, critical, '
+    + 'earlierVersion }, finishedVisit, '
     + 'discussion: null | { state: discussed | withdrawn, eventNo, at, actorKind: staff | system, byMembershipId, '
     + 'bySystem, reasonCode }, visibleToPatient }], nextCursor }: gated results only, newest first. A page may be short or '
     + 'empty while nextCursor is set: follow it until it is null. A system event (0180\'s owner-signed undo) names no member.')),

@@ -65,7 +65,8 @@ export interface Discussion {
 export interface DiscussionItem {
   readonly resultId: string
   readonly resultVersion: number
-  readonly gate: { readonly sensitive: boolean; readonly critical: boolean }
+  /** Why it is held back; any of the three on its own. `earlierVersion`: a version released before this one was (hid-system #466). */
+  readonly gate: { readonly sensitive: boolean; readonly critical: boolean; readonly earlierVersion: boolean }
   /** Null at the laboratory that did the test for another facility: it can't see that facility's consultation. */
   readonly finishedVisit: boolean | null
   readonly discussion: Discussion | null
@@ -110,12 +111,13 @@ function readDiscussion(value: unknown): Discussion | null | undefined {
 
 function readItem(value: unknown): DiscussionItem | null {
   if (!isObject(value) || !isText(value.resultId) || !isVersion(value.resultVersion) || !isObject(value.gate)) return null
-  const { sensitive, critical } = value.gate
-  if (typeof sensitive !== 'boolean' || typeof critical !== 'boolean') return null
+  // An older answer has no `earlierVersion`: nothing is known to have been held back before.
+  const { sensitive, critical, earlierVersion = false } = value.gate
+  if (typeof sensitive !== 'boolean' || typeof critical !== 'boolean' || typeof earlierVersion !== 'boolean') return null
   if (!isKnownOrNot(value.finishedVisit) || !isKnownOrNot(value.visibleToPatient)) return null
   const discussion = readDiscussion(value.discussion)
   if (discussion === undefined) return null
-  return { resultId: value.resultId, resultVersion: value.resultVersion, gate: { sensitive, critical }, finishedVisit: value.finishedVisit,
+  return { resultId: value.resultId, resultVersion: value.resultVersion, gate: { sensitive, critical, earlierVersion }, finishedVisit: value.finishedVisit,
     discussion, visibleToPatient: value.visibleToPatient }
 }
 
@@ -153,9 +155,12 @@ export function afterAnswer(item: DiscussionItem, answer: DiscussionAnswer, reas
       reasonCode: answer.state === 'withdrawn' ? reasonCode : null } }
 }
 
-/** Held back from the patient's chat, as far as is known here: a sensitive or critical result the patient does not see. */
+/**
+ * Held back from the patient's chat, as far as is known here: a sensitive or critical result, or one an earlier version of
+ * which was held back, that the patient does not see.
+ */
 export function isHeld(item: DiscussionItem): boolean {
-  return (item.gate.sensitive || item.gate.critical) && !item.visibleToPatient
+  return (item.gate.sensitive || item.gate.critical || item.gate.earlierVersion) && !item.visibleToPatient
 }
 
 /**
@@ -179,6 +184,7 @@ export const DISCUSSED_WORDS = {
   markBody: `${TOLD_FIRST} The patient's chat can then use this result.`,
   markBodyVisitOpen: `${TOLD_FIRST} The patient's chat can use this result only if its consultation is finished. It never uses results from cancelled, imported or wrong-patient ones.`,
   markBodyNotKnown: `${TOLD_FIRST} The patient's chat may then use this result.`,
+  earlierHeld: 'An earlier version of this result was held back. Mark this one only after you have discussed the correction.',
   markFailed: 'The result could not be marked as discussed. Try again.',
   withdraw: 'Withdraw',
   withdrawConfirm: 'Withdraw the mark',

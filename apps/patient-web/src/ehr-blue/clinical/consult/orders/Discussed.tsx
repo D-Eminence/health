@@ -1,5 +1,5 @@
 import { EhrButton, EhrField, EhrSelect, EhrTextarea } from '@hid/ui/ehr'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { LabResult } from '../../../../staff/api'
 import type { Chart } from '../../parts/chart'
 import { ConfirmAction } from '../../parts/Detail'
@@ -42,8 +42,9 @@ export function useDiscussions(chart: Chart | undefined, revision: number): Disc
 
 /**
  * "Discussed with the patient" on one released result the patient chat holds back (owner Q24): a sensitive or
- * critical result the patient does not see, offered only to a member who may mark (mayMarkDiscussed), and only while
- * the version shown is the one the server holds. A discussed result says when, with Withdraw, which needs a reason
+ * critical result, or a corrected one whose earlier version was held back, that the patient does not see. Offered only
+ * to a member who may mark (mayMarkDiscussed), and only while the version shown is the one the server holds. A discussed
+ * result says when, with Withdraw, which needs a reason
  * code and a reason. Each change is confirmed and re-checks access first; a busy button keeps focus.
  */
 export function DiscussedWithPatient({ chart, result, item: given, onReadAgain, describedBy }: {
@@ -69,6 +70,7 @@ export function DiscussedWithPatient({ chart, result, item: given, onReadAgain, 
   const withdrawRef = useRef<HTMLButtonElement>(null)
   const reasonCodeRef = useRef<HTMLSelectElement>(null)
   const reasonRef = useRef<HTMLTextAreaElement>(null)
+  const earlierId = useId()
 
   useLayoutEffect(() => {
     if (!focus) return
@@ -175,8 +177,10 @@ export function DiscussedWithPatient({ chart, result, item: given, onReadAgain, 
       ) : (
         <>
           {item.discussion?.state === 'withdrawn' ? <p className="hid-ehr-clinical-orders-muted">{WORDS.withdrawnOn(at, item.discussion)}</p> : null}
+          {item.gate.earlierVersion ? <p id={earlierId}>{WORDS.earlierHeld}</p> : null}
           <p>
-            <EhrButton ref={markRef} variant="secondary" size="sm" busy={busy} aria-describedby={describedBy} onClick={() => { if (!busy) setAsking('mark') }}>{WORDS.mark}</EhrButton>
+            <EhrButton ref={markRef} variant="secondary" size="sm" busy={busy}
+              aria-describedby={[describedBy, item.gate.earlierVersion ? earlierId : ''].filter(Boolean).join(' ') || undefined} onClick={() => { if (!busy) setAsking('mark') }}>{WORDS.mark}</EhrButton>
           </p>
         </>
       )}
