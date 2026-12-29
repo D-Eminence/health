@@ -320,16 +320,18 @@ function HealthInformationForm({ resource, fromHid1, pending, children }: {
         </Field>
       </div>
       {HEALTH_TEXT_FIELDS.map(field => {
-        const whole = old(field), words = OLD_TEXTS[field], length = draft[field].length
+        const whole = old(field), words = OLD_TEXTS[field], length = draft[field].trim().length, over = length > HEALTH_TEXT_LIMIT
         return <Field key={field} label={HEALTH_LABELS[field]} htmlFor={`health-${field}`} hintId={`health-${field}-hint`}
-          hint={`${TEXT_HINTS[field]} ${LIMIT_HINT}${length > HEALTH_TEXT_LIMIT ? ` This has ${length.toLocaleString('en-NG')}.` : ''}`}>
+          hint={`${TEXT_HINTS[field]} ${LIMIT_HINT}`}>
           {whole && <p id={`health-${field}-old`} className="m-0 text-[13px] text-ink">Your old Health ID {words.more}. All of it is shown below. <strong>{words.again}</strong></p>}
           {/* The old text stands under this box, to copy from: a paste is not cut without a word there, but said to be too long. */}
           <Textarea id={`health-${field}`} rows={3} maxLength={whole ? undefined : HEALTH_TEXT_LIMIT} value={draft[field]}
             onChange={event => set(field, whole ? multiLine(event.target.value) : multiLine(event.target.value).slice(0, HEALTH_TEXT_LIMIT))}
             aria-invalid={tooLong === field && error ? true : undefined}
-            aria-describedby={describedBy(`health-${field}-hint`, whole && `health-${field}-old`, tooLong === field && error && 'health-error',
+            aria-describedby={describedBy(`health-${field}-hint`, whole && `health-${field}-old`, over && `health-${field}-over`, tooLong === field && error && 'health-error',
               field === 'allergies' && error === WRITE_ALLERGIES && 'health-error')} />
+          {over && <p id={`health-${field}-over`} className="m-0 text-[13px] font-medium text-danger-ink">
+            {`This has ${length.toLocaleString('en-NG')} characters. Up to ${HEALTH_TEXT_LIMIT.toLocaleString('en-NG')} can be saved.`}</p>}
           {whole && <div className="flex flex-col gap-2 rounded-md p-3 text-[13px] text-ink ring-1 ring-line">
             {/* All of it, however long: in a box that scrolls its end would be easy to miss. */}
             <section aria-label={`${HEALTH_LABELS[field]} on your old Health ID`} className="rounded-sm bg-subtle p-2 break-words whitespace-pre-wrap">{whole}</section>
