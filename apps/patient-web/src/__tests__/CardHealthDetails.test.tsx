@@ -413,6 +413,8 @@ describe('the health form, until the first save', () => {
       expect(document.activeElement).toBe(box)
       write(shown, label, 'Penicillin, peanuts, latex')
       expect(shown.queryByText(/^This has /)).toBeNull()
+      // Shortened, it is no longer what the tick was given for.
+      if (field === 'allergies') { expect(tick(shown).checked).toBe(false); fireEvent.click(tick(shown)) }
       await save()
       await waitFor(() => expect(saves).toHaveLength(1))
     })
@@ -436,6 +438,32 @@ describe('the health form, until the first save', () => {
       await press(shown.getByRole('button', { name: 'Save health information' }))
       expect(shown.getByText(FIRST)).toBeTruthy()
       expect(requests.filter(request => request.method === 'PUT')).toEqual([])
+    })
+
+    it.each([
+      ['a name is taken out', 'Penicillin, latex', false],
+      ['one is put in place of another', 'Penicillin, latex, eggs', false],
+      ['a name is taken out that another one begins with', 'Penicillin, peanuts, latex', false],
+      ['all is taken out', '', false],
+      ['one is added', 'Penicillin, bees, peanuts, pea, latex', true],
+      ['one is written to its end', 'Penicillin, peanuts, peas, latex', true],
+      ['only commas and lines change', 'Penicillin\npeanuts\npea\nlatex\n', true],
+    ])('keeps the tick only while all it was given for stands there: %s', async (_what, after, stays) => {
+      const { shown, saves, save } = await opened({ allergies: whole })
+      write(shown, 'Allergies', 'Penicillin, peanuts, pea, latex')
+      fireEvent.click(tick(shown))
+      write(shown, 'Allergies', after)
+      expect(tick(shown).checked).toBe(stays)
+      await save()
+      expect(saves).toHaveLength(stays ? 1 : 0)
+      expect(shown.queryByText(FIRST) !== null).toBe(!stays)
+      if (stays) return
+      // Put back, it is still the patient who says so.
+      write(shown, 'Allergies', 'Penicillin, peanuts, pea, latex')
+      expect(tick(shown).checked).toBe(false)
+      fireEvent.click(tick(shown))
+      await save()
+      await waitFor(() => expect(saves).toHaveLength(1))
     })
 
     it('needs no tick for the other answers, and asks about each one left empty', async () => {
