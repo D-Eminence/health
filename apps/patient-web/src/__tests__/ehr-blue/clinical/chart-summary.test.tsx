@@ -1080,6 +1080,14 @@ describe('The chart summary on the patient page', () => {
       expect(within(medicines).getByText(/^Dispensing reversed/).className).toContain('text-warn-ink')
       expect(medicines.textContent).toContain('couldn’t complete it.')
     })
+
+    it('is never folded away where its prescribed time may have passed', async () => {
+      const week = { durationValue: 7, durationUnit: 'day', refillsAllowed: 0, prescribedTimePassed: null, createdAt: '2026-12-27T08:00:00.000Z' }
+      await shown([...Array.from({ length: 6 }, () => week), { ...week, createdAt: '2026-01-01T08:00:00.000Z' }])
+      const rows = within(section('Current medicines')).getAllByRole('listitem')
+      expect(rows.map(row => row.textContent?.slice(0, 10))).toEqual(['Medicine 1', 'Medicine 2', 'Medicine 3', 'Medicine 4', 'Medicine 5', 'Medicine 7'])
+      expect(rows[5]!.textContent).toContain('Its prescribed time may have passed. Ask if the patient still takes it.')
+    })
   })
 
   describe('the open lab requests', () => {
@@ -1122,9 +1130,11 @@ describe('The chart summary on the patient page', () => {
       expect(labs.textContent).toMatch(/No open lab requests from this facility\.Results are back for 2 tests\./)
     })
 
-    it.each([[3, 'Results are back for at least 3 tests.'], [1, 'Results are back for at least 1 test.']])('say at least how many are back where not every one could be checked: %i', async (count, words) => {
-      expect((await shown({ ...ALL_CHECKED, finishedKnown: false, finished: finished(count) })).textContent).toContain(words)
-      cleanup()
+    it.each([[3, 'Results are back for at least 3 tests.'], [1, 'Results are back for at least 1 test.']])('say at least how many are back unless every one was checked: %i', async (count, words) => {
+      for (const finishedKnown of [false, undefined, 'x']) {
+        expect((await shown({ ...ALL_CHECKED, finishedKnown, finished: finished(count) })).textContent).toContain(words)
+        cleanup()
+      }
       expect((await shown({ ...ALL_CHECKED, finished: finished(count) })).textContent).toContain(words.replace('at least ', ''))
     })
 
@@ -1216,8 +1226,18 @@ describe('The chart summary on the patient page', () => {
       expect((await shown(importedRecords, leftOut))!.textContent).toBe(`Older records${old}Notes from paper records could not be loaded just now.`)
     })
 
-    it('could not be loaded where the answer speaks only of their notes from paper', async () => {
-      expect((await shown(null, [PAPER_LEFT_OUT]))!.textContent).toBe(`Older records${LEFT_OUT_UNAVAILABLE}`)
+    const importedLeftOut = (reason: 'permission' | 'unavailable') => ({ section: 'importedRecords', reason, message: reason === 'permission' ? EHR_PERMISSION_SENTENCE : LEFT_OUT_UNAVAILABLE })
+    it.each([
+      ['the answer says nothing else of them', null, [], NOT_FOR_ROLE],
+      ['they are left out for the role too', null, [importedLeftOut('permission')], NOT_FOR_ROLE],
+      ['they could not be loaded', null, [importedLeftOut('unavailable')], `${LEFT_OUT_UNAVAILABLE}${NOT_FOR_ROLE}`],
+      ['they can’t be read', { count: 'x' }, [], `${LEFT_OUT_UNAVAILABLE}${NOT_FOR_ROLE}`],
+    ])('say that the notes from paper are not for the role where %s', async (_case, importedRecords, leftOut, words) => {
+      expect((await shown(importedRecords, [...leftOut, PAPER_LEFT_OUT]))!.textContent).toBe(`Older records${words}`)
+    })
+
+    it('could not be loaded where the answer says only that their notes from paper could not', async () => {
+      expect((await shown(null, [{ ...PAPER_LEFT_OUT, reason: 'unavailable', message: LEFT_OUT_UNAVAILABLE }]))!.textContent).toBe(`Older records${LEFT_OUT_UNAVAILABLE}`)
     })
 
     it.each([['a count of 0', { count: 0, more: false, newestAt: null, paperVisits: [] }], ['today’s backend', null]])('are not spoken of for %s', async (_case, importedRecords) => {

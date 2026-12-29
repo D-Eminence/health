@@ -1,6 +1,6 @@
 import { isHidApiError } from '@hid/http'
-import { EhrBadge } from '@hid/ui/ehr'
 import type { ReactNode } from 'react'
+import { Flag } from '../../../../kasuwa/parts'
 import type { OrderRouteDispensing, OrderRouteResult } from '../../../../staff/api'
 import { POSSIBLY_CRITICAL, criticalFirst } from '../../../../staff/labRevisions'
 import { ORDERS_NOT_AVAILABLE, ORDERS_PAUSED, byVersion, paused, routeDay, routedFlag, routeMissing } from '../../../../staff/orderRoutes'
@@ -32,7 +32,7 @@ function resultValue(result: OrderRouteResult): ReactNode {
   const value = result.resultType === 'text' ? result.textValue ?? '' : result.numericValue === null ? '' : String(result.numericValue)
   const measured = [value, result.unit ?? ''].filter(Boolean).join(' ')
   const range = result.referenceRange ? `, reference ${result.referenceRange}` : ''
-  if (result.abnormalFlag === 'critical_candidate') return <>{measured && `${measured} · `}<EhrBadge tone="critical">{POSSIBLY_CRITICAL}</EhrBadge>{range}</>
+  if (result.abnormalFlag === 'critical_candidate') return <>{measured && `${measured} · `}<Flag level="critical" text={POSSIBLY_CRITICAL} />{range}</>
   const flag = result.abnormalFlag && !['normal', 'unknown'].includes(result.abnormalFlag) ? `, flagged ${result.abnormalFlag}` : ''
   return `${measured}${flag}${range}`
 }

@@ -215,7 +215,7 @@ function SummarySections({ summary, child, laboratory, patient, resultsForRole, 
     </Section>
     {medicineParts(medications).map(({ title, section }, at) => <Section key={title} title={title} section={section}
       note={at === 0 ? summary.progressNotes.medications : null} empty={noneCurrent}
-      keep={list => list.items.map(item => routeState(item.orderRoute, patient)?.tone === 'warning' || notGiven(item))}
+      keep={list => list.items.map(item => routeState(item.orderRoute, patient)?.tone === 'warning' || notGiven(item) || timeMayHavePassed(item))}
       more={at > 0 ? undefined : list => list.more
         ? <p className="m-0">{`Only ${limits.medications ?? (medications.shown ? medications.value.items.length : 0)} prescriptions are listed here.${consultOpen ? ' Open a visit to see all its prescriptions.' : ''}`}</p> : null}>
       {list => list.items.map(medicine)}
@@ -245,7 +245,7 @@ function SummarySections({ summary, child, laboratory, patient, resultsForRole, 
         {notAllRead ? <p className="m-0">{notAllRead}</p> : null}
       </> : null}
       below={({ finished, finishedKnown }) => finished === 'unread' ? <p className="m-0 border-t border-line px-5 py-3 text-[13px] text-ink-3">{FINISHED_NOT_READ}</p> : finished?.count ? <div className="border-t border-line pt-3">
-        <p className="m-0 px-5 text-[13px] font-medium text-ink">{`Results are back for ${finishedKnown === false ? 'at least ' : ''}${finished.count} ${finished.count === 1 ? 'test' : 'tests'}.`}</p>
+        <p className="m-0 px-5 text-[13px] font-medium text-ink">{`Results are back for ${finishedKnown ? '' : 'at least '}${finished.count} ${finished.count === 1 ? 'test' : 'tests'}.`}</p>
         {finished.items.length ? <ul aria-label="Tests with results back" className="m-0 list-none divide-y divide-line p-0">{finished.items.map(labRequest)}</ul> : null}
         {finished.items.length && (finished.more || finished.count > finished.items.length)
           ? <p className="m-0 px-5 pb-3 text-[13px] text-ink-3">{`Only the newest ${finished.items.length} are listed here.${consultOpen ? ' Open a visit to see the others.' : ''}`}</p> : null}
@@ -269,7 +269,7 @@ function SummarySections({ summary, child, laboratory, patient, resultsForRole, 
         <ListRow {...resultLink(item.request)} title={item.title} subtitle={resultLines(item)} />
       </li>)}
     </Section>
-    {importedRecords ? <OlderRecords section={importedRecords} link={oldRecordsShown ? consult('') : {}} /> : null}
+    <OlderRecords section={importedRecords} notesNotForRole={summary.paperNotesNotForRole} link={oldRecordsShown ? consult('') : {}} />
   </div>
 }
 
@@ -285,11 +285,16 @@ function noResults({ complete, beingCorrected }: RecentResults): string {
 }
 
 /** Old Health ID records and the notes made from paper, only where there are any or they aren't known: this count leaves out uploads and what was read from paper. */
-function OlderRecords({ section, link }: { section: Shown<ImportedRecords>; link: { to?: string; state?: unknown } }) {
-  if (!section.shown) return <Section title="Older records" section={section} empty="">{() => []}</Section>
+function OlderRecords({ section, notesNotForRole, link }: { section: Shown<ImportedRecords> | null; notesNotForRole: boolean; link: { to?: string; state?: unknown } }) {
+  if (!section?.shown) {
+    if (!notesNotForRole) return section ? <Section title="Older records" section={section} empty="">{() => []}</Section> : null
+    return <Section title="Older records" section={{ shown: true, value: null }} note={section && !notForRole(section) ? section.message : null} empty="">
+      {() => [<li key="paper"><ListRow title={PAPER_NOTES_NOT_FOR_ROLE} /></li>]}
+    </Section>
+  }
   const { count, more, newestAt, paperNotes } = section.value
-  const { signed, unsigned } = paperNotes === null || paperNotes === 'forRole' ? { signed: 0, unsigned: 0 } : paperNotes
-  const paper = paperNotes === null ? PAPER_NOTES_NOT_READ : paperNotes === 'forRole' ? PAPER_NOTES_NOT_FOR_ROLE : [signed ? `${signed} signed ${signed === 1 ? 'note' : 'notes'} from paper records.` : '',
+  const { signed, unsigned } = paperNotes ?? { signed: 0, unsigned: 0 }
+  const paper = notesNotForRole ? PAPER_NOTES_NOT_FOR_ROLE : paperNotes === null ? PAPER_NOTES_NOT_READ : [signed ? `${signed} signed ${signed === 1 ? 'note' : 'notes'} from paper records.` : '',
     !unsigned ? '' : `${unsigned}${signed ? '' : ` ${unsigned === 1 ? 'note' : 'notes'} from paper records`} ${unsigned === 1 ? 'isn’t signed yet: check it' : 'aren’t signed yet: check them'} against the paper.`]
     .filter(Boolean).join(' ')
   const rows = [

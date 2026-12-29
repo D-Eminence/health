@@ -200,8 +200,8 @@ export interface ImportedRecords {
   /** There are more than `count`. */
   readonly more: boolean
   readonly newestAt: string | null
-  /** Null: missing, or they could not be read; 'forRole': the EHR left them out for the role. Never read as none. */
-  readonly paperNotes: { readonly signed: number; readonly unsigned: number } | 'forRole' | null
+  /** Null: missing, or they could not be read. Never read as none. */
+  readonly paperNotes: { readonly signed: number; readonly unsigned: number } | null
 }
 
 /** A section as the page shows it: its content, or the sentence to show where it would be. */
@@ -217,6 +217,8 @@ export interface ChartSummary {
   readonly recentResults: Shown<RecentResults>
   /** Null: the answer says nothing of them. */
   readonly importedRecords: Shown<ImportedRecords> | null
+  /** The EHR left the notes from paper out for the role: said whatever it says of the older records. */
+  readonly paperNotesNotForRole: boolean
   /** The contract's sentence when the pharmacy or laboratory progress could not be read (ORD-3 `unknown` items). */
   readonly progressNotes: { readonly medications: string | null; readonly openLabRequests: string | null }
   /** The summary's own limits, where the answer gives them, so "the newest 10" says the number the EHR used. */
@@ -468,13 +470,13 @@ export function parseChartSummary(answer: unknown, patientId: string): ChartSumm
     return { shown: false, message: leftOutMessage(entry(key)) }
   }
 
+  const paper = entry('importedRecords.paperVisits')
+  const paperNotesNotForRole = paper !== undefined && leftOutMessage(paper) === LEFT_OUT_PERMISSION
   /** The older records; what `leftOut` says of the notes from paper goes before any list of them. */
   function olderRecords(): ChartSummary['importedRecords'] {
-    const paper = entry('importedRecords.paperVisits')
-    if (!Object.hasOwn(sections, 'importedRecords') && !entry('importedRecords') && !paper) return null
+    if (!Object.hasOwn(sections, 'importedRecords') && !entry('importedRecords') && (!paper || paperNotesNotForRole)) return null
     const older = section('importedRecords')
-    return older.shown && paper
-      ? { shown: true, value: { ...older.value, paperNotes: leftOutMessage(paper) === LEFT_OUT_PERMISSION ? 'forRole' : null } } : older
+    return older.shown && paper ? { shown: true, value: { ...older.value, paperNotes: null } } : older
   }
 
   const limits: Record<string, number> = {}
@@ -493,6 +495,7 @@ export function parseChartSummary(answer: unknown, patientId: string): ChartSumm
     openLabRequests: section('openLabRequests'),
     recentResults: section('recentResults'),
     importedRecords: olderRecords(),
+    paperNotesNotForRole,
     progressNotes: {
       medications: entry('medications.ownProgress') ? PHARMACY_PROGRESS_UNAVAILABLE : null,
       openLabRequests: entry('openLabRequests.ownProgress') ? LAB_PROGRESS_UNAVAILABLE : null,

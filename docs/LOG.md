@@ -3725,3 +3725,14 @@ Branch `feature/chart-summary-card` (health#461). No backend change. The card st
 - **"Results are back for at least 3 tests."** where not every test could be checked (`finishedKnown: false`).
 - **New words** where not all results could be read, and where a result being corrected may be missing.
 - **Tests:** `chart-summary.test.tsx`, `order-progress.test.ts`, `consult-orders.test.tsx` and the classic `RoutedReturns.test.tsx`.
+
+## 2026-12-29: The mark on a possibly critical result is really red, and three gaps on the chart summary
+
+Branch `feature/chart-summary-card` (health#461). No backend change. The card stays off.
+
+- **"Possibly critical" in Orders was blue,** on a page that is on today: an `EhrBadge` has one colour whatever its tone (owner decision). Another
+  laboratory's results and "Released results" now have the red `Flag` that the chart summary has (`orders/routeLines.tsx`, `orders/Results.tsx`). Every
+  other badge stays as it is.
+- **On the card,** a medicine whose prescribed time may have passed is never folded away; "Notes from paper records aren’t shown for your role." is also
+  said where the older records themselves are missing or couldn't be loaded; and "at least" is said unless the EHR says that every test was checked.
+- **Tests:** `consult-orders.test.tsx` checks the class that carries the colour, and `chart-summary.test.tsx` has the other three.

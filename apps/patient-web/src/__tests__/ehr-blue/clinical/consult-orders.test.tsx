@@ -1692,7 +1692,7 @@ describe('Sending to another facility, and what it reported', () => {
     await openOrder('laboratory', LAB)
     fireEvent.click(screen.getByRole('button', { name: 'Show details and results' }))
     const mark = await screen.findByText('Possibly critical')
-    expect(mark.dataset.tone).toBe('critical')
+    expect(mark.className).toContain('text-danger-ink')
     const [first, second] = within(mark.closest('ul')!).getAllByRole('listitem')
     expect(first!.textContent).toMatch(/^Potassium: Released by Demo Laboratory on .*: 7\.9 mmol\/L · Possibly critical, reference 3\.5-5\.1$/)
     expect(second!.textContent).toMatch(/^Haemoglobin: .*, flagged low, /)
@@ -4805,7 +4805,8 @@ describe('Live, View released results: a released result as classic’s Revision
 
   it('says Possibly critical with a red mark, and lists it first', async () => {
     await view(released(revision('normal', { textValue: 'Film clear' }), revision('critical_candidate')))
-    expect(screen.getByText('Possibly critical').dataset.tone).toBe('critical')
+    // The class that carries the colour: an EhrBadge is blue whatever its tone.
+    expect(screen.getByText('Possibly critical').className).toContain('text-danger-ink')
     const first = screen.getByText('Result 1').closest('.hid-ehr-clinical-orders-result')!
     expect(first.textContent).toContain('Plasmodium falciparum seen (++) · Possibly critical')
     expect(document.body.textContent).not.toMatch(/critical.candidate/)
