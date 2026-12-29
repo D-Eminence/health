@@ -152,7 +152,7 @@ export function useRegistrationCases(facilityId: string, canApprove: boolean) {
       return {
         ...previous,
         items: previous.items.map(row => (row.caseId === item.caseId ? {
-          ...row, status: item.status, version: item.version, candidateCount: item.candidateCount,
+          ...row, status: item.status, version: item.version, candidateCount: item.candidateCount ?? row.candidateCount,
           ...(item.version > row.version ? { updatedAt: new Date().toISOString() } : {}),
           ...(item.patient ? { patient: item.patient } : {}),
           ...(item.ninStatus ? { ninStatus: item.ninStatus } : {}),

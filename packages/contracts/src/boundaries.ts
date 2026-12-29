@@ -194,7 +194,7 @@ export const APP_ROUTE_GRANTS: Partial<Record<HidApp,
       'identity.registrationCapabilities', 'identity.resolveNin', 'identity.registrationCase',
       // SX-10: the registration list (mine, or the facility's for approvers).
       'identity.registrationCases',
-      'identity.registrationApprove', 'identity.registrationEnroll', 'identity.registrationLink',
+      'identity.registrationApprove', 'identity.registrationEnroll', 'identity.registrationLink', 'identity.registrationClose',
       // hid-system 0130: registration at the desk without a NIN.
       'identity.registrationWithoutNin',
       // hid-system 0138 (ID-6): Verify NIN later, for this facility's own patient registered without one.

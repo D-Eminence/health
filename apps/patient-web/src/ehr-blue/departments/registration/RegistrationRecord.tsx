@@ -1,7 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { EhrButton, EhrField, EhrInput, EhrSelect, EhrTextarea } from '@hid/ui/ehr'
+import type { RegistrationCase } from '../../../staff/api'
 import { useStaff } from '../../../staff/App'
+import { CloseRegistration } from '../../../staff/CloseRegistration'
+import { canBeClosed, canBeLinked, matchesHidden, ninTakenText, NO_LONGER_ACTIVE, NOBODY_TO_LINK, waitingText } from '../../../staff/registrationFlow'
 import { pageAllowed } from '../../frame/pageAccess'
 import { useBluePages, useOpenPages } from '../../frame/pageContext'
 import { pageHrefOf } from '../../frame/pageHref'
@@ -15,10 +18,10 @@ import { ErrorBox, UnavailableAction, type FormProblems } from './registrationPa
 import { VerifyNinForm, VerifyNinNotOffered } from './RegistrationVerifyNin'
 import { VERIFY_NIN, verifyNinOffer } from './verifyNinLater'
 import {
-  APPROVE, APPROVE_REASON_LABEL, BACK_TO_LIST, BORN_FACT, CANDIDATE_LABEL, candidateLine, candidateOption, CANDIDATES_UNAVAILABLE,
+  APPROVE, APPROVE_REASON_LABEL, BACK_TO_LIST, BORN_FACT, CLOSE, CANDIDATE_LABEL, candidateLine, candidateOption, CANDIDATES_UNAVAILABLE,
   CANDIDATES_UNAVAILABLE_TITLE, candidatesText, caseTitle, caseWhen, COMPLETED, CORRECT_DEMOGRAPHICS, EMAIL_LABEL, ENROLL, ENROLL_NEEDS_NIN,
   ENROLL_REASON_LABEL, ENROLL_TEXT, ENROLL_TITLE, ENROLL_WITHOUT_NIN, enrolledText, ENROLLING, findPatientText, GIVE_NEW_HID, LINK, LINK_REASON_LABEL, NEW_AFTER_REVIEW, NEXT_STEPS,
-  NIN_REVIEW_NOTICE, NIN_REVIEW_OWN_NOTICE, NIN_REVIEW_ASK_NOTICE, NOT_GIVEN, NO_ACTIONS, noCandidateNotice, NO_CORRECTION, REFRESH_CASE, REFRESHING, REGISTER_ANOTHER, REVIEW_NOTICE, MORE_DETAILS, NIN_FACT, ninStatusText,
+  NIN_REVIEW_NOTICE, NIN_REVIEW_OWN_NOTICE, NIN_REVIEW_ASK_NOTICE, NEW_BY_ANOTHER, NEW_BY_APPROVER, NEW_IF_NOT_THEM, NOT_GIVEN, NO_ACTIONS, noCandidateNotice, NO_CORRECTION, REFRESH_CASE, REFRESHING, REGISTER_ANOTHER, REVIEW_NOTICE, MORE_DETAILS, NIN_FACT, ninStatusText,
   REFERENCE_HINT, REFERENCE_LABEL, SAVED_RECORD, SAVING, SELECT_CANDIDATE, SENT_FOR_REVIEW_NOTICE, statusLabel, WITHOUT_NIN_REVIEW_NOTICE,
   WITHOUT_NIN_UNLISTED_NOTICE,
 } from './registrationText'
@@ -79,7 +82,7 @@ function usePatientsHref(): string | null {
  * enrollment, each as the design's inline action form with today's fields and words.
  */
 export function RegistrationRecord({ visit, canApprove, busy, caseLoading, message, error, reviewProblems, enrollProblems, verify, onBack, onNew,
-  onRefresh, onReview, onEnroll }: {
+  onRefresh, onReview, onEnroll, facilityId, ninTaken, onClosed, onNotClosed }: {
   readonly visit: VisitCase
   readonly canApprove: boolean
   readonly busy: boolean
@@ -97,6 +100,11 @@ export function RegistrationRecord({ visit, canApprove, busy, caseLoading, messa
   readonly onRefresh: () => void
   readonly onReview: (event: FormEvent<HTMLFormElement>, action: ReviewAction) => void
   readonly onEnroll: (event: FormEvent<HTMLFormElement>) => void
+  readonly facilityId: string
+  /** A patient has this NIN already, as a refused decision said: Close is all that is left. */
+  readonly ninTaken: boolean
+  readonly onClosed: (closed: RegistrationCase) => void
+  readonly onNotClosed: (text: string, found: RegistrationCase | null) => void
 }) {
   const registration = visit.item
   const { enrollment } = visit
@@ -114,6 +122,8 @@ export function RegistrationRecord({ visit, canApprove, busy, caseLoading, messa
   const findPatient = handOff && patientsHref ? handOff : null
   const nextHere = registration.patient ? next : []
   const candidates = registration.candidates ?? []
+  const linkable = candidates.filter(canBeLinked)
+  const hidden = matchesHidden(registration)
   // hid-system 0130: a registration without a NIN. Identity sets up a patient account only for a checked NIN
   // (0032 identity.enroll_registered_patient), so one without is never offered enrollment, and says why.
   const withoutNin = registration.identityEvidence === 'none'
@@ -145,18 +155,22 @@ export function RegistrationRecord({ visit, canApprove, busy, caseLoading, messa
   const createsAfterReview = canApprove && reviewWithNin && candidates.length > 0 && startedByAnother(visit)
   // Registration.tsx 253, 255, 256: who may decide, and what this state of the case allows.
   const offered: Record<OpenForm, boolean> = {
-    link: canApprove && registration.status === 'review_required' && candidates.length > 0,
-    approve: canApprove && (registration.status === 'pending_new_identity_approval' || decidesWithoutNin || createsAfterReview),
+    link: canApprove && !ninTaken && registration.status === 'review_required' && linkable.length > 0,
+    approve: canApprove && !ninTaken && (registration.status === 'pending_new_identity_approval' || decidesWithoutNin || createsAfterReview),
     enroll: canApprove && completed && !enrollment && ninChecked,
     verifyNin: ninOffer === 'offer',
   }
+  const closes = canApprove && canBeClosed(registration)
   const enrollNeedsNin = canApprove && completed && !enrollment && !ninChecked
   const verifyNinLine = ninOffer === 'off' || ninOffer === 'unknown' || ninOffer === 'loading'
   const approveLabel = decidesWithoutNin ? GIVE_NEW_HID : APPROVE
   const shownForm = open && open.version === registration.version && offered[open.form] ? open.form : null
   // A refusal is said in the form that sent it while that form is open, and otherwise at the top of the record.
   const errorHere = error && error.at !== 'find' && error.at !== 'list' && error.at !== 'resolve' && error.at !== 'without' && error.at !== shownForm ? error.text : ''
-  const reviewNotice = waitsForApprover ? SENT_FOR_REVIEW_NOTICE
+  const reviewNotice = ninTaken ? ninTakenText(registration)
+    : hidden ? waitingText(registration)
+    : waitsForApprover ? SENT_FOR_REVIEW_NOTICE
+    : candidates.length > 0 && !linkable.length ? NOBODY_TO_LINK + (offered.approve ? NEW_IF_NOT_THEM : !canApprove ? NEW_BY_APPROVER : startedByMe(visit) ? NEW_BY_ANOTHER : '')
     : decidesWithoutNin ? (candidates.length ? WITHOUT_NIN_REVIEW_NOTICE : WITHOUT_NIN_UNLISTED_NOTICE)
     : createsAfterReview ? NIN_REVIEW_NOTICE
     : reviewWithNin && !canApprove ? NIN_REVIEW_ASK_NOTICE
@@ -172,7 +186,7 @@ export function RegistrationRecord({ visit, canApprove, busy, caseLoading, messa
     { label: 'Status', value: statusLabel(registration.status) },
     { label: when.started ? 'Started' : 'Reopened', value: dateText(when.at) },
     ...(born !== undefined && registration.status === 'review_required' ? [{ label: BORN_FACT, value: birthDateText(born) || NOT_GIVEN }] : []),
-    { label: 'Possible matches', value: candidatesText(registration) },
+    ...(hidden ? [] : [{ label: 'Possible matches', value: candidatesText(registration) }]),
     ...(registration.patient ? [{ label: 'Health ID', value: registration.patient.hid }] : []),
     ...(ninStatus ? [{ label: NIN_FACT, value: ninStatusText(ninStatus) }] : []),
   ]
@@ -201,7 +215,8 @@ export function RegistrationRecord({ visit, canApprove, busy, caseLoading, messa
       {message ? <DeptNotice tone="positive">{message}</DeptNotice> : null}
       <ErrorBox message={errorHere} />
       {registration.status === 'review_required' ? <DeptNotice tone="caution">{reviewNotice}</DeptNotice> : null}
-      {registration.status === 'pending_new_identity_approval' ? <DeptNotice>{noCandidateNotice(canApprove)}</DeptNotice> : null}
+      {registration.status === 'pending_new_identity_approval'
+        ? <DeptNotice tone={ninTaken ? 'caution' : undefined}>{ninTaken ? ninTakenText(registration) : noCandidateNotice(canApprove)}</DeptNotice> : null}
       {enrollment ? <DeptNotice tone="positive">{enrolledText(enrollment.hid)}</DeptNotice> : null}
       <DeptRecordLayout
         main={(
@@ -214,12 +229,12 @@ export function RegistrationRecord({ visit, canApprove, busy, caseLoading, messa
                     <li key={candidate.patientId}>
                       <div className="hid-ehr-dept-row-main">
                         <strong className="hid-ehr-dept-row-title">{candidate.fullName}</strong>
-                        <span className="hid-ehr-dept-muted">{candidateLine(candidate.dateOfBirth)}</span>
+                        <span className="hid-ehr-dept-muted">{candidateLine(candidate.dateOfBirth)}{canBeLinked(candidate) ? '' : ` · ${NO_LONGER_ACTIVE}`}</span>
                       </div>
                     </li>
                   ))}
                 </ul>
-              ) : reviewWithoutNin ? null : (
+              ) : hidden || reviewWithoutNin ? null : (
                 // Registration.tsx 279: classic's warning, its title and its line.
                 <DeptNotice tone="caution" title={CANDIDATES_UNAVAILABLE_TITLE}>{CANDIDATES_UNAVAILABLE}</DeptNotice>
               )
@@ -239,6 +254,11 @@ export function RegistrationRecord({ visit, canApprove, busy, caseLoading, messa
                 its line when no action is open to this permission and record state, then Next steps. */}
             {offered.link ? toggle('link', LINK) : null}
             {offered.approve ? toggle('approve', approveLabel) : null}
+            {closes ? <CloseRegistration key={registration.caseId} facilityId={facilityId} registration={registration} whose={visit.name} ninTaken={ninTaken} onClosed={onClosed} onRefused={onNotClosed}
+              button={ask => (
+                <EhrButton variant="secondary" className="hid-ehr-dept-registration-unavailable" aria-disabled={unavailable || undefined}
+                  onClick={() => { if (!unavailable) ask() }}>{CLOSE}</EhrButton>
+              )} /> : null}
             {offered.enroll ? toggle('enroll', ENROLL_TITLE) : null}
             {offered.verifyNin ? toggle('verifyNin', VERIFY_NIN) : null}
             <VerifyNinNotOffered offer={ninOffer} availability={verify.availability} />
@@ -250,7 +270,7 @@ export function RegistrationRecord({ visit, canApprove, busy, caseLoading, messa
                 <EhrField label={CANDIDATE_LABEL} controlId={FIELD.candidate} error={reviewProblems.error(FIELD.candidate)}>
                   <EhrSelect name="patientId" required>
                     <option value="">{SELECT_CANDIDATE}</option>
-                    {candidates.map(candidate => (
+                    {linkable.map(candidate => (
                       <option value={candidate.patientId} key={candidate.patientId}>{candidateOption(candidate.fullName, candidate.dateOfBirth)}</option>
                     ))}
                   </EhrSelect>
@@ -290,7 +310,7 @@ export function RegistrationRecord({ visit, canApprove, busy, caseLoading, messa
               <VerifyNinForm id="registration-verifyNin-form" controlId={FIELD.verifyNin} busy={busy} held={verify.held}
                 stillChecking={verify.stillChecking} problems={verify.problems} error={errorIn('verifyNin')} onInput={verify.onInput} onSubmit={verify.onSubmit} />
             ) : null}
-            {offered.link || offered.approve || offered.enroll || offered.verifyNin || verifyNinLine || enrollNeedsNin
+            {offered.link || offered.approve || closes || offered.enroll || offered.verifyNin || verifyNinLine || enrollNeedsNin
               ? null : <p className="hid-ehr-dept-muted">{NO_ACTIONS}</p>}
             {handOff || nextHere.length ? (
               <div className="hid-ehr-dept-registration-next">

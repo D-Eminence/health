@@ -9,17 +9,19 @@ import { isAllowedPatientLookup, staffApi, type LabAccession } from '../../../st
 import { useFocusById } from '../../../staff/focus'
 import { LAB_WORK, refusedWorkText, type RefusedWork } from '../../../staff/refusedWork'
 import {
-  commerce, type CatalogueItem, type LabWalkInPatient, type ListPage, type OutsideOrder, type WalkInAnswer, type WalkInLabRequest, type WorkItemBill,
+  commerce, type BillPatient, type CatalogueItem, type LabWalkInPatient, type ListPage, type OutsideOrder, type WalkInAnswer, type WalkInLabRequest, type WorkItemBill,
 } from '../commerce/api'
 import { naira } from '../commerce/money'
 import { NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { useOrderPhotoUpload, type UploadedPhoto } from '../commerce/orderPhoto'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
+import { useAnswers } from '../parts/answers'
 import { errorText } from '../parts/errors'
-import { MadeHealthIdPanel, NewHealthIdForm, notOnItYet, useAskBeforeNext, useFocusAsAnswered, type SubjectPerson, type Unfinished } from '../pharmacy/newHealthId'
+import { MadeHealthIdPanel, NewHealthIdForm, notOnItYet, Refusal, useAskBeforeNext, useFocusAsAnswered, type SubjectPerson, type Unfinished } from '../pharmacy/newHealthId'
 import { PaidLine, PaymentStep, usePaymentSettings } from '../pharmacy/pointOfCare'
 import { billOwing, paysFirst, summaryOf } from '../pharmacy/pocFields'
+import { onOneAlready, OnOneAlready } from '../pharmacy/saleAfter'
 // One Idempotency-Key per request as typed (a resend reuses it); `next()` gives the next request its own.
 import { useAttemptKey, type MadeHealthId } from '../pharmacy/walkIn'
 import { Labels, usePrint, type SampleLabel } from './labPrint'
@@ -589,15 +591,22 @@ function OfferHealthId({ facilityId, billId, subject, subjectPerson, onUnfinishe
   const [open, setOpen] = useState(false)
   const [made, setMade] = useState<MadeHealthId | null>(null)
   const [joined, setJoined] = useState<'yes' | 'off' | string | null>(null)
+  /** Whose Health ID the request is on already, in place of theirs. */
+  const [taken, setTaken] = useState<BillPatient | null>(null)
+  const [closed, setClosed] = useState(false)
   const focus = useFocusAsAnswered()
   const key = useRef(crypto.randomUUID())
+  const answerOf = useAnswers()
   // Their Health ID is made: until this request is on it, or can't be, leaving it asks first. Told before the screen shows it, so a press finds it.
-  const joining = made !== null && joined !== 'yes' && joined !== 'off'
+  const joining = made !== null && joined !== 'yes' && joined !== 'off' && taken === null
   useLayoutEffect(() => { if (made) onUnfinished({ question: joining ? notOnItYet('request') : '' }) }, [made, joining, onUnfinished])
   async function join(hid: string) {
-    const result = await commerce.attachPatient(facilityId, billId, hid, key.current)
-    setJoined(result.ok ? 'yes' : result.notAvailable ? 'off' : result.error)
+    const result = await answerOf(commerce.attachPatient(facilityId, billId, hid, key.current))
+    const already = await answerOf(onOneAlready(facilityId, billId, result))
+    if (already) setTaken(already.patient)
+    else setJoined(result.ok ? 'yes' : result.notAvailable ? 'off' : result.error)
   }
+  if (closed) return null
   return <Card>
     <div className="flex flex-col gap-4 p-5">
       <div className="flex items-start gap-3">
@@ -609,9 +618,10 @@ function OfferHealthId({ facilityId, billId, subject, subjectPerson, onUnfinishe
       </div>
       {made ? <>
         <MadeHealthIdPanel idBase="lab-offer" made={made} />
-        {joined === 'yes' ? <p role="status" className="m-0 text-[14px] font-medium text-success-ink">This request is on their Health ID.</p>
+        {taken ? <OnOneAlready work="request" patient={taken} onClose={() => { setClosed(true); focus('lab-new-done') }} />
+          : joined === 'yes' ? <p role="status" className="m-0 text-[14px] font-medium text-success-ink">This request is on their Health ID.</p>
           : joined === 'off' ? <NotSwitchedOn compact message="This request couldn’t be put on their Health ID here. Contact support." />
-            : joined ? <Alert intent="error" size="sm" action={<Button size="sm" onClick={() => { focus('lab-offer-made'); void join(made.hid) }}>Try again</Button>}>{joined}</Alert> : null}
+            : joined ? <Refusal size="sm" action={<Button size="sm" onClick={() => { focus('lab-offer-made'); void join(made.hid) }}>Try again</Button>}>{joined}</Refusal> : null}
       </> : open ? <NewHealthIdForm idBase="lab-offer" facilityId={facilityId} place="lab" billId={billId} subject={subject} subjectPerson={subjectPerson} otcFallback={false} onUnfinished={onUnfinished}
         onMade={value => { setMade(value); focus('lab-offer-made'); void join(value.hid) }} />
         : <Button className="self-start" icon={UserPlus} onClick={() => { setOpen(true); focus('lab-offer-title') }}>Make a Health ID</Button>}

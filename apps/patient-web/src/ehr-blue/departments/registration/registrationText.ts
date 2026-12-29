@@ -1,7 +1,7 @@
 import { HidApiError, PLAIN } from '@hid/http'
 import type { RegistrationCase } from '../../../staff/api'
 import type { RefusedWork } from '../../../staff/refusedWork'
-import { registrationErrorText } from '../../../staff/registrationFlow'
+import { matchesHidden, registrationErrorText, waitingText } from '../../../staff/registrationFlow'
 import { birthDateText, dateText } from '../parts/format'
 
 /*
@@ -42,12 +42,15 @@ export function statusLabel(status: RegistrationCase['status']) {
     linked_existing: 'Linked',
     approved_new_identity: 'New Health ID',
     rejected: 'Rejected',
-    cancelled: 'Cancelled',
+    // Only Close ends one so (hid-system #472).
+    cancelled: 'Closed',
   })[status]
 }
 
-/** The case's possible existing patients (Registration.tsx 249). */
+/** The case's possible existing patients (Registration.tsx 249); a count that isn't given is never none. */
 export function candidatesText(registration: RegistrationCase) {
+  if (matchesHidden(registration)) return waitingText(registration)
+  if (registration.candidateCount === undefined) return 'We can’t tell if there are possible matches.'
   return registration.candidateCount > 0
     ? `${registration.candidateCount} possible existing patient${registration.candidateCount === 1 ? '' : 's'}.`
     : 'No possible existing patients reported.'
@@ -228,6 +231,10 @@ export const NIN_REVIEW_NOTICE = 'This person may already be on Health ID. Link 
 export const NIN_REVIEW_OWN_NOTICE = 'This person may already be on Health ID. Pick the right one to link them. If none of these is them, another approver at this facility must create their Health ID, because you started this registration.'
 /** The same, for staff who don't approve registrations: they can do neither, so they are told who can. */
 export const NIN_REVIEW_ASK_NOTICE = 'This person may already be on Health ID. Ask an approver at this facility to open this registration: they link it to the right person, or create a new Health ID.'
+/** After NOBODY_TO_LINK, for each of those three: who can still say that this is someone new. */
+export const NEW_IF_NOT_THEM = ' If none of these is them, create a new Health ID.'
+export const NEW_BY_ANOTHER = ' If none of these is them, another approver at this facility must create their Health ID, because you started this registration.'
+export const NEW_BY_APPROVER = ' Ask an approver at this facility to open this registration.'
 /** In the form that creates it: Identity has no way to take a Health ID back, or to put two together, yet. */
 export const NEW_AFTER_REVIEW = 'Check each possible match first. A new Health ID can’t be undone.'
 /** Why the design's "Register reviewed duplicate as distinct person" is off here: it is done on the registration itself. */
@@ -257,6 +264,11 @@ export const CANDIDATE_REFUSED = 'Select a candidate returned by this registrati
 export const REVIEW_REASON_REFUSED = 'Enter a review reason between 8 and 500 characters.'
 export const APPROVED = 'New Health ID created.'
 export const LINKED = 'Linked to the existing patient.'
+/** hid-system #472: an undecided registration with a NIN, ended without a Health ID (staff/CloseRegistration.tsx). */
+export const CLOSE = 'Close registration'
+/** The decision refused because a patient has the NIN already; the record says why, and what is left (ninTakenText). */
+export const NOT_LINKED = 'They were not linked.'
+export const NOT_CREATED = 'No Health ID was created.'
 export const REVIEW_FAILED = 'That didn’t save. Refresh and try again.'
 /** Where a possible match was found since, and the case could not be read again to list them (afterRefusedDecision). */
 export const REFRESH_TO_SEE_THEM = 'Refresh to see them.'

@@ -795,7 +795,8 @@ describe('the hospital EHR opened with no signal', () => {
       expect(screen.getByText(ENDS_WITH_SIGNAL)).toBeTruthy()
       expect(screen.getByRole('button', { name: 'Sign in again' })).toBeTruthy()
       expect(screen.queryByRole('heading', { name: 'Session unavailable' })).toBeNull()
-      expect(document.title).toBe('Signed out · Health ID Provider')
+      // The tab is named in an effect, which can run a moment after the heading is drawn.
+      await waitFor(() => expect(document.title).toBe('Signed out · Health ID Provider'))
       expect(screen.queryByText(/No signal. You can keep registering/)).toBeNull()
       expect(readOutreachSnapshot()).toBeNull()
       // Only the account id waits for the sign-out to reach Health ID.
