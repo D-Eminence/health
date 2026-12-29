@@ -3,7 +3,7 @@ import { reportHandled } from '@hid/observability'
 import {
   staffApi, type OutreachSensitiveTest, type OutreachSensitiveTestCode, type OutreachSensitiveTestInput, type OutreachSensitiveTests,
 } from '../../../staff/api'
-import { holdDatabase, request, type WithinStore } from './offlineDb'
+import { holdDatabase, NeverKept, noteStandIn, request, type WithinStore } from './offlineDb'
 import { SENSITIVE_TEST_OFF } from './screening'
 import { caseMadeFor } from './sentRegistrations'
 import { dateKept } from './tabMemory'
@@ -193,10 +193,11 @@ export function sensitiveFailed(code: 'OUTREACH_SENSITIVE_STORE_UNAVAILABLE' | '
   reportHandled(code, undefined, code === 'OUTREACH_SENSITIVE_STORE_UNAVAILABLE' ? { oncePerPageLoad: true } : undefined)
 }
 
-/** What is kept, or none (reported) when it can't be read. */
-export function listSensitiveOrNone(store: SensitiveStore): Promise<PendingSensitiveTests[]> {
+/** What is kept, or none (reported, and `cannot` told) when it can't be read. */
+export function listSensitiveOrNone(store: SensitiveStore, cannot?: () => void): Promise<PendingSensitiveTests[]> {
   return store.list().catch(() => {
     sensitiveFailed('OUTREACH_SENSITIVE_READ_FAILED')
+    cannot?.()
     return [] as PendingSensitiveTests[]
   })
 }
@@ -273,15 +274,21 @@ export function memorySensitiveStore(): SensitiveStore {
   }
 }
 
-/** Kept in IndexedDB, or null where the browser has none or refuses it (with `existingOnly`, where it was never kept). */
-export async function indexedDbSensitiveStore(factory: IDBFactory | undefined = globalThis.indexedDB,
+/** This browser's databases; undefined where it has none, or lets no page ask for them. */
+export function databases(): IDBFactory | undefined {
+  try { return globalThis.indexedDB } catch { return undefined }
+}
+
+/** Kept in IndexedDB, or null where the browser has none or refuses it (with `existingOnly`, where it was never kept; else it throws). */
+export async function indexedDbSensitiveStore(factory: IDBFactory | undefined = databases(),
   { existingOnly = false }: { existingOnly?: boolean } = {}): Promise<SensitiveStore | null> {
   if (!factory) return null
   let within: WithinStore
   try {
     within = await holdDatabase(factory, SENSITIVE_DATABASE, SENSITIVE_STORE, 'entryId', existingOnly)
-  } catch {
+  } catch (caught) {
     if (!existingOnly) sensitiveFailed('OUTREACH_SENSITIVE_STORE_UNAVAILABLE')
+    else if (!(caught instanceof NeverKept)) throw caught
     return null
   }
   return {
@@ -319,17 +326,19 @@ export async function indexedDbSensitiveStore(factory: IDBFactory | undefined = 
 }
 
 let shared: Promise<SensitiveStore> | null = null
+const inMemory = () => { noteStandIn('results', Boolean(databases())); return memorySensitiveStore() }
 /** The page's: IndexedDB where the browser has it, else memory. Tests replace it with setOutreachSensitiveStore. */
 export function outreachSensitiveStore(): Promise<SensitiveStore> {
-  shared ??= indexedDbSensitiveStore().then(store => store ?? memorySensitiveStore(), () => memorySensitiveStore())
+  shared ??= indexedDbSensitiveStore().then(store => store ?? inMemory(), inMemory)
   return shared
 }
 export function setOutreachSensitiveStore(store: SensitiveStore | null) {
   shared = store ? Promise.resolve(store) : null
+  noteStandIn('results', false)
 }
-/** The store to sweep: the page's when open, else IndexedDB only where they were ever kept on this browser. */
-export function sensitiveSweepStore(): Promise<SensitiveStore | null> {
-  return shared ?? indexedDbSensitiveStore(globalThis.indexedDB, { existingOnly: true }).catch(() => null)
+/** The store to sweep: the page's when open, else IndexedDB only where they were ever kept on this browser. `cannot`: told where they were and it can't be opened. */
+export function sensitiveSweepStore(cannot?: () => void): Promise<SensitiveStore | null> {
+  return shared ?? indexedDbSensitiveStore(databases(), { existingOnly: true }).catch(() => { cannot?.(); return null })
 }
 
 /** One key per registration: the case, or the registration still waiting here. */

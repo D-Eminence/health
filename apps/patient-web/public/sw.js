@@ -47,6 +47,9 @@ self.addEventListener('notificationclick', event => {
 
 // Health ID Outreach's sites and the hospital EHR's: the offline app shell. Nowhere else, so the other sites' worker is
 // the push worker alone.
+// This line names that file's content, its SHA-256, and changes with it: scripts/check-launch-build.mjs and
+// pushWorker.test.ts check it.
+// /sw-outreach.js: 5a0f4d4458ba882134933cd382a7eb066a63641564c90a55ad4c1bea2308be47
 const OFFLINE_SHELL_HOSTS = Object.freeze(['outreach.healthidentitydirectory.com', 'outreach.staging.healthidentitydirectory.com', 'ehr.healthidentitydirectory.com', 'ehr.staging.healthidentitydirectory.com'])
 if (OFFLINE_SHELL_HOSTS.includes(self.location.hostname)) {
   // Not caught: without it this worker is never put in place, so the one before stays, and the next opening tries again.

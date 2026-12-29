@@ -106,7 +106,14 @@ describe('the offline queue', () => {
       setTimeout(() => request.onerror?.(), 0)
       return request
     } } as unknown as IDBFactory
-    expect(await indexedDbQueueStore(failing, { existingOnly: true })).toBeNull()
+    // Asked for only where a queue was ever kept: none ever was, so there is none; one that can't be opened is never taken for that.
+    const never = { open: () => {
+      const request = { transaction: { abort: () => undefined }, error: new Error('AbortError') } as unknown as IDBOpenDBRequest & { onerror: (() => void) | null }
+      setTimeout(() => { request.onupgradeneeded?.({ oldVersion: 0 } as IDBVersionChangeEvent); request.onerror?.() }, 0)
+      return request
+    } } as unknown as IDBFactory
+    expect(await indexedDbQueueStore(never, { existingOnly: true })).toBeNull()
+    await expect(indexedDbQueueStore(failing, { existingOnly: true })).rejects.toThrow('IndexedDB could not be opened')
     expect(reports.codes()).toEqual([])
     expect(await indexedDbQueueStore(failing)).toBeNull()
     expect(reports.codes()).toEqual(['OUTREACH_QUEUE_STORE_UNAVAILABLE'])
@@ -881,8 +888,8 @@ describe('health checks kept on this device', () => {
     const first = registration(1, 'Amaka Nwosu')
     const { queue, store } = await kept([first], [checks(1, { target: { localCommandId: first.localCommandId, temporaryPatientId: first.temporaryPatientId } })])
     const reports = listenForReports()
-    // The sweep's read, then the page's own.
-    let failures = 2
+    // The sweep's read, the two looks at whether it can be read, then the page's own.
+    let failures = 4
     setOutreachQueueStore({ ...queue, list: () => (failures-- > 0 ? Promise.reject(new Error('IndexedDB request failed')) : queue.list()) })
     setOutreachChecksStore(store)
     // No signal on the first round: the registration stays; the read that failed says nothing of its health checks.

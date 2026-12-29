@@ -20,7 +20,7 @@
  * notification on a push and opens Notifications on a tap and does nothing
  * else (inspectServiceWorker: no fetch handler, Cache API, storage, network,
  * imported script or message data), registered only by the chunk Vite makes
- * of apps/patient-web/src/pushDevice.ts (assets/pushDevice-<hash>.js), which
+ * of apps/patient-web/src/pushDevice.ts (assets/pushDevice.<hash>.js), which
  * registers that file and nothing else. The production release
  * (scripts/build-production.py, the frontend Worker's ASSETS binding) serves
  * them; hid-system's stager, on its main branch only, must take the same
@@ -34,7 +34,7 @@
  * in one versioned cache, never an /api/ answer; no storage, IndexedDB or
  * push), and the page registers the same /sw.js (at start-up on Outreach's
  * sites, from the Outreach page on the EHR's) from the chunk Vite makes of
- * apps/patient-web/src/outreachShell.ts (assets/outreachShell-<hash>.js).
+ * apps/patient-web/src/outreachShell.ts (assets/outreachShell.<hash>.js).
  * Still refused: any other service worker (service-worker.js, workbox, a
  * worker anywhere but the root), a manifest naming one, any other manifest,
  * file or link.
@@ -45,6 +45,7 @@
  * Run after `npm run build:patient-web`.
  */
 
+import { createHash } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import process from 'node:process'
@@ -52,8 +53,10 @@ import process from 'node:process'
 const root = process.cwd()
 const dist = join(root, 'apps', 'patient-web', 'dist')
 
-// The same patterns as hid-system's stager.
-const HASHED_ASSET = /^assets\/[A-Za-z0-9][A-Za-z0-9_.-]*-[A-Za-z0-9_-]{8,}\.(?:js|css|png|svg|webp|jpe?g|gif|ico|woff2?)$/
+// hid-system's stager has Name-hash here. This build's files are named Name.hash, and its page's root div is not empty, so
+// that an offline worker from before 29 December 2026 leaves them alone (apps/patient-web/vite.config.ts).
+const HASHED_ASSET = /^assets\/[A-Za-z0-9][A-Za-z0-9_.-]*\.[A-Za-z0-9_-]{8}\.(?:js|css|png|svg|webp|jpe?g|gif|ico|woff2?)$/
+const EARLIER_ROOT = /<div id="root"><\/div>/
 // apps/patient-web/public, copied to the build root as they are: the shell links the first three, the manifest names
 // the icons, and pushDevice.ts registers the worker; only these.
 const PUBLIC_FILES = Object.freeze({
@@ -69,7 +72,7 @@ const PUBLIC_FILES = Object.freeze({
 const MANIFEST_ICONS = new Set(['icon', 'apple-touch-icon', 'manifest-icon'])
 // The chunks Vite makes of apps/patient-web/src/pushDevice.ts and src/outreachShell.ts: the only code that may use the
 // worker API, each registering /sw.js and nothing else.
-const PUSH_DEVICE_CHUNK = /^assets\/(?:pushDevice|outreachShell)-[A-Za-z0-9_-]{8,}\.js$/
+const PUSH_DEVICE_CHUNK = /^assets\/(?:pushDevice|outreachShell)\.[A-Za-z0-9_-]{8}\.js$/
 // What the push worker may not do: handle requests, use the Cache API, storage or the network, import code, or read
 // a push's data. Matched on the file as served, comments included, so its comments may not name them either.
 const WORKER_REFUSALS = Object.freeze([
@@ -103,6 +106,10 @@ const SHELL_REFUSALS = Object.freeze([
   [/\.on[a-z]+\s*=(?!=)/, 'assigns an event handler property'],
   [/caches\.open\s*\((?!SHELL_CACHE\))/, 'opens a cache other than its own'],
 ])
+// sw.js names the content of sw-outreach.js, so that both change together and every browser fetches both of the same release.
+const SHELL_CONTENT = /^\/\/ \/sw-outreach\.js: ([0-9a-f]{64})$/m
+// Outreach's "No signal" page, by the name sw-outreach.js knows it by (NO_SIGNAL_PAGE): the page kept is replaced only by a release that has it.
+const NO_SIGNAL_CHUNK = /^assets\/OfflineOutreach\.[A-Za-z0-9_-]{8}\.js$/
 const SHELL_EVENTS = new Set(['install', 'activate', 'fetch', 'message'])
 const TEXT_FILE = /\.(?:html|js|css|svg)$/
 const GOOGLE_SIGN_IN = /accounts\.google\.com|\.apps\.googleusercontent\.com|\bgoogle\.accounts\.id\b|\/gsi\/client\b/
@@ -256,6 +263,7 @@ function inspectIndexHtml(html, paths, failures) {
     }
   }
   if (!doctype) refuse('must start with <!doctype html>')
+  if (EARLIER_ROOT.test(html)) refuse('has the root div as builds before 29 December 2026 had it, which their offline worker keeps (vite.config.ts)')
   if (scripts !== 1) refuse(`must load exactly one entry script (a module script from its own /assets/); it has ${scripts}`)
 }
 
@@ -336,6 +344,12 @@ function inspectOutreachShell(source, failures) {
   if (!source.includes("url.pathname.startsWith('/api/')")) failures.push('sw-outreach.js does not leave /api/ alone')
 }
 
+/** The push worker names the content of the offline app shell, by its SHA-256: neither changes without the other. */
+function inspectShellContent(worker, shell, failures) {
+  const content = createHash('sha256').update(shell).digest('hex')
+  if (SHELL_CONTENT.exec(worker)?.[1] !== content) failures.push(`sw.js does not name the content of sw-outreach.js: its line must be "// /sw-outreach.js: ${content}"`)
+}
+
 /** pushDevice's chunk registers /sw.js at most, and nothing else: every register() it makes names that file. */
 function inspectPushDeviceChunk(path, source, failures) {
   const registered = [...source.matchAll(/\.register\s*\(\s*(?:(['"`])([^'"`]*)\1|([^,)]*))/g)].map(match => match[2] ?? `(${match[3].trim()})`)
@@ -370,6 +384,10 @@ for (const path of paths) {
     failures.push(`${path} carries Google sign-in (Google Identity Services or a Google OAuth client id)`)
   }
   if (path === 'index.html') inspectIndexHtml(source, paths, failures)
+}
+if (!paths.some(path => NO_SIGNAL_CHUNK.test(path))) failures.push('the build has no assets/OfflineOutreach.<hash>.js, the "No signal" page sw-outreach.js looks for')
+if (paths.includes('sw.js') && paths.includes('sw-outreach.js')) {
+  inspectShellContent(await readFile(join(dist, 'sw.js'), 'utf8'), await readFile(join(dist, 'sw-outreach.js')), failures)
 }
 if (paths.includes('health-id.webmanifest')) inspectManifest(await readFile(join(dist, 'health-id.webmanifest'), 'utf8'), paths, failures)
 

@@ -21,6 +21,7 @@ import {
   removeHealthChecksFor, sendHealthChecksNow, sendingChecksHere, type HealthChecksTarget, type PendingHealthChecks, type PendingRegistration, type WaitReason,
 } from './offlineQueue'
 import { checksClashText } from './outreachGroup'
+import { StandInNote, useWhereKept } from './phoneRoom'
 import { FINDING_TEXT, type CheckFinding } from './clinicalLines'
 import { onForgetOutreachTab, readTab, unsavedHealthChecks, unsavedSensitiveTests, writeTab } from './tabMemory'
 import { noteScreeningOffers, outreachServed } from './outreachServed'
@@ -138,6 +139,8 @@ export function lastLoadedText(time: string, why: WaitReason = 'connection'): st
 }
 export const SCREENING_EARLIER_UNKNOWN = 'No signal, so earlier health checks for this person can’t be shown. Record today’s checks: they are kept on this device and sent when you have signal. Earlier checks show here once you have signal.'
 export const SCREENING_EARLIER_UNAVAILABLE = 'Health ID isn’t available right now, so earlier health checks for this person can’t be shown. Record today’s checks: they are kept on this device and sent automatically. Earlier checks show here once Health ID is back.'
+/** The same (or lastLoadedText), where only this page can keep what is saved now. */
+export const onThisPageText = (text: string) => text.replace('kept on this device', 'kept on this page only')
 export { checksClashText }
 /** The same, with no signal to read theirs. */
 export const CLASH_NEEDS_SIGNAL = 'Checking them needs signal. Your typing stays on this device.'
@@ -620,7 +623,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
           baseInput.current = cached?.screening ? screeningInputOf(cached.screening) : null
           baseVersion.current = cached ? cached.screening?.version ?? null : 'unknown'
           setForm(restoreDraft() ?? base.current)
-          setSaid(top(cached ? lastLoadedText(dateText(cached.readAt), why) : why === 'unavailable' ? SCREENING_EARLIER_UNAVAILABLE : SCREENING_EARLIER_UNKNOWN))
+          const earlier = cached ? lastLoadedText(dateText(cached.readAt), why) : why === 'unavailable' ? SCREENING_EARLIER_UNAVAILABLE : SCREENING_EARLIER_UNKNOWN
+          setSaid(top(durable ? earlier : onThisPageText(earlier)))
         }
       } else if (noSignal(caught)) setRead({ kind: 'failed', text: SCREENING_NO_SIGNAL })
       else setRead({ kind: 'failed', text: errorText(caught, SCREENING_NOT_LOADED) })
@@ -1303,6 +1307,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       <div className="flex flex-col gap-4 p-5">
         {/* Mounted throughout, so a save is announced. */}
         <div role="status">{notice && !said.bySave ? <Alert intent={noticeIntent} live={false} title={notice}>{null}</Alert> : null}</div>
+        {keeps ? <StandInNote queue="checks" /> : null}
         {body}
       </div>
     </Card>
@@ -1331,7 +1336,7 @@ export function PendingHealthChecksPage({ facilityId, accountId, registration, k
   readonly onBack: () => void
 }) {
   return (
-    <DeptPage title={registration.name} description="Health checks. Their registration is saved on this device, waiting to be sent."
+    <DeptPage title={registration.name} description={`Health checks. Their registration is saved ${useWhereKept('registrations')}, waiting to be sent.`}
       onBack={() => { if (leaveHealthChecks()) onBack() }}>
       <HealthChecks facilityId={facilityId} accountId={accountId} canWrite keepOffline personName={registration.name} ageYears={registration.ageYears} sex={registration.sex}
         knownFields={knownFields} knownSensitiveTests={knownSensitiveTests} {...(keepSensitive === undefined ? {} : { keepSensitive })}
@@ -1378,6 +1383,7 @@ export function KeptHealthChecksPage({ entry, registrationRefused = false, moveT
   const movable = 'localCommandId' in entry.target
   const why = registrationRefused ? CHECKS_REGISTRATION_REFUSED : entry.state === 'clash' ? checksClashText(entry.personName) : entry.refusal ?? ''
   const name = entry.personName || 'Someone registered'
+  const whereKept = useWhereKept('checks')
 
   async function move(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -1400,7 +1406,7 @@ export function KeptHealthChecksPage({ entry, registrationRefused = false, moveT
   }
 
   return (
-    <DeptPage title={`${name}: health checks`} description={`Saved on this device ${dateText(entry.savedAt)}. Not sent to Health ID.`} onBack={onBack}>
+    <DeptPage title={`${name}: health checks`} description={`Saved ${whereKept} ${dateText(entry.savedAt)}. Not sent to Health ID.`} onBack={onBack}>
       <div className="flex flex-col gap-4">
         {why ? <Alert intent="warning" title="These health checks can’t be sent as they are">{why}</Alert> : null}
         <Card aria-labelledby="outreach-kept-checks-heading">

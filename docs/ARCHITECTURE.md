@@ -955,6 +955,17 @@ owner on the Outreach page until they have read it (a count of registrations and
 people by account id in localStorage, `noteCleared` in `tabMemory.ts`). A paused
 outreach group, or Outreach switched off for a time (423), is never a refusal:
 everything waits and goes once it is back on.
+What a device can't read just now (it is almost full) is never taken as nothing
+kept: the page says so and what to do and shows no count, and signing out asks
+first and deletes nothing it couldn't read (`keptUnreadable`). Where the device's
+own database can't be opened as the page starts, the page's memory keeps what is
+recorded until the page is opened again. That is noted (`noteStandIn` in
+`offlineDb.ts`) only so that the page can say it (`phoneRoom.tsx`): that this work
+is on this page only until it is sent, whoever recorded it and at whichever place
+(said without names), and that what the device kept before can't be read now. To open
+Outreach again is said only while the page keeps nothing (`onThisPageOnly`), and
+to close it only while nothing is typed on it. What is kept, read and sent, and
+where, never depends on the note.
 Health readings are kept too, under the same rules (owner, 14 December 2026:
 "outreach. suppose to work 100% offline"): at an outreach group and at a
 hospital's outreach team, health
@@ -1356,7 +1367,10 @@ reach the network shows the browser's own offline page. On Outreach's site
 (outreach. in production and staging), the page registers `/sw.js` as it starts
 (`outreachShell.ts`, a chunk of its own), and the worker adds `/sw-outreach.js`,
 the offline app shell (a worker that can't load it is never put in place there:
-the one before stays, and the next opening tries again): a page opened is the network's own answer whenever it
+the one before stays, and the next opening tries again; and what is kept stays as
+it is until a new one is in place. `sw.js`
+names the content of `sw-outreach.js` by its hash, which a test and the launch build
+check hold right): a page opened is the network's own answer whenever it
 comes within 4 seconds (8 while a new release waits), else the app's page last
 kept; the build's
 content-hashed `/assets/` files are kept as they load and served from that copy.
@@ -1382,6 +1396,38 @@ EHR's site this holds only where Outreach was opened in the last 14 days;
 elsewhere the newest release is kept as soon as the files its page names are. A
 device too full for both keeps the old one alone, with the files it is known to
 use (listed on it once Outreach has opened with it), and all the rest is given back.
+While anything waits on the device to be sent, no other release is kept beside one
+that opens: the page says when nothing does (`useWhatWaitsTold` in `phoneRoom.tsx`),
+and the new release takes its place then. Until then its files come from the copies
+the browser itself has (`fileFromNetwork`), so that opening it again on weak signal
+isn't blank. Not every browser keeps those of a page opened before this worker took
+over: they are fetched once for it to have (`fillBrowser`), when the page asks for
+it, also where nothing waits and there is room for them but not for a release. It
+asks only while it is sending nothing, and anything sent stops it. An older release may so open with no signal while newer ones have saved
+something here: a change to what is saved must stay readable by any release still
+kept (up to 14 days). One real write says first whether there is
+room for a whole release, as no browser says how full the device itself is; each
+opening with signal asks again, once, and where it is refused nothing more is kept. Where the release kept no longer opens, the new one
+is kept while something waits too, once in an opening and only if there is room.
+The build's files are named `Name.hash`, and its page's root div isn't empty
+(`vite.config.ts`, `index.html`), so an offline worker from before 29 December 2026
+keeps nothing of a newer release and leaves the one it has as it is until the new
+release's own worker is in place; the launch build check refuses a build named the
+earlier way. For the same reason such a release is only ever put right by a newer
+one: a phone given back the one before it opens blank with no signal until it has
+opened Outreach with signal (docs/LOG.md, 29 December 2026).
+A write that fails, for whatever reason, leaves nothing behind and the page kept
+before as it was. A file kept with fewer bytes than were written, or none, counts
+as missing and is fetched again; one that can't be read just now does not. A release
+takes the place of the one kept only with every file it is known to use, its "No
+signal" page (`OfflineOutreach`, by that name) among them. While the device is too
+full, Outreach says so and what to do (`phoneFull`): the worker tells the pages open,
+and writes nothing for it. The
+page says it itself once a write to one of its databases is refused
+(`writeRefusedNow`). Writing and deleting take room themselves, so a worker
+that is not in place yet writes nothing, and what is given back is only what makes
+room, the largest first. Nothing of this touches the queues: they are databases of
+their own.
 The launch build check (`inspectOutreachShell`) refuses a shell that does more. Each app also serves
 `/service-worker.js`, which no
 Health ID page registers: when the browser checks a worker that hid-system's

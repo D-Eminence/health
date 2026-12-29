@@ -1,9 +1,10 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
+import { fakeIndexedDb } from '../../../fakeIndexedDb'
 import { renderDept } from '../harness'
-import { forgetLastReadChecks, HealthChecks, leaveHealthChecks } from '../../../../ehr-blue/departments/outreach/HealthChecks'
-import { memoryChecksStore, purgeExpiredOutreachQueue, QUEUE_MAX_AGE_MS, sendSensitiveNow, sendWaitingOutreachEntriesFor, setOutreachChecksStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
+import { forgetLastReadChecks, HealthChecks, leaveHealthChecks, PendingHealthChecksPage } from '../../../../ehr-blue/departments/outreach/HealthChecks'
+import { memoryChecksStore, purgeExpiredOutreachQueue, QUEUE_MAX_AGE_MS, sendSensitiveNow, sendWaitingOutreachEntriesFor, setOutreachChecksStore, setOutreachQueueStore, useOutreachQueue } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
 import {
   alsoNotSavedText, alreadySentText, keptOffText, keptRemovedText, maybeSentText, notSavedText, overKeptText, SENSITIVE_CLASH, SENSITIVE_KEPT, SENSITIVE_KEPT_CLASH, SENSITIVE_KEPT_CLASH_UNREAD, SENSITIVE_KEPT_CLASH_OWN, SENSITIVE_NEEDS_SIGNAL,
@@ -11,8 +12,9 @@ import {
   notSavedYetText, SENSITIVE_COUNSELLOR_LABEL, SENSITIVE_NAMES_NOT_USED, SENSITIVE_NOT_SHOWN, SENSITIVE_OFF_HERE, SENSITIVE_SENT,
   SENSITIVE_SAVED, SENSITIVE_THEIRS_NEEDS_SIGNAL, SENSITIVE_THEIRS_NOT_SHOWN, SENSITIVE_WAITING, sensitiveSavedOverText, shownNowText, testOffText, theirsStaysText,
 } from '../../../../ehr-blue/departments/outreach/SensitiveTests'
+import { KEPT_HERE_ON_PAGE } from '../../../../ehr-blue/departments/outreach/phoneRoom'
 import {
-  memorySensitiveStore, sensitiveChanged, setOutreachSensitiveStore, type PendingSensitiveTests, type SensitiveStore,
+  memorySensitiveStore, outreachSensitiveStore, sensitiveChanged, setOutreachSensitiveStore, type PendingSensitiveTests, type SensitiveStore,
 } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { SENSITIVE_TEST_OFF } from '../../../../ehr-blue/departments/outreach/screening'
 import { forgetOutreachTab, unsavedTestResults } from '../../../../ehr-blue/departments/outreach/tabMemory'
@@ -31,7 +33,7 @@ vi.mock('../../../../staff/App', async () => {
   }
 })
 const api = vi.hoisted(() => ({
-  outreachScreening: vi.fn(), saveOutreachScreening: vi.fn(), outreachSensitiveTests: vi.fn(), saveOutreachSensitiveTests: vi.fn(),
+  createOutreachCase: vi.fn(), outreachScreening: vi.fn(), saveOutreachScreening: vi.fn(), outreachSensitiveTests: vi.fn(), saveOutreachSensitiveTests: vi.fn(),
 }))
 vi.mock('../../../../staff/api', () => ({ staffApi: api }))
 
@@ -2647,5 +2649,70 @@ describe('when this phone’s storage fails just as a result that was sent is ta
     expect(health.row('hiv')).toMatchObject({ result: 'reactive', version: 1 })
     expect(box(HIV).value).toBe('reactive')
     expect(says('Someone else')).toBe(false)
+  })
+})
+
+describe('results typed while this page sends the registration they belong to, on a phone with room', () => {
+  afterEach(() => { vi.unstubAllGlobals(); setOutreachQueueStore(null) })
+  /** As Outreach.tsx has it: the page that sends, above the page of a registration still waiting. */
+  function Page() {
+    useOutreachQueue(ACCOUNT, GROUP_ID, () => undefined)
+    return <PendingHealthChecksPage facilityId={GROUP_ID} accountId={ACCOUNT} keepSensitive knownSensitiveTests={['hiv', 'hbsag', 'syphilis']} onBack={() => undefined}
+      registration={{ localCommandId: 'cmd-1', temporaryPatientId: 'tmp-1', name: 'Person 1', ageYears: 30, sex: 'female' }} />
+  }
+
+  it.each([['no signal', NO_SIGNAL], ['Health ID busy', new HidApiError(503, 'x', { code: 'SERVICE_UNAVAILABLE' })]] as const)('all of them are saved on the phone, and none is said not to be readable (%s after the registration)', async (_, busy) => {
+    const databases = { 'hid-outreach-offline': fakeIndexedDb('localCommandId'), 'hid-outreach-offline-checks': fakeIndexedDb('entryId'), 'hid-outreach-offline-sensitive': fakeIndexedDb('entryId') }
+    vi.stubGlobal('indexedDB', { open: (name: keyof typeof databases) => (databases[name].factory as unknown as { open: () => unknown }).open() })
+    setOutreachQueueStore(null)
+    setOutreachSensitiveStore(null)
+    const registrations = databases['hid-outreach-offline'].rows
+    registrations.set('cmd-1', { localCommandId: 'cmd-1', temporaryPatientId: 'tmp-1', accountId: ACCOUNT, facilityId: GROUP_ID, savedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(), state: 'waiting',
+      input: { fullName: 'Person 1', sex: 'female', ageYears: 30 } })
+    const onPhone = () => [...databases['hid-outreach-offline-sensitive'].rows.values()].flatMap(entry => (entry as PendingSensitiveTests).tests.map(({ test, result }) => `${test} ${result}`)).sort()
+    health.signal = false
+    api.createOutreachCase.mockRejectedValue(NO_SIGNAL)
+    renderDept(<Page />)
+    await waitFor(() => expect(box(HIV).value).toBe(''))
+    choose(HIV, 'reactive')
+    await save()
+    expect(onPhone()).toEqual(['hiv reactive'])
+    choose(HBSAG, 'reactive')
+    // The registration goes, and its results don't yet.
+    api.createOutreachCase.mockResolvedValue({ id: CASE_ID, status: 'identity_resolution_pending', rowVersion: 1 })
+    if (busy !== NO_SIGNAL) { health.signal = true; health.saves = [busy, busy, busy, busy] }
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    await waitFor(() => expect(registrations.size).toBe(0))
+    await waitFor(() => expect([...databases['hid-outreach-offline-sensitive'].rows.values()].map(entry => (entry as PendingSensitiveTests).target)).toEqual([{ caseId: CASE_ID }]))
+    choose(SYPHILIS, 'non_reactive')
+    await save()
+    await waitFor(() => expect(onPhone()).toEqual(['hbsag reactive', 'hiv reactive', 'syphilis non_reactive']))
+    expect(region().textContent).not.toMatch(/can’t be read just now|on this page only/)
+  })
+})
+
+describe('results recorded while this phone’s storage can’t be opened', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('are said to be on this page only, what the phone keeps to be still there, and that is left as it is', async () => {
+    const database = fakeIndexedDb('entryId')
+    const at = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+    database.rows.set('entry-1', { entryId: 'entry-1', accountId: ACCOUNT, facilityId: GROUP_ID, target: { caseId: CASE_ID }, tests: [input('hiv', 'reactive')], idempotencyKey: 'key-1', baseVersion: null, base: { hiv: null }, attempted: false,
+      savedAt: at, keptAt: at, state: 'waiting' })
+    const before = JSON.stringify([...database.rows])
+    database.refuses.open = () => true
+    vi.stubGlobal('indexedDB', database.factory)
+    setOutreachSensitiveStore(null)
+    health.signal = false
+    await open()
+    expect(says(KEPT_HERE_ON_PAGE)).toBe(true)
+    choose(HBSAG, 'non_reactive')
+    await save()
+    expect(says(SENSITIVE_KEPT_PAGE)).toBe(true)
+    expect(region().textContent).not.toMatch(/saved on this phone and will be sent|They are saved on this phone|kept on this phone/)
+    health.signal = true
+    for (const entry of await (await outreachSensitiveStore()).list()) await act(async () => { await sendSensitiveNow(entry.entryId) })
+    expect(health.sent).toEqual([['hbsag non_reactive']])
+    expect(JSON.stringify([...database.rows])).toBe(before)
   })
 })

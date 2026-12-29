@@ -181,29 +181,33 @@ export function OutreachTeam({ facilityId }: { readonly facilityId: string }) {
 
 /**
  * What the page says as a registration is kept on this device: no connection, Health ID unavailable just now, or the
- * session ended before it could be sent.
+ * session ended before it could be sent. `durable`: whether it outlives this page; else only this page has it, and says so.
  */
-export function queuedText(fullName: string, reason: WaitReason | 'session'): string {
-  return `${queuedWhy(fullName, reason)} ${CHECKS_AFTER_SENT}`
+export function queuedText(fullName: string, reason: WaitReason | 'session', durable = true): string {
+  return `${queuedWhy(fullName, reason, durable)} ${CHECKS_AFTER_SENT}`
 }
 
 /** A registration kept on this device: its health checks can be recorded now, and go straight after it. */
 export const CHECKS_AFTER_SENT = 'You can add their health checks now. They are sent after the registration.'
 
-function queuedWhy(fullName: string, reason: WaitReason | 'session'): string {
-  if (reason === 'session') return `${fullName}’s registration is saved on this device. It is sent once you are signed in again.`
-  return reason === 'unavailable'
-    ? `Health ID isn’t available right now. ${fullName}’s registration is saved on this device and will be sent automatically.`
-    : `No connection: ${fullName}’s registration is saved on this device. It is sent when you are back online.`
+function queuedWhy(fullName: string, reason: WaitReason | 'session', durable: boolean): string {
+  const saved = `${fullName}’s registration is saved on this ${durable ? 'device' : 'page only'}`
+  const said = reason === 'session' ? `${saved}. It is sent once you are signed in again.`
+    : reason === 'unavailable' ? `Health ID isn’t available right now. ${saved} and will be sent automatically.`
+      : `No connection: ${saved}. It is sent when you are back online.`
+  return durable ? said : `${said} Keep this page open until then.`
 }
 
 const registrations = (count: number) => `${count} registration${count === 1 ? '' : 's'}`
 const people = (count: number) => `${count} ${count === 1 ? 'person' : 'people'}`
 
-/** What "Send now" did, in plain words: how many were sent, how many still wait and why, and how many Health ID refused. */
+/**
+ * What "Send now" did, in plain words: how many were sent, how many still wait and why, and how many Health ID refused.
+ * `durable`: whether what waits outlives this page.
+ */
 export function queueSyncText({ sent, waiting, refused, reason, checksSent = 0, checksWaiting = 0, checksNotSent = 0, sensitiveSent = 0, sensitiveWaiting = 0, sensitiveNotSent = 0, sensitivePassed = 0 }:
 Pick<QueueSyncResult, 'sent' | 'waiting' | 'refused' | 'reason'>
-  & Partial<Pick<QueueSyncResult, 'checksSent' | 'checksWaiting' | 'checksNotSent' | 'sensitiveSent' | 'sensitiveWaiting' | 'sensitiveNotSent' | 'sensitivePassed'>>): string {
+  & Partial<Pick<QueueSyncResult, 'checksSent' | 'checksWaiting' | 'checksNotSent' | 'sensitiveSent' | 'sensitiveWaiting' | 'sensitiveNotSent' | 'sensitivePassed'>>, durable = true): string {
   const said: string[] = []
   const why = reason === 'unavailable' ? ' because Health ID isn’t available right now'
     : reason === 'connection' ? ' because there is no connection' : reason === 'paused' ? ' because Outreach is paused right now' : ''
@@ -228,8 +232,11 @@ Pick<QueueSyncResult, 'sent' | 'waiting' | 'refused' | 'reason'>
   }
   if (sensitiveNotSent > 0) said.push(`Sensitive results for ${people(sensitiveNotSent)} couldn’t be sent: see below.`)
   if (sensitivePassed > 0) said.push(`What you added to ${people(sensitivePassed)}’s sensitive results wasn’t saved: someone else has recorded another result since.`)
-  return said.length > 0 ? said.join(' ') : 'Nothing was waiting to be sent.'
+  const text = said.length > 0 ? said.join(' ') : NOTHING_WAITING
+  return durable ? text : text.replaceAll('on this device', 'on this page')
 }
+/** Said only where all that is kept here could be read. */
+export const NOTHING_WAITING = 'Nothing was waiting to be sent.'
 
 /** What was cleared from this device past its 14 days: counts only, never whose. */
 export function clearedText({ registrations: many, checks, sensitive }: ClearedCounts): string {
@@ -293,9 +300,11 @@ export function openFromListText(name: string): string {
  * first) can be shown, read only, to write down or move to the person's new registration (`onShowChecks`).
  */
 export function OutreachQueuePanel({ entries, durable, syncing, offline = false, hospital = false, opensOffline = false, onSync, onDiscard, checks = [], onAddChecks, onOpenChecks,
-  canOpenChecks, onShowChecks, onDiscardChecks, sensitive = [], showResults }: {
+  canOpenChecks, onShowChecks, onDiscardChecks, sensitive = [], showResults, onPage = false }: {
   readonly entries: readonly PendingRegistration[]
   readonly durable: boolean
+  /** Some of these are held by this page alone: never said to be saved on this device. */
+  readonly onPage?: boolean
   readonly syncing: boolean
   /** "No signal" mode (OfflineOutreach.tsx): nothing can be sent until the session is read again, so no "Send now". */
   readonly offline?: boolean
@@ -345,17 +354,18 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
   const waiting = entries.filter(entry => entry.state === 'waiting').length + checks.filter(item => checksSendable(item, entries)).length
     + sensitive.filter(item => sensitiveSendable(item, entries)).length
   const kinds = [entries.length > 0 ? 'registrations' : '', checks.length > 0 ? 'health checks' : '', sensitive.length > 0 ? 'results' : ''].filter(Boolean)
+  const where = onPage ? 'not sent yet' : 'saved on this device'
   const what = `These ${kinds.length > 1 ? `${kinds.slice(0, -1).join(', ')} and ${kinds.at(-1)}` : kinds[0]} haven’t`
   return (
     <section aria-labelledby="outreach-queue-heading">
       <Card>
-        <CardHeader as="h2" icon={CloudOff} iconTone="warn" title="Saved on this device" titleId="outreach-queue-heading"
+        <CardHeader as="h2" icon={CloudOff} iconTone="warn" title={onPage ? 'Not sent yet' : 'Saved on this device'} titleId="outreach-queue-heading"
           description={durable
             ? `${what} reached Health ID yet. ${hospital ? (opensOffline ? HOSPITAL_OPENS_OFFLINE : HOSPITAL_KEEP_OPEN) : 'They are sent when you are back online, even after a reload.'} Send them within 14 days: after that they are deleted from this device. Signing out deletes them too, so send them before you sign out.`
             : `${what} reached Health ID yet. This browser can’t keep them after a reload: stay on this page until they are sent.`} />
         <div className="flex flex-col gap-3 p-5">
           {entries.length > 0 ? (
-            <ul aria-label="Registrations saved on this device" className="m-0 list-none divide-y divide-line p-0">
+            <ul aria-label={`Registrations ${where}`} className="m-0 list-none divide-y divide-line p-0">
               {entries.map(entry => {
                 const itsChecks = under(entry)
                 const itsResults = sensitiveUnder(entry)
@@ -397,7 +407,7 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
             </ul>
           ) : null}
           {own.length > 0 ? (
-            <ul aria-label="Health checks saved on this device" className="m-0 list-none divide-y divide-line p-0">
+            <ul aria-label={`Health checks ${where}`} className="m-0 list-none divide-y divide-line p-0">
               {own.map(item => (
                 <li key={item.entryId} className="flex flex-col gap-1 py-2.5">
                   <span className="flex flex-wrap items-center justify-between gap-2">
@@ -425,7 +435,7 @@ export function OutreachQueuePanel({ entries, durable, syncing, offline = false,
             </ul>
           ) : null}
           {sensitiveOwn.length > 0 ? (
-            <ul aria-label="Sensitive results saved on this device" className="m-0 list-none divide-y divide-line p-0">
+            <ul aria-label={`Sensitive results ${where}`} className="m-0 list-none divide-y divide-line p-0">
               {sensitiveOwn.map(item => (
                 <li key={item.entryId} className="flex flex-col gap-1 py-2.5">
                   <span className="font-semibold break-words">{sensitiveWaitingText(item)}</span>
