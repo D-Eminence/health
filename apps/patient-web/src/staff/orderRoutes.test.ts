@@ -12,7 +12,7 @@ import {
   acceptedCheckText, acceptRefusal, correctableFindRefusal, correctableRoutes, fillAttestation, forgetReceiving, handOverCheckText,
   holdsReceivePermission, lagosDay, lateCorrectionLines, lateEndedText, lateReportNotice, lateWrongPatientRefusal, RECEIVING_MEMORY_MS,
   receivingAnswer, receivingHere, rememberedReceiving, rememberReceiving, returnedDays, routeClosedForWork, routedChangeWarning,
-  routedElsewhere, routedWorkEndedText, routeGuidance, routeSentBackText, routeStatusText, sampleCheckText, sendRefusal, unavailableText,
+  routedElsewhere, routedWorkEndedText, routeGuidance, routeStatusText, sampleCheckText, sendRefusal, unavailableText,
   withdrawRefusal, WRONG_PATIENT_REASONS, wrongPatientEndedLines, wrongPatientNotice, wrongPatientOffered, wrongPatientRefusal,
 } from './orderRoutes'
 
@@ -30,7 +30,7 @@ describe('the line under an order sent to another facility', () => {
     [{}, /^Sent to Yaba Diagnostics: waiting for it to accept, until 27 Oct 2026, 10:00\.$/],
     [{ acceptLocked: true }, /^Yaba Diagnostics could not confirm the patient’s identity, so it can’t accept this\. Withdraw it and send it again or elsewhere\.$/],
     [{ effectiveState: 'accepted', acceptedAt: '2026-10-21T10:00:00.000Z' }, /^Accepted by Yaba Diagnostics on 21 Oct 2026\.$/],
-    [{ effectiveState: 'completed', completedAt: '2026-10-22T10:00:00.000Z' }, /^Results released by Yaba Diagnostics on 22 Oct 2026\.$/],
+    [{ effectiveState: 'completed', completedAt: '2026-10-22T10:00:00.000Z' }, /^Results came back from Yaba Diagnostics on 22 Oct 2026\.$/],
     [{ kind: 'prescription', effectiveState: 'completed', completedAt: '2026-10-22T10:00:00.000Z' }, /^Dispensed by Yaba Diagnostics on 22 Oct 2026\.$/],
     [{ effectiveState: 'declined', declineReason: 'cannot_meet_priority' }, /^Declined by Yaba Diagnostics: It can’t be done at this priority\. Send it elsewhere\.$/],
     [{ effectiveState: 'declined', declineReason: 'patient_not_seen' }, /The patient didn’t come/],
@@ -50,9 +50,10 @@ describe('the line under an order sent to another facility', () => {
     expect(routeStatusText(route(overrides), 'Ada Patient').text).toMatch(says)
   })
 
-  it('says of a lab request still open only that it was sent back, with its day where that is known', () => {
-    expect(routeSentBackText(route({ effectiveState: 'completed', completedAt: '2026-10-22T10:00:00.000Z' }))).toBe('Sent back by Yaba Diagnostics on 22 Oct 2026.')
-    expect(routeSentBackText(route({ effectiveState: 'completed', receivingFacility: { id: 'f1', name: ' ', available: true } }))).toBe('Sent back by the other facility.')
+  it('says of completed lab work only that results came back, in a neutral tone: they may all be marked as errors', () => {
+    expect(routeStatusText(route({ effectiveState: 'completed', receivingFacility: { id: 'f1', name: ' ', available: true } }), 'Ada Patient'))
+      .toEqual({ tone: 'neutral', text: 'Results came back from the other facility.' })
+    expect(routeStatusText(route({ kind: 'prescription', effectiveState: 'completed' }), 'Ada Patient').tone).toBe('success')
   })
 
   it('says when the receiving facility is not available now, only while the route is in force', () => {
@@ -164,7 +165,7 @@ describe('an order ended as accepted for the wrong person', () => {
 
   it('leaves the other ended kinds of a completed order as they were', () => {
     expect(routeStatusText(route({ effectiveState: 'completed', endedKind: 'support', completedAt: '2026-10-22T10:00:00.000Z' }), 'Ada Patient'))
-      .toEqual({ tone: 'success', text: 'Results released by Yaba Diagnostics on 22 Oct 2026.' })
+      .toEqual({ tone: 'neutral', text: 'Results came back from Yaba Diagnostics on 22 Oct 2026.' })
   })
 
   it('says in red that the order can’t be sent again, and, once something came back, what to do', () => {
@@ -526,7 +527,7 @@ describe('what the ordering clinician reads of a late report (D17)', () => {
     expect(routeStatusText({ ...closed, endedKind: 'wrong_patient' }, 'Ada Patient').text).toMatch(/and has ended it\. Do not use them\.$/)
     // A malformed report is no report.
     expect(routeStatusText({ ...closed, wrongPatient: { reportedAt: 'soon', late: true } } as never, 'Ada Patient').text)
-      .toBe('Results released by Yaba Diagnostics on 3 Jun 2026.')
+      .toBe('Results came back from Yaba Diagnostics on 3 Jun 2026.')
   })
 
   it('adds, for a late report on an order something came back on, when and what the clinician recorded from it (CL1)', () => {

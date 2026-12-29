@@ -395,7 +395,7 @@ describe('a late report, and the guidance with the order’s own date (D17)', ()
     serve(summary({ endedKind: 'support', endedAt: '2026-11-01T09:00:00.000Z' }), {})
     render(<MemoryRouter><Clinical /></MemoryRouter>)
     fireEvent.click(await screen.findByRole('tab', { name: 'Lab requests' }))
-    expect(await screen.findByText(/^Results released by Yaba Diagnostics on /)).toBeTruthy()
+    expect(await screen.findByText(/^Results came back from Yaba Diagnostics on /)).toBeTruthy()
     const panel = document.querySelector('.staff-order-route') as HTMLElement
     expect(panel.textContent).not.toMatch(/phone Yaba Diagnostics|record that in|reported .* after it came back|withdrawn them/)
     expect(panel.querySelector('.staff-danger')).toBeNull()

@@ -119,9 +119,9 @@ export function routeStatusText(route: OrderRouteSummary, patient: string): { te
       if (wrongPatientReportOf(route)) return { tone: 'warning', text: route.kind === 'lab_request'
         ? `${facility} reports that the results it released belong to someone else, and has withdrawn them. Do not use them.`
         : `${facility} reports that it dispensed this to someone who was not ${patient}, and has reversed it.` }
-      return { tone: 'success', text: route.kind === 'lab_request'
-        ? `Results released by ${facility}${route.completedAt ? ` on ${routeDay(route.completedAt)}` : ''}.`
-        : `Dispensed by ${facility}${route.completedAt ? ` on ${routeDay(route.completedAt)}` : ''}.` }
+      // Neutral, and not that results were released: that laboratory may have marked them all as errors since, which the route doesn't say.
+      if (route.kind === 'lab_request') return { tone: 'neutral', text: `Results came back from ${facility}${route.completedAt ? ` on ${routeDay(route.completedAt)}` : ''}.` }
+      return { tone: 'success', text: `Dispensed by ${facility}${route.completedAt ? ` on ${routeDay(route.completedAt)}` : ''}.` }
     case 'declined':
       return { tone: 'warning', text: `Declined by ${facility}: ${declineReasonLabel(route.declineReason)}. Send it elsewhere.` }
     case 'withdrawn':
@@ -137,11 +137,6 @@ export function routeStatusText(route: OrderRouteSummary, patient: string): { te
     default:
       return { tone: 'neutral', text: `Sent to ${facility}: ${route.effectiveState.replaceAll('_', ' ')}.` }
   }
-}
-
-/** A completed route of a lab request that is still open: that something came back, never that results are there to use. */
-export function routeSentBackText(route: OrderRouteSummary): string {
-  return `Sent back by ${named(route.receivingFacility.name)}${route.completedAt ? ` on ${routeDay(route.completedAt)}` : ''}.`
 }
 
 function withdrawnText(route: OrderRouteSummary, facility: string, patient: string): string {

@@ -326,7 +326,7 @@ describe('a lab request sent to another laboratory, on its row', () => {
         resultType: 'numeric', numericValue: '9.8', textValue: null, unit: 'g/dL', referenceRange: '12.0-15.5', abnormalFlag: 'low',
         revisionKind: 'original', correctionReason: null, occurredAt: '2026-10-22T10:00:00.000Z' }] }] })
     await openLabRequests()
-    expect(await screen.findByText(/^Results released by Yaba Diagnostics on /)).toBeTruthy()
+    expect(await screen.findByText(/^Results came back from Yaba Diagnostics on /)).toBeTruthy()
     expect(routes.routes).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Show details and results' }))
     expect(await screen.findByText(/^Dr Ade Okon confirmed on .* that Ada Patient agreed to send it to Yaba Diagnostics\.$/)).toBeTruthy()

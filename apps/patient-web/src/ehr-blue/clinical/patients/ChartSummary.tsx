@@ -9,7 +9,7 @@ import { foundTarget, useRetryOnce } from '../../../routes/actionFocus'
 import { staffApi, type LabAbnormalFlag } from '../../../staff/api'
 import { refusalText } from '../../../staff/fieldProblem'
 import { BEING_CORRECTED, LAB_CORRECTING, POSSIBLY_CRITICAL, criticalFirst } from '../../../staff/labRevisions'
-import { routeSentBackText, routeStatusText } from '../../../staff/orderRoutes'
+import { routeStatusText } from '../../../staff/orderRoutes'
 import { importedRecordsEnabled } from '../../../staff/stagingOnlyFeatures'
 import { FLAG_WORDS, flagLevel } from '../../departments/laboratory/labText'
 import { detailLines } from '../../prescriptionDetails'
@@ -197,7 +197,7 @@ function SummarySections({ summary, child, laboratory, patient, resultsForRole, 
   </li>
   const labRequest = (item: LabRequest, open: boolean) => <li key={item.id}>
     <ListRow {...consult(orderPath(item.encounterId, 'laboratory', item.id))} title={item.testDisplay}
-      subtitle={lines(item.priority && item.priority !== 'routine' ? priorityLabel(item.priority) : null, routeLine(item.orderRoute, patient, open),
+      subtitle={lines(item.priority && item.priority !== 'routine' ? priorityLabel(item.priority) : null, routeLine(item.orderRoute, patient, open && consultOpen),
         whereNotKnown(item) ? notLoaded('request', consultOpen) : null)}
       trailing={<Trailing status={item.status} label={orderStatusLabel('laboratory', item.status)}
         progress={ownProgressWords('laboratory', item, undefined, laboratory)} caution={labHasNoCopy(item) || labIsCorrecting(item)} />} />
@@ -323,13 +323,12 @@ const refillWords = (refills: number) => `${refills} ${refills === 1 ? 'refill' 
 const onHold = (item: Medication) => item.status === 'on_hold'
 
 /**
- * A medicine whose length may be over, but not its end date: both are said, as they disagree. With refills the length only
- * may be over: it is counted from the start, and a refill given late still runs.
+ * A medicine whose length may be over, but not its end date: both are said, as they disagree. It only may be over: it is
+ * counted from the day it was written or starts, and it may have been given, or refilled, later.
  */
 function mayHavePassedWords({ endsOn, length, refills }: Medication): string {
   if (length === null || endsOn === null || lagosDay(endsOn) < lagosDay()) return TIME_MAY_HAVE_PASSED
-  const over = refills ? `(${lengthWords(length)} and ${refillWords(refills)}) may be over, but its end date isn’t.` : `(${lengthWords(length)}) is over, but not its end date.`
-  return `Its length ${over} ${ASK_IF_TAKEN}`
+  return `Its length (${lengthWords(length)}${refills ? ` and ${refillWords(refills)}` : ''}) may be over, but its end date isn’t. ${ASK_IF_TAKEN}`
 }
 
 /**
@@ -364,17 +363,17 @@ function lines(...said: ReactNode[]): ReactNode {
 
 /**
  * An order sent to another facility: where it went and where it stands, as the Orders card says it; nothing without a route.
- * A lab request still `open` isn't said to have its results released: the other laboratory may have marked them all as errors.
+ * A lab request still open says what to do (`check`, where the role can open it): the other laboratory may have marked all its results as errors.
  */
-function routeState(value: unknown, patient: string, open = false) {
+function routeState(value: unknown, patient: string, check = false) {
   const route = readOrderRoute(value)
   if (!route) return null
   const state = routeStatusText(route, patient)
-  return open && route.effectiveState === 'completed' && state.tone === 'success' ? { ...state, text: routeSentBackText(route) } : state
+  return check && route.effectiveState === 'completed' && state.tone !== 'warning' ? { ...state, text: `${state.text} Open the request to check them.` } : state
 }
 
-function routeLine(value: unknown, patient: string, open = false): ReactNode {
-  const state = routeState(value, patient, open)
+function routeLine(value: unknown, patient: string, check = false): ReactNode {
+  const state = routeState(value, patient, check)
   return state ? <span className={state.tone === 'warning' ? 'font-medium text-warn-ink' : undefined}>{state.text}</span> : null
 }
 

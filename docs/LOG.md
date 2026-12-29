@@ -3741,14 +3741,13 @@ Branch `feature/chart-summary-card` (health#461). No backend change. The card st
 
 Branch `feature/chart-summary-card` (health#461). No backend change. The card stays off.
 
-- **A length that is over before the end date:** "Its length (7 days) is over, but not its end date. Ask if the patient still takes it." With refills:
-  "Its length (7 days and 2 refills) may be over, but its end date isn’t." It is counted from the start, and a refill given late still runs.
+- **A length that may be over before the end date:** "Its length (7 days) may be over, but its end date isn’t. Ask if the patient still takes it.", with
+  the refills in the brackets where there are any. It only may be: the page knows the day it was written, not the day it was given.
 - **"Current medicines" shows the first 20 rows.** The other lists stay at five.
 - **A medicine on hold** is never folded away, and nothing is guessed of its time. Where the EHR says that its prescribed time has passed, that still shows.
 - **New, optional `ownProgress.resultPending`:** a test that the laboratory has started has no released result yet. "Some results ready" is then said for
   "Results ready", on the card and in Orders, History and "Ordered by me", and for a cancelled request (`orders/progress.ts`). Missing: today's words.
-- **An open lab request that another laboratory answered** said "Results released by …" on the card, although that laboratory may have marked them all as
-  errors. It now says "Sent back by … on …". A finished request, and the Orders page, keep their words.
-- **Still open, for the clinical lead:** whether Orders, "Ordered by me" and the classic page should say "Sent back by …" too: the route they read
-  doesn't say that all its results were errors. And whether "is over" is right without refills where another pharmacy dispensed it later than it was written.
+- **Lab work another laboratory has completed** said "Results released by …" in green, although that laboratory may have marked them all as errors, which
+  the route doesn't say. Orders, "Ordered by me", the classic page and the card now say "Results came back from … on …", in a neutral tone. A request still
+  open on the card adds "Open the request to check them." The wrong-patient warnings and "Dispensed by" stay (`staff/orderRoutes.ts`).
 - **Tests:** `chart-summary.test.tsx`, `order-progress.test.ts`, `consult-orders.test.tsx`, `ordered-by-me.test.tsx` and `orderRoutes.test.ts`.

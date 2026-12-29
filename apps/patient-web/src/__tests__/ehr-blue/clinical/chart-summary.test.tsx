@@ -722,8 +722,8 @@ describe('The chart summary on the patient page', () => {
       ['sent', {}, 'Sent to Corner Laboratory: waiting for it to accept, until 25 Nov 2026, 09:00.', false],
       ['accepted', { ...accepted, effectiveState: 'accepted' }, 'Accepted by Corner Laboratory on 19 Nov 2026.', false],
       // Still open: the other laboratory may have marked all its results as errors.
-      ['sent back', ended, 'Sent back by Corner Laboratory on 20 Nov 2026.', false],
-      ['sent back on a day not known', { ...ended, completedAt: null }, 'Sent back by Corner Laboratory.', false],
+      ['back', ended, 'Results came back from Corner Laboratory on 20 Nov 2026. Open the request to check them.', false],
+      ['back on a day not known', { ...ended, completedAt: null }, 'Results came back from Corner Laboratory. Open the request to check them.', false],
       ['released for someone else', { ...ended, endedKind: 'wrong_patient' }, 'Corner Laboratory reports that the results it released belong to someone else, and has ended it. Do not use them.', true],
       ['declined', { effectiveState: 'declined', declineReason: 'test_not_offered' }, 'Declined by Corner Laboratory: This test isn’t offered. Send it elsewhere.', true],
     ])('says a lab request %s in the Orders card’s words', async (_state, change, words, caution) => {
@@ -737,7 +737,7 @@ describe('The chart summary on the patient page', () => {
       expect(row.textContent).not.toContain('AB12CD34')
     })
 
-    it('never says that results are back on an open request whose route is completed, and says so on a finished one', async () => {
+    it('never says that results are ready on an open request whose route is completed, but to check them; a finished one says only that they came back', async () => {
       const answer = fullAnswer()
       const [first] = answer.sections.openLabRequests.items
       const orderRoute = { ...ROUTE, ...ended }
@@ -747,9 +747,11 @@ describe('The chart summary on the patient page', () => {
       openPatient()
       await summaryShown()
       const open = within(section('Open lab requests')).getByRole('link', { name: /^Malaria parasite smear/ })
-      expect(open.textContent).toContain('Sent back by Corner Laboratory on 20 Nov 2026.')
+      expect(open.textContent).toContain('Results came back from Corner Laboratory on 20 Nov 2026. Open the request to check them.')
       expect(open.textContent).not.toMatch(/results? (released|ready|are back)/i)
-      expect(within(section('Open lab requests')).getByRole('link', { name: /^Finished 1/ }).textContent).toContain('Results released by Corner Laboratory on 20 Nov 2026.')
+      const finished = within(section('Open lab requests')).getByRole('link', { name: /^Finished 1/ })
+      expect(finished.textContent).toContain('Results came back from Corner Laboratory on 20 Nov 2026.')
+      expect(finished.textContent).not.toContain('Open the request')
     })
 
     it.each([['no route', null], ['a route left out', undefined], ['a route it can’t read', { effectiveState: 'sent' }]])('says nothing of another facility for %s', async (_case, orderRoute) => {
@@ -1107,12 +1109,12 @@ describe('The chart summary on the patient page', () => {
       expect(listed(section('Current medicines'))).toEqual([...FIRST_20, 22, 23])
       const rows = within(section('Current medicines')).getAllByRole('listitem')
       expect(rows[20]!.textContent).toContain('Its prescribed time may have passed. Ask if the patient still takes it.')
-      expect(rows[21]!.textContent).toContain('is over, but not its end date.')
+      expect(rows[21]!.textContent).toContain('may be over, but its end date isn’t.')
     })
 
     it.each([
-      ['its end date is still to come', { endsOn: '2027-01-05' }, 'Its length (7 days) is over, but not its end date. Ask if the patient still takes it.'],
-      ['its end date is today', { endsOn: '2026-12-28' }, 'Its length (7 days) is over, but not its end date. Ask if the patient still takes it.'],
+      ['its end date is still to come', { endsOn: '2027-01-05' }, 'Its length (7 days) may be over, but its end date isn’t. Ask if the patient still takes it.'],
+      ['its end date is today', { endsOn: '2026-12-28' }, 'Its length (7 days) may be over, but its end date isn’t. Ask if the patient still takes it.'],
       ['its one refill may be too', { endsOn: '2027-01-05', refillsAllowed: 1 }, 'Its length (7 days and 1 refill) may be over, but its end date isn’t. Ask if the patient still takes it.'],
       // Given two days ago for 7 days: the last fill still runs.
       ['its last refill was given late', { endsOn: '2027-01-05', refillsAllowed: 2, ownProgress: { status: 'dispensed', dispensedAt: '2026-12-26T12:30:00.000Z' } },
