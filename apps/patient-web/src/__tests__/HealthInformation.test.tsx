@@ -166,7 +166,14 @@ describe('Health information', () => {
   it('says it changed elsewhere on a stale version, and shows the latest with the patient\'s change kept', async () => {
     let saved: HealthProfile = { ...nothing, rowVersion: 4, updatedAt: '2026-10-27T10:00:00.000Z' }
     renderPortal(<ProfilePage />, (path, method, body) => {
-      if (path === HEALTH && method === 'PUT') { saved = { ...saved, genotype: 'AC', rowVersion: 5 }; return problem(409, 'VERSION_CONFLICT', 'Stale') }
+      if (path === HEALTH && method === 'PUT') {
+        // A browser takes focus off a button that is turned off while it saves; jsdom leaves it there.
+        const gone = document.body.appendChild(document.createElement('button'))
+        gone.focus()
+        gone.remove()
+        saved = { ...saved, genotype: 'AC', rowVersion: 5 }
+        return problem(409, 'VERSION_CONFLICT', 'Stale')
+      }
       if (path === HEALTH) return json(saved)
       return gateway(nothing)(path, method, body)
     }, {}, { parityB3: true })
@@ -175,6 +182,9 @@ describe('Health information', () => {
     await press(shown.getByRole('button', { name: 'Save health information' }))
     expect((await shown.findByRole('alert')).textContent).toMatch(/was changed somewhere else, so this wasn’t saved/)
     await waitFor(() => expect((shown.getByRole('combobox', { name: 'Genotype' }) as HTMLSelectElement).value).toBe('AC'))
+    // At Save, where that is said: at the heading stands the time of the other save, which reads as if this one was saved.
+    const save = shown.getByRole('button', { name: 'Save health information' })
+    await waitFor(() => expect(document.activeElement).toBe(save))
     // What the patient changed is kept (launch audit HE-07), so they need not enter it again.
     expect((shown.getByRole('combobox', { name: 'Blood group' }) as HTMLSelectElement).value).toBe('B+')
   })

@@ -184,6 +184,9 @@ and `ehr.myPatientEntryWithdraw` (status `proposed`) in `packages/contracts/src/
 
 ## 2. Sharing by card: the email and the link it carries
 
+**Until this is served, no page promises the card.** The email Health ID sends today names no patient and holds no card or
+health details, and the share page says so. When the card is sent, its words change with it (`routes/ShareRecords.tsx`).
+
 The product decision (30 Oct 2026): when a patient shares, the provider receives the patient's **Health ID card by email**,
 in full (photo, name, Health ID, blood group, genotype, allergies). The **Open records** link under it opens the records the
 share allows, **with no sign-in or code**. This works whether or not the provider is on Health ID.
