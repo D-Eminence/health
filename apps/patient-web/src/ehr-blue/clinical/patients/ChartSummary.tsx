@@ -61,6 +61,9 @@ const FINISHED_NOT_READ = 'Tests with results back could not be loaded just now.
 const OLDER_NOT_CHECKED = 'Older records were not checked.'
 const PAPER_NOTES_NOT_READ = 'Notes from paper records could not be loaded just now.'
 const PAPER_NOTES_NOT_FOR_ROLE = 'Notes from paper records aren’t shown for your role.'
+/** The clinical lead's words (hid-system#486, 8198936261) for a dispensing at another pharmacy that nobody could check. */
+const REVERSAL_NOT_CHECKED = 'We couldn’t check whether that was reversed since.'
+const ASK_IF_THEY_HAVE_IT = 'Ask the patient whether they have this medicine.'
 const NOT_ALL_RESULTS_READ = 'Not all lab results could be read, so newer ones may be missing here. Each lab request lists its own results.'
 
 /** "at 08:34" today in Lagos, else "on 28 Dec at 08:34", with the year where that is over too. */
@@ -391,17 +394,25 @@ function routeState(value: unknown, patient: string, check = false) {
 }
 
 /**
- * The same of a medicine. One that the other pharmacy took back is never said as dispensed, though its route still says so. A
- * warning of the route itself stays, as that it was given to someone else. The patient may be without it, unless this hospital's
- * own pharmacy dispensed it.
+ * The same of a medicine. One that the other pharmacy took back is never said as dispensed, though its route still says so, and
+ * one that nobody could check is never said as dispensed alone. A warning of the route itself stays, as that it was given to
+ * someone else. The patient may be without it, unless this hospital's own pharmacy dispensed it.
  */
 function medicineRoute(item: Medication, patient: string): ReturnType<typeof routeState> {
   const state = routeState(item.orderRoute, patient)
-  if (!item.routeDispensingReversed || state?.tone === 'warning') return state
-  const pharmacy = readOrderRoute(item.orderRoute)?.receivingFacility.name?.trim()
+  if (item.routeDispensingReversed === false || state?.tone === 'warning') return state
+  const route = readOrderRoute(item.orderRoute)
+  const pharmacy = route?.receivingFacility.name?.trim()
+  const dispensedHere = item.ownProgress?.status === 'dispensed'
   // Without its name, never "the pharmacy": that reads as this hospital's own.
+  if (item.routeDispensingReversed === null) {
+    // Only in place of "Dispensed by": a route that says something else claims no dispensing.
+    if (route !== undefined && route?.effectiveState !== 'completed') return state
+    const dispensed = `${pharmacy && state ? state.text : 'Dispensed at another pharmacy.'} ${REVERSAL_NOT_CHECKED}`
+    return { tone: 'warning', text: dispensedHere ? dispensed : `${dispensed} ${ASK_IF_THEY_HAVE_IT}` }
+  }
   const reversed = pharmacy ? `Dispensing reversed. Contact ${pharmacy}.` : 'Dispensing reversed at another pharmacy. Contact that pharmacy.'
-  return { tone: 'warning', text: item.ownProgress?.status === 'dispensed' ? reversed : `${reversed} The patient may not have this medicine.` }
+  return { tone: 'warning', text: dispensedHere ? reversed : `${reversed} The patient may not have this medicine.` }
 }
 
 function stateLine(state: ReturnType<typeof routeState>): ReactNode {

@@ -1276,10 +1276,79 @@ describe('The chart summary on the patient page', () => {
         expect(section('Current medicines').textContent).toContain('dispensed this to someone who was not')
       })
 
-      it.each([undefined, false, null, 'true', 1])('says who dispensed it for %s', async routeDispensingReversed => {
-        await shown([{ ...own, routeDispensingReversed }])
-        expect(section('Current medicines').textContent).toContain('Dispensed by Corner Pharmacy on 22 Dec 2026.')
-        expect(section('Current medicines').textContent).not.toContain('reversed')
+      it('says who dispensed it, and no more, where the answer has no such key', async () => {
+        await shown([own])
+        const [row] = within(section('Current medicines')).getAllByRole('listitem')
+        expect(within(row!).getByText('Dispensed by Corner Pharmacy on 22 Dec 2026.').className).not.toContain('text-warn-ink')
+        expect(row!.textContent).not.toMatch(/reversed|couldn’t check|Ask the patient/)
+      })
+
+      describe('that nobody could check', () => {
+        const NOT_CHECKED = 'We couldn’t check whether that was reversed since.'
+        const ASK = 'Ask the patient whether they have this medicine.'
+        const FROM_CORNER = `Dispensed by Corner Pharmacy on 22 Dec 2026. ${NOT_CHECKED}`
+        const unchecked = { ...own, routeDispensingReversed: null }
+        const { completedAt: _completedAt, ...undated } = orderRoute
+        const unnamed = { ...orderRoute, receivingFacility: { id: 'facility-2', name: null } }
+        const here = { status: 'dispensed', dispensedAt: null }
+
+        it.each([
+          ['with a name and a date', {}, `${FROM_CORNER} ${ASK}`],
+          ['with a name and a date that is null', { orderRoute: { ...orderRoute, completedAt: null } }, `Dispensed by Corner Pharmacy. ${NOT_CHECKED} ${ASK}`],
+          ['with a name and no date', { orderRoute: undated }, `Dispensed by Corner Pharmacy. ${NOT_CHECKED} ${ASK}`],
+          ['without a name', { orderRoute: unnamed }, `Dispensed at another pharmacy. ${NOT_CHECKED} ${ASK}`],
+          ['with an empty name', { orderRoute: { ...orderRoute, receivingFacility: { id: 'facility-2', name: ' ' } } }, `Dispensed at another pharmacy. ${NOT_CHECKED} ${ASK}`],
+          ['without its route', { orderRoute: undefined }, `Dispensed at another pharmacy. ${NOT_CHECKED} ${ASK}`],
+          ['where this hospital’s own pharmacy dispensed it too', { ownProgress: here }, FROM_CORNER],
+          ['where this hospital’s own did too, without a name', { ownProgress: here, orderRoute: unnamed }, `Dispensed at another pharmacy. ${NOT_CHECKED}`],
+          ['where this hospital’s own pharmacy took its own back', { ownProgress: { status: 'dispensing_reversed', reversedAt: null } }, `${FROM_CORNER} ${ASK}`],
+          ['where this hospital’s own progress isn’t known', { ownProgress: { status: 'unknown' } }, `${FROM_CORNER} ${ASK}`],
+        ])('says so as a warning %s', async (_case, change, words) => {
+          await shown([{ ...unchecked, ...change }])
+          const [row] = within(section('Current medicines')).getAllByRole('listitem')
+          expect(within(row!).getByText(words).className).toContain('text-warn-ink')
+          expect(row!.textContent!.match(/Dispensed (by|at)/g)).toHaveLength(1)
+        })
+
+        it('is never folded away, current or with its prescribed time passed', async () => {
+          await shown([...Array.from({ length: 21 }, () => own), unchecked])
+          expect(listed(section('Current medicines'))).toEqual([...FIRST_20, 22])
+          cleanup()
+          const passed = { prescribedTimePassed: true }
+          await shown([...Array.from({ length: 6 }, () => ({ ...own, ...passed })), { ...unchecked, ...passed }])
+          expect(listed(section('Prescribed time has passed'))).toEqual([1, 2, 3, 4, 5, 7])
+        })
+
+        it('stands beside what is said of its prescribed time, and of one on hold', async () => {
+          const week = { durationValue: 7, durationUnit: 'day', refillsAllowed: 0 }
+          await shown([{ ...unchecked, ...week, prescribedTimePassed: true }, { ...unchecked, ...week, prescribedTimePassed: null, createdAt: '2026-12-01T08:00:00.000Z' },
+            { ...unchecked, status: 'on_hold' }])
+          expect(section('Prescribed time has passed').textContent).toContain(`Prescribed for 7 days; that time has passed. Ask if the patient still takes it.${FROM_CORNER} ${ASK}`)
+          const [may, held] = within(section('Current medicines')).getAllByRole('listitem')
+          expect(may!.textContent).toContain(`Its prescribed time may have passed. Ask if the patient still takes it.${FROM_CORNER} ${ASK}`)
+          expect(held!.textContent).toMatch(/Ask the patient whether they have this medicine\.On hold$/)
+        })
+
+        it.each([
+          ['given to someone else', { endedKind: 'wrong_patient' }, 'dispensed this to someone who was not'],
+          ['cancelled there because the order was in error', { effectiveState: 'cancelled', endedKind: 'entered_in_error' }, 'Cancelled at Corner Pharmacy because the order was marked entered in error.'],
+          ['still waiting there', { effectiveState: 'sent', acceptedAt: null, completedAt: null, respondBy: '2026-12-29T08:00:00.000Z' }, 'Sent to Corner Pharmacy: waiting for it to accept, until 29 Dec 2026, 09:00.'],
+          ['accepted there', { effectiveState: 'accepted', completedAt: null }, 'Accepted by Corner Pharmacy on 21 Dec 2026.'],
+        ])('never says that one was dispensed whose route says that it was %s', async (_case, change, words) => {
+          await shown([{ ...unchecked, orderRoute: { ...orderRoute, ...change } }])
+          expect(section('Current medicines').textContent).toContain(words)
+          expect(section('Current medicines').textContent).not.toMatch(/Dispensed (by|at)|couldn’t check/)
+        })
+
+        it('says nothing of another pharmacy for one that was never sent', async () => {
+          await shown([{ ...unchecked, orderRoute: null }])
+          expect(section('Current medicines').textContent).not.toMatch(/Dispensed|couldn’t check/)
+        })
+
+        it.each([false, 'true', 'false', '', 0, 1, {}])('reads a value that the EHR never sends (%j) as not checked', async routeDispensingReversed => {
+          await shown([{ ...own, routeDispensingReversed }])
+          expect(within(section('Current medicines')).getByText(`${FROM_CORNER} ${ASK}`).className).toContain('text-warn-ink')
+        })
       })
     })
 

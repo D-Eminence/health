@@ -3814,3 +3814,15 @@ Branch `fix/held-page-number`. Release tools only: no page and no backend change
 ## 2026-12-29: the next website release takes `page_build` out again
 
 This release changes portal pages, so the line that held them at `decbc734` for health#465 is gone from `config/production.json`. All sites carry the release's own number again. The guard and the comparison stay for later use.
+
+## 2026-12-29: The chart summary says when a dispensing couldn't be checked
+
+Branch `feature/chart-summary-card` (health#461), beside hid-system#488. The card stays off; no page that is on today changes.
+
+- **`routeDispensingReversed: null` on a medicine:** another pharmacy completed the prescription, and nobody can tell whether its dispensing still stands.
+  "Dispensed by Yaba Pharmacy on 22 Oct 2026. We couldn’t check whether that was reversed since. Ask the patient whether they have this medicine." replaces
+  "Dispensed by …" alone, as a warning that is never folded away. Without a name: "Dispensed at another pharmacy.", and the same after it. The last sentence
+  is left out where this hospital's own pharmacy dispensed the medicine too. The words are the clinical lead's.
+- **`true` and no key** keep their words. Any other value is read as `null`, never as checked. A route that says something else than completed keeps its line.
+- **To turn it on,** hid-system#488, which sends this value, must be live too.
+- **Tests:** `chart-summary.test.tsx`. Made-up data only.

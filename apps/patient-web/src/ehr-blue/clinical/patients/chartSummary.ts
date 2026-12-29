@@ -18,7 +18,8 @@ import { lagosDay } from '@hid/ui/display'
  * each may be missing, which means "not known" and never "none": `recentResults.beingCorrected`, a result's `labRequestId`
  * with `encounterId`, a medicine's length, `prescribedTimePassed` and `orderRoute`, a request's `correctionPending`
  * and `resultPending`, `openLabRequests.finished`, `finishedKnown` and `allRead`, `importedRecords`, and its `paperVisits`.
- * So may the marks of a row: a result's `requestInError`, a medicine's `routeDispensingReversed`, and `fromMergedRecord`.
+ * So may the marks of a row: a result's `requestInError` and `fromMergedRecord`. Not a medicine's `routeDispensingReversed`
+ * (hid-system#488): there null means "not known", and a missing key that the dispensing stands.
  */
 
 /**
@@ -119,8 +120,11 @@ export interface Medication extends FromMergedRecord {
   readonly countedFrom: 'dispensed' | 'prescribed' | null
   /** Its latest route to another pharmacy: null for not sent, undefined where it could not be read. */
   readonly orderRoute?: unknown
-  /** That pharmacy dispensed it and took it back since, which the route itself doesn't say. False also where the answer doesn't say. */
-  readonly routeDispensingReversed: boolean
+  /**
+   * Whether that pharmacy took back what it dispensed, which the route itself doesn't say: true for all of it, null where nobody
+   * can tell, false where a dispensing stands or that pharmacy never completed it (the answer then has no such key).
+   */
+  readonly routeDispensingReversed: boolean | null
 }
 
 const DURATION_UNITS = ['day', 'week', 'month'] as const
@@ -319,7 +323,8 @@ function medication(row: unknown): Medication {
     refills: whole(row.refillsAllowed) ? row.refillsAllowed : null,
     prescribedTimePassed: row.prescribedTimePassed === null ? null : known(row.prescribedTimePassed) ?? undefined,
     countedFrom: row.countedFrom === 'dispensed' || row.countedFrom === 'prescribed' ? row.countedFrom : null, orderRoute: row.orderRoute,
-    routeDispensingReversed: row.routeDispensingReversed === true,
+    // Any other value isn't known here, and is never read as checked.
+    routeDispensingReversed: row.routeDispensingReversed === undefined ? false : row.routeDispensingReversed === true || null,
   }
 }
 
