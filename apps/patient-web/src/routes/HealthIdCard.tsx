@@ -21,7 +21,7 @@ import { QrCode } from '../mfa/OtpauthQr'
 /** As long as a blood group or genotype of the form's choices is ("AB+"): a longer one is an old answer in the patient's own words. */
 const SHORT = 3
 
-const OLD_ALLERGIES = 'From your old Health ID account. Check it and save it in your profile, so that clinicians you share your records with see it.'
+const OLD_ALLERGIES = 'From your old Health ID account. Check it and save it in your profile.'
 
 /**
  * The patient's Health ID as the card they would carry: a bank-card shape (ISO ID-1, 85.6 × 54 mm) in the brand blue, the

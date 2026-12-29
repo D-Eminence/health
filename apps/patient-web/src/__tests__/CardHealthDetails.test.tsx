@@ -202,7 +202,7 @@ describe('the list of allergies the card opens', () => {
     const { view } = await PAGES.Profile({ health: never, old: OLD })
     await waitFor(() => expect(facts()).toHaveLength(3))
     await press(within(card()).getByRole('button', { name: /all allergies: Penicillin/ }))
-    expect(screen.getByText('From your old Health ID account. Check it and save it in your profile, so that clinicians you share your records with see it.')).toBeTruthy()
+    expect(screen.getByText('From your old Health ID account. Check it and save it in your profile.')).toBeTruthy()
     expect(screen.queryByText('On your card, and shown to clinicians you share your records with.')).toBeNull()
     view.unmount()
     await PAGES.Profile({ health: own, old: OLD })
