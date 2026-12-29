@@ -955,6 +955,17 @@ owner on the Outreach page until they have read it (a count of registrations and
 people by account id in localStorage, `noteCleared` in `tabMemory.ts`). A paused
 outreach group, or Outreach switched off for a time (423), is never a refusal:
 everything waits and goes once it is back on.
+What a device can't read just now (it is almost full) is never taken as nothing
+kept (`keptUnreadable`): the page says what to do and shows no count, signing out
+asks first and deletes nothing it couldn't read, and it is read again every 30
+seconds. What is recorded meanwhile is held by the open page alone, which says so
+and to keep it open, and is sent from there first; the two are never joined.
+Once the page holds nothing, the device's own database is used again as it was
+left (`pageStore` in `offlineDb.ts`), and what it holds goes on top of the newer
+saves, or is shown to be checked where both have the same check or test. Nothing
+the device keeps for a person is replaced by what was typed while it couldn't be
+read (`keepHealthChecks`, `sensitiveStoreUnseen`): that goes to the page's own
+copy instead.
 Health readings are kept too, under the same rules (owner, 14 December 2026:
 "outreach. suppose to work 100% offline"): at an outreach group and at a
 hospital's outreach team, health
@@ -1356,7 +1367,10 @@ reach the network shows the browser's own offline page. On Outreach's site
 (outreach. in production and staging), the page registers `/sw.js` as it starts
 (`outreachShell.ts`, a chunk of its own), and the worker adds `/sw-outreach.js`,
 the offline app shell (a worker that can't load it is never put in place there:
-the one before stays, and the next opening tries again): a page opened is the network's own answer whenever it
+the one before stays, and the next opening tries again; nor is one the device has
+no room for. `sw.js` names the content of `sw-outreach.js` by its hash, which a test
+and the launch build check hold right, so a browser that has one of the two
+always fetches both of the same release): a page opened is the network's own answer whenever it
 comes within 4 seconds (8 while a new release waits), else the app's page last
 kept; the build's
 content-hashed `/assets/` files are kept as they load and served from that copy.
@@ -1382,6 +1396,22 @@ EHR's site this holds only where Outreach was opened in the last 14 days;
 elsewhere the newest release is kept as soon as the files its page names are. A
 device too full for both keeps the old one alone, with the files it is known to
 use (listed on it once Outreach has opened with it), and all the rest is given back.
+While anything waits on the device to be sent, no other release is kept beside one
+that opens: the page says when nothing does (`useWhatWaitsTold` in `phoneRoom.tsx`),
+and the new release takes its place then. A real write says first whether there is
+room for a whole release, as no browser says how full the device itself is; each
+opening with signal asks again. Where the release kept no longer opens, the new one
+is kept while something waits too, once in an opening and only if there is room.
+The build's files are named `Name.hash`, and its page's root div isn't empty
+(`vite.config.ts`, `index.html`), so an offline worker from before 28 December 2026
+keeps nothing of a newer release and leaves the one it has as it is until the new
+release's own worker is in place; the launch build check refuses a build named the
+earlier way.
+A write that fails, for whatever reason, leaves nothing behind and the page kept
+before as it was. A file kept with fewer bytes than were written, or none, counts
+as missing and is fetched again. While the device is too full, Outreach says so
+and what to do (`phoneFull`), until an opening finds room again, whatever waits.
+Nothing of this touches the queues: they are databases of their own.
 The launch build check (`inspectOutreachShell`) refuses a shell that does more. Each app also serves
 `/service-worker.js`, which no
 Health ID page registers: when the browser checks a worker that hid-system's

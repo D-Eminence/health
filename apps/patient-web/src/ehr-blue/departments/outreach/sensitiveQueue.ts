@@ -3,7 +3,7 @@ import { reportHandled } from '@hid/observability'
 import {
   staffApi, type OutreachSensitiveTest, type OutreachSensitiveTestCode, type OutreachSensitiveTestInput, type OutreachSensitiveTests,
 } from '../../../staff/api'
-import { holdDatabase, request, type WithinStore } from './offlineDb'
+import { holdDatabase, NeverKept, pageStore, request, type InMemory, type MayStandIn, type WithinStore } from './offlineDb'
 import { SENSITIVE_TEST_OFF } from './screening'
 import { caseMadeFor } from './sentRegistrations'
 import { dateKept } from './tabMemory'
@@ -178,7 +178,7 @@ const without = (stopped: Stopped, codes: Codes): Stopped => Object.fromEntries(
 /** What a change writes. `tidy`: it is made only to put right what storage refused before. */
 interface Written { readonly put?: readonly PendingSensitiveTests[]; readonly remove?: readonly string[]; readonly tidy?: true }
 /** Where they are kept. `change` reads every entry and writes what it answers, in one transaction. */
-export interface SensitiveStore {
+export interface SensitiveStore extends MayStandIn {
   readonly durable: boolean
   list(): Promise<PendingSensitiveTests[]>
   change<T>(update: (all: readonly PendingSensitiveTests[]) => Written & { readonly result: T }): Promise<T>
@@ -193,13 +193,15 @@ export function sensitiveFailed(code: 'OUTREACH_SENSITIVE_STORE_UNAVAILABLE' | '
   reportHandled(code, undefined, code === 'OUTREACH_SENSITIVE_STORE_UNAVAILABLE' ? { oncePerPageLoad: true } : undefined)
 }
 
-/** What is kept, or none (reported) when it can't be read. */
-export function listSensitiveOrNone(store: SensitiveStore): Promise<PendingSensitiveTests[]> {
+/** What is kept, or null (reported) when it can't be read. */
+export function listSensitive(store: SensitiveStore): Promise<PendingSensitiveTests[] | null> {
   return store.list().catch(() => {
     sensitiveFailed('OUTREACH_SENSITIVE_READ_FAILED')
-    return [] as PendingSensitiveTests[]
+    return null
   })
 }
+/** The same, or none. */
+export const listSensitiveOrNone = async (store: SensitiveStore) => (await listSensitive(store)) ?? []
 
 /**
  * What an earlier version of the site said of a whole entry though it was so of one test only, or though Health ID never
@@ -252,10 +254,11 @@ function land(key: string, left: PendingSensitiveTests | null): void {
 }
 
 /** Kept in memory: for a browser without IndexedDB, for a save on the hospital EHR's site while its page is open, and for tests. */
-export function memorySensitiveStore(): SensitiveStore {
+export function memorySensitiveStore(): SensitiveStore & InMemory {
   const entries = new Map<string, PendingSensitiveTests>()
   return {
     durable: false,
+    empty: () => entries.size === 0,
     list: async () => asLeft([...entries.values()]),
     change: async update => {
       const all = [...entries.values()]
@@ -273,15 +276,21 @@ export function memorySensitiveStore(): SensitiveStore {
   }
 }
 
+/** This browser's databases; undefined where it has none, or lets no page ask for them. */
+export function databases(): IDBFactory | undefined {
+  try { return globalThis.indexedDB } catch { return undefined }
+}
+
 /** Kept in IndexedDB, or null where the browser has none or refuses it (with `existingOnly`, where it was never kept). */
-export async function indexedDbSensitiveStore(factory: IDBFactory | undefined = globalThis.indexedDB,
+export async function indexedDbSensitiveStore(factory: IDBFactory | undefined = databases(),
   { existingOnly = false }: { existingOnly?: boolean } = {}): Promise<SensitiveStore | null> {
   if (!factory) return null
   let within: WithinStore
   try {
     within = await holdDatabase(factory, SENSITIVE_DATABASE, SENSITIVE_STORE, 'entryId', existingOnly)
-  } catch {
+  } catch (caught) {
     if (!existingOnly) sensitiveFailed('OUTREACH_SENSITIVE_STORE_UNAVAILABLE')
+    else if (!(caught instanceof NeverKept)) throw caught
     return null
   }
   return {
@@ -318,18 +327,21 @@ export async function indexedDbSensitiveStore(factory: IDBFactory | undefined = 
   }
 }
 
-let shared: Promise<SensitiveStore> | null = null
+const pageSensitive = pageStore<SensitiveStore>(() => indexedDbSensitiveStore(), memorySensitiveStore, databases)
 /** The page's: IndexedDB where the browser has it, else memory. Tests replace it with setOutreachSensitiveStore. */
 export function outreachSensitiveStore(): Promise<SensitiveStore> {
-  shared ??= indexedDbSensitiveStore().then(store => store ?? memorySensitiveStore(), () => memorySensitiveStore())
-  return shared
+  return pageSensitive.get()
 }
 export function setOutreachSensitiveStore(store: SensitiveStore | null) {
-  shared = store ? Promise.resolve(store) : null
+  pageSensitive.set(store)
 }
 /** The store to sweep: the page's when open, else IndexedDB only where they were ever kept on this browser. */
 export function sensitiveSweepStore(): Promise<SensitiveStore | null> {
-  return shared ?? indexedDbSensitiveStore(globalThis.indexedDB, { existingOnly: true }).catch(() => null)
+  return sensitiveStoreHere().catch(() => null)
+}
+/** The same, throwing where they were kept and can't be opened. */
+export function sensitiveStoreHere(): Promise<SensitiveStore | null> {
+  return pageSensitive.opened() ? outreachSensitiveStore() : indexedDbSensitiveStore(databases(), { existingOnly: true })
 }
 
 /** One key per registration: the case, or the registration still waiting here. */
@@ -351,6 +363,7 @@ function findFor(all: readonly PendingSensitiveTests[], accountId: string, facil
   const made = madeCase(target)
   return (made ? all.find(entry => sameTarget(entry, accountId, facilityId, { caseId: made })) : undefined)
     ?? all.find(entry => sameTarget(entry, accountId, facilityId, target))
+    ?? ('caseId' in target ? all.find(entry => madeCase(entry.target) === target.caseId && sameTarget(entry, accountId, facilityId, entry.target)) : undefined)
 }
 
 /** Results whose registration was on this device and is no longer (sent from another page, deleted): never sent by themselves. */
@@ -526,9 +539,18 @@ export async function sensitiveKeptIn(store: SensitiveStore, accountId: string, 
     return 'unreadable'
   }
 }
-/** The same, on this device. */
-export async function sensitiveKeptFor(accountId: string, facilityId: string, target: SensitiveTarget): Promise<PendingSensitiveTests | null | 'unreadable'> {
-  return sensitiveKeptIn(await outreachSensitiveStore(), accountId, facilityId, target)
+/** The same, on this device: 'unreadable' too where this page's own copy (`store`) is used in place of what it keeps, and holds none for them. */
+export async function sensitiveKeptFor(accountId: string, facilityId: string, target: SensitiveTarget, store?: SensitiveStore): Promise<PendingSensitiveTests | null | 'unreadable'> {
+  const from = store ?? await outreachSensitiveStore()
+  return await sensitiveKeptIn(from, accountId, facilityId, target) ?? (from.standsIn ? 'unreadable' : null)
+}
+/**
+ * Where results go that were typed while what this device keeps for this registration couldn't be read. Any it does keep is
+ * never changed by them: they go to this page's own copy, and are sent before it.
+ */
+export async function sensitiveStoreUnseen(accountId: string, facilityId: string, target: SensitiveTarget): Promise<SensitiveStore> {
+  const store = await outreachSensitiveStore()
+  return !store.standsIn && await sensitiveKeptIn(store, accountId, facilityId, target) ? pageSensitive.aside() : store
 }
 /** What was last seen kept (`before`), where it is this registration's. */
 export function stillKept(before: PendingSensitiveTests | null, accountId: string, facilityId: string, target: SensitiveTarget): PendingSensitiveTests | null {

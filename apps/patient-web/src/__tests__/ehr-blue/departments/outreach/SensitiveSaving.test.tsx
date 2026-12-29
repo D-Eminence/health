@@ -1,6 +1,7 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
+import { fakeIndexedDb } from '../../../fakeIndexedDb'
 import { renderDept } from '../harness'
 import { forgetLastReadChecks, HealthChecks, leaveHealthChecks } from '../../../../ehr-blue/departments/outreach/HealthChecks'
 import { memoryChecksStore, purgeExpiredOutreachQueue, QUEUE_MAX_AGE_MS, sendSensitiveNow, sendWaitingOutreachEntriesFor, setOutreachChecksStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
@@ -12,7 +13,7 @@ import {
   SENSITIVE_SAVED, SENSITIVE_THEIRS_NEEDS_SIGNAL, SENSITIVE_THEIRS_NOT_SHOWN, SENSITIVE_WAITING, sensitiveSavedOverText, shownNowText, testOffText, theirsStaysText,
 } from '../../../../ehr-blue/departments/outreach/SensitiveTests'
 import {
-  memorySensitiveStore, sensitiveChanged, setOutreachSensitiveStore, type PendingSensitiveTests, type SensitiveStore,
+  memorySensitiveStore, outreachSensitiveStore, sensitiveChanged, setOutreachSensitiveStore, type PendingSensitiveTests, type SensitiveStore,
 } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { SENSITIVE_TEST_OFF } from '../../../../ehr-blue/departments/outreach/screening'
 import { forgetOutreachTab, unsavedTestResults } from '../../../../ehr-blue/departments/outreach/tabMemory'
@@ -2647,5 +2648,92 @@ describe('when this phone’s storage fails just as a result that was sent is ta
     expect(health.row('hiv')).toMatchObject({ result: 'reactive', version: 1 })
     expect(box(HIV).value).toBe('reactive')
     expect(says('Someone else')).toBe(false)
+  })
+})
+
+describe('results on this phone that couldn’t be read as others were typed for the same person', () => {
+  /** A phone that keeps a reactive HIV and a reactive hepatitis B result for them, and can't be opened for now. */
+  function phone() {
+    const database = fakeIndexedDb('entryId')
+    const at = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+    database.rows.set('entry-1', { entryId: 'entry-1', accountId: ACCOUNT, facilityId: GROUP_ID, target: { caseId: CASE_ID }, tests: [input('hiv', 'reactive'), input('hbsag', 'reactive')], idempotencyKey: 'key-1',
+      baseVersion: null, base: { hiv: null, hbsag: null }, attempted: false, savedAt: at, keptAt: at, state: 'waiting' })
+    database.refuses.open = () => true
+    vi.stubGlobal('indexedDB', database.factory)
+    setOutreachSensitiveStore(null)
+    const before = JSON.stringify([...database.rows])
+    return { rows: database.rows, room: () => { database.refuses.open = () => false }, untouched: () => JSON.stringify([...database.rows]) === before }
+  }
+  /** What the page and then the phone keep, sent as each comes to be used. */
+  const allSent = () => act(async () => {
+    for (let round = 0; round < 3; round += 1) {
+      for (const entry of await (await outreachSensitiveStore()).list()) await sendSensitiveNow(entry.entryId)
+      sensitiveChanged()
+      await Promise.resolve()
+    }
+  })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it.each([['with no signal', false], ['with signal', true]] as const)('those on the phone stay as they are, the new one goes first, and the older one of the same test is shown to check, never put over it (%s)', async (_, signal) => {
+    const here = phone()
+    health.signal = signal
+    await open()
+    expect(says(SENSITIVE_UNREADABLE)).toBe(true)
+    here.room()
+    choose(HIV, 'non_reactive')
+    await save()
+    expect(here.untouched()).toBe(true)
+    if (!signal) {
+      expect(says(SENSITIVE_KEPT_PAGE)).toBe(true)
+      expect(region().textContent).not.toMatch(/saved on this phone and will be sent|They are saved on this phone/)
+    }
+    health.signal = true
+    await allSent()
+    expect(health.sent[0]).toEqual(['hiv non_reactive'])
+    expect([health.row('hiv')!.result, health.row('hbsag')!.result]).toEqual(['non_reactive', 'reactive'])
+    // The older HIV result is still on the phone, and on screen beside the one Health ID holds once they are opened again.
+    expect([...here.rows.values()].flatMap(entry => (entry as PendingSensitiveTests).tests.map(({ test, result }) => `${test} ${result}`))).toEqual(['hiv reactive'])
+    if (signal) { cleanup(); await open({}) }
+    await waitFor(() => expect(says(SENSITIVE_KEPT_CLASH) || says(SENSITIVE_KEPT_CLASH_OWN)).toBe(true))
+    expect(says(SENSITIVE_UNREADABLE)).toBe(false)
+    await press('Show their results')
+    expect([health.row('hiv')!.result, box(HIV).value]).toEqual(['non_reactive', 'non_reactive'])
+  })
+
+  it('typed before those on the phone were read and saved after: never put over them either', async () => {
+    const here = phone()
+    health.signal = false
+    await open()
+    choose(HIV, 'invalid')
+    await save()
+    expect(says(SENSITIVE_KEPT_PAGE)).toBe(true)
+    choose(HBSAG, 'non_reactive')
+    here.room()
+    health.signal = true
+    // The page's own goes, and the phone's are used again.
+    await act(async () => { await sendSensitiveNow((await (await outreachSensitiveStore()).list())[0]!.entryId); sensitiveChanged() })
+    await waitFor(() => expect(says(SENSITIVE_WAITING) || says(SENSITIVE_KEPT_PAGE)).toBe(false))
+    expect([box(HIV).value, box(HBSAG).value, here.untouched()]).toEqual(['invalid', 'non_reactive', true])
+    health.signal = false
+    await save()
+    expect(here.untouched()).toBe(true)
+    health.signal = true
+    await allSent()
+    expect(health.sent).toEqual([['hiv invalid'], ['hbsag non_reactive']])
+    expect([...here.rows.values()].flatMap(entry => (entry as PendingSensitiveTests).tests.map(({ test, result }) => `${test} ${result}`))).toEqual(['hiv reactive', 'hbsag reactive'])
+  })
+
+  it('where the phone turns out to keep none for them, the new one is saved on the phone', async () => {
+    const here = phone()
+    here.rows.set('entry-1', { ...here.rows.get('entry-1') as PendingSensitiveTests, target: { caseId: 'case-9' } })
+    health.signal = false
+    await open()
+    expect(says(SENSITIVE_UNREADABLE)).toBe(true)
+    here.room()
+    choose(HIV, 'non_reactive')
+    await save()
+    expect(says(SENSITIVE_KEPT)).toBe(true)
+    expect(says(SENSITIVE_UNREADABLE)).toBe(false)
+    expect([...here.rows.values()].map(entry => (entry as PendingSensitiveTests).tests.map(({ test, result }) => `${test} ${result}`))).toEqual([['hiv reactive', 'hbsag reactive'], ['hiv non_reactive']])
   })
 })

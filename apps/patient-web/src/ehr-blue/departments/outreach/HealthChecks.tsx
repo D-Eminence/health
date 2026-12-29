@@ -18,7 +18,7 @@ import {
 } from './screening'
 import {
   checksKeptDurably, claimChecks, healthChecksEntry, healthChecksKeptFor, healthIdUnavailable, keepHealthChecks, moveHealthChecks, onSendingChange,
-  removeHealthChecksFor, sendHealthChecksNow, sendingChecksHere, type HealthChecksTarget, type PendingHealthChecks, type PendingRegistration, type WaitReason,
+  removeHealthChecks, sendHealthChecksNow, sendingChecksHere, type HealthChecksTarget, type PendingHealthChecks, type PendingRegistration, type WaitReason,
 } from './offlineQueue'
 import { checksClashText } from './outreachGroup'
 import { FINDING_TEXT, type CheckFinding } from './clinicalLines'
@@ -122,8 +122,8 @@ export const SCREENING_QUEUED_UNAVAILABLE = 'Health ID isn’t available right n
 export const SCREENING_QUEUED_UNAVAILABLE_PAGE = 'Health ID isn’t available right now. These health checks are saved on this page only: this browser can’t keep them after a reload. Stay on this page until they are sent.'
 /** A save while a sender had what is kept here for longer than the page waits. */
 export const SCREENING_BUSY = 'These health checks are being sent just now. Your typing is still here. Wait a moment, then press Save health checks again.'
-/** What is kept on this device could not be read just now: nothing is said about it until it can be. */
-export const CHECKS_UNREADABLE = 'The health checks saved on this device can’t be read just now. They are still saved there. Open this page again in a moment.'
+/** What is kept on this device could not be read just now: nothing is said about it until it can be, and recording goes on. */
+export const CHECKS_UNREADABLE = 'Health checks saved on this device can’t be read just now. Any that are there are still saved. You can still record checks here.'
 /** What was kept on this device went, not by a send this page saw: sent from another tab, or removed. */
 export const CHECKS_GONE = 'These health checks are no longer saved on this device. They were sent from another tab, or removed from this device.'
 /** Health checks for a registration still waiting on this device. */
@@ -138,6 +138,8 @@ export function lastLoadedText(time: string, why: WaitReason = 'connection'): st
 }
 export const SCREENING_EARLIER_UNKNOWN = 'No signal, so earlier health checks for this person can’t be shown. Record today’s checks: they are kept on this device and sent when you have signal. Earlier checks show here once you have signal.'
 export const SCREENING_EARLIER_UNAVAILABLE = 'Health ID isn’t available right now, so earlier health checks for this person can’t be shown. Record today’s checks: they are kept on this device and sent automatically. Earlier checks show here once Health ID is back.'
+/** The same (or lastLoadedText), where only this page can keep what is saved now. */
+export const onThisPageText = (text: string) => text.replace('kept on this device', 'kept on this page only')
 export { checksClashText }
 /** The same, with no signal to read theirs. */
 export const CLASH_NEEDS_SIGNAL = 'Checking them needs signal. Your typing stays on this device.'
@@ -410,6 +412,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     alive.current = true
     return () => { alive.current = false }
   }, [])
+  // Whether those kept on this device for them could not be read as this was opened: said so, and never replaced by a save.
+  const [unread, setUnread] = useState(false)
   // Health checks kept on this device that someone else's beat, or Health ID refused, opened here: saving takes them off.
   const fromKept = useRef(false)
   // This section's own send of what is kept (a send by the page's queue is heard through onSendingChange).
@@ -535,8 +539,10 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       base.current = screeningForm(null)
       baseInput.current = null
       baseVersion.current = null
-      const [entry, durable] = keeps && account ? await Promise.all([healthChecksKeptFor(account, facilityId, target), checksKeptDurably()]) : [null, true]
+      const [found, durable] = keeps && account ? await Promise.all([healthChecksKeptFor(account, facilityId, target), checksKeptDurably()]) : [null, true]
       if (signal?.aborted) return undefined
+      setUnread(found === 'unreadable')
+      const entry = found === 'unreadable' ? null : found
       setOffered({ fields: knownOffers(knownFieldsRef.current ?? outreachServed().screeningFields ?? []), sensitiveTests: sensitiveKnown() })
       setRead({ kind: 'ready', screening: null, offline: true })
       if (entry) showKept(entry, durable)
@@ -556,8 +562,10 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       // The sensitive tests offered: codes only, in this page's memory (drawn with no signal on Health ID Outreach's site).
       if (answer?.offers && account) sensitiveOffered.set(offeredKey(account, facilityId), offers.sensitiveTests ?? [])
       if (account) lastRead.set(readKey(account, facilityId, subject), { screening, readAt: new Date().toISOString(), offers })
-      const [entry, durable] = keeps && account && !keepForm ? await Promise.all([healthChecksKeptFor(account, facilityId, target), checksKeptDurably()]) : [null, true]
+      const [found, durable] = keeps && account && !keepForm ? await Promise.all([healthChecksKeptFor(account, facilityId, target), checksKeptDurably()]) : [null, true]
       if (signal?.aborted) return undefined
+      if (!keepForm) setUnread(found === 'unreadable')
+      const entry = found === 'unreadable' ? null : found
       setOffered(offers)
       setRead({ kind: 'ready', screening })
       base.current = screeningForm(screening)
@@ -606,8 +614,10 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         const why: WaitReason = noSignal(caught) ? 'connection' : 'unavailable'
         offlineWhy.current = why
         const cached = lastRead.get(readKey(account, facilityId, subject))
-        const [entry, durable] = await Promise.all([healthChecksKeptFor(account, facilityId, target), checksKeptDurably()])
+        const [found, durable] = await Promise.all([healthChecksKeptFor(account, facilityId, target), checksKeptDurably()])
         if (signal?.aborted) return undefined
+        setUnread(found === 'unreadable')
+        const entry = found === 'unreadable' ? null : found
         setOffered(cached?.offers ?? { fields: knownOffers(knownFieldsRef.current ?? outreachServed().screeningFields ?? []), sensitiveTests: sensitiveKnown() })
         setRead({ kind: 'ready', screening: cached?.screening ?? null, offline: true })
         if (entry) {
@@ -620,7 +630,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
           baseInput.current = cached?.screening ? screeningInputOf(cached.screening) : null
           baseVersion.current = cached ? cached.screening?.version ?? null : 'unknown'
           setForm(restoreDraft() ?? base.current)
-          setSaid(top(cached ? lastLoadedText(dateText(cached.readAt), why) : why === 'unavailable' ? SCREENING_EARLIER_UNAVAILABLE : SCREENING_EARLIER_UNKNOWN))
+          const earlier = cached ? lastLoadedText(dateText(cached.readAt), why) : why === 'unavailable' ? SCREENING_EARLIER_UNAVAILABLE : SCREENING_EARLIER_UNKNOWN
+          setSaid(top(durable ? earlier : onThisPageText(earlier)))
         }
       } else if (noSignal(caught)) setRead({ kind: 'failed', text: SCREENING_NO_SIGNAL })
       else setRead({ kind: 'failed', text: errorText(caught, SCREENING_NOT_LOADED) })
@@ -860,11 +871,12 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       }
       if (gone()) return
       const { entry, durable } = await keepHealthChecks({ accountId: account, facilityId, target, personName, input, idempotencyKey: key,
-        baseVersion: how.version, base: baseInput.current, form: keptForm(typed), previous: how.previous, attempted: how.attempted })
+        baseVersion: how.version, base: baseInput.current, form: keptForm(typed), previous: how.previous, attempted: how.attempted, shown: kept?.entryId ?? null })
       unsure.current = null
       keptAs.current = typed
       keptInput.current = entry.input
       setKept({ entryId: entry.entryId, durable, state: entry.state, refusal: entry.refusal, afterRegistration: 'localCommandId' in entry.target })
+      if (durable) setUnread(false)
       if (draftKey) writeTab(draftKey, null)
       const unfinished = leftOut.current
       leftOut.current = null
@@ -940,7 +952,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         fromKept.current = false
         keptAs.current = null
         setKept(null)
-        void removeHealthChecksFor(account, facilityId, target)
+        if (kept) void removeHealthChecks(kept.entryId)
       }
       const unfinished = leftOut.current
       leftOut.current = null
@@ -1303,6 +1315,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       <div className="flex flex-col gap-4 p-5">
         {/* Mounted throughout, so a save is announced. */}
         <div role="status">{notice && !said.bySave ? <Alert intent={noticeIntent} live={false} title={notice}>{null}</Alert> : null}</div>
+        {unread ? <Alert intent="warning" live={false}>{CHECKS_UNREADABLE}</Alert> : null}
         {body}
       </div>
     </Card>

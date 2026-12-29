@@ -18,15 +18,19 @@ const pushScript = readFileSync(fileURLToPath(new URL('../../public/sw.js', impo
 const shellScript = readFileSync(fileURLToPath(new URL('../../public/sw-outreach.js', import.meta.url)), 'utf8')
 const ORIGIN = 'https://outreach.healthidentitydirectory.com'
 
-const ENTRY = '/assets/index-AbCdEf12.js'
-const STYLE = '/assets/index-GhIjKl34.css'
-const CHUNK = '/assets/Outreach-MnOpQr56.js'
+const ENTRY = '/assets/index.AbCdEf12.js'
+const STYLE = '/assets/index.GhIjKl34.css'
+const CHUNK = '/assets/Outreach.MnOpQr56.js'
+const ROOT = /<div id="root">[^]*?<\/div>/.exec(readFileSync(fileURLToPath(new URL('../../index.html', import.meta.url)), 'utf8'))![0]
+/** The app's page as it is built; one from before 28 December 2026, whose files are named Name-hash, as it was then. */
 const shellHtml = (entry = ENTRY, style = STYLE) => '<!doctype html><html lang="en"><head><meta charset="utf-8" />'
   + `<script type="module" crossorigin src="${entry}"></script><link rel="stylesheet" crossorigin href="${style}"></head>`
-  + '<body><div id="root"></div></body></html>'
+  + `<body>${/-\w{8}\.js$/.test(entry) ? '<div id="root"></div>' : ROOT}</body></html>`
 const NEXT = '/provider/outreach?next'
 const FULL = '/provider/outreach?full'
 const css = () => basic(new Response('body{}', { headers: { 'content-type': 'text/css' } }))
+const ROOM = '/provider/outreach?room=0'
+const [KB, MB] = [1024, 1024 * 1024]
 const LANDING = '<!doctype html><html><body><main><h1>Health ID Outreach</h1></main></body></html>'
 
 type Answer = Response | Promise<Response> | Error
@@ -43,8 +47,17 @@ const js = (body = 'export {}') => basic(new Response(body, { headers: { 'conten
 
 class FakeCache {
   readonly entries = new Map<string, Response>()
-  /** How many entries this phone's storage has room for. */
+  /** How many entries this phone's storage has room for (what is written only to ask for room is not one: see `bytes`). */
   room = Infinity
+  /** How many bytes it has room for in all, and what a browser does with a write that doesn't fit. */
+  bytes = Infinity
+  full: { readonly says?: Error; readonly leaves?: 'an empty copy' | 'half a copy' | 'its room taken, unlisted' } = { says: new DOMException('Quota exceeded.', 'QuotaExceededError') }
+  /** How many more writes under a path find the phone full. */
+  readonly refused = new Map<string, number>()
+  readonly sizes = new Map<string, number>()
+  /** Every write asked for, by path, and the most ever written at once under each. */
+  readonly asked: string[] = []
+  readonly written = new Map<string, number>()
   /** Each call takes a turn of the event loop, as a browser's does. */
   slow = false
   private step() { return this.slow ? new Promise<void>(resolve => { setImmediate(resolve) }) : undefined }
@@ -53,13 +66,47 @@ class FakeCache {
     const url = new URL(typeof request === 'string' ? request : request.url, ORIGIN)
     return `${ORIGIN}${url.pathname}${url.search}`
   }
-  async match(request: string | { url: string }) { await this.step(); return this.entries.get(this.key(request))?.clone() }
+  /** What was handed out: some browsers give a deleted file's room back only once nobody has its body open. */
+  private readonly handed: Array<{ readonly key: string; readonly copy: Response }> = []
+  open() { return [...new Set(this.handed.filter(({ copy }) => copy.body && !copy.bodyUsed).map(({ key }) => key.slice(ORIGIN.length)))].sort() }
+  async match(request: string | { url: string }) {
+    await this.step()
+    const key = this.key(request)
+    const copy = this.entries.get(key)?.clone()
+    if (copy) this.handed.push({ key, copy })
+    return copy
+  }
   async put(request: string | { url: string }, response: Response) {
     await this.step()
-    if (!this.entries.has(this.key(request)) && this.entries.size >= this.room) throw new DOMException('Quota exceeded.', 'QuotaExceededError')
-    this.entries.set(this.key(request), response)
+    const key = this.key(request)
+    this.asked.push(key.slice(ORIGIN.length))
+    if (!this.entries.has(key) && !key.includes('?room=') && this.entries.size >= this.room) throw new DOMException('Quota exceeded.', 'QuotaExceededError')
+    if (this.bytes !== Infinity) {
+      const body = await response.clone().arrayBuffer()
+      this.written.set(key.slice(ORIGIN.length), Math.max(this.written.get(key.slice(ORIGIN.length)) ?? 0, body.byteLength))
+      // The copy before it goes first, as browsers do.
+      await this.delete(key)
+      const refused = this.refused.get(key.slice(ORIGIN.length)) ?? 0
+      this.refused.set(key.slice(ORIGIN.length), refused - 1)
+      if (refused > 0 || body.byteLength > this.left()) {
+        const { says, leaves } = this.full
+        if (leaves === 'its room taken, unlisted') this.sizes.set(key, Math.min(body.byteLength, this.left()))
+        else if (leaves) this.entries.set(key, new Response(leaves === 'an empty copy' ? '' : body.slice(0, Math.floor(body.byteLength / 2)), { headers: response.headers }))
+        if (says) throw says
+        return
+      }
+      this.sizes.set(key, body.byteLength)
+    }
+    this.entries.set(key, response)
   }
-  async delete(request: string | { url: string }) { await this.step(); return this.entries.delete(this.key(request)) }
+  left() { return this.bytes - [...this.sizes.values()].reduce((sum, size) => sum + size, 0) }
+  async delete(request: string | { url: string }) {
+    await this.step()
+    const key = this.key(request)
+    if (this.entries.has(key) && this.open().includes(key.slice(ORIGIN.length))) this.sizes.set(`${key} deleted, still open`, this.sizes.get(key) ?? 0)
+    this.sizes.delete(key)
+    return this.entries.delete(key)
+  }
   async keys() { await this.step(); return [...this.entries.keys()].map(url => ({ url })) }
   paths() { return [...this.entries.keys()].map(url => url.slice(ORIGIN.length)).sort() }
 }
@@ -94,7 +141,7 @@ function worker(answers: Record<string, Answer[]> = {}, hostname = new URL(ORIGI
     clients: { claim: vi.fn(async () => undefined), matchAll: vi.fn(async () => []), openWindow: vi.fn() },
   }
   const sandbox: Record<string, unknown> = {
-    self, URL, Response, fetch: network,
+    self, URL, Response, TextEncoder, Uint8Array, crypto, fetch: network,
     setTimeout: (fire: () => void, ms: number) => { timers.push({ ms, fire }); return timers.length },
     clearTimeout: () => undefined,
     caches: {
@@ -109,6 +156,8 @@ function worker(answers: Record<string, Answer[]> = {}, hostname = new URL(ORIGI
     runInContext(shellScript, context)
   })
   runInContext(pushScript, context)
+  // A page has said that nothing waits on this phone to be sent, unless a test says otherwise.
+  if (offlineShellSite(hostname)) runInContext('nothingWaitsSince = Infinity', context)
   return { listeners, network, caches, self, timers, context, cache: () => { if (!caches.has('hid-outreach-shell-v1')) caches.set('hid-outreach-shell-v1', new FakeCache()); return caches.get('hid-outreach-shell-v1')! } }
 }
 
@@ -129,8 +178,15 @@ function request(run: Run, path: string, { mode = 'cors', method = 'GET', origin
 
 async function lifecycle(run: Run, type: 'install' | 'activate') {
   const waits: Promise<unknown>[] = []
+  let done = false
   run.listeners.get(type)?.({ waitUntil: (work: Promise<unknown>) => { waits.push(work) } })
-  await Promise.all(waits)
+  const all = Promise.all(waits).finally(() => { done = true })
+  // As it starts, the worker waits a little before it asks for room: over at once here.
+  while (!done) {
+    await Promise.race([all.catch(() => undefined), new Promise(resolve => { setImmediate(resolve) })])
+    if (type === 'install') for (const timer of run.timers.splice(0)) timer.fire()
+  }
+  await all
 }
 
 /** What the page sends the worker (src/outreachShell.ts). */
@@ -139,6 +195,14 @@ async function message(run: Run, data: unknown, from = `${ORIGIN}/provider/outre
   run.listeners.get('message')?.({ data, source: { url: from }, waitUntil: (work: Promise<unknown>) => { waits.push(work) } })
   await Promise.all(waits)
 }
+
+/** The files the old app page names, kept with it: a page kept without them can't open. */
+async function oldFiles(run: Run) {
+  for (const path of ['/assets/index-OldOld12.js', STYLE]) await run.cache().put(path, js('old'))
+}
+
+/** The worker's start on a phone short of room. What it failed with, if it did. */
+const installed = (run: Run): Promise<unknown> => lifecycle(run, 'install').then(() => null, caught => caught as unknown)
 
 const flush = async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve() }
 
@@ -225,6 +289,7 @@ describe('a page opened', () => {
   it('online but slow (over 4 seconds): the app page kept, and the network\'s answer waiting beside it with its files', async () => {
     const run = worker({ [ENTRY]: [js()], [STYLE]: [css()] })
     await run.cache().put('/provider/outreach', new Response(shellHtml('/assets/index-OldOld12.js'), { headers: { 'content-type': 'text/html' } }))
+    await oldFiles(run)
     let answerNetwork: (response: Response) => void = () => undefined
     run.network.mockImplementationOnce(() => new Promise<Response>(resolve => { answerNetwork = resolve }))
     const sent = request(run, '/provider/sign-in', { mode: 'navigate' })
@@ -366,6 +431,7 @@ describe('a new release', () => {
     // Room for the page that waits and two of its three files.
     run.cache().room = OLD_FILES.length + 4
     await message(run, opened([ENTRY, STYLE, CHUNK]))
+    run.cache().bytes = 5 * MB
     expect(run.cache().paths()).toEqual([...OLD_FILES, '/provider/outreach', FULL].sort())
     expect(await withNoSignal(run)).toEqual({ page: OLD, whole: true })
     // Files loaded meanwhile, and the page opened again, don't fill it again.
@@ -381,7 +447,7 @@ describe('a new release', () => {
     expect(run.cache().paths()).toEqual([...OLD_FILES, '/provider/outreach', FULL].sort())
     // Later, with room made on the phone: it takes the old one's place.
     run.cache().room = Infinity
-    await run.cache().put(FULL, new Response('', { headers: { 'x-hid-kept-at': String(Date.now() - 11 * 60 * 1000) } }))
+    run.cache().bytes = Infinity
     await again(run).settled()
     await message(run, opened([ENTRY, STYLE, CHUNK]))
     expect(run.cache().paths()).toEqual([ENTRY, CHUNK, STYLE, '/provider/outreach'].sort())
@@ -588,7 +654,7 @@ describe('a new release', () => {
 
   it('a first release that doesn\'t fit leaves nothing behind', async () => {
     const run = worker({ '/provider/outreach': [html(shellHtml())], [ENTRY]: [js()], [STYLE]: [css()] })
-    run.cache().room = 1
+    run.cache().room = 2
     await lifecycle(run, 'install')
     expect(run.cache().paths()).toEqual([FULL])
   })
@@ -608,6 +674,404 @@ describe('a new release', () => {
     await request(run, '/provider/outreach', { mode: 'navigate' }).settled()
     expect(await pageKept(run)).toBe(OLD)
     expect(await pageKept(run, NEXT)).toBeUndefined()
+  })
+})
+
+describe('on a full phone, whatever its browser calls that', () => {
+  const [OLD_ENTRY, OLD_STYLE] = ['/assets/index-OldOld12.js', '/assets/index-OldCss12.css']
+  const OLD = shellHtml(OLD_ENTRY, OLD_STYLE)
+  const OLD_KEPT = [OLD_ENTRY, OLD_STYLE, '/provider/outreach']
+  const opened = { type: 'hid-outreach-keep', assets: [ENTRY, STYLE, CHUNK], opened: true }
+  const file = (size: number) => 'x'.repeat(size)
+  /** The network's answers for the new release, 1 MB of it, for as long as they are asked for. */
+  const served = (run: Run) => run.network.mockImplementation(async (input: string | { url: string }) => {
+    const path = new URL(typeof input === 'string' ? input : input.url, ORIGIN).pathname
+    return path === '/provider/outreach' ? html(shellHtml()) : path === STYLE ? basic(new Response(file(100 * KB), { headers: { 'content-type': 'text/css' } })) : js(file(450 * KB))
+  })
+  const away = (run: Run) => run.network.mockRejectedValue(new TypeError('Failed to fetch'))
+  /** The release before, whole, as the worker before this one kept it an hour ago, with `left` bytes to spare. */
+  async function phone(left: number, full: FakeCache['full'] = { says: new TypeError('Failed writing data to the file system'), leaves: 'its room taken, unlisted' }) {
+    const run = worker()
+    served(run)
+    run.cache().bytes = 100 * MB
+    run.cache().full = full
+    const headers = (type: string) => ({ headers: { 'content-type': type, 'x-hid-kept-at': String(Date.now() - 60 * 60 * 1000) } })
+    await run.cache().put('/provider/outreach', new Response(OLD, headers('text/html')))
+    for (const path of [OLD_ENTRY, OLD_STYLE]) await run.cache().put(path, new Response(file(500 * KB), headers('text/javascript')))
+    run.cache().bytes = 100 * MB - run.cache().left() + left
+    return run
+  }
+  const open = async (run: Run) => { const sent = request(run, '/provider/outreach', { mode: 'navigate' }); await sent.answer; await sent.settled(); await message(run, opened) }
+  /** What opens with no signal: the page, and that every file it names comes whole. */
+  async function noSignal(run: Run) {
+    away(run)
+    const page = await (await request(run, '/provider/outreach', { mode: 'navigate' }).answer)!.text()
+    for (const [, path] of page.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) expect((await (await request(run, path!).answer)!.text()).length).toBeGreaterThan(90 * KB)
+    served(run)
+    return page
+  }
+
+  it('this worker is put in place where there is room for it, having asked with a small write that it takes away again', async () => {
+    const run = await phone(8 * MB)
+    expect(await installed(run)).toBeNull()
+    expect(run.cache().paths()).not.toContain(ROOM)
+    // And once it has nothing more to keep, that small write is all it asks with.
+    run.cache().written.clear()
+    await run.cache().delete(NEXT)
+    run.network.mockImplementation(async () => html(OLD))
+    expect(await installed(run)).toBeNull()
+    expect([...run.cache().written]).toEqual([[ROOM, 300 * KB]])
+    expect(run.cache().paths()).toEqual([...OLD_KEPT, ENTRY, STYLE].sort())
+  })
+
+  it('this worker is not put in place where there is none: the one before stays, nothing of the release kept is lost, and nothing is left behind', async () => {
+    const run = await phone(200 * KB)
+    run.cache().asked.length = 0
+    expect(await installed(run)).toMatchObject({ message: 'No room for this worker' })
+    // Once for the release, as nothing waits, and once for this worker, as nothing could be given back. Noted once: on such a
+    // phone each write takes room too.
+    expect(run.cache().asked).toEqual([ROOM, FULL, ROOM])
+    expect(run.cache().paths()).toEqual([...OLD_KEPT, FULL].sort())
+    expect(run.cache().left()).toBe(200 * KB)
+    expect(await noSignal(run)).toBe(OLD)
+    // The next opening tries again.
+    run.cache().bytes = Infinity
+    expect(await installed(run)).toBeNull()
+  })
+
+  it('gives back what the worker before it is still keeping, and is put in place then', async () => {
+    const run = await phone(900 * KB)
+    const cache = run.cache()
+    // Kept by that worker as this one starts: the new release's first files.
+    const now = { headers: { 'content-type': 'text/javascript', 'x-hid-kept-at': String(Date.now()) } }
+    await cache.put(ENTRY, new Response(file(450 * KB), now))
+    await cache.put(CHUNK, new Response(file(400 * KB), now))
+    expect(cache.left()).toBe(50 * KB)
+    expect(await installed(run)).toBeNull()
+    expect(cache.paths()).toEqual([...OLD_KEPT, FULL].sort())
+    // What it went on keeping until this one took over goes too.
+    await cache.put(CHUNK, new Response(file(450 * KB), now))
+    await lifecycle(run, 'activate')
+    expect(cache.paths()).toEqual([...OLD_KEPT, FULL].sort())
+    expect(await noSignal(run)).toBe(OLD)
+  })
+
+  it('asks for room in small pieces, so that the phone is never short of it for more than a moment', async () => {
+    const run = await phone(3 * MB)
+    await request(run, '/provider/outreach', { mode: 'navigate' }).settled()
+    const asked = [...run.cache().written].filter(([path]) => path.includes('?room='))
+    expect(asked.map(([, size]) => size)).toEqual(Array.from({ length: 11 }, () => 300 * KB))
+    expect(run.cache().left()).toBe(3 * MB)
+  })
+
+  it.each(['install', 'activate'] as const)('a write asking for room that was cut off (the browser closed) is taken away at the next %s', async type => {
+    const run = await phone(8 * MB)
+    await run.cache().put(ROOM, new Response(file(300 * KB)))
+    if (type === 'install') expect(await installed(run)).toBeNull()
+    else await lifecycle(run, type)
+    expect(run.cache().paths()).not.toContain(ROOM)
+  })
+
+  it('and at the next opening', async () => {
+    const run = await phone(8 * MB)
+    await run.cache().put(ROOM, new Response(file(300 * KB)))
+    run.network.mockImplementation(async () => html(OLD))
+    await request(run, '/provider/outreach', { mode: 'navigate' }).settled()
+    expect(run.cache().paths()).toEqual([...OLD_KEPT].sort())
+  })
+
+  it.each<[string, FakeCache['full']]>([
+    ['WebKit\'s, whose room stays taken by what it no longer lists', { says: new TypeError('Failed writing data to the file system'), leaves: 'its room taken, unlisted' }],
+    ['Firefox\'s, which leaves an empty copy', { says: new DOMException('', 'NS_ERROR_FILE_NO_DEVICE_SPACE'), leaves: 'an empty copy' }],
+    ['Chromium\'s', { says: new DOMException('Unexpected internal error.', 'UnknownError') }],
+    ['Chromium\'s other one', { says: new DOMException('Entry already exists.', 'InvalidAccessError') }],
+    ['none at all, and an empty copy', { leaves: 'an empty copy' }],
+    ['none at all, and half a copy', { leaves: 'half a copy' }],
+  ])('a new release\'s file that can\'t be kept goes, and the room is given back: %s', async (_, full) => {
+    const run = await phone(8 * MB, full)
+    // Its page waits: there was room as it came. Then other things filled the phone.
+    await request(run, '/provider/outreach', { mode: 'navigate' }).settled()
+    expect(run.cache().paths()).toContain(NEXT)
+    run.cache().bytes = run.cache().bytes - run.cache().left() + 500 * KB
+    await message(run, opened)
+    expect(run.cache().paths()).toEqual([...OLD_KEPT, FULL].sort())
+    expect(run.cache().left()).toBeGreaterThanOrEqual(500 * KB)
+    expect(await noSignal(run)).toBe(OLD)
+  })
+
+  it.each([5 * MB, 1 * MB, 10 * KB, 0])('a new release never fills it: with %i bytes left, as many are left after, and one opening once there is room is enough', async left => {
+    const run = await phone(left)
+    await open(run)
+    expect(run.cache().paths()).toEqual([...OLD_KEPT, FULL].sort())
+    expect(run.cache().left()).toBe(left)
+    // Of it, nothing was even tried.
+    expect([...run.cache().written.keys()].filter(path => path.startsWith('/assets/') && !OLD_KEPT.includes(path))).toEqual([])
+    expect(await noSignal(run)).toBe(OLD)
+    run.cache().bytes += 20 * MB
+    await open(run)
+    expect(run.cache().paths()).toEqual([ENTRY, STYLE, CHUNK, '/provider/outreach'].sort())
+    expect(await noSignal(run)).toBe(shellHtml())
+  })
+
+  it.each([0, 1, 3, 10, 40])('one opening once there is room is enough for a worker only starting then too, whenever the page names its files (%i steps in)', async steps => {
+    const run = await phone(20 * MB)
+    await run.cache().put(FULL, new Response('', { headers: { 'x-hid-kept-at': String(Date.now() - 60_000) } }))
+    run.cache().slow = true
+    const install = installed(run)
+    for (let at = 0; at < steps; at += 1) await new Promise(resolve => { setImmediate(resolve) })
+    await message(run, opened)
+    expect(await install).toBeNull()
+    await lifecycle(run, 'activate')
+    await message(run, opened)
+    run.cache().slow = false
+    expect(run.cache().paths()).toEqual([ENTRY, STYLE, CHUNK, '/provider/outreach'].sort())
+    expect(await noSignal(run)).toBe(shellHtml())
+  })
+
+  it('the note that it is full goes once there is room, though no other release came', async () => {
+    const run = await phone(1 * MB)
+    await run.cache().put(FULL, new Response('', { headers: { 'x-hid-kept-at': String(Date.now()) } }))
+    run.network.mockImplementation(async () => html(OLD))
+    await request(run, '/provider/outreach', { mode: 'navigate' }).settled()
+    expect(run.cache().paths()).toContain(FULL)
+    run.cache().bytes += 20 * MB
+    await request(run, '/provider/outreach', { mode: 'navigate' }).settled()
+    expect(run.cache().paths()).toEqual([...OLD_KEPT].sort())
+  })
+
+  it.each([['its own files are noted on it', false], ['the new release takes its place', true]])('the page kept is never lost as %s: the one before is put back', async (_, next) => {
+    for (const leaves of [undefined, 'an empty copy'] as const) {
+      const run = await phone(8 * MB, { says: new TypeError('Failed writing data to the file system'), leaves })
+      if (next) await request(run, '/provider/outreach', { mode: 'navigate' }).settled()
+      run.cache().refused.set('/provider/outreach', 1)
+      await message(run, next ? opened : { ...opened, assets: [OLD_ENTRY, OLD_STYLE] })
+      expect(run.cache().paths()).toEqual([...OLD_KEPT, FULL].sort())
+      expect(await noSignal(run)).toBe(OLD)
+    }
+  })
+
+  it('a release left without a file it can\'t open without makes way for the new one, whatever the room', async () => {
+    const run = await phone(8 * MB)
+    await run.cache().delete(OLD_ENTRY)
+    run.cache().bytes = run.cache().bytes - run.cache().left() + 700 * KB
+    await open(run)
+    await open(run)
+    expect(await noSignal(run)).toBe(shellHtml())
+    expect(run.cache().paths()).toEqual([ENTRY, STYLE, CHUNK, '/provider/outreach'].sort())
+  })
+})
+
+describe('while something waits on the phone to be sent', () => {
+  const [OLD_ENTRY, OLD_STYLE] = ['/assets/index-OldOld12.js', '/assets/index-OldCss12.css']
+  const OLD = shellHtml(OLD_ENTRY, OLD_STYLE)
+  const OLD_KEPT = [OLD_ENTRY, OLD_STYLE, '/provider/outreach']
+  const LATER = '/assets/OldLater-OldLat12.js'
+  const NEW_KEPT = [ENTRY, STYLE, CHUNK, '/provider/outreach'].sort()
+  const opened = { type: 'hid-outreach-keep', assets: [ENTRY, STYLE, CHUNK], opened: true }
+  const waits = { ...opened, clear: false }
+  const nothing = { ...opened, clear: true }
+  const sized = (size: number) => 'x'.repeat(size)
+  /** A phone with `left` bytes to spare, the release before on it whole, or without its first script; the new one is served. */
+  async function phone({ left = 50 * MB, whole = true, full = false } = {}) {
+    const run = worker()
+    run.network.mockImplementation(async (input: string | { url: string }) => {
+      const path = new URL(typeof input === 'string' ? input : input.url, ORIGIN).pathname
+      return path === '/provider/outreach' ? html(shellHtml()) : path === STYLE ? css() : js(sized(450 * KB))
+    })
+    const cache = run.cache()
+    cache.bytes = 100 * MB
+    cache.full = { says: new TypeError('Failed writing data to the file system'), leaves: 'its room taken, unlisted' }
+    const headers = (type: string) => ({ headers: { 'content-type': type, 'x-hid-kept-at': String(Date.now() - 60 * 60 * 1000) } })
+    await cache.put('/provider/outreach', new Response(OLD, headers('text/html')))
+    for (const path of whole ? [OLD_ENTRY, OLD_STYLE] : [OLD_STYLE]) await cache.put(path, new Response(sized(500 * KB), headers('text/javascript')))
+    if (full) await cache.put(FULL, new Response('', headers('text/plain')))
+    cache.bytes = 100 * MB - cache.left() + left
+    cache.written.clear()
+    // As a worker starts: no page has said anything yet.
+    runInContext('nothingWaitsSince = 0', run.context as never)
+    return run
+  }
+  /** Opened with signal: the page, then every file of it. */
+  async function open(run: Run) {
+    for (const [path, mode] of [['/provider/outreach', 'navigate'], [ENTRY, 'cors'], [STYLE, 'cors'], [CHUNK, 'cors']] as const) { const sent = request(run, path, { mode }); await sent.answer; await sent.settled() }
+  }
+  const written = (run: Run) => [...run.cache().written.keys()]
+
+  it.each([['with room for it', 50 * MB], ['on a phone nearly full', 1 * MB]])('nothing of another release is written, and no room is asked for, %s', async (_, left) => {
+    const run = await phone({ left })
+    await open(run)
+    await message(run, opened)
+    await message(run, waits)
+    await message(run, { type: 'hid-outreach-keep', assets: [CHUNK] })
+    expect(written(run)).toEqual([])
+    expect(run.cache().paths()).toEqual([...OLD_KEPT].sort())
+    expect(run.cache().left()).toBe(left)
+  })
+
+  it('on a phone known to be full, room is asked for once in an opening; the note goes as soon as there is room, whatever waits, and no other release is kept until nothing does', async () => {
+    const run = await phone({ left: 1 * MB, full: true })
+    const cache = run.cache()
+    const asked = () => cache.asked.splice(0).filter(path => path === ROOM).length
+    asked()
+    await open(run)
+    await message(run, opened)
+    expect(asked()).toBe(0)
+    await message(run, waits)
+    await message(run, { type: 'hid-outreach-keep', assets: [CHUNK] })
+    expect(asked()).toBe(1)
+    expect([cache.paths(), cache.left()]).toEqual([[...OLD_KEPT, FULL].sort(), 1 * MB])
+    cache.bytes += 20 * MB
+    await message(run, waits)
+    expect([cache.paths(), cache.left()]).toEqual([[...OLD_KEPT].sort(), 21 * MB])
+    asked()
+    await message(run, waits)
+    expect(asked()).toBe(0)
+    await message(run, nothing)
+    expect(cache.paths()).toEqual(NEW_KEPT)
+  })
+
+  it('once all is sent, the page says so, and the new release takes its place in that same opening', async () => {
+    const run = await phone()
+    await open(run)
+    await message(run, waits)
+    expect(run.cache().paths()).toEqual([...OLD_KEPT].sort())
+    await message(run, nothing)
+    expect(run.cache().paths()).toEqual(NEW_KEPT)
+  })
+
+  it('once all is sent, a phone with no room keeps the old one and nothing else, and says that it is full; its note goes once there is room', async () => {
+    const run = await phone({ left: 3 * MB })
+    await open(run)
+    await message(run, nothing)
+    expect(run.cache().paths()).toEqual([...OLD_KEPT, FULL].sort())
+    expect(run.cache().left()).toBe(3 * MB)
+    run.cache().bytes += 20 * MB
+    await message(run, nothing)
+    expect(run.cache().paths()).toEqual(NEW_KEPT)
+  })
+
+  it('saying that something waits again stops it, and the word that nothing does lasts ten minutes', async () => {
+    const run = await phone()
+    await message(run, { type: 'hid-outreach-keep', assets: [], clear: true })
+    await message(run, { type: 'hid-outreach-keep', assets: [], clear: false })
+    await open(run)
+    expect(run.cache().paths()).toEqual([...OLD_KEPT].sort())
+    await message(run, { type: 'hid-outreach-keep', assets: [], clear: true })
+    runInContext('nothingWaitsSince -= 11 * 60 * 1000', run.context as never)
+    await open(run)
+    expect(run.cache().paths()).toEqual([...OLD_KEPT].sort())
+  })
+
+  it('a worker coming then only asks for its own small room, a little after the page started', async () => {
+    const run = await phone()
+    const waited = run.timers
+    let before: number | undefined
+    waited.push = (...added) => { before ??= written(run).length; return Array.prototype.push.apply(waited, added) }
+    expect(await installed(run)).toBeNull()
+    expect(before).toBe(0)
+    expect(written(run)).toEqual([ROOM])
+    await lifecycle(run, 'activate')
+    expect(run.cache().paths()).toEqual([...OLD_KEPT].sort())
+  })
+
+  // That worker leaves this release's files alone, as they are named: what it kept is of one that came between.
+  it.each([false, true])('what the worker before it kept of another release goes as it starts, and nothing else does (known to be full: %s)', async full => {
+    const run = await phone({ full })
+    const there = [...OLD_KEPT, LATER, ...(full ? [FULL] : [])].sort()
+    const cache = run.cache()
+    const at = (minutes: number) => new Response(sized(200 * KB), { headers: { 'content-type': 'text/javascript', 'x-hid-kept-at': String(Date.now() - minutes * 60_000) } })
+    await cache.put(LATER, at(3))
+    const left = cache.left()
+    const [entry, style, chunk] = ['/assets/index-BetWeen1.js', '/assets/index-BetWeen1.css', '/assets/Outreach-BetWeen1.js']
+    for (const path of [entry, chunk]) await cache.put(path, at(0))
+    await cache.put('/provider/outreach?next', new Response(shellHtml(entry, style), { headers: { 'content-type': 'text/html', 'x-hid-kept-at': String(Date.now()) } }))
+    let before: readonly string[] | undefined
+    run.timers.push = (...added) => { before ??= cache.paths(); return Array.prototype.push.apply(run.timers, added) }
+    expect(await installed(run)).toBeNull()
+    expect(before).toEqual(there)
+    expect(cache.paths()).toEqual(there)
+    expect(cache.left()).toBe(left)
+  })
+
+  it('a first visit doesn\'t wait for that', async () => {
+    const run = await phone()
+    for (const path of run.cache().paths()) await run.cache().delete(path)
+    run.timers.push = () => { throw new Error('waited') }
+    expect(await installed(run)).toBeNull()
+    expect(run.cache().paths()).toEqual([ENTRY, STYLE, '/provider/outreach'].sort())
+  })
+
+  it('where the release kept can\'t open, the new one is kept all the same once Outreach is open and sending nothing, if there is room', async () => {
+    const run = await phone({ whole: false })
+    await open(run)
+    await message(run, opened)
+    expect(written(run)).toEqual([])
+    await message(run, waits)
+    expect(run.cache().paths()).toEqual(NEW_KEPT)
+  })
+
+  it('the same where a full phone lost the page kept, with some files left: nothing is written as it opens', async () => {
+    const run = await phone()
+    await run.cache().delete('/provider/outreach')
+    await installed(run)
+    await open(run)
+    await message(run, { type: 'hid-outreach-keep', assets: [CHUNK] })
+    expect(written(run)).toEqual([ROOM])
+    await message(run, waits)
+    expect(run.cache().paths()).toEqual([OLD_ENTRY, ...NEW_KEPT, OLD_STYLE].sort())
+  })
+
+  it('and where there is none for it, nothing of it stays', async () => {
+    const run = await phone({ whole: false, left: 1 * MB })
+    await open(run)
+    await message(run, waits)
+    expect(run.cache().paths()).toEqual([FULL])
+    expect(run.cache().left()).toBeGreaterThanOrEqual(1 * MB)
+    // One opening is enough once there is room, though what waits still can't be sent.
+    run.cache().bytes += 20 * MB
+    await open(run)
+    await message(run, waits)
+    expect(run.cache().paths()).toEqual(NEW_KEPT)
+  })
+})
+
+describe('a file kept empty or cut short', () => {
+  const left = (body: string, length?: number) => new Response(body, { headers: { 'content-type': 'text/javascript', 'x-hid-kept-at': String(Date.now() - 60 * 60 * 1000), ...(length === undefined ? {} : { 'x-hid-length': String(length) }) } })
+  it.each([['empty, by a worker before this one', left('')], ['cut short', left('export', 20)]])('%s: the network\'s is handed to the page and kept in its place', async (_, copy) => {
+    const run = worker({ [ENTRY]: [js('export const whole = 1')] })
+    await run.cache().put(ENTRY, copy)
+    const first = request(run, ENTRY)
+    expect(await (await first.answer)!.text()).toBe('export const whole = 1')
+    await first.settled()
+    expect(await (await run.cache().match(ENTRY))!.text()).toBe('export const whole = 1')
+    // And that one is whole: no more requests.
+    expect(await (await request(run, ENTRY).answer)!.text()).toBe('export const whole = 1')
+    expect(run.network).toHaveBeenCalledTimes(1)
+  })
+
+  it('one kept whole by a worker before this one, its length not kept with it, is used', async () => {
+    const run = worker()
+    await run.cache().put(ENTRY, left('export const old = 1'))
+    expect(await (await request(run, ENTRY).answer)!.text()).toBe('export const old = 1')
+  })
+
+  it('never counts as kept as a release takes its place: that release waits until the file is whole', async () => {
+    const run = worker({ '/provider/outreach': [html(shellHtml())], [STYLE]: [css()] })
+    await run.cache().put(ENTRY, left(''))
+    await message(run, { type: 'hid-outreach-keep', assets: [ENTRY, STYLE], opened: true })
+    expect(run.cache().paths()).not.toContain('/provider/outreach')
+    run.network.mockImplementation(async (input: string | { url: string }) => (String(typeof input === 'string' ? input : input.url).includes('/assets/') ? js() : html(shellHtml())))
+    await message(run, { type: 'hid-outreach-keep', assets: [ENTRY, STYLE], opened: true })
+    expect(run.cache().paths()).toEqual([ENTRY, STYLE, '/provider/outreach'].sort())
+    expect(await (await run.cache().match(ENTRY))!.text()).toBe('export {}')
+  })
+
+  it('an app page kept empty is not handed out, and is asked for again', async () => {
+    const run = worker()
+    await run.cache().put('/provider/outreach', left(''))
+    const sent = request(run, '/provider/outreach', { mode: 'navigate' })
+    await expect(sent.answer).rejects.toThrow('Failed to fetch')
+    await sent.settled()
   })
 })
 
@@ -695,6 +1159,7 @@ describe('on the hospital EHR\'s site', () => {
   it('online, however slow: the network\'s own answer, never the page kept, and no time limit is set', async () => {
     const run = ehrWorker({ [ENTRY]: [js()], [STYLE]: [css()] })
     await run.cache().put('/provider/clinical', new Response(shellHtml('/assets/index-OldOld12.js'), { headers: { 'content-type': 'text/html', 'x-hid-opened-at': String(Date.now() - 24 * 60 * 60 * 1000) } }))
+    await oldFiles(run)
     let answerNetwork: (response: Response) => void = () => undefined
     run.network.mockImplementationOnce(() => new Promise<Response>(resolve => { answerNetwork = resolve }))
     const sent = request(run, '/provider/clinical/patients', { mode: 'navigate', origin: EHR })
@@ -713,6 +1178,8 @@ describe('on the hospital EHR\'s site', () => {
 
   it.each([['never', undefined], ['last opened over 14 days ago', String(Date.now() - 15 * 24 * 60 * 60 * 1000)]])('where Outreach was %s, the newest release is the one kept: nobody is handed an old EHR', async (_, openedAt) => {
     const run = ehrWorker({ '/provider/patients': [html(shellHtml())], [ENTRY]: [js()], [STYLE]: [css()] })
+    // Nobody opens Outreach there, so no page says what waits.
+    runInContext('nothingWaitsSince = 0', run.context as never)
     const long = { 'content-type': 'text/html', 'x-hid-kept-at': String(Date.now() - 60 * 60 * 1000), ...(openedAt ? { 'x-hid-opened-at': openedAt } : {}) }
     await run.cache().put('/provider/clinical', new Response(shellHtml('/assets/index-OldOld12.js'), { headers: long }))
     await run.cache().put('/assets/index-OldOld12.js', new Response('old', { headers: { ...long, 'content-type': 'text/javascript' } }))
@@ -733,11 +1200,12 @@ describe('on the hospital EHR\'s site', () => {
     const run = ehrWorker({ '/provider/patients': [html(shellHtml())], [STYLE]: [css(), css()] })
     const long = String(Date.now() - 60 * 60 * 1000)
     await run.cache().put('/provider/clinical', new Response(shellHtml('/assets/index-OldOld12.js'), { headers: { 'content-type': 'text/html', 'x-hid-kept-at': long } }))
+    await oldFiles(run)
     await run.cache().put(SHARED, new Response('shared', { headers: { 'content-type': 'text/javascript', 'x-hid-kept-at': long } }))
     let arrives: (response: Response) => void = () => undefined
     run.network.mockImplementationOnce(async () => html(shellHtml())).mockImplementationOnce(() => new Promise<Response>(resolve => { arrives = resolve }))
     const sent = request(run, '/provider/patients', { mode: 'navigate', origin: EHR })
-    await flush()
+    await vi.waitFor(() => { expect(run.network).toHaveBeenCalledTimes(2) })
     await run.cache().put(ENTRY, js())
     await message(run, { type: 'hid-outreach-keep', assets: [ENTRY, STYLE, SHARED], opened: true }, `${EHR}/provider/clinical/outreach`)
     const now = async () => (await run.cache().match('/provider/clinical'))!

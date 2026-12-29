@@ -20,7 +20,7 @@ import { healthIdUnavailable, noConnection, sendSensitiveNow, sensitiveLock, wai
 import { unsavedSensitiveTests } from './tabMemory'
 import {
   changeSensitive, clashingTests, heldRow, incompleteNamed, memorySensitiveStore, onSensitiveChange, outreachSensitiveStore, ownRecorded, ownRows, removeSensitiveTests, sameAgreement, sameTestResult,
-  sensitiveInputOf, sensitiveKeptFor, sensitiveRefusal, SENSITIVE_INVALID, SENSITIVE_NOT_ALLOWED, SENSITIVE_NOT_FOUND, SENSITIVE_PREGNANCY_NOT_APPLICABLE, SENSITIVE_REDACTED,
+  sensitiveInputOf, sensitiveKeptFor, sensitiveRefusal, sensitiveStoreUnseen, SENSITIVE_INVALID, SENSITIVE_NOT_ALLOWED, SENSITIVE_NOT_FOUND, SENSITIVE_PREGNANCY_NOT_APPLICABLE, SENSITIVE_REDACTED,
   SENSITIVE_ROUTE_NOT_SERVED, stillKept, stopOf, testSwitchedOff, toSend, typedAt, wasClearedHere, wasSentHere,
   type PendingSensitiveTests, type SensitiveChange, type SensitiveStore, type SensitiveTarget,
 } from './sensitiveQueue'
@@ -301,7 +301,7 @@ export function keptRefusedText(labels: readonly string[], refusal: string): str
 /** Results kept on this device, not sent yet. */
 export const SENSITIVE_WAITING = 'Waiting to send. These results are saved on this phone until they are sent.'
 /** This phone's storage can't be read just now: whether anything is kept there isn't known. */
-export const SENSITIVE_UNREADABLE = 'Results saved on this phone can’t be read just now. Any that are there are still saved. Open this page again in a moment.'
+export const SENSITIVE_UNREADABLE = 'Results saved on this phone can’t be read just now. Any that are there are still saved. You can still record results here.'
 /** The same as below, where it is this volunteer's own earlier result. */
 export const SENSITIVE_KEPT_CLASH_OWN = 'You recorded another result for this person before this one was sent. Press Show their results, then enter this one again if they differ.'
 /** Kept results another one beat, opened here with no signal: whose that is isn't known. */
@@ -846,6 +846,11 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
   const known = useRef<OutreachSensitiveTests | null>(null)
   // Where a save is held while it is sent when none is kept on this device: this page's memory.
   const pageStore = useRef<SensitiveStore | null>(null)
+  // Where what is kept for them was last found, and for whom what this phone keeps was read here with nothing typed.
+  const keptIn = useRef<SensitiveStore | null>(null)
+  const seenFor = useRef('')
+  const typing = useRef(false)
+  typing.current = Object.keys(draft.tests).length > 0 || draft.edited.size > 0
   // Whether this section itself is changing what is kept: only the page's queue is listened to, and what it did meanwhile
   // (`missed`) is looked at once this section is done.
   const own = useRef(0)
@@ -891,15 +896,26 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
   const waitingHere = kept ? toSend(kept).filter(({ test }) => !clashHere.includes(test)).map(({ test }) => test) : []
   const notSentOff = (kept?.tests ?? []).filter(({ test }) => SENSITIVE_TEST_CODES.includes(test) && !shown.includes(test) && stopOf(kept, test) !== undefined)
 
-  /** What this phone keeps for them now: as last seen while its storage can't be read, never taken for sent or removed. */
-  const keptNow = useCallback(async (): Promise<PendingSensitiveTests | null> => {
+  /**
+   * What is kept for them now, on this phone or by this page alone (`from`: which): as last seen while this phone's storage
+   * can't be read, never taken for sent or removed. What only this page held and holds no longer did go. Results typed before
+   * this phone's could be read are never mixed with those: they stay unread here until nothing is typed.
+   */
+  const keptNow = useCallback(async (from?: SensitiveStore | null): Promise<PendingSensitiveTests | null> => {
     if (!keeps || !accountId || !targetKey) return null
     const where = JSON.parse(targetKey) as SensitiveTarget
-    const [entry, store] = await Promise.all([sensitiveKeptFor(accountId, facilityId, where), outreachSensitiveStore()])
-    setUnread(entry === 'unreadable')
+    const store = from ?? await outreachSensitiveStore()
+    const found = await sensitiveKeptFor(accountId, facilityId, where, store)
+    const entry = found && !store.standsIn && typing.current && seenFor.current !== targetKey ? 'unreadable' : found
+    setUnread(entry === 'unreadable' || store.standsIn === true)
     setLasting(store.durable)
-    return entry === 'unreadable' ? stillKept(keptRef.current, accountId, facilityId, where) : entry
+    if (entry !== 'unreadable' && !store.standsIn) seenFor.current = targetKey
+    if (entry !== 'unreadable') { if (entry) keptIn.current = store; return entry }
+    return keptIn.current?.standsIn ? null : stillKept(keptRef.current, accountId, facilityId, where)
   }, [keeps, accountId, facilityId, targetKey])
+
+  /** Where a save goes: nothing this phone keeps for them is changed by what was typed before that was read. */
+  const storeNow = (where: SensitiveTarget) => (seenFor.current === targetKey ? outreachSensitiveStore() : sensitiveStoreUnseen(accountId ?? '', facilityId, where))
 
   /** What is kept here now. What has gone from it was sent by the phone (or taken off by another page): this volunteer's own. */
   const holdKept = useCallback((entry: PendingSensitiveTests | null) => {
@@ -1147,11 +1163,11 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       const answer = await staffApi.outreachSensitiveTests(facilityId, onCase)
       const held = answer?.sensitiveTests ?? null
       setConflict(false)
-      const store = keeps ? await outreachSensitiveStore() : pageStore.current
+      const store = keeps ? await storeNow(target) : pageStore.current
       // Kept results someone else's beat: what they hold is shown, and this device's copy goes (entered again if it
       // differs). Any other kept result stays, and is still sent by itself; so does one not drawn here (its test is
       // switched off): nobody has seen it beside theirs.
-      const entry = await keptNow()
+      const entry = await keptNow(store)
       const beaten = new Set<string>(entry ? clashingTests(held, entry) : [])
       // Typed here, and recorded by someone else since: theirs is shown in its place. Anything else typed stays.
       const typedOver = (code: OutreachSensitiveTestCode) => {
@@ -1296,7 +1312,9 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     try {
       // Sent by the phone just now, before this page heard: at Health ID, not on this phone.
       const before = keptRef.current
-      if (keeps) holdKept(await keptNow())
+      const page = pageStore.current ??= memorySensitiveStore()
+      let store = keeps ? await storeNow(target) : page
+      if (keeps) { holdKept(await keptNow(store)); keptIn.current = store }
       const gone = before?.tests.some(row => !keptRef.current?.tests.some(({ test }) => test === row.test)) ?? false
       const concerned = new Set<string>([...body.map(({ test }) => test), ...back.map(({ test }) => test)])
       const seen = body.flatMap(({ test }) => {
@@ -1315,8 +1333,6 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
         // Health ID wasn't available when this was opened: asked again. With no signal, the phone sends it once there is.
         send: Boolean(onCase) && (!read.offline || read.offlineWhy === 'unavailable'), known: read.offline ? undefined : saved,
       }
-      const page = pageStore.current ??= memorySensitiveStore()
-      let store = keeps ? await outreachSensitiveStore() : page
       // This phone can't keep it just now (its storage is full, say): held by this page alone, and sent all the same.
       let stuck: readonly OutreachSensitiveTestCode[] = []
       let old: readonly OutreachSensitiveTestCode[] = []
@@ -1406,7 +1422,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       said = [mineSent ? together || over.length ? sensitiveSavedOverText(labelsOf(over)) : SENSITIVE_SAVED : '', outcome.left.length ? theirsStaysText(labelsOf(outcome.left)) : ''].filter(Boolean).join(' ')
     } else if (outcome.kind === 'waiting' && phone && settledHere.length + (body.length === 0 ? 1 : 0) > 0) {
       const { why } = outcome
-      said = [why === 'crowded' ? SENSITIVE_KEPT_CROWDED : why === 'sending' ? SENSITIVE_WAITING
+      said = [!phone.durable ? SENSITIVE_KEPT_PAGE : why === 'crowded' ? SENSITIVE_KEPT_CROWDED : why === 'sending' ? SENSITIVE_WAITING
         : sensitiveKeptText(why !== 'later' ? why : left && 'localCommandId' in left.target ? 'after-registration' : (read.kind === 'ready' && read.offlineWhy) || 'connection', phone.durable),
       over.length ? overKeptText(labelsOf(over)) : ''].filter(Boolean).join(' ')
     }
@@ -1543,7 +1559,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     const methods = minor ? SENSITIVE_CONSENT_METHODS.filter(option => option.value === 'guardian') : SENSITIVE_CONSENT_METHODS
     body = (
       <form className="flex flex-col gap-4" noValidate aria-labelledby={headingId} onSubmit={event => void save(event)}>
-        {earlierUnknown ? <Alert intent="info" live={false}>{SENSITIVE_EARLIER_UNKNOWN}</Alert> : null}
+        {earlierUnknown ? <Alert intent="info" live={false}>{lasting ? SENSITIVE_EARLIER_UNKNOWN : SENSITIVE_EARLIER_UNKNOWN.replace('saved on this phone', 'kept on this page only')}</Alert> : null}
         {/* No test to do here now: only the results already saved are drawn. */}
         {shown.length === 0 ? null : <>
         <Alert intent="info" title="Read this to them first">
