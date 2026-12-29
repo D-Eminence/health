@@ -1238,7 +1238,7 @@ describe('The chart summary on the patient page', () => {
         const medicines = section('Current medicines')
         expect(listed(medicines)).toEqual([...FIRST_20, 22])
         const row = within(medicines).getAllByRole('listitem')[20]!
-        expect(within(row).getByText('Dispensing reversed. Contact Corner Pharmacy.').className).toContain('text-warn-ink')
+        expect(within(row).getByText('Dispensing reversed. Contact Corner Pharmacy. The patient may not have this medicine.').className).toContain('text-warn-ink')
         expect(row.textContent).not.toContain('Dispensed by')
         expect(within(medicines).getByRole('button', { name: /^Show all \(22\)/ })).toBeTruthy()
       })
@@ -1254,13 +1254,13 @@ describe('The chart summary on the patient page', () => {
         ['is left out', undefined],
       ])('says that it was another pharmacy, not this hospital’s own, where the route %s', async (_case, route) => {
         await shown([{ ...own, orderRoute: route, routeDispensingReversed: true }])
-        expect(within(section('Current medicines')).getByText('Dispensing reversed at another pharmacy. Contact that pharmacy.').className).toContain('text-warn-ink')
+        expect(within(section('Current medicines')).getByText('Dispensing reversed at another pharmacy. Contact that pharmacy. The patient may not have this medicine.').className).toContain('text-warn-ink')
       })
 
       it('says it too of one on hold, beside what this hospital’s own pharmacy did', async () => {
         await shown([{ ...own, status: 'on_hold', routeDispensingReversed: true, ownProgress: { status: 'dispensing_reversed', reversedAt: null } }])
         const [row] = within(section('Current medicines')).getAllByRole('listitem')
-        expect(row!.textContent).toMatch(/Dispensing reversed\. Contact Corner Pharmacy\.Dispensing reversedOn hold$/)
+        expect(row!.textContent).toMatch(/Dispensing reversed\. Contact Corner Pharmacy\. The patient may not have this medicine\.Dispensing reversedOn hold$/)
       })
 
       it('keeps the pharmacy’s report that it was given to someone else', async () => {

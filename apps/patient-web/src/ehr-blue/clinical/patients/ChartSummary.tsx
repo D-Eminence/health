@@ -399,7 +399,7 @@ function medicineRoute(item: Medication, patient: string): ReturnType<typeof rou
   if (!item.routeDispensingReversed || state?.tone === 'warning') return state
   const pharmacy = readOrderRoute(item.orderRoute)?.receivingFacility.name?.trim()
   // Without its name, never "the pharmacy": that reads as this hospital's own.
-  return { tone: 'warning', text: pharmacy ? `Dispensing reversed. Contact ${pharmacy}.` : 'Dispensing reversed at another pharmacy. Contact that pharmacy.' }
+  return { tone: 'warning', text: `${pharmacy ? `Dispensing reversed. Contact ${pharmacy}.` : 'Dispensing reversed at another pharmacy. Contact that pharmacy.'} The patient may not have this medicine.` }
 }
 
 function stateLine(state: ReturnType<typeof routeState>): ReactNode {

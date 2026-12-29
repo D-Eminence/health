@@ -3769,8 +3769,8 @@ Branch `feature/chart-summary-card` (health#461), beside hid-system#486. The car
 **On the card:**
 - **`requestInError: true` on a result,** also on one being corrected: "The request or visit for this result was marked as entered in error. Check that it
   is this patient’s result before you use it." It is a warning, has no link and is never folded away. A missing `labRequestId` alone is no sign of it.
-- **`routeDispensingReversed: true` on a medicine:** "Dispensing reversed. Contact Corner Pharmacy." replaces "Dispensed by …", as a warning that is never
-  folded away. Where the pharmacy's name is missing: "Dispensing reversed at another pharmacy. Contact that pharmacy.", as this hospital has its own. A
+- **`routeDispensingReversed: true` on a medicine:** "Dispensing reversed. Contact Corner Pharmacy. The patient may not have this medicine." replaces "Dispensed by …", as a warning that is never
+  folded away. Where the pharmacy's name is missing: "Dispensing reversed at another pharmacy. Contact that pharmacy.", and the same last sentence, as this hospital has its own. A
   report that it was given to someone else stays as it was.
 - **"Flagged. Open the result."** is said only on a row that opens, else "Flagged. Ask the lab." A role that can't open a lab request is told to ask the
   lab for the rest of a long result.
