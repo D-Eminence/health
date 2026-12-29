@@ -3770,7 +3770,10 @@ Branch `feature/chart-summary-card` (health#461), beside hid-system#486. The car
 - **`requestInError: true` on a result,** also on one being corrected: "The request or visit for this result was marked as entered in error. Check that it
   is this patient’s result before you use it." It is a warning, has no link and is never folded away. A missing `labRequestId` alone is no sign of it.
 - **`routeDispensingReversed: true` on a medicine:** "Dispensing reversed. Contact Corner Pharmacy." replaces "Dispensed by …", as a warning that is never
-  folded away. A report that it was given to someone else stays as it was.
+  folded away. Where the pharmacy's name is missing: "Dispensing reversed at another pharmacy. Contact that pharmacy.", as this hospital has its own. A
+  report that it was given to someone else stays as it was.
+- **"Flagged. Open the result."** is said only on a row that opens, else "Flagged. Ask the lab." A role that can't open a lab request is told to ask the
+  lab for the rest of a long result.
 - **`fromMergedRecord: true` on any row:** "From a linked record of this patient", and no link, as the page would say "Record not found". Before merging is
   switched on, the visit, order and vitals pages must accept such a record.
 - **A list of medicines that was cut** says that older ones, long-term medicines included, may be missing.

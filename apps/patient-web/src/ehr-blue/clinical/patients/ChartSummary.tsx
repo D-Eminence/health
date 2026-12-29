@@ -280,7 +280,7 @@ function SummarySections({ summary, child, laboratory, patient, resultsForRole, 
         <p className="m-0">{FROM_ANOTHER_LAB}</p>
       </>}>
       {results => criticalFirst(results.items, flagOf).map(item => <li key={item.id}>
-        <ListRow {...resultLink(item)} title={item.title} subtitle={resultLines(item)} />
+        <ListRow {...resultLink(item)} title={item.title} subtitle={resultLines(item, consultOpen && !requestCantOpen(item))} />
       </li>)}
     </Section>
     <OlderRecords section={importedRecords} notesNotForRole={summary.paperNotesNotForRole} forRole={oldRecordsForRole}
@@ -396,8 +396,10 @@ function routeState(value: unknown, patient: string, check = false) {
  */
 function medicineRoute(item: Medication, patient: string): ReturnType<typeof routeState> {
   const state = routeState(item.orderRoute, patient)
-  return !item.routeDispensingReversed || state?.tone === 'warning' ? state
-    : { tone: 'warning', text: `Dispensing reversed. Contact ${readOrderRoute(item.orderRoute)?.receivingFacility.name?.trim() || 'the pharmacy'}.` }
+  if (!item.routeDispensingReversed || state?.tone === 'warning') return state
+  const pharmacy = readOrderRoute(item.orderRoute)?.receivingFacility.name?.trim()
+  // Without its name, never "the pharmacy": that reads as this hospital's own.
+  return { tone: 'warning', text: pharmacy ? `Dispensing reversed. Contact ${pharmacy}.` : 'Dispensing reversed at another pharmacy. Contact that pharmacy.' }
 }
 
 function stateLine(state: ReturnType<typeof routeState>): ReactNode {
@@ -432,9 +434,10 @@ const sampleTaken = ({ sampleAt, recordedAt }: Pick<ReleasedResult, 'sampleAt' |
 /**
  * A result as the laboratory's results page shows it: its value with its unit and flag, its range, why it was corrected, when
  * its sample was taken and when it was released. A flag Lab may add later is said as flagged, never as its code. One not set says so, and so does a
- * number without a unit: beside rows marked High or Low, a row with no mark reads as normal.
+ * number without a unit: beside rows marked High or Low, a row with no mark reads as normal. Where its lab request doesn't open
+ * (`requestOpens`), the lab is who to ask; the row itself opens only where the answer names that request too.
  */
-function resultLines(result: ReleasedResult): ReactNode {
+function resultLines(result: ReleasedResult, requestOpens: boolean): ReactNode {
   const value = result.value === null ? null : shortText(result.value)
   const flag = result.flag ?? 'unknown'
   return lines(
@@ -442,10 +445,10 @@ function resultLines(result: ReleasedResult): ReactNode {
     <span className="inline-flex flex-wrap items-baseline gap-1.5">
       <Value value={value?.text} unit={noUnit(result) ? 'unit not recorded' : result.unit} flag={flagLevel(flag as LabAbnormalFlag)}
         flagText={flag === 'critical_candidate' ? POSSIBLY_CRITICAL : undefined} lines />
-      {knownFlag(flag) ? null : <Flag level="abnormal" text={requestCantOpen(result) ? 'Flagged. Ask the lab.' : 'Flagged. Open the result.'} />}
+      {knownFlag(flag) ? null : <Flag level="abnormal" text={requestOpens && result.request ? 'Flagged. Open the result.' : 'Flagged. Ask the lab.'} />}
       {flag === 'unknown' ? <span className="text-ink-3">Flag not set</span> : null}
     </span>,
-    value?.cut ? <span className="font-medium text-ink-2">{requestCantOpen(result) ? RESULT_CUT_ASK : RESULT_CUT}</span> : null,
+    value?.cut ? <span className="font-medium text-ink-2">{requestOpens ? RESULT_CUT : RESULT_CUT_ASK}</span> : null,
     result.referenceRange ? `Reference range: ${result.referenceRange}` : null,
     result.corrected === null ? null : `Corrected${result.corrected ? `: ${result.corrected}` : ''}`,
     sampleTaken(result),

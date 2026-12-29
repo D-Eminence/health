@@ -839,7 +839,7 @@ describe('The chart summary on the patient page', () => {
       else expect(row.textContent).not.toMatch(/sample/i)
     })
 
-    it.each([['critical_candidate', 'Possibly critical'], ['high', 'High'], ['low', 'Low'], ['abnormal', 'Abnormal'], ['panic', 'Flagged. Open the result.']])(
+    it.each([['critical_candidate', 'Possibly critical'], ['high', 'High'], ['low', 'Low'], ['abnormal', 'Abnormal'], ['panic', 'Flagged. Ask the lab.']])(
       'shows its value, unit, range and the laboratory’s own flag: %s', async (recordedFlag, words) => {
         const row = await shown({ numericValue: '7.9', unit: 'mmol/L', referenceRange: '3.5 to 5.1', recordedFlag })
         expect(row.textContent).toMatch(new RegExp(`^Full blood count7.9mmol/L${words}Reference range: 3.5 to 5.1Released 17 Nov 2026, \\d\\d:05$`))
@@ -873,6 +873,21 @@ describe('The chart summary on the patient page', () => {
       expect(row.textContent).toContain('organism …')
       expect(row.textContent).toContain('Only the start is shown. Read all of it on its lab request.')
       expect(row.textContent).not.toContain('not seen')
+    })
+
+    it('sends to its lab request only where that opens for the role', async () => {
+      const long = { numericValue: null, unit: null, textValue: 'organism '.repeat(30), recordedFlag: 'panic' }
+      const ids = { labRequestId: LAB_ID, encounterId: ENCOUNTER_ID }
+      const row = await shown(long, ids)
+      expect(within(row).getByRole('link').textContent).toContain('Flagged. Open the result.')
+      expect(row.textContent).toContain('Read all of it on its lab request.')
+      cleanup()
+
+      staff.permissions = ALL.filter(permission => permission !== 'ehr.encounter.read')
+      const closed = await shown(long, ids)
+      expect(within(closed).queryByRole('link')).toBeNull()
+      expect(closed.textContent).toContain('Flagged. Ask the lab.')
+      expect(closed.textContent).toContain('Only the start is shown. Ask the lab for all of it.')
     })
 
     it('has no link today, as the answer names no lab request, and one once it does', async () => {
@@ -1037,9 +1052,20 @@ describe('The chart summary on the patient page', () => {
       expect(within(apart).queryByRole('link')).toBeNull()
     })
 
-    it.each([['the key is missing, with the request', undefined], ['the key is false', false], ['the key is null', null], ['the key can’t be read', 'true']])('says nothing where %s', async (_case, requestInError) => {
+    it.each([['the key is missing, with the request', undefined], ['the key is false', false], ['the key is null', null], ['the key can’t be read', 'true'], ['the key is a number', 1]])('says nothing where %s', async (_case, requestInError) => {
       const results = await shown({ 0: { requestInError } }, [{ id: 'c1', title: 'Potassium', recordedAt: null, requestInError }])
       expect(results.textContent).not.toContain('entered in error')
+    })
+
+    it('says it beside all else that it says: corrected, possibly critical, of a linked record, and released in error', async () => {
+      const { fields } = fullAnswer().sections.recentResults.items[0]!
+      const change = { ...IDS, requestInError: true, fromMergedRecord: true }
+      const results = await shown({ 6: { ...change, fields: { ...fields, recordedFlag: 'critical_candidate', revisionKind: 'correction', correctionReason: 'Wrong unit' } } },
+        [{ id: 'c1', title: 'Potassium', recordedAt: null, releasedInError: true, ...change }])
+      const [corrected, first] = within(results).getAllByRole('listitem')
+      expect(corrected!.textContent).toBe(`Potassium${IN_ERROR}The lab has marked this result as an error and is preparing a new one. Don’t use the old one.From a linked record of this patient`)
+      expect(first!.textContent).toMatch(new RegExp(`^Test 7${IN_ERROR}12.1g/dLPossibly criticalReference range: 12 to 16Corrected: Wrong unit.*From a linked record of this patient$`))
+      for (const row of [corrected!, first!]) expect(within(row).queryByRole('link')).toBeNull()
     })
 
     it('never sends anyone to a page that doesn’t open for it', async () => {
@@ -1090,7 +1116,7 @@ describe('The chart summary on the patient page', () => {
       expect(section('Open lab requests').textContent).toContain('Results came back from Corner Laboratory on 20 Nov 2026.')
     })
 
-    it.each([undefined, false, null, 'true'])('is not guessed for %s', async fromMergedRecord => {
+    it.each([undefined, false, null, 'true', 1])('is not guessed for %s', async fromMergedRecord => {
       const rows = await shown(fromMergedRecord)
       expect(summaryCard().textContent).not.toContain(LINKED)
       for (const row of rows) expect(within(row).getByRole('link')).toBeTruthy()
@@ -1226,9 +1252,15 @@ describe('The chart summary on the patient page', () => {
       it.each([
         ['names no pharmacy', { ...orderRoute, receivingFacility: { id: 'facility-2', name: null } }],
         ['is left out', undefined],
-      ])('says it without a name where the route %s', async (_case, route) => {
+      ])('says that it was another pharmacy, not this hospital’s own, where the route %s', async (_case, route) => {
         await shown([{ ...own, orderRoute: route, routeDispensingReversed: true }])
-        expect(within(section('Current medicines')).getByText('Dispensing reversed. Contact the pharmacy.').className).toContain('text-warn-ink')
+        expect(within(section('Current medicines')).getByText('Dispensing reversed at another pharmacy. Contact that pharmacy.').className).toContain('text-warn-ink')
+      })
+
+      it('says it too of one on hold, beside what this hospital’s own pharmacy did', async () => {
+        await shown([{ ...own, status: 'on_hold', routeDispensingReversed: true, ownProgress: { status: 'dispensing_reversed', reversedAt: null } }])
+        const [row] = within(section('Current medicines')).getAllByRole('listitem')
+        expect(row!.textContent).toMatch(/Dispensing reversed\. Contact Corner Pharmacy\.Dispensing reversedOn hold$/)
       })
 
       it('keeps the pharmacy’s report that it was given to someone else', async () => {
@@ -1236,7 +1268,7 @@ describe('The chart summary on the patient page', () => {
         expect(section('Current medicines').textContent).toContain('dispensed this to someone who was not')
       })
 
-      it.each([undefined, false, null, 'true'])('says who dispensed it for %s', async routeDispensingReversed => {
+      it.each([undefined, false, null, 'true', 1])('says who dispensed it for %s', async routeDispensingReversed => {
         await shown([{ ...own, routeDispensingReversed }])
         expect(section('Current medicines').textContent).toContain('Dispensed by Corner Pharmacy on 22 Dec 2026.')
         expect(section('Current medicines').textContent).not.toContain('reversed')
