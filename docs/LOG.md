@@ -3468,14 +3468,15 @@ Branch `feature/smaller-page-files`, on `feature/build-number-in-the-page`. No b
   | One word on an Outreach page | 26 files, 3.46 | 5 files, 0.16 |
   | One word on the registration form | 26 files, 3.46 | 7 files, 0.29 |
   | One word on the sign-in page | 26 files, 3.46 | 4 files, 0.06 |
+  | An icon no page had, on an Outreach page (all icons are in the EHR's file) | 26 files, 3.46 | 6 files, 1.56 |
   | One word on another EHR page (Lab) | 26 files, 3.46 | 6 files, 1.56 |
   | One word in the shared kit | 29 files, 3.51 | 38 files, 3.51 |
   | A large branch (58675d99) against main | 55 files, 4.23 | 64 files, 4.24 |
 
-- **It helps small changes only.** Of the last six changes to the portal on main, one would now cost a phone 0.45 MB (compressed) in place of 1.00, one 0.71 in place of 0.98, and four the same as before: they touched code that nearly every page uses, whose new name spreads to all that import it. Only an import map in `index.html` would stop that. Vite can write one (`build.chunkImportMap`, still experimental), but it is an inline script, which the launch build check refuses.
+- **It helps small changes only.** Of the last six changes to the portal on main, one would now cost a phone that keeps Outreach 376 KB (as sent, brotli) in place of 796, one 572 in place of 788, and the other four 13 KB more than before (about 0.8 to 0.9 MB): they touched code that nearly every page uses, whose new name spreads to all that import it. A release that joins several changes is like those four. Only an import map in `index.html` would stop that. Vite can write one (`build.chunkImportMap`, still experimental), but it is an inline script, which the launch build check refuses.
 - **The EHR's other pages stay in one file** (1.4 MB). A file for each department was tried: a word on a Lab page would then cost far less, but the EHR and Outreach would open with 16 more files, and it saved nothing over the last six changes.
 - **The first release with this loads everything but React, the router, fonts and pictures once more**: 1.02 MB (compressed) on a phone that keeps Outreach, about what most releases cost it today.
-- **First openings:** 1 to 6 more files and at most 0.5% more bytes. Nothing loads sooner than it did. The stylesheets are the same files; on staff pages two of them (`collected.css`, `departments.css`) load in the other order. No element is drawn by both: on Facility setup, the one page there with both, every element keeps the same style.
+- **First openings:** 1 to 6 more files and 1 to 12 KB more as sent (about 1.1% at most). Nothing loads sooner than it did. The stylesheets are the same files; on staff pages two of them (`collected.css`, `departments.css`) load in the other order. No element is drawn by both: on Facility setup, the one page there with both, every element keeps the same style.
 - **Names:** the offline worker keeps files by the same name pattern, so names stay `Name-hash`; most are now `shared-hash`.
-- **A file never changes under a name it had:** `node scripts/check-asset-names.mjs <release> <release>` compares two or more releases (folders, or their `manifest.json`). None of the changed words and styles tried did it. A change to how Vite makes its lists of files to load ahead does (tried: nine files), as those are written in after the name is made; the lists tried named only files that are there. Worth running when Vite or the build's settings change.
-- **Tests:** `buildFiles.test.ts` builds the portal four times, about 8 seconds, and `assetNames.test.ts`.
+- **A file never changes under a name it had:** none of the words, styles and settings tried did it. What still can is a change to how Vite lists the files to load ahead of a page, as that list is written in after the name is made.
+- **Tests:** `buildFiles.test.ts` builds the portal five times, about 10 seconds; the last is the preview in one file (`PREVIEW_SINGLE=1`), which has to undo this division.

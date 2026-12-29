@@ -1365,9 +1365,10 @@ name it, so a phone loads only those again (`vite.config.ts`, `fileOfModule`, di
 the code; `buildFiles.test.ts` holds it). Outreach's own code is in files of its own;
 the EHR's other pages share one. A change to something most pages share (the kit, the
 contracts, a list of routes) still changes most files, as each names the ones it
-imports. The build number is in `index.html` alone. A file never changes under a name
-it had: `scripts/check-asset-names.mjs` compares two or more releases for that, and is
-worth running when Vite or the build's settings change.
+imports. The build number is in `index.html` alone. A file's name follows from
+what is in it, except for the list of files to load ahead of a page, which Vite writes
+in after the name is made: a change of Vite or of `build.modulePreload` can change a
+file under its old name, and phones would keep the old one.
 On the hospital EHR's site (ehr. in production and staging; owner, 14 December
 2026) the same worker and shell run, but the page registers them only from the
 Outreach page once it has kept the offline facts for a hospital outreach team
