@@ -157,9 +157,9 @@ export function Laboratory() {
     if (!item || !bill || !permissions.includes('billing.bill.read')) return
     setEndedBilled(current => new Map(current).set(routeId, { billId: bill.billId, workItemId: item.id }))
   }
-  const stillOnBill = (routeId: string) => {
+  const stillOnBill = (routeId: string, className?: string) => {
     const test = facilityId ? endedBilled.get(routeId) : undefined
-    return test ? <StillOnBill facilityId={facilityId!} test={test} /> : null
+    return test ? <StillOnBill facilityId={facilityId!} test={test} className={className} /> : null
   }
 
   const items = list.items ? notCompleted.shown(list.items) : []
@@ -251,7 +251,7 @@ export function Laboratory() {
       className={chosen ? 'hid-ehr-dept-laboratory-said-on-request' : undefined}>
       <DeptEmbedded><div className="staff-stack">{notCompleted.endings.map(ending => <div key={ending.key} hidden={!endingsShown.includes(ending)}>
         <CannotCompleteEnded id={`lab-not-completed-${ending.key}`} ending={ending} onClose={() => closeEnding(ending.key)} />
-        {stillOnBill(ending.result.route.id)}
+        {stillOnBill(ending.result.route.id, 'mt-3')}
       </div>)}</div></DeptEmbedded>
     </div> : null}
     {chosen ? <LabRequest key={chosen.id} facilityId={workFacility} item={chosen} siblings={siblings} permissions={permissions} settings={settings}

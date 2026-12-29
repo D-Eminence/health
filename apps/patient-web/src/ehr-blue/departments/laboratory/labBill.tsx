@@ -19,11 +19,11 @@ export interface BilledTest { readonly billId: string; readonly workItemId: stri
  * 29 December 2026, point 5). The bill is read after the ending, for its number and because the server may have taken the
  * line off by then: nothing is said unless the bill still has it. The patient is never named. Needs billing.bill.read.
  */
-export function StillOnBill({ facilityId, test }: { readonly facilityId: string; readonly test: BilledTest }) {
+export function StillOnBill({ facilityId, test, className }: { readonly facilityId: string; readonly test: BilledTest; readonly className?: string }) {
   const read = useCommerceRead<Bill>(`ended-on-bill:${facilityId}:${test.billId}:${test.workItemId}`, signal => commerce.bill(facilityId, test.billId, signal))
   const bill = read.data
   if (!bill?.referral || bill.status === 'void' || !bill.lines.some(line => !line.cancelled && line.workItemId === test.workItemId)) return null
-  return <Alert intent="warning">This test is still on bill {bill.number}. Ask a billing officer or an administrator to take it off.</Alert>
+  return <Alert intent="warning" className={className}>This test is still on bill {bill.number}. Ask a billing officer or an administrator to take it off.</Alert>
 }
 
 /** What a refusal means for the test on screen: the work list is read again. */
