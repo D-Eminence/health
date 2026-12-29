@@ -1,4 +1,5 @@
 import type { Bill, CatalogueForm, OutsideOrder, PaymentSettings, WorkItemBill } from '../commerce/api'
+import { waitingForCheckKobo } from '../commerce/billState'
 import type { DrugForm } from './drugForm'
 
 /*
@@ -30,9 +31,18 @@ export function billOwing(bill: WorkItemBill | undefined): boolean {
   return Boolean(bill && (bill.status === 'unpaid' || bill.status === 'part_paid'))
 }
 
-/** The bill summary a full bill makes. */
+/**
+ * Whether work that waits for payment still waits: owed, or recorded as a transfer nobody has confirmed yet (the server
+ * refuses it PAYMENT_PENDING_CHECK until then). A bill with only that left has nothing to take.
+ */
+export function billHoldsWork(bill: WorkItemBill | undefined): boolean {
+  return billOwing(bill) || Boolean(bill && bill.status === 'paid' && waitingForCheckKobo(bill) > 0)
+}
+
+/** The bill summary a full bill makes; the money waiting to be checked only where some is. */
 export function summaryOf(bill: Bill): NonNullable<WorkItemBill> {
-  return { billId: bill.id, status: bill.status, dueKobo: bill.dueKobo, receiptNumber: bill.receiptNumber ?? null }
+  const waiting = waitingForCheckKobo(bill)
+  return { billId: bill.id, status: bill.status, dueKobo: bill.dueKobo, receiptNumber: bill.receiptNumber ?? null, ...(waiting > 0 ? { pendingCheckKobo: waiting } : {}) }
 }
 
 /**

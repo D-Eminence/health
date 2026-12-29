@@ -3571,3 +3571,16 @@ Branch `feature/close-registration`. For the hospital's Patient registration, cl
 - **A NIN that a patient has already:** nobody can be linked or made new for it, so only Close is left, and checking the NIN again then finds them, but only with the name and date of birth on their Health ID: Identity answers any other as it does a NIN record that doesn't match (422 `NIN_VERIFICATION_FAILED`), and doesn't say whose the NIN is. Every page says so, before the Close and after it, and that refusal now says what to check in place of the general "try again". "New Health ID" still shows the possible matches then, as one of them may be that patient. Nobody is said there to have decided it. `approve-new` still answers a plain `CONFLICT` when it finds that before it starts, so it is told apart by its text (`isNinTaken`) until Identity sends `NIN_ALREADY_LINKED` there too.
 - **Who isn't shown the possible matches** reads that it waits for an approver, and who started it. A missing count is never read as none.
 - **A listed patient whose record is no longer active** says so, and can't be picked.
+
+## 2026-12-29: the payment pages hold a pharmacy's whole day (hid-system#478)
+
+For Payments, End of day, Payment setup, the pharmacy's Sell, Sales, Stock and paper prescriptions. The backend goes first: before hid-system#478 it refuses these saves (400).
+
+- **Money waiting to be checked is never called paid:** the payment step, the receipt, the sales list, the sale and Payments say "Waiting for check" and who can confirm it. The items aren't handed over until then, and the next customer can be served.
+- **After a payment without an answer** the bill is read again before an amount is offered. Where it can't be read, the page says "We don't know yet if the last payment was saved. Don't take the money again". This is kept in the page's memory only, and is gone after a reload; the server's version check still refuses a second payment then.
+- **End of day** reads the day again when the tab comes back, before confirming and after a refusal, and says when it changed. Transfers waiting for check are in its figures, and it says so.
+- **A refunded sale** reads "Refunded" and offers no payment. A cancelled bill never asks for money.
+- **Payments** is in the pharmacy's own menu for those who may confirm transfers. **Payment setup** warns when only one person can, and that this person can't refund or cancel what they took.
+- **Boxes** use the server's limits, and the box it names is marked. A paper prescription can't be dated in the future.
+- **Left for later:** billing of a dispensed prescription, and the rules for a person who works alone; both need the backend.
+- **Tests:** the commerce and pharmacy folders and `frame/BillingOnEverySite.test.tsx`. Made-up people only.

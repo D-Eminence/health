@@ -167,6 +167,15 @@ export const PAGE_GUIDES: Readonly<Record<string, PageGuide>> = {
   'pharmacy/sales': {
     purpose: 'Today’s bills and receipts at the pharmacy, paid or not.',
     steps: ['Choose Today or All.', 'Select a bill to see it. On the bill, select Take payment or Print receipt.'],
+    tips: ['Waiting for check: a transfer nobody has confirmed yet. Don’t give the items until it is confirmed.'],
+  },
+  'pharmacy/payments': {
+    purpose: 'The pharmacy’s bills, and the transfers waiting for someone to confirm the money arrived.',
+    steps: [
+      'Select Waiting for check, then Open bill.',
+      'Check the facility’s bank account. If the money is there, select Confirm transfer.',
+    ],
+    tips: ['The person who recorded a transfer can’t confirm it.'],
   },
   'pharmacy/stock': {
     purpose: 'What the pharmacy holds: low stock and medicines expiring soon.',
@@ -178,7 +187,8 @@ export const PAGE_GUIDES: Readonly<Record<string, PageGuide>> = {
   },
   payments: {
     purpose: 'Bills across the facility: what is still to pay, transfers to confirm, and what is paid.',
-    steps: ['Choose a tab: To pay, Waiting for check, Bill follows or Paid.', 'Select Open bill, or Take payment to record a payment.'],
+    steps: ['Choose a tab: To pay, Waiting for check, Bill follows or Paid.', 'Select Open bill, or Take payment to record a payment.',
+      'To confirm a transfer, open it from Waiting for check, check the bank account and select Confirm transfer.'],
   },
   'take-payment': {
     purpose: 'Take a patient’s payment: find their bill, then record what they pay.',
