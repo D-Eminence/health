@@ -43,6 +43,10 @@ const refusal = (status: number, code: string, detail = 'Identity’s own text')
 const REASON = 'Their slip was typed for the wrong person.'
 const WHY = 'Checked with the person at the desk'
 const TAKEN = 'A patient already has this NIN, so nobody can be linked and no Health ID can be made here.'
+/** Identity finds the patient only by the name and date of birth on their own record, and answers any other with a 422. */
+const FIND_THEM = 'Close this registration, then check their NIN again, with the name and date of birth on their Health ID, to find them.'
+const NO_MATCH = 'Those details don’t match the NIN record. Check the NIN, name and date of birth, then try again. If this NIN is already on a Health ID, type the name and date of birth as they are on it.'
+const mismatch = () => refusal(422, 'NIN_VERIFICATION_FAILED', 'The name or date of birth does not match the NIN record. Check the spelling and the date of birth.')
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -106,6 +110,17 @@ async function create(on: Surface) {
   if (on !== 'classic registration') fireEvent.click(screen.getByRole('button', { name: 'Create Health ID' }))
   fireEvent.change(await screen.findByLabelText(/^Why/), { target: { value: WHY } })
   await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Create Health ID' }).at(-1)!) })
+}
+const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+/** The NIN form, filled in for Ada Example. */
+async function fill(on: Surface = 'the form in a pharmacy') {
+  await screen.findByLabelText(/^First name/)
+  type(/^First name/, 'Ada'); type(/^Last name/, 'Example'); type(/^Date of birth/, '1990-01-02'); type(isForm(on) ? /^NIN/ : /^NIN \(11 digits\)/, '00000000000')
+  type(/^Phone/, '0803 123 4567'); type(/^Address/, '3 Example Street'); type(/^City or town/, 'Ikeja'); type(/^State/, 'LA'); type(/^Local government area/, 'Ikeja')
+  type(/^Does the patient already have a Health ID/, 'no')
+  if (!isForm(on)) return
+  type(/^Email/, 'ada@example.test')
+  fireEvent.click(screen.getByRole('checkbox', { name: 'They agree to get a Health ID' }))
 }
 /** Refresh, or Back and open it again. */
 async function readAgain(on: Surface) {
@@ -331,18 +346,61 @@ describe.each(SURFACES)('a NIN that a patient has already, on %s', on => {
     await open(on, item)
     await decide(on)
     await waitFor(() => expect(page()).toContain(TAKEN))
-    expect(page()).toContain('Close this registration, then check their NIN again to find them.')
+    expect(page()).toContain(FIND_THEM)
     noDecision(); plain()
     expect(page()).not.toMatch(/Pick the right one|You can give them a new Health ID|They can have a new Health ID|Pick them if they’re here|Someone else\?/)
     expect(document.activeElement).not.toBe(document.body)
     // Nobody can be registered with it: what Close leaves to do is to find them.
     fireEvent.click(closeButton()!)
-    expect(sheet().textContent).toContain('No Health ID will be made. This can’t be undone. Then check their NIN again to find them.')
+    expect(sheet().textContent).toContain('No Health ID will be made. This can’t be undone. Then check their NIN again, with the name and date of birth on their Health ID, to find them.')
     await press()
     expect(api.closeRegistration).toHaveBeenCalledTimes(1)
     expect(page()).not.toContain(TAKEN)
-    expect(page()).toMatch(/No Health ID was made.*Check their NIN again (here )?to find them\./)
+    expect(page()).toMatch(/No Health ID was made.*Check their NIN again( here)?, with the name and date of birth on their Health ID, to find them\./)
     expect(page()).not.toMatch(/can be registered again/)
+  })
+
+  it('checked again after Close with other details than the patient’s own: says that they may be recorded with others', async () => {
+    api.approveNewRegistration.mockRejectedValue(refusal(409, 'CONFLICT', 'This NIN is already linked to a canonical patient'))
+    await open(on, PENDING)
+    await create(on)
+    await waitFor(() => expect(page()).toContain(TAKEN))
+    await press()
+    if (on === 'classic registration') fireEvent.click(screen.getByRole('button', { name: 'Check a NIN' }))
+    if (on === 'the hospital’s Patient registration') {
+      fireEvent.click(screen.getByRole('button', { name: 'Back to list' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Create record' }))
+    }
+    await fill(on)
+    api.resolveNin.mockRejectedValue(mismatch())
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: isForm(on) ? 'Create Health ID' : 'Check NIN' })) })
+    expect(api.resolveNin).toHaveBeenCalledTimes(1)
+    expect(screen.getAllByRole('alert').some(alert => alert.textContent?.includes(NO_MATCH))).toBe(true)
+    expect(page()).not.toMatch(/NIN_VERIFICATION|Check the spelling and the date of birth/)
+    plain()
+  })
+
+  it('whoever is listed for it is still shown, and can’t be picked', async () => {
+    api.linkExistingRegistration.mockRejectedValue(refusal(409, 'NIN_ALREADY_LINKED'))
+    await open(on, REVIEW)
+    // Read again, it lists one more, and one of them is no longer active.
+    api.registrationCase.mockResolvedValue({ ...REVIEW, version: 2, candidateCount: 3, candidates: [...shown({ active: false }, { active: true }),
+      { patientId: 'a0000000-0000-4000-8000-000000000009', fullName: 'Adaeze Sample', dateOfBirth: '1990-01-02', active: true }] })
+    await link(on)
+    await waitFor(() => expect(page()).toContain(TAKEN))
+    expect(screen.getByText('Adaeze Sample').closest('li')?.textContent).toMatch(/Born (2 Jan 1990|1990-01-02)$/)
+    expect(screen.getByText('Patient One').closest('li')?.textContent).toContain('No longer active')
+    expect(screen.getByText('Patient Two')).toBeTruthy()
+    if (isForm(on)) expect(page()).toContain('The patient who has this NIN may be one of these possible matches.')
+    noDecision()
+  })
+
+  it('with nobody listed, no list is promised', async () => {
+    api.approveNewRegistration.mockRejectedValue(refusal(409, 'NIN_ALREADY_LINKED'))
+    await open(on, PENDING)
+    await create(on)
+    await waitFor(() => expect(page()).toContain(TAKEN))
+    expect(page()).not.toContain('one of these possible matches')
   })
 
   it('decided by someone else meanwhile: shows that, and nothing of the NIN', async () => {
@@ -362,7 +420,7 @@ describe.each(SURFACES)('a NIN that a patient has already, on %s', on => {
     api.registrationCase.mockResolvedValue(REVIEW)
     await link(on)
     await waitFor(() => expect(page()).toContain(TAKEN))
-    expect(page()).toContain('Close this registration, then check their NIN again to find them.')
+    expect(page()).toContain(FIND_THEM)
     expect(closeButton()).toBeTruthy()
   })
 
@@ -561,14 +619,6 @@ describe('the word for one that was closed', () => {
 })
 
 describe('the New Health ID form, and one that was closed', () => {
-  const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
-  async function fill() {
-    await screen.findByLabelText(/^First name/)
-    type(/^First name/, 'Ada'); type(/^Last name/, 'Example'); type(/^Date of birth/, '1990-01-02'); type(/^NIN/, '00000000000'); type(/^Email/, 'ada@example.test')
-    type(/^Phone/, '0803 123 4567'); type(/^Address/, '3 Example Street'); type(/^City or town/, 'Ikeja'); type(/^State/, 'LA'); type(/^Local government area/, 'Ikeja')
-    type(/^Does the patient already have a Health ID/, 'no')
-    fireEvent.click(screen.getByRole('checkbox', { name: 'They agree to get a Health ID' }))
-  }
   const makeOne = async () => { await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create Health ID' })) }) }
   const SAYS = 'This registration was closed, and no Health ID was made. They can be registered again here.'
 
@@ -633,15 +683,17 @@ describe('the New Health ID form, and one that was closed', () => {
     await screen.findByRole('heading', { name: 'This registration can’t be finished' })
     noDecision()
     await press()
-    expect(page()).toContain('No Health ID was made for Ada Example, born 2 Jan 1990. Check their NIN again here to find them.')
+    expect(page()).toContain('No Health ID was made for Ada Example, born 2 Jan 1990. Check their NIN again here, with the name and date of birth on their Health ID, to find them.')
   })
 
   const HOLDER = { patientId: 'a0000000-0000-4000-8000-000000000009', fullName: 'Ada Example', dateOfBirth: '1990-01-02', active: true }
+  const OTHER_NAME = { ...HOLDER, fullName: 'Adaeze Sample' }
   const NEXT = 'c0000000-0000-4000-8000-000000000002'
   it.each([
     ['a new Health ID', HOLDER, null], ['a link', HOLDER, null],
-    ['a new Health ID', { ...HOLDER, fullName: 'Adaeze Sample' }, 'Their NIN is already on this Health ID, for Adaeze Sample, born 2 Jan 1990.'],
-    ['a link', { ...HOLDER, fullName: 'Adaeze Sample' }, 'Their NIN is already on this Health ID, for Adaeze Sample, born 2 Jan 1990.'],
+    // Identity compares what is typed with the holder's own record first, so this is only for a NIN that they get while it is being checked.
+    ['a new Health ID', OTHER_NAME, 'Their NIN is already on this Health ID, for Adaeze Sample, born 2 Jan 1990.'],
+    ['a link', OTHER_NAME, 'Their NIN is already on this Health ID, for Adaeze Sample, born 2 Jan 1990.'],
   ] as const)('after %s refused as the NIN is taken: closed and checked again, it finds them, and nobody is said to have decided it (%#)', async (how, holder, differs) => {
     const FOUND = { caseId: NEXT, status: 'resolved_existing_identity', version: 1, candidateCount: 0, ...NIN, patient: { patientId: holder.patientId, hid: 'HID-ZDEMAA' } }
     const before = how === 'a link' ? { ...REVIEW, createdByMe: true } : PENDING
@@ -656,7 +708,7 @@ describe('the New Health ID form, and one that was closed', () => {
     if (how === 'a link') await link('the form in a pharmacy')
     await screen.findByRole('heading', { name: 'This registration can’t be finished' })
     await press()
-    expect(page()).toContain('No Health ID was made for Ada Example, born 2 Jan 1990. Check their NIN again here to find them.')
+    expect(page()).toContain('No Health ID was made for Ada Example, born 2 Jan 1990. Check their NIN again here, with the name and date of birth on their Health ID, to find them.')
     await makeOne()
     await screen.findByRole('heading', { name: 'Their Health ID is HID-ZDEMAA' })
     expect(page()).not.toContain('Registration closed')
@@ -666,5 +718,36 @@ describe('the New Health ID form, and one that was closed', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Use HID-ZDEMAA without sending' }))
     await screen.findByRole('button', { name: /^Yes, add this sale/ })
     says()
+  })
+
+  it.each(['a new Health ID', 'a link'] as const)('after %s refused as the NIN is taken by a patient with another name: says why Create doesn’t find them, and finds them by the name that was listed', async how => {
+    const FOUND = { caseId: NEXT, status: 'resolved_existing_identity', version: 1, candidateCount: 0, ...NIN, patient: { patientId: OTHER_NAME.patientId, hid: 'HID-ZDEMAA' } }
+    const before = how === 'a link' ? { ...REVIEW, createdByMe: true } : PENDING
+    let first: object = before
+    // As Identity answers: the holder is found only by the name and date of birth on their record.
+    api.resolveNin.mockResolvedValueOnce({ ...before, candidates: undefined }).mockImplementation(async (_facility: string, { firstName, lastName }: { firstName: string; lastName: string }) => {
+      if (`${firstName} ${lastName}` !== OTHER_NAME.fullName) throw mismatch()
+      return FOUND
+    })
+    api.registrationCase.mockImplementation(async (_facility: string, caseId: string) => (caseId === NEXT ? { ...FOUND, candidates: [] } : first))
+    const refuse = async () => { first = { ...REVIEW, version: 2, createdByMe: true, candidates: [...REVIEW.candidates, OTHER_NAME] }; throw refusal(409, how === 'a link' ? 'NIN_ALREADY_LINKED' : 'CONFLICT', 'This NIN is already linked to a canonical patient') }
+    api.approveNewRegistration.mockImplementation(refuse); api.linkExistingRegistration.mockImplementation(refuse)
+    show('the form in a pharmacy')
+    await fill(); await makeOne()
+    if (how === 'a link') await link('the form in a pharmacy')
+    await screen.findByRole('heading', { name: 'This registration can’t be finished' })
+    expect(screen.getByText('Adaeze Sample').closest('li')?.textContent).toContain('Born 2 Jan 1990')
+    await press()
+    await makeOne()
+    expect((await screen.findByText('No Health ID yet')).closest('[role="alert"]')?.textContent).toContain(NO_MATCH)
+    type(/^First name/, 'Adaeze'); type(/^Last name/, 'Sample')
+    // The email goes with whoever it was typed for.
+    type(/^Email/, 'ada@example.test')
+    const agreed = screen.getByRole('checkbox', { name: 'They agree to get a Health ID' }) as HTMLInputElement
+    if (!agreed.checked) fireEvent.click(agreed)
+    await makeOne()
+    await screen.findByRole('heading', { name: 'Their Health ID is HID-ZDEMAA' })
+    expect(page()).toContain('For Adaeze Sample, born 2 Jan 1990')
+    expect(page()).not.toMatch(/approver|not the one you chose|Check with them/)
   })
 })

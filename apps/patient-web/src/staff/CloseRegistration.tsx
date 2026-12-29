@@ -4,11 +4,11 @@ import { ConfirmSheet } from '../kasuwa/parts'
 import { Alert, Field, Textarea } from '../kasuwa/ui'
 import { staffApi, type RegistrationCase } from './api'
 import { useFocusById } from './focus'
-import { canBeClosed, CLOSE_UNKNOWN, closeRefused, useCommandKey } from './registrationFlow'
+import { AS_ON_THEIR_HEALTH_ID, canBeClosed, CLOSE_UNKNOWN, closeRefused, useCommandKey } from './registrationFlow'
 
 /** `ninTaken`: a patient has the NIN already, so nobody can be registered with it: checking it finds them. */
 export const closedText = (ninTaken: boolean) =>
-  `Registration closed. No Health ID was made. ${ninTaken ? 'Check their NIN again to find them.' : 'The NIN can be registered again.'}`
+  `Registration closed. No Health ID was made. ${ninTaken ? `Check their NIN again, ${AS_ON_THEIR_HEALTH_ID}, to find them.` : 'The NIN can be registered again.'}`
 
 /**
  * "Close registration", for approvers (hid-system #472): an undecided registration with a NIN, also one they started, ended without
@@ -73,7 +73,7 @@ export function CloseRegistration({ facilityId, registration, whose, ninTaken = 
     {button(() => { setProblem(lost.current ? CLOSE_UNKNOWN : ''); setInvalid(false); setOpen(true) })}
     <ConfirmSheet open={open} onClose={cancel} title="Close this registration?" confirmLabel="Close registration" destructive busy={busy}
       subject={<p className="m-0 text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{whose || `Registration ID ${registration.caseId}`}</p>}
-      effect={<span id={`${id}-effect`}>{ninTaken ? 'No Health ID will be made. This can’t be undone. Then check their NIN again to find them.'
+      effect={<span id={`${id}-effect`}>{ninTaken ? `No Health ID will be made. This can’t be undone. Then check their NIN again, ${AS_ON_THEIR_HEALTH_ID}, to find them.`
         : 'No Health ID will be made. The NIN can be registered again. This can’t be undone.'}</span>} onConfirm={() => void close()}>
       <Field label="Why (for the record)" htmlFor={`${id}-why`} hint="8 to 500 characters." hintId={`${id}-hint`}
         error={invalid ? 'Write why, in 8 to 500 characters.' : undefined} errorId={`${id}-error`}>

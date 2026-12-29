@@ -8,7 +8,7 @@ import { staffApi, type RegistrationCapabilities, type RegistrationCase, type Re
 import { CloseRegistration } from '../../../staff/CloseRegistration'
 import { useFocusById } from '../../../staff/focus'
 import {
-  afterRefusedDecision, canBeLinked, CLOSE_UNKNOWN, isNinTaken, matchesHidden, ninTakenText, NO_LONGER_ACTIVE, NOBODY_TO_LINK, registeredAs, REGISTRATION_ALREADY_DECIDED,
+  afterRefusedDecision, AS_ON_THEIR_HEALTH_ID, canBeLinked, CLOSE_UNKNOWN, isNinTaken, matchesHidden, ninTakenText, NO_LONGER_ACTIVE, NOBODY_TO_LINK, registeredAs, REGISTRATION_ALREADY_DECIDED,
   REGISTRATION_COMPLETED, REGISTRATION_GENDERS, REGISTRATION_UNDECIDED, registrationErrorText, useCommandKey, waitingText,
 } from '../../../staff/registrationFlow'
 import { useDeptAccess } from '../parts/access'
@@ -749,7 +749,7 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
   }
 
   /** What is left after one was closed: the NIN check starts them again, or finds the patient who has their NIN (`taken`). */
-  const againHere = (taken: boolean) => `${taken ? 'Check their NIN again here to find them' : 'They can be registered again here'}${caps.nin.enabled ? '' : ' once NIN checks are back on'}.`
+  const againHere = (taken: boolean) => `${taken ? `Check their NIN again here, ${AS_ON_THEIR_HEALTH_ID}, to find them` : 'They can be registered again here'}${caps.nin.enabled ? '' : ' once NIN checks are back on'}.`
   /** Closed here (hid-system #472): it leaves the form as it was, for a new registration. */
   function closed(item: Case) {
     const { caseId } = item.registration
@@ -892,11 +892,19 @@ export function NewHealthIdForm({ idBase, facilityId, place, billId, subject, su
   </div>
 
   if ((phase.kind === 'match' || phase.kind === 'finish') && ninTaken.has(phase.registration.caseId) && REGISTRATION_UNDECIDED.has(phase.registration.status)) {
+    const listed = phase.registration.candidates ?? []
     return <div className="flex flex-col gap-4">
       <h4 id={`${idBase}-new-${phase.kind}`} tabIndex={-1} className="m-0 text-title-3 text-ink outline-none">This registration can’t be finished</h4>
       <p className="m-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">{whose(phase.who.name, phase.who.born)}</p>
       {startedLine(phase)}
       <Refusal title="Not done">{ninTakenText(phase.registration)}</Refusal>
+      {/* Identity doesn't say who has it. Their name and date of birth are what finds them, and nobody can be picked any more. */}
+      {listed.length ? <>
+        <p className="m-0 text-[15px] text-ink-2">The patient who has this NIN may be one of these possible matches.</p>
+        <ul className="m-0 flex list-none flex-col gap-2 p-0">{listed.map(candidate => <li key={candidate.patientId} className="rounded-xl px-4 py-3 ring-1 ring-inset ring-line">
+          <span className="block text-[15px] font-medium text-ink [overflow-wrap:anywhere]">{candidate.fullName}</span>
+          <span className="block text-[13px] text-ink-3">Born {birthDateText(candidate.dateOfBirth) || 'date not known'}{canBeLinked(candidate) ? '' : ` · ${NO_LONGER_ACTIVE}`}</span></li>)}</ul>
+      </> : null}
       {problem ? <Refusal title={closing || 'Not done'}>{problem}</Refusal> : null}
       <FormActions sticky={false}>
         <Button onClick={toForm}>Back</Button>

@@ -212,13 +212,15 @@ describe('a NIN QoreID has no record of, at the desk (owner Q117; hid-system #27
     expect(second?.[2]).not.toBe(first?.[2])
   })
 
-  it('a name or date of birth that does not match (422 NIN_VERIFICATION_FAILED) keeps its old words', async () => {
+  it('a name or date of birth that does not match (422 NIN_VERIFICATION_FAILED) says what to check', async () => {
     api.resolveNin.mockRejectedValueOnce(new HidApiError(422, 'x', { code: 'NIN_VERIFICATION_FAILED',
       detail: 'The name or date of birth does not match the NIN record. Check the spelling and the date of birth.' }))
     await openNew()
     fill()
     fireEvent.click(verifyButton())
-    await screen.findByText(VERIFY_FAILED)
+    await screen.findByText('Those details don’t match the NIN record. Check the NIN, name and date of birth, then try again. If this NIN is already on a Health ID, type the name and date of birth as they are on it.')
+    expect(document.body.textContent).not.toMatch(/NIN_VERIFICATION|Check the spelling/)
+    expect(document.body.textContent).not.toContain(VERIFY_FAILED)
     expect(document.body.textContent).not.toContain(NOT_VERIFIED)
     expect(screen.getByLabelText(/^NIN \(11 digits\)/).getAttribute('aria-invalid')).not.toBe('true')
   })

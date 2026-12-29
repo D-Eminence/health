@@ -21,7 +21,9 @@ export const REGISTRATION_GENDERS: ReadonlyArray<{ value: NonNullable<ResolveNin
 /** Plain words for the refusals registration knows; never Identity's own text. */
 const REGISTRATION_REFUSALS: Readonly<Record<string, string>> = {
   NIN_ALREADY_REGISTERED: 'This person already has a Health ID. Search for them instead.',
-  NIN_MISMATCH: 'The details don’t match the NIN record. Check the name and date of birth, then try again.',
+  // A name or date of birth that isn't the NIN record's or, for a NIN that is on a Health ID already, not that patient's own there:
+  // Identity answers both alike, and never says which, or whose it is.
+  NIN_VERIFICATION_FAILED: `${NIN_DETAILS_CHECK} If this NIN is already on a Health ID, type the name and date of birth as they are on it.`,
   // The NIN check's own answers (ninCheck.ts); a screen that can say when a held NIN may be checked says that instead.
   NIN_CHECK_IN_PROGRESS: NIN_IN_PROGRESS,
   NIN_CHECK_HELD: NIN_HELD_FEW_MINUTES,
@@ -85,8 +87,10 @@ const cannotClose = new WeakSet<RegistrationCase>()
  */
 export const isNinTaken = (caught: unknown) => caught instanceof HidApiError && caught.status === 409
   && (caught.code === 'NIN_ALREADY_LINKED' || (caught.code === 'CONFLICT' && caught.detail === 'This NIN is already linked to a canonical patient'))
+/** How checking the NIN again finds that patient: any other name or date of birth is refused (NIN_VERIFICATION_FAILED). */
+export const AS_ON_THEIR_HEALTH_ID = 'with the name and date of birth on their Health ID'
 export const ninTakenText = (registration: RegistrationCase) => 'A patient already has this NIN, so nobody can be linked and no Health ID can be made here.'
-  + (canBeClosed(registration) ? ' Close this registration, then check their NIN again to find them.' : ' It can’t be closed here yet. Open it again later to try.')
+  + (canBeClosed(registration) ? ` Close this registration, then check their NIN again, ${AS_ON_THEIR_HEALTH_ID}, to find them.` : ' It can’t be closed here yet. Open it again later to try.')
 
 /** Why the person chosen can't be linked (identity-api linkExisting). It stays so, so neither says to try again. */
 const LINK_REFUSED: Readonly<Record<string, string>> = {

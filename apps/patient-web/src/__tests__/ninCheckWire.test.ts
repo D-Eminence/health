@@ -174,8 +174,8 @@ describe('the other desk screens that check a NIN (today’s Registration page, 
     expect(registrationErrorText(new HidApiError(status, 'x', { code }), 'NIN verification could not be completed.')).toBe(text)
   })
 
-  it('keep their own words for a name or date of birth that does not match (422 NIN_VERIFICATION_FAILED)', () => {
+  it('say what to check when a name or date of birth does not match (422 NIN_VERIFICATION_FAILED), also against a Health ID that has the NIN', () => {
     expect(registrationErrorText(new HidApiError(422, 'x', { code: 'NIN_VERIFICATION_FAILED' }), 'NIN verification could not be completed.'))
-      .toBe('NIN verification could not be completed.')
+      .toBe('Those details don’t match the NIN record. Check the NIN, name and date of birth, then try again. If this NIN is already on a Health ID, type the name and date of birth as they are on it.')
   })
 })
