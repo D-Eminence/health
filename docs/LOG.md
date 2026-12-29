@@ -3594,16 +3594,15 @@ Branch `feature/registrations-small-points`. No backend change.
 - **The top bar's ways to another page ask too** while a registration isn't finished: Help, the facility menu's Help, All guides, the support chat's guides, Enter in Search, a notification, and "See what's left" in the demo note. Search for the page that is open already asks nothing. After Cancel the focus is back on what was pressed, or on the button that opened it. The facility switch, signing out and closing the tab still don't ask. What opens another page from a button or a key goes through `leaveFor` (`browserBack.ts`), and the page that asks holds it (`holdPage`), as it does links and the browser's Back. Where no page asks, they open at once, as before.
 - **Tests:** `frame/LeavingFromTheTopBar.test.tsx` (each way through the whole frame with a real question: asked, cancelled and not asked), `browserBack.test.ts`, and in `HealthIdForSale.test.tsx` a hundred newer decided ones, a page that is full in either state, one that moves between the two reads, and Help asked and not.
 
-## 2026-12-29: the patient page shows the chart summary
+## 2026-12-29: why the patient page's chart summary never showed, and why it stays off for now
 
-Branch `feature/chart-summary-allowed`. No backend change.
+Branch `feature/chart-summary-allowed` (health#458). No backend change. Nothing changes on screen: the patient page shows "Visits here", as before.
 
-- The patient page's one-call chart summary (problems, current medicines, latest vitals, open lab requests, recent lab results, visits)
-  never showed: `ehr.chartSummary` was not among the calls the staff site may make (`packages/contracts/src/boundaries.ts`), so the
-  client refused it before it was sent and the page fell back to "Visits here". It is allowed now.
-- **Its words** (Lane D): every list is this facility's alone, so the line under the title and the empty lists say so, and to ask the
-  patient about the rest. A problem says Unconfirmed, Provisional, Differential or Confirmed beside its status. A medicine says its dates, in
-  the same-medicine warning's words, as one without an end date stays on the list. For someone under 18 no vital is marked High or Low and
-  no BMI is worked out, and the card says why: the ranges are for adults.
-- **Test:** `routesAllowed.test.ts` looks up every address that `staff/api.ts` and `api.ts` name, as the client does. The page's own tests
-  replace the client, so they could not see this.
+- **It never showed** because `ehr.chartSummary` was not among the calls the staff site may make (`packages/contracts/src/boundaries.ts`): the
+  client refused it before it was sent, and the page fell back. The page's own tests replace the client, so they could not see this.
+- **It stays off.** The first look in a real browser with real services found that it isn't ready for clinicians. What it needs is listed for the
+  team; both the website and the backend have a part. To turn it on, add the name to `boundaries.ts` and empty `HELD_BACK` in the test.
+- **Already done for it** (Lane D's words): every list says that it is this facility's alone, and to ask the patient about the rest. A problem says
+  how sure it is. A medicine says its dates. For someone under 18 no vital is marked High or Low and no BMI is worked out.
+- **Test:** `routesAllowed.test.ts` looks up every address that `staff/api.ts` and `api.ts` name, as the client does, so that a refused one is
+  a decision and never an oversight.
