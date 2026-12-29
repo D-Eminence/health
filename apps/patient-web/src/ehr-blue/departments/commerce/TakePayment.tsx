@@ -12,10 +12,12 @@ import { useDeptAccess } from '../parts/access'
 import { commerce, dayTills, isLostAnswer, lineLeftKobo, METHOD_LABEL, SOURCE_LABEL, billName, type Bill, type BillLine, type CatalogueItem, type PaymentInput, type Payment, type PaymentMethod, type PaymentSettings, type ReceiptData, type WorkItemBill } from './api'
 import { naira, parseNaira } from './money'
 import { useAttemptKey } from './attemptKey'
+import { WhoPaysSheet } from './BillActions'
 import { refundedSale, waitingForCheckKobo } from './billState'
 import { CancelledNote, RefundedNote, WaitingNote } from './ConfirmNote'
 import { LIMITS, NOT_ACCEPTED } from './limits'
 import { NotSaved } from './NotSaved'
+import { canChoosePayer, CHOOSE_FIRST, choosePayerFirst, NO_PATIENT_NAME, payerNote } from './payer'
 import { NotSwitchedOn } from './NotSwitchedOn'
 import { billingOnly } from './served'
 import { ignorePressesBehind } from './pressesBehind'
@@ -465,6 +467,12 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
   const title = stage.kind !== 'receipt' ? 'Take payment' : stage.method === 'hmo' ? 'HMO cover recorded' : stage.method === 'waiver' ? 'Waiver recorded'
     : stage.pending ? 'Waiting for check' : waiting > 0 || stage.bill.dueKobo > 0 ? 'Payment recorded' : 'Paid'
   const refunded = bill !== null && refundedSale(bill)
+  // Who pays (payer.ts): said over the form where it is not the patient, and before the first payment on a referred test.
+  const payer = bill ? payerNote(bill) : null
+  const referred = Boolean(bill?.referral)
+  const [choosing, setChoosing] = useState(false)
+  /** Who pays was saved though its answer was lost: said until the drawer closes. */
+  const [payerFound, setPayerFound] = useState(false)
   const nothingToTake = bill !== null && (bill.status === 'void' || refunded || due <= 0)
   const description = bill ? `${billName(bill)} · Bill ${bill.number}` : undefined
 
@@ -488,17 +496,23 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
     await loadReceipt(stage.paymentId, stage.awaits)
   }
 
+  // Three places in each, the first for what stands above the buttons: so one button takes over from another, and keeps the keyboard.
   let footer
   if (stage.kind === 'receipt') footer = <>
+    {null}
     {stage.method === 'hmo' || stage.reading !== 'done' ? null : <Button icon={Printer} onClick={event => { if (!justShown()) printReceipt(event.currentTarget) }}>Print</Button>}
     <Button variant="primary" onClick={leave} disabled={changeToCome}>Done</Button>
   </>
   else if (stage.kind === 'unknown') footer = <>
+    {null}
     <Button onClick={close}>Close</Button>
     <Button id={`${ids}-send`} variant="primary" aria-busy={saving || undefined} aria-disabled={saving || undefined} onClick={() => { void checkAgain() }}>Check the bill again</Button>
   </>
   else if (off || loading || readError || !bill || !method || nothingToTake) footer = <Button onClick={close}>Close</Button>
   else footer = <>
+    {/* In the footer, so it stands above the button however far the form is scrolled. */}
+    {choosePayerFirst(bill) ? <div className="sm:basis-full"><Alert size="sm" intent="warning" live={false}
+      action={canChoosePayer(bill, permissions) ? <Button size="sm" disabled={saving} onClick={() => { setPayerFound(false); setChoosing(true) }}>Choose who pays</Button> : undefined}>{CHOOSE_FIRST}</Alert></div> : null}
     {/* Once the payment is sent, nothing here cancels it. */}
     <Button onClick={close} disabled={sending}>{saving && !sending ? 'Close' : 'Cancel'}</Button>
     {/* Unavailable while it is sent, not disabled: a disabled button loses the keyboard to the top of the page. */}
@@ -554,6 +568,8 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
               ) : (
                 <div className="flex flex-col gap-5">
                   <BillSummary bill={bill} />
+                  {payerFound ? <Alert size="sm" intent="success" title="Who pays is saved">The answer was lost on the way, but it was saved. Don’t do it again.</Alert> : null}
+                  {payer && !nothingToTake ? <Alert size="sm" intent={payer.check ? 'warning' : 'info'} live={false}>{payer.words}</Alert> : null}
                   {nothingToTake ? note(<>
                     {unsaved ? <UnsavedNote method={unsaved} paid={bill.status !== 'void' && !refunded && waitingForCheckKobo(bill) <= 0} /> : null}
                     {bill.status === 'void' ? <CancelledNote /> : refunded ? <RefundedNote canCancel={permissions.includes('billing.bill.adjust')} /> : <>
@@ -603,8 +619,8 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                           <Field label={method === 'hmo' ? 'Amount the HMO is to pay' : 'Amount to pay'} htmlFor={`${ids}-amount`} errorId={`${ids}-amount-error`}
                             error={amountError} hintId={`${ids}-amount-hint`}
                             hint={method !== 'hmo' ? `Due: ${naira(due)}. Less is a part payment.`
-                              : chosenLine ? `Left on this line: ${naira(lineLeft)}. Due on the bill: ${naira(due)}. Less leaves the rest for the patient to pay.`
-                                : `Due: ${naira(due)}. Less leaves the rest for the patient to pay.`}>
+                              : chosenLine ? `Left on this line: ${naira(lineLeft)}. Due on the bill: ${naira(due)}. Less leaves the rest ${payer ? 'to pay' : 'for the patient to pay'}.`
+                                : `Due: ${naira(due)}. Less leaves the rest ${payer ? 'to pay' : 'for the patient to pay'}.`}>
                             <Input id={`${ids}-amount`} prefix="₦" inputMode="decimal" autoComplete="off" className="tabular"
                               placeholder={((method === 'hmo' ? lineCap : due) / 100).toFixed(2)} value={amountText}
                               onChange={event => { setAmountText(event.target.value); setLineRefusal(null); setRefusedBox(null) }}
@@ -641,7 +657,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                             </div>
                           ) : <Alert size="sm" intent="info">No account is set up for transfers yet. Add it in Payment setup.</Alert>}
                           <Field label="Transfer reference" htmlFor={`${ids}-ref`} error={referenceError} errorId={`${ids}-ref-error`}
-                            hint="From the bank alert or the patient’s banking app.">
+                            hint={`From the bank alert or the patient’s banking app.${referred ? ` ${NO_PATIENT_NAME}` : ''}`}>
                             <Input id={`${ids}-ref`} autoComplete="off" maxLength={LIMITS.reference} value={reference} onChange={event => { setReference(event.target.value); setRefusedBox(null) }}
                               aria-invalid={Boolean(referenceError)} aria-describedby={referenceError ? `${ids}-ref-error` : undefined} />
                           </Field>
@@ -687,7 +703,7 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
 
                         {method && method !== 'hmo' ? (
                           <Field label="Paper receipt number" optional htmlFor={`${ids}-paper`} error={paperError} errorId={`${ids}-paper-error`}
-                            hint="Only for a payment written in the paper receipt book while Health ID was down.">
+                            hint={`Only for a payment written in the paper receipt book while Health ID was down.${referred ? ` ${NO_PATIENT_NAME}` : ''}`}>
                             <Input id={`${ids}-paper`} autoComplete="off" maxLength={LIMITS.paperReceipt} value={paperNumber} onChange={event => { setPaperNumber(event.target.value); setRefusedBox(null) }}
                               aria-invalid={Boolean(paperError)} aria-describedby={paperError ? `${ids}-paper-error` : undefined} />
                           </Field>
@@ -697,6 +713,8 @@ function TakePaymentDrawer({ bill: given, onPaid, onClose }: {
                       </>}
                 </div>
               )}
+      {choosing && bill ? <WhoPaysSheet bill={bill} settings={settings.data} onStale={readAgain} onClose={() => setChoosing(false)}
+        onDone={next => { setChoosing(false); read.replace(next) }} onFound={() => { setChoosing(false); setPayerFound(true) }} /> : null}
     </Drawer>
   )
 }

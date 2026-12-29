@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { BadgeCheck, Hourglass, Receipt as ReceiptIcon, Search, ShieldCheck, Undo2, UserRound, Wallet } from 'lucide-react'
+import { BadgeCheck, Building2, Hourglass, Receipt as ReceiptIcon, Search, ShieldCheck, Undo2, UserRound, Wallet } from 'lucide-react'
 import { formatTimeOrDateTime } from '@hid/ui/display'
 import { Alert, Badge, Button, Card, CardHeader, FilterTabs, Input, PageHeader, Select } from '../../../kasuwa/ui'
 import { LoadingRows, PageState } from '../../../kasuwa/parts'
@@ -19,6 +19,8 @@ import { naira } from './money'
 import { BILLING_OFF, NotSwitchedOn } from './NotSwitchedOn'
 import { Receipt } from './Receipt'
 import { TakePayment } from './TakePayment'
+import { byPayer, stillOwing, type OwingRow } from './outstandingByPayer'
+import { otherPayer } from './payer'
 import { readBill, useNotKnownYet } from './unanswered'
 import { useCommerceRead } from './useCommerceRead'
 
@@ -273,6 +275,8 @@ function BillCard({ facilityId, bill, onPay, onView }: {
           <Badge size="sm" tone="neutral" className="max-w-full">{SOURCE_LABEL[bill.source] ?? 'Bill'}</Badge>
         </div>
         <p className="m-0 line-clamp-2 text-[13px] text-ink-2">{what || 'No items'}</p>
+        {otherPayer(bill) ? <p className="m-0 break-words text-[13px] text-ink-2"><Building2 className="mr-1 inline size-4 align-[-3px] text-ink-3" aria-hidden />
+          Who pays: <span className="font-medium text-ink">{otherPayer(bill)}</span></p> : null}
         {(bill.hmoCoveredKobo ?? 0) > 0 ? <p className="m-0 text-[13px] text-ink-2"><ShieldCheck className="mr-1 inline size-4 align-[-3px] text-ink-3" aria-hidden />
           HMO to pay <span className="font-medium text-ink tabular">{naira(bill.hmoCoveredKobo!)}</span></p> : null}
         {(bill.waivedKobo ?? 0) > 0 ? <p className="m-0 text-[13px] text-ink-2"><BadgeCheck className="mr-1 inline size-4 align-[-3px] text-ink-3" aria-hidden />
@@ -301,49 +305,50 @@ function BillCard({ facilityId, bill, onPay, onView }: {
   )
 }
 
-/** Outstanding balances (BILL-1 §5): two tables, "Patients who owe" and "HMOs that owe". */
+/**
+ * Outstanding balances (BILL-1 §5): "Patients who owe" and "HMOs that owe" (HMO cover). Where the answer says who pays each
+ * bill (hid-system 0184), the first lists only what the patients pay, and what facilities and HMOs pay stands apart.
+ */
 function Outstanding({ facilityId }: { readonly facilityId: string }) {
   // 25 patients a page, oldest first; the pages read before stay listed as the next one is read (Show more).
   const [page, setPage] = useState(1)
   const [earlier, setEarlier] = useState<readonly OutstandingPage['items'][number][]>([])
   const patients = useCommerceRead<OutstandingPage>(`outstanding:${facilityId}:${page}`, signal => commerce.outstanding(facilityId, { page }, signal))
   const hmos = useCommerceRead<{ items: HmoOwes[] }>(`hmo-owes:${facilityId}`, signal => commerce.hmoReceivables(facilityId, signal))
-  const owing = [...earlier, ...(patients.data?.items ?? [])]
+  const owing = stillOwing([...earlier, ...(patients.data?.items ?? [])])
+  const split = byPayer(owing)
+  const rows: readonly OwingRow[] = split ? split.patients : owing.map((entry, index) => ({ key: entry.patient?.patientId ?? `counter-${index}`,
+    name: entry.patient?.displayName ?? null, detail: healthIdEnding(entry.patient), bills: entry.bills, dueKobo: entry.dueKobo, oldestDays: entry.oldestDays }))
+  const more = Boolean(patients.data?.nextPage)
   const [total, setTotal] = useState<number | null>(null)
   useEffect(() => { if (patients.data) setTotal(patients.data.totalDueKobo) }, [patients.data])
   if (patients.status === 'off' || hmos.status === 'off') return <NotSwitchedOn message={BILLING_OFF} />
   return <div className="flex flex-col gap-5">
+    {split && total !== null ? <p className="m-0 text-sm text-ink-2">Still owed on all open bills, whoever pays: <span className="font-semibold text-ink tabular">{naira(total)}</span>. HMO cover is not counted.</p> : null}
     <Card>
       <CardHeader as="h2" title="Patients who owe" icon={UserRound}
-        description={total !== null ? <>Total still owed: <span className="font-semibold text-ink tabular">{naira(total)}</span></> : undefined} />
+        description={split ? 'Only bills the patient or customer pays.' : total !== null ? <>Total still owed: <span className="font-semibold text-ink tabular">{naira(total)}</span></> : undefined} />
       <PageState loading={patients.status === 'loading' && owing.length === 0} error={patients.status === 'error' && owing.length === 0 ? patients.error : null}
         hasData={owing.length > 0 || patients.data !== null} onRetry={patients.reload} what="what patients owe" rows={3}
-        empty={patients.data && owing.length === 0 ? { icon: UserRound, title: 'Nobody owes anything' } : null}>
+        empty={patients.data && rows.length === 0 && !(split && more) ? { icon: UserRound, title: split ? 'No patient owes anything' : 'Nobody owes anything' } : null}>
         <div className="overflow-x-auto px-5 pb-4">
-          <table className="w-full min-w-[32rem] border-collapse text-left text-sm">
-            <thead><tr className="text-caption text-ink-3">
-              <th scope="col" className="py-2 pr-3 font-medium">Patient</th><th scope="col" className="py-2 pr-3 font-medium">Bills</th>
-              <th scope="col" className="py-2 pr-3 font-medium">Oldest</th><th scope="col" className="py-2 text-right font-medium">Owed</th>
-            </tr></thead>
-            <tbody>
-              {owing.map((entry, index) => <tr key={entry.patient?.patientId ?? `counter-${index}`} className="border-t border-line align-top">
-                <td className="py-2.5 pr-3 text-ink">{entry.patient?.displayName ?? 'Counter sales'}
-                  {healthIdEnding(entry.patient) ? <span className="block text-caption text-ink-3">{healthIdEnding(entry.patient)}</span> : null}</td>
-                <td className="py-2.5 pr-3 text-ink-2">{entry.bills.map(bill => bill.number).join(', ')}
-                  {entry.bills.some(bill => bill.deferred) ? <span className="block text-caption text-ink-3">Bill follows</span> : null}</td>
-                <td className="py-2.5 pr-3 text-ink-2 tabular">{daysWord(entry.oldestDays)}</td>
-                <td className="py-2.5 text-right font-semibold text-ink tabular">{naira(entry.dueKobo)}</td>
-              </tr>)}
-            </tbody>
-          </table>
+          {rows.length > 0 ? <OwingTable who="Patient" rows={rows} nobody={split ? 'Counter sales and closed referrals' : 'Counter sales'} short={split !== null} />
+            : split ? <p className="m-0 py-2 text-sm text-ink-2">No patient owes on the bills read so far. Choose Show more to read the rest.</p> : null}
           {patients.status === 'error' && owing.length > 0 ? <Alert size="sm" intent="error" className="mt-3"
             action={<Button size="sm" onClick={patients.reload}>Try again</Button>}>{patients.error}</Alert> : null}
           {patients.data?.nextPage ? <Button className="mt-3" loading={patients.status === 'loading'}
-            onClick={() => { setEarlier(owing); setPage(patients.data!.nextPage!) }}>Show more</Button> : null}
-          {owing.some(entry => !entry.patient) ? <p className="m-0 mt-3 text-[13px] text-ink-2">Counter sales here can include refunded ones. Don’t ask for that money again: open the bill in Bills and choose Cancel bill.</p> : null}
+            onClick={() => { setEarlier([...earlier, ...patients.data!.items]); setPage(patients.data!.nextPage!) }}>Show more</Button> : null}
+          {rows.some(row => row.name === null) ? <p className="m-0 mt-3 text-[13px] text-ink-2">Counter sales here can include refunded ones. Don’t ask for that money again: open the bill in Bills and choose Cancel bill.</p> : null}
         </div>
       </PageState>
     </Card>
+    {split && split.others.length > 0 ? <Card>
+      <CardHeader as="h2" title="Facilities and HMOs that pay a bill" icon={Building2} description="Don’t ask the patient for this money. HMO cover is listed on its own below." />
+      <div className="overflow-x-auto px-5 pb-4">
+        <OwingTable who="Who pays" rows={split.others} nobody="" short />
+        {more ? <p className="m-0 mt-3 text-[13px] text-ink-2">This counts only the bills read so far. Choose Show more under Patients who owe to read the rest.</p> : null}
+      </div>
+    </Card> : null}
     <Card>
       <CardHeader as="h2" title="HMOs that owe" icon={ShieldCheck} description="HMO cover waiting for a claim. Not money received." />
       <PageState loading={hmos.status === 'loading'} error={hmos.status === 'error' ? hmos.error : null} hasData={hmos.data !== null}
@@ -368,4 +373,40 @@ function Outstanding({ facilityId }: { readonly facilityId: string }) {
       </PageState>
     </Card>
   </div>
+}
+
+/** Who owes, on which bills, since when and how much. `short`: a long list of bill numbers opens a part at a time. */
+function OwingTable({ who, rows, nobody, short }: {
+  readonly who: string; readonly rows: readonly OwingRow[]
+  /** The row of the bills that name no patient. */
+  readonly nobody: string; readonly short: boolean
+}) {
+  return <table className="w-full min-w-[32rem] border-collapse text-left text-sm">
+    <thead><tr className="text-caption text-ink-3">
+      <th scope="col" className="py-2 pr-3 font-medium">{who}</th><th scope="col" className="py-2 pr-3 font-medium">Bills</th>
+      <th scope="col" className="py-2 pr-3 font-medium">Oldest</th><th scope="col" className="py-2 text-right font-medium">Owed</th>
+    </tr></thead>
+    <tbody>
+      {rows.map(row => <tr key={row.key} className="border-t border-line align-top">
+        <td className="py-2.5 pr-3 text-ink">{row.name ?? nobody}
+          {row.detail ? <span className="block text-caption text-ink-3">{row.detail}</span> : null}</td>
+        <td className="py-2.5 pr-3 text-ink-2">{short ? <BillNumbers of={row.name ?? nobody} numbers={row.bills.map(bill => bill.number)} /> : row.bills.map(bill => bill.number).join(', ')}
+          {row.bills.some(bill => bill.deferred) ? <span className="block text-caption text-ink-3">Bill follows</span> : null}</td>
+        <td className="py-2.5 pr-3 text-ink-2 tabular">{daysWord(row.oldestDays)}</td>
+        <td className="py-2.5 text-right font-semibold text-ink tabular">{naira(row.dueKobo)}</td>
+      </tr>)}
+    </tbody>
+  </table>
+}
+
+const FIRST_BILLS = 10
+const MORE_BILLS = 100
+/** The bills that name no patient come all at once, thousands at a busy facility: the oldest first, then more when asked. */
+function BillNumbers({ of, numbers }: { readonly of: string; readonly numbers: readonly string[] }) {
+  const [shown, setShown] = useState(FIRST_BILLS)
+  const left = numbers.length - shown
+  return <>{numbers.slice(0, shown).join(', ')}
+    {left > 0 ? <span className="mt-1 block"><Button size="sm" onClick={() => setShown(shown + MORE_BILLS)}>
+      Show more bills<span className="sr-only">: {of}</span></Button> <span className="text-caption text-ink-3 tabular">{left.toLocaleString('en-NG')} more</span></span> : null}
+  </>
 }

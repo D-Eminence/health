@@ -11,6 +11,7 @@ import { NOT_SWITCHED_ON, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { TakePayment } from '../commerce/TakePayment'
 import { notShownYet, readBill, unansweredOn, useNotKnownYet, useStillLookedFor } from '../commerce/unanswered'
 import { useBillRead } from '../commerce/useBillRead'
+import { payerNote } from '../commerce/payer'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useFocusById } from '../../../staff/focus'
 import { DrugTile } from './DrugTile'
@@ -124,6 +125,8 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
   const canDefer = allowedReasons.length > 0 && permissions.includes('billing.bill.defer')
   const due = bill?.dueKobo ?? summary.dueKobo
   const number = bill?.number
+  /** Said in place of asking the patient, on a bill a facility or an HMO pays. */
+  const payer = bill ? payerNote(bill) : null
   /** Recorded in full, with a transfer still to be confirmed. */
   const waiting = due <= 0 ? waitingForCheckKobo(bill ?? summary) : 0
 
@@ -212,7 +215,8 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
       {cashier ? <div className="rounded-lg bg-subtle px-4 py-3 ring-1 ring-inset ring-line">
         <p className="m-0 text-[12px] font-semibold tracking-[.06em] text-ink-3 uppercase">{take ? 'Or send to cashier' : 'Send to cashier'}</p>
         <p className="m-0 mt-1 text-[19px] font-semibold text-ink tabular">Bill {number ?? '…'} · {naira(due)}</p>
-        <p className="m-0 mt-1 text-[14px] text-ink-2">Ask the patient to pay at the cashier with this bill number. Then check again.</p>
+        <p className="m-0 mt-1 text-[14px] text-ink-2">{payer ? `${payer.words} Give the cashier this bill number. Then check again.`
+          : 'Ask the patient to pay at the cashier with this bill number. Then check again.'}</p>
       </div> : null}
       {!canTake ? null : notKnown ? <NotKnownNote newSale={counterSale} /> : lookedFor ? <NotThereNote /> : null}
       {!counter || canTake ? null : <p className="m-0 text-[14px] text-ink-2">Your role can’t take payments. Ask a colleague who can, then check again.</p>}
