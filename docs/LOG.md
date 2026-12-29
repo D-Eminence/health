@@ -3592,5 +3592,9 @@ Branch `feature/chart-summary-allowed`. No backend change.
 - The patient page's one-call chart summary (problems, current medicines, latest vitals, open lab requests, recent lab results, visits)
   never showed: `ehr.chartSummary` was not among the calls the staff site may make (`packages/contracts/src/boundaries.ts`), so the
   client refused it before it was sent and the page fell back to "Visits here". It is allowed now.
+- **Its words** (Lane D): every list is this facility's alone, so the line under the title and the empty lists say so, and to ask the
+  patient about the rest. A problem says Unconfirmed, Provisional, Differential or Confirmed beside its status. A medicine says its dates, in
+  the same-medicine warning's words, as one without an end date stays on the list. For someone under 18 no vital is marked High or Low and
+  no BMI is worked out, and the card says why: the ranges are for adults.
 - **Test:** `routesAllowed.test.ts` looks up every address that `staff/api.ts` and `api.ts` name, as the client does. The page's own tests
   replace the client, so they could not see this.

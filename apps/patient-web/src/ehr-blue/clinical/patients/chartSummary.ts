@@ -66,6 +66,8 @@ export interface Problem {
   readonly encounterId: string
   readonly display: string
   readonly clinicalStatus: string
+  /** unconfirmed (the form's own default), provisional, differential or confirmed: said beside the status, so that a guess is never read as a diagnosis. */
+  readonly verificationStatus: string
   readonly createdAt: string | null
 }
 
@@ -78,6 +80,9 @@ export interface Medication {
   readonly routeCode: string | null
   readonly frequency: string | null
   readonly status: string
+  readonly startsOn: string | null
+  readonly endsOn: string | null
+  readonly createdAt: string | null
   /** Absent on an answer without ORD-3: nothing is said then. */
   readonly ownProgress: PharmacyProgress | null
 }
@@ -190,7 +195,8 @@ function problem(row: unknown): Problem {
   if (!record(row) || !id(row.id) || !id(row.encounterId)) return unreadable()
   // A diagnosis saved by name only may carry no code (planned contract, ICD-11); the name is what is shown.
   const display = text(row.display) ?? unreadable()
-  return { id: row.id, encounterId: row.encounterId, display, clinicalStatus: text(row.clinicalStatus) ?? '', createdAt: time(row.createdAt) }
+  return { id: row.id, encounterId: row.encounterId, display, clinicalStatus: text(row.clinicalStatus) ?? '',
+    verificationStatus: text(row.verificationStatus) ?? '', createdAt: time(row.createdAt) }
 }
 
 function medication(row: unknown): Medication {
@@ -199,7 +205,8 @@ function medication(row: unknown): Medication {
   return {
     id: row.id, encounterId: row.encounterId, medicationDisplay,
     doseQuantity: amount(row.doseQuantity), doseUnit: text(row.doseUnit), routeCode: text(row.routeCode), frequency: text(row.frequency),
-    status: text(row.status) ?? '', ownProgress: pharmacyProgress(row.ownProgress),
+    status: text(row.status) ?? '', startsOn: time(row.startsOn), endsOn: time(row.endsOn), createdAt: time(row.createdAt),
+    ownProgress: pharmacyProgress(row.ownProgress),
   }
 }
 
