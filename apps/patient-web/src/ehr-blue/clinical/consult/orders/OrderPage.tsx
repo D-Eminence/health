@@ -41,7 +41,7 @@ import {
   readPharmacyHandoff,
 } from './ownPharmacySend'
 import {
-  askedBeside, askPatientFirst, besideProgress, canBeCancelled, cancelEndText, canGoToLab, cancelNotTold, labHasCopy, labHasNoCopy, labResultsReady, notCancelledText, notReceivedText,
+  askedBeside, askPatientFirst, besideProgress, canBeCancelled, cancelEndText, canGoToLab, cancelNotTold, labHasCopy, labHasNoCopy, labHoldsThisVersion, labResultsReady, notCancelledText, notReceivedText,
   onceReceived, ownProgressText, type CancelEnd,
 } from './progress'
 import { ReleasedResults, type ResultPrint } from './Results'
@@ -152,12 +152,9 @@ function asRead(error: PageError, record: ClinicalRecord | undefined): { readonl
  */
 interface LabSaid { readonly text: string; readonly held: boolean; readonly first: number | null }
 
-/**
- * Whether the request as read settles it. That Lab holds an earlier version, no read does: the laboratory's progress
- * doesn't say which version it holds.
- */
+/** Whether the request as read settles it. What Lab itself has answered, that it holds an earlier version, no read does. */
 const settles = (record: ClinicalRecord, said: LabSaid) => !said.held
-  && (labHasNoCopy(record) || (labHasCopy(record) && said.first !== null && rowVersion(record.rowVersion) === said.first))
+  && (labHasNoCopy(record) || labHoldsThisVersion(record) || (labHasCopy(record) && said.first !== null && rowVersion(record.rowVersion) === said.first))
 
 /** Today's sentence after a change whose read of the order failed (Clinical.tsx loadRecords), with "Try again" beside it. */
 function reloadFailed(caught: unknown): PageError {
@@ -429,9 +426,13 @@ export function OrderPage({ kind, chart, encounterId, orderId }: { kind: OrderKi
   // classic offers it, also once this hospital's pharmacy holds the prescription: Pharmacy then refuses it (409
   // IDEMPOTENCY_CONFLICT), and the page says so in classic's words (PHARMACY_ALREADY_HOLDS). Parity "Live, Send to Pharmacy".
   const sendPharmacy = !lab && status === 'active' && chart.canWrite && chart.can('pharmacy.work-item.accept') && !routed && !taken && !visitOver
-  /** Whether a lab request, as read, can be sent to Lab from this page. */
+  /**
+   * Whether a lab request, as read, can be sent to Lab from this page. Not one this hospital's laboratory holds as it is
+   * now: sending it again would change nothing. One that changed since, or where that isn't known, still can be, and Lab
+   * then says what it holds; so does one that Lab has answered it holds an earlier version of.
+   */
   const labCanBeSent = (read: ClinicalRecord | undefined) => read !== undefined && lab && canGoToLab(read) && canWrite && rights.canSendToLab
-    && !now.current.visitOver
+    && !now.current.visitOver && (now.current.held || !labHoldsThisVersion(read))
   const sendLab = labCanBeSent(record) && !taken
   const results = lab && status !== 'draft' && chart.can('lab.result.released.read') && !routed
   const sendElsewhere = rights.canRoute(kind) && mayBeSent(record) && !visitOver

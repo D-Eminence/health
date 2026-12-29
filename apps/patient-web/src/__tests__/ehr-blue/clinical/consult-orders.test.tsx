@@ -5172,6 +5172,21 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
       expect(document.body.textContent).not.toContain('Not received by')
     })
 
+    // Sent again, a request the laboratory holds as it is now would change nothing there.
+    it.each([
+      ['has it, and every result is ready', labProgress('results_ready', { receivedAt: AT_1040, collectedAt: AT_1040, lastResultAt: AT_1105 }), AT_0930, false],
+      ['has it, and has done nothing yet', labProgress('received', { receivedAt: AT_1040 }), AT_0930, false],
+      ['has it from before a change', labProgress('results_ready', { receivedAt: AT_0930, collectedAt: AT_0930, lastResultAt: AT_1105 }), AT_1040, true],
+      ['could not be asked', labProgress('unknown'), AT_0930, true],
+      ['has no copy', labProgress('not_received'), AT_0930, true],
+    ])('offers Send to Lab only where it can do something: the laboratory %s', async (_what, ownProgress, updatedAt, offered) => {
+      staff.permissions = [...READ_WRITE, 'lab.work-item.accept', 'lab.result.released.read']
+      setLists([], [uncopied({ ownProgress, updatedAt })])
+      await openOrder('laboratory', LAB)
+      expect(screen.queryAllByRole('button', { name: 'Send to Lab' })).toHaveLength(offered ? 1 : 0)
+      expect(screen.getByRole('button', { name: 'View released results' })).toBeTruthy()
+    })
+
     const UNCLEAR = 'Lab did not confirm that it accepted this request, so the Laboratory may not have it: send again.'
     const HELD = 'Lab already holds an earlier version of this request, so this version was not sent and its changes are not in Lab. Contact the laboratory.'
     /** Opens the request, and its Send to Lab form. */
@@ -5235,6 +5250,14 @@ describe('ORD-3: where each order is in this facility’s own pharmacy or labora
       expect(screen.getAllByRole('button', { name: 'Send to Lab' })).toHaveLength(1)
       expect(savedValue('Laboratory progress').lead).toMatch(/^Sent to .* at /)
       expect(document.body.textContent).not.toMatch(/has this request|may not have it/)
+    })
+
+    it('says that the laboratory has it where it couldn’t be asked before the press, and received the request as it is now', async () => {
+      const unknown = { ownProgress: labProgress('unknown'), updatedAt: AT_0930 }
+      await sendUnclear(() => setLists([], [received({ updatedAt: AT_0930 })], { crossFacilityOrders: true }), undefined, unknown)
+      expect(screen.getByText(`${FACILITY_NAME} laboratory has this request.`)).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Send to Lab' })).toBeNull()
+      expect(document.body.textContent).not.toMatch(/send (it )?again/i)
     })
 
     it.each([

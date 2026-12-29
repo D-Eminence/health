@@ -90,6 +90,17 @@ function labCopyStatus(record: ClinicalRecord): string | null {
 /** Whether this hospital's own laboratory has a copy of the lab request, whatever it has done with it since. */
 export const labHasCopy = (record: ClinicalRecord) => labCopyStatus(record) !== null
 
+/**
+ * Whether this hospital's own laboratory holds the lab request as it is now. Its progress doesn't say which version it
+ * holds, but it takes only the version of the moment, one for each request: so this one, where nothing in the request
+ * changed after it was received. False where a time is missing, as that isn't known then.
+ */
+export function labHoldsThisVersion(record: ClinicalRecord): boolean {
+  if (!labHasCopy(record)) return false
+  const time = (value: unknown) => typeof value === 'string' ? Date.parse(value) : NaN
+  return time(record.updatedAt) < time((record.ownProgress as Record<string, unknown>).receivedAt)
+}
+
 /** Whether every result of this hospital's own laboratory is ready, as the lab request was read. */
 export const labResultsReady = (record: ClinicalRecord) => labCopyStatus(record) === 'results_ready'
 
@@ -105,8 +116,8 @@ export function besideProgress(text: string, record: ClinicalRecord): string {
   return labHasCopy(record) ? text.replace(LAB_MAY_LACK_IT, '') : text
 }
 
-/** A warning without its part that asks for Send to Lab, where the request, read since, can't be sent there any more. */
-export const askedBeside = (text: string, record: ClinicalRecord) => canGoToLab(record) ? text : text.replace(ASKS_TO_SEND, '.')
+/** A warning without its part that asks for Send to Lab, where the request, read since, can't be sent there any more or needn't be. */
+export const askedBeside = (text: string, record: ClinicalRecord) => canGoToLab(record) && !labHoldsThisVersion(record) ? text : text.replace(ASKS_TO_SEND, '.')
 
 /** `said` (words.ts labHasIt) where the request is still at `version` and the laboratory has a copy: it can hold no other. */
 export function onceReceived(said: string | undefined, version: number | null): (record: ClinicalRecord) => string | null {
