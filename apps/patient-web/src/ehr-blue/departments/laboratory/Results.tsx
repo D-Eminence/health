@@ -1,5 +1,5 @@
 import { formatPhone } from '@hid/ui/display'
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronRight, FileText, Printer, RotateCcw, Search } from 'lucide-react'
 import { FormPage, PageState, Value } from '../../../kasuwa/parts'
@@ -14,6 +14,7 @@ import { matchesSearch } from '../parts/format'
 import { useFacilityRead } from '../parts/useFacilityRead'
 import { outsideOf } from '../pharmacy/pocFields'
 import { personBanner, subjectOf } from './LabRequest'
+import type { PrintJob } from '../../../print/printPaper'
 import { useLabRecord } from './labRecord'
 import { ResultSlip, usePrint, type SlipLine } from './labPrint'
 import { correctionWaiting, flagLevel, LAB_RESULTS_HIDDEN, revisionText, stampText } from './labText'
@@ -101,35 +102,77 @@ export function Results() {
   </div>
 }
 
-/** One released result: its values, and the ways to give it to the patient or send it to the doctor. */
+/** The released results among these tests, and whether they may be given out: not while one is being corrected. */
+function givenOut(executions: readonly LabExecution[]) {
+  const released = executions.flatMap(execution => { const revision = releasedOf(execution); return revision ? [{ execution, revision }] : [] })
+  // A correction waiting to be checked: the released value shown is the one being corrected, so it is not given out.
+  const correcting = executions.filter(execution => correctionWaiting(execution.result))
+  const lines: SlipLine[] = released.map(({ execution, revision }) => ({
+    key: execution.id, test: execution.test.name, value: revisionText(revision), text: revision.resultType === 'text', unit: revision.unit,
+    range: revision.referenceRange, flag: revision.abnormalFlag,
+  }))
+  return { released, correcting, givable: released.length > 0 && correcting.length === 0, lines }
+}
+/** How long Print waits for its read: in Safari the paper's own tab is in front meanwhile, and must not wait for ever. */
+const READ_AGAIN_MS = 15_000
+
+/**
+ * One released result: its values, and the ways to give it to the patient or send it to the doctor. Print reads it again
+ * first, as a paper lasts longer than a page left open, and prints only what the page shows: a result corrected or being
+ * corrected since is shown as it is now instead.
+ */
 function ResultView({ facilityId, item, permissions }: { readonly facilityId: string; readonly item: LabWorkItem; readonly permissions: readonly string[] }) {
   const { facility } = useDeptAccess()
   const person = personOf(item)
   const subject = subjectOf(item)
   const outside = outsideOf(item)
   const record = useLabRecord(facilityId, item.accessionId, permissions.includes('lab.accession.read'), permissions.includes('lab.execution.read'))
-  const released = record.executions.flatMap(execution => { const revision = releasedOf(execution); return revision ? [{ execution, revision }] : [] })
-  // A correction waiting to be checked: the released value shown is the one being corrected, so it is not given out.
-  const correcting = record.executions.filter(execution => correctionWaiting(execution.result))
-  const givable = released.length > 0 && correcting.length === 0
-  const { print, area } = usePrint()
+  const shown = givenOut(record.executions)
+  const { released, correcting, givable } = shown
+  const { print, start, area } = usePrint()
+  const focus = useFocusById()
+  const [checking, setChecking] = useState(false)
+  const [notPrinted, setNotPrinted] = useState('')
+  /** The print whose result is being read again; leaving the page drops it. */
+  const printing = useRef<PrintJob | null>(null)
+  useEffect(() => () => { printing.current?.cancel(); printing.current = null }, [])
   // Sharing a result is a point-of-care route Health ID does not serve yet: offered only where it may answer (commerce/served.ts).
   const canShare = labCounterOpen(facilityId) && permissions.includes('lab.result.share') && Boolean(item.accessionId)
   const test = item.testName ?? 'Lab test'
-  const lines: SlipLine[] = released.map(({ execution, revision }) => ({
-    key: execution.id, test: execution.test.name, value: revisionText(revision), text: revision.resultType === 'text', unit: revision.unit,
-    range: revision.referenceRange, flag: revision.abnormalFlag,
-  }))
   const slip = <ResultSlip facility={facility?.name ?? 'Laboratory'} name={person.name} ageSex={ageSex(person)} hid={person.hidText}
     requestNumber={record.accession?.accessionNumber ?? item.accessionNumber ?? requestOf(item)?.number ?? ''}
-    released={stampText(released[0]?.revision.releasedAt ?? releasedAtOf(item))} lines={lines} />
+    released={stampText(released[0]?.revision.releasedAt ?? releasedAtOf(item))} lines={shown.lines} />
+
+  async function printAsRead() {
+    if (printing.current) return
+    const job = start('slip')
+    printing.current = job
+    setNotPrinted(''); setChecking(true)
+    let timer: number | undefined
+    const read = await Promise.race([record.readNow(), new Promise<'late'>(late => { timer = window.setTimeout(() => late('late'), READ_AGAIN_MS) })])
+    window.clearTimeout(timer)
+    if (printing.current !== job) return
+    printing.current = null
+    setChecking(false)
+    const now = read && read !== 'late' && !read.error && !read.hidden ? givenOut(read.executions) : null
+    const same = (given: typeof shown) => JSON.stringify([given.givable, given.lines, given.released[0]?.revision.releasedAt])
+    if (now && same(now) === same(shown)) { print('slip', slip, job); return }
+    job.cancel()
+    setNotPrinted(!now ? 'The result could not be read again. Nothing was printed.'
+      : `These results have changed since you opened them, so they were not printed. Check them${now.givable ? ', then press Print again' : ''}.`)
+    // Where there is nothing left to print, its button goes.
+    focus('lab-record-title', true)
+  }
 
   return <FormPage wide back={{ to: RESULTS_HREF, label: 'Back to results' }}
     title={<span id="lab-record-title" tabIndex={-1} className="outline-none">{test}</span>}>
     {personBanner(person)}
     <Card>
-      <CardHeader as="h2" title="Result" actions={givable ? <Button icon={Printer} onClick={() => print('slip', slip)}>Print</Button> : undefined} />
+      <CardHeader as="h2" title="Result" actions={givable ? <Button icon={Printer} aria-busy={checking || undefined} aria-disabled={checking || undefined}
+        onClick={() => void printAsRead()}>Print</Button> : undefined} />
       <div className="flex flex-col gap-4 p-5">
+        <div role="status" className="empty:hidden">{checking ? <p className="m-0 text-[14px] text-ink-3">Reading the result again before printing…</p> : null}</div>
+        {notPrinted ? <Alert intent="warning" title="Not printed">{notPrinted}</Alert> : null}
         {correcting.length > 0 ? <Alert intent="warning" title="A correction is waiting to be checked">
           {correcting.map(execution => execution.test.name).join(', ')}: the result below is being corrected. Don’t print or give it out until the
           correction is checked and released.</Alert> : null}

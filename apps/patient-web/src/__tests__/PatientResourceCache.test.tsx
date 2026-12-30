@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useContext, useState } from 'react'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { createPatientResourceCache, PatientResourcesContext, type PatientResourceCache } from '../resourceCache'
 import { createTestSessionValue, SessionContext, SessionProvider, useSession } from '../session'
 import { ProfilePage } from '../routes/Portal'
+import { usePatientResource } from '../routes/usePatientResource'
 import { json, patientApi, problem, profile, sectionCard, type Handler } from './portalHarness'
 
 const environment = vi.hoisted(() => ({ name: 'local', apiBaseUrl: 'http://localhost:3000', turnstileSiteKey: null }))
@@ -124,6 +125,25 @@ describe('a page opened again', () => {
     render(page())
     expect(loading()).not.toBeNull()
     expect(shownName()).toBeNull()
+  })
+})
+
+describe('what an action answers', () => {
+  it.each(['before', 'after'])('is shown in place of a read still on its way, asked for %s the action began, and that read is waited for no longer', async asked => {
+    let reads = 0
+    const late: { answer: (value: string) => void } = { answer: () => undefined }
+    const load = () => ++reads === 1 ? Promise.resolve('first') : new Promise<string>(resolve => { late.answer = resolve })
+    const { result } = renderHook(() => usePatientResource<string>(load))
+    await waitFor(() => expect(result.current.data).toBe('first'))
+    // As a save under way holds it from when it began.
+    const early = result.current.replace
+    let settled = false
+    await act(async () => { void result.current.reload().then(() => { settled = true }) })
+    expect([result.current.loading, settled]).toEqual([true, false])
+    await act(async () => { (asked === 'before' ? result.current.replace : early)('saved') })
+    expect([result.current.data, result.current.loading, settled]).toEqual(['saved', false, true])
+    await act(async () => { late.answer('from before the save') })
+    expect(result.current.data).toBe('saved')
   })
 })
 

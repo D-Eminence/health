@@ -208,6 +208,7 @@ export interface ReceiptData {
   cancelled?: boolean
   paperReceiptNumber?: string | null
   issuedAt: string
+  /** Who asked for this receipt, not who took the money (the payment's `receivedBy`). */
   issuedBy: string
   footer?: string | null
 }
@@ -332,6 +333,14 @@ export type CommerceResult<T> =
     /** The one request field a refusal names (400 VALIDATION_FAILED's `field`), when it names one. */
     field?: string }
 
+/**
+ * Whether a write's answer leaves it open if it was saved: no answer at all, a server error, or an answer that can't be
+ * read. Every other refusal was decided by the service, which then saved nothing.
+ */
+export function isLostAnswer(result: { readonly ok: boolean; readonly notAvailable?: boolean; readonly status?: number }): boolean {
+  return !result.ok && !result.notAvailable && (result.status === undefined || result.status === 0 || result.status === 408 || result.status >= 500)
+}
+
 // ----------------------------------------------------------------- client --
 /** Made on first use, so importing this module reads no configuration. */
 let registered: ReturnType<typeof createRegisteredBrowserClient> | null = null
@@ -408,10 +417,12 @@ const RECORD_NOT_FOUND: ReadonlySet<string> = new Set(['BILL_NOT_FOUND', 'CATALO
 
 const NOT_FOUND_HERE = 'This was not found at this facility.'
 const CHANGED = 'Someone else changed this. Reload it and try again.'
+/** The service answered that it can't (a 5xx): the connection is fine, so the words don't send anyone to check it. */
+const BUSY = 'Health ID couldn’t do this just now. Wait a minute, then try again.'
 /** The words staff see for each refusal (BILL-1's error table). None says "permission". */
 export const BILLING_WORDS: Readonly<Record<string, string>> = {
-  // These words promise no highlight: only Take payment's line picker marks a field from a refusal (BILL_LINE_WORDS).
-  VALIDATION_FAILED: 'Some details weren’t accepted. Check them and try again.',
+  // These words promise no highlight: the server does not always name the field, and then no box can be marked.
+  VALIDATION_FAILED: 'This wasn’t accepted, and nothing was changed. Check anything you typed here, then try again.',
   BILLING_SEARCH_TEXT_NOT_ALLOWED: 'Search by bill number, receipt number or name. Do not type a Health ID or NIN here.',
   BILLING_NOT_ALLOWED: 'Your role here does not include this. Ask a billing officer or administrator.',
   SECOND_PERSON_REQUIRED: 'Another member of staff must do this, not the person who recorded the payment.',
@@ -448,7 +459,9 @@ export const BILLING_WORDS: Readonly<Record<string, string>> = {
   WALK_IN_QUEUE_NOT_AVAILABLE: 'Sell it at the counter. Queuing outside prescriptions is not available yet.',
   VERSION_CONFLICT: CHANGED, PRECONDITION_FAILED: CHANGED,
   PRESCRIPTION_REQUIRED: 'This medicine needs a doctor’s prescription.',
-  BILLING_UNAVAILABLE: 'Billing is not available right now.',
+  // The same key sent with other details: something was saved under it, so what is there is looked at first.
+  IDEMPOTENCY_KEY_REUSED: 'An earlier try was already saved with other details. Check what was saved before you send it again.',
+  BILLING_UNAVAILABLE: BUSY,
 }
 /** BILLING_NOT_ALLOWED's words, for any refusal of a role (403) this module has no words for. */
 export const NOT_IN_YOUR_ROLE = BILLING_WORDS.BILLING_NOT_ALLOWED!
@@ -464,7 +477,8 @@ function messageOf(caught: unknown): string {
     if (Object.hasOwn(BILLING_WORDS, caught.code)) return BILLING_WORDS[caught.code]!
     if (caught.status === 403) return NOT_IN_YOUR_ROLE
     if ((caught.status === 409 || caught.status === 412) && /VERSION|CONFLICT/.test(caught.code)) return CHANGED
-    if ((caught.status === 0 && caught.code !== 'REQUEST_CANCELLED') || caught.status >= 500) return 'Couldn’t reach Health ID. Check the connection and try again.'
+    if (caught.status === 0 && caught.code !== 'REQUEST_CANCELLED') return 'Couldn’t reach Health ID. Check the connection and try again.'
+    if (caught.status >= 500) return BUSY
   }
   return refusalText(caught, 'Something went wrong. Try again.')
 }

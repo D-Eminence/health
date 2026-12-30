@@ -24,7 +24,7 @@ import { ENCOUNTER_ID, FACILITY_ID, PATIENT_ID, PATIENT_NAME, activePatient, all
 const api = vi.hoisted(() => ({
   lookupPatient: vi.fn(), consentStatus: vi.fn(), records: vi.fn(), createRecord: vi.fn(), updateRecord: vi.fn(),
   acceptPrescription: vi.fn(), sendLabRequestToLab: vi.fn(), labReleasedResultsForOrder: vi.fn(), reportedHealthProfile: vi.fn(),
-  allergies: vi.fn(), allergyCheck: vi.fn(),
+  allergies: vi.fn(), allergyCheck: vi.fn(), duplicateMedicineCheck: vi.fn(),
 }))
 const routes = vi.hoisted(() => ({ destinations: vi.fn(), attestation: vi.fn(), send: vi.fn(), routes: vi.fn(), withdraw: vi.fn() }))
 const staff = vi.hoisted(() => ({ permissions: [] as string[], activePatient: null as unknown, setActivePatient: vi.fn((_value: unknown) => true), facilityId: undefined as string | undefined, roles: undefined as string[] | undefined, signedIn: undefined as SignedIn | undefined }))
@@ -82,6 +82,7 @@ beforeEach(() => {
   api.reportedHealthProfile.mockResolvedValue(null)
   api.allergies.mockRejectedValue(new HidApiError(404, 'Cannot GET', { code: 'NOT_FOUND' }))
   api.allergyCheck.mockRejectedValue(new HidApiError(404, 'Cannot POST', { code: 'NOT_FOUND' }))
+  api.duplicateMedicineCheck.mockResolvedValue({ checked: true, matches: [], message: null })
 })
 
 function Consult() {
@@ -126,7 +127,7 @@ function fillToday() {
 
 async function confirmAndSave() {
   const sheet = await screen.findByRole('dialog', { name: 'Confirm the patient' })
-  expect(within(sheet).getByText(`Save this prescription of Amoxicillin for ${PATIENT_NAME}?`)).toBeTruthy()
+  expect(within(sheet).getByText(said => said.startsWith(`Save this prescription of Amoxicillin for ${PATIENT_NAME}?`))).toBeTruthy()
   fireEvent.click(within(sheet).getByRole('button', { name: 'Save prescription' }))
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Confirm the patient' })).toBeNull())
 }

@@ -2,13 +2,18 @@ import { useId, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { Switch } from '../../../kasuwa/interactive'
 import { Alert, Button, Field, Input, PageHeader, Select, Textarea, cx } from '../../../kasuwa/ui'
+import { useAttemptKey } from './attemptKey'
+import { LIMITS, NOT_ACCEPTED } from './limits'
 import { naira } from './money'
+import { TransferCheckNote } from './TransferCheckNote'
 import { useCommerceRead } from './useCommerceRead'
 import { FormActions, FormPage, LoadingRows, Step } from '../../../kasuwa/parts'
 import { useToast } from '../../../kasuwa/toast'
 import { useDeptAccess } from '../parts/access'
 import { commerce, METHOD_LABEL, PAYMENT_METHODS, type CatalogueItem, type DayCloseBy, type ListPage, type PaymentMethod, type PaymentSettings } from './api'
+import { NotSaved } from './NotSaved'
 import { BILLING_OFF, NOT_SWITCHED_ON, NotSwitchedOn } from './NotSwitchedOn'
+import { reasonOf, useStillUnsure } from './stillUnsure'
 
 const WHERE: readonly { value: PaymentSettings['wherePaid']; title: string; hint: string }[] = [
   { value: 'cashier', title: 'At the cashier', hint: 'Patients pay at one desk, then bring the receipt to the pharmacy or lab.' },
@@ -103,7 +108,11 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
-  const [key, setKey] = useState(() => crypto.randomUUID())
+  const [lost, setLost] = useState(false)
+  const keyFor = useAttemptKey()
+  const stillUnsure = useStillUnsure()
+  /** The request field the server refused, whose boxes are marked until something is changed. */
+  const [refused, setRefused] = useState<string | null>(null)
 
   const has = (method: PaymentMethod) => methods.includes(method)
   const services = useCommerceRead<ListPage<CatalogueItem>>(facilityId ? `services:${facilityId}` : null,
@@ -119,13 +128,21 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
     accountNumber: (has('transfer') || transferStarted) && !/^\d{10}$/.test(accountNumber.replace(/\s/g, '')) ? 'Type the 10-digit account number (NUBAN).' : null,
     hmos: has('hmo') && !hmos.some(hmo => hmo.active) ? 'Add at least one HMO, or turn HMO off above.' : null,
     tills: closeBy === 'till' && !tills.some(till => till.active) ? 'Add at least one till, or pick another way above.' : null,
-    footer: footer.trim().length > 300 ? 'Keep the line to 300 characters.' : null,
+    footer: footer.trim().length > LIMITS.receiptFooter ? 'Keep the line to 300 characters.' : null,
   }
   const blocked = Object.values(errors).some(Boolean)
+  // What each part says: the check's words after a try, else that the server refused it.
+  const at = (field: string, error: string | null) => (tried ? error : null) ?? (refused === field ? NOT_ACCEPTED : null)
+  const shown = {
+    methods: at('methods', errors.methods), bankName: at('transferAccount', errors.bankName), accountName: at('transferAccount', errors.accountName),
+    accountNumber: at('transferAccount', errors.accountNumber), hmos: at('hmos', errors.hmos), tills: at('tills', errors.tills),
+    footer: errors.footer ?? at('receiptFooter', null), checkIn: at('checkInChargeItemId', null),
+  }
+  const marked = Object.values(shown).some(Boolean)
 
   function addHmo() {
     const name = newHmo.trim()
-    if (name.length < 2 || name.length > 120) return
+    if (name.length < 2 || name.length > LIMITS.hmoOrTill) return
     const same = hmos.find(hmo => hmo.name.toLowerCase() === name.toLowerCase())
     // One switched off comes back on; a new one has no id until it is saved.
     setHmos(previous => same ? previous.map(hmo => hmo === same ? { ...hmo, active: true } : hmo) : [...previous, { key: crypto.randomUUID(), name, active: true }])
@@ -134,7 +151,7 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
 
   function addTill() {
     const name = newTill.trim()
-    if (name.length < 2 || name.length > 120) return
+    if (name.length < 2 || name.length > LIMITS.hmoOrTill) return
     const same = tills.find(till => till.name.toLowerCase() === name.toLowerCase())
     setTills(previous => same ? previous.map(till => till === same ? { ...till, active: true } : till) : [...previous, { key: crypto.randomUUID(), name, active: true }])
     setNewTill('')
@@ -143,7 +160,7 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
   async function save() {
     setTried(true)
     if (!facilityId || blocked) return
-    setBusy(true); setProblem(null)
+    setBusy(true); setProblem(null); setRefused(null); setLost(false)
     // An HMO or till is never deleted: one taken off is sent as not active, and keeps its history (BILL-1 §1).
     const entry = ({ id, name, active }: Entry) => ({ ...(id ? { id } : {}), name, active })
     const next = {
@@ -154,21 +171,25 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
       hmos: hmos.map(entry), receiptFooter: footer.trim() || null, dayCloseBy: closeBy, tills: tills.map(entry),
       checkInChargeItemId: checkInItem || null, expectedVersion: initial.version,
     }
+    const key = keyFor(JSON.stringify(next))
     const result = await commerce.savePaymentSettings(facilityId, next, key)
     setBusy(false)
+    const unsure = stillUnsure(key, result)
     if (result.ok) { toast.success({ title: 'Payment setup saved' }); onSaved(result.data); return }
+    if (unsure) { setProblem(reasonOf(result)); setLost(true); return }
     if (result.notAvailable) { setProblem(NOT_SWITCHED_ON); return }
     if (result.code === 'VERSION_CONFLICT' || result.code === 'PRECONDITION_FAILED') {
       // Nothing was saved: read again, and the next press is a new request with the version read.
-      setKey(crypto.randomUUID()); setProblem(SETUP_CHANGED); onStale()
+      setProblem(SETUP_CHANGED); onStale()
       return
     }
+    setRefused(result.code === 'VALIDATION_FAILED' ? result.field ?? null : null)
     setProblem(result.error)
   }
 
   return (
     <FormPage title="Payment setup" description="How this facility takes payment.">
-      <form className="flex flex-col gap-4" noValidate onSubmit={event => { event.preventDefault(); void save() }}>
+      <form className="flex flex-col gap-4" noValidate onSubmit={event => { event.preventDefault(); void save() }} onChange={() => setRefused(null)}>
         <Step n={1} title="Where people pay">
           <div role="radiogroup" aria-label="Where people pay" className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-2">
             {WHERE.map(option => {
@@ -188,7 +209,8 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
 
         <Step n={2} title="Ways to pay" hint="Only these show when someone takes payment.">
           {PAYMENT_METHODS.map(method => <Switch key={method} checked={has(method)} onChange={on => toggle(method, on)} label={METHOD_LABEL[method]} description={METHOD_HINT[method]} />)}
-          {tried && errors.methods ? <p className="m-0 text-xs font-medium text-danger-ink">{errors.methods}</p> : null}
+          {shown.methods ? <p className="m-0 text-xs font-medium text-danger-ink">{shown.methods}</p> : null}
+          <TransferCheckNote transfers={has('transfer')} />
         </Step>
 
         <Step n={3} title="Pay before" hint="Whether work waits for payment.">
@@ -208,15 +230,15 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
         </Step>
 
         <Step n={4} title="Transfer account" hint={has('transfer') ? 'Shown to staff when a patient pays by transfer.' : 'Only needed when you take transfers.'}>
-          <Field label="Bank" htmlFor={`${ids}-bank`} error={tried ? errors.bankName : null} optional={!has('transfer')}>
-            <Input id={`${ids}-bank`} autoComplete="off" value={bankName} onChange={event => setBankName(event.target.value)} placeholder="Zenith Bank" aria-invalid={Boolean(tried && errors.bankName)} />
+          <Field label="Bank" htmlFor={`${ids}-bank`} error={shown.bankName} errorId={`${ids}-bank-error`} optional={!has('transfer')}>
+            <Input id={`${ids}-bank`} autoComplete="off" maxLength={LIMITS.bank} value={bankName} onChange={event => setBankName(event.target.value)} placeholder="Zenith Bank" aria-invalid={Boolean(shown.bankName)} aria-describedby={shown.bankName ? `${ids}-bank-error` : undefined} />
           </Field>
-          <Field label="Account name" htmlFor={`${ids}-acname`} error={tried ? errors.accountName : null} optional={!has('transfer')}>
-            <Input id={`${ids}-acname`} autoComplete="off" value={accountName} onChange={event => setAccountName(event.target.value)} aria-invalid={Boolean(tried && errors.accountName)} />
+          <Field label="Account name" htmlFor={`${ids}-acname`} error={shown.accountName} errorId={`${ids}-acname-error`} optional={!has('transfer')}>
+            <Input id={`${ids}-acname`} autoComplete="off" maxLength={LIMITS.bank} value={accountName} onChange={event => setAccountName(event.target.value)} aria-invalid={Boolean(shown.accountName)} aria-describedby={shown.accountName ? `${ids}-acname-error` : undefined} />
           </Field>
-          <Field label="Account number" htmlFor={`${ids}-acno`} error={tried ? errors.accountNumber : null} optional={!has('transfer')} hint="10 digits">
+          <Field label="Account number" htmlFor={`${ids}-acno`} error={shown.accountNumber} errorId={`${ids}-acno-error`} optional={!has('transfer')} hint="10 digits">
             <Input id={`${ids}-acno`} inputMode="numeric" autoComplete="off" maxLength={13} className="tabular" value={accountNumber}
-              onChange={event => setAccountNumber(event.target.value)} aria-invalid={Boolean(tried && errors.accountNumber)} />
+              onChange={event => setAccountNumber(event.target.value)} aria-invalid={Boolean(shown.accountNumber)} aria-describedby={shown.accountNumber ? `${ids}-acno-error` : undefined} />
           </Field>
         </Step>
 
@@ -234,13 +256,13 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
           ) : <p className="m-0 text-[13px] text-ink-3">No HMOs yet.</p>}
           {hmos.some(hmo => !hmo.active) ? <p className="m-0 text-[13px] text-ink-3">No longer accepted (kept for past bills): {hmos.filter(hmo => !hmo.active).map(hmo => hmo.name).join(', ')}. Add one again to accept it.</p> : null}
           <div className="flex gap-2">
-            <Input aria-label="HMO name" placeholder="NHIA, Hygeia HMO…" autoComplete="off" value={newHmo} className="flex-1"
+            <Input aria-label="HMO name" placeholder="NHIA, Hygeia HMO…" autoComplete="off" maxLength={LIMITS.hmoOrTill} value={newHmo} className="flex-1"
               onChange={event => setNewHmo(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addHmo() } }} />
             <Button icon={Plus} onClick={addHmo} disabled={newHmo.trim().length < 2}>Add HMO</Button>
           </div>
-          {tried && errors.hmos ? <p className="m-0 text-xs font-medium text-danger-ink">{errors.hmos}</p> : null}
-          <Field label="Line at the foot of each receipt" optional htmlFor={`${ids}-footer`} className="border-t border-line pt-4" error={errors.footer}>
-            <Textarea id={`${ids}-footer`} rows={2} value={footer} onChange={event => setFooter(event.target.value)} placeholder="Thank you. Keep this receipt for the pharmacy or lab." />
+          {shown.hmos ? <p className="m-0 text-xs font-medium text-danger-ink">{shown.hmos}</p> : null}
+          <Field label="Line at the foot of each receipt" optional htmlFor={`${ids}-footer`} className="border-t border-line pt-4" error={shown.footer} errorId={`${ids}-footer-error`}>
+            <Textarea id={`${ids}-footer`} rows={2} maxLength={LIMITS.receiptFooter} aria-invalid={Boolean(shown.footer)} aria-describedby={shown.footer ? `${ids}-footer-error` : undefined} value={footer} onChange={event => setFooter(event.target.value)} placeholder="Thank you. Keep this receipt for the pharmacy or lab." />
           </Field>
         </Step>
 
@@ -272,18 +294,18 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
               </ul>
             ) : <p className="m-0 text-[13px] text-ink-3">No tills yet.</p>}
             <div className="flex gap-2">
-              <Input aria-label="Till name" placeholder="Pharmacy till, Lab till…" autoComplete="off" value={newTill} className="flex-1"
+              <Input aria-label="Till name" placeholder="Pharmacy till, Lab till…" autoComplete="off" maxLength={LIMITS.hmoOrTill} value={newTill} className="flex-1"
                 onChange={event => setNewTill(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addTill() } }} />
               <Button icon={Plus} onClick={addTill} disabled={newTill.trim().length < 2}>Add till</Button>
             </div>
-            {tried && errors.tills ? <p className="m-0 text-xs font-medium text-danger-ink">{errors.tills}</p> : null}
+            {shown.tills ? <p className="m-0 text-xs font-medium text-danger-ink">{shown.tills}</p> : null}
           </div> : null}
         </Step>
 
         <Step n={7} title="Charge at check-in" hint="Optional: a service every visit's bill starts with, such as the consultation fee.">
-          <Field label="Service" htmlFor={`${ids}-checkin`} optional
+          <Field label="Service" htmlFor={`${ids}-checkin`} optional error={shown.checkIn} errorId={`${ids}-checkin-error`}
             hint={services.status === 'off' ? undefined : 'From the price list’s services. Choose none to add nothing at check-in.'}>
-            <Select id={`${ids}-checkin`} value={checkInItem} onChange={event => setCheckInItem(event.target.value)}>
+            <Select id={`${ids}-checkin`} aria-invalid={Boolean(shown.checkIn)} aria-describedby={shown.checkIn ? `${ids}-checkin-error` : undefined} value={checkInItem} onChange={event => setCheckInItem(event.target.value)}>
               <option value="">None</option>
               {(services.data?.items ?? []).map(item => <option key={item.id} value={item.id}>{item.name} · {naira(item.prices.cashKobo)}</option>)}
               {checkInItem && !(services.data?.items ?? []).some(item => item.id === checkInItem) ? <option value={checkInItem}>The service chosen before</option> : null}
@@ -292,7 +314,7 @@ function SetupForm({ initial, changedMeanwhile, onSaved, onStale }: {
         </Step>
 
         {tried && blocked ? <Alert intent="error" title="Not saved yet">Check the steps marked above.</Alert> : null}
-        {problem ? <Alert intent="error" title="Not saved">{problem}</Alert>
+        {problem ? <NotSaved lost={lost} again="Press Save setup again: it won’t be done twice.">{refused && marked ? 'Check the steps marked above, then save again.' : problem}</NotSaved>
           : changedMeanwhile ? <Alert intent="warning" title="Not saved">{SETUP_CHANGED}</Alert> : null}
         <FormActions><Button type="submit" variant="primary" loading={busy}>Save setup</Button></FormActions>
       </form>

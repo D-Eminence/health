@@ -11,11 +11,17 @@ import { Button, IconChip, cx } from '../kasuwa/ui'
 import { ButtonR } from './profileParts'
 import { PHOTO_SIDE, PhotoProblem, base64Of, reencodePhoto } from '../photoImage'
 import { useAnnounceProfileChange } from '../profileChange'
+import { saysSomething } from '../profileParity'
 import { useSession } from '../session'
 import { HealthIdCode } from './HealthIdCode'
 import { useActionFocus } from './actionFocus'
 import { initialsOf, useObjectUrl, usePatientPhoto } from './ProfilePhoto'
 import { QrCode } from '../mfa/OtpauthQr'
+
+/** As long as a blood group or genotype of the form's choices is ("AB+"): a longer one is an old answer in the patient's own words. */
+const SHORT = 3
+
+const OLD_ALLERGIES = 'From your old Health ID account. Check it and save it in your profile.'
 
 /**
  * The patient's Health ID as the card they would carry: a bank-card shape (ISO ID-1, 85.6 × 54 mm) in the brand blue, the
@@ -30,14 +36,16 @@ import { QrCode } from '../mfa/OtpauthQr'
  * medallion says so. The actions sit under the card, not on it, so the card reads as a card. `links` leaves out the link
  * to the page it is on; Profile passes none.
  */
-export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergies, healthUnavailable = false, shareTo, links = ['share', 'profile'], sharePrimary = true, onChanged, className }: {
+export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergies, oldAllergies = false, healthNote = null, shareTo, links = ['share', 'profile'], sharePrimary = true, onChanged, className }: {
   profile: PatientProfile
   verified: boolean | null
   bloodGroup?: string | null
   genotype?: string | null
   allergies?: string | null
-  /** Blood group, genotype and allergies could not be read: the card says so, never reading as if none is recorded (HCS-04). */
-  healthUnavailable?: boolean
+  /** They are what the patient kept in hid-1.0, and never saved here. */
+  oldAllergies?: boolean
+  /** While blood group, genotype and allergies aren't known: what the card says in their place, never reading as if none is recorded (HCS-04). */
+  healthNote?: string | null
   shareTo: string
   links?: ReadonlyArray<'share' | 'profile'>
   /** Share is the screen's one primary action, unless something else on it is (a request waiting on Home). */
@@ -125,7 +133,7 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
   const [back, setBack] = useState(false)
 
   return <div className={cx('flex flex-col gap-3', className)}>
-    {back ? <CardBack name={profile.fullName} hid={profile.hid} /> : <CardFace name={profile.fullName} hid={<HealthIdCode code={profile.hid} adviceIn={adviceHost} />} verified={verified} facts={facts} allergies={allergyList} factsUnavailable={healthUnavailable}
+    {back ? <CardBack name={profile.fullName} hid={profile.hid} /> : <CardFace name={profile.fullName} hid={<HealthIdCode code={profile.hid} adviceIn={adviceHost} />} verified={verified} facts={facts} allergies={allergyList} factsNote={healthNote}
       onAllergies={() => setAllergiesOpen(true)} medallion={editable ? <label className="group/photo absolute inset-0 cursor-pointer rounded-full">
         <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-full bg-[#071a3d] ring-[.5cqw] ring-white/25 group-focus-within/photo:ring-white">{face}</span>
         {/* Seen as a control: a pill that says what it does; the whole medallion (well over 44px) is its target. */}
@@ -151,7 +159,7 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
     </div>}
 
     <Drawer open={allergiesOpen} onClose={() => setAllergiesOpen(false)} title={allergyList.length === 1 ? 'Allergy' : `${allergyList.length} allergies`}
-      icon={<IconChip icon={CircleAlert} tone="warn" />} description="On your card, and shown to clinicians you share your records with."
+      icon={<IconChip icon={CircleAlert} tone="warn" />} description={oldAllergies ? OLD_ALLERGIES : 'On your card, and shown to clinicians you share your records with.'}
       footer={<><Button onClick={() => setAllergiesOpen(false)}>Close</Button><Button to="/profile#health-information" variant="primary" onClick={() => setAllergiesOpen(false)}>Edit allergies</Button></>}>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {allergyList.map(item => <li key={item} className="flex items-center gap-3 rounded-xl bg-warn-soft/50 px-4 py-3 text-sm font-medium [overflow-wrap:anywhere] text-ink ring-1 ring-line">
@@ -178,20 +186,20 @@ export function HealthIdCard({ profile, verified, bloodGroup, genotype, allergie
 }
 
 /**
- * The card itself, as it looks wherever it appears: on Home and Profile, in the email a provider receives, and on the page
- * that email opens. Everything on it is sized to its own width (cqw), so it is the same card, in the same proportion
+ * The card itself, as it looks wherever it appears: on Home and Profile, and on the preview of the page a provider will open
+ * (off until its link works, CARD_LINK_OPENS). Everything on it is sized to its own width (cqw), so it is the same card, in the same proportion
  * (ISO ID-1, 85.6 × 54 mm), at any size. The wrapper sways a little when idle; the card leans toward a mouse and a light
  * follows it (through CSS variables, never React state). `medallion` replaces the portrait with a control (the photo
  * picker); `onAllergies` makes the allergies a button.
  */
-export function CardFace({ name, hid, verified, facts, allergies, factsUnavailable = false, onAllergies, medallion, face, label = 'Patient card', still = false }: {
+export function CardFace({ name, hid, verified, facts, allergies, factsNote = null, onAllergies, medallion, face, label = 'Patient card', still = false }: {
   name: string
   hid: ReactNode
   verified: boolean | null
   facts: ReadonlyArray<readonly [string, string]>
   allergies: readonly string[]
-  /** Blood group, genotype and allergies could not be read: printed as such in their place, not left blank (HCS-04). */
-  factsUnavailable?: boolean
+  /** Printed in the place of blood group, genotype and allergies while they aren't known: that is never left blank (HCS-04). */
+  factsNote?: string | null
   onAllergies?: () => void
   medallion?: ReactNode
   face: ReactNode
@@ -252,12 +260,15 @@ export function CardFace({ name, hid, verified, facts, allergies, factsUnavailab
         {medallion ?? <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-full bg-[#071a3d] ring-[.5cqw] ring-white/25">{face}</span>}
       </div>
 
-      {/* What an emergency team needs first, printed under the chip; when it could not be read, the card says so. */}
-      {factsUnavailable ? <p className="absolute top-[31cqw] left-[7.5cqw] m-0 w-[59cqw] text-[3.4cqw] leading-tight font-medium tracking-[.02em] text-white/90">Health details unavailable</p>
-        : (facts.length > 0 || firstAllergy) && <dl className="absolute top-[30.5cqw] left-[7.5cqw] m-0 flex w-[59cqw] gap-[3.5cqw]">
-        {facts.map(([factLabel, value]) => <div key={factLabel} className="min-w-0 shrink-0">
+      {/* What an emergency team needs first, printed under the chip; while it isn't known, the card says so. */}
+      {factsNote ? <p className="absolute top-[31cqw] left-[7.5cqw] m-0 w-[59cqw] text-[3.4cqw] leading-tight font-medium tracking-[.02em] text-white/90">{factsNote}</p>
+        : (facts.length > 0 || firstAllergy) && <dl className={cx('absolute top-[30.5cqw] left-[7.5cqw] m-0 flex w-[59cqw]', facts.some(([, value]) => value.length > SHORT) ? 'gap-[2.5cqw]' : 'gap-[3.5cqw]')}>
+        {/* Never wider than this: an old answer in the patient's own words leaves the allergies their place. */}
+        {facts.map(([factLabel, value]) => <div key={factLabel} className={cx('min-w-0 shrink-0', factLabel === 'Blood' ? 'max-w-[15cqw]' : 'max-w-[18cqw]')}>
           <dt className="text-[3cqw] leading-none font-medium tracking-[.06em] text-white/80 uppercase">{factLabel}</dt>
-          <dd className="m-0 mt-[1.4cqw] truncate text-[3.6cqw] leading-none font-semibold tracking-[.02em] text-white">{value}</dd></div>)}
+          {/* An old answer in the patient's own words is smaller, over two lines, so that its end isn't cut off. It never breaks at a
+              hyphen: "AB-" alone on the first line would read as another blood group. */}
+          <dd title={value} className={cx('m-0 mt-[1.4cqw] font-semibold tracking-[.02em] text-white', value.length > SHORT ? 'line-clamp-2 text-[2.6cqw] leading-[1.2] break-words' : 'truncate text-[3.6cqw] leading-none')}>{value.length > SHORT ? value.replaceAll('-', '\u2011') : value}</dd></div>)}
         {firstAllergy && <div className="min-w-0 flex-1">
           <dt className="text-[3cqw] leading-none font-medium tracking-[.06em] text-white/80 uppercase">{allergies.length > 1 ? 'Allergies' : 'Allergy'}</dt>
           <dd className="m-0 mt-[.8cqw]">{onAllergies
@@ -318,16 +329,19 @@ export function cardFacts(bloodGroup?: string | null, genotype?: string | null):
 
 /**
  * Allergies as the patient wrote them, one per item: split on commas, semicolons, new lines and a final "and", with
- * repeats dropped. "Penicillin, sulfa drugs and peanuts" is three.
+ * repeats dropped. "Penicillin, sulfa drugs and peanuts" is three. That there is none stays as written where it is all they
+ * wrote; beside an allergy it goes, as the card prints the first one only.
  */
 export function allergyItems(text: string | null | undefined): string[] {
   if (!text) return []
   const seen = new Set<string>()
-  return text.split(/[,;\n]+|\s+and\s+/i).map(item => item.trim().replace(/\.$/, '')).filter(item => {
+  const items = text.split(/[,;\n]+|\s+and\s+/i).map(item => item.trim().replace(/\.$/, '')).filter(item => {
     const key = item.toLowerCase()
-    if (!item || /^(none|nil|n\/a|no known allergies?)$/i.test(item) || seen.has(key)) return false
+    if (!item || seen.has(key)) return false
     seen.add(key); return true
   }).map(item => item.charAt(0).toUpperCase() + item.slice(1))
+  const allergies = items.filter(saysSomething)
+  return allergies.length > 0 ? allergies : items.slice(0, 1)
 }
 
 /**

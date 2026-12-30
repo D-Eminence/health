@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { isHidApiError, plainErrorText } from '@hid/http'
-import { ArrowLeft, ArrowRight, Check, ChevronDown, CircleCheck, Clock, Eye, Lock, Mail, PenLine, Search, Share2, Stethoscope } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, CircleCheck, Clock, Eye, Lock, Mail, PenLine, Search, Share2, Stethoscope } from 'lucide-react'
 import { Alert, Button, Card, Field, cx } from '../kasuwa/ui'
 import { FormPage, PageState } from '../kasuwa/parts'
 import { SAY, WORDS } from '../copy'
 import { needsRecentSignIn, SignInAgainButton } from './RecentSignIn'
 import { InputR } from './profileParts'
-import { CARD_LINK_OPENS, ShareEmailPreview, useMyCard } from './SharedCard'
+import { CARD_LINK_OPENS } from './SharedCard'
 import { useSession } from '../session'
 import { describedBy, sentFromField, useDocumentTitle, useStepFocus } from '../authSteps'
 import { learnShareServed, useShareServed } from '../shareServed'
@@ -116,7 +116,6 @@ export function ShareRecords() {
 
 function ShareFlow() {
   const { api } = useSession()
-  const myCard = useMyCard()
   // Paper records are said only to an adult whose age is known (paperRecordsWording.ts): never to an under-18, nor while
   // the profile has not answered.
   const profile = usePatientResource(api.profile)
@@ -325,12 +324,11 @@ function ShareFlow() {
     </dl>
     <p className="m-0 flex gap-2 text-[13px] text-ink-3"><Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />If you already share with them, this replaces it. {SAY.everyViewRecorded}</p>
     {adult && shareCoversPaper(level) && <p className="m-0 text-[13px] text-ink-3">{shareCoversPaperText(level)}</p>}
-    {/* Your card is what arrives: the email they will receive, there to open, so it doesn't push Share down. */}
-    {myCard && <details className="group rounded-xl ring-1 ring-line">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 text-[13px] font-semibold text-brand-ink [&::-webkit-details-marker]:hidden">
-        <Mail className="size-4" aria-hidden />See the email they get<ChevronDown className="ml-auto size-4 transition-transform group-open:rotate-180" aria-hidden /></summary>
-      <div className="border-t border-line p-3"><ShareEmailPreview card={myCard} to={provider.clinicianName} level={level} duration={duration} /></div>
-    </details>}
+    {/* What the email holds, so nobody takes it that the card or the allergies went with it (Lane D's words). */}
+    <div className="flex gap-2 text-[13px] text-ink-3"><Mail className="mt-0.5 size-3.5 shrink-0" aria-hidden /><div className="flex min-w-0 flex-col gap-2">
+      <p className="m-0">We’ll email {provider.clinicianName} that a patient shared their record. The email doesn’t show your name, your card or any
+        health details. They sign in to Health ID to see your record.</p>
+      <p className="m-0 font-medium text-ink">{TELL_THEM}</p></div></div>
     {alert}
   </form>, <><Button disabled={busy} onClick={() => go('level')} icon={ArrowLeft}>Back</Button>
     <Button type="submit" form="share-confirm" variant="primary" icon={Share2} loading={busy} disabled={busy}>{busy ? 'Sharing…' : 'Share my records'}</Button></>)
@@ -338,8 +336,9 @@ function ShareFlow() {
   if (step === 'done' && created) return frame('done', <div className="flex flex-col items-center gap-3 py-4 text-center">
     <span className="inline-flex size-14 items-center justify-center rounded-full bg-success-soft text-success-ink"><CircleCheck className="size-7" aria-hidden /></span>
     {heading('Your records are shared')}
-    <p className="m-0 max-w-md text-sm text-ink-2">Your card is on its way to {created.clinicianName ? `${created.clinicianName} at ${created.facilityName}` : `a provider at ${created.facilityName}`}. They can open your
-      records {shareUntil(created.duration, created.expiresAt)}.</p>
+    <p className="m-0 max-w-md text-sm text-ink-2">We’re emailing {created.clinicianName ? `${created.clinicianName} at ${created.facilityName}` : `a provider at ${created.facilityName}`} that a patient shared
+      their record. They sign in to Health ID to see it. They can open your records {shareUntil(created.duration, created.expiresAt)}.</p>
+    <p className="m-0 max-w-md text-sm font-medium text-ink">{TELL_THEM}</p>
     {created.replacedConsentGrantId && <p className="m-0 text-[13px] text-ink-3">This replaces the share you had with them before.</p>}
     {/* Only once a card's link opens the card (CARD_LINK_OPENS), with the share just made (HCS-03). */}
     {CARD_LINK_OPENS && <Link to="/card/preview" state={{ level: created.level, expiresAt: created.expiresAt }}
@@ -382,6 +381,9 @@ function ShareFlow() {
   // A step whose choice is gone (it cannot happen through the page) starts again.
   return frame('lost', <Button onClick={() => startAgain('search')}>Start again</Button>)
 }
+
+/** The email holds no health details, so an allergy is for the patient to say. */
+const TELL_THEM = 'If you have an allergy, tell them yourself too.'
 
 /** A text button in the check step: its tap area 44px high without moving the row; still while the share is sending. */
 const CHANGE = '-mx-2 -my-3 min-h-11 cursor-pointer border-0 bg-transparent px-2 text-[13px] font-semibold text-brand-ink hover:underline disabled:cursor-not-allowed disabled:text-ink-3 disabled:no-underline'

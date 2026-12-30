@@ -2,7 +2,7 @@ import { staffApi, type ClinicalRecord, type OrderRouteKind, type Page } from '.
 import { usesNovuBackend } from '../../../../backendContract'
 import { learnLateCorrectionFrom } from '../../../../lateCorrectionServed'
 import { learnWrongPatientServed } from '../../../../wrongPatientServed'
-import type { ActivePatient } from '../../../../staff/App'
+import type { StaffPeriod } from '../../../../staff/App'
 import { priorityLabel } from '../../../../staff/orderRoutes'
 import type { Chart } from '../../parts/chart'
 import { readOrderRoute, rowVersion } from './words'
@@ -143,16 +143,25 @@ export function mayBeSent(record: ClinicalRecord): boolean {
 }
 
 /**
- * A warning a create leaves for the saved order's page. That page reads the list afresh and ends the warning with what
- * its read came to (reloadSentence `what`, `listChanged`), so the list is read once after a create and said once, as
- * today's page does (Clinical.tsx labWarning :1447-1448, createAndSend :1659-1667).
+ * A warning about an order, as its page says it: with what the order, read since, came to (reloadSentence `what`,
+ * `listChanged`). A create leaves one for the saved order's page, which reads the list afresh, so the list is read once
+ * after a create and said once, as today's page does (Clinical.tsx labWarning :1447-1448, createAndSend :1659-1667).
  */
-export interface CreateWarning {
+export interface OrderWarning {
   readonly text: string
   readonly what: string
   readonly listChanged: boolean
-  /** Said in place of `text` where the request, read since, shows that the laboratory has it (words.ts LabOutcome). */
-  readonly received?: string
+  /** What the page says in its place where the order, read since, shows that it no longer holds; null where it stands. */
+  readonly instead?: (record: ClinicalRecord) => string | null
+  /**
+   * The same warning in other words, where the order as read needs them; null where its own stand. `stale`: that read is
+   * of before, as the one after it failed.
+   */
+  readonly reworded?: (record: ClinicalRecord | undefined, stale: boolean) => string | null
+  /** How a cancellation ended: over once it is asked for again, which says its own end. */
+  readonly cancelEnd?: true
+  /** The order may have been sent to another facility: while the page says so, nothing beside it asks for a send. */
+  readonly maybeSent?: true
 }
 
 /**
@@ -180,7 +189,9 @@ export function sentFrom(to: Sent['to'], answer: unknown, sentVersion: number | 
 export interface Flash {
   readonly orderId: string
   readonly success?: string
-  readonly warning?: CreateWarning
+  /** What the save found that the prescriber is still to look at (the same medicine, already prescribed). */
+  readonly note?: string
+  readonly warning?: OrderWarning
   /** The created request Lab accepted, so its page offers no Send to Lab. */
   readonly sent?: Sent | null
 }
@@ -189,32 +200,36 @@ export interface Flash {
 export interface OrderPlace { readonly encounterId: string; readonly kind: OrderKind; readonly orderId: string }
 
 /**
- * What each save said, until the page of the order it saved has said it: for each open patient, by order. The frame
+ * What each save said, until the page of the order it saved has said it, by facility, patient and order. The frame
  * rebuilds the page at every new address (BlueFrame.tsx), so nothing a page holds in its own state reaches the next one:
  * this is held beside the pages, in this module's memory only (never in the address, the router's state or the browser's
  * storage).
  *
- * Keyed on the open patient as the staff session holds it, as chart.tsx's write answers are: closing the patient, or
- * opening another (or the same one again), leaves it behind.
+ * Kept by the member's stretch of work (staff/App.tsx StaffPeriod): closing the patient and opening them again loses
+ * nothing, and a sign-out, another account or another facility leaves it all behind.
  */
-const left = new WeakMap<ActivePatient, Map<string, Flash>>()
+const left = new WeakMap<StaffPeriod, Map<string, Flash>>()
 
 const placeOf = (chart: Pick<Chart, 'facilityId' | 'patientId'>, { encounterId, kind, orderId }: OrderPlace) =>
   JSON.stringify([chart.facilityId, chart.patientId, encounterId, kind, orderId])
 
-/** Leaves what a save said for the page of the order it saved, which opens next. */
-export function leaveForOrder(chart: Chart, place: Omit<OrderPlace, 'orderId'>, said: Flash) {
-  const messages = left.get(chart.patient) ?? new Map<string, Flash>()
+/**
+ * Leaves what a save said for the page of the order it saved. Answers whether that page may open next: a save answered
+ * once its patient was closed, or another one opened, moves nobody, and the order says it when it is opened.
+ */
+export function leaveForOrder(chart: Chart, place: Omit<OrderPlace, 'orderId'>, said: Flash): boolean {
+  const messages = left.get(chart.period) ?? new Map<string, Flash>()
   messages.set(placeOf(chart, { ...place, orderId: said.orderId }), said)
-  left.set(chart.patient, messages)
+  left.set(chart.period, messages)
+  return chart.period.patient?.lookup.patient.patientId === chart.patientId
 }
 
 /** What the save of this order said, or null once its page has said it (saidOnce). */
 export function leftForOrder(chart: Chart, place: OrderPlace): Flash | null {
-  return left.get(chart.patient)?.get(placeOf(chart, place)) ?? null
+  return left.get(chart.period)?.get(placeOf(chart, place)) ?? null
 }
 
 /** The order's page has said it: never again when the order is opened later, when it may no longer be true. */
 export function saidOnce(chart: Chart, place: OrderPlace) {
-  left.get(chart.patient)?.delete(placeOf(chart, place))
+  left.get(chart.period)?.delete(placeOf(chart, place))
 }

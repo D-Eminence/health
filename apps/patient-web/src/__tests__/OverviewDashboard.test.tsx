@@ -208,11 +208,12 @@ describe('Share Records (hid-1.0 parity B4, hid-system 0095)', () => {
 })
 
 describe('the overview on today\'s backend', () => {
-  it('shows no completion, health facts, health-information link or NIN badge where none is served, and asks nothing more', async () => {
+  it('shows no completion, health-information link or NIN badge where none is served, the old account\'s health facts, and asks nothing more', async () => {
     const { sent } = renderPortal(<Overview />, gateway({ '/identity/me': () => json(profile) }))
     await screen.findByText('HID-ABC234')
     await waitFor(() => expect(tiles().at(-1)).toEqual(['1Facility with access', '/access?tab=granted']))
-    expect(facts()).toEqual([])
+    // Nothing of their own can have been saved there: what they kept in hid-1.0 is all that is known (cardHealth).
+    await waitFor(() => expect(facts()).toEqual([['Blood', 'O+'], ['Genotype', 'AS'], ['Allergy', 'Penicillin']]))
     expect(screen.queryByRole('progressbar')).toBeNull()
     expect(screen.queryByText(/% done/)).toBeNull()
     expect(document.querySelector('a[href="/profile#health-information"]')).toBeNull()

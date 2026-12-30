@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { BadgeCheck, Hourglass, Receipt as ReceiptIcon, Search, ShieldCheck, UserRound, Wallet } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { BadgeCheck, Hourglass, Receipt as ReceiptIcon, Search, ShieldCheck, Undo2, UserRound, Wallet } from 'lucide-react'
 import { formatTimeOrDateTime } from '@hid/ui/display'
 import { Alert, Badge, Button, Card, CardHeader, FilterTabs, Input, PageHeader, Select } from '../../../kasuwa/ui'
 import { LoadingRows, PageState } from '../../../kasuwa/parts'
 import { Drawer, Segmented } from '../../../kasuwa/interactive'
+import { useFocusById } from '../../../staff/focus'
 import { useDeptAccess } from '../parts/access'
 import {
   commerce, DEFERRED_LABEL, SOURCE_LABEL, billName, healthIdEnding, searchTextRefused, BILLING_WORDS,
@@ -11,25 +13,25 @@ import {
 } from './api'
 import { BillActions } from './BillActions'
 import { BillBadge } from './BillBadge'
+import { billCleared, DONT_ASK_AGAIN, onlyWaiting, refundedSale, waitingForCheckKobo, WAITING_FOR_CHECK } from './billState'
+import { NotKnownNote } from './ConfirmNote'
 import { naira } from './money'
 import { BILLING_OFF, NotSwitchedOn } from './NotSwitchedOn'
 import { Receipt } from './Receipt'
 import { TakePayment } from './TakePayment'
+import { readBill, useNotKnownYet } from './unanswered'
 import { useCommerceRead } from './useCommerceRead'
 
 type View = 'to_pay' | 'checking' | 'follows' | 'paid'
 type Area = 'bills' | 'outstanding'
 type SourceFilter = 'all' | BillSource
 
-
-const pendingTransfer = (bill: Bill): Payment | undefined =>
-  bill.payments.find(payment => payment.method === 'transfer' && payment.status === 'pending_check' && !payment.voided)
-
 const inView: Readonly<Record<View, (bill: Bill) => boolean>> = {
   to_pay: bill => (bill.status === 'unpaid' || bill.status === 'part_paid') && bill.dueKobo > 0,
-  checking: bill => pendingTransfer(bill) !== undefined,
+  checking: bill => waitingForCheckKobo(bill) > 0,
   follows: bill => bill.status === 'deferred',
-  paid: bill => bill.status === 'paid',
+  // A bill whose transfer nobody has confirmed is not paid: it is on Waiting for check only.
+  paid: billCleared,
 }
 /**
  * What each tab asks the server for (BILL-1 GET bills `status`), so its pages are the facility's bills of that kind and
@@ -51,10 +53,20 @@ const daysWord = (days: number) => days === 0 ? 'Today' : days === 1 ? '1 day' :
  * and a waiver is no charge (BILL-8), so a bill they settled with nothing paid says "Nothing due", never "Paid ₦0.00".
  */
 function amountWord(bill: Bill): string {
+  if (refundedSale(bill)) return 'Nothing to pay'
+  if (onlyWaiting(bill) && bill.dueKobo === 0) return WAITING_FOR_CHECK
   if (bill.status === 'deferred') return 'To follow'
   if (bill.status !== 'paid') return 'Due'
   return bill.paidKobo > 0 ? 'Paid' : 'Nothing due'
 }
+/** The bill's big number, under those words. */
+function amountShown(bill: Bill): number {
+  if (refundedSale(bill)) return 0
+  if (onlyWaiting(bill) && bill.dueKobo === 0) return waitingForCheckKobo(bill)
+  return bill.status === 'paid' ? bill.paidKobo : bill.dueKobo
+}
+/** Whether money can be asked for on this bill: something is due, and it is not a sale whose money was given back. */
+const canBePaid = (bill: Bill) => bill.dueKobo > 0 && bill.status !== 'void' && !refundedSale(bill)
 
 /**
  * Payments: the cashier's queue (hid-system BILL-1 bills, on docs/POINT_OF_CARE_SPEC.md §3). Bills to pay come first;
@@ -73,7 +85,7 @@ export function Payments({ takePayment = false }: { readonly takePayment?: boole
   const canReport = permissions.includes('billing.report.read') && !takePayment
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title={takePayment ? 'Take payment' : 'Payments'} description={takePayment ? 'Find the bill by its number, receipt number or the patient’s name, then select Take payment.'
+      <PageHeader title={<span id="payments-title" tabIndex={-1} className="outline-none">{takePayment ? 'Take payment' : 'Payments'}</span>} description={takePayment ? 'Find the bill by its number, receipt number or the patient’s name, then select Take payment.'
         : area === 'bills' ? 'Bills waiting to be paid.' : 'Money still owed, oldest first.'} />
       {canReport ? <Segmented<Area> ariaLabel="Show" value={area} onChange={setArea} className="self-start"
         options={[{ value: 'bills', label: 'Bills' }, { value: 'outstanding', label: 'Outstanding balances' }]} /> : null}
@@ -106,6 +118,8 @@ function Bills({ facilityId, focusSearch = false }: { readonly facilityId: strin
   const [viewingId, setViewingId] = useState<string | null>(null)
   const [saved, setSaved] = useState<ReadonlyMap<string, Bill>>(new Map())
 
+  // A bill paid in full leaves To pay, and the button pressed with it.
+  const focus = useFocusById()
   const canTake = permissions.includes('billing.payment.record')
   // The tab's list as read (with the pages before it), with each bill saved here since put in its place, so a card
   // changes the moment it is paid; a copy read since that is newer wins.
@@ -117,12 +131,26 @@ function Bills({ facilityId, focusSearch = false }: { readonly facilityId: strin
   const shown = all.filter(inView[view])
   const more = Boolean(read.data?.nextPage)
   // A tab's count is said only once every page of it is read: a count of the pages read so far would be too few.
-  const count = (tab: View) => tab === view && read.data && !more ? shown.length : undefined
-  const remember = (bill: Bill) => setSaved(previous => new Map(previous).set(bill.id, bill))
+  // A refunded sale is on the To pay list so it can be cancelled, but is not one to pay.
+  const count = (tab: View) => tab === view && read.data && !more ? shown.filter(bill => tab !== 'to_pay' || !refundedSale(bill)).length : undefined
+  // A bill read late never takes the place of a newer one.
+  const remember = (bill: Bill) => setSaved(previous => (previous.get(bill.id)?.version ?? 0) > bill.version ? previous : new Map(previous).set(bill.id, bill))
   const viewing = viewingId ? all.find(bill => bill.id === viewingId) ?? saved.get(viewingId) ?? null : null
+
+  // A link to one bill (?bill=, from a sale's page) opens it, whichever tab it would be on, once.
+  const [params, setParams] = useSearchParams()
+  const linked = params.get('bill')
+  const linkedBill = useCommerceRead<Bill>(linked ? `bill-link:${facilityId}:${linked}` : null, signal => readBill(facilityId, linked!, signal))
+  useEffect(() => {
+    if (!linked || !linkedBill.data || linkedBill.data.id !== linked) return
+    remember(linkedBill.data); setViewingId(linked)
+    setParams(previous => { const next = new URLSearchParams(previous); next.delete('bill'); return next }, { replace: true })
+  }, [linked, linkedBill.data, setParams])
 
   if (read.status === 'off') return <NotSwitchedOn message={BILLING_OFF} />
   return <>
+    {linked && linkedBill.status === 'error' ? <Alert intent="error" title="Couldn’t open that bill"
+      action={<Button size="sm" onClick={linkedBill.reload}>Try again</Button>}>{linkedBill.error}</Alert> : null}
     <div className="flex flex-col gap-3 @3xl:flex-row @3xl:flex-wrap @3xl:items-center @3xl:justify-between">
       <FilterTabs<View> label="Bills" value={view} onChange={next => { setView(next); setPage(1); setEarlier([]) }} options={[
         { value: 'to_pay', label: 'To pay', count: count('to_pay') },
@@ -156,8 +184,8 @@ function Bills({ facilityId, focusSearch = false }: { readonly facilityId: strin
       } : null}>
       <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3 p-0">
         {shown.map(bill => (
-          <BillCard key={bill.id} bill={bill}
-            onPay={canTake && bill.dueKobo > 0 && bill.status !== 'void' && view !== 'checking' ? () => setPaying(bill) : null}
+          <BillCard key={bill.id} facilityId={facilityId} bill={bill}
+            onPay={canTake && canBePaid(bill) && view !== 'checking' ? () => setPaying(bill) : null}
             onView={() => setViewingId(bill.id)} />
         ))}
       </ul>
@@ -166,7 +194,8 @@ function Bills({ facilityId, focusSearch = false }: { readonly facilityId: strin
     {read.data?.nextPage ? <Button className="self-center" loading={read.status === 'loading'}
       onClick={() => { setEarlier(all); setPage(read.data!.nextPage!) }}>Show older bills</Button> : null}
 
-    <TakePayment open={paying !== null} bill={paying} onPaid={remember} onClose={() => setPaying(null)} />
+    <TakePayment open={paying !== null} bill={paying} onPaid={remember}
+      onClose={() => { setPaying(null); focus('payments-title', true) }} />
     <BillDrawer facilityId={facilityId} bill={viewing} facilityName={facility?.name} settings={settings.data}
       onChanged={remember} onClose={() => setViewingId(null)} onPay={canTake ? bill => { setViewingId(null); setPaying(bill) } : null} />
   </>
@@ -175,7 +204,8 @@ function Bills({ facilityId, focusSearch = false }: { readonly facilityId: strin
 /**
  * One bill: the receipt-shaped bill, what can be done to it, and a payment's receipt to print. The list's copy shows at
  * once; the bill is read again as it opens (the pharmacy, the lab or another cashier may have changed it since the list
- * was read) and after an action is refused because it changed, and the copy read is put in the list's place.
+ * was read), after an action is refused because it changed and after one's answer was lost, and the copy read is put in
+ * the list's place.
  */
 function BillDrawer({ facilityId, bill, facilityName, settings, onChanged, onClose, onPay }: {
   readonly facilityId: string; readonly bill: Bill | null; readonly facilityName?: string; readonly settings: PaymentSettings | null
@@ -186,7 +216,7 @@ function BillDrawer({ facilityId, bill, facilityName, settings, onChanged, onClo
     signal => commerce.receipt(facilityId, bill!.id, signal, printing!.id))
   const billId = bill?.id
   useEffect(() => { setPrinting(null) }, [billId])
-  const fresh = useCommerceRead<Bill>(billId ? `bill-open:${facilityId}:${billId}` : null, signal => commerce.bill(facilityId, billId!, signal))
+  const fresh = useCommerceRead<Bill>(billId ? `bill-open:${facilityId}:${billId}` : null, signal => readBill(facilityId, billId!, signal))
   const changed = useRef(onChanged)
   useEffect(() => { changed.current = onChanged })
   // Only a newer copy than the one shown is put in place: a bill reopened shows its last read for a moment, which may be
@@ -196,9 +226,15 @@ function BillDrawer({ facilityId, bill, facilityName, settings, onChanged, onClo
     if (fresh.data && fresh.data.id === billId && (shownVersion === undefined || fresh.data.version > shownVersion)) changed.current(fresh.data)
   }, [fresh.data])
   if (!bill) return null
+  async function readAgain(): Promise<Bill | null> {
+    const now = await readBill(facilityId, billId!).catch(() => null)
+    if (!now?.ok) return null
+    changed.current(now.data)
+    return now.data
+  }
   return <Drawer open onClose={onClose} title={`Bill ${bill.number}`} description={[billName(bill), healthIdEnding(bill.patient)].filter(Boolean).join(' · ')}
     footer={<>
-      {onPay && bill.dueKobo > 0 && bill.status !== 'void' ? <Button variant="soft" icon={Wallet} onClick={() => onPay(bill)}>Take payment</Button> : null}
+      {onPay && canBePaid(bill) ? <Button variant="soft" icon={Wallet} onClick={() => onPay(bill)}>Take payment</Button> : null}
       <Button variant="primary" onClick={onClose}>Done</Button>
     </>}>
     <div className="flex flex-col gap-6">
@@ -208,18 +244,20 @@ function BillDrawer({ facilityId, bill, facilityName, settings, onChanged, onClo
           <Receipt bill={bill} receipt={receipt.data} facilityName={facilityName} hmos={settings?.hmos} footer={settings?.receiptFooter} onDone={() => setPrinting(null)} />
         </>
         : <Receipt bill={bill} facilityName={facilityName} hmos={settings?.hmos} footer={settings?.receiptFooter} />}
-      <BillActions bill={bill} settings={settings} onChanged={onChanged} onPrint={setPrinting} onStale={fresh.reload} />
+      <BillActions key={bill.id} bill={bill} settings={settings} onChanged={onChanged} onPrint={setPrinting} onStale={readAgain} />
     </div>
   </Drawer>
 }
 
-function BillCard({ bill, onPay, onView }: {
-  readonly bill: Bill; readonly onPay: (() => void) | null; readonly onView: () => void
+function BillCard({ facilityId, bill, onPay, onView }: {
+  readonly facilityId: string; readonly bill: Bill; readonly onPay: (() => void) | null; readonly onView: () => void
 }) {
   const lines = bill.lines.filter(line => !line.cancelled)
   const what = lines.map(line => line.quantity > 1 ? `${line.name} × ${line.quantity}` : line.name).join(', ')
-  const waiting = pendingTransfer(bill)
+  const waiting = waitingForCheckKobo(bill)
+  const refunded = refundedSale(bill)
   const ending = healthIdEnding(bill.patient)
+  const notKnown = useNotKnownYet(facilityId, bill.id)
   return (
     <Card as="li" className="flex min-w-0 flex-col">
       <div className="flex flex-1 flex-col gap-3 p-4">
@@ -239,12 +277,17 @@ function BillCard({ bill, onPay, onView }: {
           HMO to pay <span className="font-medium text-ink tabular">{naira(bill.hmoCoveredKobo!)}</span></p> : null}
         {(bill.waivedKobo ?? 0) > 0 ? <p className="m-0 text-[13px] text-ink-2"><BadgeCheck className="mr-1 inline size-4 align-[-3px] text-ink-3" aria-hidden />
           Waived <span className="font-medium text-ink tabular">{naira(bill.waivedKobo!)}</span></p> : null}
+        {waiting > 0 && amountWord(bill) !== WAITING_FOR_CHECK ? <p className="m-0 text-[13px] text-ink-2"><Hourglass className="mr-1 inline size-4 align-[-3px] text-ink-3" aria-hidden />
+          Transfer not confirmed <span className="font-medium text-ink tabular">{naira(waiting)}</span></p> : null}
+        {refunded ? <p className="m-0 text-[13px] text-ink-2">{DONT_ASK_AGAIN} Open the bill to cancel it.</p> : null}
+        {onPay && notKnown ? <NotKnownNote /> : null}
         <div className="mt-auto flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="m-0 text-caption text-ink-3">{amountWord(bill)}</p>
-            <p className="m-0 text-[22px] leading-8 font-semibold tracking-[-0.01em] text-ink tabular">{naira(bill.status === 'paid' ? bill.paidKobo : bill.dueKobo)}</p>
+            <p className="m-0 text-[22px] leading-8 font-semibold tracking-[-0.01em] text-ink tabular">{naira(amountShown(bill))}</p>
           </div>
-          {waiting ? <Badge size="sm" tone="info" icon={Hourglass}>Waiting for check</Badge>
+          {refunded ? <Badge size="sm" tone="neutral" icon={Undo2}>Refunded</Badge>
+            : waiting > 0 ? <Badge size="sm" tone="info" icon={Hourglass}>{WAITING_FOR_CHECK}</Badge>
             : bill.deferred ? <Badge size="sm" tone="info">Bill follows · {DEFERRED_LABEL[bill.deferred.reason] ?? 'Later'}</Badge>
               : <BillBadge bill={{ billId: bill.id, status: bill.status, dueKobo: bill.dueKobo, receiptNumber: bill.receiptNumber ?? null,
                 dispensingReversed: (bill.refundDueKobo ?? 0) > 0, refundDueKobo: bill.refundDueKobo ?? 0 }} />}
@@ -297,6 +340,7 @@ function Outstanding({ facilityId }: { readonly facilityId: string }) {
             action={<Button size="sm" onClick={patients.reload}>Try again</Button>}>{patients.error}</Alert> : null}
           {patients.data?.nextPage ? <Button className="mt-3" loading={patients.status === 'loading'}
             onClick={() => { setEarlier(owing); setPage(patients.data!.nextPage!) }}>Show more</Button> : null}
+          {owing.some(entry => !entry.patient) ? <p className="m-0 mt-3 text-[13px] text-ink-2">Counter sales here can include refunded ones. Don’t ask for that money again: open the bill in Bills and choose Cancel bill.</p> : null}
         </div>
       </PageState>
     </Card>

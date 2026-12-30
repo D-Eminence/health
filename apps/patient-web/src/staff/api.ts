@@ -3,6 +3,7 @@ import { stagingChatQuestion, parseStagingPatientChat, parseStagingChatHistory, 
 import { parseImportedHistory, type ImportedRecordsResponse, type ImportedAttachmentDownload, type ImportedHistoryPage } from '../importedRecords'
 import { parseReportedHealthProfile, type ReportedHealthProfile } from '../profileParity'
 import { parseAllergyCheck, parseAllergyList, parseRecordedAllergy, type AllergyAcknowledgement, type AllergyCheck, type AllergyList, type AllergySeverity, type RecordedAllergy } from './allergies'
+import { parseSameMedicine, type SameMedicineAnswer } from './sameMedicine'
 import {
   parseShareInvitationAccepted, parseSharedWithMe, parseStaffShareInvitations,
   type ShareInvitationAccepted, type SharedPatient, type StaffShareInvitationList,
@@ -160,8 +161,15 @@ export interface RegistrationCase {
   status: 'pending_new_identity_approval' | 'review_required' | 'resolved_existing_identity' |
     'linked_existing' | 'approved_new_identity' | 'rejected' | 'cancelled'
   version: number
-  candidateCount: number
-  candidates?: Array<{ patientId: string; fullName: string; dateOfBirth: string | null }>
+  /** Left out for whoever isn't shown the possible matches (`candidatesShown`): never read as none. */
+  candidateCount?: number
+  /** `active` (hid-system #472) is false for one whose record is no longer active: they can't be linked. */
+  candidates?: Array<{ patientId: string; fullName: string; dateOfBirth: string | null; active?: boolean }>
+  /**
+   * hid-system #472, while the case is under review: whether `candidates` holds the possible matches, or they aren't shown to
+   * the caller. Read before `candidateCount`. An Identity that doesn't say so can't close a registration either.
+   */
+  candidatesShown?: boolean
   patient?: { patientId: string; hid: string }
   /** hid-system ID-0: shown as "NIN Verified" or "NIN Not Verified". */
   ninStatus?: 'verified' | 'not_verified'
@@ -172,6 +180,8 @@ export interface RegistrationCase {
    * started it, and the person's name and date of birth as registered (YYYY-MM-DD).
    */
   createdByMe?: boolean
+  /** The name of the member who started it, as in the list. */
+  createdByName?: string | null
   fullName?: string
   dateOfBirth?: string | null
 }
@@ -631,7 +641,7 @@ export type LabHandoff =
  * request also carries Lab's work item and `labHandoff`, both null unless the
  * request is active; an earlier EHR sends neither.
  */
-export type SavedRecord = ClinicalRecord & { labWorkItem?: unknown; labHandoff?: LabHandoff | null; pharmacyHandoff?: unknown }
+export type SavedRecord = ClinicalRecord & { labWorkItem?: unknown; labHandoff?: LabHandoff | null; pharmacyHandoff?: unknown; duplicateMedicines?: unknown }
 
 /**
  * What became of sending a prescription to this hospital's own pharmacy (hid-system 0133, INTERFACE_CONTRACT.md "EHR
@@ -1003,6 +1013,11 @@ export interface LabResult {
   verificationStatus: LabResultRevision['verificationStatus']
   currentVersion: number
   currentReleasedVersion: number | null
+  /**
+   * On released-only reads: whether a newer version of this released result waits to be checked and released, with nothing
+   * of that version (INTERFACE_CONTRACT.md, "The released view of a result"). Missing on an older image: nothing is said.
+   */
+  correctionPending?: boolean
   revisions: LabResultRevision[]
   /**
    * Whether the reader's own facility works as a one-person lab (hid-system 0111), on Lab staff reads only. Missing on an
@@ -2924,6 +2939,11 @@ export const staffApi = {
     client.post<RegistrationCase>(`/api/v1/identity/registration-cases/${encodeURIComponent(registrationCase.caseId)}/link-existing`,
       { patientId, expectedVersion: registrationCase.version, reason, purpose: 'healthcare-operations' },
       { headers: { ...facilityHeaders(facilityId, 'healthcare-operations'), ...keyHeaders(idempotencyKey) } }),
+  // hid-system #472: an undecided registration with a NIN, ended by an approver without a Health ID. Its NIN can be registered again.
+  closeRegistration: (facilityId: string, registrationCase: RegistrationCase, reason: string, idempotencyKey: string) =>
+    client.post<RegistrationCase>(`/api/v1/identity/registration-cases/${encodeURIComponent(registrationCase.caseId)}/close`,
+      { expectedVersion: registrationCase.version, reason, purpose: 'healthcare-operations' },
+      { headers: { ...facilityHeaders(facilityId, 'healthcare-operations'), ...keyHeaders(idempotencyKey) } }),
   enrollRegistration: (facilityId: string, registrationCase: RegistrationCase, email: string, reason: string, idempotencyKey: string) =>
     client.post<RegistrationEnrollment>(`/api/v1/identity/registration-cases/${encodeURIComponent(registrationCase.caseId)}/enroll`,
       { expectedVersion: registrationCase.version, email, reason, purpose: 'healthcare-operations' },
@@ -3070,6 +3090,10 @@ export const staffApi = {
   allergyCheck: async (facilityId: string, patientId: string, input: { medicationDisplay: string; medicationCode?: string }): Promise<AllergyCheck> =>
     parseAllergyCheck(await client.post<unknown>(`/api/v1/ehr/patients/${encodeURIComponent(patientId)}/allergy-check`, input,
       { headers: facilityHeaders(facilityId, 'direct-care') })),
+  // The prescribing form's same-medicine check (ORD-10 phase 1): a warning, never a block.
+  duplicateMedicineCheck: async (facilityId: string, patientId: string, medicationDisplay: string): Promise<SameMedicineAnswer> =>
+    parseSameMedicine(await client.post<unknown>(`/api/v1/ehr/patients/${encodeURIComponent(patientId)}/duplicate-medicine-check`,
+      { medicationDisplay }, { headers: facilityHeaders(facilityId, 'direct-care') })),
   emergencyRecords: (facilityId: string, patientId: string) =>
     client.get<EmergencyRecords>(`/api/v1/ehr/patients/${encodeURIComponent(patientId)}/emergency-records`,
       { headers: facilityHeaders(facilityId, 'emergency') }),

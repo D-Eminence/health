@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { HidApiError } from '@hid/http'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  AllergiesCard, NOTHING_REPORTED, SEVERITY_HINT, SEVERITY_TONES, allergyAlreadyEnteredInError, allergyChangedSinceShown,
+  AllergiesCard, AllergyLines, CARD_NOT_SHOWN, NOTHING_REPORTED_ASK, SEVERITY_HINT, SEVERITY_TONES, allergyAlreadyEnteredInError, allergyChangedSinceShown,
   allergyChangedText,
 } from '../../../ehr-blue/clinical/patients/AllergiesCard'
 import { NOT_A_SUBSTANCE } from '../../../ehr-blue/clinical/parts/allergyWarning'
@@ -25,7 +25,7 @@ function chartWith(permissions: string[], canWrite = true): Chart {
   return {
     facilityId: FACILITY_ID, facilityName: 'Demo Hospital', patientId: PATIENT_ID, purpose: 'direct-care', canWrite,
     writeNotice: null, can: (...wanted: string[]) => wanted.every(permission => permissions.includes(permission)),
-    verify: vi.fn(async () => undefined), passOn: vi.fn(() => ''), checked: vi.fn(async () => undefined), endAccess: vi.fn(), patient: {} as never, facts: { name: 'Ada Example' } as never,
+    verify: vi.fn(async () => undefined), passOn: vi.fn(() => ''), checked: vi.fn(async () => undefined), endAccess: vi.fn(), period: { patient: null }, patient: {} as never, facts: { name: 'Ada Example' } as never,
   }
 }
 
@@ -95,6 +95,18 @@ describe('Allergies card', () => {
     render(<AllergiesCard chart={chartWith([])} />)
     expect(screen.queryByText('Allergies')).toBeNull()
     expect(api.allergies).not.toHaveBeenCalled()
+  })
+
+  it('says that the allergies are loading, on the card and in the lines of the other pages: never an empty place', async () => {
+    let answer: (value: unknown) => void = () => {}
+    api.allergies.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    render(<><AllergiesCard chart={chartWith(['ehr.note.read', 'ehr.note.write'])} /><AllergyLines allergies={{ status: 'loading' }} /></>)
+    expect(screen.getByRole('heading', { level: 2, name: 'Allergies' })).toBeTruthy()
+    expect(screen.getAllByText('Loading allergies. Confirm allergies with the patient.')).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: 'Add allergy' })).toBeNull()
+    answer({ recorded: [here], patientReported: { allergies: null, updatedAt: null } })
+    expect(await screen.findByText('Penicillin')).toBeTruthy()
+    expect(screen.getAllByText('Loading allergies. Confirm allergies with the patient.')).toHaveLength(1)
   })
 
   it('records an allergy with an idempotency key, then reads the list again', async () => {
@@ -191,7 +203,7 @@ describe('Allergies card', () => {
       .mockRejectedValueOnce(new HidApiError(503, 'Unavailable', { code: 'UNAVAILABLE' }))
     render(<AllergiesCard chart={chartWith(['ehr.note.read', 'ehr.note.write'])} />)
     await markHere()
-    expect(await screen.findByText(/could not be loaded\. Confirm allergies with the patient\./)).toBeTruthy()
+    expect(await screen.findByText(new RegExp(CARD_NOT_SHOWN))).toBeTruthy()
     expect(screen.getByText(allergyChangedText('Penicillin'))).toBeTruthy()
   })
 
@@ -251,7 +263,7 @@ describe('Allergies card', () => {
     }
     expect(await badge('Severity not known')).not.toEqual(expect.arrayContaining(TONE_OUTLINE.neutral.split(' ')))
     // The patient's own text is empty: it says whose list is empty, not that there are no allergies.
-    expect(screen.getByText(NOTHING_REPORTED)).toBeTruthy()
+    expect(screen.getByText(NOTHING_REPORTED_ASK)).toBeTruthy()
     expect(screen.queryByText('Nothing reported.')).toBeNull()
   })
 
@@ -322,7 +334,7 @@ describe('Allergies card', () => {
   it('says a failed read plainly, with a retry', async () => {
     api.allergies.mockRejectedValueOnce(new HidApiError(503, 'Unavailable', { code: 'UNAVAILABLE' }))
     render(<AllergiesCard chart={chartWith(['ehr.note.read'])} />)
-    expect(await screen.findByText(/could not be loaded/)).toBeTruthy()
+    expect(await screen.findByText(new RegExp(CARD_NOT_SHOWN))).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText('Penicillin')).toBeTruthy()
   })
@@ -337,28 +349,13 @@ describe('Allergies card', () => {
       api.allergies.mockRejectedValueOnce(new HidApiError(404, 'Cannot GET', { code: 'NOT_FOUND' }))
       api.reportedHealthProfile.mockRejectedValueOnce(new TypeError('The answer could not be read.'))
     }],
-  ])('keeps the card after %s: it says the allergies could not be loaded, with a retry, never nothing', async (_label, arrange) => {
+  ])('keeps the card after %s: it says the allergies can’t be shown, with a retry, never nothing', async (_label, arrange) => {
     arrange()
     render(<AllergiesCard chart={chartWith(['ehr.note.read'])} />)
     expect(await screen.findByRole('heading', { name: 'Allergies' })).toBeTruthy()
-    expect(screen.getByText(/could not be loaded\. Confirm allergies with the patient\./)).toBeTruthy()
+    expect(screen.getByText(new RegExp(CARD_NOT_SHOWN))).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText('Penicillin')).toBeTruthy()
-  })
-
-  it('hides the card only when the EHR refuses (403) or serves neither read (404)', async () => {
-    api.allergies.mockRejectedValueOnce(new HidApiError(403, 'Forbidden', { code: 'FORBIDDEN' }))
-    const refused = render(<AllergiesCard chart={chartWith(['ehr.note.read'])} />)
-    await waitFor(() => expect(api.allergies).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(screen.queryByText(/could not be loaded/)).toBeNull())
-    expect(screen.queryByRole('heading', { name: 'Allergies' })).toBeNull()
-    refused.unmount()
-    api.allergies.mockRejectedValueOnce(new HidApiError(404, 'Cannot GET', { code: 'NOT_FOUND' }))
-    api.reportedHealthProfile.mockRejectedValueOnce(new HidApiError(404, 'Cannot GET', { code: 'NOT_FOUND' }))
-    render(<AllergiesCard chart={chartWith(['ehr.note.read'])} />)
-    await waitFor(() => expect(api.reportedHealthProfile).toHaveBeenCalledTimes(1))
-    await act(async () => {})
-    expect(screen.queryByRole('heading', { name: 'Allergies' })).toBeNull()
   })
 })
 
@@ -368,7 +365,7 @@ describe('allergy parsers', () => {
     expect(list.recorded.map(item => item.id)).toEqual([here.id, 'y'])
     expect(list.recorded[1]!.severity).toBe('unknown')
     expect(list.patientReported).toEqual({ allergies: null, updatedAt: null })
-    expect(parseAllergyList({ recorded: [], patientReported: null })).toEqual({ recorded: [], patientReported: { allergies: null, updatedAt: null } })
+    expect(() => parseAllergyList({ recorded: [], patientReported: null })).toThrow()
     expect(() => parseAllergyList({})).toThrow()
   })
 

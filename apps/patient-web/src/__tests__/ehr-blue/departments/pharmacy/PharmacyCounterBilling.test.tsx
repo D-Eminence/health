@@ -9,7 +9,7 @@ import { Sales } from '../../../../ehr-blue/departments/pharmacy/Sales'
 import { outsideOrder, EMPTY_OUTSIDE, useAttemptKey } from '../../../../ehr-blue/departments/pharmacy/walkIn'
 import type { Bill, CatalogueItem, PaymentSettings, StockLine } from '../../../../ehr-blue/departments/commerce/api'
 import { DEMO_PHARMACY_ID, fakeFacility, renderDept, type FakeFacility } from '../harness'
-import { billOf } from '../commerce/billingFixtures'
+import { billOf, readThenDone } from '../commerce/billingFixtures'
 
 /**
  * The pharmacy's point-of-care stock and counter sales against hid-system BILL-1 (0166): stock settings per item, the
@@ -313,7 +313,7 @@ describe('a counter sale', () => {
     fireEvent.click(await within(drawer).findByRole('button', { name: /^Take payment ₦200\.00/ }))
     await waitFor(() => expect(recordPayment).toHaveBeenCalled())
     expect(recordPayment.mock.calls[0]![2]).toMatchObject({ method: 'cash', amountKobo: 20000, expectedVersion: 1 })
-    fireEvent.click(await within(await screen.findByRole('dialog', { name: /Paid/ })).findByRole('button', { name: 'Done' }))
+    await readThenDone()
     fireEvent.click(await screen.findByRole('button', { name: 'Handed over' }))
     await waitFor(() => expect(handOver).toHaveBeenCalled())
     expect(handOver.mock.calls[0]![3]).toBe(2)
@@ -357,7 +357,8 @@ describe('a counter sale', () => {
     // The first customer: one Paracetamol, no name or phone. The first press is lost and pressed again.
     fireEvent.click(await screen.findByRole('button', { name: /^Add: Paracetamol 500 mg/ }))
     fireEvent.click((await screen.findAllByRole('button', { name: /Take payment/ }))[0]!)
-    expect(await screen.findByText(/The sale wasn’t made/)).toBeTruthy()
+    expect(await screen.findByText('We don’t know yet if the sale was made')).toBeTruthy()
+    expect(screen.queryByText(/The sale wasn’t made/)).toBeNull()
     fireEvent.click(screen.getAllByRole('button', { name: /Take payment/ })[0]!)
     fireEvent.click(await screen.findByRole('button', { name: 'Handed over' }))
     fireEvent.click(await screen.findByRole('button', { name: 'New sale' }))

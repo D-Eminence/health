@@ -50,7 +50,7 @@ const POINT_OF_CARE: readonly (readonly [string, string])[] = [
   ['payments', 'Payments'], ['price-list', 'Price list'], ['end-of-day', 'End of day'], ['payment-setup', 'Payment setup'],
   ['laboratory/new', 'New request'], ['laboratory/tests', 'Tests & prices'], ['laboratory/till', 'Till / End of day'],
   ['laboratory/settings', 'Payment setup'],
-  ['pharmacy/sell', 'Sell'], ['pharmacy/sales', 'Sales & receipts'], ['pharmacy/stock', 'Stock'], ['pharmacy/products', 'Products & prices'],
+  ['pharmacy/sell', 'Sell'], ['pharmacy/sales', 'Sales & receipts'], ['pharmacy/payments', 'Payments'], ['pharmacy/stock', 'Stock'], ['pharmacy/products', 'Products & prices'],
   ['pharmacy/till', 'Till / End of day'], ['pharmacy/settings', 'Payment setup'],
 ]
 const PHARMACY_COUNTER = ['Sell', 'Sales & receipts', 'Stock', 'Products & prices', 'Till / End of day', 'Payment setup']
@@ -298,7 +298,7 @@ const gateway503 = () => json({ type: 'about:blank', title: 'Service unavailable
   detail: 'A required platform service is temporarily unavailable.', code: 'UPSTREAM_UNAVAILABLE' }, 503)
 /** A read is tried three times (the client's read retry), each answered by the gateway's 503. */
 const gatewayDown = (): Answer[] => [gateway503, gateway503, gateway503]
-const COULD_NOT_REACH = 'Couldn’t reach Health ID. Check the connection and try again.'
+const NOT_JUST_NOW = 'Health ID couldn’t do this just now. Wait a minute, then try again.'
 const SUMMARY_ROUTE = 'GET /api/v1/commercial/bills/summary'
 
 describe('behind the gateway, which answers billing’s 503 as its own 503 UPSTREAM_UNAVAILABLE', () => {
@@ -312,7 +312,7 @@ describe('behind the gateway, which answers billing’s 503 as its own 503 UPSTR
     const listed = linksIn(screen.getByRole('navigation', { name: 'Main navigation' }))
     for (const name of FINANCE) expect(listed).not.toContain(name)
     expect(screen.queryByRole('region', { name: 'Patient billing today' })).toBeNull()
-    expect(screen.queryByText(COULD_NOT_REACH)).toBeNull()
+    expect(screen.queryByText(NOT_JUST_NOW)).toBeNull()
     expect(unserved(sent)).toEqual([])
   }, 20000)
 
@@ -325,7 +325,7 @@ describe('behind the gateway, which answers billing’s 503 as its own 503 UPSTR
     await act(async () => {})
     const listed = linksIn(screen.getByRole('navigation', { name: 'Main navigation' }))
     for (const name of PHARMACY_COUNTER) expect(listed).not.toContain(name)
-    expect(screen.queryByText(COULD_NOT_REACH)).toBeNull()
+    expect(screen.queryByText(NOT_JUST_NOW)).toBeNull()
     expect(unserved(sent)).toEqual([])
   }, 20000)
 
@@ -336,7 +336,7 @@ describe('behind the gateway, which answers billing’s 503 as its own 503 UPSTR
     await screen.findByRole('navigation', { name: 'Main navigation' })
     await waitFor(() => expect(sent.filter(request => request.route === SUMMARY_ROUTE)).toHaveLength(3), { timeout: 5000 })
     await act(async () => {})
-    expect(screen.queryByText(COULD_NOT_REACH)).toBeNull()
+    expect(screen.queryByText(NOT_JUST_NOW)).toBeNull()
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     expect(screen.queryByRole('region', { name: 'Patient billing today' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Open payments' })).toBeNull()
@@ -346,7 +346,7 @@ describe('behind the gateway, which answers billing’s 503 as its own 503 UPSTR
     const here = riverside([...CLINICAL, ...BILLING])
     serve({ [SESSION]: [sessionAt(here, [here])], [SUMMARY_ROUTE]: [() => json(SUMMARY), ...gatewayDown()] })
     await openStaffApp('/provider')
-    expect(await screen.findByText(COULD_NOT_REACH, undefined, { timeout: 5000 })).toBeDefined()
+    expect(await screen.findByText(NOT_JUST_NOW, undefined, { timeout: 5000 })).toBeDefined()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeDefined()
   }, 20000)
 
@@ -356,7 +356,7 @@ describe('behind the gateway, which answers billing’s 503 as its own 503 UPSTR
     learnBillingServed(DEMO_HOSPITAL, true)
     serve({ [SESSION]: [sessionAt(demo, [demo])], [SUMMARY_ROUTE]: gatewayDown() })
     await openStaffApp('/provider')
-    expect(await screen.findByText(COULD_NOT_REACH, undefined, { timeout: 5000 })).toBeDefined()
+    expect(await screen.findByText(NOT_JUST_NOW, undefined, { timeout: 5000 })).toBeDefined()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeDefined()
   }, 20000)
 })

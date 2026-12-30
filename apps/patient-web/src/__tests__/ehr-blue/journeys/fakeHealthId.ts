@@ -20,6 +20,7 @@ import { json, problem } from '../frame/blueHarness'
 
 export const RIVERSIDE = { id: 'f0000000-0000-4000-8000-00000000a1e1', name: 'Riverside Teaching Hospital (fictional)' }
 export const LAKESIDE = { id: 'f0000000-0000-4000-8000-00000000b1e1', name: 'Lakeside Diagnostics (fictional)' }
+export const NORTHSIDE = { id: 'f0000000-0000-4000-8000-00000000d1e1', name: 'Northside Hospital (fictional)' }
 export const PATIENT = {
   id: 'a0000000-0000-4000-8000-00000000c0de', hid: 'HID-ZDEMAAA2', name: 'Ngozi Example (fictional)', dateOfBirth: '1990-04-12', sex: 'female',
 }
@@ -40,6 +41,8 @@ export interface Person {
   readonly roles: readonly string[]
   readonly permissions: readonly string[]
   readonly selfService?: { review: string; organizationType: string }
+  /** The other facilities they work at, to switch to. */
+  readonly alsoAt?: readonly (typeof RIVERSIDE)[]
 }
 
 export const PEOPLE = {
@@ -89,14 +92,17 @@ interface Prescription { id: string; medicationDisplay: string; status: string; 
 /** What this hospital's own Lab makes of a request the EHR hands it (lab-requests.service.ts, 409 or 502 on a create). */
 type LabAnswer = 'accepts' | 'refuses' | 'does not confirm' | 'takes it but does not confirm' | 'finds it changed'
 /** What becomes of a send to another facility: accepted for sending, refused, or no answer at all. */
-type SendAnswer = 'sends' | 'refuses' | 'does not answer'
+type SendAnswer = 'sends' | 'refuses' | 'does not answer' | 'sends it but does not answer'
 
 const NOW = () => new Date().toISOString()
+/** The EHR's own sentence for a medicine the patient already has a current prescription for. */
+export const SAME_MEDICINE = 'This patient already has a current prescription for this medicine. Check it before you continue.'
 const TEST = { codeSystem: 'LOINC', code: '718-7', name: 'Hemoglobin' }
 
 /** Stubs fetch with the fake. `sendsOpenWork`: Lab sends each item's openWork (the proposed one-field change). */
 export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
   let person: Person = PEOPLE.bello
+  let signedIn = true
   const grants = new Map<string, Set<string>>()
   const requests: LabRequest[] = []
   const work: Work[] = []
@@ -257,10 +263,18 @@ export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
     const prescriptionView = (item: Prescription) => ({ ...item, patientId: PATIENT.id, encounterId: ENCOUNTER_ID, orderRoute: null,
       ownProgress: { status: 'not_received', receivedAt: null, dispensedAt: null, reversedAt: null } })
     if (route === `GET ${prescribed}`) return json({ items: prescriptions.map(prescriptionView), nextCursor: null, crossFacilityOrders: true })
+    // The same-medicine check (ORD-10): this patient's current prescriptions here with the same name. A create answers the same shape.
+    const sameMedicine = (medicine: unknown) => {
+      const matches = prescriptions.filter(item => ['draft', 'active'].includes(item.status) && item.medicationDisplay.toLowerCase() === String(medicine).toLowerCase())
+        .map(item => ({ prescriptionId: item.id, encounterId: ENCOUNTER_ID, medicationDisplay: item.medicationDisplay, status: item.status, startsOn: null, endsOn: null, createdAt: item.createdAt, matchedBy: 'name' }))
+      return { checked: true, matches, message: matches.length ? SAME_MEDICINE : null }
+    }
+    if (route === `POST /api/v1/ehr/patients/${PATIENT.id}/duplicate-medicine-check`) return json(sameMedicine(body?.medicationDisplay))
     if (route === `POST ${prescribed}`) {
+      const duplicateMedicines = sameMedicine(body?.medicationDisplay)
       const item: Prescription = { id: next('9'), medicationDisplay: String(body?.medicationDisplay), status: 'draft', rowVersion: 1, createdAt: NOW() }
       prescriptions.push(item)
-      return json(prescriptionView(item), 201)
+      return json({ ...prescriptionView(item), duplicateMedicines }, 201)
     }
     // No recorded allergy matches what is prescribed here: every answer carries a token, matches or not (0124).
     if (route === `POST /api/v1/ehr/patients/${PATIENT.id}/allergy-check`) {
@@ -278,12 +292,25 @@ export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
       const { ownProgress: _progress, ...row } = labRequestView(request)
       if (request.status !== 'active') return json(row, 201)
       // An active request is handed to this facility's Lab under the clinician's own context (lab-requests.service.ts:189-196).
-      if (labAnswer === 'refuses') return problem(409, 'LAB_HANDOFF_REFUSED', `Lab request ${request.id} is saved and active in the EHR, but Lab refused it (LAB_ACCESS_DENIED)`)
+      // Lab's refusal of a saved request is a 409 that names the request and Lab's reason (handoffProblem).
+      const refused = (code: string) => problem(409, 'LAB_HANDOFF_REFUSED',
+        `Lab request ${request.id} is saved and active in the EHR, but Lab refused it (${code}); send it to Lab again once that is resolved`)
+      if (labAnswer === 'refuses') return refused('LAB_ACCESS_DENIED')
       if (labAnswer === 'takes it but does not confirm') acceptHere(request)
       if (labAnswer === 'does not confirm' || labAnswer === 'takes it but does not confirm') return problem(502, 'LAB_HANDOFF_UNCONFIRMED', 'The service could not complete the request.')
-      if (labAnswer === 'finds it changed') return json({ ...row, labHandoff: { state: 'failed', status: 409, code: 'LAB_ORDER_NOT_CURRENT' } }, 201)
+      if (labAnswer === 'finds it changed') { request.rowVersion += 1; return refused('LAB_ORDER_NOT_CURRENT') }
       const item = acceptHere(request)
       return json({ ...row, labWorkItem: { id: item.id, sourceEhrOrderVersion: request.rowVersion, acceptedAt: item.acceptedAt }, labHandoff: { state: 'accepted' } }, 201)
+    }
+    // A change of status, at the version last read: whatever the laboratory has of the request, it isn't told of it.
+    const changed = new RegExp(`^${labRequests}/([^/]+)$`).exec(path)
+    if (method === 'PATCH' && changed) {
+      const request = requests.find(entry => entry.id === changed[1])
+      if (!request) return problem(404, 'LAB_REQUEST_NOT_FOUND', 'Lab request not found')
+      if (body?.expectedRowVersion !== request.rowVersion) return problem(412, 'VERSION_CONFLICT', 'The lab request has changed')
+      request.status = String(body?.status)
+      request.rowVersion += 1
+      return json(labRequestView(request))
     }
     const toLab = new RegExp(`^${labRequests}/([^/]+)/lab-work-item$`).exec(path)
     if (method === 'POST' && toLab) {
@@ -307,6 +334,7 @@ export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
         request.status = 'active'
         request.rowVersion += 1
         const sentRoute = send(request, String(body?.receivingFacilityId))
+        if (sendAnswer === 'sends it but does not answer') throw new TypeError('Failed to fetch')
         const view = routeView(sentRoute)
         return json({ route: view, order: { id: request.id, status: request.status, rowVersion: request.rowVersion }, replayed: false }, 201)
       }
@@ -453,18 +481,28 @@ export function fakeHealthId({ sendsOpenWork }: { sendsOpenWork: boolean }) {
   }
 
   function sessionOf(who: Person) {
-    const here = { id: who.facility.id, membershipId: membership(who), organizationId: `org-${who.facility.id.slice(-4)}`, name: who.facility.name,
-      roles: [...who.roles], permissions: [...who.permissions], isPrimary: true, ...(who.selfService ? { selfService: who.selfService } : {}) }
+    const at = (place: typeof RIVERSIDE) => ({ id: place.id, membershipId: membership(who), organizationId: `org-${place.id.slice(-4)}`, name: place.name,
+      roles: [...who.roles], permissions: [...who.permissions], isPrimary: true, ...(who.selfService ? { selfService: who.selfService } : {}) })
     return json({ actor: { kind: 'staff', id: who.account, email: `${who.account}@example.test`, displayName: who.name, roles: [...who.roles],
-      permissions: [], facilities: [here], facility: here }, expiresAt: new Date(Date.now() + 8 * 3_600_000).toISOString() })
+      permissions: [], facilities: [who.facility, ...who.alsoAt ?? []].map(at), facility: at(who.facility) }, expiresAt: new Date(Date.now() + 8 * 3_600_000).toISOString() })
   }
 
   vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
     const method = String(init?.method ?? 'GET')
     const address = new URL(String(url))
     sent.push(`${person.account} ${method} ${address.pathname}`)
-    if (method === 'GET' && address.pathname === '/api/v1/auth/session') return sessionOf(person)
-    return answer(method, address.pathname, address.searchParams, typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : undefined,
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : undefined
+    if (method === 'GET' && address.pathname === '/api/v1/auth/session') return signedIn ? sessionOf(person) : problem(401, 'UNAUTHENTICATED', 'Sign in')
+    if (method === 'POST' && address.pathname === '/api/v1/auth/logout') { signedIn = false; return new Response(null, { status: 204 }) }
+    // Identity asks for a second step or answers with the session: here the session, for whoever `as` names.
+    if (method === 'POST' && address.pathname === '/api/v1/auth/login') { signedIn = true; return sessionOf(person) }
+    if (method === 'POST' && address.pathname === '/api/v1/auth/facility') {
+      const places = [person.facility, ...person.alsoAt ?? []]
+      const chosen = places.find(place => place.id === body?.facilityId) ?? person.facility
+      person = { ...person, facility: chosen, alsoAt: places.filter(place => place !== chosen) }
+      return sessionOf(person)
+    }
+    return answer(method, address.pathname, address.searchParams, body,
       new Headers(init?.headers).get('Idempotency-Key') ?? '')
   }))
 

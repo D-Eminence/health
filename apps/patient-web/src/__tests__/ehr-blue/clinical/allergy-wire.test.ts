@@ -235,4 +235,15 @@ describe('the contract registry describes what this page reads at hid-system#218
     expect(note).toContain('allergies { recorded, patientReported }')
     expect(note).toContain('absent')
   })
+
+  it('the same-medicine check sends the medicine in the body only, for direct care at this facility (ORD-10)', async () => {
+    const { sent, staffApi } = await staffClient({ checked: true, matches: [], message: null })
+    expect(await staffApi.duplicateMedicineCheck(FACILITY, PATIENT, 'Amoxicillin 500 mg')).toEqual({ checked: true, matches: [], message: null })
+    expect(sent).toHaveLength(1)
+    const [request] = sent
+    expect([request!.method, request!.url.pathname, request!.url.search]).toEqual(['POST', `/api/v1/ehr/patients/${PATIENT}/duplicate-medicine-check`, ''])
+    expect(request!.body).toEqual({ medicationDisplay: 'Amoxicillin 500 mg' })
+    expect([request!.headers.get('X-Facility-ID'), request!.headers.get('X-Purpose-Of-Use')]).toEqual([FACILITY, 'direct-care'])
+    expect(findEndpoint('ehr.duplicateMedicineCheck')?.path).toBe('/api/v1/ehr/patients/:patientId/duplicate-medicine-check')
+  })
 })

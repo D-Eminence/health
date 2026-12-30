@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { ToastProvider } from '@hid/ui'
 import { App } from './App'
 import { AppErrorBoundary } from './AppErrorBoundary'
+import { listenForBack } from './browserBack'
 import { rootErrorOptions, startPortalErrorReporting } from './errorReporting'
 import { listenForInstallPrompt } from './installPrompt'
 import '@fontsource-variable/figtree'
@@ -33,6 +34,9 @@ if (offlineShellAtStart(window.location.hostname)) void import('./outreachShell'
 
 // The browser offers installing once, soon after the page loads: kept for the Notifications page's "Install the Health ID app".
 listenForInstallPrompt(window)
+
+// Before the router: a page with something unfinished asks before the browser's Back leaves it (browserBack.ts).
+listenForBack(window)
 
 createRoot(container, rootErrorOptions(errorReporter)).render(
   <StrictMode>

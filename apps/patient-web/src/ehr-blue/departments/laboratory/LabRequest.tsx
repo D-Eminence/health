@@ -21,7 +21,7 @@ import { DeptNotice } from '../parts/DeptNotice'
 import { RoutedWorkLines } from '../parts/routedWork'
 import { WorkItemDocuments } from '../parts/WorkItemDocuments'
 import { PaidLine, PaymentStep } from '../pharmacy/pointOfCare'
-import { billNow, billOf, billOwing, outsideOf, paysFirst, type TakenBill } from '../pharmacy/pocFields'
+import { billHoldsWork, billNow, billOf, billOwing, outsideOf, paysFirst, type TakenBill } from '../pharmacy/pocFields'
 import { useLabRecord } from './labRecord'
 import { Labels, usePrint } from './labPrint'
 import { CheckStep, CollectStep, ResultForm, ResultHistory, ResultValue, TestingStep, type LabSubject } from './labSteps'
@@ -118,7 +118,7 @@ export function LabRequest({ facilityId, item, siblings, permissions: granted, s
   const listed = billOf(item)
   const bill = cleared ?? billNow(listed, taken)
   const collects = permissions.includes('lab.accession.create') || permissions.includes('lab.specimen.collect')
-  const waitsForPayment = stage === 'collect' && collects && !closed && paysFirst(settings, 'lab') && billOwing(bill)
+  const waitsForPayment = stage === 'collect' && collects && !closed && paysFirst(settings, 'lab') && billHoldsWork(bill)
   // Take payment beside an owing bill (2A, 3A), never in the way of the work: not while payment first already leads to
   // it, nor on an order from another facility that has ended. Drawn only where the work item carries its bill.
   const takeHere = onTakePayment && listed && !cleared && !waitsForPayment && !closed && billOwing(bill)

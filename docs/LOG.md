@@ -3315,6 +3315,18 @@ Branch `feature/outreach-kept-results`. Website only, against the backend live t
 - **Nothing left empty stops a save**, as before.
 - **Tests.** `SensitiveSaving.test.tsx` plays each case through the page against a stand-in that keeps results by the backend's rules; `SensitiveSignal.test.tsx` covers signal coming and going; `keptOnPhone.test.tsx`, `keptUntilAnswered.test.tsx`, `keptClock.test.tsx` and `keptSaid.test.tsx` cover the 14 days, a wrong clock, a paused group and what the version before this one kept; `sensitiveQueue.test.ts`, `OfflineOutreach.test.tsx`, `HealthChecksAdded.test.tsx` and `OutreachNoSignal.test.tsx` cover the rest. In `outreachShellWorker.test.ts` the page now takes its answer as a browser does, so it can be read once only. Fictional data only.
 
+## 2026-12-28: a new prescription says when the patient already has that medicine
+
+Branch `feature/prescribing-same-medicine`. Website only, against the backend live today (ORD-10 phase 1, ORD-13).
+
+- **The same medicine.** On a new prescription, once a medicine is picked or its field is left, the page asks the EHR whether the patient already has a current prescription for it at this facility, and shows the EHR's sentence above Save with each one: the medicine, its status and its dates, five at most and how many more. It is a warning only: Save stays on, and the question before saving says it again. An answer for a medicine since changed is never shown. Nothing of the check is drawn while a button is being pressed (`parts/afterPress.ts`), so Save stays where it is under the press.
+- **After the save** the prescription's page says what the save's own check found, in the same announcement as "Clinical record saved.", until something is changed there.
+- **A check that couldn't run, or hasn't answered yet,** is said on the page and in the question before saving, and never taken for nothing found. A save never waits for it. Where nothing is found the page says nothing. Only the latest request's answer is shown, and after a save that may have gone through the medicine is asked about again.
+- **Interactions.** Above Save it always says that drug interactions are not checked by Health ID.
+- The check sends the medicine in the request's body, never in the address. `RecordForm` can now tell a page when a field is left (`onFieldLeft`).
+- **After Lane D's read (28 Dec):** an answer that arrives while the question is open takes the place of "hasn't finished checking" there, in a live region, and Confirm stays on. A fixed line above Save says what the check covers: current prescriptions written at this facility, by medicine name. After a save with no clear answer the form says that it may have gone through, since the prescription listed can be that one; once another has been sent after it, that an earlier one may have. Where the check finishes with nothing found while the question is open, the question says so, in Lane D's words; above Save the page stays quiet. On the prescription's page, what the save's own check found stays until something there has changed: a change that is refused leaves it. The region that says it is on the page before its words are.
+- **Not built:** the check when a prescription is activated, and medicines of the same class (ORD-10 phase 2).
+
 ## 2026-12-28: Registration: a second approver may create a Health ID after a possible match
 
 Branch `feature/create-health-id-second-approver`, for hid-system migration 0177 (hid-system#453, final at a3d503d1). Release
@@ -3337,6 +3349,10 @@ before this one then offers an approver only the link. On an Identity before 017
   linked) and that a possible match has been found since and must be checked first. That goes for a registration
   without a NIN too, whenever its case lists someone new. If someone else has decided it, with a NIN or without, the page shows what they decided and says so. Otherwise the refusal keeps the words it had. The code
   `REGISTRATION_NEW_MATCH_FOUND` picks words only. If that read fails, the page says how to see them: Refresh, or try again.
+- **A link refused for the person chosen** (`linkRefusedText`, all three pages): Identity's `PATIENT_ALREADY_HAS_NIN` and
+  `PATIENT_NOT_A_REVIEW_CANDIDATE` say why, and neither says to try again. "Check the other matches" is said only while others
+  are listed, and a new Health ID only where that page offers this member one. It isn't suggested in place of a record that is
+  no longer active, as they may have another. Someone found since is said and shown as above. (branch `feature/unfinished-registrations`)
 - **Opened again on the same visit** (`Registration.tsx` `openVisit`): a registration under "Continue a registration" is read
   again before it is shown, as a row of the list is, so nothing is offered on what it said before.
 - **A form goes with the version it was opened on** (`RegistrationRecord.tsx`): once more matches are listed, the open
@@ -3349,7 +3365,8 @@ before this one then offers an approver only the link. On an Identity before 017
   down; "Check again" shows the Health ID once it is made. That approver opens the registration on any sale or request with
   no Health ID ("Open a registration", also while NIN checks are off), as a pharmacy or a lab of its own has no Registration
   page: they compare, link or create the Health ID, and send it or leave that to whoever started it. Back keeps a way to every
-  registration started in the form and left waiting, whatever else is opened there. An Identity before 0177 keeps "Someone new".
+  registration started in the form and left waiting, whatever else is opened there. An Identity before 0177 keeps "Someone new"
+  for a registration without a NIN; with one, only the link is offered, and the form says that a new Health ID can't be made there yet.
   - **Whose it is** (`registeredAs()`): a registration opened by its ID shows the name and date of birth it was registered with. The
     case leaves them out while it only waits and once it is decided (before 0177, always), so they are read from the facility's
     list, which approvers may see: only that stage and kind, a page at a time, and no further than the one asked for. Where they
@@ -3373,8 +3390,8 @@ before this one then offers an approver only the link. On an Identity before 017
     a registration", "Check again") goes through one function, `comeBack()`. After a decision made there, one
     someone else made, or a Health ID the NIN check itself finds, the form shows whose it is, with the date of birth, and the email
     in its box, and nothing goes until staff press "Send their Health ID". The email shown is the one on the form only while the form still holds that same person (first name, last name,
-    date of birth and NIN), and it isn't kept as theirs by being shown. Otherwise it is the one given with that registration, or
-    none. One put right in the box is theirs from then on.
+    date of birth and NIN). Otherwise it is the one given with that registration, or none. The one the box shows is kept with
+    their registration from then on, whether it was put right in the box or on the form before.
   - **The sale or the request** (`give()`): the Health ID goes on it by itself only on the straight way, and only where the form has
     had to do with one person, nobody was started on that sale or request before, and the name and the age on it are theirs. The name
     agrees where all of it is in theirs, their first name too; a sale with no name has nothing to compare. Everyone Create was pressed for is counted before Identity is asked, so a start whose answer was lost
@@ -3385,9 +3402,15 @@ before this one then offers an approver only the link. On an Identity before 017
     made but the Health ID couldn't be: typing them again may not find it. It says only what is known: that it is waiting for a
     decision, that they have a Health ID, or to go back to it to see what is left. One person has one way back, to the
     registration of theirs started last, while it is open: Identity holds one undecided registration for a NIN, so an earlier one
-    was decided before a later was made. One the NIN check itself finds needs none, as typing them again finds it.
+    was decided before a later was made. One the NIN check itself finds needs none, as typing them again finds it. One whose NIN
+    wasn't typed there keeps its own way back, whoever else of that name is typed or sent, until it is sent or turned down itself.
   - **Two people of the same name:** the notice of a registration left waiting and its button, the possible matches, the Health ID
     shown and the last question all give the date of birth, where it is known. Each "This is them" says it to a screen reader too.
+    When a registration was started tells two of one name and one date of birth apart. Where it is known it is on its notice, on every
+    screen that a way back leads to, and in the last question, and the buttons say it too where two of them are there. It is known for
+    one in this member's own list, as the list says, and for one started in the form, by the press of Create that started it: where no
+    answer came, by the first press of that same Create. For one opened by its Registration ID it is not always known, and then nothing
+    is said of it. An earlier registration that Create leads on to says its own start, where that is known.
   - A new person whom nobody matches, and "This is them" straight after Create, go through as before.
 - **Decided differently meanwhile:** if someone else linked another person or made a new Health ID while staff pressed "This is
   them" or "Someone new", the form shows that Health ID, says that it is not the one they chose and whose it is, and sends
@@ -3405,8 +3428,10 @@ before this one then offers an approver only the link. On an Identity before 017
   them again says the same as going back to it. Not one made without a NIN: nothing can be sent from it.
 - **Another person, another form** (`whoIsIt()`). It is another person once two of the three have changed: their name, their date of
   birth and their NIN. The email, phone, address, stated Health ID, consent and sex are asked for again then, and the form says
-  so; a NIN that is still the one from before goes too. One of the three alone is a slip put right, and keeps everything. They
-  are held against the details the rest was given with until it is emptied: pressing Create in between changes nothing there. "No,
+  so; a NIN that is still the one from before goes too. One of the three alone is a slip put right, and keeps everything, but for
+  a NIN once a registration was started with it: that NIN is theirs, and with another whole one the form is for another person. It is
+  theirs too where no answer came, or where a registration was there already for it (409). A NIN that was refused with nothing
+  started can be put right. They are held against the details the rest was given with until it is emptied: pressing Create in between changes nothing there. "No,
   leave this sale as it is" opens an empty form if it still holds the person who was asked about, and else leaves it alone.
 - **Sending it:** while it is sent, the form says so and has the focus. A 409 means that it was sent already, that there is
   an account, or that the registration has changed: the form says that, offers no Try again, and lets the Health ID be used; Back is to the email, to type another. An email Identity doesn't accept (400, 422) is said as that, in the same way, with Back as the main button.
@@ -3422,6 +3447,48 @@ before this one then offers an approver only the link. On an Identity before 017
 - **Tests:** `RegistrationCases.test.tsx`, `Registration.test.tsx`, `NewHealthIdDesk.test.tsx`, and `HealthIdForSale.test.tsx` for
   each place the form is, with the rules as two tables: every way through a decision, and every way back with everyone else who can
   have been there and every email that can be on the form. Made-up people only.
+- **Found again** (branch `feature/unfinished-registrations`, the same form in all its places):
+  - **The ones a member started** (`pharmacy/ownRegistrations.tsx`): "Open a registration" also lists the registrations this member
+    started at this facility that wait for a decision: name, date of birth, when, and Open, which says all three to a screen
+    reader. It is their own list (`view=mine`), one page of 100 for each of the two states one waits in, read when the panel opens and never on a timer or as the form
+    opens. One already decided isn't in it, as Identity's list doesn't say whether its Health ID was sent: the panel says so, and
+    that those, and older ones, are opened by their ID. The matches screen says the same: once it is decided, its ID is needed. One
+    goes the way every way back goes (`comeBack()`), its email isn't known, and the reason recorded says who opened it again.
+    One without a NIN that their own list shows is theirs, also on an Identity before 0177: another approver must decide it.
+  - **After Create** without an answer, or refused with a 409, that list is read once for that name and date of birth. Two people
+    can share both, so what is said goes by the NIN (`offerOwn()`). One typed there with the same NIN is said to be theirs. One
+    typed there with another NIN is never offered, and the form says that it has another NIN. Of any other the list doesn't say
+    whose it is: a single one is offered with the day it was started and "Check that it is the same person before you go on.";
+    with more than one, none is, and the form says to look under "Open a registration". Nothing typed for the person on the form
+    goes with one that wasn't typed there: its email box is empty. Where none fits, or the list can't be read within 8 seconds,
+    nothing is offered. "Go back to it" stays, with the focus, until there is an answer. Create again is still the same request,
+    and one gone back to first and then found by Create counts as one person. One found either way counts as started in the form:
+    its notice, its Registration ID, and the question before the next sale or request.
+  - **Leaving the page asks first too** (`parts/askBeforeLeaving.ts`): any link, the side menu, the back links of the lab's New
+    request and of a sale, a phone's Menu (it takes the page's place) and the browser's Back, in the same sheet, and only while
+    something isn't finished. Back is heard before the router hears it (`browserBack.ts`, started in `main.tsx`), and the page is
+    put back first, so nothing on it is lost. Help, All guides,
+    Search's Enter and a notification ask too (`leaveFor`); the facility switch, signing out and closing the tab don't. While it is
+    asked, Tab, Escape and a press are the question's alone, over a phone's Start sheet and the top bar's menus too (`AppShell.tsx`),
+    and focus goes back to the link. A sale that isn't found when it is read again asks as well, about what was started on it. A
+    form that was left reads nothing more once an answer comes.
+  - **A sale or a request that already has a Health ID:** after a refusal the bill is read again. If it has a patient, the form
+    says whose Health ID it is on, with Close, and offers no Try again.
+  - A refusal comes into view, clear of a phone's fixed bars. The whole email stands under its box as it will be used. The facility
+    list behind `registeredAs()` is read 100 at a time. One opened by its ID and sent from the form isn't offered again; one shown
+    there as "can have a new Health ID" is remembered. "No, leave this sale as it is" empties the form only if name, date of birth
+    and NIN are all still theirs, and not for one opened by its ID while a NIN is typed.
+  - A record's actions (`departments.css`) wrap inside their button, so the hospital's Registration page fits at 360px.
+  - **A button stays where it is while it is pressed.** What leaving a box changes on the form, and what Health ID answers, is drawn
+    once no button or link is being pressed (`clinical/parts/afterPress.ts`, `parts/answers.ts`): in the form, in the question before
+    the next sale or request, and as a sale or a request is put on a Health ID. An answer waits for the end of the press only, and is still
+    acted on where the form was left by that press. "They agree" is ticked before the box it was pressed from is left, so a new tick is
+    the new person's, and a tick that was the first one's goes when it is pressed. Seen in Chromium at 1280px with a mouse and at 820
+    and 390px with touch, with stand-in answers after 50, 300 and 600 ms and presses of 90 and 700 ms, some of them also with the
+    browser's own scroll anchoring off.
+  - Seen in Chromium at 360, 390 and 1280px with stand-in answers: every word of each refusal clear of the bars at 740px
+    and at 400px high, each way out asked, and no page wider than its screen. What is said now of two people of one name, and when each
+    registration was started, came after that and is checked by the tests only.
 - **Small ones.** The question whose the sale or the request is comes before the Health ID, with the focus, so a phone shows it. Long names wrap. "Copied." is said for a moment only. The lab's form opens with the focus on its title. The panel says "Health ID for (name)", true also for someone who had one. Where they had one and there is an account already, the slip says to sign in with the email they signed up with. With the receipt and the slip both on the page, the browser's own Print prints the receipt alone. "Try again" for a sale or a request that wasn't added keeps the keyboard focus on their Health ID. "Check again" while NIN checks are off moves it to where the work goes on.
 
 ## 2026-12-28: two refusals that only test (QA) accounts get are said plainly (hid-system#456)
@@ -3446,6 +3513,157 @@ Branch `feature/order-message-after-save`. No backend change.
 - It is said only when the EHR's answer says that the request went nowhere else (`orderRoute: null`). An answer that leaves the route out says nothing about it: the chart summary sends no route yet, so it stays silent there until it does. A laboratory that couldn't be asked still reads "Progress not available right now". Prescriptions are as they were.
 - **Tests:** `journeys/message-after-save.test.tsx` goes through the whole frame: the laboratory accepting, refusing, not confirming and finding the request changed; another laboratory taking it, refusing it and not answering; a draft; a prescription; a page left while it loads; Back; another patient opened afterwards. Made-up people only.
 
+## 2026-12-28: lab requests the laboratory doesn't have, and what a send says, hold together
+
+Branch `feature/orders-small-points`, on the change above and the same-medicine check. No backend change. The words are Lane D's or were checked by them, except what is left of a sentence without the part that no longer holds.
+
+- **"Not received by Demo Hospital laboratory yet"** now follows the EHR's own rule for a route in force (`routeInForce`; here `routedElsewhere`): it is also said where another laboratory declined the request, where it was withdrawn before it was accepted, or where it was not accepted in time. A route the answer leaves out still says nothing. Where the patient stopped the send, the request's page says "Ask the patient before you send it." to someone who can send it, and to anyone else "Ask the patient if they still want the test here. If they do, someone who may send requests to Lab can send it.", with nothing beside it that asks for the send whatever the patient says. Older active requests that never reached a laboratory show the line from the first day.
+- **"Cancel request"** is offered while the laboratory has no copy, with "The laboratory doesn't have this request, so cancelling it here is enough." The page reads the request again just before: it cancels only where that read shows no copy, at the version shown, and otherwise says why not and whom to contact. The other actions wait until it is done, and it says what it came to, also where its form was closed meanwhile. Once confirmed it is carried out also where the page is left; the request, opened after it has ended, says once what became of it where it isn't cancelled: refused, not checked, or not confirmed, and whom to contact where the laboratory has it by then.
+- **How a cancellation ended** goes by the request as read after it. After a refusal: "Your cancellation did not go through. This request still stands."; after no answer: "Health ID didn't confirm the cancellation. This request still stands. Cancel it again if the test should not be done." Both say "Check the request." instead where the request has changed since "Cancel request" was pressed, can't be read, or the laboratory can't be asked. Where the page is still open and no answer came, it reads the request again first: it says "This lab request is cancelled." where it is, and whom to contact where the laboratory has it; where nothing has changed, the form says so and keeps the reason. Where the read after a cancellation fails, "Try again" stands beside the words, which then follow what the request shows; no list is named, as this page has none. A refusal that says why keeps its own words in the form, and one because the request changed says that on the page.
+- **A cancelled request that the laboratory has a copy of** says, each time it is opened, "Demo Hospital laboratory has this request, and isn't told that it was cancelled here. Contact the laboratory if the test should not be done." Once there are results it says so instead: "This request was cancelled here, but Demo Hospital laboratory did the test and the results are ready. Check them.", or, where only some are, "... has some results ready. Check them, and contact the laboratory if the rest should not be done." It goes by the request's own progress (`ownProgress`: `results_ready` is every result released, `some_results_ready` at least one), which is read again, behind the page, when released results are shown on it; where the laboratory can't be asked then, what it says stays. A request opened while the laboratory can't be asked says nothing of it.
+- **"Demo Hospital laboratory has this request."** also stands after the first activation of a draft, and only at the version that was saved. After a resume, and after a create whose answer names no request, the warning stays, without the part that the request's own progress answers. A warning asks for Send to Lab only where the request as read can still be sent there.
+- **What a save says is kept for the patient's record** while the member is at work there (`StaffPeriod` in `staff/App.tsx`): closing the patient and opening them again doesn't lose it. A save answered while another patient is open moves nobody, and its order says it when it is opened. In memory only, gone at sign-out, for another account and at another facility.
+- **After a create whose send to another laboratory had no answer** the page says what is saved, and what to do in a minute. A send from the order's own page that had no answer says that the order was sent where the order, read again, shows it there. Otherwise it names the facility and says to open the order again in a minute, before a prescription is sent or printed, or a lab request sent again; that page has no list to check. While it says so, nothing beside it asks for a send to this hospital's own laboratory: a request that the laboratory has no copy of says only "Not received by Demo Hospital laboratory yet." The pages that have a list keep "Check the list before sending it again" (`staff/orderRoutes.ts`). Where the check of the patient's access just before the send fails, nothing was sent, and the page says only that failure.
+- **An order of a consultation that was marked entered in error**: every send says so in the same words, a prescription's and a lab request's (`VISIT_IN_ERROR`). So does Complete. Once the order's page knows it, it offers no send, Activate, Resume or Complete, asks for none, and keeps saying why. Put on hold, Cancel and Mark entered in error stay, as the EHR takes them.
+- **"Try again" keeps the warning it stands beside**, whether the order can be read then or not.
+- **Send to Lab.** Lab's answer that it already holds the request stays on the page until the request is opened again, said once, in the form or above the actions, and isn't read again for. No other send is asked for beside it: one that had no answer then says only "We couldn't reach the laboratory." Where Lab accepted a send and the request has changed since, that is a warning, and it stays as long: "Lab accepted this lab request as it was when it was sent. It has changed since, and Lab isn't told of the change. Contact the laboratory." After either, a request that is resumed, and whose resumption Lab doesn't accept, says that Lab holds an earlier version, and to contact the laboratory. Once Lab has accepted a send, or the request as read shows that the laboratory has it, nothing another one pressed by then comes to is said. Of a request the laboratory has, the page never says that it may not have been sent: a send with no answer says only that the laboratory couldn't be reached. A read that ends late closes only the Send to Lab form. "Send it again if it is still needed" is said only where it can be sent from the page; elsewhere the page says to check the request and whom to contact. A warning that the request changed is brought into view.
+- **A list's notice** ("This list changed since it was opened, so it shows the newest entries again." in a consultation and its history, and its like on "Ordered by me") is drawn in a region that is on the page before it, so that a screen reader says it (`Announced` in `parts/Notices.tsx`).
+- **Left for a later change:** a page of the request that is open when a cancellation ends will say how it ended, an order that is opened later will say that a send to another facility had no answer, and while the page is open that will stay said beside any later warning.
+- **Tests:** `consult-orders.test.tsx`, `order-progress.test.ts`, `ordered-by-me.test.tsx`, `triage.test.tsx`, `chart-summary.test.tsx`, and through the whole frame `journeys/message-after-save.test.tsx`, whose stand-in answers a create as the live EHR does. Made-up people only.
+
+## 2026-12-29: a lab result that the laboratory is correcting says so
+
+- `correctionPending` (hid-system `docs/INTERFACE_CONTRACT.md`, "The released view of a result") is read wherever a clinician
+  opens a request's released results: the order's page, the emergency summary, and the older clinical page (`staff/labRevisions.tsx`,
+  `correctionOf`). The words are the clinical lead's.
+- Before the value: "The lab is correcting this result. The value below is the earlier one. Check with the lab before you use it."
+  Beside "Released": "Being corrected". The other results of the request stay as they are. Without the field nothing is said.
+- **Print result** leaves that result out and says "Not printed: the lab is correcting this result.", on the page and in its place
+  on the paper. With nothing else to print, the button isn't offered.
+- A result entered in error keeps "do not use it": it gets the badge, and not the sentence that says to ask the lab before using it.
+- Orders sent to another laboratory don't carry the field yet.
+
+## 2026-12-29: "Print result" reads the results again before it prints
+
+- A paper lasts longer than a page that was left open. On the order's page, **Print result** reads the released results again
+  first, and prints only what the page shows (`consult/orders/Results.tsx`). Each print is one more audited read.
+- Where what the paper would hold has changed since they were opened (a corrected or added result, or one now entered in error or
+  being corrected), nothing is printed: the page shows them as they are now, and says "These results have changed since you opened them, so they were not
+  printed. Check them, then press Print result again."
+- Where they can't be read again, nothing is printed, and the page says so. A refused read hides them, as "Refresh released
+  results" does. Leaving the page or refreshing drops the print, and so does a read with no answer after 15 seconds.
+- The print still starts in the press, as Safari opens the paper's tab only then. Every paper's tab now says from the start that
+  the paper is being made ready (`print/printPaper.ts`), and closes where its page is left first (`parts/clinicalPrint.tsx`).
+
+## 2026-12-29: the patient's chat says again which records could not be read
+
+Branch `feature/chat-lab-unread-words`. No backend change.
+
+- Under an answer, the chat says what could not be read: "Your lab results could not be checked just now. This does not mean that
+  you have none. Please ask again later." (Lane D's words) and "Some scanned documents could not be read." The backend has worded
+  its notes differently since 11 November, so only the general line showed. Both wordings are known now (`routes/PatientRecordChat.tsx`).
+
+## 2026-12-29: an approver can close a registration (hid-system#472)
+
+Branch `feature/close-registration`. For the hospital's Patient registration, classic registration, and "New Health ID" in a sale, a paper prescription and a lab request. Right with today's Identity too, which sends none of this.
+
+- **"Close registration"**, for approvers, also of one they started: an undecided registration with a NIN is ended without a Health ID, and the NIN can be registered again. It asks first and needs a reason (`staff/CloseRegistration.tsx`). A press without an answer is the same request when it is pressed again. Such a registration reads "Closed", never "Cancelled". In "New Health ID" it says that they can be registered again there, and Create then starts a new one.
+- **When it is offered.** Under review, only where Identity says `candidatesShown`: one before #472 doesn't, and can't close. With nobody listed both answer the same, so it is offered; a 404 for a registration that can still be read then says "Registrations can’t be closed here yet. Nothing was changed.", and it isn't offered on it again until it is read again (Refresh, or opened again). So the backend goes first. A page open across the release gets Close without being loaded again.
+- **A NIN that a patient has already:** nobody can be linked or made new for it, so only Close is left, and checking the NIN again then finds them, but only with the name and date of birth on their Health ID: Identity answers any other as it does a NIN record that doesn't match (422 `NIN_VERIFICATION_FAILED`), and doesn't say whose the NIN is. Every page says so, before the Close and after it, and that refusal now says what to check in place of the general "try again". "New Health ID" still shows the possible matches then, as one of them may be that patient. Nobody is said there to have decided it. `approve-new` still answers a plain `CONFLICT` when it finds that before it starts, so it is told apart by its text (`isNinTaken`) until Identity sends `NIN_ALREADY_LINKED` there too.
+- **Who isn't shown the possible matches** reads that it waits for an approver, and who started it. A missing count is never read as none.
+- **A listed patient whose record is no longer active** says so, and can't be picked.
+
+## 2026-12-29: the payment pages hold a pharmacy's whole day (hid-system#478)
+
+For Payments, End of day, Payment setup, the pharmacy's Sell, Sales, Stock and paper prescriptions. The backend goes first: before hid-system#478 it refuses these saves (400).
+
+- **Money waiting to be checked is never called paid:** the payment step, the receipt, the sales list, the sale and Payments say "Waiting for check" and who can confirm it. The items aren't handed over until then, and the next customer can be served.
+- **After a payment without an answer** the bill is read again before an amount is offered. Where it can't be read, the page says "We don't know yet if the last payment was saved. Don't take the money again". This is kept in the page's memory only, and is gone after a reload; the server's version check still refuses a second payment then.
+- **End of day** reads the day again when the tab comes back, before confirming and after a refusal, and says when it changed. Transfers waiting for check are in its figures, and it says so.
+- **A refunded sale** reads "Refunded" and offers no payment. A cancelled bill never asks for money.
+- **Payments** is in the pharmacy's own menu for those who may confirm transfers. **Payment setup** warns when only one person can, and that this person can't refund or cancel what they took.
+- **Boxes** use the server's limits, and the box it names is marked. A paper prescription can't be dated in the future.
+- **Left for later:** billing of a dispensed prescription, and the rules for a person who works alone; both need the backend.
+- **Tests:** the commerce and pharmacy folders and `frame/BillingOnEverySite.test.tsx`. Made-up people only.
+
+## 2026-12-29: two small points on registrations left unfinished (on health#455)
+
+Branch `feature/registrations-small-points`. No backend change.
+
+- **The list of registrations started here and still waiting** (`ownRegistrations.tsx`) is read by state: one page of 100 for each of the two states one waits in, the first before the second, which a registration moves to once a match is found. So one that still waits is listed however many newer ones have been decided. "Some older ones … aren't shown" is said where either has more than a page.
+- **The top bar's ways to another page ask too** while a registration isn't finished: Help, the facility menu's Help, All guides, the support chat's guides, Enter in Search, a notification, and "See what's left" in the demo note. Search for the page that is open already asks nothing. After Cancel the focus is back on what was pressed, or on the button that opened it. The facility switch, signing out and closing the tab still don't ask. What opens another page from a button or a key goes through `leaveFor` (`browserBack.ts`), and the page that asks holds it (`holdPage`), as it does links and the browser's Back. Where no page asks, they open at once, as before.
+- **Tests:** `frame/LeavingFromTheTopBar.test.tsx` (each way through the whole frame with a real question: asked, cancelled and not asked), `browserBack.test.ts`, and in `HealthIdForSale.test.tsx` a hundred newer decided ones, a page that is full in either state, one that moves between the two reads, and Help asked and not.
+
+## 2026-12-29: why the patient page's chart summary never showed, and why it stays off for now
+
+Branch `feature/chart-summary-allowed` (health#458). No backend change. Nothing changes on screen: the patient page shows "Visits here", as before.
+
+- **It never showed** because `ehr.chartSummary` was not among the calls the staff site may make (`packages/contracts/src/boundaries.ts`): the
+  client refused it before it was sent, and the page fell back. The page's own tests replace the client, so they could not see this.
+- **It stays off.** The first look in a real browser with real services found that it isn't ready for clinicians. What it needs is listed for the
+  team; both the website and the backend have a part. To turn it on, add the name to `boundaries.ts` and empty `HELD_BACK` in the test.
+- **Already done for it** (Lane D's words): every list says that it is this facility's alone, and to ask the patient about the rest. A problem says
+  how sure it is. A medicine says its dates. For someone under 18 no vital is marked High or Low and no BMI is worked out.
+- **Test:** `routesAllowed.test.ts` looks up every address that `staff/api.ts` and `api.ts` name, as the client does, so that a refused one is
+  a decision and never an oversight.
+
+## 2026-12-29: the allergies an old Health ID kept, for clinicians (hid-system#480)
+
+Branch `feature/old-allergies-web`. Works with today's backend as before; what is new shows once hid-system#480 is live. Until a patient who moved from the old Health ID first saves their health details here, the EHR answers the allergies that old Health ID kept.
+
+- **Where they come from.** The Allergies card, triage, a new consultation, a new prescription, the emergency summary and the allergy warning say "From the patient’s old Health ID" with that record's date, and never that the patient reported or entered them. The EHR's own warning line still begins "Patient-reported allergy", so the page changes that line's first and last sentences (`warningLineWords`). On a saved prescription the date is read only when such a warning shows (`OrderAllergyWarning.tsx`).
+- **Whole.** The patient's text, and a warning or stored term that quotes it, is never cut. It keeps its own lines and wraps.
+- **None entered** always comes with "Confirm allergies with the patient", also beside allergies that clinicians recorded. An old "none" reads so too.
+- **When the read is refused or fails** the Allergies card stays: "Allergies can’t be shown. Ask the patient about their allergies." A role that doesn't read allergies still has no card. An answer whose patient part is missing or isn't text counts as failed, never as "none entered".
+- **A reason to go ahead** that is stored in several rows shows once, with all it covered. The rows' times differ by milliseconds, so rows with the same reason, step and member count as one up to five seconds apart. It names the old Health ID while that is what the patient's list holds. After the patient's first save the page can't know which text a reason covered, so it says "from the patient’s Health ID".
+- **Test:** `clinical/old-health-id-allergies.test.tsx`, and in each page's own tests. Made-up people only.
+- **While the allergies load,** the patient's page, triage, a new consultation and a new prescription say "Loading allergies. Confirm allergies with the patient." The place was empty before, which reads as none on a slow line.
+
+## 2026-12-29: what the cashier is told after a slow or lost answer
+
+Branch `feature/payment-last-words`. No backend change. A lost answer means "we don't know", never "not saved".
+
+- **Change to give stays on screen.** A Check again that answers late, while the payment drawer or a question is open, only puts the newer bill in place. The page moves on when that is closed.
+- **Who took a payment** found after a lost answer is read from its receipt: `payment.receivedBy` against `issuedBy`, both the staff register's name (`commercial.member_name`), and no longer the name signed in with. Not readable or a name missing: the words cover both cases. When a colleague's payment left nothing due: "Give the cash back. Don't take it again".
+- **Payments page:** after a lost answer to a refund, a cancelled line or cover, an added item and the like, the bill is read again. If it is there, the sheet closes and the page says it was saved, or who cancelled the payment first. Pressing again is the same request.
+- **Hand over**, from Sell and from Sales, reads the sale again after a lost answer.
+- **A sale's receipt** is asked for the payment whose money was kept, not a refunded one.
+- **End of day:** a close whose answer was lost is kept as it was sent. Once the day is read as closed (Close day, or coming back to the tab), the same request goes again with its own key, and the page shows how it was closed, over or short. "Someone else closed it" is said only when the server refuses that request (`TILL_DAY_NOT_OPEN`). No answer again: "This day is closed. We don't know yet if it was with your count", with Check again.
+- **The same words** ("We don't know yet if ...", `commerce/NotSaved.tsx`) on the price list, payment setup, opening and closing the day, receiving and adjusting stock, a new sale, a lab request, a sale put on a Health ID, accepting a prescription and a Health ID decision.
+- **Still not known** (branch `feature/payment-minors`). Pressed again and refused before the server looked at that request (too many tries, signed out, not switched on, a gateway's own refusal), a page keeps "We don't know yet" with the new reason under it. Only success, the server's own check of that request, or a reading of the bill settles it (`commerce/stillUnsure.ts`, one helper for all these pages). The next press is still the same request with the same key.
+- **An older bill never replaces a newer one** (same branch). A slow reading of a bill is put in place only when its version is not lower than the one shown (`commerce/useBillRead.ts`): a sale refunded meanwhile stays Refunded. It holds on the sale's page, in the payment drawer, at the payment step and in Sell.
+- **Check again while a payment is not known** (same branch) opens the payment drawer. It looks for the payment and says how much change to give, or who took it, before the page goes on to Hand over. The same while one said as not saved is still looked for, as it may land late. A drawer closed before it has shown the payment (the receipt still loading) keeps it: the page stays on Pay, and the next look shows it.
+- **Left for later:** the short success notes (toasts) still don't show on the staff pages, as no provider is around them. Two members with the same registered name can't be told apart; a "recorded by you" flag from the backend would settle that.
+- **Tests:** `commerce/LostSaves.test.tsx`, `commerce/WaitingForCheck.test.tsx` and `pharmacy/CounterLateAnswers.test.tsx`. Made-up people only.
+
+## 2026-12-29: the Health ID card says what is known of a patient's health, and sharing says what the email holds
+
+Branch `feature/patient-card-old-details`. Website only. Words agreed with Lane D.
+
+- **One rule for the card, wherever it is shown** (`cardHealth` in `routes/profileSources.ts`; Home, Profile and the preview of a provider's page): what the patient saved here, or the details from their old Health ID account until they first save, also where Health ID keeps none of their own. Only Home did so before. Old details kept as a list of texts are shown too; they were left out.
+- **An empty place means that it was read and there is nothing to print.** Until then the card says "Loading health details…". It says "Health details unavailable" when what the patient saved can't be read, or when they have saved nothing yet and the old details can't be read. On Home, "Try again" under the card reads what failed, both where neither could be read; so does the one in Health information.
+- **An old answer that says there is nothing isn't printed**: "None", "NKDA", "N/A", "Unknown", "-" and the like (`saysSomething` in `profileParity.ts`). It would read as an answer of today. What the patient saved here stays as they wrote it: "None" or "No known allergies" is printed now too where that is all they wrote; beside an allergy it isn't, as the card prints only the first.
+- **An old blood group or genotype is printed as the form has it** ("O positive", "O-positive" and "Group O Rhesus positive" are "O+", "HbSS" is "SS"; with two signs, or none, it is left as written), and no answer takes the place of the allergies beside it: a longer one is smaller, over two lines. The list of allergies that the card opens says when they come from the old account, and to save them.
+- **Health information waits for the old details until the first save.** The form starts from them, and a save counts as all the patient has to say from then on. An old answer longer than the 1,000 characters that fit is no longer cut: its box starts empty, the whole old text is shown under it, and the patient writes it again. Where that is the allergies nothing is saved until the patient ticks that every one is written, and a box left empty is asked about first. While they are being read, or can't be, there is no form and no Save: it is shown as loading, or "Couldn't load your health information" with "Try again", also when what the patient saved can't be read again either. The emergency contacts under it go on working. Once read, they stay for as long as the portal is open, also when a later read fails. A save is no longer undone on that page by a read it had asked for before (`usePatientResource.ts` `replace`).
+- **Sharing says what the email holds.** The picture of an email with the patient's card is taken out, and so is "Your card is on its way": the email Health ID sends names no patient and holds no card and no health details. The page says that before sharing, and after it who is emailed and that they sign in to see the record; both times "If you have an allergy, tell them yourself too." The email with the card is still to be built (`BACKEND-NEEDS.md` §2, `docs/email/share-card.html`).
+- **Tests:** new `CardHealthDetails.test.tsx` (each case on each page, the form, the contacts under it), `ImportedHealthProfile.test.tsx`, `ShareRecords.test.tsx`. Fictional data only.
+
+## 2026-12-29: Paid and the change at once, and what a new sale or a second send to Lab asks
+
+Branch `fix/pay-and-send`, on health#455. No backend change. From a look at the whole release in a real browser.
+
+- **Paid shows as soon as the payment is answered**, with the change to give. The receipt loads inside it: a line while it does, "Try again" if it fails, and Print once it is there. Before, the drawer could be closed while the receipt loaded, and Sell went to Hand over with no change shown. The same drawer serves the counter, the cashier, the laboratory and the pharmacy. A payment found after a lost answer still waits for its receipt, which says whose it is.
+- **The change is said only once a bill from the server holds the payment as it was sent.** The answer to a new payment always does today. If it doesn't, the drawer can't be closed until the receipt is read; if that doesn't hold it either, the drawer says that the change isn't known. A payment sent again whose first try was saved and given back since is said to be cancelled or refunded, not recorded.
+- **Done, Close, Escape and Print wait 0.8 seconds once Paid (or its change) shows**, so a second press on Take payment, which lands on Done or Print, doesn't close it unread or start printing. For half a second after the drawer closes, a press by hand on the page behind does nothing: the second tap of a double tap on Done landed on the phone's menu (`pressesBehind.ts`).
+- **After two lost answers the change is for the payment the bill holds, and names the cash it is from:** "Change to give: ₦100.00 (from ₦600.00)". Of two tries that look the same on the bill, it is the one with the bill's paper receipt number, else the last one sent (`findSent` in `unanswered.ts`). Before, it was the first.
+- **A payment that was not saved, on a bill settled another way meanwhile, is said so:** "Your payment was not saved. This bill is already paid. If you took money for it too, give it back." Before, the drawer said only "Nothing to pay". The same where the bill was cancelled or waits for a transfer's check, and where the payment was saved and given back since.
+- **The keyboard stays in the payment drawer.** Take payment and Check the bill again are marked unavailable while they run, not disabled. Where the button pressed has gone, the focus goes to what is said, or to the drawer's title. It also leaves Take payment where the payment was given back, so a second Enter doesn't take the money again.
+- **End of day takes a return to the tab as the page is then** (`useTabReturn.ts`). A return in the moment the page changed ran what the page before it said: nothing was read, or a day just closed was said to be closed by someone else. That was also why one End of day test failed now and then.
+- **In Payments the keyboard goes to the page's heading** when a bill paid in full has left To pay. A waiver whose receipt fails is called a waiver, not a payment.
+- **Start again in Sell**, after a payment with no good answer, reads the bill first. If the payment has landed, the payment drawer shows it with the change. If not, or if the bill can't be read, it asks: the payment may still arrive, and a new sale would take the money twice. Where the bill has changed without it, that payment can't arrive any more: it says so, with what is still due, and asks too. After Cancel the page goes on saying that the payment is not on the bill yet, and Take payment says what its check found. Where no payment was sent, or it was plainly refused, it starts again at once as before.
+- **Send to Lab goes** where this hospital's laboratory holds the request as it is now (`labHoldsThisVersion` in `orders/progress.ts`): it received it after the request last changed. It stays where the request changed since, where the laboratory couldn't be asked, and where a time is missing.
+- **Tests:** `commerce/WaitingForCheck.test.tsx`, `commerce/EndOfDayAgain.test.tsx`, `pharmacy/CounterLateAnswers.test.tsx`, `clinical/consult-orders.test.tsx` and `clinical/order-progress.test.ts`. Fictional data only.
+
 ## 2026-12-29: a release can leave the portal pages exactly as they are live (`page_build`)
 
 Branch `fix/held-page-number`. Release tools only: no page and no backend changes. First used for the public website's first-visit chooser (#463).
@@ -3457,6 +3675,10 @@ Branch `fix/held-page-number`. Release tools only: no page and no backend change
 - **To take it out**, delete the line. Any change to the portal, the shared packages or the dependencies has to do that in the same pull request. A release without it is as before and needs no network for this.
 - **Pins:** the nine backend pins are at what is live since 29 December (hid-system#461, #473 and #482).
 - **Tests:** `scripts/test_production_deployment_held_pages.py` (`production_deployment_held_pages.py`).
+
+## 2026-12-29: the next website release takes `page_build` out again
+
+This release changes portal pages, so the line that held them at `decbc734` for health#465 is gone from `config/production.json`. All sites carry the release's own number again. The guard and the comparison stay for later use.
 
 ## 2026-12-30: Outreach health checks fit one screen, and the next person is one tap away
 

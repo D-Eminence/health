@@ -2,15 +2,18 @@ import { lagosDay } from '@hid/ui/display'
 import { useState } from 'react'
 import { CircleCheck, PackagePlus, Plus, Search, Trash2 } from 'lucide-react'
 import { FormActions, FormPage, Step } from '../../../kasuwa/parts'
-import { Alert, Button, Card, EmptyState, Field, Input } from '../../../kasuwa/ui'
+import { Button, Card, EmptyState, Field, Input } from '../../../kasuwa/ui'
 import { useFocusById } from '../../../staff/focus'
 import { commerce, type CatalogueItem, type StockReceipt } from '../commerce/api'
+import { LIMITS, namesField, NOT_ACCEPTED } from '../commerce/limits'
 import { naira, parseNaira } from '../commerce/money'
+import { NotSaved } from '../commerce/NotSaved'
 import { NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
+import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useDeptAccess } from '../parts/access'
 import { ItemCover } from './pointOfCare'
 import { drugFormFromCatalogue } from './pocFields'
-import { useAttemptKey, useCatalogueSearch } from './walkIn'
+import { isDay, useAttemptKey, useCatalogueSearch } from './walkIn'
 
 const BACK = { to: '/provider/pharmacy/stock', label: 'Back to stock' }
 
@@ -25,11 +28,13 @@ function checkLine(line: LineDraft, today: string): LineErrors {
   // Stock is counted only for a drug with stock settings (BILL-1 §7): refused STOCK_NOT_KEPT otherwise.
   else if (line.item.stockKept === false) errors.item = 'Stock is not counted for this item yet. Set its unit in Stock (Count stock for an item) first.'
   if (!line.batch.trim()) errors.batch = 'Type the batch number on the pack.'
-  else if (line.batch.trim().length > 60) errors.batch = 'A batch number is at most 60 characters.'
+  else if (line.batch.trim().length > LIMITS.batch) errors.batch = 'A batch number is at most 60 characters.'
   if (!line.expires) errors.expires = 'Type the expiry date on the pack.'
+  else if (!isDay(line.expires)) errors.expires = 'Type the expiry date with a four-digit year.'
   else if (line.expires <= today) errors.expires = 'This batch has expired. Don’t put it on the shelf.'
-  if (!/^\d+$/.test(line.quantity.trim()) || Number(line.quantity) <= 0 || Number(line.quantity) > 1_000_000) errors.quantity = 'Type how many, as a whole number up to 1,000,000.'
+  if (!/^\d+$/.test(line.quantity.trim()) || Number(line.quantity) <= 0 || Number(line.quantity) > LIMITS.stockQuantity) errors.quantity = 'Type how many, as a whole number up to 1,000,000.'
   if (line.cost.trim() && parseNaira(line.cost) === null) errors.cost = 'Type an amount like 1,250 or 1250.00.'
+  else if ((parseNaira(line.cost) ?? 0) > LIMITS.priceKobo) errors.cost = `The most an item can cost is ${naira(LIMITS.priceKobo)}.`
   return errors
 }
 
@@ -49,12 +54,16 @@ export function ReceiveStock() {
 function ReceiveForm({ facilityId }: { readonly facilityId: string }) {
   const focus = useFocusById()
   const keyFor = useAttemptKey()
+  const stillUnsure = useStillUnsure()
   const [supplier, setSupplier] = useState('')
   const [invoice, setInvoice] = useState('')
   const [lines, setLines] = useState<LineDraft[]>(() => [newLine()])
   const [errors, setErrors] = useState<Record<string, LineErrors>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  /** The answer was lost, so sending the same delivery again is safe: said only then. */
+  const [sendAgain, setSendAgain] = useState(false)
+  const [supplierRefused, setSupplierRefused] = useState(false)
   const [off, setOff] = useState(false)
   const [saved, setSaved] = useState<number | null>(null)
   const today = lagosDay()
@@ -74,7 +83,7 @@ function ReceiveForm({ facilityId }: { readonly facilityId: string }) {
     if (busy) return
     const found: Record<string, LineErrors> = {}
     for (const line of lines) { const lineErrors = checkLine(line, today); if (Object.keys(lineErrors).length) found[line.key] = lineErrors }
-    setErrors(found); setError('')
+    setErrors(found); setError(''); setSendAgain(false); setSupplierRefused(false)
     const firstKey = lines.find(line => found[line.key])?.key
     if (firstKey) {
       const field = Object.keys(found[firstKey]!)[0]
@@ -86,10 +95,19 @@ function ReceiveForm({ facilityId }: { readonly facilityId: string }) {
         quantity: Number(line.quantity), unitCostKobo: line.cost.trim() ? parseNaira(line.cost) : null })),
     }
     setBusy(true)
-    const result = await commerce.receiveStock(facilityId, receipt, keyFor(JSON.stringify([facilityId, receipt])))
+    const key = keyFor(JSON.stringify([facilityId, receipt]))
+    const result = await commerce.receiveStock(facilityId, receipt, key)
     setBusy(false)
+    const unsure = stillUnsure(key, result)
     if (result.ok) { setSaved(receipt.lines.length); focus('receive-done'); return }
+    if (unsure) { setError(reasonOf(result)); setSendAgain(true); return }
     if (result.notAvailable) { setOff(true); focus('receive-off'); return }
+    // The server names `supplier` for the supplier or the invoice number, and `expiresOn` or `lines` for the items.
+    if (namesField(result, 'supplier', 'invoiceNumber')) { setSupplierRefused(true); focus('receive-supplier') }
+    else if (namesField(result, 'expiresOn') || result.code === 'BATCH_EXPIRY_MISMATCH') {
+      setErrors(Object.fromEntries(lines.map(line => [line.key, { expires: 'Check the expiry date on the pack.' }])))
+      focus(`receive-${lines[0]!.key}-expires`)
+    }
     setError(result.error)
   }
   function again() {
@@ -113,14 +131,15 @@ function ReceiveForm({ facilityId }: { readonly facilityId: string }) {
     </Card>
   </FormPage>
 
+  const supplierMarks = supplierRefused ? { 'aria-invalid': true as const, 'aria-describedby': 'receive-supplier-error' } : {}
   return <FormPage title="Receive stock" back={BACK} wide description="A delivery, line by line, as written on the packs and the invoice.">
     <Step n={1} title="Delivery" hint="Optional, but helps find it later.">
       <div className="grid gap-4 @md:grid-cols-2">
-        <Field label="Supplier" htmlFor="receive-supplier" optional>
-          <Input id="receive-supplier" value={supplier} maxLength={200} autoComplete="off" className="h-11" onChange={event => setSupplier(event.target.value)} />
+        <Field label="Supplier" htmlFor="receive-supplier" optional error={supplierRefused ? NOT_ACCEPTED : undefined} errorId="receive-supplier-error">
+          <Input id="receive-supplier" {...supplierMarks} value={supplier} maxLength={LIMITS.supplier} autoComplete="off" className="h-11" onChange={event => { setSupplier(event.target.value); setSupplierRefused(false) }} />
         </Field>
         <Field label="Invoice number" htmlFor="receive-invoice" optional>
-          <Input id="receive-invoice" value={invoice} maxLength={80} autoComplete="off" className="h-11" onChange={event => setInvoice(event.target.value)} />
+          <Input id="receive-invoice" {...supplierMarks} value={invoice} maxLength={LIMITS.invoice} autoComplete="off" className="h-11" onChange={event => { setInvoice(event.target.value); setSupplierRefused(false) }} />
         </Field>
       </div>
     </Step>
@@ -130,11 +149,12 @@ function ReceiveForm({ facilityId }: { readonly facilityId: string }) {
           onChange={patch => change(line.key, patch)}
           onRemove={lines.length > 1 ? () => { setLines(current => current.filter(other => other.key !== line.key)); focus('receive-add') } : undefined} />)}
       </ol>
-      <Button id="receive-add" icon={Plus} className="self-start" onClick={addLine}>Add another item</Button>
+      {lines.length < LIMITS.deliveryLines ? <Button id="receive-add" icon={Plus} className="self-start" onClick={addLine}>Add another item</Button>
+        : <p className="m-0 text-[14px] text-ink-2">One delivery takes up to {LIMITS.deliveryLines} items. Save this one, then receive the rest.</p>}
       {totalCost > 0 ? <p className="m-0 text-[15px] text-ink-2">Delivery cost: <strong className="text-ink tabular">{naira(totalCost)}</strong></p> : null}
     </Step>
     {off ? <div id="receive-off" tabIndex={-1} className="outline-none"><NotSwitchedOn message={NOT_SET_UP_UNSAVED} /></div> : null}
-    {error ? <Alert intent="error" title="The stock wasn’t saved">{error} Check it and try again: the same delivery won’t be added twice.</Alert> : null}
+    {error ? <NotSaved lost={sendAgain} title="The stock wasn’t saved" unknown="We don’t know yet if the stock was saved" again="Try again: the same delivery won’t be added twice.">{error}</NotSaved> : null}
     <FormActions>
       <Button to="/provider/pharmacy/stock">Cancel</Button>
       <Button variant="primary" size="lg" icon={PackagePlus} aria-busy={busy || undefined} aria-disabled={busy || off || undefined}

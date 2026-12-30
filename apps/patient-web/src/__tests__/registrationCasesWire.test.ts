@@ -93,6 +93,19 @@ describe('listRegistrationCases', () => {
     expect(await staffApi.listRegistrationCases(FACILITY, { view: 'mine' })).toEqual(answer)
   })
 
+  it('closes one with the version it was read at, why, and the key of the press (hid-system #472)', async () => {
+    const { sent, staffApi } = await listWith({ ...ITEM, status: 'cancelled', version: 2 }, 201)
+    const closed = await staffApi.closeRegistration(FACILITY, { caseId: ITEM.caseId, status: 'review_required', version: 1 }, 'Typed for the wrong person', 'key-1')
+    expect(closed.status).toBe('cancelled')
+    expect(sent).toHaveLength(1)
+    expect(new URL(sent[0]!.url).pathname).toBe(`/api/v1/identity/registration-cases/${ITEM.caseId}/close`)
+    expect(sent[0]!.method).toBe('POST')
+    expect(sent[0]!.headers.get('Idempotency-Key')).toBe('key-1')
+    expect(sent[0]!.headers.get('X-Facility-ID')).toBe(FACILITY)
+    expect(sent[0]!.headers.get('X-Purpose-Of-Use')).toBe('healthcare-operations')
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0]![1]?.body))).toEqual({ expectedVersion: 1, reason: 'Typed for the wrong person', purpose: 'healthcare-operations' })
+  })
+
   it('passes Identity’s refusal on by its code, for the page to word', async () => {
     const { staffApi } = await listWith({ code: 'REGISTRATION_CASE_LIST_DENIED', message: 'Only staff who approve registrations can see every case at this facility.' }, 403)
     await expect(staffApi.listRegistrationCases(FACILITY, { view: 'facility' })).rejects.toMatchObject({ status: 403, code: 'REGISTRATION_CASE_LIST_DENIED' })

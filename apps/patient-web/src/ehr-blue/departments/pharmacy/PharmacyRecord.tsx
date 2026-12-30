@@ -39,7 +39,7 @@ import { BillBadge } from '../commerce/BillBadge'
 import { pointOfCareOpen } from '../commerce/served'
 import { TakePayment } from '../commerce/TakePayment'
 import { PaidLine, PaymentStep, StockLine } from './pointOfCare'
-import { billOf, billOwing, counterTakesPayment, paysFirst, stockOf, summaryOf } from './pocFields'
+import { billHoldsWork, billNow, billOf, billOwing, counterTakesPayment, paysFirst, stockOf, summaryOf, type TakenBill } from './pocFields'
 
 /**
  * What a failed dispensing or reversal says, as classic's PharmacyAction says it (staff/routes/Operations.tsx): errorText
@@ -380,10 +380,10 @@ export function PharmacyRecord({ facilityId, item, permissions, undispensable, o
   const reversing = canReverse
   // Point of care: the bill as the payment step last left it (paid or set to follow), else as the work item carries it.
   const [cleared, setCleared] = useState<NonNullable<WorkItemBill> | null>(null)
-  // The bill as Take payment at the counter last left it (paid or part paid), while nothing waits for payment.
-  const [taken, setTaken] = useState<NonNullable<WorkItemBill> | null>(null)
-  const bill = cleared ?? taken ?? billOf(item)
-  const waitsForPayment = canDispense && !done && paysFirst(settings, 'pharmacy') && billOwing(bill)
+  // The bill as Take payment at the counter last left it, until the work item's own summary has moved on.
+  const [taken, setTaken] = useState<ReadonlyMap<string, TakenBill>>(() => new Map())
+  const bill = cleared ?? billNow(billOf(item), taken)
+  const waitsForPayment = canDispense && !done && paysFirst(settings, 'pharmacy') && billHoldsWork(bill)
   // Take payment at the counter (2A), never in the way of dispensing: on a prescription whose bill is owing, drawn only
   // where the work item carries its bill (Pharmacy sends it on the facility's own prescriptions, not on referred ones),
   // to a role that records payments, where the payment setup the facility answered has the counter take payment (counter
@@ -539,7 +539,7 @@ export function PharmacyRecord({ facilityId, item, permissions, undispensable, o
     <div className="flex flex-col gap-3 p-5">
       {acceptError ? <div className="flex flex-col gap-1">
         <div className="hid-ehr-dept-pharmacy-error" role="alert">{acceptError.text}</div>
-        {acceptError.retry ? <small className="hid-ehr-dept-pharmacy-footnote">Try again with the same button. Nothing is saved until it says so.</small> : null}
+        {acceptError.retry ? <small className="hid-ehr-dept-pharmacy-footnote">Try again with the same button: it won’t be recorded twice.</small> : null}
       </div> : null}
       <FormActions sticky={false}>
         <Button variant="primary" size="lg" icon={accepting ? undefined : Check} aria-busy={accepting || undefined} aria-disabled={accepting || undefined}
@@ -641,7 +641,8 @@ export function PharmacyRecord({ facilityId, item, permissions, undispensable, o
         const next = paidInDrawer.current
         paidInDrawer.current = null
         if (!next) return
-        setTaken(summaryOf(next))
+        const listed = billOf(item)
+        if (listed) setTaken(new Map([[listed.billId, { before: listed, after: summaryOf(next) }]]))
         focus(billRow, true)
       }} />
     {/* Mounted throughout, so what was recorded is announced. */}

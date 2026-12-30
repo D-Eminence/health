@@ -11,7 +11,7 @@ import { orderStatusLabel, ownDepartment } from '../consult/orders/orders'
 import { labHasNoCopy, ownProgressWords } from '../consult/orders/progress'
 import { fromPatient } from '../parts/cameFrom'
 import type { Chart } from '../parts/chart'
-import { decimalText, formatDate, formatWhen, statusWords } from '../parts/format'
+import { ageInYears, courseWords, decimalText, formatDate, formatWhen, statusWords } from '../parts/format'
 import { useWorkspaceHref } from '../parts/Workspace'
 import { recordKey } from '../triage/records'
 import { vitalFlag, worstFlag } from '../triage/ranges'
@@ -23,6 +23,12 @@ import {
 
 /** Where the chart summary's own Refresh could not read it again: the summary shown stays, and this says so under it. */
 export const REFRESH_FAILED = 'Couldn’t refresh the chart summary'
+
+/** Said whether or not there are rows: every list here is this facility's alone, and a list with one medicine looks complete too. */
+export const ONLY_FROM_HERE = 'Only what this facility recorded, and only what your role may see. Ask the patient about anything from elsewhere, on paper or in an old Health ID.'
+
+/** In a child's vitals: the marks and the BMI go by adults' ranges, and an unmarked value would read as a normal one. */
+export const NO_MARKS_FOR_A_CHILD = 'High and Low aren’t marked for a child, and the BMI isn’t worked out: the ranges here are for adults.'
 
 type Read =
   | { readonly status: 'loading' }
@@ -96,19 +102,21 @@ export function ChartSummary({ chart, canStart, opens, fallback }: {
 
   if (read.status === 'failed') return <>{fallback}</>
   return <Card>
-    <CardHeader as="h2" title="Chart summary" description="Only what your role may see" icon={ClipboardList}
+    <CardHeader as="h2" title="Chart summary" description={ONLY_FROM_HERE} icon={ClipboardList}
       actions={read.status === 'shown' ? <Button size="sm" icon={RotateCcw} aria-disabled={busy || undefined} aria-busy={busy || undefined}
         onClick={() => void refresh()}>{busy ? 'Refreshing…' : 'Refresh'}</Button> : undefined} />
     {read.status === 'loading' ? <LoadingRows rows={3} label="Loading the chart summary" />
-      : <SummarySections summary={read.summary} canStart={canStart} laboratory={ownDepartment('laboratory', chart.facilityName)}
+      : <SummarySections summary={read.summary} canStart={canStart} child={(ageInYears(chart.facts.dateOfBirth) ?? 18) < 18} laboratory={ownDepartment('laboratory', chart.facilityName)}
         consultOpen={opens('consult') && chart.can('ehr.encounter.read')} vitalsOpen={opens('triage')} />}
     {problem ? <div className="border-t border-line px-5 py-3"><Alert intent="error" title={REFRESH_FAILED}>{problem}</Alert></div> : null}
   </Card>
 }
 
-function SummarySections({ summary, canStart, laboratory, consultOpen, vitalsOpen }: {
+function SummarySections({ summary, canStart, child, laboratory, consultOpen, vitalsOpen }: {
   summary: Summary
   canStart: boolean
+  /** Known to be under 18. */
+  child: boolean
   /** This hospital's own laboratory by name (ownDepartment), which a lab request it received names, as the Orders card does. */
   laboratory: string
   /**
@@ -124,36 +132,38 @@ function SummarySections({ summary, canStart, laboratory, consultOpen, vitalsOpe
   /** A row's link into Consultation, or none where Consultation does not open for this role. */
   const consult = (path: string) => consultOpen ? { to: href.to('consult', path), state: back } : {}
   return <div className="divide-y divide-line">
-    <Section title="Active problems" section={summary.problems} empty="No active problems recorded here."
+    <Section title="Active problems" section={summary.problems} empty="No active problems recorded at this facility."
       more={list => newest(list, limits.problems, consultOpen ? 'Open a visit to see all its diagnoses.' : null)}>
       {list => list.items.map(item => <li key={item.id}>
         <ListRow {...consult(item.encounterId)} title={item.display}
-          subtitle={[statusWords(item.clinicalStatus), item.createdAt ? `Recorded ${formatDate(item.createdAt)}` : ''].filter(Boolean).join(' · ')} />
+          subtitle={[statusWords(item.clinicalStatus), statusWords(item.verificationStatus), item.createdAt ? `Recorded ${formatDate(item.createdAt)}` : ''].filter(Boolean).join(' · ')} />
       </li>)}
     </Section>
-    <Section title="Current medicines" section={summary.medications} note={summary.progressNotes.medications} empty="No current medicines prescribed here."
+    <Section title="Current medicines" section={summary.medications} note={summary.progressNotes.medications} empty="No current medicines prescribed at this facility. Ask what the patient is taking."
       more={list => newest(list, limits.medications, consultOpen ? 'Open a visit to see all its prescriptions.' : null)}>
       {list => list.items.map(item => <li key={item.id}>
         <ListRow {...consult(orderPath(item.encounterId, 'pharmacy', item.id))} title={item.medicationDisplay}
-          subtitle={[item.doseQuantity ? [decimalText(item.doseQuantity), item.doseUnit].filter(Boolean).join(' ') : '', routeLabel(item.routeCode) ?? '', item.frequency ?? '']
+          subtitle={[item.doseQuantity ? [decimalText(item.doseQuantity), item.doseUnit].filter(Boolean).join(' ') : '', routeLabel(item.routeCode) ?? '', item.frequency ?? '',
+            courseWords(item.startsOn, item.endsOn, item.createdAt)]
             .filter(Boolean).join(' · ') || undefined}
           trailing={<Trailing status={item.status} progress={pharmacyWords(item.ownProgress)} />} />
       </li>)}
     </Section>
     {/* Shown by the Allergies card above; only a section left out is said here, where it would be. */}
     {summary.allergies.shown ? null : <Section title="Allergies" section={summary.allergies} empty="">{() => null}</Section>}
-    <Section title="Latest vitals" section={summary.latestVitals} empty="No vitals recorded here yet.">
+    <Section title="Latest vitals" section={summary.latestVitals} empty="No vitals recorded at this facility yet."
+      note={child && summary.latestVitals.shown && summary.latestVitals.value.length ? NO_MARKS_FOR_A_CHILD : null}>
       {rows => [...rows.map(row => <li key={row.measure}>
         <ListRow to={vitalsOpen ? href.to('triage', recordKey(row.encounterId, row.vitalId)) : undefined} state={vitalsOpen ? back : undefined}
-          title={<VitalTitle text={`${vitalLabel(row)}: ${vitalValue(row)}`} flag={latestFlag(row)} />}
+          title={<VitalTitle text={`${vitalLabel(row)}: ${vitalValue(row)}`} flag={child ? null : latestFlag(row)} />}
           subtitle={[formatWhen(row.recordedAt), row.corrected ? 'Corrected' : ''].filter(Boolean).join(' · ') || undefined} />
-      </li>), ...latestBmi(rows).map(bmi => <li key="bmi">
+      </li>), ...(child ? [] : latestBmi(rows)).map(bmi => <li key="bmi">
         <ListRow to={vitalsOpen ? href.to('triage', recordKey(bmi.reading.encounterId, bmi.reading.vitalId)) : undefined} state={vitalsOpen ? back : undefined}
           title={`BMI: ${bmi.value} kg/m²`}
           subtitle={[formatWhen(bmi.reading.recordedAt), bmi.corrected ? 'Corrected' : '', 'Worked out from weight and height'].filter(Boolean).join(' · ')} />
       </li>)]}
     </Section>
-    <Section title="Open lab requests" section={summary.openLabRequests} note={summary.progressNotes.openLabRequests} empty="No open lab requests here."
+    <Section title="Open lab requests" section={summary.openLabRequests} note={summary.progressNotes.openLabRequests} empty="No open lab requests from this facility."
       more={list => newest(list, limits.openLabRequests, consultOpen ? 'Open a visit to see all its lab requests.' : null)}>
       {list => list.items.map(item => <li key={item.id}>
         <ListRow {...consult(orderPath(item.encounterId, 'laboratory', item.id))} title={item.testDisplay}
@@ -162,7 +172,7 @@ function SummarySections({ summary, canStart, laboratory, consultOpen, vitalsOpe
             progress={ownProgressWords('laboratory', item, undefined, laboratory)} caution={labHasNoCopy(item)} />} />
       </li>)}
     </Section>
-    <Section title="Recent lab results" section={summary.recentResults} empty="No released lab results yet."
+    <Section title="Recent lab results" section={summary.recentResults} empty="No results released by this facility’s laboratory yet. A result from another laboratory is on its lab request."
       more={results => <>
         {results.more ? <p className="m-0">{`Showing the newest ${limits.recentResults ?? results.items.length}. Each lab request lists its own results.`}</p> : null}
         {/* EHR-C4: Lab had more results than the summary reads, so the newest may not be among these. */}

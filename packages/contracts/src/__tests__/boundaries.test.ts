@@ -1002,6 +1002,7 @@ describe('application boundaries', () => {
       ['ehr.allergies', 'POST', '/api/v1/ehr/patients/patient-1/allergies'],
       ['ehr.allergyEnteredInError', 'POST', '/api/v1/ehr/patients/patient-1/allergies/allergy-1/entered-in-error'],
       ['ehr.allergyCheck', 'POST', '/api/v1/ehr/patients/patient-1/allergy-check'],
+      ['ehr.duplicateMedicineCheck', 'POST', '/api/v1/ehr/patients/patient-1/duplicate-medicine-check'],
     ] as const) {
       expect(findEndpoint(name)?.note).toMatch(/direct-care/)
       expect(() => assertEndpointAllowed('staff-web', name), name).not.toThrow()
@@ -1010,6 +1011,7 @@ describe('application boundaries', () => {
       expect(assertRegisteredBrowserRequest(method, path).name).toBe(name)
     }
     expect(findEndpoint('ehr.allergyCheck')?.note).toMatch(/warningToken/)
+    expect(findEndpoint('ehr.duplicateMedicineCheck')?.permissions).toEqual({ POST: ['ehr.prescription.write'] })
     expect(findEndpoint('ehr.allergies')?.note).toMatch(/ALLERGY_NOT_A_SUBSTANCE/)
   })
 

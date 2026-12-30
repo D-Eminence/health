@@ -14,5 +14,6 @@ export function useDeptAccess() {
     membershipId: facility?.membershipId,
     permissions: facility?.permissions ?? [],
     actorId: state.status === 'ready' ? state.session.actor.id : undefined,
+    actorName: state.status === 'ready' ? state.session.actor.displayName : undefined,
   }
 }

@@ -324,13 +324,12 @@ function noteContent(values: FormValues): string {
 /**
  * The design's "Patient context": the patient and their allergies, the chart's (useAllergies, read for direct care with
  * ehr.note.read): those clinicians recorded, most serious first, and what the patient entered in their Health ID portal,
- * each labelled; on a backend before 0117, the patient's text alone. Nothing while it loads; then always a line, so a
+ * each labelled; on a backend before 0117, the patient's text alone. Always a line, so one still loading, or a
  * read that failed, was refused or is not served is never silence a reader could take for "no allergies". "None" is
  * said only after a read that found none.
  */
 function PatientContext({ chart }: { chart: Chart }) {
   const { state: allergies } = useAllergies(chart)
-  if (allergies.status === 'loading') return null
   return (
     <section className="hid-ehr-clinical-context-block" aria-labelledby="consult-patient-context">
       <h2 id="consult-patient-context">Allergies</h2>

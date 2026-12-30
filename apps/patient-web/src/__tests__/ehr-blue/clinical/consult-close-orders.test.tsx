@@ -299,7 +299,7 @@ describe('"Try again" beside "The change was saved, but the records could not be
     await waitFor(() => expect(sentence()).toBeNull())
     expect(readsOf('prescriptions').slice(before).map(call => call[4])).toEqual([{ cursor: 'rx-page-2', fresh: true }, { cursor: undefined, fresh: true }])
     // The page shown stays the later one, its order as EHR now holds it.
-    expect(within(orders().getByRole('group', { name: 'Pharmacy' })).getByRole('status').textContent).toBe('Page 2')
+    expect(within(orders().getByRole('group', { name: 'Pharmacy' })).getByText('Page 2').getAttribute('role')).toBe('status')
     expect(within(orders().getByRole('link', { name: 'Pharmacy · Paracetamol (fictional)' }).closest('li') as HTMLElement).getByText('Cancelled')).toBeTruthy()
   })
 

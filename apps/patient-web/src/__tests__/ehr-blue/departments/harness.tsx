@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import { render } from '@testing-library/react'
+import { act, render } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 /**
@@ -79,6 +79,15 @@ const dateNow = Date.now
 export function aSecondLater() {
   const before = Date.now
   Date.now = () => before() + 1000
+}
+/**
+ * The page's first second is over. The page notes when it was drawn just after it is in the document: moved on before that,
+ * the clock would start the second again, and a test's first tap would be taken for one too early.
+ */
+export async function firstSecondOver() {
+  const turn = () => new Promise(done => { setTimeout(done, 0) })
+  await act(async () => { await turn(); await turn() })
+  aSecondLater()
 }
 /** Puts the clock right again, after a test. */
 export function clockBack() {

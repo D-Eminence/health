@@ -22,7 +22,7 @@ const icon = (I: typeof Wallet) => <I aria-hidden strokeWidth={1.8} />
 
 /**
  * Permissions of staff whose own department's menu already holds these pages (Pharmacy: Sales & receipts, Products &
- * prices, Till / End of day, Settings). For them Finance is not listed in the sidebar; its addresses still open.
+ * prices, Till / End of day, Settings, and Payments for whoever confirms transfers). For them Finance is not listed in the sidebar; its addresses still open.
  * Hospital finance staff keep it: anyone who confirms transfers or manages every cashier's day.
  */
 export const COUNTER_MENU_PERMISSIONS: string[] = ['pharmacy.work-item.read', 'pharmacy.walk-in.create']
@@ -47,8 +47,8 @@ export function financeListedHere(session: StaffSession): boolean {
 }
 
 /**
- * Whether a lab's or pharmacy's own money page (Till / End of day, Payment setup) is listed: not where Finance lists the
- * facility's own, the same page under another name. Its address still opens.
+ * Whether a lab's or pharmacy's own money page (Till / End of day, Payment setup, the pharmacy's Payments) is listed:
+ * not where Finance lists the facility's own, the same page under another name. Its address still opens.
  */
 export const counterPageListed = (session: StaffSession): boolean => !financeListedHere(session)
 

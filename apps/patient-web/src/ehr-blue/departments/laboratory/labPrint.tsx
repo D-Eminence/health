@@ -20,6 +20,9 @@ const PAPERS: Readonly<Record<PaperKind, PaperPrint>> = {
   slip: { size: 'A4', kind: 'Lab result' },
 }
 
+/** A print started in the press that asks for it, for a paper that is ready only after a read: then `print`, or `cancel` it. */
+const start = (kind: PaperKind): PrintJob => startPrint(PAPERS[kind])
+
 export function usePrint() {
   const [paper, setPaper] = useState<{ kind: PaperKind; node: ReactNode; round: number; job: PrintJob } | null>(null)
   const area = useRef<HTMLDivElement>(null)
@@ -27,12 +30,12 @@ export function usePrint() {
     if (!paper) return
     return paper.job.run(area.current, () => setPaper(current => current?.round === paper.round ? null : current))
   }, [paper])
-  const print = useCallback((kind: PaperKind, node: ReactNode) => {
-    const job = startPrint(PAPERS[kind])
+  /** Prints a paper from the press that asks for it, or with the job `start` made in that press. */
+  const print = useCallback((kind: PaperKind, node: ReactNode, job: PrintJob = start(kind)) => {
     setPaper(current => ({ kind, node, round: (current?.round ?? 0) + 1, job }))
   }, [])
   const shown = paper ? <div ref={area} data-lab-print={paper.kind} aria-hidden="true" className="hidden print:block">{paper.node}</div> : null
-  return { print, area: shown }
+  return { print, start, area: shown }
 }
 
 /** What a sample label says: who, their age and sex, the test, the request number and the date. */

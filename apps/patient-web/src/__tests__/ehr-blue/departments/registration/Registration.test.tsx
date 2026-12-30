@@ -591,14 +591,14 @@ describe('the new record form', () => {
   })
 
   it('gives a changed form a new key, and sends the gender when one is chosen', async () => {
-    api.resolveNin.mockRejectedValueOnce(new HidApiError(422, 'The identity claims did not match.', { code: 'NIN_MISMATCH' }))
+    api.resolveNin.mockRejectedValueOnce(new HidApiError(422, 'The identity claims did not match.', { code: 'NIN_VERIFICATION_FAILED' }))
       .mockResolvedValueOnce(pending())
     api.registrationCase.mockResolvedValue(pending())
     await openNew()
     fillNin()
     fireEvent.click(screen.getByRole('button', { name: 'Check NIN' }))
-    expect(await screen.findByText('The details don’t match the NIN record. Check the name and date of birth, then try again.')).toBeTruthy()
-    expect(document.body.textContent).not.toMatch(/identity claims|NIN_MISMATCH/)
+    expect(await screen.findByText(/^Those details don’t match the NIN record\. Check the NIN, name and date of birth, then try again\./)).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/identity claims|NIN_VERIFICATION/)
     fireEvent.input(screen.getByLabelText(/^First name/), { target: { value: 'Patient A' } })
     fireEvent.change(screen.getByRole('combobox', { name: 'Gender (optional)' }), { target: { value: 'female' } })
     fireEvent.click(screen.getByRole('button', { name: 'Check NIN' }))
@@ -796,7 +796,7 @@ describe('the case record', () => {
     ['linked_existing', 'Linked'],
     ['approved_new_identity', 'New Health ID'],
     ['rejected', 'Rejected'],
-    ['cancelled', 'Cancelled'],
+    ['cancelled', 'Closed'],
   ])('says %s as "%s"', async (state, words) => {
     api.registrationCase.mockResolvedValue({ caseId: CASE, status: state, version: 1, candidateCount: 0 })
     await findCase()
@@ -843,7 +843,7 @@ describe('the case record', () => {
 
   it.each([
     ['rejected', 'Rejected'],
-    ['cancelled', 'Cancelled'],
+    ['cancelled', 'Closed'],
   ])('offers no decision or enrollment on a %s case', async (state) => {
     api.registrationCase.mockResolvedValue({ caseId: CASE, status: state, version: 2, candidateCount: 0 })
     await findCase()

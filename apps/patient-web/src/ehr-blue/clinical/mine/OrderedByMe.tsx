@@ -15,6 +15,7 @@ import { routeStatus } from '../consult/orders/Routing'
 import { ownDepartment } from '../consult/orders/orders'
 import { labHasNoCopy } from '../consult/orders/progress'
 import { readOrderRoute } from '../consult/orders/words'
+import { Announced } from '../parts/Notices'
 import {
   DESCRIPTION, EYEBROW, KIND_TABS, LOAD_FAILED, MORE_FAILED, PAGE_SIZE, RESTARTED, TITLE, UNAVAILABLE_MESSAGE, canUseOrderedByMe, coverageText,
   earliestSince, emptyText, firstKind, hiddenText, isSinceRefusal, kindWord, orderName, orderWord, orderedWhen, patientInSentence, patientName, priorityWords,
@@ -203,7 +204,7 @@ function MyOrdersDesk({ facilityId, facilityName, lab, prescriptions }: {
           </form>
         ) : null}
 
-        {notice ? <DeptNotice role="status" tone="info" variant="box">{notice}</DeptNotice> : null}
+        <Announced>{notice ? <DeptNotice tone="info" variant="box">{notice}</DeptNotice> : null}</Announced>
         {problem ? (
           <DeptNotice role="alert" tone="critical">
             <p>{problem.text}</p>

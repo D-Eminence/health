@@ -14,7 +14,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, ty
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronRight, ChevronsUpDown, Loader2, LogOut, Menu as MenuIcon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Plus, UserRound, X } from 'lucide-react'
 import { Avatar, cx, type Icon } from './ui'
-import { keepTabInside, ThemeSwitch } from './interactive'
+import { keepTabInside, layerOpen, ThemeSwitch } from './interactive'
 import { focusLost, focusPageHeading } from '../pageFocus'
 
 /** Router state on a move made from the menu or the tab bar: a page chosen there opens as a page, never in a drawer. */
@@ -51,6 +51,7 @@ export interface Switcher {
 /**
  * A menu that drops from its button (the switcher, the account ⋯): it opens onto its first item, and Escape or a press
  * anywhere else closes it. Escape gives focus back to the button; so does a press elsewhere when focus was in the menu.
+ * A dialog opened over it has the keys and the presses to itself.
  */
 function useMenu(open: boolean, close: () => void, button: RefObject<HTMLElement | null>, panel: RefObject<HTMLElement | null>) {
   const closeRef = useRef(close)
@@ -59,12 +60,13 @@ function useMenu(open: boolean, close: () => void, button: RefObject<HTMLElement
     if (!open) return
     panel.current?.querySelector<HTMLElement>('a[href], button:not(:disabled)')?.focus()
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || layerOpen()) return
       event.preventDefault()
       closeRef.current()
       button.current?.focus()
     }
     const onPress = (event: PointerEvent) => {
+      if (layerOpen()) return
       const target = event.target as Node | null
       if (target && (panel.current?.contains(target) || button.current?.contains(target))) return
       const inside = panel.current?.contains(document.activeElement) ?? false
@@ -149,7 +151,8 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
 
   // The create sheet: focus moves into it as it opens and stays inside while it is open; Escape closes it. Closed with
   // Escape, Cancel or the backdrop, focus goes back to ➕; closed by choosing an item, it is left to the page that item
-  // opens (its heading or section takes it), not put back on ➕.
+  // opens (its heading or section takes it), not put back on ➕. A dialog opened over it (a page that asks before it is left)
+  // has the keys to itself, and gives focus back to the item.
   const sheet = useRef<HTMLDivElement>(null)
   const plus = useRef<HTMLButtonElement>(null)
   const chose = useRef(false)
@@ -158,6 +161,7 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
     chose.current = false
     sheet.current?.querySelector<HTMLElement>('a,button')?.focus()
     const onKey = (event: KeyboardEvent) => {
+      if (layerOpen()) return
       if (event.key === 'Escape') setCreating(false)
       else keepTabInside(event, sheet.current)
     }
@@ -349,7 +353,7 @@ export function AppShell({ brand, switcher, nav, person, onSignOut, signingOut, 
             className="-mt-5 inline-flex size-14 cursor-pointer items-center justify-center rounded-full border-0 bg-brand-fill text-white shadow-[0_10px_24px_-8px_rgba(23,92,211,.7)] ring-4 ring-surface transition-transform active:scale-95"><Plus className="size-7" aria-hidden /></button>
         </div> : null}
         {tabs[2] ? <NavLink to={tabs[2].to} state={MENU_STATE} end={tabs[2].end} className={({ isActive }) => tabCls(isActive && !menu)}>{({ isActive }) => tabInner(tabs[2]!, isActive && !menu)}</NavLink> : null}
-        <button type="button" onClick={() => menu ? closeMenu() : openMenu()} aria-pressed={menu} className={cx(tabCls(menu), 'cursor-pointer border-0 bg-transparent')}>{tabInner({ icon: MenuIcon, label: 'Menu' }, menu)}</button>
+        <button type="button" data-hid-menu-button onClick={() => menu ? closeMenu() : openMenu()} aria-pressed={menu} className={cx(tabCls(menu), 'cursor-pointer border-0 bg-transparent')}>{tabInner({ icon: MenuIcon, label: 'Menu' }, menu)}</button>
       </div>
     </nav>
   </div>

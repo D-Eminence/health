@@ -137,12 +137,12 @@ describe('The chart summary on the patient page', () => {
 
     const problems = section('Active problems')
     expect(within(problems).getByRole('link', { name: /^Malaria/ }).getAttribute('href')).toBe(`/provider/clinical/${ENCOUNTER_ID}`)
-    expect(problems.textContent).toContain('Active · Recorded 18 Nov 2026')
+    expect(problems.textContent).toContain('Active · Confirmed · Recorded 18 Nov 2026')
 
     const medicines = section('Current medicines')
     const medicine = within(medicines).getByRole('link', { name: /^Artemether and lumefantrine/ })
     expect(medicine.getAttribute('href')).toBe(`/provider/clinical/${ENCOUNTER_ID}/orders/pharmacy/${MEDICINE_ID}`)
-    expect(medicine.textContent).toContain('4 tablet · by mouth · Twice a day')
+    expect(medicine.textContent).toContain('4 tablet · by mouth · Twice a day · from 18 Nov 2026')
     expect(medicine.textContent).toMatch(/Dispensed 18 Nov 2026, \d\d:05/)
 
     const vitals = section('Latest vitals')
@@ -169,6 +169,48 @@ describe('The chart summary on the patient page', () => {
 
     // Allergies are the Allergies card's (its own read, which its changes need): not said twice in the summary.
     expect(within(summaryCard()).queryByRole('region', { name: 'Allergies' })).toBeNull()
+  })
+
+  it('says that the lists are this facility’s alone, with rows and without', async () => {
+    const answer = fullAnswer()
+    openPatient()
+    await summaryShown()
+    expect(summaryCard().textContent).toContain('Only what this facility recorded, and only what your role may see. Ask the patient about anything from elsewhere, on paper or in an old Health ID.')
+    cleanup()
+
+    const none = { items: [], more: false }
+    api.chartSummary.mockResolvedValue({ ...answer, sections: { ...answer.sections, problems: none, medications: none, openLabRequests: none,
+      recentResults: { ...none, complete: true }, latestVitals: { facilityId: FACILITY_ID, measures: {} } } })
+    openPatient()
+    await summaryShown()
+    expect(summaryCard().textContent).toContain('Ask the patient about anything from elsewhere')
+    expect(section('Active problems').textContent).toBe('Active problemsNo active problems recorded at this facility.')
+    expect(section('Current medicines').textContent).toBe('Current medicinesNo current medicines prescribed at this facility. Ask what the patient is taking.')
+    expect(section('Latest vitals').textContent).toBe('Latest vitalsNo vitals recorded at this facility yet.')
+    expect(section('Open lab requests').textContent).toBe('Open lab requestsNo open lab requests from this facility.')
+    expect(section('Recent lab results').textContent)
+      .toBe('Recent lab resultsNo results released by this facility’s laboratory yet. A result from another laboratory is on its lab request.')
+  })
+
+  it.each([['unconfirmed', 'Unconfirmed'], ['provisional', 'Provisional'], ['differential', 'Differential']])('says that a problem is %s', async (verificationStatus, words) => {
+    const answer = fullAnswer()
+    answer.sections.problems.items[0]!.verificationStatus = verificationStatus
+    api.chartSummary.mockResolvedValue(answer)
+    openPatient()
+    await summaryShown()
+    expect(section('Active problems').textContent).toContain(`Active · ${words} · Recorded 18 Nov 2026`)
+  })
+
+  it.each([
+    ['2026-03-03', '2026-03-08', '3 Mar 2026 to 8 Mar 2026'], ['2026-03-03', null, 'from 3 Mar 2026'],
+    [null, '2026-03-08', 'until 8 Mar 2026'], [null, null, 'written 3 Mar 2026'],
+  ])('says when a medicine is for: %s to %s', async (startsOn, endsOn, words) => {
+    const answer = fullAnswer()
+    Object.assign(answer.sections.medications.items[0]!, { startsOn, endsOn, createdAt: '2026-03-03T08:20:00.000Z' })
+    api.chartSummary.mockResolvedValue(answer)
+    openPatient()
+    await summaryShown()
+    expect(section('Current medicines').textContent).toContain(`Twice a day · ${words}`)
   })
 
   it('QA 1 Dec 2026: says an open lab request is Ordered, and sent to this hospital’s laboratory, as the Orders card does', async () => {
@@ -201,6 +243,17 @@ describe('The chart summary on the patient page', () => {
     openPatient()
     await summaryShown()
     expect(within(section('Open lab requests')).getByText(`Not received by ${FACILITY_NAME} laboratory yet`).className).toContain('text-warn-ink')
+    cleanup()
+
+    // One that went to another laboratory, which declined it, is with nobody; one that waits there is as it should be.
+    const route = { id: 'route-1', effectiveState: 'declined', acceptedAt: null, receivingFacility: { id: null, name: 'Demo Laboratory', available: true } }
+    for (const [effectiveState, said] of [['declined', true], ['sent', false]] as const) {
+      Object.assign(answer.sections.openLabRequests.items[0]!, { orderRoute: { ...route, effectiveState } })
+      openPatient()
+      await summaryShown()
+      expect(section('Open lab requests').textContent?.includes('Not received by')).toBe(said)
+      cleanup()
+    }
   })
 
   it('says an open lab request whose progress the laboratory could not give is Ordered, with its progress not available', async () => {
@@ -282,6 +335,24 @@ describe('The chart summary on the patient page', () => {
     expect(within(titled('SpO₂: 88%')).getByText('Critical')).toBeTruthy()
   })
 
+  it.each([['a child', '2020-04-12', true], ['an adult', '1990-04-12', false], ['someone whose date of birth is not known', undefined, false]])(
+    'marks a value and works out the BMI by adults’ ranges, so not for %s', async (_who, dateOfBirth, child) => {
+      const answer = fullAnswer()
+      const reading = { recordedAt: '2026-11-18T08:05:00.000Z', vitalId: VITAL_ID, encounterId: ENCOUNTER_ID, corrected: false }
+      answer.sections.latestVitals.measures = { ...answer.sections.latestVitals.measures, pulseBpm: { ...reading, value: 120 },
+        weightKg: { ...reading, value: 20 }, heightCm: { ...reading, value: 110 } } as typeof answer.sections.latestVitals.measures
+      api.chartSummary.mockResolvedValue(answer)
+      const patient = activePatient()
+      const known = { ...patient, lookup: { ...patient.lookup, patient: { ...patient.lookup.patient, dateOfBirth } } }
+      staff.activePatient = known
+      openPatient()
+      await summaryShown()
+      const vitals = section('Latest vitals').textContent
+      expect(vitals).toContain(child ? 'Pulse: 120 bpm18 Nov' : 'Pulse: 120 bpm High')
+      expect(vitals?.includes('BMI: ')).toBe(!child)
+      expect(vitals?.includes('High and Low aren’t marked for a child, and the BMI isn’t worked out: the ranges here are for adults.')).toBe(child)
+    })
+
   it('says Corrected on the BMI when the weight or height it comes from was corrected, as their rows say', async () => {
     const answer = fullAnswer()
     const reading = { recordedAt: '2026-11-18T08:05:00.000Z', vitalId: VITAL_ID, encounterId: ENCOUNTER_ID }
@@ -323,6 +394,28 @@ describe('The chart summary on the patient page', () => {
     }
     // No en or em dash: each is named by its code point, so none is written here either.
     for (const dash of [0x2013, 0x2014]) expect(text).not.toContain(String.fromCodePoint(dash))
+  })
+
+  it('leaves the old Health ID’s allergies to the Allergies card beside it, which says where they come from', async () => {
+    const own = { allergies: 'Peanuts', updatedAt: '2024-03-02T09:00:00.000Z', fromOldHealthId: true }
+    const answer = fullAnswer()
+    Object.assign(answer.sections.allergies!, { patientReported: { source: 'patient_reported', ...own } })
+    api.chartSummary.mockResolvedValue(answer)
+    api.allergies.mockResolvedValue({ recorded: [], patientReported: own })
+    openPatient()
+    await summaryShown()
+    const card = (await screen.findByRole('heading', { level: 2, name: 'Allergies' })).closest('section')!
+    expect(within(card).getByRole('heading', { level: 3, name: 'From the patient’s old Health ID' })).toBeTruthy()
+    expect(within(card).getByText('Peanuts')).toBeTruthy()
+    expect(summaryCard().textContent).not.toMatch(/Peanuts|reported/i)
+  })
+
+  it('keeps the Allergies card on the page when its read is refused, and says to ask the patient', async () => {
+    api.allergies.mockRejectedValue(new HidApiError(403, 'Consent required', { code: 'CONSENT_REQUIRED' }))
+    openPatient()
+    await summaryShown()
+    const card = (await screen.findByRole('heading', { level: 2, name: 'Allergies' })).closest('section')!
+    expect(within(card).getByText('Allergies can’t be shown. Ask the patient about their allergies.')).toBeTruthy()
   })
 
   it('says a refused section in the contract’s words where it would be', async () => {

@@ -9,17 +9,21 @@ import { isAllowedPatientLookup, staffApi, type LabAccession } from '../../../st
 import { useFocusById } from '../../../staff/focus'
 import { LAB_WORK, refusedWorkText, type RefusedWork } from '../../../staff/refusedWork'
 import {
-  commerce, type CatalogueItem, type LabWalkInPatient, type ListPage, type OutsideOrder, type WalkInAnswer, type WalkInLabRequest, type WorkItemBill,
+  commerce, type BillPatient, type CatalogueItem, type LabWalkInPatient, type ListPage, type OutsideOrder, type WalkInAnswer, type WalkInLabRequest, type WorkItemBill,
 } from '../commerce/api'
 import { naira } from '../commerce/money'
+import { NotSaved } from '../commerce/NotSaved'
 import { NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
+import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useOrderPhotoUpload, type UploadedPhoto } from '../commerce/orderPhoto'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
+import { useAnswers } from '../parts/answers'
 import { errorText } from '../parts/errors'
-import { MadeHealthIdPanel, NewHealthIdForm, notOnItYet, useAskBeforeNext, useFocusAsAnswered, type SubjectPerson, type Unfinished } from '../pharmacy/newHealthId'
+import { MadeHealthIdPanel, NewHealthIdForm, notOnItYet, Refusal, useAskBeforeNext, useFocusAsAnswered, type SubjectPerson, type Unfinished } from '../pharmacy/newHealthId'
 import { PaidLine, PaymentStep, usePaymentSettings } from '../pharmacy/pointOfCare'
-import { billOwing, paysFirst, summaryOf } from '../pharmacy/pocFields'
+import { billHoldsWork, paysFirst, summaryOf } from '../pharmacy/pocFields'
+import { onOneAlready, OnOneAlready } from '../pharmacy/saleAfter'
 // One Idempotency-Key per request as typed (a resend reuses it); `next()` gives the next request its own.
 import { useAttemptKey, type MadeHealthId } from '../pharmacy/walkIn'
 import { Labels, usePrint, type SampleLabel } from './labPrint'
@@ -107,6 +111,7 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
   const photoUpload = useOrderPhotoUpload(facilityId)
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
+  const [lost, setLost] = useState(false)
   const [off, setOff] = useState(false)
   const [created, setCreated] = useState<WalkInAnswer | null>(null)
   const [cleared, setCleared] = useState<NonNullable<WorkItemBill> | null>(null)
@@ -114,6 +119,7 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
   const [collected, setCollected] = useState<readonly LabAccession[] | null>(null)
   const [collectLater, setCollectLater] = useState(false)
   const keyFor = useAttemptKey()
+  const stillUnsure = useStillUnsure()
   const total = tests.reduce((sum, test) => sum + test.prices.cashKobo, 0)
 
   function go(next: StepNo) {
@@ -154,15 +160,18 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
   }
   async function send() {
     if (sending || created) return
-    setSending(true); setSendError('')
-    const result = await commerce.labWalkIn(facilityId, request, keyFor(JSON.stringify([facilityId, request])))
+    setSending(true); setSendError(''); setLost(false)
+    const key = keyFor(JSON.stringify([facilityId, request]))
+    const result = await commerce.labWalkIn(facilityId, request, key)
     setSending(false)
+    const unsure = stillUnsure(key, result)
     if (result.ok) {
       setCreated(result.data)
-      if (!billOwing(summaryOf(result.data.bill))) setCleared(summaryOf(result.data.bill))
+      if (!billHoldsWork(summaryOf(result.data.bill))) setCleared(summaryOf(result.data.bill))
       focus(['lab-new-pay', 'lab-new-collect-title'])
       return
     }
+    if (unsure) { setSendError(reasonOf(result)); setLost(true); return }
     if (result.notAvailable) { setOff(true); focus('lab-new-off'); return }
     setSendError(result.error)
   }
@@ -251,7 +260,7 @@ function RequestForm({ facilityId, permissions }: { readonly facilityId: string;
         <span className="text-[28px] font-semibold text-ink tabular">{naira(total)}</span>
       </div>
       {off ? <div id="lab-new-off" tabIndex={-1} className="outline-none"><NotSwitchedOn message={NOT_SET_UP_UNSAVED} /></div> : null}
-      {sendError ? <Alert intent="error" title="The request wasn’t made">{sendError} Check it and try again: the same request won’t be made twice.</Alert> : null}
+      {sendError ? <NotSaved lost={lost} title="The request wasn’t made" unknown="We don’t know yet if the request was made">{sendError} Check it and try again: the same request won’t be made twice.</NotSaved> : null}
       {!off ? <FormActions sticky={false}>
         <Button onClick={() => go(3)}>Back</Button>
         <Button variant="primary" size="lg" loading={sending} onClick={() => void send()}>
@@ -589,15 +598,22 @@ function OfferHealthId({ facilityId, billId, subject, subjectPerson, onUnfinishe
   const [open, setOpen] = useState(false)
   const [made, setMade] = useState<MadeHealthId | null>(null)
   const [joined, setJoined] = useState<'yes' | 'off' | string | null>(null)
+  /** Whose Health ID the request is on already, in place of theirs. */
+  const [taken, setTaken] = useState<BillPatient | null>(null)
+  const [closed, setClosed] = useState(false)
   const focus = useFocusAsAnswered()
   const key = useRef(crypto.randomUUID())
+  const answerOf = useAnswers()
   // Their Health ID is made: until this request is on it, or can't be, leaving it asks first. Told before the screen shows it, so a press finds it.
-  const joining = made !== null && joined !== 'yes' && joined !== 'off'
+  const joining = made !== null && joined !== 'yes' && joined !== 'off' && taken === null
   useLayoutEffect(() => { if (made) onUnfinished({ question: joining ? notOnItYet('request') : '' }) }, [made, joining, onUnfinished])
   async function join(hid: string) {
-    const result = await commerce.attachPatient(facilityId, billId, hid, key.current)
-    setJoined(result.ok ? 'yes' : result.notAvailable ? 'off' : result.error)
+    const result = await answerOf(commerce.attachPatient(facilityId, billId, hid, key.current))
+    const already = await answerOf(onOneAlready(facilityId, billId, result))
+    if (already) setTaken(already.patient)
+    else setJoined(result.ok ? 'yes' : result.notAvailable ? 'off' : result.error)
   }
+  if (closed) return null
   return <Card>
     <div className="flex flex-col gap-4 p-5">
       <div className="flex items-start gap-3">
@@ -609,9 +625,10 @@ function OfferHealthId({ facilityId, billId, subject, subjectPerson, onUnfinishe
       </div>
       {made ? <>
         <MadeHealthIdPanel idBase="lab-offer" made={made} />
-        {joined === 'yes' ? <p role="status" className="m-0 text-[14px] font-medium text-success-ink">This request is on their Health ID.</p>
+        {taken ? <OnOneAlready work="request" patient={taken} onClose={() => { setClosed(true); focus('lab-new-done') }} />
+          : joined === 'yes' ? <p role="status" className="m-0 text-[14px] font-medium text-success-ink">This request is on their Health ID.</p>
           : joined === 'off' ? <NotSwitchedOn compact message="This request couldn’t be put on their Health ID here. Contact support." />
-            : joined ? <Alert intent="error" size="sm" action={<Button size="sm" onClick={() => { focus('lab-offer-made'); void join(made.hid) }}>Try again</Button>}>{joined}</Alert> : null}
+            : joined ? <Refusal size="sm" action={<Button size="sm" onClick={() => { focus('lab-offer-made'); void join(made.hid) }}>Try again</Button>}>{joined}</Refusal> : null}
       </> : open ? <NewHealthIdForm idBase="lab-offer" facilityId={facilityId} place="lab" billId={billId} subject={subject} subjectPerson={subjectPerson} otcFallback={false} onUnfinished={onUnfinished}
         onMade={value => { setMade(value); focus('lab-offer-made'); void join(value.hid) }} />
         : <Button className="self-start" icon={UserPlus} onClick={() => { setOpen(true); focus('lab-offer-title') }}>Make a Health ID</Button>}

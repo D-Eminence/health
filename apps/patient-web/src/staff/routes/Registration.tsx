@@ -8,7 +8,11 @@ import { staffApi, type RegistrationCapabilities, type RegistrationCase, type Re
 import { useStaff } from '../App'
 import { BUSY, UNAVAILABLE, useFocusById } from '../focus'
 import { useFieldProblems } from '../useFieldProblems'
-import { REGISTRATION_COMPLETED, REGISTRATION_GENDERS, registrationErrorText, useCommandKey } from '../registrationFlow'
+import { closedText, CloseRegistration } from '../CloseRegistration'
+import {
+  afterRefusedDecision, canBeLinked, isNinTaken, matchesHidden, ninTakenText, NO_LONGER_ACTIVE, NOBODY_TO_LINK, REGISTRATION_COMPLETED, REGISTRATION_GENDERS, REGISTRATION_UNDECIDED, registrationErrorText,
+  useCommandKey, waitingText,
+} from '../registrationFlow'
 import { DESK_FIELDS, DESK_HINTS, DESK_LABELS, deskFormFrom, deskProblems, deskValues } from '../../ehr-blue/collected/deskFields'
 import { NIGERIA_STATES } from '../../ehr-blue/collected/places'
 
@@ -24,7 +28,7 @@ function statusLabel(status: RegistrationCase['status']) {
     linked_existing: 'Linked',
     approved_new_identity: 'New Health ID',
     rejected: 'Rejected',
-    cancelled: 'Cancelled',
+    cancelled: 'Closed',
   })[status]
 }
 
@@ -65,6 +69,8 @@ export function Registration() {
   const showNoCase = () => { setRegistrationCase(null); setEnrollment(null); clearReview(); clearEnroll() }
   const resolveKey = useRef(crypto.randomUUID())
   const reviewKey = useCommandKey()
+  // The registration whose NIN a patient has already, as a refused decision said: Close is all that is left for it.
+  const [ninTaken, setNinTaken] = useState('')
   const enrollmentKey = useCommandKey()
 
   useEffect(() => {
@@ -184,8 +190,29 @@ export function Registration() {
       focus('registration-case-title', true)
       reviewKey.clear()
     } catch (caught) {
-      if (currentFacility.current === facilityId) setError(safeError(caught, 'That didn’t save. Refresh and try again.'))
+      // Read again, as it may have changed since: decided, or a patient listed for it no longer active. This page offers no new
+      // Health ID past a match.
+      const { found, text } = await afterRefusedDecision(facilityId, registrationCase, action === 'link' ? patientId : null, caught, 'Refresh to see them.', false)
+      if (currentFacility.current !== facilityId) return
+      if (found) { setRegistrationCase(found); focus('registration-case-title', true) }
+      if (isNinTaken(caught) && REGISTRATION_UNDECIDED.has((found ?? registrationCase).status)) {
+        setNinTaken(registrationCase.caseId)
+        setError(action === 'link' ? 'They were not linked.' : 'No Health ID was created.')
+        focus('registration-case-title', true)
+      } else setError(text ?? safeError(caught, 'That didn’t save. Refresh and try again.'))
     } finally { if (currentFacility.current === facilityId) setBusy(false) }
+  }
+
+  function closed(item: RegistrationCase) {
+    setRegistrationCase(item)
+    setError(''); setMessage(closedText(item.caseId === ninTaken))
+    focus('registration-case-title', true)
+  }
+  function notClosed(text: string, found: RegistrationCase | null) {
+    if (found) setRegistrationCase(found)
+    setMessage(''); setError(text)
+    // Said under the registration: their button, further up, can still be there.
+    focus('registration-error')
   }
 
   async function enroll(event: FormEvent<HTMLFormElement>) {
@@ -215,6 +242,9 @@ export function Registration() {
   const registration = registrationCase
   const done = registration ? completed.has(registration.status) : false
   const hid = registration?.patient?.hid
+  const hidden = registration ? matchesHidden(registration) : false
+  const linkable = registration?.candidates?.filter(canBeLinked) ?? []
+  const taken = registration !== null && registration.caseId === ninTaken
   return <FormPage title="Register a patient" description="Check their NIN, then give them a Health ID or link them to the one they already have.">
     {/* Rarely needed: continuing a registration from its ID, as a small disclosure under the heading. */}
     <details className="group -mt-3 self-start [&[open]]:w-full" open={caseProblems.error('registration-case-id') ? true : undefined}>
@@ -273,17 +303,27 @@ export function Registration() {
             </div>}
 
             {registration.status === 'review_required' && <>
-              <p className="m-0 text-sm text-ink-2">This person may already be on Health ID. Pick the right one to link them.</p>
+              <p className="m-0 text-sm text-ink-2">{taken ? ninTakenText(registration) : hidden ? waitingText(registration)
+                : registration.candidates?.length && !linkable.length ? NOBODY_TO_LINK
+                  : 'This person may already be on Health ID. Pick the right one to link them.'}</p>
               {registration.candidates?.length ? <ul className="m-0 list-none divide-y divide-line rounded-xl p-0 ring-1 ring-line">{registration.candidates.map(candidate => <li key={candidate.patientId} className="px-4 py-3">
-                <p className="m-0 text-sm font-medium text-ink">{candidate.fullName}</p><p className="m-0 text-[12px] text-ink-3">Born {candidate.dateOfBirth ?? 'unknown'}</p></li>)}</ul>
-                : <Alert intent="warning" title="Can’t show the matches">Refresh to try again.</Alert>}
-              {canApprove && Boolean(registration.candidates?.length) && <form className="staff-form" onSubmit={event => void review(event, 'link')}><Field label="Which person is it?" htmlFor="registration-candidate" error={reviewProblems.error('registration-candidate')} required><Select {...reviewProblems.control('registration-candidate')} id="registration-candidate" name="patientId" required><option value="">Choose</option>{registration.candidates?.map(candidate => <option value={candidate.patientId} key={candidate.patientId}>{candidate.fullName} · {candidate.dateOfBirth ?? 'date unknown'}</option>)}</Select></Field><Field label="Why (for the record)" htmlFor="registration-link-reason" error={reviewProblems.error('registration-link-reason')} required><Textarea {...reviewProblems.control('registration-link-reason')} id="registration-link-reason" name="reason" minLength={8} maxLength={500} required /></Field><FormActions sticky={false}><KButton type="submit" variant="primary" aria-disabled={busy || undefined} className={BUSY}>{busy ? 'Saving…' : 'Link to this person'}</KButton></FormActions></form>}
+                <p className="m-0 text-sm font-medium text-ink">{candidate.fullName}</p><p className="m-0 text-[12px] text-ink-3">Born {candidate.dateOfBirth ?? 'unknown'}{canBeLinked(candidate) ? '' : ` · ${NO_LONGER_ACTIVE}`}</p></li>)}</ul>
+                : hidden ? null : <Alert intent="warning" title="Can’t show the matches">Refresh to try again.</Alert>}
+              {canApprove && !taken && linkable.length > 0 && <form className="staff-form" onSubmit={event => void review(event, 'link')}><Field label="Which person is it?" htmlFor="registration-candidate" error={reviewProblems.error('registration-candidate')} required><Select {...reviewProblems.control('registration-candidate')} id="registration-candidate" name="patientId" required><option value="">Choose</option>{linkable.map(candidate => <option value={candidate.patientId} key={candidate.patientId}>{candidate.fullName} · {candidate.dateOfBirth ?? 'date unknown'}</option>)}</Select></Field><Field label="Why (for the record)" htmlFor="registration-link-reason" error={reviewProblems.error('registration-link-reason')} required><Textarea {...reviewProblems.control('registration-link-reason')} id="registration-link-reason" name="reason" minLength={8} maxLength={500} required /></Field><FormActions sticky={false}><KButton type="submit" variant="primary" aria-disabled={busy || undefined} className={BUSY}>{busy ? 'Saving…' : 'Link to this person'}</KButton></FormActions></form>}
             </>}
 
             {registration.status === 'pending_new_identity_approval' && <>
-              <p className="m-0 text-sm text-ink-2">No match found. {canApprove ? 'You can give them a new Health ID.' : 'Someone with approval rights must give them a new Health ID.'}</p>
-              {canApprove && <form className="staff-form" onSubmit={event => void review(event, 'approve')}><Field label="Why (for the record)" htmlFor="registration-approve-reason" error={reviewProblems.error('registration-approve-reason')} required><Textarea {...reviewProblems.control('registration-approve-reason')} id="registration-approve-reason" name="reason" minLength={8} maxLength={500} required /></Field><FormActions sticky={false}><KButton type="submit" variant="primary" aria-disabled={busy || undefined} className={BUSY}>{busy ? 'Saving…' : 'Create Health ID'}</KButton></FormActions></form>}
+              <p className="m-0 text-sm text-ink-2">{taken ? ninTakenText(registration) : `No match found. ${canApprove ? 'You can give them a new Health ID.' : 'Someone with approval rights must give them a new Health ID.'}`}</p>
+              {canApprove && !taken && <form className="staff-form" onSubmit={event => void review(event, 'approve')}><Field label="Why (for the record)" htmlFor="registration-approve-reason" error={reviewProblems.error('registration-approve-reason')} required><Textarea {...reviewProblems.control('registration-approve-reason')} id="registration-approve-reason" name="reason" minLength={8} maxLength={500} required /></Field><FormActions sticky={false}><KButton type="submit" variant="primary" aria-disabled={busy || undefined} className={BUSY}>{busy ? 'Saving…' : 'Create Health ID'}</KButton></FormActions></form>}
             </>}
+
+            {canApprove && <CloseRegistration key={registration.caseId} facilityId={facilityId} registration={registration} whose={registration.fullName} ninTaken={taken}
+              onClosed={closed} onRefused={notClosed}
+              button={ask => <KButton className={`self-start ${UNAVAILABLE}`} aria-disabled={caseLoading || busy || undefined} onClick={() => { if (!caseLoading && !busy) ask() }}>Close registration</KButton>} />}
+
+            {/* Closed: their NIN can be checked again, or somebody else's. */}
+            {registration.status === 'cancelled' && capabilities?.nin.enabled && <KButton className="self-start" icon={IdCard}
+              onClick={() => { showNoCase(); setError(''); setMessage(''); focus('registration-nin') }}>Check a NIN</KButton>}
 
             {/* The hand-off: a registered patient goes straight on to their page. */}
             {done && hid && <div className="flex flex-wrap gap-2">
@@ -298,7 +338,7 @@ export function Registration() {
             {enrollment && <p className="m-0 text-[13px] text-success-ink">Account created for {enrollment.hid}. They’ll get an email to finish.</p>}
           </div>
         </KCard>}
-        {error && <Alert intent="error" title="That didn’t work">{error}</Alert>}
+        {error && <div id="registration-error" tabIndex={-1} className="outline-none"><Alert intent="error" title="That didn’t work">{error}</Alert></div>}
         {/* Mounted throughout, so what a step says is announced. */}
         <div id="registration-status" role="status" className="empty:hidden">{message && <p className="m-0 text-[13px] text-ink-2">{message}</p>}</div>
   </FormPage>

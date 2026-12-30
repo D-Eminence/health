@@ -1,13 +1,13 @@
 import { codeOf, FREQUENCIES, LAB_TESTS, MEDICINES, namesOf, ROUTES } from '../../parts/vocabulary'
 import { isHidApiError, PlainError } from '@hid/http'
 import { EhrCard, EhrField, EhrSelect } from '@hid/ui/ehr'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { orderRoutesApi, staffApi, type SavedRecord } from '../../../../staff/api'
 import type { AllergyAcknowledgement } from '../../../../staff/allergies'
 import { AllergyLines, useAllergies, type AllergiesState } from '../../patients/AllergiesCard'
 import { refusalSentences, refusalText, refusedFields } from '../../../../staff/fieldProblem'
-import { sendRefusal } from '../../../../staff/orderRoutes'
+import { sendRefusal, VISIT_IN_ERROR, visitInError } from '../../../../staff/orderRoutes'
 import { choiceProblem, NO_DESTINATION, savedNotSent, type DestinationChoice, type RouteContext } from '../../../../staff/routes/OrderRoutes'
 import {
   ALLERGY_GO_AHEAD_ERROR, NO_WARNING_NOT_SAFE, acknowledgementRefused, readAllergyRefusal, sameMedicine, useAllergyAcknowledgement,
@@ -23,9 +23,11 @@ import { markListChanged } from '../records'
 import {
   checkDetails, detailsBody, detailsRefusal, fillsDetails, ROUTED_DETAILS_NOT_SENT, takesDispensingDetails, withDetailFields,
 } from '../../../prescriptionDetails'
-import { KINDS, learnFrom, leaveForOrder, orderRights, ownDepartment, patientWord, sentFrom, type CreateWarning, type OrderKind, type Sent } from './orders'
+import { KINDS, learnFrom, leaveForOrder, orderRights, ownDepartment, patientWord, routeOf, sentFrom, type OrderKind, type OrderWarning, type Sent } from './orders'
+import { onceReceived } from './progress'
 import { ACK_REFUSED_ERROR, ALLERGY_CHECK_FAILED_ERROR, checkAllergies, MEDICINE_CHANGED_ERROR, warnAfterRefusal } from './prescribingAllergies'
 import { DestinationFields, type RouteErrors } from './Routing'
+import { foundOnSave, MedicineNotes, SameMedicineQuestion, useSameMedicine, type UnclearSave } from './SameMedicine'
 import {
   DOSE_NUMBER_TEXT, DOSE_PAIR, handoffNames, LAB_ACTIVE_NOTE, labDraftWarning, labHandoffOutcome, labHasIt, NO_CHANGES, PRESCRIPTION_HINT, PRESCRIPTION_ROUTING_HINT,
   reloadSentence, rowVersion, SAVED, sendItFrom, type LabOutcome, type Reload,
@@ -134,8 +136,8 @@ function OrderContext() {
 }
 
 /** "Send this lab request for Adaeze Okafor?": the patient, compact, and what saving does, before anything is sent. */
-function usePatientCheck(chart: Chart) {
-  const { ask, sheet } = useConfirm()
+function usePatientCheck(chart: Chart, live?: ReactNode) {
+  const { ask, sheet } = useConfirm(live)
   const confirm = (effect: string, confirmLabel: string) => ask({ subject: <ChartBanner chart={chart} compact />, effect, confirmLabel })
   return { confirm, sheet }
 }
@@ -145,8 +147,8 @@ function usePatientCheck(chart: Chart) {
  * page shows the reasons given to go ahead over a warning instead, AllergyOverrides), in the same lines as triage and a
  * new consultation (AllergyLines, Ola's W4):
  * the allergies clinicians recorded, in the EHR's order (the most serious first), and what the patient reported in their
- * Health ID portal, each labelled (hid-system 0117); on a backend before 0117, what the patient reported only. Nothing
- * while it loads; a read that failed, was refused or is not served says so, never "none". Where the EHR checks the
+ * Health ID portal, each labelled (hid-system 0117); on a backend before 0117, what the patient reported only. While it
+ * loads, or where the read failed, was refused or is not served, it says so, never "none". Where the EHR checks the
  * medicine (0117), it says too that no warning does not mean the medicine is safe (Ola, wording #10), warning or not.
  * `allergies` is useAllergies(chart).state, read again by the form whenever it shows an allergy warning.
  */
@@ -213,13 +215,22 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
    */
   const toldAbout = useRef<WarnedMedicine | null>(null)
 
-  const { confirm, sheet } = usePatientCheck(chart)
+  // The same medicine already prescribed (ORD-10): asked once one is picked from the list, or the field is left.
+  const same = useSameMedicine(chart)
+  const { confirm, sheet } = usePatientCheck(chart, <SameMedicineQuestion check={same.check} />)
+  // A save with no clear answer: the prescription the check lists can then be the one just saved.
+  const [unclear, setUnclear] = useState<UnclearSave>(null)
 
   const medicineEdited = (key: string, next: FormValue) => {
     if (key !== 'medicationDisplay') return
     const medicine = { display: typeof next === 'string' ? next : '' }
     medicineNow.current = medicine
     ack.medicineChanged(medicine)
+    same.changed(medicine.display)
+    if (MEDICINES.includes(medicine.display)) same.ask(medicine.display)
+  }
+  const fieldLeft = (key: string, left: FormValue) => {
+    if (key === 'medicationDisplay' && typeof left === 'string') same.ask(left)
   }
 
   // The values as entered (the form keeps them; this follows each change), for the note beside the hint on sending the
@@ -237,6 +248,8 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
   const confirmSave = (values: FormValues) => {
     const medicine = medicineOf(values)
     const warned = ack.warning !== null && sameMedicine(ack.warning.medicine, medicine)
+    // Enter saves without leaving the field: it is asked about now, and nothing waits for the answer.
+    if (!same.check) same.ask(medicine.display)
     return confirm(`Save this prescription of ${medicine.display} for ${chart.facts.name}?${warned
       ? ' It may match an allergy. Your reason for going ahead will be saved with it.' : ''}`, 'Save prescription')
   }
@@ -252,6 +265,8 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
 
   const submit = async (values: FormValues): Promise<SubmitOutcome> => {
     setSuccess('')
+    // This save is the last one now.
+    setUnclear(kept => kept && 'earlier')
     const quantity = value(values, 'doseQuantity')
     const body = {
       medicationDisplay: value(values, 'medicationDisplay'),
@@ -312,18 +327,25 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
       // Saved: the next prescription in this form starts untold, so its failed check stops its save once too.
       toldAbout.current = null
       if (typeof saved?.id === 'string') {
-        leaveForOrder(chart, { encounterId, kind: 'pharmacy' }, { orderId: saved.id, success: SAVED })
-        navigate(href(encounterId, 'orders', 'pharmacy', saved.id))
+        const said = { orderId: saved.id, success: SAVED, note: foundOnSave(saved.duplicateMedicines) }
+        if (leaveForOrder(chart, { encounterId, kind: 'pharmacy' }, said)) navigate(href(encounterId, 'orders', 'pharmacy', saved.id))
         return
       }
       setSuccess(SAVED)
       medicineNow.current = { display: '' }
+      same.clear()
+      setUnclear(null)
       setEntered({})
       setForm(count => count + 1)
     } catch (caught) {
       // A save sent with no clear answer may have been saved even so: the consultation's Orders list is read afresh when
       // it opens again.
-      if (sent && mayHaveSaved(caught)) markListChanged(chart, encounterId, 'prescriptions')
+      if (sent && mayHaveSaved(caught)) {
+        markListChanged(chart, encounterId, 'prescriptions')
+        setUnclear('last')
+        // It can be one of their current prescriptions by now.
+        if (current()) { same.clear(); same.ask(medicine.display) }
+      }
       // The EHR's own check refused the save (a draft is checked too): the warning it gives, "changed" when this save
       // carried a reason for an older one.
       const refusal = readAllergyRefusal(caught, acknowledgement !== null)
@@ -349,11 +371,12 @@ function PrescriptionForm({ chart, encounterId }: { chart: Chart; encounterId: s
       <RecordedAllergies allergies={allergies.state} />
       <div role="status">{success ? <p className="hid-ehr-clinical-status">{success}</p> : null}</div>
       <RecordForm key={form} fields={fields} validate={validate} onSubmit={submit} submitLabel="Save draft"
-        confirm={confirmSave} onFieldChange={fieldChanged} describedBy={detailsNote ? detailsNoteId : undefined}>
+        confirm={confirmSave} onFieldChange={fieldChanged} onFieldLeft={fieldLeft} describedBy={detailsNote ? detailsNoteId : undefined}>
         <p className="hid-ehr-clinical-note">{routable ? PRESCRIPTION_ROUTING_HINT : PRESCRIPTION_HINT}</p>
         {detailsNote ? <p id={detailsNoteId} className="hid-ehr-clinical-orders-notice hid-ehr-clinical-orders-tone-caution">{ROUTED_DETAILS_NOT_SENT}</p> : null}
-        {ack.warning ? <AllergyWarningPanel idPrefix="rx" headingLevel={2} warning={ack.warning} ticked={ack.ticked} reason={ack.reason}
+        {ack.warning ? <AllergyWarningPanel idPrefix="rx" headingLevel={2} allergies={allergies.state} warning={ack.warning} ticked={ack.ticked} reason={ack.reason}
           errors={ack.errors} focus={ack.focus} onTickedChange={ack.setTicked} onReasonChange={ack.setReason} /> : null}
+        <MedicineNotes check={same.check} unclearSave={unclear} />
       </RecordForm>
       {sheet}
     </EhrCard>
@@ -447,10 +470,9 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
    * open, this page reads it (or has read it, `read`). Either way the list is read once after the create and the
    * warning says once what the read came to, as today's (Clinical.tsx labWarning :1447-1448, createAndSend :1659-1667).
    */
-  const open = async (requestId: string | undefined, said: { success: string; sent?: Sent | null } | { warning: CreateWarning }, read?: Reload) => {
+  const open = async (requestId: string | undefined, said: { success: string; sent?: Sent | null } | { warning: OrderWarning }, read?: Reload) => {
     if (requestId) {
-      leaveForOrder(chart, { encounterId, kind: 'laboratory' }, { orderId: requestId, ...said })
-      navigate(href(encounterId, 'orders', 'laboratory', requestId))
+      if (leaveForOrder(chart, { encounterId, kind: 'laboratory' }, { orderId: requestId, ...said })) navigate(href(encounterId, 'orders', 'laboratory', requestId))
       return
     }
     if ('success' in said) setSuccess(said.success)
@@ -468,7 +490,7 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
       saved = await staffApi.createRecord(chart.facilityId, chart.patientId, encounterId, 'lab-requests', body, key)
     } catch (caught) {
       const handoff = isHidApiError(caught) && (caught.code === 'LAB_HANDOFF_REFUSED' || caught.code === 'LAB_HANDOFF_UNCONFIRMED')
-      if (!activeLab || (!handoff && refusedFields(caught).length > 0)) throw caught
+      if (!activeLab || visitInError(caught) || (!handoff && refusedFields(caught).length > 0)) throw caught
       // The request may have been saved even so: the consultation's Orders list is read afresh when it opens again.
       markListChanged(chart, encounterId, 'lab-requests')
       if (!handoff) {
@@ -478,12 +500,17 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
       }
       const named = handoffNames(caught.detail ?? '')
       attempt.clear()
-      const text = caught.code === 'LAB_HANDOFF_REFUSED'
+      // Lab says that the request changed before it took it: it may hold the later version.
+      const outcome = named.code === 'LAB_ORDER_NOT_CURRENT'
+        ? labHandoffOutcome({ state: 'failed', status: caught.status, code: named.code }, 'created', canSendToLab, laboratory) : null
+      const text = outcome?.text ?? (caught.code === 'LAB_HANDOFF_REFUSED'
         ? `Lab request saved and active in the EHR, but Lab refused it, so the Laboratory does not have it. Do not create it again: once that is resolved, ${sendItFrom(canSendToLab)}.`
-        : `Lab request saved and active in the EHR, but Lab did not confirm it, so the Laboratory may not have it. Do not create it again: to send it again, ${sendItFrom(canSendToLab)}.`
-      const warning = { text, what: 'request', listChanged: false, received: labHasIt(laboratory) }
-      if (named.requestId) return open(named.requestId, { warning })
-      // A 502 names no request; the newest active one for this test heads the list read (Clinical.tsx:1480-1484).
+        : `Lab request saved and active in the EHR, but Lab did not confirm it, so the Laboratory may not have it. Do not create it again: to send it again, ${sendItFrom(canSendToLab)}.`)
+      const warning = { text, what: 'request', listChanged: outcome?.listChanged === true }
+      // The answer names the request and not its version: a request just created is at its first.
+      if (named.requestId) return open(named.requestId, { warning: outcome ? warning : { ...warning, instead: onceReceived(labHasIt(laboratory), 1) } })
+      // A 502 names no request; the newest active one for this test heads the list read (Clinical.tsx:1480-1484). It could
+      // be an older one, so the warning stays whatever its page reads.
       const items = await reload()
       const requestId = Array.isArray(items) ? (items as SavedRecord[]).find(item => item.status === 'active'
         && item.testCodeSystem === body.testCodeSystem && item.testCode === body.testCode)?.id : undefined
@@ -502,7 +529,8 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
     // Lab took the request: its page shows it sent, and offers no Send to Lab for this version.
     const sent = activeLab && saved.labHandoff?.state === 'accepted' ? sentFrom('lab', saved.labWorkItem, rowVersion(saved.rowVersion)) : null
     if (!outcome || outcome.accepted) return open(savedId, { success: outcome?.text ?? SAVED, sent })
-    return open(savedId, { warning: { text: outcome.text, what: 'request', listChanged: outcome.listChanged === true, received: outcome.received } })
+    return open(savedId, { warning: { text: outcome.text, what: 'request', listChanged: outcome.listChanged === true,
+      instead: onceReceived(outcome.received, rowVersion(saved.rowVersion)) } })
   }
 
   const createAndSend = async (body: Record<string, unknown>, key: string, destination: NonNullable<DestinationChoice['destination']>, attestationTextVersion: string) => {
@@ -525,8 +553,10 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
       }
     }
     if (unanswered) {
-      return open(savedId, { warning: { text: `Saved. Health ID did not answer the send, so it may or may not have gone to ${destination.facilityName}: `
-        + 'check the row below before sending it again.', what: 'lab requests', listChanged: true } })
+      // Lane D's words (28 Dec 2026), until the request shows that it went after all.
+      return open(savedId, { warning: { what: 'lab requests', listChanged: false,
+        text: `Saved as a draft. Health ID couldn’t confirm whether it reached ${destination.facilityName}. Open this request again in a minute. If it still says Draft, send it again.`,
+        instead: record => routeOf(record)?.receivingFacility.id === destination.facilityId ? `Lab request created and sent to ${destination.facilityName}.` : null } })
     }
     if (notSent) return open(savedId, { warning: { text: savedNotSent(notSent), what: 'lab requests', listChanged: false } })
     return open(savedId, { success: `Lab request created and sent to ${destination.facilityName}. It waits there until ${destination.facilityName} accepts it, and ${context.patient} is told in the Health ID app.` })
@@ -564,6 +594,7 @@ function LabRequestForm({ chart, encounterId }: { chart: Chart; encounterId: str
       if (toAnother && choice.destination && choice.attestation) await createAndSend(body, key, choice.destination, choice.attestation.version)
       else await create(body, key)
     } catch (caught) {
+      if (handling !== 'draft' && visitInError(caught)) return { formError: VISIT_IN_ERROR }
       // A refused request handling ('status') is marked at its select, as today's markRefused marks the control named
       // status (staff/routes/Clinical.tsx:546-548, :570).
       const handlingRefused = refusedFields(caught).find(item => item.field === 'status')

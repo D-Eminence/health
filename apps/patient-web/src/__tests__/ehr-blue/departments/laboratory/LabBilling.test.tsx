@@ -11,7 +11,7 @@ import { forgetCannotCompleteServed } from '../../../../cannotCompleteServed'
 import { forgetLateCorrectionServed } from '../../../../lateCorrectionServed'
 import { forgetWrongPatientServed } from '../../../../wrongPatientServed'
 import { fakeFacility, renderDept, type FakeFacility } from '../harness'
-import { billOf, off, ok, refused, settingsOf } from '../commerce/billingFixtures'
+import { billOf, off, ok, readThenDone, refused, settingsOf } from '../commerce/billingFixtures'
 
 /**
  * 3A at the lab (S5): a test whose work item carries an owing bill offers Take payment beside the bill, on the work
@@ -96,7 +96,7 @@ async function openRecord(test = 'Full blood count') {
 async function payInDrawer() {
   const drawer = await screen.findByRole('dialog', { name: 'Take payment' })
   fireEvent.click(await within(drawer).findByRole('button', { name: `Take payment ${naira(180_000)}` }))
-  fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Done' }))
+  await readThenDone()
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 }
 

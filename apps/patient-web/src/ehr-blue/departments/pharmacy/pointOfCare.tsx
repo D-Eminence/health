@@ -1,13 +1,18 @@
-import { useRef, useState, type ReactNode } from 'react'
-import { CircleCheck, Clock, PackageX, RotateCcw, Wallet } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { CircleCheck, Clock, Hourglass, PackageX, RotateCcw, Wallet } from 'lucide-react'
 import { ConfirmSheet, FormActions } from '../../../kasuwa/parts'
 import { Alert, Button, Card, CardHeader, cx } from '../../../kasuwa/ui'
 import { commerce, type Bill, type PaymentSettings, type WorkItemBill } from '../commerce/api'
 import { BillBadge } from '../commerce/BillBadge'
+import { billCleared, KEEP_THE_ITEMS, waitingForCheckKobo, WAITING_FOR_CHECK, WHO_CONFIRMS } from '../commerce/billState'
 import { naira } from '../commerce/money'
+import { NotKnownNote, NotThereNote } from '../commerce/ConfirmNote'
 import { NOT_SWITCHED_ON, NotSwitchedOn } from '../commerce/NotSwitchedOn'
 import { TakePayment } from '../commerce/TakePayment'
+import { notShownYet, readBill, unansweredOn, useNotKnownYet, useStillLookedFor } from '../commerce/unanswered'
+import { useBillRead } from '../commerce/useBillRead'
 import { useCommerceRead } from '../commerce/useCommerceRead'
+import { useFocusById } from '../../../staff/focus'
 import { DrugTile } from './DrugTile'
 import type { DrugForm } from './drugForm'
 import { summaryOf, type WorkItemStock } from './pocFields'
@@ -50,10 +55,19 @@ const REASON_WORD: Readonly<Record<'emergency' | 'inpatient', string>> = { emerg
  * - where a cashier does (cashier or both), "Send to cashier" with the bill's number and amount, and "Check again";
  * - "Bill follows" serves an emergency or inpatient now and bills afterwards, with billing.bill.defer, confirmed with
  *   the reason.
+ * A transfer nobody has confirmed is not paid: the step then says what waits and who confirms it, takes no more money, and
+ * "Check again" goes on once it is confirmed.
  * Once the bill is paid or set to follow, `onCleared` hears its summary, and the bill as it now stands (a payment changes
- * its version, which a hand-over sends), and the work goes on.
+ * its version, which a hand-over sends), and the work goes on. `onBill` hears the bill each time a payment or a check
+ * brings it, also when it is not cleared, so a page that shows the bill itself shows what was recorded; such a page
+ * gives its own copy as `held`, and the newer of the two is used here. A check that answers once this step is gone (the
+ * next customer's sale is open) or is on another bill is dropped, and one older than the bill shown changes nothing. One
+ * that answers while a drawer or a sheet is open over this step only puts its bill in place: the work goes on once that is
+ * closed, so the change to give stays on screen. While a payment whose answer was lost is still looked for (one said as not
+ * saved may land late), Check again opens the payment drawer, which says whose it is and what change to give; the work
+ * never goes on before that.
  */
-export function PaymentStep({ facilityId, summary, settings, permissions, subject, verb, headingId, onCleared, counterSale = false }: {
+export function PaymentStep({ facilityId, summary, settings, permissions, subject, verb, headingId, onCleared, onBill, held = null, counterSale = false }: {
   readonly facilityId: string
   readonly summary: NonNullable<WorkItemBill>
   readonly settings: PaymentSettings
@@ -64,11 +78,15 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
   readonly verb: string
   readonly headingId: string
   readonly onCleared: (summary: NonNullable<WorkItemBill>, bill: Bill) => void
+  readonly onBill?: (bill: Bill) => void
+  readonly held?: Bill | null
   /** A counter sale: always paid first, whatever pay-before says, and never "Bill follows" (BILL-1 §8). */
   readonly counterSale?: boolean
 }) {
-  const read = useCommerceRead<Bill>(`bill:${facilityId}:${summary.billId}`, signal => commerce.bill(facilityId, summary.billId, signal))
-  const bill = read.data
+  const read = useBillRead(`bill:${facilityId}:${summary.billId}`, signal => readBill(facilityId, summary.billId, signal))
+  const bill = held && (!read.data || held.version > read.data.version) ? held : read.data
+  const notKnown = useNotKnownYet(facilityId, summary.billId)
+  const lookedFor = useStillLookedFor(facilityId, summary.billId)
   const [paying, setPaying] = useState(false)
   const [checking, setChecking] = useState(false)
   const [said, setSaid] = useState('')
@@ -81,8 +99,24 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
   const [reason, setReason] = useState<'emergency' | 'inpatient' | ''>('')
   // One key per Bill follows sheet opened: a retry after a lost answer sends the same request again.
   const deferKey = useRef('')
-  // The bill as the payment drawer saved it, until the drawer closes.
+  /** The bill this step is on now, and as it shows it: what a check that answers late is held against. */
+  const open = paying || deferring
+  const now = useRef<{ billId: string | null; bill: Bill | null; open: boolean }>({ billId: null, bill: null, open: false })
+  useEffect(() => { now.current = { billId: summary.billId, bill, open }; return () => { now.current = { billId: null, bill: null, open: false } } }, [summary.billId, bill, open])
+  const focus = useFocusById()
+  // The bill as the payment drawer saved it, or as a late check found it, until what is open over this step closes.
   const paid = useRef<Bill | null>(null)
+  /** Puts a bill in place behind what is open: the newest one heard of. */
+  function keep(next: Bill) {
+    if (!paid.current || next.version >= paid.current.version) paid.current = next
+    read.replace(paid.current)
+  }
+  /** What was open is closed: the work goes on from the bill kept meanwhile. */
+  function goOn() {
+    const next = paid.current
+    paid.current = null
+    if (next && !notShownYet(facilityId, next)) cleared(next)
+  }
 
   const counter = settings.wherePaid !== 'cashier'
   const cashier = settings.wherePaid !== 'counter'
@@ -90,18 +124,36 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
   const canDefer = allowedReasons.length > 0 && permissions.includes('billing.bill.defer')
   const due = bill?.dueKobo ?? summary.dueKobo
   const number = bill?.number
+  /** Recorded in full, with a transfer still to be confirmed. */
+  const waiting = due <= 0 ? waitingForCheckKobo(bill ?? summary) : 0
 
   function cleared(next: Bill) {
-    if (next.status === 'paid' || (!counterSale && (next.status === 'deferred' || next.status === 'void'))) onCleared(summaryOf(next), next)
+    onBill?.(next)
+    if (billCleared(next) || (!counterSale && (next.status === 'deferred' || next.status === 'void'))) onCleared(summaryOf(next), next)
+    else if (next.dueKobo <= 0) setSaid('Not confirmed yet.')
     else setSaid(next.status === 'part_paid' ? `Part paid. ${naira(next.dueKobo)} still due.` : `Not paid yet. ${naira(next.dueKobo)} still due.`)
   }
 
   async function checkAgain() {
     if (checking) return
-    setChecking(true); setSaid('')
-    const result = await commerce.bill(facilityId, summary.billId)
+    setSaid('')
+    // The payment drawer looks for one whose answer was lost, and says whose it is and what change to give.
+    if (canTake && unansweredOn(facilityId, summary.billId).length > 0) { setPaying(true); return }
+    setChecking(true)
+    const asked = summary.billId
+    const result = await readBill(facilityId, asked)
     setChecking(false)
-    if (result.ok) { read.replace(result.data); cleared(result.data) }
+    if (now.current.billId !== asked) return
+    if (result.ok) {
+      const shown = now.current.bill
+      const newest = shown && shown.version > result.data.version ? shown : result.data
+      // Never past a payment whose answer was lost since: the drawer shows it first.
+      if (notShownYet(facilityId, newest)) return
+      if (now.current.open) { keep(newest); return }
+      read.replace(newest); cleared(newest)
+      // What was pressed goes where the step turns to a transfer waiting for its check.
+      focus(headingId, true)
+    }
     else if (result.notAvailable) setSaid(NOT_SWITCHED_ON)
     else setSaid(result.error)
   }
@@ -117,19 +169,35 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
     setDeferBusy(true); setDeferError('')
     const result = await commerce.deferBill(facilityId, summary.billId, reason, deferKey.current)
     setDeferBusy(false)
-    if (result.ok) { setDeferring(false); read.replace(result.data); onCleared(summaryOf(result.data), result.data); return }
-    if (result.notAvailable) { setDeferring(false); setDeferOff(true); return }
+    if (result.ok) { paid.current = null; setDeferring(false); read.replace(result.data); onCleared(summaryOf(result.data), result.data); return }
+    if (result.notAvailable) { setDeferring(false); setDeferOff(true); goOn(); return }
     setDeferError(result.error)
   }
 
+  const heading = (words: string) => <span id={headingId} tabIndex={-1} className="outline-none">{words}</span>
   // A bill that answers 404 is shown from the work item's summary; an action then says what is wrong.
   const take = canTake ? <Button variant="primary" size="lg" icon={Wallet} onClick={() => { setSaid(''); setPaying(true) }}>Take payment</Button> : null
   const check = cashier || !canTake ? <Button variant={take ? 'secondary' : 'primary'} size={take ? 'md' : 'lg'} icon={RotateCcw}
     aria-busy={checking || undefined} aria-disabled={checking || undefined} onClick={() => void checkAgain()}>{checking ? 'Checking…' : 'Check again'}</Button> : null
   const follows = canDefer && !deferOff ? <Button icon={Clock} onClick={openDefer}>Bill follows</Button> : null
 
+  if (waiting > 0 && !open) return <Card>
+    <CardHeader as="h2" title={heading(WAITING_FOR_CHECK)} icon={Hourglass} iconTone="warn"
+      description={`The transfer must be confirmed first, then ${verb}.`} />
+    <div className="flex flex-col gap-4 p-5">
+      <div>
+        <p className="m-0 text-[13px] font-medium text-ink-3">Transfer not confirmed yet</p>
+        <p className="m-0 text-[28px] font-semibold leading-tight text-ink tabular">{naira(waiting)}</p>
+      </div>
+      <p className="m-0 text-[14px] text-ink-2">{counterSale ? <strong className="font-semibold text-ink">{KEEP_THE_ITEMS} </strong> : null}{WHO_CONFIRMS}</p>
+      <div role="status" aria-live="polite">{said ? <p className="m-0 text-[14px] font-medium text-warn-ink">{said}</p> : null}</div>
+      <FormActions sticky={false}><Button variant="primary" size="lg" icon={RotateCcw} aria-busy={checking || undefined} aria-disabled={checking || undefined}
+        onClick={() => void checkAgain()}>{checking ? 'Checking…' : 'Check again'}</Button></FormActions>
+    </div>
+  </Card>
+
   return <Card>
-    <CardHeader as="h2" titleId={headingId} title="Payment first" icon={Wallet} iconTone="warn"
+    <CardHeader as="h2" title={heading('Payment first')} icon={Wallet} iconTone="warn"
       description={`Paid bills only. Take payment, then ${verb}.`} actions={<BillBadge bill={summary} />} />
     <div className="flex flex-col gap-4 p-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -146,15 +214,16 @@ export function PaymentStep({ facilityId, summary, settings, permissions, subjec
         <p className="m-0 mt-1 text-[19px] font-semibold text-ink tabular">Bill {number ?? '…'} · {naira(due)}</p>
         <p className="m-0 mt-1 text-[14px] text-ink-2">Ask the patient to pay at the cashier with this bill number. Then check again.</p>
       </div> : null}
+      {!canTake ? null : notKnown ? <NotKnownNote newSale={counterSale} /> : lookedFor ? <NotThereNote /> : null}
       {!counter || canTake ? null : <p className="m-0 text-[14px] text-ink-2">Your role can’t take payments. Ask a colleague who can, then check again.</p>}
       {deferOff ? <NotSwitchedOn compact /> : null}
       <div role="status" aria-live="polite">{said ? <p className="m-0 text-[14px] font-medium text-warn-ink">{said}</p> : null}</div>
       <FormActions sticky={false}>{follows}{take ? check : null}{take ?? check}</FormActions>
     </div>
     {/* The drawer shows the receipt after saving: the work goes on once it is closed (Done), not under it. */}
-    <TakePayment open={paying} bill={bill ?? summary} onPaid={next => { paid.current = next; read.replace(next) }}
-      onClose={() => { setPaying(false); const next = paid.current; paid.current = null; if (next) cleared(next) }} />
-    <ConfirmSheet open={deferring} onClose={() => setDeferring(false)} title="Serve now, bill follows" subject={subject}
+    <TakePayment open={paying} bill={bill ?? summary} onPaid={keep}
+      onClose={() => { setPaying(false); goOn(); focus(headingId, true) }} />
+    <ConfirmSheet open={deferring} onClose={() => { setDeferring(false); goOn() }} title="Serve now, bill follows" subject={subject}
       effect={<>Serve now and bill afterwards? Bill {number ?? ''} for <strong className="tabular">{naira(due)}</strong> stays open.</>}
       undo="The bill stays on the patient’s account and shows under Bill follows until it is paid."
       confirmLabel="Serve now" busy={deferBusy} onConfirm={() => void defer()}>

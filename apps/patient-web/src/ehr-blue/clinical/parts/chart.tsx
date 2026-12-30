@@ -4,7 +4,7 @@ import { Link, Navigate } from 'react-router-dom'
 import { PatientBanner } from '../../../kasuwa/parts'
 import { Alert, Button, EmptyState, type Tone } from '../../../kasuwa/ui'
 import { isAllowedPatientLookup, staffApi } from '../../../staff/api'
-import type { ActivePatient } from '../../../staff/App'
+import type { ActivePatient, StaffPeriod } from '../../../staff/App'
 import { PatientAssistant } from './PatientAssistant'
 import { patientFacts, type PatientFacts } from './PatientHeader'
 import { useClinical, useWorkspaceHref } from './Workspace'
@@ -166,13 +166,15 @@ export interface Chart {
   readonly checked: (pass: unknown) => Promise<void>
   /** Close the patient and show "Access to this patient ended", after a refusal seen elsewhere. */
   readonly endAccess: () => void
+  /** The member's work here (staff/App.tsx StaffPeriod): what is kept for it is gone at sign-out and at another facility. */
+  readonly period: StaffPeriod
 }
 
 /** The open patient's chart, or null while no patient is open (or access ended). */
 export function useChart(): Chart | null {
   const context = useContext(ChartContext)
   if (!context) throw new Error('Chart pages render inside <ChartProvider>')
-  const { facility, activePatient, setActivePatient, can } = useClinical()
+  const { facility, activePatient, setActivePatient, period, can } = useClinical()
   const { markEnded, writeAccess } = context
   // Keyed on values, not on the facility object, so verify keeps its identity while the session is unchanged.
   const facilityId = facility?.id
@@ -250,8 +252,9 @@ export function useChart(): Chart | null {
       passOn,
       checked,
       endAccess,
+      period,
     }
-  }, [activePatient, can, checked, context.ended, endAccess, facilityId, facilityName, passOn, patientId, verify, writeAccess])
+  }, [activePatient, can, checked, context.ended, endAccess, facilityId, facilityName, passOn, patientId, period, verify, writeAccess])
 }
 
 /**

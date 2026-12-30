@@ -96,11 +96,21 @@ describe('the share flow', () => {
     expect(screen.getByText('Dr Ada Obi, Doctor')).toBeTruthy()
     expect(screen.getByText('They can also send your test requests or prescriptions to another facility.')).toBeTruthy()
 
+    // The email names no patient and holds no card or health details (Lane D's words), so no picture of a card goes with it.
+    expect(shownText(screen.getByText(/^We’ll email/))).toBe('We’ll email Dr Ada Obi that a patient shared their record. The email doesn’t show your name, '
+      + 'your card or any health details. They sign in to Health ID to see your record.')
+    expect(screen.getByText('If you have an allergy, tell them yourself too.')).toBeTruthy()
+    expect(screen.queryByText(/See the email/)).toBeNull()
+    expect(sent.filter(item => item.path.startsWith('/ehr/'))).toEqual([])
+
     await press(screen.getByRole('button', { name: 'Share my records' }))
     const done = await screen.findByRole('heading', { name: 'Your records are shared' })
     expect(focused()).toBe(done)
     expect(done.parentElement?.nextElementSibling?.textContent?.replace(/\s+/g, ' '))
-      .toBe('Your card is on its way to Dr Ada Obi at Lagos General. They can open your records until you end it, up to 1 year.')
+      .toBe('We’re emailing Dr Ada Obi at Lagos General that a patient shared their record. They sign in to Health ID to see it. '
+        + 'They can open your records until you end it, up to 1 year.')
+    expect(screen.getByText('If you have an allergy, tell them yourself too.')).toBeTruthy()
+    expect(screen.queryByText(/your card/i)).toBeNull()
     const post = sent.find(item => item.path === '/identity/me/shares')
     expect(post?.body).toEqual({ membershipId: providers[0]!.membershipId, level: 'clinical_collaboration', duration: 'until_revoked' })
     expect(headers.find(item => item.path === '/identity/me/shares')?.headers.get('Idempotency-Key')).toMatch(/^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/)

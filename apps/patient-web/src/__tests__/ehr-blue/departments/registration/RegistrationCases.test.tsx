@@ -137,7 +137,7 @@ describe('My registrations', () => {
     api.listRegistrationCases.mockResolvedValueOnce(page([]))
     const status = screen.getByRole('combobox', { name: 'Status' }) as HTMLSelectElement
     expect([...status.options].map(option => option.textContent)).toEqual(['All statuses', 'Needs approval', 'Possible match',
-      'New Health ID', 'Linked', 'Already on Health ID', 'Rejected', 'Cancelled'])
+      'New Health ID', 'Linked', 'Already on Health ID', 'Rejected', 'Closed'])
     fireEvent.change(status, { target: { value: 'pending_new_identity_approval' } })
     expect(await screen.findByText('No matching registrations')).toBeTruthy()
     expect(screen.getByText('Change the filters to see more registrations.')).toBeTruthy()
@@ -775,6 +775,60 @@ describe('a registration with a NIN and a possible match, as an approver reads i
     expect((await refused()).textContent).toContain('They were not linked. Another possible match has been found since, and must be checked first.')
     expect(saved().getByText('Patient Nine')).toBeTruthy()
     expect(formIn('Link to this person')).toBeNull()
+  })
+
+  // The one chosen can't be linked, however often it is asked: why, and only what is left to do here.
+  const NOT_THEM = 'They were not linked. This patient’s record already has a different NIN, so this is probably someone else.'
+  const NOT_ACTIVE = 'They were not linked. This record is no longer active.'
+  const ANOTHER = { ...MATCH, patientId: 'a0000000-0000-4000-8000-000000000008', fullName: 'Patient Eight' }
+  function linkTo(patientId: string) {
+    fireEvent.click(within(available()).getByRole('button', { name: 'Link to this person' }))
+    const form = screen.getByRole('form', { name: 'Link to this person' })
+    fireEvent.change(within(form).getByRole('combobox'), { target: { value: patientId } })
+    fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'The same person' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Link to this person' }))
+  }
+  it.each([
+    ['PATIENT_ALREADY_HAS_NIN', 'started by someone else, with another match', false, [MATCH, ANOTHER], `${NOT_THEM} Check the other matches, or create a new Health ID.`],
+    ['PATIENT_ALREADY_HAS_NIN', 'started by someone else, with nobody else listed', false, [MATCH], `${NOT_THEM} You can create a new Health ID.`],
+    ['PATIENT_ALREADY_HAS_NIN', 'started by this approver, with another match', true, [MATCH, ANOTHER], `${NOT_THEM} Check the other matches.`],
+    ['PATIENT_ALREADY_HAS_NIN', 'started by this approver, with nobody else listed', true, [MATCH], NOT_THEM],
+    ['PATIENT_NOT_A_REVIEW_CANDIDATE', 'with another match', false, [MATCH, ANOTHER], `${NOT_ACTIVE} Check the other matches.`],
+    ['PATIENT_NOT_A_REVIEW_CANDIDATE', 'with nobody else listed', false, [MATCH], NOT_ACTIVE],
+  ])('a link refused with %s, %s: says why, and only what can be done here', async (code, _with, createdByMe, candidates, words) => {
+    await openFromList({ ...FOUR, createdByMe }, [now(createdByMe, candidates, 1), now(createdByMe, candidates, 1)])
+    api.linkExistingRegistration.mockRejectedValue(refusal(409, code))
+    linkTo(PATIENT)
+    expect((await refused()).textContent).toBe(`That didn’t work${words}`)
+    expect(formIn('Link to this person')).toBeTruthy()
+    expect(within(available()).queryByRole('button', { name: 'Create Health ID' }) !== null).toBe(!createdByMe)
+    expect(api.linkExistingRegistration).toHaveBeenCalledTimes(1)
+  })
+
+  it('a link refused as Identity only now says who started it: the words go by what the page still shows', async () => {
+    const { createdByMe: _unsaid, ...older } = now(false, [MATCH, ANOTHER], 1)
+    await openFromList(FOUR, [older, now(false, [MATCH, ANOTHER], 1)])
+    api.linkExistingRegistration.mockRejectedValue(refusal(409, 'PATIENT_ALREADY_HAS_NIN'))
+    linkTo(PATIENT)
+    expect((await refused()).textContent).toBe(`That didn’t work${NOT_THEM} Check the other matches.`)
+    expect(within(available()).queryByRole('button', { name: 'Create Health ID' })).toBeNull()
+  })
+
+  it.each([['PATIENT_ALREADY_HAS_NIN', NOT_THEM], ['PATIENT_NOT_A_REVIEW_CANDIDATE', NOT_ACTIVE]])(
+    'a link refused with %s, with someone found since: says both, and shows them', async (code, words) => {
+      await openFromList(FOUR, [now(false, [MATCH], 1), now(false, [SINCE, MATCH])])
+      api.linkExistingRegistration.mockRejectedValue(refusal(409, code))
+      linkTo(PATIENT)
+      expect((await refused()).textContent).toBe(`That didn’t work${words} Another possible match has been found since, and must be checked first. Everyone found is listed here.`)
+      expect(saved().getByText('Patient Nine')).toBeTruthy()
+    })
+
+  it('a link refused for the one chosen, and the registration can’t be read again: says why, from what is listed', async () => {
+    await openFromList(FOUR, [now(false, [MATCH, ANOTHER], 1)])
+    api.registrationCase.mockRejectedValueOnce(refusal(503, 'UNAVAILABLE'))
+    api.linkExistingRegistration.mockRejectedValue(refusal(409, 'PATIENT_ALREADY_HAS_NIN'))
+    linkTo(PATIENT)
+    expect((await refused()).textContent).toBe(`That didn’t work${NOT_THEM} Check the other matches, or create a new Health ID.`)
   })
 
   it('says to refresh where the registration can’t be read again, and Refresh then shows them', async () => {

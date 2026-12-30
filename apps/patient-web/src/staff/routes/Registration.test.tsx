@@ -78,6 +78,25 @@ describe('provider registration', () => {
     expect(api.approveNewRegistration).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['PATIENT_ALREADY_HAS_NIN', 2, 'They were not linked. This patient’s record already has a different NIN, so this is probably someone else. Check the other matches.'],
+    ['PATIENT_NOT_A_REVIEW_CANDIDATE', 1, 'They were not linked. This record is no longer active.'],
+  ])('a link refused with %s, of %i listed: says why, and only what can be done here', async (code, listed, words) => {
+    // This page offers no new Health ID past a match, whoever started it.
+    api.registrationCase.mockResolvedValue({ caseId, status: 'review_required', version: 3, candidateCount: listed, createdByMe: false,
+      candidates: [{ patientId, fullName: 'Amina Example', dateOfBirth: '1990-01-02' },
+        { patientId: 'a0000000-0000-4000-8000-000000000002', fullName: 'Amina Sample', dateOfBirth: '1990-01-03' }].slice(0, listed) })
+    api.linkExistingRegistration.mockRejectedValue(new HidApiError(409, 'Identity’s own text', { code }))
+    render(<MemoryRouter><Registration /></MemoryRouter>)
+    fireEvent.click(await screen.findByText('Continue a registration'))
+    fireEvent.change(screen.getByRole('textbox', { name: /^Registration ID/ }), { target: { value: caseId } })
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+    fireEvent.change(await screen.findByRole('combobox', { name: /^Which person is it\?/ }), { target: { value: patientId } })
+    fireEvent.change(screen.getByRole('textbox', { name: /^Why \(for the record\)/ }), { target: { value: 'Identity match reviewed with patient' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Link to this person' }))
+    expect(await screen.findByText(words)).toBeTruthy()
+  })
+
   it('reuses the resolve key on retry and clears the NIN after a successful response', async () => {
     api.registrationCapabilities.mockResolvedValue({
       nin: { enabled: true, state: 'test-only' }, newPatientRegistrationRequiresNin: true,

@@ -17,9 +17,9 @@ import {
   ALLERGY_GO_AHEAD_ERROR, acknowledgementRefused, readAllergyRefusal, useAllergyAcknowledgement,
   type AllergyAcknowledgementState, type AllergyRefusal,
 } from '../../parts/allergyWarning'
-import { AllergyWarningPanel } from '../../parts/AllergyWarningPanel'
 import { ErrorBox } from '../../parts/Notices'
 import { ROUTED_DETAILS_NOT_SENT, ROUTED_DETAILS_REWRITE } from '../../../prescriptionDetails'
+import { OrderAllergyWarning } from './OrderAllergyWarning'
 import { ACK_REFUSED_ERROR } from './prescribingAllergies'
 import { attestationProblem, dispensingLines, resultLines, viewProblem, withdrawnResultLines, type WithdrawnLine } from './routeLines'
 
@@ -288,7 +288,7 @@ export function SendElsewhere({ kind, context, priority, detailsNotSent = false,
         {`${ROUTED_DETAILS_NOT_SENT} ${ROUTED_DETAILS_REWRITE}`}</p> : null}
       <DestinationFields context={context} kind={kind} priority={priority} value={choice} onChange={setChoice}
         reloadAttestation={reload} errors={errors} queryRef={queryRef} attestedRef={attestedRef} />
-      {warnAboutAllergies && ack.warning ? <AllergyWarningPanel idPrefix="rx-send" headingLevel={3} warning={ack.warning} ticked={ack.ticked}
+      {warnAboutAllergies && ack.warning ? <OrderAllergyWarning idPrefix="rx-send" headingLevel={3} warning={ack.warning} ticked={ack.ticked}
         reason={ack.reason} errors={ack.errors} focus={ack.focus} onTickedChange={ack.setTicked} onReasonChange={ack.setReason} /> : null}
       {error ? <ErrorBox>{error}</ErrorBox> : null}
       <div className="hid-ehr-clinical-form-footer">

@@ -6,7 +6,9 @@ import { ConfirmSheet, PageState } from '../../../kasuwa/parts'
 import { Alert, Badge, Button, Field, FilterTabs, Input, PageHeader, Select, Textarea, cx } from '../../../kasuwa/ui'
 import { useBluePage } from '../../frame/pageContext'
 import { commerce, ITEM_SEARCH_REFUSED, searchForName, searchTextRefused, type CatalogueItem, type ListPage, type StockAdjustment, type StockBatch, type StockLine, type StockMovement } from '../commerce/api'
+import { LIMITS, namesField } from '../commerce/limits'
 import { BILLING_OFF, NOT_SET_UP_UNSAVED, NotSwitchedOn } from '../commerce/NotSwitchedOn'
+import { reasonOf, useStillUnsure } from '../commerce/stillUnsure'
 import { useCommerceRead } from '../commerce/useCommerceRead'
 import { useDeptAccess } from '../parts/access'
 import { ItemCover } from './pointOfCare'
@@ -268,29 +270,36 @@ function AdjustSheet({ facilityId, line, batch, onClose, onDone }: {
   const [reason, setReason] = useState<StockAdjustment['reason'] | ''>('')
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
+  /** The box to put right: the check's, or for the server's refusal of the change (its `change`), how many. */
+  const [box, setBox] = useState<'amount' | 'reason' | 'note' | null>(null)
   const [busy, setBusy] = useState(false)
   const [off, setOff] = useState(false)
   const key = useRef('')
+  const stillUnsure = useStillUnsure()
   const batchId = batch?.batchId
   useEffect(() => {
     if (!batchId) return
     key.current = crypto.randomUUID()
-    setDirection('remove'); setAmount(''); setReason(''); setNote(''); setError(''); setOff(false)
+    setDirection('remove'); setAmount(''); setReason(''); setNote(''); setError(''); setBox(null); setOff(false)
   }, [batchId])
   if (!batch) return null
   const quantity = Number(amount)
   async function save() {
     if (busy || !batch) return
-    if (!Number.isInteger(quantity) || quantity <= 0) { setError('Type how many, as a whole number.'); return }
-    if (direction === 'remove' && quantity > batch.quantity) { setError(`This batch has ${batch.quantity} ${line.unit}. You can’t remove more.`); return }
-    if (!reason) { setError('Choose why.'); return }
-    if (reason === 'count' && note.trim().length < 3) { setError('Say what the count found.'); return }
-    setBusy(true); setError('')
+    const stop = (at: 'amount' | 'reason' | 'note', words: string) => { setBox(at); setError(words) }
+    if (!Number.isInteger(quantity) || quantity <= 0 || quantity > LIMITS.stockChange) return stop('amount', 'Type how many, as a whole number.')
+    if (direction === 'remove' && quantity > batch.quantity) return stop('amount', `This batch has ${batch.quantity} ${line.unit}. You can’t remove more.`)
+    if (!reason) return stop('reason', 'Choose why.')
+    if (reason === 'count' && note.trim().length < 3) return stop('note', 'Say what the count found.')
+    setBusy(true); setError(''); setBox(null)
     const change = direction === 'remove' ? -quantity : quantity
     const result = await commerce.adjustStock(facilityId, { catalogueItemId: line.catalogueItemId, batchId: batch.batchId, change, reason, note: note.trim() || null }, key.current)
     setBusy(false)
+    const unsure = stillUnsure(key.current, result)
     if (result.ok) { onDone(`Batch ${batch.batchNumber}: ${change > 0 ? `+${change}` : change} ${line.unit}, ${REASON_WORD[reason].toLowerCase()}.`, result.data); return }
+    if (unsure) { setError(`We don’t know yet if this was saved. ${reasonOf(result)} Press Save adjustment again: it won’t be done twice.`); return }
     if (result.notAvailable) { setOff(true); return }
+    if (namesField(result, 'change')) setBox('amount')
     setError(result.error)
   }
   return <ConfirmSheet open onClose={onClose} title="Adjust stock" busy={busy} confirmLabel="Save adjustment" onConfirm={() => void save()}
@@ -300,19 +309,19 @@ function AdjustSheet({ facilityId, line, batch, onClose, onDone }: {
     <div className="flex flex-col gap-4">
       <Segmented ariaLabel="Add or remove" value={direction} onChange={setDirection} options={[{ value: 'remove', label: 'Remove' }, { value: 'add', label: 'Add' }]} className="self-start" />
       <Field label={`How many ${line.unit}`} htmlFor="adjust-amount">
-        <Input id="adjust-amount" type="number" inputMode="numeric" min={1} value={amount} className="h-11" onChange={event => { setAmount(event.target.value); setError('') }} />
+        <Input id="adjust-amount" aria-invalid={box === 'amount' || undefined} aria-describedby={box === 'amount' ? 'adjust-error' : undefined} type="number" inputMode="numeric" min={1} value={amount} className="h-11" onChange={event => { setAmount(event.target.value); setError(''); setBox(null) }} />
       </Field>
       <Field label="Why" htmlFor="adjust-reason">
-        <Select id="adjust-reason" value={reason} onChange={event => { setReason(event.target.value as StockAdjustment['reason']); setError('') }}>
+        <Select id="adjust-reason" aria-invalid={box === 'reason' || undefined} aria-describedby={box === 'reason' ? 'adjust-error' : undefined} value={reason} onChange={event => { setReason(event.target.value as StockAdjustment['reason']); setError(''); setBox(null) }}>
           <option value="">Choose a reason</option>
           {(Object.keys(REASON_WORD) as StockAdjustment['reason'][]).map(value => <option key={value} value={value}>{REASON_WORD[value]}</option>)}
         </Select>
       </Field>
       <Field label="Note" htmlFor="adjust-note" optional={reason !== 'count'} hint={reason === 'count' ? 'What the count found.' : undefined}>
-        <Textarea id="adjust-note" rows={2} maxLength={500} value={note} onChange={event => { setNote(event.target.value); setError('') }} />
+        <Textarea id="adjust-note" aria-invalid={box === 'note' || undefined} aria-describedby={box === 'note' ? 'adjust-error' : undefined} rows={2} maxLength={500} value={note} onChange={event => { setNote(event.target.value); setError(''); setBox(null) }} />
       </Field>
       {off ? <NotSwitchedOn compact message={NOT_SET_UP_UNSAVED} /> : null}
-      {error ? <p role="alert" className="m-0 text-[13px] font-medium text-danger-ink">{error}</p> : null}
+      {error ? <p id="adjust-error" role="alert" className="m-0 text-[13px] font-medium text-danger-ink">{error}</p> : null}
     </div>
   </ConfirmSheet>
 }
@@ -342,6 +351,8 @@ function StockSettingsSheet({ facilityId, line, onClose, onSaved, onStale }: {
   const [unit, setUnit] = useState(line?.unit ?? '')
   const [reorder, setReorder] = useState(line ? String(line.reorderLevel) : '')
   const [error, setError] = useState('')
+  /** The box to put right: the check's, or the one the server named. */
+  const [box, setBox] = useState<'unit' | 'reorder' | null>(null)
   const [busy, setBusy] = useState(false)
   const [off, setOff] = useState(false)
   const [key, setKey] = useState(() => crypto.randomUUID())
@@ -354,9 +365,9 @@ function StockSettingsSheet({ facilityId, line, onClose, onSaved, onStale }: {
     const target = line?.catalogueItemId ?? itemId
     const level = Number(reorder)
     if (!target) { setError('Choose the drug.'); return }
-    if (unit.trim().length < 1 || unit.trim().length > 40) { setError('Type the unit it is counted in, like tablet or bottle (up to 40 characters).'); return }
-    if (!/^\d+$/.test(reorder.trim()) || level > 1_000_000) { setError('Type the reorder level as a whole number, 0 to 1,000,000.'); return }
-    setBusy(true); setError('')
+    if (unit.trim().length < 1 || unit.trim().length > 40) { setBox('unit'); setError('Type the unit it is counted in, like tablet or bottle (up to 40 characters).'); return }
+    if (!/^\d+$/.test(reorder.trim()) || level > 1_000_000) { setBox('reorder'); setError('Type the reorder level as a whole number, 0 to 1,000,000.'); return }
+    setBusy(true); setError(''); setBox(null)
     const result = await commerce.stockSettings(facilityId, target, { unit: unit.trim(), reorderLevel: level, expectedVersion: line?.version ?? 0 }, key)
     setBusy(false)
     if (result.ok) { onSaved(result.data); return }
@@ -369,6 +380,7 @@ function StockSettingsSheet({ facilityId, line, onClose, onSaved, onStale }: {
       onStale()
       return
     }
+    setBox(namesField(result, 'unit') ? 'unit' : namesField(result, 'reorderLevel') ? 'reorder' : null)
     setError(result.error)
   }
   return <ConfirmSheet open onClose={() => { if (!busy) onClose() }} title={line ? 'Stock settings' : 'Count stock for an item'} busy={busy}
@@ -392,13 +404,15 @@ function StockSettingsSheet({ facilityId, line, onClose, onSaved, onStale }: {
             </Select>}
       </> : null}
       <Field label="Counted in" htmlFor="stock-setup-unit" hint={hasStock ? 'It has stock, so the unit can’t change now.' : 'The smallest unit given out: tablet, capsule, bottle, vial.'}>
-        <Input id="stock-setup-unit" autoComplete="off" maxLength={40} value={unit} disabled={hasStock} className="h-11" onChange={event => { setUnit(event.target.value); setError('') }} />
+        <Input id="stock-setup-unit" autoComplete="off" maxLength={40} value={unit} disabled={hasStock} className="h-11" onChange={event => { setUnit(event.target.value); setError(''); setBox(null) }}
+          aria-invalid={box === 'unit' || undefined} aria-describedby={box === 'unit' ? 'stock-setup-error' : undefined} />
       </Field>
       <Field label="Reorder level" htmlFor="stock-setup-reorder" hint="It shows as low at or below this.">
-        <Input id="stock-setup-reorder" type="number" inputMode="numeric" min={0} value={reorder} className="h-11" onChange={event => { setReorder(event.target.value); setError('') }} />
+        <Input id="stock-setup-reorder" type="number" inputMode="numeric" min={0} value={reorder} className="h-11" onChange={event => { setReorder(event.target.value); setError(''); setBox(null) }}
+          aria-invalid={box === 'reorder' || undefined} aria-describedby={box === 'reorder' ? 'stock-setup-error' : undefined} />
       </Field>
       {off ? <NotSwitchedOn compact message={NOT_SET_UP_UNSAVED} /> : null}
-      {error ? <p role="alert" className="m-0 text-[13px] font-medium text-danger-ink">{error}</p> : null}
+      {error ? <p id="stock-setup-error" role="alert" className="m-0 text-[13px] font-medium text-danger-ink">{error}</p> : null}
     </div>
   </ConfirmSheet>
 }
