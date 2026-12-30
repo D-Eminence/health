@@ -7,7 +7,7 @@ const api = vi.hoisted(() => ({
   createOutreachCase: vi.fn(), outreachScreening: vi.fn(), saveOutreachScreening: vi.fn(), outreachSensitiveTests: vi.fn(), saveOutreachSensitiveTests: vi.fn(),
 }))
 vi.mock('../../../../staff/api', () => ({ staffApi: api }))
-import { claimSend, forgetOutreachSendOrder, useOutreachQueue, memoryChecksStore, memoryQueueStore, clearEndedOutreach, QUEUE_MAX_AGE_MS, setOutreachChecksStore, setOutreachQueueStore, sweepOutreachQueue, type HealthChecksStore, type OutreachQueueStore, type PendingHealthChecks, type PendingRegistration } from '../../../../ehr-blue/departments/outreach/offlineQueue'
+import { claimSend, forgetOutreachSendOrder, useOutreachQueue, memoryChecksStore, memoryQueueStore, clearEndedOutreach, purgeExpiredOutreachQueue, QUEUE_MAX_AGE_MS, setOutreachChecksStore, setOutreachQueueStore, sweepOutreachQueue, type HealthChecksStore, type OutreachQueueStore, type PendingHealthChecks, type PendingRegistration } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { memorySensitiveStore, setOutreachSensitiveStore, type PendingSensitiveTests, type SensitiveStore } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { formOfInput, keptForm } from '../../../../ehr-blue/departments/outreach/screening'
 import { clearedFor, ENDED_SURE_MS, forgetAccessEnded, forgetCleared, forgetEveryAccessEnded, forgetOutreachTab, accessEndedFor, noteAccessAnswer, noteAccessEnded, noteCleared, noteHeard } from '../../../../ehr-blue/departments/outreach/tabMemory'
@@ -332,10 +332,75 @@ describe('the phone\u2019s clock and Health ID\u2019s', () => {
     expect(clearedFor(ACCOUNT)).toBeNull()
   })
 
-  it('ahead, a colleague\u2019s work on the same phone stays too', async () => {
-    await queue.put(registration(1, { accountId: OTHER }))
-    await later(15 * DAY, () => start(ACCOUNT, [FACILITY]), false)
-    expect(await left()).toEqual([1, 0, 0])
+  describe.each([['ahead', 2], ['a year ahead', 365], ['behind', -3], ['far behind', -400]] as const)('always %s', (_, off) => {
+    const real = Date.now()
+    /** On this day, by a clock that is so far off; `signal`: Health ID is heard. */
+    const on = (day: number, signal = true) => { vi.setSystemTime(real + (off + day) * DAY); if (signal) noteHeard(new Date(real + day * DAY).toISOString()) }
+    beforeEach(() => {
+      localStorage.clear()
+      vi.useFakeTimers({ now: real + off * DAY, toFake: ['Date'] })
+      queue = { ...memoryQueueStore(), durable: true }
+      setOutreachQueueStore(queue)
+    })
+    afterEach(() => { vi.useRealTimers() })
+    const colleague = () => queue.put(registration(1, { accountId: OTHER, savedAt: ago(0) }))
+
+    it('a colleague’s work on the same phone goes too, 14 days after the first answer that came once it was there', async () => {
+      on(0)
+      await colleague()
+      for (const [day, kept] of [[0, 1], [1, 1], [8, 1], [14.9, 1], [15.1, 0]] as const) {
+        on(day)
+        await start(ACCOUNT, [FACILITY])
+        expect(await left()).toEqual([kept, 0, 0])
+      }
+    })
+
+    it.each([3, 8, 13, 20])('saved %i days after Health ID was last heard, it has 14 days from the next answer', async (saved) => {
+      on(0)
+      on(saved, false)
+      await colleague()
+      await purgeExpiredOutreachQueue()
+      for (const [days, kept] of [[0.1, 1], [1, 1], [14, 1], [14.2, 0]] as const) {
+        on(saved + days)
+        await start(ACCOUNT, [FACILITY])
+        expect(await left()).toEqual([kept, 0, 0])
+      }
+    })
+
+    it('one’s own is not cleared on the first answer after days without signal', async () => {
+      on(0)
+      on(15, false)
+      await queue.put(registration(1, { savedAt: ago(0) }))
+      await purgeExpiredOutreachQueue(Date.now(), ACCOUNT)
+      api.createOutreachCase.mockRejectedValue(new HidApiError(423, 'x', { code: 'OUTREACH_ORGANISER_SUSPENDED' }))
+      on(15.1)
+      const page = renderHook(() => useOutreachQueue(ACCOUNT, FACILITY, () => undefined))
+      await act(async () => { await vi.waitFor(() => { expect(api.createOutreachCase).toHaveBeenCalled() }) })
+      page.unmount()
+      await start(ACCOUNT, [FACILITY])
+      expect(await left()).toEqual([1, 0, 0])
+    })
+
+    it('a look by the phone’s own clock, with no signal, never counts by Health ID’s', async () => {
+      on(0)
+      on(3, false)
+      await colleague()
+      for (const day of [3.1, 4, 5]) {
+        on(day, false)
+        vi.resetModules()
+        const reloaded = await import('../../../../ehr-blue/departments/outreach/offlineQueue')
+        reloaded.setOutreachQueueStore(queue)
+        await reloaded.purgeExpiredOutreachQueue()
+      }
+      for (const day of [6, 13, 17]) {
+        on(day)
+        await start(ACCOUNT, [FACILITY])
+        expect(await left()).toEqual([1, 0, 0])
+      }
+      on(27.2)
+      await start(ACCOUNT, [FACILITY])
+      expect(await left()).toEqual([0, 0, 0])
+    })
   })
 
   it('right, with no signal for a while: it goes once Health ID is heard again, and is remembered over a reload', async () => {
@@ -365,6 +430,7 @@ describe('the phone\u2019s clock and Health ID\u2019s', () => {
       await queue.put(registration(1, { savedAt: new Date().toISOString() }))
       await start(ACCOUNT, [HOSPITAL])
     } finally { vi.useRealTimers() }
+    heard()
     goneSince()
     await signedOut()
     await later(13 * DAY, signedOut)

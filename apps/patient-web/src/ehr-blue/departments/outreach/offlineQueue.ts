@@ -8,7 +8,7 @@ import {
   allowedOnceEnded, CAMPAIGN_ENDED_CODE, CAMPAIGN_ENDED_REFUSED, CHECKS_ORPHANED, fieldNamedIn, followUpAmong, formFromKept, formOfInput, keptForm, knownBefore, medicinesBothChanged, mergeOnto, notHeldOf, outOfRangeText, readingsNotSaved, rebaseInput, sameInput, screeningInputOf, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_NOT_ALLOWED, SENSITIVE_TEST_OFF, toldTogether,
   SCREENING_NOT_FOUND, SCREENING_OUT_OF_RANGE, SCREENING_REDACTED, wholeForm, type KeptScreeningForm, type NotTaken, type SentChecks, type TypedChecks,
 } from './screening'
-import { accessEndedFor, accessEndedLongAgo, accessSurelyEnded, claimStorageLock, clearedFor, CLOCK_SLACK_MS, clockKnownWrong, clockRight, clockWasBehind, dateKept, firstLookAt, forgetAccessEnded, forgetCleared, keepAccessEndedOnly, KEPT_FOR_MS, noteAccessEnded, noteCleared, noteClock, onForgetOutreachTab, type ClearedCounts } from './tabMemory'
+import { accessEndedFor, accessEndedLongAgo, accessSurelyEnded, claimStorageLock, clearedFor, CLOCK_SLACK_MS, clockKnownWrong, clockRight, clockWasBehind, dateKept, firstLookAt, forgetAccessEnded, forgetCleared, healthIdTime, keepAccessEndedOnly, KEPT_FOR_MS, noteAccessEnded, noteCleared, noteClock, onForgetOutreachTab, type ClearedCounts, waitedAtHealthId } from './tabMemory'
 import { holdDatabase, kept, request, type WithinStore } from './offlineDb'
 import { campaignHasEnded, knownEndedCampaign, noteServerTimes } from './outreachServed'
 import { caseMadeFor, forgetSentRegistrations, noteRegistrationSent } from './sentRegistrations'
@@ -554,18 +554,21 @@ const KEPT_SINCE = Date.parse('2026-11-13T00:00:00.000Z')
  * Whether something kept here has waited its 14 days, by a clock that may have been wrong when it was saved (a phone whose
  * battery ran out starts days or years back, and is put right once it has signal). What is dated from such a time, from
  * before anything could be kept, or ahead of now, has 14 days from when this device first looked at it with its clock
- * right. While the clock is known to be behind, or is more than a day from the time at Health ID as last heard, nothing is
- * judged: a phone with no signal for longer clears nothing until it hears from Health ID again. `name`: the entry's lock.
+ * right. While an answer shows the clock to be more than a day off, the time at Health ID counts instead (`theirs`,
+ * waitedAtHealthId): a phone whose date is never put right clears too. While the clock is behind, or a day from that time only
+ * because nothing was heard since, nothing is judged: a phone with no signal for longer clears nothing until it hears from
+ * Health ID again. `name`: the entry's lock.
  */
-export function waitedLimit(savedAt: string, name: string, now = Date.now()): boolean {
+export function waitedLimit(savedAt: string, name: string, now = Date.now(), theirs = healthIdTime()): boolean {
+  if (theirs !== null) return waitedAtHealthId(`${name}:${savedAt}`, theirs) >= QUEUE_MAX_AGE_MS
   if (!clockRight(now) || now < KEPT_SINCE) return false
   const at = Date.parse(savedAt)
   if (at >= KEPT_SINCE && at <= now + CLOCK_SLACK_MS && !clockWasBehind(at)) return queueEntryExpired({ savedAt }, now)
   return now - firstLookAt(`${name}:${savedAt}`, now) >= QUEUE_MAX_AGE_MS
 }
 
-/** What Health ID has answered about since this page last reached it, by lock name, though it still waits here, and when. */
-const answered = new Map<string, number>()
+/** What Health ID has answered about since this page last reached it, by lock name, though it still waits here, and when: by this device's clock, and by Health ID's where that is wrong. */
+const answered = new Map<string, readonly [now: number, theirs: number | null]>()
 
 /**
  * What goes now of what is past its 14 days. Anyone else's does. This account's own that can still be sent stays until
@@ -578,7 +581,10 @@ const answered = new Map<string, number>()
 function overdue(accountId: string | null, registrations: readonly PendingRegistration[] | null, now = Date.now(), endedOnly = false) {
   const canGo = <T extends PendingHealthChecks | PendingSensitiveTests>(entry: T, sendable: (entry: T, among: readonly PendingRegistration[]) => boolean) =>
     (registrations ? sendable(entry, registrations) : entry.state === 'waiting')
-  const tried = (savedAt: string, lock: string) => mayBeOnline() && answered.has(lock) && waitedLimit(savedAt, lock, answered.get(lock))
+  const tried = (savedAt: string, lock: string) => {
+    const at = answered.get(lock)
+    return mayBeOnline() && at !== undefined && waitedLimit(savedAt, lock, ...at)
+  }
   // On its way this very moment, or its registration is, which it goes after: that answer decides.
   const going = (lock: string, target?: HealthChecksTarget) => sendingHere.has(lock) || (target !== undefined && 'localCommandId' in target && sendingHere.has(target.localCommandId))
   const past = (savedAt: string, { accountId: owner, facilityId, target }: Pick<PendingRegistration, 'accountId' | 'facilityId'> & { readonly target?: HealthChecksTarget }, sendable: () => boolean, lock: string) =>
@@ -1091,7 +1097,7 @@ function hold(round: Round, key: string, like: string, why: 'paused' | 'unavaila
 }
 /** Waits until the group is open again, or this person is back in it. Someone may work in two groups: the other's still go. */
 function holdHere(round: Round, key: string, group: string, why: 'paused' | 'membership'): 'next' {
-  answered.set(key, Date.now())
+  answered.set(key, [Date.now(), healthIdTime()])
   return hold(round, key, group, why)
 }
 /** Whether no more like it are tried this round: two of the group's said that it is paused or closed to them, or two of the same kind got no reason. */

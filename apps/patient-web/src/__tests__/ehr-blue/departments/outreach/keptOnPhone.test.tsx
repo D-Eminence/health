@@ -63,7 +63,11 @@ const keep = (...entries: PendingSensitiveTests[]) => store.change(() => ({ put:
 const keepChecks = (...entries: PendingHealthChecks[]) => checksStore.change(() => ({ put: entries, result: undefined }))
 /** Health ID answered with the time it is there. */
 const heard = (at = Date.now()) => noteHeard(new Date(at).toISOString())
-const purgeAt = (at: number) => { heard(at); return purgeExpiredOutreachQueue(at) }
+/** Cleared at that time, by this phone's clock and by Health ID's. */
+const purgeAt = async (at: number) => {
+  vi.useFakeTimers({ now: at, toFake: ['Date'] })
+  try { heard(at); return await purgeExpiredOutreachQueue(at) } finally { vi.useRealTimers() }
+}
 const kept = async () => (await store.list()).flatMap(one => one.tests.map(({ test: code, result }) => `${one.entryId} ${code} ${result}`)).sort()
 const sent = () => api.saveOutreachSensitiveTests.mock.calls.map(call => `${call[1] as string}: ${(call[2] as OutreachSensitiveTestInput[]).map(row => `${row.test} ${row.result}`).join(', ')}`)
 const openQueue = () => renderHook(() => useOutreachQueue(ACCOUNT, FACILITY, () => undefined))
