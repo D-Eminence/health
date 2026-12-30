@@ -180,6 +180,17 @@ describe('Create Health ID', () => {
     await waitFor(() => expect(onToCheck).toHaveBeenLastCalledWith(false))
   })
 
+  it.each([['another way is chosen', () => within(region()).getByRole('radio', { name: /^No email/ })], ['none is wanted any more', () => within(region()).getByRole('checkbox', { name: /Health ID/ })]])(
+    'the email’s red note goes once %s, and nothing is left to check', async (_what, box) => {
+      renderSection()
+      await want()
+      await press(within(region()).getByRole('button', { name: 'Send code' }))
+      expect(onToCheck).toHaveBeenLastCalledWith(true)
+      await press(box())
+      expect(onToCheck).toHaveBeenLastCalledWith(false)
+      expect(region().textContent).not.toContain('Enter their email address, like name@example.com.')
+    })
+
   it('an answer that comes late, a row tapped open meanwhile (some browsers give a tapped button no focus): the page stays where it is', async () => {
     let answer = () => {}
     api.createUnverifiedOutreachHealthId.mockImplementation(async () => { await new Promise<void>(done => { answer = done }); return { healthId: 'HID-UNVER1', claimCode: 'K7Q-4MZ', registration: { ...ITEM, healthId: 'HID-UNVER1' } } })

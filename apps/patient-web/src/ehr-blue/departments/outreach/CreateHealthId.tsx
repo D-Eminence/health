@@ -485,7 +485,7 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
       <div className="flex flex-col gap-4">
         <label className="flex items-start gap-3 text-body text-ink" htmlFor={id('wanted')}>
           <input id={id('wanted')} type="checkbox" className="mt-1 size-5" checked={wanted} disabled={busy || sent !== null}
-            onChange={event => { setWanted(event.target.checked); if (!event.target.checked) setError('') }} />
+            onChange={event => { setWanted(event.target.checked); if (!event.target.checked) { setError(''); setEmailError('') } }} />
           <span>They want a Health ID</span>
         </label>
         {wanted && !sent ? <>
@@ -498,7 +498,7 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
               .filter(([value]) => value === 'sms' || !unserved.has(value)).map(([value, label, hint]) => (
               <label key={value} className="flex items-start gap-2 py-1" htmlFor={id(`method-${value}`)}>
                 <input id={id(`method-${value}`)} type="radio" name={id('method')} value={value} checked={method === value}
-                  disabled={value === 'sms'} onChange={() => { setMethod(value); setError('') }} />
+                  disabled={value === 'sms'} onChange={() => { setMethod(value); setError(''); setEmailError('') }} />
                 <span>{label}<span className="block text-caption text-ink-3">{hint}</span></span>
               </label>
             ))}

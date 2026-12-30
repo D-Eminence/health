@@ -4,8 +4,8 @@ import { HidApiError } from '@hid/http'
 import { aSecondLater, clockBack, renderDept } from '../harness'
 import { HEALTH_ID_TO_CHECK } from '../../../../ehr-blue/departments/outreach/CreateHealthId'
 import { FINDING_TEXT } from '../../../../ehr-blue/departments/outreach/clinicalLines'
-import { forgetLastReadChecks, HealthChecks, NEXT_TAP_AFTER_MS, NOT_ALL_SENT, type NextPerson } from '../../../../ehr-blue/departments/outreach/HealthChecks'
-import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
+import { forgetLastReadChecks, HealthChecks, leaveHealthChecks, NEXT_TAP_AFTER_MS, NOT_ALL_SENT, type NextPerson } from '../../../../ehr-blue/departments/outreach/HealthChecks'
+import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore, type HealthChecksStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
 import { memorySensitiveStore, setOutreachSensitiveStore } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
@@ -315,6 +315,21 @@ describe('Test results beside Save, and the way on', () => {
     expect(holdText()).toContain(FINDING_TEXT.bloodPressure)
     expect(holdText()).toContain(HIV)
   })
+  it('the button says "Saving…" until the results are saved too', async () => {
+    await open(true)
+    type(/^Pulse/, '80')
+    type(`${HIV} result`, 'reactive', SENSITIVE)
+    let come = () => {}
+    const answer = api.saveOutreachSensitiveTests.getMockImplementation()!
+    api.saveOutreachSensitiveTests.mockImplementationOnce(async (...all: unknown[]) => { await new Promise<void>(done => { come = done }); return answer(...all) as unknown })
+    await save()
+    expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1)
+    const button = within(region()).getByRole('button', { name: 'Saving…' })
+    expect([button.textContent, button.getAttribute('aria-disabled')]).toEqual(['Saving…', 'true'])
+    await act(async () => { come(); await new Promise(done => { setTimeout(done, 60) }) })
+    expect(saveButton().getAttribute('aria-disabled')).toBeNull()
+  })
+
   it('a name typed while the results are being saved isn’t cut: it is asked for again', async () => {
     await open(true)
     type(`${HIV} result`, 'reactive', SENSITIVE)
@@ -584,6 +599,7 @@ describe('Test results beside Save, and the way on', () => {
       cleanup()
       await act(async () => { come(); await new Promise(done => { setTimeout(done, 200) }) })
     }
+    const keptChecks = async () => (await (await import('../../../../ehr-blue/departments/outreach/offlineQueue')).outreachChecksStore()).list()
     const keptResults = async () => (await (await (await import('../../../../ehr-blue/departments/outreach/sensitiveQueue')).outreachSensitiveStore()).list()).length
 
     it('half a reading beside finished ones: it comes back once the rest was sent', async () => {
@@ -618,6 +634,87 @@ describe('Test results beside Save, and the way on', () => {
       const stored = { pulseBpm: 88, caseId: 'case-1', version: 1, recordedAt: '2026-12-29T09:30:00.000Z', recordedByMembershipId: 'membership-demo-1', updatedAt: '2026-12-29T09:30:00.000Z' }
       await goneBefore(async () => ({ screening: stored }))
       expect(await keptResults()).toBe(0)
+    })
+    it.each([['yes', true, 0], ['no', false, 1]])('"Leave anyway?" answered %s while Save is on its way, and then the sign-in is refused: kept and sent later only if not given up', async (_said, yes, kept) => {
+      await open(true)
+      type(/^Pulse/, '80')
+      type(`${HIV} result`, 'reactive', SENSITIVE)
+      await goneBefore(async () => { throw ended }, () => { confirm.mockReturnValue(yes); expect(leaveHealthChecks()).toBe(yes) })
+      expect([(await keptChecks()).length, await keptResults()]).toEqual([kept, kept])
+    })
+    it('left anyway once, then another person’s save meets the end of the sign-in: theirs is kept', async () => {
+      await open()
+      type(/^Pulse/, '80')
+      confirm.mockReturnValue(true)
+      expect(leaveHealthChecks()).toBe(true)
+      cleanup()
+      sessionStorage.clear()
+      await open(true)
+      type(/^Pulse/, '72')
+      type(`${HIV} result`, 'reactive', SENSITIVE)
+      await goneBefore(async () => { throw ended })
+      expect([(await keptChecks()).map(entry => entry.input.pulseBpm), await keptResults()]).toEqual([[72], 1])
+    })
+    it('someone else saved first, and the sign-in ends as theirs are read: the result is kept', async () => {
+      await open(true)
+      type(/^Pulse/, '80')
+      type(`${HIV} result`, 'reactive', SENSITIVE)
+      let read = () => {}
+      api.saveOutreachScreening.mockRejectedValueOnce(new HidApiError(409, 'x', { code: 'OUTREACH_SCREENING_EXISTS' }))
+      api.outreachScreening.mockImplementationOnce(async () => { await new Promise<void>(done => { read = done }); throw ended })
+      await save()
+      cleanup()
+      await act(async () => { read(); await new Promise(done => { setTimeout(done, 100) }) })
+      expect(await keptResults()).toBe(1)
+    })
+    it('signed out while the phone writes them: this tab keeps nothing of them', async () => {
+      const memory = memoryChecksStore()
+      const slowly: HealthChecksStore = { ...memory, durable: true, change: async apply => { await new Promise(done => { setTimeout(done, 60) }); return memory.change(apply) } }
+      setOutreachChecksStore(slowly)
+      await open()
+      type(/top number/, '150'); type(/^Pulse/, '80')
+      api.saveOutreachScreening.mockRejectedValueOnce(ended)
+      aSecondLater()
+      await press(saveButton())
+      forgetOutreachTab()
+      cleanup()
+      await act(async () => { await new Promise(done => { setTimeout(done, 150) }) })
+      expect(Object.keys(sessionStorage).filter(key => key.includes('health-checks:'))).toEqual([])
+    })
+    describe('kept for this page only, sent by it, and changed by someone else since', () => {
+      const theirs = (values: Record<string, unknown>) => ({ ...Object.fromEntries(['bpSystolic', 'bpDiastolic', 'pulseBpm', 'temperatureC', 'medicinesGiven'].map(key => [key, null])), ...values, caseId: 'case-1', version: 2,
+        recordedAt: '2026-12-29T09:30:00.000Z', recordedByMembershipId: 'membership-other', updatedAt: '2026-12-29T09:40:00.000Z' })
+      /** Saved with no signal, the page left, the phone sends it, `values` recorded since; opened again. */
+      async function sentAndChanged(values: Record<string, unknown>) {
+        api.saveOutreachScreening.mockRejectedValueOnce(NO_SIGNAL)
+        await save()
+        cleanup()
+        const { sendHealthChecksNow } = await import('../../../../ehr-blue/departments/outreach/offlineQueue')
+        const [entry] = await keptChecks()
+        await act(async () => { await sendHealthChecksNow(entry!.entryId) })
+        expect(await keptChecks()).toEqual([])
+        api.outreachScreening.mockResolvedValue({ screening: theirs(values), offers: { fields: [], sensitiveTests: [] } })
+        await open()
+      }
+      beforeEach(() => { setOutreachChecksStore({ ...memoryChecksStore(), durable: false }) })
+
+      it('theirs is shown, not what was sent; half a reading typed beside it is back, never beside half of theirs', async () => {
+        await open()
+        type(/top number/, '150'); type(/^Pulse/, '80')
+        await sentAndChanged({ pulseBpm: 95, bpSystolic: 130, bpDiastolic: 85 })
+        expect([field(/^Pulse/).value, field(/top number/).value, field(/bottom number/).value]).toEqual(['95', '150', ''])
+        type(/^Temperature/, '37')
+        await save()
+        expect(api.saveOutreachScreening.mock.calls.at(-1)?.[2]).toMatchObject({ pulseBpm: 95, bpSystolic: 130, bpDiastolic: 85, temperatureC: 37 })
+      })
+      it('a dose they corrected is there once', async () => {
+        await open()
+        await press(row('Medicines given').button)
+        await press(within(region()).getByRole('button', { name: 'Add a medicine' }))
+        type(/^Medicine 1/, 'Demo Tablet'); type(/^Dose of medicine 1/, '5 mg')
+        await sentAndChanged({ medicinesGiven: [{ name: 'Demo Tablet', dose: '10 mg' }] })
+        expect([...document.querySelectorAll<HTMLInputElement>('input[id*="-medicine-"]')].map(box => box.value)).toEqual(['Demo Tablet', '10 mg'])
+      })
     })
     it('signed out on purpose, the page still there: no result is kept', async () => {
       await open(true)

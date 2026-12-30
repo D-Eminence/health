@@ -416,6 +416,8 @@ export async function healthChecksEntry(entryId: string): Promise<
 /** The health checks Health ID took from this page, by entry id (random ids only, in this page's memory): said as sent. */
 const sentChecks = new Set<string>()
 onForgetOutreachTab(() => sentChecks.clear())
+/** Whether this page saw Health ID take that entry. */
+export const checksSentHere = (entryId: string): boolean => sentChecks.has(entryId)
 
 /** Takes one registration's health checks off this device (saved with signal, or removed by the person). Never throws. */
 export async function removeHealthChecksFor(accountId: string, facilityId: string, target: HealthChecksTarget): Promise<void> {

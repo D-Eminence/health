@@ -3534,7 +3534,11 @@ The last corrections before release, on `feature/outreach-next-person-live`:
   late answer in "Create Health ID", doesn't move the cursor or the page. A key pressed in a locked box gives a note under
   that box: "What you typed here while it was saving wasn't taken. Type it again." It goes when that box is changed.
 - **When the sign-in ends at a save,** the readings and results that weren't saved stay on the phone and are back after
-  signing in. After signing out on purpose they are gone, as the page says.
+  signing in. After signing out on purpose they are gone, as the page says, and so they are once "Leave anyway?" is
+  answered yes: a save still on its way that comes to nothing isn't kept and sent after all.
+- **Kept on this page only** (a browser that can't keep them): once this page has sent them, they no longer come back as not
+  saved, over what someone else recorded since. After a reload what was typed still comes back.
+- **The button says "Saving…"** until the test results are saved too: every box is locked until then.
 - **"Next person" stops once more** when something is in red under "Create Health ID". The next press goes on.
 - **Tests:** `CheckRows.test.tsx`, `CreateHealthId.test.tsx`, `HealthChecks.test.tsx`, `NextPersonUnsaved.test.tsx`,
   `ResultsBesideSave.test.tsx`. Made-up people only.

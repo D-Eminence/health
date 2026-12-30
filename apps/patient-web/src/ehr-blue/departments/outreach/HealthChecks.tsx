@@ -23,7 +23,7 @@ import {
 } from './screening'
 import {
   checksKeptDurably, checksTargetKey, claimChecks, healthChecksEntry, healthChecksKeptFor, healthIdUnavailable, keepHealthChecks, moveHealthChecks, onSendingChange, outreachChecksStore,
-  removeHealthChecksFor, sendHealthChecksNow, sendingChecksHere, type HealthChecksTarget, type PendingHealthChecks, type PendingRegistration, type WaitReason, waitsForSignIn,
+  removeHealthChecksFor, sendHealthChecksNow, sendingChecksHere, checksSentHere, type HealthChecksTarget, type PendingHealthChecks, type PendingRegistration, type WaitReason, waitsForSignIn,
 } from './offlineQueue'
 import { caseMadeFor } from './sentRegistrations'
 import { checksClashText } from './outreachGroup'
@@ -134,7 +134,7 @@ export const SCREENING_QUEUED_UNAVAILABLE = 'Health ID isn’t available right n
 /** The same, in a browser that can't keep them after a reload. */
 export const SCREENING_QUEUED_UNAVAILABLE_PAGE = 'Health ID isn’t available right now. These health checks are saved on this page only: this browser can’t keep them after a reload. Stay on this page until they are sent.'
 /** The sign-in had run out: kept as with no signal, for the same account once it is signed in again. */
-export const SCREENING_QUEUED_SESSION = 'These health checks are saved on this device. Sign in again to send them. Nothing is saved twice.'
+export const SCREENING_QUEUED_SESSION = 'These health checks are saved on this device. Press Save health checks again to send them, or sign in again if you are asked to. Nothing is saved twice.'
 /** The same, in a browser that can't keep them once the page is gone. */
 export const SCREENING_QUEUED_SESSION_PAGE = 'Your sign-in has ended, and this browser can’t keep these health checks. Write them on paper before you sign in again.'
 /** A save while a sender had what is kept here for longer than the page waits. */
@@ -258,6 +258,8 @@ interface Draft {
   readonly baseMedicines?: ReadonlyArray<{ readonly name: string; readonly dose: string }>
   /** What this device kept of them to send: once sent, it is no longer this volunteer's to save again. */
   readonly kept?: OutreachScreeningInput
+  /** Kept by this page alone, under this entry id: a reload loses it, so it is taken for sent only where this page saw it sent. */
+  readonly keptBy?: string
   readonly unsure: Unsure | null
   readonly attempt: { readonly signature: string; readonly key: string } | null
 }
@@ -312,7 +314,8 @@ interface Kept {
  */
 const lastRead = new Map<string, { readonly screening: OutreachScreening | null; readonly readAt: string; readonly offers?: Offered }>()
 const readKey = (accountId: string, facilityId: string, caseId: string) => `${accountId}\u0000${facilityId}\u0000${caseId}`
-// Counted each time this tab's outreach work is forgotten (sign-out): a save still waiting then never keeps anything.
+// Counted each time this tab's outreach work is given up: signed out, or left with "Leave anyway?" answered yes. A save still
+// waiting then never keeps anything.
 let forgotten = 0
 /*
  * The sensitive tests Outreach last offered this account at each facility (codes only, never a result): with no signal on
@@ -458,7 +461,10 @@ const TO_PUT_RIGHT = ['outreach-screening-', 'outreach-sensitive-'].map(form => 
 /** Asks before leaving health checks or sensitive results that aren't saved; true when it is fine to leave. */
 export function leaveHealthChecks(checks = unsavedHealthChecks.current, results = unsavedSensitiveTests.current): boolean {
   if (!checks && !results) return true
-  return window.confirm(`You have ${checks && results ? 'health checks and test results' : checks ? 'health checks' : 'results'} that aren’t saved. Leave anyway?`)
+  const leaving = window.confirm(`You have ${checks && results ? 'health checks and test results' : checks ? 'health checks' : 'results'} that aren’t saved. Leave anyway?`)
+  // Theirs to give up, a wrong person's say: a save under way that comes to nothing isn't kept and sent after all.
+  if (leaving) forgotten += 1
+  return leaving
 }
 
 /** A registration still waiting on this device, whose health checks are recorded before it is sent. */
@@ -672,7 +678,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       attempt.current = draft.attempt ?? null
     }
     if (!kept.length) return null
-    if (sent && draft?.kept) {
+    if (sent && draft?.kept && (!draft.keptBy || checksSentHere(draft.keptBy))) {
       // Sent since: only what was typed beyond it goes on top of what Health ID holds now.
       const before = formOfInput(draft.kept)
       const { form: merged } = mergeOnto(base.current, { ...before, ...changes, ...(Array.isArray(changes.medicines) ? { medicines: changes.medicines.map(({ name, dose }) => medicineRow(String(name ?? ''), String(dose ?? ''))) } : {}) }, before)
@@ -976,16 +982,16 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   // Kept on this device and since taken off the form: it would still be sent, so it is still to save.
   const keptOff = kept !== null && kept.state === 'waiting' && keptAs.current !== null && !sameForm(form, keptAs.current) && sameForm(toSave, base.current)
   const unsaved = read.kind === 'ready' && !keptHere && (keptOff || !sameForm(toSave, base.current))
-  /** `form` as this tab keeps it, with what is kept on this device of it (`sending`): lasting only, or a reload would take it for sent. */
-  const draftOf = (form: ScreeningForm, sending: OutreachScreeningInput | null): Draft | null => {
+  /** `form` as this tab keeps it, with what is kept on this device of it (`sending`), and by which entry where this page alone has it (`by`). */
+  const draftOf = (form: ScreeningForm, sending: OutreachScreeningInput | null, by?: string): Draft | null => {
     const changes = changesFrom(form, base.current)
     return Object.keys(changes).length || unsure.current
-      ? { changes, unsure: unsure.current, attempt: attempt.current, ...(sending ? { kept: sending } : {}),
+      ? { changes, unsure: unsure.current, attempt: attempt.current, ...(sending ? { kept: sending, ...(by ? { keptBy: by } : {}) } : {}),
         ...('medicines' in changes ? { baseMedicines: base.current.medicines.map(({ name, dose }) => ({ name, dose })) } : {}) } : null
   }
   useEffect(() => {
     if (!draftKey || read.kind !== 'ready' || busy) return
-    writeTab(draftKey, keptHere ? null : draftOf(toSave, kept?.durable ? keptInput.current : null))
+    writeTab(draftKey, keptHere ? null : draftOf(toSave, kept ? keptInput.current : null, kept?.durable ? undefined : kept?.entryId))
   }, [draftKey, read, form, carried, busy, keptHere])
   // Back asks before leaving checks not saved, and so does closing or reloading the page: what this tab keeps is lost
   // when the tab is closed, and the browser can't tell a reload from a close.
@@ -1493,6 +1499,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       if (gone()) return 'stay'
       const { entry, durable } = await keepHealthChecks({ accountId: account, facilityId, target, personName, input, idempotencyKey: key,
         baseVersion: how.version, base: baseInput.current, form: keptForm(typed), previous: how.previous, attempted: how.attempted })
+      // Signed out while it was written: this tab keeps nothing of it.
+      if (tab !== forgotten) return 'stay'
       unsure.current = null
       keptAs.current = typed
       keptInput.current = entry.input
@@ -1502,7 +1510,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       const unfinished = leftOut.current
       leftOut.current = null
       // What isn't kept to be sent stays in this tab, to come back. Here too: the page can go with the sign-in before it writes this.
-      if (draftKey) writeTab(draftKey, unfinished || !durable ? draftOf(typed, durable ? entry.input : null) : null)
+      if (draftKey) writeTab(draftKey, unfinished || !durable ? draftOf(typed, entry.input, durable ? undefined : entry.entryId) : null)
       if (unfinished) setProblems(previous => ({ errors: unfinished.errors, seq: previous.seq + 1 }))
       setFormError('')
       const keptText = keptNotice(entry, durable, how.why)
@@ -1665,6 +1673,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       theirs = answer?.screening ?? null
       offers = offeredIn(answer)
     } catch (caught) {
+      signInRanOut.current = signInOver(caught)
       // Not read: nothing is replaced, and the way to read theirs and try again stays on the page.
       setConflict(true)
       setReloadError(noSignal(caught) ? SCREENING_RELOAD_OFFLINE : errorText(caught, SCREENING_NOT_LOADED))
@@ -1795,7 +1804,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   // Shown on a phone only, where Save is pinned (departments.css); Save is described by it everywhere.
   const unsavedNow = (unsaved || (Boolean(next) && resultsUnsaved)) && !busy && !sending
   const unsavedNote = <span id={id('unsaved')} className="hid-ehr-dept-outreach-unsaved shrink-0 text-[13px] font-medium text-ink-2">{UNSAVED_CHANGES}</span>
-  const saveText = sending ? 'Sending…' : busy ? 'Saving…' : 'Save health checks'
+  // Until the test results are saved too: every box is still locked.
+  const saveText = sending ? 'Sending…' : working ? 'Saving…' : 'Save health checks'
   const saveNotes = [unsavedNow ? id('unsaved') : '', untouched ? id('from-last') : ''].filter(Boolean).join(' ')
 
   // Saved, and something has to be done for them today: said again beside the buttons before the next person (goOn).
@@ -2006,11 +2016,11 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
                 <div data-save-buttons className="flex items-center gap-2 sm:gap-3">
                   {unsavedNow && !next ? unsavedNote : null}
                   <Button id={id('save')} type="submit" form={id('form')} variant={next ? 'secondary' : 'primary'} size="lg" className={cx('hid-ehr-dept-outreach-unavailable min-w-0', !next && 'flex-1')} aria-label={next ? saveText : undefined}
-                    aria-busy={busy || sending || undefined} aria-disabled={busy || sending || undefined} aria-describedby={saveNotes || undefined}>
-                    {next && !busy && !sending ? 'Save' : saveText}</Button>
+                    aria-busy={working || undefined} aria-disabled={working || undefined} aria-describedby={saveNotes || undefined}>
+                    {next && !working ? 'Save' : saveText}</Button>
                   {next ? (
-                    <Button variant="primary" size="lg" data-next-person className="hid-ehr-dept-outreach-unavailable min-w-0 flex-1" aria-busy={busy || undefined}
-                      aria-disabled={busy || sending || next.held || undefined} aria-describedby={saveNotes || undefined} onClick={() => void goOn(true)}>{hold && !unsaved && !untouched && !resultsUnsaved ? 'Next person' : 'Save and next person'}</Button>
+                    <Button variant="primary" size="lg" data-next-person className="hid-ehr-dept-outreach-unavailable min-w-0 flex-1" aria-busy={working || undefined}
+                      aria-disabled={working || next.held || undefined} aria-describedby={saveNotes || undefined} onClick={() => void goOn(true)}>{hold && !unsaved && !untouched && !resultsUnsaved ? 'Next person' : 'Save and next person'}</Button>
                   ) : null}
                 </div>
               </div>
