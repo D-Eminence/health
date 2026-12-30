@@ -686,6 +686,57 @@ export function rebaseInput(held: OutreachScreeningInput | null, mine: OutreachS
   return { input: result as unknown as OutreachScreeningInput, conflicts: [...conflicts] }
 }
 
+/**
+ * A kept form with all its save held. An earlier version of the site put someone else's checks into `input` alone when the
+ * answer never came, so theirs would look emptied by this volunteer. What they empty is never in `input`, and what they
+ * leave unfinished isn't empty in the form. The medicines are those of the save, unless a row was left unfinished.
+ */
+export function wholeForm(kept: KeptScreeningForm, input: OutreachScreeningInput): KeptScreeningForm {
+  const form = formFromKept(kept), sent = formOfInput(input), none = screeningForm(null)
+  const whole = { ...form } as Record<keyof ScreeningForm, unknown>
+  for (const group of FORM_GROUPS) {
+    if (group.every(key => meant(form, key) === meant(none, key))) for (const key of group) whole[key] = sent[key] || form[key]
+  }
+  if (!unfinishedIn(kept).has('medicinesGiven')) whole.medicines = sent.medicines
+  return keptForm(whole as unknown as ScreeningForm)
+}
+
+/** What one save of health checks held, and what it was typed on. */
+export interface TypedChecks { readonly input: OutreachScreeningInput; readonly base: OutreachScreeningInput | null }
+
+/** The fields of a kept form left unfinished: its save left them as they were (withUnfinishedLeftOut), neither changed nor emptied. */
+function unfinishedIn(form: KeptScreeningForm): ReadonlySet<keyof OutreachScreeningInput> {
+  const { input, errors } = checkScreening(formFromKept(form), OUTREACH_SCREENING_NEW_FIELDS)
+  return new Set(withUnfinishedLeftOut(input, errors, null).left)
+}
+
+/**
+ * What this volunteer knew was recorded, for putting their save on top of what Health ID holds (rebaseInput): what it was
+ * typed on, but where Health ID holds a value they saved themselves earlier (`sent`: saves whose answer never came), that
+ * one. So a reading of their own that arrived after all can still be corrected or emptied, never taken for someone else's.
+ * One left unfinished stays as Health ID holds it.
+ */
+export function knownBefore(held: OutreachScreeningInput, { base, form }: Pick<TypedChecks, 'base'> & { readonly form: KeptScreeningForm }, sent: readonly TypedChecks[]): OutreachScreeningInput {
+  const unfinished = unfinishedIn(form)
+  const side = (input: OutreachScreeningInput | null, group: readonly (keyof OutreachScreeningInput)[]) => JSON.stringify(group.map(member => input?.[member] ?? null))
+  const known = Object.fromEntries(SCREENING_KEYS.map(key => [key, base?.[key] ?? null])) as Record<string, unknown>
+  for (const key of SCREENING_KEYS) {
+    const group = groupOf(key)
+    if (key === 'medicinesGiven' || group[0] !== key || group.some(member => unfinished.has(member))) continue
+    const now = side(held, group)
+    if (sent.some(save => group.some(member => member in save.input) && side(save.input, group) === now && side(save.base, group) !== now)) {
+      for (const member of group) known[member] = held[member] ?? null
+    }
+  }
+  if (unfinished.has('medicinesGiven')) return known as unknown as OutreachScreeningInput
+  // Medicines one by one: one they added that is there now they know of; one they removed that is gone they know is gone.
+  const has = (input: OutreachScreeningInput | null, id: string) => (input?.medicinesGiven ?? []).some(row => medicineKey(row) === id)
+  const kept = (base?.medicinesGiven ?? []).filter(row => has(held, medicineKey(row)) || !sent.some(save => has(save.base, medicineKey(row)) && !has(save.input, medicineKey(row))))
+  const added = (held.medicinesGiven ?? []).filter(row => !has(base, medicineKey(row)) && sent.some(save => has(save.input, medicineKey(row)) && !has(save.base, medicineKey(row))))
+  known.medicinesGiven = kept.length + added.length ? [...kept, ...added] : null
+  return known as unknown as OutreachScreeningInput
+}
+
 /*
  * What a refusal of health checks says, on the page and on checks kept on this device that Health ID refused once sent
  * (offlineQueue.ts): fixed page text only, never a value sent back.
