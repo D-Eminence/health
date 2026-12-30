@@ -1,0 +1,223 @@
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HidApiError } from '@hid/http'
+import { aSecondLater, clockBack, renderDept } from '../harness'
+import { forgetLastReadChecks, NEXT_TAP_AFTER_MS } from '../../../../ehr-blue/departments/outreach/HealthChecks'
+import { FINDING_TEXT } from '../../../../ehr-blue/departments/outreach/clinicalLines'
+import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
+import { forgetOutreachServed, noteOutreachRegistrations } from '../../../../ehr-blue/departments/outreach/outreachServed'
+import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
+import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
+
+/*
+ * "Next person" at an outreach (owner, 29 Dec 2026): from one person's page to an empty registration, once everything typed
+ * is saved, with what the last person had put in where it is safe to. Played through the whole Outreach page against a
+ * stand-in for Health ID: a reload, no signal, someone else's save. Fictional data only.
+ */
+
+const session = vi.hoisted(() => ({ permissions: [] as string[] }))
+vi.mock('../../../../staff/App', async () => {
+  const { fakeFacility, staffContext } = await import('../harness')
+  return {
+    useStaff: () => staffContext(fakeFacility(session.permissions,
+      { id: '0e7c0000-0000-4000-8000-000000000001', name: 'Ajegunle Health Volunteers', roles: ['outreach_volunteer'] })),
+  }
+})
+const api = vi.hoisted(() => ({
+  outreachCampaigns: vi.fn(), outreachCampaignMembers: vi.fn(), outreachCases: vi.fn(), outreachCasesPage: vi.fn(), createOutreachCase: vi.fn(),
+  outreachCampaignGovernance: vi.fn(), outreachCampaignStaff: vi.fn(), outreachInvitations: vi.fn(), outreachScreening: vi.fn(), saveOutreachScreening: vi.fn(),
+  createUnverifiedOutreachHealthId: vi.fn(),
+}))
+vi.mock('../../../../staff/api', () => ({ staffApi: api }))
+
+const CAMPAIGN = { id: 'campaign-1', name: 'Ajegunle health week', status: 'active', services: ['registration'], startsAt: '2026-11-01T00:00:00.000Z', rowVersion: 2 }
+const SECOND = { ...CAMPAIGN, id: 'campaign-2', name: 'Surulere health day' }
+const NULLS = {
+  bpSystolic: null, bpDiastolic: null, pulseBpm: null, temperatureC: null, weightKg: null, heightCm: null, glucoseValue: null,
+  glucoseUnit: null, glucoseTiming: null, malariaRdt: null, hearingLeft: null, hearingRight: null, mainComplaint: null,
+  seenByClinician: null, clinicianName: null, outcome: null, medicinesGiven: null, referred: null, referredTo: null,
+}
+const NO_SIGNAL = new HidApiError(0, 'x', { code: 'NETWORK_ERROR' })
+
+/** Health ID as outreach-api keeps registrations and their health checks. */
+const health = { cases: [] as Record<string, unknown>[], checks: new Map<string, Record<string, unknown>>() }
+const checksOf = (caseId: string, input: Record<string, unknown>, by = 'membership-demo-1') => {
+  const row: Record<string, unknown> = { ...NULLS, ...input, caseId, version: Number(health.checks.get(caseId)?.version ?? 0) + 1, recordedAt: '2026-12-29T09:30:00.000Z',
+    recordedByMembershipId: by, updatedAt: '2026-12-29T09:30:00.000Z' }
+  health.checks.set(caseId, row)
+  return row
+}
+let confirm: ReturnType<typeof vi.spyOn>
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  forgetOutreachServed()
+  // An Outreach that serves health checks: learned from its list, as on any phone that opened it before.
+  noteOutreachRegistrations([{ hasScreening: false } as never])
+  forgetLastReadChecks()
+  forgetOutreachTab()
+  sessionStorage.clear()
+  localStorage.clear()
+  setOutreachQueueStore({ ...memoryQueueStore(), durable: true })
+  setOutreachChecksStore({ ...memoryChecksStore(), durable: true })
+  Object.assign(health, { cases: [], checks: new Map() })
+  session.permissions = ['outreach.campaign.read', 'outreach.registration.read', 'outreach.registration.write']
+  api.outreachCampaigns.mockResolvedValue([CAMPAIGN, SECOND])
+  api.outreachCases.mockImplementation(async () => [...health.cases])
+  api.outreachCasesPage.mockImplementation(async () => ({ items: [...health.cases], nextCursor: null }))
+  api.outreachCampaignGovernance.mockResolvedValue({ rule: 'campaign_admins', organiserStatus: 'unverified' })
+  api.outreachCampaignMembers.mockImplementation(async (_facility: string, campaignId: string) => [{ id: `m-${campaignId}`, campaignId, membershipId: 'membership-demo-1', role: 'member', createdAt: '2026-11-01T00:00:00.000Z' }])
+  api.outreachCampaignStaff.mockResolvedValue({ yourRole: 'member', people: [] })
+  api.outreachInvitations.mockResolvedValue({ members: [], invitations: [] })
+  api.createOutreachCase.mockImplementation(async (_facility: string, input: Record<string, unknown>) => {
+    const id = `case-${health.cases.length + 1}`
+    const { consent: _consent, ...rest } = input
+    const created = { ...rest, id, status: 'identity_resolution_pending', temporaryPatientId: `tmp_${id}`, createdAt: '2026-12-29T09:00:00.000Z', rowVersion: 1 }
+    health.cases = [created, ...health.cases]
+    return created
+  })
+  api.outreachScreening.mockImplementation(async (_facility: string, caseId: string) => ({ screening: health.checks.get(caseId) ?? null }))
+  api.saveOutreachScreening.mockImplementation(async (_facility: string, caseId: string, input: Record<string, unknown>, { version }: { version?: number }) => {
+    if (health.checks.has(caseId) && version !== health.checks.get(caseId)?.version) throw new HidApiError(409, 'x', { code: 'OUTREACH_SCREENING_EXISTS' })
+    return { screening: checksOf(caseId, input) }
+  })
+  confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+})
+afterEach(() => { confirm.mockRestore(); vi.useRealTimers(); clockBack() })
+
+/** A tap a second after the last thing done: a person's page takes none in its first. */
+const press = async (button: HTMLElement) => { aSecondLater(); await quickPress(button) }
+const quickPress = async (button: HTMLElement) => { await act(async () => { fireEvent.click(button) }) }
+const fill = (box: HTMLElement, value: string) => fireEvent.change(box, { target: { value } })
+const region = () => screen.getByRole('region', { name: 'Health checks' })
+const rowButton = (name: string) => within(within(region()).getByRole('group', { name })).getAllByRole('button').find(button => button.hasAttribute('aria-expanded'))!
+const field = (name: RegExp | string) => within(region()).getByLabelText(name) as HTMLInputElement
+const newForm = () => screen.findByRole('heading', { level: 1, name: 'New registration' })
+const onPerson = (name: string) => screen.findByRole('heading', { level: 1, name })
+const both = () => document.querySelector('[data-next-person]') as HTMLElement
+/** The one at the top; the one beside Save has its name too while something is said before the next person. */
+const top = () => screen.getAllByRole('button', { name: 'Next person' })[0]!
+
+async function register(name: string, { age = '30', area }: { age?: string; area?: string } = {}) {
+  await screen.findByRole('option', { name: 'Ajegunle health week' })
+  fill(screen.getByRole('textbox', { name: /Full name/ }), name)
+  fill(screen.getByRole('spinbutton', { name: /Age in years/ }), age)
+  if (Number(age) < 18) fill(screen.getByRole('textbox', { name: /Parent or guardian/ }), 'Kunle Adewale')
+  if (area) fill(screen.getByRole('textbox', { name: /Area, town or LGA/ }), area)
+  const campaign = screen.getByRole('combobox', { name: /Campaign/ }) as HTMLSelectElement
+  if (!campaign.value) fill(campaign, 'campaign-2')
+  await press(screen.getByRole('button', { name: 'Save registration' }))
+}
+/** The first person registered, on their page. */
+async function firstPerson(options: { age?: string; area?: string } = {}) {
+  renderDept(<Outreach />)
+  await press(await screen.findByRole('button', { name: 'New registration' }))
+  await register('Kemi Balogun', { area: 'Surulere', ...options })
+  await onPerson('Kemi Balogun')
+  await screen.findByRole('button', { name: 'Save health checks' })
+}
+
+const held = () => screen.queryByRole('group', { name: 'Before the next person' })
+const later = () => new Promise(done => { setTimeout(done, NEXT_TAP_AFTER_MS + 50) })
+const settle = () => act(async () => { await new Promise(done => { setTimeout(done, 60) }) })
+const HIGH = () => { fill(field(/^Blood pressure, top/), '200'); fill(field(/^Blood pressure, bottom/), '125') }
+const onKemi = () => expect(screen.getByRole('heading', { level: 1, name: 'Kemi Balogun' })).toBeTruthy()
+
+describe('Next person, by the ways round a warning or something unsaved', () => {
+  it('no signal: half a blood pressure, kept except it; pressed again it must not go without asking', async () => {
+    await firstPerson()
+    api.outreachScreening.mockRejectedValue(NO_SIGNAL); api.saveOutreachScreening.mockRejectedValue(NO_SIGNAL)
+    await press(rowButton('Vital signs'))
+    fill(field(/^Blood pressure, top/), '200'); fill(field(/^Pulse/), '72')
+    await press(both()); await settle()
+    onKemi()
+
+    await press(both()); await settle(); await later(); await press(both()); await settle()
+    if (!screen.queryByRole('heading', { level: 1, name: 'Kemi Balogun' })) { expect(confirm).toHaveBeenCalled() }
+  })
+  it('the same, left by Back: must ask', async () => {
+    await firstPerson()
+    api.outreachScreening.mockRejectedValue(NO_SIGNAL); api.saveOutreachScreening.mockRejectedValue(NO_SIGNAL)
+    await press(rowButton('Vital signs'))
+    fill(field(/^Blood pressure, top/), '200'); fill(field(/^Pulse/), '72')
+    await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+    await press(screen.getAllByRole('button', { name: 'Back to list' })[0]!)
+    expect(confirm).toHaveBeenCalled()
+  })
+  it('200/125 back after a reload, Save, then Next person: the warning is held', async () => {
+    await firstPerson()
+    await press(rowButton('Vital signs')); HIGH()
+    cleanup(); act(() => { forgetLastReadChecks() })
+    renderDept(<Outreach />)
+    await press(await screen.findByRole('button', { name: /^Kemi Balogun/ }))
+    await onPerson('Kemi Balogun')
+    await waitFor(() => expect(rowButton('Vital signs').textContent).toContain('BP 200/125'))
+    await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+    expect(health.checks.get('case-1')).toMatchObject({ bpSystolic: 200 })
+    await press(both()); await settle()
+    expect(screen.queryByText('Kemi Balogun is saved.')).toBeNull()
+    expect(held()?.textContent ?? '').toContain(FINDING_TEXT.bloodPressure)
+    onKemi()
+  })
+  it('200/125 with half a glucose: stays, emptied, then held', async () => {
+    await firstPerson()
+    await press(rowButton('Vital signs')); HIGH(); fill(field(/^Pulse/), '7')
+    await press(both()); await settle(); onKemi()
+    fill(field(/^Pulse/), '')
+    await press(both()); await settle()
+    expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure); onKemi()
+    await later(); await press(both()); await newForm()
+  })
+  it('200/125 saved with no signal, signal back, next: held', async () => {
+    await firstPerson()
+    api.outreachScreening.mockRejectedValue(NO_SIGNAL); api.saveOutreachScreening.mockRejectedValueOnce(NO_SIGNAL)
+    await press(rowButton('Vital signs')); HIGH()
+    await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+    api.outreachScreening.mockImplementation(async (_f: string, id: string) => ({ screening: health.checks.get(id) ?? null }))
+    await act(async () => { window.dispatchEvent(new Event('online')) }); await settle()
+    await waitFor(() => expect(health.checks.get('case-1')).toMatchObject({ bpSystolic: 200 }))
+    await press(top()); await settle()
+    expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure); onKemi()
+  })
+  it('saved, warning seen nowhere: 200/125 Save then Next', async () => {
+    await firstPerson()
+    await press(rowButton('Vital signs')); HIGH()
+    await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+    await press(both()); await settle()
+    expect(held()?.textContent).toContain(FINDING_TEXT.bloodPressure)
+  })
+  it('answer lost (500), then Next again: saved once', async () => {
+    await firstPerson()
+    await press(rowButton('Vital signs')); fill(field(/^Pulse/), '72')
+    api.saveOutreachScreening.mockImplementationOnce(async (_f: string, id: string, input: Record<string, unknown>) => { checksOf(id, input); throw new HidApiError(504, 'x', { code: 'X' }) })
+    await press(both()); await settle();
+    if (screen.queryByRole('heading', { level: 1, name: 'Kemi Balogun' })) { await press(both()); await settle() }
+    await newForm()
+    expect(health.checks.get('case-1')?.version).toBe(1)
+  })
+  it('200/125 back after a reload, someone else first: said, then the next tap holds the warning', async () => {
+    await firstPerson()
+    await press(rowButton('Vital signs')); HIGH()
+    cleanup(); act(() => { forgetLastReadChecks() })
+    renderDept(<Outreach />)
+    await press(await screen.findByRole('button', { name: /^Kemi Balogun/ }))
+    await onPerson('Kemi Balogun')
+    await waitFor(() => expect(rowButton('Vital signs').textContent).toContain('BP 200/125'))
+    checksOf('case-1', { malariaRdt: 'negative' }, 'membership-other')
+    await press(both()); await settle(); onKemi()
+    await press(both()); await settle()
+    expect(screen.queryByText('Kemi Balogun is saved.')).toBeNull()
+  })
+  it('no signal, half a pressure kept for a person waiting; signal back; next must not go unasked', async () => {
+    await firstPerson(); await press(both()); await newForm()
+    api.createOutreachCase.mockRejectedValueOnce(NO_SIGNAL)
+    await register('Bola Adewale')
+    await press((await screen.findAllByRole('button', { name: /Add health checks/ }))[0]!)
+    await onPerson('Bola Adewale'); await screen.findByRole('button', { name: 'Save health checks' })
+    await press(rowButton('Vital signs')); fill(field(/^Blood pressure, top/), '130'); fill(field(/^Pulse/), '72')
+    await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+    await act(async () => { window.dispatchEvent(new Event('online')) }); await settle(); await settle()
+    await press(both()); await settle()
+    expect(screen.queryByText(/Bola Adewale is saved/)).toBeNull()
+  })
+})

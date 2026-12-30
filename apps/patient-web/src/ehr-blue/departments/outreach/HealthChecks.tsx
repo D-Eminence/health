@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MutableRefObject, type ReactNode } from 'react'
 import { isHidApiError } from '@hid/http'
+import { sameLagosDay } from '@hid/ui/display'
 import { EhrInput, EhrSelect, EhrTextarea } from '@hid/ui/ehr'
 import { HeartPulse, Plus, Trash2 } from 'lucide-react'
 import { FormActions } from '../../../kasuwa/parts'
@@ -27,7 +28,7 @@ import { checksClashText } from './outreachGroup'
 import { FINDING_TEXT, type CheckFinding } from './clinicalLines'
 import { onForgetOutreachTab, readTab, unsavedHealthChecks, unsavedSensitiveTests, writeTab } from './tabMemory'
 import { noteScreeningOffers, outreachServed } from './outreachServed'
-import { SensitiveTests, SENSITIVE_NOT_SHOWN, SENSITIVE_SAVED, SENSITIVE_TEST_CODES, useSensitiveKept, type SensitiveHandle } from './SensitiveTests'
+import { SensitiveTests, SENSITIVE_NOT_SHOWN, SENSITIVE_SAVED, SENSITIVE_TEST_CODES, useSensitiveKept, type ResultsKept, type SensitiveHandle } from './SensitiveTests'
 import { sensitiveKeptFor, stopOf } from './sensitiveQueue'
 import { offlineShellSite } from '../../../productHostname'
 
@@ -566,6 +567,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   // Test results typed in the section below and not saved, which the buttons here save too; and what the last press came to for them.
   const [resultsUnsaved, setResultsUnsaved] = useState(false)
   const [resultsSaid, setResultsSaid] = useState<'' | 'saved' | 'device' | 'stay'>('')
+  // What this phone still holds of their results, as it is sent or refused by itself.
+  const [resultsKept, setResultsKept] = useState<ResultsKept>('none')
   // Anything typed or chosen for them since the page was opened: what was recorded another day never holds the volunteer.
   const touched = useRef(false)
   const typedAgain = useCallback(() => {
@@ -576,6 +579,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     setSaid(current => (current.bySave && current.text !== CARRIED_PAST_TIME ? top('') : current))
     setResultsSaid('')
   }, [])
+  // Saved with the section's own button: said there, and nothing older beside Save here.
+  const resultsSaidBelow = useCallback(() => setResultsSaid(''), [])
   const focus = useFocusById()
   // A part left out by a save, just focused (M4): brought to the middle of the screen, clear of Save pinned at a phone's
   // foot with what the save came to above it (taller than the room index.css keeps for it).
@@ -851,14 +856,16 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
       // is read against Health ID first, its own earlier save there taken as what it was typed on.
       if (!onDevice) { void load(); return }
       const sentAs = keptAs.current
+      const sentInput = keptInput.current
       keptAs.current = null
       setKept(null)
       baseInput.current = keptInput.current
       baseVersion.current = 'unknown'
       keptInput.current = null
       if (found.sent) {
-        // What was sent: anything typed since is still to save.
-        base.current = sentAs ?? formRef.current
+        // What was sent: anything typed since, and a part left out of it, is still to save.
+        const whole = !sentAs || !Object.keys(checkScreening(sentAs, offeredRef.current.fields).errors).length
+        base.current = whole || !sentInput ? sentAs ?? formRef.current : formOfInput(sentInput)
         setSaid(top(SCREENING_SAVED))
         onSavedRef.current?.()
       } else {
@@ -901,7 +908,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   // Checks typed but not saved are kept for this tab as they change (and a save whose answer was lost, so it is checked
   // after a reload too), and dropped once nothing is left to save. Kept on this device (IndexedDB) and unchanged since,
   // nothing is left to save here: no draft, and no question before leaving. Kept for this page only, the question stays.
-  const keptHere = kept !== null && kept.durable && keptAs.current !== null && sameForm(form, keptAs.current)
+  // A part left out as unfinished or wrong is on this page only: it is still to save.
+  const keptHere = kept !== null && kept.durable && keptAs.current !== null && sameForm(form, keptAs.current) && !Object.keys(checkScreening(form, offered.fields).errors).length
   const unsaved = read.kind === 'ready' && !sameForm(toSave, base.current) && !keptHere
   useEffect(() => {
     if (!draftKey || read.kind !== 'ready' || busy) return
@@ -997,7 +1005,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   /** Saves the results typed, whatever became of the health checks, and says it beside Save too. */
   async function saveResults() {
     const outcome = await sensitive.current?.save() ?? 'ask'
-    if (alive.current && outcome !== 'ask') setResultsSaid(outcome)
+    if (alive.current && outcome !== 'ask') setResultsSaid(outcome === 'off' ? 'stay' : outcome)
     return outcome
   }
 
@@ -1086,7 +1094,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         const outcome = await saveResults()
         if (!alive.current) return
         if (outcome === 'stay') stays = true
-        else if (outcome === 'ask') resultsHere = true
+        else if (outcome === 'ask' || outcome === 'off') resultsHere = true
         else if (outcome === 'device' && left === 'saved') left = 'device'
         savedNow = true
       }
@@ -1179,6 +1187,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     setConflict(false)
     setReloadError('')
     setSaid(top(''))
+    // Typed before the page reloaded, too: what is saved now was recorded here today, and its warnings hold "Next person".
+    if (unsaved) touched.current = true
     // A phone asleep past the hour, say: nothing from the last person is saved that late.
     if (untouched && carried && !carried.tried && carried.until <= Date.now()) {
       removeCarried()
@@ -1219,7 +1229,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
    */
   function carryOn(saved: OutreachScreeningInput, tab: number) {
     if (!account || tab !== forgotten) return
-    const old = onRecord.current.filter(({ at }) => new Date(at).toDateString() !== new Date().toDateString()).map(({ input }) => formOfInput(input))
+    const old = onRecord.current.filter(({ at }) => !sameLagosDay(at, Date.now())).map(({ input }) => formOfInput(input))
     const { mainComplaint, medicines } = formOfInput(saved)
     checksSaved(account, facilityId, { mainComplaint: old.some(one => one.mainComplaint === mainComplaint) ? '' : mainComplaint,
       medicines: old.reduce<readonly MedicineRow[]>((rows, one) => mergeMedicines([], rows, one.medicines), medicines) }, { ageYears, campaignId })
@@ -1549,11 +1559,13 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   const noticeIntent = notice === SCREENING_SAVED || notice === SCREENING_MERGED ? 'success' : notice === SCREENING_KEPT || notice === CHECK_CARRIED || notice === CARRIED_PAST_TIME ? 'warning'
     : keeps && read.kind === 'ready' && (read.offline || kept) ? 'info' : 'warning'
   // Beside Save: what the last press came to for the health checks, then for the test results typed.
-  const checksSaid = said.bySave && notice ? noticeText : resultsSaid && (unsaved || untouched) ? CHECKS_NOT_SAVED : ''
-  const footText = [checksSaid, resultsSaid === 'saved' ? SENSITIVE_SAVED : resultsSaid === 'device' ? RESULTS_KEPT
-    : resultsSaid ? resultsUnsaved ? RESULTS_NOT_SAVED : RESULTS_TO_READ : ''].filter(Boolean).join(' ')
-  const footIntent = resultsSaid === 'stay' || checksSaid === CHECKS_NOT_SAVED ? 'warning' : resultsSaid === 'saved' && !checksSaid ? 'success'
-    : resultsSaid === 'device' && noticeIntent === 'success' ? 'info' : noticeIntent
+  // Kept to be sent, and sent or refused since: never still said to wait.
+  const resultsNow = resultsSaid !== 'device' || resultsKept === 'waiting' ? resultsSaid : resultsKept === 'stuck' ? 'stay' : ''
+  const checksSaid = said.bySave && notice ? noticeText : resultsNow && (unsaved || untouched) ? CHECKS_NOT_SAVED : ''
+  const footText = [checksSaid, resultsNow === 'saved' ? SENSITIVE_SAVED : resultsNow === 'device' ? RESULTS_KEPT
+    : resultsNow ? resultsUnsaved ? RESULTS_NOT_SAVED : RESULTS_TO_READ : ''].filter(Boolean).join(' ')
+  const footIntent = resultsNow === 'stay' || checksSaid === CHECKS_NOT_SAVED ? 'warning' : resultsNow === 'saved' && !checksSaid ? 'success'
+    : resultsNow === 'device' && noticeIntent === 'success' ? 'info' : noticeIntent
   // Shown on a phone only, where Save is pinned (departments.css); Save is described by it everywhere.
   const unsavedNow = (unsaved || (Boolean(next) && resultsUnsaved)) && !busy && !sending
   const unsavedNote = <span id={id('unsaved')} className="hid-ehr-dept-outreach-unsaved shrink-0 text-[13px] font-medium text-ink-2">{UNSAVED_CHANGES}</span>
@@ -1796,7 +1808,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
     </Card>
     {sensitiveHere && (Boolean(offered.sensitiveTests?.length) || sensitiveKept) && (caseId || pending) ? (
       <SensitiveTests key={`${facilityId}:${subject}`} facilityId={facilityId} caseId={pending ? undefined : caseId} pending={pending} tests={offered.sensitiveTests}
-        sex={sex} ageYears={ageYears} canWrite={canWriteSensitive} accountId={account} membershipId={membershipId} keepOnDevice={sensitiveOnDevice} handleRef={sensitive} onTyped={typedAgain} onUnsaved={setResultsUnsaved} locked={leaving === 'all'} />
+        sex={sex} ageYears={ageYears} canWrite={canWriteSensitive} accountId={account} membershipId={membershipId} keepOnDevice={sensitiveOnDevice} handleRef={sensitive} onTyped={typedAgain} onUnsaved={setResultsUnsaved} onKept={setResultsKept} onSave={resultsSaidBelow} locked={leaving === 'all'} />
     ) : null}
   </>)
 }

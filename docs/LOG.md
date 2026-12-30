@@ -3496,3 +3496,12 @@ The rest of both reviews (the clinical lead's second part, and the reader's), on
 - **Half a value:** "Finish what is marked in red, or empty it, then save again."
 - **The signal back on a waiting person's page** has its own test: 200/125 stays in its row, and "Next person" stays with the warning.
 - **Tests:** in `CheckRows.test.tsx`, `NextPerson.test.tsx` and `HealthChecksPhone.test.tsx`. Made-up people only.
+
+The last corrections before release, on `feature/outreach-next-person-live`:
+
+- **Typed, then the page reloads:** what comes back and is saved counts as recorded now, so its warnings hold "Next person" as any other.
+- **Half a value with no signal** stays unsaved after the rest is kept on the phone: "Next person" stays, and Back asks. The same once the phone has sent the rest by itself.
+- **A result typed for a test switched off meanwhile:** said once, then the next tap asks "You have results that aren't saved. Leave anyway?" and goes.
+- **Beside Save,** "to be sent" goes once the phone has sent the results, and changes to "Read what is said about the test results under Sensitive tests." once Health ID refused them. The section's own "Save results" clears that line.
+- **"Today" is Nigeria's day,** not the phone's own time zone, for what goes on to the next person.
+- **Tests:** `NextPersonUnsaved.test.tsx`, `ResultsBesideSave.test.tsx`, `nextPersonCarried.test.ts`. Made-up people only.

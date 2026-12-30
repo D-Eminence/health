@@ -56,8 +56,8 @@ describe('what the next person starts with', () => {
     expect(of('case-2')).toBeNull()
     personRegistered('one', 'group', 'case-3', { campaignId: 'campaign-1' }, NOW)
     expect(of('case-3')).toBeNull()
-    const late = new Date(2026, 11, 29, 23, 50).getTime()
-    const midnight = new Date(2026, 11, 30).getTime()
+    const late = Date.parse('2026-12-29T23:50:00+01:00')
+    const midnight = Date.parse('2026-12-30T00:00:00+01:00')
     for (const [at, held] of [[midnight - 1, HELD], [midnight, null]] as const) {
       checksSaved('one', 'group', CHECKS, ADULT, late)
       personRegistered('one', 'group', 'case-2', ADULT, late)

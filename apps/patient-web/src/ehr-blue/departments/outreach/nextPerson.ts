@@ -1,5 +1,7 @@
+import { lagosDay } from '@hid/ui/display'
 import type { OutreachConsentLanguage } from '../../../staff/api'
 import { onForgetOutreachTab } from './tabMemory'
+import { lagosDayInstant } from './outreachParts'
 import type { ScreeningForm } from './screening'
 
 /*
@@ -70,10 +72,9 @@ function here(accountId: string, facilityId: string): Carried {
   keepNextPersonFor(accountId, facilityId)
   return carried ??= { accountId, facilityId, registration: null, checks: null, next: null }
 }
-/** For its hour, and never into another day. */
+/** For its hour, and never into another day (Nigeria's, whatever the phone's own time zone). */
 function heldFrom(now: number): { readonly at: number; readonly until: number } {
-  const day = new Date(now)
-  return { at: now, until: Math.min(now + NEXT_PERSON_KEEP_MS, new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime()) }
+  return { at: now, until: Math.min(now + NEXT_PERSON_KEEP_MS, Date.parse(lagosDayInstant(lagosDay(now))) + 24 * 60 * 60 * 1000) }
 }
 /** Not past its time, nor before it (a clock put back). */
 const lasting = <T extends Held<unknown>>(held: T | null, now: number): T | null => (held && held.until > now && held.at <= now ? held : null)

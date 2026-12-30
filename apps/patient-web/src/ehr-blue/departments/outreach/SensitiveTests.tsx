@@ -793,20 +793,23 @@ export function useSensitiveKept(accountId: string | undefined, facilityId: stri
   return key !== '' && found === key
 }
 
+/** What this phone still holds of a person's results: none, some to be sent by themselves, or some that can't be as they are. */
+export type ResultsKept = 'none' | 'waiting' | 'stuck'
+
 /**
  * What the page around does before it leaves this person: saves the results typed. 'saved' or 'device' only where every
  * one went, or is kept on this device, with nothing for the volunteer to read first; 'ask' where nothing is typed but this
- * page alone holds some, so leaving is asked about.
+ * page alone holds some, and 'off' where all that is left is for a test switched off here, said before: leaving is asked about.
  */
 export interface SensitiveHandle {
-  readonly save: () => Promise<'saved' | 'device' | 'stay' | 'ask'>
+  readonly save: () => Promise<'saved' | 'device' | 'stay' | 'ask' | 'off'>
   /** The results to act on (TO_ACT_ON) recorded here since the page was opened: each test, and what to do for the person, in full. */
   readonly toActOn: () => ReadonlyArray<{ readonly title: string; readonly lines: readonly string[] }>
   /** Results of theirs still on this device: to be sent by themselves, or some that can't be as they are. */
   readonly kept: () => Promise<'none' | 'waiting' | 'stuck'>
 }
 
-export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYears, canWrite, accountId, membershipId, keepOnDevice = false, handleRef, onTyped, onUnsaved, locked: lockedByPage = false }: {
+export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYears, canWrite, accountId, membershipId, keepOnDevice = false, handleRef, onTyped, onUnsaved, onKept, onSave, locked: lockedByPage = false }: {
   readonly facilityId: string
   /** The registration Health ID holds; or `pending`, one still waiting on this device (only with `keepOnDevice`). */
   readonly caseId?: string
@@ -831,6 +834,10 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
   readonly onTyped?: () => void
   /** Told whether results typed here aren't saved, as that changes. */
   readonly onUnsaved?: (unsaved: boolean) => void
+  /** Told what this phone still holds of their results, as that changes. */
+  readonly onKept?: (kept: ResultsKept) => void
+  /** Told as this section's own button saves. */
+  readonly onSave?: () => void
   /** Read only while the page goes on to the next person: what was typed then would be left behind. */
   readonly locked?: boolean
 }) {
@@ -865,6 +872,8 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
   const sentCount = useRef(0)
   // Tests a save was refused for because they are switched off here (409): drawn as typed, never sent again from this page.
   const [off, setOff] = useState<ReadonlySet<string>>(new Set())
+  // Those of them said to be typed and not saved: from then on nothing here stops the page being left, once it has asked.
+  const offSaid = useRef<ReadonlySet<string>>(new Set())
   // Results the phone sent while this page was open, with who tested, counselled and agreed as typed here: still corrected from here.
   const sentHere = useRef<ReadonlyMap<string, { readonly row: OutreachSensitiveTestInput; readonly from: OutreachSensitiveTestInput | null }>>(new Map())
   // Gone from this phone, and not known yet what became of them: past their 14 days, by another page, or only added to a result.
@@ -1131,6 +1140,9 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     return () => { window.removeEventListener('beforeunload', warn); unsavedSensitiveTests.current = false; onUnsaved?.(false) }
   }, [unsaved, onUnsaved])
 
+  const keptNowAs: ResultsKept = !kept ? 'none' : clashHere.length > 0 || kept.tests.some(({ test }) => stopOf(kept, test)) ? 'stuck' : 'waiting'
+  useEffect(() => { onKept?.(keptNowAs) }, [keptNowAs, onKept])
+
   // Each test is a closed row, one open at a time, apart from the health checks' own.
   const row = useOpenRow()
   // The tests chosen or changed here since the page was opened.
@@ -1326,7 +1338,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       ...(copy ? { own: { ...NO_NAMES, ...typedShared(copy, kept?.base?.[code]) } } : from !== undefined && seen ? { own: { ...NO_NAMES, ...typedShared(seen, from) }, sent: seen } : {}) }
   }
 
-  async function save(): Promise<'saved' | 'device' | 'stay'> {
+  async function save(): Promise<'saved' | 'device' | 'stay' | 'off'> {
     if (busy || read.kind !== 'ready' || !canWrite || !target) return 'stay'
     setFormError('')
     setNotice(null)
@@ -1341,6 +1353,10 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       return 'stay'
     }
     setProblems(previous => (Object.keys(previous.errors).length ? { errors: {}, seq: previous.seq } : previous))
+    // Typed for a test switched off here: said once, and never sent.
+    const offTyped = typedHere.filter(code => offHere(code) && draft.tests[code]?.form.result)
+    const offNew = offTyped.filter(code => !offSaid.current.has(code))
+    offSaid.current = new Set([...offSaid.current, ...offTyped])
     if (body.length === 0 && back.length === 0 && again.length === 0 && waitingHere.length === 0) {
       setDraft(current => settled(current, new Set(same), false))
       // Kept results someone else's beat are said under the form already.
@@ -1349,11 +1365,11 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
         setFormError(refused.length ? testOffText(...labelsOf(refused)) : !rows.length ? SENSITIVE_NOTHING : unused ? SENSITIVE_NAMES_ALONE : SENSITIVE_UNCHANGED)
       }
       focus(errorId)
-      return 'stay'
+      return offTyped.length && !offNew.length && clashHere.length === 0 ? 'off' : 'stay'
     }
     setBusy(true)
     own.current += 1
-    let came: 'saved' | 'device' | 'stay' = 'stay'
+    let came: 'saved' | 'device' | 'stay' | 'off' = 'stay'
     let reread = false
     let undone: Went | undefined
     try {
@@ -1411,7 +1427,8 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
       if (went.count) { holdOwn(waited); holdKept(result.kept) }
       const allSent = went.count > 0 && !went.undone.length && !went.named.length && result.outcome.kind === 'none'
       came = sayResult(result, change, same, used, store === page ? null : store, old, [
-        allSent ? SENSITIVE_SENT : '', stuck.length ? notTakenOffText(labelsOf(stuck)) : '', old.length ? notReplacedText(labelsOf(old)) : '', unused ? SENSITIVE_NAMES_NOT_USED : ''])
+        allSent ? SENSITIVE_SENT : '', stuck.length ? notTakenOffText(labelsOf(stuck)) : '', old.length ? notReplacedText(labelsOf(old)) : '', unused ? SENSITIVE_NAMES_NOT_USED : '', offNew.length ? testOffText(...labelsOf(offNew)) : ''])
+      if (came !== 'stay' && offTyped.length) came = 'off'
       nameBack(names)
       if (went.undone.length || went.named.length) undone = went
       reread = (gone || went.count > 0) && result.held === undefined
@@ -1497,6 +1514,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
         : outcome.why === 'connection' ? SENSITIVE_NEEDS_SIGNAL : outcome.why === 'paused' ? SENSITIVE_GROUP_PAUSED : SENSITIVE_FAILED,
     ].filter(Boolean).join(' ')
     // Left out from now on, so it never stops the others being saved; what was typed for it stays on screen to copy.
+    for (const code of switchedOff) offSaid.current = new Set([...offSaid.current, code])
     if (switchedOff.length) setOff(current => new Set([...current, ...switchedOff]))
     if (named) {
       // Outreach named what is missing (422 OUTREACH_SENSITIVE_TEST_INCOMPLETE): said on that field, which takes focus.
@@ -1624,7 +1642,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     // Under the age of consent only a parent or legal guardian can agree, so only they are offered.
     const methods = minor ? SENSITIVE_CONSENT_METHODS.filter(option => option.value === 'guardian') : SENSITIVE_CONSENT_METHODS
     body = (
-      <form className="flex flex-col gap-4" noValidate aria-labelledby={headingId} style={{ overflowAnchor: 'none' }} onSubmit={event => { event.preventDefault(); void save() }}>
+      <form className="flex flex-col gap-4" noValidate aria-labelledby={headingId} style={{ overflowAnchor: 'none' }} onSubmit={event => { event.preventDefault(); onSave?.(); void save() }}>
         {earlierUnknown ? <Alert intent="info" live={false}>{SENSITIVE_EARLIER_UNKNOWN}</Alert> : null}
         {/* No test to do here now: only the results already saved are drawn. */}
         {shown.length === 0 ? null : <>
