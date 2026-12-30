@@ -76,12 +76,6 @@ describe('Create Health ID', () => {
     expect(email.autocomplete).toBe('off')
   })
 
-  it('says under-18s get no Health ID here', () => {
-    renderSection({ ...ITEM, ageYears: 15 })
-    expect(region().textContent).toContain('A Health ID can’t be created here for under-18s yet.')
-    expect(within(region()).queryByRole('checkbox')).toBeNull()
-  })
-
   it('shows a Health ID made before', () => {
     renderSection({ ...ITEM, healthId: 'HID-ABC123', healthIdCreatedByOutreach: true })
     expect(region().textContent).toContain('HID-ABC123')
@@ -477,13 +471,6 @@ describe('Create Health ID with no email: a lost answer', () => {
     expect(region().textContent).not.toContain('Write this on their slip.')
   })
 
-  it('for an under-18, does not say “Make their Health ID now” above the refusal', () => {
-    renderSection({ ...ITEM, ageYears: 15 })
-    expect(region().textContent).not.toContain('Make their Health ID now from this registration.')
-    renderSection({ ...ITEM, id: 'case-2', ageYears: 18 })
-    expect(screen.getAllByRole('region', { name: 'Create Health ID' })[1]!.textContent).toContain('Make their Health ID now from this registration.')
-  })
-
   it('a refusal goes when “They want a Health ID” is unticked', async () => {
     api.startOutreachHealthId.mockRejectedValueOnce(new HidApiError(503, 'x', { code: 'OUTREACH_HEALTH_ID_UNAVAILABLE' }))
     renderSection()
@@ -615,9 +602,7 @@ describe('Copy', () => {
       expect(onCreated).toHaveBeenCalledTimes(1)
     })
 
-    it('never for anyone under 18, a possible duplicate, or someone who has a Health ID', async () => {
-      renderAuto({ ...ITEM, ageYears: 15 })
-      cleanup()
+    it('never for a possible duplicate, or someone who has a Health ID', async () => {
       renderAuto({ ...ITEM, possibleDuplicate: true })
       cleanup()
       renderAuto({ ...ITEM, healthId: 'HID-ZZ99ZZ' })

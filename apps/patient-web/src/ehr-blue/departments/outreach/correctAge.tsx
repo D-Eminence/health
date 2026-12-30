@@ -25,7 +25,8 @@ export const AGE_UNAVAILABLE = 'Health ID can’t take this just now. What you t
 export const AGE_SAME = 'This is the age already saved. Type the right age, or press Cancel.'
 export const AGE_CAMPAIGN_ENDED = 'This campaign has ended, so the age was not changed. Tell your organiser the right age.'
 export const AGE_CAMPAIGN_OVER = 'This campaign has ended. If the age is wrong, tell your organiser.'
-export const AGE_HEALTH_ID_EXISTS = 'This person already has a Health ID, so the age can’t be changed to under 18. The saved age was not changed. Tell your organiser.'
+/** One made with their email, which they can sign in with: only 18 or over to under 18 is refused, never the other way. */
+export const AGE_HEALTH_ID_EXISTS = 'This person signs in to their own Health ID, so the age can’t be changed to under 18 here. The saved age was not changed. Tell your organiser.'
 export const AGE_GUARDIAN = 'This person is under 18. Enter the name of the parent or guardian who agreed.'
 export const AGE_REDACTED = 'This person’s details were deleted, so the age can’t be changed.'
 export const AGE_NOT_FOUND = 'This person can’t be found now, so the age was not changed. Go back to the list and press Refresh.'

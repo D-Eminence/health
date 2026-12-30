@@ -1079,6 +1079,19 @@ value is not named); only after two more clashes, or with no signal to
 read theirs, does "Show their checks" stay for the volunteer. No label on the
 Outreach screens says "optional": a field with no mark is one.
 
+A Health ID at outreach (`CreateHealthId.tsx`; outreach-api 0119 and 0120) is made
+by a code sent to the person's email, or with no email, when the answer carries a
+claim code, once, for the slip. Under 18 (owner, 30 December 2026) it is always
+made with no email and has no claim code: the parent or guardian agreed at the
+registration, so nothing more is asked, and the sign-up QR code is not offered.
+Whether someone is under 18 is judged by the age as saved now, which can be
+corrected; whether a claim code was ever given, by the registration's
+`healthIdStatus` ("made" for none, "unclaimed" for one). At a hospital, where
+Outreach makes no Health IDs, and while an Outreach answers 422
+`OUTREACH_HEALTH_ID_UNDER_18`, the card says that none can be made here yet for
+them, the QR code is there for the parent or guardian, and the slip says where they
+can get one later.
+
 Sensitive tests (outreach-api 0171: the HIV, hepatitis B, C and A and syphilis
 rapid tests, a urine pregnancy test, and genotype, the owner's "give genotype
 its own protected field") have their own section (`SensitiveTests.tsx`), their

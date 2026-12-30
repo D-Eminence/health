@@ -12,7 +12,7 @@ import { DeptFacts } from '../parts/DeptRecord'
 import { errorText } from '../parts/errors'
 import { birthDateText, dateText } from '../parts/format'
 import {
-  ageText, caseFacts, caseName, caseTone, COMPLETE_FIELD, controlProps, ErrorBox, HAS_HEALTH_ID, HEALTH_ID_FORMAT, HEALTH_ID_HINT,
+  ageText, caseFacts, caseName, caseTone, COMPLETE_FIELD, controlProps, ErrorBox, HAS_HEALTH_ID, HEALTH_ID_FORMAT, HEALTH_ID_HINT, isMinor,
   HEALTH_ID_NO_ACCESS, HEALTH_ID_NOT_FOUND, HEALTH_ID_ROLE, healthIdFrom, healthIdMadeText, LINK_FAILED, LINKED, LINK_NEEDS_SHARE, LINK_NEEDS_SHARE_NO_PIN, LOOKUP_FAILED,
   NO_HEALTH_ID_YET, OutreachField, PENDING, LINK_RETRY_NOTE, REASON_LENGTH, sexText, statusLabel, type FieldErrors,
 } from './outreachParts'
@@ -21,7 +21,7 @@ import { GetHealthIdNow, GUARDIAN_MUST_AGREE } from './GetHealthIdNow'
 import { HealthChecks, leaveHealthChecks } from './HealthChecks'
 import { AGE_NOT_SAVED, LEAVE_AGE, useCorrectAge } from './correctAge'
 import type { AgeNow } from './OutreachCaseList'
-import { CreateHealthId, HEALTH_ID_TO_CHECK, healthIdMadeByEmail, type HealthIdHold, type MadeHere } from './CreateHealthId'
+import { CreateHealthId, HEALTH_ID_TO_CHECK, healthIdMadeByEmail, noneUnder18, type HealthIdHold, type MadeHere } from './CreateHealthId'
 import { savedPerson, type LeftAs, type SavedPerson } from './nextPerson'
 import { OutreachSlip, useSlipPrint } from './OutreachSlip'
 import { personAbout, PersonPage } from './PersonPage'
@@ -124,6 +124,8 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   // A Health ID being made, or a claim code shown and not yet printed or written down: nothing here leaves the view.
   const [healthIdHold, setHealthIdHold] = useState<HealthIdHold>(null)
   const [healthIdToCheck, setHealthIdToCheck] = useState(false)
+  // Outreach makes no Health ID for this person under 18 yet.
+  const [refusedUnder18, setRefusedUnder18] = useState(false)
   const [checksServed, setChecksServed] = useState(true)
   const { print, area: slipArea } = useSlipPrint()
   const age = useCorrectAge({ facilityId, item, campaign, canWrite: canWrite && Boolean(onAge), group, onAge, onChanged })
@@ -133,7 +135,7 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
     print(<OutreachSlip groupName={facility?.name} campaign={campaign} item={item}
       healthId={healthId} claimCode={madeHere?.claimCode ?? keptClaimCode(actorId, facilityId, item.id, healthId)}
       claimExpiresAt={madeHere?.claimCode ? madeHere.claimExpiresAt : undefined}
-      byEmail={madeHere?.byEmail ?? healthIdMadeByEmail(item)} />)
+      byEmail={madeHere?.byEmail ?? healthIdMadeByEmail(item)} noneForMinor={noneForMinor} />)
   }
 
   async function linkExisting(event: FormEvent<HTMLFormElement>) {
@@ -253,7 +255,9 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   const healthIdMade = madeHere?.healthId ?? item.healthId ?? null
   // Outreach makes Health IDs (its registrations carry healthId): one can still be made here, below.
   const makesHealthIds = 'healthId' in item
-  const minor = typeof item.ageYears === 'number' && item.ageYears < 18
+  const minor = isMinor(item)
+  // Under 18, where none is made for them here (a hospital, or an Outreach that doesn't yet): their parent or guardian can sign them up.
+  const noneForMinor = minor && (!group || !makesHealthIds || refusedUnder18 || noneUnder18(item.id))
 
   // The one next step, or the done state.
   const joined = !pending && caseTone(item.status) === 'success'
@@ -305,9 +309,9 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
   } else if (healthIdMade) {
     nextStep = <Alert intent="success" title={healthIdMadeText(healthIdMade)} />
   } else if (group && makesHealthIds) {
-    // A Health ID can't be made at outreach for under-18s: their parent or guardian makes it with them.
+    // Under 18, their parent or guardian agreed to it as they were registered.
     nextStep = (
-      <Alert intent="info" title={`${NO_HEALTH_ID_YET}.`}>{minor ? GUARDIAN_MUST_AGREE : 'If they want one, use Create Health ID below.'}</Alert>
+      <Alert intent="info" title={`${NO_HEALTH_ID_YET}.`}>{noneForMinor ? GUARDIAN_MUST_AGREE : minor ? 'Use Create Health ID below.' : 'If they want one, use Create Health ID below.'}</Alert>
     )
   } else if (group) {
     nextStep = (
@@ -346,8 +350,7 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
         {error && !(offered && open) ? <><ErrorBox message={error} />{readAgain ? <p className="hid-ehr-dept-outreach-note">{LINK_RETRY_NOTE}</p> : null}</> : null}
         {created && !linked
           ? <Alert intent="success" title="Registration saved">{pending ? group ? makesHealthIds
-            // Under 18 no Health ID is made at outreach: a parent or guardian gets one later.
-            ? typeof item.ageYears === 'number' && item.ageYears < 18 ? 'Next: their health checks.'
+            ? noneForMinor ? 'Next: their health checks.'
               // The Health ID is made by itself below, but may not be (no answer, a possible duplicate): say to check it there.
               : 'Next: check their Health ID below and give them the slip, then their health checks.'
             : 'They have a temporary record. They can link their own Health ID to it later.'
@@ -367,11 +370,11 @@ export function OutreachCaseView({ facilityId, item, campaign, canLink, canWrite
                 sign-up is the fallback; elsewhere the sign-up is the way, while the registration waits for a Health ID. */}
             {(pending && !linked) || item.healthId
               ? <CreateHealthId facilityId={facilityId} item={item} canWrite={canWrite} onPrintSlip={printSlip} onHold={setHealthIdHold} onToCheck={setHealthIdToCheck}
-                auto={created && group}
+                onRefusedUnder18={() => setRefusedUnder18(true)} group={group} auto={created && group}
                 onCreated={made => { if (made) setMadeHere(made); void onChanged() }} /> : null}
             {/* Not once they have a Health ID, made here just now or before: signing up too would make them a second one. */}
             {pending && !linked && !healthIdMade
-              ? <GetHealthIdNow id={`outreach-case-${item.id}-health-id`} fallback={'healthId' in item} ageYears={item.ageYears} /> : null}
+              ? <GetHealthIdNow id={`outreach-case-${item.id}-health-id`} fallback={makesHealthIds} ageYears={item.ageYears} noneForMinor={noneForMinor} /> : null}
           </div>
           <div className="flex min-w-0 flex-col gap-4">
             <Card>

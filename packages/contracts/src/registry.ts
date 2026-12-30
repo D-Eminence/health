@@ -1490,7 +1490,8 @@ export const HID_ENDPOINTS: readonly EndpointDescriptor[] = [
   proposed(r('outreach.healthIdCreateUnverified','outreach','/api/v1/outreach/registration-cases/:caseId/health-id/create-unverified',P,false,
     one('POST','outreach.registration.write'),
     'Unverified Health ID (outreach-api, after 0119); not served by hid-system main (404). Idempotency-Key, body {}; answers 201 '
-    + '{ healthId, claimCode, registration }, the claim code this once only.')),
+    + '{ healthId, claimCode, registration }, the claim code this once only. Under 18, once served: claimCode null, and 422 '
+    + 'OUTREACH_GUARDIAN_REQUIRED with no parent or guardian named; until then 422 OUTREACH_HEALTH_ID_UNDER_18.')),
   // Open sign-up on outreach. (owner decisions of 11 November 2026): the public sign-up, a signed-in account's "Start an
   // outreach group", the organiser's team invitations and accepting one.
   proposed(r('enrollment.outreachOrganiserAvailability','enrollment','/api/v1/identity/outreach-organisers/availability',G,true,undefined,

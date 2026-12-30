@@ -569,7 +569,9 @@ export function Outreach() {
     // or refused; or older registrations are left unread, as when it was opened after "Show more"), or it was opened
     // from a campaign's page (read on its own), or the create form has just made it.
     const settled = canReadCases && cases.value !== null && !cases.loading && !cases.error && !cases.more.available
-    const item = listed ?? (view.created || view.from || !settled ? view.snapshot : null)
+    // Only the answer to the registration says that they may be registered already: the list, read again, doesn't.
+    const item = listed ? view.created && view.snapshot.possibleDuplicate ? { ...listed, possibleDuplicate: true } : listed
+      : view.created || view.from || !settled ? view.snapshot : null
     // Back to what it was opened from: the list, or the campaign whose registrations it was opened from.
     const caseBack = () => back(`outreach-case-${view.id}-open`)
     const caseBackLabel = view.from ? 'Back to campaign' : 'Back to list'
@@ -646,7 +648,7 @@ export function Outreach() {
             onDiscard={id => void queue.discard(id)} checks={queue.checks} onAddChecks={addChecks} onOpenChecks={openChecks}
             canOpenChecks={entry => listedCase(entry) !== undefined} onShowChecks={entry => open({ kind: 'kept', entryId: entry.entryId })}
             onDiscardChecks={id => void queue.discardChecks(id)} hospital={!group} opensOffline={opensOffline} sensitive={queue.sensitive} showResults={showKeptResults} />
-          {/* The person is still here: they can get their own Health ID on their phone while this one waits for signal. After
+          {/* The person is still here: 18 or over, they can get their own Health ID on their phone while this one waits for signal. After
               the list of what waits to be sent (phone round 2, m1), so what was just saved is seen first. */}
           {/* "Open it to create their Health ID", unless Outreach is known to make none (not from the list alone, which a
               page opened with no signal has not read). */}
