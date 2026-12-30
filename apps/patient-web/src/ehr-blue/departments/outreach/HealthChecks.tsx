@@ -372,17 +372,19 @@ type CarriedLeft = Pick<Carried, 'mainComplaint' | 'medicines'>
 function untouchedOf(carried: Carried | null, form: ScreeningForm): CarriedLeft | null {
   if (!carried) return null
   const mainComplaint = carried.mainComplaint && form.mainComplaint === carried.mainComplaint ? carried.mainComplaint : ''
-  const medicines = carried.medicines.filter(row => form.medicines.some(other => other.key === row.key && other.name === row.name && other.dose === row.dose))
+  const medicines = carried.medicines.filter(row => form.medicines.some(other => other.key === row.key && sameMedicine(other.name, row.name) && other.dose === row.dose))
   return mainComplaint || medicines.length ? { mainComplaint, medicines } : null
 }
+/** A space or a capital doesn't make it another medicine. */
+const sameMedicine = (one: string, other: string) => one.trim().toLowerCase() === other.trim().toLowerCase()
 /** The medicine's row with `name` typed: another medicine never keeps the dose that came with the one it replaces. */
-function renamed(row: MedicineRow, name: string, carried: Carried | null): MedicineRow {
+function renamed(row: MedicineRow, name: string, carried: Carried | null, ownDose: boolean): MedicineRow {
   const came = carried?.medicines.find(other => other.key === row.key)
   if (!came) return { ...row, name }
-  // A space, or a letter off and on again, is the same medicine: its dose stays, or comes back.
-  const same = (one: string) => one.trim().toLowerCase() === came.name.trim().toLowerCase()
+  // A space, or a letter off and on again, is the same medicine: its dose stays, or comes back, unless it was typed or emptied by hand.
+  const same = (one: string) => sameMedicine(one, came.name)
   if (same(row.name) && !same(name) && row.dose === came.dose) return { ...row, name, dose: '' }
-  return { ...row, name, dose: !same(row.name) && same(name) && !row.dose ? came.dose : row.dose }
+  return { ...row, name, dose: !same(row.name) && same(name) && !row.dose && !ownDose ? came.dose : row.dose }
 }
 /** A save with it was sent, its answer lost. */
 const triedNow = (carried: Carried | null): Carried | null => carried && { ...carried, tried: true }
@@ -558,6 +560,8 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
   carriedRef.current = carried
   // Something came from the last person, kept as it was or changed: what is said after a save names the medicines it saved.
   const cameAlong = useRef(false)
+  // Rows whose dose was typed or emptied by hand: the last person's never comes back into them.
+  const ownDose = useRef(new Set<MedicineRow['key']>())
   const medicinesSaved = useRef('')
   const nameSaved = (input: OutreachScreeningInput) => { medicinesSaved.current = cameAlong.current ? medicinesIn(input) : '' }
   // What was on their record as this page first read it, and since when: from another day, it is not the next person's.
@@ -1278,8 +1282,11 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
         focus(errorId)
         return 'stay'
       }
-      await removeHealthChecksFor(account, facilityId, target)
+      // For the registration it was sent as, when that went while this page was open.
+      await removeHealthChecksFor(account, facilityId, found.entry.target)
       if ((await healthChecksEntry(entryId)).kind !== 'gone') { setFormError(SCREENING_KEEP_FAILED); focus(errorId); return 'stay' }
+      // Taken off this person, it isn't offered to the next one either.
+      forgetCarriedChecks(account, facilityId)
       attempt.current = null
       keptAs.current = null
       keptInput.current = null
@@ -1761,12 +1768,12 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
               <li key={row.key} className="grid gap-3 rounded-lg bg-subtle p-3 @md:grid-cols-[1fr_1fr_auto] @md:items-end">
                 <OutreachField id={id(`medicine-${row.key}-name`)} label={`Medicine ${index + 1}`} hint="Its name as given." {...field(`medicine-${row.key}-name`)}>
                   <EhrInput value={row.name} readOnly={readOnly} maxLength={100} autoComplete="off" autoCorrect="off" autoCapitalize="words" spellCheck={false}
-                    onChange={event => update('medicines', form.medicines.map(other => other.key === row.key ? renamed(other, event.target.value, carried) : other))}
+                    onChange={event => update('medicines', form.medicines.map(other => other.key === row.key ? renamed(other, event.target.value, carried, ownDose.current.has(row.key)) : other))}
                     {...control(`medicine-${row.key}-name`, true)} />
                 </OutreachField>
                 <OutreachField id={id(`medicine-${row.key}-dose`)} label={`Dose of medicine ${index + 1}`} hint="Like 500 mg twice a day for 3 days." {...field(`medicine-${row.key}-dose`)}>
                   <EhrInput value={row.dose} readOnly={readOnly} maxLength={200} autoComplete="off"
-                    onChange={event => update('medicines', form.medicines.map(other => other.key === row.key ? { ...other, dose: event.target.value } : other))}
+                    onChange={event => { ownDose.current.add(row.key); update('medicines', form.medicines.map(other => other.key === row.key ? { ...other, dose: event.target.value } : other)) }}
                     {...control(`medicine-${row.key}-dose`, true)} />
                 </OutreachField>
                 {canWrite ? <Button variant="ghost" icon={Trash2} aria-label={`Remove medicine ${index + 1}`} className="self-start @md:self-end"

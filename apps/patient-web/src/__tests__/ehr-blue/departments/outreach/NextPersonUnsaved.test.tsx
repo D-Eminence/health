@@ -7,7 +7,7 @@ import { FINDING_TEXT } from '../../../../ehr-blue/departments/outreach/clinical
 import { Outreach } from '../../../../ehr-blue/departments/outreach/Outreach'
 import { NOT_ACCEPTED } from '../../../../ehr-blue/departments/outreach/OutreachNew'
 import { forgetOutreachServed, noteOutreachRegistrations } from '../../../../ehr-blue/departments/outreach/outreachServed'
-import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
+import { claimChecks, memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
 
 /*
@@ -300,6 +300,32 @@ describe('Next person, by the ways round a warning or something unsaved', () => 
     await press(screen.getAllByRole('button', { name: 'Back to list' })[0]!)
     expect(confirm).toHaveBeenCalled()
   })
+  it('kept and then taken off, their registration sent meanwhile and the checks not yet: they come off all the same', async () => {
+    const store = { ...memoryChecksStore(), durable: true }
+    setOutreachChecksStore(store)
+    await waitingPerson()
+    await press(rowButton('Vital signs')); fill(field(/^Pulse/), '72')
+    await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+    const release = await claimChecks((await store.list())[0]!.entryId)
+    await signalBack()
+    await waitFor(() => expect(health.cases).toHaveLength(2))
+    await act(async () => { release!() }); await settle()
+    fill(field(/^Pulse/), '')
+    await press(both()); await settle()
+    expect(screen.getAllByText(SCREENING_TAKEN_OFF).length).toBeGreaterThan(0)
+    expect(await store.list()).toEqual([])
+    await signalBack()
+    expect(health.checks.has('case-2')).toBe(false)
+  })
+  it('a medicine kept by mistake and taken off is not offered to the next person', async () => {
+    await waitingPerson()
+    await giveMedicine()
+    await press(screen.getByRole('button', { name: 'Save health checks' })); await settle()
+    await press(within(region()).getByRole('button', { name: 'Remove medicine 1' }))
+    await press(both()); await settle(); await later(); await press(both()); await newForm()
+    await register('Chidi Obi'); await onPerson('Chidi Obi'); await screen.findByRole('button', { name: 'Save health checks' }); await settle()
+    expect(region().textContent).not.toContain('Amoxicillin')
+  })
   it('sent once with no answer and then taken off: it may be on Health ID, so it stays, with how to mark it', async () => {
     await firstPerson()
     api.outreachScreening.mockRejectedValue(NO_SIGNAL); api.saveOutreachScreening.mockRejectedValue(NO_SIGNAL)
@@ -336,5 +362,20 @@ describe('Next person, by the ways round a warning or something unsaved', () => 
     api.createOutreachCase.mockRejectedValue(new HidApiError(409, 'x', { code: 'OUTREACH_CAMPAIGN_NOT_ACTIVE' }))
     await signalBack()
     expect(await screen.findByText(NOT_ACCEPTED)).toBeTruthy()
+  })
+  it('"Open the list" opens the list itself, also for someone who came by a campaign', async () => {
+    const store = { ...memoryQueueStore(), durable: true }
+    await store.put({ localCommandId: 'c0000000-0000-4000-8000-000000000001', temporaryPatientId: 'tmp_old', accountId: 'staff-demo-1', facilityId: '0e7c0000-0000-4000-8000-000000000001',
+      savedAt: new Date().toISOString(), state: 'refused', refusal: 'The campaign has ended.', input: { campaignId: 'campaign-9', fullName: 'Ada Eze', sex: 'female', ageYears: 61 } } as never)
+    setOutreachQueueStore(store)
+    health.cases = [{ id: 'case-1', campaignId: 'campaign-1', status: 'identity_resolution_pending', fullName: 'Kemi Balogun', ageYears: 51, sex: 'female', temporaryPatientId: 'tmp_1', createdAt: '2026-12-29T09:00:00.000Z', rowVersion: 1 }]
+    renderDept(<Outreach />); await settle()
+    const named = (button: HTMLElement) => button.getAttribute('aria-label') ?? button.textContent ?? ''
+    await press((await screen.findAllByRole('button', { name: /Ajegunle health week/ })).find(button => !/Kemi/.test(named(button)))!); await settle()
+    await press(screen.getAllByRole('button', { name: /Kemi Balogun/ })[0]!)
+    await onPerson('Kemi Balogun'); await screen.findByRole('button', { name: 'Save health checks' })
+    await press(top()); await newForm()
+    await press(await screen.findByRole('button', { name: 'Open the list' })); await settle()
+    expect(screen.getByRole('region', { name: 'Saved on this device' }).textContent).toContain('Ada Eze')
   })
 })

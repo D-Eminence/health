@@ -10,6 +10,7 @@ import { isOutreachProblem, outreachProblemText } from '../../../outreachProblem
 import { waitReason, waitsForNetwork, waitsForSignIn, type PendingRegistration, type WaitReason } from './offlineQueue'
 import { useFocusById } from '../../../staff/focus'
 import { SAME_AS_LAST } from './CheckRow'
+import { NEXT_TAP_AFTER_MS } from './HealthChecks'
 import { carriedRegistration, carriedRegistrationUntil, forgetCarriedRegistration, personRegistered, type CarriedRegistration, type SavedPerson } from './nextPerson'
 import { keepNewRegistration, newRegistrationToContinue, type NewRegistrationDraft, type NewRegistrationPlace } from './tabMemory'
 import { useLeaveGuard, type LeaveGuard } from './outreachHistory'
@@ -190,7 +191,7 @@ const GROUP_CAMPAIGNS_UNREAD: Readonly<Record<CampaignsUnread, string>> = {
  * before sending (CreateRegistrationCaseDto), and the same command for the same case. The case is then opened, with
  * its next step: linking it to a verified Health ID patient.
  */
-export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, campaignsUnread, attempt, group, keep, healthChecksServed = false, offline = false, resume = false, onBack, onSending, onCreated, leaveRef, saved, onBackToSaved, notAccepted }: {
+export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, campaignsUnread, attempt, group, keep, healthChecksServed = false, offline = false, resume = false, onBack, onSending, onCreated, leaveRef, saved, onBackToSaved, notAccepted, onOpenList = onBack }: {
   readonly facilityId: string
   /**
    * The signed-in account. With it, at an outreach group, what is typed is kept for this tab, account and facility
@@ -249,6 +250,8 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   readonly onBackToSaved?: () => void
   /** Something kept on this device was not accepted: said here too, as "Next person" never passes the list. */
   readonly notAccepted?: boolean
+  /** To the list itself, where the form was opened from somewhere else. */
+  readonly onOpenList?: () => void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -279,6 +282,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   const [startedUntil] = useState(() => (startedWith && keeper ? carriedRegistrationUntil(keeper, facilityId) : 0))
   const [tookOff, setTookOff] = useState(false)
   const tookOffUnseen = useRef(false)
+  const tookOffShown = useRef(0)
   // Sent with it once: it is this person's, and sent again as it was, so they are registered once.
   const tried = useRef(false)
   const startLanguage = (group && asCame.language) || 'en'
@@ -412,7 +416,9 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
   async function send(element: HTMLFormElement) {
     if (busy) return
     // Taken off since the last look at the top of the form, the language of the notice with it: seen before it is saved.
-    if (dropPastTime() || tookOffUnseen.current) { tookOffUnseen.current = false; focus(TOOK_OFF_ID); return }
+    if (dropPastTime() || tookOffUnseen.current) { tookOffUnseen.current = false; tookOffShown.current = Date.now(); focus(TOOK_OFF_ID); return }
+    // The second of two quick taps is still the first one's: the bar with Save stays under the thumb.
+    if (Date.now() >= tookOffShown.current && Date.now() - tookOffShown.current < NEXT_TAP_AFTER_MS) return
     const chosenOrShown = shownMethod
     const form = new FormData(element)
     const campaignId = String(form.get('campaignId') ?? '') || undefined
@@ -664,7 +670,7 @@ export function OutreachNew({ facilityId, accountId, showCampaign, campaigns, ca
         {saved ? <Alert intent={saved.stuck ? 'warning' : 'success'} title={savedPersonText(saved)} action={onBackToSaved
           ? <Button className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} aria-label={`Go back to ${saved.name}`} onClick={() => leave(onBackToSaved)}>Go back</Button> : undefined}>{null}</Alert> : null}
         {notAccepted ? <Alert intent="warning" title={NOT_ACCEPTED} action={
-          <Button className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} onClick={back}>Open the list</Button>}>{null}</Alert> : null}
+          <Button className="hid-ehr-dept-outreach-unavailable" aria-disabled={busy || undefined} onClick={() => leave(onOpenList)}>Open the list</Button>}>{null}</Alert> : null}
         {keptNote ? <Alert intent="info" live={false} title={keptNote}>{null}</Alert> : null}
         {tookOff ? <div id={TOOK_OFF_ID} tabIndex={-1} className="outline-none"><Alert intent="warning" title={CARRIED_TAKEN_OFF}>{null}</Alert></div> : null}
         {same.length ? (

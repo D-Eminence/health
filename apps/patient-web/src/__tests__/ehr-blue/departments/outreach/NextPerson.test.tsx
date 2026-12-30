@@ -435,6 +435,9 @@ describe('a registration form left open past the time of what came from the last
     await register('Bola Adewale')
     expect(api.createOutreachCase).toHaveBeenCalledTimes(1)
     expect((document.activeElement as HTMLElement).textContent).toContain(TAKEN_OFF)
+    // The second of two quick taps is the first one's still: the button is under the thumb, the warning isn't.
+    await quickPress(screen.getByRole('button', { name: 'Save registration' }))
+    expect(api.createOutreachCase).toHaveBeenCalledTimes(1)
     await press(screen.getByRole('button', { name: 'Save registration' }))
     await onPerson('Bola Adewale')
     expect(api.createOutreachCase.mock.calls.at(-1)![1]).toMatchObject({ campaignId: 'campaign-1', fullName: 'Bola Adewale' })
@@ -753,6 +756,29 @@ describe('medicines and complaint from the last person', () => {
     expect(dose().value).toBe('')
     fill(name(), 'Paracetamol')
     expect(dose().value).toBe('500 mg')
+  })
+  it('its dose emptied by hand: the last person’s never comes back, however the name is typed again', async () => {
+    await secondPerson()
+    await press(rowButton('Medicines given'))
+    const name = () => within(region()).getByRole('textbox', { name: /^Medicine 1/ }) as HTMLInputElement
+    const dose = () => within(region()).getByRole('textbox', { name: /^Dose of medicine 1/ }) as HTMLInputElement
+    fill(dose(), '')
+    for (const typed of ['Paracetamo', 'Paracetamol', 'P', 'paracetamol ', 'Ibuprofen', ' PARACETAMOL', 'Paracetamol']) {
+      fill(name(), typed)
+      expect(dose().value).toBe('')
+    }
+    await press(both()); await newForm()
+    expect(JSON.stringify(health.checks.get('case-2')?.medicinesGiven)).not.toContain('500 mg')
+  })
+  it('a space after its name, and then "Remove" on the line above Save: it is off the form and not saved', async () => {
+    await secondPerson()
+    await press(rowButton('Medicines given'))
+    fill(within(region()).getByRole('textbox', { name: /^Medicine 1/ }), 'paracetamol ')
+    expect(carriedLine()?.textContent).toContain('500 mg')
+    await press(within(carriedLine() as HTMLElement).getByRole('button', { name: 'Remove' }))
+    expect(carriedLine()).toBeNull()
+    await press(both()); await newForm()
+    expect(health.checks.has('case-2')).toBe(false)
   })
 
   it('refused by Health ID and then left: nothing is said to be saved but that nothing was', async () => {

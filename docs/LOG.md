@@ -3511,6 +3511,8 @@ The last corrections before release, on `feature/outreach-next-person-live`:
 - **The hour ends with the registration form open:** the first Save after it stays once and shows what was taken off, the language of the notice with it.
 - **A registration sent while its page is open:** "Next person" looks for what is kept under the registration made since, and never says "saved" of what Health ID refused.
 - **Not accepted by Health ID** is said on the new form too, with "Open the list". A result for a switched-off test is no longer said to be saved on the page.
-- **A carried medicine** keeps its dose when a space is added, or gets it back when the same name is typed again.
+- **A carried medicine** keeps its dose when a space is added, or gets it back when the same name is typed again, never when the dose was typed or emptied by hand. With a space added it is still named above Save, and "Remove" there takes it off.
+- **Taken off one person,** a medicine isn't offered to the next one either.
+- **The warning that something was taken off** isn't passed by the second of two quick taps on Save.
 - **"Today" is Nigeria's day,** not the phone's own time zone, for what goes on to the next person.
 - **Tests:** `NextPersonUnsaved.test.tsx`, `ResultsBesideSave.test.tsx`, `HealthChecks.test.tsx`, `nextPersonCarried.test.ts`. Made-up people only.
