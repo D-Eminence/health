@@ -3977,4 +3977,6 @@ Branch `feature/outreach-second-part`: the next-person pages, then `feature/outr
 - **What it needs of outreach-api** (0181): `health-id/create-unverified` for under-18s with a parent's or guardian's name on the registration (422
   `OUTREACH_GUARDIAN_REQUIRED` without), `claimCode` null, and `healthIdStatus` "made" on the registration. And `possibleDuplicate` without the phone under 18: brothers and
   sisters share the parent's, and nobody marked as a possible duplicate gets a Health ID by itself.
+- **"This may be someone already registered"** now stays on the page of the person just registered. It went away as soon as the list was read again,
+  because only the answer to the registration says it.
 - **Tests:** `HealthIdUnder18.test.tsx`, `OutreachSlip.test.tsx`, `GetHealthIdNow.test.tsx`. Made-up people only.

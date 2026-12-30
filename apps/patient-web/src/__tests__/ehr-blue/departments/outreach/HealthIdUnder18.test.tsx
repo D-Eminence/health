@@ -72,7 +72,8 @@ beforeEach(() => {
   setOutreachChecksStore({ ...memoryChecksStore(), durable: true })
   Object.assign(health, { person: PERSON, under18: true, guardian: true })
   api.outreachCampaigns.mockResolvedValue([CAMPAIGN])
-  api.outreachCasesPage.mockImplementation(async () => ({ items: [health.person], nextCursor: null }))
+  // As Outreach does: only the answer to a registration says whether it may be a duplicate, never the list.
+  api.outreachCasesPage.mockImplementation(async () => ({ items: [{ ...health.person, possibleDuplicate: undefined }], nextCursor: null }))
   api.outreachCampaignGovernance.mockResolvedValue({ rule: 'campaign_admins', organiserStatus: 'unverified' })
   api.outreachCampaignMembers.mockResolvedValue([{ id: 'm-1', campaignId: 'campaign-1', membershipId: 'membership-demo-1', role: 'enumerator', createdAt: '2026-11-01T00:00:00.000Z' }])
   api.outreachCampaignStaff.mockResolvedValue({ yourRole: 'enumerator', people: [] })
@@ -196,12 +197,14 @@ describe('a Health ID for someone under 18', () => {
     expect(api.createUnverifiedOutreachHealthId.mock.calls.map(([, id]) => id)).toEqual(['case-1', 'case-2', 'case-3'])
   })
 
-  it('is not made by itself for a possible duplicate, as for an adult: the button is there', async () => {
+  it.each(['8', '34'])('at %s, is not made by itself for a possible duplicate: the button is there, and the warning stays once the list is read again', async age => {
     health.person = { ...PERSON, possibleDuplicate: true }
-    await register('8')
-    await screen.findByText('This may be someone already registered')
+    await register(age)
+    await waitFor(() => expect(api.outreachCasesPage.mock.calls.length).toBeGreaterThan(1))
+    await act(async () => { await new Promise(done => setTimeout(done, 20)) })
+    expect(screen.getByText('This may be someone already registered')).toBeTruthy()
     expect(api.createUnverifiedOutreachHealthId).not.toHaveBeenCalled()
-    expect(create()).toBeTruthy()
+    if (age === '8') expect(create()).toBeTruthy()
   })
 
   it('is made with one press for a child registered earlier, and takes the focus', async () => {

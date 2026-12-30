@@ -569,7 +569,9 @@ export function Outreach() {
     // or refused; or older registrations are left unread, as when it was opened after "Show more"), or it was opened
     // from a campaign's page (read on its own), or the create form has just made it.
     const settled = canReadCases && cases.value !== null && !cases.loading && !cases.error && !cases.more.available
-    const item = listed ?? (view.created || view.from || !settled ? view.snapshot : null)
+    // Only the answer to the registration says that they may be registered already: the list, read again, doesn't.
+    const item = listed ? view.created && view.snapshot.possibleDuplicate ? { ...listed, possibleDuplicate: true } : listed
+      : view.created || view.from || !settled ? view.snapshot : null
     // Back to what it was opened from: the list, or the campaign whose registrations it was opened from.
     const caseBack = () => back(`outreach-case-${view.id}-open`)
     const caseBackLabel = view.from ? 'Back to campaign' : 'Back to list'
