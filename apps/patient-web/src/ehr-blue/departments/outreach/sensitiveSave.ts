@@ -21,9 +21,11 @@ import {
  *    that corrected a result kept on this phone stays there, stopped: the one it corrected is never sent again.
  */
 
-export interface SensitiveSave extends Omit<SensitiveChange, 'entryId' | 'sending' | 'only'> {
+export interface SensitiveSave extends Omit<SensitiveChange, 'entryId' | 'sending' | 'only' | 'wanted'> {
   /** Whether to send it now: not with no signal when the page was opened, nor for a registration still on this device. */
   readonly send: boolean
+  /** Whether it was given up since: not written yet, it never is; written, it isn't sent, and its page takes it off again (`onWrite`). */
+  readonly givenUp?: () => boolean
   /**
    * Those of `tests` that are a follow-up of the result on screen (a tick, a referral), no result typed: never sent over
    * someone else's different one.
@@ -92,7 +94,7 @@ const CLAIM_TRIES = 24
 const CLAIM_WAIT_MS = 125
 
 /** Saves, sends and answers what it came to. Throws only when it can't be written at all: nothing was then changed or sent. */
-export async function saveSensitive(store: SensitiveStore, { send, known, ours = [], here = false, followUp: added, earlier, adds, ...change }: SensitiveSave): Promise<SensitiveSaved> {
+export async function saveSensitive(store: SensitiveStore, { send, givenUp, known, ours = [], here = false, followUp: added, earlier, adds, ...change }: SensitiveSave): Promise<SensitiveSaved> {
   // What is kept now; as last known (`last`) where it can't be read just now, never said to be gone.
   const kept = async (last: PendingSensitiveTests | null) => {
     const now = await sensitiveKeptIn(store, change.accountId, change.facilityId, change.target)
@@ -106,7 +108,7 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
   let release = await claim(entryId)
   // On their way already: whatever comes of it, they may be at Health ID.
   const sending = release ? [] : toSend(was!)
-  for (let tries = 0; !release && tries < CLAIM_TRIES; tries += 1) {
+  for (let tries = 0; !release && tries < CLAIM_TRIES && !givenUp?.(); tries += 1) {
     await new Promise(resolve => { setTimeout(resolve, CLAIM_WAIT_MS) })
     release = await claim(entryId)
   }
@@ -114,7 +116,7 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
     const only = followUp && [...followUp].filter(code => here || adds?.has(code))
     const nameOnly = only?.length ? new Set([...(change.nameOnly ?? []), ...only]) : change.nameOnly
     const { entry, before, taken, recalled, own, newer } = await changeSensitive(store, {
-      ...change, ...(nameOnly ? { nameOnly } : {}), entryId, sending: release === null, only: here, own: [...(change.own ?? []), ...sending],
+      ...change, ...(nameOnly ? { nameOnly } : {}), ...(givenUp ? { wanted: () => !givenUp() } : {}), entryId, sending: release === null, only: here, own: [...(change.own ?? []), ...sending],
     })
     // Kept from another page since it was looked for: that one is claimed, not this.
     if (entry && entry.entryId !== entryId) { release?.(); release = await claim(entry.entryId) }
@@ -132,13 +134,13 @@ export async function saveSensitive(store: SensitiveStore, { send, known, ours =
     let outcome: SensitiveSaved['outcome'] = { kind: 'none' }
     let refused: SensitiveSaved['refused'] = []
     let over: readonly OutreachSensitiveTestCode[] = []
-    if (entry && (!send || !('caseId' in entry.target))) outcome = { kind: 'waiting', why: 'later' }
+    if (entry && (!send || givenUp?.() || !('caseId' in entry.target))) outcome = { kind: 'waiting', why: 'later' }
     else if (entry && !release) outcome = { kind: 'waiting', why: 'sending' }
     else if (entry) {
       // Health ID's answers: to one test it named, or to all of them.
       const answers = new Map<string | null, unknown>()
       try {
-        const sent = await deliverSensitive(store, entry, { insist: typed, look: true, onRead, onRefused: caught => { answers.set(refusedTest(caught), caught) },
+        const sent = await deliverSensitive(store, entry, { insist: typed, ...(givenUp ? { givenUp } : {}), look: true, onRead, onRefused: caught => { answers.set(refusedTest(caught), caught) },
           onPassed: tests => { for (const test of tests) passed.add(test) } })
         if (sent.kind === 'sent') { held = sent.saved; over = sent.over ?? [] }
         outcome = sent.kind === 'sent' ? { kind: 'sent', left: sent.left ?? [] } : sent.kind === 'waiting' ? { kind: 'waiting', why: sent.crowded ? 'crowded' : sent.paused ? 'paused' : 'sending' }

@@ -334,6 +334,10 @@ export interface HealthChecksSave {
   readonly base: OutreachScreeningInput | null
   readonly form: KeptScreeningForm
   readonly previous?: PendingHealthChecks['previous']
+  /** Whether it is still wanted as it is written: given up by then, nothing is. */
+  readonly wanted?: () => boolean
+  /** Hears what is written, and what was there `before`, as it is written: given up from then on, undoHealthChecks takes it off again. */
+  readonly onWrite?: (entry: PendingHealthChecks, before: PendingHealthChecks | null) => void
   /** Whether this body was sent already (no answer came). */
   readonly attempted: boolean
 }
@@ -342,15 +346,18 @@ export interface HealthChecksSave {
  * Keeps health checks on this device, one entry per account, facility and registration: a second save replaces what the
  * first would send, with its own key, keeping when they were first kept. A body that was sent already becomes `previous`,
  * so it is looked for before the new one is sent. Health checks someone else saved first stay marked so: never sent by
- * themselves. Answers the entry kept, and whether it outlives a reload.
+ * themselves. Answers the entry kept (null: given up before it was), and whether it outlives a reload.
  */
-export async function keepHealthChecks(save: HealthChecksSave): Promise<{ entry: PendingHealthChecks; durable: boolean }> {
+export async function keepHealthChecks(save: HealthChecksSave & { readonly wanted?: undefined }): Promise<{ entry: PendingHealthChecks; durable: boolean }>
+export async function keepHealthChecks(save: HealthChecksSave): Promise<{ entry: PendingHealthChecks | null; durable: boolean }>
+export async function keepHealthChecks(save: HealthChecksSave): Promise<{ entry: PendingHealthChecks | null; durable: boolean }> {
   const store = await outreachChecksStore()
   // The registration was sent from this page while its health checks were being typed: they go to the case it made.
   const typedFor = save.target
   const madeAs = 'localCommandId' in typedFor ? caseMadeFor(typedFor.localCommandId) : undefined
   if (madeAs) save = { ...save, target: { caseId: madeAs } }
-  const entry = await store.change(all => {
+  const entry = await store.change<PendingHealthChecks | null>(all => {
+    if (save.wanted && !save.wanted()) return { result: null }
     // Kept already for the case, or still under the registration it was typed for (not rewritten yet): one entry either way.
     const existing = all.find(other => sameChecks(other, save.accountId, save.facilityId, save.target))
       ?? (madeAs ? all.find(other => sameChecks(other, save.accountId, save.facilityId, typedFor)) : undefined)
@@ -371,10 +378,25 @@ export async function keepHealthChecks(save: HealthChecksSave): Promise<{ entry:
       keptAt: new Date().toISOString(),
       state: existing?.state === 'clash' ? 'clash' : 'waiting',
     }
+    save.onWrite?.(next, existing ?? null)
     return { put: [next], result: next }
   })
   queueChanged()
   return { entry, durable: store.durable }
+}
+
+/**
+ * Takes those saves of one person off this device again, given up: what was kept `before` the first of them is back, for the
+ * case its registration made where that was sent meanwhile. In one step, so none of them comes back where it is tried again,
+ * as a phone's storage can fail for a moment. Never throws.
+ */
+export async function undoHealthChecks(saves: readonly PendingHealthChecks[], before: PendingHealthChecks | null): Promise<void> {
+  const undo = async () => (await outreachChecksStore()).change(all => {
+    const now = all.find(entry => saves.some(save => save.entryId === entry.entryId && save.idempotencyKey === entry.idempotencyKey))
+    return !now ? { result: undefined } : before ? { put: [{ ...before, target: now.target }], ...(before.entryId === now.entryId ? {} : { remove: [now.entryId] }), result: undefined } : { remove: [now.entryId], result: undefined }
+  })
+  await undo().catch(undo).catch(() => checksFailed('OUTREACH_CHECKS_REMOVE_FAILED'))
+  queueChanged()
 }
 
 /** The account's health checks kept for one registration, or null (none, or none can be read). Never throws. */
@@ -419,11 +441,14 @@ onForgetOutreachTab(() => sentChecks.clear())
 /** Whether this page saw Health ID take that entry. */
 export const checksSentHere = (entryId: string): boolean => sentChecks.has(entryId)
 
-/** Takes one registration's health checks off this device (saved with signal, or removed by the person). Never throws. */
-export async function removeHealthChecksFor(accountId: string, facilityId: string, target: HealthChecksTarget): Promise<void> {
+/**
+ * Takes one registration's health checks off this device (saved with signal, or removed by the person). `since`: when that
+ * save set off, and any kept later stays: typed after it, by this person opened again or in another tab. Never throws.
+ */
+export async function removeHealthChecksFor(accountId: string, facilityId: string, target: HealthChecksTarget, since?: string): Promise<void> {
   try {
     const store = await outreachChecksStore()
-    await store.change(all => ({ remove: all.filter(entry => sameChecks(entry, accountId, facilityId, target)).map(entry => entry.entryId), result: undefined }))
+    await store.change(all => ({ remove: all.filter(entry => sameChecks(entry, accountId, facilityId, target) && !(since && keptStamp(entry) > since)).map(entry => entry.entryId), result: undefined }))
   } catch {
     checksFailed('OUTREACH_CHECKS_REMOVE_FAILED')
   }

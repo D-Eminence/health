@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HidApiError } from '@hid/http'
 import { aSecondLater, clockBack, renderDept } from '../harness'
@@ -8,7 +9,8 @@ import { forgetLastReadChecks, HealthChecks, leaveHealthChecks, NEXT_TAP_AFTER_M
 import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore, type HealthChecksStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { forgetOutreachServed } from '../../../../ehr-blue/departments/outreach/outreachServed'
 import { memorySensitiveStore, setOutreachSensitiveStore } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
-import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { SENSITIVE_FAILED } from '../../../../ehr-blue/departments/outreach/SensitiveTests'
+import { forgetOutreachTab, giveUpWork } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import { TYPE_AGAIN } from '../../../../ehr-blue/departments/outreach/typedWhileSaving'
 
 /*
@@ -716,6 +718,223 @@ describe('Test results beside Save, and the way on', () => {
         expect([...document.querySelectorAll<HTMLInputElement>('input[id*="-medicine-"]')].map(box => box.value)).toEqual(['Demo Tablet', '10 mg'])
       })
     })
+    describe('given up while it was saved', () => {
+      const EXISTS = new HidApiError(409, 'x', { code: 'OUTREACH_SCREENING_EXISTS' })
+      const later = (ms = 150) => act(async () => { await new Promise(done => { setTimeout(done, ms) }) })
+      const yes = () => { confirm.mockReturnValue(true); expect(leaveHealthChecks()).toBe(true) }
+      const stored = (values: Record<string, unknown>, version = 1) => ({ screening: { ...values, caseId: 'case-1', version, recordedAt: '2026-12-29T09:30:00.000Z',
+        recordedByMembershipId: 'membership-demo-2', updatedAt: '2026-12-29T09:30:00.000Z' }, offers: { fields: [], sensitiveTests: ['hiv'] } })
+      /** The phone writes slowly: what is done meanwhile comes before it is written. */
+      const slowPhone = <S extends { change: (apply: never) => Promise<unknown> }>(memory: S): S => ({ ...memory, durable: true, change: async (apply: never) => { await new Promise(done => { setTimeout(done, 60) }); return memory.change(apply) } })
+
+      it('someone else saved first: theirs stays, before and after it was read', async () => {
+        for (const readFirst of [false, true]) {
+          api.saveOutreachScreening.mockClear()
+          await open()
+          type(/^Pulse/, '80')
+          let come = () => {}
+          const wait = () => new Promise<void>(done => { come = done })
+          api.saveOutreachScreening.mockImplementationOnce(async () => { if (!readFirst) await wait(); throw EXISTS })
+          if (readFirst) api.outreachScreening.mockImplementationOnce(async () => { await wait(); return stored({ pulseBpm: 110 }) })
+          else api.outreachScreening.mockResolvedValueOnce(stored({ pulseBpm: 110 }))
+          await save()
+          yes()
+          cleanup()
+          await act(async () => { come() }); await later()
+          expect(api.saveOutreachScreening).toHaveBeenCalledTimes(1)
+          sessionStorage.clear()
+          forgetLastReadChecks()
+        }
+      })
+      it('saved all the same: opened again, what someone else measured since is shown, not what was typed', async () => {
+        await open()
+        type(/^Pulse/, '80')
+        await goneBefore(async () => stored({ pulseBpm: 80 }), yes)
+        forgetLastReadChecks()
+        api.outreachScreening.mockResolvedValue(stored({ pulseBpm: 110 }, 2))
+        await open()
+        expect(field(/^Pulse/).value).toBe('110')
+      })
+      it('while this phone wrote them: they are taken off again, and what it had before is back', async () => {
+        const memory = memoryChecksStore()
+        setOutreachChecksStore(slowPhone(memory) as HealthChecksStore)
+        await open()
+        api.saveOutreachScreening.mockRejectedValue(NO_SIGNAL)
+        type(/^Pulse/, '80')
+        await save(); await later()
+        type(/^Pulse/, '95')
+        aSecondLater()
+        await press(saveButton())
+        yes()
+        cleanup()
+        await later(300)
+        expect((await memory.list()).map(entry => entry.input.pulseBpm)).toEqual([80])
+      })
+      it.each([['on its way', false], ['still being written on the phone', true]])('a test result %s is neither kept nor sent after', async (_when, writing) => {
+        if (writing) setOutreachSensitiveStore(slowPhone(memorySensitiveStore()) as never)
+        await open(true)
+        type(`${HIV} result`, 'reactive', SENSITIVE)
+        let come = () => {}
+        api.saveOutreachSensitiveTests.mockImplementation(async () => { await new Promise<void>(done => { come = done }); throw ended })
+        aSecondLater()
+        await press(saveButton())
+        if (!writing) await waitFor(() => expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(1))
+        yes()
+        cleanup()
+        await later(200)
+        await act(async () => { come() }); await later()
+        expect(await keptResults()).toBe(0)
+        expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(writing ? 0 : 1)
+      })
+      it('"Sign out and delete": what the phone kept since the question was asked goes too, and nothing from before it', async () => {
+        await open(true)
+        api.saveOutreachScreening.mockRejectedValue(NO_SIGNAL)
+        api.saveOutreachSensitiveTests.mockRejectedValue(NO_SIGNAL)
+        type(/^Pulse/, '80')
+        type(`${HIV} result`, 'reactive', SENSITIVE)
+        const before = Date.now()
+        await save(); await later()
+        expect([(await keptChecks()).length, await keptResults()]).toEqual([1, 1])
+        await act(async () => { await giveUpWork(Date.now() + 1000) })
+        expect([(await keptChecks()).length, await keptResults()]).toEqual([1, 1])
+        await act(async () => { await giveUpWork(before) })
+        expect([(await keptChecks()).length, await keptResults()]).toEqual([0, 0])
+      })
+      it('"Sign out and delete" after two saves: the one before the last isn’t back', async () => {
+        await open(true)
+        api.saveOutreachScreening.mockRejectedValue(NO_SIGNAL)
+        api.saveOutreachSensitiveTests.mockRejectedValue(NO_SIGNAL)
+        api.outreachSensitiveTests.mockRejectedValue(NO_SIGNAL)
+        const before = Date.now()
+        type(/^Pulse/, '80'); type(`${HIV} result`, 'reactive', SENSITIVE)
+        await save(); await later()
+        type(/^Pulse/, '84'); type(`${HBSAG} result`, 'reactive', SENSITIVE)
+        await save(); await later()
+        expect([(await keptChecks())[0]?.input.pulseBpm, (await results()).length]).toEqual([84, 2])
+        await act(async () => { await giveUpWork(before) })
+        expect([(await keptChecks()).length, await keptResults()]).toEqual([0, 0])
+      })
+
+      const results = async () => (await (await (await import('../../../../ehr-blue/departments/outreach/sensitiveQueue')).outreachSensitiveStore()).list()).flatMap(entry => entry.tests.map(({ test, result }) => `${test} ${result}`))
+      /** HIV chosen and saved: on its way until what this answers is called. */
+      const sending = async (answer: () => unknown = () => { throw NO_SIGNAL }) => {
+        type(`${HIV} result`, 'reactive', SENSITIVE)
+        let come = () => {}
+        api.saveOutreachSensitiveTests.mockImplementationOnce(async () => { await new Promise<void>(done => { come = done }); return answer() })
+        aSecondLater()
+        await press(saveButton())
+        await waitFor(() => expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(1))
+        return async () => { await act(async () => { come() }); await later() }
+      }
+      it('a test result, and the same person opened again: it is neither shown nor said to be sent, and the one chosen then stays', async () => {
+        await open(true)
+        const answered = await sending()
+        yes()
+        cleanup()
+        await later()
+        expect(await results()).toEqual([])
+        await open(true)
+        expect(field(`${HIV} result`, SENSITIVE).value).toBe('')
+        api.saveOutreachSensitiveTests.mockRejectedValue(NO_SIGNAL)
+        type(`${HIV} result`, 'non_reactive', SENSITIVE)
+        await save(); await later()
+        await answered()
+        expect(await results()).toEqual(['hiv non_reactive'])
+        expect(region(SENSITIVE).textContent).not.toContain('have been sent')
+        expect(foot().textContent).toContain('saved on this phone, to be sent')
+      })
+      it('a test result someone else recorded otherwise first: theirs stays, before and after it is read', async () => {
+        for (const readFirst of [false, true]) {
+          api.saveOutreachSensitiveTests.mockClear()
+          await open(true)
+          const theirs = { sensitiveTests: { caseId: 'case-1', version: 1, tests: [{ test: 'hiv', result: 'non_reactive', version: 1, recordedAt: '2026-12-29T09:30:00.000Z', recordedByMembershipId: 'membership-demo-2', updatedAt: '2026-12-29T09:30:00.000Z' }] },
+            offers: { sensitiveTests: ['hiv', 'hbsag', 'genotype'] } }
+          let read = () => {}
+          api.outreachSensitiveTests.mockImplementationOnce(async () => { if (readFirst) await new Promise<void>(done => { read = done }); return theirs })
+          const answered = await sending(() => { throw new HidApiError(409, 'x', { code: 'OUTREACH_SENSITIVE_TESTS_EXIST' }) })
+          if (readFirst) await answered()
+          yes()
+          cleanup()
+          if (readFirst) { await act(async () => { read() }); await later() } else await answered()
+          expect(api.saveOutreachSensitiveTests).toHaveBeenCalledTimes(1)
+          expect(await results()).toEqual([])
+        }
+      })
+      it('a test result this phone had one of already, from another tab: the newest typed stays', async () => {
+        await open(true)
+        const { changeSensitive, outreachSensitiveStore } = await import('../../../../ehr-blue/departments/outreach/sensitiveQueue')
+        await changeSensitive(await outreachSensitiveStore(), { accountId: 'staff-demo-1', facilityId: GROUP_ID, target: { caseId: 'case-1' }, tests: [{ test: 'hiv', result: 'non_reactive' } as never], base: null, baseVersion: null })
+        api.outreachSensitiveTests.mockResolvedValue({ sensitiveTests: null, offers: { sensitiveTests: ['hiv', 'hbsag', 'genotype'] } })
+        const answered = await sending()
+        yes()
+        cleanup()
+        await answered()
+        expect(await results()).toEqual(['hiv reactive'])
+      })
+      it('"Sign out and delete": a result another tab saved for the same test since stays, as it was said to be kept', async () => {
+        await open(true)
+        api.saveOutreachSensitiveTests.mockRejectedValue(NO_SIGNAL)
+        type(`${HIV} result`, 'reactive', SENSITIVE)
+        const before = Date.now()
+        await save(); await later()
+        const { changeSensitive, outreachSensitiveStore } = await import('../../../../ehr-blue/departments/outreach/sensitiveQueue')
+        await changeSensitive(await outreachSensitiveStore(), { accountId: 'staff-demo-1', facilityId: GROUP_ID, target: { caseId: 'case-1' }, tests: [{ test: 'hiv', result: 'non_reactive' } as never], base: null, baseVersion: null })
+        await act(async () => { await giveUpWork(before) })
+        expect(await results()).toEqual(['hiv non_reactive'])
+      })
+      it('saved all the same, answered late: checks kept on this phone since stay there, to be sent', async () => {
+        await open()
+        api.saveOutreachScreening.mockRejectedValueOnce(NO_SIGNAL)
+        type(/^Pulse/, '80')
+        await save(); await later()
+        expect((await keptChecks()).map(entry => entry.input.pulseBpm)).toEqual([80])
+        type(/^Pulse/, '84')
+        let come = () => {}
+        api.saveOutreachScreening.mockImplementationOnce(async () => { await new Promise<void>(done => { come = done }); return stored({ pulseBpm: 84 }) })
+        aSecondLater()
+        await press(saveButton())
+        await waitFor(() => expect(api.saveOutreachScreening).toHaveBeenCalledTimes(2))
+        yes()
+        cleanup()
+        api.outreachScreening.mockRejectedValue(NO_SIGNAL)
+        api.saveOutreachScreening.mockRejectedValue(NO_SIGNAL)
+        await open(); await later()
+        type(/^Pulse/, '90')
+        await save(); await later()
+        expect((await keptChecks()).map(entry => entry.input.pulseBpm)).toEqual([90])
+        await act(async () => { come() }); await later()
+        expect((await keptChecks()).map(entry => entry.input.pulseBpm)).toEqual([90])
+      })
+      it('still being written as the person is opened again: what was typed is back as not saved, never said to be on this phone', async () => {
+        const memory = memoryChecksStore()
+        let turn: Promise<unknown> = Promise.resolve()
+        // One after the other, as the browser's storage takes them.
+        const inTurn = <T,>(work: () => Promise<T>): Promise<T> => { const mine = turn.then(async () => { await new Promise(done => { setTimeout(done, 40) }); return work() }); turn = mine.catch(() => undefined); return mine }
+        setOutreachChecksStore({ durable: true, list: () => inTurn(() => memory.list()), change: apply => inTurn(() => memory.change(apply)) } as HealthChecksStore)
+        await open()
+        api.saveOutreachScreening.mockRejectedValue(NO_SIGNAL)
+        type(/^Pulse/, '80')
+        aSecondLater()
+        await press(saveButton())
+        yes()
+        cleanup()
+        api.outreachScreening.mockRejectedValue(NO_SIGNAL)
+        await open(); await later(300)
+        expect(await memory.list()).toEqual([])
+        expect(field(/^Pulse/).value).toBe('80')
+        expect(region().textContent).not.toContain('These health checks are saved on this device')
+        expect(Object.keys(sessionStorage).filter(key => key.includes('health-checks:'))).toHaveLength(1)
+      })
+      it('"Sign out and delete", and the sign-out failed: the section says why the result still isn’t saved', async () => {
+        await open(true)
+        const answered = await sending()
+        await act(async () => { await giveUpWork(Date.now()) })
+        await answered()
+        expect(region(SENSITIVE).textContent).toContain(SENSITIVE_FAILED)
+        expect(field(`${HIV} result`, SENSITIVE).value).toBe('reactive')
+        expect(await results()).toEqual([])
+      })
+    })
     it('signed out on purpose, the page still there: no result is kept', async () => {
       await open(true)
       type(/^Pulse/, '80')
@@ -755,6 +974,37 @@ describe('Test results beside Save, and the way on', () => {
     expect(go).not.toHaveBeenCalled()
     await tap()
     expect(go).toHaveBeenCalled()
+  })
+  it('that put right since: its words go from beside Save, and a warning for today stays', async () => {
+    let putRight = () => {}
+    function Page() {
+      const [first, setFirst] = useState<NextPerson['first']>(HEALTH_ID_TO_CHECK)
+      putRight = () => { setFirst(undefined) }
+      return <HealthChecks facilityId={GROUP_ID} caseId="case-1" canWrite ageYears={40} sex="female" next={{ ...next, first }} keepOffline keepSensitive accountId="staff-demo-1" />
+    }
+    renderDept(<Page />)
+    await within(await screen.findByRole('region', { name: 'Health checks' })).findByRole('button', { name: 'Save health checks' })
+    type(/top number/, '200'); type(/bottom number/, '125')
+    await tap()
+    expect(holdText()).toContain(HEALTH_ID_TO_CHECK.title)
+    act(() => { putRight() })
+    await settle()
+    expect(holdText()).not.toContain(HEALTH_ID_TO_CHECK.title)
+    expect(holdText()).toContain(FINDING_TEXT.bloodPressure)
+    await tap()
+    expect(go).toHaveBeenCalledTimes(1)
+  })
+  it('the test results still being saved: "Unsaved changes" isn’t said beside "Saving…"', async () => {
+    await open(true)
+    type(/^Pulse/, '80')
+    type(`${HIV} result`, 'non_reactive', SENSITIVE)
+    expect(region().textContent).toContain('Unsaved changes')
+    let come = () => {}
+    api.saveOutreachSensitiveTests.mockImplementationOnce(async () => { await new Promise<void>(done => { come = done }); throw NO_SIGNAL })
+    await save()
+    expect(within(region()).getByRole('button', { name: 'Saving…' })).toBeTruthy()
+    expect(region().textContent).not.toContain('Unsaved changes')
+    await act(async () => { come() }); await settle()
   })
   describe('medicines typed in while it saves', () => {
     const add = async () => {

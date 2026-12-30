@@ -635,6 +635,34 @@ describe('signing out with test results typed and not saved', () => {
   })
 })
 
+describe('"Sign out and delete" while a save is on its way', () => {
+  it.each([['delete', 2], ['stay', 0]])('the page on screen is told as it is answered, and once signed out (%s)', async (answer, times) => {
+    serve({ [SESSION]: [sessionOf(), sessionOf()], [LOGOUT]: [() => new Response(null, { status: 204 })] })
+    await queueWith([])
+    await open('/provider/outreach')
+    const typed = await import('../ehr-blue/departments/outreach/tabMemory')
+    const told = vi.fn()
+    const stop = typed.onGiveUpWork(told)
+    typed.unsavedHealthChecks.current = true
+    const asked = Date.now()
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+      const prompt = await screen.findByRole('alertdialog', { name: 'Sign out?' })
+      fireEvent.click(within(prompt).getByRole('button', { name: answer === 'delete' ? /^Sign out and delete / : 'Stay signed in' }))
+      if (answer === 'delete') await waitFor(() => expect(where()).toBe('/provider/sign-in'))
+      else await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+      expect(told).toHaveBeenCalledTimes(times)
+      if (times) {
+        expect(told.mock.calls[0]).toEqual([undefined])
+        expect(told.mock.calls[1]![0]).toBeGreaterThanOrEqual(asked)
+      }
+    } finally {
+      typed.unsavedHealthChecks.current = false
+      stop()
+    }
+  })
+})
+
 describe('the page shown once Health ID ended the session', () => {
   const result = (accountId: string, state: 'waiting' | 'refused' = 'waiting') => ({
     entryId: `s-${accountId}`, accountId, facilityId: facility.id, target: { caseId: 'case-1' }, personName: 'Kemi Balogun (fictional)', tests: [{ test: 'hiv', result: 'reactive' }],

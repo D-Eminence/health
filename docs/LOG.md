@@ -3542,3 +3542,19 @@ The last corrections before release, on `feature/outreach-next-person-live`:
 - **"Next person" stops once more** when something is in red under "Create Health ID". The next press goes on.
 - **Tests:** `CheckRows.test.tsx`, `CreateHealthId.test.tsx`, `HealthChecks.test.tsx`, `NextPersonUnsaved.test.tsx`,
   `ResultsBesideSave.test.tsx`. Made-up people only.
+
+## 2026-12-30: Outreach, what is given up isn't saved after all
+
+- **"Leave anyway?" answered yes** while a save is on its way: nothing more of it is sent or kept, also after someone else
+  saved first, and also for a test result. Someone else's readings stay as they are. What the phone had before that save
+  is still there. Only the page that was left: another person's save goes on.
+- **It is taken off the phone as "yes" is answered,** not once the request ends: the same person opened again never shows it
+  as kept or sent, a reload doesn't send it, and a result chosen since is never taken off with it.
+- **If that save had arrived all the same,** its readings no longer come back as "weren't saved" over newer ones.
+- **If its answer comes late,** health checks saved on the phone for that person since then stay there and are sent.
+- **"Sign out and delete"** also deletes what a save put on the phone while the question was open, or puts there after it was
+  answered. What was saved before the question, and isn't named in it, stays.
+- **Small:** no "Unsaved changes" beside "Saving…". "Check their Health ID before you go on." goes once it is put right. An
+  email refused only after "No email" was chosen leaves nothing in red.
+- **Tests:** `CreateHealthId.test.tsx`, `ResultsBesideSave.test.tsx`, `OutreachNoSignal.test.tsx`, `offlineQueue.test.ts`,
+  `sensitiveQueue.test.ts`. Made-up people only.

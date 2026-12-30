@@ -39,7 +39,7 @@ import {
 } from '../ehr-blue/departments/outreach/offlineQueue'
 import { clearSentSensitive, removeSensitiveEntriesFor, sensitiveEntriesLeftFor, type PendingSensitiveTests } from '../ehr-blue/departments/outreach/sensitiveQueue'
 import { keepNextPersonFor } from '../ehr-blue/departments/outreach/nextPerson'
-import { dropExpiredClaimCodes, forgetOutreachTab, halfTypedRegistrationFor, rememberTabFacility, tabFacilityToRestore, unsavedHealthChecksFor, unsavedTestResults } from '../ehr-blue/departments/outreach/tabMemory'
+import { dropExpiredClaimCodes, forgetOutreachTab, giveUpWork, halfTypedRegistrationFor, rememberTabFacility, tabFacilityToRestore, unsavedHealthChecksFor, unsavedTestResults } from '../ehr-blue/departments/outreach/tabMemory'
 import { NoSignalBanner } from '../ehr-blue/departments/outreach/noSignal'
 import {
   clearOutreachSnapshot, clearOutreachSnapshotUnlessFor, forgetOfflineSignOut, OFFLINE_SIGN_OUT_KEY, offlineSignOutPending, offlineStartFacilityIds,
@@ -761,7 +761,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
    * Resolves to the registrations (by command id) the volunteer agreed to delete, to go on signing out (none when
    * nothing needed asking, or "Send now" left nothing), or null to stay signed in.
    */
-  async function askBeforeSignOut(accountId: string, noSignal = false): Promise<{ registrations: readonly string[]; checks: readonly string[]; sensitive: readonly string[] } | null> {
+  async function askBeforeSignOut(accountId: string, noSignal = false): Promise<{ registrations: readonly string[]; checks: readonly string[]; sensitive: readonly string[]; since?: number } | null> {
     const question = (left: readonly PendingRegistration[], checks: readonly PendingHealthChecks[], sensitive: readonly PendingSensitiveTests[]) => ({
       waiting: left.filter(entry => entry.state === 'waiting').length,
       refused: left.filter(entry => entry.state === 'refused')
@@ -775,6 +775,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
       typing: halfTypedRegistrationFor(accountId),
       ...(noSignal ? { noSignal } : {}),
     })
+    let since = Date.now()
     // The registrations are read before their health checks (as the Outreach page reads them).
     let left = await outreachEntriesLeftFor(accountId)
     let checks = await checksEntriesLeftFor(accountId)
@@ -789,9 +790,12 @@ export function StaffProvider({ children }: { children: ReactNode }) {
         setSignOutQuestion({ ...asked, sending: false, stillWaiting, sent })
         signOutAccount.current = accountId
         const answer = await new Promise<'send' | 'delete' | 'stay'>(resolve => { signOutAnswer.current = resolve })
-        // Only what the volunteer was shown, and agreed to delete: one saved after the question was asked stays.
+        // Only what the volunteer was shown, and agreed to delete: one saved after the question was asked stays, unless it is
+        // what was named as not saved on the page on screen (`since`).
         if (answer === 'delete') {
-          return { registrations: left.map(entry => entry.localCommandId), checks: checks.map(entry => entry.entryId), sensitive: sensitive.map(entry => entry.entryId) }
+          // What of that is still on its way is neither kept nor sent after this.
+          void giveUpWork()
+          return { registrations: left.map(entry => entry.localCommandId), checks: checks.map(entry => entry.entryId), sensitive: sensitive.map(entry => entry.entryId), since }
         }
         if (answer === 'stay') return null
         // Nothing can be sent in "No signal" mode ("Send now" is not offered there).
@@ -805,6 +809,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
           if (currentSession.current?.actor.id !== accountId) return null
           sent += 1
         }
+        since = Date.now()
         left = await outreachEntriesLeftFor(accountId)
         checks = await checksEntriesLeftFor(accountId)
         sensitive = await sensitiveEntriesLeftFor(accountId)
@@ -824,7 +829,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     // A second sign-out while the question shows waits for the same answer.
     if (signOutAnswer.current) return
     const asked = currentSession.current?.actor.id ?? null
-    const toDelete = asked ? await askBeforeSignOut(asked) : { registrations: [], checks: [], sensitive: [] }
+    const toDelete: Awaited<ReturnType<typeof askBeforeSignOut>> = asked ? await askBeforeSignOut(asked) : { registrations: [], checks: [], sensitive: [] }
     if (toDelete === null) return
     // Outreach's offline facts (offlineStart.ts) go as soon as the sign-out is decided, before Health ID is asked: a
     // sign-out that can't reach it (no connection, or a locked workspace whose session can't be confirmed) fails and
@@ -840,6 +845,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
       await removeOutreachQueueEntries(asked, toDelete.registrations)
       await removeOutreachChecksEntries(asked, toDelete.checks)
       await removeSensitiveListed(asked, toDelete.sensitive)
+      if (toDelete.since !== undefined) await giveUpWork(toDelete.since)
     }
     // And what outreach kept for this tab: health checks not saved, a registration half typed, a Health ID code step, the
     // group chosen.
@@ -871,6 +877,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     await removeOutreachQueueEntries(accountId, toDelete.registrations)
     await removeOutreachChecksEntries(accountId, toDelete.checks)
     await removeSensitiveListed(accountId, toDelete.sensitive)
+    if (toDelete.since !== undefined) await giveUpWork(toDelete.since)
     // And what outreach kept for this tab, and any paper left open, as at any sign-out.
     forgetOutreachTab()
     closePrintTabs()

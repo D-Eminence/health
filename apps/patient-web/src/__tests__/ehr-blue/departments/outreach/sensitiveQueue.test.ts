@@ -366,6 +366,20 @@ describe('sensitive results kept on the phone', () => {
     expect(await store.list()).toEqual([])
   })
 
+  it('a save given up: only what it wrote goes, never a result typed since, and one not written yet never is', async () => {
+    const target = { caseId: 'case-1' }
+    const change = { accountId: ACCOUNT, facilityId: FACILITY, target, base: null, baseVersion: null }
+    const first = (await changeSensitive(store, { ...change, tests: [test('hiv', { result: 'reactive' }), test('syphilis')] })).entry!
+    await new Promise(done => { setTimeout(done, 5) })
+    await changeSensitive(store, { ...change, tests: [test('hiv', { result: 'invalid' })] })
+    await removeSensitiveTests(store, ACCOUNT, FACILITY, target, new Set(['hiv', 'syphilis']), first)
+    expect((await store.list()).flatMap(entry => entry.tests.map(row => [row.test, row.result]))).toEqual([['hiv', 'invalid']])
+    const written = vi.fn()
+    expect((await changeSensitive(store, { ...change, tests: [test('genotype', { result: 'SS' })], wanted: () => false, onWrite: written })).entry).toBeNull()
+    expect((await store.list()).flatMap(entry => entry.tests.map(row => row.test))).toEqual(['hiv'])
+    expect(written).not.toHaveBeenCalled()
+  })
+
   it('sends the results nobody else touched, and stops only the one someone else recorded otherwise', async () => {
     const { entry } = await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' },
       tests: [test('hiv', { result: 'reactive' }), test('syphilis')], idempotencyKey: 'key-1', baseVersion: 1, base: { hiv: null, syphilis: null }, attempted: false })
