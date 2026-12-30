@@ -18,7 +18,7 @@ import { CheckRow, NOT_DONE, useOpenRow } from './CheckRow'
 import { controlProps, ErrorBox, OutreachField, type FieldErrors } from './outreachParts'
 import { SENSITIVE_TEST_OFF } from './screening'
 import { healthIdUnavailable, noConnection, sendSensitiveNow, sensitiveLock, waitedLimit } from './offlineQueue'
-import { unsavedSensitiveTests } from './tabMemory'
+import { onGiveUpWork, unsavedSensitiveTests } from './tabMemory'
 import {
   changeSensitive, clashingTests, heldRow, heldRows, incompleteNamed, memorySensitiveStore, onSensitiveChange, outreachSensitiveStore, ownRecorded, ownRows, removeSensitiveTests, sameAgreement, sameTestResult,
   sensitiveInputOf, sensitiveKeptFor, sensitiveRefusal, SENSITIVE_INVALID, SENSITIVE_NOT_ALLOWED, SENSITIVE_NOT_FOUND, SENSITIVE_PREGNANCY_NOT_APPLICABLE, SENSITIVE_REDACTED,
@@ -907,6 +907,21 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     missed.current = false
     if (!gone) recheck.current()
   }, [])
+  // How often what is typed here was given up while this page was open (HealthChecks.tsx).
+  const givenUp = useRef(0)
+  /**
+   * What this page's saves put on this phone, and how each is taken off again, only as that save wrote it: given up, only
+   * what the phone had no result of before it; to be deleted (`all`), all of it. The one on its way has no time yet, and
+   * is taken off as soon as it is given up: it is sent no more, and opened again, this person never shows it as kept.
+   */
+  const written = useRef<{ at?: number; readonly off: (all: boolean) => Promise<unknown> }[]>([])
+  useEffect(() => onGiveUpWork(since => {
+    givenUp.current += 1
+    const all = since !== undefined
+    const off = written.current.filter(({ at }) => at === undefined || (all && at >= since)).reverse()
+    if (all) written.current = written.current.filter(one => !off.includes(one))
+    return Promise.all(off.map(one => one.off(all)))
+  }), [])
   const focus = useFocusById()
   const id = (field: string) => `outreach-sensitive-${subject}-${field}`
   const headingId = id('heading')
@@ -1399,6 +1414,7 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
     }
     setBusy(true)
     own.current += 1
+    const asSent = givenUp.current
     let came: 'saved' | 'device' | 'stay' | 'off' = 'stay'
     let reread = false
     let undone: Went | undefined
@@ -1422,23 +1438,30 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
         copies: Object.fromEntries([...concerned].flatMap(code => { const copy = copyOf(code as OutreachSensitiveTestCode) ?? draft.tests[code as OutreachSensitiveTestCode]?.seen; return copy ? [[code, copy] as const] : [] })),
         baseVersion: current ? saved?.version ?? null : 'unknown', back, again: new Set(again), own: ours.current.filter(row => concerned.has(row.test)), ours: ours.current,
         // Health ID wasn't available when this was opened: asked again. With no signal, the phone sends it once there is.
-        send: !later && Boolean(onCase) && (!read.offline || read.offlineWhy === 'unavailable'), known: read.offline ? undefined : saved,
+        send: !later && Boolean(onCase) && (!read.offline || read.offlineWhy === 'unavailable'), givenUp: () => asSent !== givenUp.current, known: read.offline ? undefined : saved,
       }
       const page = pageStore.current ??= memorySensitiveStore()
       let store = keeps ? await outreachSensitiveStore() : page
+      const said = [...body, ...back].map(({ test }) => test)
+      const onWrite = (where: SensitiveStore): SensitiveChange['onWrite'] => (entry, before) => {
+        written.current.push({ off: async all => {
+          const mine = said.filter(test => all || !before?.tests.some(row => row.test === test))
+          return mine.length ? removeSensitiveTests(where, accountId ?? '', facilityId, target, new Set(mine), entry) : undefined
+        } })
+      }
       // This phone can't keep it just now (its storage is full, say): held by this page alone, and sent all the same.
       let stuck: readonly OutreachSensitiveTestCode[] = []
       let old: readonly OutreachSensitiveTestCode[] = []
       const here = () => {
         // What the phone still has of these was typed on what it says, and hasn't gone.
         const on = Object.entries(keptRef.current?.base ?? {}).filter(([code]) => old.some(test => test === code))
-        return saveSensitive(page, { ...change, base: on.length ? { ...change.base, ...Object.fromEntries(on) } : change.base,
+        return saveSensitive(page, { ...change, onWrite: onWrite(page), base: on.length ? { ...change.base, ...Object.fromEntries(on) } : change.base,
           copies: Object.fromEntries(Object.entries(change.copies ?? {}).filter(([code]) => !old.some(test => test === code))),
           back: back.filter(({ test }) => !stuck.includes(test)), here: true })
       }
       // Nothing was changed or sent where it couldn't be written: tried once more, as a phone's storage can fail for a moment.
       const phone = store
-      const result = store === page ? await here() : await saveSensitive(phone, change).catch(() => saveSensitive(phone, change)).catch(() => {
+      const result = store === page ? await here() : await saveSensitive(phone, { ...change, onWrite: onWrite(phone) }).catch(() => saveSensitive(phone, { ...change, onWrite: onWrite(phone) })).catch(() => {
         store = page
         // What was to come off this phone, or to be changed on it, is still on it as it was.
         const there = (test: OutreachSensitiveTestCode) => Boolean(keptRef.current?.tests.some(row => row.test === test))
@@ -1446,6 +1469,12 @@ export function SensitiveTests({ facilityId, caseId, pending, tests, sex, ageYea
         old = body.map(({ test }) => test).filter(there)
         return here()
       })
+      for (const one of written.current) one.at ??= Date.now()
+      // Given up while it was on its way: what isn't at Health ID was taken off, and is still typed here.
+      if (asSent !== givenUp.current && (result.outcome.kind === 'waiting' || result.outcome.kind === 'none') && body.some(typed => !result.kept?.tests.some(row => row.test === typed.test && sameTestResult(row, typed)))) {
+        setFormError(SENSITIVE_FAILED)
+        return 'stay'
+      }
       setBehind(new Set(old))
       // Sent by the phone while this save waited for its turn: at Health ID, though nothing has been read since.
       const tookBack = new Set<string>([...result.taken, ...result.recalled.map(({ test }) => test)])

@@ -10,7 +10,7 @@ import {
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import {
   checksEntriesLeftFor, healthChecksEntry, healthChecksKeptFor, indexedDbChecksStore, keepHealthChecks, memoryChecksStore, moveHealthChecks, removeOutreachChecksEntries,
-  setOutreachChecksStore, type HealthChecksStore, type PendingHealthChecks,
+  setOutreachChecksStore, undoHealthChecks, type HealthChecksStore, type PendingHealthChecks,
 } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import { CHECKS_ORPHANED, formOfInput, keptForm, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_NOT_FOUND, SCREENING_REDACTED, SENSITIVE_TEST_OFF } from '../../../../ehr-blue/departments/outreach/screening'
@@ -718,6 +718,16 @@ describe('health checks kept on this device', () => {
     localStorage.clear()
   })
 
+  it('signing out: what couldn’t be deleted the first time is tried once more', async () => {
+    const { store } = await kept([], [])
+    const { entry } = await keepHealthChecks({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, personName: 'Amaka Nwosu', input: READING,
+      idempotencyKey: 'k-1', baseVersion: 2, base: null, form: keptForm(formOfInput(READING)), attempted: false })
+    let failed = 0
+    setOutreachChecksStore({ ...store, change: async apply => { if (!failed) { failed += 1; throw new Error('stopped') } return store.change(apply) } })
+    expect(await removeOutreachChecksEntries(ACCOUNT, [entry.entryId])).toBe(1)
+    expect([failed, await store.list()]).toEqual([1, []])
+  })
+
   it('keeps one entry per account, facility and registration: saving again replaces it, keeps its date, and keeps a sent one to look for', async () => {
     const store = (await kept([], [])).store
     const save = { accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, personName: 'Amaka Nwosu', input: READING,
@@ -737,6 +747,36 @@ describe('health checks kept on this device', () => {
       attempted: false, previous: { input: READING, idempotencyKey: 'k-1', version: 2 }, state: 'waiting' })
     expect(second.entry.entryId).toBe(first.entry.entryId)
     expect(first.entry.entryId).toMatch(/^[0-9a-f-]{36}$/)
+  })
+
+  it('a save given up is taken off again: back to what was kept before it, for the case its registration made meanwhile, and never what was saved since', async () => {
+    const { store } = await kept([], [])
+    const target = { localCommandId: 'c-9', temporaryPatientId: 'tmp_9' }
+    const save = { accountId: ACCOUNT, facilityId: FACILITY, target, personName: 'Demo Person', input: READING, idempotencyKey: 'k-1', baseVersion: null, base: null, form: keptForm(formOfInput(READING)), attempted: false }
+    const { entry: before } = await keepHealthChecks(save)
+    const { entry } = await keepHealthChecks({ ...save, input: { ...READING, pulseBpm: 70 }, idempotencyKey: 'k-2' })
+    await store.change(() => ({ put: [{ ...entry, target: { caseId: 'case-9' } }], result: undefined }))
+    // The phone's storage can fail for a moment.
+    const { change } = store
+    let fails = 1
+    setOutreachChecksStore({ ...store, change: apply => (fails-- > 0 ? Promise.reject(new Error('storage')) : change(apply)) })
+    await undoHealthChecks([entry], before)
+    expect(await store.list()).toEqual([{ ...before, target: { caseId: 'case-9' } }])
+    await undoHealthChecks([entry], null)
+    expect(await store.list()).toHaveLength(1)
+    await undoHealthChecks([before], null)
+    expect(await store.list()).toEqual([])
+    // Two saves given up together, and the storage fails once: neither comes back.
+    const { entry: one, before: none } = await new Promise<{ entry: PendingHealthChecks; before: PendingHealthChecks | null }>(done => { void keepHealthChecks({ ...save, onWrite: (entry, before) => done({ entry, before }) }) })
+    const { entry: two } = await keepHealthChecks({ ...save, input: { ...READING, pulseBpm: 70 }, idempotencyKey: 'k-2' })
+    fails = 1
+    await undoHealthChecks([one, two], none)
+    expect([none, await store.list()]).toEqual([null, []])
+    // Given up before it was written: it never is.
+    const written = vi.fn()
+    expect((await keepHealthChecks({ ...save, wanted: () => false, onWrite: written })).entry).toBeNull()
+    expect(await store.list()).toEqual([])
+    expect(written).not.toHaveBeenCalled()
   })
 
   it('deletes health checks past 14 days, and those whose registration was, with the sweep; sign-out deletes all, or only those named', async () => {

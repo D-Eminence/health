@@ -202,6 +202,9 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
   const attempt = useRef<{ signature: string; key: string } | null>(step?.attempt ?? null)
   // Codes sent so far in this view: part of the start request's identity, so a retry reuses its key.
   const sends = useRef(step?.sends ?? 0)
+  // The way chosen now: an email's answer can come after another was chosen.
+  const methodNow = useRef(method)
+  methodNow.current = method
   const focus = useFocusById()
   const id = (part: string) => `outreach-health-id-${item.id}-${part}`
   // The volunteer's hands while an answer is awaited.
@@ -326,8 +329,10 @@ export function CreateHealthId({ facilityId, item, canWrite, onCreated, onPrintS
       }
     }
     if (problem === 'OUTREACH_HEALTH_ID_EMAIL_INVALID' || problem === 'OUTREACH_HEALTH_ID_EMAIL_TAKEN') {
-      setEmailError(HEALTH_ID_PROBLEMS[problem]!)
       setSent(null)
+      // "No email" chosen meanwhile: nothing of it is left on the page to put right.
+      if (methodNow.current !== 'email') return
+      setEmailError(HEALTH_ID_PROBLEMS[problem]!)
       focusAfter('email')
       return
     }

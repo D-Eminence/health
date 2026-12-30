@@ -427,6 +427,18 @@ describe('Create Health ID refusals', () => {
     expect(region().textContent).not.toContain('Please retry')
   })
 
+  it('an email refused only after “No email” was chosen leaves nothing to put right', async () => {
+    let answer = () => {}
+    api.startOutreachHealthId.mockImplementation(async () => { await new Promise<void>(done => { answer = done }); throw new HidApiError(409, 'x', { code: 'OUTREACH_HEALTH_ID_EMAIL_TAKEN' }) })
+    onToCheck.mockClear()
+    renderSection()
+    await sendEmail()
+    await press(within(region()).getAllByRole('radio')[1]!)
+    await act(async () => { answer() })
+    expect(region().textContent).not.toContain('This email is already used')
+    expect(onToCheck).not.toHaveBeenCalledWith(true)
+  })
+
   it('after “Use a different email”, holds Send code for the same wait as Send a new code', async () => {
     renderSection()
     await sendEmail()

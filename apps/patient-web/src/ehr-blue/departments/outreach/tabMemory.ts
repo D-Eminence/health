@@ -66,6 +66,25 @@ export function onForgetOutreachTab(forget: () => void): void {
   memories.add(forget)
 }
 
+/** What a person's page on screen does as its unsaved work is given up. */
+type GiveUp = (deletedSince?: number) => void | Promise<unknown>
+const givingUp = new Set<GiveUp>()
+
+/** Tells `giveUp` as what isn't saved on screen is given up (giveUpWork); answers how to stop being told. */
+export function onGiveUpWork(giveUp: GiveUp): () => void {
+  givingUp.add(giveUp)
+  return () => { givingUp.delete(giveUp) }
+}
+
+/**
+ * The volunteer gave up what isn't saved on the page on screen: "Leave anyway?" answered yes, or "Sign out and delete". A save
+ * of it still on its way sends and keeps nothing more. Only that page's: another person's save goes on. Signed out so
+ * (`deletedSince`: when the question was asked), what such a save put on this device since then is taken off again too.
+ */
+export async function giveUpWork(deletedSince?: number): Promise<void> {
+  await Promise.all([...givingUp].map(giveUp => giveUp(deletedSince)))
+}
+
 /** Removes everything outreach kept in this tab (signing out), and what its pages keep in memory. Never throws. */
 export function forgetOutreachTab(): void {
   for (const forget of memories) {

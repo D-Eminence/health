@@ -395,6 +395,10 @@ export interface SensitiveChange {
   readonly sending?: boolean
   /** Only what is said here is kept from now on: this page's memory, where everything not saved yet is still on screen. */
   readonly only?: boolean
+  /** Whether it is still wanted as it is written: given up by then, nothing is changed. */
+  readonly wanted?: () => boolean
+  /** Hears what is written, and what was there `before`, as it is written: given up from then on, removeSensitiveTests takes it off again. */
+  readonly onWrite?: (entry: PendingSensitiveTests, before: PendingSensitiveTests | null) => void
 }
 /** What it came to. */
 export interface SensitiveChanged {
@@ -429,6 +433,7 @@ export async function changeSensitive(store: SensitiveStore, change: SensitiveCh
   return store.change<SensitiveChanged>(all => {
     // Kept already for the case, or still under the registration it was typed for (not rewritten yet): one entry either way.
     const before = findFor(all, change.accountId, change.facilityId, change.target) ?? null
+    if (change.wanted && !change.wanted()) return { result: { entry: null, before, taken: [], recalled: [], own: [], newer: [] } }
     const back = change.back ?? []
     const newer = change.tests.filter(row => change.nameOnly?.has(row.test) && before?.tests.some(({ test, result }) => test === row.test && result !== row.result)).map(({ test }) => test)
     const changed = change.tests.filter(({ test }) => !newer.includes(test))
@@ -493,6 +498,7 @@ export async function changeSensitive(store: SensitiveStore, change: SensitiveCh
       ...(previous ? { previous } : {}), ...(own.length ? { own } : {}), ...(sentAs.length ? { sentAs } : {}), ...(undo.size ? { undo: [...undo] } : {}), ...(over.length ? { over } : {}),
       ...(nameOnly.length ? { nameOnly } : {}),
     }
+    change.onWrite?.(entry, before)
     return { put: [entry], result: { entry, before, taken, recalled, own, newer } }
   })
 }
@@ -538,20 +544,22 @@ export function stillKept(before: PendingSensitiveTests | null, accountId: strin
 /**
  * Takes tests out of what is kept for one registration (someone else's are shown in their place): the entry goes only when
  * it holds no other, and any other is judged against what Health ID holds before it is sent. Answers what is still kept.
- * Never throws: what can't be written stays.
+ * `as`: only those still as that save wrote them, never one typed since (in another tab, say). Tried twice, as a phone's storage can fail for a
+ * moment. Never throws: what can't be written stays.
  */
-export async function removeSensitiveTests(store: SensitiveStore, accountId: string, facilityId: string, target: SensitiveTarget, codes: Codes): Promise<PendingSensitiveTests | null | 'unreadable'> {
-  const left = await store.change<PendingSensitiveTests | null | 'unreadable'>(all => {
+export async function removeSensitiveTests(store: SensitiveStore, accountId: string, facilityId: string, target: SensitiveTarget, codes: Codes, as?: PendingSensitiveTests): Promise<PendingSensitiveTests | null | 'unreadable'> {
+  const remove = () => store.change<PendingSensitiveTests | null | 'unreadable'>(all => {
     const entry = findFor(all, accountId, facilityId, target)
     if (!entry) return { result: null }
-    const tests = entry.tests.filter(({ test }) => !codes.has(test))
+    const tests = entry.tests.filter(({ test }) => !codes.has(test) || (as && typedAt(entry, test) !== typedAt(as, test)))
     if (tests.length === entry.tests.length) return { result: entry }
     if (tests.length === 0) return { remove: [entry.entryId], result: null }
     const next = rebodied(entry, tests, without(stopsOf(entry), codes))
     // One whose registration is gone from this device can't be sent, whatever it holds.
     const rest: PendingSensitiveTests = entry.refusal === SENSITIVE_ORPHANED ? { ...next, state: entry.state, refusal: entry.refusal } : next
     return { put: [rest], result: rest }
-  }).catch(() => { sensitiveFailed('OUTREACH_SENSITIVE_REMOVE_FAILED'); return sensitiveKeptIn(store, accountId, facilityId, target) })
+  })
+  const left = await remove().catch(remove).catch(() => { sensitiveFailed('OUTREACH_SENSITIVE_REMOVE_FAILED'); return sensitiveKeptIn(store, accountId, facilityId, target) })
   sensitiveChanged()
   return left
 }
@@ -561,10 +569,12 @@ export async function removeSensitiveEntriesFor(accountId: string, which: (entry
   try {
     const store = await sensitiveSweepStore()
     if (!store) return 0
-    const removed = await store.change(all => {
+    const remove = () => store.change(all => {
       const own = all.filter(entry => entry.accountId === accountId && which(entry))
       return { remove: own.map(entry => entry.entryId), result: own.length }
     })
+    // Not deleted the first time (the browser stopped it, say): tried once more.
+    const removed = await remove().catch(remove)
     if (removed) sensitiveChanged()
     return removed
   } catch {
@@ -971,6 +981,8 @@ export type SensitiveOutcome =
 export interface SensitiveDelivery {
   /** The tests just typed on the page: they go over someone else's different result, which is said (the owner's decision of 17 Dec 2026). */
   readonly insist?: Codes
+  /** Whether the page gave them up since: from then on they are judged as the phone's own sending judges them, and go over nobody's. */
+  readonly givenUp?: () => boolean
   /**
    * Saved on the page: what was sent before with no answer is looked for first. Someone else may have changed it since,
    * and its key would only be answered as it was then.
@@ -1026,7 +1038,7 @@ async function settle(store: SensitiveStore, entry: PendingSensitiveTests): Prom
  * 412, 428, the key used) is read and judged again, ROUNDS times. A refusal of them all is kept, in fixed words. Throws
  * what the round's rules judge (no connection, a sign-in needed, Health ID unavailable) and anything else unexpected.
  */
-export async function deliverSensitive(store: SensitiveStore, entry: PendingSensitiveTests, { insist = NONE, look = false, onRead, onRefused, onPassed }: SensitiveDelivery = {}): Promise<SensitiveOutcome> {
+export async function deliverSensitive(store: SensitiveStore, entry: PendingSensitiveTests, { insist = NONE, givenUp, look = false, onRead, onRefused, onPassed }: SensitiveDelivery = {}): Promise<SensitiveOutcome> {
   if (!('caseId' in entry.target)) return { kind: 'waiting' }
   const caseId = entry.target.caseId
   const { facilityId } = entry
@@ -1087,7 +1099,7 @@ export async function deliverSensitive(store: SensitiveStore, entry: PendingSens
       if (undo.has(test.test) && !slip && !both) { left.push(test.test); return [] }
       // Only something added to a result was to go (who tested, a tick, a referral), and that result is no longer there: nothing goes, and nothing is kept.
       if (stands === 'theirs' && now.nameOnly?.includes(test.test)) { over.delete(test.test); passed.push(test.test); return [] }
-      if (stands === 'theirs' && insist.has(test.test)) over.add(test.test)
+      if (stands === 'theirs' && insist.has(test.test) && !givenUp?.()) over.add(test.test)
       else if (stands === 'theirs') { stopped[test.test] = 'clash'; over.delete(test.test); clashed = true }
       if (mine !== test && !stopped[test.test]) named.set(test.test, mine)
       if (both && theirs) onto.set(test.test, sensitiveInputOf(theirs))
