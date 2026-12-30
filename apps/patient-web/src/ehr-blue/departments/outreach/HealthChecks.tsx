@@ -1467,7 +1467,7 @@ export function HealthChecks({ facilityId, caseId, pending, canWrite, ageYears, 
 
   // Saved, and something has to be done for them today: said again beside the buttons before the next person (goOn).
   const holdNote = hold ? (
-    <div id={id('hold')} tabIndex={-1} role="group" aria-label={BEFORE_NEXT} data-before-next className="flex max-h-[40vh] w-full flex-col gap-2 overflow-y-auto outline-none">
+    <div id={id('hold')} tabIndex={-1} role="group" aria-label={BEFORE_NEXT} data-before-next className="flex max-h-[60vh] w-full flex-col gap-2 overflow-y-auto outline-none">
       {hold.words.map(({ title, lines, refer }) => (
         <Alert key={title} size="sm" intent={refer ? 'error' : 'warning'} title={title}>
           {lines.length === 1 ? lines[0] : <ul className="m-0 pl-5">{lines.map(line => <li key={line}>{line}</li>)}</ul>}</Alert>
