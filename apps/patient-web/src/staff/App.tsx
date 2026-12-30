@@ -41,7 +41,7 @@ import {
 import { clearSentSensitive, removeSensitiveEntriesFor, sensitiveEntriesLeftFor, type PendingSensitiveTests } from '../ehr-blue/departments/outreach/sensitiveQueue'
 import { keepNextPersonFor } from '../ehr-blue/departments/outreach/nextPerson'
 import { isOutreachGroup } from '../ehr-blue/departments/outreach/outreachRoles'
-import { accessEndedFor, clearedFor, dropExpiredClaimCodes, forgetCleared, forgetOutreachTab, giveUpWork, halfTypedRegistrationFor, rememberTabFacility, tabFacilityToRestore, unsavedHealthChecksFor, unsavedTestResults, type ClearedCounts } from '../ehr-blue/departments/outreach/tabMemory'
+import { accessEndedFor, clearedFor, dropExpiredClaimCodes, forgetCleared, forgetOutreachTab, giveUpWork, halfTypedRegistrationFor, noteAccessAnswer, rememberTabFacility, tabFacilityToRestore, unsavedHealthChecksFor, unsavedTestResults, type ClearedCounts } from '../ehr-blue/departments/outreach/tabMemory'
 import { clearedText } from '../ehr-blue/departments/outreach/clearedText'
 import { NoSignalBanner } from '../ehr-blue/departments/outreach/noSignal'
 import {
@@ -506,7 +506,10 @@ export function StaffProvider({ children }: { children: ReactNode }) {
     // Outreach's offline facts follow every full read of this browser's session, not only a reload's: a periodic or
     // visibility check that finds another account, the facility gone, or (on the hospital EHR's site) the membership no
     // longer allowed to register people deletes them before its 'alive' answer starts their 24 hours again.
-    if (sentIn === staffSessionGeneration() && Array.isArray(read.actor.facilities)) clearOutreachSnapshotUnlessFor(read.actor.id, offlineStartFacilityIds(read.actor.facilities))
+    if (sentIn === staffSessionGeneration() && Array.isArray(read.actor.facilities)) {
+      clearOutreachSnapshotUnlessFor(read.actor.id, offlineStartFacilityIds(read.actor.facilities))
+      noteAccessAnswer(read.actor.id, read.actor.facilities.map(facility => facility.id))
+    }
     const current = currentSession.current
     const working = current?.actor.facility?.id
     if (status.current !== 'ready' || sentIn !== staffSessionGeneration() || !current || !working) return

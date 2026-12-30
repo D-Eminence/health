@@ -7,7 +7,7 @@ import { HealthChecks, PendingHealthChecksPage } from '../../../../ehr-blue/depa
 import { memoryChecksStore, memoryQueueStore, setOutreachChecksStore, setOutreachQueueStore, useOutreachQueue, type HealthChecksStore, type OutreachQueueStore } from '../../../../ehr-blue/departments/outreach/offlineQueue'
 import { memorySensitiveStore, setOutreachSensitiveStore, type PendingSensitiveTests, type SensitiveStore } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { SENSITIVE_EXPIRED, SENSITIVE_SENT } from '../../../../ehr-blue/departments/outreach/SensitiveTests'
-import { clearedFor, forgetCleared, forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { clearedFor, forgetCleared, forgetOutreachTab, noteHeard } from '../../../../ehr-blue/departments/outreach/tabMemory'
 
 // Each group (and each sensitive test) is a closed row (CheckRow.tsx): its fields are on the page, but not shown until it is opened.
 configure({ defaultHidden: true })
@@ -36,7 +36,7 @@ const says = (text: string) => region().textContent!.includes(text)
 beforeEach(() => {
   for (const call of Object.values(api)) call.mockReset()
   api.outreachScreening.mockResolvedValue({ screening: null, offers: { fields: [], sensitiveTests: ['hiv'] } })
-  forgetOutreachTab(); localStorage.clear(); sessionStorage.clear(); forgetCleared(ACCOUNT)
+  forgetOutreachTab(); localStorage.clear(); sessionStorage.clear(); forgetCleared(ACCOUNT); noteHeard(new Date().toISOString())
   queue = { ...memoryQueueStore(), durable: true }; checks = { ...memoryChecksStore(), durable: true }; store = { ...memorySensitiveStore(), durable: true }
   setOutreachQueueStore(queue); setOutreachChecksStore(checks); setOutreachSensitiveStore(store)
 })

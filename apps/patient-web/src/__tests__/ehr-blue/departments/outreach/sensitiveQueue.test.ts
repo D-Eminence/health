@@ -18,7 +18,7 @@ import {
 } from '../../../../ehr-blue/departments/outreach/sensitiveQueue'
 import { SENSITIVE_TEST_OFF } from '../../../../ehr-blue/departments/outreach/screening'
 import { queueSyncText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
-import { forgetOutreachTab } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { forgetOutreachTab, noteHeard } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import type { OutreachSensitiveTestInput } from '../../../../staff/api'
 import { listenForReports } from '../../../reports'
 import { fakeIndexedDb } from '../../../fakeIndexedDb'
@@ -233,6 +233,7 @@ describe('sensitive results kept on the phone', () => {
       idempotencyKey: 'key-2', baseVersion: null, base: {}, attempted: false })
     await keepSensitiveTests({ accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-2' }, tests: [test('hiv')],
       idempotencyKey: 'key-3', baseVersion: null, base: {}, attempted: false })
+    noteHeard(new Date(now).toISOString())
     expect(await purgeExpiredOutreachQueue(now)).toBe(1)
     expect(await store.list()).toHaveLength(2)
     expect(await removeOutreachQueueEntriesFor(ACCOUNT)).toBe(2)

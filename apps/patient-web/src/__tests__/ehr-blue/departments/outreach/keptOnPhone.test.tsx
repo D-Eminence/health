@@ -18,7 +18,7 @@ import { formOfInput, keptForm } from '../../../../ehr-blue/departments/outreach
 import { clearedText } from '../../../../ehr-blue/departments/outreach/clearedText'
 import { OutreachClearedNote } from '../../../../ehr-blue/departments/outreach/OutreachClearedNote'
 import { queueSyncText, removeText } from '../../../../ehr-blue/departments/outreach/outreachGroup'
-import { clearedFor, forgetCleared, forgetOutreachTab, noteCleared } from '../../../../ehr-blue/departments/outreach/tabMemory'
+import { clearedFor, forgetCleared, forgetOutreachTab, noteCleared, noteHeard } from '../../../../ehr-blue/departments/outreach/tabMemory'
 import type { OutreachSensitiveTestInput } from '../../../../staff/api'
 
 /*
@@ -61,6 +61,9 @@ let store: SensitiveStore
 const online = { value: true }
 const keep = (...entries: PendingSensitiveTests[]) => store.change(() => ({ put: entries, result: undefined }))
 const keepChecks = (...entries: PendingHealthChecks[]) => checksStore.change(() => ({ put: entries, result: undefined }))
+/** Health ID answered with the time it is there. */
+const heard = (at = Date.now()) => noteHeard(new Date(at).toISOString())
+const purgeAt = (at: number) => { heard(at); return purgeExpiredOutreachQueue(at) }
 const kept = async () => (await store.list()).flatMap(one => one.tests.map(({ test: code, result }) => `${one.entryId} ${code} ${result}`)).sort()
 const sent = () => api.saveOutreachSensitiveTests.mock.calls.map(call => `${call[1] as string}: ${(call[2] as OutreachSensitiveTestInput[]).map(row => `${row.test} ${row.result}`).join(', ')}`)
 const openQueue = () => renderHook(() => useOutreachQueue(ACCOUNT, FACILITY, () => undefined))
@@ -72,6 +75,7 @@ beforeEach(() => {
   forgetOutreachSendOrder()
   forgetOutreachTab()
   localStorage.clear()
+  heard()
   for (const account of [ACCOUNT, OTHER]) forgetCleared(account)
   online.value = true
   Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online.value })
@@ -98,18 +102,18 @@ describe('each result has 14 days of its own', () => {
     await keep(entry(1, [test('hiv', { result: 'reactive' })], { savedAt: ago(QUEUE_MAX_AGE_MS - DAY), keptAt: ago(QUEUE_MAX_AGE_MS - DAY) }))
     await save(test('syphilis'))
     // Two days on: the older one is past its 14 days, today's has 12 more.
-    expect(await purgeExpiredOutreachQueue(Date.now() + 2 * DAY)).toBe(1)
+    expect(await purgeAt(Date.now() + 2 * DAY)).toBe(1)
     expect(await kept()).toEqual(['e-1 syphilis non_reactive'])
-    expect(await purgeExpiredOutreachQueue(Date.now() + 13 * DAY)).toBe(0)
-    expect(await purgeExpiredOutreachQueue(Date.now() + 15 * DAY)).toBe(1)
+    expect(await purgeAt(Date.now() + 13 * DAY)).toBe(0)
+    expect(await purgeAt(Date.now() + 15 * DAY)).toBe(1)
     expect(await kept()).toEqual([])
   })
 
   it('kept by the version before this one, which wrote only when the first and the last were saved: none is cleared early', async () => {
     await keep(entry(1, [test('hiv'), test('syphilis')], { savedAt: LONG_AGO(), keptAt: ago(2 * DAY) }))
-    expect(await purgeExpiredOutreachQueue(Date.now())).toBe(0)
+    expect(await purgeAt(Date.now())).toBe(0)
     expect(await kept()).toEqual(['e-1 hiv non_reactive', 'e-1 syphilis non_reactive'])
-    expect(await purgeExpiredOutreachQueue(Date.now() + 13 * DAY)).toBe(1)
+    expect(await purgeAt(Date.now() + 13 * DAY)).toBe(1)
     expect(await kept()).toEqual([])
   })
 
@@ -119,11 +123,11 @@ describe('each result has 14 days of its own', () => {
       previous: { tests: [test('hiv', { result: 'invalid' }), test('syphilis', { result: 'reactive' })], idempotencyKey: 'key-0', version: null },
       own: [test('hiv', { result: 'invalid' }), test('hiv', { result: 'reactive' }), test('syphilis', { result: 'reactive' })],
       sentAs: [{ row: test('hiv', { result: 'reactive' }) }, { row: test('syphilis') }] }))
-    expect(await purgeExpiredOutreachQueue(Date.now() + 2 * DAY)).toBe(1)
+    expect(await purgeAt(Date.now() + 2 * DAY)).toBe(1)
     const [left] = await store.list()
     expect(left).toMatchObject({ tests: [{ test: 'syphilis' }], previous: { idempotencyKey: 'key-0', tests: [{ test: 'syphilis' }] }, own: [{ test: 'syphilis' }], sentAs: [{ row: { test: 'syphilis' } }] })
     expect(JSON.stringify(left)).not.toContain('"hiv"')
-    expect(await purgeExpiredOutreachQueue(Date.now() + 15 * DAY)).toBe(1)
+    expect(await purgeAt(Date.now() + 15 * DAY)).toBe(1)
     expect(await store.list()).toEqual([])
   })
 
@@ -185,7 +189,7 @@ describe('a phone opened after a long time', () => {
     act(() => result.current.dismissCleared())
     expect(result.current.cleared).toBeNull()
     expect(clearedFor(ACCOUNT)).toBeNull()
-    expect(localStorage.length).toBe(0)
+    expect(Object.keys(localStorage)).toEqual(['hid-outreach:heard'])
   })
 
   it('on the sign-in page nothing is sent or cleared: it goes once its owner signs in', async () => {
@@ -422,12 +426,12 @@ describe('what today’s version of the site kept', () => {
 describe('a phone whose clock was wrong', () => {
   const clock = (ms: number) => { vi.setSystemTime(ms) }
   const NOW = Date.parse('2026-12-28T09:00:00.000Z')
-  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); clock(NOW) })
+  beforeEach(() => { localStorage.clear(); vi.useFakeTimers({ toFake: ['Date'] }); clock(NOW) })
   afterEach(() => { vi.useRealTimers() })
   const save = (...tests: OutreachSensitiveTestInput[]) => changeSensitive(store, {
     accountId: ACCOUNT, facilityId: FACILITY, target: { caseId: 'case-1' }, tests, base: null, baseVersion: 'unknown' })
   /** The group is paused, so nothing leaves the phone: only its age can clear it. */
-  const look = () => act(async () => { await sweepOutreachQueue(ACCOUNT) })
+  const look = () => act(async () => { heard(); await sweepOutreachQueue(ACCOUNT) })
   beforeEach(() => {
     api.saveOutreachSensitiveTests.mockRejectedValue(PAUSED[0])
     // As a phone's own storage says of itself.

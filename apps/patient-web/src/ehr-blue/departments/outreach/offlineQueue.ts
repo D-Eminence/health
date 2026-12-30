@@ -8,7 +8,7 @@ import {
   allowedOnceEnded, CAMPAIGN_ENDED_CODE, CAMPAIGN_ENDED_REFUSED, CHECKS_ORPHANED, fieldNamedIn, followUpAmong, formFromKept, formOfInput, keptForm, knownBefore, medicinesBothChanged, mergeOnto, notHeldOf, outOfRangeText, readingsNotSaved, rebaseInput, sameInput, screeningInputOf, SCREENING_INCOMPLETE, SCREENING_INVALID, SCREENING_NOT_ALLOWED, SENSITIVE_TEST_OFF, toldTogether,
   SCREENING_NOT_FOUND, SCREENING_OUT_OF_RANGE, SCREENING_REDACTED, wholeForm, type KeptScreeningForm, type NotTaken, type SentChecks, type TypedChecks,
 } from './screening'
-import { accessEndedFor, accessSurelyEnded, claimStorageLock, clearedFor, CLOCK_SLACK_MS, clockRight, clockWasBehind, dateKept, firstLookAt, forgetAccessEnded, forgetCleared, keepAccessEndedOnly, KEPT_FOR_MS, noteAccessEnded, noteCleared, noteClock, onForgetOutreachTab, type ClearedCounts } from './tabMemory'
+import { accessEndedFor, accessEndedLongAgo, accessSurelyEnded, claimStorageLock, clearedFor, CLOCK_SLACK_MS, clockKnownWrong, clockRight, clockWasBehind, dateKept, firstLookAt, forgetAccessEnded, forgetCleared, keepAccessEndedOnly, KEPT_FOR_MS, noteAccessEnded, noteCleared, noteClock, onForgetOutreachTab, type ClearedCounts } from './tabMemory'
 import { holdDatabase, kept, request, type WithinStore } from './offlineDb'
 import { campaignHasEnded, knownEndedCampaign, noteServerTimes } from './outreachServed'
 import { caseMadeFor, forgetSentRegistrations, noteRegistrationSent } from './sentRegistrations'
@@ -31,8 +31,8 @@ function queueFailed(code: 'OUTREACH_QUEUE_STORE_UNAVAILABLE' | 'OUTREACH_QUEUE_
 }
 
 /** An entry's removal, reported when it fails; never throws. */
-function removeQuietly(store: OutreachQueueStore, id: string): Promise<void> {
-  return store.remove(id).catch(() => queueFailed('OUTREACH_QUEUE_REMOVE_FAILED'))
+function removeQuietly(store: OutreachQueueStore, id: string): Promise<boolean> {
+  return store.remove(id).then(() => true, () => { queueFailed('OUTREACH_QUEUE_REMOVE_FAILED'); return false })
 }
 
 /**
@@ -554,7 +554,8 @@ const KEPT_SINCE = Date.parse('2026-11-13T00:00:00.000Z')
  * Whether something kept here has waited its 14 days, by a clock that may have been wrong when it was saved (a phone whose
  * battery ran out starts days or years back, and is put right once it has signal). What is dated from such a time, from
  * before anything could be kept, or ahead of now, has 14 days from when this device first looked at it with its clock
- * right. While the clock is known to be behind, nothing is judged. `name`: the entry's lock.
+ * right. While the clock is known to be behind, or is more than a day from the time at Health ID as last heard, nothing is
+ * judged: a phone with no signal for longer clears nothing until it hears from Health ID again. `name`: the entry's lock.
  */
 export function waitedLimit(savedAt: string, name: string, now = Date.now()): boolean {
   if (!clockRight(now) || now < KEPT_SINCE) return false
@@ -569,7 +570,8 @@ const answered = new Map<string, number>()
 /**
  * What goes now of what is past its 14 days. Anyone else's does. This account's own that can still be sent stays until
  * Health ID has answered about it past them: a phone opened after a long time tries to send before it clears anything.
- * What it saved for a group it no longer works at doesn't: that can't be sent (accessSurelyEnded).
+ * What it saved for a group it no longer works at doesn't: that can't be sent (accessSurelyEnded), and goes 14 days after
+ * the answer that said so even while this device's clock is known to be wrong (accessEndedLongAgo).
  * `registrations`: those kept here; null when they couldn't be read, which says nothing about what waits for one.
  * `endedOnly`: only what was saved for a group whose access has ended, whoever's (nobody is signed in).
  */
@@ -580,7 +582,7 @@ function overdue(accountId: string | null, registrations: readonly PendingRegist
   // On its way this very moment, or its registration is, which it goes after: that answer decides.
   const going = (lock: string, target?: HealthChecksTarget) => sendingHere.has(lock) || (target !== undefined && 'localCommandId' in target && sendingHere.has(target.localCommandId))
   const past = (savedAt: string, { accountId: owner, facilityId, target }: Pick<PendingRegistration, 'accountId' | 'facilityId'> & { readonly target?: HealthChecksTarget }, sendable: () => boolean, lock: string) =>
-    waitedLimit(savedAt, lock, now) && (accessSurelyEnded(owner, facilityId, now) && !going(lock, target) || !endedOnly && !(owner === accountId && sendable() && !tried(savedAt, lock)))
+    (waitedLimit(savedAt, lock, now) || clockKnownWrong() && accessEndedLongAgo(owner, facilityId)) && (accessSurelyEnded(owner, facilityId) && !going(lock, target) || !endedOnly && !(owner === accountId && sendable() && !tried(savedAt, lock)))
   return {
     registration: (entry: PendingRegistration) => past(entry.savedAt, entry, () => entry.state === 'waiting', entry.localCommandId),
     checks: (entry: PendingHealthChecks) => past(entry.savedAt, entry, () => canGo(entry, checksSendable), checksLock(entry.entryId)),
@@ -657,8 +659,10 @@ export async function purgeExpiredOutreachQueue(now = Date.now(), accountId: str
       const list = await store.list()
       // Those kept on this device couldn't be opened, and this page's own list stands in for them: it says nothing about them.
       registrations = store.durable || !others.some(other => other?.durable) ? list : null
-      const expired = list.filter(overdue(accountId, list, now, endedOnly).registration)
-      await Promise.all(expired.map(entry => removeQuietly(store, entry.localCommandId)))
+      const past = list.filter(overdue(accountId, list, now, endedOnly).registration)
+      // One this phone wouldn't delete is still here: counted once it has gone.
+      const went = await Promise.all(past.map(entry => removeQuietly(store, entry.localCommandId)))
+      const expired = past.filter((_, index) => went[index])
       for (const entry of expired) { gone.add(entry.localCommandId); noteCleared(entry.accountId, 'registrations') }
       removed += expired.length
     }
@@ -1053,7 +1057,12 @@ function roundRule(round: Round, key: string, kind: Kind, group: string, caught:
   if (isHidApiError(caught) && caught.status === 423) return holdHere(round, key, group, 'paused')
   const why = noConnection(caught) ? 'connection' : waitsForSignIn(caught) || isStoppedRequest(caught) ? sessionWait(caught, group) : null
   // Their access to this group has ended, and the session goes on: what they saved for another group still goes.
-  if (why === 'membership') return holdHere(round, key, group, why)
+  if (why === 'membership') {
+    if (!isStoppedRequest(caught)) return holdHere(round, key, group, why)
+    // Stopped here, never answered: it is not taken as tried (`overdue`).
+    answered.delete(key)
+    return hold(round, key, group, why)
+  }
   answered.clear()
   if (why) {
     round.reasons.add(why)
@@ -1759,6 +1768,13 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
   const mine = useCallback((entry: { readonly accountId: string; readonly facilityId: string }) => entry.accountId === accountId && entry.facilityId === facilityId,
     [accountId, facilityId])
 
+  // The account and group this page is open at: none once it has gone, though a round of its own may still end.
+  const openAt = useRef<string | null>(null)
+  useEffect(() => {
+    openAt.current = `${accountId}:${facilityId}`
+    return () => { openAt.current = null }
+  }, [accountId, facilityId])
+
   /**
    * Reads this account's entries here again, oldest first, and answers them. The registrations are read before the
    * health checks: a registration sent rewrites its health checks before it goes, so health checks still naming a
@@ -1769,7 +1785,7 @@ export function useOutreachQueue(accountId: string | undefined, facilityId: stri
    */
   const reload = useCallback(async () => {
     // This page is open at the group, as the session says: another tab still ending an older one can have noted otherwise.
-    if (!offline && accountId && facilityId) forgetAccessEnded(accountId, [facilityId])
+    if (!offline && accountId && facilityId && openAt.current === `${accountId}:${facilityId}`) forgetAccessEnded(accountId, [facilityId])
     // Nothing waits longer than 14 days on a device, whoever saved it: this account's is sent first (`sync`).
     await purgeExpiredOutreachQueue(Date.now(), accountId ?? null)
     setCleared(accountId ? clearedFor(accountId) : null)

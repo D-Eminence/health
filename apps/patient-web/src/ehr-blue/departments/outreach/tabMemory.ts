@@ -18,8 +18,9 @@
  * Nothing about a person ever goes in localStorage. It holds only the cross-tab send lock (claimStorageLock: a
  * registration's random command id, a random tab id and a time, only where the browser has no Web Locks), and how many
  * things were cleared from this device past their 14 days, by account id, until that account has read it (noteCleared:
- * counts only), what this device's clock read, to know a date it got wrong (noteClock: times and random ids), and which
- * accounts no longer work at a group they kept something for (noteAccessEnded: account and facility ids). Every read and
+ * counts only), what this device's clock read, to know a date it got wrong (noteClock: times and random ids), the time at
+ * Health ID as last heard (noteHeard), and which accounts no longer work at a group they kept something for
+ * (noteAccessEnded: account and facility ids). Every read and
  * write is wrapped: a browser that refuses storage keeps nothing and loses nothing more than before. Browser storage is allowed in this one module only (eslint.config.js, docs/ARCHITECTURE.md).
  */
 
@@ -205,29 +206,45 @@ export function forgetCleared(accountId: string): void {
 /** Whose access to which group has ended, as their session showed, and since when: one key for each account and group. */
 const ENDED = `${PREFIX}ended:`
 const endedKey = (accountId: string, facilityId: string) => `${ENDED}${accountId}:${facilityId}`
+/** That a second answer said so: which first one it goes with. Apart, as an older version of the site reads the first as a number. */
+const ENDED_AGAIN = `${PREFIX}ended-again:`
+const againKey = (accountId: string, facilityId: string) => `${ENDED_AGAIN}${accountId}:${facilityId}`
 function endedSince(accountId: string, facilityId: string): number | null {
   try {
     const at = Number(sharedStore()?.getItem(endedKey(accountId, facilityId)) ?? Number.NaN)
     return Number.isFinite(at) ? at : null
   } catch { return null }
 }
-function dropEnded(goes: (key: string) => boolean): void {
+const endedKeys = (): string[] => {
   try {
     const store = sharedStore()
-    if (!store) return
-    for (const key of Array.from({ length: store.length }, (_, index) => store.key(index))) if (key?.startsWith(ENDED) && goes(key)) store.removeItem(key)
+    return Array.from({ length: store?.length ?? 0 }, (_, index) => store?.key(index) ?? '').filter(key => key.startsWith(ENDED) || key.startsWith(ENDED_AGAIN))
+  } catch { return [] }
+}
+/** `goes`: by the key of the first answer; the second goes with it. */
+function dropEnded(goes: (key: string) => boolean): void {
+  try {
+    for (const key of endedKeys()) if (goes(key.replace(ENDED_AGAIN, ENDED))) sharedStore()?.removeItem(key)
   } catch { /* nothing is kept */ }
 }
 
 /**
  * This account's session no longer shows the group: remembered on this device, after signing out too, so what it saved for
- * that group stays no longer than its 14 days (offlineQueue.ts). Only on this device's storage, which every tab reads: a
- * page's own memory of it could outlive the group letting them in again. Never throws.
+ * that group goes past its 14 days, once that is sure (accessSurelyEnded, offlineQueue.ts). `now`: the time at Health ID,
+ * as it wrote on that answer, not this device's own, which can be put right between two answers. Only on this device's
+ * storage, which every tab reads: a page's own memory of it could outlive the group letting them in again. Never throws.
  */
-export function noteAccessEnded(accountId: string, facilityId: string, now = Date.now()): void {
+export function noteAccessEnded(accountId: string, facilityId: string, now = heardAt() || Date.now()): void {
   const since = endedSince(accountId, facilityId)
-  if (since !== null && since <= now) return
-  try { sharedStore()?.setItem(endedKey(accountId, facilityId), String(now)) } catch { /* not known: nothing goes early */ }
+  const first = since === null || since > now
+  if (!first && now - since < ENDED_SURE_MS) return
+  try { sharedStore()?.setItem(first ? endedKey(accountId, facilityId) : againKey(accountId, facilityId), String(first ? now : since)) } catch { /* not known: nothing goes early */ }
+}
+/** A later answer about the same session (`facilityIds`: where it works): a group shown again, or, of those already noted, still not. Never throws. */
+export function noteAccessAnswer(accountId: string, facilityIds: readonly string[]): void {
+  forgetAccessEnded(accountId, facilityIds)
+  const own = endedKey(accountId, '')
+  for (const key of endedKeys()) if (key.startsWith(own)) noteAccessEnded(accountId, key.slice(own.length))
 }
 /** The group let them in (again), as the session says, or an invitation accepted here (`accountId` null: anyone's). Never throws. */
 export function forgetAccessEnded(accountId: string | null, facilityIds: readonly string[]): void {
@@ -242,11 +259,31 @@ export function keepAccessEndedOnly(kept: readonly { readonly accountId: string;
 export const forgetEveryAccessEnded = (): void => dropEnded(() => true)
 /** Whether the account's last session here no longer showed the group. */
 export const accessEndedFor = (accountId: string, facilityId: string): boolean => endedSince(accountId, facilityId) !== null
-/** One answer without the group deletes nothing at once: the group, shown again within this, still has its 14-day-old work tried first. */
+/** How long after the first answer without the group a second one counts. */
 export const ENDED_SURE_MS = 60 * 60 * 1000
-export function accessSurelyEnded(accountId: string, facilityId: string, now = Date.now()): boolean {
+/**
+ * Whether the account's access to the group has ended for sure, with no answer since the first that shows it: a second
+ * answer said so too, or 14 days have passed at Health ID since the first, as someone removed may never sign in here again.
+ */
+export function accessSurelyEnded(accountId: string, facilityId: string): boolean {
   const since = endedSince(accountId, facilityId)
-  return since !== null && now - since >= ENDED_SURE_MS
+  if (since === null) return false
+  if (heardAt() - since >= KEPT_FOR_MS) return true
+  try { return sharedStore()?.getItem(againKey(accountId, facilityId)) === String(since) } catch { return false }
+}
+
+/** No access was noted as ended before this day: a mark dated earlier is a wrong clock's, from the version before this one, and counts from now. */
+const ENDED_SINCE = Date.parse('2026-12-30T00:00:00.000Z')
+/**
+ * Whether 14 days have passed at Health ID since the first answer without the group, and none since has shown it. What was
+ * saved for it before is older still, so it goes though this device's own clock is wrong, which may never be put right.
+ */
+export function accessEndedLongAgo(accountId: string, facilityId: string): boolean {
+  const since = endedSince(accountId, facilityId)
+  if (since === null || !heardAt()) return false
+  if (since >= ENDED_SINCE) return heardAt() - since >= KEPT_FOR_MS
+  try { sharedStore()?.setItem(endedKey(accountId, facilityId), String(heardAt())) } catch { /* it stays */ }
+  return false
 }
 
 const CLOCK = `${PREFIX}clock`
@@ -254,6 +291,25 @@ const CLOCK = `${PREFIX}clock`
 export const KEPT_FOR_MS = 14 * 24 * 60 * 60 * 1000
 /** How far this device's clock can be put back or forward and still be taken as right. */
 export const CLOCK_SLACK_MS = 60 * 60 * 1000
+
+const HEARD = `${PREFIX}heard`
+/** How far this device's clock can be from the time at Health ID, as last heard, for anything to be cleared by it. */
+const HEARD_SLACK_MS = 24 * 60 * 60 * 1000
+// What couldn't be stored: this page's memory of it.
+let heardHere = 0
+// How far this device's clock was from the time on the last answer this page heard.
+let clockOff = 0
+function heardAt(): number {
+  try { return Math.max(Number(sharedStore()?.getItem(HEARD)) || 0, heardHere) } catch { return heardHere }
+}
+/** Learns the time at Health ID from what it wrote on an answer: the latest is kept, also over a reload. Never throws. */
+export function noteHeard(time: string | null | undefined): void {
+  const at = Date.parse(time ?? '')
+  if (Number.isFinite(at)) clockOff = Date.now() - at
+  if (!(at > heardAt())) return
+  try { sharedStore()!.setItem(HEARD, String(at)) } catch { heardHere = at }
+}
+
 /**
  * This device's clock, as outreach has seen it: the latest it ever read, the times it read while it was behind that (it
  * was wrong then), and when each thing kept with a date from such a time was first looked at with the clock right.
@@ -289,11 +345,12 @@ function keepClock(clock: SeenClock): void {
 /**
  * Notes what the clock reads, each time something is kept on this device and each time what is kept is looked at. It can be
  * behind what it read before: a phone whose battery ran out, say, until it has signal. One that goes on so for 14 days is
- * right after all, and what it read before was not. Never throws.
+ * right after all, and what it read before was not; never one days behind the time at Health ID. Never throws.
  */
 export function noteClock(now = Date.now()): void {
   const seen = seenClock()
-  if (now >= seen.latest - CLOCK_SLACK_MS) {
+  const behindHealthId = now < heardAt() - HEARD_SLACK_MS
+  if (now >= seen.latest - CLOCK_SLACK_MS && !behindHealthId) {
     if (now > seen.latest || seen.wrong) keepClock({ ...seen, latest: Math.max(now, seen.latest), wrong: false })
     return
   }
@@ -302,11 +359,14 @@ export function noteClock(now = Date.now()): void {
   const near = last && now >= last[0] - CLOCK_SLACK_MS ? last : undefined
   const others = seen.behind.filter(period => period !== near)
   const period = [Math.min(near?.[0] ?? now, now), Math.max(near?.[1] ?? now, now)] as const
-  keepClock(period[1] - period[0] >= KEPT_FOR_MS ? { ...seen, latest: now, behind: others, wrong: false } : { ...seen, behind: [...others, period].slice(-5), wrong: true })
+  keepClock(period[1] - period[0] >= KEPT_FOR_MS && !behindHealthId ? { ...seen, latest: now, behind: others, wrong: false } : { ...seen, behind: [...others, period].slice(-5), wrong: true })
 }
 
-/** Whether the clock is not behind now, as far as is known. */
-export const clockRight = (now: number): boolean => now >= seenClock().latest - CLOCK_SLACK_MS
+/** Whether the clock is not behind now, as far as is known, and within a day of the time at Health ID as last heard (never heard: not known). */
+export const clockRight = (now: number): boolean => now >= seenClock().latest - CLOCK_SLACK_MS && Math.abs(now - heardAt()) <= HEARD_SLACK_MS
+
+/** Whether an answer heard on this page showed the clock to be more than a day off: known, not only unheard of for a while. */
+export const clockKnownWrong = (): boolean => Math.abs(clockOff) > HEARD_SLACK_MS
 
 /** The date of what is kept now, with the clock noted where it outlasts the page (`durable`). */
 export function dateKept(durable: boolean): string {

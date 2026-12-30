@@ -136,6 +136,8 @@ export interface ApiClientOptions {
   readonly timeoutMs?: number
   /** Injected for tests and for runtimes with a non-global fetch. */
   readonly fetchImpl?: typeof fetch
+  /** Given the headers (those the browser may read) of every answer, a refusal's too, before its body is read. */
+  readonly onAnswerHeaders?: (headers: Headers) => void
   /** Receives redacted diagnostics only. */
   readonly logger?: ApiClientLogger
   /**
@@ -428,6 +430,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         throw failure(error)
       }
 
+      options.onAnswerHeaders?.(response.headers)
       if (cookieMode) responseCsrfToken = response.headers.get('X-CSRF-Token') ?? responseCsrfToken
       try {
         if (response.ok && spec.responseType === 'download') {
